@@ -2397,7 +2397,7 @@
     <string name="supporter_period_year">rok</string>
     <string name="supporter_price_per_period">%1$s / %2$s</string>
     <string name="supporter_core_invariant_title" formatted="false">Podstawowe funkcje w 100% darmowe</string>
-    <string name="supporter_core_invariant_body" formatted="false">Rejestrowanie treningów, mapy, telemetria czujników i eksport GPX/TCX/FIT offline pozostają w 100% darmowe i bez reklam na zawsze. Każde wsparcie trafia bezpośrednio na dalszy rozwój, utrzymanie i ulepszanie aTrainingTracker — dziękujemy, że pomagasz rozwijać aplikację!</string>
+    <string name="supporter_core_invariant_body" formatted="false">Rejestrowanie treningów, mapy, wszystkie czujniki smartfona (GPS, ATT-Fused, barometr), 1 czujnik zewnętrzny (BLE/ANT+) i eksport GPX/TCX/FIT offline pozostają w 100% darmowe i bez reklam na zawsze. Każde wsparcie odblokowuje nielimitowaną liczbę czujników zewnętrznych i trafia bezpośrednio na dalszy rozwój, utrzymanie i ulepszanie aTrainingTracker — dziękujemy, że pomagasz rozwijać aplikację!</string>
     <string name="swap_dialog_title">Limit czujników zewnętrznych (zajęte 1/1 miejsce)</string>
     <string name="swap_dialog_select_device_to_unpair">Wybierz czujnik zewnętrzny do odłączenia:</string>
     <string name="swap_dialog_message">W wersji podstawowej wszystkie czujniki smartfona są bezpłatne, a jednocześnie można sparować 1 czujnik zewnętrzny (BLE/ANT+). Aby sparować „%1$s”, odłącz istniejący czujnik zewnętrzny lub wesprzyj dalszy rozwój aplikacji, aby odblokować nielimitowane czujniki zewnętrzne.</string>
@@ -2415,8 +2415,8 @@
     <string name="drawer_tier_bronze">★ BRĄZOWY SUPPORTER</string>
     <string name="drawer_tier_pioneer_with_year">★ Pionier (Od %1$d)</string>
     <string name="drawer_tier_pioneer">★ Pionier</string>
-    <string name="pioneer_badge_label_with_year">★ Pionier (Od %1$d)</string>
-    <string name="pioneer_badge_label">★ Pionier</string>
+    <string name="pioneer_badge_label_with_year">Pionier (Od %1$d)</string>
+    <string name="pioneer_badge_label">Pionier</string>
     <string name="pioneer_thank_you_body">Dziękujemy za rejestrowanie treningów we wcześniejszej wersji aTrainingTracker! Nieograniczona liczba czujników i wszystkie przyszłe funkcje są dla Ciebie trwale odblokowane. Niemniej jednak będziemy bardzo wdzięczni za dobrowolne wsparcie finansowe dla dalszego rozwoju.</string>
     <string name="debug_supporter_override_title">Nadpisanie poziomu wspierającego (Debug)</string>
     <string name="debug_supporter_override_subtitle">Symuluje poziomy licencji lokalnie bez poświadczeń Google Play Billing</string>

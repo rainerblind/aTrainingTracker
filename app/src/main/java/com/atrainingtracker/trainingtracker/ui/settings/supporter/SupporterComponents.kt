@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -51,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +72,7 @@ import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.monetization.findActivity
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconVariant
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import kotlinx.coroutines.launch
 
 /**
@@ -82,20 +85,26 @@ internal fun PioneerStatusBanner(sinceYear: Int? = null) {
             containerColor = MaterialTheme.colorScheme.primaryContainer
         ),
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("pioneer_status_banner")
     ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_supporter_emblem_pioneer),
-                contentDescription = null,
-                tint = Color.Unspecified,
-                modifier = Modifier.size(36.dp)
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pioneer_banner_header")
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_supporter_emblem_pioneer),
+                    contentDescription = null,
+                    tint = Color.Unspecified,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .testTag("pioneer_banner_icon")
+                )
+                Spacer(modifier = Modifier.width(8.dp))
                 val bannerTitle = if (sinceYear != null) {
                     stringResource(R.string.pioneer_badge_label_with_year, sinceYear)
                 } else {
@@ -105,15 +114,19 @@ internal fun PioneerStatusBanner(sinceYear: Int? = null) {
                     text = bannerTitle,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.pioneer_thank_you_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("pioneer_banner_title")
                 )
             }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.pioneer_thank_you_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                modifier = Modifier.testTag("pioneer_banner_body")
+            )
         }
     }
 }
@@ -125,43 +138,55 @@ internal fun ActiveTierBanner(tier: SupporterTier) {
             containerColor = MaterialTheme.colorScheme.secondaryContainer
         ),
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("active_tier_banner")
     ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val emblemRes = LauncherIconVariant.fromTier(tier).emblemRes
-            if (emblemRes != null) {
-                Icon(
-                    painter = painterResource(id = emblemRes),
-                    contentDescription = null,
-                    tint = Color.Unspecified,
-                    modifier = Modifier.size(36.dp)
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.Star,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(36.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("active_tier_banner_header")
+            ) {
+                val emblemRes = LauncherIconVariant.fromTier(tier).emblemRes
+                if (emblemRes != null) {
+                    Icon(
+                        painter = painterResource(id = emblemRes),
+                        contentDescription = null,
+                        tint = Color.Unspecified,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("active_tier_banner_icon")
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Star,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("active_tier_banner_icon")
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = stringResource(R.string.supporter_active_tier_prefix, stringResource(tier.titleRes)),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.supporter_active_tier_thank_you),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("active_tier_banner_title")
                 )
             }
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.supporter_active_tier_thank_you),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                modifier = Modifier.testTag("active_tier_banner_body")
+            )
         }
     }
 }
@@ -235,42 +260,87 @@ internal fun SupporterPlanCard(
         },
         modifier = modifier.fillMaxWidth()
     ) {
-        Row(
+        val contentAlpha = if (state == PlanCardHierarchyState.LOWER_TIER) 0.85f else 1f
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+                .padding(16.dp)
         ) {
-            val emblemRes = LauncherIconVariant.fromTier(plan.tier).emblemRes
-            if (emblemRes != null) {
-                Icon(
-                    painter = painterResource(id = emblemRes),
-                    contentDescription = null,
-                    tint = Color.Unspecified,
-                    modifier = Modifier.size(44.dp)
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-            }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .alpha(if (state == PlanCardHierarchyState.LOWER_TIER) 0.85f else 1f)
-            ) {
+            SupporterPlanCardHeaderRow(
+                plan = plan,
+                contentAlpha = contentAlpha
+            )
+            if (showRecommendation || showGarageMatch || showFreeTrial) {
+                Spacer(modifier = Modifier.height(8.dp))
                 SupporterPlanHeaderBadges(
                     showRecommendation = showRecommendation,
                     showGarageMatch = showGarageMatch,
                     showFreeTrial = showFreeTrial
                 )
-                SupporterPlanTitleBlock(
-                    plan = plan,
-                    resolvedOffer = resolvedOffer,
-                    showFreeTrial = showFreeTrial
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .alpha(contentAlpha)
+                        .testTag("supporter_plan_details_${plan.basePlanId}")
+                ) {
+                    SupporterPlanPriceAndSubtitle(
+                        plan = plan,
+                        resolvedOffer = resolvedOffer,
+                        showFreeTrial = showFreeTrial
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                SupporterPlanActionButton(
+                    state = state,
+                    planId = plan.basePlanId,
+                    onSelectPlan = onSelectPlan
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            SupporterPlanActionButton(state = state, onSelectPlan = onSelectPlan)
         }
+    }
+}
+
+@Composable
+private fun SupporterPlanCardHeaderRow(
+    plan: SupporterBasePlan,
+    contentAlpha: Float
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .alpha(contentAlpha)
+            .testTag("supporter_plan_header_${plan.basePlanId}")
+    ) {
+        val emblemRes = LauncherIconVariant.fromTier(plan.tier).emblemRes
+        if (emblemRes != null) {
+            Icon(
+                painter = painterResource(id = emblemRes),
+                contentDescription = null,
+                tint = Color.Unspecified,
+                modifier = Modifier
+                    .size(30.dp)
+                    .testTag("supporter_plan_icon_${plan.basePlanId}")
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+            text = stringResource(plan.tier.titleRes),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("supporter_plan_title_${plan.basePlanId}")
+        )
     }
 }
 
@@ -338,22 +408,14 @@ private fun SupporterPlanHeaderBadges(
             }
         }
     }
-    Spacer(modifier = Modifier.height(4.dp))
 }
 
 @Composable
-private fun SupporterPlanTitleBlock(
+private fun SupporterPlanPriceAndSubtitle(
     plan: SupporterBasePlan,
     resolvedOffer: ResolvedPlanOffer?,
     showFreeTrial: Boolean
 ) {
-    Text(
-        text = stringResource(plan.tier.titleRes),
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-    )
     val displayPrice = resolvedOffer?.formattedRenewalPrice ?: plan.priceFormatted
     if (showFreeTrial) {
         Text(
@@ -375,12 +437,12 @@ private fun SupporterPlanTitleBlock(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
-    Spacer(modifier = Modifier.height(2.dp))
+    Spacer(modifier = Modifier.height(4.dp))
     Text(
         text = stringResource(plan.subtitleRes()),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 2,
+        maxLines = 3,
         overflow = TextOverflow.Ellipsis
     )
 }
@@ -388,6 +450,7 @@ private fun SupporterPlanTitleBlock(
 @Composable
 private fun SupporterPlanActionButton(
     state: PlanCardHierarchyState,
+    planId: String,
     onSelectPlan: () -> Unit
 ) {
     val buttonContentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
@@ -397,12 +460,19 @@ private fun SupporterPlanActionButton(
                 onClick = {},
                 enabled = false,
                 shape = RoundedCornerShape(8.dp),
-                contentPadding = buttonContentPadding
+                contentPadding = buttonContentPadding,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    disabledContentColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                ),
+                modifier = Modifier.testTag("supporter_plan_cta_$planId")
             ) {
                 Text(
                     text = stringResource(R.string.supporter_plan_button_active),
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -410,12 +480,14 @@ private fun SupporterPlanActionButton(
             OutlinedButton(
                 onClick = onSelectPlan,
                 shape = RoundedCornerShape(8.dp),
-                contentPadding = buttonContentPadding
+                contentPadding = buttonContentPadding,
+                modifier = Modifier.testTag("supporter_plan_cta_$planId")
             ) {
                 Text(
                     text = stringResource(R.string.supporter_plan_button_switch),
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -423,12 +495,14 @@ private fun SupporterPlanActionButton(
             Button(
                 onClick = onSelectPlan,
                 shape = RoundedCornerShape(8.dp),
-                contentPadding = buttonContentPadding
+                contentPadding = buttonContentPadding,
+                modifier = Modifier.testTag("supporter_plan_cta_$planId")
             ) {
                 Text(
                     text = stringResource(R.string.supporter_plan_button_support),
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -473,7 +547,7 @@ internal fun handlePlanSelection(
 @Preview(name = "SupporterPlanCard - Lower Tier (Bronze with Active Silver)")
 @Composable
 private fun SupporterPlanCardLowerTierPreview() {
-    MaterialTheme {
+    ATrainingTrackerTheme {
         SupporterPlanCard(
             plan = SupporterBasePlan.PLANS.first { it.basePlanId == "bronze-yearly" },
             effectiveTier = SupporterTier.SILVER,
@@ -482,10 +556,10 @@ private fun SupporterPlanCardLowerTierPreview() {
     }
 }
 
-@Preview(name = "SupporterPlanCard - Current Tier (Silver Active)")
+@Preview(name = "SupporterPlanCard - Current Tier (Silver Active - Dark)")
 @Composable
 private fun SupporterPlanCardCurrentTierPreview() {
-    MaterialTheme {
+    ATrainingTrackerTheme(darkTheme = true) {
         SupporterPlanCard(
             plan = SupporterBasePlan.PLANS.first { it.basePlanId == "silver-yearly" },
             effectiveTier = SupporterTier.SILVER,
@@ -494,15 +568,32 @@ private fun SupporterPlanCardCurrentTierPreview() {
     }
 }
 
-@Preview(name = "SupporterPlanCard - Upgrade Tier (Gold with Active Silver)")
+@Preview(name = "SupporterPlanCard - Upgrade Tier (Gold - AMOLED)")
 @Composable
 private fun SupporterPlanCardUpgradeTierPreview() {
-    MaterialTheme {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
         SupporterPlanCard(
             plan = SupporterBasePlan.PLANS.first { it.basePlanId == "gold-yearly" },
             effectiveTier = SupporterTier.SILVER,
+            isGarageMatch = true,
             onSelectPlan = {}
         )
+    }
+}
+
+@Preview(name = "PioneerStatusBanner - Inline Top-Header")
+@Composable
+private fun PioneerStatusBannerPreview() {
+    ATrainingTrackerTheme {
+        PioneerStatusBanner(sinceYear = 2018)
+    }
+}
+
+@Preview(name = "ActiveTierBanner - Inline Top-Header Dark")
+@Composable
+private fun ActiveTierBannerPreview() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        ActiveTierBanner(tier = SupporterTier.SILVER)
     }
 }
 

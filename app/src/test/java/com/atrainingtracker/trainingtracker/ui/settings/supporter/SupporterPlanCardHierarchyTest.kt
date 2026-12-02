@@ -22,24 +22,25 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.monetization.GarageLeague
 import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import java.util.regex.Pattern
 
 /**
  * Architectural and contract verification suite for Supporter tier visual hierarchy,
- * lower tier de-emphasis, and recommendation badge gating (REQ-UI-501, TST-UI-501 / ATT-6286).
+ * lower tier de-emphasis, and recommendation badge gating (REQ-UI-501, REQ-SET-086,
+ * TST-UI-501, TST-SET-086 / ATT-6286, ATT-9858).
  */
-// Linked test specs: TST-UI-504, TST-SET-117
+// Linked test specs: TST-SET-086, TST-UI-504, TST-SET-117
 class SupporterPlanCardHierarchyTest {
 
     private val supportedLocales = listOf("", "de", "es", "fr", "it", "ja", "nl", "pl", "pt")
 
     @Test
+    @Tst("TST-SET-086", "TST-UI-504")
     fun testPlanCardHierarchyStateResolution() {
         val bronzeMonthly = SupporterBasePlan.PLANS.first { it.basePlanId == "bronze-monthly" }
         val bronzeYearly = SupporterBasePlan.PLANS.first { it.basePlanId == "bronze-yearly" }
@@ -84,6 +85,7 @@ class SupporterPlanCardHierarchyTest {
     }
 
     @Test
+    @Tst("TST-SET-086", "TST-UI-504")
     fun testRecommendationBadgeSuppressionLogic() {
         val silverYearly = SupporterBasePlan.PLANS.first { it.basePlanId == "silver-yearly" }
         assertTrue("Silver yearly must be marked as isRecommended in data model", silverYearly.isRecommended)
@@ -112,6 +114,7 @@ class SupporterPlanCardHierarchyTest {
     }
 
     @Test
+    @Tst("TST-SET-086", "TST-UI-504")
     fun testActionButtonsAndLabelsSpecification() {
         fun getActionButtonLabel(state: PlanCardHierarchyState): Int = when (state) {
             PlanCardHierarchyState.CURRENT_TIER -> R.string.supporter_plan_button_active
@@ -169,6 +172,7 @@ class SupporterPlanCardHierarchyTest {
     }
 
     @Test
+    @Tst("TST-SET-086", "TST-SET-117")
     fun testSupporterBasePlanSkusAndPersonaSubtitlesPreserved() {
         // TST-SET-117.4, TST-SET-086 (Silver-first fair anchoring order, ATT-9637)
         val plans = SupporterBasePlan.PLANS

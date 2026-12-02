@@ -2396,7 +2396,7 @@
     <string name="supporter_period_year">anno</string>
     <string name="supporter_price_per_period">%1$s / %2$s</string>
     <string name="supporter_core_invariant_title" formatted="false">Funzionalità di base 100% gratuite</string>
-    <string name="supporter_core_invariant_body" formatted="false">La registrazione degli allenamenti, le mappe, la telemetria dei sensori e l\'esportazione offline GPX/TCX/FIT rimangono gratuiti al 100% e senza pubblicità per sempre. Ogni contributo dei sostenitori finanzia direttamente lo sviluppo continuo, la manutenzione e il miglioramento di aTrainingTracker: grazie per aiutarci a far crescere l\'app!</string>
+    <string name="supporter_core_invariant_body" formatted="false">La registrazione degli allenamenti, le mappe, tutti i sensori dello smartphone (GPS, ATT-Fused, barometro), 1 sensore esterno (BLE/ANT+) e l\'esportazione offline GPX/TCX/FIT rimangono gratuiti al 100% e senza pubblicità per sempre. Ogni contributo dei sostenitori sblocca sensori esterni illimitati e finanzia direttamente lo sviluppo continuo, la manutenzione e il miglioramento di aTrainingTracker: grazie per aiutarci a far crescere l\'app!</string>
     <string name="swap_dialog_title">Limite sensori esterni (1/1 posto utilizzato)</string>
     <string name="swap_dialog_select_device_to_unpair">Seleziona il sensore esterno da dissociare:</string>
     <string name="swap_dialog_message">Nella versione base tutti i sensori dello smartphone restano gratuiti e può essere associato 1 sensore esterno (BLE/ANT+) alla volta. Per associare \'%1$s\', dissocia un sensore esterno esistente o sostieni lo sviluppo continuo dell\'app per sbloccare sensori esterni illimitati.</string>
@@ -2414,8 +2414,8 @@
     <string name="drawer_tier_bronze">★ SUPPORTER BRONZO</string>
     <string name="drawer_tier_pioneer_with_year">★ Pioniere (Dal %1$d)</string>
     <string name="drawer_tier_pioneer">★ Pioniere</string>
-    <string name="pioneer_badge_label_with_year">★ Pioniere (Dal %1$d)</string>
-    <string name="pioneer_badge_label">★ Pioniere</string>
+    <string name="pioneer_badge_label_with_year">Pioniere (Dal %1$d)</string>
+    <string name="pioneer_badge_label">Pioniere</string>
     <string name="pioneer_thank_you_body">Grazie per aver registrato i tuoi allenamenti con una versione precedente di aTrainingTracker! Sensori illimitati e tutte le funzionalità future sono sbloccati per sempre per te. Tuttavia, saremmo comunque molto grati per un supporto finanziario volontario allo sviluppo continuo.</string>
     <string name="debug_supporter_override_title">Forzatura livello sostenitore (Debug)</string>
     <string name="debug_supporter_override_subtitle">Simula i livelli di licenza localmente senza credenziali di Google Play Billing</string>

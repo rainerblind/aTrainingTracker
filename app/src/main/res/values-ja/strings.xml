@@ -2375,7 +2375,7 @@
     <string name="supporter_period_year">年</string>
     <string name="supporter_price_per_period">%1$s / %2$s</string>
     <string name="supporter_core_invariant_title" formatted="false">コア機能100%無料</string>
-    <string name="supporter_core_invariant_body" formatted="false">ワークアウト記録、地図表示、センサーデータ、オフラインGPX/TCX/FIT出力は、今後もずっと100%無料・広告なしで利用できます。サポーターの皆さまからのご支援は、aTrainingTrackerの継続的な開発・保守・機能改善に直接充てられます。アプリをさらに良くする力になっていただき感謝します！</string>
+    <string name="supporter_core_invariant_body" formatted="false">ワークアウト記録、地図表示、スマートフォンの全センサー（GPS、ATT-Fused、気圧計）、外部センサー1台（BLE/ANT+）、オフラインGPX/TCX/FIT出力は、今後もずっと100%無料・広告なしで利用できます。サポーターの皆さまからのご支援により外部センサーが無制限に解放され、aTrainingTrackerの継続的な開発・保守・機能改善に直接充てられます。アプリをさらに良くする力になっていただき感謝します！</string>
     <string name="swap_dialog_title">外部センサー制限（1/1枠使用中）</string>
     <string name="swap_dialog_select_device_to_unpair">ペアリング解除する外部センサーを選択：</string>
     <string name="swap_dialog_message">基本版ではスマートフォンの内蔵センサーはすべて無料で使え、外部センサー（BLE/ANT+）を1台接続できます。「%1$s」を接続するには、既存の外部センサーを解除するか、アプリの開発を支援して無制限の外部センサー接続を解放してください。</string>
@@ -2393,8 +2393,8 @@
     <string name="drawer_tier_bronze">★ ブロンズ サポーター</string>
     <string name="drawer_tier_pioneer_with_year">★ パイオニア（%1$d年より）</string>
     <string name="drawer_tier_pioneer">★ パイオニア</string>
-    <string name="pioneer_badge_label_with_year">★ パイオニア（%1$d年より）</string>
-    <string name="pioneer_badge_label">★ パイオニア</string>
+    <string name="pioneer_badge_label_with_year">パイオニア（%1$d年より）</string>
+    <string name="pioneer_badge_label">パイオニア</string>
     <string name="pioneer_thank_you_body">以前のバージョンのaTrainingTrackerでワークアウトを記録していただきありがとうございます！無制限のセンサー接続と今後の全機能が永続的にアンロックされています。それでも、今後の継続的な開発に向けた自発的なご支援をいただければ大変嬉しく存じます。</string>
     <string name="debug_supporter_override_title">サポーターティア上書き（デバッグ）</string>
     <string name="debug_supporter_override_subtitle">Google Play Billing認証情報なしでローカルにライセンス層をシミュレート</string>
