@@ -681,11 +681,11 @@ class DevicesDatabaseManagerTest {
             val strides = manager.getDeviceIdAndNameLists(com.atrainingtracker.banalservice.sensor.SensorType.STRIDES)
             assertEquals(listOf(1L, 2L, 6L, 8L), strides.deviceIds.toList())
 
-            // VERTICAL_OSCILLATION & GROUND_CONTACT_TIME: BLE H10 (1) ONLY
+            // VERTICAL_OSCILLATION & GROUND_CONTACT_TIME: BLE H10 (1) and unified ATT Fused (8) (REQ-FIL-067.4)
             val vo = manager.getDeviceIdAndNameLists(com.atrainingtracker.banalservice.sensor.SensorType.VERTICAL_OSCILLATION)
             val gct = manager.getDeviceIdAndNameLists(com.atrainingtracker.banalservice.sensor.SensorType.GROUND_CONTACT_TIME)
-            assertEquals(listOf(1L), vo.deviceIds.toList())
-            assertEquals(listOf(1L), gct.deviceIds.toList())
+            assertEquals(listOf(1L, 8L), vo.deviceIds.toList())
+            assertEquals(listOf(1L, 8L), gct.deviceIds.toList())
 
             // SLOPE / VERTICAL_SPEED / ASCENT / DESCENT: ATT Fused Alt (8) ONLY — BIKE_POWER (7) excluded
             for (slopeMetric in listOf(

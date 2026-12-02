@@ -113,12 +113,14 @@ data class OneHzReplayRow(
     val polarH10CadenceSpm: Double?,
     val polarVerityCadenceSpm: Double?,
     val h10VoCm: Double?,
-    val h10GctMs: Double?
+    val h10GctMs: Double?,
+    val phoneVoCm: Double? = null,
+    val phoneGctMs: Double? = null
 ) {
     fun toCsvLine(): String {
         fun fmt(v: Double?, decimals: Int = 3): String =
             if (v != null && v.isFinite()) String.format(Locale.US, "%.${decimals}f", v) else ""
-        return buildString(128) {
+        return buildString(144) {
             append(elapsedSec).append(',')
             append(carriageMode.name).append(',')
             append(inferredSport.name).append(',')
@@ -133,7 +135,9 @@ data class OneHzReplayRow(
             append(fmt(polarH10CadenceSpm, 1)).append(',')
             append(fmt(polarVerityCadenceSpm, 1)).append(',')
             append(fmt(h10VoCm, 2)).append(',')
-            append(fmt(h10GctMs, 1))
+            append(fmt(h10GctMs, 1)).append(',')
+            append(fmt(phoneVoCm, 2)).append(',')
+            append(fmt(phoneGctMs, 1))
         }
     }
 
@@ -141,7 +145,7 @@ data class OneHzReplayRow(
         const val CSV_HEADER =
             "elapsedSec,carriageMode,inferredSport,ekfSpeedMps,ekfDistanceM,ekfAltitudeM,ekfSlopePct," +
                 "ertsSpeedMps,ertsAltitudeM,ertsSlopePct,phoneCadenceSpm,polarH10CadenceSpm," +
-                "polarVerityCadenceSpm,h10VoCm,h10GctMs"
+                "polarVerityCadenceSpm,h10VoCm,h10GctMs,phoneVoCm,phoneGctMs"
     }
 }
 
@@ -179,7 +183,11 @@ data class OfflineReplayScorecard(
     val multisportEstablishedSport: BSportType = BSportType.UNKNOWN,
     val multisportTransitionCount: Int = 0,
     val vehicleDrivingDetectedCount: Int = 0,
-    val vehicleDrivingEvents: List<VehicleDrivingEvent> = emptyList()
+    val vehicleDrivingEvents: List<VehicleDrivingEvent> = emptyList(),
+    val phoneMeanVerticalOscillationCm: Double? = null,
+    val phoneMeanGroundContactTimeMs: Double? = null,
+    val phoneVoSampleCount: Int = 0,
+    val phoneGctSampleCount: Int = 0
 ) {
     /**
      * Formats a concise human-readable scorecard table for CLI output.

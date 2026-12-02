@@ -81,6 +81,19 @@ public class MySensorManager extends MyDevice {
             DeviceType.ATT_FUSED
     };
     /**
+     * Priority hierarchy for Running Dynamics metrics ({@link SensorType#VERTICAL_OSCILLATION},
+     * {@link SensorType#GROUND_CONTACT_TIME}).
+     * <p>
+     * External footpod/RD pods and chest straps (Polar H10 / Garmin HRM-Pro) strictly outrank
+     * smartphone waist/hip-belt estimates ({@code REQ-FIL-067.4}, {@code ATT-9970}).
+     */
+    protected static final DeviceType[] RUNNING_DYNAMICS_PRIORITY
+            = new DeviceType[]{
+            DeviceType.RUN_SPEED,
+            DeviceType.HRM,
+            DeviceType.ATT_FUSED
+    };
+    /**
      * Priority hierarchy for altitude sensors ({@link SensorType#ALTITUDE}).
      * <p>
      * Unified ATT Fused ({@link DeviceType#ATT_FUSED}) takes precedence over Topographic Altitude
@@ -149,6 +162,8 @@ public class MySensorManager extends MyDevice {
         setPriorityList(SensorType.DISTANCE_m_LAP, SPEED_PRIORITY);
         setPriorityList(SensorType.CADENCE, CADENCE_PRIORITY);
         setPriorityList(SensorType.STRIDES, STRIDES_PRIORITY);
+        setPriorityList(SensorType.VERTICAL_OSCILLATION, RUNNING_DYNAMICS_PRIORITY);
+        setPriorityList(SensorType.GROUND_CONTACT_TIME, RUNNING_DYNAMICS_PRIORITY);
         setPriorityList(SensorType.ALTITUDE, ALTITUDE_PRIORITY);
         setPriorityList(SensorType.SLOPE, SLOPE_AND_VERTICAL_SPEED_PRIORITY);
         setPriorityList(SensorType.VERTICAL_SPEED, SLOPE_AND_VERTICAL_SPEED_PRIORITY);
@@ -688,6 +703,9 @@ public class MySensorManager extends MyDevice {
                 return CADENCE_PRIORITY;
             case STRIDES:
                 return STRIDES_PRIORITY;
+            case VERTICAL_OSCILLATION:
+            case GROUND_CONTACT_TIME:
+                return RUNNING_DYNAMICS_PRIORITY;
             case ALTITUDE:
                 return ALTITUDE_PRIORITY;
             case SLOPE:
