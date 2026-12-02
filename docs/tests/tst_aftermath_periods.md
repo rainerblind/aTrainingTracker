@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.80  
+**Version**: 1.0.82  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 90
+**Total Tests**: 91
 
 ---
 
@@ -933,10 +933,11 @@
 
 ---
 
-### TST-SPT-005: Retrospective Filtering, Cluster Math, Lifetime Evaluation & ViewModel Tests [Verified]
+### TST-SPT-005: Retrospective Filtering, Cluster Math, Lifetime Evaluation, Archetype & Full-Screen Route Tests [Verified]
 - **Target Requirement**: `REQ-SPT-001`, `REQ-SPT-002`, `REQ-SPT-003`
-- **Target Verification Component**: `SportingJourneyRepositoryTest.kt`, `SportingJourneyViewModelTest.kt`
-- **Verification Type**: Automated Unit & State Machine Verification
+- **Target Verification Component**: `SportingJourneyRepositoryTest.kt`, `SportingJourneyCalculatorTest.kt`, `SportingJourneyViewModelTest.kt`, `SportingJourneyScreenUiTest.kt`, `SportingJourneyComponentsTest.kt`
+- **Verification Evidence**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyCalculatorTest.kt::SportingJourneyCalculatorTest::testDeriveAthleteArchetype_dawnClimber`, `SportingJourneyRepositoryTest.kt::SportingJourneyRepositoryTest::testArchetypeDerivation_endToEndFromSqlite`, `SportingJourneyScreenUiTest.kt::SportingJourneyScreenUiTest::testFullScreenScaffold_topBarActionsZeroCancelAndWorkoutDrillDown`
+- **Verification Type**: Automated Unit, Compose UI & State Machine Verification
 - **Test Description**:
   1. *Recurring Route Cluster Math Test (`TST-SPT-005.1`, `SportingJourneyRepositoryTest.kt`)*:
   • Verify that clusters with repeat visits $\ge 3$ are counted as recurring routes (`favoriteRoutesCount = 1`, `recurringRoutesCount = 1`).
@@ -952,27 +953,49 @@
   4. *ViewModel State Keying & Cancellation Test (`TST-SPT-005.4`, `SportingJourneyViewModelTest.kt`)*:
   • Verify that `setHorizon` and `setSportFilter` immediately key `uiState.horizon` and `uiState.sportFilter` with `isLoading = true`.
   • Verify that rapid filter changes cancel obsolete in-flight repository coroutine jobs.
-  (ATT-7321: [Verbesserung] SportingJourneyRepository & Aggregation: Fix recurring route cluster math, sport filtering, historical year range, and lifetime evaluation)
+  5. *Deterministic Athlete Archetype & Full-Screen Destination Tests (`TST-SPT-005.5`, `SportingJourneyCalculatorTest.kt`, `SportingJourneyRepositoryTest.kt`, `SportingJourneyScreenUiTest.kt`, `ATT-9835`)*:
+  • Verify `SportingJourneyCalculator.deriveAthleteArchetype` returns `null` for `0` workouts and deterministically classifies `DAWN_CLIMBER`, `WATT_ENGINE`, `ALL_WEATHER_EXPLORER`, `RITUAL_CENTURION`, and `ENDURANCE_VOYAGER` with exact metric ratios.
+  • Verify end-to-end SQLite archetype derivation in `SportingJourneyRepositoryTest`.
+  • Verify `SportingJourneyScreenContent` renders full-screen `TopAppBar` (Back + Share, zero `Cancel` button) and invokes `onWorkoutClick` drill-down callbacks (`NavRoutes.sportingJourney(pushed = true)`).
+  (ATT-7321, ATT-9835)
 
 
 ---
 
-### TST-SPT-006: SportingJourney UI & UX Redesign, M3 Hierarchy, Grid Layout & Locale Formatting Tests [Verified]
-- **Target Requirement**: `REQ-SPT-004`, `REQ-SPT-005`
-- **Target Verification Component**: `SportingJourneyLocalizationContractTest.kt`, `SportingJourneyComponentsTest.kt`, `SportingJourneyShareHelperTest.kt`
-- **Verification Type**: Automated Unit & Contract Verification
+### TST-SPT-006: SportingJourney Editorial UI, Conditional Gating, Grid Layout, Theme & Locale Formatting Tests [Verified]
+- **Target Requirement**: `REQ-SPT-001`, `REQ-SPT-004`, `REQ-SPT-005`
+- **Target Verification Component**: `SportingJourneyScreenUiTest.kt`, `SportingJourneyRepositoryTest.kt`, `SportingJourneyComponentsTest.kt`, `SportingJourneyLocalizationContractTest.kt`, `SportingJourneyShareHelperTest.kt`
+- **Verification Evidence**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyScreenUiTest.kt::SportingJourneyScreenUiTest::testStressLocales_singleRowYearAndSportSwitcherNoOverflowAt130Percent`, `SportingJourneyScreenUiTest.kt::SportingJourneyScreenUiTest::testConditionalTelemetryGating_runnerWithoutPowerOmitsCranksAndPowerCards`, `SportingJourneyRepositoryTest.kt::SportingJourneyRepositoryTest::testMilestones_imperialUnitsAndGermanLocaleFormatting`, `SportingJourneyRepositoryTest.kt::SportingJourneyRepositoryTest::testMilestones_nullOrBlankWorkoutNameUsesLocalizedFormattedDate`
+- **Verification Type**: Automated Unit, Compose UI & Contract Verification
 - **Test Description**:
   1. *Terminology & Zero-Emoji XML Parity Contract Test (`TST-SPT-006.1`, `SportingJourneyLocalizationContractTest.kt`)*:
   • Verify that `strings_sporting_journey.xml` across all 9 supported locales contains zero decorative inline Unicode emojis matching the ATT-5400 regex pattern `[\x{1F300}-\x{1F64F}\x{1F680}-\x{1F6FF}\x{2600}-\x{26FF}\x{2700}-\x{27BF}]`.
   • Verify zero occurrences of Strava trademark "Local Legend", zero developer jargon "SQLite", and zero prototype phrases "Season Wrapped".
-  2. *Achievement Grid Layout & Header Weighting Test (`TST-SPT-006.2`, `SportingJourneyComponentsTest.kt`)*:
+  2. *Achievement Grid Layout, Conditional Gating & Header Weighting Test (`TST-SPT-006.2`, `SportingJourneyComponentsTest.kt`, `SportingJourneyScreenUiTest.kt`)*:
   • Verify that chunked grid layout with 4 items per row pads incomplete rows with equal-weight spacers, preventing stretched cards.
-  • Verify that header rows in `HeroTotalsCard`, `HiddenGemsSection`, `GemCard`, `MilestonesSection`, and `AchievementRoomSection` apply `Modifier.weight(1f)` to title columns, preventing mid-word text wrapping and protecting trailing badges from compression.
-  3. *Locale.getDefault() & Imperial Unit Formatting Test (`TST-SPT-006.3`, `SportingJourneyShareHelperTest.kt`)*:
-  • Verify that number and date formatting across UI cards and share passport respects `Locale.getDefault()`.
-  • Verify that when `TrainingApplication.getUnit() == MyUnits.IMPERIAL`, total distance is formatted in miles (`mi`) and total elevation in feet (`ft`) using `BANALService` conversion factors.
-  • Verify that `SportingJourneyShareHelper.buildShareText` formats localized string templates.
-  (ATT-7323: [Verbesserung] SportingJourneySheet & SportingJourneyComponents: Material 3 redesign, row weight wrapping fixes, grid layout, and locale/unit formatting)
+  • Verify `shouldShowCranksGem` and `shouldShowPowerGem` omit cycling crank-revolution and kWh power-plant cards for runners or athletes with `0` cadence/power sessions, verified via Compose UI tags.
+  3. *Locale.getDefault() & Imperial Unit Formatting Test (`TST-SPT-006.3`, `SportingJourneyRepositoryTest.kt`, `SportingJourneyShareHelperTest.kt`)*:
+  • Verify that milestone values (`first_workout`, `longest_workout`, `highest_climb`, `busiest_month`), UI cards, and share passport respect `Locale.getDefault()` and `MyUnits.IMPERIAL` (`mi`/`ft`) via `BANALService` conversion factors.
+  4. *Single-Row Year/Sport Switcher, Theme Parity & Stress-Locale Verification (`TST-SPT-006.4`, `SportingJourneyScreenUiTest.kt`, `ATT-9835`)*:
+  • Verify via `createComposeRule()` that 13+ years render in a single compact `LazyRow` (`<= 44.dp`), `SingleChoiceSegmentedButtonRow` (`All`/`Cycling`/`Running`) and `TopAppBar` title render single-line with zero overflow across `de`, `pl`, `es`, `fr` at `130%` font scale (`360.dp`), and Light/Dark/AMOLED editorial surfaces capture clean PNG screenshots.
+  (ATT-7323, ATT-9835)
+
+---
+
+### TST-SPT-007: Athlete Passport PNG Card Renderer, FileProvider Dispatch, Cache Cleanup & Preview Sheet UI Tests [Verified]
+- **Target Requirement**: `REQ-SPT-004`, `REQ-SPT-006`
+- **Target Verification Component**: `SportingJourneyCardRendererTest.kt`, `SportingJourneyShareDispatchTest.kt`, `SportingJourneyShareSheetUiTest.kt`, `SportingJourneyShareHelperTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`
+- **Verification Evidence**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyCardRendererTest.kt::SportingJourneyCardRendererTest::testRenderBitmap_darkObsidianAndCleanLightProduceDistinct1080x1350Cards`, `SportingJourneyCardRendererTest.kt::SportingJourneyCardRendererTest::testRenderBitmap_yearInSportGermanLocaleAndImperialUnits`, `SportingJourneyCardRendererTest.kt::SportingJourneyCardRendererTest::testRenderBitmap_emptyOptionalMetricsAndCircadianFallbackNeverCrash`, `SportingJourneyShareDispatchTest.kt::SportingJourneyShareDispatchTest::testWritePassportPngToCache_cleansStaleFilesAndWritesDecodablePng`, `SportingJourneyShareDispatchTest.kt::SportingJourneyShareDispatchTest::testSharePassportImage_dispatchesFileProviderUriWithReadGrantAndClipData`, `SportingJourneyShareDispatchTest.kt::SportingJourneyShareDispatchTest::testSharePassportImage_ioFailureFallsBackGracefullyToPlainText`, `SportingJourneyShareDispatchTest.kt::SportingJourneyShareDispatchTest::testSharePassportImage_cancellationExceptionRethrowsWithoutTextFallback`, `SportingJourneyShareSheetUiTest.kt::SportingJourneyShareSheetUiTest::testShareSheetBody_togglesThemeAndTriggersImageAndTextActions`, `SportingJourneyShareSheetUiTest.kt::SportingJourneyShareSheetUiTest::testShareSheetBody_stressLocalesDeAndPlAt130PercentZeroOverflow`
+- **Verification Type**: Automated Unit, Robolectric Canvas & Compose UI Verification
+- **Test Description**:
+  1. *Deterministic `1080 × 1350` Canvas Rendering (`TST-SPT-007.1`, `SportingJourneyCardRendererTest.kt`)*:
+  • Verify `SportingJourneyCardRenderer.renderBitmap(...)` produces distinct `1080 × 1350` Dark Obsidian (`luma < 0.2`) and Clean Light (`luma > 0.85`) PNG bitmaps, formats German + Imperial Year-in-Sport cards cleanly, and handles empty optional metrics and circadian fallback with zero crashes.
+  2. *`FileProvider` URI, `ClipData`, Stale Cache Hygiene & Fallback (`TST-SPT-007.2`, `SportingJourneyShareDispatchTest.kt`, `SportingJourneyShareHelperTest.kt`)*:
+  • Verify `writePassportPngToCache(...)` deletes stale files in `cacheDir/shared_journey/` and writes a decodable `1080 × 1350` PNG.
+  • Verify `sharePassportImage(...)` resolves a `content://` `FileProvider` URI under `shared_journey/athlete_passport.png`, attaches `image/png`, `FLAG_GRANT_READ_URI_PERMISSION`, `ClipData`, and localized `EXTRA_TEXT`, and falls back gracefully to `text/plain` when PNG export throws `IOException`.
+  3. *Preview Sheet Compose UI & `de`/`pl` `130%` Stress-Locale Checks (`TST-SPT-007.3`, `SportingJourneyShareSheetUiTest.kt`)*:
+  • Verify via `createComposeRule()` that `SingleChoiceSegmentedButtonRow` toggles Dark/Light preview, primary *"Share Image"* and secondary *"Share as Text"* CTAs stack vertically and dispatch callbacks, and `de`/`pl` at `130%` font scale (`360.dp`) exhibit zero wrapping or clipping.
+  (ATT-9842)
 
 ---
 
@@ -1792,3 +1815,4 @@
 | `1.0.78` | 2026-12-01 | Lane 3 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Promoted `TST-HRV-055` (`.1`–`.5`) to `[Verified]` with verbatim test citations across 16 suites (`158/158` PASS), `:app:detekt` (0 issues), `Rule 8.5` multi-surface PNG inspections, and live `emulator-5554` verification (`CRASH_LOG_LEN=0`). |
 | `1.0.79` | 2026-12-01 | Lane 2 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Stage 6 Bounce 1/5 heal: added `MorningHrvSleepViewModelTest#testDurationSliderMode_preservesDefault450At0100AcrossBothEmissionOrderings_TST_HRV_055_3` and `testSaveStandaloneWellness_persistsLastSleepTimesBeforeReturningWithoutExtraAdvance_TST_HRV_055_3` (`7/7` PASS), strengthened clamped `"3h 00m"` header assertion in `MorningHrvSleepUiTest#testDurationSliderModeAndOutOfRangeCoercion_TST_HRV_055_4`, isolated test DataStore/`ioDispatcher` in `MorningHrvAutoSaveAndWellnessDecouplingTest` (`9/9`) & `MorningHrvCheckViewModelHelpers`, and verified `85/85` targeted PASS + `:app:detekt` (`0` issues). |
 | `1.0.80` | 2026-12-01 | Lane 3 Author (`ATT-9952`, `--as agent1`) | `ATT-9952` | Added and verified (`[Verified]`) `TST-HRV-056` (`.1`–`.5`, symmetric with `REQ-HRV-056`) with verbatim test citations across 8 targeted/localization/theme/architecture suites (`60/60` PASS, `0` fail, `0` skip, `:app:detekt` `0` issues), `Rule 8.5` Light/Dark/AMOLED & `360.dp` `de`/`pl` `1.3x` PNG visual audits, live `emulator-5554` verification (`CRASH_COUNT=0 MAIN_FATAL=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9952/`). |
+| `1.0.81` | 2026-12-02 | Lane 1 Author (`ATT-9842`, `--as agent1`) | `ATT-9842` | Added and verified (`[Verified]`) `TST-SPT-007` (`.1`–`.3`) targeting `REQ-SPT-004` & `REQ-SPT-006` with verbatim test citations (`SportingJourneyCardRendererTest` `3/3`, `SportingJourneyShareDispatchTest` `3/3`, `SportingJourneyShareSheetUiTest` `2/2`, `SportingJourneyShareHelperTest` `3/3`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `5/5`; `68/68` total PASS, `:app:detekt` `0` issues), `9` PNGs audited via `read_file` (`Rule 8.5`), live `emulator-5554` verification (`CRASH_LOG=<CLEAN>`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9842/`). |

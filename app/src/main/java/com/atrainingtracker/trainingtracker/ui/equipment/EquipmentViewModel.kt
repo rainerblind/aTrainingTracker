@@ -123,6 +123,15 @@ class EquipmentViewModel @JvmOverloads constructor(
 
     val runSensors: StateFlow<List<SimpleSensorInfo>> = _shoeSensors
 
+    private val _selectedCircumferenceHistory = MutableStateFlow<List<WheelCircumferenceRecord>>(emptyList())
+    val selectedCircumferenceHistory: StateFlow<List<WheelCircumferenceRecord>> = _selectedCircumferenceHistory
+
+    @Volatile
+    private var observedHistoryEquipmentId: Long? = null
+
+    @Volatile
+    private var historyLoadJob: Job? = null
+
     val bikeSensorsList: List<SimpleSensorInfo>
         get() = _bikeSensors.value.ifEmpty { effectiveDeviceRepo.getSensorsForSportType(BSportType.BIKE) }
 
@@ -143,6 +152,18 @@ class EquipmentViewModel @JvmOverloads constructor(
         observeExternalEquipmentLinks()
         observeWorkoutMutations()
         observeSportTypesChanged()
+        observeCircumferenceHistoryChanges()
+    }
+
+    private fun observeCircumferenceHistoryChanges() {
+        viewModelScope.launch(ioDispatcher) {
+            EquipmentRepository.circumferenceHistoryChanged.collect { changedId ->
+                val observedId = observedHistoryEquipmentId
+                if (observedId != null && (changedId == null || changedId == observedId)) {
+                    refreshObservedCircumferenceHistory(observedId)
+                }
+            }
+        }
     }
 
     private fun observeSportTypesChanged() {
@@ -331,9 +352,37 @@ class EquipmentViewModel @JvmOverloads constructor(
     }
 
     /**
-     * REQ-SEN-030.4, REQ-SEN-036.4: Arms silent next-ride iTPMS baseline calibration for all
-     * wheel-capable sensors linked to [equipmentId] without writing nominal circumference values
-     * or mutating non-wheel sensors (HRM, cadence-only, radar).
+     * Starts reactive off-main-thread observation of [WheelCircumferenceRecord] history for
+     * [equipmentId] (`REQ-SEN-038.3`), immediately clearing prior bike data when switching or closing.
+     */
+    fun observeCircumferenceHistory(equipmentId: Long?) {
+        val targetId = equipmentId?.takeIf { it > 0L }
+        val previousId = observedHistoryEquipmentId
+        observedHistoryEquipmentId = targetId
+        historyLoadJob?.cancel()
+        if (targetId == null || targetId != previousId) {
+            _selectedCircumferenceHistory.value = emptyList()
+        }
+        if (targetId != null) {
+            refreshObservedCircumferenceHistory(targetId)
+        }
+    }
+
+    private fun refreshObservedCircumferenceHistory(equipmentId: Long) {
+        historyLoadJob?.cancel()
+        historyLoadJob = viewModelScope.launch(ioDispatcher) {
+            val records = effectiveEquipmentRepo.getCircumferenceHistory(equipmentId)
+            if (observedHistoryEquipmentId == equipmentId) {
+                _selectedCircumferenceHistory.value = records
+            }
+        }
+    }
+
+    /**
+     * REQ-SEN-030.4, REQ-SEN-036.4, REQ-SEN-038.3: Arms silent next-ride iTPMS baseline calibration
+     * for all wheel-capable sensors linked to [equipmentId] without writing nominal circumference
+     * values or mutating non-wheel sensors (HRM, cadence-only, radar), then reactively refreshes
+     * [selectedCircumferenceHistory] in-place.
      */
     @Suppress("UNUSED_PARAMETER")
     fun resetCircumferenceBaseline(equipmentId: Long, baselineFrontMm: Int = 2105, baselineRearMm: Int = 2105) {
@@ -348,6 +397,12 @@ class EquipmentViewModel @JvmOverloads constructor(
                 effectiveDeviceRepo.resetTirePressureBaseline(deviceId, null)
             }
             loadEquipment()
+            if (observedHistoryEquipmentId == equipmentId) {
+                val refreshed = effectiveEquipmentRepo.getCircumferenceHistory(equipmentId)
+                if (observedHistoryEquipmentId == equipmentId) {
+                    _selectedCircumferenceHistory.value = refreshed
+                }
+            }
         }
     }
 

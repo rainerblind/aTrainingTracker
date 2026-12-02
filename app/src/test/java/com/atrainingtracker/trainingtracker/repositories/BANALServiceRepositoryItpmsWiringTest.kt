@@ -36,6 +36,8 @@ import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.trainingtracker.TrackingMode
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.WheelPosition
@@ -1451,5 +1453,165 @@ class BANALServiceRepositoryItpmsWiringTest {
             val alert = WorkoutNavigationEvents.tpmsAlert.replayCache.lastOrNull()
             assertNotNull("Phase-jitter GNSS fallback must detect genuine 2.0% rear puncture", alert)
             assertEquals("Rear Wheel Pressure Loss!", alert!!.title)
+        }
+
+    // REQ-SEN-038.1 / TST-SEN-038.1: Front & Rear (and fallback) WheelCircumferenceHistory persist across duplicate clearBreadcrumbs() with zero duplicates
+    @Test
+    @Tst("TST-SEN-038.1")
+    fun testStopTrackingDuplicateClearBreadcrumbs_persistsFrontAndRearHistoryAndPreventsDuplicates_tstSen038_1() =
+        runTest(testDispatcher) {
+            val frontId = 1001L
+            val rearId = 1002L
+            val eqId = 77L
+            val mockEqRepo = mockk<EquipmentRepository>(relaxed = true)
+            val insertedRecords = mutableListOf<Triple<Long, WheelPosition, Int>>()
+            every {
+                mockEqRepo.addCircumferenceHistory(any(), any(), any(), any(), any())
+            } answers {
+                insertedRecords.add(Triple(firstArg(), thirdArg(), arg(3)))
+                insertedRecords.size.toLong()
+            }
+            EquipmentRepository.resetForTesting(mockEqRepo)
+
+            repository.configureItpmsForTesting(
+                loader = { 2.105 },
+                ioDispatcher = testDispatcher,
+                rawReader = { 2.105 },
+                writer = { _, _ -> },
+                historyReader = { emptyList() }
+            )
+            repository.setCachedWheelPosition(frontId, WheelPosition.FRONT, equipmentId = eqId)
+            repository.setCachedWheelPosition(rearId, WheelPosition.REAR, equipmentId = eqId)
+
+            val frontEst = repository.perDeviceItpmsEstimators.getOrPut(frontId) {
+                com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator(2.105)
+            }
+            val rearEst = repository.perDeviceItpmsEstimators.getOrPut(rearId) {
+                com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator(2.105)
+            }
+            frontEst.onGatedStep(2050.0, 2050.0 / 2.105)
+            rearEst.onGatedStep(2050.0, 2050.0 / 2.092)
+            assertTrue(frontEst.isStartLocked)
+            assertTrue(rearEst.isStartLocked)
+
+            // Simulate stopTracking() synchronous clearBreadcrumbs() + trackingModeReceiver(READY) clearBreadcrumbs()
+            repository.clearBreadcrumbs()
+            repository.clearBreadcrumbs()
+            assertFalse(frontEst.isStartLocked)
+            assertFalse(rearEst.isStartLocked)
+
+            // PostWorkoutFinalizer persists both FRONT and REAR SOURCE_GNSS_AUTO records
+            val ids = repository.persistConvergedCircumferences(equipmentId = eqId, timestampMs = 888_000L)
+            assertEquals("Both Front and Rear records must persist", 2, ids.size)
+            assertTrue(insertedRecords.any { it.first == eqId && it.second == WheelPosition.FRONT && it.third == 2105 })
+            assertTrue(insertedRecords.any { it.first == eqId && it.second == WheelPosition.REAR && it.third == 2092 })
+
+            // Second call must insert zero duplicates
+            val secondIds = repository.persistConvergedCircumferences(equipmentId = eqId, timestampMs = 889_000L)
+            assertTrue("Repeat persist must not duplicate records", secondIds.isEmpty())
+            assertEquals(2, insertedRecords.size)
+
+            // Fallback itpmsEstimator (UNSPECIFIED) also survives duplicate clearBreadcrumbs()
+            repository.itpmsEstimator.onGatedStep(2050.0, 2050.0 / 2.118)
+            assertTrue(repository.itpmsEstimator.isStartLocked)
+            repository.clearBreadcrumbs()
+            repository.clearBreadcrumbs()
+            val fallbackIds = repository.persistConvergedCircumferences(equipmentId = eqId, timestampMs = 890_000L)
+            assertEquals(1, fallbackIds.size)
+            assertTrue(insertedRecords.any { it.first == eqId && it.second == WheelPosition.UNSPECIFIED && it.third == 2118 })
+        }
+
+    // REQ-SEN-038.2 / TST-SEN-038.2: Auto-Pause start (READY->PAUSED->TRACKING), late-init TRACKING->PAUSED, and discardPendingItpmsSnapshot()
+    @Test
+    @Tst("TST-SEN-038.2")
+    fun testAutoPauseStartLateInitAndDiscardPendingSnapshot_preventsStaleLeaksWithoutMidRideWipe_tstSen038_2() =
+        runTest(testDispatcher) {
+            val sensorId = 1011L
+            val eqId = 88L
+            val mockEqRepo = mockk<EquipmentRepository>(relaxed = true)
+            every { mockEqRepo.addCircumferenceHistory(any(), any(), any(), any(), any()) } returns 1L
+            EquipmentRepository.resetForTesting(mockEqRepo)
+
+            repository.configureItpmsForTesting(
+                loader = { 2.100 },
+                ioDispatcher = testDispatcher,
+                rawReader = { 2.100 },
+                writer = { _, _ -> },
+                historyReader = { emptyList() }
+            )
+            repository.setCachedWheelPosition(sensorId, WheelPosition.FRONT, equipmentId = eqId)
+
+            // 1. Explicit discardPendingItpmsSnapshot() drops snapshot from an aborted session immediately
+            val est = repository.perDeviceItpmsEstimators.getOrPut(sensorId) {
+                com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator(2.100)
+            }
+            est.onGatedStep(2050.0, 2050.0 / 2.080)
+            repository.clearBreadcrumbs()
+            repository.discardPendingItpmsSnapshot()
+            assertTrue(
+                "discardPendingItpmsSnapshot() must prevent aborted snapshot persistence",
+                repository.persistConvergedCircumferences(equipmentId = eqId, timestampMs = 1_000L).isEmpty()
+            )
+
+            // 2. Auto-Pause start (READY -> PAUSED -> TRACKING): READY->PAUSED clears stale snapshot & fires once;
+            //    PAUSED->TRACKING must NOT re-wipe sparkline buffers
+            val modeField = TrainingApplication::class.java.getDeclaredField("cTrackingMode").apply { isAccessible = true }
+            val originalMode = modeField.get(null) as TrackingMode
+            try {
+                modeField.set(null, TrackingMode.READY)
+                repository.trackingModeReceiver.onReceive(mockContext, null)
+
+                est.onGatedStep(2050.0, 2050.0 / 2.075)
+                repository.clearBreadcrumbs() // simulates unfinalized pending snapshot
+
+                val buf = repository.registerSparklineBuffer(
+                    sensorFieldId = 901L,
+                    horizonSeconds = 60,
+                    sensorType = SensorType.SPEED_mps,
+                    filterType = com.atrainingtracker.banalservice.filters.FilterType.INSTANTANEOUS,
+                    filterConstant = 1.0,
+                    sourceDeviceName = null
+                )
+                buf.addSample(5.0f)
+
+                // Transition READY -> PAUSED (Auto-Pause start)
+                modeField.set(null, TrackingMode.PAUSED)
+                repository.trackingModeReceiver.onReceive(mockContext, null)
+                assertTrue("READY -> PAUSED must clear stale sparkline buffer", buf.getSamples().isEmpty())
+                assertTrue(
+                    "READY -> PAUSED must discard stale pending iTPMS snapshot",
+                    repository.persistConvergedCircumferences(equipmentId = eqId, timestampMs = 2_000L).isEmpty()
+                )
+
+                // Add a sample while PAUSED, then resume PAUSED -> TRACKING -> must NOT wipe sparkline again
+                buf.addSample(7.5f)
+                modeField.set(null, TrackingMode.TRACKING)
+                repository.trackingModeReceiver.onReceive(mockContext, null)
+                assertEquals("PAUSED -> TRACKING must NOT re-trigger onTrackingStarted sparkline wipe", 1, buf.getSamples().size)
+
+                // 3. Late repository init while already TRACKING followed by PAUSED must NOT falsely detect wasIdle
+                BANALServiceRepository.resetForTesting(null)
+                BANALServiceRepository.setDispatcherForTesting(testDispatcher)
+                modeField.set(null, TrackingMode.TRACKING)
+                val lateRepo = BANALServiceRepository.getInstance(mockContext)
+                val lateBuf = lateRepo.registerSparklineBuffer(
+                    sensorFieldId = 902L,
+                    horizonSeconds = 60,
+                    sensorType = SensorType.HR,
+                    filterType = com.atrainingtracker.banalservice.filters.FilterType.INSTANTANEOUS,
+                    filterConstant = 1.0,
+                    sourceDeviceName = null
+                )
+                lateBuf.addSample(145f)
+                modeField.set(null, TrackingMode.PAUSED)
+                lateRepo.trackingModeReceiver.onReceive(mockContext, null)
+                assertEquals(
+                    "Late-init repo transitioning TRACKING -> PAUSED must NOT wipe mid-ride sparklines",
+                    1,
+                    lateBuf.getSamples().size
+                )
+            } finally {
+                modeField.set(null, originalMode)
+            }
         }
 }

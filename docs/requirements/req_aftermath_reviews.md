@@ -1,14 +1,14 @@
 # Living Requirements: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-REQ-REVIEWS`  
-**Version**: 1.0.20  
+**Version**: 1.0.21  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Requirements**: 23
+**Total Requirements**: 24
 
 ---
 
@@ -656,6 +656,27 @@
   • *Given* Light, Dark, and AMOLED Dark themes and all 9 locales, *When* `WorkoutMmpCurveCard` renders with Density enabled, *Then* all colors use centralized `TTColor` / `MaterialTheme.colorScheme` tokens, existing PR badges/reference toggle/4-column table remain intact, and non-power workouts remain auto-hidden.
 - **Invariants**: Zero SQLite schema changes; `LiveMmpCurveChart.kt`, `TrackingViewModel.kt`, `WorkoutRepository.kt` (`5,115/5,117` LoC), and `WorkoutSummariesDatabaseManager.java` (`3,142/3,148` LoC) remain untouched; preserves `REQ-REV-023`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`, and `TryWithResourcesCursorAuditTest`.
 
+### REQ-REV-025: Aftermath Running Dynamics Telemetry Charts (Vertical Oscillation & Ground Contact Time) (`ATT-9969`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-REV-025`
+- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` (Post-workout Running Dynamics time-series visualization in `TelemetryChartStack`)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `Color.kt`, `MapModels.kt`, `WorkoutPathCursorExtractor.kt`, `WorkoutRepository.kt`, `TelemetryMetricUtils.kt`, `RunningDynamicsChartMath.kt`, `TelemetryMetricGraph.kt`, `TelemetryOverlayComponents.kt`, `TelemetryGraphColorPreferences.kt`, `TelemetryChartStack.kt`, `TelemetryChartsConfigSheet.kt`, `TelemetryChartOrder.kt`
+- **Localization Parity**: Reuses existing 9-locale `vertical_oscillation`, `ground_contact_time`, `units_cm`, `units_inch`, and `units_time_ms` resources (`ATT-8191`, `values*/strings_devices.xml` & `values/strings.xml`)
+- **Rationale**: Polar H10 live chest-ACC Running Dynamics (`ATT-8018`, `ATT-9346`) and Garmin Running Dynamics (`ATT-8191`) already persist 1-Hz `VERTICAL_OSCILLATION` (`cm`) and `GROUND_CONTACT_TIME` (`ms`) streams in `WorkoutSamples.db` and display numeric summary rows, yet `TelemetryChartStack` lacked graphical time-series charts for these channels. Exposing synchronized Running Dynamics charts with subtle physiological form reference bands unlocks immediate post-run biomechanics inspection while leaving non-Running-Dynamics workouts unaffected.
+- **Description**:
+  1. *Symmetric PathPoint Telemetry Loading & Zero-Impact Gating (`REQ-REV-025.1`)*: `PathPoint` (`MapModels.kt`) SHALL carry optional `verticalOscillationCm: Double? = null` and `groundContactTimeMs: Double? = null`. `WorkoutPathCursorExtractor` SHALL unify all 3 `WorkoutRepository` `PathPoint` cursor loaders (`getWorkoutTrackPoints`, `readTracklessTelemetryRows`, `loadWorkoutDetailTelemetry`) symmetrically (`Rule 20`), loading `VERTICAL_OSCILLATION` and `GROUND_CONTACT_TIME` whenever columns exist (and recognizing them in `hasScalarSensor`), while workouts without Running Dynamics columns/samples produce zero empty charts and require zero SQLite schema changes.
+  2. *TelemetryChartKind Registration, Visibility Toggle & Drag-Reorder Persistence (`REQ-REV-025.2`)*: `TelemetryChartKind` SHALL append `VERTICAL_OSCILLATION` and `GROUND_CONTACT_TIME` after `HRV_RMSSD` (preserving `ATT-9355` / `REQ-REV-021` canonical prefix order and upgrade-safe `hidden_telemetry_charts` / `telemetry_charts_order` persistence), wire both into `availableTelemetryChartKinds`, `TelemetryChartStack`, and `TelemetryChartsConfigSheet` with full visibility toggle, drag-reorder persistence, and Reset-to-Default support.
+  3. *Synchronized Unit-Aware Rendering, Outlier-Resilient Scaling & 5-Tier Physiological Form Bands (`REQ-REV-025.3`)*: `TelemetryMetricGraph`, `TelemetryMetricUtils`, `RunningDynamicsChartMath`, and `TelemetryOverlayComponents` SHALL render synchronized `VERTICAL_OSCILLATION` (`cm` Metric / `in` Imperial via `VerticalOscillationFormatter` and `RunningDynamicsMath.CM_PER_INCH`) and `GROUND_CONTACT_TIME` (`ms`) charts with localized headers (`vertical_oscillation` / `ground_contact_time`), P2/P98 IQR outlier-resilient Y-axis clamping, subtle 5-tier physiological form reference bands (VO `< 6.5 / 6.5–8.0 / 8.0–9.5 / 9.5–11.0 / > 11.0 cm`; GCT `< 210 / 210–240 / 240–270 / 270–300 / > 300 ms`), form-band-colored marginal histograms, `Ø` average reference line (`REQ-UI-2797`), distance/time X-axis toggling, zoom/pan, and map-crosshair scrubbing.
+  4. *Centralized Multi-Theme Palette, Architectural Ceilings & Visual Parity (`REQ-REV-025.4`)*: All Running Dynamics form band (`TTColor.RunningForm*` & `runningFormBandColor`) and curve color defaults (`TelemetryGraphColor.CYAN` for VO, `TelemetryGraphColor.CORAL` for GCT, unified across `TelemetryMetricType` and `SensorType` in `TelemetryGraphColorPreferences`) SHALL be centralized in `Color.kt` (`0` inline hex colors outside `Color.kt`) across Light, Dark, and AMOLED themes, keeping `WorkoutRepository.kt <= 5,117` LoC and `TelemetryMetricGraph.kt <= 1,965` LoC with `0` new compiler warnings and verified stress-locale (`de`/`pl` `360.dp` `1.3x`) & live `emulator-5554` rendering (`Rule 8.5`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a finished run containing `VERTICAL_OSCILLATION` and/or `GROUND_CONTACT_TIME` samples in `WorkoutSamples.db`, *When* opening Workout Details -> Charts, *Then* synchronized *Vertical Oscillation* (`cm`/`in`) and *Ground Contact Time* (`ms`) charts render with localized headers, 5-tier physiological form bands, outlier-resilient Y-axis bounds, `Ø` average line, and band-colored marginal histograms.
+  • *Given* a workout without Running Dynamics columns or positive samples, *When* opening Workout Details -> Charts, *Then* neither Running Dynamics chart appears and existing charts remain completely unaffected.
+  • *Given* a Running Dynamics workout in Workout Details -> Charts, *When* toggling Distance/Time X-axis, scrubbing the crosshair, zooming/panning, or toggling visibility/reordering in `TelemetryChartsConfigSheet`, *Then* both charts stay 1:1 synchronized and persist visibility and order cleanly.
+- **Invariants**: Preserves `REQ-REV-021` canonical prefix order (`SPEED_PACE`..`HRV_RMSSD`), `Rule 64` horizontal plot alignment (`startPadding = 50.dp`), `REQ-UI-2797` `Ø` average label collision priority, `REQ-UI-2803` `drawWithCache` scrubbing, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` (`WorkoutRepository.kt` shrunk to `4,967/5,117` LoC, `TelemetryMetricGraph.kt` at `1,789/1,965` LoC).
+
 ---
 
 ## Change History
@@ -683,3 +704,4 @@
 | `1.0.18` | 2026-11-27 | Lane 2 Author (`ATT-9774`, `--as agent1`) | `ATT-9774` | Aligned `REQ-REV-019.1` (`[Verified]`): moved `R.id.drawer_races_epics` (*Races & Epics*) in `AppNavigationDrawer.kt` below `R.id.drawer_athlete_profile` (*Fitness & Physiology*) as the 5th item in `drawer__training`. |
 | `1.0.19` | 2026-11-28 | Lane 2 Author (`ATT-9819`, `--as agent1`) | `ATT-9819` | Added and verified `REQ-REV-024` (`REQ-REV-024.1`..`REQ-REV-024.4`): pure-Kotlin `MmpDensityCalculator` (prefix-sum rolling density, `0 W` coasting exclusion, O(N) Quickselect P50 median, `< 50 ms` 10,800-sample benchmark, reusable KDE column helper for `ATT-9821`), centralized `TTColor` density ramp tokens, reusable `MmpDensityHeatmapRenderer`, persisted `SettingsDataStore` Density toggle, interactive gesture-safe Max/P50 scrub readout in `WorkoutMmpCurveCard` with 9-locale `strings_workout_details.xml` parity, `61/61` targeted tests PASS (`0` new warnings), and Light/Dark/AMOLED/`de` + live `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`). |
 | `1.0.20` | 2026-11-29 | Lane 2 Author (`ATT-9843`, `--as agent1`) | `ATT-9843` | Refined and verified `REQ-REV-019` (`REQ-REV-019.5`..`REQ-REV-019.6`): wired `RaceResult` Official Result Strip (distance category/distance, chip time, overall rank & Top-% pill, `#1–#3` semantic `TTColor.podiumBadgeColors` podium pills, optional bib; graceful omission when absent) & Races Hall-of-Fame Podiums/Top-10% highlights, plus batched bounded off-main-thread workout photo lookup (`WorkoutPhotoManager.getPhotosForWorkouts` -> `WorkoutRepository` -> `RacesAndEpicsViewModel`) and `80.dp` `LazyRow` thumbnail strip on Race & Epic showcase cards, 9-locale `strings_workout_details.xml` parity, `79/79` targeted tests PASS (`0` new warnings, `0` added-line Detekt findings), and 6 Light/Dark/AMOLED/`de` + live `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |
+| `1.0.21` | 2026-12-01 | Lane 2 Author (`ATT-9969`, `--as agent1`) | `ATT-9969` | Added and verified `REQ-REV-025` (`REQ-REV-025.1`..`REQ-REV-025.4`): unified `WorkoutPathCursorExtractor.kt` across all 3 `WorkoutRepository` `PathPoint` loaders (`4,967/5,117` LoC), added `VERTICAL_OSCILLATION` & `GROUND_CONTACT_TIME` to `PathPoint`, `TelemetryChartKind`, `TelemetryChartStack`, `TelemetryChartsConfigSheet`, `TelemetryMetricGraph`, `RunningDynamicsChartMath.kt`, `TelemetryOverlayComponents`, `TelemetryGraphColorPreferences` (`CYAN`/`CORAL`), and centralized `TTColor.RunningForm*` Light/Dark/AMOLED tokens; `84/84` targeted tests PASS (`0` new warnings), 6 Light/Dark/AMOLED/`de`/`pl` Robolectric PNGs + live `emulator-5554` screenshot verified via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |

@@ -604,6 +604,111 @@ object TTColor {
     val VaultExplorerEmeraldContainer = Color(0x2610B981)
     val VaultPassportBgStart = Color(0xFF0F172A)
     val VaultPassportBgEnd = Color(0xFF1E293B)
+    val VaultPassportOnBg = Color(0xFFFFFFFF)
+
+    // Editorial Sporting Journey 2.0 Surface & Accent Palette (REQ-SPT-005, ATT-9835)
+    // Calibrated for crisp Light, Dark, and AMOLED Material 3 contrast (zero muddy alpha washes).
+    private val JourneyLightAccent = Color(0xFFB45309)
+    private val JourneyLightAccentContainer = Color(0xFFFEF3C7)
+    private val JourneyLightOnAccentContainer = Color(0xFF78350F)
+    private val JourneyLightHeroSurface = Color(0xFFFFFFFF)
+    private val JourneyLightStatSurface = Color(0xFFF8FAFC)
+    private val JourneyLightCardSurface = Color(0xFFF8FAFC)
+    private val JourneyLightBorder = Color(0xFFE2E8F0)
+    private val JourneyLightTrack = Color(0xFFE2E8F0)
+    private val JourneyLightBioRed = Color(0xFFBE123C)
+    private val JourneyLightElectricAmber = Color(0xFFB45309)
+    private val JourneyLightCircadianSky = Color(0xFF0369A1)
+    private val JourneyLightExplorerEmerald = Color(0xFF047857)
+
+    private val JourneyDarkAccent = Color(0xFFFBBF24)
+    private val JourneyDarkAccentContainer = Color(0xFF422A00)
+    private val JourneyDarkOnAccentContainer = Color(0xFFFDE68A)
+    private val JourneyDarkHeroSurface = Color(0xFF1E242B)
+    private val JourneyDarkStatSurface = Color(0xFF161B22)
+    private val JourneyDarkCardSurface = Color(0xFF1B2027)
+    private val JourneyDarkBorder = Color(0xFF303843)
+    private val JourneyDarkTrack = Color(0xFF2C3440)
+
+    private val JourneyAmoledHeroSurface = Color(0xFF0E1116)
+    private val JourneyAmoledStatSurface = Color(0xFF07090C)
+    private val JourneyAmoledCardSurface = Color(0xFF0B0E13)
+    private val JourneyAmoledBorder = Color(0xFF262B33)
+    private val JourneyAmoledTrack = Color(0xFF1F242C)
+
+    private const val JOURNEY_DARK_LUMINANCE_THRESHOLD = 0.5
+    private const val JOURNEY_AMOLED_LUMINANCE_THRESHOLD = 0.002
+
+    /**
+     * Theme-aware editorial palette for My Sporting Journey (`REQ-SPT-005`, `ATT-9835`).
+     */
+    data class SportingJourneyPalette(
+        val accent: Color,
+        val accentContainer: Color,
+        val onAccentContainer: Color,
+        val heroSurface: Color,
+        val statSurface: Color,
+        val cardSurface: Color,
+        val cardBorder: Color,
+        val progressTrack: Color,
+        val biologicalAccent: Color,
+        val powerAccent: Color,
+        val circadianAccent: Color,
+        val explorerAccent: Color
+    )
+
+    /**
+     * Resolves [SportingJourneyPalette] from [colorScheme] so Light, Dark, and AMOLED themes
+     * render crisp, high-contrast surfaces without muddy translucent washes.
+     */
+    fun resolveSportingJourneyPalette(colorScheme: ColorScheme): SportingJourneyPalette {
+        val isDark = relativeLuminance(colorScheme.surface) < JOURNEY_DARK_LUMINANCE_THRESHOLD
+        val isAmoled = isDark && relativeLuminance(colorScheme.background) < JOURNEY_AMOLED_LUMINANCE_THRESHOLD
+        return when {
+            isAmoled -> SportingJourneyPalette(
+                accent = JourneyDarkAccent,
+                accentContainer = JourneyDarkAccentContainer,
+                onAccentContainer = JourneyDarkOnAccentContainer,
+                heroSurface = JourneyAmoledHeroSurface,
+                statSurface = JourneyAmoledStatSurface,
+                cardSurface = JourneyAmoledCardSurface,
+                cardBorder = JourneyAmoledBorder,
+                progressTrack = JourneyAmoledTrack,
+                biologicalAccent = VaultBiologicalRed,
+                powerAccent = JourneyDarkAccent,
+                circadianAccent = VaultCircadianSky,
+                explorerAccent = VaultExplorerEmerald
+            )
+            isDark -> SportingJourneyPalette(
+                accent = JourneyDarkAccent,
+                accentContainer = JourneyDarkAccentContainer,
+                onAccentContainer = JourneyDarkOnAccentContainer,
+                heroSurface = JourneyDarkHeroSurface,
+                statSurface = JourneyDarkStatSurface,
+                cardSurface = JourneyDarkCardSurface,
+                cardBorder = JourneyDarkBorder,
+                progressTrack = JourneyDarkTrack,
+                biologicalAccent = VaultBiologicalRed,
+                powerAccent = JourneyDarkAccent,
+                circadianAccent = VaultCircadianSky,
+                explorerAccent = VaultExplorerEmerald
+            )
+            else -> SportingJourneyPalette(
+                accent = JourneyLightAccent,
+                accentContainer = JourneyLightAccentContainer,
+                onAccentContainer = JourneyLightOnAccentContainer,
+                heroSurface = JourneyLightHeroSurface,
+                statSurface = JourneyLightStatSurface,
+                cardSurface = JourneyLightCardSurface,
+                cardBorder = JourneyLightBorder,
+                progressTrack = JourneyLightTrack,
+                biologicalAccent = JourneyLightBioRed,
+                powerAccent = JourneyLightElectricAmber,
+                circadianAccent = JourneyLightCircadianSky,
+                explorerAccent = JourneyLightExplorerEmerald
+            )
+        }
+    }
 
     // Phone Carriage & Activity Timeline Palette (ATT-8916, L in [0.196, 0.233] -> >=3.2:1 UI contrast on Light/Dark/AMOLED)
     val CarriageBikeHandlebar = Color(0xFF0284C7)
@@ -812,6 +917,55 @@ object TTColor {
         )
     }
 
+    // Wheel Circumference & iTPMS History Chart Series Palette (REQ-SEN-038.4, ATT-9951)
+    // Calibrated for WCAG 2.1 AA contrast (>= 4.5:1) across Light (#FFFFFF & #F0F1F6), Dark (#16161A),
+    // and AMOLED (#000000) surfaces with colorblind-safe Blue vs. Warm Orange separation.
+    val TpmsFrontWheelLight = Color(0xFF1565C0)        // Royal Blue 800 (5.75:1 on White)
+    val TpmsRearWheelLight = Color(0xFFBF360C)         // Deep Orange 900 (5.60:1 on White, 4.97:1 on Light card)
+    val TpmsUnspecifiedWheelLight = Color(0xFF00796B)  // Deep Teal 700 (5.32:1 on White, 4.72:1 on Light card)
+
+    val TpmsFrontWheelDark = Color(0xFF64B5F6)         // Sky Blue 300 (8.15:1 Dark, 9.48:1 AMOLED)
+    val TpmsRearWheelDark = Color(0xFFFF8A65)          // Coral-Orange 300 (7.80:1 Dark, 9.08:1 AMOLED)
+    val TpmsUnspecifiedWheelDark = Color(0xFF4DB6AC)   // Luminous Teal 300 (7.39:1 Dark, 8.60:1 AMOLED)
+
+    /**
+     * Theme-aware color triple for Front, Rear, and optional Unspecified series in
+     * `WheelCircumferenceHistoryChart` (`REQ-SEN-038.4`, `ATT-9951`).
+     */
+    data class WheelCircumferenceChartPalette(
+        val front: Color,
+        val rear: Color,
+        val unspecified: Color
+    )
+
+    /**
+     * Pure theme-aware resolver for [WheelCircumferenceChartPalette] supporting Light, Dark, and AMOLED surfaces.
+     */
+    fun resolveWheelCircumferenceChartPalette(isDarkTheme: Boolean): WheelCircumferenceChartPalette =
+        if (isDarkTheme) {
+            WheelCircumferenceChartPalette(
+                front = TpmsFrontWheelDark,
+                rear = TpmsRearWheelDark,
+                unspecified = TpmsUnspecifiedWheelDark
+            )
+        } else {
+            WheelCircumferenceChartPalette(
+                front = TpmsFrontWheelLight,
+                rear = TpmsRearWheelLight,
+                unspecified = TpmsUnspecifiedWheelLight
+            )
+        }
+
+    /**
+     * Composable convenience returning [WheelCircumferenceChartPalette] derived from the active
+     * [MaterialTheme.colorScheme] via [TelemetryGraphColor.isDarkSurface] (Light, Dark, and AMOLED parity).
+     */
+    @Composable
+    fun wheelCircumferenceChartPalette(): WheelCircumferenceChartPalette =
+        resolveWheelCircumferenceChartPalette(
+            isDarkTheme = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
+        )
+
     fun getCarriageModeColor(
         mode: com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
     ): Color = when (mode) {
@@ -824,6 +978,48 @@ object TTColor {
         com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.WALKING_TRANSITION -> CarriageWalkingTransition
         com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.STATIONARY -> CarriageStationary
         com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.UNKNOWN -> CarriageUnknown
+    }
+
+    // Running Dynamics 5-Tier Physiological Form Reference Band Palette (REQ-REV-025, ATT-9969)
+    // Lower VO (< 6.5 cm) & lower GCT (< 210 ms) map to Band 1 (Superior Purple) through Band 5 (High Red).
+    // Calibrated for subtle background bands and high-contrast marginal histograms across Light, Dark & AMOLED.
+    val RunningFormSuperiorLight = Color(0xFF7C3AED)       // Violet 600
+    val RunningFormSuperiorDark = Color(0xFFA78BFA)        // Violet 400
+    val RunningFormGoodLight = Color(0xFF2563EB)           // Royal Blue 600
+    val RunningFormGoodDark = Color(0xFF60A5FA)            // Sky Blue 400
+    val RunningFormAverageLight = Color(0xFF16A34A)        // Emerald 600
+    val RunningFormAverageDark = Color(0xFF4ADE80)         // Emerald 400
+    val RunningFormFairLight = Color(0xFFEA580C)           // Vivid Orange 600
+    val RunningFormFairDark = Color(0xFFFB923C)            // Orange 400
+    val RunningFormHighLight = Color(0xFFDC2626)           // Crimson Red 600
+    val RunningFormHighDark = Color(0xFFF87171)            // Red 400
+
+    private const val RUNNING_FORM_BAND_SUPERIOR = 1
+    private const val RUNNING_FORM_BAND_GOOD = 2
+    private const val RUNNING_FORM_BAND_AVERAGE = 3
+    private const val RUNNING_FORM_BAND_FAIR = 4
+
+    /**
+     * Resolves the theme-aware color token for Running Dynamics physiological form band `1..5`
+     * (`1` = Superior / lowest bounce or stance time, `5` = High / elevated bounce or stance time)
+     * across Light, Dark, and AMOLED surfaces (`REQ-REV-025.3`, `ATT-9969`).
+     */
+    fun runningFormBandColor(bandIndex: Int, isDarkTheme: Boolean): Color = if (isDarkTheme) {
+        when (bandIndex) {
+            RUNNING_FORM_BAND_SUPERIOR -> RunningFormSuperiorDark
+            RUNNING_FORM_BAND_GOOD -> RunningFormGoodDark
+            RUNNING_FORM_BAND_AVERAGE -> RunningFormAverageDark
+            RUNNING_FORM_BAND_FAIR -> RunningFormFairDark
+            else -> RunningFormHighDark
+        }
+    } else {
+        when (bandIndex) {
+            RUNNING_FORM_BAND_SUPERIOR -> RunningFormSuperiorLight
+            RUNNING_FORM_BAND_GOOD -> RunningFormGoodLight
+            RUNNING_FORM_BAND_AVERAGE -> RunningFormAverageLight
+            RUNNING_FORM_BAND_FAIR -> RunningFormFairLight
+            else -> RunningFormHighLight
+        }
     }
 }
 

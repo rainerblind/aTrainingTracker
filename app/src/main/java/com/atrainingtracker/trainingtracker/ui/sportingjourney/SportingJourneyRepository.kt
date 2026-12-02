@@ -19,21 +19,22 @@
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import android.content.Context
-import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
-import com.atrainingtracker.banalservice.sensor.SensorType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
-import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
  * Offline SQLite repository aggregating athlete retrospective data for "The Trophy Vault" (REQ-SPT-002).
@@ -43,10 +44,21 @@ import kotlin.math.roundToInt
  */
 class SportingJourneyRepository internal constructor(
     private val context: Context,
-    private val dbManager: WorkoutSummariesDatabaseManager = WorkoutSummariesDatabaseManager.getInstance(context)
+    private val dbManager: WorkoutSummariesDatabaseManager = WorkoutSummariesDatabaseManager.getInstance(context),
+    private val isImperialProvider: () -> Boolean = {
+        try {
+            TrainingApplication.getUnit() == MyUnits.IMPERIAL
+        } catch (_: Throwable) {
+            false
+        }
+    },
+    private val localeProvider: () -> Locale = { Locale.getDefault() }
 ) {
 
     companion object {
+        private const val METERS_PER_KM = 1000.0
+        private const val EARLY_MORNING_HOUR_CUTOFF = 7
+
         @Volatile
         private var instance: SportingJourneyRepository? = null
 
@@ -354,21 +366,8 @@ class SportingJourneyRepository internal constructor(
             }
         } catch (_: Throwable) {}
 
-        var earlyMorningStarts = 0
-        val earlyQuery = """
-            SELECT COUNT(*) AS early_cnt
-            FROM ${WorkoutSummaries.TABLE}
-            WHERE $whereSql AND ${WorkoutSummaries.TIME_START} IS NOT NULL
-              AND CAST(strftime('%H', ${WorkoutSummaries.TIME_START}, 'localtime') AS INTEGER) < 7
-        """.trimIndent()
-
-        try {
-            db.rawQuery(earlyQuery, argsArray).use { cursor ->
-                if (cursor.moveToFirst()) {
-                    earlyMorningStarts = cursor.getInt(cursor.getColumnIndexOrThrow("early_cnt"))
-                }
-            }
-        } catch (_: Throwable) {}
+        val earlyMorningStarts = queryEarlyMorningCount(db, whereSql, argsArray)
+        val winterWorkoutsCount = queryWinterWorkoutCount(db, whereSql, argsArray)
 
         val ritualPct = SportingJourneyCalculator.calculateRitualPercentage(ritualCount, totalWorkouts)
 
@@ -391,14 +390,16 @@ class SportingJourneyRepository internal constructor(
             recurringRoutesCount = recurringRoutesCount
         )
 
-        // 7. Milestones
+        // 7. Milestones (REQ-SPT-005.5: Locale.getDefault() and MyUnits.IMPERIAL parity)
+        val isImperial = isImperialProvider()
+        val locale = localeProvider()
         val milestones = mutableListOf<SportingMilestone>()
 
         // Date parsing helper
         val dbDateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).apply {
             timeZone = TimeZone.getTimeZone("UTC")
         }
-        val displayDateFormat = SimpleDateFormat("d MMM yyyy", Locale.getDefault())
+        val displayDateFormat = SimpleDateFormat("d MMM yyyy", locale)
 
         // Evaluate lifetime history (MIN(timeStart)) globally across all database records
         var globalFirstWorkoutDateStr: String? = null
@@ -446,14 +447,22 @@ class SportingJourneyRepository internal constructor(
             db.rawQuery(firstWorkoutQuery, argsArray).use { cursor ->
                 if (cursor.moveToFirst()) {
                     val wId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.C_ID))
-                    val distKm = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.DISTANCE_TOTAL_m)) / 1000.0
+                    val distMeters = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.DISTANCE_TOTAL_m))
+                    val rawStart = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.TIME_START))
+                    val formattedStart = formatDbDate(rawStart, dbDateFormat, displayDateFormat)
+                        ?: firstWorkoutDateFormatted.orEmpty()
                     milestones.add(
                         SportingMilestone(
                             id = "first_workout",
                             emoji = "🌱",
                             title = safeGetString(R.string.sporting_journey_milestone_first_title, "First Recorded Workout"),
-                            subtitle = firstWorkoutDateFormatted ?: "",
-                            value = "${String.format(Locale.US, "%.1f", distKm)} km",
+                            subtitle = formattedStart,
+                            value = formatMilestoneDistance(
+                                distanceMeters = distMeters,
+                                decimals = 1,
+                                isImperial = isImperial,
+                                locale = locale
+                            ),
                             workoutId = wId
                         )
                     )
@@ -477,16 +486,26 @@ class SportingJourneyRepository internal constructor(
             db.rawQuery(longestQuery, argsArray).use { cursor ->
                 if (cursor.moveToFirst()) {
                     longestWorkoutId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.C_ID))
-                    longestWorkoutKm = cursor.getDouble(cursor.getColumnIndexOrThrow(WorkoutSummaries.DISTANCE_TOTAL_m)) / 1000.0
+                    val longestDistMeters = cursor.getDouble(
+                        cursor.getColumnIndexOrThrow(WorkoutSummaries.DISTANCE_TOTAL_m)
+                    )
+                    longestWorkoutKm = longestDistMeters / METERS_PER_KM
                     longestWorkoutName = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.WORKOUT_NAME))
                     val dateStr = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.TIME_START))
+                    val formattedStart = formatDbDate(dateStr, dbDateFormat, displayDateFormat).orEmpty()
+                    val subtitle = longestWorkoutName?.takeIf { it.isNotBlank() } ?: formattedStart
                     milestones.add(
                         SportingMilestone(
                             id = "longest_workout",
                             emoji = "🏆",
                             title = safeGetString(R.string.sporting_journey_milestone_longest_title, "Longest Single Workout"),
-                            subtitle = longestWorkoutName ?: dateStr ?: "",
-                            value = "${String.format(Locale.US, "%.1f", longestWorkoutKm)} km",
+                            subtitle = subtitle,
+                            value = formatMilestoneDistance(
+                                distanceMeters = longestDistMeters,
+                                decimals = 1,
+                                isImperial = isImperial,
+                                locale = locale
+                            ),
                             workoutId = longestWorkoutId
                         )
                     )
@@ -513,13 +532,15 @@ class SportingJourneyRepository internal constructor(
                     highestClimbM = cursor.getInt(cursor.getColumnIndexOrThrow(WorkoutSummaries.ASCENDING))
                     highestClimbName = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.WORKOUT_NAME))
                     val dateStr = cursor.getString(cursor.getColumnIndexOrThrow(WorkoutSummaries.TIME_START))
+                    val formattedStart = formatDbDate(dateStr, dbDateFormat, displayDateFormat).orEmpty()
+                    val subtitle = highestClimbName?.takeIf { it.isNotBlank() } ?: formattedStart
                     milestones.add(
                         SportingMilestone(
                             id = "highest_climb",
                             emoji = "⛰️",
                             title = safeGetString(R.string.sporting_journey_milestone_climb_title, "Highest Single Climb"),
-                            subtitle = highestClimbName ?: dateStr ?: "",
-                            value = "$highestClimbM m",
+                            subtitle = subtitle,
+                            value = formatMilestoneElevation(highestClimbM, isImperial = isImperial, locale = locale),
                             workoutId = highestClimbWorkoutId
                         )
                     )
@@ -542,14 +563,22 @@ class SportingJourneyRepository internal constructor(
                 if (cursor.moveToFirst()) {
                     val ym = cursor.getString(cursor.getColumnIndexOrThrow("ym"))
                     val cnt = cursor.getInt(cursor.getColumnIndexOrThrow("cnt"))
-                    val distKm = cursor.getDouble(cursor.getColumnIndexOrThrow("dist_m")) / 1000.0
+                    val distMeters = cursor.getDouble(cursor.getColumnIndexOrThrow("dist_m"))
                     milestones.add(
                         SportingMilestone(
                             id = "busiest_month",
                             emoji = "🔥",
                             title = safeGetString(R.string.sporting_journey_milestone_active_month_title, "Most Active Month"),
-                            subtitle = "$ym ($cnt ${safeGetString(R.string.sporting_journey_hero_workouts_label, "workouts").lowercase()})",
-                            value = "${String.format(Locale.US, "%.0f", distKm)} km"
+                            subtitle = "$ym ($cnt ${
+                                safeGetString(R.string.sporting_journey_hero_workouts_label, "workouts")
+                                    .lowercase(locale)
+                            })",
+                            value = formatMilestoneDistance(
+                                distanceMeters = distMeters,
+                                decimals = 0,
+                                isImperial = isImperial,
+                                locale = locale
+                            )
                         )
                     )
                 }
@@ -594,7 +623,7 @@ class SportingJourneyRepository internal constructor(
                 storyText = if (everestUnlocked) {
                     safeGetString(
                         R.string.sporting_journey_badge_everest_story_text,
-                        totalElevationM.toString(),
+                        String.format(locale, "%,d", totalElevationM),
                         everestMultiplier,
                         fallback = "Climbed %s m (%.2f× Mt. Everest)."
                     )
@@ -684,7 +713,7 @@ class SportingJourneyRepository internal constructor(
                     safeGetString(
                         R.string.sporting_journey_badge_powerplant_story_text,
                         mechanicalKwh,
-                        String.format(Locale.US, "%,.0f", totalMechanicalKj),
+                        String.format(locale, "%,.0f", totalMechanicalKj),
                         fallback = "Generated %.1f kWh (%s kJ)."
                     )
                 } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
@@ -704,26 +733,134 @@ class SportingJourneyRepository internal constructor(
                 storyText = if (worldUnlocked) {
                     safeGetString(
                         R.string.sporting_journey_badge_world_story_text,
-                        String.format(Locale.US, "%,.0f", totalDistanceKm),
+                        String.format(locale, "%,.0f", totalDistanceKm),
                         fallback = "Covered %s km around the globe."
                     )
                 } else safeGetString(R.string.sporting_journey_locked_hint, "Keep training to unlock!")
             )
         )
 
+        val athleteArchetype = SportingJourneyCalculator.deriveAthleteArchetype(
+            AthleteArchetypeInput(
+                totalWorkouts = totalWorkouts,
+                totalDistanceKm = totalDistanceKm,
+                totalElevationM = totalElevationM,
+                earlyMorningWorkoutsCount = earlyMorningStarts,
+                winterWorkoutsCount = winterWorkoutsCount,
+                ritualPercentage = ritualPct,
+                longestWorkoutKm = longestWorkoutKm,
+                mechanicalKwh = mechanicalKwh,
+                powerTrackedWorkoutsCount = powerWorkoutsCount
+            )
+        )
+
+        val monthlyDistanceKm = queryMonthlyDistanceKm(db, whereSql, argsArray)
+
         SportingJourneyData(
             horizon = horizon,
             sportFilter = sportFilter,
             availableYears = availableYears,
             heroTotals = heroTotals,
+            athleteArchetype = athleteArchetype,
             hiddenGems = hiddenGems,
             milestones = milestones,
             achievements = achievements,
             firstWorkoutDateFormatted = firstWorkoutDateFormatted,
             daysSinceFirstWorkout = daysSinceFirst,
             athleteName = null,
+            monthlyDistanceKm = monthlyDistanceKm,
             isLoading = false
         )
+    }
+
+    private fun queryEarlyMorningCount(
+        db: SQLiteDatabase,
+        whereSql: String,
+        argsArray: Array<String>?
+    ): Int {
+        val earlyQuery = """
+            SELECT COUNT(*) AS early_cnt
+            FROM ${WorkoutSummaries.TABLE}
+            WHERE $whereSql AND ${WorkoutSummaries.TIME_START} IS NOT NULL
+              AND CAST(strftime('%H', ${WorkoutSummaries.TIME_START}, 'localtime') AS INTEGER) < $EARLY_MORNING_HOUR_CUTOFF
+        """.trimIndent()
+        return querySingleInt(db, earlyQuery, argsArray, "early_cnt")
+    }
+
+    private fun queryWinterWorkoutCount(
+        db: SQLiteDatabase,
+        whereSql: String,
+        argsArray: Array<String>?
+    ): Int {
+        val winterQuery = """
+            SELECT COUNT(*) AS winter_cnt
+            FROM ${WorkoutSummaries.TABLE}
+            WHERE $whereSql AND ${WorkoutSummaries.TIME_START} IS NOT NULL
+              AND strftime('%m', ${WorkoutSummaries.TIME_START}, 'localtime') IN ('11', '12', '01', '02', '03')
+        """.trimIndent()
+        return querySingleInt(db, winterQuery, argsArray, "winter_cnt")
+    }
+
+    private fun querySingleInt(
+        db: SQLiteDatabase,
+        query: String,
+        argsArray: Array<String>?,
+        columnName: String
+    ): Int {
+        var result = 0
+        try {
+            db.rawQuery(query, argsArray).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    result = cursor.getInt(cursor.getColumnIndexOrThrow(columnName))
+                }
+            }
+        } catch (_: Throwable) {
+            result = 0
+        }
+        return result
+    }
+
+    private fun formatDbDate(
+        rawDate: String?,
+        dbDateFormat: SimpleDateFormat,
+        displayDateFormat: SimpleDateFormat
+    ): String? {
+        if (rawDate.isNullOrBlank()) return null
+        return try {
+            dbDateFormat.parse(rawDate)?.let { displayDateFormat.format(it) } ?: rawDate
+        } catch (_: Throwable) {
+            rawDate
+        }
+    }
+
+    private fun formatMilestoneDistance(
+        distanceMeters: Double,
+        decimals: Int,
+        isImperial: Boolean,
+        locale: Locale
+    ): String {
+        val pattern = if (decimals <= 0) "%,.0f" else "%,.${decimals}f"
+        val value = if (isImperial) {
+            distanceMeters / BANALService.METER_PER_MILE
+        } else {
+            distanceMeters / METERS_PER_KM
+        }
+        val unit = if (isImperial) "mi" else "km"
+        return "${String.format(locale, pattern, value)} $unit"
+    }
+
+    private fun formatMilestoneElevation(
+        elevationMeters: Int,
+        isImperial: Boolean,
+        locale: Locale
+    ): String {
+        val value = if (isImperial) {
+            (elevationMeters / BANALService.METER_PER_FOOT).roundToLong()
+        } else {
+            elevationMeters.toLong()
+        }
+        val unit = if (isImperial) "ft" else "m"
+        return "${String.format(locale, "%,d", value)} $unit"
     }
 
     private fun safeGetString(resId: Int, fallback: String): String {
@@ -745,4 +882,44 @@ class SportingJourneyRepository internal constructor(
             }
         }
     }
+}
+
+private const val MONTHS_IN_YEAR = 12
+private const val REPO_METERS_PER_KM = 1000.0
+
+private fun queryMonthlyDistanceKm(
+    db: SQLiteDatabase,
+    whereSql: String,
+    argsArray: Array<String>?
+): List<Double> {
+    val query = """
+        SELECT CAST(strftime('%m', ${WorkoutSummaries.TIME_START}, 'localtime') AS INTEGER) AS mo,
+               IFNULL(SUM(${WorkoutSummaries.DISTANCE_TOTAL_m}), 0.0) AS sum_dist
+        FROM ${WorkoutSummaries.TABLE}
+        WHERE $whereSql AND ${WorkoutSummaries.TIME_START} IS NOT NULL
+        GROUP BY mo
+    """.trimIndent()
+    return try {
+        db.rawQuery(query, argsArray).use { cursor -> readMonthlyDistanceCursor(cursor) }
+    } catch (_: Throwable) {
+        emptyList()
+    }
+}
+
+private fun readMonthlyDistanceCursor(cursor: android.database.Cursor): List<Double> {
+    val buckets = DoubleArray(MONTHS_IN_YEAR)
+    var hasAny = false
+    val moIdx = cursor.getColumnIndex("mo")
+    val distIdx = cursor.getColumnIndex("sum_dist")
+    if (moIdx < 0 || distIdx < 0) return emptyList()
+    while (cursor.moveToNext()) {
+        if (cursor.isNull(moIdx)) continue
+        val month = cursor.getInt(moIdx)
+        val distKm = cursor.getDouble(distIdx) / REPO_METERS_PER_KM
+        if (month in 1..MONTHS_IN_YEAR && distKm > 0.0) {
+            buckets[month - 1] = distKm
+            hasAny = true
+        }
+    }
+    return if (hasAny) buckets.toList() else emptyList()
 }

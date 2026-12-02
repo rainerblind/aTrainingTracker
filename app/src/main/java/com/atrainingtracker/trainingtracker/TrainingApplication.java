@@ -1731,6 +1731,7 @@ public class TrainingApplication extends Application {
             sendBroadcast(new Intent(BANALService.RESET_ACCUMULATORS_INTENT)
                     .setPackage(getPackageName()));
             BANALServiceRepository.Companion.getInstance(this).clearBreadcrumbs();
+            BANALServiceRepository.Companion.getInstance(this).discardPendingItpmsSnapshot();
         }
 
         if (startSearchWhenTrackingStarts()) {
@@ -1859,7 +1860,10 @@ public class TrainingApplication extends Application {
         setAutoPaused(false, context);
     }
 
-    private static void resetActiveTrackingState(@Nullable Context context, boolean broadcastResetAccumulators) {
+    private static void resetActiveTrackingState(
+            @Nullable Context context,
+            boolean broadcastResetAccumulators,
+            boolean discardPendingItpmsSnapshot) {
         cTrackingMode = TrackingMode.READY;
         sActiveWorkoutId = -1;
         if (context != null) {
@@ -1867,6 +1871,9 @@ public class TrainingApplication extends Application {
                 context.sendBroadcast(new Intent(BANALService.RESET_ACCUMULATORS_INTENT).setPackage(context.getPackageName()));
             }
             BANALServiceRepository.Companion.getInstance(context).clearBreadcrumbs();
+            if (discardPendingItpmsSnapshot) {
+                BANALServiceRepository.Companion.getInstance(context).discardPendingItpmsSnapshot();
+            }
         }
     }
 
@@ -1875,7 +1882,8 @@ public class TrainingApplication extends Application {
 
         com.atrainingtracker.banalservice.devices.radar.RadarSnoozeController.reset();
 
-        if (TrackerService.isRunning()) {
+        final boolean trackerWasRunning = TrackerService.isRunning();
+        if (trackerWasRunning) {
             Intent stopIntent = new Intent(this, TrackerService.class);
             stopIntent.setAction(TrackerService.ACTION_STOP);
             LifecycleUtils.safeStartService(this, stopIntent, TAG);
@@ -1886,7 +1894,7 @@ public class TrainingApplication extends Application {
             }
         }
 
-        resetActiveTrackingState(this, false);
+        resetActiveTrackingState(this, false, !trackerWasRunning);
         notifyTrackingStateChanged();
     }
 
@@ -1900,7 +1908,7 @@ public class TrainingApplication extends Application {
      */
     public static void resetTrackingStateOnAbort() {
         resetPauseLocks(cAppContext);
-        resetActiveTrackingState(cAppContext, true);
+        resetActiveTrackingState(cAppContext, true, true);
     }
 
     /**
@@ -1919,7 +1927,7 @@ public class TrainingApplication extends Application {
             mNotificationManager.cancel(TRACKING_NOTIFICATION_ID);
         }
 
-        resetActiveTrackingState(this, true);
+        resetActiveTrackingState(this, true, true);
         notifyTrackingStateChanged();
     }
 

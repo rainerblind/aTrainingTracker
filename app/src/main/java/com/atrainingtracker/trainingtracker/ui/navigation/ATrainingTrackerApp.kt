@@ -349,6 +349,11 @@ fun ATrainingTrackerApp(
                         navController.navigate(NavRoutes.OFFLINE_MAPS) {
                             launchSingleTop = true
                         }
+                    },
+                    com.atrainingtracker.trainingtracker.ui.sportingjourney.LocalOpenSportingJourney provides {
+                        navController.navigate(NavRoutes.sportingJourney(pushed = true)) {
+                            launchSingleTop = true
+                        }
                     }
                 ) {
                 NavHost(
@@ -808,6 +813,23 @@ fun ATrainingTrackerApp(
                         viewModel = morningHrvViewModel,
                         onNavigateBack = { navController.popBackStack() },
                         forceFullHrv = forceFullHrv
+                    )
+                }
+
+                composable(
+                    route = NavRoutes.SPORTING_JOURNEY_PATTERN,
+                    arguments = listOf(
+                        navArgument(NavRoutes.ARG_PUSHED) {
+                            type = NavType.BoolType
+                            defaultValue = true
+                        }
+                    )
+                ) {
+                    com.atrainingtracker.trainingtracker.ui.sportingjourney.SportingJourneyScreen(
+                        onNavigateBack = { navController.popBackStack() },
+                        onNavigateToWorkout = { workoutId ->
+                            navController.navigate(NavRoutes.workouts(pushed = true, workoutId = workoutId))
+                        }
                     )
                 }
 

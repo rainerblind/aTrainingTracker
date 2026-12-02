@@ -4,7 +4,7 @@
     <string name="sporting_journey_subtitle_all_time">Ogni chilometro dal %1$s racconta una storia (%2$d giorni)</string>
     <string name="sporting_journey_subtitle_wrapped">La tua retrospettiva di stagione %1$d</string>
     <string name="sporting_journey_horizon_all_time">Sempre</string>
-    <string name="sporting_journey_sport_all">Tutti gli sport</string>
+    <string name="sporting_journey_sport_all">Tutti</string>
     <string name="sporting_journey_sport_cycling">Ciclismo</string>
     <string name="sporting_journey_sport_running">Corsa</string>
     <string name="sporting_journey_hero_distance_label">Distanza totale registrata</string>
@@ -25,7 +25,7 @@
     <string name="sporting_journey_gem_power_title">La centrale elettrica umana</string>
     <string name="sporting_journey_gem_power_pill">%1$d uscite con potenza</string>
     <string name="sporting_journey_gem_kwh_val">%1$.1f kWh Generati</string>
-    <string name="sporting_journey_gem_kwh_desc">I tuoi %1$s kJ di lavoro meccanico potrebbero alimentare una e-bike per %2$s km, fare %3$d caffè espresso o ricaricare lo smartphone %4$d volte.</string>
+    <string name="sporting_journey_gem_kwh_desc">I tuoi %1$s kJ di lavoro meccanico potrebbero alimentare una e-bike per %2$s, fare %3$d caffè espresso o ricaricare lo smartphone %4$d volte.</string>
     <string name="sporting_journey_gem_circadian_title">Il tuo momento biologico migliore</string>
     <string name="sporting_journey_gem_circadian_pill">DNA circadiano</string>
     <string name="sporting_journey_gem_circadian_val">Fascia di partenza %1$02d:00–%2$02d:00</string>
@@ -90,4 +90,38 @@
     <string name="sporting_journey_share_trophies">Trofei segreti: %1$d / %2$d Sbloccati</string>
     <string name="sporting_journey_share_footer" formatted="false">Registrato 100% offline con aTrainingTracker (2012–2026)</string>
     <string name="sporting_journey_no_workouts">Nessun allenamento completato trovato per questa selezione.</string>
+    <string name="sporting_journey_equator_progress_label">Progresso dell\'equatore</string>
+    <string name="sporting_journey_archetype_kicker">Archetipo atleta</string>
+    <string name="sporting_journey_archetype_dawn_climber_title">Scalatore dell\'alba</string>
+    <string name="sporting_journey_archetype_dawn_climber_evidence">%1$d%% prima delle 07:00 · %2$s</string>
+    <string name="sporting_journey_archetype_dawn_climber_desc">Affronti le salite più dure prima che il mondo si svegli.</string>
+    <string name="sporting_journey_archetype_watt_engine_title">Motore a watt</string>
+    <string name="sporting_journey_archetype_watt_engine_evidence">%1$.1f kWh · %2$d sessioni con potenza</string>
+    <string name="sporting_journey_archetype_watt_engine_desc">La potenza meccanica misurata guida il tuo allenamento.</string>
+    <string name="sporting_journey_archetype_all_weather_explorer_title">Esploratore ogni tempo</string>
+    <string name="sporting_journey_archetype_all_weather_explorer_evidence">%1$d%% percorsi nuovi · %2$d%% sessioni invernali</string>
+    <string name="sporting_journey_archetype_all_weather_explorer_desc">Strade nuove e mesi freddi non ti fermano mai.</string>
+    <string name="sporting_journey_archetype_ritual_centurion_title">Centurione rituale</string>
+    <string name="sporting_journey_archetype_ritual_centurion_evidence">%1$d%% circuiti abituali · %2$s più lunga</string>
+    <string name="sporting_journey_archetype_ritual_centurion_desc">Maestro dei percorsi familiari con resistenza per grandi distanze.</string>
+    <string name="sporting_journey_archetype_endurance_voyager_title">Viaggiatore di resistenza</string>
+    <string name="sporting_journey_archetype_endurance_voyager_evidence">%1$s sessioni · %2$s · %3$s</string>
+    <string name="sporting_journey_archetype_endurance_voyager_desc">Volume costante ed equilibrato lungo tutte le stagioni.</string>
+    <string name="sporting_journey_share_preview_title">Condividi passaporto atleta</string>
+    <string name="sporting_journey_card_theme_dark">Scuro</string>
+    <string name="sporting_journey_card_theme_light">Chiaro</string>
+    <string name="sporting_journey_share_image_cta">Condividi immagine</string>
+    <string name="sporting_journey_share_text_cta">Condividi come testo</string>
+    <string name="sporting_journey_card_year_title">Anno sportivo %1$d</string>
+    <string name="sporting_journey_card_rhythm_title">Ritmo di 12 mesi</string>
+    <string name="sporting_journey_card_circadian_accent">Fascia oraria principale</string>
+    <string name="sporting_journey_card_trophies_label">Trofei sbloccati</string>
+    <string name="sporting_journey_card_watermark" formatted="false">Registrato 100% offline • aTrainingTracker</string>
+    <string name="sporting_journey_card_preview_cd">Anteprima della scheda grafica del passaporto atleta</string>
+    <string name="sporting_journey_tier_pioneer">Pioniere</string>
+    <string name="sporting_journey_tier_diamond">Sponsor Diamante</string>
+    <string name="sporting_journey_tier_gold">Sponsor Oro</string>
+    <string name="sporting_journey_tier_silver">Sostenitore Argento</string>
+    <string name="sporting_journey_tier_bronze">Sostenitore Bronzo</string>
+    <string name="sporting_journey_tier_athlete">Atleta</string>
 </resources>

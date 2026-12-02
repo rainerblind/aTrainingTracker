@@ -40,6 +40,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,9 +87,17 @@ fun EquipmentTabsScreen(
     val allSensors by viewModel.allRemoteSensors.collectAsState()
     val bikeSensors by viewModel.bikeSensors.collectAsState()
     val shoeSensors by viewModel.shoeSensors.collectAsState()
+    val selectedCircumferenceHistory by viewModel.selectedCircumferenceHistory.collectAsState()
 
     // State to track which item is being edited or having stats viewed
     var itemToConfigure by remember { mutableStateOf<EquipmentItem?>(null) }
+
+    LaunchedEffect(itemToConfigure?.id, itemToConfigure?.frameType) {
+        viewModel.observeCircumferenceHistory(itemToConfigure?.takeIf { it.frameType > 0 }?.id)
+    }
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.observeCircumferenceHistory(null) }
+    }
     var itemToDelete by remember { mutableStateOf<EquipmentItem?>(null) }
 
     // State for the Stats Sheet
@@ -307,9 +317,7 @@ fun EquipmentTabsScreen(
             shoeSensors
         }
         val availableSportTypes = if (item.frameType > 0) viewModel.bikeSportTypes else viewModel.runSportTypes
-        val historyRecords = if (item.frameType > 0) {
-            remember(item.id) { viewModel.getCircumferenceHistory(item.id) }
-        } else emptyList()
+        val historyRecords = if (item.frameType > 0) selectedCircumferenceHistory else emptyList()
 
         EditEquipmentDialog(
             item = item,

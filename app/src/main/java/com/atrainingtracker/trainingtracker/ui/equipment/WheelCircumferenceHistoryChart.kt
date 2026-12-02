@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 
 /**
  * Historical time-series chart rendering Front, Rear, and optional Unspecified wheel circumferences
@@ -72,6 +74,7 @@ fun WheelCircumferenceHistoryChart(
     val frontRecords = historyRecords.filter { it.wheelPosition == WheelPosition.FRONT }
     val rearRecords = historyRecords.filter { it.wheelPosition == WheelPosition.REAR }
     val unspecifiedRecords = historyRecords.filter { it.wheelPosition == WheelPosition.UNSPECIFIED }
+    val chartPalette = TTColor.wheelCircumferenceChartPalette()
 
     Card(
         modifier = modifier
@@ -104,16 +107,16 @@ fun WheelCircumferenceHistoryChart(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 LegendItem(
-                    color = MaterialTheme.colorScheme.primary,
+                    color = chartPalette.front,
                     label = stringResource(R.string.equipment_tpms_front_legend)
                 )
                 LegendItem(
-                    color = MaterialTheme.colorScheme.secondary,
+                    color = chartPalette.rear,
                     label = stringResource(R.string.equipment_tpms_rear_legend)
                 )
                 if (unspecifiedRecords.isNotEmpty()) {
                     LegendItem(
-                        color = MaterialTheme.colorScheme.tertiary,
+                        color = chartPalette.unspecified,
                         label = stringResource(R.string.equipment_tpms_unspecified_legend)
                     )
                 }
@@ -147,9 +150,9 @@ fun WheelCircumferenceHistoryChart(
                 val maxCirc = (allCircumferences.maxOrNull() ?: 2150) + 20
                 val circRange = (maxCirc - minCirc).coerceAtLeast(10)
 
-                val primaryColor = MaterialTheme.colorScheme.primary
-                val secondaryColor = MaterialTheme.colorScheme.secondary
-                val tertiaryColor = MaterialTheme.colorScheme.tertiary
+                val frontSeriesColor = chartPalette.front
+                val rearSeriesColor = chartPalette.rear
+                val unspecifiedSeriesColor = chartPalette.unspecified
                 val outlineColor = MaterialTheme.colorScheme.outlineVariant
 
                 Canvas(
@@ -222,9 +225,9 @@ fun WheelCircumferenceHistoryChart(
                         }
                     }
 
-                    drawSeries(frontRecords, primaryColor)
-                    drawSeries(rearRecords, secondaryColor)
-                    drawSeries(unspecifiedRecords, tertiaryColor)
+                    drawSeries(frontRecords, frontSeriesColor)
+                    drawSeries(rearRecords, rearSeriesColor)
+                    drawSeries(unspecifiedRecords, unspecifiedSeriesColor)
                 }
             }
 
@@ -276,22 +279,48 @@ private fun LegendItem(
     }
 }
 
-@Preview(showBackground = true, name = "Wheel Circumference History Chart Preview")
-@Composable
-private fun PreviewWheelCircumferenceHistoryChart() {
-    val sampleHistory = listOf(
-        WheelCircumferenceRecord(1, 1, 1000L, WheelPosition.FRONT, 2105),
-        WheelCircumferenceRecord(2, 1, 1000L, WheelPosition.REAR, 2102),
-        WheelCircumferenceRecord(3, 1, 2000L, WheelPosition.FRONT, 2103),
-        WheelCircumferenceRecord(4, 1, 2000L, WheelPosition.REAR, 2098),
-        WheelCircumferenceRecord(5, 1, 3000L, WheelPosition.FRONT, 2102),
-        WheelCircumferenceRecord(6, 1, 3000L, WheelPosition.REAR, 2091)
-    )
+private fun sampleWheelCircumferenceHistory(): List<WheelCircumferenceRecord> = listOf(
+    WheelCircumferenceRecord(1, 1, 1000L, WheelPosition.FRONT, 2105),
+    WheelCircumferenceRecord(2, 1, 1000L, WheelPosition.REAR, 2102),
+    WheelCircumferenceRecord(3, 1, 2000L, WheelPosition.FRONT, 2103),
+    WheelCircumferenceRecord(4, 1, 2000L, WheelPosition.REAR, 2098),
+    WheelCircumferenceRecord(5, 1, 3000L, WheelPosition.FRONT, 2102),
+    WheelCircumferenceRecord(6, 1, 3000L, WheelPosition.REAR, 2091)
+)
 
-    MaterialTheme {
+@Preview(showBackground = true, name = "Wheel Circumference History Chart - Light")
+@Composable
+private fun PreviewWheelCircumferenceHistoryChartLight() {
+    ATrainingTrackerTheme(darkTheme = false) {
         Box(modifier = Modifier.padding(16.dp)) {
             WheelCircumferenceHistoryChart(
-                historyRecords = sampleHistory,
+                historyRecords = sampleWheelCircumferenceHistory(),
+                onResetBaseline = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Wheel Circumference History Chart - Dark")
+@Composable
+private fun PreviewWheelCircumferenceHistoryChartDark() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        Box(modifier = Modifier.padding(16.dp)) {
+            WheelCircumferenceHistoryChart(
+                historyRecords = sampleWheelCircumferenceHistory(),
+                onResetBaseline = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Wheel Circumference History Chart - AMOLED")
+@Composable
+private fun PreviewWheelCircumferenceHistoryChartAmoled() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        Box(modifier = Modifier.padding(16.dp)) {
+            WheelCircumferenceHistoryChart(
+                historyRecords = sampleWheelCircumferenceHistory(),
                 onResetBaseline = {}
             )
         }

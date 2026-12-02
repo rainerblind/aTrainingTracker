@@ -27,9 +27,11 @@ import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -37,6 +39,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Unit verification suite for [SportingJourneyRepository] across All-Time and Annual Wrapped horizons (REQ-SPT-002, TST-SPT-005).
@@ -73,7 +78,7 @@ class SportingJourneyRepositoryTest {
     }
 
     private fun insertTestWorkout(
-        name: String,
+        name: String?,
         sport: String,
         timeStart: String,
         activeTimeS: Long,
@@ -86,7 +91,11 @@ class SportingJourneyRepositoryTest {
     ): Long {
         val db = dbManager.database
         val values = ContentValues().apply {
-            put(WorkoutSummaries.WORKOUT_NAME, name)
+            if (name == null) {
+                putNull(WorkoutSummaries.WORKOUT_NAME)
+            } else {
+                put(WorkoutSummaries.WORKOUT_NAME, name)
+            }
             put(WorkoutSummaries.B_SPORT, sport)
             put(WorkoutSummaries.TIME_START, timeStart)
             put(WorkoutSummaries.TIME_ACTIVE_s, activeTimeS)
@@ -332,5 +341,84 @@ class SportingJourneyRepositoryTest {
         val pioneerBadge = data2026.achievements.find { it.id == "pioneer_athlete" }
         assertNotNull(pioneerBadge)
         assertTrue("Pioneer badge must be unlocked globally even in annual view", pioneerBadge!!.isUnlocked)
+    }
+
+    @Tst("TST-SPT-006")
+    @Test
+    fun testMilestones_imperialUnitsAndGermanLocaleFormatting() = runTest {
+        insertTestWorkout("Early Spin", "BIKE", "2026-01-12 05:30:00", 3600, 16_093.44, 304, 0)
+        insertTestWorkout("Alpine Epic", "BIKE", "2026-01-20 06:00:00", 14400, 160_934.4, 2_000, 0)
+
+        val imperialGermanRepo = SportingJourneyRepository(
+            context = context,
+            dbManager = dbManager,
+            isImperialProvider = { true },
+            localeProvider = { Locale.GERMANY }
+        )
+
+        val data = imperialGermanRepo.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL)
+
+        val firstMilestone = data.milestones.first { it.id == "first_workout" }
+        val longestMilestone = data.milestones.first { it.id == "longest_workout" }
+        val climbMilestone = data.milestones.first { it.id == "highest_climb" }
+        val busiestMilestone = data.milestones.first { it.id == "busiest_month" }
+
+        assertEquals("10,0 mi", firstMilestone.value)
+        assertEquals("100,0 mi", longestMilestone.value)
+        // 2,000 m / 0.3048 m/ft = 6,562 ft -> German grouping "6.562 ft"
+        assertEquals("6.562 ft", climbMilestone.value)
+        assertEquals("110 mi", busiestMilestone.value)
+    }
+
+    @Tst("TST-SPT-006")
+    @Test
+    fun testMilestones_nullOrBlankWorkoutNameUsesLocalizedFormattedDate() = runTest {
+        insertTestWorkout(null, "BIKE", "2026-01-20 06:00:00", 7200, 120_000.0, 500, 0)
+        insertTestWorkout("   ", "BIKE", "2026-03-14 07:30:00", 5400, 40_000.0, 2_200, 0)
+
+        val germanRepo = SportingJourneyRepository(
+            context = context,
+            dbManager = dbManager,
+            isImperialProvider = { false },
+            localeProvider = { Locale.GERMANY }
+        )
+
+        val data = germanRepo.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL)
+
+        val utcFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val expectedFormat = SimpleDateFormat("d MMM yyyy", Locale.GERMANY)
+        val expectedLongestDate = expectedFormat.format(utcFormat.parse("2026-01-20 06:00:00")!!)
+        val expectedClimbDate = expectedFormat.format(utcFormat.parse("2026-03-14 07:30:00")!!)
+
+        val longestMilestone = data.milestones.first { it.id == "longest_workout" }
+        val climbMilestone = data.milestones.first { it.id == "highest_climb" }
+
+        assertEquals(expectedLongestDate, longestMilestone.subtitle)
+        assertFalse(
+            "Longest milestone subtitle must not fall back to raw UTC timestamp",
+            longestMilestone.subtitle.contains("2026-01-20")
+        )
+        assertEquals(expectedClimbDate, climbMilestone.subtitle)
+        assertFalse(
+            "Highest climb subtitle must not fall back to raw UTC timestamp",
+            climbMilestone.subtitle.contains("2026-03-14")
+        )
+    }
+
+    @Tst("TST-SPT-005")
+    @Test
+    fun testArchetypeDerivation_endToEndFromSqlite() = runTest {
+        // 2 early-morning climbing workouts (100% < 07:00, 20 m/km) -> DAWN_CLIMBER
+        insertTestWorkout("Dawn Climb 1", "BIKE", "2026-05-01 04:30:00", 3600, 25_000.0, 500, 0)
+        insertTestWorkout("Dawn Climb 2", "BIKE", "2026-05-03 04:45:00", 3600, 25_000.0, 500, 0)
+
+        val data = repository.loadJourneyData(SportingHorizon.AllTime, SportingSportFilter.ALL)
+
+        val archetype = requireNotNull(data.athleteArchetype)
+        assertEquals(AthleteArchetypeId.DAWN_CLIMBER, archetype.id)
+        assertEquals(100, archetype.evidence.earlyMorningPct)
+        assertEquals(20.0, archetype.evidence.elevationMetersPerKm, 0.01)
     }
 }

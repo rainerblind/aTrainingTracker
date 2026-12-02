@@ -664,5 +664,55 @@ class TrainingApplicationTrackingTest {
             TrackerService.requestStopIfForegroundStartPending()
         )
     }
+
+    /**
+     * TST-SEN-038.2 (ATT-9951): Verifies `discardPendingItpmsSnapshot()` is NOT called during a normal
+     * `stopTracking()` while `TrackerService.isRunning() == true`, and IS called on abort, idle-stop
+     * (`!TrackerService.isRunning()`), and fresh non-resume `startTracking()`.
+     */
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SEN-038.2")
+    fun testDiscardPendingItpmsSnapshot_calledOnAbortIdleStopAndFreshStart_notOnRunningStop_tstSen038_2() {
+        val stopTrackingMethod = TrainingApplication::class.java.getDeclaredMethod("stopTracking").apply {
+            isAccessible = true
+        }
+
+        // 1. Normal stop with running TrackerService -> preserve pending snapshot for async PostWorkoutFinalizer
+        val mockService = mockk<TrackerService>(relaxed = true)
+        TrackerService.setInstanceForTesting(mockService)
+        stopTrackingMethod.invoke(app)
+        verify(exactly = 1) { mockRepo.clearBreadcrumbs() }
+        verify(exactly = 0) { mockRepo.discardPendingItpmsSnapshot() }
+
+        // 2. Stop when TrackerService is NOT running -> PostWorkoutFinalizer will not run; discard snapshot
+        clearMocks(mockRepo, answers = false)
+        TrackerService.setInstanceForTesting(null)
+        stopTrackingMethod.invoke(app)
+        verify(exactly = 1) { mockRepo.clearBreadcrumbs() }
+        verify(exactly = 1) { mockRepo.discardPendingItpmsSnapshot() }
+
+        // 3. Static resetTrackingStateOnAbort() -> discard snapshot
+        clearMocks(mockRepo, answers = false)
+        setStaticField(TrainingApplication::class.java, "cAppContext", app)
+        TrainingApplication.resetTrackingStateOnAbort()
+        verify(exactly = 1) { mockRepo.clearBreadcrumbs() }
+        verify(exactly = 1) { mockRepo.discardPendingItpmsSnapshot() }
+
+        // 4. Instance onTrackingAborted() -> discard snapshot
+        clearMocks(mockRepo, answers = false)
+        val mockNotifManager = mockk<androidx.core.app.NotificationManagerCompat>(relaxed = true)
+        val notifField = TrainingApplication::class.java.getDeclaredField("mNotificationManager").apply { isAccessible = true }
+        notifField.set(app, mockNotifManager)
+        app.onTrackingAborted()
+        verify(exactly = 1) { mockRepo.clearBreadcrumbs() }
+        verify(exactly = 1) { mockRepo.discardPendingItpmsSnapshot() }
+
+        // 5. Fresh non-resume startTracking() -> discard any stale snapshot from an earlier session
+        clearMocks(mockRepo, answers = false)
+        every { ContextCompat.startForegroundService(any(), any()) } just Runs
+        app.startTracking()
+        verify(exactly = 1) { mockRepo.clearBreadcrumbs() }
+        verify(exactly = 1) { mockRepo.discardPendingItpmsSnapshot() }
+    }
 }
 

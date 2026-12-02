@@ -1,14 +1,14 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.72  
+**Version**: 1.0.74  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 84
+**Total Requirements**: 85
 
 ---
 
@@ -1386,18 +1386,18 @@
 
 ---
 
-### REQ-SPT-001: The Trophy Vault & Sporting Journey Entry & Architecture [Implemented]
-- **Tests**: `TST-SPT-005`
+### REQ-SPT-001: The Trophy Vault & Sporting Journey Entry & Architecture [Verified]
+- **Tests**: `TST-SPT-005`, `TST-SPT-006`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit / Integration
-- **Implementation**: `SportingJourneySheet.kt`, `SportingJourneyViewModel.kt`, `TrackingTabsScreen.kt`
-- **Rationale**: Provide primary entry points and modal bottom sheet hosting for "The Trophy Vault — My Sporting Journey" via tracking tabs navigation without duplicating an unrelated Trophy Vault banner on `SupporterScreen` (`ATT-7022`, `ATT-7321`, refined by `ATT-9808` / `REQ-SET-086.7`).
-- **Description**: The system SHALL provide a modal bottom sheet entry point for "The Trophy Vault — My Sporting Journey" accessible from `TrackingTabsScreen`, managing immutable state aggregation and filter transitions. Per `REQ-SET-086.7` (`ATT-9808`), `SupporterScreen` SHALL NOT host a duplicate Trophy Vault entry card.
+- **Implementation**: `SportingJourneyScreen.kt`, `SportingJourneyViewModel.kt`, `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `TrackingTabsScreen.kt`
+- **Rationale**: Provide a dedicated full-screen Material 3 editorial destination for "My Sporting Journey" reachable from `TrackingTabsScreen` (`SensorStatus` portrait and compact landscape) via `NavController` without modal bottom-sheet chrome or duplicating an unrelated banner on `SupporterScreen` (`ATT-7022`, `ATT-7321`, `ATT-9808` / `REQ-SET-086.7`, refined by `ATT-9835`).
+- **Description**: The system SHALL host "My Sporting Journey" as a full-screen Material 3 `Scaffold` destination (`SportingJourneyScreen`, route `NavRoutes.SPORTING_JOURNEY` / `NavRoutes.sportingJourney(pushed = true)`) with a `TopAppBar` displaying the Supporter Tier emblem, localized title, Back navigation, and a direct Share icon button (zero modal bottom-sheet chrome or `Cancel` button), a `LazyColumn` respecting `navigationBarsPadding()`, primary reachability from `TrackingTabsScreen` via `LocalOpenSportingJourney`, and `NavController` drill-down into `NavRoutes.workouts(pushed = true, workoutId = id)`. Per `REQ-SET-086.7` (`ATT-9808`), `SupporterScreen` SHALL NOT host a duplicate Trophy Vault entry card.
 - **Acceptance Criteria (Given-When-Then)**:
   • *Given* the athlete opens tracking tabs (`TrackingTabsScreen`),
-  • *When* tapping the Sporting Journey entry action,
-  • *Then* the full-height modal bottom sheet opens with current aggregate state.
+  • *When* tapping the Sporting Journey supporter emblem entry action,
+  • *Then* the full-screen `SportingJourneyScreen` opens via `NavController` with `TopAppBar` (Back + Share) and zero modal bottom-sheet chrome or `Cancel` button, and tapping a milestone workout navigates directly to that workout detail route.
 
 ---
 
@@ -1406,9 +1406,9 @@
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Target**: `SportingJourneyRepository.kt`, `SportingJourneyModels.kt`, `SportingJourneyViewModel.kt`, `SportingJourneyComponents.kt`
-- **Implementation**: `SportingJourneyRepository.kt`, `SportingJourneyModels.kt`, `SportingJourneyViewModel.kt`, `SportingJourneyComponents.kt`
-- **Rationale**: Retrospective discovery in "The Trophy Vault" must provide mathematically exact and sport-faithful aggregation of historical workout data across All-Time and Annual Wrapped horizons without heuristics or data loss (ATT-7022, refined by ATT-7321):
+- **Target**: `SportingJourneyRepository.kt`, `SportingJourneyModels.kt`, `SportingJourneyCalculator.kt`, `SportingJourneyViewModel.kt`, `SportingJourneyComponents.kt`
+- **Implementation**: `SportingJourneyRepository.kt`, `SportingJourneyModels.kt`, `SportingJourneyCalculator.kt`, `SportingJourneyViewModel.kt`, `SportingJourneyComponents.kt`
+- **Rationale**: Retrospective discovery in "The Trophy Vault" must provide mathematically exact, sport-faithful aggregation and deterministic Athlete Archetype derivation across All-Time and Annual horizons without heuristics or data loss (`ATT-7022`, `ATT-7321`, refined by `ATT-9835`):
 - **Description**:
   1. *Recurring Route Cluster Math (`REQ-SPT-002.1`)*:
      - The engine SHALL identify recurring routes by grouping clusters with repeat visits $\text{COUNT}(*) \ge 3$ within the active query scope (`cluster_id > 0`).
@@ -1420,11 +1420,13 @@
   3. *Sport-Specific Metric Gating (`REQ-SPT-002.3`)*:
      - When `sportFilter == SportingSportFilter.RUNNING`, bicycle pedal revolutions and cadence ride counts SHALL be suppressed to `0L` and `0`. Under `ALL`, cadence revolutions SHALL only be aggregated from cycling sessions (`B_SPORT = 'BIKE'`).
   4. *Full Historical Year Range (`REQ-SPT-002.4`)*:
-     - The UI filter chips and repository SHALL expose all available distinct calendar years (`availableYears`) without artificial truncation (`take(5)`).
+     - The UI filter strip and repository SHALL expose all available distinct calendar years (`availableYears`) without artificial truncation (`take(5)`).
   5. *Global Lifetime History & Immediate State Keying (`REQ-SPT-002.5`)*:
      - Athlete lifetime start date (`MIN(timeStart)`) and the Pioneer Athlete badge (`>= 365` days) SHALL be evaluated globally across all database records (`finished = 1`), regardless of the active calendar year horizon.
      - `SportingJourneyViewModel` SHALL immediately key its UI state on `(horizon, sportFilter)` and cancel preceding in-flight queries upon filter changes.
-  (ATT-7321: [Verbesserung] SportingJourneyRepository & Aggregation: Fix recurring route cluster math, sport filtering, historical year range, and lifetime evaluation)
+  6. *Deterministic Athlete Archetype Engine (`REQ-SPT-002.6`, `ATT-9835`)*:
+     - `SportingJourneyCalculator.deriveAthleteArchetype(AthleteArchetypeInput)` SHALL deterministically classify an athlete's filtered telemetry ratios into one of 5 mutually exclusive archetypes (`DAWN_CLIMBER`, `WATT_ENGINE`, `ALL_WEATHER_EXPLORER`, `RITUAL_CENTURION`, `ENDURANCE_VOYAGER`, returning `null` for `0` workouts), backed by raw `AthleteArchetypeEvidence` metrics (early-morning %, vertical m/km, explorer %, winter %, ritual %, longest distance, power kWh/sessions) queried from `WorkoutSummaries` in `SportingJourneyRepository.kt`.
+  (ATT-7321, ATT-9835)
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* workouts belonging to route clusters with $\ge 3$ visits, $< 3$ visits, and unclustered routes,
@@ -1457,18 +1459,18 @@
 
 ---
 
-### REQ-SPT-004: Athlete Passport Card & Native Social Sharing [Implemented]
-- **Tests**: `TST-SPT-006`
+### REQ-SPT-004: Athlete Passport Card & Native Social Sharing [Verified]
+- **Tests**: `TST-SPT-006`, `TST-SPT-007`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `SportingJourneyShareHelper.kt`, `SportingJourneyComponents.kt`
-- **Rationale**: Athletes need shareable social summary cards of their sporting retrospective without third-party cloud analytics dependencies (ATT-7022, ATT-7323).
-- **Description**: `SportingJourneyShareHelper` SHALL format and dispatch the shareable Athlete Passport card via Android `Intent.ACTION_SEND`, incorporating annual summary stats, route highlights, and trophy counts.
+- **Implementation**: `SportingJourneyShareHelper.kt`, `SportingJourneyComponents.kt`, `SportingJourneyShareSheet.kt`
+- **Rationale**: Athletes need shareable social summary cards of their sporting retrospective without third-party cloud analytics dependencies (`ATT-7022`, `ATT-7323`, `ATT-9842`).
+- **Description**: `SportingJourneyShareHelper` SHALL format and dispatch the shareable Athlete Passport card via Android `Intent.ACTION_SEND`, preserving localized `text/plain` sharing both as the explicit secondary *"Share as Text"* action and as an automatic fallback if PNG image export encounters an I/O failure.
 - **Acceptance Criteria (Given-When-Then)**:
   • *Given* generated sporting journey summary metrics,
-  • *When* the user taps share on Athlete Passport,
-  • *Then* `Intent.ACTION_SEND` is dispatched with formatted text and statistics.
+  • *When* the user selects *"Share as Text"* or PNG image export fails with an I/O error,
+  • *Then* `Intent.ACTION_SEND` (`text/plain`) is dispatched cleanly with localized statistics and unit parity.
 
 
 ---
@@ -1478,9 +1480,9 @@
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Target**: `SportingJourneySheet.kt`, `SportingJourneyComponents.kt`, `SportingJourneyShareHelper.kt`, `strings_sporting_journey.xml`
-- **Implementation**: `SportingJourneySheet.kt`, `SportingJourneyComponents.kt`, `SportingJourneyShareHelper.kt`, `strings_sporting_journey.xml`
-- **Rationale**: Retrospective vault presentation must provide authentic Material 3 visual hierarchy, robust anti-wrapping layout mechanics, uniform achievement grid geometry, and internationalization compliance across all supported locales (ATT-7323):
+- **Target**: `SportingJourneyScreen.kt`, `SportingJourneyHeroSection.kt`, `SportingJourneyComponents.kt`, `SportingJourneyRepository.kt`, `SportingJourneyShareHelper.kt`, `Color.kt`, `strings_sporting_journey.xml`
+- **Implementation**: `SportingJourneyScreen.kt`, `SportingJourneyHeroSection.kt`, `SportingJourneyComponents.kt`, `SportingJourneyRepository.kt`, `SportingJourneyShareHelper.kt`, `Color.kt`, `strings_sporting_journey.xml`
+- **Rationale**: Retrospective vault presentation must provide authentic full-screen Material 3 editorial hierarchy, compact single-row Year/Sport controls, crisp Light/Dark/AMOLED contrast, honest conditional telemetry cards, uniform achievement grid geometry, and internationalization/Imperial parity across all 9 locales (`ATT-7323`, refined by `ATT-9835`):
 - **Description**:
   1. *Authentic Material 3 Terminology & De-Jargonization (`REQ-SPT-005.1`)*:
      - `strings_sporting_journey.xml` across all 9 supported locales SHALL replace Strava trademark terminology ("Local Legend") with authentic athletic terminology "Route Master".
@@ -1488,16 +1490,20 @@
      - SQLite developer jargon "Hidden Gems from SQLite" SHALL be replaced with user-facing "Offline Sensor Insights".
   2. *Zero Decorative Emojis & Material 3 Vector Icons (`REQ-SPT-005.2`)*:
      - All XML string resources in `strings_sporting_journey.xml` across all 9 locales SHALL strictly comply with ATT-5400 / REQ-UI-458.3, containing zero inline decorative Unicode emojis (`🌍`, `🏔️`, etc.).
-     - In `SportingJourneyComponents.kt`, `MilestonesSection` and `AchievementRoomSection` SHALL replace raw unstyled emoji text with styled Material 3 vector iconography using standard Compose `ImageVector`s within tonal surfaces.
+     - In `SportingJourneyComponents.kt`, `MilestonesSection` and `AchievementRoomSection` SHALL replace raw unstyled emoji text with styled Material 3 vector iconography using standard Compose `ImageVector`s within tonal surfaces, mapping repository IDs (`human_power_plant`, `half_way_world`) accurately.
   3. *Row Layout Weighting & Anti-Wrapping Stability (`REQ-SPT-005.3`)*:
      - In `HeroTotalsCard`, `HiddenGemsSection`, `GemCard`, `MilestonesSection`, `AchievementRoomSection`, and `AthletePassportShareCard`, all horizontal arrangement header rows (`Arrangement.SpaceBetween`) SHALL assign `Modifier.weight(1f)` to their title/content containers to eliminate mid-word wrapping and prevent trailing badges, metric chips, or action buttons from clipping off-screen.
   4. *Uniform Grid Layout for Achievement Room (`REQ-SPT-005.4`)*:
      - In `AchievementRoomSection`, the broken `FlowRow` implementation SHALL be replaced by a deterministic chunked grid (`achievements.chunked(4)`), where every cell has `Modifier.weight(1f)` and incomplete final rows are padded with `Spacer(Modifier.weight(1f))` ensuring uniform card widths and heights.
   5. *Locale.getDefault() Formatting, Imperial Units & Localized Sharing (`REQ-SPT-005.5`)*:
-     - All numerical values (integers, floating-point numbers, percentages, hours) in UI cards and share generation SHALL be formatted using `Locale.getDefault()` instead of hardcoded `Locale.US`.
+     - All numerical values (integers, floating-point numbers, percentages, hours) in UI cards, `SportingJourneyRepository` milestones (`first_workout`, `longest_workout`, `highest_climb`, `busiest_month`), and share generation SHALL be formatted using `Locale.getDefault()` instead of hardcoded `Locale.US`.
      - Distance and elevation formatting SHALL respect user preferences (`TrainingApplication.getUnit() == MyUnits.IMPERIAL`), formatting distance in miles (`(totalDistanceKm * 1000.0) / BANALService.METER_PER_MILE`) and elevation in feet (`totalElevationM / BANALService.METER_PER_FOOT`).
      - In `SportingJourneyShareHelper`, share passport text SHALL format localized strings using Android string resources and `Locale.getDefault()`, complying with the active unit system.
-  (ATT-7323: [Verbesserung] SportingJourneySheet & SportingJourneyComponents: Material 3 redesign, row weight wrapping fixes, grid layout, and locale/unit formatting)
+  6. *Compact Year/Sport Switcher, Editorial Light/Dark/AMOLED Hero, Athlete Archetype Card & Conditional Gems (`REQ-SPT-005.6`, `ATT-9835`)*:
+     - `SportingJourneyFilters` SHALL render `availableYears` in a single-row horizontally scrollable `LazyRow` pill strip (`All-Time`, `2026`, `2025`, …) and sport filtering in a single-row Material 3 `SingleChoiceSegmentedButtonRow(icon = {})` (`All` / `Cycling` / `Running`) with zero overflow or mid-word wrapping across stress locales (`de`, `pl`, `es`, `fr`) at `130%` font scale.
+     - `HeroTotalsCard` and `AthleteArchetypeCard` SHALL use WCAG-calibrated `TTColor.SportingJourneyPalette` tokens across Light, Dark, and AMOLED themes (eliminating muddy translucent amber washes in Light mode), bold tabular numerals (`tnum`), an Equator progress indicator bar, and localized archetype evidence ratios.
+     - `HiddenGemsSection` SHALL conditionally omit the cycling crank-revolution card when `sportFilter == SportingSportFilter.RUNNING` or `cadenceTrackedRidesCount == 0` and omit the mechanical kWh Human Power Plant card when `powerTrackedWorkoutsCount == 0`.
+  (ATT-7323, ATT-9835)
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* the 9 supported Android locale resource trees,
@@ -1511,6 +1517,37 @@
 • *Then* numbers display comma decimal separators, distance is converted to miles (`mi`), and elevation is converted to feet (`ft`).
 
 **Invariants**: Zero SQLite schema migration; exact distance, elevation, and time math preserved; 100% 9-language localization parity.
+
+---
+
+### REQ-SPT-006: High-Resolution Shareable Athlete Passport PNG Graphic Card & FileProvider Dispatch [Verified]
+- **Tests**: `TST-SPT-007`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Target**: `SportingJourneyCardRenderer.kt`, `SportingJourneyShareSheet.kt`, `SportingJourneyShareHelper.kt`, `SportingJourneyScreen.kt`, `SportingJourneyModels.kt`, `SportingJourneyRepository.kt`, `file_paths.xml`, `strings_sporting_journey.xml`
+- **Implementation**: `SportingJourneyCardRenderer.kt`, `SportingJourneyShareSheet.kt`, `SportingJourneyShareHelper.kt`, `SportingJourneyScreen.kt`, `SportingJourneyModels.kt`, `SportingJourneyRepository.kt`, `file_paths.xml`, `strings_sporting_journey.xml`
+- **Rationale**: Athletes want to preview and share a crisp, editorial high-resolution graphic card of their season or all-time sporting journey to messaging apps and social channels, rendered 100% offline with zero cloud dependencies (`ATT-9842`, Epic `ATT-9838`).
+- **Description**:
+  1. *Deterministic Off-Screen `1080 × 1350` Editorial PNG Renderer (`REQ-SPT-006.1`)*:
+     - `SportingJourneyCardRenderer` SHALL deterministically render a `1080 × 1350` (4:5 social portrait) `ARGB_8888` `Bitmap` on `Dispatchers.Default` via Android `Canvas` in both **Dark Obsidian** (`PassportCardTheme.DARK_OBSIDIAN`) and **Clean Light** (`PassportCardTheme.CLEAN_LIGHT`) card themes using centralized `Color.kt` (`TTColor`) tokens (zero hardcoded `Color(0x...)` or `Color.White`, zero decorative emojis).
+     - The card SHALL display Supporter Tier emblem, localized horizon title (`All-Time` or `<Year> Year in Sport`), sport scope, Athlete Archetype badge (when present), Hero Distance + Equator progress bar, Elevation + Everest multiple, Active Hours & Nonstop Days, Workout count, unlocked trophy count, a compact visual data accent (12-month rhythm bars with rounded top / sharp bottom corners when monthly data exists, or circadian/ritual accent fallback, gracefully omitted on empty optional metrics), and a localized offline footer watermark (`"Recorded 100% offline • aTrainingTracker"`), strictly honoring `MyUnits.IMPERIAL` (`mi`/`ft`) and `Locale.getDefault()`.
+  2. *In-App Preview & Theme Switcher Sheet (`REQ-SPT-006.2`)*:
+     - Tapping Share in `SportingJourneyScreen`'s `TopAppBar` or bottom `AthletePassportShareCard` SHALL open `SportingJourneyShareSheet` (`AppModalBottomSheet` overlay without unmounting `SportingJourneyScreen`), presenting the rendered card thumbnail, a Material 3 `SingleChoiceSegmentedButtonRow` (`icon = {}`) Dark/Light toggle, and Rule 73 stacked full-width **"Share Image"** (primary) and **"Share as Text"** (secondary) buttons with zero wrapping or clipping across `en`, `de`, and `pl` at `130%` font scale (`360.dp`).
+  3. *`FileProvider` Image Dispatch, Stale Cache Hygiene & Graceful Text Fallback (`REQ-SPT-006.3`)*:
+     - `app/src/main/res/xml/file_paths.xml` SHALL expose `<cache-path name="shared_journey" path="shared_journey/" />`.
+     - `SportingJourneyShareHelper` SHALL clean stale files in `cacheDir/shared_journey/`, write `athlete_passport.png`, resolve its `content://` URI via `FileProvider`, and dispatch `Intent.ACTION_SEND` (`image/png`, `FLAG_GRANT_READ_URI_PERMISSION`, `ClipData.newUri(...)` for Android 10+ preview thumbnails, and localized `EXTRA_TEXT` caption), automatically falling back to `text/plain` sharing without crashing on any I/O failure.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* valid `SportingJourneyData` and `SupporterTier`,
+  • *When* `SportingJourneyCardRenderer.renderBitmap(...)` renders in `DARK_OBSIDIAN` or `CLEAN_LIGHT` (Metric or Imperial, with or without optional metrics),
+  • *Then* it deterministically produces a `1080 × 1350` bitmap with zero crashes and distinct theme luminance.
+  • *Given* the athlete taps Share on `SportingJourneyScreen`, previews the card, toggles theme, and taps *"Share Image"*,
+  • *Then* Android's native share chooser receives `image/png`, a `FileProvider` `content://` URI under `shared_journey/athlete_passport.png`, `FLAG_GRANT_READ_URI_PERMISSION`, and `ClipData`.
+  • *Given* PNG export throws an `IOException`,
+  • *When* `sharePassportImage(...)` executes,
+  • *Then* it falls back cleanly to `text/plain` sharing and normal exports clean stale files in `cacheDir/shared_journey/`.
+
+**Invariants**: Zero SQLite schema migration; 100% 9-language localization parity (`EN, DE, ES, FR, IT, JA, NL, PL, PT`); zero decorative emojis; zero hardcoded `Color(0x...)`; `0` unbaselined Detekt findings.
 
 ---
 
@@ -2584,3 +2621,4 @@
 | `1.0.70` | 2026-12-01 | Lane 3 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Promoted `REQ-HRV-055` (`.1`–`.5`) to `[Verified]` following Stages 4–5 implementation (`MorningHrvSleepCoordinator.kt` extracted for Detekt hygiene), 158/158 passing Tier 1 unit/migration/UI/l10n/contract tests across 16 suites, 0 Detekt issues, `Rule 8.5` PNG audits (Light/Dark + `360dp` `de`/`pl` @ `1.3x`), and live `emulator-5554` verification (`CRASH_LOG_LEN=0`). |
 | `1.0.71` | 2026-12-01 | Lane 2 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Stage 6 Bounce 1/5 heal: gated `MorningHrvSleepCoordinator` smart defaults strictly on `SleepInputMode.BEDTIME_AND_WAKE` (preserving/restoring `SleepScheduleMath.DEFAULT_SLEEP_DURATION_MIN = 450` in `DURATION_SLIDER` mode across both flow emission orders), unified clamped slider header/thumb display + `Locale.getDefault()` fallback in `MorningHrvContextComponents.kt`, and replaced fire-and-forget `saveLastSleepTimes` launch in `MorningHrvCheckViewModel.saveStandaloneWellness()` with structured `withContext(ioDispatcher)`. |
 | `1.0.72` | 2026-12-01 | Lane 3 Author (`ATT-9952`, `--as agent1`) | `ATT-9952` | Added and verified (`[Verified]`) `REQ-HRV-056` (`.1`–`.5`, Derived SW-only extending `SYSREQ-TRK-012`) for Fitness & Physiology Wellness tab, isolated `wellnessUiState`, `SingleChoiceSegmentedButtonRow` `7d/14d/28d` selector, settings-filtered pure-wellness 3-lane Canvas chart (Sleep Duration + 7.5h target, Subjective Ratings 1–5, responsive Quantified Alcohol `1..4+` & Context Tags strip) with `ChartGestureDisambiguator` tap/scrub readout, centralized `TTColor` tokens, 9-locale `strings_hrv.xml` parity, `60/60` targeted/contract PASS, `:app:detekt` `0` issues, `Rule 8.5` 360dp EN/DE/PL Light/Dark/AMOLED PNG audit, and live `emulator-5554` verification (`CRASH_COUNT=0`). |
+| `1.0.73` | 2026-12-02 | Lane 1 Author (`ATT-9842`, `--as agent1`) | `ATT-9842` | Added and verified (`[Verified]`) `REQ-SPT-006` (`.1`–`.3`) and promoted `REQ-SPT-004` to `[Verified]` for deterministic `1080 × 1350` off-screen Canvas Athlete Passport PNG rendering (Dark Obsidian & Clean Light, centralized `TTColor` tokens, 12-month rhythm & circadian fallback, Metric/Imperial + `Locale.getDefault()`), `SportingJourneyShareSheet` (`AppModalBottomSheet`, `SingleChoiceSegmentedButtonRow`, Rule 73 stacked CTAs), `FileProvider` `shared_journey/` `image/png` + `ClipData` + `FLAG_GRANT_READ_URI_PERMISSION` dispatch with stale cache cleanup and `text/plain` fallback, 9-locale `strings_sporting_journey.xml` parity, `68/68` PASS, `:app:detekt` `0` issues, and live `emulator-5554` verification (`CRASH_LOG=<CLEAN>`). |

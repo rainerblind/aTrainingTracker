@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
@@ -172,6 +173,17 @@ class EditDeviceViewModel internal constructor(
     val postWorkoutErtsDraft: StateFlow<Boolean?> = _postWorkoutErtsDraft.asStateFlow()
 
     private var ertsObserverJob: Job? = null
+    private var historyLoadJob: Job? = null
+    private var historyObserverJob: Job? = null
+
+    private fun cancelObservers() {
+        ertsObserverJob?.cancel()
+        ertsObserverJob = null
+        historyLoadJob?.cancel()
+        historyLoadJob = null
+        historyObserverJob?.cancel()
+        historyObserverJob = null
+    }
 
     private var hasUnsavedChanges: Boolean = false
     private var hasPendingBaselineReset: Boolean = false
@@ -187,8 +199,7 @@ class EditDeviceViewModel internal constructor(
         if (_editingId.value == deviceId && _deviceSnapshot.value != null && hasUnsavedChanges) {
             return
         }
-        ertsObserverJob?.cancel()
-        ertsObserverJob = null
+        cancelObservers()
         hasUnsavedChanges = false
         hasPendingBaselineReset = false
         pendingBaselineResetCircumferenceMm = null
@@ -265,12 +276,24 @@ class EditDeviceViewModel internal constructor(
     }
 
     private fun loadWheelCircumferenceHistory(deviceId: Long) {
-        viewModelScope.launch {
+        historyLoadJob?.cancel()
+        historyLoadJob = viewModelScope.launch {
             val history = withContext(ioDispatcher) {
                 equipmentRepository.getCircumferenceHistoryForDevice(deviceId)
             }
             if (_editingId.value == deviceId) {
                 _wheelCircumferenceHistory.value = history
+            }
+        }
+        historyObserverJob?.cancel()
+        historyObserverJob = viewModelScope.launch {
+            EquipmentRepository.circumferenceHistoryChanged.collectLatest {
+                val refreshed = withContext(ioDispatcher) {
+                    equipmentRepository.getCircumferenceHistoryForDevice(deviceId)
+                }
+                if (_editingId.value == deviceId) {
+                    _wheelCircumferenceHistory.value = refreshed
+                }
             }
         }
     }
@@ -565,8 +588,7 @@ class EditDeviceViewModel internal constructor(
      * the same device reloads fresh persisted values.
      */
     fun discardDraft() {
-        ertsObserverJob?.cancel()
-        ertsObserverJob = null
+        cancelObservers()
         hasUnsavedChanges = false
         hasPendingBaselineReset = false
         pendingBaselineResetCircumferenceMm = null
@@ -604,6 +626,7 @@ class EditDeviceViewModel internal constructor(
     fun saveChanges() {
         val finalState = _deviceSnapshot.value ?: return
         val id = _editingId.value ?: finalState.id
+        cancelObservers()
         val fusedDraft = _attFusedDraft.value
         val fusedAltDraft = _attFusedAltitudeDraft.value
         val radarDraft = _radarLightDraft.value

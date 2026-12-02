@@ -108,18 +108,72 @@ data class SportingAchievement(
 )
 
 /**
- * Complete immutable aggregate state passed to [SportingJourneySheet] (REQ-SPT-001..004).
+ * Deterministic Athlete Archetype identifier derived from real offline telemetry ratios
+ * (REQ-SPT-002, REQ-SPT-005, ATT-9835).
+ */
+enum class AthleteArchetypeId {
+    DAWN_CLIMBER,
+    WATT_ENGINE,
+    ALL_WEATHER_EXPLORER,
+    RITUAL_CENTURION,
+    ENDURANCE_VOYAGER
+}
+
+/**
+ * Concrete numeric telemetry inputs evaluated by [SportingJourneyCalculator.deriveAthleteArchetype].
+ */
+data class AthleteArchetypeInput(
+    val totalWorkouts: Int,
+    val totalDistanceKm: Double,
+    val totalElevationM: Int,
+    val earlyMorningWorkoutsCount: Int,
+    val winterWorkoutsCount: Int,
+    val ritualPercentage: Int,
+    val longestWorkoutKm: Double,
+    val mechanicalKwh: Double,
+    val powerTrackedWorkoutsCount: Int
+)
+
+/**
+ * Raw numeric evidence ratios supporting an [AthleteArchetype], formatted in the UI using the
+ * active locale and Metric/Imperial unit preference.
+ */
+data class AthleteArchetypeEvidence(
+    val earlyMorningPct: Int,
+    val elevationMetersPerKm: Double,
+    val explorerPct: Int,
+    val winterPct: Int,
+    val ritualPct: Int,
+    val longestWorkoutKm: Double,
+    val mechanicalKwh: Double,
+    val powerTrackedWorkoutsCount: Int,
+    val totalWorkouts: Int,
+    val totalDistanceKm: Double
+)
+
+/**
+ * Deterministic Athlete Archetype paired with the measured telemetry ratios that earned it.
+ */
+data class AthleteArchetype(
+    val id: AthleteArchetypeId,
+    val evidence: AthleteArchetypeEvidence
+)
+
+/**
+ * Complete immutable aggregate state passed to [SportingJourneyScreen] (REQ-SPT-001..005).
  */
 data class SportingJourneyData(
     val horizon: SportingHorizon = SportingHorizon.AllTime,
     val sportFilter: SportingSportFilter = SportingSportFilter.ALL,
     val availableYears: List<Int> = emptyList(),
     val heroTotals: SportingHeroTotals = SportingHeroTotals(),
+    val athleteArchetype: AthleteArchetype? = null,
     val hiddenGems: SportingHiddenGems = SportingHiddenGems(),
     val milestones: List<SportingMilestone> = emptyList(),
     val achievements: List<SportingAchievement> = emptyList(),
     val firstWorkoutDateFormatted: String? = null,
     val daysSinceFirstWorkout: Long = 0L,
     val athleteName: String? = null,
+    val monthlyDistanceKm: List<Double> = emptyList(),
     val isLoading: Boolean = false
 )

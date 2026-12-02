@@ -379,14 +379,16 @@ data class PathPoint @JvmOverloads constructor(
     val hrvDfaA1: Double? = null,
     val hrvRmssd: Double? = null,
     val hrvArtifactRate: Double? = null,
-    val cadence: Int? = null
+    val cadence: Int? = null,
+    val verticalOscillationCm: Double? = null,
+    val groundContactTimeMs: Double? = null
 )
 
 /**
  * Individual telemetry charts eligible for persisted per-chart visibility toggles inside the
- * Workout Details `CHARTS` section (`REQ-PER-044.4`, `ATT-9355`). Stored in DataStore as a
- * negative-set (`hidden_telemetry_charts`) keyed by enum `.name`, keeping all charts visible by
- * default on upgrade and preserving backwards-compatibility across ordering refinements.
+ * Workout Details `CHARTS` section (`REQ-PER-044.4`, `ATT-9355`, `REQ-REV-025`, `ATT-9969`). Stored in
+ * DataStore as a negative-set (`hidden_telemetry_charts`) keyed by enum `.name`, keeping all charts
+ * visible by default on upgrade and preserving backwards-compatibility across ordering refinements.
  */
 enum class TelemetryChartKind {
     SPEED_PACE,
@@ -396,7 +398,9 @@ enum class TelemetryChartKind {
     HEART_RATE,
     W_PRIME_BAL,
     HRV_DFA_A1,
-    HRV_RMSSD
+    HRV_RMSSD,
+    VERTICAL_OSCILLATION,
+    GROUND_CONTACT_TIME
 }
 
 /**

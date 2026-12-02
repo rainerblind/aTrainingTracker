@@ -18,7 +18,11 @@
 
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -70,5 +74,37 @@ class SportingJourneyComponentsTest {
 
         val spacersNeeded = 4 - chunks[0].size
         assertEquals(3, spacersNeeded)
+    }
+
+    @Tst("TST-SPT-006")
+    @Test
+    fun testConditionalGemGating_suppressesCranksAndPowerWhenUnavailableOrRunning() {
+        val fullGems = SportingHiddenGems(
+            pedalRevolutions = 500_000L,
+            cadenceTrackedRidesCount = 40,
+            mechanicalKwh = 12.5,
+            powerTrackedWorkoutsCount = 15
+        )
+        assertTrue(shouldShowCranksGem(fullGems, SportingSportFilter.ALL))
+        assertTrue(shouldShowCranksGem(fullGems, SportingSportFilter.CYCLING))
+        assertFalse(shouldShowCranksGem(fullGems, SportingSportFilter.RUNNING))
+        assertTrue(shouldShowPowerGem(fullGems))
+
+        val zeroSensorGems = SportingHiddenGems(
+            pedalRevolutions = 0L,
+            cadenceTrackedRidesCount = 0,
+            mechanicalKwh = 0.0,
+            powerTrackedWorkoutsCount = 0
+        )
+        assertFalse(shouldShowCranksGem(zeroSensorGems, SportingSportFilter.ALL))
+        assertFalse(shouldShowPowerGem(zeroSensorGems))
+    }
+
+    @Tst("TST-SPT-005", "TST-SPT-006")
+    @Test
+    fun testSportingJourneyNavRouteContract() {
+        assertEquals("sporting_journey", NavRoutes.SPORTING_JOURNEY)
+        assertEquals("sporting_journey?pushed=true", NavRoutes.sportingJourney(pushed = true))
+        assertEquals("sporting_journey", NavRoutes.sportingJourney(pushed = false))
     }
 }

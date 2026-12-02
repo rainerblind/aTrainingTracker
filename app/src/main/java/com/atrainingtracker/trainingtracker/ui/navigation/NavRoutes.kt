@@ -79,8 +79,16 @@ object NavRoutes {
     const val SUPPORTER = "supporter"
     const val ARG_PLAN_ID = "planId"
     const val SUPPORTER_PATTERN = "supporter?planId={planId}&pushed={pushed}"
+    const val SPORTING_JOURNEY = "sporting_journey"
+    const val SPORTING_JOURNEY_PATTERN = "sporting_journey?pushed={pushed}"
     const val DEVELOPER_MENU = "developer_menu"
     const val DEVELOPER_MENU_PATTERN = "developer_menu?pushed={pushed}"
+
+    /**
+     * Builds a navigation route to the full-screen My Sporting Journey destination (`REQ-SPT-001`, `ATT-9835`).
+     */
+    fun sportingJourney(pushed: Boolean = true): String =
+        if (pushed) "$SPORTING_JOURNEY?$ARG_PUSHED=true" else SPORTING_JOURNEY
 
     /**
      * Builds a navigation route to the Supporter screen, optionally pre-selecting a base plan (REQ-SET-088.5).

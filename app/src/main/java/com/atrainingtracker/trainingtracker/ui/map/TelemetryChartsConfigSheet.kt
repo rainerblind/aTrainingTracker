@@ -120,11 +120,11 @@ internal fun TelemetryChartsConfigSheet(
 }
 
 /**
- * Inner content column for [TelemetryChartsConfigSheet], factored cleanly for Compose `@Preview`
+ * Inner content column for [TelemetryChartsConfigSheet], factored cleanly for Compose Preview
  * and direct behavioral UI testing.
  */
 @Composable
-private fun TelemetryChartsConfigSheetBody(
+internal fun TelemetryChartsConfigSheetBody(
     availableKinds: List<TelemetryChartKind>,
     chartOrder: List<TelemetryChartKind>,
     hiddenCharts: Set<TelemetryChartKind>,
@@ -146,12 +146,11 @@ private fun TelemetryChartsConfigSheetBody(
         rowHeight = 56.dp,
         minIndex = 0,
         onMoveItem = { from, to ->
-            val currentVisibleAvailable = orderAvailableTelemetryChartKinds(availableKinds, localFullOrder)
             val updated = moveTelemetryChartInOrder(
-                fullOrder = localFullOrder,
-                visibleAvailableOrder = currentVisibleAvailable,
-                fromAvailableIndex = from,
-                toAvailableIndex = to
+                localFullOrder,
+                orderAvailableTelemetryChartKinds(availableKinds, localFullOrder),
+                from,
+                to
             )
             localFullOrder = updated
             pendingOrder = updated
@@ -159,25 +158,16 @@ private fun TelemetryChartsConfigSheetBody(
         }
     )
 
-    // Sync external persistence updates into local working order strictly when idle and no optimistic
-    // local reorder/reset is awaiting async DataStore confirmation (prevents drag-release snap-back).
-    LaunchedEffect(normalizedChartOrder, reorderDragState.draggingIndex) {
-        if (reorderDragState.draggingIndex != null) return@LaunchedEffect
-        val awaiting = pendingOrder
-        if (awaiting != null) {
-            if (normalizedChartOrder == awaiting) {
-                pendingOrder = null
-                localFullOrder = normalizedChartOrder
-            }
-            return@LaunchedEffect
-        }
-        localFullOrder = normalizedChartOrder
-    }
+    SyncExternalChartOrder(
+        normalizedChartOrder = normalizedChartOrder,
+        isDragging = reorderDragState.draggingIndex != null,
+        pendingOrder = pendingOrder,
+        onClearPendingOrder = { pendingOrder = null },
+        onSyncLocalOrder = { localFullOrder = it }
+    )
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
@@ -185,100 +175,125 @@ private fun TelemetryChartsConfigSheetBody(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-
         orderedAvailableKinds.forEachIndexed { index, kind ->
-            val isVisible = kind !in hiddenCharts
             key(kind) {
-                val isDragging = reorderDragState.draggingIndex == index
-                val rowBg = if (isDragging) {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
-                } else if (isVisible) {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.16f)
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .reorderableRowElevation(index, reorderDragState)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(rowBg)
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ReorderDragHandle(
-                        index = index,
-                        dragState = reorderDragState,
-                        dragContentDescription = stringResource(R.string.action_drag_to_reorder),
-                        modifier = Modifier.testTag(TelemetryChartsConfigTestTags.dragHandle(kind))
-                    )
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 44.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { onToggleChartVisibility(kind) }
-                            .testTag(TelemetryChartsConfigTestTags.chartRow(kind)),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = isVisible,
-                            onCheckedChange = null
-                        )
-                        Text(
-                            text = telemetryChartKindLabel(kind, isRunning),
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = if (isVisible) FontWeight.Medium else FontWeight.Normal,
-                            color = if (isVisible) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 4.dp)
-                        )
-                    }
-                }
+                TelemetryChartsConfigRow(
+                    kind, index, kind !in hiddenCharts, isRunning, reorderDragState, onToggleChartVisibility
+                )
             }
         }
-
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        TelemetryChartsConfigResetButton {
+            localFullOrder = DEFAULT_TELEMETRY_CHART_ORDER
+            pendingOrder = if (normalizedChartOrder == DEFAULT_TELEMETRY_CHART_ORDER) {
+                null
+            } else {
+                DEFAULT_TELEMETRY_CHART_ORDER
+            }
+            onResetOrder()
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+    }
+}
 
-        OutlinedButton(
-            onClick = {
-                localFullOrder = DEFAULT_TELEMETRY_CHART_ORDER
-                pendingOrder = if (normalizedChartOrder == DEFAULT_TELEMETRY_CHART_ORDER) {
-                    null
-                } else {
-                    DEFAULT_TELEMETRY_CHART_ORDER
-                }
-                onResetOrder()
-            },
+@Composable
+private fun SyncExternalChartOrder(
+    normalizedChartOrder: List<TelemetryChartKind>,
+    isDragging: Boolean,
+    pendingOrder: List<TelemetryChartKind>?,
+    onClearPendingOrder: () -> Unit,
+    onSyncLocalOrder: (List<TelemetryChartKind>) -> Unit
+) {
+    LaunchedEffect(normalizedChartOrder, isDragging) {
+        if (isDragging) return@LaunchedEffect
+        if (pendingOrder != null) {
+            if (normalizedChartOrder == pendingOrder) {
+                onClearPendingOrder()
+                onSyncLocalOrder(normalizedChartOrder)
+            }
+            return@LaunchedEffect
+        }
+        onSyncLocalOrder(normalizedChartOrder)
+    }
+}
+
+@Composable
+private fun TelemetryChartsConfigRow(
+    kind: TelemetryChartKind,
+    index: Int,
+    isVisible: Boolean,
+    isRunning: Boolean,
+    reorderDragState: com.atrainingtracker.trainingtracker.ui.aftermath.ReorderDragState,
+    onToggleChartVisibility: (TelemetryChartKind) -> Unit
+) {
+    val isDragging = reorderDragState.draggingIndex == index
+    val rowBg = when {
+        isDragging -> MaterialTheme.colorScheme.surfaceContainerHighest
+        isVisible -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.16f)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .reorderableRowElevation(index, reorderDragState)
+            .clip(RoundedCornerShape(8.dp))
+            .background(rowBg)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ReorderDragHandle(
+            index = index,
+            dragState = reorderDragState,
+            dragContentDescription = stringResource(R.string.action_drag_to_reorder),
+            modifier = Modifier.testTag(TelemetryChartsConfigTestTags.dragHandle(kind))
+        )
+        Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .testTag(TelemetryChartsConfigTestTags.RESET_BUTTON),
-            shape = RoundedCornerShape(12.dp)
+                .weight(1f)
+                .heightIn(min = 44.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable { onToggleChartVisibility(kind) }
+                .testTag(TelemetryChartsConfigTestTags.chartRow(kind)),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Default.RestartAlt,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
+            Checkbox(checked = isVisible, onCheckedChange = null)
             Text(
-                text = stringResource(R.string.charts_order_reset_defaults),
+                text = telemetryChartKindLabel(kind, isRunning),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (isVisible) FontWeight.Medium else FontWeight.Normal,
+                color = if (isVisible) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp)
             )
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(4.dp))
+@Composable
+private fun TelemetryChartsConfigResetButton(onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().testTag(TelemetryChartsConfigTestTags.RESET_BUTTON),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.RestartAlt,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.charts_order_reset_defaults),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -292,6 +307,8 @@ private fun telemetryChartKindLabel(kind: TelemetryChartKind, isRunning: Boolean
     TelemetryChartKind.W_PRIME_BAL -> stringResource(R.string.w_prime_bal)
     TelemetryChartKind.HRV_DFA_A1 -> stringResource(R.string.hrv_dfa_a1)
     TelemetryChartKind.HRV_RMSSD -> stringResource(R.string.hrv_rmssd)
+    TelemetryChartKind.VERTICAL_OSCILLATION -> stringResource(R.string.vertical_oscillation)
+    TelemetryChartKind.GROUND_CONTACT_TIME -> stringResource(R.string.ground_contact_time)
 }
 
 @Preview(name = "TelemetryChartsConfigSheet Light", showBackground = true)

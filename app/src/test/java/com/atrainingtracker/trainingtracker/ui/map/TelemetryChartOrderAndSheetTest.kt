@@ -151,7 +151,9 @@ class TelemetryChartOrderAndSheetTest {
                 TelemetryChartKind.CADENCE,
                 TelemetryChartKind.W_PRIME_BAL,
                 TelemetryChartKind.HRV_DFA_A1,
-                TelemetryChartKind.HRV_RMSSD
+                TelemetryChartKind.HRV_RMSSD,
+                TelemetryChartKind.VERTICAL_OSCILLATION,
+                TelemetryChartKind.GROUND_CONTACT_TIME
             ),
             decoded
         )
@@ -182,7 +184,9 @@ class TelemetryChartOrderAndSheetTest {
                 TelemetryChartKind.POWER,
                 TelemetryChartKind.W_PRIME_BAL,
                 TelemetryChartKind.HRV_DFA_A1,
-                TelemetryChartKind.HRV_RMSSD
+                TelemetryChartKind.HRV_RMSSD,
+                TelemetryChartKind.VERTICAL_OSCILLATION,
+                TelemetryChartKind.GROUND_CONTACT_TIME
             ),
             movedUp
         )
@@ -221,7 +225,9 @@ class TelemetryChartOrderAndSheetTest {
             TelemetryChartKind.SLOPE,
             TelemetryChartKind.W_PRIME_BAL,
             TelemetryChartKind.HRV_DFA_A1,
-            TelemetryChartKind.HRV_RMSSD
+            TelemetryChartKind.HRV_RMSSD,
+            TelemetryChartKind.VERTICAL_OSCILLATION,
+            TelemetryChartKind.GROUND_CONTACT_TIME
         )
         prefManager.setTelemetryChartOrder(customOrder)
         assertEquals(customOrder, prefManager.telemetryChartOrderFlow.first())

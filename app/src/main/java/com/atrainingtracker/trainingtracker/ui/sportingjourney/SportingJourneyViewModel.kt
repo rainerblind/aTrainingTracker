@@ -29,7 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel orchestrating data loading and filter mutations for [SportingJourneySheet] (REQ-SPT-002, REQ-SPT-003).
+ * ViewModel orchestrating data loading and filter mutations for [SportingJourneyScreen] (REQ-SPT-002, REQ-SPT-003).
  */
 class SportingJourneyViewModel @JvmOverloads constructor(
     application: Application,

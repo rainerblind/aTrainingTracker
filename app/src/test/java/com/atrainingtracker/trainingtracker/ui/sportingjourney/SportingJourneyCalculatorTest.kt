@@ -18,7 +18,10 @@
 
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -104,5 +107,134 @@ class SportingJourneyCalculatorTest {
         assertEquals(100, SportingJourneyCalculator.calculateRitualPercentage(100, 100))
         // 1606 ritual out of 1777 total = ~90%
         assertEquals(90, SportingJourneyCalculator.calculateRitualPercentage(1606, 1777))
+    }
+
+    @Tst("TST-SPT-005")
+    @Test
+    fun testDeriveAthleteArchetype_zeroWorkoutsReturnsNull() {
+        val result = SportingJourneyCalculator.deriveAthleteArchetype(
+            AthleteArchetypeInput(
+                totalWorkouts = 0,
+                totalDistanceKm = 0.0,
+                totalElevationM = 0,
+                earlyMorningWorkoutsCount = 0,
+                winterWorkoutsCount = 0,
+                ritualPercentage = 0,
+                longestWorkoutKm = 0.0,
+                mechanicalKwh = 0.0,
+                powerTrackedWorkoutsCount = 0
+            )
+        )
+        assertNull(result)
+    }
+
+    @Tst("TST-SPT-005")
+    @Test
+    fun testDeriveAthleteArchetype_dawnClimber() {
+        val result = SportingJourneyCalculator.deriveAthleteArchetype(
+            AthleteArchetypeInput(
+                totalWorkouts = 40,
+                totalDistanceKm = 1_200.0,
+                totalElevationM = 18_000, // 15.0 m/km
+                earlyMorningWorkoutsCount = 14, // 35%
+                winterWorkoutsCount = 4,
+                ritualPercentage = 40,
+                longestWorkoutKm = 90.0,
+                mechanicalKwh = 20.0,
+                powerTrackedWorkoutsCount = 12
+            )
+        )
+        assertNotNull(result)
+        assertEquals(AthleteArchetypeId.DAWN_CLIMBER, result!!.id)
+        assertEquals(35, result.evidence.earlyMorningPct)
+        assertEquals(15.0, result.evidence.elevationMetersPerKm, 0.01)
+    }
+
+    @Tst("TST-SPT-005")
+    @Test
+    fun testDeriveAthleteArchetype_wattEngine() {
+        val result = SportingJourneyCalculator.deriveAthleteArchetype(
+            AthleteArchetypeInput(
+                totalWorkouts = 50,
+                totalDistanceKm = 2_000.0,
+                totalElevationM = 10_000, // 5.0 m/km
+                earlyMorningWorkoutsCount = 2,
+                winterWorkoutsCount = 5,
+                ritualPercentage = 45,
+                longestWorkoutKm = 70.0,
+                mechanicalKwh = 24.5,
+                powerTrackedWorkoutsCount = 22
+            )
+        )
+        assertNotNull(result)
+        assertEquals(AthleteArchetypeId.WATT_ENGINE, result!!.id)
+        assertEquals(24.5, result.evidence.mechanicalKwh, 0.01)
+        assertEquals(22, result.evidence.powerTrackedWorkoutsCount)
+    }
+
+    @Tst("TST-SPT-005")
+    @Test
+    fun testDeriveAthleteArchetype_allWeatherExplorer() {
+        val result = SportingJourneyCalculator.deriveAthleteArchetype(
+            AthleteArchetypeInput(
+                totalWorkouts = 40,
+                totalDistanceKm = 800.0,
+                totalElevationM = 4_000,
+                earlyMorningWorkoutsCount = 4,
+                winterWorkoutsCount = 16, // 40%
+                ritualPercentage = 30, // 70% explorer
+                longestWorkoutKm = 45.0,
+                mechanicalKwh = 0.0,
+                powerTrackedWorkoutsCount = 0
+            )
+        )
+        assertNotNull(result)
+        assertEquals(AthleteArchetypeId.ALL_WEATHER_EXPLORER, result!!.id)
+        assertEquals(70, result.evidence.explorerPct)
+        assertEquals(40, result.evidence.winterPct)
+    }
+
+    @Tst("TST-SPT-005")
+    @Test
+    fun testDeriveAthleteArchetype_ritualCenturion() {
+        val result = SportingJourneyCalculator.deriveAthleteArchetype(
+            AthleteArchetypeInput(
+                totalWorkouts = 30,
+                totalDistanceKm = 1_500.0,
+                totalElevationM = 8_000,
+                earlyMorningWorkoutsCount = 3,
+                winterWorkoutsCount = 2,
+                ritualPercentage = 65,
+                longestWorkoutKm = 128.4,
+                mechanicalKwh = 0.0,
+                powerTrackedWorkoutsCount = 0
+            )
+        )
+        assertNotNull(result)
+        assertEquals(AthleteArchetypeId.RITUAL_CENTURION, result!!.id)
+        assertEquals(65, result.evidence.ritualPct)
+        assertEquals(128.4, result.evidence.longestWorkoutKm, 0.01)
+    }
+
+    @Tst("TST-SPT-005")
+    @Test
+    fun testDeriveAthleteArchetype_enduranceVoyagerFallback() {
+        val result = SportingJourneyCalculator.deriveAthleteArchetype(
+            AthleteArchetypeInput(
+                totalWorkouts = 15,
+                totalDistanceKm = 320.0,
+                totalElevationM = 2_400,
+                earlyMorningWorkoutsCount = 1,
+                winterWorkoutsCount = 1,
+                ritualPercentage = 20,
+                longestWorkoutKm = 35.0,
+                mechanicalKwh = 0.0,
+                powerTrackedWorkoutsCount = 0
+            )
+        )
+        assertNotNull(result)
+        assertEquals(AthleteArchetypeId.ENDURANCE_VOYAGER, result!!.id)
+        assertEquals(15, result.evidence.totalWorkouts)
+        assertEquals(320.0, result.evidence.totalDistanceKm, 0.01)
     }
 }
