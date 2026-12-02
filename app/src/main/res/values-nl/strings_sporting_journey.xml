@@ -107,4 +107,21 @@
     <string name="sporting_journey_archetype_endurance_voyager_title">Duursporter</string>
     <string name="sporting_journey_archetype_endurance_voyager_evidence">%1$s sessies · %2$s · %3$s</string>
     <string name="sporting_journey_archetype_endurance_voyager_desc">Stabiel en evenwichtig volume door alle seizoenen heen.</string>
+    <string name="sporting_journey_share_preview_title">Atletenpaspoort delen</string>
+    <string name="sporting_journey_card_theme_dark">Donker</string>
+    <string name="sporting_journey_card_theme_light">Licht</string>
+    <string name="sporting_journey_share_image_cta">Afbeelding delen</string>
+    <string name="sporting_journey_share_text_cta">Als tekst delen</string>
+    <string name="sporting_journey_card_year_title">Sportjaar %1$d</string>
+    <string name="sporting_journey_card_rhythm_title">12-maandenritme</string>
+    <string name="sporting_journey_card_circadian_accent">Favoriete starttijd</string>
+    <string name="sporting_journey_card_trophies_label">Trofeeën ontgrendeld</string>
+    <string name="sporting_journey_card_watermark" formatted="false">100% offline vastgelegd • aTrainingTracker</string>
+    <string name="sporting_journey_card_preview_cd">Voorbeeld van grafische atletenpaspoortkaart</string>
+    <string name="sporting_journey_tier_pioneer">Pionier</string>
+    <string name="sporting_journey_tier_diamond">Diamant-sponsor</string>
+    <string name="sporting_journey_tier_gold">Goud-sponsor</string>
+    <string name="sporting_journey_tier_silver">Zilver-supporter</string>
+    <string name="sporting_journey_tier_bronze">Brons-supporter</string>
+    <string name="sporting_journey_tier_athlete">Atleet</string>
 </resources>

@@ -107,4 +107,21 @@
     <string name="sporting_journey_archetype_endurance_voyager_title">Viajante de resistência</string>
     <string name="sporting_journey_archetype_endurance_voyager_evidence">%1$s sessões · %2$s · %3$s</string>
     <string name="sporting_journey_archetype_endurance_voyager_desc">Volume consistente e equilibrado ao longo de todas as estações.</string>
+    <string name="sporting_journey_share_preview_title">Partilhar passaporte de atleta</string>
+    <string name="sporting_journey_card_theme_dark">Escuro</string>
+    <string name="sporting_journey_card_theme_light">Claro</string>
+    <string name="sporting_journey_share_image_cta">Partilhar imagem</string>
+    <string name="sporting_journey_share_text_cta">Partilhar como texto</string>
+    <string name="sporting_journey_card_year_title">Ano desportivo %1$d</string>
+    <string name="sporting_journey_card_rhythm_title">Ritmo de 12 meses</string>
+    <string name="sporting_journey_card_circadian_accent">Janela principal de partida</string>
+    <string name="sporting_journey_card_trophies_label">Troféus desbloqueados</string>
+    <string name="sporting_journey_card_watermark" formatted="false">Registado 100% offline • aTrainingTracker</string>
+    <string name="sporting_journey_card_preview_cd">Pré-visualização do cartão gráfico do passaporte</string>
+    <string name="sporting_journey_tier_pioneer">Pioneiro</string>
+    <string name="sporting_journey_tier_diamond">Patrocinador Diamante</string>
+    <string name="sporting_journey_tier_gold">Patrocinador Ouro</string>
+    <string name="sporting_journey_tier_silver">Apoiante Prata</string>
+    <string name="sporting_journey_tier_bronze">Apoiante Bronze</string>
+    <string name="sporting_journey_tier_athlete">Atleta</string>
 </resources>

@@ -1,14 +1,14 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.73  
+**Version**: 1.0.74  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 84
+**Total Requirements**: 85
 
 ---
 
@@ -1459,18 +1459,18 @@
 
 ---
 
-### REQ-SPT-004: Athlete Passport Card & Native Social Sharing [Implemented]
-- **Tests**: `TST-SPT-006`
+### REQ-SPT-004: Athlete Passport Card & Native Social Sharing [Verified]
+- **Tests**: `TST-SPT-006`, `TST-SPT-007`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `SportingJourneyShareHelper.kt`, `SportingJourneyComponents.kt`
-- **Rationale**: Athletes need shareable social summary cards of their sporting retrospective without third-party cloud analytics dependencies (ATT-7022, ATT-7323).
-- **Description**: `SportingJourneyShareHelper` SHALL format and dispatch the shareable Athlete Passport card via Android `Intent.ACTION_SEND`, incorporating annual summary stats, route highlights, and trophy counts.
+- **Implementation**: `SportingJourneyShareHelper.kt`, `SportingJourneyComponents.kt`, `SportingJourneyShareSheet.kt`
+- **Rationale**: Athletes need shareable social summary cards of their sporting retrospective without third-party cloud analytics dependencies (`ATT-7022`, `ATT-7323`, `ATT-9842`).
+- **Description**: `SportingJourneyShareHelper` SHALL format and dispatch the shareable Athlete Passport card via Android `Intent.ACTION_SEND`, preserving localized `text/plain` sharing both as the explicit secondary *"Share as Text"* action and as an automatic fallback if PNG image export encounters an I/O failure.
 - **Acceptance Criteria (Given-When-Then)**:
   • *Given* generated sporting journey summary metrics,
-  • *When* the user taps share on Athlete Passport,
-  • *Then* `Intent.ACTION_SEND` is dispatched with formatted text and statistics.
+  • *When* the user selects *"Share as Text"* or PNG image export fails with an I/O error,
+  • *Then* `Intent.ACTION_SEND` (`text/plain`) is dispatched cleanly with localized statistics and unit parity.
 
 
 ---
@@ -1517,6 +1517,37 @@
 • *Then* numbers display comma decimal separators, distance is converted to miles (`mi`), and elevation is converted to feet (`ft`).
 
 **Invariants**: Zero SQLite schema migration; exact distance, elevation, and time math preserved; 100% 9-language localization parity.
+
+---
+
+### REQ-SPT-006: High-Resolution Shareable Athlete Passport PNG Graphic Card & FileProvider Dispatch [Verified]
+- **Tests**: `TST-SPT-007`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Target**: `SportingJourneyCardRenderer.kt`, `SportingJourneyShareSheet.kt`, `SportingJourneyShareHelper.kt`, `SportingJourneyScreen.kt`, `SportingJourneyModels.kt`, `SportingJourneyRepository.kt`, `file_paths.xml`, `strings_sporting_journey.xml`
+- **Implementation**: `SportingJourneyCardRenderer.kt`, `SportingJourneyShareSheet.kt`, `SportingJourneyShareHelper.kt`, `SportingJourneyScreen.kt`, `SportingJourneyModels.kt`, `SportingJourneyRepository.kt`, `file_paths.xml`, `strings_sporting_journey.xml`
+- **Rationale**: Athletes want to preview and share a crisp, editorial high-resolution graphic card of their season or all-time sporting journey to messaging apps and social channels, rendered 100% offline with zero cloud dependencies (`ATT-9842`, Epic `ATT-9838`).
+- **Description**:
+  1. *Deterministic Off-Screen `1080 × 1350` Editorial PNG Renderer (`REQ-SPT-006.1`)*:
+     - `SportingJourneyCardRenderer` SHALL deterministically render a `1080 × 1350` (4:5 social portrait) `ARGB_8888` `Bitmap` on `Dispatchers.Default` via Android `Canvas` in both **Dark Obsidian** (`PassportCardTheme.DARK_OBSIDIAN`) and **Clean Light** (`PassportCardTheme.CLEAN_LIGHT`) card themes using centralized `Color.kt` (`TTColor`) tokens (zero hardcoded `Color(0x...)` or `Color.White`, zero decorative emojis).
+     - The card SHALL display Supporter Tier emblem, localized horizon title (`All-Time` or `<Year> Year in Sport`), sport scope, Athlete Archetype badge (when present), Hero Distance + Equator progress bar, Elevation + Everest multiple, Active Hours & Nonstop Days, Workout count, unlocked trophy count, a compact visual data accent (12-month rhythm bars with rounded top / sharp bottom corners when monthly data exists, or circadian/ritual accent fallback, gracefully omitted on empty optional metrics), and a localized offline footer watermark (`"Recorded 100% offline • aTrainingTracker"`), strictly honoring `MyUnits.IMPERIAL` (`mi`/`ft`) and `Locale.getDefault()`.
+  2. *In-App Preview & Theme Switcher Sheet (`REQ-SPT-006.2`)*:
+     - Tapping Share in `SportingJourneyScreen`'s `TopAppBar` or bottom `AthletePassportShareCard` SHALL open `SportingJourneyShareSheet` (`AppModalBottomSheet` overlay without unmounting `SportingJourneyScreen`), presenting the rendered card thumbnail, a Material 3 `SingleChoiceSegmentedButtonRow` (`icon = {}`) Dark/Light toggle, and Rule 73 stacked full-width **"Share Image"** (primary) and **"Share as Text"** (secondary) buttons with zero wrapping or clipping across `en`, `de`, and `pl` at `130%` font scale (`360.dp`).
+  3. *`FileProvider` Image Dispatch, Stale Cache Hygiene & Graceful Text Fallback (`REQ-SPT-006.3`)*:
+     - `app/src/main/res/xml/file_paths.xml` SHALL expose `<cache-path name="shared_journey" path="shared_journey/" />`.
+     - `SportingJourneyShareHelper` SHALL clean stale files in `cacheDir/shared_journey/`, write `athlete_passport.png`, resolve its `content://` URI via `FileProvider`, and dispatch `Intent.ACTION_SEND` (`image/png`, `FLAG_GRANT_READ_URI_PERMISSION`, `ClipData.newUri(...)` for Android 10+ preview thumbnails, and localized `EXTRA_TEXT` caption), automatically falling back to `text/plain` sharing without crashing on any I/O failure.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* valid `SportingJourneyData` and `SupporterTier`,
+  • *When* `SportingJourneyCardRenderer.renderBitmap(...)` renders in `DARK_OBSIDIAN` or `CLEAN_LIGHT` (Metric or Imperial, with or without optional metrics),
+  • *Then* it deterministically produces a `1080 × 1350` bitmap with zero crashes and distinct theme luminance.
+  • *Given* the athlete taps Share on `SportingJourneyScreen`, previews the card, toggles theme, and taps *"Share Image"*,
+  • *Then* Android's native share chooser receives `image/png`, a `FileProvider` `content://` URI under `shared_journey/athlete_passport.png`, `FLAG_GRANT_READ_URI_PERMISSION`, and `ClipData`.
+  • *Given* PNG export throws an `IOException`,
+  • *When* `sharePassportImage(...)` executes,
+  • *Then* it falls back cleanly to `text/plain` sharing and normal exports clean stale files in `cacheDir/shared_journey/`.
+
+**Invariants**: Zero SQLite schema migration; 100% 9-language localization parity (`EN, DE, ES, FR, IT, JA, NL, PL, PT`); zero decorative emojis; zero hardcoded `Color(0x...)`; `0` unbaselined Detekt findings.
 
 ---
 
@@ -2590,3 +2621,4 @@
 | `1.0.70` | 2026-12-01 | Lane 3 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Promoted `REQ-HRV-055` (`.1`–`.5`) to `[Verified]` following Stages 4–5 implementation (`MorningHrvSleepCoordinator.kt` extracted for Detekt hygiene), 158/158 passing Tier 1 unit/migration/UI/l10n/contract tests across 16 suites, 0 Detekt issues, `Rule 8.5` PNG audits (Light/Dark + `360dp` `de`/`pl` @ `1.3x`), and live `emulator-5554` verification (`CRASH_LOG_LEN=0`). |
 | `1.0.71` | 2026-12-01 | Lane 2 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Stage 6 Bounce 1/5 heal: gated `MorningHrvSleepCoordinator` smart defaults strictly on `SleepInputMode.BEDTIME_AND_WAKE` (preserving/restoring `SleepScheduleMath.DEFAULT_SLEEP_DURATION_MIN = 450` in `DURATION_SLIDER` mode across both flow emission orders), unified clamped slider header/thumb display + `Locale.getDefault()` fallback in `MorningHrvContextComponents.kt`, and replaced fire-and-forget `saveLastSleepTimes` launch in `MorningHrvCheckViewModel.saveStandaloneWellness()` with structured `withContext(ioDispatcher)`. |
 | `1.0.72` | 2026-12-01 | Lane 3 Author (`ATT-9952`, `--as agent1`) | `ATT-9952` | Added and verified (`[Verified]`) `REQ-HRV-056` (`.1`–`.5`, Derived SW-only extending `SYSREQ-TRK-012`) for Fitness & Physiology Wellness tab, isolated `wellnessUiState`, `SingleChoiceSegmentedButtonRow` `7d/14d/28d` selector, settings-filtered pure-wellness 3-lane Canvas chart (Sleep Duration + 7.5h target, Subjective Ratings 1–5, responsive Quantified Alcohol `1..4+` & Context Tags strip) with `ChartGestureDisambiguator` tap/scrub readout, centralized `TTColor` tokens, 9-locale `strings_hrv.xml` parity, `60/60` targeted/contract PASS, `:app:detekt` `0` issues, `Rule 8.5` 360dp EN/DE/PL Light/Dark/AMOLED PNG audit, and live `emulator-5554` verification (`CRASH_COUNT=0`). |
+| `1.0.73` | 2026-12-02 | Lane 1 Author (`ATT-9842`, `--as agent1`) | `ATT-9842` | Added and verified (`[Verified]`) `REQ-SPT-006` (`.1`–`.3`) and promoted `REQ-SPT-004` to `[Verified]` for deterministic `1080 × 1350` off-screen Canvas Athlete Passport PNG rendering (Dark Obsidian & Clean Light, centralized `TTColor` tokens, 12-month rhythm & circadian fallback, Metric/Imperial + `Locale.getDefault()`), `SportingJourneyShareSheet` (`AppModalBottomSheet`, `SingleChoiceSegmentedButtonRow`, Rule 73 stacked CTAs), `FileProvider` `shared_journey/` `image/png` + `ClipData` + `FLAG_GRANT_READ_URI_PERMISSION` dispatch with stale cache cleanup and `text/plain` fallback, 9-locale `strings_sporting_journey.xml` parity, `68/68` PASS, `:app:detekt` `0` issues, and live `emulator-5554` verification (`CRASH_LOG=<CLEAN>`). |

@@ -107,4 +107,21 @@
     <string name="sporting_journey_archetype_endurance_voyager_title">エンデュランス・ボイジャー</string>
     <string name="sporting_journey_archetype_endurance_voyager_evidence">%1$s回 · %2$s · %3$s</string>
     <string name="sporting_journey_archetype_endurance_voyager_desc">季節を問わず安定したバランスで距離を積み重ねています。</string>
+    <string name="sporting_journey_share_preview_title">アスリートパスポートを共有</string>
+    <string name="sporting_journey_card_theme_dark">ダーク</string>
+    <string name="sporting_journey_card_theme_light">ライト</string>
+    <string name="sporting_journey_share_image_cta">画像を共有</string>
+    <string name="sporting_journey_share_text_cta">テキストで共有</string>
+    <string name="sporting_journey_card_year_title">%1$d年 スポーツ記録</string>
+    <string name="sporting_journey_card_rhythm_title">12か月のリズム</string>
+    <string name="sporting_journey_card_circadian_accent">主な開始時間帯</string>
+    <string name="sporting_journey_card_trophies_label">獲得トロフィー</string>
+    <string name="sporting_journey_card_watermark" formatted="false">100% オフライン記録 • aTrainingTracker</string>
+    <string name="sporting_journey_card_preview_cd">アスリートパスポートカードのプレビュー</string>
+    <string name="sporting_journey_tier_pioneer">パイオニア</string>
+    <string name="sporting_journey_tier_diamond">ダイヤモンドスポンサー</string>
+    <string name="sporting_journey_tier_gold">ゴールドスポンサー</string>
+    <string name="sporting_journey_tier_silver">シルバーサポーター</string>
+    <string name="sporting_journey_tier_bronze">ブロンズサポーター</string>
+    <string name="sporting_journey_tier_athlete">アスリート</string>
 </resources>

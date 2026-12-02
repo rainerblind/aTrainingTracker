@@ -18,15 +18,37 @@
 
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
+import android.app.Activity
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.core.content.FileProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.util.Locale
 import kotlin.math.roundToLong
+
+private const val PNG_QUALITY_MAX = 100
+
+/**
+ * Outcome of [SportingJourneyShareHelper.sharePassportImage] (`REQ-SPT-006`, `ATT-9842`).
+ */
+enum class ShareDispatchResult {
+    IMAGE_SHARED,
+    TEXT_FALLBACK
+}
 
 /**
  * Formats and shares the Athlete Passport card via Android [Intent.ACTION_SEND] (REQ-SPT-004, REQ-SPT-005).
@@ -138,22 +160,166 @@ object SportingJourneyShareHelper {
         }
     }
 
+    const val SHARED_JOURNEY_DIR: String = "shared_journey"
+    const val PASSPORT_PNG_FILENAME: String = "athlete_passport.png"
+
     /**
-     * Dispatches the share sheet via [Intent.ACTION_SEND].
+     * Deletes stale temporary PNG files inside `cacheDir/shared_journey/` so cache storage never
+     * grows unbounded (`REQ-SPT-006`, `ATT-9842`).
      */
-    fun sharePassport(context: Context, data: SportingJourneyData, tier: SupporterTier) {
-        val shareText = buildShareText(context, data, tier)
+    fun cleanupStaleSharedImages(cacheDir: File, keepFileName: String? = null) {
+        val dir = File(cacheDir, SHARED_JOURNEY_DIR)
+        if (!dir.exists() || !dir.isDirectory) return
+        dir.listFiles()?.forEach { candidate ->
+            if (candidate.isFile && candidate.name != keepFileName) {
+                candidate.delete()
+            }
+        }
+    }
+
+    /**
+     * Cleans stale files in `cacheDir/shared_journey/` and writes [bitmap] as a lossless PNG.
+     */
+    fun writePassportPngToCache(
+        context: Context,
+        bitmap: Bitmap,
+        fileName: String = PASSPORT_PNG_FILENAME
+    ): File {
+        val targetDir = resolveSharedJourneyDir(context)
+        cleanupStaleSharedImages(targetDir.parentFile ?: targetDir, keepFileName = fileName)
+        val outFile = File(targetDir, fileName)
+        FileOutputStream(outFile).use { stream ->
+            if (!bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY_MAX, stream)) {
+                throw IOException("Bitmap PNG compression failed")
+            }
+            stream.flush()
+        }
+        return outFile
+    }
+
+    private fun resolveSharedJourneyDir(context: Context): File {
+        val cacheDir = context.cacheDir ?: throw IOException("Cache directory unavailable")
+        val targetDir = File(cacheDir, SHARED_JOURNEY_DIR)
+        if (!targetDir.exists() && !targetDir.mkdirs()) {
+            throw IOException("Failed to create shared journey cache directory")
+        }
+        return targetDir
+    }
+
+    /**
+     * Builds the native `image/png` [Intent.ACTION_SEND] intent with `FLAG_GRANT_READ_URI_PERMISSION`,
+     * Android 10+ [ClipData] preview thumbnail, and localized caption (`REQ-SPT-006`, `ATT-9842`).
+     */
+    fun buildImageShareIntent(
+        context: Context,
+        imageUri: Uri,
+        caption: String,
+        locale: Locale = Locale.getDefault()
+    ): Intent {
+        val subject = getStringSafe(
+            context,
+            locale,
+            R.string.sporting_journey_share_title,
+            "aTrainingTracker Athlete Passport"
+        )
+        return Intent(Intent.ACTION_SEND).apply {
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, imageUri)
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, caption)
+            clipData = buildSafeClipData(context, subject, imageUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    /**
+     * Exports [bitmap] via `FileProvider` and dispatches Android's native share chooser.
+     * Falls back cleanly to localized `text/plain` sharing via [sharePassport] if export fails.
+     */
+    suspend fun sharePassportImage(
+        context: Context,
+        bitmap: Bitmap,
+        data: SportingJourneyData,
+        tier: SupporterTier,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        pngWriter: (Context, Bitmap) -> File = { ctx, bmp -> writePassportPngToCache(ctx, bmp) },
+        uriResolver: (Context, File) -> Uri = { ctx, file ->
+            FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+        },
+        intentDispatcher: (Context, Intent) -> Unit = { ctx, intent -> ctx.startActivity(intent) }
+    ): ShareDispatchResult {
+        val locale = Locale.getDefault()
+        return try {
+            val file = withContext(ioDispatcher) { pngWriter(context, bitmap) }
+            val contentUri = uriResolver(context, file)
+            val caption = buildShareText(context, data, tier, locale = locale)
+            val sendIntent = buildImageShareIntent(context, contentUri, caption, locale)
+            val chooserTitle = getStringSafe(
+                context,
+                locale,
+                R.string.sporting_journey_share_card,
+                "Share Passport"
+            )
+            val chooser = Intent.createChooser(sendIntent, chooserTitle).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            intentDispatcher(context, chooser)
+            ShareDispatchResult.IMAGE_SHARED
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            sharePassport(context, data, tier, intentDispatcher)
+            ShareDispatchResult.TEXT_FALLBACK
+        }
+    }
+
+    private fun buildSafeClipData(context: Context, label: String, uri: Uri): ClipData = try {
+        ClipData.newUri(context.contentResolver, label, uri)
+    } catch (_: Throwable) {
+        ClipData.newRawUri(label, uri)
+    }
+
+    /**
+     * Dispatches the plain-text share sheet via [Intent.ACTION_SEND] (`REQ-SPT-004`).
+     */
+    fun sharePassport(
+        context: Context,
+        data: SportingJourneyData,
+        tier: SupporterTier,
+        intentDispatcher: (Context, Intent) -> Unit = { ctx, intent -> ctx.startActivity(intent) }
+    ) {
+        val locale = Locale.getDefault()
+        val shareText = buildShareText(context, data, tier, locale = locale)
+        val subject = getStringSafe(
+            context,
+            locale,
+            R.string.sporting_journey_share_title,
+            "aTrainingTracker Athlete Passport"
+        )
+        val chooserTitle = getStringSafe(
+            context,
+            locale,
+            R.string.sporting_journey_share_card,
+            "Share Passport"
+        )
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.sporting_journey_share_title))
+            putExtra(Intent.EXTRA_SUBJECT, subject)
             putExtra(Intent.EXTRA_TEXT, shareText)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (context !is Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         }
-        val chooser = Intent.createChooser(sendIntent, context.getString(R.string.sporting_journey_share_card)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val chooser = Intent.createChooser(sendIntent, chooserTitle).apply {
+            if (context !is Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
         }
         try {
-            context.startActivity(chooser)
+            intentDispatcher(context, chooser)
         } catch (_: Throwable) {
             // Safe fallback
         }

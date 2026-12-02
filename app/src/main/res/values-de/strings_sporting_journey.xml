@@ -107,4 +107,21 @@
     <string name="sporting_journey_archetype_endurance_voyager_title">Ausdauer-Reisender</string>
     <string name="sporting_journey_archetype_endurance_voyager_evidence">%1$s Einheiten · %2$s · %3$s</string>
     <string name="sporting_journey_archetype_endurance_voyager_desc">Beständiges, ausgewogenes Training über alle Jahreszeiten.</string>
+    <string name="sporting_journey_share_preview_title">Athletenpass teilen</string>
+    <string name="sporting_journey_card_theme_dark">Dunkel</string>
+    <string name="sporting_journey_card_theme_light">Hell</string>
+    <string name="sporting_journey_share_image_cta">Bild teilen</string>
+    <string name="sporting_journey_share_text_cta">Als Text teilen</string>
+    <string name="sporting_journey_card_year_title">Sportjahr %1$d</string>
+    <string name="sporting_journey_card_rhythm_title">12-Monats-Rhythmus</string>
+    <string name="sporting_journey_card_circadian_accent">Bevorzugtes Startfenster</string>
+    <string name="sporting_journey_card_trophies_label">Trophäen freigeschaltet</string>
+    <string name="sporting_journey_card_watermark" formatted="false">100% offline aufgezeichnet • aTrainingTracker</string>
+    <string name="sporting_journey_card_preview_cd">Vorschau der Athletenpass-Grafikkarte</string>
+    <string name="sporting_journey_tier_pioneer">Pionier</string>
+    <string name="sporting_journey_tier_diamond">Diamant-Sponsor</string>
+    <string name="sporting_journey_tier_gold">Gold-Sponsor</string>
+    <string name="sporting_journey_tier_silver">Silber-Unterstützer</string>
+    <string name="sporting_journey_tier_bronze">Bronze-Unterstützer</string>
+    <string name="sporting_journey_tier_athlete">Athlet</string>
 </resources>

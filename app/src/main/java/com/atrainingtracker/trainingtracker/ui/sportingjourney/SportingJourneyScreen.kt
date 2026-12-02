@@ -46,7 +46,9 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,17 +122,26 @@ fun SportingJourneyScreen(
     val uiState by viewModel.uiState.collectAsState()
     val proManager = remember(context) { ProFeatureManager.getInstance(context.applicationContext) }
     val effectiveTier by proManager.effectiveTier.collectAsState()
+    var showShareSheet by remember { mutableStateOf(false) }
 
     SportingJourneyScreenContent(
         uiState = uiState,
         effectiveTier = effectiveTier,
         onNavigateBack = onNavigateBack,
-        onShareClick = { SportingJourneyShareHelper.sharePassport(context, uiState, effectiveTier) },
+        onShareClick = { showShareSheet = true },
         onSelectHorizon = viewModel::setHorizon,
         onSelectSport = viewModel::setSportFilter,
         onWorkoutClick = onNavigateToWorkout,
         modifier = modifier
     )
+
+    if (showShareSheet) {
+        SportingJourneyShareSheet(
+            data = uiState,
+            tier = effectiveTier,
+            onDismissRequest = { showShareSheet = false }
+        )
+    }
 }
 
 /**

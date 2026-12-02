@@ -754,6 +754,8 @@ class SportingJourneyRepository internal constructor(
             )
         )
 
+        val monthlyDistanceKm = queryMonthlyDistanceKm(db, whereSql, argsArray)
+
         SportingJourneyData(
             horizon = horizon,
             sportFilter = sportFilter,
@@ -766,6 +768,7 @@ class SportingJourneyRepository internal constructor(
             firstWorkoutDateFormatted = firstWorkoutDateFormatted,
             daysSinceFirstWorkout = daysSinceFirst,
             athleteName = null,
+            monthlyDistanceKm = monthlyDistanceKm,
             isLoading = false
         )
     }
@@ -879,4 +882,44 @@ class SportingJourneyRepository internal constructor(
             }
         }
     }
+}
+
+private const val MONTHS_IN_YEAR = 12
+private const val REPO_METERS_PER_KM = 1000.0
+
+private fun queryMonthlyDistanceKm(
+    db: SQLiteDatabase,
+    whereSql: String,
+    argsArray: Array<String>?
+): List<Double> {
+    val query = """
+        SELECT CAST(strftime('%m', ${WorkoutSummaries.TIME_START}, 'localtime') AS INTEGER) AS mo,
+               IFNULL(SUM(${WorkoutSummaries.DISTANCE_TOTAL_m}), 0.0) AS sum_dist
+        FROM ${WorkoutSummaries.TABLE}
+        WHERE $whereSql AND ${WorkoutSummaries.TIME_START} IS NOT NULL
+        GROUP BY mo
+    """.trimIndent()
+    return try {
+        db.rawQuery(query, argsArray).use { cursor -> readMonthlyDistanceCursor(cursor) }
+    } catch (_: Throwable) {
+        emptyList()
+    }
+}
+
+private fun readMonthlyDistanceCursor(cursor: android.database.Cursor): List<Double> {
+    val buckets = DoubleArray(MONTHS_IN_YEAR)
+    var hasAny = false
+    val moIdx = cursor.getColumnIndex("mo")
+    val distIdx = cursor.getColumnIndex("sum_dist")
+    if (moIdx < 0 || distIdx < 0) return emptyList()
+    while (cursor.moveToNext()) {
+        if (cursor.isNull(moIdx)) continue
+        val month = cursor.getInt(moIdx)
+        val distKm = cursor.getDouble(distIdx) / REPO_METERS_PER_KM
+        if (month in 1..MONTHS_IN_YEAR && distKm > 0.0) {
+            buckets[month - 1] = distKm
+            hasAny = true
+        }
+    }
+    return if (hasAny) buckets.toList() else emptyList()
 }

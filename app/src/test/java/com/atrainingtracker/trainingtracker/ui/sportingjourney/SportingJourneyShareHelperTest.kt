@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import android.content.Context
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.mockk
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,6 +70,7 @@ class SportingJourneyShareHelperTest {
         )
     }
 
+    @Tst("TST-SPT-006", "TST-SPT-007")
     @Test
     fun testBuildShareText_containsPassportData() {
         val mockContext: Context = mockk(relaxed = true)
@@ -94,6 +96,7 @@ class SportingJourneyShareHelperTest {
         assertTrue(shareText.contains("Recorded 100% offline with aTrainingTracker"))
     }
 
+    @Tst("TST-SPT-006", "TST-SPT-007")
     @Test
     fun testBuildShareText_imperialUnits() {
         val mockContext: Context = mockk(relaxed = true)
@@ -116,6 +119,7 @@ class SportingJourneyShareHelperTest {
         assertTrue(shareText.contains("DIAMOND SPONSOR"))
     }
 
+    @Tst("TST-SPT-006", "TST-SPT-007")
     @Test
     fun testBuildShareText_germanLocale() {
         val mockContext: Context = mockk(relaxed = true)

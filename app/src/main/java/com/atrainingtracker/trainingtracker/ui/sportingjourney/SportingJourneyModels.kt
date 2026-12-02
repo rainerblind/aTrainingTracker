@@ -174,5 +174,6 @@ data class SportingJourneyData(
     val firstWorkoutDateFormatted: String? = null,
     val daysSinceFirstWorkout: Long = 0L,
     val athleteName: String? = null,
+    val monthlyDistanceKm: List<Double> = emptyList(),
     val isLoading: Boolean = false
 )

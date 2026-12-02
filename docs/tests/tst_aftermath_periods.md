@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.81  
+**Version**: 1.0.82  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 90
+**Total Tests**: 91
 
 ---
 
@@ -982,6 +982,23 @@
 
 ---
 
+### TST-SPT-007: Athlete Passport PNG Card Renderer, FileProvider Dispatch, Cache Cleanup & Preview Sheet UI Tests [Verified]
+- **Target Requirement**: `REQ-SPT-004`, `REQ-SPT-006`
+- **Target Verification Component**: `SportingJourneyCardRendererTest.kt`, `SportingJourneyShareDispatchTest.kt`, `SportingJourneyShareSheetUiTest.kt`, `SportingJourneyShareHelperTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`
+- **Verification Evidence**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyCardRendererTest.kt::SportingJourneyCardRendererTest::testRenderBitmap_darkObsidianAndCleanLightProduceDistinct1080x1350Cards`, `SportingJourneyCardRendererTest.kt::SportingJourneyCardRendererTest::testRenderBitmap_yearInSportGermanLocaleAndImperialUnits`, `SportingJourneyCardRendererTest.kt::SportingJourneyCardRendererTest::testRenderBitmap_emptyOptionalMetricsAndCircadianFallbackNeverCrash`, `SportingJourneyShareDispatchTest.kt::SportingJourneyShareDispatchTest::testWritePassportPngToCache_cleansStaleFilesAndWritesDecodablePng`, `SportingJourneyShareDispatchTest.kt::SportingJourneyShareDispatchTest::testSharePassportImage_dispatchesFileProviderUriWithReadGrantAndClipData`, `SportingJourneyShareDispatchTest.kt::SportingJourneyShareDispatchTest::testSharePassportImage_ioFailureFallsBackGracefullyToPlainText`, `SportingJourneyShareDispatchTest.kt::SportingJourneyShareDispatchTest::testSharePassportImage_cancellationExceptionRethrowsWithoutTextFallback`, `SportingJourneyShareSheetUiTest.kt::SportingJourneyShareSheetUiTest::testShareSheetBody_togglesThemeAndTriggersImageAndTextActions`, `SportingJourneyShareSheetUiTest.kt::SportingJourneyShareSheetUiTest::testShareSheetBody_stressLocalesDeAndPlAt130PercentZeroOverflow`
+- **Verification Type**: Automated Unit, Robolectric Canvas & Compose UI Verification
+- **Test Description**:
+  1. *Deterministic `1080 × 1350` Canvas Rendering (`TST-SPT-007.1`, `SportingJourneyCardRendererTest.kt`)*:
+  • Verify `SportingJourneyCardRenderer.renderBitmap(...)` produces distinct `1080 × 1350` Dark Obsidian (`luma < 0.2`) and Clean Light (`luma > 0.85`) PNG bitmaps, formats German + Imperial Year-in-Sport cards cleanly, and handles empty optional metrics and circadian fallback with zero crashes.
+  2. *`FileProvider` URI, `ClipData`, Stale Cache Hygiene & Fallback (`TST-SPT-007.2`, `SportingJourneyShareDispatchTest.kt`, `SportingJourneyShareHelperTest.kt`)*:
+  • Verify `writePassportPngToCache(...)` deletes stale files in `cacheDir/shared_journey/` and writes a decodable `1080 × 1350` PNG.
+  • Verify `sharePassportImage(...)` resolves a `content://` `FileProvider` URI under `shared_journey/athlete_passport.png`, attaches `image/png`, `FLAG_GRANT_READ_URI_PERMISSION`, `ClipData`, and localized `EXTRA_TEXT`, and falls back gracefully to `text/plain` when PNG export throws `IOException`.
+  3. *Preview Sheet Compose UI & `de`/`pl` `130%` Stress-Locale Checks (`TST-SPT-007.3`, `SportingJourneyShareSheetUiTest.kt`)*:
+  • Verify via `createComposeRule()` that `SingleChoiceSegmentedButtonRow` toggles Dark/Light preview, primary *"Share Image"* and secondary *"Share as Text"* CTAs stack vertically and dispatch callbacks, and `de`/`pl` at `130%` font scale (`360.dp`) exhibit zero wrapping or clipping.
+  (ATT-9842)
+
+---
+
 ### TST-WKO-035: Workout Summaries Database Migration & Column Constants Verification [Verified]
 - **Target Requirement**: `REQ-WKO-035`
 - **Target Verification Component**: `WorkoutRpeFeelTest.kt`, `WorkoutSummariesDatabaseTest.kt`
@@ -1798,3 +1815,4 @@
 | `1.0.78` | 2026-12-01 | Lane 3 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Promoted `TST-HRV-055` (`.1`–`.5`) to `[Verified]` with verbatim test citations across 16 suites (`158/158` PASS), `:app:detekt` (0 issues), `Rule 8.5` multi-surface PNG inspections, and live `emulator-5554` verification (`CRASH_LOG_LEN=0`). |
 | `1.0.79` | 2026-12-01 | Lane 2 Author (`ATT-9971`, `--as agent1`) | `ATT-9971` | Stage 6 Bounce 1/5 heal: added `MorningHrvSleepViewModelTest#testDurationSliderMode_preservesDefault450At0100AcrossBothEmissionOrderings_TST_HRV_055_3` and `testSaveStandaloneWellness_persistsLastSleepTimesBeforeReturningWithoutExtraAdvance_TST_HRV_055_3` (`7/7` PASS), strengthened clamped `"3h 00m"` header assertion in `MorningHrvSleepUiTest#testDurationSliderModeAndOutOfRangeCoercion_TST_HRV_055_4`, isolated test DataStore/`ioDispatcher` in `MorningHrvAutoSaveAndWellnessDecouplingTest` (`9/9`) & `MorningHrvCheckViewModelHelpers`, and verified `85/85` targeted PASS + `:app:detekt` (`0` issues). |
 | `1.0.80` | 2026-12-01 | Lane 3 Author (`ATT-9952`, `--as agent1`) | `ATT-9952` | Added and verified (`[Verified]`) `TST-HRV-056` (`.1`–`.5`, symmetric with `REQ-HRV-056`) with verbatim test citations across 8 targeted/localization/theme/architecture suites (`60/60` PASS, `0` fail, `0` skip, `:app:detekt` `0` issues), `Rule 8.5` Light/Dark/AMOLED & `360.dp` `de`/`pl` `1.3x` PNG visual audits, live `emulator-5554` verification (`CRASH_COUNT=0 MAIN_FATAL=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9952/`). |
+| `1.0.81` | 2026-12-02 | Lane 1 Author (`ATT-9842`, `--as agent1`) | `ATT-9842` | Added and verified (`[Verified]`) `TST-SPT-007` (`.1`–`.3`) targeting `REQ-SPT-004` & `REQ-SPT-006` with verbatim test citations (`SportingJourneyCardRendererTest` `3/3`, `SportingJourneyShareDispatchTest` `3/3`, `SportingJourneyShareSheetUiTest` `2/2`, `SportingJourneyShareHelperTest` `3/3`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `5/5`; `68/68` total PASS, `:app:detekt` `0` issues), `9` PNGs audited via `read_file` (`Rule 8.5`), live `emulator-5554` verification (`CRASH_LOG=<CLEAN>`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9842/`). |

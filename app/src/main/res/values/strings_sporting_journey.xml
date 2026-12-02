@@ -107,4 +107,21 @@
     <string name="sporting_journey_archetype_endurance_voyager_title">Endurance Voyager</string>
     <string name="sporting_journey_archetype_endurance_voyager_evidence">%1$s sessions · %2$s · %3$s</string>
     <string name="sporting_journey_archetype_endurance_voyager_desc">Consistent, balanced volume across changing seasons.</string>
+    <string name="sporting_journey_share_preview_title">Share Athlete Passport</string>
+    <string name="sporting_journey_card_theme_dark">Dark Obsidian</string>
+    <string name="sporting_journey_card_theme_light">Clean Light</string>
+    <string name="sporting_journey_share_image_cta">Share Image</string>
+    <string name="sporting_journey_share_text_cta">Share as Text</string>
+    <string name="sporting_journey_card_year_title">%1$d Year in Sport</string>
+    <string name="sporting_journey_card_rhythm_title">12-Month Rhythm</string>
+    <string name="sporting_journey_card_circadian_accent">Prime Launch Window</string>
+    <string name="sporting_journey_card_trophies_label">Trophies unlocked</string>
+    <string name="sporting_journey_card_watermark" formatted="false">Recorded 100% offline • aTrainingTracker</string>
+    <string name="sporting_journey_card_preview_cd">Athlete Passport graphic card preview</string>
+    <string name="sporting_journey_tier_pioneer">Pioneer</string>
+    <string name="sporting_journey_tier_diamond">Diamond Sponsor</string>
+    <string name="sporting_journey_tier_gold">Gold Sponsor</string>
+    <string name="sporting_journey_tier_silver">Silver Supporter</string>
+    <string name="sporting_journey_tier_bronze">Bronze Supporter</string>
+    <string name="sporting_journey_tier_athlete">Athlete</string>
 </resources>
