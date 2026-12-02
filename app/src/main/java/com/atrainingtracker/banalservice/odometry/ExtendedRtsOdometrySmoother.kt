@@ -107,6 +107,33 @@ object ExtendedRtsOdometrySmoother {
     private const val SPEED_ENVELOPE_HALF_WIDTH = 4
     private const val SPEED_ENVELOPE_MAX_GAP_MS = 5_000L
 
+    private fun validAccuracy(s: RawOdometrySample): Double? = s.accuracyMeters?.takeIf { it.isFinite() && it > 0.0 }
+
+    private fun isPrefixRest(s: RawOdometrySample, stat: Boolean, acc: Double?, lim: Double): Boolean {
+        val wMove = s.wheelSpeedMps?.let { it.isFinite() && it > STATIONARY_SPEED_THRESHOLD_MPS } == true
+        val rest = !wMove && (s.carriageMode == PhoneCarriageMode.STATIONARY || s.wheelStoppedConfirmed)
+        val poor = acc == null || acc > lim
+        return stat || (rest && poor)
+    }
+    private fun isCleanFix(s: RawOdometrySample, a: Double?, l: Double) = a != null && a <= l && s.hasValidGnssFix()
+
+    private fun resolveCleanStartSeedIdx(samples: List<RawOdometrySample>, mask: BooleanArray, firstIdx: Int): Int {
+        if (firstIdx < 0) return -1
+        val lim = UnicycleOdometryEkf.COLD_START_POOR_ACCURACY_METERS
+        val s0 = samples[firstIdx]; val fAcc = validAccuracy(s0); var seedIdx = firstIdx
+        val scan = !isCleanFix(s0, fAcc, lim) && isPrefixRest(s0, mask[firstIdx], fAcc, lim)
+        var i = if (scan) firstIdx + 1 else samples.size
+        while (i < samples.size) {
+            val s = samples[i]; val acc = validAccuracy(s); val clean = isCleanFix(s, acc, lim)
+            if (clean && mask[i]) seedIdx = i
+            i = if (!clean && isPrefixRest(s, mask[i], acc, lim)) i + 1 else samples.size
+        }
+        for (k in 0 until if (seedIdx > firstIdx) seedIdx else 0) {
+            if (isPrefixRest(samples[k], mask[k], validAccuracy(samples[k]), lim)) mask[k] = true
+        }
+        return seedIdx
+    }
+
     private fun isStationarySample(sample: RawOdometrySample): Boolean {
         val wheel = sample.wheelSpeedMps?.takeIf { it.isFinite() }
         val speed = sample.speedMps?.takeIf { it.isFinite() }
@@ -456,31 +483,6 @@ object ExtendedRtsOdometrySmoother {
         fallbackHeadingRad: Double,
         explicitInitialHeadingRad: Double
     ): List<SmoothedOdometryPoint> {
-        val segFirstValidIdx = samples.indexOfFirst { it.hasValidGnssFix() }
-        val initEast: Double
-        val initNorth: Double
-        val resolvedInitialHeading: Double
-        if (segFirstValidIdx >= 0) {
-            val segFirstFix = samples[segFirstValidIdx]
-            val (e, n) = latLngToEnu(segFirstFix.latitude!!, segFirstFix.longitude!!, refLat, refLon)
-            initEast = e
-            initNorth = n
-            resolvedInitialHeading = resolveInitialHeadingRad(
-                samples = samples,
-                firstValidIdx = segFirstValidIdx,
-                refLat = refLat,
-                refLon = refLon,
-                explicitHeadingRad = explicitInitialHeadingRad
-            )
-        } else {
-            initEast = fallbackEast
-            initNorth = fallbackNorth
-            resolvedInitialHeading = if (explicitInitialHeadingRad.isFinite()) {
-                UnicycleOdometryEkf.normalizeAngle(explicitInitialHeadingRad)
-            } else {
-                fallbackHeadingRad
-            }
-        }
         val filteredYawRates = computeFilteredYawRates(samples)
         val segTs = LongArray(samples.size) { samples[it].timestampMs }
         val segRawWheel = DoubleArray(samples.size) { samples[it].wheelSpeedMps ?: Double.NaN }
@@ -504,6 +506,30 @@ object ExtendedRtsOdometrySmoother {
         val gatedSpeeds = preGateIsolatedSpeedGlitches(effectiveSamples, stationaryMask)
         val discontinuityMask = BooleanArray(samples.size)
 
+        val segFirstValidIdx = samples.indexOfFirst { it.hasValidGnssFix() }
+        val initSeedIdx = resolveCleanStartSeedIdx(effectiveSamples, stationaryMask, segFirstValidIdx)
+        val initEast: Double
+        val initNorth: Double
+        val initPosStdDev: Double
+        val resolvedInitialHeading: Double
+        if (initSeedIdx >= 0) {
+            val seedFix = samples[initSeedIdx]
+            val (e, n) = latLngToEnu(seedFix.latitude!!, seedFix.longitude!!, refLat, refLon)
+            initEast = e; initNorth = n
+            val seedAcc = seedFix.accuracyMeters?.takeIf { it.isFinite() && it > 0.0 }
+            initPosStdDev = if (seedAcc != null && seedAcc > UnicycleOdometryEkf.COLD_START_POOR_ACCURACY_METERS) {
+                max(5.0, min(seedAcc, 35.0))
+            } else 5.0
+            resolvedInitialHeading = resolveInitialHeadingRad(
+                samples, initSeedIdx, refLat, refLon, explicitInitialHeadingRad
+            )
+        } else {
+            initEast = fallbackEast; initNorth = fallbackNorth; initPosStdDev = 5.0
+            resolvedInitialHeading = if (explicitInitialHeadingRad.isFinite()) {
+                UnicycleOdometryEkf.normalizeAngle(explicitInitialHeadingRad)
+            } else fallbackHeadingRad
+        }
+
         // Initialize forward EKF (disable internal snapshotList copies since smoothSamples records its own)
         val initialGatedSpeed = gatedSpeeds.firstOrNull()?.takeIf { it.isFinite() } ?: 0.0
         val ekf = UnicycleOdometryEkf(
@@ -511,6 +537,7 @@ object ExtendedRtsOdometrySmoother {
             initialNorth = initNorth,
             initialSpeed = if (stationaryMask[0]) 0.0 else sanitizeNonNegativeFinite(initialGatedSpeed),
             initialHeadingRad = resolvedInitialHeading,
+            initialPositionStdDev = initPosStdDev,
             recordSnapshots = false
         )
 
@@ -643,7 +670,9 @@ object ExtendedRtsOdometrySmoother {
                     ekf.updateSpeed(s, sVar, sample.timestampMs)
                 }
             }
-            if (enuCoords != null) {
+            val skipPoorPrefix = i < initSeedIdx && initSeedIdx > segFirstValidIdx &&
+                isStationary && acc > UnicycleOdometryEkf.COLD_START_POOR_ACCURACY_METERS
+            if (enuCoords != null && !skipPoorPrefix) {
                 ekf.updateGnssPosition(
                     eastMeters = enuCoords.first,
                     northMeters = enuCoords.second,

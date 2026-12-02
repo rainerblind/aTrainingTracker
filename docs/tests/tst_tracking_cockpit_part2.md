@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.152  
+**Version**: 1.0.155  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 142
+**Total Tests**: 143
 
 ---
 
@@ -2857,6 +2857,32 @@
 
 ---
 
+### TST-FIL-071: **ATT-Fused Pause-Resume EKF Covariance Re-Inflation & Cold-Start Poor-Fix Refinement Suite (`ATT-9956`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-FIL-071` (`REQ-FIL-071.1`–`REQ-FIL-071.4`)
+- **Component**: `UnicycleOdometryEkf.kt`, `AttFusedColdStartHelper.kt`, `AttFusedHorizontalController.kt`, `AttFusedDeviceHardwareHelper.kt`, `AttFusedDevice.kt`, `SpeedAndLocationDevice_ATTFused.kt`, `ExtendedRtsOdometrySmoother.kt`
+- **Jira**: `ATT-9956` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Verified Test Methods**:
+  - `UnicycleOdometryEkfTest#testInflateCovarianceForPauseResume_isotropicDiagonalZeroCrossCov_and150sStopReconvergence_tstFil071_1`
+  - `UnicycleOdometryEkfTest#testReanchorPositionAndUniformAllRowAlphaColdStartRefinement_exactSymmetrySpd_tstFil071_1`
+  - `AttFusedColdStartHelperTest#testPoorColdStartAnchorLifecycleAndPauseResumeHeadingReset_tstFil071_2_3`
+  - `SpeedAndLocationDevice_ATTFusedTest#testBakery150sPauseAnd180DegTurnaround_reconvergesUnder3mWithin3sAndTrackingModeHook_tstFil071_2`
+  - `SpeedAndLocationDevice_ATTFusedTest#testColdStartPoorFixRow3NoisyDopplerAndDirect18To8m_refinesSmoothlyWithoutSnap_tstFil071_3`
+  - `AttFusedDeviceTest#testUnifiedAttFusedDevice_pauseResumeTrackingModeAndColdStartRefinementParity_tstFil071_2_3`
+  - `ExtendedRtsOdometrySmootherTest#testErtsColdStartPoorStationaryPrefix_backPropagatesCleanStartAndAlignsHeading_tstFil071_3`
+  - `ExtendedRtsOdometrySmootherTest#testErtsMovingPoorGpsStartBeforeStopSign_doesNotTeleportOrFlipHeading_tstFil071_3`
+- **Test Description**:
+  1. *Pure-JVM Pause-Resume Covariance Inflation & Exact-SPD Step-Bounded Cold-Start Refinement (`TST-FIL-071.1` — `UnicycleOdometryEkfTest`)*:
+     • Verify `inflateCovarianceForPauseResume()` raises `p[0][0]`, `p[1][1] >= 300.0 m²` and `p[3][3] >= 2.5 rad²`, explicitly zeroes `p[0][1] == p[1][0] == 0.0` plus position/heading cross-covariances while preserving `gyroBias` (`x[4]`, `p[4][4]`), rejects non-finite/non-positive args, and keeps `p` symmetric/SPD without committing a synthetic RTS snapshot. Verify automatic inflation after `150 s` `acc = 1.0 m` stationary stop converges a `15–20 m` post-pause offset at `6.5 m` GNSS to `< 3.0 m` in `<= 2 s` with `0.0 m/s` velocity leak (`REQ-FIL-041.2`), while pure moving-only `30 s` tunnel outage preserves Fix 1 Huber damping (`TST-FIL-023.1`). Verify `reanchorPosition(..., positionVariance)` honors `acc²` floor and uniform all-row `alpha` step-bounded (`<= 5.0 m`) stationary poor cold-start refinement (exact symmetry, SPD, zero unscaled heading/bias leak) + one-shot `consumeColdStartAnchorRefined()`.
+  2. *Live Pause-Resume & `PAUSED -> TRACKING` Heading Re-Anchor (`TST-FIL-071.2` — `AttFusedColdStartHelperTest`, `SpeedAndLocationDevice_ATTFusedTest`, `AttFusedDeviceTest`)*:
+     • Simulate bakery ride stopping `150 s` with 1-Hz `acc = 1.0 m` stationary fixes, turning `180°` repositioned `15 m` away, and resuming with `GNSS acc = 6.5 m`; assert `onPauseResumed()` runs before `evaluateStep()` and converges `< 3.0 m` within `<= 3 s` (zero 20 s parallel offset, zero velocity spike). Verify `PAUSED -> TRACKING` (`TRACKING_STATE_CHANGED`) triggers `onPauseResumed()` + `coldStartHelper.resetHeadingAnchor()` on both `AttFusedDevice` and `SpeedAndLocationDevice_ATTFused`, while `READY -> TRACKING` and post-`shutDown()` broadcasts are ignored safely.
+  3. *Live & ERTS Cold-Start Poor-Fix Refinement (`TST-FIL-071.3` — `AttFusedColdStartHelperTest`, `SpeedAndLocationDevice_ATTFusedTest`, `AttFusedDeviceTest`, `ExtendedRtsOdometrySmootherTest`)*:
+     • Simulate both `2026-11-30_060556` `t = 0..12 s` (**including Row 3 noisy `1.61 m/s` Doppler at `acc = 17.86 m` with `accelAtRest == true`**, proving `!newlyAnchored && !host.isStationaryPinned()` keeps the provisional poor anchor alive) and direct `18 m (15 m off) -> 8 m (0 m)` stationary cold starts on `SpeedAndLocationDevice_ATTFused` and `AttFusedDevice`; assert `maxStep <= 5.0 m` (zero `> 10 m` snap), `0.0 m` phantom distance, `0.0 m/s` speed, and `< 2.0 m` convergence locking cleanly at `<= 10.0 m`. Replay through `ExtendedRtsOdometrySmoother` asserting post-`stationaryMask` `initSeedIdx` seeds both `[E, N]` and `resolveInitialHeadingRad()` and back-propagates clean start position to `t = 0` (`< 2.0 m` error, zero `> 10 m` snap).
+  4. *Regression, LoC Budgets & Governance Contracts (`TST-FIL-071.4` — `UnicycleOdometryEkfTest`, `AttFusedColdStartHelperTest`, `SpeedAndLocationDevice_ATTFusedTest`, `AttFusedDeviceTest`, `ExtendedRtsOdometrySmootherTest`, `ErtsPostWorkoutRecomputerTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`)*:
+     • Verify 100% pass rate across all existing `TST-FIL-023.1`, `TST-FIL-036.1`/`.2`, `TST-FIL-041.2`, `TST-FIL-069`, `TST-FIL-070`, ABI, LoC (`<= 1,500`, `0` monolith edits), `:app:detekt` (`0` findings), `fusion_ekf.md` parity, and `Localization Parity: N/A - 0 string changes`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3133,3 +3159,7 @@
 | `1.0.150` | 2026-12-02 | Lane 3 Author (`ATT-9955`, `--as agent1`) | `ATT-9955` | Added `[Planned]` `TST-FIL-070` (`.1`–`.4`, symmetric with `REQ-FIL-070`) covering pure-JVM `WheelSpeedFreshnessTracker` physics & `UnicycleOdometryEkf.applySpeedUpperBound()`/`bypassHuber`, live `ATT_FUSED` bakery/home stop overshoot `< 3.5 m` & zero phantom stop distance & `1.5–2.5 m/s` corner preservation on `SpeedAndLocationDevice_ATTFused`/`AttFusedDevice`, post-workout ERTS multi-wheel flat-distance (`Δd == 0`) rejection & `2026-11-30_060556` replay, and ABI/LoC/SWE.3 contracts (`N/A - 0 string changes`). |
 | `1.0.151` | 2026-12-02 | Lane 3 Author (`ATT-9955`, `--as agent1`) | `ATT-9955` | Gate 3 (`ATT-9999`) Rev 1 alignment on `[Planned]` `TST-FIL-070.1`–`.4`: added dual-wheel dropout immunity, `> 5 s` silent dead-sensor expiry & `onWheelSensorRemoved()` disconnect cleanup, separated `recordDistance`/`recordRevolutions` ANT+ dual-feed & BLE changed-speed tests, `[1.15, 5.0]` s clamped threshold + `0.8 m/s` steep climb test, live `0.60 m/s` stop pinning vs dismount walking tests, ERTS dismount walking + moving segment-end + `BIKE_POWER` tests, and `BTLEMeasurementParsingTest` (`:798,841`) + `ANTBikeSpeed*` regression coverage. |
 | `1.0.152` | 2026-12-02 | Lane 3 Author (`ATT-9955`, `--as agent1`) | `ATT-9955` | Promoted `TST-FIL-070` (`.1`–`.4`, symmetric with `REQ-FIL-070`) to `[Verified]` with 9 verbatim `@Tst("TST-FIL-070.*")` method citations (`256/256` Tier-1 targeted PASS across `15` Android suites: `WheelSpeedFreshnessTrackerTest 3/3`, `UnicycleOdometryEkfTest 22/22`, `SpeedAndLocationDevice_ATTFusedTest 46/46`, `AttFusedDeviceTest 11/11`, `ExtendedRtsOdometrySmootherTest 19/19`, `ErtsPostWorkoutRecomputerTest 28/28`, `BTLEMeasurementParsingTest 19/19`, `ANTBikeSpeedDeviceTest 6/6`, `ANTBikeSpeedAndCadenceDeviceTest 9/9`, `BANALServiceArbitrationCharacterisationTest 5/5`, `PhoneCarriageClassifierTest 39/39`, `OfflineTelemetryReplayHarnessTest 29/29`, `ArchitectureConformanceContractTest 14/14`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `:app:detekt` `0` findings; `emulator-5554` install+launch `APP_PID=22075`, `0` crashes; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9955/`). |
+| `1.0.153` | 2026-12-02 | Lane 3 Author (`ATT-9956`, `--as agent1`) | `ATT-9956` | Added `[Planned]` `TST-FIL-071` (`.1`–`.4`, symmetric with `REQ-FIL-071`) covering `UnicycleOdometryEkf.inflateCovarianceForPauseResume()`, `150 s` `1.0 m` stop + `180°` turnaround `< 3 m` convergence in `<= 3 s`, `PAUSED -> TRACKING` heading re-anchor, moving-tunnel Fix 1 Huber preservation, step-bounded (`<= 5.0 m`) cold-start poor-fix refinement (`2026-11-30_060556` & direct `18->8 m`), ERTS `t = 0` start back-propagation, and ABI/LoC/SWE.3 contracts (`N/A - 0 string changes`). |
+| `1.0.154` | 2026-12-02 | Lane 3 Author (`ATT-9956`, `--as agent1`) | `ATT-9956` | Gate 3 (`ATT-10002`) Rev 1 alignment on `[Planned]` `TST-FIL-071.1`–`.3`: added `p[0][1] == p[1][0] == 0.0` & uniform all-row `alpha` exact-SPD/zero-heading-leak assertions (`TST-FIL-071.1`), pre-`evaluateStep` `onPauseResumed()` & post-`shutDown()` broadcast safety checks (`TST-FIL-071.2`), and Row 3 noisy `1.61 m/s` Doppler (`accelAtRest == true`) + ERTS post-`stationaryMask` `initSeedIdx`/`resolveInitialHeadingRad()` alignment checks (`TST-FIL-071.3`). |
+| `1.0.155` | 2026-12-02 | Lane 3 Author (`ATT-9956`, `--as agent1`) | `ATT-9956` | Promoted `TST-FIL-071` (`.1`–`.4`, symmetric with `REQ-FIL-071`) to `[Verified]` with 7 verbatim `@Tst("TST-FIL-071.*")` method citations (`187/187` Tier-1 targeted PASS across `18` Android suites: `UnicycleOdometryEkfTest 24/24`, `AttFusedColdStartHelperTest 4/4`, `SpeedAndLocationDevice_ATTFusedTest 48/48`, `AttFusedDeviceTest 12/12`, `ExtendedRtsOdometrySmootherTest 20/20`, `ErtsPostWorkoutRecomputerTest 29/29`, `AttFusedRunningDynamicsTest 2/2`, `DeviceManagerAttFusedLifecycleTest 4/4`, `SpeedAndLocationDevice_ATTFusedBANALServiceIntegrationTest 4/4`, `SportSpeedPriorsLoaderTest 2/2`, `PolarDualImuBoundedHeapStressTest 1/1`, `OdometrySimulationTest 3/3`, `AdrCompletenessContractTest 2/2`, `ArchitectureConformanceContractTest 14/14`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`, `MeasuredNfrBenchmarkTest 11/11`, `NonFunctionalRequirementsContractTest 1/1` + `15/15` `test_aspice_swe_audit.py`; `:app:detekt` `0` findings; `emulator-5554` `:app:installDebug` + cold-launch smoke `APP_PID=1499`, `0` crashes; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9956/`). |
+| `1.0.156` | 2026-12-02 | Lane 3 Author (`ATT-9956`, `--as agent1`) | `ATT-9956` | Stage 6 Bounce 1/5 heal: restricted `ExtendedRtsOdometrySmoother.resolveCleanStartSeedIdx()` to a contiguous leading stationary/at-rest poor-fix prefix on `effectiveSamples` (breaking immediately on first confirmed moving sample), added `ExtendedRtsOdometrySmootherTest#testErtsMovingPoorGpsStartBeforeStopSign_doesNotTeleportOrFlipHeading_tstFil071_3` (`8` verbatim `@Tst("TST-FIL-071.*")` methods; `138/138` PASS across `6` targeted Android suites: `ExtendedRtsOdometrySmootherTest 21/21`, `UnicycleOdometryEkfTest 24/24`, `AttFusedColdStartHelperTest 4/4`, `SpeedAndLocationDevice_ATTFusedTest 48/48`, `AttFusedDeviceTest 12/12`, `ErtsPostWorkoutRecomputerTest 29/29`; `:app:detekt` `0` findings), synced exact LoC in `fusion_ekf.md` (`1,095`/`970`/`844`), and refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9956/`. |

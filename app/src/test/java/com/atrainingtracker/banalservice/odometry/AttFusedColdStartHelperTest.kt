@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.banalservice.odometry
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -134,5 +135,35 @@ class AttFusedColdStartHelperTest {
         assertEquals(1.0, AttFusedColdStartHelper.calibratedDopplerSpeedVariance(Double.NaN), 1e-6)
         assertEquals(1.0, AttFusedColdStartHelper.calibratedDopplerSpeedVariance(0.0), 1e-6)
         assertTrue(abs(AttFusedColdStartHelper.calibratedDopplerSpeedVariance(-5.0) - 1.0) < 1e-6)
+    }
+
+    @Test
+    @Tst("TST-FIL-071.2")
+    fun testPoorColdStartAnchorLifecycleAndPauseResumeHeadingReset_tstFil071_2_3() {
+        val helper = AttFusedColdStartHelper()
+
+        // Tight anchor <= 12 m does not arm provisional poor-anchor state
+        helper.recordInitialAnchor(9.5)
+        assertTrue(helper.currentPoorColdStartAnchorAccuracy().isNaN())
+
+        // Poor anchor > 12 m arms provisional state until <= 10 m fix converges within <= 2.0 m
+        helper.recordInitialAnchor(17.86)
+        assertEquals(17.86, helper.currentPoorColdStartAnchorAccuracy(), 1e-6)
+        helper.onStationaryAnchorUpdated(accuracyMeters = 12.0, residualMeters = 1.0)
+        assertEquals(17.86, helper.currentPoorColdStartAnchorAccuracy(), 1e-6)
+        helper.onStationaryAnchorUpdated(accuracyMeters = 9.2, residualMeters = 4.5)
+        assertEquals(17.86, helper.currentPoorColdStartAnchorAccuracy(), 1e-6)
+        helper.onStationaryAnchorUpdated(accuracyMeters = 9.2, residualMeters = 1.5)
+        assertTrue(helper.currentPoorColdStartAnchorAccuracy().isNaN())
+
+        // clearPoorColdStartAnchor clears active provisional anchor; resetHeadingAnchor clears heading & window
+        helper.recordInitialAnchor(18.0)
+        helper.clearPoorColdStartAnchor()
+        assertTrue(helper.currentPoorColdStartAnchorAccuracy().isNaN())
+
+        helper.markHeadingAnchored()
+        assertTrue(helper.hasAnchoredHeading)
+        helper.resetHeadingAnchor()
+        assertFalse(helper.hasAnchoredHeading)
     }
 }

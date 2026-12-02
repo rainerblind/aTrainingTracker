@@ -47,6 +47,8 @@ import com.atrainingtracker.banalservice.sensor.MyIntegerAccumulatorSensor
 import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.TrackingMode
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.util.LifecycleUtils
 
 /**
@@ -143,8 +145,12 @@ open class SpeedAndLocationDevice_ATTFused(
 
     private val mSportChangedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == BANALService.SPORT_TYPE_CHANGED_BY_USER_INTENT) {
-                handleSportTypeChanged(timestampNormalizer.currentMonotonicMs())
+            if (mIsShuttingDown) return
+            val tsMs = timestampNormalizer.currentMonotonicMs()
+            when (intent?.action) {
+                BANALService.SPORT_TYPE_CHANGED_BY_USER_INTENT -> handleSportTypeChanged(tsMs)
+                TrainingApplication.TRACKING_STATE_CHANGED ->
+                    horizontalController.onTrackingModeChanged(TrainingApplication.getTrackingMode(), tsMs)
             }
         }
     }
@@ -342,6 +348,9 @@ open class SpeedAndLocationDevice_ATTFused(
     }
     @VisibleForTesting internal fun setSportContextHintForTesting(hint: SportContextHint?) {
         cadenceController.explicitSportHintForTest = hint
+    }
+    @VisibleForTesting internal fun onTrackingModeChangedForTesting(mode: TrackingMode, timestampMs: Long) {
+        if (!mIsShuttingDown) horizontalController.onTrackingModeChanged(mode, timestampMs)
     }
 
     @VisibleForTesting
