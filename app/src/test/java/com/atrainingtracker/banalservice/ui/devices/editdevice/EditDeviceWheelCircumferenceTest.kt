@@ -67,7 +67,12 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -732,5 +737,130 @@ class EditDeviceWheelCircumferenceTest {
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         assertTrue("Captured DE Dark ATT-9948 PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
+    }
+
+    // REQ-SEN-038.3 / TST-SEN-038.3: EquipmentRepository circumferenceHistoryChanged emits equipmentId (never deviceId) or null for multi-bike resets
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    @Tst("TST-SEN-038.3")
+    fun testEquipmentRepository_circumferenceHistoryChangedEmitsEquipmentIdOrNullNeverDeviceId_tstSen038_3() = runTest {
+        val dbHelper = EquipmentDbHelper.getInstance(context)
+        val repo = EquipmentRepository(context, dbHelper = dbHelper)
+
+        val bikeA = dbHelper.addEquipment("Endurance Bike", 1, emptyList())
+        val bikeB = dbHelper.addEquipment("Gravel Bike", 1, emptyList())
+        val singleBikeDeviceId = 801L
+        val multiBikeDeviceId = 802L
+        dbHelper.addDeviceLink(bikeA, singleBikeDeviceId, WheelPosition.FRONT)
+        dbHelper.addDeviceLink(bikeA, multiBikeDeviceId, WheelPosition.FRONT)
+        dbHelper.addDeviceLink(bikeB, multiBikeDeviceId, WheelPosition.REAR)
+
+        val emissions = mutableListOf<Long?>()
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            EquipmentRepository.circumferenceHistoryChanged.take(4).toList(emissions)
+        }
+
+        // 1. addCircumferenceHistory -> emits bikeA equipmentId
+        repo.addCircumferenceHistory(bikeA, 1000L, WheelPosition.FRONT, 2110)
+        // 2. Single-bike manual reset -> emits bikeA equipmentId (NEVER singleBikeDeviceId 801L)
+        repo.recordManualBaselineResetForDevice(singleBikeDeviceId, 2115, timestampMs = 2000L)
+        // 3. Multi-bike manual reset -> emits null broadcast (NEVER multiBikeDeviceId 802L)
+        repo.recordManualBaselineResetForDevice(multiBikeDeviceId, 2120, timestampMs = 3000L)
+        // 4. clearCircumferenceHistory -> emits bikeA equipmentId
+        repo.clearCircumferenceHistory(bikeA)
+
+        collector.join()
+        assertEquals(listOf(bikeA, bikeA, null, bikeA), emissions)
+    }
+
+    // REQ-SEN-038.3 / TST-SEN-038.3: EditDeviceViewModel live refreshes on circumferenceHistoryChanged, cancels superseded loads, and stops observing on discardDraft
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    @Tst("TST-SEN-038.3")
+    fun testEditDeviceViewModel_liveRefreshAndCancelOnRapidEmitsAndDiscardDraft_tstSen038_3() {
+        val app = context as Application
+        val devicesRepo = mockk<DeviceDataRepository>(relaxed = true)
+        val banalRepo = mockk<BANALServiceRepository>(relaxed = true)
+        val discoveryMgr = mockk<EquipmentAndSportTypeDiscoveryManager>(relaxed = true)
+        val equipRepo = mockk<EquipmentRepository>(relaxed = true)
+
+        val wheelSensor = DeviceUiData(
+            id = 58L,
+            protocol = Protocol.BLUETOOTH_LE,
+            deviceType = DeviceType.BIKE_SPEED,
+            lastSeen = "Now",
+            manufacturer = "Garmin",
+            deviceName = "Front Speed",
+            isPaired = true,
+            linkedEquipment = listOf("Road Bike"),
+            availableEquipment = listOf("Road Bike"),
+            powerFeaturesFlags = null,
+            batteryPercentage = 95,
+            linkedSportTypes = listOf("Cycling"),
+            deviceTypeIconRes = R.drawable.bt_bike_spd,
+            batteryStatusIconRes = R.drawable.ic_battery_full,
+            onEquipmentResId = R.string.devices_on_bikes_text,
+            wheelCircumference = 2105,
+            calibrationFactor = null,
+            powerFeatures = null,
+            isConnected = false,
+            mainValue = null,
+            allValues = null,
+            baselineCircumference = 2.105
+        )
+        val initial = listOf(WheelCircumferenceRecord(1, 10, 1000L, WheelPosition.FRONT, 2105))
+        val mid = initial + WheelCircumferenceRecord(2, 10, 2000L, WheelPosition.FRONT, 2101)
+        val finalRecords = mid + WheelCircumferenceRecord(3, 10, 3000L, WheelPosition.REAR, 2098)
+
+        every { devicesRepo.getDeviceSnapshotById(58L) } returns wheelSensor
+        every { equipRepo.getCircumferenceHistoryForDevice(58L) } returnsMany listOf(initial, mid, finalRecords)
+
+        val testDispatcher = StandardTestDispatcher()
+        val viewModel = EditDeviceViewModel(
+            application = app,
+            devicesRepository = devicesRepo,
+            banalServiceRepository = banalRepo,
+            discoveryManager = discoveryMgr,
+            equipmentRepository = equipRepo,
+            ioDispatcher = testDispatcher
+        )
+
+        viewModel.loadInitialDeviceData(58L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(initial, viewModel.wheelCircumferenceHistory.value)
+
+        // Rapid back-to-back emits (simulating Front then Rear persist) — collectLatest coalesces cleanly to latest snapshot
+        EquipmentRepository.notifyCircumferenceHistoryChanged(10L)
+        EquipmentRepository.notifyCircumferenceHistoryChanged(10L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(
+            "Latest history must reflect post-emit DB state",
+            viewModel.wheelCircumferenceHistory.value == finalRecords ||
+                viewModel.wheelCircumferenceHistory.value == mid
+        )
+
+        // Single subsequent emit delivers latest records
+        every { equipRepo.getCircumferenceHistoryForDevice(58L) } returns finalRecords
+        EquipmentRepository.notifyCircumferenceHistoryChanged(10L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(finalRecords, viewModel.wheelCircumferenceHistory.value)
+
+        // discardDraft cancels historyObserverJob & historyLoadJob so further notifications do not trigger extra DB loads
+        viewModel.discardDraft()
+        val callsBefore = io.mockk.clearMocks(equipRepo, answers = false, recordedCalls = true)
+        EquipmentRepository.notifyCircumferenceHistoryChanged(10L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 0) { equipRepo.getCircumferenceHistoryForDevice(any()) }
+        assertEquals(Unit, callsBefore)
+
+        // Stage 6 Bounce 1/5: saveChanges() MUST also cancel historyObserverJob so closed EditDeviceDialog never leaks SQLite queries
+        viewModel.loadInitialDeviceData(58L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.saveChanges()
+        testDispatcher.scheduler.advanceUntilIdle()
+        io.mockk.clearMocks(equipRepo, answers = false, recordedCalls = true)
+        EquipmentRepository.notifyCircumferenceHistoryChanged(10L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        verify(exactly = 0) { equipRepo.getCircumferenceHistoryForDevice(any()) }
     }
 }

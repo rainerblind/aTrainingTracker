@@ -241,13 +241,13 @@ internal class ItpmsSessionCoordinator(
         synchronized(itpmsLock) { clearPendingPersistLocked(); clearDualBearingFallbackLocked() }
         refreshAllBaselines()
     }
+    /** Discards any unconsumed pending circumference snapshot (abort, idle-stop, fresh start; `REQ-SEN-038.2`). */
+    internal fun discardPendingPersist() = synchronized(itpmsLock) { clearPendingPersistLocked() }
     /** Snapshots locked circumferences before reset across duplicate `clearBreadcrumbs()` (`REQ-SEN-036.3`). */
     internal fun clearSession() {
         synchronized(itpmsLock) {
             snapshotLockedEstimatorsLocked(pendingPersistPerDevice)
-            itpmsEstimator.startCircumferenceMeters
-                .takeIf { itpmsEstimator.isStartLocked && isValidCircumferenceMeters(it) }
-                ?.let { pendingPersistFallbackMeters = it }
+            liveLockedFallbackMeters()?.let { pendingPersistFallbackMeters = it }
             itpmsEstimator.resetSession()
             perDeviceItpmsEstimators.values.forEach { it.resetSession() }
             dualWheelTpmsEstimator.resetSession()
@@ -256,6 +256,8 @@ internal class ItpmsSessionCoordinator(
         refreshAllBaselines()
     }
     private fun clearPendingPersistLocked() { pendingPersistPerDevice.clear(); pendingPersistFallbackMeters = null }
+    private fun liveLockedFallbackMeters(): Double? = itpmsEstimator.startCircumferenceMeters
+        .takeIf { itpmsEstimator.isStartLocked && isValidCircumferenceMeters(it) }
     private fun snapshotLockedEstimatorsLocked(target: MutableMap<Long, Double>) {
         for ((devId, est) in perDeviceItpmsEstimators) {
             if (est.isStartLocked && isValidCircumferenceMeters(est.startCircumferenceMeters)) {
@@ -273,9 +275,7 @@ internal class ItpmsSessionCoordinator(
         synchronized(itpmsLock) {
             mergedPerDevice.putAll(pendingPersistPerDevice)
             snapshotLockedEstimatorsLocked(mergedPerDevice)
-            val liveFallback = itpmsEstimator.startCircumferenceMeters
-                .takeIf { itpmsEstimator.isStartLocked && isValidCircumferenceMeters(it) }
-            resolvedFallback = liveFallback ?: pendingPersistFallbackMeters
+            resolvedFallback = liveLockedFallbackMeters() ?: pendingPersistFallbackMeters
             clearPendingPersistLocked()
         }
         persistLearnedDeviceBaselines(mergedPerDevice)

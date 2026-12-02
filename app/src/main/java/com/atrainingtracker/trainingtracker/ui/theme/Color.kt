@@ -917,6 +917,55 @@ object TTColor {
         )
     }
 
+    // Wheel Circumference & iTPMS History Chart Series Palette (REQ-SEN-038.4, ATT-9951)
+    // Calibrated for WCAG 2.1 AA contrast (>= 4.5:1) across Light (#FFFFFF & #F0F1F6), Dark (#16161A),
+    // and AMOLED (#000000) surfaces with colorblind-safe Blue vs. Warm Orange separation.
+    val TpmsFrontWheelLight = Color(0xFF1565C0)        // Royal Blue 800 (5.75:1 on White)
+    val TpmsRearWheelLight = Color(0xFFBF360C)         // Deep Orange 900 (5.60:1 on White, 4.97:1 on Light card)
+    val TpmsUnspecifiedWheelLight = Color(0xFF00796B)  // Deep Teal 700 (5.32:1 on White, 4.72:1 on Light card)
+
+    val TpmsFrontWheelDark = Color(0xFF64B5F6)         // Sky Blue 300 (8.15:1 Dark, 9.48:1 AMOLED)
+    val TpmsRearWheelDark = Color(0xFFFF8A65)          // Coral-Orange 300 (7.80:1 Dark, 9.08:1 AMOLED)
+    val TpmsUnspecifiedWheelDark = Color(0xFF4DB6AC)   // Luminous Teal 300 (7.39:1 Dark, 8.60:1 AMOLED)
+
+    /**
+     * Theme-aware color triple for Front, Rear, and optional Unspecified series in
+     * `WheelCircumferenceHistoryChart` (`REQ-SEN-038.4`, `ATT-9951`).
+     */
+    data class WheelCircumferenceChartPalette(
+        val front: Color,
+        val rear: Color,
+        val unspecified: Color
+    )
+
+    /**
+     * Pure theme-aware resolver for [WheelCircumferenceChartPalette] supporting Light, Dark, and AMOLED surfaces.
+     */
+    fun resolveWheelCircumferenceChartPalette(isDarkTheme: Boolean): WheelCircumferenceChartPalette =
+        if (isDarkTheme) {
+            WheelCircumferenceChartPalette(
+                front = TpmsFrontWheelDark,
+                rear = TpmsRearWheelDark,
+                unspecified = TpmsUnspecifiedWheelDark
+            )
+        } else {
+            WheelCircumferenceChartPalette(
+                front = TpmsFrontWheelLight,
+                rear = TpmsRearWheelLight,
+                unspecified = TpmsUnspecifiedWheelLight
+            )
+        }
+
+    /**
+     * Composable convenience returning [WheelCircumferenceChartPalette] derived from the active
+     * [MaterialTheme.colorScheme] via [TelemetryGraphColor.isDarkSurface] (Light, Dark, and AMOLED parity).
+     */
+    @Composable
+    fun wheelCircumferenceChartPalette(): WheelCircumferenceChartPalette =
+        resolveWheelCircumferenceChartPalette(
+            isDarkTheme = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
+        )
+
     fun getCarriageModeColor(
         mode: com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
     ): Color = when (mode) {

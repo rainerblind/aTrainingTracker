@@ -92,13 +92,26 @@ open class EquipmentRepository internal constructor(
         wheelPosition: WheelPosition,
         circumferenceMm: Int,
         source: String? = null
-    ): Long = equipmentDbHelper.addCircumferenceHistory(equipmentId, timestampMs, wheelPosition, circumferenceMm, source)
+    ): Long {
+        val rowId = equipmentDbHelper.addCircumferenceHistory(
+            equipmentId, timestampMs, wheelPosition, circumferenceMm, source
+        )
+        if (rowId > 0L) {
+            notifyCircumferenceHistoryChanged(equipmentId)
+        }
+        return rowId
+    }
 
     open fun getCircumferenceHistory(equipmentId: Long): List<WheelCircumferenceRecord> =
         equipmentDbHelper.getCircumferenceHistory(equipmentId)
 
-    open fun clearCircumferenceHistory(equipmentId: Long): Int =
-        equipmentDbHelper.clearCircumferenceHistory(equipmentId)
+    open fun clearCircumferenceHistory(equipmentId: Long): Int {
+        val deleted = equipmentDbHelper.clearCircumferenceHistory(equipmentId)
+        if (deleted > 0) {
+            notifyCircumferenceHistoryChanged(equipmentId)
+        }
+        return deleted
+    }
 
     /**
      * Returns chronologically sorted wheel circumference history across all bikes linked to [deviceId],
@@ -136,6 +149,7 @@ open class EquipmentRepository internal constructor(
         if (linkedEquipmentIds.isEmpty()) return emptyList()
 
         val insertedIds = mutableListOf<Long>()
+        val mutatedEquipmentIds = linkedSetOf<Long>()
         for (equipmentId in linkedEquipmentIds) {
             val assignedPosition = equipmentDbHelper.getWheelPosition(equipmentId, deviceId) ?: WheelPosition.UNSPECIFIED
             val rowId = equipmentDbHelper.addCircumferenceHistory(
@@ -147,7 +161,11 @@ open class EquipmentRepository internal constructor(
             )
             if (rowId > 0L) {
                 insertedIds.add(rowId)
+                mutatedEquipmentIds.add(equipmentId)
             }
+        }
+        if (insertedIds.isNotEmpty()) {
+            notifyCircumferenceHistoryChanged(mutatedEquipmentIds.singleOrNull())
         }
         return insertedIds
     }
@@ -273,6 +291,32 @@ open class EquipmentRepository internal constructor(
             }
         }
 
+        @Volatile
+        private var _circumferenceHistoryChanged = MutableSharedFlow<Long?>(
+            extraBufferCapacity = 64,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST
+        )
+
+        /**
+         * Reactive event stream emitting the mutated equipment ID (or `null` for multi-bike updates)
+         * whenever `WheelCircumferenceHistory` rows are inserted or cleared (`REQ-SEN-038.3`).
+         */
+        @JvmStatic
+        val circumferenceHistoryChanged: SharedFlow<Long?>
+            get() = _circumferenceHistoryChanged.asSharedFlow()
+
+        /**
+         * Dispatches a wheel circumference history mutation event across active UI observers (`REQ-SEN-038.3`).
+         */
+        @JvmStatic
+        fun notifyCircumferenceHistoryChanged(equipmentId: Long? = null) {
+            try {
+                _circumferenceHistoryChanged.tryEmit(equipmentId)
+            } catch (t: Throwable) {
+                if (DEBUG) Log.w(TAG, "Failed to emit circumferenceHistoryChanged event: ${t.message}")
+            }
+        }
+
         // The single, volatile instance of the repository.
         // @Volatile guarantees that writes to this field are immediately visible to other threads.
         @Volatile
@@ -318,6 +362,10 @@ open class EquipmentRepository internal constructor(
         fun resetForTesting(newInstance: EquipmentRepository? = null) {
             INSTANCE = newInstance
             _equipmentLinksChanged = MutableSharedFlow(
+                extraBufferCapacity = 64,
+                onBufferOverflow = BufferOverflow.DROP_OLDEST
+            )
+            _circumferenceHistoryChanged = MutableSharedFlow(
                 extraBufferCapacity = 64,
                 onBufferOverflow = BufferOverflow.DROP_OLDEST
             )

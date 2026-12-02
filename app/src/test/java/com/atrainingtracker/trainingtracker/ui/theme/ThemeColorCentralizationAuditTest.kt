@@ -149,4 +149,44 @@ class ThemeColorCentralizationAuditTest {
         val contrastRatio = TTColor.calculateContrastRatio(TTColor.BikeBellContent, TTColor.BikeBellContainer)
         assertTrue("BikeBell content on container contrast ratio ($contrastRatio) must be >= 7.0 (WCAG AAA)", contrastRatio >= 7.0)
     }
+
+    /**
+     * TST-SEN-038.4 (ATT-9951): Verifies centralized Front/Rear/Unspecified WheelCircumferenceHistoryChart
+     * tokens achieve WCAG 2.1 AA contrast (>= 4.5:1) across Light (#FFFFFF & #F0F1F6 card), Dark (#16161A),
+     * and AMOLED (#000000) surfaces with distinct Front vs. Rear colors.
+     */
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SEN-038.4")
+    fun verifyWheelCircumferenceChartPalette_wcagContrastAndDistinctHues_tstSen038_4() {
+        val light = TTColor.resolveWheelCircumferenceChartPalette(isDarkTheme = false)
+        val dark = TTColor.resolveWheelCircumferenceChartPalette(isDarkTheme = true)
+
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF1565C0), light.front)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFBF360C), light.rear)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF00796B), light.unspecified)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF64B5F6), dark.front)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFFF8A65), dark.rear)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF4DB6AC), dark.unspecified)
+
+        assertTrue("Light Front/Rear/Unspecified must be distinct", setOf(light.front, light.rear, light.unspecified).size == 3)
+        assertTrue("Dark Front/Rear/Unspecified must be distinct", setOf(dark.front, dark.rear, dark.unspecified).size == 3)
+
+        val lightCardBg = androidx.compose.ui.graphics.Color(0xFFF0F1F6)
+        for ((name, color) in listOf("FrontLight" to light.front, "RearLight" to light.rear, "UnspecLight" to light.unspecified)) {
+            val crWhite = TTColor.calculateContrastRatio(color, LightSurface)
+            val crCard = TTColor.calculateContrastRatio(color, lightCardBg)
+            assertTrue("$name on White ($crWhite) must be >= 4.5:1", crWhite >= 4.5)
+            assertTrue("$name on Light card ($crCard) must be >= 4.5:1", crCard >= 4.5)
+        }
+        for ((name, color) in listOf("FrontDark" to dark.front, "RearDark" to dark.rear, "UnspecDark" to dark.unspecified)) {
+            val crDark = TTColor.calculateContrastRatio(color, DarkSurface)
+            val crAmoled = TTColor.calculateContrastRatio(color, AmoledSurface)
+            assertTrue("$name on Dark ($crDark) must be >= 4.5:1", crDark >= 4.5)
+            assertTrue("$name on AMOLED ($crAmoled) must be >= 4.5:1", crAmoled >= 4.5)
+        }
+
+        assertTrue("TelemetryGraphColor.isDarkSurface(LightColorScheme) must be false", !TelemetryGraphColor.isDarkSurface(LightColorScheme))
+        assertTrue("TelemetryGraphColor.isDarkSurface(DarkColorScheme) must be true", TelemetryGraphColor.isDarkSurface(DarkColorScheme))
+        assertTrue("TelemetryGraphColor.isDarkSurface(AmoledDarkColorScheme) must be true", TelemetryGraphColor.isDarkSurface(AmoledDarkColorScheme))
+    }
 }

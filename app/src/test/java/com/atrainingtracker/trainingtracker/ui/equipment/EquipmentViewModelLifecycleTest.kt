@@ -289,4 +289,64 @@ class EquipmentViewModelLifecycleTest {
         // Zero hardcoded 2105 mm manual history entries written
         verify(exactly = 0) { mockEquipmentRepo.addCircumferenceHistory(any(), any(), any(), any(), any()) }
     }
+
+    // REQ-SEN-038.3 / TST-SEN-038.3
+    @Test
+    @Tst("TST-SEN-038.3")
+    fun testObserveCircumferenceHistory_clearsImmediatelyOnBikeSwitchAndRefreshesOnResetAndEvent_tstSen038_3() {
+        val bikeARecords = listOf(
+            com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord(
+                1L, 7L, 1_000L, com.atrainingtracker.trainingtracker.database.WheelPosition.FRONT, 2105
+            )
+        )
+        val bikeBInitial = listOf(
+            com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord(
+                2L, 8L, 2_000L, com.atrainingtracker.trainingtracker.database.WheelPosition.REAR, 2090
+            )
+        )
+        val bikeBUpdated = bikeBInitial + com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord(
+            3L, 8L, 3_000L, com.atrainingtracker.trainingtracker.database.WheelPosition.FRONT, 2108
+        )
+        every { mockEquipmentRepo.getEquipmentItems(any<BSportType>()) } returns emptyList()
+        every { mockEquipmentRepo.getCircumferenceHistory(7L) } returns bikeARecords
+        every { mockEquipmentRepo.getCircumferenceHistory(8L) } returnsMany listOf(bikeBInitial, bikeBUpdated, bikeBUpdated)
+        every { mockEquipmentRepo.getDeviceIdsForEquipment(8L) } returns emptyList()
+        every { mockEquipmentRepo.getDeviceWheelPositionsForEquipment(8L) } returns emptyMap()
+
+        val viewModel = createViewModel()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // 1. Observe Bike A -> loads asynchronously
+        viewModel.observeCircumferenceHistory(7L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(bikeARecords, viewModel.selectedCircumferenceHistory.value)
+
+        // 2. Switch to Bike B -> MUST clear Bike A immediately BEFORE IO runs (no stale flash!)
+        viewModel.observeCircumferenceHistory(8L)
+        assertTrue(
+            "Switching bikes must clear prior Bike A records synchronously before Bike B IO completes",
+            viewModel.selectedCircumferenceHistory.value.isEmpty()
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(bikeBInitial, viewModel.selectedCircumferenceHistory.value)
+
+        // 3. Unrelated bike event does NOT reload Bike B; matching Bike B event updates in-place
+        EquipmentRepository.notifyCircumferenceHistoryChanged(99L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(bikeBInitial, viewModel.selectedCircumferenceHistory.value)
+
+        EquipmentRepository.notifyCircumferenceHistoryChanged(8L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(bikeBUpdated, viewModel.selectedCircumferenceHistory.value)
+
+        // 4. resetCircumferenceBaseline refreshes observed history in-place with zero fake 2105 mm writes
+        viewModel.resetCircumferenceBaseline(8L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(bikeBUpdated, viewModel.selectedCircumferenceHistory.value)
+        verify(exactly = 0) { mockEquipmentRepo.addCircumferenceHistory(any(), any(), any(), any(), any()) }
+
+        // 5. Dismiss clears observed history immediately
+        viewModel.observeCircumferenceHistory(null)
+        assertTrue(viewModel.selectedCircumferenceHistory.value.isEmpty())
+    }
 }

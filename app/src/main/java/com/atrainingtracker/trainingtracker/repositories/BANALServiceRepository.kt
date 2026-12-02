@@ -255,30 +255,29 @@ class BANALServiceRepository private constructor(context: Context) {
 
     private val _trackingMode = MutableLiveData<TrackingMode>()
     val trackingMode: LiveData<TrackingMode> = _trackingMode
+    @Volatile
+    private var lastObservedTrackingMode: TrackingMode = TrainingApplication.getTrackingMode()
 
     // Listens for tracking state changes (READY, TRACKING, PAUSED) from TrainingApplication
-    private val trackingModeReceiver = object : BroadcastReceiver() {
+    @VisibleForTesting
+    internal val trackingModeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             val wasAuto = intent?.getBooleanExtra(TrainingApplication.EXTRA_WAS_AUTO_PAUSED, false)
                 ?: TrainingApplication.wasAutoPaused()
             _wasAutoPaused.value = wasAuto
-
-            val previousMode = _trackingMode.value
+            val previousMode = lastObservedTrackingMode
             val newTrackingMode = TrainingApplication.getTrackingMode()
-            if (_trackingMode.value != newTrackingMode) {
-                _trackingMode.postValue(newTrackingMode)
-            }
-            if (newTrackingMode == TrackingMode.READY) {
-                clearBreadcrumbs()
-            }
-            if (previousMode == TrackingMode.READY && newTrackingMode == TrackingMode.TRACKING) {
+            lastObservedTrackingMode = newTrackingMode
+            if (_trackingMode.value != newTrackingMode) _trackingMode.postValue(newTrackingMode)
+            if (newTrackingMode == TrackingMode.READY) clearBreadcrumbs()
+            val wasIdle = previousMode == TrackingMode.READY
+            val isActive = newTrackingMode == TrackingMode.TRACKING || newTrackingMode == TrackingMode.PAUSED
+            if (wasIdle && isActive) {
                 clearSparklineBuffers()
                 itpmsCoordinator.onTrackingStarted()
             }
             if (newTrackingMode == TrackingMode.PAUSED) itpmsCoordinator.breakDualWheelSegment()
-            if (newTrackingMode == TrackingMode.TRACKING || newTrackingMode == TrackingMode.PAUSED) {
-                checkAndTriggerRehydration()
-            }
+            if (isActive) checkAndTriggerRehydration()
         }
     }
 
@@ -331,8 +330,6 @@ class BANALServiceRepository private constructor(context: Context) {
             }
         }
     }
-
-
     // Listens for wheel calibration / iTPMS baseline broadcasts (REQ-SEN-034.1)
     private val calibrationFactorChangedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -350,7 +347,6 @@ class BANALServiceRepository private constructor(context: Context) {
         }
     }
 
-
     private fun registerInternalReceiver(receiver: BroadcastReceiver, filter: IntentFilter) {
         if (android.os.Build.VERSION.SDK_INT == 0) {
             // Plain JVM unit test stub where Process.myPid() inside ContextCompat is not mocked
@@ -366,7 +362,8 @@ class BANALServiceRepository private constructor(context: Context) {
 
     init {
         _wasAutoPaused.value = TrainingApplication.wasAutoPaused()
-        _trackingMode.postValue(TrainingApplication.getTrackingMode())
+        lastObservedTrackingMode = TrainingApplication.getTrackingMode()
+        _trackingMode.postValue(lastObservedTrackingMode)
 
         registerInternalReceiver(
             trackingModeReceiver,
@@ -813,6 +810,9 @@ class BANALServiceRepository private constructor(context: Context) {
         cachedRehydrationSamples = null
     }
 
+    /** Discards any unconsumed pending iTPMS circumference snapshot (REQ-SEN-038.2). */
+    fun discardPendingItpmsSnapshot() = itpmsCoordinator.discardPendingPersist()
+
     /**
      * Refreshes in-memory wheel position mappings off the main thread (REQ-SEN-030.2, ATT-7753 Finding 1 & 2).
      */
@@ -1231,8 +1231,6 @@ class BANALServiceRepository private constructor(context: Context) {
         registeredRrBeatListeners.remove(listener)
         _serviceBinder.value?.removeRrBeatListener(listener)
     }
-
-
 
     companion object {
         private const val TAG = "BANALServiceRepository"
