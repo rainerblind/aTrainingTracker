@@ -4,7 +4,7 @@
     <string name="sporting_journey_subtitle_all_time">Elke kilometer sinds %1$s vertelt een verhaal (%2$d dagen)</string>
     <string name="sporting_journey_subtitle_wrapped">Jouw seizoenretrospectief van %1$d</string>
     <string name="sporting_journey_horizon_all_time">Alles</string>
-    <string name="sporting_journey_sport_all">Alle sporten</string>
+    <string name="sporting_journey_sport_all">Alle</string>
     <string name="sporting_journey_sport_cycling">Fietsen</string>
     <string name="sporting_journey_sport_running">Hardlopen</string>
     <string name="sporting_journey_hero_distance_label">Totale geregistreerde afstand</string>
@@ -25,7 +25,7 @@
     <string name="sporting_journey_gem_power_title">De menselijke krachtcentrale</string>
     <string name="sporting_journey_gem_power_pill">%1$d vermogensritten</string>
     <string name="sporting_journey_gem_kwh_val">%1$.1f kWh Gegenereerd</string>
-    <string name="sporting_journey_gem_kwh_desc">Jouw %1$s kJ mechanische pedaalarbeid kan een e-bike %2$s km aandrijven, %3$d espresso\'s zetten of je smartphone %4$d keer opladen.</string>
+    <string name="sporting_journey_gem_kwh_desc">Jouw %1$s kJ mechanische pedaalarbeid kan een e-bike %2$s aandrijven, %3$d espresso\'s zetten of je smartphone %4$d keer opladen.</string>
     <string name="sporting_journey_gem_circadian_title">Jouw biologische toptijd</string>
     <string name="sporting_journey_gem_circadian_pill">Circadiaan DNA</string>
     <string name="sporting_journey_gem_circadian_val">Startvenster %1$02d:00–%2$02d:00</string>
@@ -90,4 +90,21 @@
     <string name="sporting_journey_share_trophies">Geheime trofeeën: %1$d / %2$d Ontgrendeld</string>
     <string name="sporting_journey_share_footer" formatted="false">100% offline vastgelegd met aTrainingTracker (2012–2026)</string>
     <string name="sporting_journey_no_workouts">Geen voltooide trainingen gevonden voor deze selectie.</string>
+    <string name="sporting_journey_equator_progress_label">Evenaar-voortgang</string>
+    <string name="sporting_journey_archetype_kicker">Atleet-archetype</string>
+    <string name="sporting_journey_archetype_dawn_climber_title">Ochtendklimmer</string>
+    <string name="sporting_journey_archetype_dawn_climber_evidence">%1$d%% voor 07:00 · %2$s</string>
+    <string name="sporting_journey_archetype_dawn_climber_desc">Je bedwingt de steilste wegen nog voordat de wereld ontwaakt.</string>
+    <string name="sporting_journey_archetype_watt_engine_title">Watt-motor</string>
+    <string name="sporting_journey_archetype_watt_engine_evidence">%1$.1f kWh · %2$d vermogenssessies</string>
+    <string name="sporting_journey_archetype_watt_engine_desc">Gemeten mechanisch vermogen vormt de kern van jouw training.</string>
+    <string name="sporting_journey_archetype_all_weather_explorer_title">Alle-weer-ontdekker</string>
+    <string name="sporting_journey_archetype_all_weather_explorer_evidence">%1$d%% ontdekkingsroutes · %2$d%% wintersessies</string>
+    <string name="sporting_journey_archetype_all_weather_explorer_desc">Nieuwe wegen en koude seizoenen houden je nooit binnen.</string>
+    <string name="sporting_journey_archetype_ritual_centurion_title">Ritueel-centurion</string>
+    <string name="sporting_journey_archetype_ritual_centurion_evidence">%1$d%% vaste rondes · %2$s langste</string>
+    <string name="sporting_journey_archetype_ritual_centurion_desc">Meester van bekende rondes met uithoudingsvermogen voor lange ritten.</string>
+    <string name="sporting_journey_archetype_endurance_voyager_title">Duursporter</string>
+    <string name="sporting_journey_archetype_endurance_voyager_evidence">%1$s sessies · %2$s · %3$s</string>
+    <string name="sporting_journey_archetype_endurance_voyager_desc">Stabiel en evenwichtig volume door alle seizoenen heen.</string>
 </resources>

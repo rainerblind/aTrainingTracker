@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.72  
+**Version**: 1.0.73  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1386,18 +1386,18 @@
 
 ---
 
-### REQ-SPT-001: The Trophy Vault & Sporting Journey Entry & Architecture [Implemented]
-- **Tests**: `TST-SPT-005`
+### REQ-SPT-001: The Trophy Vault & Sporting Journey Entry & Architecture [Verified]
+- **Tests**: `TST-SPT-005`, `TST-SPT-006`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit / Integration
-- **Implementation**: `SportingJourneySheet.kt`, `SportingJourneyViewModel.kt`, `TrackingTabsScreen.kt`
-- **Rationale**: Provide primary entry points and modal bottom sheet hosting for "The Trophy Vault — My Sporting Journey" via tracking tabs navigation without duplicating an unrelated Trophy Vault banner on `SupporterScreen` (`ATT-7022`, `ATT-7321`, refined by `ATT-9808` / `REQ-SET-086.7`).
-- **Description**: The system SHALL provide a modal bottom sheet entry point for "The Trophy Vault — My Sporting Journey" accessible from `TrackingTabsScreen`, managing immutable state aggregation and filter transitions. Per `REQ-SET-086.7` (`ATT-9808`), `SupporterScreen` SHALL NOT host a duplicate Trophy Vault entry card.
+- **Implementation**: `SportingJourneyScreen.kt`, `SportingJourneyViewModel.kt`, `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `TrackingTabsScreen.kt`
+- **Rationale**: Provide a dedicated full-screen Material 3 editorial destination for "My Sporting Journey" reachable from `TrackingTabsScreen` (`SensorStatus` portrait and compact landscape) via `NavController` without modal bottom-sheet chrome or duplicating an unrelated banner on `SupporterScreen` (`ATT-7022`, `ATT-7321`, `ATT-9808` / `REQ-SET-086.7`, refined by `ATT-9835`).
+- **Description**: The system SHALL host "My Sporting Journey" as a full-screen Material 3 `Scaffold` destination (`SportingJourneyScreen`, route `NavRoutes.SPORTING_JOURNEY` / `NavRoutes.sportingJourney(pushed = true)`) with a `TopAppBar` displaying the Supporter Tier emblem, localized title, Back navigation, and a direct Share icon button (zero modal bottom-sheet chrome or `Cancel` button), a `LazyColumn` respecting `navigationBarsPadding()`, primary reachability from `TrackingTabsScreen` via `LocalOpenSportingJourney`, and `NavController` drill-down into `NavRoutes.workouts(pushed = true, workoutId = id)`. Per `REQ-SET-086.7` (`ATT-9808`), `SupporterScreen` SHALL NOT host a duplicate Trophy Vault entry card.
 - **Acceptance Criteria (Given-When-Then)**:
   • *Given* the athlete opens tracking tabs (`TrackingTabsScreen`),
-  • *When* tapping the Sporting Journey entry action,
-  • *Then* the full-height modal bottom sheet opens with current aggregate state.
+  • *When* tapping the Sporting Journey supporter emblem entry action,
+  • *Then* the full-screen `SportingJourneyScreen` opens via `NavController` with `TopAppBar` (Back + Share) and zero modal bottom-sheet chrome or `Cancel` button, and tapping a milestone workout navigates directly to that workout detail route.
 
 ---
 
@@ -1406,9 +1406,9 @@
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Target**: `SportingJourneyRepository.kt`, `SportingJourneyModels.kt`, `SportingJourneyViewModel.kt`, `SportingJourneyComponents.kt`
-- **Implementation**: `SportingJourneyRepository.kt`, `SportingJourneyModels.kt`, `SportingJourneyViewModel.kt`, `SportingJourneyComponents.kt`
-- **Rationale**: Retrospective discovery in "The Trophy Vault" must provide mathematically exact and sport-faithful aggregation of historical workout data across All-Time and Annual Wrapped horizons without heuristics or data loss (ATT-7022, refined by ATT-7321):
+- **Target**: `SportingJourneyRepository.kt`, `SportingJourneyModels.kt`, `SportingJourneyCalculator.kt`, `SportingJourneyViewModel.kt`, `SportingJourneyComponents.kt`
+- **Implementation**: `SportingJourneyRepository.kt`, `SportingJourneyModels.kt`, `SportingJourneyCalculator.kt`, `SportingJourneyViewModel.kt`, `SportingJourneyComponents.kt`
+- **Rationale**: Retrospective discovery in "The Trophy Vault" must provide mathematically exact, sport-faithful aggregation and deterministic Athlete Archetype derivation across All-Time and Annual horizons without heuristics or data loss (`ATT-7022`, `ATT-7321`, refined by `ATT-9835`):
 - **Description**:
   1. *Recurring Route Cluster Math (`REQ-SPT-002.1`)*:
      - The engine SHALL identify recurring routes by grouping clusters with repeat visits $\text{COUNT}(*) \ge 3$ within the active query scope (`cluster_id > 0`).
@@ -1420,11 +1420,13 @@
   3. *Sport-Specific Metric Gating (`REQ-SPT-002.3`)*:
      - When `sportFilter == SportingSportFilter.RUNNING`, bicycle pedal revolutions and cadence ride counts SHALL be suppressed to `0L` and `0`. Under `ALL`, cadence revolutions SHALL only be aggregated from cycling sessions (`B_SPORT = 'BIKE'`).
   4. *Full Historical Year Range (`REQ-SPT-002.4`)*:
-     - The UI filter chips and repository SHALL expose all available distinct calendar years (`availableYears`) without artificial truncation (`take(5)`).
+     - The UI filter strip and repository SHALL expose all available distinct calendar years (`availableYears`) without artificial truncation (`take(5)`).
   5. *Global Lifetime History & Immediate State Keying (`REQ-SPT-002.5`)*:
      - Athlete lifetime start date (`MIN(timeStart)`) and the Pioneer Athlete badge (`>= 365` days) SHALL be evaluated globally across all database records (`finished = 1`), regardless of the active calendar year horizon.
      - `SportingJourneyViewModel` SHALL immediately key its UI state on `(horizon, sportFilter)` and cancel preceding in-flight queries upon filter changes.
-  (ATT-7321: [Verbesserung] SportingJourneyRepository & Aggregation: Fix recurring route cluster math, sport filtering, historical year range, and lifetime evaluation)
+  6. *Deterministic Athlete Archetype Engine (`REQ-SPT-002.6`, `ATT-9835`)*:
+     - `SportingJourneyCalculator.deriveAthleteArchetype(AthleteArchetypeInput)` SHALL deterministically classify an athlete's filtered telemetry ratios into one of 5 mutually exclusive archetypes (`DAWN_CLIMBER`, `WATT_ENGINE`, `ALL_WEATHER_EXPLORER`, `RITUAL_CENTURION`, `ENDURANCE_VOYAGER`, returning `null` for `0` workouts), backed by raw `AthleteArchetypeEvidence` metrics (early-morning %, vertical m/km, explorer %, winter %, ritual %, longest distance, power kWh/sessions) queried from `WorkoutSummaries` in `SportingJourneyRepository.kt`.
+  (ATT-7321, ATT-9835)
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* workouts belonging to route clusters with $\ge 3$ visits, $< 3$ visits, and unclustered routes,
@@ -1478,9 +1480,9 @@
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Target**: `SportingJourneySheet.kt`, `SportingJourneyComponents.kt`, `SportingJourneyShareHelper.kt`, `strings_sporting_journey.xml`
-- **Implementation**: `SportingJourneySheet.kt`, `SportingJourneyComponents.kt`, `SportingJourneyShareHelper.kt`, `strings_sporting_journey.xml`
-- **Rationale**: Retrospective vault presentation must provide authentic Material 3 visual hierarchy, robust anti-wrapping layout mechanics, uniform achievement grid geometry, and internationalization compliance across all supported locales (ATT-7323):
+- **Target**: `SportingJourneyScreen.kt`, `SportingJourneyHeroSection.kt`, `SportingJourneyComponents.kt`, `SportingJourneyRepository.kt`, `SportingJourneyShareHelper.kt`, `Color.kt`, `strings_sporting_journey.xml`
+- **Implementation**: `SportingJourneyScreen.kt`, `SportingJourneyHeroSection.kt`, `SportingJourneyComponents.kt`, `SportingJourneyRepository.kt`, `SportingJourneyShareHelper.kt`, `Color.kt`, `strings_sporting_journey.xml`
+- **Rationale**: Retrospective vault presentation must provide authentic full-screen Material 3 editorial hierarchy, compact single-row Year/Sport controls, crisp Light/Dark/AMOLED contrast, honest conditional telemetry cards, uniform achievement grid geometry, and internationalization/Imperial parity across all 9 locales (`ATT-7323`, refined by `ATT-9835`):
 - **Description**:
   1. *Authentic Material 3 Terminology & De-Jargonization (`REQ-SPT-005.1`)*:
      - `strings_sporting_journey.xml` across all 9 supported locales SHALL replace Strava trademark terminology ("Local Legend") with authentic athletic terminology "Route Master".
@@ -1488,16 +1490,20 @@
      - SQLite developer jargon "Hidden Gems from SQLite" SHALL be replaced with user-facing "Offline Sensor Insights".
   2. *Zero Decorative Emojis & Material 3 Vector Icons (`REQ-SPT-005.2`)*:
      - All XML string resources in `strings_sporting_journey.xml` across all 9 locales SHALL strictly comply with ATT-5400 / REQ-UI-458.3, containing zero inline decorative Unicode emojis (`🌍`, `🏔️`, etc.).
-     - In `SportingJourneyComponents.kt`, `MilestonesSection` and `AchievementRoomSection` SHALL replace raw unstyled emoji text with styled Material 3 vector iconography using standard Compose `ImageVector`s within tonal surfaces.
+     - In `SportingJourneyComponents.kt`, `MilestonesSection` and `AchievementRoomSection` SHALL replace raw unstyled emoji text with styled Material 3 vector iconography using standard Compose `ImageVector`s within tonal surfaces, mapping repository IDs (`human_power_plant`, `half_way_world`) accurately.
   3. *Row Layout Weighting & Anti-Wrapping Stability (`REQ-SPT-005.3`)*:
      - In `HeroTotalsCard`, `HiddenGemsSection`, `GemCard`, `MilestonesSection`, `AchievementRoomSection`, and `AthletePassportShareCard`, all horizontal arrangement header rows (`Arrangement.SpaceBetween`) SHALL assign `Modifier.weight(1f)` to their title/content containers to eliminate mid-word wrapping and prevent trailing badges, metric chips, or action buttons from clipping off-screen.
   4. *Uniform Grid Layout for Achievement Room (`REQ-SPT-005.4`)*:
      - In `AchievementRoomSection`, the broken `FlowRow` implementation SHALL be replaced by a deterministic chunked grid (`achievements.chunked(4)`), where every cell has `Modifier.weight(1f)` and incomplete final rows are padded with `Spacer(Modifier.weight(1f))` ensuring uniform card widths and heights.
   5. *Locale.getDefault() Formatting, Imperial Units & Localized Sharing (`REQ-SPT-005.5`)*:
-     - All numerical values (integers, floating-point numbers, percentages, hours) in UI cards and share generation SHALL be formatted using `Locale.getDefault()` instead of hardcoded `Locale.US`.
+     - All numerical values (integers, floating-point numbers, percentages, hours) in UI cards, `SportingJourneyRepository` milestones (`first_workout`, `longest_workout`, `highest_climb`, `busiest_month`), and share generation SHALL be formatted using `Locale.getDefault()` instead of hardcoded `Locale.US`.
      - Distance and elevation formatting SHALL respect user preferences (`TrainingApplication.getUnit() == MyUnits.IMPERIAL`), formatting distance in miles (`(totalDistanceKm * 1000.0) / BANALService.METER_PER_MILE`) and elevation in feet (`totalElevationM / BANALService.METER_PER_FOOT`).
      - In `SportingJourneyShareHelper`, share passport text SHALL format localized strings using Android string resources and `Locale.getDefault()`, complying with the active unit system.
-  (ATT-7323: [Verbesserung] SportingJourneySheet & SportingJourneyComponents: Material 3 redesign, row weight wrapping fixes, grid layout, and locale/unit formatting)
+  6. *Compact Year/Sport Switcher, Editorial Light/Dark/AMOLED Hero, Athlete Archetype Card & Conditional Gems (`REQ-SPT-005.6`, `ATT-9835`)*:
+     - `SportingJourneyFilters` SHALL render `availableYears` in a single-row horizontally scrollable `LazyRow` pill strip (`All-Time`, `2026`, `2025`, …) and sport filtering in a single-row Material 3 `SingleChoiceSegmentedButtonRow(icon = {})` (`All` / `Cycling` / `Running`) with zero overflow or mid-word wrapping across stress locales (`de`, `pl`, `es`, `fr`) at `130%` font scale.
+     - `HeroTotalsCard` and `AthleteArchetypeCard` SHALL use WCAG-calibrated `TTColor.SportingJourneyPalette` tokens across Light, Dark, and AMOLED themes (eliminating muddy translucent amber washes in Light mode), bold tabular numerals (`tnum`), an Equator progress indicator bar, and localized archetype evidence ratios.
+     - `HiddenGemsSection` SHALL conditionally omit the cycling crank-revolution card when `sportFilter == SportingSportFilter.RUNNING` or `cadenceTrackedRidesCount == 0` and omit the mechanical kWh Human Power Plant card when `powerTrackedWorkoutsCount == 0`.
+  (ATT-7323, ATT-9835)
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* the 9 supported Android locale resource trees,

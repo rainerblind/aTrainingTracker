@@ -1,0 +1,500 @@
+/*
+ * aTrainingTracker (ANT+ BTLE)
+ * Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+ */
+
+package com.atrainingtracker.trainingtracker.ui.sportingjourney
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Terrain
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import java.util.Locale
+import kotlin.math.roundToLong
+
+private const val METERS_PER_KM = 1000.0
+private const val PERCENT_FULL = 100.0
+private const val HERO_CORNER_RADIUS_DP = 16
+private const val STAT_CORNER_RADIUS_DP = 12
+private const val BADGE_CORNER_RADIUS_DP = 8
+private const val PROGRESS_BAR_HEIGHT_DP = 6
+private const val PROGRESS_BAR_RADIUS_DP = 3
+private const val ARCHETYPE_ICON_CONTAINER_DP = 44
+private const val ARCHETYPE_ICON_SIZE_DP = 24
+private const val KICKER_LETTER_SPACING_SP = 0.8f
+
+/**
+ * Safely reads the active unit preference from [TrainingApplication], defaulting to Metric.
+ */
+internal fun resolveIsImperial(): Boolean = try {
+    TrainingApplication.getUnit() == MyUnits.IMPERIAL
+} catch (_: Throwable) {
+    false
+}
+
+/**
+ * Editorial Hero Totals Card displaying tabular distance, Equator progress bar, and 2x2 secondary
+ * stat tiles calibrated for Light, Dark, and AMOLED Material 3 themes (REQ-SPT-002, REQ-SPT-005).
+ */
+@Composable
+fun HeroTotalsCard(
+    totals: SportingHeroTotals,
+    modifier: Modifier = Modifier,
+    isImperial: Boolean = resolveIsImperial()
+) {
+    val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val distanceText = formatJourneyDistance(
+        distanceKm = totals.totalDistanceKm,
+        decimals = 1,
+        isImperial = isImperial,
+        locale = locale
+    )
+    val elevationText = formatJourneyElevation(totals.totalElevationM, isImperial = isImperial, locale = locale)
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("sporting_journey_hero_card"),
+        shape = RoundedCornerShape(HERO_CORNER_RADIUS_DP.dp),
+        border = BorderStroke(1.dp, palette.cardBorder),
+        colors = CardDefaults.cardColors(containerColor = palette.heroSurface)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            HeroDistanceHeader(distanceText = distanceText)
+            EquatorProgressBar(
+                equatorPercentage = totals.equatorPercentage,
+                palette = palette
+            )
+            HeroSecondaryStatsGrid(
+                totals = totals,
+                elevationText = elevationText,
+                locale = locale,
+                palette = palette
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroDistanceHeader(distanceText: String) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = distanceText,
+            style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = stringResource(R.string.sporting_journey_hero_distance_label),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun EquatorProgressBar(
+    equatorPercentage: Double,
+    palette: TTColor.SportingJourneyPalette
+) {
+    val fraction = (equatorPercentage / PERCENT_FULL).coerceIn(0.0, 1.0).toFloat()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("sporting_journey_equator_progress"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.sporting_journey_equator_progress_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = RoundedCornerShape(BADGE_CORNER_RADIUS_DP.dp),
+                color = palette.accentContainer
+            ) {
+                Text(
+                    text = stringResource(R.string.sporting_journey_hero_equator_badge, equatorPercentage),
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    color = palette.onAccentContainer,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(PROGRESS_BAR_HEIGHT_DP.dp)
+                .clip(RoundedCornerShape(PROGRESS_BAR_RADIUS_DP.dp))
+                .background(palette.progressTrack)
+        ) {
+            if (fraction > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(PROGRESS_BAR_RADIUS_DP.dp))
+                        .background(palette.accent)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroSecondaryStatsGrid(
+    totals: SportingHeroTotals,
+    elevationText: String,
+    locale: Locale,
+    palette: TTColor.SportingJourneyPalette
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SecondaryStatTile(
+                title = String.format(locale, "%,d", totals.totalWorkouts),
+                subtitle = stringResource(R.string.sporting_journey_hero_workouts_label),
+                palette = palette,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
+            SecondaryStatTile(
+                title = "${String.format(locale, "%,.0f", totals.totalActiveHours)} h",
+                subtitle = stringResource(R.string.sporting_journey_hero_days_sub, totals.nonstopDays),
+                palette = palette,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SecondaryStatTile(
+                title = elevationText,
+                subtitle = stringResource(R.string.sporting_journey_hero_everest_sub, totals.everestMultiplier),
+                palette = palette,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
+            SecondaryStatTile(
+                title = String.format(locale, "%,d", totals.favoriteRoutesCount),
+                subtitle = stringResource(R.string.sporting_journey_hero_routes_label),
+                palette = palette,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            )
+        }
+    }
+}
+
+@Composable
+private fun SecondaryStatTile(
+    title: String,
+    subtitle: String,
+    palette: TTColor.SportingJourneyPalette,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(STAT_CORNER_RADIUS_DP.dp),
+        color = palette.statSurface,
+        border = BorderStroke(1.dp, palette.cardBorder)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/**
+ * Editorial card presenting the deterministically derived [AthleteArchetype] alongside the
+ * concrete metric ratios that earned it (REQ-SPT-002, REQ-SPT-005, ATT-9835).
+ */
+@Composable
+fun AthleteArchetypeCard(
+    archetype: AthleteArchetype,
+    modifier: Modifier = Modifier,
+    isImperial: Boolean = resolveIsImperial()
+) {
+    val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
+    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val visual = resolveArchetypeVisual(archetype.id)
+    val evidenceText = formatArchetypeEvidence(archetype, isImperial = isImperial, locale = locale)
+
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("sporting_journey_archetype_card"),
+        shape = RoundedCornerShape(HERO_CORNER_RADIUS_DP.dp),
+        border = BorderStroke(1.dp, palette.cardBorder),
+        colors = CardDefaults.cardColors(containerColor = palette.cardSurface)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            ArchetypeIconBadge(icon = visual.icon, palette = palette)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.sporting_journey_archetype_kicker).uppercase(locale),
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = KICKER_LETTER_SPACING_SP.sp),
+                    fontWeight = FontWeight.Bold,
+                    color = palette.accent
+                )
+                Text(
+                    text = stringResource(visual.titleRes),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = evidenceText,
+                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = stringResource(visual.descriptionRes),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArchetypeIconBadge(
+    icon: ImageVector,
+    palette: TTColor.SportingJourneyPalette
+) {
+    Surface(
+        shape = RoundedCornerShape(STAT_CORNER_RADIUS_DP.dp),
+        color = palette.accentContainer,
+        modifier = Modifier.size(ARCHETYPE_ICON_CONTAINER_DP.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.onAccentContainer,
+                modifier = Modifier.size(ARCHETYPE_ICON_SIZE_DP.dp)
+            )
+        }
+    }
+}
+
+private data class ArchetypeVisual(
+    val icon: ImageVector,
+    val titleRes: Int,
+    val descriptionRes: Int
+)
+
+private fun resolveArchetypeVisual(id: AthleteArchetypeId): ArchetypeVisual = when (id) {
+    AthleteArchetypeId.DAWN_CLIMBER -> ArchetypeVisual(
+        icon = Icons.Default.Terrain,
+        titleRes = R.string.sporting_journey_archetype_dawn_climber_title,
+        descriptionRes = R.string.sporting_journey_archetype_dawn_climber_desc
+    )
+    AthleteArchetypeId.WATT_ENGINE -> ArchetypeVisual(
+        icon = Icons.Default.Bolt,
+        titleRes = R.string.sporting_journey_archetype_watt_engine_title,
+        descriptionRes = R.string.sporting_journey_archetype_watt_engine_desc
+    )
+    AthleteArchetypeId.ALL_WEATHER_EXPLORER -> ArchetypeVisual(
+        icon = Icons.Default.Explore,
+        titleRes = R.string.sporting_journey_archetype_all_weather_explorer_title,
+        descriptionRes = R.string.sporting_journey_archetype_all_weather_explorer_desc
+    )
+    AthleteArchetypeId.RITUAL_CENTURION -> ArchetypeVisual(
+        icon = Icons.Default.Repeat,
+        titleRes = R.string.sporting_journey_archetype_ritual_centurion_title,
+        descriptionRes = R.string.sporting_journey_archetype_ritual_centurion_desc
+    )
+    AthleteArchetypeId.ENDURANCE_VOYAGER -> ArchetypeVisual(
+        icon = Icons.Default.Public,
+        titleRes = R.string.sporting_journey_archetype_endurance_voyager_title,
+        descriptionRes = R.string.sporting_journey_archetype_endurance_voyager_desc
+    )
+}
+
+@Composable
+private fun formatArchetypeEvidence(
+    archetype: AthleteArchetype,
+    isImperial: Boolean,
+    locale: Locale
+): String {
+    val ev = archetype.evidence
+    return when (archetype.id) {
+        AthleteArchetypeId.DAWN_CLIMBER -> stringResource(
+            R.string.sporting_journey_archetype_dawn_climber_evidence,
+            ev.earlyMorningPct,
+            formatVerticalRatio(ev.elevationMetersPerKm, isImperial = isImperial, locale = locale)
+        )
+        AthleteArchetypeId.WATT_ENGINE -> stringResource(
+            R.string.sporting_journey_archetype_watt_engine_evidence,
+            ev.mechanicalKwh,
+            ev.powerTrackedWorkoutsCount
+        )
+        AthleteArchetypeId.ALL_WEATHER_EXPLORER -> stringResource(
+            R.string.sporting_journey_archetype_all_weather_explorer_evidence,
+            ev.explorerPct,
+            ev.winterPct
+        )
+        AthleteArchetypeId.RITUAL_CENTURION -> stringResource(
+            R.string.sporting_journey_archetype_ritual_centurion_evidence,
+            ev.ritualPct,
+            formatJourneyDistance(ev.longestWorkoutKm, decimals = 1, isImperial = isImperial, locale = locale)
+        )
+        AthleteArchetypeId.ENDURANCE_VOYAGER -> stringResource(
+            R.string.sporting_journey_archetype_endurance_voyager_evidence,
+            String.format(locale, "%,d", ev.totalWorkouts),
+            formatJourneyDistance(ev.totalDistanceKm, decimals = 0, isImperial = isImperial, locale = locale),
+            formatVerticalRatio(ev.elevationMetersPerKm, isImperial = isImperial, locale = locale)
+        )
+    }
+}
+
+internal fun formatJourneyDistance(
+    distanceKm: Double,
+    decimals: Int,
+    isImperial: Boolean,
+    locale: Locale
+): String {
+    val pattern = if (decimals <= 0) "%,.0f" else "%,.${decimals}f"
+    val value = if (isImperial) {
+        (distanceKm * METERS_PER_KM) / BANALService.METER_PER_MILE
+    } else {
+        distanceKm
+    }
+    val unit = if (isImperial) "mi" else "km"
+    return "${String.format(locale, pattern, value)} $unit"
+}
+
+internal fun formatJourneyElevation(
+    elevationMeters: Int,
+    isImperial: Boolean,
+    locale: Locale
+): String {
+    val value = if (isImperial) {
+        (elevationMeters / BANALService.METER_PER_FOOT).roundToLong()
+    } else {
+        elevationMeters.toLong()
+    }
+    val unit = if (isImperial) "ft" else "m"
+    return "${String.format(locale, "%,d", value)} $unit"
+}
+
+private fun formatVerticalRatio(
+    elevationMetersPerKm: Double,
+    isImperial: Boolean,
+    locale: Locale
+): String = if (isImperial) {
+    val feetPerMile = (elevationMetersPerKm / BANALService.METER_PER_FOOT) *
+        (BANALService.METER_PER_MILE / METERS_PER_KM)
+    "${String.format(locale, "%.0f", feetPerMile)}\u00A0ft\u2060/\u2060mi"
+} else {
+    "${String.format(locale, "%.1f", elevationMetersPerKm)}\u00A0m\u2060/\u2060km"
+}

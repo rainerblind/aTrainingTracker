@@ -604,6 +604,111 @@ object TTColor {
     val VaultExplorerEmeraldContainer = Color(0x2610B981)
     val VaultPassportBgStart = Color(0xFF0F172A)
     val VaultPassportBgEnd = Color(0xFF1E293B)
+    val VaultPassportOnBg = Color(0xFFFFFFFF)
+
+    // Editorial Sporting Journey 2.0 Surface & Accent Palette (REQ-SPT-005, ATT-9835)
+    // Calibrated for crisp Light, Dark, and AMOLED Material 3 contrast (zero muddy alpha washes).
+    private val JourneyLightAccent = Color(0xFFB45309)
+    private val JourneyLightAccentContainer = Color(0xFFFEF3C7)
+    private val JourneyLightOnAccentContainer = Color(0xFF78350F)
+    private val JourneyLightHeroSurface = Color(0xFFFFFFFF)
+    private val JourneyLightStatSurface = Color(0xFFF8FAFC)
+    private val JourneyLightCardSurface = Color(0xFFF8FAFC)
+    private val JourneyLightBorder = Color(0xFFE2E8F0)
+    private val JourneyLightTrack = Color(0xFFE2E8F0)
+    private val JourneyLightBioRed = Color(0xFFBE123C)
+    private val JourneyLightElectricAmber = Color(0xFFB45309)
+    private val JourneyLightCircadianSky = Color(0xFF0369A1)
+    private val JourneyLightExplorerEmerald = Color(0xFF047857)
+
+    private val JourneyDarkAccent = Color(0xFFFBBF24)
+    private val JourneyDarkAccentContainer = Color(0xFF422A00)
+    private val JourneyDarkOnAccentContainer = Color(0xFFFDE68A)
+    private val JourneyDarkHeroSurface = Color(0xFF1E242B)
+    private val JourneyDarkStatSurface = Color(0xFF161B22)
+    private val JourneyDarkCardSurface = Color(0xFF1B2027)
+    private val JourneyDarkBorder = Color(0xFF303843)
+    private val JourneyDarkTrack = Color(0xFF2C3440)
+
+    private val JourneyAmoledHeroSurface = Color(0xFF0E1116)
+    private val JourneyAmoledStatSurface = Color(0xFF07090C)
+    private val JourneyAmoledCardSurface = Color(0xFF0B0E13)
+    private val JourneyAmoledBorder = Color(0xFF262B33)
+    private val JourneyAmoledTrack = Color(0xFF1F242C)
+
+    private const val JOURNEY_DARK_LUMINANCE_THRESHOLD = 0.5
+    private const val JOURNEY_AMOLED_LUMINANCE_THRESHOLD = 0.002
+
+    /**
+     * Theme-aware editorial palette for My Sporting Journey (`REQ-SPT-005`, `ATT-9835`).
+     */
+    data class SportingJourneyPalette(
+        val accent: Color,
+        val accentContainer: Color,
+        val onAccentContainer: Color,
+        val heroSurface: Color,
+        val statSurface: Color,
+        val cardSurface: Color,
+        val cardBorder: Color,
+        val progressTrack: Color,
+        val biologicalAccent: Color,
+        val powerAccent: Color,
+        val circadianAccent: Color,
+        val explorerAccent: Color
+    )
+
+    /**
+     * Resolves [SportingJourneyPalette] from [colorScheme] so Light, Dark, and AMOLED themes
+     * render crisp, high-contrast surfaces without muddy translucent washes.
+     */
+    fun resolveSportingJourneyPalette(colorScheme: ColorScheme): SportingJourneyPalette {
+        val isDark = relativeLuminance(colorScheme.surface) < JOURNEY_DARK_LUMINANCE_THRESHOLD
+        val isAmoled = isDark && relativeLuminance(colorScheme.background) < JOURNEY_AMOLED_LUMINANCE_THRESHOLD
+        return when {
+            isAmoled -> SportingJourneyPalette(
+                accent = JourneyDarkAccent,
+                accentContainer = JourneyDarkAccentContainer,
+                onAccentContainer = JourneyDarkOnAccentContainer,
+                heroSurface = JourneyAmoledHeroSurface,
+                statSurface = JourneyAmoledStatSurface,
+                cardSurface = JourneyAmoledCardSurface,
+                cardBorder = JourneyAmoledBorder,
+                progressTrack = JourneyAmoledTrack,
+                biologicalAccent = VaultBiologicalRed,
+                powerAccent = JourneyDarkAccent,
+                circadianAccent = VaultCircadianSky,
+                explorerAccent = VaultExplorerEmerald
+            )
+            isDark -> SportingJourneyPalette(
+                accent = JourneyDarkAccent,
+                accentContainer = JourneyDarkAccentContainer,
+                onAccentContainer = JourneyDarkOnAccentContainer,
+                heroSurface = JourneyDarkHeroSurface,
+                statSurface = JourneyDarkStatSurface,
+                cardSurface = JourneyDarkCardSurface,
+                cardBorder = JourneyDarkBorder,
+                progressTrack = JourneyDarkTrack,
+                biologicalAccent = VaultBiologicalRed,
+                powerAccent = JourneyDarkAccent,
+                circadianAccent = VaultCircadianSky,
+                explorerAccent = VaultExplorerEmerald
+            )
+            else -> SportingJourneyPalette(
+                accent = JourneyLightAccent,
+                accentContainer = JourneyLightAccentContainer,
+                onAccentContainer = JourneyLightOnAccentContainer,
+                heroSurface = JourneyLightHeroSurface,
+                statSurface = JourneyLightStatSurface,
+                cardSurface = JourneyLightCardSurface,
+                cardBorder = JourneyLightBorder,
+                progressTrack = JourneyLightTrack,
+                biologicalAccent = JourneyLightBioRed,
+                powerAccent = JourneyLightElectricAmber,
+                circadianAccent = JourneyLightCircadianSky,
+                explorerAccent = JourneyLightExplorerEmerald
+            )
+        }
+    }
 
     // Phone Carriage & Activity Timeline Palette (ATT-8916, L in [0.196, 0.233] -> >=3.2:1 UI contrast on Light/Dark/AMOLED)
     val CarriageBikeHandlebar = Color(0xFF0284C7)

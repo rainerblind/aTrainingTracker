@@ -34,6 +34,17 @@ object SportingJourneyCalculator {
     const val ESPRESSO_KWH = 0.025 // 25 Wh per espresso shot -> 40 espressos per kWh
     const val SMARTPHONE_CHARGE_KWH = 0.015 // 15 Wh per phone charge -> ~66.7 charges per kWh
 
+    private const val PERCENT_SCALE = 100.0
+    private const val PERCENT_MAX = 100
+    private const val DAWN_CLIMBER_MIN_EARLY_PCT = 25
+    private const val DAWN_CLIMBER_MIN_ELEVATION_M_PER_KM = 12.0
+    private const val WATT_ENGINE_MIN_POWER_SESSIONS = 10
+    private const val WATT_ENGINE_MIN_KWH = 15.0
+    private const val EXPLORER_MIN_EXPLORER_PCT = 55
+    private const val EXPLORER_MIN_WINTER_PCT = 25
+    private const val RITUAL_CENTURION_MIN_RITUAL_PCT = 50
+    private const val RITUAL_CENTURION_MIN_LONGEST_KM = 80.0
+
     /**
      * Calculates percentage of Earth's Equator covered by [distanceKm].
      */
@@ -120,6 +131,63 @@ object SportingJourneyCalculator {
     fun calculateRitualPercentage(ritualWorkoutsCount: Int, totalWorkouts: Int): Int {
         if (totalWorkouts <= 0 || ritualWorkoutsCount <= 0) return 0
         val clampedRitual = ritualWorkoutsCount.coerceAtMost(totalWorkouts)
-        return ((clampedRitual.toDouble() / totalWorkouts.toDouble()) * 100.0).toInt().coerceIn(0, 100)
+        return ((clampedRitual.toDouble() / totalWorkouts.toDouble()) * PERCENT_SCALE)
+            .toInt()
+            .coerceIn(0, PERCENT_MAX)
+    }
+
+    /**
+     * Deterministically derives an [AthleteArchetype] from filtered telemetry ratios (REQ-SPT-002, ATT-9835).
+     *
+     * Returns `null` when [input] has zero completed workouts.
+     */
+    fun deriveAthleteArchetype(input: AthleteArchetypeInput): AthleteArchetype? {
+        if (input.totalWorkouts <= 0) return null
+
+        val earlyPct = computeSharePercent(input.earlyMorningWorkoutsCount, input.totalWorkouts)
+        val winterPct = computeSharePercent(input.winterWorkoutsCount, input.totalWorkouts)
+        val ritualPct = input.ritualPercentage.coerceIn(0, PERCENT_MAX)
+        val explorerPct = (PERCENT_MAX - ritualPct).coerceIn(0, PERCENT_MAX)
+        val elevationPerKm = if (input.totalDistanceKm > 0.0) {
+            (input.totalElevationM.coerceAtLeast(0).toDouble() / input.totalDistanceKm)
+        } else {
+            0.0
+        }
+
+        val id = when {
+            earlyPct >= DAWN_CLIMBER_MIN_EARLY_PCT && elevationPerKm >= DAWN_CLIMBER_MIN_ELEVATION_M_PER_KM ->
+                AthleteArchetypeId.DAWN_CLIMBER
+            input.powerTrackedWorkoutsCount >= WATT_ENGINE_MIN_POWER_SESSIONS &&
+                input.mechanicalKwh >= WATT_ENGINE_MIN_KWH ->
+                AthleteArchetypeId.WATT_ENGINE
+            explorerPct >= EXPLORER_MIN_EXPLORER_PCT && winterPct >= EXPLORER_MIN_WINTER_PCT ->
+                AthleteArchetypeId.ALL_WEATHER_EXPLORER
+            ritualPct >= RITUAL_CENTURION_MIN_RITUAL_PCT &&
+                input.longestWorkoutKm >= RITUAL_CENTURION_MIN_LONGEST_KM ->
+                AthleteArchetypeId.RITUAL_CENTURION
+            else -> AthleteArchetypeId.ENDURANCE_VOYAGER
+        }
+
+        val evidence = AthleteArchetypeEvidence(
+            earlyMorningPct = earlyPct,
+            elevationMetersPerKm = elevationPerKm,
+            explorerPct = explorerPct,
+            winterPct = winterPct,
+            ritualPct = ritualPct,
+            longestWorkoutKm = input.longestWorkoutKm.coerceAtLeast(0.0),
+            mechanicalKwh = input.mechanicalKwh.coerceAtLeast(0.0),
+            powerTrackedWorkoutsCount = input.powerTrackedWorkoutsCount.coerceAtLeast(0),
+            totalWorkouts = input.totalWorkouts,
+            totalDistanceKm = input.totalDistanceKm.coerceAtLeast(0.0)
+        )
+        return AthleteArchetype(id = id, evidence = evidence)
+    }
+
+    private fun computeSharePercent(numerator: Int, denominator: Int): Int {
+        if (denominator <= 0 || numerator <= 0) return 0
+        val clamped = numerator.coerceAtMost(denominator)
+        return ((clamped.toDouble() / denominator.toDouble()) * PERCENT_SCALE)
+            .roundToInt()
+            .coerceIn(0, PERCENT_MAX)
     }
 }
