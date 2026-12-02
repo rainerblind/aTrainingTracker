@@ -1,0 +1,72 @@
+{
+  "commit_sha": "69b8923ab083f4c91fd6bbc8c451ab7215fc72c2",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-02T07:21:04.151297+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimatorTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimatorTest.xml",
+      "source_xml_sha256": "23aa2c94c8541d5a7d02cf7c82cc92e9cb746ae314439e31fa04dedb4e7f5809",
+      "tests": 16,
+      "time": 0.127
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml",
+      "source_xml_sha256": "f55e3938c669e0be504fc72c5f72c91fa2992fc8c73a30bdb772455e1899d587",
+      "tests": 3,
+      "time": 1.51
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryItpmsWiringTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryItpmsWiringTest.xml",
+      "source_xml_sha256": "d345e84e3975476a7c5b6b2157bee9c97aaa5d36fd08186ed41f17f9478eed15",
+      "tests": 23,
+      "time": 9.264
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryMultiWheelTpmsTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryMultiWheelTpmsTest.xml",
+      "source_xml_sha256": "7891661c12c0d8923c20d0808659efb1dade17d95162b91accf04f75abb9d67a",
+      "tests": 3,
+      "time": 2.528
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerItpmsTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.tracker.PostWorkoutFinalizerItpmsTest.xml",
+      "source_xml_sha256": "6b64f91471ddfea7e3ce79843bdacb940bcff1a941746c488fe5f5d5dfd7bec0",
+      "tests": 1,
+      "time": 2.466
+    }
+  ],
+  "ticket_key": "ATT-9989",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 5,
+    "suites": 5,
+    "tests": 46,
+    "time_seconds": 15.895
+  }
+}

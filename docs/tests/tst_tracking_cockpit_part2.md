@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.140  
+**Version**: 1.0.142  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 138
+**Total Tests**: 139
 
 ---
 
@@ -2782,6 +2782,26 @@
      • Assert `TTColor.resolveWheelCircumferenceChartPalette(false/true)` (`#1565C0`, `#BF360C`, `#00796B` Light; `#64B5F6`, `#FF8A65`, `#4DB6AC` Dark/AMOLED; delegating to `TelemetryGraphColor.isDarkSurface`) achieves WCAG 2.1 AA contrast `>= 4.5:1` on `LightSurface` (`#FFFFFF`), Light card (`#F0F1F6`), `DarkSurface` (`#16161A`), and `AmoledSurface` (`#000000`), and `0` inline `Color(0x...)` literals outside `Color.kt`.
      • Render `WheelCircumferenceHistoryChart` with populated Front + Rear (+ Unspecified) data across Light, Dark, AMOLED, and `de` stress-locale via Robolectric Compose, capture `Rule 8.5` PNGs + live `emulator-5554` smoke screenshots inspected via `read_file`, and verify `BANALServiceRepository.kt <= 1,300`, `ItpmsSessionCoordinator.kt <= 425` (`<= 120` chars/line), `TrainingApplication.java <= 2,050`, `:app:detekt` (`0` findings), and `0` new `src/main` reads (`REQ-PRO-049.1`).
 
+### TST-SEN-039: **iTPMS Block-Based 95% Student-t CI Baseline Calibration Lock Verification Suite (`ATT-9989`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-SEN-039` (`REQ-SEN-039.1`–`REQ-SEN-039.4`)
+- **Component**: `IndirectTpmsEstimator.kt`, `ItpmsSessionCoordinator.kt`, `BANALServiceRepository.kt`
+- **Jira**: `ATT-9989` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit
+- **Test Methods**: `IndirectTpmsEstimatorTest#testBlockSlicingIrregularStepsAndClean2kmLock_tstSen039_1`, `IndirectTpmsEstimatorTest#testTelemetrySafety_rejectsNonFiniteNegativeAccuracyTeleportsAndMegaSteps_tstSen039_1`, `IndirectTpmsEstimatorTest#testStudentTCiBoundary_exactThresholdAndAdaptiveModerateNoiseExtension_tstSen039_2`, `IndirectTpmsEstimatorTest#testUrbanStartEvictionAndPersistentMultipathOrDeflationRefusal_tstSen039_3`, `IndirectTpmsEstimatorTest#testResetSession_clearsAllCalibrationBlockAndCiState_tstSen039_4`, `BANALServiceRepositoryItpmsWiringTest#testNoisyMultipathGnssRide_refusesBaselineLockAndSkipsDbAndHistoryPersistence_tstSen039_3`
+- **Test Description**:
+  1. *Equal-Distance `250 m` Block Slicing, IEEE-754 Guards & GNSS Teleport Rejection (`TST-SEN-039.1` — `IndirectTpmsEstimatorTest`)*:
+     • Verify fractional/irregular step sizes (`7 m`, `10 m`, `33 m`, boundary-crossing steps) slice proportionally across `250.0 m` block boundaries without losing distance/revolutions and lock clean rides at `8 × 250 m = 2.0 km` (`calibrationBlockCount == 8`, `calibrationCiRelativeHalfWidth <= 0.002`).
+     • Verify `processTelemetry()` rejects `NaN`/`Infinity` coordinates/bearing/accuracy/speed/wheelDistance/calibration/elevation without poisoning `prev*`, rejects `accuracyMeters < 0.0`, rejects single-tick GNSS teleports (`dist3d >= 250 m` or `dist3d / dtSec > 45.0 m/s`), and discards out-of-range block circumferences (`< 0.5 m` or `> 4.0 m`).
+  2. *Exact Student-t 95% CI Math, Adaptive Extension & Boundary Threshold Verification (`TST-SEN-039.2` — `IndirectTpmsEstimatorTest`)*:
+     • Feed deterministic `8`-block arrays just above (`r_95 > 0.20%`) and just below (`r_95 <= 0.20%`) the exact two-sided Student-t `t_{0.975, 7} = 2.364624` threshold; verify exact `calibrationCiHalfWidthMeters` / `calibrationCiRelativeHalfWidth` match analytical two-pass Student-t formulas and lock strictly when `n >= 8` and `r_95 <= 0.002`.
+     • Feed moderately noisy `250 m` blocks (`σ = 0.35%–0.50%`) and verify lock defers past `2.0 km` (`8` blocks) until accumulated blocks (`9..32`) narrow `r_95 <= 0.20%`, locking within `< 0.6%` of true circumference with zero false `LowPressure` reminders.
+  3. *Urban-Start Recovery, Persistent Multipath Non-Convergence & Coordinator Persistence Protection (`TST-SEN-039.3` — `IndirectTpmsEstimatorTest`, `BANALServiceRepositoryItpmsWiringTest`)*:
+     • Feed `8` noisy urban blocks (`σ = 1.5%`, `2.0 km`) followed by clean open-sky `250 m` blocks; verify `isStartLocked == false` during/immediately after the noisy burst, old noisy blocks evict from the `32`-block ring buffer, and calibration locks accurately once open-sky blocks fill the window.
+     • Feed persistent severe multipath (`σ = 1.5%` over `15+ km`, plus 2D AR(1) `pos_sigma = 3.0 m` and progressive `-1.5%` deflation during Phase 1); assert `isStartLocked` stays `false`, zero alerts fire, and `BANALServiceRepository.persistConvergedCircumferences()` writes zero `Devices.db` baseline or `Equipment.db` history rows.
+  4. *Session Reset Parity, Legacy Backwards Compatibility & Governance Contracts (`TST-SEN-039.4` — `IndirectTpmsEstimatorTest`, `BANALServiceRepositoryItpmsWiringTest`, `BANALServiceRepositoryMultiWheelTpmsTest`, `PostWorkoutFinalizerItpmsTest`, `DualWheelTpmsEstimatorTest`, `InterfaceSignatureDriftContractTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `SourceTextReadingAuditContractTest`, `SystemLiveTrackingRequirementsContractTest`)*:
+     • Verify `resetSession()` clears `calibrationBlockCount`, `totalCalibrationBlocksCompleted`, `calibrationCiHalfWidthMeters` (`NaN`), `calibrationCiRelativeHalfWidth` (`NaN`), active block accumulators, and ring buffer cleanly with zero state bleed into the next ride.
+     • Verify 100% pass rate across all existing `TST-TRK-050`, `TST-SEN-034`, `TST-SEN-036`, `TST-SEN-037`, `TST-SEN-038` tests, `IF-SWE-03` ABI parity (`onGatedStep(Double, Double)`), `IndirectTpmsEstimator.kt <= 430` LoC (`<= 120` chars/line, `:app:detekt` `0` findings), and `0` new `src/main` reads (`REQ-PRO-049.1`).
+
 ---
 
 ## Change History
@@ -3048,3 +3068,5 @@
 | `1.0.138` | 2026-12-02 | Lane 3 Author (`ATT-9951`, `--as agent1`) | `ATT-9951` | Stage 6 Bounce 1/5 heal on `TST-SEN-038.3` (12 verbatim `TestClass#testMethod` citations, rebased onto `sprint/2026-12-01_03_Nacht` `8d11a6f5`): added `EditDeviceViewModel.cancelObservers()` invocation in `saveChanges()` verified in `EditDeviceWheelCircumferenceTest#testEditDeviceViewModel_liveRefreshAndCancelOnRapidEmitsAndDiscardDraft_tstSen038_3`, added `DisposableEffect(viewModel)` cleanup in `EquipmentTabsScreen.kt` verified in `EquipmentTabsCircumferenceRefreshUiTest#testEquipmentTabsScreen_disposalClearsActiveCircumferenceObserver_tstSen038_3` (`85/85` PASS across 9 targeted suites + `:app:detekt` `0` findings), and refreshed SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9951/`. |
 | `1.0.139` | 2026-12-02 | Lane 3 Author (`ATT-9990`, `--as agent1`) | `ATT-9990` | Added `[Planned]` `TST-FIL-068` (`.1`–`.3`, symmetric with `REQ-FIL-068`) covering sustained jersey-back torso sway/turns (`8.5–11.3°`, low 3D `rawGyroRms`) & flat-handlebar hard-turn immunity, true front-pocket & gyro-free fallback separation, aligned `buildFrontPocketCyclingRoadBumpRows()` (`tstFil057_3`), and 16-session archived Pixel 10 corpus replays (`2026-12-01_155709 >= 90%` `JB` & `0` swaps, `161214`/`081402` `FP` dominance) + LoC/ABI/SWE.3 contracts (`N/A - 0 string changes`). |
 | `1.0.140` | 2026-12-02 | Lane 3 Author (`ATT-9990`, `--as agent1`) | `ATT-9990` | Promoted `TST-FIL-068` (`.1`–`.3`, symmetric with `REQ-FIL-068`) to `[Verified]` with verbatim `@Tst("TST-FIL-068.*")` method citations (`159/159` Tier-1 targeted PASS across 10 suites: `PhoneCarriageClassifierTest 39/39`, `SpeedAndLocationDevice_ATTFusedTest 43/43`, `SpeedAndLocationDevice_ATTFusedBANALServiceIntegrationTest 4/4`, `OfflineTelemetryReplayHarnessTest 28/28` covering all 16 archived Pixel 10 corpus sessions, `KinematicSportTypeDiscriminatorTest 11/11`, `MultisportTransitionDetectorTest 12/12`, `ArchitectureConformanceContractTest 14/14`, `InterfaceSignatureDriftContractTest 3/3`, `DetailedDesignParityContractTest 3/3`, `AdrCompletenessContractTest 2/2`; `:app:detekt` `0` findings; `:app:assembleDebug` + live `emulator-5554` cold-launch smoke `0` crashes; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9990/`). |
+| `1.0.141` | 2026-12-02 | Lane 3 Author (`ATT-9989`, `--as agent1`) | `ATT-9989` | Added `[Planned]` `TST-SEN-039` (`.1`–`.4`, symmetric with `REQ-SEN-039`) covering equal-distance `250 m` block slicing & IEEE-754/GNSS-teleport guards, exact Student-t 95% CI boundary & adaptive extension, urban-start eviction & persistent-multipath non-convergence protecting `ItpmsSessionCoordinator` persistence, and `resetSession()` / legacy `TST-TRK-050`/`TST-SEN-036`/`TST-SEN-038` / `IF-SWE-03` / LoC contracts (`N/A - 0 UI/string changes`). |
+| `1.0.142` | 2026-12-02 | Lane 3 Author (`ATT-9989`, `--as agent1`) | `ATT-9989` | Promoted `TST-SEN-039` (`.1`–`.4`, symmetric with `REQ-SEN-039`) to `[Verified]` with 6 verbatim `@Tst("TST-SEN-039.*")` citations (`88/88` Tier-1 targeted PASS across 10 suites: `IndirectTpmsEstimatorTest 16/16`, `DualWheelTpmsEstimatorTest 15/15`, `BANALServiceRepositoryItpmsWiringTest 23/23`, `BANALServiceRepositoryMultiWheelTpmsTest 3/3`, `PostWorkoutFinalizerItpmsTest 1/1`, `ArchitectureConformanceContractTest 14/14`, `InterfaceSignatureDriftContractTest 3/3`, `DetailedDesignParityContractTest 3/3`, `SourceTextReadingAuditContractTest 6/6`, `SystemLiveTrackingRequirementsContractTest 4/4`; `:app:detekt` `0` findings; `:app:assembleDebug` + `emulator-5554` cold-launch smoke `0` crashes; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9989/`). |
