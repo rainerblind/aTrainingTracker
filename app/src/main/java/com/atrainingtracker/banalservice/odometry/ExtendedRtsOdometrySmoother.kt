@@ -67,7 +67,9 @@ data class RawOdometrySample(
     val worldYawRateRadPerSec: Double? = null,
     val wheelSpeedMps: Double? = null,
     val carriageMode: PhoneCarriageMode = PhoneCarriageMode.UNKNOWN,
-    val isPauseGap: Boolean = false
+    val isPauseGap: Boolean = false,
+    val wheelDistanceM: Double? = null,
+    val wheelStoppedConfirmed: Boolean = false
 ) {
     /**
      * Checks whether this sample contains a physically valid, non-Null-Island GNSS position fix (REQ-FIL-019.1).
@@ -106,15 +108,13 @@ object ExtendedRtsOdometrySmoother {
     private const val SPEED_ENVELOPE_MAX_GAP_MS = 5_000L
 
     private fun isStationarySample(sample: RawOdometrySample): Boolean {
+        val wheel = sample.wheelSpeedMps?.takeIf { it.isFinite() }
         val speed = sample.speedMps?.takeIf { it.isFinite() }
-        val wheelSpeed = sample.wheelSpeedMps?.takeIf { it.isFinite() }
-        if (wheelSpeed != null && wheelSpeed > STATIONARY_SPEED_THRESHOLD_MPS) {
-            return false
-        }
-        if (sample.carriageMode == PhoneCarriageMode.STATIONARY && (speed == null || speed <= 0.25)) {
-            return true
-        }
-        return speed != null && speed <= STATIONARY_SPEED_THRESHOLD_MPS
+        if (wheel != null && wheel > STATIONARY_SPEED_THRESHOLD_MPS) return false
+        val wheelStop = sample.wheelStoppedConfirmed &&
+            (speed == null || speed <= WheelSpeedFreshnessTracker.WHEEL_STOPPED_MAX_GNSS_SPEED_MPS)
+        val carriageStop = sample.carriageMode == PhoneCarriageMode.STATIONARY && (speed == null || speed <= 0.25)
+        return wheelStop || carriageStop || (speed != null && speed <= STATIONARY_SPEED_THRESHOLD_MPS)
     }
 
     private fun sanitizeNonNegativeFinite(value: Double): Double {
@@ -482,9 +482,26 @@ object ExtendedRtsOdometrySmoother {
             }
         }
         val filteredYawRates = computeFilteredYawRates(samples)
+        val segTs = LongArray(samples.size) { samples[it].timestampMs }
+        val segRawWheel = DoubleArray(samples.size) { samples[it].wheelSpeedMps ?: Double.NaN }
+        val segGnss = DoubleArray(samples.size) { samples[it].speedMps ?: Double.NaN }
+        val hasWheelDist = samples.any { it.wheelDistanceM?.isFinite() == true }
+        val segWheelDist = if (hasWheelDist) {
+            DoubleArray(samples.size) { samples[it].wheelDistanceM ?: Double.NaN }
+        } else null
+        val wheelSan = WheelSpeedFreshnessTracker.sanitizeErtsWheelSpeeds(segTs, segRawWheel, segWheelDist, segGnss)
+        val effectiveSamples = samples.mapIndexed { i, s ->
+            val sanW = wheelSan.sanitizedSpeeds[i].takeIf { it.isFinite() }
+            val wStopped = s.wheelStoppedConfirmed || wheelSan.confirmedStoppedMask[i]
+            if (sanW == s.wheelSpeedMps && wStopped == s.wheelStoppedConfirmed) {
+                s
+            } else {
+                s.copy(wheelSpeedMps = sanW, wheelStoppedConfirmed = wStopped)
+            }
+        }
 
-        val stationaryMask = BooleanArray(samples.size) { isStationarySample(samples[it]) }
-        val gatedSpeeds = preGateIsolatedSpeedGlitches(samples, stationaryMask)
+        val stationaryMask = BooleanArray(effectiveSamples.size) { i -> isStationarySample(effectiveSamples[i]) }
+        val gatedSpeeds = preGateIsolatedSpeedGlitches(effectiveSamples, stationaryMask)
         val discontinuityMask = BooleanArray(samples.size)
 
         // Initialize forward EKF (disable internal snapshotList copies since smoothSamples records its own)
@@ -515,9 +532,16 @@ object ExtendedRtsOdometrySmoother {
             lastTimeMs = sample.timestampMs
             val isStationary = stationaryMask[i]
 
-            // 1. Predict step with 1-Hz snapshot yaw-rate anti-aliasing (REQ-FIL-025.2)
-            val validWheelSpeed = sample.wheelSpeedMps?.takeIf { it.isFinite() }
+            // 1. Predict step with 1-Hz snapshot yaw-rate anti-aliasing (REQ-FIL-025.2, REQ-FIL-070.3)
             val validSpeed = gatedSpeeds[i].takeIf { it.isFinite() }
+            val effSample = effectiveSamples[i]
+            val rawSanWheel = effSample.wheelSpeedMps?.takeIf { it.isFinite() }
+            val dismountOverride = !isStationary && (
+                effSample.wheelStoppedConfirmed ||
+                    (rawSanWheel != null && rawSanWheel <= STATIONARY_SPEED_THRESHOLD_MPS &&
+                        validSpeed != null && validSpeed > WheelSpeedFreshnessTracker.WHEEL_STOPPED_MAX_GNSS_SPEED_MPS)
+                )
+            val validWheelSpeed = if (dismountOverride) null else rawSanWheel
             val useAntiAliasedYaw = dtSec >= ONE_HZ_REPLAY_MIN_DT_SEC && validWheelSpeed == null
             val rawYawRate = sample.worldYawRateRadPerSec?.takeIf { it.isFinite() } ?: 0.0
             val yawRate = if (useAntiAliasedYaw) filteredYawRates[i] else rawYawRate
@@ -668,7 +692,9 @@ object ExtendedRtsOdometrySmoother {
             )
         }
 
-        val maxSpeedEnvelope = computeTransitionSpeedEnvelope(samples, stationaryMask, discontinuityMask, gatedSpeeds)
+        val maxSpeedEnvelope = computeTransitionSpeedEnvelope(
+            effectiveSamples, stationaryMask, discontinuityMask, gatedSpeeds
+        )
         return smoothSnapshots(snapshots, refLat, refLon, stationaryMask, discontinuityMask, maxSpeedEnvelope)
     }
 
@@ -689,7 +715,7 @@ object ExtendedRtsOdometrySmoother {
         val scratch = DoubleArray(2 * GLITCH_NEIGHBOR_HALF_WIDTH)
         for (i in 0 until n) {
             if (stationaryMask[i]) continue
-            if (samples[i].wheelSpeedMps?.isFinite() == true) continue
+            if (samples[i].wheelSpeedMps?.let { it.isFinite() && it > STATIONARY_SPEED_THRESHOLD_MPS } == true) continue
             val s = gated[i]
             if (!s.isFinite() || s <= STATIONARY_SPEED_THRESHOLD_MPS) continue
 
@@ -775,7 +801,7 @@ object ExtendedRtsOdometrySmoother {
             for (m in sLo..sHi) {
                 if (stationaryMask[m]) continue
                 if (abs(samples[m].timestampMs - centerTs) > SPEED_ENVELOPE_MAX_GAP_MS) continue
-                val spd = samples[m].wheelSpeedMps?.takeIf { it.isFinite() && it >= 0.0 }
+                val spd = samples[m].wheelSpeedMps?.takeIf { it.isFinite() && it > STATIONARY_SPEED_THRESHOLD_MPS }
                     ?: gatedSpeeds[m].takeIf { it.isFinite() && it >= 0.0 }
                     ?: continue
                 if (spd > localMax) localMax = spd

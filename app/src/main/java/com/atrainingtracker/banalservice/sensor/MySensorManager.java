@@ -41,12 +41,30 @@ public class MySensorManager extends MyDevice {
     public static final String EMPTY_GC_DATA = "-----------";
 
     /**
-     * Listener interface for live wheel speed and revolution measurements (ATT-7751 / REQ-SEN-028).
+     * Listener interface for live wheel speed and revolution measurements (ATT-7751 / REQ-SEN-028,
+     * keyed per-sensor overloads & removal callback added in ATT-9955 / REQ-FIL-070.2).
      */
     public interface WheelMeasurementListener {
         void onWheelMeasurement(double speedMps, double variance, long timestampMs);
         void onWheelDistance(double accumulatedDistanceMeters, long timestampMs);
         void onWheelRevolutions(double deltaRevolutions, double totalRevolutions, long timestampMs);
+
+        default void onWheelMeasurement(long sensorId, double speedMps, double variance, long timestampMs) {
+            onWheelMeasurement(speedMps, variance, timestampMs);
+        }
+
+        default void onWheelDistance(long sensorId, double accumulatedDistanceMeters, long timestampMs) {
+            onWheelDistance(accumulatedDistanceMeters, timestampMs);
+        }
+
+        default void onWheelRevolutions(
+                long sensorId, double deltaRevolutions, double totalRevolutions, long timestampMs) {
+            onWheelRevolutions(deltaRevolutions, totalRevolutions, timestampMs);
+        }
+
+        default void onWheelSensorRemoved(long sensorId) {
+            // Optional disconnect cleanup hook (REQ-FIL-070.2)
+        }
     }
     /**
      * Priority hierarchy for speed and distance sensors ({@link SensorType#SPEED_mps},
@@ -237,9 +255,13 @@ public class MySensorManager extends MyDevice {
     }
 
     public void notifyWheelMeasurement(double speedMps, double variance, long timestampMs) {
+        notifyWheelMeasurement(0L, speedMps, variance, timestampMs);
+    }
+
+    public void notifyWheelMeasurement(long sensorId, double speedMps, double variance, long timestampMs) {
         for (WheelMeasurementListener listener : mWheelMeasurementListeners) {
             try {
-                listener.onWheelMeasurement(speedMps, variance, timestampMs);
+                listener.onWheelMeasurement(sensorId, speedMps, variance, timestampMs);
             } catch (Exception e) {
                 if (DEBUG) Log.w(TAG, "Error in notifyWheelMeasurement: " + e.getMessage());
             }
@@ -247,9 +269,13 @@ public class MySensorManager extends MyDevice {
     }
 
     public void notifyWheelDistance(double accumulatedDistanceMeters, long timestampMs) {
+        notifyWheelDistance(0L, accumulatedDistanceMeters, timestampMs);
+    }
+
+    public void notifyWheelDistance(long sensorId, double accumulatedDistanceMeters, long timestampMs) {
         for (WheelMeasurementListener listener : mWheelMeasurementListeners) {
             try {
-                listener.onWheelDistance(accumulatedDistanceMeters, timestampMs);
+                listener.onWheelDistance(sensorId, accumulatedDistanceMeters, timestampMs);
             } catch (Exception e) {
                 if (DEBUG) Log.w(TAG, "Error in notifyWheelDistance: " + e.getMessage());
             }
@@ -257,13 +283,38 @@ public class MySensorManager extends MyDevice {
     }
 
     public void notifyWheelRevolutions(double deltaRevolutions, double totalRevolutions, long timestampMs) {
+        notifyWheelRevolutions(0L, deltaRevolutions, totalRevolutions, timestampMs);
+    }
+
+    public void notifyWheelRevolutions(
+            long sensorId, double deltaRevolutions, double totalRevolutions, long timestampMs) {
         for (WheelMeasurementListener listener : mWheelMeasurementListeners) {
             try {
-                listener.onWheelRevolutions(deltaRevolutions, totalRevolutions, timestampMs);
+                listener.onWheelRevolutions(sensorId, deltaRevolutions, totalRevolutions, timestampMs);
             } catch (Exception e) {
                 if (DEBUG) Log.w(TAG, "Error in notifyWheelRevolutions: " + e.getMessage());
             }
         }
+    }
+
+    public void notifyWheelSensorRemoved(long sensorId) {
+        for (WheelMeasurementListener listener : mWheelMeasurementListeners) {
+            try {
+                listener.onWheelSensorRemoved(sensorId);
+            } catch (Exception e) {
+                if (DEBUG) Log.w(TAG, "Error in notifyWheelSensorRemoved: " + e.getMessage());
+            }
+        }
+    }
+
+    public static long resolveWheelSensorId(MySensor<?> sensor) {
+        return sensor != null ? resolveWheelDeviceId(sensor.getDevice()) : 0L;
+    }
+
+    public static long resolveWheelDeviceId(MyDevice device) {
+        if (device == null) return 0L;
+        long id = device.getDeviceId();
+        return id > 0L ? id : System.identityHashCode(device);
     }
 
     public static boolean isWheelDevice(DeviceType deviceType) {
@@ -275,10 +326,11 @@ public class MySensorManager extends MyDevice {
     @SuppressWarnings("unchecked")
     private void attachWheelListenerToSensor(MySensor<?> mySensor, SensorType sensorType) {
         if (mySensor == null || mWheelSensorListeners.containsKey(mySensor)) return;
+        final long sensorId = resolveWheelSensorId(mySensor);
         if (sensorType == SensorType.SPEED_mps) {
             MySensor.SensorListener<Double> listener = speed -> {
                 if (speed != null) {
-                    notifyWheelMeasurement(speed, 0.05, System.currentTimeMillis());
+                    notifyWheelMeasurement(sensorId, speed, 0.05, System.currentTimeMillis());
                 }
             };
             mWheelSensorListeners.put(mySensor, listener);
@@ -286,7 +338,7 @@ public class MySensorManager extends MyDevice {
         } else if (sensorType == SensorType.DISTANCE_m) {
             MySensor.SensorListener<Double> listener = distance -> {
                 if (distance != null) {
-                    notifyWheelDistance(distance, System.currentTimeMillis());
+                    notifyWheelDistance(sensorId, distance, System.currentTimeMillis());
                 }
             };
             mWheelSensorListeners.put(mySensor, listener);
@@ -512,6 +564,7 @@ public class MySensorManager extends MyDevice {
             @SuppressWarnings("unchecked")
             MySensor<Object> typedSensor = (MySensor<Object>) mySensor;
             typedSensor.removeSensorListener(wheelListener);
+            notifyWheelSensorRemoved(resolveWheelSensorId(mySensor));
         }
 
         if (gcData != null) {

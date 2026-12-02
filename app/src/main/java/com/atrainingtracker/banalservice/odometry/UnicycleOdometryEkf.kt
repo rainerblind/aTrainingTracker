@@ -295,9 +295,16 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
     }
 
     /**
-     * Scalar speed update with Huber innovation down-weighting.
+     * Scalar speed update with optional Huber innovation down-weighting (`bypassHuber = true`
+     * allows corroborated GNSS braking pull-down when a wheel sensor is stale-held, `REQ-FIL-070.2`).
      */
-    fun updateSpeed(speedMps: Double, variance: Double, timestampMs: Long = currentTimestampMs): Boolean {
+    @JvmOverloads
+    fun updateSpeed(
+        speedMps: Double,
+        variance: Double,
+        timestampMs: Long = currentTimestampMs,
+        bypassHuber: Boolean = false
+    ): Boolean {
         if (!speedMps.isFinite() || !variance.isFinite() || variance <= 0.0) return false
         advanceTimestamp(timestampMs)
 
@@ -306,7 +313,7 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
         val mahalanobis = abs(innovation) / sqrt(max(1e-12, sBase))
 
         // Huber weighting
-        val effectiveVariance = if (mahalanobis > HUBER_THRESHOLD_GAMMA) {
+        val effectiveVariance = if (!bypassHuber && mahalanobis > HUBER_THRESHOLD_GAMMA) {
             val scale = (mahalanobis / HUBER_THRESHOLD_GAMMA)
             variance * (scale * scale)
         } else {
@@ -314,37 +321,60 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
         }
 
         val s = p[2][2] + effectiveVariance
-        if (s <= 1e-12) return false
-
-        // Kalman gain K = P * H^T / S where H = [0, 0, 1, 0, 0]
-        val k = DoubleArray(STATE_DIM)
-        for (i in 0 until STATE_DIM) {
-            k[i] = p[i][2] / s
-        }
-
-        // State update
-        for (i in 0 until STATE_DIM) {
-            x[i] += k[i] * innovation
-        }
-        if (x[2] < 0.0) {
-            x[2] = 0.0
-        }
-        x[3] = normalizeAngle(x[3])
-
-        // Covariance update: P = (I - K*H) * P => P[i][j] -= K[i] * P[2][j]
-        val pNew = Array(STATE_DIM) { DoubleArray(STATE_DIM) }
-        for (i in 0 until STATE_DIM) {
-            for (j in 0 until STATE_DIM) {
-                pNew[i][j] = p[i][j] - k[i] * p[2][j]
+        val updated = s > 1e-12
+        if (updated) {
+            // Kalman gain K = P * H^T / S where H = [0, 0, 1, 0, 0]
+            val k = DoubleArray(STATE_DIM)
+            for (i in 0 until STATE_DIM) {
+                k[i] = p[i][2] / s
             }
-        }
-        for (i in 0 until STATE_DIM) {
-            System.arraycopy(pNew[i], 0, p[i], 0, STATE_DIM)
-        }
 
-        symmetrizeCovariance()
-        commitSnapshot()
-        return true
+            // State update
+            for (i in 0 until STATE_DIM) {
+                x[i] += k[i] * innovation
+            }
+            if (x[2] < 0.0) {
+                x[2] = 0.0
+            }
+            x[3] = normalizeAngle(x[3])
+
+            // Covariance update: P = (I - K*H) * P => P[i][j] -= K[i] * P[2][j]
+            val pNew = Array(STATE_DIM) { DoubleArray(STATE_DIM) }
+            for (i in 0 until STATE_DIM) {
+                for (j in 0 until STATE_DIM) {
+                    pNew[i][j] = p[i][j] - k[i] * p[2][j]
+                }
+            }
+            for (i in 0 until STATE_DIM) {
+                System.arraycopy(pNew[i], 0, p[i], 0, STATE_DIM)
+            }
+
+            symmetrizeCovariance()
+            commitSnapshot()
+        }
+        return updated
+    }
+
+    /**
+     * One-sided physical upper-bound speed cap (`v_max = C_wheel / elapsed`, `REQ-FIL-070.2`).
+     * Pulls `x[2]` downward without Huber rejection strictly when `x[2] > maxSpeedMps` and clamps
+     * posterior speed to `[0.0, maxSpeedMps]`; no-op when `x[2] <= maxSpeedMps` or inputs invalid.
+     */
+    @JvmOverloads
+    fun applySpeedUpperBound(
+        maxSpeedMps: Double,
+        variance: Double = 0.25,
+        timestampMs: Long = currentTimestampMs
+    ): Boolean {
+        val validBounds = maxSpeedMps.isFinite() && maxSpeedMps >= 0.0
+        val validVariance = variance.isFinite() && variance > 0.0
+        val canApply = validBounds && validVariance && x[2] > maxSpeedMps
+        val updated = canApply && updateSpeed(maxSpeedMps, variance, timestampMs, bypassHuber = true)
+        if (updated && x[2] > maxSpeedMps) {
+            x[2] = maxSpeedMps
+            if (recordSnapshots) snapshotList.peekLast()?.let { it.statePosterior[2] = maxSpeedMps }
+        }
+        return updated
     }
 
     /**

@@ -129,7 +129,8 @@ public class ANTBikeSpeedDevice extends MyANTDevice {
                         mLapDistanceSensor.accumulate(calculatedAccumulatedDistance.doubleValue());
                         if (mMySensorManager != null && mCalibrationFactor > 0.0) {
                             double totalRevs = calculatedAccumulatedDistance.doubleValue() / mCalibrationFactor;
-                            mMySensorManager.notifyWheelRevolutions(0.0, totalRevs, System.currentTimeMillis());
+                            long sensorId = MySensorManager.resolveWheelDeviceId(ANTBikeSpeedDevice.this);
+                            mMySensorManager.notifyWheelRevolutions(sensorId, 0.0, totalRevs, System.currentTimeMillis());
                         }
                     } else {
                         mDistanceSensor.accumulate(0.0);

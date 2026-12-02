@@ -1,14 +1,14 @@
 # Living Test Specification: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-TST-MAPS`  
-**Version**: 1.0.28  
+**Version**: 1.0.30  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Tests**: 78
+**Total Tests**: 79
 
 ---
 
@@ -1472,6 +1472,29 @@
   4. *9-Language Parity, Color Centralization, Architecture & Live Emulator Visual Inspection (`TST-MAP-077.4`)*:
   • Execute `TranslationParityTest` (`11/11`), `ThemeColorCentralizationAuditTest` (`5/5`), `ArchitectureConformanceContractTest` (`11/11`), and live `emulator-5554` verification with real `monaco.map` + seeded `Monaco - Sanremo Border Ride` (partial `80%`, `Missing: Italy — North-West (~440 MB)`) and `Monaco Coastal Loop` (`100%`, `Offline ready`), capturing 3 Light/Dark screenshots inspected via `read_file` (`Rule 8.5`).
 
+### TST-MAP-078: **Zero-OpenGL Offline OSM Tile-Stitched Preview Engine, Bounded Bitmap LRU & `PathPreviewMap` Integration Verification Suite** [Verified]
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-MAP-078` (`REQ-MAP-078.1`..`REQ-MAP-078.5`)
+- **Component**: `OfflineOsmPreviewProjection.kt`, `OfflineOsmPreviewTileCache.kt`, `OfflineOsmPreviewCanvas.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `PathPreviewMap.kt`, `MapUtils.kt`, `MapMemoryTrimHelper.kt`
+- **Code**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineOsmPreviewProjectionAndCacheTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineOsmPreviewCanvasComposeTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/PathPreviewMapOfflineInvariantTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/MapMemoryTrimHelperTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/MapsforgeOfflineTileProviderTest.kt`
+- **Jira**: `ATT-9851` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Pure-JVM Web Mercator Projection, Bounds Fit, Tile Grid Cap & `ATT-9852` Radius Helper (`TST-MAP-078.1`, `OfflineOsmPreviewProjectionAndCacheTest.kt`)*:
+  • Verify `latLngToWorldPixel` and `computeViewportForBounds` accurately frame regional tracks with padding inside `(widthPx, heightPx)`, clamp latitudes beyond `±85.05112878°` with zero `NaN`/`Infinity`, resolve single-point/zero-span bounds to `zoom = 15f`, wrap antimeridian bounds (`swLng > neLng`) cleanly, return `null` on zero/negative canvas dimensions, snap adjacent tile rects seamlessly without 1px gaps, cap tile count `<= 16` via zoom step-down, and verify `computeViewportForCenterZoom` + `metersToCanvasRadiusPx(latDeg, radiusMeters)` at equator vs mid/high latitudes for `ATT-9852`.
+  2. *`MapsforgeOfflineTileProvider.supportsTile` & Generation-Fenced Bounded `RGB_565` Bitmap LRU (`TST-MAP-078.2`, `OfflineOsmPreviewProjectionAndCacheTest.kt`, `MapsforgeOfflineTileProviderTest.kt`, `MapMemoryTrimHelperTest.kt`)*:
+  • Verify `MapsforgeOfflineTileProvider.supportsTile(x, y, zoom)` returns `true`/`false` under `stateLock.read` without invoking `renderTilePng`, rejects out-of-bounds/closed/empty engines, and stays thread-safe under concurrent `reload()`.
+  • Verify `OfflineOsmPreviewTileCache` enforces byte budgets (`4 MiB` low-RAM / `8 MiB` standard-HiDPI), evicts LRU entries cleanly without calling `bitmap.recycle()`, isolates/invalidates stale revisions on `OfflineMapTileProviderManager.reload()`, and evicts to `0` bytes on `MapMemoryTrimHelper.trimMemory(TRIM_MEMORY_RUNNING_LOW)` and `onLowMemory()` while ignoring `TRIM_MEMORY_RUNNING_MODERATE`.
+  3. *Behavioral Compose UI: Tile Stitching, Coverage Fallback, Border-Miss Guard, Light/Dark Hot-Swap & Click/Long-Click (`TST-MAP-078.3`, `OfflineOsmPreviewCanvasComposeTest.kt`, `PathPreviewMapOfflineInvariantTest.kt`)*:
+  • Render `PathPreviewMap` via Robolectric `createComposeRule()` asserting: `OFFLINE_OSM` + covered `monaco.map` renders `OfflineOsmPreviewCanvas` (`offline_osm_preview_canvas` tag) + `OfflineOsmAttributionBadge` (`© OpenStreetMap contributors`) even when Play Services is `UNAVAILABLE`, draws stitched PNG tiles + polylines + start/end/apex markers + `overlayContent` slot, and dispatches `onMapClick` and `onMapLongClick`.
+  • Verify uncovered track (Munich with only `monaco.map`), rectangular header overhang where all viewport tiles return `supportsTile == false`, `MapBaseSource.GOOGLE`, `0` installed maps, and `LocalInspectionMode` fall back cleanly to Google Maps Lite Mode (`createLiteModeMapOptions().liteMode == true`) / `PathPreviewInspectionCanvas` with zero OSM attribution badge and zero blank/gray cards.
+  • Verify toggling Light <-> Dark updates background (`TTColor.DarkMapCanvas`), evicts prior-revision decoded bitmaps, and triggers re-fetch on `providerRevision` increment.
+  4. *Scroll Cancellation & Zero-Leak Stress (`TST-MAP-078.4`, `OfflineOsmPreviewCanvasComposeTest.kt`)*:
+  • Mount `OfflineOsmPreviewCanvas` backed by a slow fake tile provider (`CountDownLatch`/delay), unmount mid-fetch simulating fast `LazyColumn` fling, and assert the in-flight tile coroutine cancels cleanly with zero leaked jobs and zero post-disposal crashes.
+  5. *Regression, Contract Guards & Live Emulator Visual Inspection (`TST-MAP-078.5`)*:
+  • Verify existing `PathPreviewMapBoundsTest`, `GoogleMapsAvailabilityGuardComposeTest`, `WorkoutLapsIconContractTest`, `MapPreviewLiteModeTest`, `DarkMapAntiFlashOverlayTest`, `DarkMapStyleResolutionTest`, `SecondaryInteractiveMapsOfflineOsmTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`, `:app:detekt`, and live `emulator-5554` Light & Dark screenshots of Workout List / Routes with `monaco.map` installed vs uncovered fallback inspected via `read_file` (`Rule 8.5`).
+
 ---
 
 ## Change History
@@ -1504,3 +1527,5 @@
 | `1.0.24` | 2026-11-27 | Lane 2 Author (`ATT-9770`, `--as agent1`) | `ATT-9770` | Promoted `TST-MAP-075.5` to `[Verified]` following 10 targeted unit/Robolectric/manifest/localization/contract suites PASS (`OfflineMapPartialDownloadStoreTest`, `OfflineMapRepositoryAndWorkerTest`, `OfflineMapDirectoryBrowserTest`, `OfflineMapsScreenUiTest`, `MergedManifestFgsAuditTest`, `ManifestAndBuildConfigContractTest`, `TranslationParityTest`, `ArchitectureConformanceContractTest`, `SystemContextContractTest`, `SystemArchitectureDesignContractTest`) + live Android 15 `emulator-5554` `dataSync` FGS download verification. |
 | `1.0.26` | 2026-11-28 | Lane 1 Author (`ATT-9806`, `--as agent1`) | `ATT-9806` | Updated & verified (`[Verified]`) `TST-MAP-075` (`TST-MAP-075.3`, `TST-MAP-075.4`) for `ATT-9806` (`OfflineMapsScreenUiTest` `12/12`, `OfflineMapDirectoryBrowserTest` `7/7`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `5/5`, `AndroidViewModelReflectionContractTest` `2/2`, `133/133 PASS` across 14 targeted suites + 6 live `emulator-5554` `de` Light & `en` Dark screenshots inspected via `read_file`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-9806/`). |
 | `1.0.28` | 2026-12-02 | Lane 2 Author (`ATT-9853`, `--as agent1`) | `ATT-9853` | Added and verified (`[Verified]`) `TST-MAP-074.5` covering `REQ-MAP-071.6` (`SecondaryInteractiveMapsOfflineOsmTest` `6/6 PASS`, `959/959` across `180` suites PASS, `:app:detekt` PASS, and 4 live `emulator-5554` screenshots inspected via `read_file`). |
+| `1.0.29` | 2026-12-02 | Lane 2 Author (`ATT-9851`, `--as agent1`) | `ATT-9851` | Added `TST-MAP-078` (`[Planned]`) specifying verification suite (`TST-MAP-078.1`..`TST-MAP-078.5`) for `REQ-MAP-078` zero-OpenGL Offline OSM tile-stitched previews, bounded `RGB_565` bitmap LRU, `supportsTile`, scroll cancellation, and `PathPreviewMap` coverage fallback. |
+| `1.0.30` | 2026-12-02 | Lane 2 Author (`ATT-9851`, `--as agent1`) | `ATT-9851` | Promoted `TST-MAP-078` to `[Verified]` (`109/109 PASS` across 20 targeted unit/Robolectric Compose/contract suites incl. `OfflineOsmPreviewProjectionAndCacheTest` `6/6`, `OfflineOsmPreviewCanvasComposeTest` `6/6`, `MapsforgeOfflineTileProviderTest` `16/16`, `PathPreviewMapBoundsTest` `8/8`, `PathPreviewMapOfflineInvariantTest` `1/1`, `MapMemoryTrimHelperTest` `3/3`, `ThemeColorCentralizationAuditTest` `6/6`, `ArchitectureConformanceContractTest` `14/14` + `:app:detekt` `0` findings + 4 visual screenshots inspected via `read_file`). |

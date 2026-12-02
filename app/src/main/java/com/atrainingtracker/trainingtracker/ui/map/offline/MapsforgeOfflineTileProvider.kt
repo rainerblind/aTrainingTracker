@@ -496,6 +496,19 @@ class MapsforgeOfflineTileProvider internal constructor(
     internal fun hasActiveEngine(): Boolean = stateLock.read { activeEngine != null }
 
     /**
+     * Returns `true` iff the active Mapsforge engine supports the Web Mercator tile ([x], [y],
+     * [zoom]) without triggering rasterization (`REQ-MAP-078.2`). Safe to call from any thread;
+     * returns `false` when closed, empty, or given out-of-bounds tile coordinates.
+     */
+    fun supportsTile(x: Int, y: Int, zoom: Int): Boolean {
+        if (!isValidTileCoordinate(x, y, zoom)) return false
+        return stateLock.read {
+            if (closed) return@read false
+            activeEngine?.supportsTile(x, y, zoom) == true
+        }
+    }
+
+    /**
      * Returns `true` iff the active Mapsforge engine supports the Web Mercator tile covering
      * ([lat], [lon]) at [zoom] (`REQ-MAP-071.6`). Safe to call from any thread; returns `false`
      * when closed, empty, or given invalid coordinates.
@@ -506,10 +519,7 @@ class MapsforgeOfflineTileProvider internal constructor(
         zoom: Int = DEFAULT_COORDINATE_CHECK_ZOOM
     ): Boolean {
         val (x, y) = latLonToTileXY(lat, lon, zoom) ?: return false
-        return stateLock.read {
-            if (closed) return@read false
-            activeEngine?.supportsTile(x, y, zoom) == true
-        }
+        return supportsTile(x, y, zoom)
     }
 
     internal fun cacheSizeBytes(): Int = tileCache.sizeBytes()

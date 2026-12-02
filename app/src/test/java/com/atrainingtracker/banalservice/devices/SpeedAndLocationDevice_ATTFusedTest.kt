@@ -3502,6 +3502,141 @@ class SpeedAndLocationDevice_ATTFusedTest {
         return if (den > 1e-12) num / den else 0.0
     }
 
+    @Test
+    @Tst("TST-FIL-070.2")
+    fun testStaleHeldWheelSpeeds_bakeryHomeStopsUnder3_5m_cornerPreserved_andZeroPhantomDistance_tstFil070_2() {
+        val device = SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager)
+        val rotIdentity = floatArrayOf(0f, 0f, 0f, 1f)
+        val distSensor = device.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+        val baseLat = 48.6594
+        val baseLon = 9.0626
+        val mPerDegLat = Math.toRadians(1.0) * 6371000.0
+        val mPerDegLon = mPerDegLat * kotlin.math.cos(Math.toRadians(baseLat))
+
+        fun mkLoc(eastM: Double, northM: Double, spd: Float, brg: Float, acc: Float, tMs: Long): Location {
+            var latV = baseLat + northM / mPerDegLat
+            var lonV = baseLon + eastM / mPerDegLon
+            var spdV = spd
+            var brgV = brg
+            var accV = acc
+            return mockk<Location>(relaxed = true) {
+                every { latitude } answers { latV }
+                every { latitude = any() } answers { latV = firstArg() }
+                every { longitude } answers { lonV }
+                every { longitude = any() } answers { lonV = firstArg() }
+                every { hasSpeed() } returns true
+                every { speed } answers { spdV }
+                every { speed = any() } answers { spdV = firstArg() }
+                every { hasBearing() } returns true
+                every { bearing } answers { brgV }
+                every { bearing = any() } answers { brgV = firstArg() }
+                every { hasAccuracy() } returns true
+                every { accuracy } answers { accV }
+                every { accuracy = any() } answers { accV = firstArg() }
+                every { time } returns tMs
+                every { elapsedRealtimeNanos } returns tMs * 1_000_000L
+                every { distanceTo(any()) } answers {
+                    val o = firstArg<Location>()
+                    kotlin.math.hypot((latV - o.latitude) * mPerDegLat, (lonV - o.longitude) * mPerDegLon).toFloat()
+                }
+            }
+        }
+
+        try {
+            // 1. Bakery stop: cruise North at 4.0 m/s for 10 s, brake to 3.3 m/s at t=11 s, then stop with held 3.3 m/s for 3 s
+            var wheelDistM = 0.0
+            for (sec in 1..10) {
+                val tMs = sec * 1_000L
+                wheelDistM += 4.0
+                device.onWheelDistance(11L, wheelDistM, tMs)
+                device.onWheelMeasurement(11L, 4.0, 0.05, tMs)
+                for (k in 1..50) {
+                    device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0f), 0.02, tMs - 1_000L + k * 20L)
+                }
+                device.onLocationChanged(mkLoc(0.0, sec * 4.0, 4.0f, 0f, 4.5f, tMs))
+            }
+            // Final moving revolution at t=10.7 s (North = 43.3 m), braking to a stop at North = 44.5 m while sensor holds 3.3 m/s
+            wheelDistM += 3.3
+            for (k in 1..50) {
+                val stepMs = 10_000L + k * 20L
+                if (stepMs == 10_700L) {
+                    device.onWheelDistance(11L, wheelDistM, stepMs)
+                    device.onWheelMeasurement(11L, 3.3, 0.05, stepMs)
+                }
+                device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0f), 0.02, stepMs)
+            }
+            device.onLocationChanged(mkLoc(0.0, 44.2, 0.28f, 0f, 5.0f, 11_000L))
+
+            val distBeforeStop = (distSensor.value as? Double) ?: 0.0
+            var maxOvershootM = 0.0
+            val stopNorth = 44.5
+            for (sec in 12..15) {
+                val tMs = sec * 1_000L
+                val yaw = if (sec in 13..14) -1.31f else 0f
+                // Chronologically interleaved 50-Hz IMU + 4-Hz ANT+ flat wheel distance & held 3.3 m/s (0.0 at t=15s)
+                for (k in 1..50) {
+                    val stepMs = tMs - 1_000L + k * 20L
+                    if (k == 12 || k == 25 || k == 37 || k == 50) {
+                        device.onWheelDistance(11L, wheelDistM, stepMs)
+                        device.onWheelMeasurement(11L, if (sec < 15) 3.3 else 0.0, 0.05, stepMs)
+                    }
+                    device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, yaw), 0.02, stepMs)
+                }
+                val gnssSpd = when (sec) { 12 -> 0.18f; 13 -> 0.12f; 14 -> 0.06f; else -> 0.0f }
+                device.onLocationChanged(mkLoc(0.0, stopNorth, gnssSpd, 0f, 5.0f, tMs))
+                val overshoot = kotlin.math.hypot(device.ekf.eastMeters, device.ekf.northMeters - stopNorth)
+                if (overshoot > maxOvershootM) maxOvershootM = overshoot
+            }
+            val distAfterStop = (distSensor.value as? Double) ?: 0.0
+            assertTrue("Stop overshoot must be < 3.5 m (was $maxOvershootM m)", maxOvershootM < 3.5)
+            assertEquals("EKF speed must settle to 0.0 m/s during stop", 0.0, device.ekf.speedMps, 1e-6)
+            assertTrue("Stationary pin must engage at stop", device.isStationaryPinned)
+            assertTrue(
+                "Zero phantom stop distance inflation (< 1.5 m residual, was ${distAfterStop - distBeforeStop} m)",
+                (distAfterStop - distBeforeStop) < 1.5
+            )
+
+            // 2. Live dismount walking (1.2 m/s > 0.60 m/s beside stopped 0.0 m/s wheel) must unpin & move!
+            for (sec in 16..20) {
+                val tMs = sec * 1_000L
+                for (k in 1..50) {
+                    device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0f), 0.02, tMs - 1_000L + k * 20L)
+                }
+                device.onWheelMeasurement(11L, 0.0, 0.05, tMs)
+                device.onLocationChanged(mkLoc(0.0, stopNorth + (sec - 15) * 1.2, 1.2f, 0f, 3.0f, tMs))
+            }
+            assertTrue("Dismount walking (> 0.60 m/s) must track moving speed (was ${device.ekf.speedMps})", device.ekf.speedMps > 0.7)
+
+            // 3. Fresh 1.8 m/s slow cornering (advancing revolutions every 1.15 s) stays 100% trusted!
+            for (sec in 21..25) {
+                val tMs = sec * 1_000L
+                wheelDistM += 2.105
+                device.onWheelDistance(11L, wheelDistM, tMs)
+                device.onWheelMeasurement(11L, 1.8, 0.05, tMs)
+                device.onLocationChanged(mkLoc((sec - 20) * 1.8, stopNorth + 6.0, 1.8f, 90f, 4.0f, tMs))
+            }
+            assertTrue("Fresh 1.8 m/s cornering must preserve full wheel trust (was ${device.ekf.speedMps})", device.ekf.speedMps in 1.4..2.2)
+
+            // 4. Dual-wheel dropout & onWheelSensorRemoved recovery
+            device.onWheelSensorRemoved(11L)
+            for (sec in 26..28) {
+                val tMs = sec * 1_000L
+                for (k in 1..50) {
+                    device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0f), 0.02, tMs - 1_000L + k * 20L)
+                }
+                device.onWheelDistance(22L, 100.0 + (sec - 25) * 4.5, tMs)
+                device.onWheelMeasurement(22L, 4.5, 0.05, tMs)
+                device.onLocationChanged(mkLoc(9.0 + (sec - 25) * 4.5, stopNorth + 6.0, 4.5f, 90f, 4.0f, tMs))
+            }
+            assertTrue(
+                "Healthy peer sensor after removal must drive EKF cleanly (was ${device.ekf.speedMps})",
+                device.ekf.speedMps > 3.5
+            )
+        } finally {
+            device.shutDown()
+        }
+    }
+
     private fun createSyntheticSensorEvent(sensorType: Int, timestampNs: Long, data: FloatArray): SensorEvent {
         val mockSensor = mockk<Sensor>(relaxed = true) {
             every { type } returns sensorType

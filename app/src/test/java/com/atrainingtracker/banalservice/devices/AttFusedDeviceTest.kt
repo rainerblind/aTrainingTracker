@@ -561,4 +561,32 @@ class AttFusedDeviceTest {
             device.shutDown()
         }
     }
+
+    @Test
+    @Tst("TST-FIL-070.2")
+    fun testUnifiedAttFusedDevice_staleWheelDecay_dualWheelDropout_andRemoveSensorParity_tstFil070_2() {
+        every { mockDevicesDb.hasPairedWheelSpeedSensor() } returns true
+        val device = AttFusedDevice(mockContext, mockSensorManager, autoStartScheduler = false)
+        try {
+            // Dual-wheel: Front=101, Rear=202 both roll, then Front holds stale 3.3 m/s while Rear continues fresh
+            device.onWheelDistance(101L, 100.0, 10_000L)
+            device.onWheelMeasurement(101L, 3.3, 0.05, 10_000L)
+            device.onWheelDistance(202L, 100.0, 10_000L)
+            device.onWheelMeasurement(202L, 4.5, 0.05, 10_000L)
+
+            device.onWheelDistance(202L, 109.0, 12_000L)
+            device.onWheelMeasurement(202L, 4.5, 0.05, 12_000L)
+            device.onWheelDistance(101L, 100.0, 12_000L)
+            device.onWheelMeasurement(101L, 3.3, 0.05, 12_000L)
+            assertTrue("Healthy Rear must remain unaffected by stale Front (was ${device.horizontalEkf.speedMps})", device.horizontalEkf.speedMps > 3.5)
+
+            // Disconnect Rear, let Front stay flat past 4.5 s -> upper bound decays to 0.0 m/s
+            device.onWheelSensorRemoved(202L)
+            device.onWheelDistance(101L, 100.0, 14_500L)
+            device.onWheelMeasurement(101L, 3.3, 0.05, 14_500L)
+            assertEquals("Stale single wheel past 4.5 s must decay to 0.0 m/s", 0.0, device.horizontalEkf.speedMps, 1e-6)
+        } finally {
+            device.shutDown()
+        }
+    }
 }

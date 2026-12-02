@@ -3026,4 +3026,275 @@ class ErtsPostWorkoutRecomputerTest {
         assertEquals("114905 downhill fake ascent == 0", 0.0, ascs.last() - ascs[59], 1e-9)
         assertTrue("114905 |ASCENT - DESCENT| <= 2.0 m", abs(ascs.last() - descs.last()) <= 2.0)
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-FIL-070.3")
+    fun testCustomBikeSpeedAndBikePowerWheelColumns_flatDistanceStopRejectedAndDeviceColumnsImmutable_tstFil070_3() = runBlocking {
+        // Register custom-named BIKE_SPEED ("endurance front") and BIKE_POWER ("power rear") devices in Devices.db
+        val devMgr = com.atrainingtracker.banalservice.database.DevicesDatabaseManager.getInstance(context)
+        val devDb = devMgr.database
+        devDb.insert(
+            com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.DEVICES,
+            null,
+            ContentValues().apply {
+                put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE, com.atrainingtracker.banalservice.devices.DeviceType.BIKE_SPEED.name)
+                put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.PROTOCOL, com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE.name)
+                put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.NAME, "endurance front")
+                put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.PAIRED, 1)
+            }
+        )
+        devDb.insert(
+            com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.DEVICES,
+            null,
+            ContentValues().apply {
+                put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE, com.atrainingtracker.banalservice.devices.DeviceType.BIKE_POWER.name)
+                put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.PROTOCOL, com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE.name)
+                put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.NAME, "power rear")
+                put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.PAIRED, 1)
+            }
+        )
+
+        val baseFileName = "2026-12-02_110000"
+        val workoutId = createWorkout(baseFileName)
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        samplesDbManager.createNewTable(
+            baseFileName,
+            listOf(
+                SensorType.TIME_TOTAL, SensorType.LATITUDE, SensorType.LONGITUDE,
+                SensorType.SPEED_mps, SensorType.PACE_spm, SensorType.DISTANCE_m,
+                SensorType.BEARING, SensorType.ACCURACY, SensorType.WORLD_YAW_RATE_radps
+            )
+        )
+        val spdFrontCol = "SPEED_mps (endurance front)"
+        val dstFrontCol = "DISTANCE_m (endurance front)"
+        val spdRearCol = "SPEED_mps (power rear)"
+        val dstRearCol = "DISTANCE_m (power rear)"
+        for (c in listOf(spdFrontCol, dstFrontCol, spdRearCol, dstRearCol)) {
+            samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"$c\" REAL")
+        }
+
+        val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val startTs = 1_700_005_000_000L
+        val baseLat = 48.6594
+        val mPerDegLat = Math.toRadians(1.0) * 6371000.0
+        var north = 0.0; var wDist = 0.0
+        val origFrontSpeed = mutableListOf<Double>()
+        val origFrontDist = mutableListOf<Double>()
+
+        samplesDb.beginTransaction()
+        try {
+            for (sec in 0 until 40) {
+                val (wSpd, gSpd, yaw) = when {
+                    sec < 20 -> {
+                        if (sec > 0) { north += 4.0; wDist += 4.0 }
+                        Triple(4.0, 4.0, 0.0)
+                    }
+                    // gSpd = 0.45 m/s exceeds GNSS-only stationary threshold, so 0.0 m/s pinning
+                    // ONLY succeeds if the registered BIKE_SPEED_AND_CADENCE / BIKE_POWER columns
+                    // are genuinely discovered from Devices.db and trigger wheelStoppedConfirmed.
+                    sec in 20..22 -> Triple(3.3, 0.45, -1.31)
+                    else -> Triple(0.0, 0.0, 0.0)
+                }
+                origFrontSpeed.add(wSpd)
+                origFrontDist.add(wDist)
+                samplesDb.insert(
+                    tableName, null,
+                    ContentValues().apply {
+                        put("time", sdf.format(Date(startTs + sec * 1000L)))
+                        put(SensorType.TIME_TOTAL.name, sec.toLong())
+                        put(SensorType.LATITUDE.name, baseLat + north / mPerDegLat)
+                        put(SensorType.LONGITUDE.name, 9.0626)
+                        put(SensorType.SPEED_mps.name, gSpd)
+                        put(SensorType.PACE_spm.name, if (gSpd > 0.1) 1.0 / gSpd else 0.0)
+                        put(SensorType.DISTANCE_m.name, north)
+                        put(SensorType.BEARING.name, 0.0)
+                        put(SensorType.ACCURACY.name, 4.0)
+                        put(SensorType.WORLD_YAW_RATE_radps.name, yaw)
+                        put("\"$spdFrontCol\"", wSpd)
+                        put("\"$dstFrontCol\"", wDist)
+                        put("\"$spdRearCol\"", wSpd)
+                        put("\"$dstRearCol\"", wDist)
+                    }
+                )
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+
+        assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId))
+
+        samplesDb.query(
+            tableName,
+            arrayOf(SensorType.SPEED_mps.name, SensorType.DISTANCE_m.name, "\"$spdFrontCol\"", "\"$dstFrontCol\""),
+            null, null, null, null, "_id ASC"
+        ).use { cursor ->
+            var idx = 0
+            var distAt19 = 0.0
+            var distAt39 = 0.0
+            while (cursor.moveToNext()) {
+                val spd = cursor.getDouble(0)
+                val dist = cursor.getDouble(1)
+                // REQ-FIL-017.3: device-attributed wheel columns remain byte-for-byte unmodified
+                assertEquals(origFrontSpeed[idx], cursor.getDouble(2), 0.0)
+                assertEquals(origFrontDist[idx], cursor.getDouble(3), 0.0)
+                if (idx == 19) distAt19 = dist
+                if (idx == 39) distAt39 = dist
+                if (idx in 20..39) {
+                    assertEquals("Held stop row $idx must be pinned to 0.0 m/s", 0.0, spd, 1e-9)
+                }
+                idx++
+            }
+            assertEquals(40, idx)
+            assertEquals("Zero phantom stop distance across rows 20..39", 0.0, distAt39 - distAt19, 1e-6)
+        }
+
+        // Stage 6 Bounce 1 regression: registered BIKE_SPEED_AND_CADENCE / BIKE_POWER names containing
+        // "cadence" or "att" MUST match before fallback exclusion, while unregistered excluded tokens remain rejected.
+        val knownNames = setOf("bike speed and cadence", "Wahoo Speed & Cadence", "Wattbike", "Stages Wattmeter")
+        assertTrue(ErtsPostWorkoutRecomputer.isWheelSpeedColumn("SPEED_mps (bike speed and cadence)", knownNames))
+        assertTrue(ErtsPostWorkoutRecomputer.isWheelSpeedColumn("SPEED_mps (Wahoo Speed & Cadence)", knownNames))
+        assertTrue(ErtsPostWorkoutRecomputer.isWheelSpeedColumn("SPEED_mps (Wattbike)", knownNames))
+        assertTrue(ErtsPostWorkoutRecomputer.isWheelSpeedColumn("SPEED_mps (Stages Wattmeter)", knownNames))
+        assertFalse(ErtsPostWorkoutRecomputer.isWheelSpeedColumn("SPEED_mps (Cadence)", knownNames))
+        assertFalse(ErtsPostWorkoutRecomputer.isWheelSpeedColumn("SPEED_mps (ATT-Fused)", knownNames))
+        assertFalse(ErtsPostWorkoutRecomputer.isWheelSpeedColumn("SPEED_mps (GPS)", knownNames))
+        assertTrue(ErtsPostWorkoutRecomputer.isWheelSpeedColumn("SPEED_mps (Radsensor)", emptySet()))
+        assertTrue(ErtsPostWorkoutRecomputer.isWheelSpeedColumn("SPEED_mps (Wheel 1)", emptySet()))
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-FIL-070.3")
+    fun testBikeSpeedAndCadenceAndWattbikeWheelColumns_discoveredAndStopTailRejected_tstFil070_3() = runBlocking {
+        // End-to-end Stage 6 Bounce 1 regression: paired BIKE_SPEED_AND_CADENCE ("bike speed and cadence",
+        // "Wahoo Speed & Cadence") and BIKE_POWER ("Wattbike") contain excluded-fallback substrings
+        // ("cadence", "att") yet MUST be discovered from Devices.db, reject flat-distance stop tails
+        // to 0.0 m/s, and leave all device columns byte-for-byte immutable (REQ-FIL-017.3).
+        val devDb = com.atrainingtracker.banalservice.database.DevicesDatabaseManager.getInstance(context).database
+        val devTable = com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.DEVICES
+        val devicesToRegister = listOf(
+            com.atrainingtracker.banalservice.devices.DeviceType.BIKE_SPEED_AND_CADENCE to "bike speed and cadence",
+            com.atrainingtracker.banalservice.devices.DeviceType.BIKE_SPEED_AND_CADENCE to "Wahoo Speed & Cadence",
+            com.atrainingtracker.banalservice.devices.DeviceType.BIKE_POWER to "Wattbike"
+        )
+        for ((type, name) in devicesToRegister) {
+            devDb.insert(
+                devTable,
+                null,
+                ContentValues().apply {
+                    put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE, type.name)
+                    put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.PROTOCOL, com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE.name)
+                    put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.NAME, name)
+                    put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.PAIRED, 1)
+                }
+            )
+        }
+
+        val baseFileName = "2026-12-02_111500"
+        val workoutId = createWorkout(baseFileName)
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        samplesDbManager.createNewTable(
+            baseFileName,
+            listOf(
+                SensorType.TIME_TOTAL, SensorType.LATITUDE, SensorType.LONGITUDE,
+                SensorType.SPEED_mps, SensorType.PACE_spm, SensorType.DISTANCE_m,
+                SensorType.BEARING, SensorType.ACCURACY, SensorType.WORLD_YAW_RATE_radps
+            )
+        )
+        val colPairs = devicesToRegister.map { (_, name) ->
+            "SPEED_mps ($name)" to "DISTANCE_m ($name)"
+        }
+        for ((spdCol, dstCol) in colPairs) {
+            samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"$spdCol\" REAL")
+            samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"$dstCol\" REAL")
+        }
+
+        val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val startTs = 1_700_006_000_000L
+        val baseLat = 48.6594
+        val mPerDegLat = Math.toRadians(1.0) * 6371000.0
+        var north = 0.0
+        var wDist = 0.0
+        val origWheelSpeed = mutableListOf<Double>()
+        val origWheelDist = mutableListOf<Double>()
+
+        samplesDb.beginTransaction()
+        try {
+            for (sec in 0 until 40) {
+                val (wSpd, gSpd, yaw) = when {
+                    sec < 20 -> {
+                        if (sec > 0) { north += 4.0; wDist += 4.0 }
+                        Triple(4.0, 4.0, 0.0)
+                    }
+                    // gSpd = 0.45 m/s exceeds GNSS-only stationary threshold, so 0.0 m/s pinning
+                    // ONLY succeeds if the registered BIKE_SPEED_AND_CADENCE / BIKE_POWER columns
+                    // are genuinely discovered from Devices.db and trigger wheelStoppedConfirmed.
+                    sec in 20..22 -> Triple(3.3, 0.45, -1.31)
+                    else -> Triple(0.0, 0.0, 0.0)
+                }
+                origWheelSpeed.add(wSpd)
+                origWheelDist.add(wDist)
+                samplesDb.insert(
+                    tableName,
+                    null,
+                    ContentValues().apply {
+                        put("time", sdf.format(Date(startTs + sec * 1000L)))
+                        put(SensorType.TIME_TOTAL.name, sec.toLong())
+                        put(SensorType.LATITUDE.name, baseLat + north / mPerDegLat)
+                        put(SensorType.LONGITUDE.name, 9.0626)
+                        put(SensorType.SPEED_mps.name, gSpd)
+                        put(SensorType.PACE_spm.name, if (gSpd > 0.1) 1.0 / gSpd else 0.0)
+                        put(SensorType.DISTANCE_m.name, north)
+                        put(SensorType.BEARING.name, 0.0)
+                        put(SensorType.ACCURACY.name, 4.0)
+                        put(SensorType.WORLD_YAW_RATE_radps.name, yaw)
+                        for ((spdCol, dstCol) in colPairs) {
+                            put("\"$spdCol\"", wSpd)
+                            put("\"$dstCol\"", wDist)
+                        }
+                    }
+                )
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+
+        assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId))
+
+        val queryCols = buildList {
+            add(SensorType.SPEED_mps.name)
+            add(SensorType.DISTANCE_m.name)
+            for ((spdCol, dstCol) in colPairs) {
+                add("\"$spdCol\"")
+                add("\"$dstCol\"")
+            }
+        }.toTypedArray()
+
+        samplesDb.query(tableName, queryCols, null, null, null, null, "_id ASC").use { cursor ->
+            var idx = 0
+            var distAt19 = 0.0
+            var distAt39 = 0.0
+            while (cursor.moveToNext()) {
+                val spd = cursor.getDouble(0)
+                val dist = cursor.getDouble(1)
+                for (pairIdx in colPairs.indices) {
+                    val spdVal = cursor.getDouble(2 + pairIdx * 2)
+                    val dstVal = cursor.getDouble(3 + pairIdx * 2)
+                    assertEquals("Device speed column $pairIdx must remain immutable", origWheelSpeed[idx], spdVal, 0.0)
+                    assertEquals("Device distance column $pairIdx must remain immutable", origWheelDist[idx], dstVal, 0.0)
+                }
+                if (idx == 19) distAt19 = dist
+                if (idx == 39) distAt39 = dist
+                if (idx in 20..39) {
+                    assertEquals("Held stop row $idx must be rejected to 0.0 m/s", 0.0, spd, 1e-9)
+                }
+                idx++
+            }
+            assertEquals(40, idx)
+            assertEquals("Zero phantom stop distance across rows 20..39", 0.0, distAt39 - distAt19, 1e-6)
+        }
+    }
 }

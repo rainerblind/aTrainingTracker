@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.banalservice.odometry
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -612,5 +613,45 @@ class UnicycleOdometryEkfTest {
         assertEquals(0L, ekf.getState().timestampMs)
         ekf.predict(dtSec = 0.02, gyroYawRateRadPerSec = 0.0, timestampMs = 1_000L)
         assertEquals(1_000L, ekf.getState().timestampMs)
+    }
+
+    @Test
+    @Tst("TST-FIL-070.1")
+    fun testApplySpeedUpperBound_oneSidedFiniteNonNegativeGuards_andBypassHuberBraking_tstFil070_1() {
+        val ekf = UnicycleOdometryEkf(initialSpeed = 3.3, initialSpeedStdDev = 0.25, recordSnapshots = false)
+        // Invalid inputs rejected cleanly
+        assertFalse(ekf.applySpeedUpperBound(Double.NaN, 0.25, 1_000L))
+        assertFalse(ekf.applySpeedUpperBound(Double.POSITIVE_INFINITY, 0.25, 1_000L))
+        assertFalse(ekf.applySpeedUpperBound(-1.0, 0.25, 1_000L))
+        assertFalse(ekf.applySpeedUpperBound(1.0, 0.0, 1_000L))
+        assertEquals(3.3, ekf.speedMps, 1e-6)
+
+        // One-sided: maxSpeed >= current speed is a strict no-op (never pulls speed UP)
+        assertFalse(ekf.applySpeedUpperBound(4.0, 0.25, 1_000L))
+        assertEquals(3.3, ekf.speedMps, 1e-6)
+
+        // Pulling down past Huber threshold succeeds cleanly and clamps x[2] <= maxSpeedMps (incl. snapshot parity)
+        val snapEkf = UnicycleOdometryEkf(initialSpeed = 3.3, initialSpeedStdDev = 0.25, recordSnapshots = true)
+        snapEkf.predict(dtSec = 0.02, gyroYawRateRadPerSec = 0.0, timestampMs = 1_480L)
+        assertTrue(snapEkf.applySpeedUpperBound(1.2, 0.25, 1_500L))
+        assertTrue("Posterior speed must not exceed upper bound (was ${snapEkf.speedMps})", snapEkf.speedMps <= 1.2 + 1e-9)
+        assertTrue(
+            "Recorded snapshot posterior speed must match clamped upper bound",
+            snapEkf.getSnapshots().last().statePosterior[2] <= 1.2 + 1e-9
+        )
+        snapEkf.predict(dtSec = 0.02, gyroYawRateRadPerSec = 0.0, timestampMs = 4_480L)
+        assertTrue(snapEkf.applySpeedUpperBound(0.0, 0.25, 4_500L))
+        assertEquals(0.0, snapEkf.speedMps, 1e-9)
+        assertEquals(0.0, snapEkf.getSnapshots().last().statePosterior[2], 1e-9)
+
+        // Compare bypassHuber=false vs bypassHuber=true on sudden GNSS braking from 3.3 -> 0.05 m/s
+        val huberEkf = UnicycleOdometryEkf(initialSpeed = 3.3, initialSpeedStdDev = 0.5, recordSnapshots = false)
+        val bypassEkf = UnicycleOdometryEkf(initialSpeed = 3.3, initialSpeedStdDev = 0.5, recordSnapshots = false)
+        huberEkf.updateSpeed(0.05, 0.25, 2_000L, bypassHuber = false)
+        bypassEkf.updateSpeed(0.05, 0.25, 2_000L, bypassHuber = true)
+        assertTrue(
+            "bypassHuber=true must pull speed down faster than Huber-gated braking (${bypassEkf.speedMps} vs ${huberEkf.speedMps})",
+            bypassEkf.speedMps < huberEkf.speedMps - 0.5
+        )
     }
 }

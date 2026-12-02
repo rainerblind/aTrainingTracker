@@ -64,6 +64,33 @@ internal fun clearSensorMarkerCache() {
     sensorMarkerCache.clear()
 }
 
+/** Renders the teardrop sensor pin + icon directly into a [Bitmap] (`REQ-MAP-078.4`). */
+fun createSensorMarkerBitmap(
+    context: Context,
+    @DrawableRes iconResId: Int,
+    pinColor: Color,
+    iconColor: Color = Color.White
+): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val size = (36 * density).toInt().coerceAtLeast(1)
+    val iconSize = (18 * density).toInt().coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    ContextCompat.getDrawable(context, R.drawable.ic_map_pin_base)?.mutate()?.apply {
+        setTint(pinColor.toArgb())
+        setBounds(0, 0, size, size)
+        draw(canvas)
+    }
+    ContextCompat.getDrawable(context, iconResId)?.mutate()?.apply {
+        setTint(iconColor.toArgb())
+        val left = (size - iconSize) / 2
+        val top = (size - iconSize) / 3
+        setBounds(left, top, left + iconSize, top + iconSize)
+        draw(canvas)
+    }
+    return bitmap
+}
+
 fun createSensorMarker(
     context: Context,
     @DrawableRes iconResId: Int,
@@ -72,38 +99,11 @@ fun createSensorMarker(
 ): BitmapDescriptor? {
     val density = context.resources.displayMetrics.density
     val cacheKey = SensorMarkerCacheKey(
-        iconResId = iconResId,
-        pinColorArgb = pinColor.toArgb(),
-        iconColorArgb = iconColor.toArgb(),
-        densityBits = java.lang.Float.floatToRawIntBits(density)
+        iconResId, pinColor.toArgb(), iconColor.toArgb(), java.lang.Float.floatToRawIntBits(density)
     )
     sensorMarkerCache[cacheKey]?.let { return it }
-
-    val size = (36 * density).toInt().coerceAtLeast(1)
-    val iconSize = (18 * density).toInt().coerceAtLeast(1)
-
-    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-
-    val pinDrawable = ContextCompat.getDrawable(context, R.drawable.ic_map_pin_base)?.mutate()
-    pinDrawable?.let {
-        it.setTint(pinColor.toArgb())
-        it.setBounds(0, 0, size, size)
-        it.draw(canvas)
-    }
-
-    val sensorDrawable = ContextCompat.getDrawable(context, iconResId)?.mutate()
-    sensorDrawable?.let {
-        it.setTint(iconColor.toArgb())
-        val left = (size - iconSize) / 2
-        val top = (size - iconSize) / 3
-        it.setBounds(left, top, left + iconSize, top + iconSize)
-        it.draw(canvas)
-    }
-
-    return saveBitmapDescriptorFactoryFromBitmap(bitmap)?.also { descriptor ->
-        sensorMarkerCache[cacheKey] = descriptor
-    }
+    return saveBitmapDescriptorFactoryFromBitmap(createSensorMarkerBitmap(context, iconResId, pinColor, iconColor))
+        ?.also { sensorMarkerCache[cacheKey] = it }
 }
 
 /**
@@ -279,11 +279,16 @@ const val DEFAULT_WAYPOINT_MARKER_SIZE_DP = 22
  * Geometry and strokes scale proportionally with [sizeDp], with hairline clamping to guarantee
  * crisp antialiased rendering across all screen densities.
  */
-fun createWaypointBadgeMarker(
+/**
+ * Renders a circular route waypoint badge directly into an Android [Bitmap] without touching
+ * `BitmapDescriptorFactory` (shared by Google Maps `createWaypointBadgeMarker` and zero-OpenGL
+ * `OfflineOsmPreviewCanvas`, `REQ-MAP-078.4`).
+ */
+fun createWaypointBadgeBitmap(
     context: Context,
     type: WaypointType,
     sizeDp: Int = DEFAULT_WAYPOINT_MARKER_SIZE_DP
-): BitmapDescriptor? {
+): Bitmap {
     val density = context.resources.displayMetrics.density
     val sizePx = (sizeDp * density).toInt().coerceAtLeast(1)
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
@@ -331,8 +336,15 @@ fun createWaypointBadgeMarker(
         it.draw(canvas)
     }
 
-    return saveBitmapDescriptorFactoryFromBitmap(bitmap)
+    return bitmap
 }
+
+fun createWaypointBadgeMarker(
+    context: Context,
+    type: WaypointType,
+    sizeDp: Int = DEFAULT_WAYPOINT_MARKER_SIZE_DP
+): BitmapDescriptor? =
+    saveBitmapDescriptorFactoryFromBitmap(createWaypointBadgeBitmap(context, type, sizeDp))
 
 fun bitmapDescriptorFromVectorInternal(context: Context, resId: Int, sizeDp: Int, tint: Color?): BitmapDescriptor? {
     val drawable = ContextCompat.getDrawable(context, resId)?.mutate() ?: return null

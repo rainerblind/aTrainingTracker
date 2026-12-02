@@ -374,4 +374,207 @@ class SportingJourneyCalculatorTest {
         assertTrue("Expected Munich–Zurich span ~240 km, got $spanKm", spanKm in 220.0..270.0)
         assertEquals(0.0, SportingJourneyCalculator.calculateGeographicSpanKm(listOf(SportingFootprintPoint(48.0, 11.0))), 0.001)
     }
+
+    @Tst("TST-SPT-010")
+    @Test
+    fun testComputeDayPeriodSplit_partitions24HoursDeterministically() {
+        val buckets = listOf(
+            SportingHourlyBucket(hour = 4, workoutCount = 2),  // Night
+            SportingHourlyBucket(hour = 5, workoutCount = 3),  // Dawn
+            SportingHourlyBucket(hour = 8, workoutCount = 4),  // Dawn
+            SportingHourlyBucket(hour = 9, workoutCount = 5),  // Day
+            SportingHourlyBucket(hour = 16, workoutCount = 6), // Day
+            SportingHourlyBucket(hour = 17, workoutCount = 7), // Dusk
+            SportingHourlyBucket(hour = 20, workoutCount = 1), // Dusk
+            SportingHourlyBucket(hour = 21, workoutCount = 2), // Night
+            SportingHourlyBucket(hour = 23, workoutCount = 1)  // Night
+        )
+        val split = SportingJourneyCalculator.computeDayPeriodSplit(buckets)
+        assertEquals(7, split.dawnCount)
+        assertEquals(11, split.dayCount)
+        assertEquals(8, split.duskCount)
+        assertEquals(5, split.nightCount)
+        assertEquals(31, split.totalCount)
+    }
+
+    @Tst("TST-SPT-010")
+    @Test
+    fun testBuildElevationProfileData_scalesAcrossAllFiveTiersAndOmitsZero() {
+        assertNull(SportingJourneyCalculator.buildElevationProfileData(0))
+        assertNull(SportingJourneyCalculator.buildElevationProfileData(-250))
+
+        // Tier 1 (< 6,000 m): Mont Blanc ahead
+        val t1 = requireNotNull(SportingJourneyCalculator.buildElevationProfileData(2_400))
+        assertTrue(t1.hasContent)
+        assertEquals(listOf(ElevationLandmarkKind.MONT_BLANC), t1.landmarks.map { it.kind })
+        assertFalse(t1.landmarks.first().reached)
+
+        // Tier 2 (6,000..12,999 m): Mont Blanc + Mt. Everest reached, Commercial Cruise ahead
+        val t2 = requireNotNull(SportingJourneyCalculator.buildElevationProfileData(9_640))
+        assertEquals(
+            listOf(
+                ElevationLandmarkKind.MONT_BLANC,
+                ElevationLandmarkKind.MT_EVEREST,
+                ElevationLandmarkKind.COMMERCIAL_CRUISE
+            ),
+            t2.landmarks.map { it.kind }
+        )
+        assertTrue(t2.landmarks[0].reached)
+        assertTrue(t2.landmarks[1].reached)
+        assertFalse(t2.landmarks[2].reached)
+
+        // Tier 3 (13,000..24,999 m): Everest reached, Stratosphere ahead
+        val t3 = requireNotNull(SportingJourneyCalculator.buildElevationProfileData(18_000))
+        assertEquals(
+            listOf(ElevationLandmarkKind.MT_EVEREST, ElevationLandmarkKind.STRATOSPHERE),
+            t3.landmarks.map { it.kind }
+        )
+        assertTrue(t3.landmarks[0].reached)
+        assertFalse(t3.landmarks[1].reached)
+
+        // Tier 4 (25,000..114,999 m): Stratosphere + 5x Everest reached, Karman Line ahead
+        val t4 = requireNotNull(SportingJourneyCalculator.buildElevationProfileData(55_000))
+        assertTrue(t4.landmarks.any { it.kind == ElevationLandmarkKind.KARMAN_LINE && !it.reached })
+        assertTrue(t4.landmarks.any { it.kind == ElevationLandmarkKind.EVEREST_MULTIPLE && it.everestMultiple == 5 && it.reached })
+
+        // Tier 5 (>= 115,000 m): Karman Line + multi-Everest auto-scaled with >= 15% vertical separation
+        val t5 = requireNotNull(SportingJourneyCalculator.buildElevationProfileData(285_450))
+        assertTrue(t5.everestMultiplier > 32.0)
+        assertTrue(t5.landmarks.any { it.kind == ElevationLandmarkKind.KARMAN_LINE && it.reached })
+        assertTrue(t5.landmarks.any { it.kind == ElevationLandmarkKind.EVEREST_MULTIPLE })
+        for (i in 1 until t5.landmarks.size) {
+            val prevFrac = t5.landmarks[i - 1].altitudeMeters / t5.scaleMaxMeters
+            val curFrac = t5.landmarks[i].altitudeMeters / t5.scaleMaxMeters
+            assertTrue("Expected >= 0.15 spacing between landmarks, got ${curFrac - prevFrac}", (curFrac - prevFrac) >= 0.149)
+        }
+    }
+
+    @Tst("TST-SPT-010")
+    @Test
+    fun testComputeNiceAxisMax_andGeometryHelpers() {
+        assertEquals(1.0, SportingJourneyCalculator.computeNiceAxisMax(0.0), 0.001)
+        assertEquals(1.0, SportingJourneyCalculator.computeNiceAxisMax(Double.NaN), 0.001)
+        assertEquals(20.0, SportingJourneyCalculator.computeNiceAxisMax(14.5), 0.001)
+        assertEquals(500.0, SportingJourneyCalculator.computeNiceAxisMax(412.0), 0.001)
+        assertEquals(5000.0, SportingJourneyCalculator.computeNiceAxisMax(4210.0), 0.001)
+
+        // Dial tap geometry: top = 00, right = 06, bottom = 12, left = 18, center = null
+        val c = androidx.compose.ui.geometry.Offset(100f, 100f)
+        assertNull(resolveTappedClockHour(androidx.compose.ui.geometry.Offset(105f, 105f), c, innerRadius = 30f))
+        assertEquals(0, resolveTappedClockHour(androidx.compose.ui.geometry.Offset(100f, 20f), c, innerRadius = 30f))
+        assertEquals(6, resolveTappedClockHour(androidx.compose.ui.geometry.Offset(180f, 100f), c, innerRadius = 30f))
+        assertEquals(12, resolveTappedClockHour(androidx.compose.ui.geometry.Offset(100f, 180f), c, innerRadius = 30f))
+        assertEquals(18, resolveTappedClockHour(androidx.compose.ui.geometry.Offset(20f, 100f), c, innerRadius = 30f))
+
+        // Rhythm X-axis label thinning for 13 years keeps first & last without crowding
+        val years = (2014..2026).map { SportingRhythmBucket(key = it, isMonthly = false, distanceKm = 1000.0) }
+        val visible = resolveVisibleXLabelIndices(years)
+        assertTrue(0 in visible)
+        assertTrue(years.lastIndex in visible)
+        assertTrue("Expected <= 5 visible year labels for 13 years, got ${visible.size}", visible.size <= 5)
+    }
+
+    @Tst("TST-SPT-010")
+    @Test
+    fun testComputeDayPeriodPercentages_hamiltonLargestRemainderInvariants() {
+        // (1, 1, 1, 0): zero night bucket stays 0%, total sums to 100%
+        val threeWay = SportingJourneyCalculator.computeDayPeriodPercentages(
+            SportingDayPeriodSplit(dawnCount = 1, dayCount = 1, duskCount = 1, nightCount = 0)
+        )
+        assertEquals(SportingDayPeriodPercentages(dawnPct = 34, dayPct = 33, duskPct = 33, nightPct = 0), threeWay)
+        assertEquals(100, threeWay.totalPct)
+
+        // (1, 1, 4, 0): never sums to 101% and never bleeds into zero night bucket
+        val oneOneFour = SportingJourneyCalculator.computeDayPeriodPercentages(
+            SportingDayPeriodSplit(dawnCount = 1, dayCount = 1, duskCount = 4, nightCount = 0)
+        )
+        assertEquals(SportingDayPeriodPercentages(dawnPct = 17, dayPct = 17, duskPct = 66, nightPct = 0), oneOneFour)
+        assertEquals(100, oneOneFour.totalPct)
+
+        // (1, 1, 5, 0): largest fractional part (5/7 -> 71.43%) gets the +1, night stays 0%
+        val oneOneFive = SportingJourneyCalculator.computeDayPeriodPercentages(
+            SportingDayPeriodSplit(dawnCount = 1, dayCount = 1, duskCount = 5, nightCount = 0)
+        )
+        assertEquals(SportingDayPeriodPercentages(dawnPct = 14, dayPct = 14, duskPct = 72, nightPct = 0), oneOneFive)
+        assertEquals(100, oneOneFive.totalPct)
+
+        // (2, 2, 3, 7): exact 7/14 = 50% stays 50% (never 51%), remainder goes to Dusk (3/14 = 21.43%)
+        val twoTwoThreeSeven = SportingJourneyCalculator.computeDayPeriodPercentages(
+            SportingDayPeriodSplit(dawnCount = 2, dayCount = 2, duskCount = 3, nightCount = 7)
+        )
+        assertEquals(
+            SportingDayPeriodPercentages(dawnPct = 14, dayPct = 14, duskPct = 22, nightPct = 50),
+            twoTwoThreeSeven
+        )
+        assertEquals(100, twoTwoThreeSeven.totalPct)
+
+        // (3, 2, 2, 7): exact 7/14 = 50% stays 50%, remainder goes to Dawn (3/14 = 21.43%)
+        val threeTwoTwoSeven = SportingJourneyCalculator.computeDayPeriodPercentages(
+            SportingDayPeriodSplit(dawnCount = 3, dayCount = 2, duskCount = 2, nightCount = 7)
+        )
+        assertEquals(
+            SportingDayPeriodPercentages(dawnPct = 22, dayPct = 14, duskPct = 14, nightPct = 50),
+            threeTwoTwoSeven
+        )
+        assertEquals(100, threeTwoTwoSeven.totalPct)
+
+        // (7, 0, 0, 7): exact 50/50 split with zero intermediate buckets
+        val halfAndHalf = SportingJourneyCalculator.computeDayPeriodPercentages(
+            SportingDayPeriodSplit(dawnCount = 7, dayCount = 0, duskCount = 0, nightCount = 7)
+        )
+        assertEquals(SportingDayPeriodPercentages(dawnPct = 50, dayPct = 0, duskPct = 0, nightPct = 50), halfAndHalf)
+
+        // All-zero split returns all zeros
+        val empty = SportingJourneyCalculator.computeDayPeriodPercentages(SportingDayPeriodSplit())
+        assertEquals(SportingDayPeriodPercentages(0, 0, 0, 0), empty)
+        assertEquals(0, empty.totalPct)
+    }
+
+    @Tst("TST-SPT-010")
+    @Test
+    fun testComputeRhythmAxisMaxAndTicks_workoutsEvenAndExactMidpoints() {
+        // WORKOUTS mode: always even integer >= 2 so [0, max/2, max] ticks are distinct exact integers
+        assertEquals(2.0, computeRhythmAxisMax(0.0, SportingRhythmMetric.WORKOUTS), 0.001)
+        assertEquals(2.0, computeRhythmAxisMax(1.0, SportingRhythmMetric.WORKOUTS), 0.001)
+        assertEquals(6.0, computeRhythmAxisMax(5.0, SportingRhythmMetric.WORKOUTS), 0.001)
+        assertEquals(30.0, computeRhythmAxisMax(25.0, SportingRhythmMetric.WORKOUTS), 0.001)
+
+        for (raw in listOf(1, 2, 3, 5, 9, 10, 14, 21, 25, 30, 50, 125)) {
+            val axisMax = computeRhythmAxisMax(raw.toDouble(), SportingRhythmMetric.WORKOUTS)
+            val intMax = axisMax.toInt()
+            assertTrue("Expected even ceiling >= 2 for raw=$raw, got $axisMax", intMax >= 2 && intMax % 2 == 0)
+            assertTrue("Expected ceiling >= raw ($raw), got $axisMax", axisMax >= raw.toDouble())
+            val t0 = formatYAxisTick(0.0, false, SportingRhythmMetric.WORKOUTS, false, java.util.Locale.US)
+            val tMid = formatYAxisTick(axisMax / 2.0, false, SportingRhythmMetric.WORKOUTS, false, java.util.Locale.US)
+            val tTop = formatYAxisTick(axisMax, true, SportingRhythmMetric.WORKOUTS, false, java.util.Locale.US)
+            assertEquals("0", t0)
+            assertEquals((intMax / 2).toString(), tMid)
+            assertEquals(intMax.toString(), tTop)
+        }
+
+        // DISTANCE / HOURS fractional midpoints (e.g. 2.5 for axisMax=5, 12.5 for axisMax=25) stay exact
+        assertEquals("2.5", formatYAxisTick(2.5, false, SportingRhythmMetric.DISTANCE, false, java.util.Locale.US))
+        assertEquals("12.5", formatYAxisTick(12.5, false, SportingRhythmMetric.DISTANCE, false, java.util.Locale.US))
+        assertEquals("25km", formatYAxisTick(25.0, true, SportingRhythmMetric.DISTANCE, false, java.util.Locale.US))
+        assertEquals("12.5", formatYAxisTick(12.5, false, SportingRhythmMetric.HOURS, false, java.util.Locale.US))
+        assertEquals("25h", formatYAxisTick(25.0, true, SportingRhythmMetric.HOURS, false, java.util.Locale.US))
+    }
+
+    @Tst("TST-SPT-010")
+    @Test
+    fun testFindRhythmPeakIndex_omitsAllZeroMetricAndPicksPositivePeak() {
+        val indoorZeroDistance = (1..12).map { month ->
+            SportingRhythmBucket(
+                key = month,
+                isMonthly = true,
+                distanceKm = 0.0,
+                activeHours = if (month == 4) 6.5 else 0.0,
+                workoutCount = if (month == 4) 5 else if (month == 1) 2 else 0
+            )
+        }
+        assertNull(findRhythmPeakIndex(indoorZeroDistance, SportingRhythmMetric.DISTANCE))
+        assertEquals(3, findRhythmPeakIndex(indoorZeroDistance, SportingRhythmMetric.HOURS))
+        assertEquals(3, findRhythmPeakIndex(indoorZeroDistance, SportingRhythmMetric.WORKOUTS))
+        assertNull(findRhythmPeakIndex(emptyList(), SportingRhythmMetric.DISTANCE))
+    }
 }

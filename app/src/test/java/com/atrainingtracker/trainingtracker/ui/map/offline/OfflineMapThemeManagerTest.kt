@@ -339,4 +339,115 @@ class OfflineMapThemeManagerTest {
         assertEquals(3L, fakeProvider.revision)
         assertEquals(3, appliedThemes.size)
     }
+
+    @Test
+    fun expectedThemeKey_handlesAutoAndCustomExistingVsMissingFallback() {
+        // AUTO Light / Dark keys
+        assertEquals(
+            "builtin:OUTDOOR_CYCLING_TOPO",
+            OfflineMapThemeManager.expectedThemeKey(
+                context = context,
+                preference = OfflineMapRenderTheme.AUTO,
+                isDark = false,
+                customThemeFileName = null
+            )
+        )
+        assertEquals(
+            "builtin:AMOLED_OUTDOOR_DARK",
+            OfflineMapThemeManager.expectedThemeKey(
+                context = context,
+                preference = OfflineMapRenderTheme.AUTO,
+                isDark = true,
+                customThemeFileName = "ignored_when_auto.xml"
+            )
+        )
+
+        // CUSTOM with blank or missing file falls back to builtInThemeKeyFor(isDark)
+        assertEquals(
+            "builtin:OUTDOOR_CYCLING_TOPO",
+            OfflineMapThemeManager.expectedThemeKey(
+                context = context,
+                preference = OfflineMapRenderTheme.CUSTOM,
+                isDark = false,
+                customThemeFileName = null
+            )
+        )
+        assertEquals(
+            "builtin:AMOLED_OUTDOOR_DARK",
+            OfflineMapThemeManager.expectedThemeKey(
+                context = context,
+                preference = OfflineMapRenderTheme.CUSTOM,
+                isDark = true,
+                customThemeFileName = "   "
+            )
+        )
+        assertEquals(
+            "builtin:AMOLED_OUTDOOR_DARK",
+            OfflineMapThemeManager.expectedThemeKey(
+                context = context,
+                preference = OfflineMapRenderTheme.CUSTOM,
+                isDark = true,
+                customThemeFileName = "does_not_exist.xml"
+            )
+        )
+
+        // CUSTOM with existing non-empty theme file returns deterministic "custom:<name>:<lastModified>"
+        val validCustomXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rendertheme xmlns="http://mapsforge.org/renderTheme" version="5" map-background="#101010">
+                <rule e="way" k="highway" v="cycleway">
+                    <line stroke="#00E5FF" stroke-width="2.0" />
+                </rule>
+            </rendertheme>
+        """.trimIndent().toByteArray(StandardCharsets.UTF_8)
+        val importResult = OfflineMapThemeManager.importCustomThemeFile(
+            context = context,
+            displayNameHint = "Custom_Key_Test.xml",
+            openInputStream = { ByteArrayInputStream(validCustomXml) },
+            onActivated = {}
+        )
+        assertTrue(importResult is OfflineThemeImportResult.Success)
+        val customFile = requireNotNull(OfflineMapThemeManager.resolveCustomThemeFile(context, "Custom_Key_Test.xml"))
+        val expectedCustomKey = "custom:${customFile.name}:${customFile.lastModified()}"
+
+        assertEquals(
+            expectedCustomKey,
+            OfflineMapThemeManager.expectedThemeKey(
+                context = context,
+                preference = OfflineMapRenderTheme.CUSTOM,
+                isDark = false,
+                customThemeFileName = "Custom_Key_Test.xml"
+            )
+        )
+        assertEquals(
+            expectedCustomKey,
+            OfflineMapThemeManager.expectedThemeKey(
+                context = context,
+                preference = OfflineMapRenderTheme.CUSTOM,
+                isDark = true,
+                customThemeFileName = "Custom_Key_Test.xml"
+            )
+        )
+        assertEquals(
+            expectedCustomKey,
+            OfflineMapThemeManager.resolveTheme(
+                context = context,
+                preference = OfflineMapRenderTheme.CUSTOM,
+                isDark = true,
+                customThemeFileName = "Custom_Key_Test.xml"
+            ).themeKey
+        )
+
+        // Removing the custom file reverts expectedThemeKey back to built-in Light/Dark
+        assertTrue(customFile.delete())
+        assertEquals(
+            "builtin:AMOLED_OUTDOOR_DARK",
+            OfflineMapThemeManager.expectedThemeKey(
+                context = context,
+                preference = OfflineMapRenderTheme.CUSTOM,
+                isDark = true,
+                customThemeFileName = "Custom_Key_Test.xml"
+            )
+        )
+    }
 }
