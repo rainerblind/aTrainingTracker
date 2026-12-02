@@ -1,14 +1,14 @@
 # Living Test Specification: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-TST-REVIEWS`  
-**Version**: 1.0.22  
+**Version**: 1.0.24  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Tests**: 24
+**Total Tests**: 25
 
 ---
 
@@ -360,6 +360,24 @@
   4. *Regression, Localization, Theme Centralization & Architecture Contracts (`TST-REV-024.4`)*:
   • Verify `TranslationParityTest`, `ThemeColorCentralizationAuditTest` (`0` inline hex colors outside `Color.kt`), `ArchitectureConformanceContractTest` (`WorkoutRepository.kt` untouched at `5,115/5,117` LoC), and `TryWithResourcesCursorAuditTest`.
 
+### TST-REV-025: **Aftermath Running Dynamics Telemetry Charts (Vertical Oscillation & Ground Contact Time) Verification Suite** [Verified]
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-REV-025` (`REQ-REV-025.1`..`REQ-REV-025.4`)
+- **Component**: `WorkoutPathCursorExtractor.kt`, `WorkoutRepository.kt`, `MapModels.kt`, `RunningDynamicsChartMath.kt`, `TelemetryMetricUtils.kt`, `TelemetryMetricGraph.kt`, `TelemetryOverlayComponents.kt`, `TelemetryGraphColorPreferences.kt`, `TelemetryChartStack.kt`, `TelemetryChartsConfigSheet.kt`, `TelemetryChartOrder.kt`, `Color.kt`, `RunningDynamicsTelemetryChartsTest.kt`, `TelemetryChartOrderAndSheetTest.kt`, `TelemetryChartStackVisibilityTest.kt`
+- **Jira**: `ATT-9969` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Symmetric SQLite PathPoint Loading & Legacy Zero-Impact Gating (`TST-REV-025.1`, `RunningDynamicsTelemetryChartsTest.kt`)*:
+  • Seed SQLite `WorkoutSamples.db` workouts with and without `VERTICAL_OSCILLATION` / `GROUND_CONTACT_TIME` columns and verify identical `PathPoint` hydration across `getWorkoutTrackPoints`, `getWorkoutTelemetryPoints`, and `loadWorkoutDetailTelemetry`.
+  • Verify workouts lacking Running Dynamics columns/samples return `null` VO/GCT fields and are excluded from `availableTelemetryChartKinds`.
+  2. *Config Sheet Visibility, Drag-Reorder Persistence & Chart Synchronization (`TST-REV-025.2`, `RunningDynamicsTelemetryChartsTest.kt`, `TelemetryChartOrderAndSheetTest.kt`, `TelemetryChartStackVisibilityTest.kt`)*:
+  • Verify 10-chart canonical `TelemetryChartKind` ordering, `TelemetryChartStack` rendering in Distance and Time domains, crosshair scrub header readouts, `TelemetryChartsConfigSheet` visibility toggle, drag-handle reordering, and German `360.dp` `1.3x` stress-locale sheet layout.
+  3. *Unit-Aware Scaling, Formatting, Outlier-Resilient Bounds & 5-Tier Physiological Form Bands (`TST-REV-025.3`, `RunningDynamicsTelemetryChartsTest.kt`, `TelemetryMetricUtilsTest.kt`, `TelemetryZoneMathTest.kt`)*:
+  • Verify Metric (`cm`) vs Imperial (`in`, `/ 2.54`) extraction, axis/value/overlay formatting, P2/P98 IQR clamping of isolated jump (`24 cm`) and walking (`590 ms`) spikes, 5-tier form band boundaries/colors across Light & Dark themes, and threshold dashes.
+  4. *Graph Color Preferences, Theme Centralization, Architecture Contracts & Visual/Emulator Verification (`TST-REV-025.4`, `RunningDynamicsTelemetryChartsTest.kt`, `TelemetryGraphColorPreferencesTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+  • Verify `TelemetryGraphColorPreferences` shared `TelemetryMetricType`/`SensorType` keys & `CYAN`/`CORAL` defaults, `ThemeColorCentralizationAuditTest` (`0` inline hex colors outside `Color.kt`), `ArchitectureConformanceContractTest` (`WorkoutRepository.kt <= 5,117` LoC), `Rule 8.5` Light/Dark/AMOLED/`de`/`pl` `read_file` visual inspection, and live `emulator-5554` verification (`0` crashes/ANRs).
+
 ---
 
 ## Change History
@@ -389,3 +407,5 @@
 | `1.0.20` | 2026-11-28 | Lane 2 Author (`ATT-9819`, `--as agent1`) | `ATT-9819` | Added and verified `TST-REV-024` (`TST-REV-024.1`..`TST-REV-024.4`): `MmpDensityCalculatorTest` (`8/8`), `WorkoutMmpBenchmarkQueriesTest` (`5/5`), `WorkoutMmpCurveModelsTest` (`6/6`), `WorkoutMmpCurveCardUiTest` (`8/8`), `WorkoutDetailPowerCurveTabUiTest` (`4/4`), `TranslationParityTest` (`12/12`), `ThemeColorCentralizationAuditTest` (`5/5`), and `ArchitectureConformanceContractTest` (`13/13`) (`61/61 PASS`, `0` new compiler warnings), plus Light/AMOLED/`de` Dark previews and 4 live `emulator-5554` Light/Dark/Scrub/Toggle screenshots inspected via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |
 | `1.0.21` | 2026-11-29 | Lane 2 Author (`ATT-9843`, `--as agent1`) | `ATT-9843` | Expanded and verified `TST-REV-020` (`TST-REV-020.4`..`TST-REV-020.5`): `RacesAndEpicsModelsTest` (`9/9`), `RacesAndEpicsUiTest` (`10/10`), `WorkoutPhotoManagerTest` (`12/12`), `RaceHistoryEvaluatorTest` (`7/7`), `RaceHistoryEvaluationUiTest` (`4/4`), `TranslationParityTest` (`12/12`), `ThemeColorCentralizationAuditTest` (`5/5`), `ArchitectureConformanceContractTest` (`13/13`), `AndroidViewModelReflectionContractTest` (`2/2`), and `TryWithResourcesCursorAuditTest` (`5/5`) (`79/79 PASS`, `0` new compiler warnings, `0` added-line Detekt findings), plus 6 Light/Dark/AMOLED/`de` & live `emulator-5554` screenshots inspected via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |
 | `1.0.22` | 2026-11-29 | Lane 2 Author (`ATT-9843`, `--as agent1`) | `ATT-9843` | Stage 6 Bounce 1/5 heal: added `RacesAndEpicsViewModelTest` (`2/2 PASS`, verifying forced photo reload on re-entry with unchanged `milestoneIds` and transient IO failure cache preservation), eliminated both Kotlin compiler warnings (`WorkoutPhotoManager.kt` & `MilestoneShowcaseComponents.kt`), re-verified `81/81` targeted tests PASS (`0` compiler warnings on touched lines, `0` added-line Detekt findings). |
+| `1.0.23` | 2026-12-01 | Lane 2 Author (`ATT-9969`, `--as agent1`) | `ATT-9969` | Added and verified `TST-REV-025` (`TST-REV-025.1`..`TST-REV-025.4`): `RunningDynamicsTelemetryChartsTest` (`6/6`, method-level `@Tst`), `TelemetryChartOrderAndSheetTest` (`7/7`), `TelemetryChartStackVisibilityTest` (`9/9`), `TelemetryMetricUtilsTest` (`14/14`), `TelemetryZoneMathTest` (`22/22`), `TelemetryGraphColorPreferencesTest` (`7/7`), `ThemeColorCentralizationAuditTest` (`5/5`), and `ArchitectureConformanceContractTest` (`14/14`) (`84/84 PASS`, `0` new compiler warnings), plus 6 Light/Dark/AMOLED/`de`/`pl` Robolectric PNGs and live `emulator-5554` screenshot verified via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |
+| `1.0.24` | 2026-12-02 | Lane 2 Author (`ATT-9969`, `--as agent1`) | `ATT-9969` | Stage 6 Bounce 1/5 heal: enforced `MIN_VO_SPAN_IN = 1.0` + IEEE-754 span guard in `RunningDynamicsChartMath.kt`, added `@Tst("TST-REV-025.3")` Imperial VO `>= 1.0 in` + `mapTelemetryValueToY` top-alignment regression test (`RunningDynamicsTelemetryChartsTest` `7/7`), and routed screenshot writes via `GoldenScreenshotOutput.saveBitmapPng` (`0` dirty tracked PNGs). |

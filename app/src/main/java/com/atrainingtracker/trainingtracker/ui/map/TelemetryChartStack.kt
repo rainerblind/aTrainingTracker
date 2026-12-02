@@ -53,6 +53,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.formater.PaceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
+import com.atrainingtracker.banalservice.sensor.formater.VerticalOscillationFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
@@ -63,12 +64,15 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThreshol
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMode
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneDistributionData
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Computes all [TelemetryChartKind]s that have recorded data in [path], preserving canonical
- * vertical ordering inside Workout Details `CHARTS` (`REQ-UI-214`, `REQ-PER-044.3`, `REQ-PER-044.4`, `ATT-9355`):
- * mechanical/kinematic (`SPEED_PACE`, `SLOPE`, `CADENCE`, `POWER`) followed by
- * cardiovascular/physiological (`HEART_RATE`, `W_PRIME_BAL`, `HRV_DFA_A1`, `HRV_RMSSD`).
+ * vertical ordering inside Workout Details `CHARTS` (`REQ-UI-214`, `REQ-PER-044.3`, `REQ-PER-044.4`,
+ * `ATT-9355`, `REQ-REV-025`, `ATT-9969`):
+ * mechanical/kinematic (`SPEED_PACE`, `SLOPE`, `CADENCE`, `POWER`),
+ * cardiovascular/physiological (`HEART_RATE`, `W_PRIME_BAL`, `HRV_DFA_A1`, `HRV_RMSSD`),
+ * and Running Dynamics (`VERTICAL_OSCILLATION`, `GROUND_CONTACT_TIME`).
  */
 fun availableTelemetryChartKinds(
     path: List<PathPoint>?,
@@ -84,6 +88,8 @@ fun availableTelemetryChartKinds(
         if (enableCriticalPowerModel && TelemetryMetricUtils.hasWPrimeBalData(path)) add(TelemetryChartKind.W_PRIME_BAL)
         if (TelemetryMetricUtils.hasHrvDfaA1Data(path)) add(TelemetryChartKind.HRV_DFA_A1)
         if (TelemetryMetricUtils.hasHrvRmssdData(path)) add(TelemetryChartKind.HRV_RMSSD)
+        if (TelemetryMetricUtils.hasVerticalOscillationData(path)) add(TelemetryChartKind.VERTICAL_OSCILLATION)
+        if (TelemetryMetricUtils.hasGroundContactTimeData(path)) add(TelemetryChartKind.GROUND_CONTACT_TIME)
     }
 }
 
@@ -191,6 +197,9 @@ fun TelemetryChartStack(
     }
     val speedFormatter = remember(unit) { SpeedFormatter() }
     val paceFormatter = remember(unit) { PaceFormatter() }
+    val voFormatter = remember { VerticalOscillationFormatter() }
+    val voUnitLabel = stringResource(if (unit == MyUnits.IMPERIAL) R.string.units_inch else R.string.units_cm)
+    val msUnitLabel = stringResource(R.string.units_time_ms)
     val configuration = LocalConfiguration.current
     val currentLocale = remember(configuration) {
         configuration.locales.let { if (it.isEmpty) Locale.getDefault() else it[0] }
@@ -331,6 +340,30 @@ fun TelemetryChartStack(
                             heading = stringResource(R.string.hrv_rmssd),
                             showTopSpacer = showTopSpacer,
                             valueFormatter = { pt -> pt.hrvRmssd?.let { String.format(currentLocale, "%.1f ms", it) } }
+                        )
+                        TelemetryChartKind.VERTICAL_OSCILLATION -> StandardScalarChartSection(
+                            viewport = viewport,
+                            metricType = TelemetryMetricType.VERTICAL_OSCILLATION,
+                            heading = stringResource(R.string.vertical_oscillation),
+                            idleUnitSuffix = voUnitLabel,
+                            showTopSpacer = showTopSpacer,
+                            valueFormatter = { pt ->
+                                pt.verticalOscillationCm
+                                    ?.takeIf { it.isFinite() && it > 0.0 }
+                                    ?.let { voFormatter.formatWithUnits(it, unit, currentLocale) }
+                            }
+                        )
+                        TelemetryChartKind.GROUND_CONTACT_TIME -> StandardScalarChartSection(
+                            viewport = viewport,
+                            metricType = TelemetryMetricType.GROUND_CONTACT_TIME,
+                            heading = stringResource(R.string.ground_contact_time),
+                            idleUnitSuffix = msUnitLabel,
+                            showTopSpacer = showTopSpacer,
+                            valueFormatter = { pt ->
+                                pt.groundContactTimeMs
+                                    ?.takeIf { it.isFinite() && it > 0.0 }
+                                    ?.let { "${it.roundToInt()} $msUnitLabel" }
+                            }
                         )
                     }
                 }
@@ -517,6 +550,7 @@ private fun StandardScalarChartSection(
     metricType: TelemetryMetricType,
     heading: String,
     valueFormatter: (PathPoint) -> String?,
+    idleUnitSuffix: String? = null,
     showTopSpacer: Boolean = true,
     dfaA1ThresholdT1: Float = 0.75f,
     dfaA1ThresholdT2: Float = 0.50f
@@ -532,7 +566,11 @@ private fun StandardScalarChartSection(
         )
     }
     val formattedVal = activePoint?.let(valueFormatter)
-    val headerText = if (formattedVal != null) "$heading: $formattedVal" else heading
+    val headerText = when {
+        formattedVal != null -> "$heading: $formattedVal"
+        idleUnitSuffix != null -> "$heading ($idleUnitSuffix)"
+        else -> heading
+    }
     TelemetryMetricGraph(
         pathPoints = viewport.path,
         metricType = metricType,

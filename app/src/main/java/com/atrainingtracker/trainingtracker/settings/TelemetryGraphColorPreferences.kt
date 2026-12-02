@@ -62,6 +62,8 @@ object TelemetryGraphColorPreferences {
         TelemetryMetricType.W_PRIME_BAL -> "${KEY_PREFIX}W_PRIME_BAL"
         TelemetryMetricType.HRV_DFA_A1 -> "${KEY_PREFIX}HRV_DFA_A1"
         TelemetryMetricType.HRV_RMSSD -> "${KEY_PREFIX}HRV_RMSSD"
+        TelemetryMetricType.VERTICAL_OSCILLATION -> "${KEY_PREFIX}VERTICAL_OSCILLATION"
+        TelemetryMetricType.GROUND_CONTACT_TIME -> "${KEY_PREFIX}GROUND_CONTACT_TIME"
     }
 
     /**
@@ -86,6 +88,8 @@ object TelemetryGraphColorPreferences {
         SensorType.W_PRIME_BAL -> "${KEY_PREFIX}W_PRIME_BAL"
         SensorType.HRV_DFA_A1 -> "${KEY_PREFIX}HRV_DFA_A1"
         SensorType.HRV_RMSSD -> "${KEY_PREFIX}HRV_RMSSD"
+        SensorType.VERTICAL_OSCILLATION -> "${KEY_PREFIX}VERTICAL_OSCILLATION"
+        SensorType.GROUND_CONTACT_TIME -> "${KEY_PREFIX}GROUND_CONTACT_TIME"
         else -> "${KEY_PREFIX}SENSOR_${sensorType.name}"
     }
 
@@ -98,6 +102,8 @@ object TelemetryGraphColorPreferences {
         TelemetryMetricType.W_PRIME_BAL -> TelemetryGraphColor.EMERALD
         TelemetryMetricType.HRV_DFA_A1 -> TelemetryGraphColor.AMBER
         TelemetryMetricType.HRV_RMSSD -> TelemetryGraphColor.TEAL
+        TelemetryMetricType.VERTICAL_OSCILLATION -> TelemetryGraphColor.CYAN
+        TelemetryMetricType.GROUND_CONTACT_TIME -> TelemetryGraphColor.CORAL
         TelemetryMetricType.CADENCE,
         TelemetryMetricType.SLOPE,
         TelemetryMetricType.ALTITUDE,
@@ -124,6 +130,8 @@ object TelemetryGraphColorPreferences {
         SensorType.W_PRIME_BAL -> TelemetryGraphColor.EMERALD
         SensorType.HRV_DFA_A1 -> TelemetryGraphColor.AMBER
         SensorType.HRV_RMSSD -> TelemetryGraphColor.TEAL
+        SensorType.VERTICAL_OSCILLATION -> TelemetryGraphColor.CYAN
+        SensorType.GROUND_CONTACT_TIME -> TelemetryGraphColor.CORAL
         else -> TelemetryGraphColor.THEME_DEFAULT
     }
 

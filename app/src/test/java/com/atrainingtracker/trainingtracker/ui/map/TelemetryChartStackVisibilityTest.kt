@@ -208,7 +208,9 @@ class TelemetryChartStackVisibilityTest {
             TelemetryChartKind.HEART_RATE,
             TelemetryChartKind.W_PRIME_BAL,
             TelemetryChartKind.HRV_DFA_A1,
-            TelemetryChartKind.HRV_RMSSD
+            TelemetryChartKind.HRV_RMSSD,
+            TelemetryChartKind.VERTICAL_OSCILLATION,
+            TelemetryChartKind.GROUND_CONTACT_TIME
         )
         assertEquals(expectedOrder, TelemetryChartKind.entries)
 
@@ -216,7 +218,9 @@ class TelemetryChartStackVisibilityTest {
             pt.copy(
                 wPrimeBalKj = 16.0 - idx * 0.1,
                 hrvDfaA1 = 0.85 - idx * 0.002,
-                hrvRmssd = 48.0 - idx * 0.2
+                hrvRmssd = 48.0 - idx * 0.2,
+                verticalOscillationCm = 8.4 + idx * 0.05,
+                groundContactTimeMs = 242.0 + idx * 0.8
             )
         }
         assertEquals(
@@ -233,7 +237,9 @@ class TelemetryChartStackVisibilityTest {
                 TelemetryChartKind.SLOPE,
                 TelemetryChartKind.HEART_RATE,
                 TelemetryChartKind.HRV_DFA_A1,
-                TelemetryChartKind.HRV_RMSSD
+                TelemetryChartKind.HRV_RMSSD,
+                TelemetryChartKind.VERTICAL_OSCILLATION,
+                TelemetryChartKind.GROUND_CONTACT_TIME
             ),
             availableTelemetryChartKinds(noCadenceNoPower, enableCriticalPowerModel = true)
         )

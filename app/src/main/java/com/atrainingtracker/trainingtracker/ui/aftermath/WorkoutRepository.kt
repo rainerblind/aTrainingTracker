@@ -2130,45 +2130,16 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         val (latName, lonName) = WorkoutMultiSourceSampleDiscovery.resolveTrackColumns(existingColumns, trackType)
             ?: return@withContext emptyList()
 
-        val candidateCols = listOf(
-            latName, lonName,
-            SensorType.ALTITUDE.name,
-            SensorType.DISTANCE_m.name,
-            SensorType.TIME_ACTIVE.name,
-            SensorType.TIME_TOTAL.name,
-            WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME,
-            SensorType.HR.name,
-            SensorType.POWER.name,
-            SensorType.CADENCE.name,
-            SensorType.SPEED_mps.name,
-            SensorType.SLOPE.name,
-            SensorType.W_PRIME_BAL.name,
-            SensorType.HRV_DFA_A1.name,
-            SensorType.HRV_RMSSD.name,
-            SensorType.HRV_ARTIFACT_RATE.name
-        )
+        val timeColName = WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME
+        val candidateCols = listOf(latName, lonName) + WorkoutPathCursorExtractor.commonTelemetryColumns(timeColName)
         val projection = candidateCols.filter { it in existingColumns }
             .map { quoteSqlIdentifier(it) }
             .toTypedArray()
 
         db.query(tableName, projection, null, null, null, null, null).use { cursor ->
-
             val latIdx = cursor.getColumnIndex(latName)
             val lonIdx = cursor.getColumnIndex(lonName)
-            val altIdx = cursor.getColumnIndex(SensorType.ALTITUDE.name)
-            val distIdx = cursor.getColumnIndex(SensorType.DISTANCE_m.name)
-            val timeActiveIdx = cursor.getColumnIndex(SensorType.TIME_ACTIVE.name)
-            val timeTotalIdx = cursor.getColumnIndex(SensorType.TIME_TOTAL.name)
-            val timeIdx = cursor.getColumnIndex(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME)
-            val hrIdx = cursor.getColumnIndex(SensorType.HR.name)
-            val powerIdx = cursor.getColumnIndex(SensorType.POWER.name)
-            val cadenceIdx = cursor.getColumnIndex(SensorType.CADENCE.name)
-            val speedIdx = cursor.getColumnIndex(SensorType.SPEED_mps.name)
-            val slopeIdx = cursor.getColumnIndex(SensorType.SLOPE.name)
-            val wPrimeIdx = cursor.getColumnIndex(SensorType.W_PRIME_BAL.name)
-            val hrvDfaIdx = cursor.getColumnIndex(SensorType.HRV_DFA_A1.name)
-            val hrvRmssdIdx = cursor.getColumnIndex(SensorType.HRV_RMSSD.name)
-            val hrvArtifactIdx = cursor.getColumnIndex(SensorType.HRV_ARTIFACT_RATE.name)
+            val cols = WorkoutPathCursorExtractor.resolveColumns(cursor, timeColName)
 
             var initialEpochSec: Long? = null
             var sampleIndex = 0L
@@ -2176,10 +2147,10 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
             // 3. Replicate the Roughness stepSize logic and extract full-fidelity telemetry
             while (cursor.moveToNext()) {
                 val timeSec = when {
-                    timeActiveIdx != -1 && !cursor.isNull(timeActiveIdx) -> cursor.getLong(timeActiveIdx)
-                    timeTotalIdx != -1 && !cursor.isNull(timeTotalIdx) -> cursor.getLong(timeTotalIdx)
-                    timeIdx != -1 && !cursor.isNull(timeIdx) -> {
-                        val (offset, anchor) = parseTimestampOffset(cursor.getString(timeIdx), initialEpochSec)
+                    cols.timeActiveIdx != -1 && !cursor.isNull(cols.timeActiveIdx) -> cursor.getLong(cols.timeActiveIdx)
+                    cols.timeTotalIdx != -1 && !cursor.isNull(cols.timeTotalIdx) -> cursor.getLong(cols.timeTotalIdx)
+                    cols.timeIdx != -1 && !cursor.isNull(cols.timeIdx) -> {
+                        val (offset, anchor) = parseTimestampOffset(cursor.getString(cols.timeIdx), initialEpochSec)
                         initialEpochSec = anchor
                         offset ?: sampleIndex
                     }
@@ -2187,35 +2158,8 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 }
 
                 if (latIdx != -1 && lonIdx != -1 && !cursor.isNull(latIdx) && !cursor.isNull(lonIdx)) {
-                    val dist = if (distIdx != -1 && !cursor.isNull(distIdx)) cursor.getDouble(distIdx) else 0.0
-                    val alt = if (altIdx != -1 && !cursor.isNull(altIdx)) cursor.getDouble(altIdx) else null
-                    val hr = if (hrIdx != -1 && !cursor.isNull(hrIdx)) cursor.getInt(hrIdx) else null
-                    val power = if (powerIdx != -1 && !cursor.isNull(powerIdx)) cursor.getInt(powerIdx) else null
-                    val cadence = cursor.optIntOrNull(cadenceIdx)
-                    val speed = cursor.optDoubleOrNull(speedIdx)
-                    val slope = cursor.optDoubleOrNull(slopeIdx)
-                    val wPrimeBal = cursor.optDoubleOrNull(wPrimeIdx)
-                    val hrvDfaA1 = cursor.optDoubleOrNull(hrvDfaIdx)
-                    val hrvRmssd = cursor.optDoubleOrNull(hrvRmssdIdx)
-                    val hrvArtifactRate = cursor.optDoubleOrNull(hrvArtifactIdx)
-
-                    points.add(
-                        PathPoint(
-                            distance = dist,
-                            latLng = LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx)),
-                            altitude = alt,
-                            timeSec = timeSec,
-                            hr = hr,
-                            power = power,
-                            speedMps = speed,
-                            slope = slope,
-                            wPrimeBalKj = wPrimeBal,
-                            hrvDfaA1 = hrvDfaA1,
-                            hrvRmssd = hrvRmssd,
-                            hrvArtifactRate = hrvArtifactRate,
-                            cadence = cadence
-                        )
-                    )
+                    val row = WorkoutPathCursorExtractor.readRow(cursor, cols, timeSec)
+                    points.add(row.toPathPoint(LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx))))
                 }
                 sampleIndex++
             }
@@ -2277,73 +2221,35 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     private fun android.database.Cursor.optIntOrNull(idx: Int): Int? =
         if (idx != -1 && !isNull(idx)) getInt(idx) else null
 
-    private fun android.database.Cursor.optDoubleOrNull(idx: Int): Double? =
-        if (idx != -1 && !isNull(idx)) getDouble(idx) else null
-
     private fun readTracklessTelemetryRows(
         cursor: android.database.Cursor,
         overlayAccumulators: List<WorkoutMultiSourceSampleDiscovery.OverlaySeriesAccumulator>,
         points: MutableList<PathPoint>
     ) {
-        val distIdx = cursor.getColumnIndex(SensorType.DISTANCE_m.name)
-        val timeActiveIdx = cursor.getColumnIndex(SensorType.TIME_ACTIVE.name)
-        val timeTotalIdx = cursor.getColumnIndex(SensorType.TIME_TOTAL.name)
-        val timeIdx = cursor.getColumnIndex(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME)
-        val hrIdx = cursor.getColumnIndex(SensorType.HR.name)
-        val powerIdx = cursor.getColumnIndex(SensorType.POWER.name)
-        val cadenceIdx = cursor.getColumnIndex(SensorType.CADENCE.name)
-        val speedIdx = cursor.getColumnIndex(SensorType.SPEED_mps.name)
-        val slopeIdx = cursor.getColumnIndex(SensorType.SLOPE.name)
-        val altIdx = cursor.getColumnIndex(SensorType.ALTITUDE.name)
-        val wPrimeIdx = cursor.getColumnIndex(SensorType.W_PRIME_BAL.name)
-        val hrvDfaIdx = cursor.getColumnIndex(SensorType.HRV_DFA_A1.name)
-        val hrvRmssdIdx = cursor.getColumnIndex(SensorType.HRV_RMSSD.name)
-        val hrvArtifactIdx = cursor.getColumnIndex(SensorType.HRV_ARTIFACT_RATE.name)
+        val cols = WorkoutPathCursorExtractor.resolveColumns(
+            cursor,
+            WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME
+        )
 
         var initialEpochSec: Long? = null
         var sampleIndex = 0L
 
         while (cursor.moveToNext()) {
             val timeSec = when {
-                timeActiveIdx != -1 && !cursor.isNull(timeActiveIdx) -> cursor.getLong(timeActiveIdx)
-                timeTotalIdx != -1 && !cursor.isNull(timeTotalIdx) -> cursor.getLong(timeTotalIdx)
-                timeIdx != -1 && !cursor.isNull(timeIdx) -> {
-                    val (offset, anchor) = parseTimestampOffset(cursor.getString(timeIdx), initialEpochSec)
+                cols.timeActiveIdx != -1 && !cursor.isNull(cols.timeActiveIdx) -> cursor.getLong(cols.timeActiveIdx)
+                cols.timeTotalIdx != -1 && !cursor.isNull(cols.timeTotalIdx) -> cursor.getLong(cols.timeTotalIdx)
+                cols.timeIdx != -1 && !cursor.isNull(cols.timeIdx) -> {
+                    val (offset, anchor) = parseTimestampOffset(cursor.getString(cols.timeIdx), initialEpochSec)
                     initialEpochSec = anchor
                     offset ?: sampleIndex
                 }
                 else -> sampleIndex
             }
-            val dist = cursor.optDoubleOrNull(distIdx) ?: 0.0
-            val hr = cursor.optIntOrNull(hrIdx)
-            val power = cursor.optIntOrNull(powerIdx)
-            val cadence = cursor.optIntOrNull(cadenceIdx)
-            val speed = cursor.optDoubleOrNull(speedIdx)
-            val slope = cursor.optDoubleOrNull(slopeIdx)
-            val alt = cursor.optDoubleOrNull(altIdx)
-            val hrvDfaA1 = cursor.optDoubleOrNull(hrvDfaIdx)
-            val hrvRmssd = cursor.optDoubleOrNull(hrvRmssdIdx)
-            overlayAccumulators.forEach { it.record(cursor, dist, timeSec) }
+            val row = WorkoutPathCursorExtractor.readRow(cursor, cols, timeSec)
+            overlayAccumulators.forEach { it.record(cursor, row.distance, timeSec) }
 
-            val hasSample = listOf(hr, power, cadence, speed, slope, alt, hrvDfaA1, hrvRmssd).any { it != null }
-            if (hasSample) {
-                points.add(
-                    PathPoint(
-                        distance = dist,
-                        latLng = LatLng(0.0, 0.0),
-                        altitude = alt,
-                        timeSec = timeSec,
-                        hr = hr,
-                        power = power,
-                        speedMps = speed,
-                        slope = slope,
-                        wPrimeBalKj = cursor.optDoubleOrNull(wPrimeIdx),
-                        hrvDfaA1 = hrvDfaA1,
-                        hrvRmssd = hrvRmssd,
-                        hrvArtifactRate = cursor.optDoubleOrNull(hrvArtifactIdx),
-                        cadence = cadence
-                    )
-                )
+            if (row.hasAnyTelemetrySample()) {
+                points.add(row.toPathPoint(LatLng(0.0, 0.0)))
             }
             sampleIndex++
         }
@@ -2583,7 +2489,9 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         val hasScalarSensor = hasHr || hasPower || hasCadence ||
             SensorType.SPEED_mps.name in existingColumns ||
             SensorType.SLOPE.name in existingColumns ||
-            SensorType.ALTITUDE.name in existingColumns
+            SensorType.ALTITUDE.name in existingColumns ||
+            SensorType.VERTICAL_OSCILLATION.name in existingColumns ||
+            SensorType.GROUND_CONTACT_TIME.name in existingColumns
         val hasCarriageMode = SensorType.ACTIVITY_AND_CARRIAGE_MODE.name in existingColumns
         val overlayColumnsByMetric = discoverMultiSourceOverlayColumns(existingColumns)
 
@@ -2620,23 +2528,9 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
             projectionSet.add(latCol)
             projectionSet.add(lonCol)
         }
-        val commonCols = listOf(
-            SensorType.ALTITUDE.name,
-            SensorType.DISTANCE_m.name,
-            SensorType.TIME_ACTIVE.name,
-            SensorType.TIME_TOTAL.name,
-            WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME,
-            SensorType.HR.name,
-            SensorType.POWER.name,
-            SensorType.CADENCE.name,
-            SensorType.SPEED_mps.name,
-            SensorType.SLOPE.name,
-            SensorType.W_PRIME_BAL.name,
-            SensorType.HRV_DFA_A1.name,
-            SensorType.HRV_RMSSD.name,
-            SensorType.HRV_ARTIFACT_RATE.name,
+        val timeColName = WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME
+        val commonCols = WorkoutPathCursorExtractor.commonTelemetryColumns(timeColName) +
             SensorType.ACTIVITY_AND_CARRIAGE_MODE.name
-        )
         for (col in commonCols) {
             if (col in existingColumns) projectionSet.add(col)
         }
@@ -2662,20 +2556,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
             val colIndices = resolvedTrackColumns.mapValues { (_, cols) ->
                 Pair(cursor.getColumnIndex(cols.first), cursor.getColumnIndex(cols.second))
             }
-            val altIdx = cursor.getColumnIndex(SensorType.ALTITUDE.name)
-            val distIdx = cursor.getColumnIndex(SensorType.DISTANCE_m.name)
-            val timeActiveIdx = cursor.getColumnIndex(SensorType.TIME_ACTIVE.name)
-            val timeTotalIdx = cursor.getColumnIndex(SensorType.TIME_TOTAL.name)
-            val timeIdx = cursor.getColumnIndex(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME)
-            val hrIdx = cursor.getColumnIndex(SensorType.HR.name)
-            val powerIdx = cursor.getColumnIndex(SensorType.POWER.name)
-            val cadenceIdx = cursor.getColumnIndex(SensorType.CADENCE.name)
-            val speedIdx = cursor.getColumnIndex(SensorType.SPEED_mps.name)
-            val slopeIdx = cursor.getColumnIndex(SensorType.SLOPE.name)
-            val wPrimeIdx = cursor.getColumnIndex(SensorType.W_PRIME_BAL.name)
-            val hrvDfaIdx = cursor.getColumnIndex(SensorType.HRV_DFA_A1.name)
-            val hrvRmssdIdx = cursor.getColumnIndex(SensorType.HRV_RMSSD.name)
-            val hrvArtifactIdx = cursor.getColumnIndex(SensorType.HRV_ARTIFACT_RATE.name)
+            val cols = WorkoutPathCursorExtractor.resolveColumns(cursor, timeColName)
             val carriageModeIdx = if (hasCarriageMode) cursor.getColumnIndex(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name) else -1
 
             var initialEpochSec: Long? = null
@@ -2683,56 +2564,34 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
 
             while (cursor.moveToNext()) {
                 val timeSec = when {
-                    timeActiveIdx != -1 && !cursor.isNull(timeActiveIdx) -> cursor.getLong(timeActiveIdx)
-                    timeTotalIdx != -1 && !cursor.isNull(timeTotalIdx) -> cursor.getLong(timeTotalIdx)
-                    timeIdx != -1 && !cursor.isNull(timeIdx) -> {
-                        val (offset, anchor) = parseTimestampOffset(cursor.getString(timeIdx), initialEpochSec)
+                    cols.timeActiveIdx != -1 && !cursor.isNull(cols.timeActiveIdx) -> cursor.getLong(cols.timeActiveIdx)
+                    cols.timeTotalIdx != -1 && !cursor.isNull(cols.timeTotalIdx) -> cursor.getLong(cols.timeTotalIdx)
+                    cols.timeIdx != -1 && !cursor.isNull(cols.timeIdx) -> {
+                        val (offset, anchor) = parseTimestampOffset(cursor.getString(cols.timeIdx), initialEpochSec)
                         initialEpochSec = anchor
                         offset ?: sampleIndex
                     }
                     else -> sampleIndex
                 }
 
-                val dist = if (distIdx != -1 && !cursor.isNull(distIdx)) cursor.getDouble(distIdx) else 0.0
-                val alt = if (altIdx != -1 && !cursor.isNull(altIdx)) cursor.getDouble(altIdx) else null
-                val hr = if (hrIdx != -1 && !cursor.isNull(hrIdx)) cursor.getInt(hrIdx) else null
-                val power = if (powerIdx != -1 && !cursor.isNull(powerIdx)) cursor.getInt(powerIdx) else null
-                val cadence = if (cadenceIdx != -1 && !cursor.isNull(cadenceIdx)) cursor.getInt(cadenceIdx) else null
-                val speed = if (speedIdx != -1 && !cursor.isNull(speedIdx)) cursor.getDouble(speedIdx) else null
-                val slope = if (slopeIdx != -1 && !cursor.isNull(slopeIdx)) cursor.getDouble(slopeIdx) else null
-                val wPrimeBal = if (wPrimeIdx != -1 && !cursor.isNull(wPrimeIdx)) cursor.getDouble(wPrimeIdx) else null
-                val hrvDfaA1 = if (hrvDfaIdx != -1 && !cursor.isNull(hrvDfaIdx)) cursor.getDouble(hrvDfaIdx) else null
-                val hrvRmssd = if (hrvRmssdIdx != -1 && !cursor.isNull(hrvRmssdIdx)) cursor.getDouble(hrvRmssdIdx) else null
-                val hrvArtifactRate = if (hrvArtifactIdx != -1 && !cursor.isNull(hrvArtifactIdx)) cursor.getDouble(hrvArtifactIdx) else null
+                val row = WorkoutPathCursorExtractor.readRow(cursor, cols, timeSec)
 
                 for (acc in overlayAccumulators) {
-                    acc.record(cursor, dist, timeSec)
+                    acc.record(cursor, row.distance, timeSec)
                 }
-                carriageAccumulator?.record(timeSec, dist, cursor.optIntOrNull(carriageModeIdx))
+                carriageAccumulator?.record(timeSec, row.distance, cursor.optIntOrNull(carriageModeIdx))
 
                 for (type in availableTrackTypes) {
                     val (latIdx, lonIdx) = colIndices[type] ?: continue
                     if (latIdx != -1 && lonIdx != -1 && !cursor.isNull(latIdx) && !cursor.isNull(lonIdx)) {
                         trackPointsMap[type]?.add(
-                            PathPoint(
-                                distance = dist,
-                                latLng = LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx)),
-                                altitude = alt,
-                                timeSec = timeSec,
-                                hr = hr,
-                                power = power,
-                                speedMps = speed,
-                                slope = slope,
-                                wPrimeBalKj = wPrimeBal,
-                                hrvDfaA1 = hrvDfaA1,
-                                hrvRmssd = hrvRmssd,
-                                hrvArtifactRate = hrvArtifactRate,
-                                cadence = cadence
-                            )
+                            row.toPathPoint(LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx)))
                         )
                     }
                 }
 
+                val hr = row.hr
+                val power = row.power
                 if (hr != null && hr > 0) {
                     hrSamples?.add(ZoneSample(timeActiveSec = timeSec, value = hr))
                 }

@@ -930,6 +930,48 @@ object TTColor {
         com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.STATIONARY -> CarriageStationary
         com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.UNKNOWN -> CarriageUnknown
     }
+
+    // Running Dynamics 5-Tier Physiological Form Reference Band Palette (REQ-REV-025, ATT-9969)
+    // Lower VO (< 6.5 cm) & lower GCT (< 210 ms) map to Band 1 (Superior Purple) through Band 5 (High Red).
+    // Calibrated for subtle background bands and high-contrast marginal histograms across Light, Dark & AMOLED.
+    val RunningFormSuperiorLight = Color(0xFF7C3AED)       // Violet 600
+    val RunningFormSuperiorDark = Color(0xFFA78BFA)        // Violet 400
+    val RunningFormGoodLight = Color(0xFF2563EB)           // Royal Blue 600
+    val RunningFormGoodDark = Color(0xFF60A5FA)            // Sky Blue 400
+    val RunningFormAverageLight = Color(0xFF16A34A)        // Emerald 600
+    val RunningFormAverageDark = Color(0xFF4ADE80)         // Emerald 400
+    val RunningFormFairLight = Color(0xFFEA580C)           // Vivid Orange 600
+    val RunningFormFairDark = Color(0xFFFB923C)            // Orange 400
+    val RunningFormHighLight = Color(0xFFDC2626)           // Crimson Red 600
+    val RunningFormHighDark = Color(0xFFF87171)            // Red 400
+
+    private const val RUNNING_FORM_BAND_SUPERIOR = 1
+    private const val RUNNING_FORM_BAND_GOOD = 2
+    private const val RUNNING_FORM_BAND_AVERAGE = 3
+    private const val RUNNING_FORM_BAND_FAIR = 4
+
+    /**
+     * Resolves the theme-aware color token for Running Dynamics physiological form band `1..5`
+     * (`1` = Superior / lowest bounce or stance time, `5` = High / elevated bounce or stance time)
+     * across Light, Dark, and AMOLED surfaces (`REQ-REV-025.3`, `ATT-9969`).
+     */
+    fun runningFormBandColor(bandIndex: Int, isDarkTheme: Boolean): Color = if (isDarkTheme) {
+        when (bandIndex) {
+            RUNNING_FORM_BAND_SUPERIOR -> RunningFormSuperiorDark
+            RUNNING_FORM_BAND_GOOD -> RunningFormGoodDark
+            RUNNING_FORM_BAND_AVERAGE -> RunningFormAverageDark
+            RUNNING_FORM_BAND_FAIR -> RunningFormFairDark
+            else -> RunningFormHighDark
+        }
+    } else {
+        when (bandIndex) {
+            RUNNING_FORM_BAND_SUPERIOR -> RunningFormSuperiorLight
+            RUNNING_FORM_BAND_GOOD -> RunningFormGoodLight
+            RUNNING_FORM_BAND_AVERAGE -> RunningFormAverageLight
+            RUNNING_FORM_BAND_FAIR -> RunningFormFairLight
+            else -> RunningFormHighLight
+        }
+    }
 }
 
 /**

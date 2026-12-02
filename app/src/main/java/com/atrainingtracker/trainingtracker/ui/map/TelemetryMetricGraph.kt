@@ -108,7 +108,9 @@ enum class TelemetryMetricType {
     ALTITUDE,
     W_PRIME_BAL,
     HRV_DFA_A1,
-    HRV_RMSSD
+    HRV_RMSSD,
+    VERTICAL_OSCILLATION,
+    GROUND_CONTACT_TIME
 }
 
 
@@ -376,6 +378,12 @@ fun TelemetryMetricGraph(
                     cleanPrimary.ifEmpty { validValues } + overlayValues
                 )
             }
+            TelemetryMetricType.VERTICAL_OSCILLATION -> {
+                RunningDynamicsChartMath.calculateVerticalOscillationYAxisBounds(effectiveValues, unit)
+            }
+            TelemetryMetricType.GROUND_CONTACT_TIME -> {
+                RunningDynamicsChartMath.calculateGroundContactTimeYAxisBounds(effectiveValues)
+            }
         }
     }
 
@@ -400,7 +408,21 @@ fun TelemetryMetricGraph(
         }
     }
 
-    val zoneBands = remember(metricType, effectiveHrThresholds, effectivePowerThresholds, dfaA1ThresholdT1, dfaA1ThresholdT2, dataMin, dataMax) {
+    val isDarkSurface = remember(colorScheme) {
+        TTColor.relativeLuminance(colorScheme.surface) < 0.5
+    }
+
+    val zoneBands = remember(
+        metricType,
+        effectiveHrThresholds,
+        effectivePowerThresholds,
+        dfaA1ThresholdT1,
+        dfaA1ThresholdT2,
+        unit,
+        dataMin,
+        dataMax,
+        isDarkSurface
+    ) {
         when (metricType) {
             TelemetryMetricType.HEART_RATE -> effectiveHrThresholds?.let {
                 TelemetryZoneMath.calculateHeartRateZoneBands(it, dataMin, dataMax)
@@ -414,12 +436,19 @@ fun TelemetryMetricGraph(
                 dataMin = dataMin,
                 dataMax = dataMax
             )
+            TelemetryMetricType.VERTICAL_OSCILLATION -> RunningDynamicsChartMath.calculateVerticalOscillationFormBands(
+                unit = unit,
+                dataMin = dataMin,
+                dataMax = dataMax,
+                isDarkTheme = isDarkSurface
+            )
+            TelemetryMetricType.GROUND_CONTACT_TIME -> RunningDynamicsChartMath.calculateGroundContactTimeFormBands(
+                dataMin = dataMin,
+                dataMax = dataMax,
+                isDarkTheme = isDarkSurface
+            )
             else -> emptyList()
         }
-    }
-
-    val isDarkSurface = remember(colorScheme) {
-        TTColor.relativeLuminance(colorScheme.surface) < 0.5
     }
 
     val zoneStrokeStops = remember(
@@ -446,7 +475,16 @@ fun TelemetryMetricGraph(
 
     val useZoneColoredCurve = zoneStrokeStops.size >= 2 && zoneFillStops.size >= 2
 
-    val thresholdDashes = remember(metricType, effectiveHrThresholds, effectivePowerThresholds, dfaA1ThresholdT1, dfaA1ThresholdT2, dataMin, dataMax) {
+    val thresholdDashes = remember(
+        metricType,
+        effectiveHrThresholds,
+        effectivePowerThresholds,
+        dfaA1ThresholdT1,
+        dfaA1ThresholdT2,
+        unit,
+        dataMin,
+        dataMax
+    ) {
         when (metricType) {
             TelemetryMetricType.HEART_RATE -> effectiveHrThresholds?.let {
                 TelemetryZoneMath.calculateThresholdDashes(it.z1Max, it.z2Max, it.z3Max, it.z4Max, dataMin, dataMax)
@@ -460,6 +498,17 @@ fun TelemetryMetricGraph(
                 dataMin = dataMin,
                 dataMax = dataMax
             )
+            TelemetryMetricType.VERTICAL_OSCILLATION ->
+                RunningDynamicsChartMath.calculateVerticalOscillationThresholdDashes(
+                    unit = unit,
+                    dataMin = dataMin,
+                    dataMax = dataMax
+                )
+            TelemetryMetricType.GROUND_CONTACT_TIME ->
+                RunningDynamicsChartMath.calculateGroundContactTimeThresholdDashes(
+                    dataMin = dataMin,
+                    dataMax = dataMax
+                )
             else -> emptyList()
         }
     }
@@ -502,7 +551,19 @@ fun TelemetryMetricGraph(
             clearSelectionOnDragEnd = clearSelectionOnDragEnd
         )
 
-    val nonZonedHistogram = remember(rawValues, pathPoints, dataMin, dataMax, accentColor, zoneDistribution, metricType, dfaA1ThresholdT1, dfaA1ThresholdT2) {
+    val nonZonedHistogram = remember(
+        rawValues,
+        pathPoints,
+        dataMin,
+        dataMax,
+        accentColor,
+        zoneDistribution,
+        metricType,
+        dfaA1ThresholdT1,
+        dfaA1ThresholdT2,
+        unit,
+        isDarkSurface
+    ) {
         if (zoneDistribution != null || validValues.isEmpty() || dataMax <= dataMin) {
             emptyList()
         } else {
@@ -515,8 +576,8 @@ fun TelemetryMetricGraph(
                 numBins = 20,
                 color = accentColor
             )
-            if (metricType == TelemetryMetricType.HRV_DFA_A1) {
-                rawBins.map { bin ->
+            when (metricType) {
+                TelemetryMetricType.HRV_DFA_A1 -> rawBins.map { bin ->
                     val midAlpha1 = (bin.rangeMin + bin.rangeMax) / 2.0
                     bin.copy(
                         color = TelemetryZoneMath.resolveHrvDfaA1ZoneColor(
@@ -526,8 +587,26 @@ fun TelemetryMetricGraph(
                         )
                     )
                 }
-            } else {
-                rawBins
+                TelemetryMetricType.VERTICAL_OSCILLATION -> rawBins.map { bin ->
+                    val mid = (bin.rangeMin + bin.rangeMax) / 2.0
+                    bin.copy(
+                        color = RunningDynamicsChartMath.resolveVerticalOscillationFormColor(
+                            displayValue = mid,
+                            unit = unit,
+                            isDarkTheme = isDarkSurface
+                        )
+                    )
+                }
+                TelemetryMetricType.GROUND_CONTACT_TIME -> rawBins.map { bin ->
+                    val mid = (bin.rangeMin + bin.rangeMax) / 2.0
+                    bin.copy(
+                        color = RunningDynamicsChartMath.resolveGroundContactTimeFormColor(
+                            gctMs = mid,
+                            isDarkTheme = isDarkSurface
+                        )
+                    )
+                }
+                else -> rawBins
             }
         }
     }
@@ -651,7 +730,7 @@ fun TelemetryMetricGraph(
 
                         // Draw right-hand secondary zone axis label (Z1-Z5) only if marginal bars/histograms are not rendered
                         if (zoneDistribution == null && nonZonedHistogram.isEmpty() && !isLandscape) {
-                            if (TelemetryZoneMath.shouldRenderZoneLabel(rectHeight, 12.dp.toPx())) {
+                            if (band.label.isNotEmpty() && TelemetryZoneMath.shouldRenderZoneLabel(rectHeight, 12.dp.toPx())) {
                                 val yCenter = rectTop + (rectHeight / 2f)
                                 val textBaseline = yCenter - ((zoneLabelPaint.descent() + zoneLabelPaint.ascent()) / 2f)
                                 val rightAxisCenterX = startPaddingPx + chartWidthPx + (endPaddingPx / 2f)
@@ -785,7 +864,9 @@ fun TelemetryMetricGraph(
                 val intermediateAxisValues = when {
                     metricType == TelemetryMetricType.HRV_DFA_A1 ||
                         metricType == TelemetryMetricType.HEART_RATE ||
-                        metricType == TelemetryMetricType.POWER ->
+                        metricType == TelemetryMetricType.POWER ||
+                        metricType == TelemetryMetricType.VERTICAL_OSCILLATION ||
+                        metricType == TelemetryMetricType.GROUND_CONTACT_TIME ->
                         if (thresholdDashes.isNotEmpty()) thresholdDashes else fallbackNiceTicks
                     else -> emptyList()
                 }
@@ -1661,6 +1742,48 @@ private fun TelemetryMetricGraphAverageReferenceDarkPreview() {
             currentDistance = null,
             onDistanceSelected = {},
             enableGestures = false
+        )
+    }
+}
+
+@Preview(name = "Vertical Oscillation Form Bands - Light", widthDp = 360, heightDp = 140, showBackground = true)
+@Composable
+private fun TelemetryMetricGraphVerticalOscillationLightPreview() {
+    com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+        val origin = com.google.android.gms.maps.model.LatLng(0.0, 0.0)
+        TelemetryMetricGraph(
+            pathPoints = listOf(
+                PathPoint(distance = 0.0, latLng = origin, timeSec = 0L, verticalOscillationCm = 7.4),
+                PathPoint(distance = 500.0, latLng = origin, timeSec = 150L, verticalOscillationCm = 8.6),
+                PathPoint(distance = 1000.0, latLng = origin, timeSec = 300L, verticalOscillationCm = 9.8),
+                PathPoint(distance = 1500.0, latLng = origin, timeSec = 450L, verticalOscillationCm = 8.1)
+            ),
+            metricType = TelemetryMetricType.VERTICAL_OSCILLATION,
+            currentDistance = 500.0,
+            onDistanceSelected = {},
+            enableGestures = false,
+            headerTitle = "Vertical Oscillation: 8.6 cm"
+        )
+    }
+}
+
+@Preview(name = "Ground Contact Time Form Bands - Dark", widthDp = 360, heightDp = 140, showBackground = true)
+@Composable
+private fun TelemetryMetricGraphGroundContactTimeDarkPreview() {
+    com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+        val origin = com.google.android.gms.maps.model.LatLng(0.0, 0.0)
+        TelemetryMetricGraph(
+            pathPoints = listOf(
+                PathPoint(distance = 0.0, latLng = origin, timeSec = 0L, groundContactTimeMs = 228.0),
+                PathPoint(distance = 500.0, latLng = origin, timeSec = 150L, groundContactTimeMs = 246.0),
+                PathPoint(distance = 1000.0, latLng = origin, timeSec = 300L, groundContactTimeMs = 278.0),
+                PathPoint(distance = 1500.0, latLng = origin, timeSec = 450L, groundContactTimeMs = 238.0)
+            ),
+            metricType = TelemetryMetricType.GROUND_CONTACT_TIME,
+            currentDistance = 500.0,
+            onDistanceSelected = {},
+            enableGestures = false,
+            headerTitle = "Ground Contact Time: 246 ms"
         )
     }
 }

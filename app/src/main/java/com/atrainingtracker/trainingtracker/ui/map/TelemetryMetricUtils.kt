@@ -19,8 +19,10 @@
 package com.atrainingtracker.trainingtracker.ui.map
 
 import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.sensor.RunningDynamicsMath
 import com.atrainingtracker.banalservice.sensor.formater.PaceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
+import com.atrainingtracker.banalservice.sensor.formater.VerticalOscillationFormatter
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
@@ -229,6 +231,30 @@ object TelemetryMetricUtils {
     }
 
     /**
+     * Checks whether valid positive Vertical Oscillation (`cm`) samples exist in [path]
+     * (`REQ-REV-025.1`, `ATT-9969`).
+     */
+    fun hasVerticalOscillationData(path: List<PathPoint>?): Boolean {
+        if (path.isNullOrEmpty()) return false
+        return path.any {
+            val vo = it.verticalOscillationCm
+            vo != null && vo.isFinite() && vo > 0.0
+        }
+    }
+
+    /**
+     * Checks whether valid positive Ground Contact Time (`ms`) samples exist in [path]
+     * (`REQ-REV-025.1`, `ATT-9969`).
+     */
+    fun hasGroundContactTimeData(path: List<PathPoint>?): Boolean {
+        if (path.isNullOrEmpty()) return false
+        return path.any {
+            val gct = it.groundContactTimeMs
+            gct != null && gct.isFinite() && gct > 0.0
+        }
+    }
+
+    /**
      * Extracts scalar value for a given [PathPoint] according to [metricType] and [unit].
      * Returns null if sample is invalid or unrecorded.
      */
@@ -272,6 +298,14 @@ object TelemetryMetricUtils {
             }
             TelemetryMetricType.HRV_RMSSD -> {
                 point.hrvRmssd?.takeIf { it.isFinite() && it >= 0.0 }
+            }
+            TelemetryMetricType.VERTICAL_OSCILLATION -> {
+                point.verticalOscillationCm?.takeIf { it.isFinite() && it > 0.0 }?.let { cm ->
+                    RunningDynamicsChartMath.verticalOscillationToDisplayUnit(cm, unit)
+                }
+            }
+            TelemetryMetricType.GROUND_CONTACT_TIME -> {
+                point.groundContactTimeMs?.takeIf { it.isFinite() && it > 0.0 }
             }
         }
     }
@@ -372,6 +406,8 @@ object TelemetryMetricUtils {
             TelemetryMetricType.PACE -> formatPaceMinutes(value)
             TelemetryMetricType.HRV_DFA_A1 -> String.format(locale, "%.2f", value)
             TelemetryMetricType.HRV_RMSSD -> TelemetryZoneMath.formatHrvRmssdAxisLabel(value, locale)
+            TelemetryMetricType.VERTICAL_OSCILLATION -> String.format(locale, "%.1f", value)
+            TelemetryMetricType.GROUND_CONTACT_TIME -> "${kotlin.math.round(value).toInt()}"
             TelemetryMetricType.SLOPE -> {
                 val rounded = kotlin.math.round(value).toInt().let { if (it == 0) 0 else it }
                 "$rounded%"
@@ -429,54 +465,36 @@ object TelemetryMetricUtils {
         return when (metricType) {
             TelemetryMetricType.HEART_RATE -> {
                 val base = "${value.toInt()} bpm"
-                if (hrZoneThresholds != null) {
-                    val zone = TelemetryZoneMath.determineHeartRateZone(value, hrZoneThresholds)
-                    "$base • Z$zone"
-                } else {
-                    base
-                }
+                hrZoneThresholds?.let { "$base • Z${TelemetryZoneMath.determineHeartRateZone(value, it)}" } ?: base
             }
-            TelemetryMetricType.SPEED -> {
-                speedFormatter.formatUserUnitWithUnits(value, unit, locale)
-            }
-            TelemetryMetricType.PACE -> {
-                paceFormatter.formatPaceMinutesWithUnits(value, unit)
-            }
+            TelemetryMetricType.SPEED -> speedFormatter.formatUserUnitWithUnits(value, unit, locale)
+            TelemetryMetricType.PACE -> paceFormatter.formatPaceMinutesWithUnits(value, unit)
             TelemetryMetricType.POWER -> {
                 val base = "${value.toInt()} W"
-                if (powerZoneThresholds != null) {
-                    val zone = TelemetryZoneMath.determinePowerZone(value, powerZoneThresholds)
-                    "$base • Z$zone"
-                } else {
-                    base
-                }
+                powerZoneThresholds?.let { "$base • Z${TelemetryZoneMath.determinePowerZone(value, it)}" } ?: base
             }
-            TelemetryMetricType.CADENCE -> {
-                "${value.toInt()} rpm"
-            }
-            TelemetryMetricType.SLOPE -> {
-                String.format(locale, "%.1f%%", value)
-            }
+            TelemetryMetricType.CADENCE -> "${value.toInt()} rpm"
+            TelemetryMetricType.SLOPE -> String.format(locale, "%.1f%%", value)
             TelemetryMetricType.ALTITUDE -> {
                 val displayVal = if (unit == MyUnits.IMPERIAL) value / BANALService.METER_PER_FOOT else value
                 val unitLabel = if (unit == MyUnits.IMPERIAL) "ft" else "m"
                 "${kotlin.math.round(displayVal).toInt()} $unitLabel"
             }
-            TelemetryMetricType.W_PRIME_BAL -> {
-                String.format(Locale.US, "%.1f kJ", value)
-            }
+            TelemetryMetricType.W_PRIME_BAL -> String.format(Locale.US, "%.1f kJ", value)
             TelemetryMetricType.HRV_DFA_A1 -> {
                 val base = String.format(Locale.US, "%.2f", value)
                 if (dfaA1ThresholdT1 != null && dfaA1ThresholdT2 != null) {
-                    val zone = TelemetryZoneMath.determineHrvDfaA1Zone(value, dfaA1ThresholdT1, dfaA1ThresholdT2)
-                    "$base • Z$zone"
+                    "$base • Z${TelemetryZoneMath.determineHrvDfaA1Zone(value, dfaA1ThresholdT1, dfaA1ThresholdT2)}"
                 } else {
                     base
                 }
             }
-            TelemetryMetricType.HRV_RMSSD -> {
-                String.format(Locale.US, "%.1f ms", value)
+            TelemetryMetricType.HRV_RMSSD -> String.format(Locale.US, "%.1f ms", value)
+            TelemetryMetricType.VERTICAL_OSCILLATION -> {
+                val cm = if (unit == MyUnits.IMPERIAL) value * RunningDynamicsMath.CM_PER_INCH else value
+                VerticalOscillationFormatter().formatWithUnits(cm, unit, locale)
             }
+            TelemetryMetricType.GROUND_CONTACT_TIME -> "${kotlin.math.round(value).toInt()} ms"
         }
     }
 

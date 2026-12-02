@@ -60,6 +60,7 @@ import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
 import com.atrainingtracker.banalservice.sensor.formater.PaceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
+import com.atrainingtracker.banalservice.sensor.formater.VerticalOscillationFormatter
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
@@ -121,6 +122,8 @@ internal fun resolveOverlayValueForChart(
             unit = unit,
             paceCeilingMinKm = paceCeilingMinKm
         )
+        TelemetryMetricType.VERTICAL_OSCILLATION ->
+            RunningDynamicsChartMath.verticalOscillationToDisplayUnit(rawValue, unit)
         else -> rawValue
     }
 }
@@ -205,6 +208,9 @@ internal fun formatOverlayScalarWithUnit(
         TelemetryMetricType.W_PRIME_BAL -> String.format(locale, "%.1f kJ", rawValue)
         TelemetryMetricType.HRV_DFA_A1 -> String.format(locale, "%.2f", rawValue)
         TelemetryMetricType.HRV_RMSSD -> String.format(locale, "%.1f ms", rawValue)
+        TelemetryMetricType.VERTICAL_OSCILLATION ->
+            VerticalOscillationFormatter().formatWithUnits(rawValue, unit, locale)
+        TelemetryMetricType.GROUND_CONTACT_TIME -> "${rawValue.roundToInt()} ms"
     }
 }
 
