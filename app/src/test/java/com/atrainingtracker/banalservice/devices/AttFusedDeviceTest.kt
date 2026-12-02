@@ -42,6 +42,7 @@ import com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManag
 import com.atrainingtracker.trainingtracker.database.ElevationCacheItem
 import com.atrainingtracker.trainingtracker.elevation.ElevationService
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -512,5 +513,52 @@ class AttFusedDeviceTest {
         assertNull(device.getOrCreateDemResolver())
         assertEquals(0, factoryCalls)
         verify(exactly = 0) { mockCacheDb.getElevationItem(any<Double>(), any<Double>(), any<Int>()) }
+    }
+
+    @Tst("TST-FIL-069.2")
+    @Test
+    fun testUnifiedAttFusedDevice_gnssEpochLatchedYawRateParityAndNonDestructiveReads_tstFil069_2() {
+        val device = TestableAttFusedDevice()
+        try {
+            val rotIdentity = floatArrayOf(0f, 0f, 0f, 1f)
+            // Establish initial GNSS anchor at t=1_000 ms
+            for (step in 1..50) {
+                device.horizontalController.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0f), 0.02, step * 20L)
+            }
+            device.onLocationChanged(gpsLocation(48.66000, 9.06000, speedMps = 5.5f, monoMs = 1_000L))
+            assertEquals(0.0, device.mWorldYawRateSensor?.value ?: Double.NaN, 1e-3)
+
+            // Feed 4 s 90-deg right turn + handlebar wobble (50 Hz) with 1-Hz GNSS latching
+            var totalAngleRad = 0.0
+            for (sec in 1..4) {
+                val baseMs = sec * 1_000L
+                for (sub in 1..50) {
+                    val tMs = baseMs + sub * 20L
+                    val tSec = tMs / 1000.0
+                    val wobble = 0.45 * kotlin.math.sin(2.0 * kotlin.math.PI * 2.3 * tSec)
+                    val omega = -(kotlin.math.PI / 2.0) / 4.0 + wobble
+                    device.horizontalController.ingestImuMeasurement(
+                        rotIdentity, floatArrayOf(0f, 0f, omega.toFloat()), 0.02, tMs
+                    )
+                    if (sub == 25 && sec > 1) {
+                        // Mid-second: latched value must stay held without 50-Hz overwrite
+                        val held = device.mWorldYawRateSensor?.value ?: Double.NaN
+                        repeat(5) { assertEquals(held, device.mWorldYawRateSensor?.value ?: Double.NaN, 0.0) }
+                    }
+                }
+                device.onLocationChanged(gpsLocation(48.66000 + sec * 0.00004, 9.06000, speedMps = 5.5f, monoMs = baseMs + 1_000L))
+                val latched = device.mWorldYawRateSensor?.value ?: Double.NaN
+                assertTrue("Unified AttFusedDevice latched yaw must be finite", latched.isFinite())
+                repeat(10) { assertEquals(latched, device.mWorldYawRateSensor?.value ?: Double.NaN, 0.0) }
+                totalAngleRad += latched * 1.0
+            }
+            val recoveredDeg = Math.toDegrees(totalAngleRad)
+            assertTrue(
+                "Unified AttFusedDevice must recover -90 deg turn within <2 deg (was $recoveredDeg)",
+                kotlin.math.abs(recoveredDeg + 90.0) < 2.0
+            )
+        } finally {
+            device.shutDown()
+        }
     }
 }

@@ -122,7 +122,7 @@ enum class PhoneCarriageMode(
         defaultEnglishLabel = "Bike Handlebar",
         profile = CarriageFilterProfile(
             gyroNoiseScale = 1.0,
-            yawWindowSec = 0.25,
+            yawWindowSec = 1.0,
             enableGlanceGating = false,
             glanceOrientationShiftDeg = Double.POSITIVE_INFINITY,
             baroMedianWindowSize = 3,

@@ -39,6 +39,7 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -3230,6 +3231,275 @@ class SpeedAndLocationDevice_ATTFusedTest {
         } finally {
             device.shutDown()
         }
+    }
+
+    @Tst("TST-FIL-069.1")
+    @Test
+    fun testHandlebarNinetyDegreeTurnWithWobble_exactGnssLatchedIntervalZeroLagAllPhases_tstFil069_1() {
+        assertEquals(1.0, PhoneCarriageMode.BIKE_HANDLEBAR.profile.yawWindowSec, 1e-9)
+
+        val phases = listOf(0.0, 0.2, 0.4, 0.5, 0.6, 0.8)
+        val rotIdentity = floatArrayOf(0f, 0f, 0f, 1f)
+        val dtSec = 0.02
+        val speedMps = 5.5
+        val degPerMeterLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+        val degPerMeterLon = degPerMeterLat / cos(Math.toRadians(48.66))
+
+        for (phase in phases) {
+            val device = object : SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager) {
+                fun callReset() = onAccumulatorsReset()
+            }
+            try {
+                device.setSportContextHintForTesting(SportContextHint.CYCLING)
+                var east = 0.0
+                var north = 0.0
+                var psi = PI / 2.0 // North
+                var cumTruePsi = 0.0
+                var gnssLatchedPsi = 0.0
+                var nextGnssMs = 1_550L // GNSS arrives at k + 0.55 s
+                var nextTickMs = (1_000.0 + phase * 1_000.0).toLong()
+                var hasGnss = false
+                val loggedYaw = mutableListOf<Double>()
+                val loggedPsi = mutableListOf<Double>()
+
+                // 30 s ride: 10 s North -> 4 s 90-deg CW right turn -> 16 s East + handlebar wobble
+                for (step in 1..1500) {
+                    val tMs = step * 20L
+                    val tSec = tMs / 1000.0
+                    val trueOmega = if (tSec in 10.0..14.0) -(PI / 2.0) / 4.0 else 0.0
+                    val wobble = 0.45 * sin(2.0 * PI * 2.3 * tSec) + 0.25 * sin(2.0 * PI * 1.3 * tSec)
+                    val measOmega = trueOmega + wobble
+
+                    val psiMid = psi + 0.5 * trueOmega * dtSec
+                    east += speedMps * cos(psiMid) * dtSec
+                    north += speedMps * sin(psiMid) * dtSec
+                    psi += trueOmega * dtSec
+                    cumTruePsi += trueOmega * dtSec
+
+                    if (step % 50 == 0) {
+                        device.onWheelMeasurement(speedMps, 0.05, tMs)
+                    }
+                    device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, measOmega.toFloat()), dtSec, tMs)
+
+                    if (tMs >= nextGnssMs) {
+                        val brgDeg = ((Math.toDegrees(PI / 2.0 - psi) % 360.0) + 360.0) % 360.0
+                        val loc = createMutableLocation(
+                            lat = 48.66 + north * degPerMeterLat,
+                            lon = 9.06 + east * degPerMeterLon,
+                            acc = 4.0f,
+                            timeMs = tMs,
+                            hasSpeedFlag = true,
+                            speedMps = speedMps.toFloat(),
+                            hasBearingFlag = true,
+                            bearingDeg = brgDeg.toFloat()
+                        )
+                        every { loc.elapsedRealtimeNanos } returns (tMs * 1_000_000L)
+                        device.onLocationChanged(loc)
+                        gnssLatchedPsi = cumTruePsi
+                        hasGnss = true
+                        nextGnssMs += 1_000L
+                    }
+
+                    if (tMs >= nextTickMs) {
+                        if (hasGnss) {
+                            val firstRead = device.mWorldYawRateSensor?.value ?: Double.NaN
+                            assertTrue("Logged yaw must be finite at phase=$phase", firstRead.isFinite())
+                            // Non-destructive multi-reader invariance: 10 consecutive reads must match identically
+                            repeat(10) {
+                                assertEquals(firstRead, device.mWorldYawRateSensor?.value ?: Double.NaN, 0.0)
+                            }
+                            loggedYaw.add(firstRead)
+                            loggedPsi.add(gnssLatchedPsi)
+                        }
+                        nextTickMs += 1_000L
+                    }
+                }
+
+                // Compute dPsi[k] = psi[k] - psi[k-1] and cross-correlation at lag -1, 0, +1
+                val dPsi = (1 until loggedPsi.size).map { loggedPsi[it] - loggedPsi[it - 1] }
+                val ySeries = loggedYaw.subList(1, loggedYaw.size)
+                val rLag0 = pearsonCorrelation(ySeries, dPsi)
+                val rLagPlus1 = pearsonCorrelation(ySeries.dropLast(1), dPsi.drop(1))
+                val rLagMinus1 = pearsonCorrelation(ySeries.drop(1), dPsi.dropLast(1))
+
+                assertTrue(
+                    "Peak correlation must be at lag=0 (>0.95) for phase=$phase (lag0=$rLag0, lag+1=$rLagPlus1, lag-1=$rLagMinus1)",
+                    rLag0 > 0.95 && rLag0 > rLagPlus1 && rLag0 > rLagMinus1
+                )
+
+                val recoveredAngleDeg = Math.toDegrees(ySeries.sum())
+                val trueAngleDeg = Math.toDegrees(dPsi.sum())
+                assertTrue(
+                    "Integrated turn angle must recover true angle within <2 deg for phase=$phase (est=$recoveredAngleDeg, true=$trueAngleDeg)",
+                    abs(recoveredAngleDeg - trueAngleDeg) < 2.0
+                )
+
+                // First-latch pre-lock isolation + duplicate <50 ms burst guard + reset hygiene
+                device.callReset()
+                assertEquals(0, device.yawRateWindowSizeForTest())
+                // Post-reset sample 1 emits immediately
+                device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0.1f), dtSec = 0.02, timestampMs = 50_000L)
+                assertEquals(0.1, device.mWorldYawRateSensor?.value ?: Double.NaN, 1e-4)
+
+                // Feed 5 s of large 2.0 rad/s pre-lock spin, then 1 s of 0.0 rad/s before first GNSS latch
+                for (i in 1..250) {
+                    device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 2.0f), 0.02, 50_000L + i * 20L)
+                }
+                for (i in 1..50) {
+                    device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0.0f), 0.02, 55_000L + i * 20L)
+                }
+                val loc1 = createMutableLocation(48.66, 9.06, 4.0f, 56_000L, true, 5.0f, true, 0.0f)
+                every { loc1.elapsedRealtimeNanos } returns 56_000L * 1_000_000L
+                device.onLocationChanged(loc1)
+                assertEquals(0.0, device.mWorldYawRateSensor?.value ?: Double.NaN, 0.05)
+
+                // Next 1 s at -0.3 rad/s -> second GNSS latch must read -0.3 rad/s (zero pre-lock bleed)
+                for (i in 1..50) {
+                    device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, -0.3f), 0.02, 56_000L + i * 20L)
+                }
+                val loc2 = createMutableLocation(48.66005, 9.06, 4.0f, 57_000L, true, 5.0f, true, 0.0f)
+                every { loc2.elapsedRealtimeNanos } returns 57_000L * 1_000_000L
+                device.onLocationChanged(loc2)
+                assertEquals(-0.3, device.mWorldYawRateSensor?.value ?: Double.NaN, 1e-3)
+
+                // Duplicate GNSS burst 10 ms later (<50 ms) must neither emit NaN nor discard accumulated angle
+                device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0.5f), 0.02, 57_010L)
+                val locDup = createMutableLocation(48.66005, 9.06, 4.0f, 57_010L, true, 5.0f, true, 0.0f)
+                every { locDup.elapsedRealtimeNanos } returns 57_010L * 1_000_000L
+                device.onLocationChanged(locDup)
+                assertEquals(-0.3, device.mWorldYawRateSensor?.value ?: Double.NaN, 1e-3)
+            } finally {
+                device.shutDown()
+            }
+        }
+    }
+
+    @Tst("TST-FIL-069.2")
+    @Test
+    fun testPostOutageReturnLivelockGuardAnd200HzRingEvictionSafety_tstFil069_2() {
+        val rotIdentity = floatArrayOf(0f, 0f, 0f, 1f)
+        val device = SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager)
+        try {
+            device.setSportContextHintForTesting(SportContextHint.CYCLING)
+            // 1. Pre-GNSS sample 1 immediate emission
+            device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0.1f), 0.02, 9_000L)
+            assertEquals(0.1, device.mWorldYawRateSensor?.value ?: Double.NaN, 1e-4)
+
+            // 2. Establish active GNSS latch at t=10_000 ms
+            for (i in 1..50) {
+                device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0.0f), 0.02, 9_000L + i * 20L)
+            }
+            val startLoc = createMutableLocation(48.66, 9.06, 4.0f, 10_000L, true, 6.0f, true, 0.0f)
+            every { startLoc.elapsedRealtimeNanos } returns 10_000L * 1_000_000L
+            device.onLocationChanged(startLoc)
+            assertEquals(0.0, device.mWorldYawRateSensor?.value ?: Double.NaN, 1e-3)
+
+            // 3. 20 s curved-tunnel GNSS outage (t=10_020..30_500 ms at -0.20 rad/s)
+            var outageUpdated = false
+            for (step in 1..1025) {
+                val tMs = 10_000L + step * 20L
+                device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, -0.20f), 0.02, tMs)
+                if (tMs >= 12_000L && abs((device.mWorldYawRateSensor?.value ?: 0.0) + 0.20) < 0.02) {
+                    outageUpdated = true
+                }
+            }
+            assertTrue("Outage fallback must emit contiguous 1.0 s buckets during tunnel", outageUpdated)
+            assertEquals(-0.20, device.mWorldYawRateSensor?.value ?: Double.NaN, 0.02)
+
+            // 4. Post-outage GNSS returns 20 ms after last outage bucket emit (t=30_520 ms) with 300 ms delivery lag
+            device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0.35f), 0.02, 30_520L)
+            val returnLoc = createMutableLocation(48.661, 9.061, 4.0f, 30_220L, true, 6.0f, true, 90.0f)
+            every { returnLoc.elapsedRealtimeNanos } returns 30_220L * 1_000_000L // 300 ms lag behind lastGyroTimestampMs
+            device.onLocationChanged(returnLoc)
+            // Keep feeding +0.35 rad/s for 1.0 s up to t=31_520 ms: must NOT prematurely fire outage emit at 31_500 ms!
+            for (step in 1..49) {
+                val tMs = 30_520L + step * 20L
+                device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0.35f), 0.02, tMs)
+            }
+            assertEquals(
+                "Zero post-outage livelock: value must stay held until next 1-Hz GNSS fix arrives",
+                -0.20,
+                device.mWorldYawRateSensor?.value ?: Double.NaN,
+                0.02
+            )
+            // Next 1-Hz GNSS fix at t=31_520 ms (with 300 ms delivery lag) cleanly latches +0.35 rad/s!
+            device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0.35f), 0.02, 31_520L)
+            val nextLoc = createMutableLocation(48.661, 9.0611, 4.0f, 31_220L, true, 6.0f, true, 90.0f)
+            every { nextLoc.elapsedRealtimeNanos } returns 31_220L * 1_000_000L
+            device.onLocationChanged(nextLoc)
+            assertEquals(0.35, device.mWorldYawRateSensor?.value ?: Double.NaN, 0.02)
+
+            // 5. Stationary rejected fix still latches fresh ~0.0 rad/s yaw rate
+            for (step in 1..50) {
+                device.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0.0f), 0.02, 31_520L + step * 20L)
+            }
+            val stationaryLoc = createMutableLocation(48.661, 9.0611, 10.0f, 32_520L, true, 0.0f, false, 0.0f)
+            every { stationaryLoc.elapsedRealtimeNanos } returns 32_520L * 1_000_000L
+            device.onLocationChanged(stationaryLoc)
+            assertEquals(0.0, device.mWorldYawRateSensor?.value ?: Double.NaN, 0.02)
+        } finally {
+            device.shutDown()
+        }
+
+        // 6. 200 Hz (dt = 0.005 s) BIKE_FRONT_POCKET 512-slot ring saturation + >512 burst eviction safety
+        val pocketDevice = SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager)
+        try {
+            pocketDevice.setSportContextHintForTesting(SportContextHint.CYCLING)
+            pocketDevice.onWheelMeasurement(7.0, 0.05, 1_000L)
+            // Classify BIKE_FRONT_POCKET (effectiveYawWindowSec > 1.4 s) at 200 Hz over 4 s (800 samples > 512)
+            for (step in 0..800) {
+                val tMs = 1_000L + step * 5L
+                val phase = 2.0 * PI * 1.35 * (step * 0.005)
+                val pitchRad = Math.toRadians(60.0 + 20.0 * sin(phase))
+                val half = pitchRad * 0.5
+                val rotVec = floatArrayOf(sin(half).toFloat(), 0f, 0f, cos(half).toFloat())
+                val pitchRate = (2.0 * PI * 1.35 * Math.toRadians(20.0) * cos(phase)).toFloat()
+                val yawRate = (0.25 + 0.78 * sin(phase)).toFloat()
+                if (step % 40 == 0) pocketDevice.ingestBarometerAltitudeForTesting(300.0 + 0.55 * sin(PI * step * 0.005), tMs)
+                if (step % 200 == 0) pocketDevice.onWheelMeasurement(7.0, 0.05, tMs)
+                pocketDevice.ingestImuMeasurement(rotVec, floatArrayOf(pitchRate, 0f, yawRate), dtSec = 0.005, timestampMs = tMs)
+            }
+            assertTrue("BIKE_FRONT_POCKET yaw window must widen > 1.4 s", pocketDevice.effectiveYawWindowSecForTest() > 1.4)
+            assertTrue(
+                "200 Hz 1.75 s window (~350 samples) must fit cleanly inside 512-slot ring (was ${pocketDevice.yawRateWindowSizeForTest()})",
+                pocketDevice.yawRateWindowSizeForTest() in 280..512
+            )
+            // Explicit >512 burst eviction safety (700 samples at dt = 0.001 s -> total 0.7 s < window, forcing full-ring eviction;
+            // 0.25 rad/s stays below GLANCE_YAW_THRESHOLD_RADPS = 0.35 so every sample enters recordWorldYawRate)
+            for (step in 1..700) {
+                pocketDevice.ingestImuMeasurement(rotIdentity, floatArrayOf(0f, 0f, 0.25f), dtSec = 0.001, timestampMs = 6_000L + step)
+            }
+            assertEquals(512, pocketDevice.yawRateWindowSizeForTest())
+            val burstMean = pocketDevice.mWorldYawRateSensor?.value ?: Double.NaN
+            assertTrue("Full-ring eviction must yield finite mean near 0.25 rad/s (was $burstMean)", burstMean.isFinite() && abs(burstMean - 0.25) < 0.05)
+        } finally {
+            pocketDevice.shutDown()
+        }
+    }
+
+    private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {
+        val n = minOf(a.size, b.size)
+        if (n < 3) return 0.0
+        var ma = 0.0
+        var mb = 0.0
+        for (i in 0 until n) {
+            ma += a[i]
+            mb += b[i]
+        }
+        ma /= n
+        mb /= n
+        var num = 0.0
+        var da = 0.0
+        var db = 0.0
+        for (i in 0 until n) {
+            val xa = a[i] - ma
+            val xb = b[i] - mb
+            num += xa * xb
+            da += xa * xa
+            db += xb * xb
+        }
+        val den = kotlin.math.sqrt(da * db)
+        return if (den > 1e-12) num / den else 0.0
     }
 
     private fun createSyntheticSensorEvent(sensorType: Int, timestampNs: Long, data: FloatArray): SensorEvent {

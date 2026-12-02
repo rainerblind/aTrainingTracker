@@ -18,12 +18,22 @@
 
 package com.atrainingtracker.banalservice.odometry
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.BufferedReader
+import java.io.File
+import java.io.FileInputStream
+import java.io.InputStreamReader
+import java.util.zip.GZIPInputStream
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Unit and simulation tests for [ExtendedRtsOdometrySmoother]
@@ -1019,6 +1029,315 @@ class ExtendedRtsOdometrySmootherTest {
         assertEquals("Direct smoothSnapshots() must emit 0.0 m at explicit pauseGapMask row", 0.0, directSmoothed[5].deltaDistanceMeters, 1e-12)
         // Decoupled backward RTS (C_k = 0): index 2 smoothed speed must equal its forward posterior exactly
         assertEquals("Direct smoothSnapshots() must decouple backward RTS across pause at idx 2", snaps[2].statePosterior[2], directSmoothed[2].speedMps, 1e-12)
+    }
+
+    @Tst("TST-FIL-069.3")
+    @Test
+    fun testNinetyDegreeCornerWithHandlebarWobbleAndCornerCuttingGps_ertsImprovesRmseWithoutOvershoot_tstFil069_3() {
+        val dt = 0.02
+        val speed = 5.5
+        val totalSteps = 45 * 50
+        val trajE = DoubleArray(totalSteps)
+        val trajN = DoubleArray(totalSteps)
+        val trajPsi = DoubleArray(totalSteps)
+        val measOm = DoubleArray(totalSteps)
+
+        var e = 0.0
+        var n = 0.0
+        var psi = PI / 2.0 // North
+        for (step in 0 until totalSteps) {
+            val t = step * dt
+            val trueOm = if (t in 20.0..24.0) -(PI / 2.0) / 4.0 else 0.0
+            val wobble = 0.45 * sin(2.0 * PI * 2.3 * t) + 0.25 * sin(2.0 * PI * 1.3 * t)
+            measOm[step] = trueOm + wobble
+            val psiMid = psi + 0.5 * trueOm * dt
+            e += speed * cos(psiMid) * dt
+            n += speed * sin(psiMid) * dt
+            psi = UnicycleOdometryEkf.normalizeAngle(psi + trueOm * dt)
+            trajE[step] = e
+            trajN[step] = n
+            trajPsi[step] = psi
+        }
+
+        // 1-Hz GNSS cutting the inside of the 90-deg corner (5-s receiver moving-average lag)
+        val samples = mutableListOf<RawOdometrySample>()
+        val truthE = DoubleArray(44)
+        val truthN = DoubleArray(44)
+        val rawGpsE = DoubleArray(44)
+        val rawGpsN = DoubleArray(44)
+        var lastIdxG = 0
+        var sumYawAngle = 0.0
+
+        for (k in 0 until 44) {
+            val idxG = ((k + 0.2) / dt).toInt().coerceIn(0, totalSteps - 1)
+            truthE[k] = trajE[idxG]
+            truthN[k] = trajN[idxG]
+            val lo = (idxG - 125).coerceAtLeast(0)
+            val hi = (idxG + 125).coerceAtMost(totalSteps - 1)
+            var ge = 0.0
+            var gn = 0.0
+            for (j in lo..hi) {
+                ge += trajE[j]
+                gn += trajN[j]
+            }
+            ge /= (hi - lo + 1)
+            gn /= (hi - lo + 1)
+            rawGpsE[k] = ge
+            rawGpsN[k] = gn
+            val gBrg = ExtendedRtsOdometrySmoother.headingToBearingDeg(atan2(trajN[hi] - trajN[lo], trajE[hi] - trajE[lo]))
+
+            // Exact GNSS-epoch-latched interval integral over (t_{gnss,k-1}, t_{gnss,k}]
+            val latchedYaw = if (k == 0) {
+                0.0
+            } else {
+                var sum = 0.0
+                for (j in (lastIdxG + 1)..idxG) sum += measOm[j] * dt
+                sum / ((idxG - lastIdxG) * dt)
+            }
+            lastIdxG = idxG
+            if (k in 18..27) sumYawAngle += latchedYaw
+
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(ge, gn, originLat, originLon)
+            samples.add(
+                RawOdometrySample(
+                    timestampMs = 1_000_000L + k * 1_000L,
+                    latitude = lat,
+                    longitude = lon,
+                    speedMps = speed,
+                    bearingDeg = gBrg,
+                    accuracyMeters = 5.0,
+                    worldYawRateRadPerSec = latchedYaw,
+                    wheelSpeedMps = speed,
+                    carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+                )
+            )
+        }
+
+        val recoveredDeg = Math.toDegrees(sumYawAngle)
+        assertTrue("1-Hz integrated yaw must recover -90 deg within <2 deg (was $recoveredDeg)", abs(recoveredDeg + 90.0) < 2.0)
+
+        val smoothed = ExtendedRtsOdometrySmoother.smoothSamples(samples)
+        assertEquals(samples.size, smoothed.size)
+
+        // Compare ERTS vs raw GPS in the shared originLat/originLon frame over Corner [18..27] and full track
+        var gpsCornerSq = 0.0
+        var ertsCornerSq = 0.0
+        var maxNorthErts = Double.NEGATIVE_INFINITY
+        var maxNorthTruth = Double.NEGATIVE_INFINITY
+        for (k in 18..27) {
+            val (se, sn) = ExtendedRtsOdometrySmoother.latLngToEnu(smoothed[k].latitude, smoothed[k].longitude, originLat, originLon)
+            val gpsErr = hypot(rawGpsE[k] - truthE[k], rawGpsN[k] - truthN[k])
+            val ertsErr = hypot(se - truthE[k], sn - truthN[k])
+            gpsCornerSq += gpsErr * gpsErr
+            ertsCornerSq += ertsErr * ertsErr
+            if (sn > maxNorthErts) maxNorthErts = sn
+            if (truthN[k] > maxNorthTruth) maxNorthTruth = truthN[k]
+        }
+        val gpsCornerRmse = sqrt(gpsCornerSq / 10.0)
+        val ertsCornerRmse = sqrt(ertsCornerSq / 10.0)
+        val northOvershootM = maxNorthErts - maxNorthTruth
+
+        assertTrue(
+            "ERTS corner RMSE ($ertsCornerRmse m) must strictly improve over corner-cutting raw GPS ($gpsCornerRmse m)",
+            ertsCornerRmse < gpsCornerRmse
+        )
+        assertTrue(
+            "ERTS north overshoot ($northOvershootM m) must stay strictly bounded without >10 m off-road bulge",
+            abs(northOvershootM) < 2.0
+        )
+    }
+
+    @Tst("TST-FIL-069.3")
+    @Test
+    fun testArchivedZumBaecker29Corner1Replay_zeroPhaseLagAndZeroOvershoot_tstFil069_3() {
+        val rawFile = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry/2026-11-30_060556.phone_raw.csv.gz")
+        if (!rawFile.isFile) return
+
+        val projector = QuaternionGyroProjector()
+        val rot = DoubleArray(4).apply { this[3] = 1.0 }
+        val gyro = DoubleArray(3)
+        var hasRot = false
+        var lastGyroNs = Long.MIN_VALUE
+        var t0Ep = Long.MIN_VALUE
+        var refLat: Double? = null
+        var refLon: Double? = null
+        val liveEkf = UnicycleOdometryEkf(recordSnapshots = false)
+
+        var intervalYaw = 0.0
+        var intervalDur = 0.0
+        var hasGnssLatch = false
+        var latchedYaw = 0.0
+        var curWheel: Double? = null
+        var curAttLat = Double.NaN
+        var curAttLon = Double.NaN
+        var curAttSpeed = 0.0
+        var curAttBearing = Double.NaN
+        var curAttAcc = 10.0
+        var curGnssNorth = Double.NaN
+        var curAttNorth = Double.NaN
+        var nextTickMs = 1_000L
+
+        data class Row(
+            val tSec: Double, val lat: Double, val lon: Double, val spd: Double,
+            val brg: Double, val acc: Double, val wheel: Double?, val yaw: Double,
+            val attN: Double, val gnssN: Double
+        )
+        val rows = mutableListOf<Row>()
+
+        BufferedReader(InputStreamReader(GZIPInputStream(FileInputStream(rawFile)))).use { reader ->
+            var line: String? = reader.readLine()
+            while (line != null) {
+                if (!line.startsWith("#") && !line.startsWith("elapsedRealtimeNs")) {
+                    val p = line.split(",")
+                    if (p.size >= 5) {
+                        val ns = p[0].toLong()
+                        val ep = p[1].toLong()
+                        if (t0Ep == Long.MIN_VALUE) t0Ep = ep
+                        val relMs = ep - t0Ep
+                        when (p[2]) {
+                            "ROTVEC" -> {
+                                rot[0] = p[3].toDouble(); rot[1] = p[4].toDouble()
+                                rot[2] = p[5].toDouble(); rot[3] = p[6].toDouble()
+                                hasRot = true
+                            }
+                            "GYRO" -> {
+                                gyro[0] = p[3].toDouble(); gyro[1] = p[4].toDouble(); gyro[2] = p[5].toDouble()
+                                val dt = if (lastGyroNs != Long.MIN_VALUE) (ns - lastGyroNs) / 1e9 else 0.02
+                                lastGyroNs = ns
+                                if (dt in 0.0001..0.5) {
+                                    val yr = if (hasRot) projector.projectYawRate(rot, gyro) else gyro[2]
+                                    liveEkf.predict(dt, yr, relMs)
+                                    intervalYaw += yr * dt
+                                    intervalDur += dt
+                                }
+                                while (relMs >= nextTickMs) {
+                                    if (curAttLat.isFinite()) {
+                                        rows.add(
+                                            Row(
+                                                nextTickMs / 1000.0, curAttLat, curAttLon, curAttSpeed,
+                                                curAttBearing, curAttAcc, curWheel, latchedYaw, curAttNorth, curGnssNorth
+                                            )
+                                        )
+                                    }
+                                    nextTickMs += 1_000L
+                                }
+                            }
+                            "WHEEL" -> {
+                                val spd = p[3].toDouble()
+                                curWheel = spd
+                                liveEkf.updateSpeed(spd, p[4].toDouble(), relMs)
+                            }
+                            "GNSS" -> {
+                                val lat = p[3].toDouble(); val lon = p[4].toDouble()
+                                val spd = p[6].toDouble(); val brg = p[7].toDouble(); val acc = p[8].toDouble()
+                                if (refLat == null) {
+                                    refLat = lat; refLon = lon
+                                    liveEkf.reanchorPosition(0.0, 0.0)
+                                    liveEkf.seedInitialHeading(
+                                        UnicycleOdometryEkf.normalizeAngle(Math.toRadians(90.0 - brg)), 0.05, relMs
+                                    )
+                                }
+                                val (eM, nM) = ExtendedRtsOdometrySmoother.latLngToEnu(lat, lon, refLat!!, refLon!!)
+                                liveEkf.updateSpeed(spd, AttFusedColdStartHelper.calibratedDopplerSpeedVariance(acc), relMs)
+                                liveEkf.updateGnssPosition(eM, nM, acc, relMs, spd <= 0.05)
+                                if (spd > UnicycleOdometryEkf.MIN_DOPPLER_SPEED_MPS) {
+                                    val enu = UnicycleOdometryEkf.normalizeAngle(Math.toRadians(90.0 - brg))
+                                    liveEkf.updateDopplerHeading(enu, Math.toRadians(5.0) * Math.toRadians(5.0), relMs)
+                                }
+                                if (!hasGnssLatch) {
+                                    hasGnssLatch = true
+                                    latchedYaw = if (intervalDur > 0.05) intervalYaw / intervalDur else 0.0
+                                } else if (intervalDur >= 0.05) {
+                                    latchedYaw = intervalYaw / intervalDur
+                                }
+                                intervalYaw = 0.0
+                                intervalDur = 0.0
+                                val (fLat, fLon) = ExtendedRtsOdometrySmoother.enuToLatLng(
+                                    liveEkf.eastMeters, liveEkf.northMeters, refLat, refLon
+                                )
+                                curAttLat = fLat; curAttLon = fLon; curAttSpeed = liveEkf.speedMps
+                                curAttBearing = liveEkf.bearingDeg; curAttAcc = acc
+                                curAttNorth = liveEkf.northMeters; curGnssNorth = nM
+                            }
+                        }
+                    }
+                }
+                line = reader.readLine()
+            }
+        }
+
+        // Verify lag=0 correlation & RMS over all moving samples
+        val dB = mutableListOf<Double>()
+        val yW = mutableListOf<Double>()
+        for (k in 1 until rows.size) {
+            if (rows[k].spd > 1.5 && rows[k - 1].spd > 1.5) {
+                val dbDeg = ((rows[k].brg - rows[k - 1].brg + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
+                dB.add(Math.toRadians(dbDeg))
+                yW.add(rows[k].yaw)
+            }
+        }
+        val rLag0 = pearson(yW, dB)
+        val rLag1 = pearson(yW.dropLast(1), dB.drop(1))
+        val yawRms = sqrt(yW.sumOf { it * it } / yW.size)
+        assertTrue("Real 060556 replay must peak at lag=0 (|r|>0.85): lag0=$rLag0 lag+1=$rLag1", abs(rLag0) > 0.85 && abs(rLag0) > abs(rLag1))
+        assertTrue("Real 060556 logged yaw RMS must drop below 0.19 rad/s (was $yawRms)", yawRms < 0.19)
+
+        // Replay leg 1 (t=30..205 s) through ERTS and verify Corner 1 (t=145..174 s) has zero >10 m overshoot
+        val leg = rows.filter { it.tSec in 30.0..205.0 }
+        val smoothed = ExtendedRtsOdometrySmoother.smoothSamples(
+            leg.map { r ->
+                RawOdometrySample(
+                    timestampMs = (r.tSec * 1000.0).toLong(),
+                    latitude = r.lat,
+                    longitude = r.lon,
+                    speedMps = r.spd,
+                    bearingDeg = r.brg,
+                    accuracyMeters = r.acc,
+                    worldYawRateRadPerSec = r.yaw,
+                    wheelSpeedMps = r.wheel,
+                    carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+                )
+            }
+        )
+        var cornerSq = 0.0
+        var cornerCount = 0
+        var maxErtsN = Double.NEGATIVE_INFINITY
+        var maxGnssN = Double.NEGATIVE_INFINITY
+        val originLat = requireNotNull(refLat)
+        val originLon = requireNotNull(refLon)
+        for (idx in leg.indices) {
+            val r = leg[idx]
+            if (r.tSec in 145.0..174.0) {
+                val (se, sn) = ExtendedRtsOdometrySmoother.latLngToEnu(smoothed[idx].latitude, smoothed[idx].longitude, originLat, originLon)
+                val (ae, an) = ExtendedRtsOdometrySmoother.latLngToEnu(r.lat, r.lon, originLat, originLon)
+                val d = hypot(se - ae, sn - an)
+                cornerSq += d * d
+                cornerCount++
+                if (sn > maxErtsN) maxErtsN = sn
+                if (r.gnssN > maxGnssN) maxGnssN = r.gnssN
+            }
+        }
+        val cornerRmse = sqrt(cornerSq / cornerCount)
+        val northOvershootVsGnss = maxErtsN - maxGnssN
+        assertTrue("Corner 1 ERTS RMSE vs live ATT must stay < 1.5 m (was $cornerRmse m)", cornerRmse < 1.5)
+        assertTrue("Corner 1 ERTS north overshoot vs GNSS must stay < 4.0 m (was $northOvershootVsGnss m)", northOvershootVsGnss < 4.0)
+    }
+
+    private fun pearson(a: List<Double>, b: List<Double>): Double {
+        val n = minOf(a.size, b.size)
+        if (n < 3) return 0.0
+        val ma = a.take(n).average()
+        val mb = b.take(n).average()
+        var num = 0.0
+        var da = 0.0
+        var db = 0.0
+        for (i in 0 until n) {
+            val xa = a[i] - ma
+            val xb = b[i] - mb
+            num += xa * xb; da += xa * xa; db += xb * xb
+        }
+        val den = sqrt(da * db)
+        return if (den > 1e-12) num / den else 0.0
     }
 
     private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {

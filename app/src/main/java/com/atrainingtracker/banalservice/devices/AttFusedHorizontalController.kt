@@ -452,6 +452,7 @@ class AttFusedHorizontalController(
             eastM, northM, acc, timestampMs, isStationary, hasGpsSpeed, gpsSpeed,
             isWheelMoving, gnssDispSpeed, coldStart
         )
+        carriageCoordinator.latchWorldYawRateForLocationEpoch(timestampMs)
         currentFusedSpeedMps = snap.fusedSpeed
         if (isStationary) clearChordHeadingAnchor()
         if (!snap.gnssAccepted && (isStationary || snap.fusedSpeed <= SPEED_ZERO_THRESHOLD)) {
@@ -669,7 +670,7 @@ class AttFusedHorizontalController(
             ekf.predict(dtSec, yawForEkf, timestampMs, noiseScale)
             currentFusedSpeedMps = ekf.speedMps
         }
-        if (!isGlanceSpike) carriageCoordinator.recordWorldYawRate(worldYawRate, dtSec)
+        if (!isGlanceSpike) carriageCoordinator.recordWorldYawRate(worldYawRate, dtSec, timestampMs)
         if (lastActiveWriteMs == Long.MIN_VALUE || timestampMs < lastActiveWriteMs ||
             (timestampMs - lastActiveWriteMs) >= LAST_ACTIVE_THROTTLE_MS
         ) {
