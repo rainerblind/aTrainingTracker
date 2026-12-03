@@ -131,4 +131,11 @@
     <string name="workout_pauses_bucket_2_5m">2–5分</string>
     <string name="workout_pauses_bucket_5_15m">5–15分</string>
     <string name="workout_pauses_bucket_over_15m">&gt;15分</string>
+    <!-- Full-Screen Workout Map Photo Thumbnail Markers (ATT-9905 / REQ-MAP-079) -->
+    <string name="workout_map_layer_photos">写真</string>
+    <string name="workout_map_photo_marker_single_desc">ワークアウトの写真</string>
+    <string name="workout_map_photo_marker_group_desc">ワークアウトの写真 %1$d 枚</string>
+    <string name="workout_photo_preview_previous">前の写真</string>
+    <string name="workout_photo_preview_next">次の写真</string>
+    <string name="workout_photo_preview_counter">%1$d / %2$d</string>
 </resources>

@@ -359,7 +359,8 @@ data class LocationMarker(
     val onDragEnd: (LatLng) -> Unit = {},
     val alpha: Float = 1.0f,
     val onClick: () -> Boolean = { false },
-    val radarPass: RadarPassMarkerData? = null
+    val radarPass: RadarPassMarkerData? = null,
+    val isPhotoPin: Boolean = false
 )
 
 /**

@@ -55,6 +55,7 @@ class MapMemoryTrimHelperTest {
     fun setUp() {
         OfflineMapTileProviderManager.resetForTesting(null)
         RadarPassMarkerIconCache.clear()
+        WorkoutPhotoMarkerIconCache.clear()
         clearSensorMarkerCache()
     }
 
@@ -62,6 +63,7 @@ class MapMemoryTrimHelperTest {
     fun tearDown() {
         OfflineMapTileProviderManager.resetForTesting(null)
         RadarPassMarkerIconCache.clear()
+        WorkoutPhotoMarkerIconCache.clear()
         clearSensorMarkerCache()
     }
 
@@ -119,24 +121,41 @@ class MapMemoryTrimHelperTest {
         )
         assertEquals(1, RadarPassMarkerIconCache.size())
 
-        // Mild foreground pressure must NOT churn active tile or radar caches.
+        val photoKey = WorkoutPhotoMarkerIconCache.CacheKey(
+            groupId = "photo_1",
+            primaryFilePath = "/tmp/p1.jpg",
+            badgeText = null,
+            isDark = false,
+            densityBits = java.lang.Float.floatToRawIntBits(2f)
+        )
+        WorkoutPhotoMarkerIconCache.put(photoKey, fakeDescriptor, byteCount = 8_192)
+        assertEquals(1, WorkoutPhotoMarkerIconCache.size())
+
+        // Mild foreground pressure must NOT churn active tile, radar, or photo caches.
         assertFalse(MapMemoryTrimHelper.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE))
         assertEquals(2048, provider.cacheSizeBytes())
         assertEquals(1, RadarPassMarkerIconCache.size())
+        assertEquals(1, WorkoutPhotoMarkerIconCache.size())
 
-        // TRIM_MEMORY_RUNNING_LOW evicts tile LRU & radar icon cache while preserving live engine & identity.
+        // TRIM_MEMORY_RUNNING_LOW evicts tile LRU, radar, and photo icon caches while preserving live engine & identity.
         assertTrue(MapMemoryTrimHelper.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW))
         assertEquals(0, provider.cacheSizeBytes())
         assertEquals(0, RadarPassMarkerIconCache.size())
+        assertEquals(0, WorkoutPhotoMarkerIconCache.size())
+        assertEquals(0, WorkoutPhotoMarkerIconCache.currentBytes())
         assertSame(provider, OfflineMapTileProviderManager.getOrCreateProvider(context = null, sdkInt = 0))
         assertEquals(1, provider.installedMapCount)
         assertEquals(0, resourceClears.get())
 
         // Re-populate and verify onLowMemory() also evicts cleanly without crashing.
         provider.getTile(10, 20, 14)
+        WorkoutPhotoMarkerIconCache.put(photoKey, fakeDescriptor, byteCount = 8_192)
         assertEquals(2048, provider.cacheSizeBytes())
+        assertEquals(1, WorkoutPhotoMarkerIconCache.size())
         MapMemoryTrimHelper.onLowMemory()
         assertEquals(0, provider.cacheSizeBytes())
+        assertEquals(0, WorkoutPhotoMarkerIconCache.size())
+        assertEquals(0, WorkoutPhotoMarkerIconCache.currentBytes())
         assertEquals(0, resourceClears.get())
     }
 
