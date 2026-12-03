@@ -304,7 +304,7 @@
     <string name="tuning_morning_sleep_duration_quality_title">Czas i jakość snu (1–5)</string>
     <string name="tuning_morning_energy_title">Poranna energia / samopoczucie (1–5)</string>
     <string name="tuning_morning_muscle_soreness_title">Samopoczucie mięśni (zakwasy, 1–5)</string>
-    <string name="tuning_morning_context_tags_title">Tagi kontekstowe (Choroba, Alkohol, Podróż, Odpoczynek)</string>
+    <string name="tuning_morning_context_tags_title">Tagi kontekstowe (Choroba, Kontuzja, Alkohol, Podróż, Odpoczynek)</string>
 
     <string name="morning_hrv_wellness_title">Poranny sen i samopoczucie</string>
     <string name="morning_hrv_wellness_subtitle">Subiektywna ocena snu i gotowości</string>
@@ -411,4 +411,35 @@
     <string name="hrv_history_edit_measured_readonly_hint">Zmierzone wartości HRV są tylko do odczytu</string>
     <string name="hrv_history_edit_no_hrv_badge">Tylko samopoczucie</string>
     <string name="hrv_history_edit_entry_cd">Edytuj ręczne wartości porannego checku</string>
+
+    <!-- Structured Injured & Sick Context Tags (ATT-9978 / REQ-HRV-054) -->
+    <string name="morning_hrv_tag_injured">Kontuzja</string>
+    <string name="morning_hrv_tag_with_severity">%1$s (%2$s)</string>
+    <string name="morning_hrv_tag_severity_label">Nasilenie</string>
+    <string name="morning_hrv_tag_severity_mild">Lekki</string>
+    <string name="morning_hrv_tag_severity_moderate">Średni</string>
+    <string name="morning_hrv_tag_severity_severe">Silny</string>
+    <string name="morning_hrv_injured_details_title">Szczegóły kontuzji</string>
+    <string name="morning_hrv_injured_regions_label">Obszary ciała</string>
+    <string name="morning_hrv_injured_region_knee">Kolano</string>
+    <string name="morning_hrv_injured_region_calf">Łydka</string>
+    <string name="morning_hrv_injured_region_achilles">Achilles</string>
+    <string name="morning_hrv_injured_region_foot_ankle">Stopa / Kostka</string>
+    <string name="morning_hrv_injured_region_hamstring">Dwugłowy uda</string>
+    <string name="morning_hrv_injured_region_quad">Czworogłowy</string>
+    <string name="morning_hrv_injured_region_hip_glute">Biodro / Pośladek</string>
+    <string name="morning_hrv_injured_region_back">Plecy</string>
+    <string name="morning_hrv_injured_region_shoulder">Bark</string>
+    <string name="morning_hrv_sick_details_title">Szczegóły choroby</string>
+    <string name="morning_hrv_sick_symptoms_label">Objawy</string>
+    <string name="morning_hrv_sick_symptom_cold_respiratory">Przeziębienie</string>
+    <string name="morning_hrv_sick_symptom_sore_throat">Ból gardła</string>
+    <string name="morning_hrv_sick_symptom_fever">Gorączka</string>
+    <string name="morning_hrv_sick_symptom_gi_stomach">Żołądek / Jelita</string>
+    <string name="morning_hrv_sick_symptom_headache">Ból głowy</string>
+    <string name="morning_hrv_sick_symptom_fatigue">Zmęczenie</string>
+    <string name="morning_hrv_tag_detail_other">Inne</string>
+    <string name="morning_hrv_tag_note_label">Notatka (opcjonalnie)</string>
+    <string name="morning_hrv_injured_note_placeholder">np. lewe zewnętrzne kolano</string>
+    <string name="morning_hrv_sick_note_placeholder">np. lekkie dreszcze</string>
 </resources>

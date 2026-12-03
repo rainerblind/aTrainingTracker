@@ -304,7 +304,7 @@
     <string name="tuning_morning_sleep_duration_quality_title">Durata e qualità del sonno (1–5)</string>
     <string name="tuning_morning_energy_title">Energia mattutina / sensazione (1–5)</string>
     <string name="tuning_morning_muscle_soreness_title">Sensazione muscolare (dolori, 1–5)</string>
-    <string name="tuning_morning_context_tags_title">Tag contestuali (Malato, Alcol, Viaggio, Riposo)</string>
+    <string name="tuning_morning_context_tags_title">Tag contestuali (Malato, Infortunato, Alcol, Viaggio, Riposo)</string>
 
     <string name="morning_hrv_wellness_title">Sonno e benessere mattutino</string>
     <string name="morning_hrv_wellness_subtitle">Controllo soggettivo di sonno e recupero</string>
@@ -411,4 +411,35 @@
     <string name="hrv_history_edit_measured_readonly_hint">I valori HRV misurati sono in sola lettura</string>
     <string name="hrv_history_edit_no_hrv_badge">Solo benessere</string>
     <string name="hrv_history_edit_entry_cd">Modifica i valori manuali del controllo mattutino</string>
+
+    <!-- Structured Injured & Sick Context Tags (ATT-9978 / REQ-HRV-054) -->
+    <string name="morning_hrv_tag_injured">Infortunato</string>
+    <string name="morning_hrv_tag_with_severity">%1$s (%2$s)</string>
+    <string name="morning_hrv_tag_severity_label">Gravità</string>
+    <string name="morning_hrv_tag_severity_mild">Lieve</string>
+    <string name="morning_hrv_tag_severity_moderate">Moderato</string>
+    <string name="morning_hrv_tag_severity_severe">Grave</string>
+    <string name="morning_hrv_injured_details_title">Dettagli infortunio</string>
+    <string name="morning_hrv_injured_regions_label">Zone del corpo</string>
+    <string name="morning_hrv_injured_region_knee">Ginocchio</string>
+    <string name="morning_hrv_injured_region_calf">Polpaccio</string>
+    <string name="morning_hrv_injured_region_achilles">Achille</string>
+    <string name="morning_hrv_injured_region_foot_ankle">Piede / Caviglia</string>
+    <string name="morning_hrv_injured_region_hamstring">Femorali</string>
+    <string name="morning_hrv_injured_region_quad">Quadricipite</string>
+    <string name="morning_hrv_injured_region_hip_glute">Anca / Gluteo</string>
+    <string name="morning_hrv_injured_region_back">Schiena</string>
+    <string name="morning_hrv_injured_region_shoulder">Spalla</string>
+    <string name="morning_hrv_sick_details_title">Dettagli malattia</string>
+    <string name="morning_hrv_sick_symptoms_label">Sintomi</string>
+    <string name="morning_hrv_sick_symptom_cold_respiratory">Raffreddore</string>
+    <string name="morning_hrv_sick_symptom_sore_throat">Mal di gola</string>
+    <string name="morning_hrv_sick_symptom_fever">Febbre</string>
+    <string name="morning_hrv_sick_symptom_gi_stomach">Stomaco / GI</string>
+    <string name="morning_hrv_sick_symptom_headache">Mal di testa</string>
+    <string name="morning_hrv_sick_symptom_fatigue">Affaticamento</string>
+    <string name="morning_hrv_tag_detail_other">Altro</string>
+    <string name="morning_hrv_tag_note_label">Nota (opzionale)</string>
+    <string name="morning_hrv_injured_note_placeholder">es. ginocchio sinistro esterno</string>
+    <string name="morning_hrv_sick_note_placeholder">es. lievi brividi</string>
 </resources>

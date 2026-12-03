@@ -89,6 +89,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessResult
 import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
+import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.tracking.HrvInfoBottomSheet
 /**
@@ -138,6 +139,7 @@ fun MorningHrvCheckScreen(
         onMuscleFeelChange = viewModel::setMuscleFeel,
         onToggleContextTag = viewModel::toggleContextTag,
         onAlcoholPortionsChange = viewModel::setAlcoholPortions,
+        onStructuredTagDetailsChange = viewModel::updateStructuredTagDetails,
         onStart = viewModel::startMeasurement,
         onCancel = viewModel::cancelMeasurement,
         onFinishExtensionNow = viewModel::finishExtensionNow,
@@ -170,6 +172,7 @@ fun MorningHrvCheckContent(
     onMuscleFeelChange: (Int) -> Unit = {},
     onToggleContextTag: (String) -> Unit = {},
     onAlcoholPortionsChange: (Int) -> Unit = {},
+    onStructuredTagDetailsChange: (String, StructuredHrvTagDetails) -> Unit = { _, _ -> },
     onStart: () -> Unit = {},
     onCancel: () -> Unit = {},
     onFinishExtensionNow: () -> Unit = {},
@@ -209,6 +212,7 @@ fun MorningHrvCheckContent(
             onMuscleFeelChange = onMuscleFeelChange,
             onToggleContextTag = onToggleContextTag,
             onAlcoholPortionsChange = onAlcoholPortionsChange,
+            onStructuredTagDetailsChange = onStructuredTagDetailsChange,
             onStart = onStart,
             onCancel = onCancel,
             onFinishExtensionNow = onFinishExtensionNow,
@@ -243,6 +247,7 @@ private fun MorningHrvScaffoldBody(
     onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
+    onStructuredTagDetailsChange: (String, StructuredHrvTagDetails) -> Unit,
     onStart: () -> Unit,
     onCancel: () -> Unit,
     onFinishExtensionNow: () -> Unit,
@@ -272,6 +277,7 @@ private fun MorningHrvScaffoldBody(
             onMuscleFeelChange = onMuscleFeelChange,
             onToggleContextTag = onToggleContextTag,
             onAlcoholPortionsChange = onAlcoholPortionsChange,
+            onStructuredTagDetailsChange = onStructuredTagDetailsChange,
             onSaveStandaloneWellness = onSaveStandaloneWellness
         )
     } else {
@@ -289,6 +295,7 @@ private fun MorningHrvScaffoldBody(
             onMuscleFeelChange = onMuscleFeelChange,
             onToggleContextTag = onToggleContextTag,
             onAlcoholPortionsChange = onAlcoholPortionsChange,
+            onStructuredTagDetailsChange = onStructuredTagDetailsChange,
             onStart = onStart,
             onCancel = onCancel,
             onFinishExtensionNow = onFinishExtensionNow,
@@ -315,6 +322,7 @@ private fun ScrollableMorningHrvScaffoldBody(
     onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
+    onStructuredTagDetailsChange: (String, StructuredHrvTagDetails) -> Unit,
     onStart: () -> Unit,
     onCancel: () -> Unit,
     onFinishExtensionNow: () -> Unit,
@@ -347,6 +355,7 @@ private fun ScrollableMorningHrvScaffoldBody(
                 onMuscleFeelChange = onMuscleFeelChange,
                 onToggleContextTag = onToggleContextTag,
                 onAlcoholPortionsChange = onAlcoholPortionsChange,
+                onStructuredTagDetailsChange = onStructuredTagDetailsChange,
                 onSaveStandaloneWellness = onSaveStandaloneWellness
             )
         } else {
@@ -362,6 +371,7 @@ private fun ScrollableMorningHrvScaffoldBody(
                 onMuscleFeelChange = onMuscleFeelChange,
                 onToggleContextTag = onToggleContextTag,
                 onAlcoholPortionsChange = onAlcoholPortionsChange,
+                onStructuredTagDetailsChange = onStructuredTagDetailsChange,
                 onStart = onStart,
                 onCancel = onCancel,
                 onFinishExtensionNow = onFinishExtensionNow,
@@ -388,6 +398,7 @@ private fun PinnedActiveMeasurementScaffoldBody(
     onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
+    onStructuredTagDetailsChange: (String, StructuredHrvTagDetails) -> Unit,
     onSaveStandaloneWellness: () -> Unit
 ) {
     val palette = rememberPacingWarningPalette()
@@ -439,6 +450,7 @@ private fun PinnedActiveMeasurementScaffoldBody(
                 onMuscleFeelChange = onMuscleFeelChange,
                 onToggleContextTag = onToggleContextTag,
                 onAlcoholPortionsChange = onAlcoholPortionsChange,
+                onStructuredTagDetailsChange = onStructuredTagDetailsChange,
                 onSaveStandaloneWellness = onSaveStandaloneWellness
             )
         }
@@ -529,12 +541,14 @@ private fun PureWellnessBody(
     onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
+    onStructuredTagDetailsChange: (String, StructuredHrvTagDetails) -> Unit,
     onSaveStandaloneWellness: () -> Unit
 ) {
     MorningWellnessInputCard(
         uiState, onSleepDurationChange, onSleepQualityChange, onMorningEnergyChange,
         onMuscleFeelChange, onToggleContextTag, onAlcoholPortionsChange,
-        onSleepBedtimeChange, onSleepWakeChange, Modifier.testTag("morning_hrv_wellness_card")
+        onSleepBedtimeChange, onSleepWakeChange, Modifier.testTag("morning_hrv_wellness_card"),
+        onStructuredTagDetailsChange
     )
     Spacer(modifier = Modifier.height(8.dp))
     ActionButtonsSection(
@@ -557,6 +571,7 @@ private fun FullHrvBody(
     onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
+    onStructuredTagDetailsChange: (String, StructuredHrvTagDetails) -> Unit,
     onStart: () -> Unit,
     onCancel: () -> Unit,
     onFinishExtensionNow: () -> Unit,
@@ -610,6 +625,7 @@ private fun FullHrvBody(
             onMuscleFeelChange = onMuscleFeelChange,
             onToggleContextTag = onToggleContextTag,
             onAlcoholPortionsChange = onAlcoholPortionsChange,
+            onStructuredTagDetailsChange = onStructuredTagDetailsChange,
             onSaveStandaloneWellness = onSaveStandaloneWellness
         )
     }
@@ -655,6 +671,7 @@ private fun MorningWellnessSection(
     onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
+    onStructuredTagDetailsChange: (String, StructuredHrvTagDetails) -> Unit,
     onSaveStandaloneWellness: () -> Unit
 ) {
     if (showLeadingDivider) {
@@ -666,7 +683,8 @@ private fun MorningWellnessSection(
     MorningWellnessInputCard(
         uiState, onSleepDurationChange, onSleepQualityChange, onMorningEnergyChange,
         onMuscleFeelChange, onToggleContextTag, onAlcoholPortionsChange,
-        onSleepBedtimeChange, onSleepWakeChange, Modifier.testTag("morning_hrv_wellness_card")
+        onSleepBedtimeChange, onSleepWakeChange, Modifier.testTag("morning_hrv_wellness_card"),
+        onStructuredTagDetailsChange
     )
     OutlinedButton(
         onClick = onSaveStandaloneWellness,

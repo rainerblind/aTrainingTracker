@@ -109,6 +109,7 @@ internal object MorningHrvUiTestHelpers {
 
     val CONTEXT_TAG_RESOURCES = listOf(
         "Sick" to R.string.morning_hrv_tag_sick,
+        "Injured" to R.string.morning_hrv_tag_injured,
         "Alcohol" to R.string.morning_hrv_tag_alcohol,
         "Travel" to R.string.morning_hrv_tag_travel,
         "Rest" to R.string.morning_hrv_tag_rest

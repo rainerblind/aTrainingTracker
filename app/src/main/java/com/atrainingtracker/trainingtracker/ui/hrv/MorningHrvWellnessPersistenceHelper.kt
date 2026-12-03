@@ -230,7 +230,12 @@ internal class MorningHrvWellnessPersistenceHelper(
         state: MorningHrvUiState
     ): HrvReadinessEntry {
         val tagsString = if (state.enableContextTags && state.selectedContextTags.isNotEmpty()) {
-            HrvContextTagCodec.encode(state.selectedContextTags, state.effectiveAlcoholPortions)
+            HrvContextTagCodec.encode(
+                selectedTags = state.selectedContextTags,
+                alcoholPortions = state.effectiveAlcoholPortions,
+                injuredDetails = state.effectiveInjuredDetails,
+                sickDetails = state.effectiveSickDetails
+            )
         } else {
             null
         }

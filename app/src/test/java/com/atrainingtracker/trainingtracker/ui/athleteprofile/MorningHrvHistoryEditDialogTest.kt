@@ -42,12 +42,15 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
+import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.settings.SleepInputMode
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvReadinessTrendMath
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import kotlinx.coroutines.test.runTest
@@ -701,5 +704,71 @@ class MorningHrvHistoryEditDialogTest {
         assertEquals(2, savedEntries.size)
         assertEquals(5, savedEntries[1].muscleSoreness1To5)
         assertEquals(1, savedEntries[1].muscleFeel1To5)
+    }
+
+    @Test
+    @Tst("TST-HRV-054.5")
+    fun editDialog_loadsAndEditsStructuredInjuredAndSickTagsDirectlyWithoutCarryOver_TST_HRV_054_5() {
+        val originalDetails = StructuredHrvTagDetails(
+            severity = HrvContextTagCodec.SEVERITY_MODERATE,
+            detailKeys = setOf(HrvContextTagCodec.REGION_CALF),
+            note = "right soleus, uphill"
+        )
+        val entry = sampleMeasuredEntry(
+            id = 31L,
+            contextTags = HrvContextTagCodec.encode(
+                selectedTags = setOf(HrvContextTagCodec.TAG_INJURED, HrvContextTagCodec.TAG_SICK),
+                injuredDetails = originalDetails,
+                sickDetails = null // legacy plain "Sick"
+            )
+        )
+        val config = MorningCheckEditConfig(
+            enableSleepDurationAndQuality = false,
+            enableMorningEnergy = false,
+            enableMuscleSoreness = false,
+            enableContextTags = true
+        )
+
+        val draft = MorningHrvWellnessEditDraft.fromEntry(entry, config)
+        assertEquals(setOf(HrvContextTagCodec.TAG_INJURED, HrvContextTagCodec.TAG_SICK), draft.selectedContextTags)
+        assertEquals(originalDetails, draft.injuredDetails)
+        assertEquals(null, draft.sickDetails)
+
+        // Saving untouched preserves structured Injured AND legacy plain Sick
+        val savedUntouched = applyWellnessEditToEntry(entry, draft, config)
+        assertEquals(originalDetails, savedUntouched.injuredTagDetails)
+        assertEquals(null, savedUntouched.sickTagDetails)
+        assertTrue(HrvContextTagCodec.hasTag(savedUntouched.contextTags, HrvContextTagCodec.TAG_SICK))
+
+        // Updating Injured severity to Severe + adding Knee region round-trips cleanly in dialog UI
+        val savedEntries = mutableListOf<HrvReadinessEntry>()
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                MorningHrvHistoryEditDialog(
+                    entry = entry,
+                    config = config,
+                    onDismiss = {},
+                    onSave = { savedEntries.add(it) }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("morning_hrv_injured_details_panel").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("morning_hrv_injured_severity_3").performScrollTo().performClick()
+        composeRule.onNodeWithTag("morning_hrv_injured_detail_knee").performScrollTo().performClick()
+        composeRule.onNodeWithTag("hrv_history_edit_save").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, savedEntries.size)
+        val edited = savedEntries.single()
+        assertEquals(
+            StructuredHrvTagDetails(
+                severity = HrvContextTagCodec.SEVERITY_SEVERE,
+                detailKeys = setOf(HrvContextTagCodec.REGION_KNEE, HrvContextTagCodec.REGION_CALF),
+                note = "right soleus, uphill"
+            ),
+            edited.injuredTagDetails
+        )
+        assertEquals(entry.rmssdMs, edited.rmssdMs)
     }
 }

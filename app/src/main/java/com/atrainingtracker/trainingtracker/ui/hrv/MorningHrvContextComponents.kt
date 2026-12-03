@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
 import com.atrainingtracker.trainingtracker.database.hrv.ParsedHrvContextTag
+import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.settings.SleepInputMode
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import java.util.Locale
@@ -75,7 +76,17 @@ object HrvContextTagFormatter {
         val formattedCount = tag.formattedCount
         return when {
             tag.key.equals(HrvContextTagCodec.TAG_SICK, ignoreCase = true) ->
-                context.getString(R.string.morning_hrv_tag_sick)
+                formatHealthTag(
+                    baseLabel = context.getString(R.string.morning_hrv_tag_sick),
+                    severity = tag.severity,
+                    context = context
+                )
+            tag.key.equals(HrvContextTagCodec.TAG_INJURED, ignoreCase = true) ->
+                formatHealthTag(
+                    baseLabel = context.getString(R.string.morning_hrv_tag_injured),
+                    severity = tag.severity,
+                    context = context
+                )
             tag.key.equals(HrvContextTagCodec.TAG_ALCOHOL, ignoreCase = true) -> {
                 if (formattedCount != null) {
                     context.getString(R.string.morning_hrv_tag_alcohol_with_portions, formattedCount)
@@ -91,6 +102,14 @@ object HrvContextTagFormatter {
             else -> tag.key
         }
     }
+
+    private fun formatHealthTag(baseLabel: String, severity: Int?, context: Context): String =
+        if (severity != null) {
+            val severityLabel = context.getString(hrvTagSeverityLabelRes(severity))
+            context.getString(R.string.morning_hrv_tag_with_severity, baseLabel, severityLabel)
+        } else {
+            baseLabel
+        }
 
     /**
      * Formats a comma-separated `contextTags` persistence string into a localized summary string
@@ -159,7 +178,9 @@ internal data class MorningWellnessInputState(
     val muscleFeel1To5: Int,
     val enableContextTags: Boolean,
     val selectedContextTags: Set<String>,
-    val effectiveAlcoholPortions: Int
+    val effectiveAlcoholPortions: Int,
+    val effectiveInjuredDetails: StructuredHrvTagDetails = StructuredHrvTagDetails(),
+    val effectiveSickDetails: StructuredHrvTagDetails = StructuredHrvTagDetails()
 )
 
 /**
@@ -179,7 +200,8 @@ internal fun MorningWellnessInputCard(
     onAlcoholPortionsChange: (Int) -> Unit = {},
     onSleepBedtimeChange: (Int) -> Unit = {},
     onSleepWakeChange: (Int) -> Unit = {},
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onStructuredTagDetailsChange: (String, StructuredHrvTagDetails) -> Unit = { _, _ -> }
 ) {
     Card(
         shape = RoundedCornerShape(12.dp),
@@ -213,7 +235,9 @@ internal fun MorningWellnessInputCard(
                     enableContextTags = uiState.enableContextTags,
                     selectedContextTags = uiState.selectedContextTags,
                     effectiveAlcoholPortions = uiState.effectiveAlcoholPortions
-                        ?: HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS
+                        ?: HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS,
+                    effectiveInjuredDetails = uiState.effectiveInjuredDetails ?: StructuredHrvTagDetails(),
+                    effectiveSickDetails = uiState.effectiveSickDetails ?: StructuredHrvTagDetails()
                 ),
                 onSleepDurationChange = onSleepDurationChange,
                 onSleepQualityChange = onSleepQualityChange,
@@ -222,7 +246,8 @@ internal fun MorningWellnessInputCard(
                 onToggleContextTag = onToggleContextTag,
                 onAlcoholPortionsChange = onAlcoholPortionsChange,
                 onSleepBedtimeChange = onSleepBedtimeChange,
-                onSleepWakeChange = onSleepWakeChange
+                onSleepWakeChange = onSleepWakeChange,
+                onStructuredTagDetailsChange = onStructuredTagDetailsChange
             )
         }
     }
@@ -242,7 +267,8 @@ internal fun MorningWellnessInputFields(
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit = {},
     onSleepBedtimeChange: (Int) -> Unit = {},
-    onSleepWakeChange: (Int) -> Unit = {}
+    onSleepWakeChange: (Int) -> Unit = {},
+    onStructuredTagDetailsChange: (String, StructuredHrvTagDetails) -> Unit = { _, _ -> }
 ) {
     val hasAnyDimensionEnabled = state.enableSleepDurationAndQuality ||
         state.enableMorningEnergy ||
@@ -277,8 +303,11 @@ internal fun MorningWellnessInputFields(
         MorningContextTagsSection(
             selectedContextTags = state.selectedContextTags,
             effectivePortions = state.effectiveAlcoholPortions,
+            effectiveInjuredDetails = state.effectiveInjuredDetails,
+            effectiveSickDetails = state.effectiveSickDetails,
             onToggleContextTag = onToggleContextTag,
-            onAlcoholPortionsChange = onAlcoholPortionsChange
+            onAlcoholPortionsChange = onAlcoholPortionsChange,
+            onStructuredTagDetailsChange = onStructuredTagDetailsChange
         )
     }
 }
@@ -437,54 +466,128 @@ private fun MorningRatingSegmentedRow(
 private fun MorningContextTagsSection(
     selectedContextTags: Set<String>,
     effectivePortions: Int,
+    effectiveInjuredDetails: StructuredHrvTagDetails,
+    effectiveSickDetails: StructuredHrvTagDetails,
     onToggleContextTag: (String) -> Unit,
-    onAlcoholPortionsChange: (Int) -> Unit
+    onAlcoholPortionsChange: (Int) -> Unit,
+    onStructuredTagDetailsChange: (String, StructuredHrvTagDetails) -> Unit
 ) {
-    val isAlcoholSelected = HrvContextTagCodec.TAG_ALCOHOL in selectedContextTags
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = stringResource(R.string.morning_hrv_context_tags_label),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("morning_hrv_context_tags_flow_row")
-        ) {
-            val tags = listOf(
-                HrvContextTagCodec.TAG_SICK to R.string.morning_hrv_tag_sick,
-                HrvContextTagCodec.TAG_ALCOHOL to R.string.morning_hrv_tag_alcohol,
-                HrvContextTagCodec.TAG_TRAVEL to R.string.morning_hrv_tag_travel,
-                HrvContextTagCodec.TAG_REST to R.string.morning_hrv_tag_rest
-            )
-            for ((tagKey, strRes) in tags) {
-                val isSelected = selectedContextTags.contains(tagKey)
-                val labelText = if (tagKey == HrvContextTagCodec.TAG_ALCOHOL && isSelected) {
-                    stringResource(
-                        R.string.morning_hrv_tag_alcohol_with_portions,
-                        HrvContextTagCodec.formatPortionValue(effectivePortions)
-                    )
-                } else {
-                    stringResource(strRes)
+        MorningContextTagsChipRow(
+            selectedContextTags = selectedContextTags,
+            effectivePortions = effectivePortions,
+            effectiveInjuredDetails = effectiveInjuredDetails,
+            effectiveSickDetails = effectiveSickDetails,
+            onToggleContextTag = onToggleContextTag
+        )
+        AnimatedVisibility(visible = HrvContextTagCodec.TAG_INJURED in selectedContextTags) {
+            StructuredContextTagDetailPanel(
+                tagKey = HrvContextTagCodec.TAG_INJURED,
+                details = effectiveInjuredDetails,
+                onDetailsChange = { updated ->
+                    onStructuredTagDetailsChange(HrvContextTagCodec.TAG_INJURED, updated)
                 }
-                FilterChip(
-                    selected = isSelected,
-                    onClick = { onToggleContextTag(tagKey) },
-                    label = { Text(text = labelText, maxLines = 1, softWrap = false) },
-                    modifier = Modifier.testTag("morning_hrv_context_tag_$tagKey")
-                )
-            }
+            )
         }
-        AnimatedVisibility(visible = isAlcoholSelected) {
+        AnimatedVisibility(visible = HrvContextTagCodec.TAG_SICK in selectedContextTags) {
+            StructuredContextTagDetailPanel(
+                tagKey = HrvContextTagCodec.TAG_SICK,
+                details = effectiveSickDetails,
+                onDetailsChange = { updated ->
+                    onStructuredTagDetailsChange(HrvContextTagCodec.TAG_SICK, updated)
+                }
+            )
+        }
+        AnimatedVisibility(visible = HrvContextTagCodec.TAG_ALCOHOL in selectedContextTags) {
             AlcoholPortionSelector(
                 selectedPortions = effectivePortions,
                 onSelectPortions = onAlcoholPortionsChange
             )
         }
     }
+}
+
+@Composable
+private fun MorningContextTagsChipRow(
+    selectedContextTags: Set<String>,
+    effectivePortions: Int,
+    effectiveInjuredDetails: StructuredHrvTagDetails,
+    effectiveSickDetails: StructuredHrvTagDetails,
+    onToggleContextTag: (String) -> Unit
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("morning_hrv_context_tags_flow_row")
+    ) {
+        val tags = listOf(
+            HrvContextTagCodec.TAG_SICK to R.string.morning_hrv_tag_sick,
+            HrvContextTagCodec.TAG_INJURED to R.string.morning_hrv_tag_injured,
+            HrvContextTagCodec.TAG_ALCOHOL to R.string.morning_hrv_tag_alcohol,
+            HrvContextTagCodec.TAG_TRAVEL to R.string.morning_hrv_tag_travel,
+            HrvContextTagCodec.TAG_REST to R.string.morning_hrv_tag_rest
+        )
+        for ((tagKey, strRes) in tags) {
+            val isSelected = selectedContextTags.contains(tagKey)
+            val labelText = resolveContextChipLabel(
+                tagKey = tagKey,
+                baseStrRes = strRes,
+                isSelected = isSelected,
+                effectivePortions = effectivePortions,
+                effectiveInjuredDetails = effectiveInjuredDetails,
+                effectiveSickDetails = effectiveSickDetails
+            )
+            FilterChip(
+                selected = isSelected,
+                onClick = { onToggleContextTag(tagKey) },
+                label = {
+                    Text(
+                        text = labelText,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                modifier = Modifier.testTag("morning_hrv_context_tag_$tagKey")
+            )
+        }
+    }
+}
+
+@Composable
+private fun resolveContextChipLabel(
+    tagKey: String,
+    baseStrRes: Int,
+    isSelected: Boolean,
+    effectivePortions: Int,
+    effectiveInjuredDetails: StructuredHrvTagDetails,
+    effectiveSickDetails: StructuredHrvTagDetails
+): String = when {
+    tagKey == HrvContextTagCodec.TAG_ALCOHOL && isSelected ->
+        stringResource(
+            R.string.morning_hrv_tag_alcohol_with_portions,
+            HrvContextTagCodec.formatPortionValue(effectivePortions)
+        )
+    tagKey == HrvContextTagCodec.TAG_INJURED && isSelected ->
+        stringResource(
+            R.string.morning_hrv_tag_with_severity,
+            stringResource(baseStrRes),
+            stringResource(hrvTagSeverityLabelRes(effectiveInjuredDetails.normalizedSeverity))
+        )
+    tagKey == HrvContextTagCodec.TAG_SICK && isSelected ->
+        stringResource(
+            R.string.morning_hrv_tag_with_severity,
+            stringResource(baseStrRes),
+            stringResource(hrvTagSeverityLabelRes(effectiveSickDetails.normalizedSeverity))
+        )
+    else -> stringResource(baseStrRes)
 }
 
 /**

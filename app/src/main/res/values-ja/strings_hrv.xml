@@ -304,7 +304,7 @@
     <string name="tuning_morning_sleep_duration_quality_title">睡眠時間と質 (1–5)</string>
     <string name="tuning_morning_energy_title">朝のエネルギー / 気分 (1–5)</string>
     <string name="tuning_morning_muscle_soreness_title">筋肉の調子 (筋肉痛, 1–5)</string>
-    <string name="tuning_morning_context_tags_title">コンテキストタグ (体調不良、飲酒、移動、休養)</string>
+    <string name="tuning_morning_context_tags_title">コンテキストタグ (体調不良、ケガ、飲酒、移動、休養)</string>
 
     <string name="morning_hrv_wellness_title">朝の睡眠とウェルネス</string>
     <string name="morning_hrv_wellness_subtitle">主観的な睡眠とコンディションの記録</string>
@@ -411,4 +411,35 @@
     <string name="hrv_history_edit_measured_readonly_hint">計測されたHRV値は読み取り専用です</string>
     <string name="hrv_history_edit_no_hrv_badge">ウェルネスのみ</string>
     <string name="hrv_history_edit_entry_cd">朝のチェックの手動入力値を編集</string>
+
+    <!-- Structured Injured & Sick Context Tags (ATT-9978 / REQ-HRV-054) -->
+    <string name="morning_hrv_tag_injured">ケガ</string>
+    <string name="morning_hrv_tag_with_severity">%1$s (%2$s)</string>
+    <string name="morning_hrv_tag_severity_label">程度</string>
+    <string name="morning_hrv_tag_severity_mild">軽度</string>
+    <string name="morning_hrv_tag_severity_moderate">中度</string>
+    <string name="morning_hrv_tag_severity_severe">重度</string>
+    <string name="morning_hrv_injured_details_title">ケガの詳細</string>
+    <string name="morning_hrv_injured_regions_label">部位</string>
+    <string name="morning_hrv_injured_region_knee">膝</string>
+    <string name="morning_hrv_injured_region_calf">ふくらはぎ</string>
+    <string name="morning_hrv_injured_region_achilles">アキレス腱</string>
+    <string name="morning_hrv_injured_region_foot_ankle">足・足首</string>
+    <string name="morning_hrv_injured_region_hamstring">ハムストリング</string>
+    <string name="morning_hrv_injured_region_quad">大腿四頭筋</string>
+    <string name="morning_hrv_injured_region_hip_glute">股関節・臀部</string>
+    <string name="morning_hrv_injured_region_back">背中・腰</string>
+    <string name="morning_hrv_injured_region_shoulder">肩</string>
+    <string name="morning_hrv_sick_details_title">体調不良の詳細</string>
+    <string name="morning_hrv_sick_symptoms_label">症状</string>
+    <string name="morning_hrv_sick_symptom_cold_respiratory">風邪・呼吸器</string>
+    <string name="morning_hrv_sick_symptom_sore_throat">のどの痛み</string>
+    <string name="morning_hrv_sick_symptom_fever">発熱</string>
+    <string name="morning_hrv_sick_symptom_gi_stomach">胃腸</string>
+    <string name="morning_hrv_sick_symptom_headache">頭痛</string>
+    <string name="morning_hrv_sick_symptom_fatigue">倦怠感</string>
+    <string name="morning_hrv_tag_detail_other">その他</string>
+    <string name="morning_hrv_tag_note_label">メモ (任意)</string>
+    <string name="morning_hrv_injured_note_placeholder">例: 左膝の外側</string>
+    <string name="morning_hrv_sick_note_placeholder">例: 軽い悪寒</string>
 </resources>

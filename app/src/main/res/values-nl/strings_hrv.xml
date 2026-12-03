@@ -304,7 +304,7 @@
     <string name="tuning_morning_sleep_duration_quality_title">Slaapduur &amp; kwaliteit (1–5)</string>
     <string name="tuning_morning_energy_title">Ochtendenergie / gevoel (1–5)</string>
     <string name="tuning_morning_muscle_soreness_title">Spiergevoel (spierpijn, 1–5)</string>
-    <string name="tuning_morning_context_tags_title">Contextlabels (Ziek, Alcohol, Reizen, Rust)</string>
+    <string name="tuning_morning_context_tags_title">Contextlabels (Ziek, Geblesseerd, Alcohol, Reizen, Rust)</string>
 
     <string name="morning_hrv_wellness_title">Ochtendslaap &amp; welzijn</string>
     <string name="morning_hrv_wellness_subtitle">Subjectieve slaap- &amp; herstelcheck</string>
@@ -411,4 +411,35 @@
     <string name="hrv_history_edit_measured_readonly_hint">Gemeten HRV-waarden zijn alleen-lezen</string>
     <string name="hrv_history_edit_no_hrv_badge">Alleen welzijn</string>
     <string name="hrv_history_edit_entry_cd">Handmatige ochtendcheck-waarden bewerken</string>
+
+    <!-- Structured Injured & Sick Context Tags (ATT-9978 / REQ-HRV-054) -->
+    <string name="morning_hrv_tag_injured">Geblesseerd</string>
+    <string name="morning_hrv_tag_with_severity">%1$s (%2$s)</string>
+    <string name="morning_hrv_tag_severity_label">Ernst</string>
+    <string name="morning_hrv_tag_severity_mild">Licht</string>
+    <string name="morning_hrv_tag_severity_moderate">Matig</string>
+    <string name="morning_hrv_tag_severity_severe">Ernstig</string>
+    <string name="morning_hrv_injured_details_title">Blessuredetails</string>
+    <string name="morning_hrv_injured_regions_label">Lichaamsdelen</string>
+    <string name="morning_hrv_injured_region_knee">Knie</string>
+    <string name="morning_hrv_injured_region_calf">Kuit</string>
+    <string name="morning_hrv_injured_region_achilles">Achilles</string>
+    <string name="morning_hrv_injured_region_foot_ankle">Voet / Enkel</string>
+    <string name="morning_hrv_injured_region_hamstring">Hamstring</string>
+    <string name="morning_hrv_injured_region_quad">Quadriceps</string>
+    <string name="morning_hrv_injured_region_hip_glute">Heup / Bil</string>
+    <string name="morning_hrv_injured_region_back">Rug</string>
+    <string name="morning_hrv_injured_region_shoulder">Schouder</string>
+    <string name="morning_hrv_sick_details_title">Ziektedetails</string>
+    <string name="morning_hrv_sick_symptoms_label">Symptomen</string>
+    <string name="morning_hrv_sick_symptom_cold_respiratory">Verkoudheid</string>
+    <string name="morning_hrv_sick_symptom_sore_throat">Keelpijn</string>
+    <string name="morning_hrv_sick_symptom_fever">Koorts</string>
+    <string name="morning_hrv_sick_symptom_gi_stomach">Maag / Darm</string>
+    <string name="morning_hrv_sick_symptom_headache">Hoofdpijn</string>
+    <string name="morning_hrv_sick_symptom_fatigue">Vermoeidheid</string>
+    <string name="morning_hrv_tag_detail_other">Overig</string>
+    <string name="morning_hrv_tag_note_label">Notitie (optioneel)</string>
+    <string name="morning_hrv_injured_note_placeholder">bijv. linker buitenknie</string>
+    <string name="morning_hrv_sick_note_placeholder">bijv. lichte rillingen</string>
 </resources>

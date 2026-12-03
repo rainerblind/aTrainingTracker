@@ -39,6 +39,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessResult
 import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
+import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.SleepInputMode
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
@@ -144,6 +145,8 @@ data class MorningHrvUiState(
     val muscleFeel1To5: Int = HrvReadinessEntry.DEFAULT_MUSCLE_FEEL_1_5,
     val selectedContextTags: Set<String> = emptySet(),
     val alcoholPortions: Int? = null,
+    val injuredDetails: StructuredHrvTagDetails? = null,
+    val sickDetails: StructuredHrvTagDetails? = null,
     val isOpticalPpiSession: Boolean = false,
     val isHrSensorAvailable: Boolean = currentHeartRateBpm != null,
     val isRrStreamAvailable: Boolean = currentHeartRateBpm != null && isHrSensorAvailable
@@ -156,6 +159,28 @@ data class MorningHrvUiState(
         get() = if (HrvContextTagCodec.TAG_ALCOHOL in selectedContextTags) {
             (alcoholPortions ?: HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS)
                 .coerceIn(HrvContextTagCodec.MIN_ALCOHOL_PORTIONS, HrvContextTagCodec.MAX_ALCOHOL_PORTIONS)
+        } else {
+            null
+        }
+
+    /**
+     * Effective structured `Injured` metadata when the `Injured` context tag is selected, or
+     * `null` when deselected (`REQ-HRV-054`, `ATT-9978`).
+     */
+    val effectiveInjuredDetails: StructuredHrvTagDetails?
+        get() = if (HrvContextTagCodec.TAG_INJURED in selectedContextTags) {
+            injuredDetails ?: StructuredHrvTagDetails()
+        } else {
+            null
+        }
+
+    /**
+     * Effective structured `Sick` metadata when the `Sick` context tag is selected, or `null`
+     * when deselected (`REQ-HRV-054`, `ATT-9978`).
+     */
+    val effectiveSickDetails: StructuredHrvTagDetails?
+        get() = if (HrvContextTagCodec.TAG_SICK in selectedContextTags) {
+            sickDetails ?: StructuredHrvTagDetails()
         } else {
             null
         }
@@ -224,6 +249,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     private val isFinalizingMeasurement = AtomicBoolean(false)
     private val persistenceMutex = Mutex()
     private val sleepCoordinator: MorningHrvSleepCoordinator
+    private val contextTagCoordinator: MorningHrvContextTagCoordinator
     private val extensionCoordinator: MorningHrvExtensionCoordinator
     private val wellnessPersistence = MorningHrvWellnessPersistenceHelper(
         hrvReadinessRepository = hrvReadinessRepository,
@@ -271,6 +297,11 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             tuningDataStore = tuningDataStore,
             hrvReadinessRepository = hrvReadinessRepository,
             localTimeProvider = localTimeProvider,
+            localDateProvider = localDateProvider
+        )
+        contextTagCoordinator = MorningHrvContextTagCoordinator(
+            uiState = _uiState,
+            hrvReadinessRepository = hrvReadinessRepository,
             localDateProvider = localDateProvider
         )
         extensionCoordinator = MorningHrvExtensionCoordinator(
@@ -361,6 +392,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         }
 
         sleepCoordinator.launchInitialLoads(viewModelScope, application, dispatcher, ioDispatcher)
+        contextTagCoordinator.launchPriorEntryPreload(viewModelScope, ioDispatcher)
         if (TrainingApplication.isHealthConnectHrvImportEnabled()) {
             launchHealthConnectHrvImport(application)
         }
@@ -451,31 +483,26 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     /**
      * Toggles inclusion of a context tag (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`, `REQ-HRV-054`).
      *
-     * Selecting `Alcohol` initializes [MorningHrvUiState.alcoholPortions] to `1`;
-     * deselecting `Alcohol` clears it back to `null`.
+     * Selecting `Alcohol` initializes [MorningHrvUiState.alcoholPortions] to `1`; selecting
+     * `Injured` or `Sick` carries over the most recent prior day's details when present (otherwise
+     * defaulting to `Mild` severity); deselecting clears the tag's structured metadata back to `null`.
      */
-    fun toggleContextTag(tag: String) {
-        _uiState.update { state ->
-            val wasSelected = state.selectedContextTags.contains(tag)
-            val updatedTags = if (wasSelected) {
-                state.selectedContextTags - tag
-            } else {
-                state.selectedContextTags + tag
-            }
-            val updatedPortions = when {
-                tag == HrvContextTagCodec.TAG_ALCOHOL && wasSelected -> null
-                tag == HrvContextTagCodec.TAG_ALCOHOL && !wasSelected -> HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS
-                else -> state.alcoholPortions
-            }
-            state.copy(
-                selectedContextTags = updatedTags,
-                alcoholPortions = updatedPortions,
-                hasUserEditedWellness = true,
-                isWellnessSaved = false,
-                wellnessAutoSavedNoticeResId = null
-            )
-        }
-    }
+    fun toggleContextTag(tag: String) =
+        contextTagCoordinator.toggleContextTag(tag, viewModelScope, ioDispatcher)
+
+    /**
+     * Updates structured `Injured` or `Sick` metadata (severity, selected body regions/symptoms,
+     * and optional short note) while that tag is selected (`REQ-HRV-054`, `ATT-9978`).
+     */
+    fun updateStructuredTagDetails(tag: String, details: StructuredHrvTagDetails) =
+        contextTagCoordinator.updateStructuredTagDetails(tag, details)
+
+    /**
+     * Loads persisted context tags and structured `Injured`/`Sick` details directly from an
+     * existing [entry] without triggering multi-day carry-over (`REQ-HRV-054`, `ATT-9978`).
+     */
+    fun loadExistingEntryContextTags(entry: HrvReadinessEntry) =
+        contextTagCoordinator.loadExistingEntryContextTags(entry)
 
     /**
      * Sets the consumed alcohol portion count (`1..4`, where `4` represents `4+`) while the
