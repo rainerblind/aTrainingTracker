@@ -653,4 +653,174 @@ class HrvReadinessTrendMathTest {
             1e-3f
         )
     }
+
+    @Test
+    @Tst("TST-PER-041.3")
+    fun testComputeYAxisSpec_narrowLnRmssdSpanProducesUniqueTwoDecimalLocaleTicks_TST_PER_041() {
+        // Exact Pixel 10 narrow-span case (2.44 & 2.55 -> raw bounds 2.38..2.61, span 0.23 < 0.4)
+        val pixel10De = HrvReadinessTrendMath.computeYAxisSpec(
+            rawMin = 2.38,
+            rawMax = 2.61,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            locale = java.util.Locale.GERMAN
+        )
+        assertTrue("Y-axis must enclose rawMin", pixel10De.yMin <= 2.38 + 1e-9)
+        assertTrue("Y-axis must enclose rawMax", pixel10De.yMax >= 2.61 - 1e-9)
+        assertEquals(2, pixel10De.decimalPlaces)
+        assertEquals(
+            "All formatted tick labels must be strictly unique",
+            pixel10De.ticks.size,
+            pixel10De.ticks.map { it.label }.distinct().size
+        )
+        assertTrue(
+            "German locale labels must use decimal comma: ${pixel10De.ticks.map { it.label }}",
+            pixel10De.ticks.all { it.label.contains(",") }
+        )
+
+        // Exact 0.20 span -> clean 0.05 nice steps: 2,40 / 2,45 / 2,50 / 2,55 / 2,60
+        val exactDe = HrvReadinessTrendMath.computeYAxisSpec(
+            rawMin = 2.40,
+            rawMax = 2.60,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            locale = java.util.Locale.GERMAN
+        )
+        assertEquals(listOf("2,40", "2,45", "2,50", "2,55", "2,60"), exactDe.ticks.map { it.label })
+
+        val exactEn = HrvReadinessTrendMath.computeYAxisSpec(
+            rawMin = 2.40,
+            rawMax = 2.60,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            locale = java.util.Locale.US
+        )
+        assertEquals(listOf("2.40", "2.45", "2.50", "2.55", "2.60"), exactEn.ticks.map { it.label })
+
+        // Degenerate zero span and ultra-narrow 0.02 span still produce strictly unique ticks
+        val flatSpec = HrvReadinessTrendMath.computeYAxisSpec(
+            rawMin = 2.50,
+            rawMax = 2.50,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            locale = java.util.Locale.GERMAN
+        )
+        assertTrue(flatSpec.ticks.size >= 2)
+        assertEquals(flatSpec.ticks.size, flatSpec.ticks.map { it.label }.distinct().size)
+
+        val ultraNarrow = HrvReadinessTrendMath.computeYAxisSpec(
+            rawMin = 2.49,
+            rawMax = 2.51,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            locale = java.util.Locale.GERMAN
+        )
+        assertEquals(ultraNarrow.ticks.size, ultraNarrow.ticks.map { it.label }.distinct().size)
+    }
+
+    @Test
+    @Tst("TST-PER-041.3")
+    fun testComputeYAxisSpec_wideLnRmssdAndRmssdSpansProduceCleanUniqueNiceSteps_TST_PER_041() {
+        // Wide ln(rMSSD) span uses 1 decimal place and clean nice steps
+        val wideLn = HrvReadinessTrendMath.computeYAxisSpec(
+            rawMin = 3.60,
+            rawMax = 4.50,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            locale = java.util.Locale.US
+        )
+        assertEquals(1, wideLn.decimalPlaces)
+        assertEquals(wideLn.ticks.size, wideLn.ticks.map { it.label }.distinct().size)
+        assertTrue(wideLn.yMin <= 3.60 + 1e-9 && wideLn.yMax >= 4.50 - 1e-9)
+
+        // Narrow rMSSD (ms) span (Pixel 10 11.5 ms & 12.8 ms -> 9.7..14.6) uses clean integer steps
+        val narrowRmssd = HrvReadinessTrendMath.computeYAxisSpec(
+            rawMin = 9.7,
+            rawMax = 14.6,
+            metricMode = HrvTrendMetricMode.RMSSD,
+            locale = java.util.Locale.GERMAN
+        )
+        assertEquals(0, narrowRmssd.decimalPlaces)
+        assertEquals(listOf("8", "10", "12", "14", "16"), narrowRmssd.ticks.map { it.label })
+
+        // Sub-1 ms rMSSD span automatically adopts 1 decimal place so labels stay unique
+        val tinyRmssd = HrvReadinessTrendMath.computeYAxisSpec(
+            rawMin = 11.1,
+            rawMax = 11.9,
+            metricMode = HrvTrendMetricMode.RMSSD,
+            locale = java.util.Locale.GERMAN
+        )
+        assertEquals(1, tinyRmssd.decimalPlaces)
+        assertEquals(tinyRmssd.ticks.size, tinyRmssd.ticks.map { it.label }.distinct().size)
+
+        // Wide rMSSD span (20..115 ms) and extreme dynamic fallback (> 500 ms) stay unique and enclosing
+        val wideRmssd = HrvReadinessTrendMath.computeYAxisSpec(
+            rawMin = 20.0,
+            rawMax = 115.0,
+            metricMode = HrvTrendMetricMode.RMSSD,
+            locale = java.util.Locale.US
+        )
+        assertEquals(0, wideRmssd.decimalPlaces)
+        assertEquals(wideRmssd.ticks.size, wideRmssd.ticks.map { it.label }.distinct().size)
+        assertTrue(wideRmssd.yMin <= 20.0 && wideRmssd.yMax >= 115.0)
+    }
+
+    @Test
+    @Tst("TST-PER-041.3")
+    fun testComputeXAxisGeometry_sparseTwoPointHorizontalPaddingPreservesHalfDayLoadCentering_TST_PER_041() {
+        val plotLeft = 48f
+        val plotWidth = 300f
+        val plotRight = plotLeft + plotWidth
+
+        // Exact 2-point sparse scenario (28 Nov, 29 Nov) without training load
+        val twoPointsNoLoad = listOf(
+            HrvTrendPoint("2026-11-28", 1L, 2.44, null, null, null, ReadinessStatus.CALIBRATING, null),
+            HrvTrendPoint("2026-11-29", 2L, 2.55, null, null, null, ReadinessStatus.CALIBRATING, null)
+        )
+        val noLoadGeom = HrvReadinessTrendMath.computeXAxisGeometry(
+            points = twoPointsNoLoad,
+            plotLeft = plotLeft,
+            plotWidth = plotWidth,
+            showTrainingLoad = false,
+            horizontalPlotPaddingPx = 12f
+        )
+        val xFirst = noLoadGeom.hrvPointX(twoPointsNoLoad[0].epochDay)
+        val xLast = noLoadGeom.hrvPointX(twoPointsNoLoad[1].epochDay)
+        assertTrue(
+            "First sparse point ($xFirst) must have subtle left breathing room inside plotLeft ($plotLeft)",
+            xFirst >= plotLeft + plotWidth * 0.08f - 1e-3f
+        )
+        assertTrue(
+            "Last sparse point ($xLast) must have subtle right breathing room inside plotRight ($plotRight)",
+            xLast <= plotRight - plotWidth * 0.08f + 1e-3f
+        )
+        assertEquals(
+            "Sparse horizontal padding must be symmetric when load is off",
+            xFirst - plotLeft,
+            plotRight - xLast,
+            1e-3f
+        )
+
+        // Same 2-point series with training load ON preserves ATT-9909 D + 0.5 midpoint & trailing clearance
+        val twoPointsWithLoad = listOf(
+            HrvTrendPoint("2026-11-28", 1L, 2.44, null, null, null, ReadinessStatus.CALIBRATING, 75.0),
+            HrvTrendPoint("2026-11-29", 2L, 2.55, null, null, null, ReadinessStatus.CALIBRATING, 90.0)
+        )
+        val loadGeom = HrvReadinessTrendMath.computeXAxisGeometry(
+            points = twoPointsWithLoad,
+            plotLeft = plotLeft,
+            plotWidth = plotWidth,
+            showTrainingLoad = true,
+            minBarWidthPx = 9f,
+            maxBarWidthPx = 42f,
+            horizontalPlotPaddingPx = 12f
+        )
+        val d1 = twoPointsWithLoad[0].epochDay
+        val d2 = twoPointsWithLoad[1].epochDay
+        assertTrue("First point must stay inset from plotLeft", loadGeom.hrvPointX(d1) > plotLeft + 12f)
+        assertEquals(
+            "Day 1 training load must remain dead-center between Day 1 and Day 2 morning HRV",
+            0.5f * (loadGeom.hrvPointX(d1) + loadGeom.hrvPointX(d2)),
+            loadGeom.trainingLoadCenterX(d1),
+            1e-3f
+        )
+        assertTrue(
+            "Final day training load bar (D2 + 0.5) must stay inside plotRight",
+            loadGeom.trainingLoadBarRightX(d2) <= plotRight + 1e-3f
+        )
+    }
 }

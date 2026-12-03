@@ -35,12 +35,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
+import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -54,6 +56,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Behavioral Compose UI tests for [HrvReadinessTrendCard], [HrvReadinessTrendChart],
@@ -303,7 +306,98 @@ class HrvReadinessTrendCardUiTest {
         activeLocale = Locale.forLanguageTag("pl")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Trend gotowości HRV").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hrv_trend_training_load_row").assertIsDisplayed()
         composeTestRule.onNodeWithTag("hrv_readiness_trend_canvas").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hrv_trend_legend_row").assertIsDisplayed()
         composeTestRule.onNodeWithTag("hrv_trend_training_load_legend").assertIsDisplayed()
+    }
+
+    @Test
+    @Tst("TST-PER-041.3")
+    fun testHrvReadinessTrendCard_dedicatedLoadRowCompactCohortBadgesAndInlineLegendInGerman_TST_PER_041() {
+        val sparseNarrowPoints = listOf(
+            HrvTrendPoint("2026-11-28", 1L, 2.44, null, null, null, ReadinessStatus.CALIBRATING, 65.0),
+            HrvTrendPoint("2026-11-29", 2L, 2.55, null, null, null, ReadinessStatus.CALIBRATING, 80.0)
+        )
+        val series = HrvTrendSeries(
+            posture = HrvPosture.SEATED,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            points = sparseNarrowPoints,
+            availablePostures = listOf(HrvPosture.SEATED),
+            yMin = 2.38,
+            yMax = 2.61,
+            maxTrainingLoad = 80.0,
+            sensorModality = HrvSensorModality.OPTICAL_PPI,
+            availableModalities = listOf(HrvSensorModality.OPTICAL_PPI)
+        )
+
+        var showLoad by mutableStateOf(false)
+        var fontScale by mutableStateOf(1.0f)
+        composeTestRule.setContent {
+            val baseContext = LocalContext.current
+            val deContext = Configuration(baseContext.resources.configuration).apply {
+                setLocale(Locale.GERMAN)
+            }.let { baseContext.createConfigurationContext(it) }
+            val currentDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalContext provides deContext,
+                LocalDensity provides Density(density = currentDensity.density, fontScale = fontScale)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    HrvReadinessTrendCard(
+                        series = series,
+                        selectedPosture = HrvPosture.SEATED,
+                        onSelectPosture = {},
+                        metricMode = HrvTrendMetricMode.LN_RMSSD,
+                        onSelectMetricMode = {},
+                        showTrainingLoad = showLoad,
+                        onToggleTrainingLoad = { showLoad = it },
+                        modifier = Modifier.width(360.dp)
+                    )
+                }
+            }
+        }
+
+        // 1. Compact cohort FlowRow places Sitzend + Optisches PPI on the same horizontal row
+        composeTestRule.onNodeWithTag("hrv_trend_cohort_row").assertIsDisplayed()
+        val seatedBounds = composeTestRule.onNodeWithText("Sitzend").fetchSemanticsNode().boundsInRoot
+        val opticalBounds = composeTestRule.onNodeWithTag("hrv_trend_optical_badge").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Optisches PPI badge must sit beside Sitzend on the same compact row (seated=$seatedBounds, optical=$opticalBounds)",
+            abs(seatedBounds.center.y - opticalBounds.center.y) < 12f && opticalBounds.left >= seatedBounds.right - 1f
+        )
+
+        // 2. Dedicated Trainingsbelastung row sits strictly below ln(rMSSD) | rMSSD (ms) without switch clipping
+        val metricBounds = composeTestRule.onNodeWithTag("hrv_trend_metric_selector").fetchSemanticsNode().boundsInRoot
+        val loadRowBounds = composeTestRule.onNodeWithTag("hrv_trend_training_load_row").fetchSemanticsNode().boundsInRoot
+        val switchBounds = composeTestRule.onNodeWithTag("hrv_trend_training_load_switch").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Trainingsbelastung row must sit strictly below metric segmented selector (metric=$metricBounds, row=$loadRowBounds)",
+            loadRowBounds.top >= metricBounds.bottom - 1f
+        )
+        assertTrue(
+            "Training load switch must stay within dedicated row bounds (switch=$switchBounds, row=$loadRowBounds)",
+            switchBounds.right <= loadRowBounds.right + 1f
+        )
+
+        // 3. Inline passive legend displays SWC & 7-day average, and reveals Trainingsbelastung when toggled on
+        composeTestRule.onNodeWithTag("hrv_trend_legend_row").assertIsDisplayed()
+        composeTestRule.onNodeWithText("60-Tage-SWC-Basis").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Rollierender 7-Tage-Schnitt").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hrv_trend_training_load_legend").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("hrv_trend_training_load_switch").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(showLoad)
+        composeTestRule.onNodeWithTag("hrv_trend_training_load_legend").assertIsDisplayed()
+
+        // 4. Stress font scale 1.3x at 360.dp keeps dedicated Trainingsbelastung row below metric selector with zero clipping
+        fontScale = 1.3f
+        composeTestRule.waitForIdle()
+        val scaledMetricBounds = composeTestRule.onNodeWithTag("hrv_trend_metric_selector").fetchSemanticsNode().boundsInRoot
+        val scaledLoadRowBounds = composeTestRule.onNodeWithTag("hrv_trend_training_load_row").fetchSemanticsNode().boundsInRoot
+        val scaledSwitchBounds = composeTestRule.onNodeWithTag("hrv_trend_training_load_switch").fetchSemanticsNode().boundsInRoot
+        assertTrue(scaledLoadRowBounds.top >= scaledMetricBounds.bottom - 1f)
+        assertTrue(scaledSwitchBounds.right <= scaledLoadRowBounds.right + 1f)
     }
 }

@@ -22,16 +22,17 @@ import android.content.Context
 import android.graphics.Paint
 import androidx.annotation.VisibleForTesting
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -123,34 +124,18 @@ fun HrvReadinessTrendCard(
                 modifier = Modifier.padding(bottom = 8.dp)
             )
 
-            // Posture Selection Chips
+            // Compact Cohort Row: Posture Selection Chips + Provenance Badge in one FlowRow (REQ-PER-033.6)
             val available = if (series.availablePostures.isNotEmpty()) {
                 series.availablePostures
             } else {
                 listOf(HrvPosture.SUPINE, HrvPosture.SEATED, HrvPosture.STANDING)
             }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                available.forEach { posture ->
-                    val isSelected = posture == selectedPosture
-                    val postureLabel = when (posture) {
-                        HrvPosture.SUPINE -> stringResource(R.string.morning_hrv_posture_supine)
-                        HrvPosture.SEATED -> stringResource(R.string.morning_hrv_posture_seated)
-                        HrvPosture.STANDING -> stringResource(R.string.morning_hrv_posture_standing)
-                        HrvPosture.OVERNIGHT_WEARABLE -> stringResource(R.string.morning_hrv_posture_overnight_wearable)
-                    }
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onSelectPosture(posture) },
-                        label = { Text(postureLabel, style = MaterialTheme.typography.labelMedium) }
-                    )
-                }
-            }
+            HrvCohortHeaderRow(
+                availablePostures = available,
+                selectedPosture = selectedPosture,
+                onSelectPosture = onSelectPosture,
+                displayedSeries = displayedSeries
+            )
 
             // Sensor Modality Cohort Selector (REQ-HRV-049.4 / design_guidelines.md §1)
             if (series.availableModalities.size > 1 && selectedPosture != HrvPosture.OVERNIGHT_WEARABLE) {
@@ -190,96 +175,13 @@ fun HrvReadinessTrendCard(
                 }
             }
 
-            // Provenance Badge for Overnight Wearable (REQ-PER-033.1) or Optical PPI (REQ-HRV-049.4)
-            if (selectedPosture == HrvPosture.OVERNIGHT_WEARABLE) {
-                val latestNote = displayedSeries.points.lastOrNull { it.notes != null }?.notes
-                val badgeText = parseProvenanceBadge(latestNote)
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
-                ) {
-                    Text(
-                        text = badgeText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            } else if (displayedSeries.sensorModality == HrvSensorModality.OPTICAL_PPI) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier
-                        .padding(top = 4.dp, bottom = 2.dp)
-                        .testTag("hrv_trend_optical_badge")
-                ) {
-                    Text(
-                        text = stringResource(R.string.hrv_modality_optical_ppi_badge),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
-            // Controls Row: Metric mode & Training Load toggle
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                itemVerticalAlignment = Alignment.CenterVertically
-            ) {
-                // Metric Selector (ln(rMSSD) vs rMSSD)
-                SingleChoiceSegmentedButtonRow(
-                    modifier = Modifier.height(28.dp)
-                ) {
-                    HrvTrendMetricMode.entries.forEachIndexed { index, mode ->
-                        val label = when (mode) {
-                            HrvTrendMetricMode.LN_RMSSD -> stringResource(R.string.hrv_readiness_metric_ln_rmssd)
-                            HrvTrendMetricMode.RMSSD -> stringResource(R.string.hrv_readiness_metric_rmssd)
-                        }
-                        SegmentedButton(
-                            selected = metricMode == mode,
-                            onClick = { onSelectMetricMode(mode) },
-                            shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
-                            icon = {},
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (metricMode == mode) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                // Training Load Toggle
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.hrv_readiness_toggle_training_load),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(end = 6.dp)
-                    )
-                    Switch(
-                        checked = showTrainingLoad,
-                        onCheckedChange = onToggleTrainingLoad,
-                        modifier = Modifier.height(32.dp)
-                    )
-                }
-            }
+            // Metric Mode Segmented Selector + Dedicated Training Load Row (design_guidelines.md §1.1 / §1.4)
+            HrvTrendControlsSection(
+                metricMode = metricMode,
+                onSelectMetricMode = onSelectMetricMode,
+                showTrainingLoad = showTrainingLoad,
+                onToggleTrainingLoad = onToggleTrainingLoad
+            )
 
             // Chart Canvas
             if (displayedSeries.points.isEmpty()) {
@@ -312,73 +214,285 @@ fun HrvReadinessTrendCard(
                 )
             }
 
-            // Legend Row (FlowRow prevents mid-word wrapping across stress locales like de/pl)
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+            // Understated Passive Inline Legend (FlowRow prevents mid-word wrapping across stress locales)
+            HrvTrendLegendRow(
+                showTrainingLoadLegend = showTrainingLoad && displayedSeries.maxTrainingLoad > 0.0
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HrvCohortHeaderRow(
+    availablePostures: List<HrvPosture>,
+    selectedPosture: HrvPosture,
+    onSelectPosture: (HrvPosture) -> Unit,
+    displayedSeries: HrvTrendSeries
+) {
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("hrv_trend_cohort_row"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically
+    ) {
+        availablePostures.forEach { posture ->
+            val isSelected = posture == selectedPosture
+            val postureLabel = when (posture) {
+                HrvPosture.SUPINE -> stringResource(R.string.morning_hrv_posture_supine)
+                HrvPosture.SEATED -> stringResource(R.string.morning_hrv_posture_seated)
+                HrvPosture.STANDING -> stringResource(R.string.morning_hrv_posture_standing)
+                HrvPosture.OVERNIGHT_WEARABLE -> stringResource(R.string.morning_hrv_posture_overnight_wearable)
+            }
+            FilterChip(
+                selected = isSelected,
+                onClick = { onSelectPosture(posture) },
+                label = {
+                    Text(
+                        text = postureLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            )
+        }
+
+        if (selectedPosture == HrvPosture.OVERNIGHT_WEARABLE) {
+            val latestNote = displayedSeries.points.lastOrNull { it.notes != null }?.notes
+            HrvCohortProvenanceBadge(text = parseProvenanceBadge(latestNote))
+        } else if (displayedSeries.sensorModality == HrvSensorModality.OPTICAL_PPI) {
+            HrvCohortProvenanceBadge(
+                text = stringResource(R.string.hrv_modality_optical_ppi_badge),
+                modifier = Modifier.testTag("hrv_trend_optical_badge")
+            )
+        }
+    }
+}
+
+@Composable
+private fun HrvCohortProvenanceBadge(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        shape = RoundedCornerShape(8.dp),
+        modifier = modifier
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun HrvTrendControlsSection(
+    metricMode: HrvTrendMetricMode,
+    onSelectMetricMode: (HrvTrendMetricMode) -> Unit,
+    showTrainingLoad: Boolean,
+    onToggleTrainingLoad: (Boolean) -> Unit
+) {
+    HrvMetricModeSelector(
+        metricMode = metricMode,
+        onSelectMetricMode = onSelectMetricMode
+    )
+    HrvTrainingLoadToggleRow(
+        showTrainingLoad = showTrainingLoad,
+        onToggleTrainingLoad = onToggleTrainingLoad
+    )
+}
+
+@Composable
+private fun HrvMetricModeSelector(
+    metricMode: HrvTrendMetricMode,
+    onSelectMetricMode: (HrvTrendMetricMode) -> Unit
+) {
+    SingleChoiceSegmentedButtonRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp)
+            .height(28.dp)
+            .testTag("hrv_trend_metric_selector")
+    ) {
+        HrvTrendMetricMode.entries.forEachIndexed { index, mode ->
+            val label = when (mode) {
+                HrvTrendMetricMode.LN_RMSSD -> stringResource(R.string.hrv_readiness_metric_ln_rmssd)
+                HrvTrendMetricMode.RMSSD -> stringResource(R.string.hrv_readiness_metric_rmssd)
+            }
+            SegmentedButton(
+                selected = metricMode == mode,
+                onClick = { onSelectMetricMode(mode) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = 2),
+                icon = {},
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
             ) {
-                // SWC Corridor Pill
-                Surface(
-                    color = TTColor.ReadinessOptimal.copy(alpha = 0.15f),
-                    shape = RoundedCornerShape(4.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, TTColor.ReadinessOptimal.copy(alpha = 0.45f))
-                ) {
-                    Text(
-                        text = stringResource(R.string.hrv_readiness_swc_baseline_label),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-
-                // Rolling 7d Line Pill
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = RoundedCornerShape(4.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.hrv_readiness_rolling_avg_label),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                    )
-                }
-
-                if (showTrainingLoad && displayedSeries.maxTrainingLoad > 0.0) {
-                    Surface(
-                        color = TTColor.PmcAtlMagenta.copy(alpha = 0.25f),
-                        shape = RoundedCornerShape(4.dp),
-                        modifier = Modifier.testTag("hrv_trend_training_load_legend")
-                    ) {
-                        Text(
-                            text = stringResource(R.string.hrv_readiness_toggle_training_load),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = if (metricMode == mode) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
 }
 
+@Composable
+private fun HrvTrainingLoadToggleRow(
+    showTrainingLoad: Boolean,
+    onToggleTrainingLoad: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp)
+            .testTag("hrv_trend_training_load_row"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = stringResource(R.string.hrv_readiness_toggle_training_load),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+        )
+        Switch(
+            checked = showTrainingLoad,
+            onCheckedChange = onToggleTrainingLoad,
+            modifier = Modifier
+                .height(32.dp)
+                .scale(TRAINING_LOAD_SWITCH_SCALE)
+                .testTag("hrv_trend_training_load_switch")
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HrvTrendLegendRow(
+    showTrainingLoadLegend: Boolean
+) {
+    val rollingLineColor = MaterialTheme.colorScheme.primary
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+            .testTag("hrv_trend_legend_row"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        HrvTrendLegendItem(
+            label = stringResource(R.string.hrv_readiness_swc_baseline_label),
+            swatch = { HrvSwcLegendSwatch() }
+        )
+        HrvTrendLegendItem(
+            label = stringResource(R.string.hrv_readiness_rolling_avg_label),
+            swatch = { HrvRollingLineLegendSwatch(lineColor = rollingLineColor) }
+        )
+        if (showTrainingLoadLegend) {
+            HrvTrendLegendItem(
+                label = stringResource(R.string.hrv_readiness_toggle_training_load),
+                modifier = Modifier.testTag("hrv_trend_training_load_legend"),
+                swatch = { HrvLoadBarLegendSwatch() }
+            )
+        }
+    }
+}
+
+@Composable
+private fun HrvSwcLegendSwatch() {
+    Box(
+        modifier = Modifier
+            .size(width = 14.dp, height = 10.dp)
+            .background(
+                color = TTColor.ReadinessOptimal.copy(alpha = LEGEND_SWC_FILL_ALPHA),
+                shape = RoundedCornerShape(2.dp)
+            )
+            .border(
+                width = 1.dp,
+                color = TTColor.ReadinessOptimal.copy(alpha = LEGEND_SWC_BORDER_ALPHA),
+                shape = RoundedCornerShape(2.dp)
+            )
+    )
+}
+
+@Composable
+private fun HrvRollingLineLegendSwatch(lineColor: Color) {
+    Canvas(modifier = Modifier.size(width = 14.dp, height = 8.dp)) {
+        val midY = size.height * X_AXIS_CENTER_FACTOR
+        drawLine(
+            color = lineColor,
+            start = Offset(0f, midY),
+            end = Offset(size.width, midY),
+            strokeWidth = 2.5.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
+private fun HrvLoadBarLegendSwatch() {
+    Box(
+        modifier = Modifier
+            .size(width = 8.dp, height = 10.dp)
+            .background(
+                color = TTColor.PmcAtlMagenta.copy(alpha = LEGEND_LOAD_BAR_ALPHA),
+                shape = RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp)
+            )
+    )
+}
+
+@Composable
+private fun HrvTrendLegendItem(
+    label: String,
+    swatch: @Composable () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        swatch()
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+private const val TRAINING_LOAD_SWITCH_SCALE = 0.8f
+private const val LEGEND_SWC_FILL_ALPHA = 0.18f
+private const val LEGEND_SWC_BORDER_ALPHA = 0.60f
+private const val LEGEND_LOAD_BAR_ALPHA = 0.55f
 private const val CANVAS_LEFT_PAD_DP = 48
 private const val CANVAS_RIGHT_PAD_DP = 16
 private const val CANVAS_TOP_PAD_DP = 16
 private const val CANVAS_BOTTOM_PAD_DP = 26
+private const val PLOT_HORIZONTAL_EDGE_PAD_DP = 12
+private const val Y_AXIS_LABEL_END_GAP_DP = 8
+private const val Y_AXIS_LABEL_BASELINE_OFFSET_DP = 3.5f
 private const val LOAD_BAR_MIN_WIDTH_DP = 3
 private const val LOAD_BAR_MAX_WIDTH_DP = 14
 private const val LOAD_BAR_MIN_HEIGHT_DP = 2
@@ -403,8 +517,9 @@ private const val ISO_MONTH_DAY_START_INDEX = 5
  * Pure Canvas renderer for the longitudinal HRV readiness trend (`REQ-PER-033`, `TST-PER-041`).
  *
  * Implements touch scrubbing with slope disambiguation (`ChartGestureDisambiguator`),
- * Rule 48 outlier-resilient Y-clamping, explicit X/Y scale labels, and Rule 69 bottom-anchored
- * rounded load bars centered at half-day offset `D + 0.5` between consecutive morning HRV points.
+ * Rule 48 outlier-resilient Y-clamping, unique nice-step Y-axis ticks, subtle horizontal plot
+ * padding for sparse windows, explicit X/Y scale labels, and Rule 69 bottom-anchored rounded
+ * load bars centered at half-day offset `D + 0.5` between consecutive morning HRV points.
  */
 @Composable
 fun HrvReadinessTrendCanvas(
@@ -446,6 +561,7 @@ fun HrvReadinessTrendCanvas(
                     val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
                     val minBarW = LOAD_BAR_MIN_WIDTH_DP.dp.toPx()
                     val maxBarW = LOAD_BAR_MAX_WIDTH_DP.dp.toPx()
+                    val horizEdgePadPx = PLOT_HORIZONTAL_EDGE_PAD_DP.dp.toPx()
 
                     val downGeometry = HrvReadinessTrendMath.computeXAxisGeometry(
                         points = currentPointsState,
@@ -453,7 +569,8 @@ fun HrvReadinessTrendCanvas(
                         plotWidth = plotW,
                         showTrainingLoad = currentShowTrainingLoad,
                         minBarWidthPx = minBarW,
-                        maxBarWidthPx = maxBarW
+                        maxBarWidthPx = maxBarW,
+                        horizontalPlotPaddingPx = horizEdgePadPx
                     )
                     val initialPoint = HrvReadinessTrendMath.findNearestPoint(
                         touchX = down.position.x,
@@ -494,7 +611,8 @@ fun HrvReadinessTrendCanvas(
                                     plotWidth = plotW,
                                     showTrainingLoad = currentShowTrainingLoad,
                                     minBarWidthPx = minBarW,
-                                    maxBarWidthPx = maxBarW
+                                    maxBarWidthPx = maxBarW,
+                                    horizontalPlotPaddingPx = horizEdgePadPx
                                 )
                                 scrubbedPoint = HrvReadinessTrendMath.findNearestPoint(
                                     touchX = pointer.position.x,
@@ -515,8 +633,15 @@ fun HrvReadinessTrendCanvas(
         val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
         val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
 
-        val yMin = series.yMin
-        val yMax = series.yMax
+        val locale = Locale.getDefault()
+        val yAxisSpec = HrvReadinessTrendMath.computeYAxisSpec(
+            rawMin = series.yMin,
+            rawMax = series.yMax,
+            metricMode = series.metricMode,
+            locale = locale
+        )
+        val yMin = yAxisSpec.yMin
+        val yMax = yAxisSpec.yMax
         val ySpan = (yMax - yMin).coerceAtLeast(0.01)
 
         val geometry = HrvReadinessTrendMath.computeXAxisGeometry(
@@ -525,7 +650,8 @@ fun HrvReadinessTrendCanvas(
             plotWidth = plotW,
             showTrainingLoad = showTrainingLoad,
             minBarWidthPx = LOAD_BAR_MIN_WIDTH_DP.dp.toPx(),
-            maxBarWidthPx = LOAD_BAR_MAX_WIDTH_DP.dp.toPx()
+            maxBarWidthPx = LOAD_BAR_MAX_WIDTH_DP.dp.toPx(),
+            horizontalPlotPaddingPx = PLOT_HORIZONTAL_EDGE_PAD_DP.dp.toPx()
         )
 
         fun valueToY(v: Double): Float {
@@ -533,33 +659,32 @@ fun HrvReadinessTrendCanvas(
             return topPad + plotH * (1f - norm)
         }
 
-        // 1. Horizontal Grid Lines & Y-Axis Scale Labels (Rule 48)
+        // 1. Horizontal Grid Lines & Unique Nice-Step Y-Axis Scale Labels (Rule 48, REQ-PER-033.6)
         val textPaint = Paint().apply {
             isAntiAlias = true
             color = labelColor.toArgb()
             textSize = 10.sp.toPx()
         }
+        val yAxisTextPaint = Paint(textPaint).apply {
+            textAlign = Paint.Align.RIGHT
+        }
+        val yLabelRightX = (leftPad - Y_AXIS_LABEL_END_GAP_DP.dp.toPx()).coerceAtLeast(4.dp.toPx())
+        val yLabelBaselineOffsetPx = Y_AXIS_LABEL_BASELINE_OFFSET_DP.dp.toPx()
 
-        val gridSteps = 3
-        val locale = Locale.getDefault()
-        for (i in 0..gridSteps) {
-            val frac = i.toFloat() / gridSteps.toFloat()
-            val y = topPad + plotH * (1f - frac)
-            val v = yMin + ySpan * frac
-
+        yAxisSpec.ticks.forEach { tick ->
+            val y = valueToY(tick.value)
             drawLine(
                 color = gridColor,
                 start = Offset(leftPad, y),
                 end = Offset(leftPad + plotW, y),
                 strokeWidth = 1.dp.toPx()
             )
-
-            val label = if (series.metricMode == HrvTrendMetricMode.LN_RMSSD) {
-                String.format(locale, "%.1f", v)
-            } else {
-                String.format(locale, "%.0f", v)
-            }
-            drawContext.canvas.nativeCanvas.drawText(label, 4.dp.toPx(), y + 4.dp.toPx(), textPaint)
+            drawContext.canvas.nativeCanvas.drawText(
+                tick.label,
+                yLabelRightX,
+                y + yLabelBaselineOffsetPx,
+                yAxisTextPaint
+            )
         }
 
         // 2. Optional Training Load Bars in Background centered at D + 0.5 (Rule 69 rounded top, sharp bottom)
@@ -909,6 +1034,38 @@ private fun HrvReadinessTrendCardDarkPreview() {
             metricMode = HrvTrendMetricMode.LN_RMSSD,
             onSelectMetricMode = {},
             showTrainingLoad = true,
+            onToggleTrainingLoad = {}
+        )
+    }
+}
+
+@Suppress("MagicNumber")
+@Preview(name = "HRV Readiness Trend - Sparse Narrow Span (Optical PPI)", showBackground = true)
+@Composable
+private fun HrvReadinessTrendCardSparseNarrowPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        val samplePoints = listOf(
+            HrvTrendPoint("2026-11-28", 1795737600000L, 2.44, null, null, null, ReadinessStatus.CALIBRATING),
+            HrvTrendPoint("2026-11-29", 1795824000000L, 2.55, null, null, null, ReadinessStatus.CALIBRATING)
+        )
+        val series = HrvTrendSeries(
+            posture = HrvPosture.SEATED,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            points = samplePoints,
+            availablePostures = listOf(HrvPosture.SEATED),
+            yMin = 2.38,
+            yMax = 2.61,
+            maxTrainingLoad = 0.0,
+            sensorModality = HrvSensorModality.OPTICAL_PPI,
+            availableModalities = listOf(HrvSensorModality.OPTICAL_PPI)
+        )
+        HrvReadinessTrendCard(
+            series = series,
+            selectedPosture = HrvPosture.SEATED,
+            onSelectPosture = {},
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            onSelectMetricMode = {},
+            showTrainingLoad = false,
             onToggleTrainingLoad = {}
         )
     }
