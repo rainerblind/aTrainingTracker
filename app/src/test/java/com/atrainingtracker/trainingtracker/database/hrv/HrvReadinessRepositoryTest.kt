@@ -212,4 +212,39 @@ class HrvReadinessRepositoryTest {
 
         collectJob.cancel()
     }
+
+    @Test
+    fun readinessMutationEvents_sharedAcrossSeparateRepositoryInstances_TST_PER_041() = runTest(testDispatcher) {
+        val observerRepository = HrvReadinessRepository(dbManager, testDispatcher)
+        val mutatorRepository = HrvReadinessRepository(dbManager, testDispatcher)
+        var eventCount = 0
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            observerRepository.readinessMutationEvents.collect { eventCount++ }
+        }
+
+        val entry = HrvReadinessEntry(
+            timestampMs = 1732800000000L,
+            dateIso = "2026-11-29",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = 50,
+            rmssdMs = 64.0,
+            lnRmssd = 4.16,
+            hrvScore100 = 83.2,
+            durationSec = 60,
+            posture = HrvPosture.SUPINE,
+            isPrimaryForDay = true
+        )
+
+        val insertedId = mutatorRepository.insertEntry(entry)
+        assertTrue(insertedId > 0L)
+        assertEquals("Insert on separate repository instance must notify observer", 1, eventCount)
+
+        assertTrue(mutatorRepository.updateEntry(entry.copy(id = insertedId, rmssdMs = 66.0)))
+        assertEquals("Update on separate repository instance must notify observer", 2, eventCount)
+
+        assertTrue(mutatorRepository.deleteEntry(insertedId))
+        assertEquals("Delete on separate repository instance must notify observer", 3, eventCount)
+
+        collectJob.cancel()
+    }
 }

@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.92  
+**Version**: 1.0.93  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -670,12 +670,13 @@
 
 ### TST-PER-041: **Longitudinal HRV Readiness Trend, Posture SWC Corridor & Periods Integration Suite** [Verified]
 - **Requirement(s)**: `REQ-PER-033` (`REQ-PER-033.1`..`REQ-PER-033.6`)
-- **Component**: `HrvReadinessTrendMathTest.kt`, `PeriodsViewModelTest.kt`, `TranslationParityTest.kt`
-- **Jira**: `ATT-3557`, `ATT-6721`
+- **Component**: `HrvReadinessTrendMathTest.kt`, `HrvReadinessRepositoryTest.kt`, `AthleteProfileViewModelHrvTest.kt`, `PeriodsViewModelTest.kt`, `TranslationParityTest.kt`
+- **Jira**: `ATT-3557`, `ATT-6721`, `ATT-9908`
 - **Test Description**:
-  1. *Posture Filtering, Deduplication & Series Calculation Test (`TST-PER-041.1`, `HrvReadinessTrendMathTest.kt`)*:
+  1. *Posture Filtering, Deduplication & Series Calculation Test (`TST-PER-041.1`, `HrvReadinessTrendMathTest#testResolveAvailablePostures_excludesStandaloneWellnessRowsWithoutHrvMetrics_TST_PER_041`, `HrvReadinessRepositoryTest#readinessMutationEvents_sharedAcrossSeparateRepositoryInstances_TST_PER_041`)*:
   • Verify that `HrvReadinessTrendMath.calculateTrendSeries` segregates entries by posture, selects daily primary readings (`is_primary_for_day` then timestamp), and filters out artifact rate > 5.0%.
-  • Verify default posture selection picks posture with the highest count of readings.
+  • Verify `resolveAvailablePostures` excludes standalone wellness-only rows lacking HRV metrics (`rmssdMs == null`) and picks the posture with the highest count of valid HRV readings.
+  • Verify `HrvReadinessRepository.readinessMutationEvents` propagates inserts, updates, and deletes immediately across separate repository instances.
   • Verify retention of daily training loads on days without morning HRV readings, and calendar-day epoch projection.
   2. *7-Day Rolling Mean & 60-Day Bessel-Corrected SWC Corridor Test (`TST-PER-041.2`, `HrvReadinessTrendMathTest.kt`)*:
   • Verify 7-day rolling window: null if $N_{7d} < 3$, mean of daily $\ln(\text{rMSSD})$ when $N_{7d} \ge 3$.
@@ -684,10 +685,9 @@
   3. *Training Load Alignment & Touch Scrubbing Math Test (`TST-PER-041.3`, `HrvReadinessTrendMathTest.kt`)*:
   • Verify time-series alignment of daily training load (TSS/ATL) with HRV calendar dates and retention on non-HRV workout dates.
   • Verify touch coordinate projection correctly resolves nearest calendar-day epoch point and tooltip payload.
-  4. *PeriodsViewModel Integration & Graceful Empty State Test (`TST-PER-041.4`, `PeriodsViewModelTest.kt`)*:
-  • Verify `PeriodsViewModel` exposes `hrvReadinessTrendState` Flow.
-  • When `HrvReadinessRepository` has zero entries, verify state indicates empty/omitted.
-  • When entries exist, verify populated trend state with active posture initialized to `defaultPosture` (not eagerly defaulted to SUPINE) and reactive collection of `workoutRepo.allWorkouts`.
+  4. *Reactive Trend Refresh & Graceful Empty State Test (`TST-PER-041.4`, `AthleteProfileViewModelHrvTest#testAutoSavedMorningHrvFromSeparateRepository_immediatelyRefreshesTrendSeriesAcrossPostureAndModality_TST_PER_041`, `AthleteProfileViewModelHrvTest#testMutationReload_doesNotBlockLocalHrvRefreshBehindHealthConnectSync_TST_PER_041`, `PeriodsViewModelTest.kt`)*:
+  • Verify `AthleteProfileViewModel` refreshes `hrvTrendSeries` immediately upon `readinessMutationEvents` emitted by a separate `HrvReadinessRepository` instance without blocking behind Health Connect sync, focusing newly inserted or in-place merged morning HRV readings across posture (`SUPINE` vs `OVERNIGHT_WEARABLE`) and sensor modality (`OPTICAL_PPI` vs `ECG`).
+  • Verify `PeriodsViewModel` operates cleanly without `HrvReadinessRepository` dependencies (`REQ-UI-513.3`).
   5. *9-Language Localization Parity Test (`TST-PER-041.5`, `TranslationParityTest.kt`)*:
   • Verify all new HRV readiness trend strings in `strings_hrv.xml` match 100% across all 9 locales (EN, DE, ES, FR, IT, JA, NL, PL, PT) with valid format specifiers.
   6. *Tier 1 Clean-Room Targeted Regression Execution (`TST-PER-041.6`)*:
@@ -1886,3 +1886,4 @@
 | `1.0.89` | 2026-12-03 | Lane 2 Author (`ATT-10012`, `--as agent1`) | `ATT-10012` | Aligned `TST-HRV-056.1` (`[Verified]`): re-verified `AthleteProfileContractAndLocalizationTest` 8-permutation `resolveFitnessHubTabs` order with `R.string.fitness_tab_mmp` at index `1` directly after `R.string.fitness_tab_body` while `R.string.fitness_tab_wellness` remains immediately after `R.string.fitness_tab_hrv`. |
 | `1.0.91` | 2026-12-03 | Lane 3 Author (`ATT-10005`, `--as agent1`) | `ATT-10005` | Updated and verified (`[Verified]`) `TST-HRV-040` and `TST-HRV-041` with verbatim method citations for newest-first Morning HRV History ordering, ascending HRV/Wellness charts, HRV-only backfill, `MorningHrvHistoryEditDialog` Expert Settings filtering, real SQLite in-place `updateEntry` (zero duplicates), Cancel/Delete independence, and `de`/`pl` `360.dp @ 1.3x` stress layout (`81/81` PASS across 8 suites, `:app:detekt` `0` issues, live `emulator-5554` DE Light & Dark `CRASH_LOG_LEN=0`, 4 Rule 8.5 audited PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10005/`). |
 | `1.0.92` | 2026-12-03 | Lane 3 Author (`ATT-10009`, `--as agent1`) | `ATT-10009` | Updated and verified (`[Verified]`) `TST-HRV-040`, `TST-HRV-041`, and `TST-HRV-056.4` with verbatim method citations for zero-migration `HrvReadinessEntry` Muscle Feel conversion (`1..5 <-> 5..1` + range guards), compact left/right anchor labels across all 9 locales at `360.dp @ 1.3x` (`MorningWellnessScaleAndAnchorsUiTest`), unified upward-is-better Wellness Trend Graph & readout, Edit Dialog/History Row legacy round-trip, and Expert Settings wording (`420/420` PASS across 64 suites, `:app:detekt` `0` issues, `0` new Kotlin warnings, live `emulator-5554` DE Light & Dark `CRASH_LOG_LEN=0`, 6 Rule 8.5 audited PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10009/`). |
+| `1.0.93` | 2026-12-03 | Lane 3 Author (`ATT-9908`, `--as agent1`) | `ATT-9908` | Updated and verified (`[Verified]`) `TST-PER-041` (`.1`, `.4`) with verbatim method citations covering cross-instance `HrvReadinessRepository.readinessMutationEvents`, standalone wellness exclusion in `resolveAvailablePostures`, non-blocking serialized local HRV reload on mutation events, and immediate posture/modality focus in `AthleteProfileViewModel` (`403/403` PASS across 51 suites, `0` new Kotlin warnings, live `emulator-5554` Light & Dark `CRASH_LOG_LEN=0`, 2 Rule 8.5 audited PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9908/`). |

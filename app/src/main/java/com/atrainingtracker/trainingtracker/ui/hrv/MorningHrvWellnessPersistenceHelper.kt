@@ -99,7 +99,7 @@ internal class MorningHrvWellnessPersistenceHelper(
         val hrSourceRrs = normalRrs.ifEmpty { filteredBeats.map { it.rawRrMs } }
         val meanRr = if (hrSourceRrs.isNotEmpty()) hrSourceRrs.average() else DEFAULT_MEAN_RR_MS
         val restingHrBpm = if (meanRr > 0.0) (MS_PER_MINUTE / meanRr).roundToInt() else DEFAULT_RESTING_HR_BPM
-        val dateIso = LocalDate.now().toString()
+        val dateIso = localDateProvider().toString()
         val qualityResult = HrvSignalQualityAnalyzer.analyzeBeats(
             beats = filteredBeats,
             artifactRatePercent = artifactRate,

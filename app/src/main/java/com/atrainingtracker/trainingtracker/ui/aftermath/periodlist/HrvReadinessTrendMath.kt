@@ -97,7 +97,9 @@ object HrvReadinessTrendMath {
      */
     fun resolveAvailablePostures(entries: List<HrvReadinessEntry>): Pair<HrvPosture, List<HrvPosture>> {
         val validEntries = entries.filter {
-            it.artifactRatePct == null || it.artifactRatePct <= MAX_VALID_ARTIFACT_RATE_PCT
+            (it.artifactRatePct == null || it.artifactRatePct <= MAX_VALID_ARTIFACT_RATE_PCT) &&
+                it.rmssdMs != null &&
+                it.lnRmssd != null
         }
         val countsByPosture = validEntries.groupBy { it.posture }
             .mapValues { it.value.size }

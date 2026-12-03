@@ -90,7 +90,7 @@ fun HrvReadinessTrendCard(
         return
     }
 
-    var activeModality by remember(series.posture, series.availableModalities) {
+    var activeModality by remember(series.posture, series.availableModalities, series.sensorModality) {
         mutableStateOf(series.sensorModality)
     }
     val displayedSeries = series.seriesByModality[activeModality] ?: series

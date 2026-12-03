@@ -32,6 +32,7 @@ import com.atrainingtracker.trainingtracker.database.MmpTimeWindow
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvReadinessTrendMath
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendMetricMode
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendSeries
@@ -62,6 +63,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -430,8 +433,12 @@ class AthleteProfileViewModel @JvmOverloads constructor(
 
     private val _hrvReadinessEntries = MutableStateFlow<List<HrvReadinessEntry>>(emptyList())
     private val _selectedHrvPosture = MutableStateFlow<HrvPosture?>(null)
+    private val _selectedHrvModality = MutableStateFlow<HrvSensorModality?>(null)
     private val _selectedHrvMetricMode = MutableStateFlow(HrvTrendMetricMode.LN_RMSSD)
     private val _showHrvTrainingLoad = MutableStateFlow(false)
+    private val hrvLoadMutex = Mutex()
+    @Volatile
+    private var hasLoadedInitialHrvEntries = false
 
     private val _selectedMmpTimeWindow = MutableStateFlow(MmpTimeWindow.LAST_42_DAYS)
     private val _mmpBenchmarksByWindow = MutableStateFlow<Map<MmpTimeWindow, List<AthleteMmpBenchmark>>>(emptyMap())
@@ -618,47 +625,64 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         initialValue = AthletePmcTabUiState()
     )
 
+    private val hrvSelectionAndModeFlow = combine(
+        _selectedHrvPosture,
+        _selectedHrvModality,
+        _selectedHrvMetricMode,
+        _showHrvTrainingLoad
+    ) { selectedPosture, selectedModality, metricMode, showTrainingLoad ->
+        HrvChartFilterState(
+            selectedPosture = selectedPosture,
+            selectedModality = selectedModality,
+            metricMode = metricMode,
+            showTrainingLoad = showTrainingLoad
+        )
+    }
+
     /** Tab 3 (HRV & Readiness) isolated state flow (`REQ-UI-2803.3`, `REQ-HRV-040`, `REQ-HRV-041`). */
     val hrvUiState: StateFlow<AthleteHrvTabUiState> = combine(
-        combine(
-            _hrvReadinessEntries,
-            _selectedHrvPosture,
-            _selectedHrvMetricMode,
-            _showHrvTrainingLoad,
-            dailyTrainingLoadsFlow
-        ) { hrvEntries, selectedPosture, metricMode, showTrainingLoad, dailyLoads ->
-            val (defaultPosture, availablePostures) = HrvReadinessTrendMath.resolveAvailablePostures(hrvEntries)
-            val postureToUse = if (selectedPosture != null && (availablePostures.isEmpty() || availablePostures.contains(selectedPosture))) {
-                selectedPosture
-            } else {
-                defaultPosture
-            }
-            val hrvSeries = if (hrvEntries.isNotEmpty()) {
-                HrvReadinessTrendMath.calculateTrendSeries(
-                    entries = hrvEntries,
-                    selectedPosture = postureToUse,
-                    metricMode = metricMode,
-                    dailyTrainingLoads = dailyLoads
-                )
-            } else {
-                null
-            }
-            AthleteHrvTabUiState(
-                hrvReadinessEntries = sortHrvHistoryNewestFirst(hrvEntries),
-                hrvTrendSeries = hrvSeries,
-                selectedHrvPosture = postureToUse,
-                selectedHrvMetricMode = metricMode,
-                showHrvTrainingLoad = showTrainingLoad,
-                hasHrvReadings = hrvEntries.isNotEmpty()
-            )
-        },
+        _hrvReadinessEntries,
+        hrvSelectionAndModeFlow,
+        dailyTrainingLoadsFlow,
         morningCheckEditConfigFlow
-    ) { baseHrv, editConfig ->
-        baseHrv.copy(morningCheckEditConfig = editConfig)
+    ) { hrvEntries, filter, dailyLoads, editConfig ->
+        val (defaultPosture, availablePostures) = HrvReadinessTrendMath.resolveAvailablePostures(hrvEntries)
+        val postureToUse = if (filter.selectedPosture != null && (availablePostures.isEmpty() || availablePostures.contains(filter.selectedPosture))) {
+            filter.selectedPosture
+        } else {
+            defaultPosture
+        }
+        val hrvSeries = if (hrvEntries.isNotEmpty()) {
+            HrvReadinessTrendMath.calculateTrendSeries(
+                entries = hrvEntries,
+                selectedPosture = postureToUse,
+                metricMode = filter.metricMode,
+                dailyTrainingLoads = dailyLoads,
+                selectedModality = filter.selectedModality
+            )
+        } else {
+            null
+        }
+        AthleteHrvTabUiState(
+            hrvReadinessEntries = sortHrvHistoryNewestFirst(hrvEntries),
+            hrvTrendSeries = hrvSeries,
+            selectedHrvPosture = postureToUse,
+            selectedHrvMetricMode = filter.metricMode,
+            showHrvTrainingLoad = filter.showTrainingLoad,
+            hasHrvReadings = hrvEntries.isNotEmpty(),
+            morningCheckEditConfig = editConfig
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = AthleteHrvTabUiState()
+    )
+
+    private data class HrvChartFilterState(
+        val selectedPosture: HrvPosture?,
+        val selectedModality: HrvSensorModality?,
+        val metricMode: HrvTrendMetricMode,
+        val showTrainingLoad: Boolean
     )
 
     /** Tab 4 (Cardio-Power Dynamics) isolated state flow (`REQ-UI-2803.3`). */
@@ -879,12 +903,13 @@ class AthleteProfileViewModel @JvmOverloads constructor(
             }
         }
         viewModelScope.launch(ioDispatcher) {
-            loadHrvData()
+            reloadLocalHrvEntries(focusNewMorningEntry = false)
+            syncHealthConnectHrvInBackground()
         }
         viewModelScope.launch(ioDispatcher) {
             try {
                 hrvReadinessRepo.readinessMutationEvents.collect {
-                    loadHrvData()
+                    reloadLocalHrvEntries(focusNewMorningEntry = true)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -928,23 +953,58 @@ class AthleteProfileViewModel @JvmOverloads constructor(
 
     fun loadHrvData() {
         viewModelScope.launch(ioDispatcher) {
-            if (com.atrainingtracker.trainingtracker.TrainingApplication.isHealthConnectHrvImportEnabled()) {
-                try {
-                    com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter.importRecentHrv(
-                        context = getApplication(),
-                        daysBack = 14,
-                        repository = hrvReadinessRepo
-                    )
-                } catch (e: Exception) {
-                    android.util.Log.w("AthleteProfileVM", "Background Health Connect HRV refresh failed: ${e.message}")
-                }
-            }
+            reloadLocalHrvEntries(focusNewMorningEntry = true)
+        }
+    }
+
+    private suspend fun reloadLocalHrvEntries(focusNewMorningEntry: Boolean) {
+        hrvLoadMutex.withLock {
+            val previousHrvMetricIds = _hrvReadinessEntries.value
+                .asSequence()
+                .filter { it.rmssdMs != null && it.lnRmssd != null }
+                .map { it.id }
+                .toHashSet()
             val entries = try {
                 hrvReadinessRepo.getAllEntries()
             } catch (_: Throwable) {
                 emptyList()
             }
+            if (focusNewMorningEntry && hasLoadedInitialHrvEntries) {
+                val newestMorningHrv = entries
+                    .filter { entry ->
+                        entry.id !in previousHrvMetricIds &&
+                            entry.rmssdMs != null &&
+                            entry.lnRmssd != null &&
+                            (entry.artifactRatePct == null ||
+                                entry.artifactRatePct <= HrvReadinessTrendMath.MAX_VALID_ARTIFACT_RATE_PCT) &&
+                            entry.posture != HrvPosture.OVERNIGHT_WEARABLE
+                    }
+                    .maxByOrNull { it.timestampMs }
+                if (newestMorningHrv != null) {
+                    _selectedHrvPosture.value = newestMorningHrv.posture
+                    _selectedHrvModality.value = newestMorningHrv.sensorModality
+                }
+            }
             _hrvReadinessEntries.value = entries
+            hasLoadedInitialHrvEntries = true
+        }
+    }
+
+    private suspend fun syncHealthConnectHrvInBackground() {
+        val enabled = try {
+            com.atrainingtracker.trainingtracker.TrainingApplication.isHealthConnectHrvImportEnabled()
+        } catch (_: Throwable) {
+            false
+        }
+        if (!enabled) return
+        try {
+            com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter.importRecentHrv(
+                context = getApplication(),
+                daysBack = 14,
+                repository = hrvReadinessRepo
+            )
+        } catch (e: Exception) {
+            android.util.Log.w("AthleteProfileVM", "Background Health Connect HRV refresh failed: ${e.message}")
         }
     }
 
@@ -989,6 +1049,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
 
     fun selectHrvPosture(posture: HrvPosture) {
         _selectedHrvPosture.value = posture
+        _selectedHrvModality.value = null
     }
 
     fun selectHrvMetricMode(mode: HrvTrendMetricMode) {
