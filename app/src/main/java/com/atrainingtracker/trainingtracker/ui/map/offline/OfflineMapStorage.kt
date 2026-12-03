@@ -38,11 +38,15 @@ object OfflineMapStorage {
     const val OFFLINE_MAPS_DIR_NAME = "offline_maps"
     const val MAP_FILE_EXTENSION = ".map"
     const val THEME_FILE_EXTENSION = ".xml"
+    const val THEME_ARCHIVE_EXTENSION = ".zip"
     const val PART_FILE_EXTENSION = ".part"
     const val PART_META_FILE_EXTENSION = ".part.meta"
     private const val FALLBACK_IMPORT_NAME = "imported_map.map"
     private const val FALLBACK_THEME_IMPORT_NAME = "custom_theme.xml"
+    private const val FALLBACK_THEME_PACKAGE_SLUG = "custom_theme"
+    private const val MAX_THEME_SLUG_LENGTH = 48
     private val INVALID_FILENAME_CHARS = Regex("[^A-Za-z0-9._-]")
+    private val INVALID_SLUG_CHARS = Regex("[^a-z0-9_-]")
 
     /**
      * Resolves the canonical Play-Store-compliant offline maps directory
@@ -276,6 +280,35 @@ object OfflineMapStorage {
         } else {
             withExt
         }
+    }
+
+    /**
+     * Sanitizes an untrusted SAF `.zip` theme archive name into a safe single-segment lowercase
+     * directory slug for `maps/themes/<slug>/` (`REQ-MAP-073.2`, `ATT-9865`).
+     */
+    @JvmStatic
+    fun sanitizeThemePackageSlug(rawName: String?): String {
+        val base = rawName
+            ?.replace('\\', '/')
+            ?.substringAfterLast('/')
+            ?.replace("\u0000", "")
+            ?.trim()
+            ?.trimStart('.')
+            .orEmpty()
+        val withoutExt = when {
+            base.endsWith(THEME_ARCHIVE_EXTENSION, ignoreCase = true) ->
+                base.substring(0, base.length - THEME_ARCHIVE_EXTENSION.length)
+            base.endsWith(THEME_FILE_EXTENSION, ignoreCase = true) ->
+                base.substring(0, base.length - THEME_FILE_EXTENSION.length)
+            else -> base
+        }
+        val slug = INVALID_SLUG_CHARS.replace(withoutExt.lowercase(Locale.ROOT), "_")
+            .replace(Regex("_+"), "_")
+            .trim('_', '-')
+        return slug
+            .take(MAX_THEME_SLUG_LENGTH)
+            .trimEnd('_', '-')
+            .ifBlank { FALLBACK_THEME_PACKAGE_SLUG }
     }
 
     /**

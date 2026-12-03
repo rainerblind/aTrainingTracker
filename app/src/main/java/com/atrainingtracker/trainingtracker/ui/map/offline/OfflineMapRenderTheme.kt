@@ -18,38 +18,66 @@
 
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
+import java.util.Locale
+
 /**
- * Persisted Mapsforge v5 render theme preference for Offline OpenStreetMap tiles (`REQ-MAP-073.1`,
- * `REQ-MAP-073.2`).
+ * Persisted Mapsforge v5 render theme preset for Offline OpenStreetMap tiles (`REQ-MAP-073.1`,
+ * `REQ-MAP-073.2`, `ATT-9865`).
  *
- * - [AUTO] (default) always follows the active Light vs. Dark/AMOLED mode automatically (both
- *   global app theme and tracking-tab `CockpitThemeMode.ALWAYS_DARK` override, mirroring
- *   `REQ-MAP-021`): Light -> `outdoor_cycling_topo.xml`, Dark/AMOLED -> `amoled_outdoor_dark.xml`.
- * - [CUSTOM] loads a SAF-imported external Mapsforge XML render theme (e.g., *Elevate*),
- *   falling back gracefully to [AUTO] if the file is absent or invalid.
+ * Every built-in preset (`CYCLING_GRAVEL` through `ROAD_TOURING`) works 100% offline with zero
+ * separate downloads and follows active Light vs. Dark/AMOLED mode automatically (including
+ * tracking-tab `CockpitThemeMode.ALWAYS_DARK` overrides, preserving `ATT-9772` & `REQ-MAP-021`):
+ * - [CYCLING_GRAVEL] (default): `outdoor_cycling_topo.xml` (Light) / `amoled_outdoor_dark.xml` (Dark).
+ * - [HIKING_TRAIL]: `outdoor_hiking_trail.xml` (Light) / `amoled_hiking_trail_dark.xml` (Dark).
+ * - [MINIMAL_COURSE]: `minimal_course_light.xml` (Light) / `minimal_course_amoled.xml` (Dark).
+ * - [STANDARD_STREET]: `MapsforgeThemes.DEFAULT` (Light) / `amoled_outdoor_dark.xml` (Dark).
+ * - [MAPSFORGE_BIKER]: `MapsforgeThemes.BIKER` (Light) / `amoled_outdoor_dark.xml` (Dark).
+ * - [ROAD_TOURING]: `MapsforgeThemes.MOTORIDER` (Light) / `amoled_outdoor_dark.xml` (Dark).
+ * - [CUSTOM]: SAF-imported external `.zip` theme package (e.g. *Elevate* / *Freizeitkarte*) or
+ *   standalone `.xml` render theme, falling back cleanly to [CYCLING_GRAVEL] if absent/unreadable.
  */
 enum class OfflineMapRenderTheme {
-    AUTO,
+    CYCLING_GRAVEL,
+    HIKING_TRAIL,
+    MINIMAL_COURSE,
+    STANDARD_STREET,
+    MAPSFORGE_BIKER,
+    ROAD_TOURING,
     CUSTOM;
 
     companion object {
-        /** Canonical default theme preference following Light/Dark app & cockpit theme automatically. */
-        val DEFAULT: OfflineMapRenderTheme = AUTO
+        /** Canonical default preset following Light/AMOLED Dark automatically. */
+        val DEFAULT: OfflineMapRenderTheme = CYCLING_GRAVEL
+
+        /** All 6 built-in presets available immediately offline inside the APK. */
+        val BUILT_IN_PRESETS: List<OfflineMapRenderTheme> = listOf(
+            CYCLING_GRAVEL,
+            HIKING_TRAIL,
+            MINIMAL_COURSE,
+            STANDARD_STREET,
+            MAPSFORGE_BIKER,
+            ROAD_TOURING
+        )
 
         /**
-         * Defensively resolves a persisted token into [OfflineMapRenderTheme].
+         * Defensively resolves a persisted preference token into [OfflineMapRenderTheme].
          *
-         * Safely upgrades legacy manual mode tokens (`OUTDOOR_CYCLING_TOPO`, `AMOLED_OUTDOOR_DARK`,
-         * `CYCLING_TOPO`, `AMOLED_DARK`), null, blank, or unrecognized future tokens to [DEFAULT]
-         * (`AUTO`) so upgraded users automatically follow Light/Dark mode without crashes.
+         * Safely migrates legacy tokens (`AUTO` from `ATT-9772`, `OUTDOOR_CYCLING_TOPO`,
+         * `AMOLED_OUTDOOR_DARK`, `CYCLING_TOPO`, `AMOLED_DARK`), null, blank, or unknown future
+         * tokens to [DEFAULT] (`CYCLING_GRAVEL`), reproducing previous users' exact Light/Dark
+         * behavior (`Coding Standards §5.6`).
          */
         @JvmStatic
         fun safeValueOf(raw: String?): OfflineMapRenderTheme {
             if (raw.isNullOrBlank()) return DEFAULT
-            return if (raw.trim().equals(CUSTOM.name, ignoreCase = true)) {
-                CUSTOM
-            } else {
-                DEFAULT
+            val normalized = raw.trim().uppercase(Locale.ROOT)
+            return when (normalized) {
+                "AUTO",
+                "OUTDOOR_CYCLING_TOPO",
+                "AMOLED_OUTDOOR_DARK",
+                "CYCLING_TOPO",
+                "AMOLED_DARK" -> CYCLING_GRAVEL
+                else -> entries.firstOrNull { it.name == normalized } ?: DEFAULT
             }
         }
     }

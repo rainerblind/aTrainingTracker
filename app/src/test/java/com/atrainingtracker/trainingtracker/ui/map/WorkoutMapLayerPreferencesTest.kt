@@ -63,6 +63,7 @@ class WorkoutMapLayerPreferencesTest {
         assertTrue(WorkoutMapSpatialLayer.ROUTES in config.enabledLayers)
         assertTrue(WorkoutMapSpatialLayer.MARKERS in config.enabledLayers)
         assertTrue(WorkoutMapSpatialLayer.LAP_HIGHLIGHTS in config.enabledLayers)
+        assertTrue(WorkoutMapSpatialLayer.PHOTOS in config.enabledLayers)
         assertFalse(WorkoutMapSpatialLayer.CLIMBS in config.enabledLayers)
         assertNull("Unset baseMapType must remain null to follow active theme default", config.baseMapType)
         assertEquals(WorkoutBaseMapType.TERRAIN, config.effectiveBaseMapType(isDark = false))

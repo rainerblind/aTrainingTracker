@@ -68,7 +68,7 @@ object OfflineMapPreferences {
 
     /**
      * Returns the reactive [StateFlow] of the selected [OfflineMapRenderTheme] (`REQ-MAP-073.2`,
-     * default [OfflineMapRenderTheme.AUTO]).
+     * default [OfflineMapRenderTheme.CYCLING_GRAVEL]).
      */
     fun observeRenderTheme(context: Context?): StateFlow<OfflineMapRenderTheme> {
         ensureHydrated(context)
@@ -76,7 +76,7 @@ object OfflineMapPreferences {
     }
 
     /**
-     * Returns the reactive [StateFlow] of the SAF-imported custom XML render theme filename
+     * Returns the reactive [StateFlow] of the SAF-imported custom render theme relative path
      * inside `maps/themes/`, or `null` if none is imported (`REQ-MAP-073.2`).
      */
     fun observeCustomThemeFileName(context: Context?): StateFlow<String?> {
@@ -98,7 +98,7 @@ object OfflineMapPreferences {
         return _wifiOnlyDownloadsFlow.value
     }
 
-    /** Reads the persisted [OfflineMapRenderTheme] (default [OfflineMapRenderTheme.AUTO]). */
+    /** Reads the persisted [OfflineMapRenderTheme] (default [OfflineMapRenderTheme.CYCLING_GRAVEL]). */
     @JvmStatic
     fun getRenderTheme(context: Context?): OfflineMapRenderTheme {
         ensureHydrated(context)

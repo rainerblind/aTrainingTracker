@@ -73,18 +73,30 @@
     <string name="offline_maps_feedback_download_unavailable">Hintergrund-Download nicht verfügbar.</string>
 
     <string name="offline_map_theme_header">Offline-Kartenstil</string>
-    <string name="offline_map_theme_auto">Automatisch</string>
-    <string name="offline_map_theme_custom">Eigenes XML</string>
+    <string name="offline_map_theme_cycling_gravel">Rad &amp; Gravel</string>
+    <string name="offline_map_theme_cycling_gravel_subtitle">Radwege, Schotter &amp; Topografie</string>
+    <string name="offline_map_theme_hiking_trail">Wandern &amp; Trail</string>
+    <string name="offline_map_theme_hiking_trail_subtitle">Wanderwege, SAC-Pfade &amp; Höhenlinien</string>
+    <string name="offline_map_theme_minimal_course">Minimal / Routenfokus</string>
+    <string name="offline_map_theme_minimal_course_subtitle">Wenig Details für Routen &amp; Hinweise</string>
+    <string name="offline_map_theme_standard_street">Standard-Straße</string>
+    <string name="offline_map_theme_standard_street_subtitle">Mapsforge-Standard-Straßenstil</string>
+    <string name="offline_map_theme_mapsforge_biker">Mapsforge Biker</string>
+    <string name="offline_map_theme_mapsforge_biker_subtitle">Offizielle Mapsforge-Rad-Symbole</string>
+    <string name="offline_map_theme_road_touring">Straße / Touren</string>
+    <string name="offline_map_theme_road_touring_subtitle">Gut lesbare asphaltierte Tourenstraßen</string>
+    <string name="offline_map_theme_custom">Eigenes Theme</string>
     <string name="offline_map_theme_auto_summary">Folgt automatisch dem Hell- und Dunkelmodus</string>
-    <string name="offline_map_theme_custom_active_format">Eigenes XML: %1$s</string>
-    <string name="offline_map_import_theme_button">Eigenes XML-Theme importieren</string>
+    <string name="offline_map_theme_custom_active_format">Eigenes Theme: %1$s</string>
+    <string name="offline_map_import_theme_button">Theme importieren (.zip / .xml)</string>
+    <string name="offline_map_import_theme_hint">Unterstützt .zip-Theme-Pakete (Elevate, Freizeitkarte) und einzelne .xml-Dateien</string>
     <string name="offline_map_importing_theme">Importiere Theme…</string>
     <string name="offline_map_clear_custom_theme">Eigenes Theme entfernen</string>
     <string name="offline_map_no_maps_prompt">Noch keine Offline-Karten installiert. Lade eine Region für Offline-OSM herunter.</string>
     <string name="offline_map_no_maps_cta">Offline-Karten laden</string>
     <string name="offline_map_feedback_theme_import_success">Theme importiert: %1$s</string>
-    <string name="offline_map_feedback_theme_import_invalid">Ungültige Datei: kein Mapsforge-XML-Kartenstil.</string>
-    <string name="offline_map_feedback_theme_import_large">Theme-Datei ist zu groß (max. 5 MB).</string>
+    <string name="offline_map_feedback_theme_import_invalid">Ungültige Datei: kein gültiges Mapsforge-.zip- oder -.xml-Theme.</string>
+    <string name="offline_map_feedback_theme_import_large">Theme-Paket ist zu groß (max. 25 MB .zip / 5 MB .xml).</string>
     <string name="offline_map_feedback_theme_import_failed">Ausgewählte Theme-Datei konnte nicht gelesen werden.</string>
     <string name="offline_map_feedback_theme_removed">Eigenes Theme entfernt</string>
 

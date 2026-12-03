@@ -911,9 +911,8 @@ public class BANALService
         FilterManager filterManager = cFilterManager;
 
         if (deviceManager != null) {
-            // stop any ongoing searches for new devices
+            // DeviceManager.shutDown() sets mIsShutDown = true before stopping new-device search (REQ-CON-068.4)
             deviceManager.removeClockTickListener(mVehicleDrivingClockTickListener);
-            deviceManager.stopSearchForNewRemoteDevices();
             deviceManager.shutDown();
         }
         if (sensorManager != null) {

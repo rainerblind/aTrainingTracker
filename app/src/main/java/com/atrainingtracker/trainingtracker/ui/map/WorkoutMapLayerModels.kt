@@ -33,13 +33,16 @@ enum class WorkoutMapSpatialLayer {
     ROUTES,
     MARKERS,
     CLIMBS,
-    LAP_HIGHLIGHTS;
+    LAP_HIGHLIGHTS,
+    PHOTOS;
 
     companion object {
         /**
-         * Sensible default spatial overlays for fresh installations or unconfigured preferences (`REQ-MAP-069.3`).
+         * Sensible default spatial overlays for fresh installations or unconfigured preferences
+         * (`REQ-MAP-069.3`, `REQ-MAP-079.1`).
          * Excludes [CLIMBS] by default (mirroring [GeneralMapLayer.DEFAULT_ENABLED]) to prevent visual clutter
-         * until explicitly toggled on by the athlete.
+         * until explicitly toggled on by the athlete; includes [PHOTOS] so geotagged or interpolated
+         * workout photo thumbnail markers appear in full-screen workout map mode out of the box.
          */
         @JvmField
         val DEFAULT_ENABLED: Set<WorkoutMapSpatialLayer> = setOf(
@@ -47,7 +50,8 @@ enum class WorkoutMapSpatialLayer {
             SEGMENTS,
             ROUTES,
             MARKERS,
-            LAP_HIGHLIGHTS
+            LAP_HIGHLIGHTS,
+            PHOTOS
         )
     }
 }
@@ -181,7 +185,9 @@ fun resolveFullscreenWorkoutMapContent(
     val resolvedLapHighlight = if (showLapHighlight) lapSegment else emptyList()
 
     val resolvedMarkers = buildList {
-        addAll(markers)
+        // Legacy ic_place photo pins are superseded by toggleable framed photo thumbnail markers
+        // in Full-Screen Workout map mode (REQ-MAP-079.1 / ATT-9905).
+        addAll(markers.filterNot { it.isPhotoPin })
         if (showLapHighlight) {
             lapSegment.firstOrNull()?.let { startPoint ->
                 add(

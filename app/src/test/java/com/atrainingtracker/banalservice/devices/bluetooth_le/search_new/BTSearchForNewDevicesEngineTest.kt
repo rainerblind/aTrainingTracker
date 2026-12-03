@@ -44,6 +44,7 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOffline
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -51,6 +52,7 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
+import io.mockk.verifyOrder
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -95,6 +97,8 @@ class BTSearchForNewDevicesEngineTest {
         fun getManufacturerMap(): MutableMap<String, String> = mManufacturerMap
         fun getBatteryMap(): MutableMap<String, Int> = mBatteryPercentage
         fun getQueueMap(): MutableMap<String, Queue<BluetoothGattCharacteristic>> = mReadCharacteristicQueue
+        fun getHandledAddresses(): MutableSet<String> = mHandledAddresses
+        fun getConnectedProbes(): MutableSet<String> = mConnectedGattProbes
         fun getScanCallback(): ScanCallback = mScanCallback
         fun getGattCallback(): BluetoothGattCallback = mGattCallback
         fun isScanning(): Boolean = scanning
@@ -744,7 +748,9 @@ class BTSearchForNewDevicesEngineTest {
             assertTrue(queue.any { it.uuid == BluetoothConstants.UUID_CHARACTERISTIC_SERIAL_NUMBER })
 
             queue.clear()
+            queue.add(mockSerialChar)
             engine.getGattCallback().onCharacteristicRead(mockGatt, mockModelChar, BluetoothGatt.GATT_SUCCESS)
+            drainPostedRunnables()
             engine.getGattCallback().onCharacteristicRead(mockGatt, mockSerialChar, BluetoothGatt.GATT_SUCCESS)
             drainPostedRunnables()
 
@@ -924,6 +930,7 @@ class BTSearchForNewDevicesEngineTest {
 
         val gatt = mockk<BluetoothGatt>(relaxed = true)
         every { gatt.device } returns device
+        every { gatt.readCharacteristic(any()) } returns true
 
         val mfgChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
         every { mfgChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_MANUFACTURER_NAME
@@ -975,6 +982,339 @@ class BTSearchForNewDevicesEngineTest {
             PolarOfflineCapabilityStore.resetForTesting()
             PolarOfflineGattCoordinator.resetForTesting()
         }
+    }
+
+    @Tst("TST-CON-068.1")
+    @Test
+    fun testPerDeviceDiscoveryGattRelease_strictlyBeforeOnNewDeviceFound_acrossAllBleTypes_TST_CON_068_1() {
+        // 1. BIKE_SPEED: CSC feature read deferred until full queue (incl. Battery) drains, then disconnect -> close -> onNewDeviceFound
+        val speedEngine = TestSearchEngine(mockContext, DeviceType.BIKE_SPEED, mockCallback)
+        val speedMac = "AA:BB:CC:DD:01:01"
+        val speedDev = mockk<BluetoothDevice>(relaxed = true)
+        every { speedDev.address } returns speedMac
+        every { speedDev.name } returns "Front Wheel"
+        val speedGatt = mockk<BluetoothGatt>(relaxed = true)
+        every { speedGatt.device } returns speedDev
+        every { speedGatt.readCharacteristic(any()) } returns true
+
+        val cscChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { cscChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_SPEED_AND_CADENCE_FEATURE
+        every { cscChar.value } returns byteArrayOf(0x01)
+        every { cscChar.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, 0) } returns 0x01
+
+        val batChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { batChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL
+        every { batChar.value } returns byteArrayOf(87)
+        every { batChar.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, 0) } returns 87
+
+        speedEngine.getGattsMap()[speedMac] = speedGatt
+        speedEngine.getNameMap()[speedMac] = "Front Wheel"
+        speedEngine.getManufacturerMap()[speedMac] = "Garmin"
+        speedEngine.getQueueMap()[speedMac] = LinkedList(listOf(batChar))
+
+        // Mid-queue CSC feature callback must NOT notify while batChar is still queued
+        speedEngine.getGattCallback().onCharacteristicRead(speedGatt, cscChar, BluetoothGatt.GATT_SUCCESS)
+        drainPostedRunnables()
+        verify(exactly = 0) { mockCallback.onNewDeviceFound(DeviceType.BIKE_SPEED, speedMac, any(), any(), any()) }
+        verify(exactly = 0) { speedGatt.disconnect() }
+
+        // Final queued Battery read completes -> disconnect -> close -> onNewDeviceFound with full metadata
+        speedEngine.getGattCallback().onCharacteristicRead(speedGatt, batChar, BluetoothGatt.GATT_SUCCESS)
+        drainPostedRunnables()
+        verifyOrder {
+            speedGatt.disconnect()
+            speedGatt.close()
+            mockCallback.onNewDeviceFound(DeviceType.BIKE_SPEED, speedMac, "Front Wheel", "Garmin", 87)
+        }
+        assertFalse(speedEngine.getGattsMap().containsKey(speedMac))
+
+        // 2. Mismatched CSC (cadence-only 0x02 during BIKE_SPEED search) closes GATT with 0 notifications
+        val cadenceMac = "AA:BB:CC:DD:01:02"
+        val cadenceDev = mockk<BluetoothDevice>(relaxed = true)
+        every { cadenceDev.address } returns cadenceMac
+        val cadenceGatt = mockk<BluetoothGatt>(relaxed = true)
+        every { cadenceGatt.device } returns cadenceDev
+        val cadenceChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { cadenceChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_SPEED_AND_CADENCE_FEATURE
+        every { cadenceChar.value } returns byteArrayOf(0x02)
+        every { cadenceChar.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, 0) } returns 0x02
+        speedEngine.getGattsMap()[cadenceMac] = cadenceGatt
+        speedEngine.getQueueMap()[cadenceMac] = LinkedList()
+        speedEngine.getGattCallback().onCharacteristicRead(cadenceGatt, cadenceChar, BluetoothGatt.GATT_SUCCESS)
+        drainPostedRunnables()
+        verifyOrder {
+            cadenceGatt.disconnect()
+            cadenceGatt.close()
+        }
+        verify(exactly = 0) { mockCallback.onNewDeviceFound(DeviceType.BIKE_SPEED, cadenceMac, any(), any(), any()) }
+
+        // 3. BIKE_POWER: Power feature deferred until queue drains, GATT closed BEFORE onNewDeviceFound, then flags persisted
+        val powerEngine = TestSearchEngine(mockContext, DeviceType.BIKE_POWER, mockCallback)
+        val powerMac = "AA:BB:CC:DD:01:03"
+        val powerDev = mockk<BluetoothDevice>(relaxed = true)
+        every { powerDev.address } returns powerMac
+        val powerGatt = mockk<BluetoothGatt>(relaxed = true)
+        every { powerGatt.device } returns powerDev
+        every { powerGatt.readCharacteristic(any()) } returns true
+        every { mockDevicesDbManager.getDeviceId(DeviceType.BIKE_POWER, powerMac) } returns 77L
+        val powerChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { powerChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_POWER_FEATURE
+        every { powerChar.value } returns byteArrayOf(0x01, 0x00, 0x00, 0x00)
+        every { powerChar.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT32, 0) } returns 0x01
+        powerEngine.getGattsMap()[powerMac] = powerGatt
+        powerEngine.getQueueMap()[powerMac] = LinkedList(listOf(batChar))
+        powerEngine.getGattCallback().onCharacteristicRead(powerGatt, powerChar, BluetoothGatt.GATT_SUCCESS)
+        drainPostedRunnables()
+        verify(exactly = 0) { mockCallback.onNewDeviceFound(DeviceType.BIKE_POWER, powerMac, any(), any(), any()) }
+        powerEngine.getGattCallback().onCharacteristicRead(powerGatt, batChar, BluetoothGatt.GATT_SUCCESS)
+        drainPostedRunnables()
+        verifyOrder {
+            powerGatt.disconnect()
+            powerGatt.close()
+            mockCallback.onNewDeviceFound(DeviceType.BIKE_POWER, powerMac, any(), any(), 87)
+            mockDevicesDbManager.putBikePowerSensorFlags(77L, any())
+        }
+
+        // 4. RUN_SPEED & disconnect() throwing RuntimeException still executes close() before onNewDeviceFound
+        val runEngine = TestSearchEngine(mockContext, DeviceType.RUN_SPEED, mockCallback)
+        val runMac = "AA:BB:CC:DD:01:04"
+        val runGatt = mockk<BluetoothGatt>(relaxed = true)
+        every { runGatt.disconnect() } throws RuntimeException("DeadObjectException")
+        runEngine.getGattsMap()[runMac] = runGatt
+        runEngine.getQueueMap()[runMac] = LinkedList()
+        runEngine.readNextCharacteristic(runMac)
+        drainPostedRunnables()
+        verifyOrder {
+            runGatt.disconnect()
+            runGatt.close()
+            mockCallback.onNewDeviceFound(DeviceType.RUN_SPEED, runMac, any(), any(), -1)
+        }
+
+        // 5. BIKE_RADAR matching service -> disconnect -> close -> onNewDeviceFound; missing service -> disconnect -> close with 0 callbacks
+        val radarEngine = TestSearchEngine(mockContext, DeviceType.BIKE_RADAR, mockCallback)
+        val radarMac = "AA:BB:CC:DD:01:05"
+        val radarGatt = mockk<BluetoothGatt>(relaxed = true)
+        every { radarGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns mockk(relaxed = true)
+        radarEngine.getGattsMap()[radarMac] = radarGatt
+        radarEngine.getNameMap()[radarMac] = "Varia RTL515"
+        radarEngine.getManufacturerMap()[radarMac] = "Garmin"
+        radarEngine.getBatteryMap()[radarMac] = 82
+        radarEngine.getQueueMap()[radarMac] = LinkedList()
+        radarEngine.readNextCharacteristic(radarMac)
+        drainPostedRunnables()
+        verifyOrder {
+            radarGatt.disconnect()
+            radarGatt.close()
+            mockCallback.onNewDeviceFound(DeviceType.BIKE_RADAR, radarMac, "Varia RTL515", "Garmin", 82)
+        }
+
+        val nonRadarMac = "AA:BB:CC:DD:01:06"
+        val nonRadarGatt = mockk<BluetoothGatt>(relaxed = true)
+        every { nonRadarGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns null
+        radarEngine.getGattsMap()[nonRadarMac] = nonRadarGatt
+        radarEngine.getQueueMap()[nonRadarMac] = LinkedList()
+        radarEngine.readNextCharacteristic(nonRadarMac)
+        drainPostedRunnables()
+        verifyOrder {
+            nonRadarGatt.disconnect()
+            nonRadarGatt.close()
+        }
+        verify(exactly = 0) { mockCallback.onNewDeviceFound(DeviceType.BIKE_RADAR, nonRadarMac, any(), any(), any()) }
+
+        // 6. HRM: Polar PMD/PFTP getService evaluated strictly BEFORE disconnect -> close -> onNewDeviceFound
+        PolarOfflineCapabilityStore.resetForTesting()
+        try {
+            val hrmEngine = TestSearchEngine(mockContext, DeviceType.HRM, mockCallback)
+            val hrmMac = "AA:BB:CC:DD:01:07"
+            val hrmGatt = mockk<BluetoothGatt>(relaxed = true)
+            every { hrmGatt.getService(BluetoothConstants.UUID_SERVICE_POLAR_PMD) } returns mockk(relaxed = true)
+            every { hrmGatt.getService(BluetoothConstants.UUID_SERVICE_POLAR_PFTP) } returns mockk(relaxed = true)
+            every { hrmGatt.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns mockk(relaxed = true)
+            hrmEngine.getGattsMap()[hrmMac] = hrmGatt
+            hrmEngine.getNameMap()[hrmMac] = "Polar H10"
+            hrmEngine.getManufacturerMap()[hrmMac] = "Polar"
+            hrmEngine.getBatteryMap()[hrmMac] = 91
+            hrmEngine.getQueueMap()[hrmMac] = LinkedList()
+            hrmEngine.readNextCharacteristic(hrmMac)
+            drainPostedRunnables()
+            verifyOrder {
+                hrmGatt.getService(BluetoothConstants.UUID_SERVICE_POLAR_PMD)
+                hrmGatt.getService(BluetoothConstants.UUID_SERVICE_POLAR_PFTP)
+                hrmGatt.disconnect()
+                hrmGatt.close()
+                mockCallback.onNewDeviceFound(DeviceType.HRM, hrmMac, "Polar H10", "Polar", 91)
+            }
+            assertTrue(PolarOfflineCapabilityStore.hasPmdService(mockContext, hrmMac))
+            assertTrue(PolarOfflineCapabilityStore.hasPftpService(mockContext, hrmMac))
+        } finally {
+            PolarOfflineCapabilityStore.resetForTesting()
+        }
+    }
+
+    @Tst("TST-CON-068.2")
+    @Test
+    fun testMultiSensorScanContinuity_sessionGenerationAndProbeRecovery_TST_CON_068_2() {
+        val engine = TestSearchEngine(mockContext, DeviceType.BIKE_SPEED, mockCallback)
+        engine.startAsyncSearch()
+        assertTrue(engine.isScanning())
+
+        val mac1 = "AA:BB:CC:DD:02:01"
+        val dev1 = mockk<BluetoothDevice>(relaxed = true)
+        val gatt1 = mockk<BluetoothGatt>(relaxed = true)
+        every { dev1.address } returns mac1
+        every { dev1.name } returns "Front Speed"
+        every { dev1.connectGatt(mockContext, false, any(), BluetoothDevice.TRANSPORT_LE) } returns gatt1
+        every { gatt1.device } returns dev1
+        every { gatt1.readCharacteristic(any()) } returns true
+        val cscService1 = mockk<BluetoothGattService>(relaxed = true)
+        val cscChar1 = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { cscChar1.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_SPEED_AND_CADENCE_FEATURE
+        every { cscChar1.value } returns byteArrayOf(0x01)
+        every { cscChar1.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, 0) } returns 0x01
+        every { gatt1.getService(any()) } returns null
+        every { gatt1.getService(BluetoothConstants.getServiceUUID(DeviceType.BIKE_SPEED_AND_CADENCE)) } returns cscService1
+        every { cscService1.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_SPEED_AND_CADENCE_FEATURE) } returns cscChar1
+
+        val res1 = mockk<ScanResult>(relaxed = true)
+        every { res1.device } returns dev1
+        // Rapid duplicate scan results before draining -> strictly 1 connectGatt
+        engine.getScanCallback().onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, res1)
+        engine.getScanCallback().onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, res1)
+        drainPostedRunnables()
+        verify(exactly = 1) { dev1.connectGatt(mockContext, false, any(), BluetoothDevice.TRANSPORT_LE) }
+
+        engine.getGattCallback().onConnectionStateChange(gatt1, BluetoothGatt.GATT_SUCCESS, android.bluetooth.BluetoothProfile.STATE_CONNECTED)
+        drainPostedRunnables()
+        engine.getGattCallback().onServicesDiscovered(gatt1, BluetoothGatt.GATT_SUCCESS)
+        drainPostedRunnables()
+        engine.getGattCallback().onCharacteristicRead(gatt1, cscChar1, BluetoothGatt.GATT_SUCCESS)
+        drainPostedRunnables()
+
+        verifyOrder {
+            gatt1.disconnect()
+            gatt1.close()
+            mockCallback.onNewDeviceFound(DeviceType.BIKE_SPEED, mac1, "Front Speed", null, -1)
+        }
+        assertTrue("Scan must remain active after releasing sensor 1", engine.isScanning())
+
+        // Repeat advertisement from sensor 1 after GATT close MUST NOT re-connect
+        engine.getScanCallback().onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, res1)
+        drainPostedRunnables()
+        verify(exactly = 1) { dev1.connectGatt(mockContext, false, any(), BluetoothDevice.TRANSPORT_LE) }
+
+        // Sensor 2 discovered cleanly in the same session, including GATT 133 probe failure -> retry recovery
+        val mac2 = "AA:BB:CC:DD:02:02"
+        val dev2 = mockk<BluetoothDevice>(relaxed = true)
+        val failedGatt2 = mockk<BluetoothGatt>(relaxed = true)
+        val okGatt2 = mockk<BluetoothGatt>(relaxed = true)
+        every { dev2.address } returns mac2
+        every { dev2.name } returns "Rear Speed"
+        every { dev2.connectGatt(mockContext, false, any(), BluetoothDevice.TRANSPORT_LE) } returnsMany listOf(failedGatt2, okGatt2)
+        every { failedGatt2.device } returns dev2
+        every { okGatt2.device } returns dev2
+        every { okGatt2.readCharacteristic(any()) } returns true
+        every { okGatt2.getService(any()) } returns null
+        every { okGatt2.getService(BluetoothConstants.getServiceUUID(DeviceType.BIKE_SPEED_AND_CADENCE)) } returns cscService1
+        val res2 = mockk<ScanResult>(relaxed = true)
+        every { res2.device } returns dev2
+
+        engine.getScanCallback().onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, res2)
+        drainPostedRunnables()
+        // Simulate GATT 133 disconnect on first probe -> dead GATT closed & address released for retry
+        engine.getGattCallback().onConnectionStateChange(failedGatt2, 133, android.bluetooth.BluetoothProfile.STATE_DISCONNECTED)
+        drainPostedRunnables()
+        verify(exactly = 1) { failedGatt2.close() }
+        assertFalse(engine.getHandledAddresses().contains(mac2))
+
+        // Stale callbacks (onConnectionStateChange AND delayed onCharacteristicRead) from failedGatt2 are ignored after retry opens okGatt2
+        engine.getScanCallback().onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, res2)
+        drainPostedRunnables()
+        engine.getGattCallback().onConnectionStateChange(failedGatt2, BluetoothGatt.GATT_SUCCESS, android.bluetooth.BluetoothProfile.STATE_CONNECTED)
+        drainPostedRunnables()
+        verify(exactly = 0) { failedGatt2.discoverServices() }
+
+        val staleBatChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { staleBatChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL
+        every { staleBatChar.value } returns byteArrayOf(12)
+        every { staleBatChar.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, 0) } returns 12
+        engine.getQueueMap()[mac2] = LinkedList()
+        engine.getGattCallback().onCharacteristicRead(failedGatt2, staleBatChar, BluetoothGatt.GATT_SUCCESS)
+        drainPostedRunnables()
+        assertNull("Delayed onCharacteristicRead from stale GATT must not mutate metadata", engine.getBatteryMap()[mac2])
+        verify(exactly = 0) { okGatt2.disconnect() }
+        verify(exactly = 0) { mockCallback.onNewDeviceFound(DeviceType.BIKE_SPEED, mac2, any(), any(), any()) }
+
+        engine.getGattCallback().onConnectionStateChange(okGatt2, BluetoothGatt.GATT_SUCCESS, android.bluetooth.BluetoothProfile.STATE_CONNECTED)
+        drainPostedRunnables()
+        engine.getGattCallback().onServicesDiscovered(okGatt2, BluetoothGatt.GATT_SUCCESS)
+        drainPostedRunnables()
+        engine.getGattCallback().onCharacteristicRead(okGatt2, cscChar1, BluetoothGatt.GATT_SUCCESS)
+        drainPostedRunnables()
+        verifyOrder {
+            okGatt2.disconnect()
+            okGatt2.close()
+            mockCallback.onNewDeviceFound(DeviceType.BIKE_SPEED, mac2, "Rear Speed", null, -1)
+        }
+
+        // Stale queued onScanResult runnable aborted cleanly via mSessionGeneration when stopAsyncSearch() runs first
+        val mac3 = "AA:BB:CC:DD:02:03"
+        val dev3 = mockk<BluetoothDevice>(relaxed = true)
+        every { dev3.address } returns mac3
+        val res3 = mockk<ScanResult>(relaxed = true)
+        every { res3.device } returns dev3
+        engine.getScanCallback().onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, res3)
+        engine.stopAsyncSearch()
+        drainPostedRunnables()
+        verify(exactly = 0) { dev3.connectGatt(any(), any(), any(), any()) }
+        assertTrue(engine.getHandledAddresses().isEmpty())
+
+        // Mid-connectGatt resetTrackingState() -> returned stale BluetoothGatt is closed immediately & never stored
+        val mac3b = "AA:BB:CC:DD:02:3B"
+        val dev3b = mockk<BluetoothDevice>(relaxed = true)
+        val staleGatt3b = mockk<BluetoothGatt>(relaxed = true)
+        every { dev3b.address } returns mac3b
+        every { dev3b.connectGatt(mockContext, false, any(), BluetoothDevice.TRANSPORT_LE) } answers {
+            engine.resetTrackingState()
+            staleGatt3b
+        }
+        val res3b = mockk<ScanResult>(relaxed = true)
+        every { res3b.device } returns dev3b
+        engine.getScanCallback().onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, res3b)
+        drainPostedRunnables()
+        verifyOrder {
+            staleGatt3b.disconnect()
+            staleGatt3b.close()
+        }
+        assertFalse(engine.getGattsMap().containsKey(mac3b))
+
+        // Gate 3 watchpoint: connected probe connectGatt returning null clears BOTH mConnectedGattProbes and mHandledAddresses
+        val mac4 = "AA:BB:CC:DD:02:04"
+        val dev4 = mockk<BluetoothDevice>(relaxed = true)
+        every { dev4.address } returns mac4
+        every { dev4.connectGatt(mockContext, false, any(), BluetoothDevice.TRANSPORT_LE) } returns null
+        every { mockBluetoothManager.getConnectedDevices(android.bluetooth.BluetoothProfile.GATT) } returns listOf(dev4)
+        engine.startAsyncSearch()
+        drainPostedRunnables()
+        assertFalse(engine.getConnectedProbes().contains(mac4))
+        assertFalse(engine.getHandledAddresses().contains(mac4))
+
+        // Concurrent resetTrackingState() / next-session GATT replacement mid-completion must NOT emit zombie onNewDeviceFound or close next-session GATT
+        val radarEngine = TestSearchEngine(mockContext, DeviceType.BIKE_RADAR, mockCallback)
+        val zombieMac = "AA:BB:CC:DD:02:05"
+        val zombieGatt = mockk<BluetoothGatt>(relaxed = true)
+        val nextSessionGatt = mockk<BluetoothGatt>(relaxed = true)
+        every { zombieGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } answers {
+            radarEngine.resetTrackingState()
+            radarEngine.getGattsMap()[zombieMac] = nextSessionGatt
+            mockk(relaxed = true)
+        }
+        radarEngine.getGattsMap()[zombieMac] = zombieGatt
+        radarEngine.getQueueMap()[zombieMac] = LinkedList()
+        radarEngine.readNextCharacteristic(zombieMac)
+        verify(exactly = 0) { mockCallback.onNewDeviceFound(DeviceType.BIKE_RADAR, zombieMac, any(), any(), any()) }
+        verify(exactly = 0) { nextSessionGatt.disconnect() }
+        verify(exactly = 0) { nextSessionGatt.close() }
+        assertEquals(nextSessionGatt, radarEngine.getGattsMap()[zombieMac])
     }
 }
 

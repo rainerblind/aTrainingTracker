@@ -57,7 +57,7 @@ import kotlin.math.sin
  * Intentionally runs on plain JVM without Robolectric to enforce zero Android runtime dependency.
  */
 // Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049,
-// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061
+// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-068, TST-FIL-073
 class OfflineTelemetryReplayHarnessTest {
 
     @get:Rule
@@ -2369,6 +2369,170 @@ class OfflineTelemetryReplayHarnessTest {
             val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f))
             assertEquals("$base must emit 0 phone VO samples", 0, res.scorecard.phoneVoSampleCount)
             assertEquals("$base must emit 0 phone GCT samples", 0, res.scorecard.phoneGctSampleCount)
+        }
+    }
+
+    // REQ-FIL-073.4 / TST-FIL-073.3: Steady handheld (>=80% HH, <5% WH, >85% false RD cut),
+    // rear-hip & front-hip belt stability (>=90% WH, <5%/<3% HH) under forward lean + genuine extraction,
+    // and zero regressions across all archived cycling (incl. 2026-12-02_060348), walking & stationary sessions.
+    @Test
+    @Tst("TST-FIL-073.3")
+    fun replay_handheldRearHipFrontHipAndNonRunningCorpusCalibration_tstFil073_3() {
+        val baseEpochMs = 1_760_000_000_000L
+        val lat0 = 48.65668
+        val lon0 = 9.05435
+        val metersPerDegLat = 111_132.0
+
+        fun buildRunRows(
+            durationSec: Int,
+            basePitchDeg: Double,
+            pitchAmpDeg: Double,
+            yawAmp: Double,
+            gyroY: Double,
+            zHalfAmp: Double,
+            zFullAmp: Double,
+            baroAmp: Double,
+            forwardLeanWindowSec: IntRange? = null,
+            extractAtSec: Int? = null
+        ): List<PhoneRawTelemetryRow> {
+            val out = ArrayList<PhoneRawTelemetryRow>(durationSec * 120)
+            var distM = 0.0
+            for (sec in 0 until durationSec) {
+                val tNs = sec * 1_000_000_000L
+                val epochMs = baseEpochMs + sec * 1_000L
+                distM += 2.9
+                out.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.STATE, 0.0, BSportType.RUN.ordinal.toDouble()))
+                out.add(
+                    PhoneRawTelemetryRow(
+                        tNs, epochMs, PhoneRawChannel.GNSS,
+                        lat0 + distM / metersPerDegLat, lon0, 440.0, 2.9, 0.0, 4.0
+                    )
+                )
+                for (k in 0 until 50) {
+                    val sMs = sec * 1_000L + k * 20L
+                    val sNs = sMs * 1_000_000L
+                    val tSec = sMs / 1000.0
+                    val halfP = 2.0 * PI * 1.40 * tSec
+                    val fullP = 2.0 * PI * 2.80 * tSec
+                    val extracted = extractAtSec != null && sec >= extractAtSec
+                    val inExtractBurst = extractAtSec != null && sec in extractAtSec..(extractAtSec + 1)
+                    val inLean = forwardLeanWindowSec != null && sec in forwardLeanWindowSec
+                    val pitchDeg = when {
+                        inExtractBurst -> 22.0
+                        extracted -> 81.0 + 25.0 * sin(halfP)
+                        inLean -> 26.0 + 10.0 * sin(halfP)
+                        else -> basePitchDeg + pitchAmpDeg * sin(halfP)
+                    }
+                    val halfRad = Math.toRadians(pitchDeg) * 0.5
+                    val qx = sin(halfRad)
+                    val qw = cos(halfRad)
+                    out.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.ROTVEC, qx, 0.0, 0.0, qw))
+                    val gX = when {
+                        inExtractBurst -> 6.5
+                        inLean && k < 15 -> 6.6
+                        extracted -> 2.4 * cos(halfP)
+                        else -> gyroY
+                    }
+                    val yawWorld = (if (extracted) 1.60 else yawAmp) * sin(halfP)
+                    val gy = 2.0 * (qw * qx)
+                    val gz = 1.0 - 2.0 * (qx * qx)
+                    out.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.GYRO, gX, yawWorld * gy, yawWorld * gz))
+                    val wz = if (extracted) {
+                        9.81 + 5.2 * sin(halfP) + 11.8 * sin(fullP)
+                    } else {
+                        9.81 + zHalfAmp * sin(halfP) + zFullAmp * sin(fullP)
+                    }
+                    out.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.ACC, 0.0, wz * gy, wz * gz))
+                    if (k % 10 == 0) {
+                        val bAmp = if (extracted) 0.09 else baroAmp
+                        out.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.BARO, 962.0, 440.0 + bAmp * sin(PI * tSec)))
+                    }
+                }
+                var off = 0L
+                while (off < 1_000L) {
+                    out.add(PhoneRawTelemetryRow(tNs + off * 1_000_000L, epochMs + off, PhoneRawChannel.STEP, 1.0))
+                    off += 357L
+                }
+            }
+            return out
+        }
+
+        // 1. Always-on synthetic Criterion 1 (steady handheld, 0% WH, 0 false VO/GCT)
+        val hhSyn = OfflineTelemetryReplayHarness.replayParsed(
+            buildRunRows(60, 81.0, 25.0, 1.58, 2.5, 5.4, 11.9, 0.09),
+            emptyList(),
+            ReplayConfig(enableErtsSmoothing = false)
+        )
+        val hhSynPct = hhSyn.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_HANDHELD] ?: 0.0
+        val hhSynWhPct = hhSyn.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_WAIST_HIP] ?: 0.0
+        assertTrue("Synthetic handheld must yield >= 85% RUN_HANDHELD (got $hhSynPct%)", hhSynPct >= 85.0)
+        assertTrue("Synthetic handheld must yield < 5% RUN_WAIST_HIP (got $hhSynWhPct%)", hhSynWhPct < 5.0)
+        assertEquals("Synthetic handheld must emit 0 false phone VO", 0, hhSyn.scorecard.phoneVoSampleCount)
+        assertEquals("Synthetic handheld must emit 0 false phone GCT", 0, hhSyn.scorecard.phoneGctSampleCount)
+
+        // 2. Always-on synthetic Criterion 2a (rear-hip belt under repeated forward lean -> >= 90% WH, < 5% HH)
+        val rearSyn = OfflineTelemetryReplayHarness.replayParsed(
+            buildRunRows(180, 56.0, 16.0, 2.40, 2.5, 0.50, 12.2, 0.90, forwardLeanWindowSec = 40..44),
+            emptyList(),
+            ReplayConfig(enableErtsSmoothing = false)
+        )
+        val rearSynWhPct = rearSyn.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_WAIST_HIP] ?: 0.0
+        val rearSynHhPct = rearSyn.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_HANDHELD] ?: 0.0
+        assertTrue("Synthetic rear hip must hold >= 90% RUN_WAIST_HIP (got $rearSynWhPct%)", rearSynWhPct >= 90.0)
+        assertTrue("Synthetic rear hip must keep < 5% RUN_HANDHELD (got $rearSynHhPct%)", rearSynHhPct < 5.0)
+
+        // 3. Always-on synthetic Criterion 2b (genuine phone extraction transitions RUN_WAIST_HIP -> RUN_HANDHELD)
+        val extractSyn = OfflineTelemetryReplayHarness.replayParsed(
+            buildRunRows(60, 74.0, 8.0, 1.05, 1.2, 0.35, 11.3, 1.25, extractAtSec = 28),
+            emptyList(),
+            ReplayConfig(enableErtsSmoothing = false)
+        )
+        val postExtractTail = extractSyn.series.filter { it.elapsedSec >= 35 }
+        assertTrue(
+            "Post-extraction tail must transition cleanly to RUN_HANDHELD (got ${postExtractTail.map { it.carriageMode }.distinct()})",
+            postExtractTail.all { it.carriageMode == PhoneCarriageMode.RUN_HANDHELD }
+        )
+
+        // 4. Conditional archived Pixel 10 corpus verification (Criteria 1, 2 & 3)
+        val corpusDirs = listOf(
+            File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry"),
+            File("/home/rainer/.gemini/antigravity/brain/47283ee1-6dec-4264-a396-6ef3f1fa5ade/scratch/corpus")
+        )
+        fun findCorpusFile(base: String): File? =
+            corpusDirs.map { File(it, "$base.phone_raw.csv.gz") }.firstOrNull { it.isFile }
+
+        findCorpusFile("2026-11-30_180637")?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f, config = ReplayConfig(enableErtsSmoothing = false)))
+            val hhPct = res.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_HANDHELD] ?: 0.0
+            val whPct = res.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_WAIST_HIP] ?: 0.0
+            println("ATT-9968_180637: HH=${"%.1f".format(Locale.US, hhPct)}% WH=${"%.1f".format(Locale.US, whPct)}% tr=${res.scorecard.carriageTransitionCount} vo=${res.scorecard.phoneVoSampleCount} gct=${res.scorecard.phoneGctSampleCount}")
+            assertTrue("2026-11-30_180637 RUN_HANDHELD must be >= 80% (got $hhPct%)", hhPct >= 80.0)
+            assertTrue("2026-11-30_180637 RUN_WAIST_HIP must be < 5% (got $whPct%)", whPct < 5.0)
+            assertTrue("2026-11-30_180637 false phone VO must drop > 85% from 594 s (< 89, got ${res.scorecard.phoneVoSampleCount})", res.scorecard.phoneVoSampleCount < 89)
+            assertTrue("2026-11-30_180637 false phone GCT must drop > 85% from 594 s (< 89, got ${res.scorecard.phoneGctSampleCount})", res.scorecard.phoneGctSampleCount < 89)
+        }
+        findCorpusFile("2026-12-02_190618")?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f, config = ReplayConfig(enableErtsSmoothing = false)))
+            val whPct = res.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_WAIST_HIP] ?: 0.0
+            val hhPct = res.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_HANDHELD] ?: 0.0
+            println("ATT-9968_190618: WH=${"%.1f".format(Locale.US, whPct)}% HH=${"%.1f".format(Locale.US, hhPct)}% tr=${res.scorecard.carriageTransitionCount}")
+            assertTrue("2026-12-02_190618 RUN_WAIST_HIP must be >= 90% (got $whPct%)", whPct >= 90.0)
+            assertTrue("2026-12-02_190618 RUN_HANDHELD must be < 5% (got $hhPct%)", hhPct < 5.0)
+        }
+        findCorpusFile("2026-11-26_162202")?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f, config = ReplayConfig(enableErtsSmoothing = false)))
+            val whPct = res.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_WAIST_HIP] ?: 0.0
+            val hhPct = res.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_HANDHELD] ?: 0.0
+            println("ATT-9968_162202: WH=${"%.1f".format(Locale.US, whPct)}% HH=${"%.1f".format(Locale.US, hhPct)}% tr=${res.scorecard.carriageTransitionCount}")
+            assertTrue("2026-11-26_162202 RUN_WAIST_HIP must be >= 90% (got $whPct%)", whPct >= 90.0)
+            assertTrue("2026-11-26_162202 RUN_HANDHELD must be < 3% (got $hhPct%)", hhPct < 3.0)
+        }
+        findCorpusFile("2026-12-02_060348")?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f, config = ReplayConfig(enableErtsSmoothing = false)))
+            println("ATT-9968_060348: dom=${res.scorecard.dominantCarriageMode} pct=${"%.1f".format(Locale.US, res.scorecard.dominantCarriagePct)}% vo=${res.scorecard.phoneVoSampleCount} gct=${res.scorecard.phoneGctSampleCount}")
+            assertEquals("2026-12-02_060348 must preserve dominant BIKE_FRONT_POCKET", PhoneCarriageMode.BIKE_FRONT_POCKET, res.scorecard.dominantCarriageMode)
+            assertEquals("2026-12-02_060348 must emit 0 false phone VO", 0, res.scorecard.phoneVoSampleCount)
+            assertEquals("2026-12-02_060348 must emit 0 false phone GCT", 0, res.scorecard.phoneGctSampleCount)
         }
     }
 }

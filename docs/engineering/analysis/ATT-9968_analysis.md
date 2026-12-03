@@ -1,0 +1,44 @@
+# Stage 1 Analysis: `ATT-9968` — Calibrate `RUN_HANDHELD` vs `RUN_BICEP_ARM` / `RUN_WAIST_HIP` in `PhoneCarriageClassifier`
+
+**Ticket**: `ATT-9968` (`3 SP`, `tier-a`, Bug) | **Target Release**: `V5.0.0` | **Active Sprint**: `2026-12-03_01_Früh` (Sprint 504) | **Epic**: `ATT-166` | **Branch**: `feature/ATT-9968` | **Date**: `2026-12-03`
+
+## 1. Problem Statement & Empirical Corpus Findings
+Pixel 10 field recordings across three running placements plus a Polar Verity Sense upper-arm stream reveal two symmetric classification defects in `PhoneCarriageClassifier.kt`, directly corrupting `ATT-9970` (`SmartphoneRunningDynamicsEstimator` `VO`/`GCT`, strictly gated on `RUN_WAIST_HIP`):
+1. **Steady-State Handheld Snap-Back & False Hip-Belt `VO`/`GCT` (`2026-11-30_180637`, *#46*, handheld)**: Current `HEAD` classifies only `21.5%` (`19.6%` live) as `RUN_HANDHELD`, misclassifying `54.0%` as `RUN_BICEP_ARM` and `21.9%` as `RUN_WAIST_HIP` (`40` transitions; snapping back every `21 s` post-glance) and leaking `~594 s` of bogus hip-belt `VO`/`GCT`.
+2. **Rear-Hip Forward-Lean False Glance Dropouts (`2026-12-02_190618`, *#47*, rear hip belt)**: Natural forward torso lean tilts the horizontal rear-hip phone below `45°` (`p05=21.2°`, `p25=38.3°`) while lumbar stride impacts spike gyro `>= 4.5 rad/s`, firing `16` false `detectGlanceShift()` events (`0 ms` bypass at `:533–536`, `+5.6`-pt swing) and flipping `15.4%` (`30` transitions) to `RUN_HANDHELD`.
+
+### Empirical 50-Hz Feature Distributions (Active Running, 5–6 s Windows)
+| Placement / Session | `worldZ` @ `0.5*f_step` (`z_half`) | `Z(0.5*f) / Z(1.0*f)` (`ratio`) | 3D `rawGyroRms` | `yawResidualRms` | `swingSdDeg` | `baroStepRms` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| Front Hip (`2026-11-26_162202`, `N=1703 s`) | `0.16–0.49` (p50 `0.33`, p95 `0.54`) | `0.01–0.04` (p50 `0.03`, p95 `0.05`) | `1.40–1.69` (p50 `1.58`) | `0.61–0.85` (p50 `0.74`) | `4.4–8.9°` (p50 `5.9°`) | `0.93–2.41` (p50 `1.62`) |
+| Rear Hip (`2026-12-02_190618`, `N=1529 s`) | `0.18–1.00` (p50 `0.54`, p95 `1.13`) | `0.02–0.11` (p50 `0.04`, p95 `0.15`) | `2.51–2.99` (p50 `2.82`) | `1.34–1.99` (p50 `1.78`) | `8.3–16.5°` (p50 `11.1°`) | `0.54–1.58` (p50 `0.97`) |
+| Upper Arm (Verity Sense `180637` proxy) | `1.50–3.00` (med `2.45`) | `0.19–0.45` (med `0.31`) | `2.26–2.74` (med `2.55`) | `~0.25–0.50` (planar) | `~7.9–15.0°` (med `11.4°`) | N/A |
+| Handheld (`2026-11-30_180637`, `N=1822 s`) | `2.67–6.34` (p50 `5.41`, p05 `1.65`) | `0.28–0.80` (p50 `0.45`, p05 `0.18`) | `2.42–3.10` (p50 `2.78`) | `0.80–1.62` (p50 `1.12`) | `14.6–28.8°` (p50 `18.2°`) | `0.07–0.36` (p50 `0.12`) |
+
+## 2. Root Cause Analysis & Independent Peer Review Verification
+- **Root Causes in `PhoneCarriageClassifier.kt`**:
+  1. `scoreRunHandheld()` (`:1058–1089`) imposes `-1.8` when `glanceCount == 0` and an inverted `baroStepRms` curve (`>= 0.60 -> +2.4`, `< 0.45 -> -0.4`, contradicting open-air handheld `0.12 m/s` vs enclosed belt `0.97–1.62 m/s`).
+  2. `scoreRunWaistHip()` (`:980–1019`) lacks `worldZ` `0.5*f_step` sub-harmonic kinematics, penalizes enclosed-belt `baro >= 0.60` (`-0.6`), and penalizes rear-hip pelvic yaw `> 1.15 rad/s` (`-1.2`).
+  3. `classify()` (`:533–536`) bypasses `dismountHysteresisMs` (`0 ms` commit) on any `isGlanceActive` while `committedMode == RUN_WAIST_HIP`, and `evaluateRawCandidate()` (`:854–866`) applies full `glanceCount` bonuses without arm-swing or extraction corroboration.
+- **Independent Peer Review & Verification (4-Augen-Prinzip)**:
+  1. **Critical Empirical Discovery on Rear Hip `#47`**: Direct replay of `2026-12-02_190618` revealed `rawGyroRms` (`p50 = 2.82`) equals Handheld (`2.78`) and `yawResidualRms` (`p50 = 1.78`) *exceeds* Handheld (`1.12`), while `13` handling events also fire. Relying on `rawGyroRms`/`yaw` alone without `worldZArmSwing` breaks Rear Hip `#47`. Conversely, `z_half` + `ratio` (`<= 1.13` / `<= 0.15` vs `2.67–6.34` / `0.28–0.80`) separates pelvis from arm/hand cleanly, and `0/23` false `isGlanceActive` ticks on `#47` had `handlingRecent`.
+  2. **Zero `STEP` Rows in Real Corpus**: All 3 archived runs derive `f_step` from 50-Hz accel ACF (`effectiveRunStepFreqHz`), with `2.75 Hz` fallback during brief ACF dips — never rely on hardware `STEP` alone.
+  3. **Hard LoC Ceiling Discovery**: `PhoneCarriageClassifier.kt` is already **`1,498 / 1,500` LoC** (`ArchitectureConformanceContractTest` cap `1,500`). Extracting stateless scorers + world-Z Hann-windowed DFT into `internal object PhoneCarriageModeScorer` (`<= 360` LoC) brings `PhoneCarriageClassifier.kt` down to `<= 1,380 / 1,500` LoC while preserving 100% public/`@VisibleForTesting` ABI and `DetailedDesignParityContractTest` symbols.
+  4. **24-Session Empirical V3 Verification**: `2026-11-30_180637`: `21.5% -> 97.3%` `RUN_HANDHELD`, `21.9% -> 0.0%` `RUN_WAIST_HIP` (`tr 40 -> 2`, `100%` false RD cut; gyro-free `96.3%`, rotvec-free `97.2%`); `2026-12-02_190618`: `81.9% -> 96.8%` `RUN_WAIST_HIP`, `15.4% -> 0.5%` `RUN_HANDHELD` (`tr 30 -> 4`, gyro-free `97.3%`); `2026-11-26_162202`: `91.1% -> 92.2%` `RUN_WAIST_HIP`, `1.2% -> 0.0%` `RUN_HANDHELD` (gyro-free `92.0%`, rotvec-free `92.2%`); all `21` non-running sessions (incl. `2026-12-02_060348` *Zum Bäcker #31*): `0` regressions.
+  5. **Legacy Synthetic Glance Test Audit**: `PhoneCarriageClassifierTest` `tstFil035_3` (`:861–895`), `tstFil039_3` (`:1185–1190`), and `tstFil052_2` (`:2608–2678`) assert `0 ms` `RUN_WAIST_HIP -> RUN_HANDHELD` without `handling` (`>= 5.5 rad/s`) or `0.5*f_step` arm swing; Option `4A` intentionally gates those uncorroborated `RUN_WAIST_HIP` flips, requiring Chesterton's Fence alignment to test extraction corroboration (`dismountHysteresisMs`) while preserving `detectGlanceShift()` and `RUN_BICEP_ARM` `0 ms` glance.
+
+## 3. Scope Grounding & Non-Goals
+- **In Scope**: `PhoneCarriageClassifier.kt` (world-Z projection ring, Option `4A` guard, scorer delegation), new `PhoneCarriageModeScorer.kt` (stateless scorers + zero-alloc Hann DFT), zero-alloc chronological accessor on `DoubleRingBuffer` (`ImuCadenceDsp.kt`), `PhoneCarriageClassifierTest.kt`, `OfflineTelemetryReplayHarnessTest.kt`, and SWE.3 `docs/architecture/detailed_design/fusion_ekf.md`.
+- **Out of Scope**: `scoreBikeHandlebar`/`scoreBikeJerseyBack`/`scoreBikeFrontPocket` weight changes, `PhoneCarriageMode.kt`, `SmartphoneRunningDynamicsEstimator.kt`, `AttFusedHorizontalController.kt` (already feeds `ACC`, `ROTVEC`, 3D `GYRO`), DB schemas, UI, and `strings*.xml` (`0` edits).
+
+## 4. Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`)
+- **Original Requirement ID & Target**: Net-new `REQ-FIL-073` refining `REQ-FIL-028.1`, `REQ-FIL-035.2`/`.3`, `REQ-FIL-039.2`/`.3`, and `REQ-FIL-052.1`/`.2` strictly in `PhoneCarriageClassifier.kt` / `PhoneCarriageModeScorer.kt`.
+- **Historical Origin & Commit Trace**: `fee3e805` (`ATT-8890`), `fb010da7` (`ATT-9710`), `5c34ce1e` (`ATT-9751`), `af9871f6` (`ATT-9990`).
+- **Root Reason for Existing Formulation**: Prior calibration lacked `0.5*f_step` world-Z arm-swing kinematics and rear-hip recordings (`#47`), relying on a `-1.8` non-glance penalty and inverted baro curve to hold front-hip belts (`#55`), and on `0 ms` uncorroborated glances for wrist checks.
+- **Preservation of Core Invariants**: Preserves `detectGlanceShift()` dual-path geometry (`isGlanceActive()` cadence yaw blanking & `RUN_BICEP_ARM -> RUN_HANDHELD` `0 ms`), all `BIKE_*` scoring (`REQ-FIL-056`, `REQ-FIL-061`, `REQ-FIL-068`), `WALKING_TRANSITION`/`STATIONARY` short-circuits, `@JvmOverloads` ABI, `PhoneCarriageMode` codes `-1..7`, and `<= 1,500` LoC ceiling.
+
+## 5. Change-Request Impact Analysis (`SUP.10` / `REQ-PRO-064`) & Risk Assessment
+- **Affected Requirements**: Adds `REQ-FIL-073` (`.1`–`.4`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, `SYSREQ-TRK-010` (`0` external sensor/HAL/RF/cloud API changes -> `SYS.2`/`SYS.3` unchanged).
+- **Affected Architecture Elements**: `PhoneCarriageClassifier.kt` (`1,498 -> <= 1,380 / 1,500`), new `PhoneCarriageModeScorer.kt` (`<= 360 / 1,500`), `ImuCadenceDsp.kt` (`510 -> <= 525 / 1,500`), SWE.3 `docs/architecture/detailed_design/fusion_ekf.md` (`REQ-PRO-114`).
+- **Verification Impact & Test Surface**: `TST-FIL-073.1`–`.4` in `PhoneCarriageClassifierTest.kt` and `OfflineTelemetryReplayHarnessTest.kt` (all 3 runs + 15 cycling/walk/stationary corpus files) + `SmartphoneRunningDynamicsEstimatorTest`, `SpeedAndLocationDevice_ATTFusedTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`.
+- **Risk Assessment & Invariants**: `HIGH` (`tier-a`, `3 SP` confirmed; core carriage classifier gating `ATT-9970` `VO`/`GCT`). Pure-JVM zero-alloc hotpath, graceful `ROTVEC`/`GYRO` absence fallback, `0` UI/string/DB edits, `0` new Detekt/compiler warnings.

@@ -65,6 +65,20 @@ data class HrvReadinessEntry(
         get() = HrvContextTagCodec.extractAlcoholPortions(contextTags)
 
     /**
+     * Structured `Injured` tag metadata (severity, body regions, optional note) decoded from
+     * [contextTags], or `null` when absent or unquantified (`REQ-HRV-054`, `ATT-9978`).
+     */
+    val injuredTagDetails: StructuredHrvTagDetails?
+        get() = HrvContextTagCodec.extractInjuredDetails(contextTags)
+
+    /**
+     * Structured `Sick` tag metadata (severity, symptoms, optional note) decoded from
+     * [contextTags], or `null` when absent or stored in legacy plain `"Sick"` form (`REQ-HRV-054`, `ATT-9978`).
+     */
+    val sickTagDetails: StructuredHrvTagDetails?
+        get() = HrvContextTagCodec.extractSickDetails(contextTags)
+
+    /**
      * Subjective Muscle Feel (`1 = Very sore` .. `5 = Fresh`, higher = better) derived from
      * persisted [muscleSoreness1To5] (`1 = no soreness` .. `5 = severe soreness`) without
      * requiring a SQLite schema migration (`REQ-HRV-040`, `REQ-HRV-056`, `ATT-10009`).

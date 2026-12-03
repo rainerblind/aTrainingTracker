@@ -131,4 +131,11 @@
     <string name="workout_pauses_bucket_2_5m">2–5m</string>
     <string name="workout_pauses_bucket_5_15m">5–15m</string>
     <string name="workout_pauses_bucket_over_15m">&gt;15m</string>
+    <!-- Full-Screen Workout Map Photo Thumbnail Markers (ATT-9905 / REQ-MAP-079) -->
+    <string name="workout_map_layer_photos">Foto</string>
+    <string name="workout_map_photo_marker_single_desc">Foto dell\'allenamento</string>
+    <string name="workout_map_photo_marker_group_desc">%1$d foto dell\'allenamento</string>
+    <string name="workout_photo_preview_previous">Foto precedente</string>
+    <string name="workout_photo_preview_next">Foto successiva</string>
+    <string name="workout_photo_preview_counter">%1$d / %2$d</string>
 </resources>

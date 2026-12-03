@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -35,6 +36,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.testing.StressLocaleComposeTestHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.NavigationSection
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
@@ -369,14 +374,17 @@ class OfflineMapsScreenUiTest {
         composeRule.onNodeWithTag("catalog_cancel_de_baden_wuerttemberg").assertIsDisplayed()
     }
 
+    @Tst("TST-MAP-076.3")
     @Test
     @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-xxhdpi")
-    fun offlineMapsScreen_germanStressLocaleShowsAutoLightDarkSummaryWithoutManualStylePicker() {
+    fun offlineMapsScreen_germanStressLocaleShowsPresetDropdownAndAutoLightDarkSummary() {
+        var selectedTheme by mutableStateOf(OfflineMapRenderTheme.CYCLING_GRAVEL)
+
         composeRule.setContent {
             ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
                 OfflineMapsScreenContent(
                     uiState = OfflineMapsUiState(
-                        renderTheme = OfflineMapRenderTheme.AUTO,
+                        renderTheme = selectedTheme,
                         customThemeFileName = null
                     ),
                     onNavigateBack = {},
@@ -389,13 +397,27 @@ class OfflineMapsScreenUiTest {
                     onConfirmDelete = {},
                     onDismissDelete = {},
                     onSearchQueryChange = {},
-                    onSelectContinent = {}
+                    onSelectContinent = {},
+                    onSelectRenderTheme = { selectedTheme = it }
                 )
             }
         }
 
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_ROW).assertDoesNotExist()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD).assertIsDisplayed()
+        composeRule.onNodeWithText("Rad & Gravel").assertIsDisplayed()
         composeRule.onNodeWithText("Folgt automatisch dem Hell- und Dunkelmodus").assertIsDisplayed()
+
+        // Open preset dropdown and pick Wandern & Trail
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Wandern & Trail").assertIsDisplayed()
+        composeRule.onNodeWithText("Minimal / Routenfokus").assertIsDisplayed()
+        composeRule.onNodeWithText("Mapsforge Biker").assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.HIKING_TRAIL))
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(OfflineMapRenderTheme.HIKING_TRAIL, selectedTheme)
+        composeRule.onNodeWithText("Wandern & Trail").assertIsDisplayed()
     }
 
     @Test
@@ -534,7 +556,8 @@ class OfflineMapsScreenUiTest {
 
         composeRule.onNodeWithTag("offline_maps_list")
             .performScrollToNode(hasTestTag("catalog_region_de_baden_wuerttemberg"))
-        composeRule.onNodeWithText("Baden-Württemberg").assertIsDisplayed()
+        composeRule.onNodeWithTag("catalog_region_de_baden_wuerttemberg").assertIsDisplayed()
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Baden-Württemberg"))[0].assertIsDisplayed()
     }
 
     @Test
@@ -895,5 +918,55 @@ class OfflineMapsScreenUiTest {
             .assertIsDisplayed()
         composeRule.onNodeWithTag("catalog_country_subtitle_iso_NL", useUnmergedTree = true)
             .assertTextEquals("Regionen · Tippen zum Laden")
+    }
+
+    @Tst("TST-MAP-076.4")
+    @Test
+    fun offlineMapsScreen_themeDropdownAndImportButtonHaveZeroMidWordWrapAcrossStressLocales() {
+        val baseContext = ApplicationProvider.getApplicationContext<android.content.Context>()
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeRule,
+            baseContext = baseContext,
+            content = { _, _ ->
+                ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                    OfflineMapsScreenContent(
+                        uiState = OfflineMapsUiState(
+                            installedMaps = emptyList(),
+                            recommendedRegions = emptyList(),
+                            filteredCatalogRegions = emptyList(),
+                            renderTheme = OfflineMapRenderTheme.MINIMAL_COURSE,
+                            customThemeFileName = "elevate/Elevate.xml"
+                        ),
+                        onNavigateBack = {},
+                        onSelectBaseSource = {},
+                        onToggleWifiOnly = {},
+                        onImportLocalClick = {},
+                        onDownloadRegion = {},
+                        onCancelDownload = {},
+                        onRequestDelete = {},
+                        onConfirmDelete = {},
+                        onDismissDelete = {},
+                        onSearchQueryChange = {},
+                        onSelectContinent = {}
+                    )
+                }
+            },
+            verify = { localeTag, localizedContext ->
+                val cardBounds = composeRule.onNodeWithTag("offline_maps_storage_card")
+                    .getUnclippedBoundsInRoot()
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD),
+                    label = "$localeTag/minimalCourseDropdownField",
+                    expectedText = localizedContext.getString(R.string.offline_map_theme_minimal_course),
+                    containerBounds = cardBounds
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag("offline_maps_import_theme_button"),
+                    label = "$localeTag/importThemeButton",
+                    expectedText = localizedContext.getString(R.string.offline_map_import_theme_button),
+                    containerBounds = cardBounds
+                )
+            }
+        )
     }
 }

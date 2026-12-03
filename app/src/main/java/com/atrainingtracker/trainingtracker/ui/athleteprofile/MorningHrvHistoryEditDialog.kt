@@ -59,6 +59,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
+import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.settings.SleepInputMode
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
@@ -99,7 +100,9 @@ internal data class MorningHrvWellnessEditDraft(
     val muscleFeel1To5: Int,
     val selectedContextTags: Set<String>,
     val preservedUnknownTags: Set<String>,
-    val alcoholPortions: Int?
+    val alcoholPortions: Int?,
+    val injuredDetails: StructuredHrvTagDetails? = null,
+    val sickDetails: StructuredHrvTagDetails? = null
 ) {
     fun toggleContextTag(tagKey: String): MorningHrvWellnessEditDraft {
         val updatedTags = if (tagKey in selectedContextTags) {
@@ -113,7 +116,42 @@ internal data class MorningHrvWellnessEditDraft(
                 alcoholPortions ?: HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS
             else -> null
         }
-        return copy(selectedContextTags = updatedTags, alcoholPortions = updatedPortions)
+        val updatedInjured = when {
+            tagKey != HrvContextTagCodec.TAG_INJURED -> injuredDetails
+            HrvContextTagCodec.TAG_INJURED in updatedTags ->
+                injuredDetails ?: StructuredHrvTagDetails()
+            else -> null
+        }
+        val updatedSick = when {
+            tagKey != HrvContextTagCodec.TAG_SICK -> sickDetails
+            HrvContextTagCodec.TAG_SICK in updatedTags ->
+                sickDetails ?: StructuredHrvTagDetails()
+            else -> null
+        }
+        return copy(
+            selectedContextTags = updatedTags,
+            alcoholPortions = updatedPortions,
+            injuredDetails = updatedInjured,
+            sickDetails = updatedSick
+        )
+    }
+
+    fun withStructuredTagDetails(
+        tagKey: String,
+        details: StructuredHrvTagDetails
+    ): MorningHrvWellnessEditDraft {
+        val sanitized = StructuredHrvTagDetails(
+            severity = details.normalizedSeverity,
+            detailKeys = details.detailKeys,
+            note = HrvContextTagCodec.sanitizeNoteInput(details.note)
+        )
+        return when {
+            tagKey.equals(HrvContextTagCodec.TAG_INJURED, ignoreCase = true) ->
+                copy(injuredDetails = sanitized)
+            tagKey.equals(HrvContextTagCodec.TAG_SICK, ignoreCase = true) ->
+                copy(sickDetails = sanitized)
+            else -> this
+        }
     }
 
     fun withBedtime(minutes: Int): MorningHrvWellnessEditDraft {
@@ -135,6 +173,7 @@ internal data class MorningHrvWellnessEditDraft(
     companion object {
         private val CANONICAL_TAGS_BY_LOWER = mapOf(
             HrvContextTagCodec.TAG_SICK.lowercase(Locale.ROOT) to HrvContextTagCodec.TAG_SICK,
+            HrvContextTagCodec.TAG_INJURED.lowercase(Locale.ROOT) to HrvContextTagCodec.TAG_INJURED,
             HrvContextTagCodec.TAG_ALCOHOL.lowercase(Locale.ROOT) to HrvContextTagCodec.TAG_ALCOHOL,
             HrvContextTagCodec.TAG_TRAVEL.lowercase(Locale.ROOT) to HrvContextTagCodec.TAG_TRAVEL,
             HrvContextTagCodec.TAG_REST.lowercase(Locale.ROOT) to HrvContextTagCodec.TAG_REST
@@ -172,7 +211,9 @@ internal data class MorningHrvWellnessEditDraft(
                     .coerceIn(RATING_MIN, RATING_MAX),
                 selectedContextTags = canonicalSelected,
                 preservedUnknownTags = unknownPreserved,
-                alcoholPortions = HrvContextTagCodec.extractAlcoholPortions(entry.contextTags)
+                alcoholPortions = HrvContextTagCodec.extractAlcoholPortions(entry.contextTags),
+                injuredDetails = HrvContextTagCodec.extractInjuredDetails(entry.contextTags),
+                sickDetails = HrvContextTagCodec.extractSickDetails(entry.contextTags)
             )
         }
 
@@ -241,7 +282,9 @@ internal fun applyWellnessEditToEntry(
     val updatedContextTags = if (config.enableContextTags) {
         HrvContextTagCodec.encode(
             selectedTags = draft.selectedContextTags + draft.preservedUnknownTags,
-            alcoholPortions = draft.alcoholPortions
+            alcoholPortions = draft.alcoholPortions,
+            injuredDetails = draft.injuredDetails,
+            sickDetails = draft.sickDetails
         )
     } else {
         original.contextTags
@@ -333,7 +376,9 @@ private fun MorningHrvEditDialogBody(
             enableContextTags = config.enableContextTags,
             selectedContextTags = draft.selectedContextTags,
             effectiveAlcoholPortions = draft.alcoholPortions
-                ?: HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS
+                ?: HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS,
+            effectiveInjuredDetails = draft.injuredDetails ?: StructuredHrvTagDetails(),
+            effectiveSickDetails = draft.sickDetails ?: StructuredHrvTagDetails()
         ),
         onSleepDurationChange = { onDraftChange(draft.copy(sleepDurationMin = it)) },
         onSleepQualityChange = { onDraftChange(draft.copy(sleepQuality1To5 = it)) },
@@ -342,7 +387,10 @@ private fun MorningHrvEditDialogBody(
         onToggleContextTag = { onDraftChange(draft.toggleContextTag(it)) },
         onAlcoholPortionsChange = { onDraftChange(draft.copy(alcoholPortions = it)) },
         onSleepBedtimeChange = { onDraftChange(draft.withBedtime(it)) },
-        onSleepWakeChange = { onDraftChange(draft.withWake(it)) }
+        onSleepWakeChange = { onDraftChange(draft.withWake(it)) },
+        onStructuredTagDetailsChange = { tagKey, details ->
+            onDraftChange(draft.withStructuredTagDetails(tagKey, details))
+        }
     )
 }
 

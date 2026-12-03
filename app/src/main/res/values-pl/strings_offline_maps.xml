@@ -73,18 +73,30 @@
     <string name="offline_maps_feedback_download_unavailable">Usługa pobierania w tle jest niedostępna.</string>
 
     <string name="offline_map_theme_header">Styl mapy offline</string>
-    <string name="offline_map_theme_auto">Automatyczny</string>
-    <string name="offline_map_theme_custom">Własny XML</string>
+    <string name="offline_map_theme_cycling_gravel">Rower i Gravel</string>
+    <string name="offline_map_theme_cycling_gravel_subtitle">Drogi rowerowe, szutry i topo</string>
+    <string name="offline_map_theme_hiking_trail">Pieszo i Trail</string>
+    <string name="offline_map_theme_hiking_trail_subtitle">Szlaki, skala SAC i poziomice</string>
+    <string name="offline_map_theme_minimal_course">Minimalny / Trasa</string>
+    <string name="offline_map_theme_minimal_course_subtitle">Mniej detali dla tras i wskazówek</string>
+    <string name="offline_map_theme_standard_street">Ulice standardowe</string>
+    <string name="offline_map_theme_standard_street_subtitle">Domyślny styl Mapsforge</string>
+    <string name="offline_map_theme_mapsforge_biker">Mapsforge Biker</string>
+    <string name="offline_map_theme_mapsforge_biker_subtitle">Oficjalne symbole rowerowe Mapsforge</string>
+    <string name="offline_map_theme_road_touring">Szosa / Turystyka</string>
+    <string name="offline_map_theme_road_touring_subtitle">Wyraźne utwardzone drogi turystyczne</string>
+    <string name="offline_map_theme_custom">Własny styl</string>
     <string name="offline_map_theme_auto_summary">Automatycznie dopasowuje się do trybu jasnego i ciemnego</string>
-    <string name="offline_map_theme_custom_active_format">Własny XML: %1$s</string>
-    <string name="offline_map_import_theme_button">Importuj własny styl XML</string>
+    <string name="offline_map_theme_custom_active_format">Własny: %1$s</string>
+    <string name="offline_map_import_theme_button">Importuj styl (.zip / .xml)</string>
+    <string name="offline_map_import_theme_hint">Obsługuje paczki .zip (Elevate, Freizeitkarte) oraz pojedyncze pliki .xml</string>
     <string name="offline_map_importing_theme">Importowanie stylu…</string>
     <string name="offline_map_clear_custom_theme">Usuń własny styl</string>
     <string name="offline_map_no_maps_prompt">Brak zainstalowanych map offline. Pobierz region, aby używać OSM offline.</string>
     <string name="offline_map_no_maps_cta">Pobierz mapy offline</string>
     <string name="offline_map_feedback_theme_import_success">Zaimportowano styl: %1$s</string>
-    <string name="offline_map_feedback_theme_import_invalid">Nieprawidłowy plik: to nie jest styl XML Mapsforge.</string>
-    <string name="offline_map_feedback_theme_import_large">Plik stylu jest zbyt duży (maks. 5 MB).</string>
+    <string name="offline_map_feedback_theme_import_invalid">Nieprawidłowy plik: to nie jest poprawny styl .zip ani .xml Mapsforge.</string>
+    <string name="offline_map_feedback_theme_import_large">Pakiet stylu jest zbyt duży (maks. 25 MB .zip / 5 MB .xml).</string>
     <string name="offline_map_feedback_theme_import_failed">Nie udało się odczytać wybranego pliku stylu.</string>
     <string name="offline_map_feedback_theme_removed">Usunięto własny styl</string>
 

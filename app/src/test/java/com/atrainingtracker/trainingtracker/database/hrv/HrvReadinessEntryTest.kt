@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.database.hrv
 
 import android.database.MatrixCursor
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -481,5 +482,52 @@ class HrvReadinessEntryTest {
         assertEquals(1, HrvReadinessEntry.muscleFeelToSoreness(6))
         assertEquals(1, HrvReadinessEntry.muscleFeelToSoreness(42))
         assertEquals(5, HrvReadinessEntry.DEFAULT_MUSCLE_FEEL_1_5)
+    }
+
+    @Test
+    @Tst("TST-HRV-054.4")
+    fun structuredInjuredAndSickTags_roundTripSymmetricallyAcrossSingleAndBatchCursors_TST_HRV_054_4() {
+        val injured = StructuredHrvTagDetails(
+            severity = HrvContextTagCodec.SEVERITY_MODERATE,
+            detailKeys = setOf(HrvContextTagCodec.REGION_KNEE, HrvContextTagCodec.DETAIL_OTHER),
+            note = "left outer knee, stairs"
+        )
+        val sick = StructuredHrvTagDetails(
+            severity = HrvContextTagCodec.SEVERITY_MILD,
+            detailKeys = setOf(HrvContextTagCodec.SYMPTOM_SORE_THROAT),
+            note = "morning scratch"
+        )
+        val encoded = HrvContextTagCodec.encode(
+            selectedTags = setOf(HrvContextTagCodec.TAG_INJURED, HrvContextTagCodec.TAG_SICK, HrvContextTagCodec.TAG_REST),
+            injuredDetails = injured,
+            sickDetails = sick
+        )
+        val cols = arrayOf(
+            HrvReadinessDbHelper.COLUMN_ID,
+            HrvReadinessDbHelper.COLUMN_TIMESTAMP_MS,
+            HrvReadinessDbHelper.COLUMN_DATE_ISO,
+            HrvReadinessDbHelper.COLUMN_TIMEZONE_ID,
+            HrvReadinessDbHelper.COLUMN_RESTING_HR_BPM,
+            HrvReadinessDbHelper.COLUMN_RMSSD_MS,
+            HrvReadinessDbHelper.COLUMN_LN_RMSSD,
+            HrvReadinessDbHelper.COLUMN_HRV_SCORE_100,
+            HrvReadinessDbHelper.COLUMN_SDNN_MS,
+            HrvReadinessDbHelper.COLUMN_ARTIFACT_RATE_PCT,
+            HrvReadinessDbHelper.COLUMN_DURATION_SEC,
+            HrvReadinessDbHelper.COLUMN_POSTURE,
+            HrvReadinessDbHelper.COLUMN_IS_PRIMARY_FOR_DAY,
+            HrvReadinessDbHelper.COLUMN_NOTES,
+            HrvReadinessDbHelper.COLUMN_CONTEXT_TAGS
+        )
+        val cursor = android.database.MatrixCursor(cols).apply {
+            addRow(arrayOf<Any?>(77L, 1731576400000L, "2026-12-03", "Europe/Berlin", 49, 68.0, 4.22, 84.4, 72.0, 0.5, 60, "SUPINE", 1, null, encoded))
+        }
+        cursor.moveToFirst()
+        val single = HrvReadinessEntry.fromCursor(cursor)
+        val batch = HrvReadinessEntry.fromCursorBatch(cursor).single()
+        assertEquals(single, batch)
+        assertEquals(injured, single.injuredTagDetails)
+        assertEquals(sick, single.sickTagDetails)
+        assertEquals(4, HrvReadinessDbHelper.DB_VERSION)
     }
 }

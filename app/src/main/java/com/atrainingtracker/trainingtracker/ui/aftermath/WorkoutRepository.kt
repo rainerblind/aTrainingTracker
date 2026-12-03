@@ -2693,7 +2693,8 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                     LocationMarker(
                         position = LatLng(photo.latitude!!, photo.longitude!!),
                         iconResId = R.drawable.ic_place,
-                        title = title
+                        title = title,
+                        isPhotoPin = true
                     )
                 )
             }

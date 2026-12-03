@@ -24,8 +24,14 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
 import java.time.LocalDate
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.sqrt
 
@@ -81,15 +87,114 @@ data class HrvTrendSeries(
 )
 
 /**
+ * Immutable X-axis coordinate geometry for `HrvReadinessTrendCanvas` (`REQ-PER-033.3`, `REQ-PER-033.6`).
+ *
+ * Maps morning HRV measurements to integer calendar epoch days (`D`) and daily training-load bars
+ * to the physiologically chronological half-day offset (`D + 0.5`, centered between Day `D` morning
+ * HRV and Day `D + 1` morning HRV). When [showTrainingLoad] is active and the final plotted day
+ * carries training load, reserves trailing domain and pixel clearance so the rightmost bar at
+ * `D_last + 0.5` never clips outside `[plotLeft, plotLeft + plotWidth]`.
+ */
+data class HrvTrendXAxisGeometry(
+    val plotLeft: Float,
+    val plotWidth: Float,
+    val innerLeft: Float,
+    val innerWidth: Float,
+    val domainMinEpoch: Double,
+    val domainMaxEpoch: Double,
+    val barWidthPx: Float,
+    val showTrainingLoad: Boolean
+) {
+    val plotRight: Float get() = plotLeft + plotWidth
+    val domainSpanDays: Double get() = (domainMaxEpoch - domainMinEpoch).coerceAtLeast(1.0)
+
+    /** Maps any continuous calendar epoch coordinate (e.g. `D` or `D + 0.5`) to canvas X pixels. */
+    fun epochToX(epochCoord: Double): Float {
+        val frac = ((epochCoord - domainMinEpoch) / domainSpanDays).toFloat()
+        return innerLeft + innerWidth * frac
+    }
+
+    /** Canvas X coordinate for Day [epochDay]'s morning HRV measurement (`x = D`). */
+    fun hrvPointX(epochDay: Long): Float = epochToX(epochDay.toDouble())
+
+    /** Canvas X center coordinate for Day [epochDay]'s training-load bar (`x = D + 0.5`). */
+    fun trainingLoadCenterX(epochDay: Long): Float =
+        epochToX(epochDay.toDouble() + HrvReadinessTrendMath.TRAINING_LOAD_HALF_DAY_OFFSET)
+
+    /** Left pixel boundary of Day [epochDay]'s training-load bar. */
+    fun trainingLoadBarLeftX(epochDay: Long): Float =
+        trainingLoadCenterX(epochDay) - barWidthPx * HrvReadinessTrendMath.HALF_BAR_FACTOR
+
+    /** Right pixel boundary of Day [epochDay]'s training-load bar. */
+    fun trainingLoadBarRightX(epochDay: Long): Float =
+        trainingLoadCenterX(epochDay) + barWidthPx * HrvReadinessTrendMath.HALF_BAR_FACTOR
+
+    /** Inverse mapping from canvas X pixels to continuous calendar epoch coordinate. */
+    fun xToEpoch(x: Float): Double {
+        val clampedX = x.coerceIn(innerLeft, innerLeft + innerWidth)
+        val frac = if (innerWidth > 0f) ((clampedX - innerLeft) / innerWidth).toDouble() else 0.0
+        return domainMinEpoch + frac * domainSpanDays
+    }
+}
+
+/**
+ * Single Y-axis tick value and locale-formatted label (`REQ-PER-033.6`).
+ */
+data class HrvTrendYAxisTick(
+    val value: Double,
+    val label: String
+)
+
+/**
+ * Nice-step Y-axis specification enclosing `[series.yMin, series.yMax]` with strictly unique
+ * locale-formatted tick labels (`REQ-PER-033.6`).
+ */
+data class HrvTrendYAxisSpec(
+    val yMin: Double,
+    val yMax: Double,
+    val step: Double,
+    val decimalPlaces: Int,
+    val ticks: List<HrvTrendYAxisTick>
+)
+
+/**
  * Pure Kotlin calculation engine for longitudinal HRV trend lines, rolling 7d averages,
- * 60d Smallest Worthwhile Change (SWC) normal corridors, and Rule 48 outlier-resilient Y-clamping
- * (`REQ-PER-033`, `TST-PER-041`).
+ * 60d Smallest Worthwhile Change (SWC) normal corridors, nice-step Y-axis scaling, and
+ * Rule 48 outlier-resilient Y-clamping (`REQ-PER-033`, `TST-PER-041`).
  */
 object HrvReadinessTrendMath {
 
     const val MIN_7D_DAYS = HrvReadinessCalculator.MIN_7D_DAYS
     const val MIN_60D_DAYS = HrvReadinessCalculator.MIN_60D_DAYS
     const val MAX_VALID_ARTIFACT_RATE_PCT = HrvReadinessCalculator.MAX_VALID_ARTIFACT_RATE_PCT
+    const val TRAINING_LOAD_HALF_DAY_OFFSET = 0.5
+    internal const val HALF_BAR_FACTOR = 0.5f
+
+    private const val SINGLE_DAY_WITH_LOAD_START_OFFSET = 0.25
+    private const val SINGLE_DAY_WITH_LOAD_END_OFFSET = 0.75
+    private const val SINGLE_DAY_CENTER_OFFSET = 0.5
+    private const val TRAINING_LOAD_BAR_WIDTH_RATIO = 0.55f
+    private const val DEFAULT_MIN_BAR_WIDTH_PX = 3f
+    private const val DEFAULT_MAX_BAR_WIDTH_PX = 14f
+    private const val DEFAULT_HORIZONTAL_PLOT_PADDING_PX = 12f
+    private const val SPARSE_POINT_THRESHOLD = 3
+    private const val SPARSE_HORIZONTAL_PADDING_FRACTION = 0.08f
+    private const val MAX_HORIZONTAL_PADDING_FRACTION = 0.15f
+
+    private const val Y_AXIS_NARROW_LN_SPAN_THRESHOLD = 0.4
+    private const val Y_AXIS_MIN_SPAN_LN = 0.04
+    private const val Y_AXIS_MIN_SPAN_RMSSD = 1.0
+    private const val Y_AXIS_MAX_INTERVALS = 5
+    private const val Y_AXIS_TICK_EPSILON = 1e-9
+    private const val Y_AXIS_STEP_MATCH_EPSILON = 1e-6
+    private const val Y_AXIS_ZERO_EPSILON = 1e-12
+    private const val Y_AXIS_MAX_DECIMALS = 3
+    private const val TEN = 10.0
+    private val Y_AXIS_LN_CANDIDATE_STEPS = doubleArrayOf(0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1.0, 2.0, 5.0)
+    private val Y_AXIS_RMSSD_CANDIDATE_STEPS = doubleArrayOf(
+        0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0, 500.0
+    )
+    private val DYNAMIC_STEP_MULTIPLIERS = doubleArrayOf(1.0, 2.0, 5.0, 10.0)
 
     /**
      * Resolves all postures with valid readings and identifies the default posture
@@ -381,25 +486,349 @@ object HrvReadinessTrendMath {
     }
 
     /**
-     * Resolves the nearest [HrvTrendPoint] from a touch X coordinate within the chart canvas using calendar epoch days.
+     * Computes clean nice-step Y-axis ticks and bounds enclosing `[rawMin, rawMax]` (`REQ-PER-033.6`).
+     *
+     * Uses 2 decimal places when `ln(rMSSD)` spans `< 0.4` (or whenever the chosen nice step has
+     * hundredths such as `0.05` / `0.25`) and enforces a hard uniqueness post-condition so duplicate
+     * formatted tick labels never occur across narrow or wide spans in any locale.
+     */
+    fun computeYAxisSpec(
+        rawMin: Double,
+        rawMax: Double,
+        metricMode: HrvTrendMetricMode,
+        locale: Locale = Locale.getDefault()
+    ): HrvTrendYAxisSpec {
+        val minAllowedSpan = if (metricMode == HrvTrendMetricMode.LN_RMSSD) {
+            Y_AXIS_MIN_SPAN_LN
+        } else {
+            Y_AXIS_MIN_SPAN_RMSSD
+        }
+        val safeMin = min(rawMin, rawMax).coerceAtLeast(0.0)
+        val safeMax = max(rawMin, rawMax).coerceAtLeast(safeMin + minAllowedSpan)
+        val rawSpan = safeMax - safeMin
+
+        val (step, minIndex, maxIndex) = resolveNiceYAxisStep(safeMin, safeMax, metricMode)
+        val tickValues = (minIndex..maxIndex).map { idx ->
+            val rawTick = idx * step
+            if (abs(rawTick) < Y_AXIS_ZERO_EPSILON) 0.0 else rawTick
+        }
+
+        val decimals = resolveUniqueYAxisDecimals(
+            tickValues = tickValues,
+            step = step,
+            rawSpan = rawSpan,
+            metricMode = metricMode,
+            locale = locale
+        )
+        val formatPattern = "%.${decimals}f"
+        val ticks = tickValues.map { value ->
+            HrvTrendYAxisTick(
+                value = value,
+                label = String.format(locale, formatPattern, value)
+            )
+        }
+
+        return HrvTrendYAxisSpec(
+            yMin = tickValues.first(),
+            yMax = tickValues.last(),
+            step = step,
+            decimalPlaces = decimals,
+            ticks = ticks
+        )
+    }
+
+    private fun resolveNiceYAxisStep(
+        safeMin: Double,
+        safeMax: Double,
+        metricMode: HrvTrendMetricMode
+    ): Triple<Double, Int, Int> {
+        val candidates = if (metricMode == HrvTrendMetricMode.LN_RMSSD) {
+            Y_AXIS_LN_CANDIDATE_STEPS
+        } else {
+            Y_AXIS_RMSSD_CANDIDATE_STEPS
+        }
+        val roughStep = (safeMax - safeMin) / Y_AXIS_MAX_INTERVALS.toDouble()
+        val magnitude = TEN.pow(floor(log10(roughStep.coerceAtLeast(Y_AXIS_TICK_EPSILON))))
+        val dynamicCandidates = DYNAMIC_STEP_MULTIPLIERS.map { it * magnitude }
+        val allCandidates = candidates.asList() + dynamicCandidates
+
+        val chosen = allCandidates.firstNotNullOfOrNull { step ->
+            val minIdx = floor(safeMin / step + Y_AXIS_TICK_EPSILON).toInt().coerceAtLeast(0)
+            val maxIdx = ceil(safeMax / step - Y_AXIS_TICK_EPSILON).toInt().coerceAtLeast(minIdx + 1)
+            if (maxIdx - minIdx <= Y_AXIS_MAX_INTERVALS) Triple(step, minIdx, maxIdx) else null
+        }
+
+        val fallbackStep = TEN * magnitude
+        return chosen ?: Triple(
+            fallbackStep,
+            floor(safeMin / fallbackStep + Y_AXIS_TICK_EPSILON).toInt().coerceAtLeast(0),
+            ceil(safeMax / fallbackStep - Y_AXIS_TICK_EPSILON).toInt().coerceAtLeast(1)
+        )
+    }
+
+    private fun resolveUniqueYAxisDecimals(
+        tickValues: List<Double>,
+        step: Double,
+        rawSpan: Double,
+        metricMode: HrvTrendMetricMode,
+        locale: Locale
+    ): Int {
+        val stepDecimals = when {
+            abs(step - round(step)) < Y_AXIS_STEP_MATCH_EPSILON -> 0
+            abs(step * TEN - round(step * TEN)) < Y_AXIS_STEP_MATCH_EPSILON -> 1
+            else -> 2
+        }
+        val modeMinDecimals = when {
+            metricMode == HrvTrendMetricMode.LN_RMSSD && rawSpan < Y_AXIS_NARROW_LN_SPAN_THRESHOLD -> 2
+            metricMode == HrvTrendMetricMode.LN_RMSSD -> 1
+            else -> 0
+        }
+        var decimals = max(stepDecimals, modeMinDecimals)
+        while (decimals < Y_AXIS_MAX_DECIMALS) {
+            val pattern = "%.${decimals}f"
+            val labels = tickValues.map { String.format(locale, pattern, it) }
+            if (labels.distinct().size == labels.size) {
+                break
+            }
+            decimals++
+        }
+        return decimals
+    }
+
+    /**
+     * Computes immutable X-axis coordinate geometry mapping morning HRV points to `D` and
+     * daily training-load bars to `D + 0.5` (`REQ-PER-033.3`, `REQ-PER-033.6`).
+     *
+     * Applies subtle horizontal edge padding for multi-day series (boosted gently for sparse
+     * 2–3 day windows) so first/last data points do not hug the left/right plot edges while
+     * preserving exact half-day `D + 0.5` bar centering and trailing bar clearance.
+     */
+    fun computeXAxisGeometry(
+        points: List<HrvTrendPoint>,
+        plotLeft: Float,
+        plotWidth: Float,
+        showTrainingLoad: Boolean,
+        minBarWidthPx: Float = DEFAULT_MIN_BAR_WIDTH_PX,
+        maxBarWidthPx: Float = DEFAULT_MAX_BAR_WIDTH_PX,
+        horizontalPlotPaddingPx: Float = DEFAULT_HORIZONTAL_PLOT_PADDING_PX
+    ): HrvTrendXAxisGeometry {
+        val safePlotWidth = plotWidth.coerceAtLeast(1f)
+        if (points.isEmpty()) {
+            return HrvTrendXAxisGeometry(
+                plotLeft = plotLeft,
+                plotWidth = safePlotWidth,
+                innerLeft = plotLeft,
+                innerWidth = safePlotWidth,
+                domainMinEpoch = 0.0,
+                domainMaxEpoch = 1.0,
+                barWidthPx = minBarWidthPx.coerceAtMost(safePlotWidth),
+                showTrainingLoad = showTrainingLoad
+            )
+        }
+
+        val (domainMin, domainMax) = resolveXAxisDomainBounds(points, showTrainingLoad)
+        val spanDays = (domainMax - domainMin).coerceAtLeast(1.0)
+        val baseEdgeInset = computeBaseHorizontalEdgeInset(
+            points = points,
+            plotWidth = safePlotWidth,
+            horizontalPlotPaddingPx = horizontalPlotPaddingPx
+        )
+        val effectiveBaseWidth = (safePlotWidth - 2f * baseEdgeInset).coerceAtLeast(1f)
+        val rawPxPerDay = effectiveBaseWidth / spanDays.toFloat()
+        val effectiveMinBarW = minBarWidthPx.coerceAtMost(safePlotWidth)
+        val effectiveMaxBarW = maxBarWidthPx.coerceAtLeast(effectiveMinBarW).coerceAtMost(safePlotWidth)
+        val barWidthPx = (rawPxPerDay * TRAINING_LOAD_BAR_WIDTH_RATIO)
+            .coerceIn(effectiveMinBarW, effectiveMaxBarW)
+        val (leftInset, rightInset) = computeLoadBarEdgeInsets(
+            points = points,
+            showTrainingLoad = showTrainingLoad,
+            domainMin = domainMin,
+            domainMax = domainMax,
+            spanDays = spanDays,
+            plotWidth = safePlotWidth,
+            halfBarPx = barWidthPx * HALF_BAR_FACTOR,
+            baseEdgeInset = baseEdgeInset
+        )
+
+        return HrvTrendXAxisGeometry(
+            plotLeft = plotLeft,
+            plotWidth = safePlotWidth,
+            innerLeft = plotLeft + leftInset,
+            innerWidth = (safePlotWidth - leftInset - rightInset).coerceAtLeast(1f),
+            domainMinEpoch = domainMin,
+            domainMaxEpoch = domainMax,
+            barWidthPx = barWidthPx,
+            showTrainingLoad = showTrainingLoad
+        )
+    }
+
+    private fun computeBaseHorizontalEdgeInset(
+        points: List<HrvTrendPoint>,
+        plotWidth: Float,
+        horizontalPlotPaddingPx: Float
+    ): Float {
+        val minEpoch = points.first().epochDay
+        val maxEpoch = points.last().epochDay
+        if (maxEpoch == minEpoch) {
+            return 0f
+        }
+        val distinctDays = points.map { it.epochDay }.distinct().size
+        val sparseInset = if (distinctDays <= SPARSE_POINT_THRESHOLD) {
+            plotWidth * SPARSE_HORIZONTAL_PADDING_FRACTION
+        } else {
+            0f
+        }
+        return max(horizontalPlotPaddingPx.coerceAtLeast(0f), sparseInset)
+            .coerceAtMost(plotWidth * MAX_HORIZONTAL_PADDING_FRACTION)
+    }
+
+    private fun resolveXAxisDomainBounds(
+        points: List<HrvTrendPoint>,
+        showTrainingLoad: Boolean
+    ): Pair<Double, Double> {
+        val minEpoch = points.first().epochDay
+        val maxEpoch = points.last().epochDay
+        val hasLoadOnLastDay = showTrainingLoad && (points.last().trainingLoad ?: 0.0) > 0.0
+
+        return if (maxEpoch == minEpoch) {
+            if (hasLoadOnLastDay) {
+                Pair(
+                    minEpoch.toDouble() - SINGLE_DAY_WITH_LOAD_START_OFFSET,
+                    minEpoch.toDouble() + SINGLE_DAY_WITH_LOAD_END_OFFSET
+                )
+            } else {
+                Pair(
+                    minEpoch.toDouble() - SINGLE_DAY_CENTER_OFFSET,
+                    minEpoch.toDouble() + SINGLE_DAY_CENTER_OFFSET
+                )
+            }
+        } else {
+            val endEpoch = if (hasLoadOnLastDay) maxEpoch.toDouble() + 1.0 else maxEpoch.toDouble()
+            Pair(minEpoch.toDouble(), endEpoch)
+        }
+    }
+
+    private fun computeLoadBarEdgeInsets(
+        points: List<HrvTrendPoint>,
+        showTrainingLoad: Boolean,
+        domainMin: Double,
+        domainMax: Double,
+        spanDays: Double,
+        plotWidth: Float,
+        halfBarPx: Float,
+        baseEdgeInset: Float = 0f
+    ): Pair<Float, Float> {
+        if (!showTrainingLoad) {
+            val maxEach = ((plotWidth - 1f) * HALF_BAR_FACTOR).coerceAtLeast(0f)
+            val clampedBase = baseEdgeInset.coerceAtMost(maxEach)
+            return Pair(clampedBase, clampedBase)
+        }
+        val minLoadEpoch = points.firstOrNull { (it.trainingLoad ?: 0.0) > 0.0 }?.epochDay
+        val maxLoadEpoch = points.lastOrNull { (it.trainingLoad ?: 0.0) > 0.0 }?.epochDay
+
+        val provisionalRight = if (maxLoadEpoch != null) max(baseEdgeInset, halfBarPx) else baseEdgeInset
+        val leftCheckWidth = (plotWidth - baseEdgeInset - provisionalRight).coerceAtLeast(1f)
+        val rawLeftInset = if (minLoadEpoch != null) {
+            val leftMarginFrac = ((minLoadEpoch + TRAINING_LOAD_HALF_DAY_OFFSET - domainMin) / spanDays)
+                .coerceAtLeast(0.0)
+            if (halfBarPx > baseEdgeInset + leftCheckWidth * leftMarginFrac) {
+                max(baseEdgeInset, halfBarPx)
+            } else {
+                baseEdgeInset
+            }
+        } else {
+            baseEdgeInset
+        }
+        val rightCheckWidth = (plotWidth - rawLeftInset - baseEdgeInset).coerceAtLeast(1f)
+        val rawRightInset = if (maxLoadEpoch != null) {
+            val rightMarginFrac = ((domainMax - (maxLoadEpoch + TRAINING_LOAD_HALF_DAY_OFFSET)) / spanDays)
+                .coerceAtLeast(0.0)
+            if (halfBarPx > baseEdgeInset + rightCheckWidth * rightMarginFrac) {
+                max(baseEdgeInset, halfBarPx)
+            } else {
+                baseEdgeInset
+            }
+        } else {
+            baseEdgeInset
+        }
+
+        val maxTotalInset = (plotWidth - 1f).coerceAtLeast(0f)
+        val totalInset = rawLeftInset + rawRightInset
+        val scale = if (totalInset > maxTotalInset && totalInset > 0f) maxTotalInset / totalInset else 1f
+        return Pair(rawLeftInset * scale, rawRightInset * scale)
+    }
+
+    /**
+     * Resolves the nearest [HrvTrendPoint] from a touch X coordinate within the chart canvas using
+     * calendar epoch days and optional feature-aware hit-testing for half-day-offset training-load
+     * bars (`REQ-PER-033.3`, `REQ-PER-033.4`, `REQ-PER-033.6`).
      */
     fun findNearestPoint(
         touchX: Float,
         leftPad: Float,
         plotW: Float,
-        points: List<HrvTrendPoint>
+        points: List<HrvTrendPoint>,
+        showTrainingLoad: Boolean = false
     ): HrvTrendPoint? {
         if (points.isEmpty() || plotW <= 0f) return null
-        if (points.size == 1) return points.first()
+        val geometry = computeXAxisGeometry(
+            points = points,
+            plotLeft = leftPad,
+            plotWidth = plotW,
+            showTrainingLoad = showTrainingLoad
+        )
+        return findNearestPoint(touchX, geometry, points)
+    }
 
-        val clampedX = touchX.coerceIn(leftPad, leftPad + plotW)
-        val frac = ((clampedX - leftPad) / plotW).coerceIn(0f, 1f)
+    /**
+     * Resolves the nearest [HrvTrendPoint] against a precomputed [HrvTrendXAxisGeometry].
+     *
+     * When [HrvTrendXAxisGeometry.showTrainingLoad] is active, evaluates distance against both
+     * Day `D`'s morning HRV anchor (`D`, when present) and its training-load bar (`D + 0.5`, when
+     * positive) so scrubbing over Day `D`'s training-load bar unambiguously resolves to Day `D`.
+     */
+    fun findNearestPoint(
+        touchX: Float,
+        geometry: HrvTrendXAxisGeometry,
+        points: List<HrvTrendPoint>
+    ): HrvTrendPoint? {
+        if (points.isEmpty() || geometry.plotWidth <= 0f) return null
+        val targetEpoch = geometry.xToEpoch(touchX)
+        return points.minByOrNull { point ->
+            distanceToPointEpoch(point, targetEpoch, geometry.showTrainingLoad)
+        }
+    }
 
-        val minEpoch = points.first().epochDay
-        val maxEpoch = points.last().epochDay
-        if (maxEpoch == minEpoch) return points.first()
+    /**
+     * Resolves the horizontal cursor anchor X for [point] within [geometry]: morning HRV anchor
+     * (`D`) when morning HRV is present, or the half-day-offset training-load center (`D + 0.5`)
+     * for workout-only days when training load is visible.
+     */
+    fun scrubCursorX(point: HrvTrendPoint, geometry: HrvTrendXAxisGeometry): Float {
+        val useLoadAnchor = point.rawValue == null &&
+            geometry.showTrainingLoad &&
+            (point.trainingLoad ?: 0.0) > 0.0
+        return if (useLoadAnchor) {
+            geometry.trainingLoadCenterX(point.epochDay)
+        } else {
+            geometry.hrvPointX(point.epochDay)
+        }
+    }
 
-        val targetEpoch = minEpoch + frac * (maxEpoch - minEpoch).toFloat()
-        return points.minByOrNull { kotlin.math.abs(it.epochDay - targetEpoch) }
+    private fun distanceToPointEpoch(
+        point: HrvTrendPoint,
+        targetEpoch: Double,
+        showTrainingLoad: Boolean
+    ): Double {
+        val hrvEpoch = point.epochDay.toDouble()
+        val hasVisibleLoad = showTrainingLoad && (point.trainingLoad ?: 0.0) > 0.0
+        return when {
+            !hasVisibleLoad -> abs(hrvEpoch - targetEpoch)
+            point.rawValue != null -> min(
+                abs(hrvEpoch - targetEpoch),
+                abs(hrvEpoch + TRAINING_LOAD_HALF_DAY_OFFSET - targetEpoch)
+            )
+            else -> abs(hrvEpoch + TRAINING_LOAD_HALF_DAY_OFFSET - targetEpoch)
+        }
     }
 }

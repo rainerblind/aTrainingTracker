@@ -822,12 +822,12 @@ class SpeedAndLocationDevice_ATTFusedTest {
         for (step in 0..160) {
             val tMs = 1000L + step * 20L
             val phase = 2.0 * PI * 1.45 * (step * 0.02)
-            val pitchDeg = if (step >= 115) 18.0 else 70.0 + 22.0 * kotlin.math.sin(phase)
+            val pitchDeg = if (step >= 115) 18.0 else 70.0 + 25.0 * kotlin.math.sin(phase)
             val half = Math.toRadians(pitchDeg) * 0.5
             val rotVec = floatArrayOf(kotlin.math.sin(half).toFloat(), 0f, 0f, kotlin.math.cos(half).toFloat())
             if (step % 17 == 0) device.ingestStepEventForTesting(tMs)
-            if (step % 10 == 0) device.ingestBarometerAltitudeForTesting(300.0 + 0.45 * kotlin.math.sin(PI * step * 0.02), tMs)
-            device.ingestImuMeasurement(rotVec, floatArrayOf(0f, 0f, (0.85 * kotlin.math.sin(phase)).toFloat()), dtSec = 0.02, timestampMs = tMs)
+            if (step % 10 == 0) device.ingestBarometerAltitudeForTesting(300.0 + 0.12 * kotlin.math.sin(PI * step * 0.02), tMs)
+            device.ingestImuMeasurement(rotVec, floatArrayOf(0f, 0f, (1.20 * kotlin.math.sin(phase)).toFloat()), dtSec = 0.02, timestampMs = tMs)
         }
         val yawBeforeSpike = device.mWorldYawRateSensor?.value ?: 0.0
         val glanceHalf = Math.toRadians(18.0) * 0.5

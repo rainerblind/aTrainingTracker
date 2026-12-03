@@ -65,6 +65,7 @@ import com.atrainingtracker.trainingtracker.database.AthleteMetricType
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
+import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPause
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.ui.map.rememberWorkoutDetailPauses
@@ -124,12 +125,13 @@ fun TrackOnMapScreen(
     onToggleExcludeFromPrs: ((Long, Boolean) -> Unit)? = null,
     initialSection: WorkoutDetailSectionType? = null,
     isAftermathLoading: Boolean = false,
-    pauses: List<WorkoutPause>? = null
+    pauses: List<WorkoutPause>? = null,
+    photos: List<WorkoutPhotoEntry>? = null
 ) {
     val b = rememberTrackOnMapScreenBundle(
         workoutData, tracks, enabledTrackTypes, telemetryPath, showMap, detailPreferences, tabsConfig,
         hrZoneDistribution, powerZoneDistribution, gradeZoneDistribution, workoutMmpSnapshot,
-        activityCarriageTimeline, pauses, initialAutoShareSnapshot,
+        activityCarriageTimeline, pauses, photos, initialAutoShareSnapshot,
         onChangeCluster, onUpdateFtp, onUpdatePowerThresholds, onUpdateHrZones
     )
     val p = b.prefs; val ui = b.uiState; val ps = b.pauseState; val cb = b.callbacks; val ds = ui.dialogStates
@@ -153,9 +155,10 @@ fun TrackOnMapScreen(
         activityCarriageTimeline = activityCarriageTimeline, workoutMmpSnapshot = workoutMmpSnapshot,
         athleteWeightKg = athleteWeightKg, showMmpDensityHeatmap = p.persistedMmpDensityEnabled,
         onShowMmpDensityHeatmapChange = cb.onToggleMmpDensityHeatmap,
-        defaultMmpReferenceMode = p.defaultMmpReferenceMode,
+        defaultMmpReferenceMode = p.defaultMmpReferenceMode, pauses = ps.loadedPauses,
         onExcludedFromPrsChange = onToggleExcludeFromPrs?.let { fn -> { ex -> fn(workoutData.id, ex) } },
-        pauses = ps.loadedPauses, initialSection = initialSection, isTabsConfigReady = p.isTabsConfigReady,
+        photosOverride = b.photoState.loadedPhotos, onPhotosRefreshRequested = b.photoState.onRefreshPhotos,
+        initialSection = initialSection, isTabsConfigReady = p.isTabsConfigReady,
         isSectionDataLoading = isAftermathLoading, externalScrubDistance = ds.sharedScrubDistanceState.value,
         onScrubDistanceChange = { ds.sharedScrubDistanceState.value = it },
         hiddenCharts = p.persistedHiddenCharts, onToggleChartVisibility = cb.onToggleChartVisibility,
@@ -173,9 +176,8 @@ fun TrackOnMapScreen(
                 availableTrackTypes, enabledTrackTypes, onToggleTrackType, ps, ui.openFullscreenMap)
         },
         onMapClick = buildWorkoutMapClickHandler(canInteractWithMap, ps, ui.openFullscreenMap),
-        onSplitLapClick = { ui.openCreateLapSheet(null) },
+        onSplitLapClick = { ui.openCreateLapSheet(null) }, onMoveBoundaryClick = { ui.openMoveBoundarySheet(it) },
         onCreateLapClick = { d -> ui.openCreateLapSheet(findSplitIndex(ui.activeScrubPath, d)) },
-        onMoveBoundaryClick = { ui.openMoveBoundarySheet(it) },
         onLapClick = { ui.selectLapForEditing(it) }, modifier = modifier
     )
     TrackOnMapModalHost(
@@ -189,6 +191,7 @@ private data class TrackOnMapScreenBundle(
     val coroutineScope: CoroutineScope,
     val prefs: TrackOnMapPreferencesState,
     val pauseState: PauseLayerUiState,
+    val photoState: PhotoLayerUiState,
     val uiState: TrackOnMapUiState,
     val callbacks: TrackOnMapCallbacks
 )
@@ -208,6 +211,7 @@ private fun rememberTrackOnMapScreenBundle(
     workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot?,
     activityCarriageTimeline: ActivityCarriageTimeline?,
     pauses: List<WorkoutPause>?,
+    photos: List<WorkoutPhotoEntry>?,
     initialAutoShareSnapshot: Boolean,
     onChangeCluster: (() -> Unit)?,
     onUpdateFtp: ((Int) -> Unit)?,
@@ -229,11 +233,18 @@ private fun rememberTrackOnMapScreenBundle(
         activityCarriageTimeline = activityCarriageTimeline,
         hasPauses = pauseState.loadedPauses.isNotEmpty(), onChangeCluster = onChangeCluster
     )
+    val photoState = rememberPhotoLayerUiState(
+        workoutData = workoutData,
+        overridePhotos = photos,
+        repository = uiState.repository,
+        preferenceManager = prefs.preferenceManager,
+        coroutineScope = coroutineScope
+    )
     val callbacks = rememberTrackOnMapCallbacks(
         context, coroutineScope, prefs.preferenceManager, prefs.settingsDataStore,
         workoutData, prefs.persistedHiddenCharts, onUpdateFtp, onUpdatePowerThresholds, onUpdateHrZones
     )
-    return TrackOnMapScreenBundle(coroutineScope, prefs, pauseState, uiState, callbacks)
+    return TrackOnMapScreenBundle(coroutineScope, prefs, pauseState, photoState, uiState, callbacks)
 }
 
 private data class TrackOnMapPreferencesState(
@@ -334,6 +345,63 @@ private fun rememberPauseLayerUiState(
             if (!nextEnabled) selectedPause = null
             coroutineScope.launch { preferenceManager.setShowWorkoutMapPauses(nextEnabled) }
         }
+    )
+}
+
+private data class PhotoLayerUiState(
+    val loadedPhotos: List<WorkoutPhotoEntry>,
+    val showPhotosLayer: Boolean,
+    val onTogglePhotosLayer: () -> Unit,
+    val onRefreshPhotos: () -> Unit,
+    val onDeletePhoto: (WorkoutPhotoEntry) -> Unit,
+    val activeSharePhoto: WorkoutPhotoEntry?,
+    val onSelectSharePhoto: (WorkoutPhotoEntry?) -> Unit
+)
+
+@Composable
+private fun rememberPhotoLayerUiState(
+    workoutData: WorkoutData,
+    overridePhotos: List<WorkoutPhotoEntry>?,
+    repository: WorkoutRepository,
+    preferenceManager: MyPreferenceManager,
+    coroutineScope: CoroutineScope
+): PhotoLayerUiState {
+    val mapLayerConfig by preferenceManager.workoutMapLayerConfigFlow.collectAsState(
+        initial = WorkoutMapLayerConfig()
+    )
+    val showPhotosLayer = WorkoutMapSpatialLayer.PHOTOS in mapLayerConfig.enabledLayers
+    var photosRefreshTick by remember(workoutData.id) { mutableIntStateOf(0) }
+    val loadedPhotos by produceState(
+        initialValue = overridePhotos ?: emptyList(),
+        workoutData.id,
+        workoutData.exportStatuses,
+        photosRefreshTick,
+        overridePhotos
+    ) {
+        value = overridePhotos ?: withContext(Dispatchers.IO) {
+            runCatching { repository.getWorkoutPhotos(workoutData.id) }.getOrDefault(emptyList())
+        }
+    }
+    var activeSharePhoto by remember(workoutData.id) { mutableStateOf<WorkoutPhotoEntry?>(null) }
+    return PhotoLayerUiState(
+        loadedPhotos = loadedPhotos,
+        showPhotosLayer = showPhotosLayer,
+        onTogglePhotosLayer = {
+            coroutineScope.launch {
+                preferenceManager.toggleWorkoutMapSpatialLayer(WorkoutMapSpatialLayer.PHOTOS)
+            }
+        },
+        onRefreshPhotos = { photosRefreshTick++ },
+        onDeletePhoto = { deleted ->
+            coroutineScope.launch {
+                withContext(Dispatchers.IO) {
+                    repository.deleteWorkoutPhoto(deleted.id)
+                }
+                photosRefreshTick++
+            }
+        },
+        activeSharePhoto = activeSharePhoto,
+        onSelectSharePhoto = { activeSharePhoto = it }
     )
 }
 
@@ -820,6 +888,9 @@ private fun BoxScope.WorkoutMapPauseOverlay(
     }
 }
 
+internal fun filterInlineWorkoutMapMarkers(markers: List<LocationMarker>): List<LocationMarker> =
+    markers.filterNot { it.isPhotoPin }
+
 private fun MapContentScope.renderWorkoutTrackMapContent(
     tracks: List<MapTrack>,
     segments: List<MapSegment>,
@@ -831,6 +902,8 @@ private fun MapContentScope.renderWorkoutTrackMapContent(
     tracks(tracks)
     contextualPaths(segments)
     contextualPaths(routes)
+    // Inline Workout Detail map stays clean of photo markers (REQ-MAP-079.1 / ATT-9905).
+    val inlineMarkers = filterInlineWorkoutMapMarkers(markers)
     if (uiState.lapSegment.isNotEmpty()) {
         val lapMarkers = buildList {
             uiState.lapSegment.firstOrNull()?.let { startPoint ->
@@ -852,10 +925,10 @@ private fun MapContentScope.renderWorkoutTrackMapContent(
                 )
             }
         }
-        markers(markers + lapMarkers)
+        markers(inlineMarkers + lapMarkers)
         lapHighlight(uiState.lapSegment)
     } else {
-        markers(markers)
+        markers(inlineMarkers)
     }
     if (pauseState.showPausesLayer && pauseState.hasMappablePauses) {
         workoutPauses(
@@ -917,6 +990,7 @@ private fun TrackOnMapModalHost(
 ) {
     val uiState = bundle.uiState
     val pauseState = bundle.pauseState
+    val photoState = bundle.photoState
     val prefs = bundle.prefs
     val coroutineScope = bundle.coroutineScope
     if (uiState.dialogStates.showTabsConfigSheetState.value) {
@@ -932,30 +1006,77 @@ private fun TrackOnMapModalHost(
         )
     }
     if (uiState.dialogStates.showFullscreenMapState.value && showMap && uiState.hasGpsTrack) {
-        FullScreenWorkoutMapDialog(
-            bSportType = workoutData.bSportType, tracks = tracks, availableTrackTypes = availableTrackTypes,
-            enabledTrackTypes = enabledTrackTypes, onToggleTrackType = onToggleTrackType,
-            showTechnicalTracks = showTechnicalTracks, segments = segments, routes = routes, markers = markers,
-            lapSegment = uiState.lapSegment,
-            onClose = {
-                uiState.dialogStates.sharedScrubDistanceState.value =
-                    uiState.dialogStates.fullscreenScrubDistanceState.value
-                uiState.dialogStates.showFullscreenMapState.value = false
-            },
-            activeScrubPath = uiState.activeScrubPath,
-            selectedDistance = uiState.dialogStates.fullscreenScrubDistanceState.value,
-            onSelectedDistanceChange = { uiState.dialogStates.fullscreenScrubDistanceState.value = it },
-            minAltitudeOverride = workoutData.minAltitude, maxAltitudeOverride = workoutData.maxAltitude,
+        TrackOnMapFullscreenDialogHost(
+            workoutData = workoutData, bundle = bundle, tracks = tracks,
+            availableTrackTypes = availableTrackTypes, enabledTrackTypes = enabledTrackTypes,
+            onToggleTrackType = onToggleTrackType, showTechnicalTracks = showTechnicalTracks,
+            segments = segments, routes = routes, markers = markers,
             hrZoneThresholds = hrZoneThresholds, powerZoneThresholds = powerZoneThresholds,
-            hrZoneDistribution = hrZoneDistribution, powerZoneDistribution = powerZoneDistribution,
-            tuningConfig = prefs.tuningConfig, pauses = pauseState.mappablePauses,
-            showPauses = pauseState.showPausesLayer, onTogglePauses = pauseState.onTogglePausesLayer
+            hrZoneDistribution = hrZoneDistribution, powerZoneDistribution = powerZoneDistribution
+        )
+    }
+    photoState.activeSharePhoto?.let { sharePhoto ->
+        WorkoutShareBottomSheet(
+            workoutData = workoutData,
+            onDismissRequest = { photoState.onSelectSharePhoto(null) },
+            onSelectMapSnapshot = { photoState.onSelectSharePhoto(null) },
+            initialPhotoUri = sharePhoto.uri,
+            attachedPhotos = photoState.loadedPhotos.map { it.uri }
         )
     }
     if (uiState.dialogStates.showClusterSelectionDialogState.value) {
         TrackOnMapClusterSelectionDialogHost(uiState = uiState, coroutineScope = coroutineScope)
     }
     TrackOnMapLapSheetsHost(workoutData = workoutData, uiState = uiState, coroutineScope = coroutineScope)
+}
+
+@Composable
+private fun TrackOnMapFullscreenDialogHost(
+    workoutData: WorkoutData,
+    bundle: TrackOnMapScreenBundle,
+    tracks: List<MapTrack>,
+    availableTrackTypes: Set<TrackType>,
+    enabledTrackTypes: Set<TrackType>,
+    onToggleTrackType: (TrackType) -> Unit,
+    showTechnicalTracks: Boolean,
+    segments: List<MapSegment>,
+    routes: List<MapRoute>,
+    markers: List<LocationMarker>,
+    hrZoneThresholds: HeartRateZoneThresholds?,
+    powerZoneThresholds: PowerZoneThresholds?,
+    hrZoneDistribution: ZoneDistributionData?,
+    powerZoneDistribution: ZoneDistributionData?
+) {
+    val uiState = bundle.uiState
+    val pauseState = bundle.pauseState
+    val photoState = bundle.photoState
+    val prefs = bundle.prefs
+    FullScreenWorkoutMapDialog(
+        bSportType = workoutData.bSportType, tracks = tracks, availableTrackTypes = availableTrackTypes,
+        enabledTrackTypes = enabledTrackTypes, onToggleTrackType = onToggleTrackType,
+        showTechnicalTracks = showTechnicalTracks, segments = segments, routes = routes, markers = markers,
+        lapSegment = uiState.lapSegment,
+        onClose = {
+            uiState.dialogStates.sharedScrubDistanceState.value =
+                uiState.dialogStates.fullscreenScrubDistanceState.value
+            uiState.dialogStates.showFullscreenMapState.value = false
+        },
+        activeScrubPath = uiState.activeScrubPath,
+        selectedDistance = uiState.dialogStates.fullscreenScrubDistanceState.value,
+        onSelectedDistanceChange = { uiState.dialogStates.fullscreenScrubDistanceState.value = it },
+        minAltitudeOverride = workoutData.minAltitude, maxAltitudeOverride = workoutData.maxAltitude,
+        hrZoneThresholds = hrZoneThresholds, powerZoneThresholds = powerZoneThresholds,
+        hrZoneDistribution = hrZoneDistribution, powerZoneDistribution = powerZoneDistribution,
+        tuningConfig = prefs.tuningConfig, pauses = pauseState.mappablePauses,
+        showPauses = pauseState.showPausesLayer, onTogglePauses = pauseState.onTogglePausesLayer,
+        photos = photoState.loadedPhotos, workoutStartTimeS = workoutData.startTimeS,
+        workoutDurationSec = workoutData.totalTimeSec, showPhotos = photoState.showPhotosLayer,
+        onTogglePhotos = photoState.onTogglePhotosLayer, onDeletePhoto = photoState.onDeletePhoto,
+        onSharePhotoOverlay = { shared ->
+            uiState.dialogStates.showFullscreenMapState.value = false
+            photoState.onSelectSharePhoto(shared)
+        }
+    )
 }
 
 @Composable

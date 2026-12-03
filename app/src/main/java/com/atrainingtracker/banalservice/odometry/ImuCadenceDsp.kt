@@ -402,6 +402,15 @@ internal class DoubleRingBuffer(private val capacity: Int) {
         return data[(start + indexFromOldest) % capacity]
     }
 
+    internal fun elementAtOldest(indexFromOldest: Int): Double = get(indexFromOldest)
+
+    internal inline fun forEachChronologicalIndexed(action: (Int, Double) -> Unit) {
+        val count = size
+        for (i in 0 until count) {
+            action(i, elementAtOldest(i))
+        }
+    }
+
     fun recentRms(count: Int): Double {
         val n = min(count, size)
         if (n <= 0) return 0.0

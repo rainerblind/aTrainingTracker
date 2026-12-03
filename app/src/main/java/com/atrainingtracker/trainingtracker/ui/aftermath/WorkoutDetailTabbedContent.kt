@@ -176,7 +176,9 @@ fun WorkoutDetailTabbedContent(
     onShowMmpDensityHeatmapChange: ((Boolean) -> Unit)? = null,
     defaultMmpReferenceMode: com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode? = null,
     onExcludedFromPrsChange: ((Boolean) -> Unit)? = null,
-    pauses: List<WorkoutPause> = emptyList()
+    pauses: List<WorkoutPause> = emptyList(),
+    photosOverride: List<WorkoutPhotoEntry>? = null,
+    onPhotosRefreshRequested: (() -> Unit)? = null
 ) {
     val visibleTabs = remember(tabs, availability, detailPreferences) {
         WorkoutDetailTabConfig.filterVisibleWorkoutDetailTabs(
@@ -245,16 +247,21 @@ fun WorkoutDetailTabbedContent(
     val context = LocalContext.current
     val repository = remember(context) { WorkoutRepository.getInstance(context.applicationContext as Application) }
     var photosRefreshKey by remember { mutableIntStateOf(0) }
-    val workoutPhotos by produceState<List<WorkoutPhotoEntry>>(
+    val loadedWorkoutPhotos by produceState<List<WorkoutPhotoEntry>>(
         initialValue = emptyList(),
         key1 = workoutData.id,
         key2 = photosRefreshKey,
-        key3 = workoutData.exportStatuses
+        key3 = photosOverride == null
     ) {
-        value = withContext(Dispatchers.IO) {
-            repository.getWorkoutPhotos(workoutData.id)
+        value = if (photosOverride == null) {
+            withContext(Dispatchers.IO) {
+                repository.getWorkoutPhotos(workoutData.id)
+            }
+        } else {
+            emptyList()
         }
     }
+    val workoutPhotos = photosOverride ?: loadedWorkoutPhotos
     val raceResultsVersion by repository.raceResultsVersion.collectAsState()
     val loadedRaceResult by produceState<RaceResult?>(
         initialValue = null,
@@ -529,6 +536,7 @@ fun WorkoutDetailTabbedContent(
                                     repository.addWorkoutPhoto(workoutData.id, uri, null)
                                 }
                                 photosRefreshKey++
+                                onPhotosRefreshRequested?.invoke()
                             }
                         },
                         lowerContentScope = lowerScope,
@@ -891,8 +899,11 @@ fun WorkoutDetailTabbedContent(
             onDismissRequest = { activePreviewPhoto = null },
             onDeletePhoto = { photoToDelete ->
                 coroutineScope.launch {
-                    repository.deleteWorkoutPhoto(photoToDelete.id)
+                    withContext(Dispatchers.IO) {
+                        repository.deleteWorkoutPhoto(photoToDelete.id)
+                    }
                     photosRefreshKey++
+                    onPhotosRefreshRequested?.invoke()
                     activePreviewPhoto = null
                 }
             },

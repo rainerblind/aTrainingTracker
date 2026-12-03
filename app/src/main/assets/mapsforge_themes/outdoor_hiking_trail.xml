@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rendertheme xmlns="http://mapsforge.org/renderTheme"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://mapsforge.org/renderTheme https://raw.githubusercontent.com/mapsforge/mapsforge/master/resources/renderTheme.xsd"
+    version="5"
+    map-background="#F8F6F0"
+    map-background-outside="#E6E2D8">
+
+    <!-- ====================================================================== -->
+    <!-- aTrainingTracker: Outdoor Hiking & Trail Running Theme (Light, v5)     -->
+    <!-- Emphasizes footpaths, sac_scale T1-T6, mtb:scale, topo contours,       -->
+    <!-- peaks, mountain huts, springs, drinking water, shelters & viewpoints.  -->
+    <!-- ====================================================================== -->
+
+    <!-- Sea & Land Base -->
+    <rule e="way" k="natural" v="issea|sea">
+        <area fill="#A6D4F0" />
+    </rule>
+    <rule e="way" k="natural" v="nosea|land">
+        <area fill="#F8F6F0" stroke="#F8F6F0" stroke-width="0.2" />
+    </rule>
+
+    <!-- Topographic Landuse & Alpine Terrain -->
+    <rule e="way" k="natural|landuse" v="forest|wood" zoom-min="8">
+        <area fill="#CFE3C0" />
+    </rule>
+    <rule e="way" k="landuse|leisure|natural" v="meadow|grass|grassland|park|recreation_ground|heath|scrub|village_green|fell" zoom-min="10">
+        <area fill="#E3EED6" />
+    </rule>
+    <rule e="way" k="landuse" v="farmland|farmyard|orchard|vineyard" zoom-min="11">
+        <area fill="#EFECE0" />
+    </rule>
+    <rule e="way" k="natural" v="bare_rock|scree|shingle|sand|beach" zoom-min="10">
+        <area fill="#DDD8CE" stroke="#C5BEB2" stroke-width="0.2" />
+    </rule>
+    <rule e="way" k="natural" v="glacier" zoom-min="9">
+        <area fill="#E2F3FF" stroke="#A6D5F5" stroke-width="0.35" />
+    </rule>
+    <rule e="way" k="natural" v="wetland|marsh" zoom-min="12">
+        <area fill="#CCE3DC" />
+    </rule>
+    <rule e="way" k="landuse" v="residential" zoom-min="12">
+        <area fill="#E8E6DF" />
+    </rule>
+    <rule e="way" k="landuse" v="commercial|industrial|retail|brownfield|railway|construction" zoom-min="13">
+        <area fill="#E2E2E4" />
+    </rule>
+
+    <!-- Water Bodies & Mountain Streams -->
+    <rule e="way" k="natural|landuse|waterway" v="water|reservoir|basin|riverbank|dock|lake|pond">
+        <area fill="#A6D4F0" stroke="#75B5DF" stroke-width="0.25" />
+        <caption k="name" font-style="italic" font-size="10" fill="#1F5F87" stroke="#FFFFFF" stroke-width="1.5" zoom-min="13" />
+    </rule>
+    <rule e="way" k="waterway" v="river|canal">
+        <line stroke="#6FB3E0" stroke-width="1.5" stroke-linecap="round" />
+        <pathText k="name" font-style="italic" font-size="9" fill="#1F5F87" stroke="#FFFFFF" stroke-width="1.5" zoom-min="14" />
+    </rule>
+    <rule e="way" k="waterway" v="stream|drain|ditch" zoom-min="12">
+        <line stroke="#7BBBE5" stroke-width="0.8" stroke-linecap="round" />
+    </rule>
+
+    <!-- Prominent Topographic Contour Lines -->
+    <rule e="way" k="contour_ext" v="elevation_minor" zoom-min="13">
+        <line stroke="#D2B088" stroke-width="0.45" />
+    </rule>
+    <rule e="way" k="contour_ext" v="elevation_medium" zoom-min="12">
+        <line stroke="#BE8F5D" stroke-width="0.7" />
+    </rule>
+    <rule e="way" k="contour_ext" v="elevation_major" zoom-min="10">
+        <line stroke="#A36B36" stroke-width="1.1" />
+        <pathText k="ele" font-size="8.5" font-style="bold" fill="#7D4C1F" stroke="#F8F6F0" stroke-width="1.7" zoom-min="12" />
+    </rule>
+    <rule e="way" k="contour" v="elevation" zoom-min="12">
+        <line stroke="#C69A6B" stroke-width="0.55" />
+        <pathText k="ele" font-size="8" fill="#7D4C1F" stroke="#F8F6F0" stroke-width="1.5" zoom-min="13" />
+    </rule>
+
+    <!-- Subtle Buildings -->
+    <rule e="way" k="building" v="*" zoom-min="15">
+        <area fill="#DBD6CC" stroke="#BEB7AA" stroke-width="0.2" />
+    </rule>
+
+    <!-- Railways & Mountain Lifts -->
+    <rule e="way" k="railway" v="rail|light_rail|narrow_gauge" zoom-min="11">
+        <line stroke="#787878" stroke-width="0.85" />
+        <line stroke="#F8F6F0" stroke-width="0.5" stroke-dasharray="6,6" stroke-linecap="butt" />
+    </rule>
+    <rule e="way" k="aerialway" v="cable_car|gondola|chair_lift|drag_lift" zoom-min="11">
+        <line stroke="#4E4E4E" stroke-width="0.9" stroke-dasharray="7,4" stroke-linecap="butt" />
+        <pathText k="name" font-size="8.5" fill="#3B3B3B" stroke="#FFFFFF" stroke-width="1.6" zoom-min="13" />
+    </rule>
+
+    <!-- Subdued Paved Roads (Trails stay visually dominant) -->
+    <rule e="way" k="highway" v="service|living_street|pedestrian" zoom-min="14">
+        <line stroke="#C2BEB4" stroke-width="1.4" stroke-linecap="round" />
+        <line stroke="#FFFFFF" stroke-width="0.9" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="residential|unclassified|road" zoom-min="12">
+        <line stroke="#B4B0A6" stroke-width="1.9" stroke-linecap="round" />
+        <line stroke="#FFFFFF" stroke-width="1.3" stroke-linecap="round" />
+        <pathText k="name" font-size="8.5" fill="#4B5563" stroke="#FFFFFF" stroke-width="1.6" zoom-min="15" />
+    </rule>
+    <rule e="way" k="highway" v="tertiary|tertiary_link" zoom-min="11">
+        <line stroke="#BFA97A" stroke-width="2.3" stroke-linecap="round" />
+        <line stroke="#FAF3DC" stroke-width="1.6" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="secondary|secondary_link" zoom-min="9">
+        <line stroke="#C49654" stroke-width="2.6" stroke-linecap="round" />
+        <line stroke="#FCE8B2" stroke-width="1.9" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="primary|primary_link" zoom-min="8">
+        <line stroke="#BD7B44" stroke-width="3.0" stroke-linecap="round" />
+        <line stroke="#F7CE94" stroke-width="2.2" stroke-linecap="round" />
+        <pathText k="ref" font-size="9.5" font-style="bold" fill="#5A3010" stroke="#FFFFFF" stroke-width="1.8" zoom-min="11" />
+    </rule>
+    <rule e="way" k="highway" v="trunk|trunk_link|motorway|motorway_link" zoom-min="7">
+        <line stroke="#AD6848" stroke-width="3.4" stroke-linecap="round" />
+        <line stroke="#EAB092" stroke-width="2.5" stroke-linecap="round" />
+    </rule>
+
+    <!-- Forest & Alpine Tracks (tracktype grade1-grade5) -->
+    <rule e="way" k="highway" v="track" zoom-min="11">
+        <rule e="way" k="tracktype" v="grade1">
+            <line stroke="#8A6D5B" stroke-width="2.0" stroke-linecap="round" />
+            <line stroke="#F6F2E9" stroke-width="1.25" stroke-linecap="round" />
+        </rule>
+        <rule e="way" k="tracktype" v="grade2">
+            <line stroke="#8C5220" stroke-width="1.5" stroke-dasharray="14,4" stroke-linecap="butt" />
+        </rule>
+        <rule e="way" k="tracktype" v="grade3">
+            <line stroke="#8C5220" stroke-width="1.35" stroke-dasharray="9,4" stroke-linecap="butt" />
+        </rule>
+        <rule e="way" k="tracktype" v="grade4">
+            <line stroke="#7A451B" stroke-width="1.2" stroke-dasharray="5,4" stroke-linecap="butt" />
+        </rule>
+        <rule e="way" k="tracktype" v="grade5">
+            <line stroke="#6B3B18" stroke-width="1.05" stroke-dasharray="2.5,4" stroke-linecap="butt" />
+        </rule>
+        <rule e="way" k="tracktype" v="~">
+            <line stroke="#8C5220" stroke-width="1.25" stroke-dasharray="10,4" stroke-linecap="butt" />
+        </rule>
+    </rule>
+
+    <!-- ====================================================================== -->
+    <!-- Hiking Paths, SAC Scale T1-T6 & MTB Scale Hierarchy                    -->
+    <!-- ====================================================================== -->
+    <rule e="way" k="highway" v="path|footway|bridleway" zoom-min="12">
+        <rule e="way" k="sac_scale" v="hiking">
+            <!-- T1 Hiking trail -->
+            <line stroke="#F8F6F0" stroke-width="2.4" stroke-linecap="round" />
+            <line stroke="#C62828" stroke-width="1.45" stroke-dasharray="12,4" stroke-linecap="butt" />
+        </rule>
+        <rule e="way" k="sac_scale" v="mountain_hiking">
+            <!-- T2 Mountain hiking -->
+            <line stroke="#F8F6F0" stroke-width="2.4" stroke-linecap="round" />
+            <line stroke="#D32F2F" stroke-width="1.45" stroke-dasharray="8,4" stroke-linecap="butt" />
+        </rule>
+        <rule e="way" k="sac_scale" v="demanding_mountain_hiking">
+            <!-- T3 Demanding mountain hiking -->
+            <line stroke="#F8F6F0" stroke-width="2.4" stroke-linecap="round" />
+            <line stroke="#B71C1C" stroke-width="1.45" stroke-dasharray="5,3" stroke-linecap="butt" />
+        </rule>
+        <rule e="way" k="sac_scale" v="alpine_hiking">
+            <!-- T4 Alpine hiking (Swiss blue convention) -->
+            <line stroke="#F8F6F0" stroke-width="2.4" stroke-linecap="round" />
+            <line stroke="#1565C0" stroke-width="1.45" stroke-dasharray="7,4" stroke-linecap="butt" />
+        </rule>
+        <rule e="way" k="sac_scale" v="demanding_alpine_hiking|difficult_alpine_hiking">
+            <!-- T5-T6 Demanding / difficult alpine hiking -->
+            <line stroke="#F8F6F0" stroke-width="2.4" stroke-linecap="round" />
+            <line stroke="#0D47A1" stroke-width="1.45" stroke-dasharray="3,3" stroke-linecap="butt" />
+        </rule>
+        <rule e="way" k="sac_scale" v="~">
+            <line stroke="#7A3B22" stroke-width="1.2" stroke-dasharray="5,3.5" stroke-linecap="butt" />
+        </rule>
+        <rule e="way" k="mtb:scale" v="0|1|2|3|4|5|6" zoom-min="13">
+            <line stroke="#6A1B9A" stroke-width="1.15" stroke-dasharray="3,5" stroke-linecap="butt" />
+        </rule>
+        <pathText k="name" font-size="8.5" fill="#5D2914" stroke="#FFFFFF" stroke-width="1.6" zoom-min="15" />
+    </rule>
+    <rule e="way" k="highway" v="steps" zoom-min="14">
+        <line stroke="#7A3B22" stroke-width="1.5" stroke-dasharray="1.5,2.5" stroke-linecap="butt" />
+    </rule>
+    <rule e="way" k="highway" v="cycleway" zoom-min="12">
+        <line stroke="#2E7D32" stroke-width="1.3" stroke-dasharray="8,4" stroke-linecap="butt" />
+    </rule>
+
+    <!-- Marked Hiking Route Networks -->
+    <rule e="way" k="network" v="iwn|nwn|rwn|lwn" zoom-min="10">
+        <line stroke="#E53935" stroke-width="1.6" stroke-dasharray="12,6" stroke-linecap="butt" />
+        <pathText k="ref" font-size="9.5" font-style="bold" fill="#B71C1C" stroke="#FFFFFF" stroke-width="2.0" zoom-min="12" />
+    </rule>
+    <rule e="way" k="route" v="hiking|foot" zoom-min="11">
+        <line stroke="#E53935" stroke-width="1.35" stroke-dasharray="10,6" stroke-linecap="butt" />
+    </rule>
+
+    <!-- ====================================================================== -->
+    <!-- Mountain & Trail POIs (Peaks, Huts, Springs, Water, Shelters, Cairns)  -->
+    <!-- ====================================================================== -->
+    <rule e="node" k="natural" v="peak|volcano|saddle" zoom-min="10">
+        <circle radius="3.6" fill="#3E2723" stroke="#FFFFFF" stroke-width="1.2" />
+        <caption k="name" dy="-9" font-size="10" font-style="bold" fill="#2E1B16" stroke="#FFFFFF" stroke-width="2.2" zoom-min="11" />
+        <caption k="ele" dy="9" font-size="9" font-style="italic" fill="#5D4037" stroke="#FFFFFF" stroke-width="1.8" zoom-min="12" />
+    </rule>
+
+    <rule e="node" k="tourism|amenity" v="alpine_hut|wilderness_hut|shelter|camp_site" zoom-min="11">
+        <circle radius="4.2" fill="#C62828" stroke="#FFFFFF" stroke-width="1.3" />
+        <caption k="name" dy="-9" font-size="9.5" font-style="bold" fill="#8E0000" stroke="#FFFFFF" stroke-width="2.0" zoom-min="12" />
+    </rule>
+
+    <rule e="node" k="amenity" v="drinking_water" zoom-min="13">
+        <circle radius="4.0" fill="#0277BD" stroke="#FFFFFF" stroke-width="1.3" />
+        <caption k="name" dy="-8" font-size="8.5" font-style="bold" fill="#01579B" stroke="#FFFFFF" stroke-width="1.8" zoom-min="15" />
+    </rule>
+    <rule e="node" k="natural" v="spring" zoom-min="13">
+        <circle radius="3.6" fill="#0288D1" stroke="#FFFFFF" stroke-width="1.2" />
+        <caption k="name" dy="-8" font-size="8.5" fill="#01579B" stroke="#FFFFFF" stroke-width="1.8" zoom-min="14" />
+    </rule>
+
+    <rule e="node" k="tourism" v="viewpoint" zoom-min="13">
+        <circle radius="3.4" fill="#2E7D32" stroke="#FFFFFF" stroke-width="1.1" />
+        <caption k="name" dy="-8" font-size="8.5" fill="#1B5E20" stroke="#FFFFFF" stroke-width="1.8" zoom-min="14" />
+    </rule>
+    <rule e="node" k="information|man_made" v="guidepost|cairn" zoom-min="14">
+        <circle radius="2.6" fill="#6D4C41" stroke="#FFFFFF" stroke-width="0.9" />
+    </rule>
+
+    <!-- Place Labels -->
+    <rule e="node" k="place" v="city" zoom-min="6" zoom-max="14">
+        <caption k="name" font-size="13.5" font-style="bold" fill="#263238" stroke="#FFFFFF" stroke-width="2.4" priority="80" />
+    </rule>
+    <rule e="node" k="place" v="town" zoom-min="9" zoom-max="16">
+        <caption k="name" font-size="11.5" font-style="bold" fill="#37474F" stroke="#FFFFFF" stroke-width="2.0" priority="60" />
+    </rule>
+    <rule e="node" k="place" v="village|suburb" zoom-min="11" zoom-max="17">
+        <caption k="name" font-size="10" font-style="bold" fill="#455A64" stroke="#FFFFFF" stroke-width="1.8" priority="40" />
+    </rule>
+    <rule e="node" k="place" v="hamlet|locality" zoom-min="13">
+        <caption k="name" font-size="9" fill="#546E7A" stroke="#FFFFFF" stroke-width="1.6" priority="20" />
+    </rule>
+</rendertheme>

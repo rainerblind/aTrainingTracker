@@ -101,6 +101,17 @@ interface MapContentScope {
     ) {}
 
     /**
+     * Renders framed photo thumbnail markers strictly on the Full-Screen Workout map
+     * (`REQ-MAP-079`, `ATT-9905`).
+     */
+    fun workoutPhotos(
+        photoGroups: List<WorkoutPhotoMarkerGroup>,
+        onPhotoGroupClick: (WorkoutPhotoMarkerGroup) -> Unit = {}
+    ) {
+        // Default no-op for test doubles that do not inspect photo markers.
+    }
+
+    /**
      * Renders a high-frequency live track, typically used during active recording.
      */
     fun liveTrack(path: List<LatLng>)
@@ -316,6 +327,12 @@ internal class MapContentScopeImpl(
     )
     private var pauseLayerData: PauseLayerData? = null
 
+    private data class PhotoLayerData(
+        val photoGroups: List<WorkoutPhotoMarkerGroup>,
+        val onPhotoGroupClick: (WorkoutPhotoMarkerGroup) -> Unit
+    )
+    private var photoLayerData: PhotoLayerData? = null
+
     private var contentRevision: Long = 0L
 
     @VisibleForTesting
@@ -334,6 +351,7 @@ internal class MapContentScopeImpl(
         lapHighlights.clear()
         climbHighlights.clear()
         pauseLayerData = null
+        photoLayerData = null
         this.apply(block)
         contentRevision += 1L
         return contentRevision
@@ -520,6 +538,17 @@ internal class MapContentScopeImpl(
             }
         }
 
+        // 5c. Full-Screen Workout Map Photo Thumbnail Markers (REQ-MAP-079 / ATT-9905)
+        photoLayerData?.let { data ->
+            if (data.photoGroups.isNotEmpty()) {
+                WorkoutPhotoMarkerLayer(
+                    photoGroups = data.photoGroups,
+                    onPhotoGroupClick = data.onPhotoGroupClick,
+                    context = context
+                )
+            }
+        }
+
         // 6. Live Tracks
         currentTracks.forEach { path ->
             LiveTrackLayer(path)
@@ -651,6 +680,15 @@ internal class MapContentScopeImpl(
     ) {
         if (pauses.isNotEmpty()) {
             this.pauseLayerData = PauseLayerData(pauses, selectedPauseId, onPauseClick)
+        }
+    }
+
+    override fun workoutPhotos(
+        photoGroups: List<WorkoutPhotoMarkerGroup>,
+        onPhotoGroupClick: (WorkoutPhotoMarkerGroup) -> Unit
+    ) {
+        if (photoGroups.isNotEmpty()) {
+            this.photoLayerData = PhotoLayerData(photoGroups, onPhotoGroupClick)
         }
     }
 

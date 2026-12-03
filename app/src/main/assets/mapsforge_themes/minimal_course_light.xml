@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rendertheme xmlns="http://mapsforge.org/renderTheme"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://mapsforge.org/renderTheme https://raw.githubusercontent.com/mapsforge/mapsforge/master/resources/renderTheme.xsd"
+    version="5"
+    map-background="#FAFAFA"
+    map-background-outside="#EAEAEA">
+
+    <!-- ====================================================================== -->
+    <!-- aTrainingTracker: Minimal / Course-Focus Cockpit Theme (Light, v5)     -->
+    <!-- Ultra-clean low-clutter road & path skeleton subduing buildings,       -->
+    <!-- landuse fills, and minor POIs so Royal Blue XRayPolyline routes,       -->
+    <!-- ClimbPro gradients, and turn cues pop effortlessly at 35+ km/h.        -->
+    <!-- ====================================================================== -->
+
+    <!-- Sea & Land Base -->
+    <rule e="way" k="natural" v="issea|sea">
+        <area fill="#DCEBF7" />
+    </rule>
+    <rule e="way" k="natural" v="nosea|land">
+        <area fill="#FAFAFA" stroke="#FAFAFA" stroke-width="0.2" />
+    </rule>
+
+    <!-- Ultra-Subtle Terrain Context (No buildings, no retail/farmland clutter) -->
+    <rule e="way" k="natural|landuse" v="forest|wood" zoom-min="9">
+        <area fill="#F0F4EE" />
+    </rule>
+    <rule e="way" k="natural|landuse|waterway" v="water|reservoir|basin|riverbank|dock|lake|pond">
+        <area fill="#DCEBF7" />
+    </rule>
+    <rule e="way" k="waterway" v="river|canal" zoom-min="10">
+        <line stroke="#C5DFF2" stroke-width="1.2" stroke-linecap="round" />
+    </rule>
+
+    <!-- Subtle Contours Only at Major Intervals -->
+    <rule e="way" k="contour_ext" v="elevation_major" zoom-min="12">
+        <line stroke="#E3DFD7" stroke-width="0.5" />
+    </rule>
+
+    <!-- Railways (Minimal) -->
+    <rule e="way" k="railway" v="rail|light_rail|narrow_gauge" zoom-min="12">
+        <line stroke="#D4D8DE" stroke-width="0.6" stroke-dasharray="5,5" stroke-linecap="butt" />
+    </rule>
+
+    <!-- Monochrome Road, Track & Path Skeleton -->
+    <rule e="way" k="highway" v="track" zoom-min="12">
+        <line stroke="#B8BEC8" stroke-width="1.0" stroke-dasharray="8,4" stroke-linecap="butt" />
+    </rule>
+    <rule e="way" k="highway" v="path|footway|bridleway" zoom-min="13">
+        <line stroke="#C2C7D0" stroke-width="0.85" stroke-dasharray="4,3" stroke-linecap="butt" />
+    </rule>
+    <rule e="way" k="highway" v="cycleway" zoom-min="11">
+        <line stroke="#9AA5B4" stroke-width="1.4" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="service|living_street|pedestrian" zoom-min="14">
+        <line stroke="#D5D9E0" stroke-width="1.4" stroke-linecap="round" />
+        <line stroke="#FFFFFF" stroke-width="0.9" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="residential|unclassified|road" zoom-min="12">
+        <line stroke="#C8CDD6" stroke-width="2.0" stroke-linecap="round" />
+        <line stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="tertiary|tertiary_link" zoom-min="11">
+        <line stroke="#B4BCC8" stroke-width="2.4" stroke-linecap="round" />
+        <line stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="secondary|secondary_link" zoom-min="9">
+        <line stroke="#A2ACB9" stroke-width="2.8" stroke-linecap="round" />
+        <line stroke="#F4F6F8" stroke-width="2.1" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="primary|primary_link" zoom-min="8">
+        <line stroke="#8E99A8" stroke-width="3.2" stroke-linecap="round" />
+        <line stroke="#EDF0F4" stroke-width="2.4" stroke-linecap="round" />
+        <pathText k="ref" font-size="9" font-style="bold" fill="#5B6574" stroke="#FFFFFF" stroke-width="1.8" zoom-min="12" />
+    </rule>
+    <rule e="way" k="highway" v="trunk|trunk_link|motorway|motorway_link" zoom-min="6">
+        <line stroke="#7D8898" stroke-width="3.6" stroke-linecap="round" />
+        <line stroke="#E4E8EE" stroke-width="2.7" stroke-linecap="round" />
+    </rule>
+
+    <!-- Essential Orientation Labels Only -->
+    <rule e="node" k="place" v="city" zoom-min="6" zoom-max="14">
+        <caption k="name" font-size="13" font-style="bold" fill="#4B5563" stroke="#FAFAFA" stroke-width="2.2" priority="80" />
+    </rule>
+    <rule e="node" k="place" v="town" zoom-min="9" zoom-max="16">
+        <caption k="name" font-size="11" font-style="bold" fill="#6B7280" stroke="#FAFAFA" stroke-width="2.0" priority="60" />
+    </rule>
+    <rule e="node" k="place" v="village" zoom-min="12" zoom-max="16">
+        <caption k="name" font-size="9.5" fill="#7D8590" stroke="#FAFAFA" stroke-width="1.8" priority="40" />
+    </rule>
+</rendertheme>

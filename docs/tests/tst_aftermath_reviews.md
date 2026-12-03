@@ -1,7 +1,7 @@
 # Living Test Specification: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-TST-REVIEWS`  
-**Version**: 1.0.25  
+**Version**: 1.0.26  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -378,13 +378,14 @@
   4. *Graph Color Preferences, Theme Centralization, Architecture Contracts & Visual/Emulator Verification (`TST-REV-025.4`, `RunningDynamicsTelemetryChartsTest.kt`, `TelemetryGraphColorPreferencesTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
   • Verify `TelemetryGraphColorPreferences` shared `TelemetryMetricType`/`SensorType` keys & `CYAN`/`CORAL` defaults, `ThemeColorCentralizationAuditTest` (`0` inline hex colors outside `Color.kt`), `ArchitectureConformanceContractTest` (`WorkoutRepository.kt <= 5,117` LoC), `Rule 8.5` Light/Dark/AMOLED/`de`/`pl` `read_file` visual inspection, and live `emulator-5554` verification (`0` crashes/ANRs).
 
-### TST-REV-026: **Manual Historical Race Entry, Standalone CRUD, Same-Day Overlap Linking & Backup Parity Verification Suite** [Verified]
+### TST-REV-026: **Manual Historical Race Entry, Standalone CRUD, Same-Day Overlap Linking & Backup Parity Verification Suite** [Implemented] (Reverted: ATT-10029)
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
 - **Requirement(s)**: `REQ-REV-026` (`REQ-REV-026.1`..`REQ-REV-026.4`)
 - **Component**: `ManualRaceEntryModels.kt`, `ManualRaceEntrySheet.kt`, `SameDayWorkoutOverlapSheet.kt`, `StandaloneRaceCard.kt`, `RacesAndEpicsViewModel.kt`, `RacesAndEpicsScreen.kt`, `RaceHistoryEvaluationView.kt`, `MilestoneModels.kt`, `MilestoneShowcaseComponents.kt`, `RaceResultsSchema.kt`, `RaceResultsStore.kt`, `WorkoutRepository.kt`, `StandaloneRaceImportHelper.kt`, `ImportEngine.kt`, `ManualRaceEntryTest.kt`, `ManualRaceEntryUiTest.kt`, `BackupMigrationCycleTest.kt`, `WorkoutSummariesRaceResultsMigrationTest.kt`, `SqliteSchemaParityContractTest.kt`
 - **Jira**: `ATT-9866` | **Target Release**: `V5.0.0`
+- **Reverted By**: `ATT-10029` (2026-12-03) — Severity-major follow-up bug ATT-10029 filed against accepted ticket ATT-9866
 - **Test Description**:
   1. *Pure-JVM Form Validation, Same-Day Overlap Matching, Chronological Interleaving & Default-Name Replacement (`TST-REV-026.1`, `ManualRaceEntryTest.kt`)*:
   • Verify `ManualRaceFormState` validation (required Event Name, reused `RaceResultFormState` distance/time/placement/URL rules, Metric & Imperial round-trip, Notes preservation) and `RaceResult` construction.

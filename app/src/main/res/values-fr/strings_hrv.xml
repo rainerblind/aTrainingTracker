@@ -304,7 +304,7 @@
     <string name="tuning_morning_sleep_duration_quality_title">Durée et qualité du sommeil (1–5)</string>
     <string name="tuning_morning_energy_title">Énergie / forme matinale (1–5)</string>
     <string name="tuning_morning_muscle_soreness_title">Ressenti musculaire (courbatures, 1–5)</string>
-    <string name="tuning_morning_context_tags_title">Balises contextuelles (Malade, Alcool, Voyage, Repos)</string>
+    <string name="tuning_morning_context_tags_title">Balises contextuelles (Malade, Blessé, Alcool, Voyage, Repos)</string>
 
     <string name="morning_hrv_wellness_title">Sommeil et bien-être matinal</string>
     <string name="morning_hrv_wellness_subtitle">Suivi subjectif du sommeil et de la forme</string>
@@ -411,4 +411,35 @@
     <string name="hrv_history_edit_measured_readonly_hint">Les mesures VFC sont en lecture seule</string>
     <string name="hrv_history_edit_no_hrv_badge">Bien-être uniquement</string>
     <string name="hrv_history_edit_entry_cd">Modifier les valeurs manuelles du bilan matinal</string>
+
+    <!-- Structured Injured & Sick Context Tags (ATT-9978 / REQ-HRV-054) -->
+    <string name="morning_hrv_tag_injured">Blessé</string>
+    <string name="morning_hrv_tag_with_severity">%1$s (%2$s)</string>
+    <string name="morning_hrv_tag_severity_label">Gravité</string>
+    <string name="morning_hrv_tag_severity_mild">Léger</string>
+    <string name="morning_hrv_tag_severity_moderate">Modéré</string>
+    <string name="morning_hrv_tag_severity_severe">Sévère</string>
+    <string name="morning_hrv_injured_details_title">Détails blessure</string>
+    <string name="morning_hrv_injured_regions_label">Zones du corps</string>
+    <string name="morning_hrv_injured_region_knee">Genou</string>
+    <string name="morning_hrv_injured_region_calf">Mollet</string>
+    <string name="morning_hrv_injured_region_achilles">Achille</string>
+    <string name="morning_hrv_injured_region_foot_ankle">Pied / Cheville</string>
+    <string name="morning_hrv_injured_region_hamstring">Ischios</string>
+    <string name="morning_hrv_injured_region_quad">Quadriceps</string>
+    <string name="morning_hrv_injured_region_hip_glute">Hanche / Fessier</string>
+    <string name="morning_hrv_injured_region_back">Dos</string>
+    <string name="morning_hrv_injured_region_shoulder">Épaule</string>
+    <string name="morning_hrv_sick_details_title">Détails maladie</string>
+    <string name="morning_hrv_sick_symptoms_label">Symptômes</string>
+    <string name="morning_hrv_sick_symptom_cold_respiratory">Rhume</string>
+    <string name="morning_hrv_sick_symptom_sore_throat">Mal de gorge</string>
+    <string name="morning_hrv_sick_symptom_fever">Fièvre</string>
+    <string name="morning_hrv_sick_symptom_gi_stomach">Estomac / GI</string>
+    <string name="morning_hrv_sick_symptom_headache">Mal de tête</string>
+    <string name="morning_hrv_sick_symptom_fatigue">Fatigue</string>
+    <string name="morning_hrv_tag_detail_other">Autre</string>
+    <string name="morning_hrv_tag_note_label">Note (facultatif)</string>
+    <string name="morning_hrv_injured_note_placeholder">ex. genou gauche externe</string>
+    <string name="morning_hrv_sick_note_placeholder">ex. légers frissons</string>
 </resources>
