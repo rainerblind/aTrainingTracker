@@ -92,6 +92,10 @@ class HrvInfoBottomSheetTest {
         )
         val requiredKeys = listOf(
             "hrv_info_title",
+            "hrv_info_morning_protocol_title",
+            "hrv_info_morning_protocol_desc",
+            "hrv_info_wellness_title",
+            "hrv_info_wellness_desc",
             "hrv_info_trailing_lag_title",
             "hrv_info_trailing_lag_desc",
             "hrv_info_sensor_recommendation_title",

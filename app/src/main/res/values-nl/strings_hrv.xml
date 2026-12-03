@@ -378,4 +378,18 @@
     <string name="wellness_empty_onboarding_desc">Leg slaapduur, ochtendgevoel, spierpijn en contexttags vast in de ochtendcheck – met of zonder HRV-sensor.</string>
     <string name="wellness_empty_window_title">Geen metingen in deze periode</string>
     <string name="wellness_empty_window_desc">Kies een langere periode of leg een nieuwe ochtendcheck vast.</string>
+    <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
+    <string name="hrv_info_morning_protocol_title">Ochtend-HRV-protocol</string>
+    <string name="hrv_info_morning_protocol_desc">Meet direct na het ontwaken in rust. Blijf stil, adem normaal zonder te spreken en houd je houding (liggend, zittend of staand) consequent aan, zodat je 7-daags gemiddelde en 60-daagse SWC-bandbreedte betrouwbaar blijven.</string>
+    <string name="hrv_info_wellness_title">Ochtendslaap &amp; welzijn</string>
+    <string name="hrv_info_wellness_desc">Leg slaapduur en -kwaliteit, ochtendenergie, spierpijn en contexttags (Ziek, Alcohol, Reizen, Rust) vast met of zonder HRV. Subjectief herstel geeft essentiële context aan rust-HRV- en SWC-trends — zo onderscheid je trainingsvermoeidheid van slechte slaap, reizen of beginnende ziekte — en kan tijdens het aftellen worden ingevuld of los worden opgeslagen.</string>
+    <string name="morning_hrv_protocol_hint_compact">Meet stil direct na ontwaken</string>
+    <string name="morning_hrv_protocol_expand_cd">Protocolinformatie in- of uitklappen</string>
+    <string name="morning_hrv_protocol_dismiss_cd">Protocoltip sluiten</string>
+    <string name="morning_hrv_posture_duration_summary_fmt">%1$s · %2$d s</string>
+    <string name="morning_hrv_posture_duration_expand_cd">Houding of meetduur wijzigen</string>
+    <string name="morning_hrv_pinned_phase_stabilizing">Stabiliseren</string>
+    <string name="morning_hrv_pinned_phase_measuring">Meten</string>
+    <string name="morning_hrv_and_wellness_auto_saved_toast">Ochtend-HRV &amp; welzijn automatisch opgeslagen</string>
+    <string name="morning_hrv_wellness_auto_saved_banner">Slaap &amp; welzijn opgeslagen</string>
 </resources>

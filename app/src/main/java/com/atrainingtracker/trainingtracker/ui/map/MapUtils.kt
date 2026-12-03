@@ -200,6 +200,54 @@ fun buildCanonicalMaterialHeartPath(
     return path
 }
 
+private const val HEART_GLYPH_PADDING_DP = 3f
+private const val HEART_VIEWPORT_SCALE = 22f
+private const val HEART_HALO_STROKE_DP = 3f
+private const val HALF_DIVISOR = 2f
+
+/**
+ * Renders the compact, semi-transparent centered heart glyph with an opaque white halo as an
+ * Android [Bitmap], shared by Google Maps markers and zero-OpenGL `OfflineOsmPreviewCanvas`
+ * (`REQ-UI-470.2`, `REQ-MAP-078.7`).
+ */
+fun createCenteredHeartGlyphBitmap(
+    context: Context,
+    heartColor: Color,
+    outlineColor: Color = Color.White,
+    alpha: Float = 0.8f,
+    sizeDp: Int = 16
+): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val glyphSize = (sizeDp * density).toInt().coerceAtLeast(1)
+    val padding = (HEART_GLYPH_PADDING_DP * density).toInt()
+    val totalSize = glyphSize + (padding * 2)
+
+    val bitmap = Bitmap.createBitmap(totalSize, totalSize, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+
+    val centerX = totalSize / HALF_DIVISOR
+    val centerY = totalSize / HALF_DIVISOR
+    val scale = glyphSize / HEART_VIEWPORT_SCALE
+    val path = buildCanonicalMaterialHeartPath(centerX, centerY, scale)
+
+    // Opaque white halo outline to cleanly isolate marker from geofence stroke (ATT-6211)
+    val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = HEART_HALO_STROKE_DP * density
+        color = outlineColor.toArgb() // 100% opaque white halo barrier
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    canvas.drawPath(path, outlinePaint)
+
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = heartColor.copy(alpha = alpha).toArgb()
+    }
+    canvas.drawPath(path, fillPaint)
+    return bitmap
+}
+
 /**
  * Creates a compact, semi-transparent centered heart glyph marker with an opaque white halo (REQ-UI-470.2).
  * Used for KnownLocation thumbnail maps to center inside the geofence circle without standing pin occlusion.
@@ -213,38 +261,15 @@ fun createCenteredHeartGlyphMarker(
     outlineColor: Color = Color.White,
     alpha: Float = 0.8f,
     sizeDp: Int = 16
-): BitmapDescriptor? {
-    val density = context.resources.displayMetrics.density
-    val glyphSize = (sizeDp * density).toInt()
-    val padding = (3 * density).toInt()
-    val totalSize = glyphSize + (padding * 2)
-
-    val bitmap = Bitmap.createBitmap(totalSize, totalSize, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bitmap)
-
-    val centerX = totalSize / 2f
-    val centerY = totalSize / 2f
-    val scale = glyphSize / 22f
-    val path = buildCanonicalMaterialHeartPath(centerX, centerY, scale)
-
-    // Opaque white halo outline to cleanly isolate marker from geofence stroke (ATT-6211)
-    val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 3f * density
-        color = outlineColor.toArgb() // 100% opaque white halo barrier
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-    }
-    canvas.drawPath(path, outlinePaint)
-
-    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = heartColor.copy(alpha = alpha).toArgb()
-    }
-    canvas.drawPath(path, fillPaint)
-
-    return saveBitmapDescriptorFactoryFromBitmap(bitmap)
-}
+): BitmapDescriptor? = saveBitmapDescriptorFactoryFromBitmap(
+    createCenteredHeartGlyphBitmap(
+        context = context,
+        heartColor = heartColor,
+        outlineColor = outlineColor,
+        alpha = alpha,
+        sizeDp = sizeDp
+    )
+)
 
 /**
  * Resolves semantic category color for waypoint badge rendering (REQ-MAP-033).

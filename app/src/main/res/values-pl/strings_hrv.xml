@@ -378,4 +378,18 @@
     <string name="wellness_empty_onboarding_desc">Zapisuj czas snu, poranne samopoczucie, ból mięśni i tagi kontekstowe w porannym teście – z czujnikiem HRV lub bez niego.</string>
     <string name="wellness_empty_window_title">Brak wpisów w tym okresie</string>
     <string name="wellness_empty_window_desc">Przełącz na dłuższy zakres czasu lub zapisz nowy poranny test.</string>
+    <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
+    <string name="hrv_info_morning_protocol_title">Poranny protokół HRV</string>
+    <string name="hrv_info_morning_protocol_desc">Mierz w spoczynku tuż po przebudzeniu. Pozostań nieruchomo, oddychaj spokojnie bez mówienia i zachowuj stałą pozycję (leżąc, siedząc lub stojąc), aby 7-dniowa średnia i 60-dniowy korytarz SWC były wiarygodne.</string>
+    <string name="hrv_info_wellness_title">Poranny sen i samopoczucie</string>
+    <string name="hrv_info_wellness_desc">Zapisuj czas i jakość snu, poranną energię, zakwasy oraz tagi kontekstowe (Chory, Alkohol, Podróż, Odpoczynek) razem z HRV lub samodzielnie. Subiektywna gotowość uzupełnia trendy HRV i SWC, pomagając odróżnić zmęczenie treningowe od słabego snu, podróży lub infekcji, i można ją wypełnić podczas odliczania lub zapisać osobno.</string>
+    <string name="morning_hrv_protocol_hint_compact">Mierz spokojnie po przebudzeniu</string>
+    <string name="morning_hrv_protocol_expand_cd">Rozwiń lub zwiń szczegóły protokołu</string>
+    <string name="morning_hrv_protocol_dismiss_cd">Zamknij wskazówkę protokołu</string>
+    <string name="morning_hrv_posture_duration_summary_fmt">%1$s · %2$d s</string>
+    <string name="morning_hrv_posture_duration_expand_cd">Zmień pozycję lub czas pomiaru</string>
+    <string name="morning_hrv_pinned_phase_stabilizing">Stabilizacja</string>
+    <string name="morning_hrv_pinned_phase_measuring">Pomiar</string>
+    <string name="morning_hrv_and_wellness_auto_saved_toast">Poranne HRV i samopoczucie zapisane automatycznie</string>
+    <string name="morning_hrv_wellness_auto_saved_banner">Sen i samopoczucie zapisane</string>
 </resources>

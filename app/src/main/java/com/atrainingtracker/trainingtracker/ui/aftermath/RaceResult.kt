@@ -53,7 +53,8 @@ data class RaceResult(
     val placeGender: Int? = null,
     val totalGenderFinishers: Int? = null,
     val bibNumber: String? = null,
-    val resultsUrl: String? = null
+    val resultsUrl: String? = null,
+    val notes: String? = null
 ) {
     /**
      * Returns `true` when at least one FIT 2.0 core official race metadata field (`9..19`) is populated.

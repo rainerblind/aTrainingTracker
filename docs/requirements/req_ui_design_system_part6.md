@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.44  
+**Version**: 1.0.45  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -745,17 +745,18 @@
        4. Fitness & Physiology (`R.id.drawer_athlete_profile`, title `R.string.drawer_fitness_physiology` / `drawer_athlete_profile`)
        5. Races & Epics (`R.id.drawer_races_epics`, title `R.string.drawer_races_epics`)
      - Standalone `drawer_morning_hrv` SHALL be retired from top-level drawer items.
-  2. *Settings Drawer Items Ordering (`REQ-UI-513.2`)*:
-     - The *Settings* drawer group (`drawer__settings`) in `AppNavigationDrawer.kt` SHALL contain 7 release items (plus debug-only Developer Menu directly below Expert Settings when `BuildConfig.DEBUG == true` per `REQ-SET-087.2` / `ATT-8106`) in the following sequence:
+  2. *Settings Drawer Items Ordering (`REQ-UI-513.2`, extended `REQ-MAP-072.4` / `ATT-9862`)*:
+     - The *Settings* drawer group (`drawer__settings`) in `AppNavigationDrawer.kt` SHALL contain 8 release items (plus debug-only Developer Menu directly below Expert Settings when `BuildConfig.DEBUG == true` per `REQ-SET-087.2` / `ATT-8106`) in the following sequence:
        1. Trainings Zonen (`R.id.drawer_training_zones`, icon `R.drawable.ic_speed`, title `R.string.prefs_training_zones`)
        2. Sportarten (`R.id.drawer_sport_types`, icon `R.drawable.ic_sports_combined`, title `R.string.sport_types`)
        3. Tracking Tabs (`R.id.drawer_tracking_layouts`, icon `R.drawable.ic_table_edit`, title `R.string.prefsConfigureDisplaysTitle`)
        4. Display (`R.id.drawer_display_settings`, icon `R.drawable.ic_display_settings`, title `R.string.Display`)
-       5. Auto-Pause (`R.id.drawer_auto_pause`, icon `R.drawable.ic_pause_circle`, title `R.string.auto_pause_title`)
-       6. Maßeinheiten (`R.id.drawer_units`, icon `R.drawable.ic_square_foot`, title `R.string.prefsUnitsTitle`)
-       7. Experten-Einstellungen (`R.id.drawer_advanced_tuning`, icon `R.drawable.ic_tune`, title `R.string.advanced_tuning_title`)
-       8. *(Debug builds only)* Developer Menu (`R.id.drawer_developer_menu`, icon `R.drawable.ic_settings_24`, title `R.string.developer_menu_title`)
-     - `isDrawerItemSelected` SHALL recognize `R.id.drawer_training_zones` independently from `R.id.drawer_athlete_profile`, preserving deep-link backward compatibility.
+       5. Offline-Karten (`R.id.drawer_offline_maps`, icon `R.drawable.ic_map`, title `R.string.offline_maps_title`, added in `ATT-9862`)
+       6. Auto-Pause (`R.id.drawer_auto_pause`, icon `R.drawable.ic_pause_circle`, title `R.string.auto_pause_title`)
+       7. Maßeinheiten (`R.id.drawer_units`, icon `R.drawable.ic_square_foot`, title `R.string.prefsUnitsTitle`)
+       8. Experten-Einstellungen (`R.id.drawer_advanced_tuning`, icon `R.drawable.ic_tune`, title `R.string.advanced_tuning_title`)
+       9. *(Debug builds only)* Developer Menu (`R.id.drawer_developer_menu`, icon `R.drawable.ic_settings_24`, title `R.string.developer_menu_title`)
+     - `isDrawerItemSelected` SHALL recognize `R.id.drawer_training_zones` independently from `R.id.drawer_athlete_profile`, preserving deep-link backward compatibility, and SHALL recognize `R.id.drawer_offline_maps` with `Settings` auto-expanded (`isDrawerGroupInitiallyExpanded`).
   3. *Clean Periods Screen Decoupling (`REQ-UI-513.3`)*:
      - `PeriodsTabsScreen.kt` and `PeriodsViewModel.kt` SHALL strictly display calendar volume aggregations, removing `HrvReadinessTrendCard` and unnecessary `HrvReadinessRepository` loading overhead.
   4. *Unified Fitness & Physiology Analytical Hub (`REQ-UI-513.4`)*:
@@ -1944,3 +1945,4 @@
 | `1.0.40` | 2026-11-27 | Lane 2 Author (`ATT-9774`, `--as agent1`) | `ATT-9774` | Aligned `REQ-UI-513.1` (`[Verified]`): updated `drawer__training` sequence to reflect `R.id.drawer_athlete_profile` as item 4 and `R.id.drawer_races_epics` (*Races & Epics*, `REQ-REV-019.1`) below it as item 5. |
 | `1.0.42` | 2026-11-27 | Lane 1 Author (`ATT-9799`, `--as agent1`) | `ATT-9799` | Added and verified `REQ-UI-2807` (`[Verified]`, `.1`–`.3`) unifying all destructive confirmation dialog buttons app-wide onto canonical filled red `AppDialogActions.DestructiveConfirmButton` (`error`/`onError`) across Light, Dark, and AMOLED themes (`76/76` targeted unit/UI/contract tests PASS across 14 suites, 8 Light/Dark/AMOLED & live `emulator-5554` PNGs visually verified via `read_file`, `0` crashes in `logcat -b crash -d`). |
 | `1.0.44` | 2026-11-28 | Lane 2 Author (`ATT-9809`, `--as agent1`) | `ATT-9809` | Refined `REQ-UI-2807` (`[Verified]`, `.1`–`.3`, `docs/design_guidelines.md` §5.3 `v1.0.5`): switched `AppDialogActions.DestructiveConfirmButton` from a filled red `Button` pill to a borderless red `TextButton` (`ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)`) with muted disabled state across Light, Dark, and AMOLED themes (`23/23` targeted unit/UI/audit tests PASS, 5 Robolectric Light/Dark/AMOLED `en`/`de` + 4 live `emulator-5554` Light/Dark PNGs visually verified via `read_file`, `0` crashes). |
+| `1.0.45` | 2026-12-02 | Lane 1 Author (`ATT-9862`, `--as agent1`) | `ATT-9862` | Aligned `REQ-UI-513.2` (`[Verified]`): inserted `R.id.drawer_offline_maps` (`R.drawable.ic_map`, `R.string.offline_maps_title`) directly below `R.id.drawer_display_settings` in `drawer__settings` (8 release items, 9 debug items; `defaultVisibleCount = 10` unchanged; `165/165 PASS` + 5 live `emulator-5554` Light/Dark `de` screenshots inspected via `read_file`). |

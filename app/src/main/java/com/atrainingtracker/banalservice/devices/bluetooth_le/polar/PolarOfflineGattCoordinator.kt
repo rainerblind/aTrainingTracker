@@ -139,6 +139,7 @@ object PolarOfflineGattCoordinator {
     private val deviceAliases = ConcurrentHashMap<String, MutableSet<String>>()
     private val connectedDeviceIds = ConcurrentHashMap.newKeySet<String>()
     private val connectingDeviceIds = ConcurrentHashMap.newKeySet<String>()
+    private val batteryCache = PolarSessionBatteryCache()
     private val activeAccOwners = ConcurrentHashMap<String, String>()
     private val activeOfflineYieldLeases = mutableListOf<OfflineYieldLease>()
     private val offlineYieldListeners = mutableListOf<OfflineYieldListener>()
@@ -216,6 +217,7 @@ object PolarOfflineGattCoordinator {
             if (!powered) {
                 connectedDeviceIds.clear()
                 connectingDeviceIds.clear()
+                batteryCache.clearAll()
             }
             for (entry in callbackListeners) {
                 entry.callback.blePowerStateChanged(powered)
@@ -249,6 +251,7 @@ object PolarOfflineGattCoordinator {
             registerDeviceAliases(polarDeviceInfo.deviceId, polarDeviceInfo.address)
             clearDeviceStateAcrossAliases(connectedDeviceIds, polarDeviceInfo.deviceId, polarDeviceInfo.address)
             clearDeviceStateAcrossAliases(connectingDeviceIds, polarDeviceInfo.deviceId, polarDeviceInfo.address)
+            batteryCache.clear(collectAliasClosure(polarDeviceInfo.deviceId, polarDeviceInfo.address))
             for (entry in callbackListeners) {
                 if (entry.matchesInfo(polarDeviceInfo)) {
                     entry.callback.deviceDisconnected(polarDeviceInfo)
@@ -268,6 +271,7 @@ object PolarOfflineGattCoordinator {
         }
 
         override fun batteryLevelReceived(identifier: String, level: Int) {
+            batteryCache.record(collectAliasClosure(identifier), level)
             for (entry in callbackListeners) {
                 if (entry.matchesIdentifier(identifier)) {
                     entry.callback.batteryLevelReceived(identifier, level)
@@ -373,6 +377,7 @@ object PolarOfflineGattCoordinator {
         if (apiToShutdown != null) {
             connectedDeviceIds.clear()
             connectingDeviceIds.clear()
+            batteryCache.clearAll()
             try {
                 apiToShutdown.shutDown()
             } catch (t: Throwable) {
@@ -510,18 +515,19 @@ object PolarOfflineGattCoordinator {
         return deviceAliases[key]?.any { connectingDeviceIds.contains(it) } == true
     }
 
-    /**
-     * Clears in-flight connecting state across the full alias closure of [identifiers] (`REQ-SET-129.2`).
-     */
+    /** Clears in-flight connecting state across the full alias closure of [identifiers] (`REQ-SET-129.2`). */
     @JvmStatic
     fun clearConnectingState(vararg identifiers: String?) {
         clearDeviceStateAcrossAliases(connectingDeviceIds, *identifiers)
     }
 
+    /** Returns latest cached battery (`0..100`) across [identifiers] alias closure (`REQ-CON-066.1`). */
+    @JvmStatic
+    fun getLastBatteryLevel(vararg identifiers: String?): Int? =
+        batteryCache.getLatest(collectAliasClosure(*identifiers))
+
     private fun clearDeviceStateAcrossAliases(targetSet: MutableSet<String>, vararg identifiers: String?) {
-        for (alias in collectAliasClosure(*identifiers)) {
-            targetSet.remove(alias)
-        }
+        for (alias in collectAliasClosure(*identifiers)) targetSet.remove(alias)
     }
 
     /**
@@ -790,6 +796,7 @@ object PolarOfflineGattCoordinator {
             connectedDeviceIds.remove(alias)
             connectingDeviceIds.remove(alias)
         }
+        batteryCache.clear(aliases)
 
         if (clearRegistrations) {
             for (alias in aliases) {
@@ -997,6 +1004,7 @@ object PolarOfflineGattCoordinator {
         deviceAliases.clear()
         connectedDeviceIds.clear()
         connectingDeviceIds.clear()
+        batteryCache.clearAll()
         activeAccOwners.clear()
     }
 
@@ -1337,6 +1345,7 @@ object PolarOfflineGattCoordinator {
             }
 
             override fun batteryLevelReceived(identifier: String, level: Int) {
+                batteryCache.record(collectAliasClosure(identifier), level)
                 existingCallback?.batteryLevelReceived(identifier, level)
             }
 
@@ -1436,6 +1445,7 @@ object PolarOfflineGattCoordinator {
                             // Best-effort disconnect after PFTP exchange.
                         }
                         clearConnectingState(polarId, macAddress)
+                        batteryCache.clear(collectAliasClosure(polarId, macAddress))
                     }
                     if (acquiredSharedApi) {
                         releasePolarApi(api)

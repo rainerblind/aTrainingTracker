@@ -43,4 +43,24 @@
     <string name="race_history_empty_filter_hint">Seleziona un altro sport o un\'altra categoria di distanza ufficiale.</string>
     <string name="race_history_faster_is_higher_hint">Più alto = più veloce</string>
     <string name="race_history_better_is_higher_hint">Più alto = migliore</string>
+
+    <!-- Manual Historical Race Entry & Same-Day Workout Overlap Prompt (ATT-9866 / REQ-REV-026) -->
+    <string name="race_manual_add_action">Aggiungi gara</string>
+    <string name="race_manual_add_title">Aggiungi gara</string>
+    <string name="race_manual_edit_title">Modifica gara</string>
+    <string name="race_manual_edit_action">Modifica gara</string>
+    <string name="race_manual_delete_action">Elimina gara</string>
+    <string name="race_manual_event_name_label">Nome evento</string>
+    <string name="race_manual_event_name_placeholder">es. Maratona di Berlino 2019</string>
+    <string name="race_manual_error_event_name_required">Inserisci il nome dell\'evento</string>
+    <string name="race_manual_event_date_label">Data della gara</string>
+    <string name="race_manual_sport_type_label">Tipo di sport</string>
+    <string name="race_manual_notes_label">Note</string>
+    <string name="race_manual_notes_placeholder">Percorso, condizioni, passo…</string>
+    <string name="race_manual_delete_dialog_title">Eliminare la gara?</string>
+    <string name="race_manual_delete_dialog_message">Eliminare definitivamente «%1$s»?</string>
+    <string name="race_overlap_sheet_title">Allenamento trovato in questa data</string>
+    <string name="race_overlap_question">Uno di questi allenamenti del %1$s era la gara?</string>
+    <string name="race_overlap_link_action">Collega come gara</string>
+    <string name="race_overlap_save_standalone_action">No, salva separatamente senza allenamento</string>
 </resources>

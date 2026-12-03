@@ -120,7 +120,7 @@ class DatabaseMigrationIndexTest {
     @Test
     fun testSchemaVersionConstants() {
         assertEquals("RoutesDbHelper.DB_VERSION must be 11", 11, RoutesDbHelper.DB_VERSION)
-        assertEquals("WorkoutSummariesDbHelper.DB_VERSION must be 35", 35, WorkoutSummariesDbHelper.DB_VERSION)
+        assertEquals("WorkoutSummariesDbHelper.DB_VERSION must be 36", 36, WorkoutSummariesDbHelper.DB_VERSION)
         assertEquals("LapsDbHelper.DB_VERSION must be 4", 4, LapsDbHelper.DB_VERSION)
     }
 

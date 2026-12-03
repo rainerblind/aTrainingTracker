@@ -378,4 +378,18 @@
     <string name="wellness_empty_onboarding_desc">Erfasse Schlafdauer, Morgenbefinden, Muskelkater und Kontext-Tags im Morgen-Check – mit oder ohne HRV-Sensor.</string>
     <string name="wellness_empty_window_title">Keine Einträge in diesem Zeitraum</string>
     <string name="wellness_empty_window_desc">Wähle einen längeren Zeitraum oder erfasse einen neuen Morgen-Check.</string>
+    <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
+    <string name="hrv_info_morning_protocol_title">Morgendliches HRV-Protokoll</string>
+    <string name="hrv_info_morning_protocol_desc">Direkt nach dem Aufwachen in Ruhe messen. Ruhig bleiben, normal atmen, nicht sprechen und die Körperhaltung (liegend, sitzend oder stehend) konstant halten, damit der 7-Tage-Schnitt und der 60-Tage-SWC-Korridor verlässlich bleiben.</string>
+    <string name="hrv_info_wellness_title">Morgenschlaf &amp; Wohlbefinden</string>
+    <string name="hrv_info_wellness_desc">Erfasse Schlafdauer und -qualität, morgendliche Energie, Muskelkater und Kontext-Tags (Krank, Alkohol, Reise, Ruhetag) zusammen mit oder ohne HRV. Subjektive Bereitschaft ergänzt Ruhe-HRV- und SWC-Trends ideal – so unterscheidest du Trainingsmüdigkeit von schlechtem Schlaf, Reisen oder beginnender Krankheit – und lässt sich bequem während des HRV-Countdowns ausfüllen oder eigenständig speichern.</string>
+    <string name="morning_hrv_protocol_hint_compact">Direkt nach dem Aufwachen ruhig messen</string>
+    <string name="morning_hrv_protocol_expand_cd">Protokoll-Hinweise ein- oder ausklappen</string>
+    <string name="morning_hrv_protocol_dismiss_cd">Protokoll-Hinweis schließen</string>
+    <string name="morning_hrv_posture_duration_summary_fmt">%1$s · %2$d s</string>
+    <string name="morning_hrv_posture_duration_expand_cd">Haltung oder Messdauer ändern</string>
+    <string name="morning_hrv_pinned_phase_stabilizing">Stabilisierung</string>
+    <string name="morning_hrv_pinned_phase_measuring">Messung</string>
+    <string name="morning_hrv_and_wellness_auto_saved_toast">Morgen-HRV &amp; Wohlbefinden automatisch gespeichert</string>
+    <string name="morning_hrv_wellness_auto_saved_banner">Schlaf &amp; Wohlbefinden gespeichert</string>
 </resources>

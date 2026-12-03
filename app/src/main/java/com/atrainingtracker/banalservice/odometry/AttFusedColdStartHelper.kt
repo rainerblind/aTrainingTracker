@@ -65,6 +65,9 @@ class AttFusedColdStartHelper {
 
         const val MIN_DOPPLER_SPEED_VARIANCE = 0.25
         const val MAX_TRUSTED_DOPPLER_SPEED_VARIANCE = 2.25
+        const val COLD_START_POOR_ACCURACY_METERS = UnicycleOdometryEkf.COLD_START_POOR_ACCURACY_METERS
+        const val COLD_START_SETTLED_ACCURACY_METERS = 10.0
+        const val COLD_START_CONVERGED_RESIDUAL_METERS = 2.0
         private const val TRUSTED_DOPPLER_ACC_SCALE = 0.08
         private const val UNTRUSTED_DOPPLER_ACC_SCALE = 0.25
 
@@ -94,6 +97,7 @@ class AttFusedColdStartHelper {
     private val rawMovingFixes = ArrayDeque<MovingFix>()
     private var consecutiveMotionFixes: Int = 0
     private var lastMotionFixTimestampMs: Long = Long.MIN_VALUE
+    private var poorColdStartAnchorAccMeters: Double = Double.NaN
 
     @Volatile
     var hasAnchoredHeading: Boolean = false
@@ -104,11 +108,57 @@ class AttFusedColdStartHelper {
         hasAnchoredHeading = true
     }
 
+    /**
+     * Records the initial GNSS anchor accuracy; anchors above [COLD_START_POOR_ACCURACY_METERS]
+     * remain provisional for smooth stationary refinement until accuracy settles (`REQ-FIL-071.3`).
+     */
+    @Synchronized
+    fun recordInitialAnchor(accuracyMeters: Double) {
+        poorColdStartAnchorAccMeters = if (accuracyMeters.isFinite() &&
+            accuracyMeters > COLD_START_POOR_ACCURACY_METERS
+        ) {
+            accuracyMeters
+        } else {
+            Double.NaN
+        }
+    }
+
+    /** Returns the active provisional poor cold-start anchor accuracy (m), or `NaN` when settled. */
+    @Synchronized
+    fun currentPoorColdStartAnchorAccuracy(): Double = poorColdStartAnchorAccMeters
+
+    /** Clears the provisional poor anchor flag once a tight stationary fix converges cleanly (`REQ-FIL-071.3`). */
+    @Synchronized
+    fun onStationaryAnchorUpdated(accuracyMeters: Double, residualMeters: Double) {
+        val settled = poorColdStartAnchorAccMeters.isFinite() &&
+            accuracyMeters.isFinite() &&
+            accuracyMeters <= COLD_START_SETTLED_ACCURACY_METERS &&
+            residualMeters.isFinite() &&
+            residualMeters <= COLD_START_CONVERGED_RESIDUAL_METERS
+        if (settled) {
+            poorColdStartAnchorAccMeters = Double.NaN
+        }
+    }
+
+    /** Clears the provisional poor cold-start anchor once confirmed unpinned movement begins (`REQ-FIL-071.3`). */
+    @Synchronized
+    fun clearPoorColdStartAnchor() {
+        poorColdStartAnchorAccMeters = Double.NaN
+    }
+
+    /** Clears heading anchor and motion window on pause resume so turnarounds re-seed promptly (`REQ-FIL-071.2`). */
+    @Synchronized
+    fun resetHeadingAnchor() {
+        hasAnchoredHeading = false
+        clearMotionWindow()
+    }
+
     @Synchronized
     fun reset() {
         rawMovingFixes.clear()
         consecutiveMotionFixes = 0
         lastMotionFixTimestampMs = Long.MIN_VALUE
+        poorColdStartAnchorAccMeters = Double.NaN
         hasAnchoredHeading = false
     }
 

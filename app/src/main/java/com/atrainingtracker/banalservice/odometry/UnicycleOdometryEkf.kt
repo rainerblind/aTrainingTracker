@@ -23,6 +23,7 @@ import java.util.Collections
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -74,6 +75,14 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
         const val POST_PAUSE_DECOUPLE_GAP_MS = 5_000L
         /** Accepted moving GNSS fixes decoupled after pause, outage, or standstill (REQ-FIL-041.2). */
         const val POST_PAUSE_DECOUPLE_FIXES = 3
+        /** Pause/standstill gap & covariance re-inflation floors (REQ-FIL-071.1). */
+        const val PAUSE_RESUME_GAP_MS = 5_000L
+        const val PAUSE_RESUME_POS_VAR_M2 = 300.0
+        const val PAUSE_RESUME_HEADING_VAR_RAD2 = 2.5
+        /** Cold-start poor-anchor threshold & max single-tick refinement step (REQ-FIL-071.3). */
+        const val COLD_START_POOR_ACCURACY_METERS = 12.0
+        const val MAX_COLD_START_REFINE_STEP_METERS = 5.0
+        private const val MIN_COLD_START_REFINE_SIGNAL_METERS = 0.1
         /** Hard drop-oldest snapshot capacity ceiling preventing unbounded heap growth (`REQ-STB-023.1`). */
         const val MAX_SNAPSHOTS = 4096
 
@@ -122,6 +131,8 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
     private var lastAcceptedGnssTimestampMs: Long = 0L
     private var lastAcceptedMovingGnssTimestampMs: Long = 0L
     private var postPauseDecoupleRemainingFixes: Int = 0
+    private var hadStationarySinceLastMovingGnss: Boolean = false
+    private var coldStartAnchorRefined: Boolean = false
     private var lastAcceptedGnssAccuracyMeters: Double = Double.POSITIVE_INFINITY
     private var consecutiveStationaryOutliers: Int = 0
     private var lastStationaryOutlierEast: Double = 0.0
@@ -387,63 +398,73 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
         return snapped
     }
 
-    /**
-     * Re-anchors the local ENU position [E, N], resets position variances to [initialPosVar],
-     * and zeroes all position cross-covariances without disturbing speed, heading, or gyro bias
-     * (REQ-FIL-023.1, ATT-8576). Used when pre-anchor dead-reckoning precedes the first valid GNSS fix.
-     */
-    fun reanchorPosition(eastMeters: Double = 0.0, northMeters: Double = 0.0) {
-        x[0] = eastMeters
-        x[1] = northMeters
-        resetPositionCovariance(initialPosVar)
-        resetGnssTrackingState()
+    /** Returns and clears whether the last [updateGnssPosition] refined a poor cold-start anchor (`REQ-FIL-071.3`). */
+    fun consumeColdStartAnchorRefined(): Boolean {
+        val refined = coldStartAnchorRefined; coldStartAnchorRefined = false; return refined
+    }
+
+    /** Re-anchors [E, N] with floor `max(initialPosVar, positionVariance)` (`REQ-FIL-023.1`, `REQ-FIL-071.3`). */
+    @JvmOverloads
+    fun reanchorPosition(
+        eastMeters: Double = 0.0,
+        northMeters: Double = 0.0,
+        positionVariance: Double = initialPosVar
+    ) {
+        x[0] = eastMeters; x[1] = northMeters
+        val safePosVar = if (positionVariance.isFinite() && positionVariance > 0.0) {
+            max(initialPosVar, positionVariance)
+        } else initialPosVar
+        resetPositionCovariance(safePosVar); resetGnssTrackingState(); symmetrizeCovariance()
+    }
+
+    /** Re-inflates position (`p[0][1]=p[1][0]=0`) & heading variances on pause-resume (`REQ-FIL-071.1`). */
+    @JvmOverloads
+    fun inflateCovarianceForPauseResume(
+        positionVarM2: Double = PAUSE_RESUME_POS_VAR_M2,
+        headingVarRad2: Double = PAUSE_RESUME_HEADING_VAR_RAD2,
+        timestampMs: Long = currentTimestampMs
+    ) {
+        val posVar = if (positionVarM2.isFinite() && positionVarM2 > 0.0) positionVarM2 else PAUSE_RESUME_POS_VAR_M2
+        val headVar = if (headingVarRad2.isFinite() && headingVarRad2 > 0.0) {
+            headingVarRad2
+        } else PAUSE_RESUME_HEADING_VAR_RAD2
+        advanceTimestamp(timestampMs)
+        val p00 = max(p[0][0], posVar); val p11 = max(p[1][1], posVar)
+        resetPositionCovariance(posVar); p[0][0] = p00; p[1][1] = p11
+        for (idx in 0 until STATE_DIM) if (idx != 3) { p[idx][3] = 0.0; p[3][idx] = 0.0 }
+        p[3][3] = max(p[3][3], headVar)
+        postPauseDecoupleRemainingFixes = POST_PAUSE_DECOUPLE_FIXES
+        hadStationarySinceLastMovingGnss = false
+        consecutiveStationaryOutliers = 0; lastStationaryOutlierTimestampMs = 0L
+        consecutiveMovingOutliers = 0; postOutageClusterGapMs = 0L; lastMovingOutlierTimestampMs = 0L
         symmetrizeCovariance()
     }
 
-    /**
-     * Applies a Zero-Velocity Update (ZUPT) clamping forward speed to 0.0 m/s and decoupling
-     * position-velocity cross-covariances so subsequent GNSS position fixes cannot leak velocity
-     * spikes into [speedMps] (REQ-FIL-023.1, ATT-8576).
-     */
+    /** Applies ZUPT (`x[2] = 0.0`) & decouples velocity cross-covariances (`REQ-FIL-023.1`). */
     fun applyZeroVelocityUpdate(timestampMs: Long = currentTimestampMs) {
         advanceTimestamp(timestampMs)
-        x[2] = 0.0
-        p[2][2] = max(p[2][2], ZUPT_SPEED_VARIANCE)
+        x[2] = 0.0; p[2][2] = max(p[2][2], ZUPT_SPEED_VARIANCE)
+        hadStationarySinceLastMovingGnss = true
         postPauseDecoupleRemainingFixes = POST_PAUSE_DECOUPLE_FIXES
-        decoupleVelocityCovariance(p)
-        symmetrizeCovariance()
-        commitSnapshot()
+        decoupleVelocityCovariance(p); symmetrizeCovariance(); commitSnapshot()
     }
 
     private fun resetPositionCovariance(posVar: Double) {
-        p[0][0] = posVar
-        p[1][1] = posVar
-        p[0][1] = 0.0
-        p[1][0] = 0.0
+        p[0][0] = posVar; p[1][1] = posVar; p[0][1] = 0.0; p[1][0] = 0.0
         for (j in 2 until STATE_DIM) {
-            p[0][j] = 0.0
-            p[j][0] = 0.0
-            p[1][j] = 0.0
-            p[j][1] = 0.0
+            p[0][j] = 0.0; p[j][0] = 0.0; p[1][j] = 0.0; p[j][1] = 0.0
         }
     }
 
     private fun resetGnssTrackingState() {
-        lastAcceptedGnssTimestampMs = 0L
-        lastAcceptedMovingGnssTimestampMs = 0L
-        postPauseDecoupleRemainingFixes = 0
+        lastAcceptedGnssTimestampMs = 0L; lastAcceptedMovingGnssTimestampMs = 0L
+        postPauseDecoupleRemainingFixes = 0; hadStationarySinceLastMovingGnss = false; coldStartAnchorRefined = false
         lastAcceptedGnssAccuracyMeters = Double.POSITIVE_INFINITY
-        consecutiveStationaryOutliers = 0
-        lastStationaryOutlierEast = 0.0
-        lastStationaryOutlierNorth = 0.0
-        lastStationaryOutlierTimestampMs = 0L
-        lastStationaryOutlierAccuracyMeters = Double.POSITIVE_INFINITY
+        consecutiveStationaryOutliers = 0; lastStationaryOutlierEast = 0.0; lastStationaryOutlierNorth = 0.0
+        lastStationaryOutlierTimestampMs = 0L; lastStationaryOutlierAccuracyMeters = Double.POSITIVE_INFINITY
         stationaryClusterSnapped = false
-        consecutiveMovingOutliers = 0
-        lastMovingOutlierEast = 0.0
-        lastMovingOutlierNorth = 0.0
-        lastMovingOutlierTimestampMs = 0L
-        postOutageClusterGapMs = 0L
+        consecutiveMovingOutliers = 0; lastMovingOutlierEast = 0.0; lastMovingOutlierNorth = 0.0
+        lastMovingOutlierTimestampMs = 0L; postOutageClusterGapMs = 0L
     }
 
     private fun decoupleVelocityCovariance(matrix: Array<DoubleArray>) {
@@ -468,16 +489,20 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
      * or >= 3 agreeing fixes) inflate position covariance and recover rapidly (REQ-FIL-009, REQ-FIL-023.1).
      */
     @JvmOverloads
+    @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod", "ReturnCount")
     fun updateGnssPosition(
         eastMeters: Double,
         northMeters: Double,
         accuracyMeters: Double,
         timestampMs: Long = currentTimestampMs,
         isStationary: Boolean = false,
-        decoupleVelocity: Boolean = false
+        decoupleVelocity: Boolean = false,
+        poorColdStartAnchorAccMeters: Double = Double.NaN
     ): Boolean {
         stationaryClusterSnapped = false
+        coldStartAnchorRefined = false
         if (isStationary) {
+            hadStationarySinceLastMovingGnss = true
             // Arm post-standstill velocity decoupling before accuracy-gate / stationary early returns (REQ-FIL-041.2)
             postPauseDecoupleRemainingFixes = POST_PAUSE_DECOUPLE_FIXES
         }
@@ -493,10 +518,18 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
             0L
         }
         if (!isStationary) {
-            val movingGapMs = if (lastAcceptedMovingGnssTimestampMs > 0L && timestampMs >= lastAcceptedMovingGnssTimestampMs) {
+            val movingGapMs = if (lastAcceptedMovingGnssTimestampMs > 0L &&
+                timestampMs >= lastAcceptedMovingGnssTimestampMs
+            ) {
                 timestampMs - lastAcceptedMovingGnssTimestampMs
             } else {
                 0L
+            }
+            if (hadStationarySinceLastMovingGnss &&
+                lastAcceptedMovingGnssTimestampMs > 0L &&
+                movingGapMs >= PAUSE_RESUME_GAP_MS
+            ) {
+                inflateCovarianceForPauseResume(timestampMs = timestampMs)
             }
             if (outageMs >= POST_PAUSE_DECOUPLE_GAP_MS || movingGapMs >= POST_PAUSE_DECOUPLE_GAP_MS) {
                 postPauseDecoupleRemainingFixes = POST_PAUSE_DECOUPLE_FIXES
@@ -510,10 +543,16 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
         val y0 = eastMeters - x[0]
         val y1 = northMeters - x[1]
 
+        val poorAnchorActive = isStationary &&
+            poorColdStartAnchorAccMeters.isFinite() &&
+            poorColdStartAnchorAccMeters > COLD_START_POOR_ACCURACY_METERS
         if (isStationary) {
             val jumpMeters = sqrt(y0 * y0 + y1 * y1)
             val maxStationaryJump = max(MIN_STATIONARY_GNSS_JUMP_GATE_METERS, accuracyMeters * STATIONARY_GNSS_ACCURACY_GATE_FACTOR)
-            if (jumpMeters > maxStationaryJump) {
+            val allowPoorAnchorRefine = poorAnchorActive &&
+                accuracyMeters < poorColdStartAnchorAccMeters &&
+                jumpMeters <= poorColdStartAnchorAccMeters
+            if (jumpMeters > maxStationaryJump && !allowPoorAnchorRefine) {
                 val clusterRadius = max(6.0, accuracyMeters)
                 val dtStationaryMs = if (lastStationaryOutlierTimestampMs > 0L && timestampMs >= lastStationaryOutlierTimestampMs) {
                     timestampMs - lastStationaryOutlierTimestampMs
@@ -660,6 +699,7 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
             k[2][0] = 0.0
             k[2][1] = 0.0
         }
+        if (poorAnchorActive) scalePoorColdStartGain(k, y0, y1)
 
         // State update: x += K * y
         for (i in 0 until STATE_DIM) {
@@ -689,6 +729,7 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
             lastAcceptedGnssAccuracyMeters = accuracyMeters
             if (!isStationary) {
                 lastAcceptedMovingGnssTimestampMs = timestampMs
+                hadStationarySinceLastMovingGnss = false
                 if (postPauseDecoupleRemainingFixes > 0) {
                     postPauseDecoupleRemainingFixes--
                 }
@@ -697,6 +738,17 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
         symmetrizeCovariance()
         commitSnapshot()
         return true
+    }
+
+    private fun scalePoorColdStartGain(k: Array<DoubleArray>, y0: Double, y1: Double) {
+        val stepLen = hypot(k[0][0] * y0 + k[0][1] * y1, k[1][0] * y0 + k[1][1] * y1)
+        if (stepLen > MAX_COLD_START_REFINE_STEP_METERS) {
+            val alpha = MAX_COLD_START_REFINE_STEP_METERS / stepLen
+            for (i in 0 until STATE_DIM) { k[i][0] *= alpha; k[i][1] *= alpha }
+            coldStartAnchorRefined = true
+        } else if (stepLen > MIN_COLD_START_REFINE_SIGNAL_METERS) {
+            coldStartAnchorRefined = true
+        }
     }
 
     /**

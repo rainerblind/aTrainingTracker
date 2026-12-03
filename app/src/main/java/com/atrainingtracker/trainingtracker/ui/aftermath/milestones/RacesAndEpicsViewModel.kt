@@ -21,6 +21,8 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
@@ -34,13 +36,15 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * ViewModel powering the dedicated Races & Epics showcase destination and Race History Evaluation
- * (`REQ-REV-019`, `REQ-REV-020`, `ATT-9023`, `ATT-9027`, `ATT-9843`).
+ * ViewModel powering the dedicated Races & Epics showcase destination, Race History Evaluation,
+ * and manual historical race entry with same-day workout overlap linking
+ * (`REQ-REV-019`, `REQ-REV-020`, `REQ-REV-026`, `ATT-9023`, `ATT-9027`, `ATT-9843`, `ATT-9866`).
  *
  * Observes [WorkoutRepository.allWorkouts], loads official [RaceResult] records via
  * [WorkoutRepository.getAllRaceResults], and batch-loads attached workout photos via
@@ -63,6 +67,19 @@ class RacesAndEpicsViewModel @JvmOverloads constructor(
     private val _raceResults = MutableStateFlow<List<RaceResult>>(emptyList())
     private val _workoutPhotos = MutableStateFlow<Map<Long, List<WorkoutPhotoEntry>>>(emptyMap())
 
+    private val _manualRaceForm = MutableStateFlow<ManualRaceFormState?>(null)
+    val manualRaceForm: StateFlow<ManualRaceFormState?> = _manualRaceForm.asStateFlow()
+
+    private val _pendingSameDayLink = MutableStateFlow<PendingSameDayRaceLink?>(null)
+    val pendingSameDayLink: StateFlow<PendingSameDayRaceLink?> = _pendingSameDayLink.asStateFlow()
+
+    private val _pendingDeleteStandaloneRace = MutableStateFlow<RaceResult?>(null)
+    val pendingDeleteStandaloneRace: StateFlow<RaceResult?> = _pendingDeleteStandaloneRace.asStateFlow()
+
+    private val _isSavingManualRace = MutableStateFlow(false)
+    val isSavingManualRace: StateFlow<Boolean> = _isSavingManualRace.asStateFlow()
+
+    private var manualRaceMutationJob: Job? = null
     private var photoLoadJob: Job? = null
     private var lastLoadedPhotoWorkoutIds: Set<Long> = emptySet()
 
@@ -95,7 +112,7 @@ class RacesAndEpicsViewModel @JvmOverloads constructor(
             raceWorkouts = races,
             epicWorkouts = epics,
             raceResults = activeRaceResults,
-            raceStats = calculateMilestoneAggregateStats(races),
+            raceStats = calculateRaceMilestoneAggregateStats(races, activeRaceResults),
             raceOfficialStats = calculateRaceHallOfFameOfficialStats(races, activeRaceResults),
             epicStats = calculateMilestoneAggregateStats(epics),
             workoutPhotos = scopedPhotos,
@@ -115,7 +132,15 @@ class RacesAndEpicsViewModel @JvmOverloads constructor(
                 refreshMilestonePhotosForIds(milestoneIds, force = false)
             }
         }
+        viewModelScope.launch {
+            workoutRepo.raceResultsVersion.drop(1).collect {
+                refreshRaceResults()
+            }
+        }
     }
+
+    fun currentUnits(): MyUnits =
+        runCatching { TrainingApplication.getUnit() }.getOrNull() ?: MyUnits.METRIC
 
     fun selectTab(tab: MilestoneTab) {
         _selectedTab.value = tab
@@ -123,6 +148,173 @@ class RacesAndEpicsViewModel @JvmOverloads constructor(
 
     fun selectRacesSubView(subView: RacesSubView) {
         _racesSubView.value = subView
+    }
+
+    fun openAddManualRace() {
+        _pendingSameDayLink.value = null
+        _manualRaceForm.value = ManualRaceFormState()
+    }
+
+    fun openEditStandaloneRace(result: RaceResult) {
+        if (result.workoutId != null || result.id <= 0L) return
+        _pendingSameDayLink.value = null
+        _manualRaceForm.value = ManualRaceFormState.fromRaceResult(result, currentUnits())
+    }
+
+    fun updateManualRaceForm(updated: ManualRaceFormState) {
+        _manualRaceForm.value = updated
+    }
+
+    fun dismissManualRaceForm() {
+        _manualRaceForm.value = null
+    }
+
+    /**
+     * Saves an edited standalone race directly, or checks for same-day workout overlaps on
+     * [Dispatchers.IO] when creating a new manual race (`REQ-REV-026.1`, `REQ-REV-026.2`).
+     */
+    fun submitManualRaceForm(form: ManualRaceFormState) {
+        if (manualRaceMutationJob?.isActive == true) return
+        val units = currentUnits()
+        if (form.validate(units).hasErrors) return
+
+        launchManualRaceMutation {
+            if (form.isEditing) {
+                val standalone = form.toStandaloneRaceResult(units) ?: return@launchManualRaceMutation
+                val savedId = runIoCatching { workoutRepo.upsertRaceResult(standalone) }
+                    ?: return@launchManualRaceMutation
+                if (savedId > 0L) {
+                    _isSavingManualRace.value = false
+                    _manualRaceForm.value = null
+                    refreshRaceResults()
+                }
+                return@launchManualRaceMutation
+            }
+
+            val candidates = runIoCatching {
+                workoutRepo.findSameDayRaceCandidates(form.raceDate, form.sportType)
+            } ?: emptyList()
+
+            if (candidates.isNotEmpty()) {
+                _isSavingManualRace.value = false
+                _manualRaceForm.value = null
+                _pendingSameDayLink.value = PendingSameDayRaceLink(
+                    draft = form,
+                    candidates = candidates
+                )
+            } else {
+                val standalone = form.toStandaloneRaceResult(units) ?: return@launchManualRaceMutation
+                val savedId = runIoCatching { workoutRepo.upsertRaceResult(standalone) }
+                    ?: return@launchManualRaceMutation
+                if (savedId > 0L) {
+                    _isSavingManualRace.value = false
+                    _manualRaceForm.value = null
+                    refreshRaceResults()
+                }
+            }
+        }
+    }
+
+    /**
+     * Links the pending manual race to [workout], setting `race = true`, updating blank/default
+     * workout names, and avoiding any duplicate standalone entry (`REQ-REV-026.2`).
+     */
+    fun linkPendingRaceToWorkout(workout: WorkoutData) {
+        val pending = _pendingSameDayLink.value.takeUnless { manualRaceMutationJob?.isActive == true } ?: return
+        val units = currentUnits()
+        val updatedWorkout = applyLinkedRaceMetadataToWorkout(
+            workout = workout,
+            eventName = pending.draft.eventNameText,
+            notes = pending.draft.notesText
+        )
+        val linkedResult = pending.draft.toLinkedRaceResult(updatedWorkout, units) ?: return
+
+        launchManualRaceMutation {
+            val savedId = runIoCatching {
+                workoutRepo.linkRaceResultToWorkout(updatedWorkout, linkedResult)
+            } ?: return@launchManualRaceMutation
+            if (savedId > 0L) {
+                _isSavingManualRace.value = false
+                _pendingSameDayLink.value = null
+                refreshRaceResults()
+            }
+        }
+    }
+
+    /**
+     * Saves the pending manual race separately as a standalone entry (`workoutId = null`) even
+     * though one or more workouts exist on the same date (`REQ-REV-026.2`).
+     */
+    fun savePendingRaceStandalone() {
+        val pending = _pendingSameDayLink.value.takeUnless { manualRaceMutationJob?.isActive == true } ?: return
+        val units = currentUnits()
+        val standalone = pending.draft.toStandaloneRaceResult(units) ?: return
+
+        launchManualRaceMutation {
+            val savedId = runIoCatching { workoutRepo.upsertRaceResult(standalone) }
+                ?: return@launchManualRaceMutation
+            if (savedId > 0L) {
+                _isSavingManualRace.value = false
+                _pendingSameDayLink.value = null
+                refreshRaceResults()
+            }
+        }
+    }
+
+    /**
+     * Cancels the overlap sheet and restores the user's draft in [ManualRaceEntrySheet].
+     */
+    fun dismissPendingSameDayLink() {
+        val draft = _pendingSameDayLink.value?.draft
+        _pendingSameDayLink.value = null
+        if (draft != null) {
+            _manualRaceForm.value = draft
+        }
+    }
+
+    fun requestDeleteStandaloneRace(result: RaceResult) {
+        if (result.workoutId != null || result.id <= 0L) return
+        _pendingDeleteStandaloneRace.value = result
+    }
+
+    fun dismissDeleteStandaloneRace() {
+        _pendingDeleteStandaloneRace.value = null
+    }
+
+    fun confirmDeleteStandaloneRace() {
+        if (manualRaceMutationJob?.isActive == true) return
+        val target = _pendingDeleteStandaloneRace.value ?: return
+        _pendingDeleteStandaloneRace.value = null
+        if (_manualRaceForm.value?.editingRaceResultId == target.id) {
+            _manualRaceForm.value = null
+        }
+        launchManualRaceMutation {
+            val deleted = runIoCatching { workoutRepo.deleteRaceResultById(target.id) } ?: false
+            if (deleted) {
+                _isSavingManualRace.value = false
+                refreshRaceResults()
+            }
+        }
+    }
+
+    private fun launchManualRaceMutation(block: suspend () -> Unit) {
+        if (manualRaceMutationJob?.isActive == true) return
+        manualRaceMutationJob = viewModelScope.launch {
+            _isSavingManualRace.value = true
+            try {
+                block()
+            } finally {
+                _isSavingManualRace.value = false
+            }
+        }
+    }
+
+    private suspend fun <T> runIoCatching(block: suspend () -> T): T? = try {
+        withContext(ioDispatcher) { block() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     fun loadWorkoutsIfNeeded() {

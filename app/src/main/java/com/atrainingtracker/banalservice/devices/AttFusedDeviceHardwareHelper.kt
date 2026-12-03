@@ -39,6 +39,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.location.LocationCompat
 import androidx.preference.PreferenceManager
 import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifier
 import com.atrainingtracker.banalservice.sensor.MyDoubleAccumulatorSensor
 import com.atrainingtracker.banalservice.sensor.MyIntegerAccumulatorSensor
@@ -125,12 +126,10 @@ internal object AttFusedDeviceHardwareHelper {
     }
 
     fun registerSportChangedReceiver(context: Context, receiver: BroadcastReceiver): Boolean = try {
-        ContextCompat.registerReceiver(
-            context,
-            receiver,
-            IntentFilter(BANALService.SPORT_TYPE_CHANGED_BY_USER_INTENT),
-            ContextCompat.RECEIVER_NOT_EXPORTED
-        )
+        val filter = IntentFilter(BANALService.SPORT_TYPE_CHANGED_BY_USER_INTENT).apply {
+            addAction(TrainingApplication.TRACKING_STATE_CHANGED)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         true
     } catch (_: Throwable) {
         false

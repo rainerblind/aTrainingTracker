@@ -352,6 +352,101 @@ class BackupMigrationCycleTest {
     }
 
     @Test
+    fun testFullRestoreAndRepeatedIncrementalMerge_roundTripsStandaloneRaceResultsWithoutDuplicates_TST_REV_026_3() {
+        val summariesMgr = WorkoutSummariesDatabaseManager.getInstance(context)
+        val repo = WorkoutRepository.getInstance(context)
+        WorkoutSamplesDatabaseManager.getInstance(context).database
+        LapsDatabaseManager.getInstance(context).database
+        SportTypeDatabaseManager.getInstance(context).database
+        EquipmentDbHelper(context).writableDatabase.close()
+
+        val standalone1Id = repo.upsertRaceResult(
+            RaceResult(
+                workoutId = null,
+                bSport = "RUN",
+                raceDate = "2018-09-16",
+                eventName = "Berlin Marathon 2018",
+                distanceCategory = RaceDistanceCategory.CAT_MARATHON,
+                officialDistanceM = 42_195.0,
+                officialTimeMs = 11_340_000L,
+                placeOverall = 210,
+                totalFinishers = 40_000,
+                ageGroup = "M35-39",
+                placeAgeGroup = 3,
+                totalAgeGroupFinishers = 4_200,
+                bibNumber = "12890",
+                resultsUrl = "https://results.example.org/2018/12890",
+                notes = "First sub-3:10 marathon"
+            )
+        )
+        val standalone2Id = repo.upsertRaceResult(
+            RaceResult(
+                workoutId = null,
+                bSport = "BIKE",
+                raceDate = "2019-06-09",
+                eventName = "Alpen Gran Fondo",
+                distanceCategory = RaceDistanceCategory.CAT_CUSTOM,
+                officialDistanceM = 135_000.0,
+                officialTimeMs = 15_600_000L,
+                notes = "Rain over the final pass"
+            )
+        )
+        assertTrue(standalone1Id > 0L && standalone2Id > 0L)
+
+        val backupFile = BackupManager.createBackup(context)!!
+        val fullRestoreArchive = File(context.cacheDir, "standalone_race_full.attbackup")
+        val incrementalArchive = File(context.cacheDir, "standalone_race_merge.attbackup")
+        backupFile.copyTo(fullRestoreArchive, overwrite = true)
+        backupFile.copyTo(incrementalArchive, overwrite = true)
+
+        // 1. Full restore preserves both standalone workout_id IS NULL rows and notes intact
+        DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
+        cleanupDatabases()
+        MigrationEngine.appRestarter = {}
+        assertTrue(MigrationEngine.performFullRestore(context, fullRestoreArchive))
+        val afterFullRestore = repo.getAllRaceResults()
+        assertEquals(2, afterFullRestore.size)
+        assertTrue(afterFullRestore.all { it.workoutId == null })
+        val restoredBerlin = afterFullRestore.first { it.eventName == "Berlin Marathon 2018" }
+        assertEquals("First sub-3:10 marathon", restoredBerlin.notes)
+        assertEquals(42_195.0, restoredBerlin.officialDistanceM!!, 0.001)
+        assertEquals(210, restoredBerlin.placeOverall)
+
+        // 2. Wipe RaceResults and merge incrementally -> imports both standalone rows cleanly
+        summariesMgr.database.delete(RaceResultsSchema.TABLE, null, null)
+        assertTrue(repo.getAllRaceResults().isEmpty())
+
+        ImportEngine.performIncrementalImport(
+            context = context,
+            backupFile = incrementalArchive,
+            sportTypeMapping = emptyMap(),
+            equipmentMapping = emptyMap()
+        )
+        val afterFirstMerge = repo.getAllRaceResults()
+        assertEquals("First incremental merge must import both standalone RaceResults", 2, afterFirstMerge.size)
+        assertTrue(afterFirstMerge.all { it.workoutId == null })
+        assertEquals(
+            "First sub-3:10 marathon",
+            afterFirstMerge.first { it.eventName == "Berlin Marathon 2018" }.notes
+        )
+        assertEquals(
+            "Rain over the final pass",
+            afterFirstMerge.first { it.eventName == "Alpen Gran Fondo" }.notes
+        )
+
+        // 3. Re-running incremental merge against the same archive MUST insert 0 duplicates
+        ImportEngine.performIncrementalImport(
+            context = context,
+            backupFile = incrementalArchive,
+            sportTypeMapping = emptyMap(),
+            equipmentMapping = emptyMap()
+        )
+        val afterSecondMerge = repo.getAllRaceResults()
+        assertEquals("Repeated incremental merge must deduplicate standalone RaceResults (0 duplicates)", 2, afterSecondMerge.size)
+        WorkoutRepository.resetForTesting(null)
+    }
+
+    @Test
     fun testFullRestoreAndIncrementalImport_preservesRestoredPrefsAndBackfillsPowerPeaksInSession_TST_DAT_052_4() {
         val summariesMgr = WorkoutSummariesDatabaseManager.getInstance(context)
         val samplesMgr = WorkoutSamplesDatabaseManager.getInstance(context)

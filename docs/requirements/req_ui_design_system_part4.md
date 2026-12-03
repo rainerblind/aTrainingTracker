@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 4 of 5)
 
 **Document ID**: `DOC-REQ-UI-P4`  
-**Version**: 1.0.7  
+**Version**: 1.0.8  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1743,8 +1743,8 @@ $$x_{\text{needle}} = \frac{(K - 1) + \text{fraction}_{\text{top}}}{K}$$
 • `AthleteProfileScreen` (`AthleteProfileScreen.kt`) SHALL render a unified top header (`R.string.athlete_profile_title`) and a `PrimaryScrollableTabRow` + `HorizontalPager` hosting 4 tabs: **Profile** (`R.string.athlete_profile_tab_profile`, rendering `AthleteProfileContent` with `+` header action) and the 3 **Training Zones** tabs (`R.string.tab_hr_run`, `R.string.tab_hr_bike`, `R.string.tab_pwr_bike`, rendering `ZoneProfileTabContent` from `ZonesSettingsActivity.kt` with `Icons.Default.Calculate` header action).
 3. *Merged "Advanced Tuning" in "Settings" Group (`REQ-UI-397.3`)*:
 • `R.id.drawer_advanced_tuning` SHALL be moved into `R.string.drawer__settings` (6 items total: `Units`, `Display`, `Configure Displays`, `Import & Backup`, `Advanced Tuning`, `Privacy Policy`) and the standalone `R.string.drawer__expert_settings` group SHALL be removed.
-4. *Collapsible Accordion Sections for "Online Communities" & "Settings" (`REQ-UI-397.4`)*:
-• `DrawerGroup` SHALL declare `val collapsible: Boolean = false`. The top 3 groups (`drawer__training`, `drawer__maps`, `drawer__my_stuff`) SHALL have `collapsible = false`, while `prefsOnlineCommunities` and `drawer__settings` SHALL have `collapsible = true` (collapsed by default via `isDrawerGroupInitiallyExpanded`, auto-expanding when `selectedItemId` belongs to the group, with clickable header and trailing expand/collapse chevron icon).
+4. *Collapsible Accordion Sections for "Online Communities" & "Settings" (`REQ-UI-397.4`, cross-referenced in `ATT-9862`)*:
+• `DrawerGroup` SHALL declare `val collapsible: Boolean = false`. The top 3 groups (`drawer__training`, `drawer__maps`, `drawer__my_stuff`) SHALL have `collapsible = false`, while `prefsOnlineCommunities` and `drawer__settings` SHALL have `collapsible = true` (collapsed by default via `isDrawerGroupInitiallyExpanded`, auto-expanding when `selectedItemId` belongs to the group — including `R.id.drawer_offline_maps` added in `ATT-9862` / `REQ-MAP-072.4` / `REQ-UI-513.2` — with clickable header and trailing expand/collapse chevron icon).
 5. *9-Language Localization Parity (`REQ-UI-397.5` — Rule 29)*:
 • `drawer_athlete_profile`, `athlete_profile_title`, and `athlete_profile_tab_profile` SHALL be localized across all 9 supported application locales.
 
@@ -3395,3 +3395,4 @@ $$x_{\text{needle}} = \frac{(K - 1) + \text{fraction}_{\text{top}}}{K}$$
 | `1.0.5` | 2026-11-26 | Lane 3 Author (`ATT-9727`, `--as agent1`) | `ATT-9727` | Amended `REQ-UI-416.4` (`[Verified]`): wired `snapshot.wPrimeDisplayOptions` (`w_prime_zone_show_*`) and 5-zone `WPrimeBatteryState.batteryColor` into `TrackingViewModel` (`resolveDisplayOptions`, `applySensorData`, `refreshActiveZoneGaugeVisuals`, `markWPrimeBalFieldsStale`, mid-session capacity refresh) and `SensorFieldView`, preserving `<25%` warning red border harmony across Light/Dark/AMOLED and strict `Color.Transparent` stale fallback (`96/96 PASS` across 17 targeted suites + `Rule 8.5` Light/Dark/AMOLED & live `emulator-5554` screenshots). |
 | `1.0.6` | 2026-11-27 | Lane 2 Author (`ATT-9794`, `--as agent1`) | `ATT-9794` | Amended `REQ-UI-416.2/.3` (`[Verified]`): updated `WPrimeBatteryGaugeBar` to fill directly with canonical `state.batteryColor` (`TTColor.Zone1..Zone5` via `resolveWPrimeBatteryFillColor`) instead of remapping through `TTColor.resolveZoneStrokeContrast` (`Zone1StrokeLight` `#4D9900`) in Light mode so Zone 1 (`#7FFF00`) matches the tile's side bars, background tint, and `ZoneGaugeBar` identically across Light, Dark, and AMOLED, verified by `WPrimeBatteryGaugeBarLayoutTest`, `ZonesSettingsWPrimeDisplayTest`, and live Light-mode `emulator-5554` screenshot (`Rule 8.5`). |
 | `1.0.7` | 2026-12-01 | Lane 3 Author (`ATT-9981`, `--as agent1`) | `ATT-9981` | Amended `REQ-UI-408.5` (`[Verified]`): decoupled tab renaming and structural edits in `WorkoutDetailTabsConfigSheet.kt` from asynchronous DataStore round-trips via `WorkoutDetailTabsDraftState` (synchronous local draft, echo-aware sync filtering delayed/out-of-order emissions, `250 ms` debounce + atomic commit/trim flush on IME `Done`, focus loss, tab switch, structural edits, dismiss, and disposal, plus reset epoch for same-tab-ID defaults), verified by `WorkoutDetailTabsConfigRenameUiTest` (`7/7`), adjacent tab suites (`39/39`), `:app:detekt` (`0` issues), and live `emulator-5554` EN+DE interactive verification (`Rule 8.5`). |
+| `1.0.8` | 2026-12-02 | Lane 1 Author (`ATT-9862`, `--as agent1`) | `ATT-9862` | Cross-referenced `ATT-9862` (`REQ-MAP-072.4` / `REQ-UI-513.2`) in `REQ-UI-397.4` (`[Verified]`): collapsible `Settings` group auto-expands cleanly when `R.id.drawer_offline_maps` is selected. |

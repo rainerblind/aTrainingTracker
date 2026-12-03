@@ -32,7 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -40,10 +43,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.time.LocalDate
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.google.android.gms.maps.GoogleMapOptions
 import com.google.android.gms.maps.model.JointType
@@ -63,11 +69,22 @@ import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
 import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsUnavailablePlaceholder
 import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsWarmingUpPlaceholder
 import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
+import com.atrainingtracker.trainingtracker.ui.map.PreviewPolyline
 import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.ui.map.offline.MapBaseSource
+import com.atrainingtracker.trainingtracker.ui.map.offline.MapsforgeOfflineTileProvider
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferences
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvas
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewProjection
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLngBounds
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.math.roundToInt
+
+private const val PERIOD_OSM_PREVIEW_PADDING_DP = 20f
 
 /**
  * Provides a high-fidelity analytical summary card for a specific time range.
@@ -259,7 +276,8 @@ fun PeriodSummaryCard(
             }
 
             // --- 2. THE MAP SECTION ---
-            if (isPlayServiceAvailable && (summary.polylines.isNotEmpty() || summary.workoutIdToPolylineMap.isNotEmpty())) {
+            val hasMapPolylines = summary.polylines.isNotEmpty() || summary.workoutIdToPolylineMap.isNotEmpty()
+            if (canRenderPeriodMapSection(hasMapPolylines, isPlayServiceAvailable)) {
                 val context = LocalContext.current
                 val mapState by produceState(
                     initialValue = PeriodCardMapState(isReady = false),
@@ -595,6 +613,103 @@ fun createPeriodMapOptions(hasHeatmap: Boolean): GoogleMapOptions =
     GoogleMapOptions().liteMode(!hasHeatmap)
 
 @Composable
+private fun canRenderPeriodMapSection(
+    hasMapPolylines: Boolean,
+    isPlayServiceAvailable: Boolean
+): Boolean = when {
+    !hasMapPolylines -> false
+    isPlayServiceAvailable -> true
+    else -> {
+        val context = LocalContext.current
+        val isInspection = LocalInspectionMode.current
+        val baseSource by remember(context, isInspection) {
+            if (isInspection) MutableStateFlow(MapBaseSource.GOOGLE)
+            else OfflineMapPreferences.observeBaseSource(context)
+        }.collectAsStateWithLifecycle()
+        baseSource == MapBaseSource.OFFLINE_OSM
+    }
+}
+
+private fun computePeriodPreviewBounds(
+    allPaths: List<List<LatLng>>,
+    precomputedBounds: LatLngBounds?
+): LatLngBounds? {
+    if (precomputedBounds != null) return precomputedBounds
+    val builder = LatLngBounds.Builder()
+    var hasPoints = false
+    allPaths.forEach { path ->
+        path.forEach { point ->
+            builder.include(point)
+            hasPoints = true
+        }
+    }
+    return if (hasPoints) builder.build() else null
+}
+
+private fun collectPeriodTargetPoints(allPaths: List<List<LatLng>>): List<LatLng> = buildList {
+    allPaths.forEach { path ->
+        path.firstOrNull()?.let(::add)
+        if (path.size > 2) add(path[path.size / 2])
+        path.lastOrNull()?.let(::add)
+    }
+}
+
+@Composable
+private fun OfflineOsmPeriodPreview(
+    allPaths: List<List<LatLng>>,
+    visuals: PeriodMapVisuals,
+    renderVectorPolylines: Boolean,
+    finalBounds: LatLngBounds,
+    provider: MapsforgeOfflineTileProvider,
+    providerRevision: Long,
+    isDark: Boolean,
+    isThemeReady: Boolean,
+    onMapClick: () -> Unit,
+    onAllTilesUnsupported: () -> Unit
+) {
+    val density = LocalDensity.current.density
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val paddingPx = (PERIOD_OSM_PREVIEW_PADDING_DP * density).roundToInt()
+    val viewport = remember(finalBounds, containerSize, paddingPx, density) {
+        OfflineOsmPreviewProjection.computeViewportForBounds(
+            bounds = finalBounds,
+            widthPx = containerSize.width,
+            heightPx = containerSize.height,
+            paddingPx = paddingPx,
+            density = density
+        )
+    }
+    val previewPolylines = remember(allPaths, visuals, renderVectorPolylines) {
+        val shouldRenderPolylines = renderVectorPolylines && (visuals.heatmapProvider == null)
+        if (!shouldRenderPolylines) emptyList()
+        else allPaths.mapNotNull { path ->
+            if (path.size < 2) null
+            else PreviewPolyline(
+                points = path,
+                color = TrackType.BEST.color.copy(alpha = visuals.polylineAlpha),
+                widthPx = visuals.polylineWidth,
+                roundCaps = true
+            )
+        }
+    }
+    Box(modifier = Modifier.fillMaxSize().onSizeChanged { containerSize = it }) {
+        OfflineOsmPreviewCanvas(
+            viewport = viewport,
+            provider = provider,
+            providerRevision = providerRevision,
+            isDark = isDark,
+            modifier = Modifier.fillMaxSize(),
+            polylines = previewPolylines,
+            overlayTileProvider = visuals.heatmapProvider,
+            showAttribution = true,
+            onMapClick = onMapClick,
+            onAllTilesUnsupported = onAllTilesUnsupported,
+            isThemeReady = isThemeReady
+        )
+    }
+}
+
+@Composable
 private fun PeriodMultiWorkoutMap(
     summary: PeriodSummary,
     paths: List<List<LatLng>> = emptyList(),
@@ -622,161 +737,185 @@ private fun PeriodMultiWorkoutMap(
         return
     }
 
-    val isInspection = androidx.compose.ui.platform.LocalInspectionMode.current
-    val mapsReadinessState = if (isInspection) {
-        MapsReadinessState.UNAVAILABLE
-    } else {
-        rememberGoogleMapsReadinessState()
-    }
-    if (isInspection || mapsReadinessState != MapsReadinessState.READY) {
-        if (!isInspection && mapsReadinessState == MapsReadinessState.WARMING_UP) {
-            GoogleMapsWarmingUpPlaceholder(modifier = Modifier.fillMaxSize(), onClick = onMapClick)
-        } else {
-            GoogleMapsUnavailablePlaceholder(modifier = Modifier.fillMaxSize(), onClick = onMapClick)
-        }
-        return
-    }
-    val context = LocalContext.current
-
-    // 2. Calculate the Bounds for all points in all paths
-    val finalBounds = remember(allPaths, bounds) {
-        if (bounds != null) bounds
-        else {
-            val builder = LatLngBounds.Builder()
-            var hasPoints = false
-            allPaths.forEach { path ->
-                path.forEach { point ->
-                    builder.include(point)
-                    hasPoints = true
-                }
-            }
-            if (hasPoints) builder.build() else null
-        }
-    }
-
-    val cameraPositionState = rememberCameraPositionState()
-    var isMapLoaded by remember { mutableStateOf(false) }
-
-    // 3. Apply the zoom as soon as the map is loaded or bounds change
-    LaunchedEffect(finalBounds, isMapLoaded) {
-        if (isMapLoaded) {
-            finalBounds?.let {
-                try {
-                    cameraPositionState.move(
-                        CameraUpdateFactory.newLatLngBounds(it, 50) // 50dp padding
-                    )
-                } catch (e: Exception) {
-                    // Map size might still be 0
-                }
-            }
-        }
-    }
-
+    val finalBounds = remember(allPaths, bounds) { computePeriodPreviewBounds(allPaths, bounds) }
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val mapProperties = remember(isDark, context, precomputedVisuals) {
-        if (precomputedVisuals?.heatmapProvider != null) {
-            DarkMapStyle.resolveHeatmapMapProperties(isDark, context)
-        } else {
-            DarkMapStyle.resolveMapProperties(isDark, context)
-        }
-    }
+    val isInspection = LocalInspectionMode.current
+    val targetPoints = remember(allPaths) { collectPeriodTargetPoints(allPaths) }
+    val offlineState = if (isInspection) null else rememberOfflineBaseMapState(
+        isDark = isDark,
+        targetPoints = targetPoints,
+        targetBounds = finalBounds,
+        checkTargetCoverage = true,
+        coveredWhenNoTargetGeometry = false
+    )
+    var allTilesUnsupported by remember(finalBounds, offlineState?.providerRevision) { mutableStateOf(false) }
+    val activeOfflineProvider = offlineState?.takeIf { it.offlineOsmActive && !allTilesUnsupported }?.offlineProvider
 
-    Box(modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White)) {
-        GoogleMap(
-            modifier = Modifier.fillMaxSize(),
-            cameraPositionState = cameraPositionState,
-            properties = mapProperties,
-            googleMapOptionsFactory = {
-                createPeriodMapOptions(visuals.heatmapProvider != null)
-            },
-            mapViewFactory = ::CleanupMapView,
-            onMapLoaded = { isMapLoaded = true },
-            uiSettings = MapUiSettings(
-                zoomControlsEnabled = false,
-                scrollGesturesEnabled = false,
-                zoomGesturesEnabled = false,
-                tiltGesturesEnabled = false
-            ),
-            onMapClick = { onMapClick() }
-        ) {
-            val shouldRenderPolylines = renderVectorPolylines && (visuals.heatmapProvider == null)
-            if (shouldRenderPolylines) {
-                allPaths.forEach { path ->
-                    Polyline(
-                        points = path,
-                        color = TrackType.BEST.color.copy(alpha = visuals.polylineAlpha),
-                        width = visuals.polylineWidth,
-                        startCap = RoundCap(),
-                        endCap = RoundCap(),
-                        jointType = JointType.ROUND
-                    )
+    if (!isInspection && activeOfflineProvider != null && finalBounds != null) {
+        OfflineOsmPeriodPreview(
+            allPaths = allPaths,
+            visuals = visuals,
+            renderVectorPolylines = renderVectorPolylines,
+            finalBounds = finalBounds,
+            provider = activeOfflineProvider,
+            providerRevision = offlineState.providerRevision,
+            isDark = isDark,
+            isThemeReady = offlineState.isThemeReady,
+            onMapClick = onMapClick,
+            onAllTilesUnsupported = { allTilesUnsupported = true }
+        )
+    } else {
+        val mapsReadinessState = if (isInspection) {
+            MapsReadinessState.UNAVAILABLE
+        } else {
+            rememberGoogleMapsReadinessState()
+        }
+        if (isInspection || mapsReadinessState != MapsReadinessState.READY) {
+            if (!isInspection && mapsReadinessState == MapsReadinessState.WARMING_UP) {
+                GoogleMapsWarmingUpPlaceholder(modifier = Modifier.fillMaxSize(), onClick = onMapClick)
+            } else {
+                GoogleMapsUnavailablePlaceholder(modifier = Modifier.fillMaxSize(), onClick = onMapClick)
+            }
+        } else {
+            val context = LocalContext.current
+            val cameraPositionState = rememberCameraPositionState()
+            var isMapLoaded by remember { mutableStateOf(false) }
+
+            // 3. Apply the zoom as soon as the map is loaded or bounds change
+            LaunchedEffect(finalBounds, isMapLoaded) {
+                if (isMapLoaded) {
+                    finalBounds?.let {
+                        try {
+                            cameraPositionState.move(
+                                CameraUpdateFactory.newLatLngBounds(it, 50) // 50dp padding
+                            )
+                        } catch (e: Exception) {
+                            // Map size might still be 0
+                        }
+                    }
                 }
             }
 
-            // Heatmap Layer (Drawn on top)
-            visuals.heatmapProvider?.let {
-                TileOverlay(tileProvider = it)
+            val mapProperties = remember(isDark, context, precomputedVisuals) {
+                if (precomputedVisuals?.heatmapProvider != null) {
+                    DarkMapStyle.resolveHeatmapMapProperties(isDark, context)
+                } else {
+                    DarkMapStyle.resolveMapProperties(isDark, context)
+                }
+            }
+
+            Box(modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White)) {
+                GoogleMap(
+                    modifier = Modifier.fillMaxSize(),
+                    cameraPositionState = cameraPositionState,
+                    properties = mapProperties,
+                    googleMapOptionsFactory = {
+                        createPeriodMapOptions(visuals.heatmapProvider != null)
+                    },
+                    mapViewFactory = ::CleanupMapView,
+                    onMapLoaded = { isMapLoaded = true },
+                    uiSettings = MapUiSettings(
+                        zoomControlsEnabled = false,
+                        scrollGesturesEnabled = false,
+                        zoomGesturesEnabled = false,
+                        tiltGesturesEnabled = false
+                    ),
+                    onMapClick = { onMapClick() }
+                ) {
+                    val shouldRenderPolylines = renderVectorPolylines && (visuals.heatmapProvider == null)
+                    if (shouldRenderPolylines) {
+                        allPaths.forEach { path ->
+                            Polyline(
+                                points = path,
+                                color = TrackType.BEST.color.copy(alpha = visuals.polylineAlpha),
+                                width = visuals.polylineWidth,
+                                startCap = RoundCap(),
+                                endCap = RoundCap(),
+                                jointType = JointType.ROUND
+                            )
+                        }
+                    }
+
+                    // Heatmap Layer (Drawn on top)
+                    visuals.heatmapProvider?.let {
+                        TileOverlay(tileProvider = it)
+                    }
+                }
+
+                DarkMapAntiFlashOverlay(
+                    isMapLoaded = isMapLoaded,
+                    isDark = isDark
+                )
             }
         }
+    }
+}
 
-        DarkMapAntiFlashOverlay(
-            isMapLoaded = isMapLoaded,
-            isDark = isDark
+@Suppress("MagicNumber")
+private fun previewMockPeriodSummary(): PeriodSummary = PeriodSummary(
+    periodLabel = "Week 20",
+    periodDateRange = "May 11 - May 17, 2026",
+    periodType = PeriodType.WEEK,
+    startTimestampS = 1000,
+    endTimestampS = 15000,
+    totalWorkouts = 5,
+    totalDurationSec = 15400,
+    totalDistance = 103600.0,
+    polylines = listOf("_p~iF~ps|U_ulLnnqC", "a~lF|ym|U_geC~izE"), // Mock short polylines
+    sportStats = mapOf(
+        BSportType.BIKE to SportStats(
+            count = 3,
+            totalDurationSec = 10800,
+            totalDistanceMeters = 85400.0,
+            totalAscentMeters = 1250,
+            detailedSportStats = mapOf(
+                "Road Bike" to DetailedStats(2, 7200, 60000.0, 800),
+                "Mountain Bike" to DetailedStats(1, 3600, 25400.0, 450)
+            ),
+            longestWorkout = LongestWorkout(1, "Sunday Ride", 7200, 60000.0, 800)
+        ),
+        BSportType.RUN to SportStats(
+            count = 2,
+            totalDurationSec = 4600,
+            totalDistanceMeters = 18200.0,
+            totalAscentMeters = 120,
+            detailedSportStats = mapOf(
+                "Running" to DetailedStats(2, 4600, 18200.0, 120)
+            ),
+            longestWorkout = LongestWorkout(2, "Morning Run", 2800, 10000.0, 70)
+        )
+    ),
+    sortKey = "",
+    workoutIdToPolylineMap = emptyMap(),
+    workoutIdToSportMap = emptyMap()
+)
+
+@Preview(showBackground = true, name = "Weekly Summary - Light")
+@Composable
+private fun PreviewPeriodSummary() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        PeriodSummaryCard(
+            summary = previewMockPeriodSummary(),
+            isPlayServiceAvailable = true,
+            onHeaderClick = {},
+            onMapClick = {},
+            onSportClick = { _, _ -> },
+            onLongestWorkoutClick = { _, _, _ -> }
         )
     }
 }
 
-
-
-@Preview(showBackground = true, name = "Weekly Summary")
+@Preview(showBackground = true, name = "Weekly Summary - Dark")
 @Composable
-private fun PreviewPeriodSummary() {
-    val mockSummary = PeriodSummary(
-        periodLabel = "Week 20",
-        periodDateRange = "May 11 - May 17, 2026",
-        periodType = PeriodType.WEEK,
-        startTimestampS = 1000,
-        endTimestampS = 15000,
-        totalWorkouts = 5,
-        totalDurationSec = 15400,
-        totalDistance = 103600.0,
-        polylines = listOf("_p~iF~ps|U_ulLnnqC", "a~lF|ym|U_geC~izE"), // Mock short polylines
-        sportStats = mapOf(
-            BSportType.BIKE to SportStats(
-                count = 3,
-                totalDurationSec = 10800,
-                totalDistanceMeters = 85400.0,
-                totalAscentMeters = 1250,
-                detailedSportStats = mapOf(
-                    "Road Bike" to DetailedStats(2, 7200, 60000.0, 800),
-                    "Mountain Bike" to DetailedStats(1, 3600, 25400.0, 450)
-                ),
-                longestWorkout = LongestWorkout(1, "Sunday Ride", 7200, 60000.0, 800)
-            ),
-            BSportType.RUN to SportStats(
-                count = 2,
-                totalDurationSec = 4600,
-                totalDistanceMeters = 18200.0,
-                totalAscentMeters = 120,
-                detailedSportStats = mapOf(
-                    "Running" to DetailedStats(2, 4600, 18200.0, 120)
-                ),
-                longestWorkout = LongestWorkout(2, "Morning Run", 2800, 10000.0, 70)
-            )
-        ),
-        sortKey = "",
-        workoutIdToPolylineMap = emptyMap(),
-        workoutIdToSportMap = emptyMap()
-    )
-
-    MaterialTheme {
+private fun PreviewPeriodSummaryDark() {
+    ATrainingTrackerTheme(darkTheme = true) {
         PeriodSummaryCard(
-            summary = mockSummary,
+            summary = previewMockPeriodSummary(),
             isPlayServiceAvailable = true,
             onHeaderClick = {},
             onMapClick = {},
-            onSportClick = { _, _ ->},
-            onLongestWorkoutClick = { _, _, _ ->}
+            onSportClick = { _, _ -> },
+            onLongestWorkoutClick = { _, _, _ -> }
         )
     }
 }

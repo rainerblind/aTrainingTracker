@@ -378,4 +378,18 @@
     <string name="wellness_empty_onboarding_desc">Enregistrez durée de sommeil, ressenti matinal, courbatures et étiquettes de contexte dans le bilan matinal, avec ou sans capteur VRC.</string>
     <string name="wellness_empty_window_title">Aucune entrée sur cette période</string>
     <string name="wellness_empty_window_desc">Sélectionnez une plage plus longue ou enregistrez un nouveau bilan matinal.</string>
+    <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
+    <string name="hrv_info_morning_protocol_title">Protocole VFC matinal</string>
+    <string name="hrv_info_morning_protocol_desc">Mesurez au repos dès le réveil. Restez immobile, respirez normalement sans parler et gardez toujours la même posture (allongé, assis ou debout) afin de préserver la fiabilité de votre moyenne sur 7 jours et du corridor SWC sur 60 jours.</string>
+    <string name="hrv_info_wellness_title">Sommeil &amp; bien-être matinal</string>
+    <string name="hrv_info_wellness_desc">Suivez la durée et la qualité du sommeil, l\'énergie matinale, les courbatures et les tags de contexte (Malade, Alcool, Voyage, Repos) avec ou sans VFC. Le ressenti subjectif éclaire les tendances VFC et SWC pour distinguer la fatigue d\'entraînement d\'un mauvais sommeil, d\'un voyage ou d\'un début de maladie, et peut être rempli pendant le décompte ou enregistré seul.</string>
+    <string name="morning_hrv_protocol_hint_compact">Mesurez immobile au réveil</string>
+    <string name="morning_hrv_protocol_expand_cd">Afficher ou masquer les détails du protocole</string>
+    <string name="morning_hrv_protocol_dismiss_cd">Fermer le conseil du protocole</string>
+    <string name="morning_hrv_posture_duration_summary_fmt">%1$s · %2$d s</string>
+    <string name="morning_hrv_posture_duration_expand_cd">Modifier la posture ou la durée de mesure</string>
+    <string name="morning_hrv_pinned_phase_stabilizing">Stabilisation</string>
+    <string name="morning_hrv_pinned_phase_measuring">Mesure</string>
+    <string name="morning_hrv_and_wellness_auto_saved_toast">VFC matinale et bien-être enregistrés automatiquement</string>
+    <string name="morning_hrv_wellness_auto_saved_banner">Sommeil &amp; bien-être enregistrés</string>
 </resources>

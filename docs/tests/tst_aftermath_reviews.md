@@ -1,14 +1,14 @@
 # Living Test Specification: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-TST-REVIEWS`  
-**Version**: 1.0.24  
+**Version**: 1.0.25  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Tests**: 25
+**Total Tests**: 26
 
 ---
 
@@ -378,6 +378,26 @@
   4. *Graph Color Preferences, Theme Centralization, Architecture Contracts & Visual/Emulator Verification (`TST-REV-025.4`, `RunningDynamicsTelemetryChartsTest.kt`, `TelemetryGraphColorPreferencesTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
   • Verify `TelemetryGraphColorPreferences` shared `TelemetryMetricType`/`SensorType` keys & `CYAN`/`CORAL` defaults, `ThemeColorCentralizationAuditTest` (`0` inline hex colors outside `Color.kt`), `ArchitectureConformanceContractTest` (`WorkoutRepository.kt <= 5,117` LoC), `Rule 8.5` Light/Dark/AMOLED/`de`/`pl` `read_file` visual inspection, and live `emulator-5554` verification (`0` crashes/ANRs).
 
+### TST-REV-026: **Manual Historical Race Entry, Standalone CRUD, Same-Day Overlap Linking & Backup Parity Verification Suite** [Verified]
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-REV-026` (`REQ-REV-026.1`..`REQ-REV-026.4`)
+- **Component**: `ManualRaceEntryModels.kt`, `ManualRaceEntrySheet.kt`, `SameDayWorkoutOverlapSheet.kt`, `StandaloneRaceCard.kt`, `RacesAndEpicsViewModel.kt`, `RacesAndEpicsScreen.kt`, `RaceHistoryEvaluationView.kt`, `MilestoneModels.kt`, `MilestoneShowcaseComponents.kt`, `RaceResultsSchema.kt`, `RaceResultsStore.kt`, `WorkoutRepository.kt`, `StandaloneRaceImportHelper.kt`, `ImportEngine.kt`, `ManualRaceEntryTest.kt`, `ManualRaceEntryUiTest.kt`, `BackupMigrationCycleTest.kt`, `WorkoutSummariesRaceResultsMigrationTest.kt`, `SqliteSchemaParityContractTest.kt`
+- **Jira**: `ATT-9866` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Pure-JVM Form Validation, Same-Day Overlap Matching, Chronological Interleaving & Default-Name Replacement (`TST-REV-026.1`, `ManualRaceEntryTest.kt`)*:
+  • Verify `ManualRaceFormState` validation (required Event Name, reused `RaceResultFormState` distance/time/placement/URL rules, Metric & Imperial round-trip, Notes preservation) and `RaceResult` construction.
+  • Verify `findSameDayOverlapCandidates` matches local calendar day, excludes workouts already linked to a `RaceResult`, prioritizes matching `BSportType` then unflagged workouts, and sorts chronologically.
+  • Verify `shouldReplaceWorkoutNameWithRaceEvent` replaces blank/fileBaseName/sport-default names while preserving custom athlete-edited names, and `interleaveRaceListItems` chronologically interleaves standalone and linked races.
+  2. *ViewModel Standalone CRUD, Overlap Linking vs. Standalone Persistence & DB Migration Parity (`TST-REV-026.2`, `ManualRaceEntryTest.kt`, `RacesAndEpicsViewModelTest.kt`, `WorkoutSummariesRaceResultsMigrationTest.kt`, `SqliteSchemaParityContractTest.kt`)*:
+  • Verify `RacesAndEpicsViewModel` save without overlap inserts standalone row, save with same-day overlap exposes candidates and supports both Link-as-Race (`workoutId`, `race = true`, name update) and Save-Standalone (`workoutId = null`), plus edit and delete-by-id refresh.
+  • Verify `WorkoutSummaries.db` v35 -> v36 `RaceResults.notes` migration `onCreate`/`onUpgrade` parity and `DatabaseSchemaRegistry` sync.
+  3. *`.attbackup` Standalone Round-Trip & Incremental Merge Deduplication (`TST-REV-026.3`, `BackupMigrationCycleTest.kt`)*:
+  • Verify full `.attbackup` restore and repeated incremental `ImportEngine.performIncrementalImport` preserve standalone `workout_id IS NULL` rows (including `notes`) with `0` duplicate inserts on repeat merge.
+  4. *Behavioral Robolectric Compose UI, 9-Locale Parity, Multi-Theme / Stress-Locale & Live Emulator Visual Inspection (`TST-REV-026.4`, `ManualRaceEntryUiTest.kt`, `RacesAndEpicsUiTest.kt`, `RaceHistoryEvaluationUiTest.kt`, `TranslationParityTest.kt`)*:
+  • Verify `+` header button visibility across `Races` (`List` & `History & Trends`, hidden on `Epics`), `ManualRaceEntrySheet` (`Run`/`Bike`/`Other` far right, `DatePickerDialog`, validation, save), `SameDayWorkoutOverlapSheet` (`Rule 73` stacked actions), interleaved `StandaloneRaceCard` + `EvaluatedRaceEntryCard` Edit & Delete (`AppDialogActions.DestructiveConfirmButton`), 9-locale parity, Light/Dark/`de`/`pl` `1.3x` stress screenshots, and live `emulator-5554` verification (`0` crashes, `read_file` inspected per `Rule 8.5`).
+
 ---
 
 ## Change History
@@ -409,3 +429,4 @@
 | `1.0.22` | 2026-11-29 | Lane 2 Author (`ATT-9843`, `--as agent1`) | `ATT-9843` | Stage 6 Bounce 1/5 heal: added `RacesAndEpicsViewModelTest` (`2/2 PASS`, verifying forced photo reload on re-entry with unchanged `milestoneIds` and transient IO failure cache preservation), eliminated both Kotlin compiler warnings (`WorkoutPhotoManager.kt` & `MilestoneShowcaseComponents.kt`), re-verified `81/81` targeted tests PASS (`0` compiler warnings on touched lines, `0` added-line Detekt findings). |
 | `1.0.23` | 2026-12-01 | Lane 2 Author (`ATT-9969`, `--as agent1`) | `ATT-9969` | Added and verified `TST-REV-025` (`TST-REV-025.1`..`TST-REV-025.4`): `RunningDynamicsTelemetryChartsTest` (`6/6`, method-level `@Tst`), `TelemetryChartOrderAndSheetTest` (`7/7`), `TelemetryChartStackVisibilityTest` (`9/9`), `TelemetryMetricUtilsTest` (`14/14`), `TelemetryZoneMathTest` (`22/22`), `TelemetryGraphColorPreferencesTest` (`7/7`), `ThemeColorCentralizationAuditTest` (`5/5`), and `ArchitectureConformanceContractTest` (`14/14`) (`84/84 PASS`, `0` new compiler warnings), plus 6 Light/Dark/AMOLED/`de`/`pl` Robolectric PNGs and live `emulator-5554` screenshot verified via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |
 | `1.0.24` | 2026-12-02 | Lane 2 Author (`ATT-9969`, `--as agent1`) | `ATT-9969` | Stage 6 Bounce 1/5 heal: enforced `MIN_VO_SPAN_IN = 1.0` + IEEE-754 span guard in `RunningDynamicsChartMath.kt`, added `@Tst("TST-REV-025.3")` Imperial VO `>= 1.0 in` + `mapTelemetryValueToY` top-alignment regression test (`RunningDynamicsTelemetryChartsTest` `7/7`), and routed screenshot writes via `GoldenScreenshotOutput.saveBitmapPng` (`0` dirty tracked PNGs). |
+| `1.0.25` | 2026-12-02 | Lane 1 Author (`ATT-9866`, `--as agent1`) | `ATT-9866` | Added and verified `TST-REV-026` (`TST-REV-026.1`..`TST-REV-026.4`): `ManualRaceEntryTest` (`5/5`), `ManualRaceEntryUiTest` (`7/7` Robolectric Compose), `BackupMigrationCycleTest` (`6/6`), `WorkoutSummariesRaceResultsMigrationTest` (`5/5`), `WorkoutSummariesPauseMigrationTest` (`6/6`), `SqliteSchemaParityContractTest` (`6/6`), `DatabaseSchemaRegistryParityContractTest` (`2/2`), `RaceResultFormStateTest` (`6/6`), `RaceHistoryEvaluatorTest` (`7/7`), `RaceHistoryEvaluationUiTest` (`4/4`), `RacesAndEpicsModelsTest` (`9/9`), `RacesAndEpicsUiTest` (`10/10`), `RacesAndEpicsViewModelTest` (`2/2`), `TranslationParityTest` (`12/12`), `AndroidViewModelReflectionContractTest` (`2/2`), and `ArchitectureConformanceContractTest` (`14/14`) (`103/103 PASS`, `:app:detekt` `0` issues, `0` touched compiler warnings), plus 3 Light/Dark/`de`/`pl` `1.3x` Robolectric PNGs and 4 live `emulator-5554` PNGs verified via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |

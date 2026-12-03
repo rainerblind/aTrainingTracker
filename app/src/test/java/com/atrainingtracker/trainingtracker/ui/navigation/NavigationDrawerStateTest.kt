@@ -144,13 +144,14 @@ class NavigationDrawerStateTest {
             onlineIds
         )
 
-        // Verify Settings ordering: Training Zones, Sport Types, Tracking Layouts, Display, Auto-Pause, Units, Advanced Tuning, and Developer Menu in debug (REQ-UI-513.2, REQ-SET-087.2)
+        // Verify Settings ordering: Training Zones, Sport Types, Tracking Layouts, Display, Offline Maps, Auto-Pause, Units, Advanced Tuning, and Developer Menu in debug (REQ-UI-513.2, REQ-MAP-072.4, REQ-SET-087.2, ATT-9862)
         val settingsIds = settingsGroup.items.map { it.id }
         val expectedSettingsIds = buildList {
             add(R.id.drawer_training_zones)
             add(R.id.drawer_sport_types)
             add(R.id.drawer_tracking_layouts)
             add(R.id.drawer_display_settings)
+            add(R.id.drawer_offline_maps)
             add(R.id.drawer_auto_pause)
             add(R.id.drawer_units)
             add(R.id.drawer_advanced_tuning)
@@ -166,12 +167,17 @@ class NavigationDrawerStateTest {
         assertEquals(R.id.drawer_sport_types, settingsIds[1])
         assertEquals(R.id.drawer_tracking_layouts, settingsIds[2])
         assertEquals(R.id.drawer_display_settings, settingsIds[3])
-        assertEquals(R.id.drawer_auto_pause, settingsIds[4])
-        assertEquals(R.id.drawer_units, settingsIds[5])
-        assertEquals(R.id.drawer_advanced_tuning, settingsIds[6])
+        assertEquals(R.id.drawer_offline_maps, settingsIds[4])
+        assertEquals(R.id.drawer_auto_pause, settingsIds[5])
+        assertEquals(R.id.drawer_units, settingsIds[6])
+        assertEquals(R.id.drawer_advanced_tuning, settingsIds[7])
         if (BuildConfig.DEBUG) {
             assertEquals(R.id.drawer_developer_menu, settingsIds.last())
         }
+        val offlineMapsItem = settingsGroup.items.first { it.id == R.id.drawer_offline_maps }
+        assertEquals(R.drawable.ic_map, offlineMapsItem.iconRes)
+        assertEquals(R.string.offline_maps_title, offlineMapsItem.titleRes)
+        org.junit.Assert.assertTrue(offlineMapsItem.tintIcon)
         val sportTypesItem = settingsGroup.items.first { it.id == R.id.drawer_sport_types }
         assertEquals(R.drawable.ic_sports_combined, sportTypesItem.iconRes)
         assertEquals(R.string.sport_types, sportTypesItem.titleRes)
@@ -203,8 +209,8 @@ class NavigationDrawerStateTest {
         assertEquals("Default visible destination items when secondary groups are collapsed must be 10", 10, defaultVisibleCount)
 
         val allItems = groups.flatMap { it.items.map { item -> item.id } }
-        val expectedTotalItems = if (BuildConfig.DEBUG) 28 else 27
-        assertEquals("Navigation drawer item count check (ATT-8103 / REQ-MIG-059 / ATT-9023)", expectedTotalItems, allItems.size)
+        val expectedTotalItems = if (BuildConfig.DEBUG) 29 else 28
+        assertEquals("Navigation drawer item count check (ATT-8103 / REQ-MIG-059 / ATT-9023 / ATT-9862)", expectedTotalItems, allItems.size)
         assertEquals("All navigation items must have distinct IDs", expectedTotalItems, allItems.toSet().size)
         org.junit.Assert.assertFalse(
             "drawer_export must be removed as separate drawer destination (moved to Tab 0 of ImportBackupTabsScreen)",
@@ -250,12 +256,15 @@ class NavigationDrawerStateTest {
         org.junit.Assert.assertTrue(isDrawerGroupInitiallyExpanded(onlineGroup, R.id.drawer_backup_restore))
         org.junit.Assert.assertTrue(isDrawerGroupInitiallyExpanded(onlineGroup, R.id.drawer_export))
         org.junit.Assert.assertTrue(isDrawerGroupInitiallyExpanded(settingsGroup, R.id.drawer_training_zones))
+        org.junit.Assert.assertTrue(isDrawerGroupInitiallyExpanded(settingsGroup, R.id.drawer_offline_maps))
         org.junit.Assert.assertTrue(isDrawerGroupInitiallyExpanded(settingsGroup, R.id.drawer_advanced_tuning))
         org.junit.Assert.assertTrue(isDrawerGroupInitiallyExpanded(infoSupportGroup, R.id.drawer_tips_guide))
 
-        // Sport Types in Settings (REQ-UI-422.4)
+        // Sport Types and Offline Maps in Settings (REQ-UI-422.4, REQ-MAP-072.4, ATT-9862)
         org.junit.Assert.assertTrue(isDrawerGroupInitiallyExpanded(settingsGroup, R.id.drawer_sport_types))
         org.junit.Assert.assertFalse(isDrawerGroupInitiallyExpanded(myStuffGroup, R.id.drawer_sport_types))
+        org.junit.Assert.assertFalse(isDrawerGroupInitiallyExpanded(myStuffGroup, R.id.drawer_offline_maps))
+        org.junit.Assert.assertTrue(isDrawerItemSelected(R.id.drawer_offline_maps, R.id.drawer_offline_maps))
 
         // Consolidated item selection matching for Equipment, Backup/Export alias, and decoupled Profile & Zones (REQ-UI-513.2, REQ-MIG-059.2)
         org.junit.Assert.assertTrue(isDrawerItemSelected(R.id.drawer_equipment, R.id.drawer_equipment))

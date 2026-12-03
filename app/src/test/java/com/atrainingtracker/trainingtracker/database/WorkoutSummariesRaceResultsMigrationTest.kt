@@ -189,19 +189,20 @@ class WorkoutSummariesRaceResultsMigrationTest {
             arrayOf(RaceResultsSchema.TABLE)
         ).use { assertFalse("Pre-v33 DB must lack RaceResults table", it.moveToFirst()) }
 
-        // 2. Run v32 -> v33 upgrade + verify idempotent second execution
-        helper.onUpgrade(upgradedDb, 32, 33)
-        helper.onUpgrade(upgradedDb, 32, 33)
-        upgradedDb.version = 33
+        // 2. Run v32 -> latest upgrade + verify idempotent second execution
+        val latestVersion = WorkoutSummariesDbHelper.DB_VERSION
+        helper.onUpgrade(upgradedDb, 32, latestVersion)
+        helper.onUpgrade(upgradedDb, 32, latestVersion)
+        upgradedDb.version = latestVersion
 
-        // 3. Compare schema against a fresh v33 onCreate DB
-        val freshDb = openTestDb("race_fresh_v33.db")
+        // 3. Compare schema against a fresh onCreate DB
+        val freshDb = openTestDb("race_fresh_v36.db")
         helper.onCreate(freshDb)
 
         val upgradedCols = collectColumns(upgradedDb, RaceResultsSchema.TABLE)
         val freshCols = collectColumns(freshDb, RaceResultsSchema.TABLE)
-        assertEquals("RaceResults must have exactly 18 columns", 18, freshCols.size)
-        assertEquals("Upgraded v32->v33 RaceResults columns must match fresh onCreate", freshCols, upgradedCols)
+        assertEquals("RaceResults must have exactly 19 columns (including notes)", 19, freshCols.size)
+        assertEquals("Upgraded v32->latest RaceResults columns must match fresh onCreate", freshCols, upgradedCols)
         assertEquals(
             "Upgraded v32->v33 RaceResults indexes must match fresh onCreate",
             collectIndexes(freshDb, RaceResultsSchema.TABLE),
@@ -440,5 +441,75 @@ class WorkoutSummariesRaceResultsMigrationTest {
         assertEquals(190, importedRace.placeGender)
         assertEquals(9800, importedRace.totalGenderFinishers)
         assertEquals("F-8812", importedRace.bibNumber)
+    }
+
+    @Test
+    fun testV35ToV36NotesMigrationParity_andDeleteRaceResultById_tstRev026_2() {
+        val helper = WorkoutSummariesDbHelper(context)
+
+        // 1. Seed a genuine v35 RaceResults table lacking the `notes` column
+        val upgradedDb = openTestDb("race_upgrade_v35_to_v36.db")
+        helper.onCreate(upgradedDb)
+        upgradedDb.execSQL("DROP INDEX IF EXISTS ${RaceResultsSchema.INDEX_RACE_DATE}")
+        upgradedDb.execSQL("DROP TABLE IF EXISTS ${RaceResultsSchema.TABLE}")
+        upgradedDb.execSQL(
+            "CREATE TABLE ${RaceResultsSchema.TABLE} (" +
+                "${RaceResultsSchema.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "${RaceResultsSchema.WORKOUT_ID} INTEGER UNIQUE, " +
+                "${RaceResultsSchema.B_SPORT} TEXT, " +
+                "${RaceResultsSchema.SPORT_ID} INTEGER, " +
+                "${RaceResultsSchema.RACE_DATE} DATETIME, " +
+                "${RaceResultsSchema.EVENT_NAME} TEXT, " +
+                "${RaceResultsSchema.DISTANCE_CATEGORY} TEXT, " +
+                "${RaceResultsSchema.OFFICIAL_DISTANCE_M} REAL, " +
+                "${RaceResultsSchema.OFFICIAL_TIME_MS} INTEGER, " +
+                "${RaceResultsSchema.PLACE_OVERALL} INTEGER, " +
+                "${RaceResultsSchema.TOTAL_FINISHERS} INTEGER, " +
+                "${RaceResultsSchema.AGE_GROUP} TEXT, " +
+                "${RaceResultsSchema.PLACE_AGE_GROUP} INTEGER, " +
+                "${RaceResultsSchema.TOTAL_AGE_GROUP_FINISHERS} INTEGER, " +
+                "${RaceResultsSchema.PLACE_GENDER} INTEGER, " +
+                "${RaceResultsSchema.TOTAL_GENDER_FINISHERS} INTEGER, " +
+                "${RaceResultsSchema.BIB_NUMBER} TEXT, " +
+                "${RaceResultsSchema.RESULTS_URL} TEXT)"
+        )
+        upgradedDb.execSQL(RaceResultsSchema.CREATE_INDEX_RACE_DATE_SQL)
+        upgradedDb.version = 35
+        assertFalse(collectColumns(upgradedDb, RaceResultsSchema.TABLE).containsKey(RaceResultsSchema.NOTES))
+
+        // 2. Upgrade v35 -> v36 idempotently and compare against fresh onCreate
+        helper.onUpgrade(upgradedDb, 35, WorkoutSummariesDbHelper.DB_VERSION)
+        helper.onUpgrade(upgradedDb, 35, WorkoutSummariesDbHelper.DB_VERSION)
+        upgradedDb.version = WorkoutSummariesDbHelper.DB_VERSION
+
+        val freshDb = openTestDb("race_fresh_v36_parity.db")
+        helper.onCreate(freshDb)
+        assertEquals(
+            collectColumns(freshDb, RaceResultsSchema.TABLE),
+            collectColumns(upgradedDb, RaceResultsSchema.TABLE)
+        )
+        assertTrue(collectColumns(upgradedDb, RaceResultsSchema.TABLE).containsKey(RaceResultsSchema.NOTES))
+
+        // 3. Verify notes round-trip & deleteRaceResultById on standalone rows
+        val repo = WorkoutRepository.getInstance(context)
+        val savedId = repo.upsertRaceResult(
+            RaceResult(
+                workoutId = null,
+                bSport = BSportType.RUN.name,
+                raceDate = "2019-04-07",
+                eventName = "Berlin Half 2019",
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialDistanceM = 21_097.5,
+                officialTimeMs = 5_322_000L,
+                notes = "Strong negative split!"
+            )
+        )
+        assertTrue(savedId > 0L)
+        val loaded = repo.getAllRaceResults().single { it.id == savedId }
+        assertEquals("Strong negative split!", loaded.notes)
+
+        assertTrue(repo.deleteRaceResultById(savedId))
+        assertFalse(repo.deleteRaceResultById(savedId))
+        assertTrue(repo.getAllRaceResults().none { it.id == savedId })
     }
 }

@@ -43,4 +43,24 @@
     <string name="race_history_empty_filter_hint">Selecione outro desporto ou categoria de distância oficial.</string>
     <string name="race_history_faster_is_higher_hint">Mais alto = mais rápido</string>
     <string name="race_history_better_is_higher_hint">Mais alto = melhor</string>
+
+    <!-- Manual Historical Race Entry & Same-Day Workout Overlap Prompt (ATT-9866 / REQ-REV-026) -->
+    <string name="race_manual_add_action">Adicionar prova</string>
+    <string name="race_manual_add_title">Adicionar prova</string>
+    <string name="race_manual_edit_title">Editar prova</string>
+    <string name="race_manual_edit_action">Editar prova</string>
+    <string name="race_manual_delete_action">Eliminar prova</string>
+    <string name="race_manual_event_name_label">Nome do evento</string>
+    <string name="race_manual_event_name_placeholder">ex. Maratona de Berlim 2019</string>
+    <string name="race_manual_error_event_name_required">Introduza o nome do evento</string>
+    <string name="race_manual_event_date_label">Data da prova</string>
+    <string name="race_manual_sport_type_label">Tipo de desporto</string>
+    <string name="race_manual_notes_label">Notas</string>
+    <string name="race_manual_notes_placeholder">Percurso, condições, ritmo…</string>
+    <string name="race_manual_delete_dialog_title">Eliminar registo da prova?</string>
+    <string name="race_manual_delete_dialog_message">Eliminar permanentemente «%1$s»?</string>
+    <string name="race_overlap_sheet_title">Treino encontrado nesta data</string>
+    <string name="race_overlap_question">Algum destes treinos de %1$s foi a prova?</string>
+    <string name="race_overlap_link_action">Associar como prova</string>
+    <string name="race_overlap_save_standalone_action">Não, guardar em separado sem treino</string>
 </resources>

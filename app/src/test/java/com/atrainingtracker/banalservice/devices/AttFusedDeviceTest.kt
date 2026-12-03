@@ -42,6 +42,7 @@ import com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManag
 import com.atrainingtracker.trainingtracker.database.ElevationCacheItem
 import com.atrainingtracker.trainingtracker.elevation.ElevationService
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
@@ -240,12 +241,15 @@ class AttFusedDeviceTest {
         lon: Double,
         altM: Double? = null,
         speedMps: Float = 3.0f,
-        monoMs: Long = fakeMonoMs
+        monoMs: Long = fakeMonoMs,
+        accuracyM: Float = 5.0f,
+        hasAcc: Boolean = false
     ): Location {
         val loc = mockk<Location>(relaxed = true)
         every { loc.latitude } returns lat
         every { loc.longitude } returns lon
-        every { loc.accuracy } returns 5.0f
+        every { loc.hasAccuracy() } returns hasAcc
+        every { loc.accuracy } returns accuracyM
         every { loc.hasSpeed() } returns true
         every { loc.speed } returns speedMps
         every { loc.hasBearing() } returns true
@@ -588,5 +592,76 @@ class AttFusedDeviceTest {
         } finally {
             device.shutDown()
         }
+    }
+
+    @Test
+    @Tst("TST-FIL-071.2")
+    fun testUnifiedAttFusedDevice_pauseResumeTrackingModeAndColdStartRefinementParity_tstFil071_2_3() {
+        val device = AttFusedDevice(mockContext, mockSensorManager, autoStartScheduler = false)
+        try {
+            val baseLat = 48.65671; val baseLon = 9.05434
+            val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+            val latSensor = device.sensors.first { it.sensorType == SensorType.LATITUDE }
+            val distSensor = device.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+
+            fun mutableLoc(lat: Double, lon: Double, spd: Float, acc: Float, monoMs: Long): Location {
+                var cLat = lat; var cLon = lon; var cSpd = spd; var cAcc = acc; var cBrg = 90f
+                val loc = mockk<Location>(relaxed = true)
+                every { loc.latitude } answers { cLat }
+                every { loc.latitude = any() } answers { cLat = firstArg() }
+                every { loc.longitude } answers { cLon }
+                every { loc.longitude = any() } answers { cLon = firstArg() }
+                every { loc.hasAccuracy() } returns true
+                every { loc.accuracy } answers { cAcc }
+                every { loc.accuracy = any() } answers { cAcc = firstArg() }
+                every { loc.hasSpeed() } returns true
+                every { loc.speed } answers { cSpd }
+                every { loc.speed = any() } answers { cSpd = firstArg() }
+                every { loc.hasBearing() } returns true
+                every { loc.bearing } answers { cBrg }
+                every { loc.bearing = any() } answers { cBrg = firstArg() }
+                every { loc.elapsedRealtimeNanos } returns monoMs * 1_000_000L
+                every { loc.time } returns (fakeWallMs + monoMs)
+                every { loc.distanceTo(any()) } answers {
+                    val o = firstArg<Location>()
+                    val dn = (cLat - o.latitude) / degLat
+                    val de = (cLon - o.longitude) / (degLat / kotlin.math.cos(Math.toRadians(baseLat)))
+                    kotlin.math.hypot(dn, de).toFloat()
+                }
+                return loc
+            }
+
+            // 1. Cold-start 18 m (15 m off) -> 8 m (0 m) refines smoothly <= 5.0 m/step with 0 distance
+            device.onLocationChanged(mutableLoc(baseLat - 15.0 * degLat, baseLon, 0f, 18.0f, 1_000L))
+            var prevLat = (latSensor.value as Number).toDouble()
+            var maxStepM = 0.0
+            for (sec in 2..6) {
+                device.onLocationChanged(mutableLoc(baseLat, baseLon, 0f, 8.0f, sec * 1_000L))
+                val curLat = (latSensor.value as Number).toDouble()
+                maxStepM = maxOf(maxStepM, kotlin.math.abs(curLat - prevLat) / degLat)
+                prevLat = curLat
+            }
+            assertTrue("AttFusedDevice cold-start maxStep <= 5.0 m (was $maxStepM)", maxStepM <= 5.05)
+            val errM = kotlin.math.abs(prevLat - baseLat) / degLat
+            assertTrue("AttFusedDevice cold-start must converge < 2.0 m (was $errM m)", errM < 2.0)
+            assertEquals(0.0, (distSensor.value as? Number)?.toDouble() ?: -1.0, 1e-6)
+
+            // 2. PAUSED -> TRACKING inflates horizontalEkf covariance & resets heading anchor; READY -> TRACKING no-op
+            device.horizontalController.coldStartHelper.markHeadingAnchored()
+            val posVarBefore = device.horizontalEkf.positionVariance
+            device.onTrackingModeChangedForTesting(TrackingMode.READY, 7_000L)
+            device.onTrackingModeChangedForTesting(TrackingMode.TRACKING, 8_000L)
+            assertEquals(posVarBefore, device.horizontalEkf.positionVariance, 1e-6)
+
+            device.onTrackingModeChangedForTesting(TrackingMode.PAUSED, 9_000L)
+            device.onTrackingModeChangedForTesting(TrackingMode.TRACKING, 10_000L)
+            assertTrue("PAUSED -> TRACKING must inflate P_pos >= 600", device.horizontalEkf.positionVariance >= 600.0)
+            assertFalse("PAUSED -> TRACKING must reset heading anchor", device.horizontalController.coldStartHelper.hasAnchoredHeading)
+        } finally {
+            device.shutDown()
+        }
+        // Post-shutDown tracking mode call must remain a safe no-op
+        device.onTrackingModeChangedForTesting(TrackingMode.PAUSED, 20_000L)
+        device.onTrackingModeChangedForTesting(TrackingMode.TRACKING, 21_000L)
     }
 }

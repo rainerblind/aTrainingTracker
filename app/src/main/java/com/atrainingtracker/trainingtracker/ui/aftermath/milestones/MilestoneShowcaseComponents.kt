@@ -530,7 +530,7 @@ fun MilestoneWorkoutCard(
  * & top percentile, and age-group/gender placement pills with celebratory `#1–#3` podium styling.
  */
 @Composable
-private fun MilestoneOfficialResultStrip(
+internal fun MilestoneOfficialResultStrip(
     workoutId: Long,
     raceResult: RaceResult,
     modifier: Modifier = Modifier
@@ -1080,7 +1080,7 @@ private fun EpicHeadlineMetricsRow(
 }
 
 @Composable
-private fun MilestoneStoryCallout(
+internal fun MilestoneStoryCallout(
     storyText: String,
     accentColor: Color,
     modifier: Modifier = Modifier

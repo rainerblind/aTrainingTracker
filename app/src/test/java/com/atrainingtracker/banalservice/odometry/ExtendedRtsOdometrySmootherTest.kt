@@ -1492,4 +1492,165 @@ class ExtendedRtsOdometrySmootherTest {
         val corner1Modified = modified.count { gnssTs[it] in 145_000L..174_000L }
         assertEquals("Corner 1 (t=145..174s) must have 0 modified wheel rows", 0, corner1Modified)
     }
+
+    @Test
+    @Tst("TST-FIL-071.3")
+    fun testErtsColdStartPoorStationaryPrefix_backPropagatesCleanStartAndAlignsHeading_tstFil071_3() {
+        val baseLat = 48.65671; val baseLon = 9.05434
+        val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+        val degLon = degLat / kotlin.math.cos(Math.toRadians(baseLat))
+
+        val samples = mutableListOf<RawOdometrySample>()
+        // Leading poor-accuracy stationary cold start (incl. Row 3 noisy 1.61 m/s Doppler 15 m South)
+        samples += RawOdometrySample(1_000L, baseLat, baseLon, speedMps = 0.0, accuracyMeters = 36.27, carriageMode = PhoneCarriageMode.STATIONARY)
+        samples += RawOdometrySample(2_000L, baseLat - 10.9 * degLat, baseLon, speedMps = 1.46, accuracyMeters = 35.20, carriageMode = PhoneCarriageMode.STATIONARY)
+        samples += RawOdometrySample(3_000L, baseLat - 15.0 * degLat, baseLon, speedMps = 1.61, accuracyMeters = 17.86, carriageMode = PhoneCarriageMode.STATIONARY)
+        samples += RawOdometrySample(4_000L, baseLat - 7.5 * degLat, baseLon, speedMps = 0.05, accuracyMeters = 25.51, carriageMode = PhoneCarriageMode.STATIONARY)
+        samples += RawOdometrySample(5_000L, baseLat, baseLon, speedMps = 0.04, accuracyMeters = 12.76, carriageMode = PhoneCarriageMode.STATIONARY)
+        samples += RawOdometrySample(6_000L, baseLat, baseLon, speedMps = 0.02, accuracyMeters = 11.73, carriageMode = PhoneCarriageMode.STATIONARY)
+        samples += RawOdometrySample(7_000L, baseLat, baseLon, speedMps = 0.02, accuracyMeters = 10.71, carriageMode = PhoneCarriageMode.STATIONARY)
+        samples += RawOdometrySample(8_000L, baseLat, baseLon, speedMps = 0.02, accuracyMeters = 9.18, carriageMode = PhoneCarriageMode.STATIONARY)
+        samples += RawOdometrySample(9_000L, baseLat, baseLon, speedMps = 0.02, accuracyMeters = 6.50, carriageMode = PhoneCarriageMode.STATIONARY)
+        // Smooth physical East acceleration so clean initSeedIdx heading chord resolves East (0 rad), not North from -15 m
+        var eastM = 0.0
+        val rideSpeeds = listOf(1.5, 3.0, 4.5, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0)
+        rideSpeeds.forEachIndexed { idx, spd ->
+            eastM += spd
+            samples += RawOdometrySample(
+                10_000L + idx * 1_000L, baseLat, baseLon + eastM * degLon,
+                speedMps = spd, bearingDeg = 90.0, accuracyMeters = 5.0, carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+
+        val smoothed = ExtendedRtsOdometrySmoother.smoothSamples(samples)
+        assertEquals(samples.size, smoothed.size)
+        val t0NorthErrM = abs((smoothed[0].latitude - baseLat) / degLat)
+        val t0ErrM = kotlin.math.hypot(t0NorthErrM, (smoothed[0].longitude - baseLon) / degLon)
+        assertTrue("ERTS must have zero North pull from -15 m poor fixes (< 0.5 m, was $t0NorthErrM m)", t0NorthErrM < 0.5)
+        assertTrue("ERTS must back-propagate clean start to t=0 (< 2.0 m, was $t0ErrM m)", t0ErrM < 2.0)
+
+        var maxStationaryJumpM = 0.0
+        for (i in 1..8) {
+            val step = kotlin.math.hypot(
+                (smoothed[i].latitude - smoothed[i - 1].latitude) / degLat,
+                (smoothed[i].longitude - smoothed[i - 1].longitude) / degLon
+            )
+            if (step > maxStationaryJumpM) maxStationaryJumpM = step
+        }
+        assertTrue("ERTS stationary prefix must have zero > 2.0 m snap (was $maxStationaryJumpM m)", maxStationaryJumpM < 2.0)
+
+        val ridingHeadingErr = abs(UnicycleOdometryEkf.normalizeAngle(smoothed[9].headingRad - 0.0))
+        assertTrue("Initial riding heading must align East (< 0.35 rad, was $ridingHeadingErr)", ridingHeadingErr < 0.35)
+    }
+
+    @Test
+    @Tst("TST-FIL-071.3")
+    fun testErtsMovingPoorGpsStartBeforeStopSign_doesNotTeleportOrFlipHeading_tstFil071_3() {
+        val baseLat = 48.65671; val baseLon = 9.05434
+        val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+        val degLon = degLat / kotlin.math.cos(Math.toRadians(baseLat))
+
+        // 1. Moving poor-GPS start (t=0..10s, BIKE_HANDLEBAR, 4.0 m/s, acc=16m, 40m East)
+        //    -> stop sign (idx=11..13, STATIONARY, acc=9m) -> 90-deg North turn (idx=14..23, 4.0 m/s, acc=6m)
+        val movingStart = mutableListOf<RawOdometrySample>()
+        for (idx in 0..10) {
+            val eastM = idx * 4.0
+            movingStart += RawOdometrySample(
+                timestampMs = 1_000L + idx * 1_000L,
+                latitude = baseLat,
+                longitude = baseLon + eastM * degLon,
+                speedMps = 4.0,
+                bearingDeg = 90.0,
+                accuracyMeters = 16.0,
+                wheelSpeedMps = 4.0,
+                wheelDistanceM = eastM,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        for (idx in 11..13) {
+            movingStart += RawOdometrySample(
+                timestampMs = 1_000L + idx * 1_000L,
+                latitude = baseLat,
+                longitude = baseLon + 40.0 * degLon,
+                speedMps = 0.0,
+                accuracyMeters = 9.0,
+                wheelSpeedMps = 0.0,
+                wheelDistanceM = 40.0,
+                carriageMode = PhoneCarriageMode.STATIONARY
+            )
+        }
+        for (idx in 14..23) {
+            val northM = (idx - 13) * 4.0
+            movingStart += RawOdometrySample(
+                timestampMs = 1_000L + idx * 1_000L,
+                latitude = baseLat + northM * degLat,
+                longitude = baseLon + 40.0 * degLon,
+                speedMps = 4.0,
+                bearingDeg = 0.0,
+                accuracyMeters = 6.0,
+                wheelSpeedMps = 4.0,
+                wheelDistanceM = 40.0 + northM,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+
+        val smoothedMoving = ExtendedRtsOdometrySmoother.smoothSamples(movingStart)
+        assertEquals(movingStart.size, smoothedMoving.size)
+        val t0EastM = (smoothedMoving[0].longitude - baseLon) / degLon
+        val t0NorthM = (smoothedMoving[0].latitude - baseLat) / degLat
+        assertTrue("Moving poor-GPS start t=0 must stay near East start (|E| < 5 m, was $t0EastM m)", abs(t0EastM) < 5.0)
+        assertTrue("Moving poor-GPS start t=0 must stay near North start (|N| < 5 m, was $t0NorthM m)", abs(t0NorthM) < 5.0)
+        val initHeadingEastErr = abs(UnicycleOdometryEkf.normalizeAngle(smoothedMoving[0].headingRad - 0.0))
+        assertTrue("Initial heading must align East, not North (< 0.35 rad, was $initHeadingEastErr)", initHeadingEastErr < 0.35)
+
+        // 2. Stationary acc=null at t=0 -> immediate moving poor-GPS -> later stop sign: must also break on movement
+        val nullAccPrefix = mutableListOf<RawOdometrySample>()
+        nullAccPrefix += RawOdometrySample(
+            timestampMs = 1_000L,
+            latitude = baseLat,
+            longitude = baseLon,
+            speedMps = 0.0,
+            accuracyMeters = null,
+            carriageMode = PhoneCarriageMode.STATIONARY
+        )
+        for (idx in 1..10) {
+            val eastM = idx * 4.0
+            nullAccPrefix += RawOdometrySample(
+                timestampMs = 1_000L + idx * 1_000L,
+                latitude = baseLat,
+                longitude = baseLon + eastM * degLon,
+                speedMps = 4.0,
+                bearingDeg = 90.0,
+                accuracyMeters = 16.0,
+                wheelSpeedMps = 4.0,
+                wheelDistanceM = eastM,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        nullAccPrefix += movingStart.subList(11, movingStart.size)
+        val smoothedNullPrefix = ExtendedRtsOdometrySmoother.smoothSamples(nullAccPrefix)
+        val nullT0EastM = (smoothedNullPrefix[0].longitude - baseLon) / degLon
+        assertTrue("Stationary null-acc prefix followed by motion must not teleport to stop sign (|E| < 5 m, was $nullT0EastM m)", abs(nullT0EastM) < 5.0)
+
+        // 3. Flat wheel-distance confirmed stop (carriageMode=BIKE_HANDLEBAR) propagates wheelStoppedConfirmed via effectiveSamples
+        val wheelStoppedColdStart = mutableListOf<RawOdometrySample>()
+        wheelStoppedColdStart += RawOdometrySample(1_000L, baseLat, baseLon, speedMps = 0.0, accuracyMeters = 32.0, wheelSpeedMps = 0.0, wheelDistanceM = 0.0, carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR)
+        wheelStoppedColdStart += RawOdometrySample(2_000L, baseLat - 14.0 * degLat, baseLon, speedMps = 1.6, accuracyMeters = 18.0, wheelSpeedMps = 2.0, wheelDistanceM = 0.0, carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR)
+        wheelStoppedColdStart += RawOdometrySample(3_000L, baseLat - 12.0 * degLat, baseLon, speedMps = 1.5, accuracyMeters = 18.0, wheelSpeedMps = 2.0, wheelDistanceM = 0.0, carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR)
+        wheelStoppedColdStart += RawOdometrySample(4_000L, baseLat - 10.0 * degLat, baseLon, speedMps = 0.1, accuracyMeters = 16.0, wheelSpeedMps = 2.0, wheelDistanceM = 0.0, carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR)
+        wheelStoppedColdStart += RawOdometrySample(5_000L, baseLat, baseLon, speedMps = 0.02, accuracyMeters = 9.0, wheelSpeedMps = 0.0, wheelDistanceM = 0.0, carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR)
+        wheelStoppedColdStart += RawOdometrySample(6_000L, baseLat, baseLon, speedMps = 0.02, accuracyMeters = 8.0, wheelSpeedMps = 0.0, wheelDistanceM = 0.0, carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR)
+        var rideEast = 0.0
+        for (k in 0..7) {
+            rideEast += 4.0
+            wheelStoppedColdStart += RawOdometrySample(
+                7_000L + k * 1_000L, baseLat, baseLon + rideEast * degLon,
+                speedMps = 4.0, bearingDeg = 90.0, accuracyMeters = 5.0,
+                wheelSpeedMps = 4.0, wheelDistanceM = rideEast, carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val smoothedWheelCold = ExtendedRtsOdometrySmoother.smoothSamples(wheelStoppedColdStart)
+        val wheelT0NorthErrM = abs((smoothedWheelCold[0].latitude - baseLat) / degLat)
+        assertTrue("effectiveSamples wheelStoppedConfirmed must suppress poor cold-start South pull (< 1.5 m, was $wheelT0NorthErrM m)", wheelT0NorthErrM < 1.5)
+    }
 }

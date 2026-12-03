@@ -134,6 +134,37 @@ fun calculateMilestoneAggregateStats(workouts: List<WorkoutData>): MilestoneAggr
     )
 }
 
+/**
+ * Computes Races Hall-of-Fame aggregate totals combining GPS-tracked [races] and standalone
+ * historical [raceResults] (`workoutId == null`) (`REQ-REV-026.3`, `ATT-9866`).
+ */
+fun calculateRaceMilestoneAggregateStats(
+    races: List<WorkoutData>,
+    raceResults: List<RaceResult>
+): MilestoneAggregateStats {
+    val base = calculateMilestoneAggregateStats(races)
+    val standalone = raceResults.filter { it.workoutId == null }
+    if (standalone.isEmpty()) return base
+    var distanceSum = base.totalDistanceMeters
+    var activeTimeSum = base.totalActiveTimeSec
+    for (result in standalone) {
+        val dist = result.officialDistanceM
+        if (dist != null && dist.isFinite() && dist > 0.0) {
+            distanceSum += dist
+        }
+        val timeMs = result.officialTimeMs
+        if (timeMs != null && timeMs > 0L) {
+            activeTimeSum += timeMs / MILESTONE_MILLIS_PER_SECOND
+        }
+    }
+    return base.copy(
+        workoutCount = base.workoutCount + standalone.size,
+        totalDistanceMeters = distanceSum,
+        totalActiveTimeSec = activeTimeSum
+    )
+}
+
+private const val MILESTONE_MILLIS_PER_SECOND = 1_000L
 private const val MILESTONE_PODIUM_MAX_PLACE = 3
 private const val MILESTONE_TOP_TEN_PERCENT_THRESHOLD = 0.10
 
@@ -165,7 +196,7 @@ fun calculateRaceHallOfFameOfficialStats(
     races: List<WorkoutData>,
     raceResults: List<RaceResult>
 ): RaceHallOfFameOfficialStats {
-    if (races.isEmpty() || raceResults.isEmpty()) return RaceHallOfFameOfficialStats()
+    if (raceResults.isEmpty()) return RaceHallOfFameOfficialStats()
     val activeRaceIds = races.mapTo(HashSet()) { it.id }
     val activeResults = collectUniqueActiveRaceResults(activeRaceIds, raceResults)
     val overallPodiums = activeResults.count { isPodiumPlace(it.placeOverall) }
@@ -189,9 +220,15 @@ private fun collectUniqueActiveRaceResults(
     raceResults: List<RaceResult>
 ): List<RaceResult> {
     val seenWorkoutIds = HashSet<Long>()
+    val seenStandaloneIds = HashSet<Long>()
     return raceResults.filter { result ->
+        if (!result.hasShowcaseDisplayableResult()) return@filter false
         val wid = result.workoutId
-        wid != null && wid in activeRaceIds && result.hasShowcaseDisplayableResult() && seenWorkoutIds.add(wid)
+        if (wid != null) {
+            wid in activeRaceIds && seenWorkoutIds.add(wid)
+        } else {
+            if (result.id > 0L) seenStandaloneIds.add(result.id) else true
+        }
     }
 }
 

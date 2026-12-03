@@ -207,9 +207,9 @@ class MorningHrvCheckScreenTest {
             }
         }
 
-        composeTestRule.onNodeWithTag("morning_hrv_protocol_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("morning_hrv_pacing_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_pinned_live_bar").assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_wellness_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_save_wellness_primary_button").assertDoesNotExist()
         composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_btn_cancel))
             .assertIsDisplayed()
     }
@@ -637,14 +637,14 @@ class MorningHrvCheckScreenTest {
             }
         }
 
-        val pacingBounds = composeTestRule.onNodeWithTag("morning_hrv_pacing_card").getUnclippedBoundsInRoot()
-        val cancelBounds = composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_btn_cancel))
+        val pinnedBarBounds = composeTestRule.onNodeWithTag("morning_hrv_pinned_live_bar").getUnclippedBoundsInRoot()
+        val cancelBounds = composeTestRule.onNodeWithTag("morning_hrv_pinned_cancel_button")
             .getUnclippedBoundsInRoot()
         val wellnessBounds = composeTestRule.onNodeWithTag("morning_hrv_wellness_card").getUnclippedBoundsInRoot()
 
         assertTrue(
-            "Pacing card (${pacingBounds.bottom}) must sit above Cancel button (${cancelBounds.top})",
-            pacingBounds.bottom <= cancelBounds.top
+            "Pinned live bar (${pinnedBarBounds.bottom}) must sit above Wellness card (${wellnessBounds.top})",
+            pinnedBarBounds.bottom <= wellnessBounds.top
         )
         assertTrue(
             "Cancel button (${cancelBounds.bottom}) must sit above Wellness card (${wellnessBounds.top})",

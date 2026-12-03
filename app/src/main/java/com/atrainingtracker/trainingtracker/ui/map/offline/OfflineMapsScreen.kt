@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storage
@@ -92,14 +93,16 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Full-screen Material 3 Offline Maps Manager (`REQ-MAP-072.4`, `ATT-9771`).
+ * Full-screen Material 3 Offline Maps Manager (`REQ-MAP-072.4`, `ATT-9771`, `ATT-9862`).
  *
- * Reachable exclusively from Map Settings (`AdvancedTuningScreen` -> `NavigationSection`) and the
- * Map Layers shortcut (`MapScreenWithTrack`); intentionally omits top-level drawer clutter.
+ * Reachable as a top-level Settings destination in [com.atrainingtracker.trainingtracker.ui.navigation.AppNavigationDrawer]
+ * (rendering the Hamburger Menu icon via [onOpenDrawer]) and contextually from Map Layers & pre-ride
+ * route coverage prompts (rendering the Back arrow via [onNavigateBack] when [onOpenDrawer] is `null`).
  */
 @Composable
 fun OfflineMapsScreen(
     onNavigateBack: () -> Unit,
+    onOpenDrawer: (() -> Unit)? = null,
     viewModel: OfflineMapsViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -160,6 +163,7 @@ fun OfflineMapsScreen(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
         onNavigateBack = onNavigateBack,
+        onOpenDrawer = onOpenDrawer,
         onSelectBaseSource = viewModel::setBaseSource,
         onToggleWifiOnly = viewModel::setWifiOnlyDownloads,
         onImportLocalClick = { importDocumentLauncher.launch(arrayOf("*/*")) },
@@ -185,6 +189,7 @@ internal fun OfflineMapsScreenContent(
     uiState: OfflineMapsUiState,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onNavigateBack: () -> Unit,
+    onOpenDrawer: (() -> Unit)? = null,
     onSelectBaseSource: (MapBaseSource) -> Unit,
     onToggleWifiOnly: (Boolean) -> Unit,
     onImportLocalClick: () -> Unit,
@@ -236,14 +241,26 @@ internal fun OfflineMapsScreenContent(
                     )
                 },
                 navigationIcon = {
-                    IconButton(
-                        onClick = onNavigateBack,
-                        modifier = Modifier.testTag("offline_maps_back_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back)
-                        )
+                    if (onOpenDrawer != null) {
+                        IconButton(
+                            onClick = onOpenDrawer,
+                            modifier = Modifier.testTag("offline_maps_menu_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = stringResource(R.string.navigation_drawer_open)
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = onNavigateBack,
+                            modifier = Modifier.testTag("offline_maps_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.back)
+                            )
+                        }
                     }
                 }
             )

@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "dde807281bb80c92603808e4c150f954eb240794",
+  "files": {
+    "evidence_summary.json": "a09c581090e5598828b91fa5120f94b4904049d20fc3fc26b2d39fc12a537956",
+    "junit_summary.json": "1139f6160690e89fdb07b272132bc0c71adaeb89dfb74d1c5e748c63cb7f5ea5",
+    "screenshots/01_live_ready_de_light.png": "591c1fd34ca9f14c4ec0a31f12e1e3f38ad19ba0570b3981f27bf4bbdda9e354",
+    "screenshots/02_live_posture_expanded_de_light.png": "03fc978c80b93c48e4f6b789439c29a0a1112146bdea084ecb5a8813e575835d",
+    "screenshots/03_live_scrolled_de_light.png": "4afbeb4de598e28456917e1e847e0cb0c66af0081dbe609f645ec2692071df07",
+    "screenshots/04_live_info_sheet_de_light.png": "5f439e147ce016c4eb6cc1b64305342601e883c685cac2f4e8e39374be2d87d5",
+    "screenshots/05_live_ready_de_dark.png": "9e7d1490c36e5f892a43e08188e675d35c8df94797656fae4b13704f04b4ee5d",
+    "screenshots/06_robolectric_ready_and_pinned_de.png": "cd3d9f93e407625ef823f324a53457b367baf3632a4b1f92b811ae2c9e48506f"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-03T02:58:34.520513+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10003"
+}

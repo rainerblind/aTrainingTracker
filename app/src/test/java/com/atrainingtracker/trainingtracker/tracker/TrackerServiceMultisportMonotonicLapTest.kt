@@ -18,15 +18,18 @@
 
 package com.atrainingtracker.trainingtracker.tracker
 
+import android.app.Application
 import android.app.Notification
 import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Looper
+import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BANALService.BANALServiceComm
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor
 import com.atrainingtracker.banalservice.odometry.MultisportTransitionBridge
 import com.atrainingtracker.banalservice.odometry.MultisportTransitionEvent
@@ -70,7 +73,7 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 // Linked test specs: TST-TRK-096
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], application = Application::class)
 class TrackerServiceMultisportMonotonicLapTest {
 
     private class TestableTrackerService : TrackerService() {
@@ -86,10 +89,19 @@ class TrackerServiceMultisportMonotonicLapTest {
     private lateinit var context: Context
     private lateinit var service: TestableTrackerService
 
+    private fun setTrainingAppStaticField(fieldName: String, value: Any?) {
+        val field: Field = TrainingApplication::class.java.getDeclaredField(fieldName)
+        field.isAccessible = true
+        field.set(null, value)
+    }
+
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        setTrainingAppStaticField("cAppContext", context)
+        setTrainingAppStaticField("cSharedPreferences", PreferenceManager.getDefaultSharedPreferences(context))
         WorkoutPostProcessingCoordinator.resetForTesting()
+        SportTypeDatabaseManager.resetForTesting(null)
         LapsDatabaseManager.resetForTesting(null)
         WorkoutSamplesDatabaseManager.resetForTesting(null)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
@@ -121,9 +133,12 @@ class TrackerServiceMultisportMonotonicLapTest {
         unmockkAll()
         WorkoutPostProcessingCoordinator.resetForTesting()
         WorkoutRepository.resetForTesting(null)
+        SportTypeDatabaseManager.resetForTesting(null)
         LapsDatabaseManager.resetForTesting(null)
         WorkoutSamplesDatabaseManager.resetForTesting(null)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        setTrainingAppStaticField("cSharedPreferences", null)
+        setTrainingAppStaticField("cAppContext", null)
     }
 
     // REQ-TRK-096 / TST-TRK-096.3

@@ -49,6 +49,7 @@ import io.mockk.unmockkAll
 import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -3634,6 +3635,176 @@ class SpeedAndLocationDevice_ATTFusedTest {
             )
         } finally {
             device.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-FIL-071.2")
+    fun testBakery150sPauseAnd180DegTurnaround_reconvergesUnder3mWithin3sAndTrackingModeHook_tstFil071_2() {
+        val device = SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager)
+        try {
+            val baseLat = 48.6590; val baseLon = 9.0620
+            val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+            val degLon = degLat / kotlin.math.cos(Math.toRadians(baseLat))
+            fun mkLoc(eastM: Double, northM: Double, spd: Float, brg: Float, acc: Float, ts: Long) =
+                createMutableLocation(
+                    baseLat + northM * degLat, baseLon + eastM * degLon,
+                    acc = acc, timeMs = ts, hasSpeedFlag = true, speedMps = spd,
+                    hasBearingFlag = spd > 0.5f, bearingDeg = brg
+                )
+
+            for (sec in 1..10) {
+                device.onLocationChanged(mkLoc(sec * 5.0, 0.0, 5.0f, 90f, 4.0f, sec * 1_000L))
+            }
+            assertTrue("Heading must be anchored before stop", device.coldStartHelper.hasAnchoredHeading)
+
+            for (sec in 11..160) {
+                device.onLocationChanged(mkLoc(50.0, 0.0, 0.0f, 90f, 1.0f, sec * 1_000L))
+            }
+            assertTrue("150 s 1 m fixes must collapse P_pos < 0.6", device.ekf.positionVariance < 0.6)
+
+            val latSensor = device.sensors.first { it.sensorType == SensorType.LATITUDE }
+            val spdSensor = device.sensors.first { it.sensorType == SensorType.SPEED_mps }
+            for (step in 1..3) {
+                val ts = (160 + step) * 1_000L
+                device.onLocationChanged(mkLoc(50.0 - step * 4.5, 15.0, 4.5f, 270f, 6.5f, ts))
+            }
+            val pubLat = (latSensor.value as? Number)?.toDouble() ?: Double.NaN
+            val pubNorthErr = kotlin.math.abs((pubLat - baseLat) / degLat - 15.0)
+            val pubSpd = (spdSensor.value as? Number)?.toDouble() ?: Double.NaN
+            assertTrue("Must converge < 3.0 m of road within 3 s (was $pubNorthErr m)", pubNorthErr < 3.0)
+            assertTrue("Speed must remain bounded near 4.5 m/s (was $pubSpd)", pubSpd in 2.5..6.5)
+
+            for (sec in 164..168) {
+                device.onLocationChanged(mkLoc(36.5 - (sec - 163) * 4.5, 15.0, 4.5f, 270f, 3.0f, sec * 1_000L))
+            }
+            val posVarBeforeReady = device.ekf.positionVariance
+            device.onTrackingModeChangedForTesting(TrackingMode.READY, 169_000L)
+            device.onTrackingModeChangedForTesting(TrackingMode.TRACKING, 170_000L)
+            assertEquals("READY -> TRACKING must not inflate", posVarBeforeReady, device.ekf.positionVariance, 1e-6)
+
+            device.onTrackingModeChangedForTesting(TrackingMode.PAUSED, 171_000L)
+            device.onTrackingModeChangedForTesting(TrackingMode.TRACKING, 172_000L)
+            assertTrue("PAUSED -> TRACKING must inflate P_pos >= 600", device.ekf.positionVariance >= 600.0)
+            assertFalse("PAUSED -> TRACKING must reset heading anchor", device.coldStartHelper.hasAnchoredHeading)
+        } finally {
+            device.shutDown()
+        }
+        device.onTrackingModeChangedForTesting(TrackingMode.PAUSED, 180_000L)
+        device.onTrackingModeChangedForTesting(TrackingMode.TRACKING, 181_000L)
+    }
+
+    @Test
+    @Tst("TST-FIL-071.3")
+    fun testColdStartPoorFixRow3NoisyDopplerAndDirect18To8m_refinesSmoothlyWithoutSnap_tstFil071_3() {
+        val baseLat = 48.65671; val baseLon = 9.05434
+        val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+        val degLon = degLat / kotlin.math.cos(Math.toRadians(baseLat))
+
+        // Scenario A: 2026-11-30_060556 cold start incl. Row 3 noisy 1.61 m/s Doppler with accelAtRest == true
+        val deviceA = SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager)
+        try {
+            val latSensor = deviceA.sensors.first { it.sensorType == SensorType.LATITUDE }
+            val lonSensor = deviceA.sensors.first { it.sensorType == SensorType.LONGITUDE }
+            val distSensor = deviceA.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            val spdSensor = deviceA.sensors.first { it.sensorType == SensorType.SPEED_mps }
+            for (k in 0..4) deviceA.processAccelerometerMeasurement(0f, 0f, 9.81f, 3_000L + k * 100L)
+
+            val sequence = listOf(
+                Triple(0.0, 0.0, Pair(36.27f, 0.00f)),
+                Triple(1.8, -10.9, Pair(35.20f, 1.46f)),
+                Triple(-1.5, -15.0, Pair(17.86f, 1.61f)),
+                Triple(0.5, -7.5, Pair(25.51f, 0.84f)),
+                Triple(1.1, -4.8, Pair(35.71f, 0.48f)),
+                Triple(1.3, -4.8, Pair(20.41f, 0.72f)),
+                Triple(1.5, -4.6, Pair(18.88f, 0.06f)),
+                Triple(1.5, -3.6, Pair(12.76f, 0.15f)),
+                Triple(1.3, -4.3, Pair(11.73f, 0.04f)),
+                Triple(1.2, -4.6, Pair(10.71f, 0.02f)),
+                Triple(1.1, -4.9, Pair(9.18f, 0.02f))
+            )
+            var prevLat: Double? = null; var prevLon: Double? = null; var maxStepM = 0.0
+            sequence.forEachIndexed { idx, (eM, nM, accSpd) ->
+                val ts = (idx + 1) * 1_000L
+                for (k in 0..2) deviceA.processAccelerometerMeasurement(0f, 0f, 9.81f, ts - 200L + k * 100L)
+                deviceA.onLocationChanged(
+                    createMutableLocation(
+                        baseLat + nM * degLat, baseLon + eM * degLon,
+                        acc = accSpd.first, timeMs = ts, hasSpeedFlag = true, speedMps = accSpd.second,
+                        hasBearingFlag = false
+                    )
+                )
+                if (idx == 2) {
+                    val anchorAcc = deviceA.coldStartHelper.currentPoorColdStartAnchorAccuracy()
+                    assertEquals("Row 3 noisy Doppler must NOT clear poor anchor", 17.86, anchorAcc, 1e-3)
+                }
+                val curLat = (latSensor.value as? Number)?.toDouble()
+                val curLon = (lonSensor.value as? Number)?.toDouble()
+                if (curLat != null && curLon != null) {
+                    if (prevLat != null && prevLon != null) {
+                        val step = kotlin.math.hypot((curLat - prevLat!!) / degLat, (curLon - prevLon!!) / degLon)
+                        if (step > maxStepM) maxStepM = step
+                    }
+                    prevLat = curLat; prevLon = curLon
+                }
+            }
+            assertTrue("2026-11-30 cold start must never snap > 5.0 m (maxStep=$maxStepM m)", maxStepM <= 5.05)
+            val errM = kotlin.math.hypot(
+                (prevLat!! - (baseLat - 4.9 * degLat)) / degLat,
+                (prevLon!! - (baseLon + 1.1 * degLon)) / degLon
+            )
+            assertTrue("Final anchor must converge < 2.0 m of true start (was $errM m)", errM < 2.0)
+            assertEquals("Zero phantom cold-start distance", 0.0, (distSensor.value as? Number)?.toDouble() ?: -1.0, 1e-6)
+            assertEquals("Zero stationary cold-start speed", 0.0, (spdSensor.value as? Number)?.toDouble() ?: -1.0, 1e-6)
+        } finally {
+            deviceA.shutDown()
+        }
+
+        // Scenario B: Direct 18 m (15 m off) -> 8 m (0 m) settles smoothly with maxStep <= 5.0 m & locks
+        val deviceB = SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager)
+        try {
+            val latSensor = deviceB.sensors.first { it.sensorType == SensorType.LATITUDE }
+            val distSensor = deviceB.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            deviceB.onLocationChanged(
+                createMutableLocation(
+                    baseLat - 15.0 * degLat, baseLon, acc = 18.0f, timeMs = 1_000L,
+                    hasSpeedFlag = true, speedMps = 0.0f, hasBearingFlag = false
+                )
+            )
+            var prevLat = (latSensor.value as Number).toDouble()
+            var maxStepM = 0.0
+            for (sec in 2..6) {
+                deviceB.onLocationChanged(
+                    createMutableLocation(
+                        baseLat, baseLon, acc = 8.0f, timeMs = sec * 1_000L,
+                        hasSpeedFlag = true, speedMps = 0.0f, hasBearingFlag = false
+                    )
+                )
+                val curLat = (latSensor.value as Number).toDouble()
+                val step = kotlin.math.abs(curLat - prevLat) / degLat
+                if (step > maxStepM) maxStepM = step
+                prevLat = curLat
+            }
+            assertTrue("Direct 18->8 m refinement must cap maxStep <= 5.0 m (was $maxStepM m)", maxStepM <= 5.05)
+            assertTrue("Direct 18->8 m must converge < 2.0 m", kotlin.math.abs(prevLat - baseLat) / degLat < 2.0)
+            assertTrue("Provisional poor anchor must lock once settled", deviceB.coldStartHelper.currentPoorColdStartAnchorAccuracy().isNaN())
+            assertEquals("Zero phantom distance", 0.0, (distSensor.value as? Number)?.toDouble() ?: -1.0, 1e-6)
+        } finally {
+            deviceB.shutDown()
+        }
+
+        // Scenario C: Row 3 noisy 1.61 m/s Doppler WITHOUT accelAtRest still preserves poor anchor via !newlyAnchored
+        val deviceC = SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager)
+        try {
+            deviceC.onLocationChanged(
+                createMutableLocation(
+                    baseLat - 15.0 * degLat, baseLon, acc = 17.86f, timeMs = 3_000L,
+                    hasSpeedFlag = true, speedMps = 1.61f, hasBearingFlag = false
+                )
+            )
+            assertEquals(17.86, deviceC.coldStartHelper.currentPoorColdStartAnchorAccuracy(), 1e-3)
+        } finally {
+            deviceC.shutDown()
         }
     }
 

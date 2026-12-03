@@ -654,4 +654,112 @@ class UnicycleOdometryEkfTest {
             bypassEkf.speedMps < huberEkf.speedMps - 0.5
         )
     }
+
+    @Test
+    @Tst("TST-FIL-071.1")
+    fun testInflateCovarianceForPauseResume_isotropicDiagonalZeroCrossCov_and150sStopReconvergence_tstFil071_1() {
+        val ekf = UnicycleOdometryEkf(
+            initialEast = 0.0, initialNorth = 0.0, initialSpeed = 5.0,
+            initialHeadingRad = 0.0, initialGyroBias = 0.012, recordSnapshots = true
+        )
+        // Build off-diagonal E-N & heading cross-covariances before pause
+        ekf.predict(1.0, 0.2, 1_000L)
+        ekf.updateGnssPosition(5.0, 0.2, 3.0, 1_000L, isStationary = false)
+        val snapCountBefore = ekf.getSnapshots().size
+        val biasBefore = ekf.gyroBiasRadPerSec
+        val p44Before = ekf.getCovarianceCopy()[4][4]
+
+        // Explicit inflation with non-finite args falls back safely, zeroes p[0][1]/cross-cov, preserves gyroBias
+        ekf.inflateCovarianceForPauseResume(Double.NaN, -1.0, 2_000L)
+        val cov = ekf.getCovarianceCopy()
+        assertTrue("p[0][0] >= 300.0 (was ${cov[0][0]})", cov[0][0] >= UnicycleOdometryEkf.PAUSE_RESUME_POS_VAR_M2)
+        assertTrue("p[1][1] >= 300.0 (was ${cov[1][1]})", cov[1][1] >= UnicycleOdometryEkf.PAUSE_RESUME_POS_VAR_M2)
+        assertEquals("p[0][1] must be zeroed for isotropic post-pause block", 0.0, cov[0][1], 1e-12)
+        assertEquals("p[1][0] must be zeroed for isotropic post-pause block", 0.0, cov[1][0], 1e-12)
+        assertTrue("p[3][3] >= 2.5 (was ${cov[3][3]})", cov[3][3] >= UnicycleOdometryEkf.PAUSE_RESUME_HEADING_VAR_RAD2)
+        for (i in 0 until UnicycleOdometryEkf.STATE_DIM) {
+            if (i != 3) assertEquals("Heading cross-cov [$i][3] must be 0", 0.0, cov[i][3], 1e-12)
+            if (i >= 2) {
+                assertEquals("East cross-cov [0][$i] must be 0", 0.0, cov[0][i], 1e-12)
+                assertEquals("North cross-cov [1][$i] must be 0", 0.0, cov[1][i], 1e-12)
+            }
+        }
+        assertEquals("Gyro bias x[4] must stay intact", biasBefore, ekf.gyroBiasRadPerSec, 1e-12)
+        assertEquals("Gyro bias variance p[4][4] must stay intact", p44Before, cov[4][4], 1e-12)
+        assertEquals("Pause inflation must not commit synthetic RTS snapshot", snapCountBefore, ekf.getSnapshots().size)
+
+        // 150 s bakery stop with 1-Hz acc=1.0 m stationary fixes collapses P_pos, then resume 15 m off at acc=6.5 m
+        val stopEkf = UnicycleOdometryEkf(initialSpeed = 5.0, initialHeadingRad = 0.0, recordSnapshots = false)
+        assertTrue(stopEkf.updateGnssPosition(0.0, 0.0, 4.0, 1_000L, isStationary = false))
+        stopEkf.applyZeroVelocityUpdate(2_000L)
+        for (sec in 2..151) {
+            val ts = sec * 1_000L
+            stopEkf.predict(1.0, 0.0, ts)
+            stopEkf.applyZeroVelocityUpdate(ts)
+            stopEkf.updateGnssPosition(0.0, 0.0, 1.0, ts, isStationary = true)
+        }
+        assertTrue("150 s 1 m fixes must collapse positionVariance < 1.5 (was ${stopEkf.positionVariance})", stopEkf.positionVariance < 1.5)
+        assertTrue(
+            "150 s 1 m fixes must collapse per-axis variance < 1.0",
+            stopEkf.getCovarianceCopy()[0][0] < 1.0 && stopEkf.getCovarianceCopy()[1][1] < 1.0
+        )
+
+        // Resume at t=152 s, repositioned 15 m North with acc=6.5 m and speed=4.0 m/s
+        stopEkf.predict(1.0, 0.0, 152_000L)
+        stopEkf.updateSpeed(4.0, 0.25, 152_000L)
+        val spdBeforeGnss = stopEkf.speedMps
+        assertTrue(stopEkf.updateGnssPosition(0.0, 15.0, 6.5, 152_000L, isStationary = false))
+        assertEquals("Post-pause snap must inject 0.0 m/s velocity leak", spdBeforeGnss, stopEkf.speedMps, 1e-9)
+        assertTrue("Fix 1 error must drop < 3.0 m (was ${abs(stopEkf.northMeters - 15.0)})", abs(stopEkf.northMeters - 15.0) < 3.0)
+        stopEkf.predict(1.0, 0.0, 153_000L)
+        assertTrue(stopEkf.updateGnssPosition(-4.0, 15.0, 6.5, 153_000L, isStationary = false))
+        assertTrue("Fix 2 error must stay < 2.0 m (was ${abs(stopEkf.northMeters - 15.0)})", abs(stopEkf.northMeters - 15.0) < 2.0)
+    }
+
+    @Test
+    @Tst("TST-FIL-071.1")
+    fun testReanchorPositionAndUniformAllRowAlphaColdStartRefinement_exactSymmetrySpd_tstFil071_1() {
+        val ekf = UnicycleOdometryEkf(initialSpeed = 2.0, initialHeadingRad = 0.0, recordSnapshots = false)
+        ekf.reanchorPosition(0.0, 0.0, positionVariance = 18.0 * 18.0)
+        assertEquals(324.0, ekf.getCovarianceCopy()[0][0], 1e-9)
+        assertEquals(324.0, ekf.getCovarianceCopy()[1][1], 1e-9)
+        assertTrue(ekf.updateGnssPosition(0.0, 0.0, 18.0, 1_000L, isStationary = true))
+
+        // Introduce non-zero pos-heading cross-covariance to verify uniform all-row alpha scaling
+        ekf.updateSpeed(2.0, 0.25, 1_500L)
+        ekf.predict(1.0, 0.1, 2_000L)
+        val covBefore = ekf.getCovarianceCopy()
+        assertTrue("Need non-zero pos-heading cross-cov for test", abs(covBefore[1][3]) > 1e-3)
+        val northBefore = ekf.northMeters
+        val headingBefore = ekf.headingRad
+
+        // Stationary 15 m refinement at acc=8.0 m (<= 18.0 m poor anchor) must cap step <= 5.0 m & stay exact SPD
+        assertTrue(
+            ekf.updateGnssPosition(
+                eastMeters = ekf.eastMeters, northMeters = northBefore + 15.0, accuracyMeters = 8.0,
+                timestampMs = 2_000L, isStationary = true, poorColdStartAnchorAccMeters = 18.0
+            )
+        )
+        assertTrue("One-shot consumeColdStartAnchorRefined must return true", ekf.consumeColdStartAnchorRefined())
+        assertFalse("consumeColdStartAnchorRefined must reset to false", ekf.consumeColdStartAnchorRefined())
+        val stepM = abs(ekf.northMeters - northBefore)
+        assertTrue("Single-tick refinement must stay <= 5.0 m (was $stepM)", stepM in 4.5..5.0001)
+        assertEquals("Stationary refinement must clamp speed to 0.0", 0.0, ekf.speedMps, 1e-9)
+
+        val covAfter = ekf.getCovarianceCopy()
+        for (i in 0 until UnicycleOdometryEkf.STATE_DIM) {
+            assertTrue("Diagonal p[$i][$i] must stay strictly positive", covAfter[i][i] > 0.0)
+            for (j in 0 until UnicycleOdometryEkf.STATE_DIM) {
+                assertEquals("Exact symmetry [$i][$j]", covAfter[i][j], covAfter[j][i], 1e-12)
+            }
+        }
+        val inv = ExtendedRtsOdometrySmoother.invert5x5(covAfter)
+        val prod = ExtendedRtsOdometrySmoother.matMul5x5(covAfter, inv)
+        for (r in 0 until UnicycleOdometryEkf.STATE_DIM) {
+            for (c in 0 until UnicycleOdometryEkf.STATE_DIM) {
+                assertEquals("SPD invertibility [$r][$c]", if (r == c) 1.0 else 0.0, prod[r][c], 1e-6)
+            }
+        }
+        assertTrue("Uniform alpha scaling must bound heading shift (delta=${abs(ekf.headingRad - headingBefore)})", abs(ekf.headingRad - headingBefore) < 0.25)
+    }
 }

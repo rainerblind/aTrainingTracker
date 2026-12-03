@@ -43,4 +43,24 @@
     <string name="race_history_empty_filter_hint">Wybierz inny sport lub kategorię oficjalnego dystansu.</string>
     <string name="race_history_faster_is_higher_hint">Wyżej = szybciej</string>
     <string name="race_history_better_is_higher_hint">Wyżej = lepiej</string>
+
+    <!-- Manual Historical Race Entry & Same-Day Workout Overlap Prompt (ATT-9866 / REQ-REV-026) -->
+    <string name="race_manual_add_action">Dodaj zawody</string>
+    <string name="race_manual_add_title">Dodaj zawody</string>
+    <string name="race_manual_edit_title">Edytuj zawody</string>
+    <string name="race_manual_edit_action">Edytuj zawody</string>
+    <string name="race_manual_delete_action">Usuń zawody</string>
+    <string name="race_manual_event_name_label">Nazwa wydarzenia</string>
+    <string name="race_manual_event_name_placeholder">np. Maraton Berliński 2019</string>
+    <string name="race_manual_error_event_name_required">Podaj nazwę wydarzenia</string>
+    <string name="race_manual_event_date_label">Data zawodów</string>
+    <string name="race_manual_sport_type_label">Dyscyplina</string>
+    <string name="race_manual_notes_label">Notatki</string>
+    <string name="race_manual_notes_placeholder">Trasa, warunki, tempo…</string>
+    <string name="race_manual_delete_dialog_title">Usunąć wpis zawodów?</string>
+    <string name="race_manual_delete_dialog_message">Trwale usunąć „%1$s”?</string>
+    <string name="race_overlap_sheet_title">Znaleziono trening z tego dnia</string>
+    <string name="race_overlap_question">Czy któryś z treningów z dnia %1$s był tymi zawodami?</string>
+    <string name="race_overlap_link_action">Połącz jako zawody</string>
+    <string name="race_overlap_save_standalone_action">Nie, zapisz osobno bez treningu</string>
 </resources>

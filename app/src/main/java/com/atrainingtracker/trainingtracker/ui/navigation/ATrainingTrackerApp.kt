@@ -346,7 +346,7 @@ fun ATrainingTrackerApp(
             ) { paddingValues ->
                 androidx.compose.runtime.CompositionLocalProvider(
                     LocalOpenOfflineMaps provides {
-                        navController.navigate(NavRoutes.OFFLINE_MAPS) {
+                        navController.navigate(NavRoutes.offlineMaps(pushed = true)) {
                             launchSingleTop = true
                         }
                     },
@@ -445,13 +445,23 @@ fun ATrainingTrackerApp(
                         targetLocationId = locationIdArg,
                         onMenuClick = if (locationIdArg == null) { { drawerController.openDrawer() } } else null,
                         onNavigateBack = if (locationIdArg != null) { { navController.popBackStack() } } else null,
-                        onOpenOfflineMaps = { navController.navigate(NavRoutes.OFFLINE_MAPS) }
+                        onOpenOfflineMaps = { navController.navigate(NavRoutes.offlineMaps(pushed = true)) }
                     )
                 }
 
-                composable(NavRoutes.OFFLINE_MAPS) {
+                composable(
+                    route = NavRoutes.OFFLINE_MAPS_PATTERN,
+                    arguments = listOf(
+                        navArgument(NavRoutes.ARG_PUSHED) {
+                            type = NavType.BoolType
+                            defaultValue = false
+                        }
+                    )
+                ) { backStackEntry ->
+                    val isPushed = backStackEntry.arguments?.getBoolean(NavRoutes.ARG_PUSHED) == true
                     OfflineMapsScreen(
-                        onNavigateBack = { navController.popBackStack() }
+                        onNavigateBack = { navController.popBackStack() },
+                        onOpenDrawer = if (isPushed) null else { { activity.openDrawer() } }
                     )
                 }
 
@@ -715,8 +725,7 @@ fun ATrainingTrackerApp(
                     AdvancedTuningScreen(
                         onNavigateBack = { navController.popBackStack() },
                         onOpenDrawer = if (isPushed) null else { { activity.openDrawer() } },
-                        onSettingsChanged = { activity.applyDisplaySettings() },
-                        onNavigateToOfflineMaps = { navController.navigate(NavRoutes.OFFLINE_MAPS) }
+                        onSettingsChanged = { activity.applyDisplaySettings() }
                     )
                 }
 
@@ -773,6 +782,7 @@ fun ATrainingTrackerApp(
                                 NavRoutes.BACKUP_RESTORE -> activity.navigateToDrawerItem(R.id.drawer_backup_restore)
                                 NavRoutes.SUPPORTER -> activity.navigateToDrawerItem(R.id.drawer_supporter)
                                 NavRoutes.TRAINING_ZONES -> navController.navigate(NavRoutes.trainingZones(pushed = true))
+                                NavRoutes.OFFLINE_MAPS -> navController.navigate(NavRoutes.offlineMaps(pushed = true))
                                 NavRoutes.ADVANCED_SETTINGS -> navController.navigate(NavRoutes.advancedSettings(pushed = true))
                                 else -> navController.navigate(route)
                             }
