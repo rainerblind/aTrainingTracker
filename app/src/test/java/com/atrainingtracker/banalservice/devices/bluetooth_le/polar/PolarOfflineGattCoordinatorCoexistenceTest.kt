@@ -822,4 +822,76 @@ class PolarOfflineGattCoordinatorCoexistenceTest {
         assertTrue(kotlinx.coroutines.withTimeout(2_000L) { connectJob.await() })
         PolarOfflineGattCoordinator.releasePolarApi(api)
     }
+
+    // REQ-CON-066.1 / TST-CON-066.1
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-066.1")
+    @Test
+    @Suppress("DEPRECATION")
+    fun testSharedSessionBatteryCache_recordsAcrossAliasesAndClearsOnDisconnectWithoutHarmingSibling_TST_CON_066_1() = runBlocking {
+        val sharedApi = mockk<PolarBleApi>(relaxed = true)
+        PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> sharedApi }
+        PolarOfflineGattCoordinator.deviceManagerProvider = { null }
+
+        val verityId = "24825632"
+        val verityMac = "24:AC:AC:24:82:56"
+        val siblingId = "CAFE1234"
+        val siblingMac = "AA:BB:CC:DD:EE:01"
+        PolarOfflineGattCoordinator.registerDeviceAliases(siblingId, siblingMac)
+
+        val api = PolarOfflineGattCoordinator.acquirePolarApi(context)
+        val mux = PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting()
+
+        // Early batteryLevelReceived before MAC <-> 8-hex alias exists must still be cached
+        mux.batteryLevelReceived(verityId, 23)
+        mux.batteryLevelReceived(verityId, -1)
+        mux.batteryLevelReceived(verityId, 101)
+        mux.batteryLevelReceived(siblingId, 90)
+        assertEquals(23, PolarOfflineGattCoordinator.getLastBatteryLevel(verityId))
+        assertNull(PolarOfflineGattCoordinator.getLastBatteryLevel(verityMac))
+
+        // Late alias registration resolves cached battery via MAC immediately
+        PolarOfflineGattCoordinator.registerDeviceAliases(verityId, verityMac)
+        assertEquals(23, PolarOfflineGattCoordinator.getLastBatteryLevel(verityMac))
+        assertEquals(90, PolarOfflineGattCoordinator.getLastBatteryLevel(siblingMac))
+
+        // AC-3: deviceDisconnected clears target alias closure without harming sibling
+        mux.deviceDisconnected(PolarDeviceInfo(verityId, verityMac, -55, "Polar Sense $verityId", true))
+        assertNull(PolarOfflineGattCoordinator.getLastBatteryLevel(verityId))
+        assertNull(PolarOfflineGattCoordinator.getLastBatteryLevel(verityMac))
+        assertEquals(90, PolarOfflineGattCoordinator.getLastBatteryLevel(siblingId))
+
+        // forceDisconnectDevice clears target alias closure without harming sibling
+        mux.batteryLevelReceived(verityId, 85)
+        assertEquals(85, PolarOfflineGattCoordinator.getLastBatteryLevel(verityMac))
+        PolarOfflineGattCoordinator.forceDisconnectDevice(context, verityMac, verityId, clearRegistrations = false)
+        assertNull(PolarOfflineGattCoordinator.getLastBatteryLevel(verityId))
+        assertEquals(90, PolarOfflineGattCoordinator.getLastBatteryLevel(siblingId))
+
+        // Non-shared withGattYieldAndPolarApi disconnectOnExit clears target cache while preserving sibling
+        PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+            context = context,
+            macAddress = verityMac,
+            polarId = verityId,
+            features = setOf(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING),
+            timeoutMs = 5_000L,
+            disconnectOnExit = true
+        ) {
+            mux.batteryLevelReceived(verityId, 77)
+            assertEquals(77, PolarOfflineGattCoordinator.getLastBatteryLevel(verityMac))
+        }
+        assertNull(PolarOfflineGattCoordinator.getLastBatteryLevel(verityId))
+        assertEquals(90, PolarOfflineGattCoordinator.getLastBatteryLevel(siblingId))
+
+        // blePowerStateChanged(false) clears globally
+        mux.batteryLevelReceived(verityId, 64)
+        mux.blePowerStateChanged(false)
+        assertNull(PolarOfflineGattCoordinator.getLastBatteryLevel(verityId))
+        assertNull(PolarOfflineGattCoordinator.getLastBatteryLevel(siblingId))
+
+        // releasePolarApi 1->0 clears globally
+        mux.batteryLevelReceived(verityId, 55)
+        assertEquals(55, PolarOfflineGattCoordinator.getLastBatteryLevel(verityId))
+        PolarOfflineGattCoordinator.releasePolarApi(api)
+        assertNull(PolarOfflineGattCoordinator.getLastBatteryLevel(verityId))
+    }
 }

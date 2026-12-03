@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.155  
+**Version**: 1.0.158  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 143
+**Total Tests**: 144
 
 ---
 
@@ -2883,6 +2883,29 @@
 
 ---
 
+### TST-CON-066: **Polar Shared Session Battery Cache Hydration, Disconnect Cleanup & Unified Alias Matching Suite (`ATT-10014`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-CON-066` (`REQ-CON-066.1`–`REQ-CON-066.4`)
+- **Component**: `PolarSessionBatteryCache.kt`, `PolarOfflineGattCoordinator.kt`, `PolarOnlineStreamingBridge.kt`
+- **Jira**: `ATT-10014` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit
+- **Verified Test Methods**:
+  - `PolarSessionBatteryCacheTest#testBatteryCache_normalizesKeysEnforcesBoundsAndResolvesMonotonicLatest_TST_CON_066_1`
+  - `PolarSessionBatteryCacheTest#testResolveBatteryLevelFromSdk_queriesCandidatesInPriorityOrderAndGuardsExceptions_TST_CON_066_2`
+  - `PolarOfflineGattCoordinatorCoexistenceTest#testSharedSessionBatteryCache_recordsAcrossAliasesAndClearsOnDisconnectWithoutHarmingSibling_TST_CON_066_1`
+  - `PolarOnlineStreamingBridgeTest#testAlreadyOpenSharedSession_hydratesBatteryFromCoordinatorAndSafeFeatureFallback_TST_CON_066_2`
+  - `PolarOnlineStreamingBridgeTest#testCustomNamedSensorWithoutHexSuffix_replaysEarlyBatteryAndUnifiesIdentifierMatching_TST_CON_066_3`
+- **Test Description**:
+  1. *Lock-Free Battery Cache, Alias-Closure Precedence & Disconnect Cleanup (`TST-CON-066.1` — `PolarSessionBatteryCacheTest`, `PolarOfflineGattCoordinatorCoexistenceTest`)*:
+     • Verify `PolarSessionBatteryCache` and `PolarOfflineGattCoordinator.getLastBatteryLevel()` cache valid `0..100` levels (including boundary `0` and `100`), reject `< 0` and `> 100`, deterministically return the highest-sequence reading across late-linked `MAC <-> 8-hex` alias closures, clear target aliases without harming sibling Polar devices on `deviceDisconnected`, `forceDisconnectDevice`, and non-shared `withGattYieldAndPolarApi` disconnect-on-exit, and clear globally on `blePowerStateChanged(false)`, `releasePolarApi` (`1 -> 0`), and `resetForTesting()`.
+  2. *Already-Open Shared Session & `FEATURE_BATTERY_INFO` Hydration (`TST-CON-066.2` — `PolarOnlineStreamingBridgeTest`)*:
+     • Verify attaching `PolarOnlineStreamingBridge` to an already-open shared `PolarBleApi` session with cached coordinator battery `23` immediately updates `getBatteryPercentage() == 23` and persists `DevicesDatabaseManager.setBatteryPercentage(id, 23)`. Verify `FEATURE_BATTERY_INFO` ready fallback queries `api.getBatteryLevel()` (`67 -> 67`), tolerates `PolarBleSdkInternalException` / `-1` safely without crashing or overwriting, never calls `api.getBatteryLevel()` when `FEATURE_BATTERY_INFO` is unready, and updates a reused bridge from `23` to `85` after disconnect + charge.
+  3. *Unified `matchesBridgeIdentifier` Filtering & Custom-Named Sensor Late Alias Replay (`TST-CON-066.3` — `PolarOnlineStreamingBridgeTest`)*:
+     • Verify a custom-named sensor `"Polar Verity Sense"` (`mac = 24:AC:AC:24:82:56`, no stored `polar_id`) receiving early `multiplexerCallback.batteryLevelReceived("24825632", 23)` prior to alias registration replays `23` on `deviceConnected` (and on `bleSdkFeatureReady` / DIS `0x2A25`), persists to `Devices.db`, matches `sdkCallback.batteryLevelReceived` via `activeSdkStreamId`/`coordinatorSessionKey`, and rejects out-of-range and post-`shutDown()` updates.
+  4. *Regression, LoC Budgets & Governance Contracts (`TST-CON-066.4` — `PolarOfflineGattCoordinatorCoexistenceTest`, `PolarOnlineStreamingBridgeTest`, `PolarPmdStreamCoordinatorTest`, `PolarH10OfflineControllerTest`, `PolarVeritySenseOfflineControllerTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`)*:
+     • Verify 100% pass rate across Polar coexistence/bridge/offline suites, ABI stability, LoC ceilings (`PolarSessionBatteryCache.kt <= 75`, `PolarOfflineGattCoordinator.kt <= 1,499`, `PolarOnlineStreamingBridge.kt <= 1,499`, `0` monolith edits), `:app:detekt` (`0` findings), SWE.3 `my_btle_device.md` parity, and `Localization Parity: N/A - 0 string changes`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3163,3 +3186,5 @@
 | `1.0.154` | 2026-12-02 | Lane 3 Author (`ATT-9956`, `--as agent1`) | `ATT-9956` | Gate 3 (`ATT-10002`) Rev 1 alignment on `[Planned]` `TST-FIL-071.1`–`.3`: added `p[0][1] == p[1][0] == 0.0` & uniform all-row `alpha` exact-SPD/zero-heading-leak assertions (`TST-FIL-071.1`), pre-`evaluateStep` `onPauseResumed()` & post-`shutDown()` broadcast safety checks (`TST-FIL-071.2`), and Row 3 noisy `1.61 m/s` Doppler (`accelAtRest == true`) + ERTS post-`stationaryMask` `initSeedIdx`/`resolveInitialHeadingRad()` alignment checks (`TST-FIL-071.3`). |
 | `1.0.155` | 2026-12-02 | Lane 3 Author (`ATT-9956`, `--as agent1`) | `ATT-9956` | Promoted `TST-FIL-071` (`.1`–`.4`, symmetric with `REQ-FIL-071`) to `[Verified]` with 7 verbatim `@Tst("TST-FIL-071.*")` method citations (`187/187` Tier-1 targeted PASS across `18` Android suites: `UnicycleOdometryEkfTest 24/24`, `AttFusedColdStartHelperTest 4/4`, `SpeedAndLocationDevice_ATTFusedTest 48/48`, `AttFusedDeviceTest 12/12`, `ExtendedRtsOdometrySmootherTest 20/20`, `ErtsPostWorkoutRecomputerTest 29/29`, `AttFusedRunningDynamicsTest 2/2`, `DeviceManagerAttFusedLifecycleTest 4/4`, `SpeedAndLocationDevice_ATTFusedBANALServiceIntegrationTest 4/4`, `SportSpeedPriorsLoaderTest 2/2`, `PolarDualImuBoundedHeapStressTest 1/1`, `OdometrySimulationTest 3/3`, `AdrCompletenessContractTest 2/2`, `ArchitectureConformanceContractTest 14/14`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`, `MeasuredNfrBenchmarkTest 11/11`, `NonFunctionalRequirementsContractTest 1/1` + `15/15` `test_aspice_swe_audit.py`; `:app:detekt` `0` findings; `emulator-5554` `:app:installDebug` + cold-launch smoke `APP_PID=1499`, `0` crashes; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9956/`). |
 | `1.0.156` | 2026-12-02 | Lane 3 Author (`ATT-9956`, `--as agent1`) | `ATT-9956` | Stage 6 Bounce 1/5 heal: restricted `ExtendedRtsOdometrySmoother.resolveCleanStartSeedIdx()` to a contiguous leading stationary/at-rest poor-fix prefix on `effectiveSamples` (breaking immediately on first confirmed moving sample), added `ExtendedRtsOdometrySmootherTest#testErtsMovingPoorGpsStartBeforeStopSign_doesNotTeleportOrFlipHeading_tstFil071_3` (`8` verbatim `@Tst("TST-FIL-071.*")` methods; `138/138` PASS across `6` targeted Android suites: `ExtendedRtsOdometrySmootherTest 21/21`, `UnicycleOdometryEkfTest 24/24`, `AttFusedColdStartHelperTest 4/4`, `SpeedAndLocationDevice_ATTFusedTest 48/48`, `AttFusedDeviceTest 12/12`, `ErtsPostWorkoutRecomputerTest 29/29`; `:app:detekt` `0` findings), synced exact LoC in `fusion_ekf.md` (`1,095`/`970`/`844`), and refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9956/`. |
+| `1.0.157` | 2026-12-03 | Lane 3 Author (`ATT-10014`, `--as agent1`) | `ATT-10014` | Added `[Planned]` `TST-CON-066` (`.1`–`.4`, strictly symmetric `REQ-CON-066`) covering lock-free `PolarSessionBatteryCache` & `PolarOfflineGattCoordinator.getLastBatteryLevel()` alias-closure precedence and targeted/global disconnect cleanup, already-open shared session & `FEATURE_BATTERY_INFO` hydration with safe `api.getBatteryLevel()` fallback, custom-named sensor late-alias replay & unified `matchesBridgeIdentifier` filtering, and LoC/ABI/SWE.3 contracts (`N/A - 0 string changes`). |
+| `1.0.158` | 2026-12-03 | Lane 3 Author (`ATT-10014`, `--as agent1`) | `ATT-10014` | Promoted `TST-CON-066` (`.1`–`.4`, symmetric with `REQ-CON-066`) to `[Verified]` with 5 verbatim `@Tst("TST-CON-066.*")` method citations (`179/179` Tier-1 targeted PASS across `9` Android suites: `PolarSessionBatteryCacheTest 2/2`, `PolarOfflineGattCoordinatorCoexistenceTest 15/15`, `PolarOnlineStreamingBridgeTest 66/66`, `PolarPmdStreamCoordinatorTest 16/16`, `PolarH10OfflineControllerTest 27/27`, `PolarVeritySenseOfflineControllerTest 33/33`, `ArchitectureConformanceContractTest 14/14`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `:app:detekt` `0` findings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10014/`). |

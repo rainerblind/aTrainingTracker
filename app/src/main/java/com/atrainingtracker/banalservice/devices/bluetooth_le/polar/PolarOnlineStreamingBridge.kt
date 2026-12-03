@@ -740,6 +740,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
                 serialNumber = polarDeviceInfo.deviceId
             )
             markBridgeConnected(notifySearchSuccess = true)
+            hydrateBatteryLevel(polarApi, polarDeviceInfo.deviceId)
         }
 
         override fun deviceDisconnected(polarDeviceInfo: PolarDeviceInfo) {
@@ -767,9 +768,12 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
                     PolarOfflineGattCoordinator.registerDeviceAliases(identifier, macAddress)
                 }
                 markBridgeConnected(notifySearchSuccess = true)
+                hydrateBatteryLevel(polarApi, identifier)
             }
             when (feature) {
                 PolarBleApi.PolarBleSdkFeature.FEATURE_HR -> startHrCollection()
+                PolarBleApi.PolarBleSdkFeature.FEATURE_BATTERY_INFO ->
+                    hydrateBatteryLevel(polarApi, identifier, allowApiFallback = true)
                 PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING -> {
                     PolarOfflineCapabilityStore.recordGattServiceCapabilities(
                         mContext,
@@ -798,9 +802,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         }
 
         override fun batteryLevelReceived(identifier: String, level: Int) {
-            val matches = PolarOfflineGattCoordinator.matchesDeviceIdentifier(polarId, identifier) ||
-                PolarOfflineGattCoordinator.matchesDeviceIdentifier(macAddress, identifier)
-            if (matches && level in 0..100) {
+            if (!isShutDown.get() && matchesBridgeIdentifier(identifier) && isValidPolarBatteryLevel(level)) {
                 setBatteryPercentage(level)
             }
         }
@@ -912,25 +914,32 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         }
     }
 
+    private fun bridgeSessionIdentifiers(extraId: String? = null): Set<String> = linkedSetOf<String>().apply {
+        extraId?.takeIf { it.isNotBlank() }?.let(::add)
+        activeSdkStreamId?.takeIf { it.isNotBlank() }?.let(::add)
+        coordinatorSessionKey?.takeIf { it.isNotBlank() }?.let(::add)
+        polarId.takeIf { it.isNotBlank() }?.let(::add)
+        macAddress.takeIf { it.isNotBlank() }?.let(::add)
+    }
+
+    private fun hydrateBatteryLevel(api: PolarBleApi?, extraId: String? = null, allowApiFallback: Boolean = false) {
+        if (isShutDown.get()) return
+        val cached = PolarOfflineGattCoordinator.getLastBatteryLevel(
+            extraId, activeSdkStreamId, coordinatorSessionKey, polarId, macAddress
+        )
+        val sdkApi = if (allowApiFallback) api else null
+        val level = cached ?: resolveBatteryLevelFromSdk(sdkApi, bridgeSessionIdentifiers(extraId))
+        if (level != null && level != getBatteryPercentage()) setBatteryPercentage(level)
+    }
+
     private fun findReadySessionIdentifier(
         api: PolarBleApi,
         feature: PolarBleApi.PolarBleSdkFeature
-    ): String? {
-        val candidates = linkedSetOf<String>().apply {
-            activeSdkStreamId?.takeIf { it.isNotBlank() }?.let(::add)
-            coordinatorSessionKey?.takeIf { it.isNotBlank() }?.let(::add)
-            polarId.takeIf { it.isNotBlank() }?.let(::add)
-            macAddress.takeIf { it.isNotBlank() }?.let(::add)
-        }
-        for (candidate in candidates) {
-            if (isFeatureReadySafe(api, candidate, feature)) return candidate
-        }
-        return null
-    }
+    ): String? = bridgeSessionIdentifiers().firstOrNull { isFeatureReadySafe(api, it, feature) }
 
     /**
-     * Synchronizes connection state and starts already-ready HR/IMU streams when attaching to an
-     * already-open (`SESSION_OPEN`) session on the shared [PolarBleApi] singleton (`REQ-CON-050.2`).
+     * Synchronizes connection state and starts already-ready HR/IMU/battery state when attaching to an
+     * already-open (`SESSION_OPEN`) session on the shared [PolarBleApi] singleton (`REQ-CON-050.2`, `REQ-CON-066.2`).
      */
     private fun syncAlreadyOpenSessionIfReady(api: PolarBleApi) {
         if (isShutDown.get()) return
@@ -938,15 +947,15 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         val streamingReadyId = findReadySessionIdentifier(api, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
         val h10OfflineReadyId = findReadySessionIdentifier(api, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_H10_EXERCISE_RECORDING)
         val verityOfflineReadyId = findReadySessionIdentifier(api, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING)
+        val batteryReadyId = findReadySessionIdentifier(api, PolarBleApi.PolarBleSdkFeature.FEATURE_BATTERY_INFO)
 
-        val resolvedReadyId = hrReadyId ?: streamingReadyId ?: h10OfflineReadyId ?: verityOfflineReadyId
+        val resolvedReadyId = hrReadyId ?: streamingReadyId ?: h10OfflineReadyId
+            ?: verityOfflineReadyId ?: batteryReadyId
         val coordinatorConnected = PolarOfflineGattCoordinator.isDeviceConnected(coordinatorSessionKey) ||
             PolarOfflineGattCoordinator.isDeviceConnected(polarId) ||
             PolarOfflineGattCoordinator.isDeviceConnected(macAddress)
 
-        if (resolvedReadyId == null && !coordinatorConnected) {
-            return
-        }
+        if (resolvedReadyId == null && !coordinatorConnected) return
 
         if (resolvedReadyId != null && !resolvedReadyId.equals(activeSdkStreamId, ignoreCase = true)) {
             activeSdkStreamId = resolvedReadyId
@@ -957,10 +966,9 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         verityOfflineReadyId?.let { recordPolarDeviceCapability(PolarOfflineCapabilityStore.PolarDeviceType.VERITY_SENSE, it) }
 
         markBridgeConnected(notifySearchSuccess = true)
+        hydrateBatteryLevel(api, batteryReadyId, allowApiFallback = batteryReadyId != null)
 
-        if (hrReadyId != null) {
-            startHrCollection()
-        }
+        if (hrReadyId != null) startHrCollection()
         if (streamingReadyId != null) {
             onlineStreamingReady.set(true)
             PolarOfflineCapabilityStore.recordGattServiceCapabilities(
@@ -988,6 +996,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
             syncCadenceSensorRegistration()
             maybeStartVerityStreamsIfReady()
         }
+        if (getBatteryPercentage() < 0) hydrateBatteryLevel(polarApi)
         if (isConnectedFlag.get()) pushRawDeviceMetadata()
     }
 

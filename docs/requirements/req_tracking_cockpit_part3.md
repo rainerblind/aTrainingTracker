@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.145  
+**Version**: 1.0.147  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 93
+**Total Requirements**: 94
 
 ---
 
@@ -2883,6 +2883,35 @@
 
 ---
 
+### REQ-CON-066: Polar Shared Session Battery Cache Hydration, Disconnect Cleanup & Unified Alias Matching (`ATT-10014`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-CON-066`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-002`, `SYSREQ-DEX-007` — Retains and hydrates live Polar sensor battery levels across already-open shared `PolarBleApi` sessions and late `MAC <-> 8-hex` alias registrations while clearing stale readings on disconnect without affecting sibling Polar sensors (refines `REQ-CON-050.2`, `REQ-SET-118.2`; zero `SYS.2`/`SYS.3` external sensor/RF/HAL/API changes).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `PolarSessionBatteryCache.kt`, `PolarOfflineGattCoordinator.kt`, `PolarOnlineStreamingBridge.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: In `polar-ble-sdk:8.6.0`, `BleBattClient` reads GATT `0x2A19` and emits `batteryLevelReceived(identifier, level)` once on GATT session open. When `PolarOnlineStreamingBridge` attaches to an already-open shared `PolarBleApi` session, `syncAlreadyOpenSessionIfReady()` omitted `FEATURE_BATTERY_INFO` and `PolarOfflineGattCoordinator.multiplexerCallback` did not retain the last observed level, leaving `MyDevice.mBatteryPercentage == -1` and causing `GetMergedDevicesUseCase` to display stale `Devices.db` data. Additionally, `PolarOnlineStreamingBridge.sdkCallback.batteryLevelReceived()` checked only `polarId`/`macAddress` instead of `matchesBridgeIdentifier()`, dropping early callbacks on custom-named sensors lacking an 8-hex suffix before `deviceConnected` registered the `8-hex <-> MAC` alias (`ATT-10014`, Epic `ATT-5910`).
+- **Description**:
+  1. *Lock-Free Alias-Aware Shared Session Battery Cache & Disconnect Cleanup (`REQ-CON-066.1`)*: `PolarOfflineGattCoordinator` SHALL delegate session battery caching to an internal lock-free `PolarSessionBatteryCache` (`ConcurrentHashMap` + monotonic `AtomicLong` sequence) and expose `@JvmStatic fun getLastBatteryLevel(vararg identifiers: String?): Int?`. On `multiplexerCallback.batteryLevelReceived(identifier, level)` (and legacy `awaitFeaturesViaCallback` `batteryLevelReceived`), `PolarOfflineGattCoordinator` SHALL record `level` strictly when `level in 0..100` across `collectAliasClosure(identifier)` (even prior to bridge listener match), rejecting `< 0` and `> 100`. `getLastBatteryLevel(...)` SHALL expand `collectAliasClosure(*identifiers)` and deterministically return the highest-sequence cached level (or `null`). Cached levels SHALL be cleared across the target alias closure on `deviceDisconnected()`, `forceDisconnectDevice()`, and non-shared `withGattYieldAndPolarApi` disconnect-on-exit without harming sibling Polar sensors, and cleared globally on `blePowerStateChanged(false)`, `releasePolarApi()` (`1 -> 0`), and `resetForTesting()`.
+  2. *Already-Open Shared Session & `FEATURE_BATTERY_INFO` Battery Hydration (`REQ-CON-066.2`)*: `PolarOnlineStreamingBridge.syncAlreadyOpenSessionIfReady(api)` SHALL check `FEATURE_BATTERY_INFO` alongside `FEATURE_HR`/`FEATURE_POLAR_ONLINE_STREAMING`/`FEATURE_POLAR_H10_EXERCISE_RECORDING`/`FEATURE_POLAR_OFFLINE_RECORDING` (including `batteryReadyId` in `resolvedReadyId`) and invoke `hydrateBatteryLevel(api, batteryReadyId, allowApiFallback = batteryReadyId != null)`. `sdkCallback.bleSdkFeatureReady(identifier, FEATURE_BATTERY_INFO)` SHALL invoke `hydrateBatteryLevel(polarApi, identifier, allowApiFallback = true)`. `hydrateBatteryLevel(...)` SHALL guard `!isShutDown.get()`, query `PolarOfflineGattCoordinator.getLastBatteryLevel(...)` first, and strictly when coordinator cache is `null` AND `allowApiFallback == true`, query `api.getBatteryLevel(id)` across bridge candidate identifiers inside `try/catch (Throwable)` accepting `level in 0..100` (guarding `PolarBleSdkInternalException` / `PolarServiceNotAvailable` and preventing relaxed-mock `0%` writes when `FEATURE_BATTERY_INFO` is unready), applying `setBatteryPercentage(level)` whenever `level != getBatteryPercentage()`.
+  3. *Unified `matchesBridgeIdentifier` Filtering & Late Alias Replay (`REQ-CON-066.3`)*: `PolarOnlineStreamingBridge.sdkCallback.batteryLevelReceived(identifier, level)` SHALL validate `!isShutDown.get() && matchesBridgeIdentifier(identifier) && level in 0..100`. Upon `deviceConnected(polarDeviceInfo)`, upon `bleSdkFeatureReady` transitioning `sessionOpenPendingFeatures -> connected`, and upon DIS `0x2A25` serial registration (`handleDisCharacteristic` when `getBatteryPercentage() < 0`), `PolarOnlineStreamingBridge` SHALL replay any cached coordinator battery level (`allowApiFallback = false`) so custom-named sensors never drop early `batteryLevelReceived` callbacks.
+  4. *Lock-DAG Preservation, LoC Ceilings, ABI & SWE.3 Parity (`REQ-CON-066.4`)*: Preserves `REQ-CON-050`, `REQ-SET-118`, `REQ-CON-054`, `REQ-SET-129`, zero new locks in the acyclic `gattActionLock` DAG, `PolarSessionBatteryCache.kt <= 75/1,500`, `PolarOfflineGattCoordinator.kt <= 1,499/1,500`, `PolarOnlineStreamingBridge.kt <= 1,499/1,500`, `InterfaceSignatureDriftContractTest` ABI parity, `:app:detekt` `0` findings, `0` UI/string/DB/monolith edits, and SWE.3 `my_btle_device.md` parity (`REQ-PRO-114`).
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Net-new `REQ-CON-066` refining `REQ-CON-050.2` and `REQ-SET-118.2` on `PolarOfflineGattCoordinator.kt` and `PolarOnlineStreamingBridge.kt`.
+2. *Historical Origin & Commit Trace*: `34b78941` (`ATT-8690`, `REQ-SET-118`), `ATT-8714` (`REQ-CON-050`), `ATT-9612` (`REQ-SET-129`).
+3. *Root Reason for Existing Formulation*: `REQ-CON-050.2` prioritized HR/PMD stream recovery on already-open shared sessions without modeling one-shot `0x2A19` battery callbacks emitted before bridge attachment or alias registration on custom-named sensors.
+4. *Preservation of Core Invariants*: Preserves single-GATT ref-counting (`REQ-SET-118.3`), sibling isolation (`REQ-CON-054.1`), acyclic `gattActionLock` DAG (`REQ-SET-129.1`), public ABI, `<= 1,500` LoC ceilings, and `0` UI/string/DB edits.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* the shared `PolarBleApi` singleton already opened a Polar session and emitted `batteryLevelReceived("24825632", 23)` before `PolarOnlineStreamingBridge.startSearching()` attached `sdkCallback`, *When* `PolarOnlineStreamingBridge` attaches and runs `syncAlreadyOpenSessionIfReady()`, *Then* `bridge.getBatteryPercentage()` updates immediately from `-1` to `23` and persists to `Devices.db` (or hydrates safely from `api.getBatteryLevel()` when `FEATURE_BATTERY_INFO` is ready and cache is empty).
+• *Given* a custom-named sensor `"Polar Verity Sense"` (`mac = 24:AC:AC:24:82:56`, no stored `polar_id`) where `batteryLevelReceived("24825632", 23)` arrives before alias registration, *When* `deviceConnected` / `bleSdkFeatureReady` / DIS `0x2A25` registers `24825632 <-> 24:AC:AC:24:82:56`, *Then* `bridge.getBatteryPercentage()` updates to `23` (never left at `-1`).
+• *Given* `PolarOfflineGattCoordinator` cached `23` for `24825632` and `90` for sibling `CAFE1234`, *When* `deviceDisconnected` / `forceDisconnectDevice` fires for `24825632`, *Then* `24825632`'s cache clears cleanly while `CAFE1234` stays `90`, preventing stale `23%` from overwriting a post-charge `85%` reading on reconnect.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3138,3 +3167,5 @@
 | `1.0.143` | 2026-12-02 | Lane 3 Author (`ATT-9956`, `--as agent1`) | `ATT-9956` | Added `[Planned]` `REQ-FIL-071` (`.1`–`.4`, linked to `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-010`, refining `REQ-FIL-023.1`, `REQ-FIL-036.1`/`.2`, `REQ-FIL-041.2`) for pause-resume & prolonged-standstill EKF covariance re-inflation (`P_pos >= 300 m²`, `P_psi >= 2.5 rad²`), `TRACKING_STATE_CHANGED` `PAUSED -> TRACKING` + heading re-anchor wiring, honest cold-start anchor variance with step-bounded (`<= 5.0 m`) poor-fix (`> 12 m`) smooth anchor refinement, and ERTS leading stationary poor-fix start back-propagation (`N/A - 0 string changes`). |
 | `1.0.144` | 2026-12-02 | Lane 3 Author (`ATT-9956`, `--as agent1`) | `ATT-9956` | Gate 3 (`ATT-10002`) Rev 1 hardening on `[Planned]` `REQ-FIL-071.1`–`.4`: added `newlyAnchored` return & `!newlyAnchored && !isStationary && !host.isStationaryPinned()` gate against Row 3 noisy `1.61 m/s` Doppler clearing race; mandated uniform all-row `i in 0 until STATE_DIM` `alpha` gain scaling for provably exact symmetric SPD updates; mandated explicit `p[0][1] = p[1][0] = 0.0` in `inflateCovarianceForPauseResume()`; aligned ERTS `initSeedIdx` + `resolveInitialHeadingRad(firstValidIdx = initSeedIdx)` strictly post-`stationaryMask`; added `@Volatile` `lastTrackingMode`/`stationarySinceMs`, `!mIsShuttingDown` receiver guards, and pre-`evaluateStep` `onPauseResumed()` ordering. |
 | `1.0.145` | 2026-12-02 | Lane 3 Author (`ATT-9956`, `--as agent1`) | `ATT-9956` | Promoted `REQ-FIL-071` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-10002`) PASS, Stage 4 implementation (`UnicycleOdometryEkf.kt` `970/975`, `AttFusedColdStartHelper.kt` `306/315`, `AttFusedHorizontalController.kt` `844/845`, `AttFusedDeviceHardwareHelper.kt` `498/505`, `AttFusedDevice.kt` `531/538`, `SpeedAndLocationDevice_ATTFused.kt` `448/455`, `ExtendedRtsOdometrySmoother.kt` `1,094/1,095` LoC; `docs/architecture/detailed_design/fusion_ekf.md` `v1.0.12`; `0` new compiler warnings, `:app:detekt` `0` findings, `0` UI/string/DB/monolith edits), Tier-1 targeted `187/187` PASS across `18` Android suites + `15/15` `test_aspice_swe_audit.py`, `emulator-5554` `:app:installDebug` + cold-launch smoke (`APP_PID=1499`, `0` crashes), SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9956/`, and `docs/engineering/walkthroughs/ATT-9956_walkthrough.md`. |
+| `1.0.146` | 2026-12-03 | Lane 3 Author (`ATT-10014`, `--as agent1`) | `ATT-10014` | Added `[Planned]` `REQ-CON-066` (`.1`–`.4`, linked to `SYSREQ-TRK-001`, `SYSREQ-TRK-002`, `SYSREQ-DEX-007`, refining `REQ-CON-050.2`, `REQ-SET-118.2`) for lock-free alias-aware shared Polar session battery caching & disconnect cleanup (`PolarSessionBatteryCache`, `PolarOfflineGattCoordinator.getLastBatteryLevel`), already-open & `FEATURE_BATTERY_INFO` battery hydration with safe `api.getBatteryLevel()` fallback, and unified `matchesBridgeIdentifier` filtering + late alias replay in `PolarOnlineStreamingBridge` (`N/A - 0 string changes`). |
+| `1.0.147` | 2026-12-03 | Lane 3 Author (`ATT-10014`, `--as agent1`) | `ATT-10014` | Promoted `REQ-CON-066` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-10020`) PASS, Stage 4 implementation (`PolarSessionBatteryCache.kt` `75/75`, `PolarOfflineGattCoordinator.kt` `1,497/1,499`, `PolarOnlineStreamingBridge.kt` `1,498/1,499` LoC; `docs/architecture/detailed_design/my_btle_device.md` `v1.0.20`; `:app:detekt` `0` findings, `0` new prod warnings, `0` UI/string/DB/monolith edits), Tier-1 targeted `179/179` PASS across `9` Android suites, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10014/`, and `docs/engineering/walkthroughs/ATT-10014_walkthrough.md`. |

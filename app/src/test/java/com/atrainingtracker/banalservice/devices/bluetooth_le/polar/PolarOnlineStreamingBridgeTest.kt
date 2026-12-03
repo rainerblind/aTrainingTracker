@@ -4716,4 +4716,193 @@ class PolarOnlineStreamingBridgeTest {
             PolarOfflineCapabilityStore.resetForTesting()
         }
     }
+
+    // REQ-CON-066.2 / TST-CON-066.2
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-066.2")
+    @Test
+    @Suppress("DEPRECATION")
+    fun testAlreadyOpenSharedSession_hydratesBatteryFromCoordinatorAndSafeFeatureFallback_TST_CON_066_2() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityMac = "24:AC:AC:24:82:56"
+        val verityId = "24825632"
+        val devId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac, "Polar Sense $verityId", "Polar Electro", 90, true
+        )
+        val sharedApi = mockk<PolarBleApi>(relaxed = true)
+        PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> sharedApi }
+        every { sharedApi.isFeatureReady(verityId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR) } returns true
+        every { sharedApi.startHrStreaming(verityId) } returns flowOf()
+
+        // 1) Shared session already opened and emitted batteryLevelReceived(23) BEFORE bridge attaches (AC-1)
+        val lease = PolarOfflineGattCoordinator.acquirePolarApi(context)
+        val mux = PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting()
+        val info = PolarDeviceInfo(verityId, verityMac, -55, "Polar Sense $verityId", true)
+        mux.deviceConnected(info)
+        mux.batteryLevelReceived(verityId, 23)
+
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = verityMac,
+            dispatcher = testDispatcher,
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.BIKE },
+            apiFactory = { _, _ -> sharedApi }
+        )
+
+        try {
+            assertEquals(-1, bridge.getBatteryPercentage())
+            bridge.startSearching()
+            assertEquals("Already-open session must hydrate cached battery immediately", 23, bridge.getBatteryPercentage())
+            assertEquals(23, db.getCriticalBatteryDevices(100).find { it.deviceId == devId }?.batteryPercentage)
+            verify(exactly = 0) { sharedApi.getBatteryLevel(any()) }
+
+            // 2) AC-3 + reused bridge post-charge update: disconnect clears stale 23%, reconnect at 85% hydrates 85%
+            mux.deviceDisconnected(info)
+            assertNull(PolarOfflineGattCoordinator.getLastBatteryLevel(verityId, verityMac))
+            mux.deviceConnected(info)
+            mux.batteryLevelReceived(verityId, 85)
+            assertEquals(85, bridge.getBatteryPercentage())
+            assertEquals(85, db.getCriticalBatteryDevices(100).find { it.deviceId == devId }?.batteryPercentage)
+        } finally {
+            bridge.shutDown()
+            PolarOfflineGattCoordinator.releasePolarApi(lease)
+        }
+
+        // 3) FEATURE_BATTERY_INFO SDK fallback: unready relaxed mock must NOT inject 0%; ready guards PSFTP exceptions & hydrates 67%
+        PolarOfflineGattCoordinator.resetForTesting()
+        val fallbackApi = mockk<PolarBleApi>(relaxed = true)
+        every { fallbackApi.isFeatureReady(verityId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR) } returns true
+        every { fallbackApi.isFeatureReady(verityId, PolarBleApi.PolarBleSdkFeature.FEATURE_BATTERY_INFO) } returns false
+        every { fallbackApi.startHrStreaming(verityId) } returns flowOf()
+
+        val bridge2 = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = verityMac,
+            dispatcher = testDispatcher,
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.BIKE },
+            apiFactory = { _, _ -> fallbackApi }
+        )
+        try {
+            bridge2.startSearching()
+            assertEquals("Unready FEATURE_BATTERY_INFO must not call relaxed mock getBatteryLevel() -> 0", -1, bridge2.getBatteryPercentage())
+            verify(exactly = 0) { fallbackApi.getBatteryLevel(any()) }
+
+            // Throwing PolarBleSdkInternalException on FEATURE_BATTERY_INFO must not crash or overwrite
+            every { fallbackApi.getBatteryLevel(any()) } throws
+                com.polar.sdk.api.errors.PolarBleSdkInternalException("PSFTP not ready")
+            bridge2.getSdkCallbackForTesting().bleSdkFeatureReady(
+                verityId,
+                PolarBleApi.PolarBleSdkFeature.FEATURE_BATTERY_INFO
+            )
+            assertEquals(-1, bridge2.getBatteryPercentage())
+
+            // Valid SDK fallback when FEATURE_BATTERY_INFO fires queries extraId (verityId) first, hydrates 67%, and persists to Devices.db
+            every { fallbackApi.getBatteryLevel(verityId) } returns 67
+            bridge2.getSdkCallbackForTesting().bleSdkFeatureReady(
+                verityId,
+                PolarBleApi.PolarBleSdkFeature.FEATURE_BATTERY_INFO
+            )
+            assertEquals(67, bridge2.getBatteryPercentage())
+            assertEquals(67, db.getCriticalBatteryDevices(100).find { it.deviceId == devId }?.batteryPercentage)
+        } finally {
+            bridge2.shutDown()
+        }
+    }
+
+    // REQ-CON-066.3 / TST-CON-066.3
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-066.3")
+    @Test
+    fun testCustomNamedSensorWithoutHexSuffix_replaysEarlyBatteryAndUnifiesIdentifierMatching_TST_CON_066_3() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityMac = "24:AC:AC:24:82:56"
+        val verityId = "24825632"
+        // Custom name without 8-hex suffix and no cached polar_id in PolarOfflineCapabilityStore (AC-2)
+        val devId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac, "Polar Verity Sense", "Polar Electro", 90, true
+        )
+        val sharedApi = mockk<PolarBleApi>(relaxed = true)
+        PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> sharedApi }
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = verityMac,
+            dispatcher = testDispatcher,
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.BIKE },
+            apiFactory = { _, _ -> sharedApi }
+        )
+        try {
+            bridge.startSearching()
+            assertEquals("Custom-named sensor without stored polar_id initially falls back to MAC", verityMac, bridge.polarId)
+            val mux = PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting()
+
+            // Early batteryLevelReceived("24825632", 23) arrives BEFORE alias registration
+            mux.batteryLevelReceived(verityId, 23)
+            assertEquals("Not yet routed before alias exists", -1, bridge.getBatteryPercentage())
+
+            // deviceConnected registers 24825632 <-> 24:AC:AC:24:82:56 and replays cached battery 23%
+            mux.deviceConnected(PolarDeviceInfo(verityId, verityMac, -55, "Polar Sense $verityId", true))
+            assertEquals("deviceConnected must replay cached battery for custom-named sensor", 23, bridge.getBatteryPercentage())
+            assertEquals(23, db.getCriticalBatteryDevices(100).find { it.deviceId == devId }?.batteryPercentage)
+
+            // Direct sdkCallback.batteryLevelReceived matches via unified matchesBridgeIdentifier and rejects invalid values
+            val cb = bridge.getSdkCallbackForTesting()
+            cb.batteryLevelReceived(verityId, 54)
+            assertEquals(54, bridge.getBatteryPercentage())
+            cb.batteryLevelReceived(verityId, -1)
+            cb.batteryLevelReceived(verityId, 101)
+            assertEquals(54, bridge.getBatteryPercentage())
+
+            // Post-shutdown callback must never overwrite battery
+            bridge.shutDown()
+            cb.batteryLevelReceived(verityId, 12)
+            assertEquals(54, bridge.getBatteryPercentage())
+        } finally {
+            bridge.shutDown()
+        }
+
+        // Late DIS 0x2A25 serial discovery replays early cached coordinator battery
+        PolarOfflineGattCoordinator.resetForTesting()
+        PolarOfflineCapabilityStore.resetForTesting()
+        val disMac = "24:AC:AC:24:82:99"
+        val disId = "99887766"
+        val disDevId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, disMac, "My Optical Strap", "Polar Electro", 90, true
+        )
+        val disApi = mockk<PolarBleApi>(relaxed = true)
+        PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> disApi }
+        val disBridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = disDevId,
+            macAddress = disMac,
+            dispatcher = testDispatcher,
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.BIKE },
+            apiFactory = { _, _ -> disApi }
+        )
+        try {
+            disBridge.startSearching()
+            PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting().batteryLevelReceived(disId, 42)
+            assertEquals(-1, disBridge.getBatteryPercentage())
+            disBridge.getSdkCallbackForTesting().disInformationReceived(
+                disMac,
+                BluetoothConstants.UUID_CHARACTERISTIC_SERIAL_NUMBER,
+                disId
+            )
+            assertEquals("DIS 0x2A25 serial registration must replay cached coordinator battery", 42, disBridge.getBatteryPercentage())
+            assertEquals(42, db.getCriticalBatteryDevices(100).find { it.deviceId == disDevId }?.batteryPercentage)
+        } finally {
+            disBridge.shutDown()
+        }
+    }
 }
