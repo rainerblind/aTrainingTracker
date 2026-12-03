@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.periodlist
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.sqrt
@@ -417,5 +418,239 @@ class HrvReadinessTrendMathTest {
         )
         assertEquals(HrvPosture.SEATED, defaultPosture)
         assertEquals(listOf(HrvPosture.SEATED), available)
+    }
+
+    @Test
+    @Tst("TST-PER-041.3")
+    fun testComputeXAxisGeometry_trainingLoadCenteredAtExactHalfDayMidpointBetweenConsecutiveDays_TST_PER_041() {
+        val points = listOf(
+            HrvTrendPoint("2026-11-01", 1L, 4.10, 4.05, 3.85, 4.25, ReadinessStatus.OPTIMAL, 65.0),
+            HrvTrendPoint("2026-11-02", 2L, 4.22, 4.10, 3.85, 4.25, ReadinessStatus.OPTIMAL, 40.0),
+            HrvTrendPoint("2026-11-03", 3L, 3.78, 4.02, 3.85, 4.25, ReadinessStatus.FATIGUED_LOW, 110.0),
+            HrvTrendPoint("2026-11-04", 4L, 4.15, 4.06, 3.85, 4.25, ReadinessStatus.OPTIMAL, 25.0),
+            HrvTrendPoint("2026-11-05", 5L, 4.35, 4.12, 3.85, 4.25, ReadinessStatus.ABOVE_NORMAL, 50.0)
+        )
+
+        val geometry = HrvReadinessTrendMath.computeXAxisGeometry(
+            points = points,
+            plotLeft = 48f,
+            plotWidth = 300f,
+            showTrainingLoad = true,
+            minBarWidthPx = 9f,
+            maxBarWidthPx = 42f
+        )
+
+        for (i in 0 until points.size - 1) {
+            val dayD = points[i].epochDay
+            val dayNext = points[i + 1].epochDay
+            val xHrvD = geometry.hrvPointX(dayD)
+            val xHrvNext = geometry.hrvPointX(dayNext)
+            val xLoadD = geometry.trainingLoadCenterX(dayD)
+
+            assertEquals(
+                "Day ${points[i].dateIso} training load must sit at exact midpoint between Day D and Day D+1 morning HRV",
+                0.5f * (xHrvD + xHrvNext),
+                xLoadD,
+                1e-3f
+            )
+            assertTrue("Morning HRV(D) < Load(D) < Morning HRV(D+1)", xHrvD < xLoadD && xLoadD < xHrvNext)
+        }
+    }
+
+    @Test
+    @Tst("TST-PER-041.3")
+    fun testComputeXAxisGeometry_rightEdgePaddingPreventsClippingOnFinalDayLoadBar_TST_PER_041() {
+        val leftPad = 48f
+        val plotW = 300f
+        val plotRight = leftPad + plotW
+
+        // 1. Standard 5-day window with load on final day
+        val shortPoints = (1..5).map { d ->
+            val day = String.format(java.util.Locale.US, "%02d", d)
+            HrvTrendPoint("2026-11-$day", d.toLong(), 4.1, 4.1, 3.9, 4.3, ReadinessStatus.OPTIMAL, 75.0)
+        }
+        val shortGeom = HrvReadinessTrendMath.computeXAxisGeometry(
+            points = shortPoints,
+            plotLeft = leftPad,
+            plotWidth = plotW,
+            showTrainingLoad = true,
+            minBarWidthPx = 9f,
+            maxBarWidthPx = 42f
+        )
+        val lastShort = shortPoints.last().epochDay
+        assertTrue(
+            "Last day load center must lie strictly right of last morning HRV",
+            shortGeom.trainingLoadCenterX(lastShort) > shortGeom.hrvPointX(lastShort)
+        )
+        shortPoints.forEach { p ->
+            assertTrue("Bar left must not clip left edge", shortGeom.trainingLoadBarLeftX(p.epochDay) >= leftPad - 1e-3f)
+            assertTrue("Bar right must not clip right edge", shortGeom.trainingLoadBarRightX(p.epochDay) <= plotRight + 1e-3f)
+        }
+
+        // 2. Ultra-dense 180-day window where minBarWidthPx > pxPerDay: still zero left/right clipping
+        val baseDate = java.time.LocalDate.of(2026, 6, 1)
+        val densePoints = (0 until 180).map { offset ->
+            HrvTrendPoint(
+                dateIso = baseDate.plusDays(offset.toLong()).toString(),
+                timestampMs = offset.toLong(),
+                rawValue = 4.0,
+                mu7d = 4.0,
+                swcLower = 3.8,
+                swcUpper = 4.2,
+                status = ReadinessStatus.OPTIMAL,
+                trainingLoad = 60.0
+            )
+        }
+        val denseGeom = HrvReadinessTrendMath.computeXAxisGeometry(
+            points = densePoints,
+            plotLeft = leftPad,
+            plotWidth = plotW,
+            showTrainingLoad = true,
+            minBarWidthPx = 9f,
+            maxBarWidthPx = 42f
+        )
+        assertTrue(
+            "Dense first bar left must stay within plotLeft",
+            denseGeom.trainingLoadBarLeftX(densePoints.first().epochDay) >= leftPad - 1e-3f
+        )
+        assertTrue(
+            "Dense final bar right must stay within plotRight",
+            denseGeom.trainingLoadBarRightX(densePoints.last().epochDay) <= plotRight + 1e-3f
+        )
+    }
+
+    @Test
+    @Tst("TST-PER-041.3")
+    fun testComputeXAxisGeometry_multiDayGapPreservesCalendarHalfDayOffset_TST_PER_041() {
+        // Multi-day gap: Nov 01 and Nov 05 (Nov 02..04 missing)
+        val points = listOf(
+            HrvTrendPoint("2026-11-01", 1L, 4.0, null, null, null, ReadinessStatus.CALIBRATING, 85.0),
+            HrvTrendPoint("2026-11-05", 5L, 4.2, null, null, null, ReadinessStatus.CALIBRATING, 40.0)
+        )
+
+        val geometry = HrvReadinessTrendMath.computeXAxisGeometry(
+            points = points,
+            plotLeft = 40f,
+            plotWidth = 250f,
+            showTrainingLoad = true,
+            minBarWidthPx = 6f,
+            maxBarWidthPx = 28f
+        )
+
+        val day1 = points[0].epochDay
+        val virtualDay2 = day1 + 1L
+        val day5 = points[1].epochDay
+
+        // Nov 01 load must be halfway to virtual Nov 02, NOT halfway across the 4-day gap to Nov 05
+        val expectedNov1LoadX = 0.5f * (geometry.hrvPointX(day1) + geometry.hrvPointX(virtualDay2))
+        val gapMidpointX = 0.5f * (geometry.hrvPointX(day1) + geometry.hrvPointX(day5))
+        assertEquals(expectedNov1LoadX, geometry.trainingLoadCenterX(day1), 1e-3f)
+        assertTrue(
+            "Nov 01 load must sit at D+0.5 rather than collapsing to multi-day gap midpoint",
+            geometry.trainingLoadCenterX(day1) < gapMidpointX - 10f
+        )
+        assertTrue(
+            "Final day load bar on Nov 05 must stay inside plotRight",
+            geometry.trainingLoadBarRightX(day5) <= geometry.plotRight + 1e-3f
+        )
+    }
+
+    @Test
+    @Tst("TST-PER-041.3")
+    fun testComputeXAxisGeometry_singleDayWithAndWithoutLoad_TST_PER_041() {
+        val leftPad = 48f
+        val plotW = 200f
+        val singleWithLoad = listOf(
+            HrvTrendPoint("2026-11-01", 1L, 4.1, null, null, null, ReadinessStatus.CALIBRATING, 90.0)
+        )
+
+        val geomWithLoad = HrvReadinessTrendMath.computeXAxisGeometry(
+            points = singleWithLoad,
+            plotLeft = leftPad,
+            plotWidth = plotW,
+            showTrainingLoad = true,
+            minBarWidthPx = 6f,
+            maxBarWidthPx = 28f
+        )
+        val day = singleWithLoad.first().epochDay
+        assertEquals(leftPad + plotW * 0.25f, geomWithLoad.hrvPointX(day), 1e-3f)
+        assertEquals(leftPad + plotW * 0.75f, geomWithLoad.trainingLoadCenterX(day), 1e-3f)
+        assertTrue(geomWithLoad.trainingLoadBarLeftX(day) >= leftPad - 1e-3f)
+        assertTrue(geomWithLoad.trainingLoadBarRightX(day) <= leftPad + plotW + 1e-3f)
+
+        val geomWithoutLoad = HrvReadinessTrendMath.computeXAxisGeometry(
+            points = singleWithLoad,
+            plotLeft = leftPad,
+            plotWidth = plotW,
+            showTrainingLoad = false
+        )
+        assertEquals(leftPad + plotW * 0.5f, geomWithoutLoad.hrvPointX(day), 1e-3f)
+    }
+
+    @Test
+    @Tst("TST-PER-041.3")
+    fun testFindNearestPoint_withTrainingLoadAssociatesDayDLoadBarWithDayD_TST_PER_041() {
+        val points = listOf(
+            HrvTrendPoint("2026-11-01", 1L, 4.0, null, null, null, ReadinessStatus.OPTIMAL, 80.0),
+            HrvTrendPoint("2026-11-02", 2L, 4.1, null, null, null, ReadinessStatus.OPTIMAL, 95.0),
+            HrvTrendPoint("2026-11-03", 3L, 4.2, null, null, null, ReadinessStatus.OPTIMAL, 50.0)
+        )
+        val geometry = HrvReadinessTrendMath.computeXAxisGeometry(
+            points = points,
+            plotLeft = 48f,
+            plotWidth = 300f,
+            showTrainingLoad = true,
+            minBarWidthPx = 9f,
+            maxBarWidthPx = 42f
+        )
+
+        // Tapping Day 1 load bar center (D1 + 0.5) and right side (D1 + 0.65) must resolve to Day 1
+        assertEquals(
+            "2026-11-01",
+            HrvReadinessTrendMath.findNearestPoint(geometry.trainingLoadCenterX(points[0].epochDay), geometry, points)?.dateIso
+        )
+        assertEquals(
+            "2026-11-01",
+            HrvReadinessTrendMath.findNearestPoint(geometry.epochToX(points[0].epochDay + 0.65), geometry, points)?.dateIso
+        )
+        // Tapping just left of Day 2 morning HRV (D2 - 0.15) must resolve to Day 2
+        assertEquals(
+            "2026-11-02",
+            HrvReadinessTrendMath.findNearestPoint(geometry.epochToX(points[1].epochDay - 0.15), geometry, points)?.dateIso
+        )
+        // Tapping final day's load bar (D3 + 0.5) must resolve to Day 3
+        assertEquals(
+            "2026-11-03",
+            HrvReadinessTrendMath.findNearestPoint(geometry.trainingLoadCenterX(points[2].epochDay), geometry, points)?.dateIso
+        )
+
+        // Workout-only day (rawValue == null) between HRV days: tapping its load bar resolves to it & anchors cursor to bar
+        val workoutOnlyPoints = listOf(
+            HrvTrendPoint("2026-11-01", 1L, 4.0, null, null, null, ReadinessStatus.OPTIMAL, null),
+            HrvTrendPoint("2026-11-02", 2L, null, null, null, null, ReadinessStatus.OPTIMAL, 95.0),
+            HrvTrendPoint("2026-11-03", 3L, 4.2, null, null, null, ReadinessStatus.OPTIMAL, null)
+        )
+        val woGeometry = HrvReadinessTrendMath.computeXAxisGeometry(
+            points = workoutOnlyPoints,
+            plotLeft = 48f,
+            plotWidth = 300f,
+            showTrainingLoad = true
+        )
+        val woHit = HrvReadinessTrendMath.findNearestPoint(
+            woGeometry.trainingLoadCenterX(workoutOnlyPoints[1].epochDay),
+            woGeometry,
+            workoutOnlyPoints
+        )
+        assertEquals("2026-11-02", woHit?.dateIso)
+        assertEquals(
+            woGeometry.trainingLoadCenterX(workoutOnlyPoints[1].epochDay),
+            HrvReadinessTrendMath.scrubCursorX(workoutOnlyPoints[1], woGeometry),
+            1e-3f
+        )
+        assertEquals(
+            woGeometry.hrvPointX(workoutOnlyPoints[0].epochDay),
+            HrvReadinessTrendMath.scrubCursorX(workoutOnlyPoints[0], woGeometry),
+            1e-3f
+        )
     }
 }
