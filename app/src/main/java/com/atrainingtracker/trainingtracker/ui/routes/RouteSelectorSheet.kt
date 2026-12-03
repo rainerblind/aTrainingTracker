@@ -52,7 +52,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,10 +68,12 @@ import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDownloadState
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageBanner
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChip
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageResult
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageStatus
+import com.atrainingtracker.trainingtracker.ui.map.offline.cancelOfflineMapDownloads
 import com.atrainingtracker.trainingtracker.ui.map.offline.enqueueMissingOfflineMapRegions
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineCoverageEnvironment
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineRouteCoverage
@@ -137,7 +138,6 @@ fun RouteSelectorContent(
     val context = LocalContext.current
     val openOfflineMaps = LocalOpenOfflineMaps.current
     val coverageEnv = rememberOfflineCoverageEnvironment()
-    var enqueuedRegionIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var dismissedBannerRouteId by rememberSaveable { mutableStateOf<Long?>(null) }
 
     Column(
@@ -163,14 +163,14 @@ fun RouteSelectorContent(
         if (activeRoute != null && activeCoverage != null && activeCoverage.needsDownload) {
             OfflineRouteCoverageBanner(
                 coverage = activeCoverage,
-                enqueuedRegionIds = enqueuedRegionIds,
+                downloadStates = coverageEnv.downloadsByRegionId,
                 onDownloadRegions = { regions ->
-                    val started = enqueueMissingOfflineMapRegions(context, regions)
-                    if (started.isNotEmpty()) {
-                        enqueuedRegionIds = enqueuedRegionIds + started
-                    } else {
+                    if (enqueueMissingOfflineMapRegions(context, regions).isEmpty()) {
                         openOfflineMaps?.invoke()
                     }
+                },
+                onCancelDownload = { regionIds ->
+                    cancelOfflineMapDownloads(context, regionIds)
                 },
                 onOpenOfflineMaps = openOfflineMaps,
                 onDismiss = { dismissedBannerRouteId = activeRoute.summary.id },
@@ -224,9 +224,6 @@ fun RouteSelectorContent(
                         route = route,
                         coverageEnv = coverageEnv
                     )
-                    val isRouteQueued = routeCoverage != null &&
-                        routeCoverage.missingRegions.isNotEmpty() &&
-                        routeCoverage.missingRegions.all { it.id in enqueuedRegionIds }
                     RouteCard(
                         route = route,
                         isActive = route.summary.id == uiState.activeRoute?.summary?.id,
@@ -238,14 +235,11 @@ fun RouteSelectorContent(
                             viewModel.stopRoute()
                         },
                         offlineCoverage = routeCoverage,
-                        isCoverageDownloadQueued = isRouteQueued,
+                        coverageDownloadStates = coverageEnv.downloadsByRegionId,
                         onDownloadMissingMaps = routeCoverage?.takeIf { it.needsDownload }?.let { cov ->
                             {
                                 if (cov.missingRegions.isNotEmpty()) {
-                                    val started = enqueueMissingOfflineMapRegions(context, cov.missingRegions)
-                                    if (started.isNotEmpty()) {
-                                        enqueuedRegionIds = enqueuedRegionIds + started
-                                    } else {
+                                    if (enqueueMissingOfflineMapRegions(context, cov.missingRegions).isEmpty()) {
                                         openOfflineMaps?.invoke()
                                     }
                                 } else {
@@ -311,6 +305,7 @@ fun RouteCard(
     onClearRoute: (() -> Unit)? = null,
     offlineCoverage: OfflineRouteCoverageResult? = null,
     isCoverageDownloadQueued: Boolean = false,
+    coverageDownloadStates: Map<String, OfflineMapDownloadState> = emptyMap(),
     onDownloadMissingMaps: (() -> Unit)? = null
 ) {
     Card(
@@ -334,61 +329,84 @@ fun RouteCard(
                 tint = Color.Unspecified
             )
             Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = route.summary.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = formatDistanceAndElevation(route.summary.distance, route.summary.elevationGain),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (offlineCoverage != null && offlineCoverage.status != OfflineRouteCoverageStatus.UNKNOWN) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    OfflineRouteCoverageChip(
-                        coverage = offlineCoverage,
-                        isQueued = isCoverageDownloadQueued,
-                        onMissingClick = onDownloadMissingMaps
-                    )
-                }
-            }
+            RouteCardMetadataColumn(
+                route = route,
+                offlineCoverage = offlineCoverage,
+                isCoverageDownloadQueued = isCoverageDownloadQueued,
+                coverageDownloadStates = coverageDownloadStates,
+                onDownloadMissingMaps = onDownloadMissingMaps,
+                modifier = Modifier.weight(1f)
+            )
             if (isActive) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(MaterialTheme.colorScheme.primary)
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "ACTIVE",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontSize = 10.sp
-                        )
-                    }
-                    if (onClearRoute != null) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        IconButton(
-                            onClick = onClearRoute,
-                            modifier = Modifier.size(32.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = stringResource(id = R.string.route_action_clear),
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
+                RouteCardActiveIndicator(onClearRoute = onClearRoute)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RouteCardMetadataColumn(
+    route: RouteWithPath,
+    offlineCoverage: OfflineRouteCoverageResult?,
+    isCoverageDownloadQueued: Boolean,
+    coverageDownloadStates: Map<String, OfflineMapDownloadState>,
+    onDownloadMissingMaps: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = route.summary.name,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = formatDistanceAndElevation(route.summary.distance, route.summary.elevationGain),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (offlineCoverage != null && offlineCoverage.status != OfflineRouteCoverageStatus.UNKNOWN) {
+            Spacer(modifier = Modifier.height(4.dp))
+            OfflineRouteCoverageChip(
+                coverage = offlineCoverage,
+                downloadStates = coverageDownloadStates,
+                isQueued = isCoverageDownloadQueued,
+                onMissingClick = onDownloadMissingMaps
+            )
+        }
+    }
+}
+
+@Composable
+private fun RouteCardActiveIndicator(onClearRoute: (() -> Unit)?) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(MaterialTheme.colorScheme.primary)
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = "ACTIVE",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimary,
+                fontSize = 10.sp
+            )
+        }
+        if (onClearRoute != null) {
+            Spacer(modifier = Modifier.width(4.dp))
+            IconButton(
+                onClick = onClearRoute,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(id = R.string.route_action_clear),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

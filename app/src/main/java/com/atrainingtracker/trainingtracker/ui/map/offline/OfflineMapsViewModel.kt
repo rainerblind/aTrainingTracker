@@ -22,7 +22,6 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.work.WorkManager
 import com.atrainingtracker.trainingtracker.ui.map.MapInitialLocationResolver
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.CoroutineDispatcher
@@ -30,7 +29,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -182,25 +180,8 @@ class OfflineMapsViewModel @JvmOverloads constructor(
 
     private fun observeActiveDownloads() {
         val app = getApplication<Application>()
-        val workInfosFlow = try {
-            WorkManager.getInstance(app)
-                .getWorkInfosByTagFlow(OfflineMapDownloadWorker.TAG_OFFLINE_MAP_DOWNLOAD)
-        } catch (_: Throwable) {
-            null
-        } ?: return
-        val queueFlow = OfflineMapDownloadQueue.observeQueue(app)
-
         viewModelScope.launch {
-            combine(workInfosFlow, queueFlow) { workInfos, queueSnapshot ->
-                workInfos to queueSnapshot
-            }.collect { (workInfos, queueSnapshot) ->
-                val reconciled = OfflineMapDownloadWorker.reconcileQueueWithWorkInfos(app, workInfos)
-                val effectiveSnapshot = if (reconciled) {
-                    OfflineMapDownloadQueue.getSnapshot(app)
-                } else {
-                    queueSnapshot
-                }
-                val mapped = OfflineMapDownloadWorker.parseWorkInfos(workInfos, effectiveSnapshot)
+            OfflineMapDownloadWorker.observeDownloads(app).collect { mapped ->
                 val newlyCompleted = applyDownloadSnapshot(mapped)
                 if (newlyCompleted) {
                     refresh()

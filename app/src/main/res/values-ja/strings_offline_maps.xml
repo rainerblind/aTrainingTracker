@@ -95,12 +95,17 @@
     <string name="offline_route_coverage_download_region_cta">%1$s をダウンロード</string>
     <string name="offline_route_coverage_download_regions_cta">%1$d 地域をダウンロード</string>
     <string name="offline_route_coverage_download_queued">ダウンロード待機中</string>
+    <string name="offline_route_coverage_downloading_region_percent">%1$s をダウンロード中 (%2$d%%)…</string>
+    <string name="offline_route_coverage_downloading_region_indeterminate">%1$s をダウンロード中…</string>
+    <string name="offline_route_coverage_retry_download_cta">再試行</string>
     <string name="offline_route_coverage_manage_cta">管理</string>
     <string name="offline_route_coverage_dismiss">カバレッジ通知を閉じる</string>
     <string name="offline_route_coverage_ready_badge">オフライン対応済み</string>
     <string name="offline_route_coverage_chip_missing_region">不足: %1$s</string>
     <string name="offline_route_coverage_chip_missing_count">%1$d 地域が不足</string>
     <string name="offline_route_coverage_chip_incomplete">オフライン地図が不完全</string>
+    <string name="offline_route_coverage_chip_downloading_percent">ダウンロード中: %1$s (%2$d%%)</string>
+    <string name="offline_route_coverage_chip_downloading_indeterminate">ダウンロード中: %1$s</string>
 
     <string name="offline_maps_notification_channel_name">オフライン地図のダウンロード</string>
     <string name="offline_maps_notification_downloading_title">オフライン地図をダウンロード中</string>

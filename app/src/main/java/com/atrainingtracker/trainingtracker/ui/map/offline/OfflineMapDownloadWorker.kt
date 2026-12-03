@@ -48,6 +48,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -505,6 +509,9 @@ class OfflineMapDownloadWorker(
         private val cancelledWorkIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
         @Volatile
+        private var latestObservedDownloads: Map<String, OfflineMapDownloadState> = emptyMap()
+
+        @Volatile
         internal var streamOpenerOverrideForTesting: ((String) -> OfflineMapDownloadStream)? = null
 
         @Volatile
@@ -714,6 +721,7 @@ class OfflineMapDownloadWorker(
                 if (!fileNameToClean.isNullOrBlank()) {
                     deletePartialArtifactsForFileName(context, fileNameToClean)
                 }
+                latestObservedDownloads = latestObservedDownloads - regionId
                 true
             } catch (t: Throwable) {
                 Log.w(TAG, "Unable to cancel offline map download for $regionId", t)
@@ -935,6 +943,74 @@ class OfflineMapDownloadWorker(
             return result
         }
 
+        /**
+         * Returns the latest synchronously available per-region download states for zero-flash
+         * initial Compose state (e.g., when returning via Back from `OfflineMapsScreen` to
+         * `RouteOnMapScreen`), combining the last observed WorkManager snapshot with the
+         * persistent FIFO queue (`REQ-MAP-074.3`, `ATT-9864`).
+         */
+        fun currentDownloadsSnapshot(context: Context?): Map<String, OfflineMapDownloadState> {
+            val cached = latestObservedDownloads
+            val queueSnapshot = OfflineMapDownloadQueue.getSnapshot(context)
+            return when {
+                queueSnapshot.active == null && queueSnapshot.pending.isEmpty() -> cached
+                cached.isEmpty() -> parseWorkInfos(emptyList(), queueSnapshot)
+                else -> {
+                    val queueParsed = parseWorkInfos(emptyList(), queueSnapshot)
+                    val merged = LinkedHashMap<String, OfflineMapDownloadState>(cached.size + queueParsed.size)
+                    merged.putAll(cached)
+                    for ((regionId, queueState) in queueParsed) {
+                        val existing = merged[regionId]
+                        if (existing == null || shouldReplaceState(existing, queueState)) {
+                            merged[regionId] = queueState
+                        }
+                    }
+                    merged
+                }
+            }
+        }
+
+        /**
+         * Authoritative reactive stream of per-region [OfflineMapDownloadState] combining live
+         * `WorkManager` [WorkInfo] updates (`TAG_OFFLINE_MAP_DOWNLOAD`) with the persistent
+         * 1-at-a-time FIFO queue ([OfflineMapDownloadQueue]) (`REQ-MAP-072.2`, `REQ-MAP-074.3`,
+         * `ATT-9864`).
+         *
+         * Gracefully handles uninitialized `WorkManager` instances (such as Robolectric Compose
+         * unit tests) by falling back cleanly to the queue snapshot flow without crashing
+         * (`Coding Standards §5.5`).
+         */
+        fun observeDownloads(context: Context): Flow<Map<String, OfflineMapDownloadState>> {
+            val appContext = context.applicationContext ?: context
+            val workInfosFlow = try {
+                WorkManager.getInstance(appContext)
+                    .getWorkInfosByTagFlow(TAG_OFFLINE_MAP_DOWNLOAD)
+            } catch (_: Throwable) {
+                null
+            }
+            val queueFlow = OfflineMapDownloadQueue.observeQueue(appContext)
+
+            val rawFlow = if (workInfosFlow != null) {
+                combine(workInfosFlow, queueFlow) { workInfos, queueSnapshot ->
+                    val reconciled = reconcileQueueWithWorkInfos(appContext, workInfos)
+                    val effectiveSnapshot = if (reconciled) {
+                        OfflineMapDownloadQueue.getSnapshot(appContext)
+                    } else {
+                        queueSnapshot
+                    }
+                    parseWorkInfos(workInfos, effectiveSnapshot)
+                }
+            } else {
+                queueFlow.map { queueSnapshot ->
+                    parseWorkInfos(emptyList(), queueSnapshot)
+                }
+            }
+
+            return rawFlow.onEach { mapped ->
+                latestObservedDownloads = mapped
+            }
+        }
+
         internal fun resetForTesting(context: Context? = null) {
             streamOpenerOverrideForTesting = null
             rangeStreamOpenerOverrideForTesting = null
@@ -942,6 +1018,7 @@ class OfflineMapDownloadWorker(
             activeCallsByWorkId.values.forEach { it.cancel() }
             activeCallsByWorkId.clear()
             activeWorkIdByRegion.clear()
+            latestObservedDownloads = emptyMap()
             OfflineMapDownloadQueue.resetForTesting(context)
         }
 

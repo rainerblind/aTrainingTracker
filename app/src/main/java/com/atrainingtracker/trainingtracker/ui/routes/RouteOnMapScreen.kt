@@ -74,6 +74,7 @@ import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDropdownSourceBlock
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageBanner
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChip
+import com.atrainingtracker.trainingtracker.ui.map.offline.cancelOfflineMapDownloads
 import com.atrainingtracker.trainingtracker.ui.map.offline.enqueueMissingOfflineMapRegions
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineCoverageEnvironment
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineRouteCoverage
@@ -217,7 +218,6 @@ fun RouteOnMapScreen(
         coverageEnv = coverageEnv
     )
     var coverageBannerDismissed by rememberSaveable(routeCoverageKey) { mutableStateOf(false) }
-    var enqueuedCoverageRegionIds by remember(routeCoverageKey) { mutableStateOf<Set<String>>(emptySet()) }
 
     val matchedSegments by produceState<List<MatchedRouteSegment>>(
         initialValue = emptyList(),
@@ -292,14 +292,14 @@ fun RouteOnMapScreen(
                     } else if (offlineCoverage.needsDownload && !coverageBannerDismissed) {
                         OfflineRouteCoverageBanner(
                             coverage = offlineCoverage,
-                            enqueuedRegionIds = enqueuedCoverageRegionIds,
+                            downloadStates = coverageEnv.downloadsByRegionId,
                             onDownloadRegions = { regions ->
-                                val started = enqueueMissingOfflineMapRegions(context, regions)
-                                if (started.isNotEmpty()) {
-                                    enqueuedCoverageRegionIds = enqueuedCoverageRegionIds + started
-                                } else {
+                                if (enqueueMissingOfflineMapRegions(context, regions).isEmpty()) {
                                     openOfflineMaps?.invoke()
                                 }
+                            },
+                            onCancelDownload = { regionIds ->
+                                cancelOfflineMapDownloads(context, regionIds)
                             },
                             onOpenOfflineMaps = openOfflineMaps,
                             onDismiss = { coverageBannerDismissed = true },

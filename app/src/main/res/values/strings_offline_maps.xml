@@ -95,12 +95,17 @@
     <string name="offline_route_coverage_download_region_cta">Download %1$s</string>
     <string name="offline_route_coverage_download_regions_cta">Download %1$d regions</string>
     <string name="offline_route_coverage_download_queued">Download queued</string>
+    <string name="offline_route_coverage_downloading_region_percent">Downloading %1$s (%2$d%%)…</string>
+    <string name="offline_route_coverage_downloading_region_indeterminate">Downloading %1$s…</string>
+    <string name="offline_route_coverage_retry_download_cta">Retry download</string>
     <string name="offline_route_coverage_manage_cta">Manage</string>
     <string name="offline_route_coverage_dismiss">Dismiss coverage notice</string>
     <string name="offline_route_coverage_ready_badge">Offline ready</string>
     <string name="offline_route_coverage_chip_missing_region">Missing: %1$s</string>
     <string name="offline_route_coverage_chip_missing_count">%1$d regions missing</string>
     <string name="offline_route_coverage_chip_incomplete">Offline map incomplete</string>
+    <string name="offline_route_coverage_chip_downloading_percent">Downloading %1$s (%2$d%%)</string>
+    <string name="offline_route_coverage_chip_downloading_indeterminate">Downloading: %1$s</string>
 
     <string name="offline_maps_notification_channel_name">Offline map downloads</string>
     <string name="offline_maps_notification_downloading_title">Downloading offline map</string>
