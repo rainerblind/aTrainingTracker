@@ -178,7 +178,11 @@ fun OfflineMapsScreen(
         onRetryLoadCountry = viewModel::retryLoadCountrySubfolder,
         onRefreshCatalog = viewModel::refreshRemoteCatalog,
         onSelectRenderTheme = viewModel::setRenderTheme,
-        onImportCustomThemeClick = { importThemeLauncher.launch(arrayOf("text/xml", "application/xml", "*/*")) },
+        onImportCustomThemeClick = {
+            importThemeLauncher.launch(
+                arrayOf("application/zip", "application/x-zip-compressed", "text/xml", "application/xml", "*/*")
+            )
+        },
         onClearCustomThemeClick = viewModel::clearCustomTheme
     )
 }
@@ -893,6 +897,13 @@ private fun StorageAndControlsCard(
                     )
                 }
             }
+
+            Text(
+                text = stringResource(R.string.offline_map_import_theme_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("offline_maps_import_theme_hint")
+            )
 
             if (!uiState.customThemeFileName.isNullOrBlank()) {
                 TextButton(

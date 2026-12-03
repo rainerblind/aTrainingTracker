@@ -25,6 +25,7 @@ import android.content.res.Configuration
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
 import com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.WorkoutBaseMapType
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -173,10 +174,12 @@ class OfflineMapPreferencesAndStorageTest {
         assertEquals(1L, first.revision)
     }
 
+    @Tst("TST-MAP-076.2")
     @Test
-    fun offlineMapPreferences_upgradesLegacyManualRenderThemeTokensToAutoSafely() {
+    fun offlineMapPreferences_upgradesLegacyManualRenderThemeTokensToCyclingGravelSafely() {
         val prefs = context.getSharedPreferences(OfflineMapPreferences.PREFS_NAME, Context.MODE_PRIVATE)
         val legacyTokens = listOf(
+            "AUTO",
             "OUTDOOR_CYCLING_TOPO",
             "AMOLED_OUTDOOR_DARK",
             "CYCLING_TOPO",
@@ -187,15 +190,22 @@ class OfflineMapPreferencesAndStorageTest {
             prefs.edit().putString(OfflineMapPreferences.KEY_RENDER_THEME, token).commit()
             OfflineMapPreferences.resetForTesting()
             assertEquals(
-                "Legacy token '$token' must migrate cleanly to AUTO",
-                OfflineMapRenderTheme.AUTO,
+                "Legacy token '$token' must migrate cleanly to CYCLING_GRAVEL",
+                OfflineMapRenderTheme.CYCLING_GRAVEL,
                 OfflineMapPreferences.getRenderTheme(context)
             )
         }
 
-        prefs.edit().putString(OfflineMapPreferences.KEY_RENDER_THEME, "CUSTOM").commit()
-        OfflineMapPreferences.resetForTesting()
-        assertEquals(OfflineMapRenderTheme.CUSTOM, OfflineMapPreferences.getRenderTheme(context))
+        for (preset in OfflineMapRenderTheme.entries) {
+            prefs.edit().putString(OfflineMapPreferences.KEY_RENDER_THEME, preset.name).commit()
+            OfflineMapPreferences.resetForTesting()
+            assertEquals(preset, OfflineMapPreferences.getRenderTheme(context))
+        }
+
+        // Verify ZIP theme package slug sanitization blocks traversal & special characters
+        assertEquals("elevate_5", OfflineMapStorage.sanitizeThemePackageSlug("../Elevate 5.zip"))
+        assertEquals("freizeitkarte-v5", OfflineMapStorage.sanitizeThemePackageSlug("Freizeitkarte-v5.ZIP"))
+        assertEquals("custom_theme", OfflineMapStorage.sanitizeThemePackageSlug("..///..."))
     }
 
     // Linked test specs: TST-MAP-074.1, TST-STB-027.3

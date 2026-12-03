@@ -24,27 +24,22 @@ import android.provider.OpenableColumns
 import org.mapsforge.map.android.rendertheme.AssetsRenderTheme
 import org.mapsforge.map.rendertheme.ExternalRenderTheme
 import org.mapsforge.map.rendertheme.XmlRenderTheme
+import org.mapsforge.map.rendertheme.XmlRenderThemeMenuCallback
+import org.mapsforge.map.rendertheme.XmlThemeResourceProvider
 import org.mapsforge.map.rendertheme.internal.MapsforgeThemes
-import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.io.InputStream
-import java.nio.charset.StandardCharsets
-import java.util.Locale
-import javax.xml.parsers.DocumentBuilderFactory
 
 /**
  * Resolved Mapsforge render theme ready for [MapsforgeOfflineTileProvider.reload] (`REQ-MAP-073.1`,
- * `REQ-MAP-073.2`).
+ * `REQ-MAP-073.2`, `ATT-9865`).
  *
  * @property themeKey Deterministic cache/invalidation key that changes whenever the effective
- *   built-in Light/Dark theme or custom XML file timestamp changes.
+ *   preset, Light/Dark mode, or custom theme file changes.
  * @property xmlRenderTheme Concrete Mapsforge [XmlRenderTheme] instance.
- * @property effectiveTheme Concrete resolved [OfflineMapRenderTheme] (`AUTO` or `CUSTOM`).
- * @property assetFileName Bundled asset filename (`outdoor_cycling_topo.xml` or
- *   `amoled_outdoor_dark.xml`) when [effectiveTheme] is [OfflineMapRenderTheme.AUTO], or `null`
- *   when using an external [OfflineMapRenderTheme.CUSTOM] file.
+ * @property effectiveTheme Concrete resolved [OfflineMapRenderTheme] preset (or `CUSTOM`).
+ * @property assetFileName Bundled asset filename inside `mapsforge_themes/` when rendered from
+ *   APK assets, or `null` when using a classpath [MapsforgeThemes] theme or external [CUSTOM] file.
  */
 data class ResolvedOfflineTheme(
     val themeKey: String,
@@ -54,7 +49,8 @@ data class ResolvedOfflineTheme(
 )
 
 /**
- * Outcome of importing a user-provided custom Mapsforge XML render theme via SAF (`REQ-MAP-073.2`).
+ * Outcome of importing a user-provided custom Mapsforge `.zip` or `.xml` render theme via SAF
+ * (`REQ-MAP-073.2`, `ATT-9865`).
  */
 sealed interface OfflineThemeImportResult {
     data class Success(val fileName: String, val displayName: String) : OfflineThemeImportResult
@@ -64,36 +60,128 @@ sealed interface OfflineThemeImportResult {
 }
 
 /**
- * Resolves, validates, and manages bundled outdoor/AMOLED Mapsforge v5 render themes and
- * SAF-imported custom external XML themes (`REQ-MAP-073.1`, `REQ-MAP-073.2`).
- *
- * Security & Resilience:
- * - Rejects `<!DOCTYPE` / `<!ENTITY` XML constructs before DOM parsing and disables external entity
- *   resolution to prevent XXE on both JVM and Android runtimes.
- * - Caps custom XML theme uploads to [MAX_CUSTOM_THEME_BYTES] (`5 MiB`) and enforces canonical
- *   scoped storage containment inside `maps/themes/`.
- * - Falls back cleanly to bundled `AUTO` theme if a custom XML file is missing or unreadable, and
- *   to [MapsforgeThemes.DEFAULT] if Android assets are unavailable in isolated JVM tests.
+ * Non-mutating [XmlRenderTheme] wrapper that supplies a default [XmlRenderThemeMenuCallback] so
+ * Mapsforge v5 `<stylemenu>` themes (`MapsforgeThemes.BIKER`, `MapsforgeThemes.MOTORIDER`) activate
+ * their author-defined default style layer & enabled overlays without mutating shared enum
+ * singletons (`ATT-9865`).
+ */
+internal class StyleMenuAwareRenderTheme(
+    private val delegate: XmlRenderTheme,
+    private var menuCallback: XmlRenderThemeMenuCallback? =
+        OfflineMapThemeManager.DEFAULT_STYLE_MENU_CALLBACK
+) : XmlRenderTheme {
+    override fun getMenuCallback(): XmlRenderThemeMenuCallback? = menuCallback
+
+    override fun getRelativePathPrefix(): String = delegate.relativePathPrefix
+
+    override fun getRenderThemeAsStream(): InputStream = delegate.renderThemeAsStream
+
+    override fun getResourceProvider(): XmlThemeResourceProvider? = delegate.resourceProvider
+
+    override fun setMenuCallback(menuCallback: XmlRenderThemeMenuCallback?) {
+        this.menuCallback = menuCallback
+    }
+
+    override fun setResourceProvider(resourceProvider: XmlThemeResourceProvider?) {
+        delegate.resourceProvider = resourceProvider
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is StyleMenuAwareRenderTheme) return false
+        return delegate == other.delegate
+    }
+
+    override fun hashCode(): Int = delegate.hashCode()
+}
+
+/**
+ * Resolves, validates, and manages all 6 built-in offline Mapsforge v5 presets (with automatic
+ * Light <-> AMOLED Dark switching) and SAF-imported `.zip` / `.xml` external theme packages
+ * (`REQ-MAP-073.1`, `REQ-MAP-073.2`, `ATT-9865`).
  */
 object OfflineMapThemeManager {
     const val ASSETS_THEMES_PREFIX = "mapsforge_themes/"
     const val ASSET_OUTDOOR_CYCLING_TOPO = "outdoor_cycling_topo.xml"
     const val ASSET_AMOLED_OUTDOOR_DARK = "amoled_outdoor_dark.xml"
+    const val ASSET_OUTDOOR_HIKING_TRAIL = "outdoor_hiking_trail.xml"
+    const val ASSET_AMOLED_HIKING_TRAIL_DARK = "amoled_hiking_trail_dark.xml"
+    const val ASSET_MINIMAL_COURSE_LIGHT = "minimal_course_light.xml"
+    const val ASSET_MINIMAL_COURSE_AMOLED = "minimal_course_amoled.xml"
+
     const val MAX_CUSTOM_THEME_BYTES: Long = 5L * 1024L * 1024L
-    private const val MAX_SUPPORTED_THEME_VERSION = 6
-    private const val COPY_BUFFER_BYTES = 16 * 1024
+    const val MAX_CUSTOM_ZIP_RAW_BYTES: Long = 25L * 1024L * 1024L
+    const val MAX_CUSTOM_ZIP_EXTRACTED_BYTES: Long = 50L * 1024L * 1024L
+    const val MAX_CUSTOM_ZIP_ENTRIES: Int = 2_000
+    internal const val MAX_ZIP_COMPRESSION_RATIO: Long = 100L
+    internal const val ZIP_BOMB_RATIO_MIN_BYTES: Long = 1024L * 1024L
 
-    private val FORBIDDEN_XML_CONSTRUCTS = Regex("<!\\s*(DOCTYPE|ENTITY)\\b", RegexOption.IGNORE_CASE)
+    private val THEME_SUFFIX_REGEX = Regex("\\.(xml|zip)$", RegexOption.IGNORE_CASE)
 
-    /** Returns the bundled asset filename inside [ASSETS_THEMES_PREFIX] for the active [isDark] state. */
+    /**
+     * Default Mapsforge v5 `<stylemenu>` callback activating the theme's author-declared
+     * `defaultvalue` base layer plus its enabled overlays (required by `MapsforgeThemes.BIKER`,
+     * `MapsforgeThemes.MOTORIDER`, and *OpenAndroMaps Elevate 5*).
+     */
+    @JvmField
+    val DEFAULT_STYLE_MENU_CALLBACK: XmlRenderThemeMenuCallback = XmlRenderThemeMenuCallback { style ->
+        val baseLayer = style.getLayer(style.defaultValue)
+            ?: style.layers.values.firstOrNull { it.isVisible }
+            ?: return@XmlRenderThemeMenuCallback null
+        val categories = LinkedHashSet<String>()
+        categories.addAll(baseLayer.categories)
+        for (overlay in baseLayer.overlays) {
+            if (overlay.isEnabled) {
+                categories.addAll(overlay.categories)
+            }
+        }
+        if (categories.isEmpty() && baseLayer.categories.isEmpty() && baseLayer.overlays.isEmpty()) {
+            null
+        } else {
+            categories
+        }
+    }
+
+    /** Returns the default Cycling & Gravel bundled asset filename for the active [isDark] state. */
     @JvmStatic
     fun assetFileNameFor(isDark: Boolean): String =
         if (isDark) ASSET_AMOLED_OUTDOOR_DARK else ASSET_OUTDOOR_CYCLING_TOPO
 
-    /** Returns the deterministic cache key for the bundled Light/Dark theme. */
+    /**
+     * Returns the bundled asset filename inside [ASSETS_THEMES_PREFIX] for ([preset], [isDark]),
+     * or `null` when Light mode uses an upstream classpath [MapsforgeThemes] JAR theme or `CUSTOM`.
+     */
+    @JvmStatic
+    fun assetFileNameFor(preset: OfflineMapRenderTheme, isDark: Boolean): String? = when (preset) {
+        OfflineMapRenderTheme.CYCLING_GRAVEL ->
+            if (isDark) ASSET_AMOLED_OUTDOOR_DARK else ASSET_OUTDOOR_CYCLING_TOPO
+        OfflineMapRenderTheme.HIKING_TRAIL ->
+            if (isDark) ASSET_AMOLED_HIKING_TRAIL_DARK else ASSET_OUTDOOR_HIKING_TRAIL
+        OfflineMapRenderTheme.MINIMAL_COURSE ->
+            if (isDark) ASSET_MINIMAL_COURSE_AMOLED else ASSET_MINIMAL_COURSE_LIGHT
+        OfflineMapRenderTheme.STANDARD_STREET,
+        OfflineMapRenderTheme.MAPSFORGE_BIKER,
+        OfflineMapRenderTheme.ROAD_TOURING ->
+            if (isDark) ASSET_AMOLED_OUTDOOR_DARK else null
+        OfflineMapRenderTheme.CUSTOM -> null
+    }
+
+    /** Returns the deterministic cache key for the default Cycling & Gravel Light/Dark theme. */
     @JvmStatic
     fun builtInThemeKeyFor(isDark: Boolean): String =
-        if (isDark) "builtin:AMOLED_OUTDOOR_DARK" else "builtin:OUTDOOR_CYCLING_TOPO"
+        builtInThemeKeyFor(OfflineMapRenderTheme.CYCLING_GRAVEL, isDark)
+
+    /** Returns the deterministic cache key for any built-in ([preset], [isDark]) pair. */
+    @JvmStatic
+    fun builtInThemeKeyFor(preset: OfflineMapRenderTheme, isDark: Boolean): String {
+        val effectivePreset = if (preset == OfflineMapRenderTheme.CUSTOM) {
+            OfflineMapRenderTheme.CYCLING_GRAVEL
+        } else {
+            preset
+        }
+        val mode = if (isDark) "DARK" else "LIGHT"
+        return "builtin:${effectivePreset.name}:$mode"
+    }
 
     /**
      * Computes the expected render theme cache key for ([preference], [isDark],
@@ -106,16 +194,14 @@ object OfflineMapThemeManager {
         isDark: Boolean,
         customThemeFileName: String?
     ): String {
-        val customFile = if (preference == OfflineMapRenderTheme.CUSTOM && !customThemeFileName.isNullOrBlank()) {
-            resolveCustomThemeFile(context, customThemeFileName)
+        val rawName = customThemeFileName?.takeIf { preference == OfflineMapRenderTheme.CUSTOM && it.isNotBlank() }
+        val customFile = rawName?.let { resolveCustomThemeFile(context, it) }
+            ?.takeIf { it.isFile && it.canRead() && it.length() > 0L }
+        return if (rawName != null && customFile != null) {
+            val normalizedPath = rawName.trim().replace('\\', '/')
+            "custom:$normalizedPath:${customFile.lastModified()}"
         } else {
-            null
-        }
-        val validCustom = customFile != null && customFile.isFile && customFile.canRead() && customFile.length() > 0L
-        return if (validCustom) {
-            "custom:${customFile.name}:${customFile.lastModified()}"
-        } else {
-            builtInThemeKeyFor(isDark)
+            builtInThemeKeyFor(preference, isDark)
         }
     }
 
@@ -144,31 +230,12 @@ object OfflineMapThemeManager {
         isDark: Boolean,
         customThemeFileName: String?
     ): ResolvedOfflineTheme {
-        if (preference == OfflineMapRenderTheme.CUSTOM && !customThemeFileName.isNullOrBlank()) {
-            val customFile = resolveCustomThemeFile(context, customThemeFileName)
-            if (customFile != null && customFile.isFile && customFile.canRead() && customFile.length() > 0L) {
-                try {
-                    val external = ExternalRenderTheme(customFile)
-                    return ResolvedOfflineTheme(
-                        themeKey = "custom:${customFile.name}:${customFile.lastModified()}",
-                        xmlRenderTheme = external,
-                        effectiveTheme = OfflineMapRenderTheme.CUSTOM,
-                        assetFileName = null
-                    )
-                } catch (_: Throwable) {
-                    // Fall through cleanly to bundled AUTO theme
-                }
-            }
+        val resolvedCustom = if (preference == OfflineMapRenderTheme.CUSTOM && !customThemeFileName.isNullOrBlank()) {
+            tryResolveCustomTheme(context, customThemeFileName)
+        } else {
+            null
         }
-
-        val assetFileName = assetFileNameFor(isDark)
-        val xmlTheme = openBundledAssetTheme(context, assetFileName) ?: MapsforgeThemes.DEFAULT
-        return ResolvedOfflineTheme(
-            themeKey = builtInThemeKeyFor(isDark),
-            xmlRenderTheme = xmlTheme,
-            effectiveTheme = OfflineMapRenderTheme.AUTO,
-            assetFileName = assetFileName
-        )
+        return resolvedCustom ?: resolveBuiltInTheme(context, preference, isDark)
     }
 
     /**
@@ -176,50 +243,14 @@ object OfflineMapThemeManager {
      * XML document within [MAX_CUSTOM_THEME_BYTES].
      */
     @JvmStatic
-    fun validateThemeXml(xmlBytes: ByteArray): Boolean {
-        if (xmlBytes.isEmpty() || xmlBytes.size.toLong() > MAX_CUSTOM_THEME_BYTES) {
-            return false
-        }
-        val textPreview = String(xmlBytes, StandardCharsets.UTF_8)
-        if (FORBIDDEN_XML_CONSTRUCTS.containsMatchIn(textPreview)) {
-            return false
-        }
-        return try {
-            val factory = DocumentBuilderFactory.newInstance().apply {
-                isNamespaceAware = true
-                isExpandEntityReferences = false
-                isXIncludeAware = false
-                setFeatureQuietly("http://apache.org/xml/features/disallow-doctype-decl", true)
-                setFeatureQuietly("http://xml.org/sax/features/external-general-entities", false)
-                setFeatureQuietly("http://xml.org/sax/features/external-parameter-entities", false)
-                setFeatureQuietly("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
-            }
-            val document = factory.newDocumentBuilder().parse(ByteArrayInputStream(xmlBytes))
-            val root = document.documentElement ?: return false
-            val rootName = (root.localName ?: root.tagName).lowercase(Locale.ROOT)
-            if (rootName != "rendertheme") {
-                return false
-            }
-            val versionAttr = root.getAttribute("version")?.trim()
-            if (!versionAttr.isNullOrEmpty()) {
-                val version = versionAttr.toIntOrNull() ?: return false
-                if (version !in 1..MAX_SUPPORTED_THEME_VERSION) {
-                    return false
-                }
-            }
-            true
-        } catch (_: Throwable) {
-            false
-        }
-    }
+    fun validateThemeXml(xmlBytes: ByteArray): Boolean =
+        OfflineMapThemeArchiveImporter.validateThemeXml(xmlBytes)
 
     /** Validates an on-disk XML file as a Mapsforge `<rendertheme>` document. */
     @JvmStatic
     fun validateThemeXml(file: File): Boolean {
-        if (!file.isFile || !file.canRead()) return false
-        val length = file.length()
-        if (length <= 0L || length > MAX_CUSTOM_THEME_BYTES) return false
-        return try {
+        val readable = file.isFile && file.canRead() && file.length() in 1L..MAX_CUSTOM_THEME_BYTES
+        return readable && try {
             validateThemeXml(file.readBytes())
         } catch (_: Throwable) {
             false
@@ -227,7 +258,16 @@ object OfflineMapThemeManager {
     }
 
     /**
-     * Imports a custom Mapsforge XML render theme stream into scoped `maps/themes/`, validates it,
+     * Pure-JVM XXE-safe XML check confirming [xmlBytes] has no UTF-8 or UTF-16 `<!DOCTYPE` /
+     * `<!ENTITY` declarations and parses cleanly with external entity resolution disabled.
+     */
+    @JvmStatic
+    fun isXxeSafeXml(xmlBytes: ByteArray): Boolean =
+        OfflineMapThemeArchiveImporter.isXxeSafeXml(xmlBytes)
+
+    /**
+     * Imports a custom Mapsforge `.zip` theme package (e.g. *Elevate* / *Freizeitkarte*) or
+     * standalone `.xml` render theme into scoped `maps/themes/`, validates XXE & Zip-Slip safety,
      * persists it as active (`OfflineMapRenderTheme.CUSTOM`), and hot-swaps the tile provider.
      */
     fun importCustomThemeFile(
@@ -235,82 +275,36 @@ object OfflineMapThemeManager {
         displayNameHint: String?,
         openInputStream: () -> InputStream?,
         onActivated: () -> Unit = { OfflineMapTileProviderManager.syncRenderTheme(context) }
-    ): OfflineThemeImportResult {
-        val themesDir = OfflineMapStorage.getThemesDirectory(context, createIfMissing = true)
-            ?: return OfflineThemeImportResult.ReadError("Themes storage unavailable")
-        if (!themesDir.exists() && !themesDir.mkdirs()) {
-            return OfflineThemeImportResult.ReadError("Unable to create themes directory")
-        }
+    ): OfflineThemeImportResult = importCustomThemeFileWithLimits(
+        context = context,
+        displayNameHint = displayNameHint,
+        openInputStream = openInputStream,
+        onActivated = onActivated
+    )
 
-        val safeName = OfflineMapStorage.sanitizeThemeFileName(displayNameHint)
-        val targetFile = File(themesDir, safeName)
-        if (!OfflineMapStorage.isInsideAnyDirectory(targetFile, listOf(themesDir))) {
-            return OfflineThemeImportResult.ReadError("Target path escaped themes directory")
-        }
+    internal fun importCustomThemeFileWithLimits(
+        context: Context?,
+        displayNameHint: String?,
+        openInputStream: () -> InputStream?,
+        onActivated: () -> Unit = { OfflineMapTileProviderManager.syncRenderTheme(context) },
+        maxZipRawBytes: Long = MAX_CUSTOM_ZIP_RAW_BYTES,
+        maxZipExtractedBytes: Long = MAX_CUSTOM_ZIP_EXTRACTED_BYTES,
+        maxZipEntries: Int = MAX_CUSTOM_ZIP_ENTRIES,
+        zipBombRatioMinBytes: Long = ZIP_BOMB_RATIO_MIN_BYTES
+    ): OfflineThemeImportResult = OfflineMapThemeArchiveImporter.importThemeStream(
+        context = context,
+        displayNameHint = displayNameHint,
+        openInputStream = openInputStream,
+        limits = ZipThemeImportLimits(
+            maxRawBytes = maxZipRawBytes,
+            maxExtractedBytes = maxZipExtractedBytes,
+            maxEntries = maxZipEntries,
+            bombRatioMinBytes = zipBombRatioMinBytes
+        ),
+        onActivated = onActivated
+    )
 
-        val partFile = File(
-            themesDir,
-            "$safeName.${System.nanoTime()}${OfflineMapStorage.PART_FILE_EXTENSION}"
-        )
-
-        try {
-            val input = openInputStream()
-                ?: return OfflineThemeImportResult.ReadError("Unable to open theme input stream")
-
-            var totalRead = 0L
-            input.use { source ->
-                FileOutputStream(partFile).use { output ->
-                    val buffer = ByteArray(COPY_BUFFER_BYTES)
-                    var read = source.read(buffer)
-                    while (read >= 0) {
-                        if (read > 0) {
-                            totalRead += read
-                            if (totalRead > MAX_CUSTOM_THEME_BYTES) {
-                                partFile.delete()
-                                return OfflineThemeImportResult.FileTooLarge
-                            }
-                            output.write(buffer, 0, read)
-                        }
-                        read = source.read(buffer)
-                    }
-                    output.fd.sync()
-                }
-            }
-
-            if (totalRead <= 0L || !validateThemeXml(partFile)) {
-                partFile.delete()
-                return OfflineThemeImportResult.InvalidXml
-            }
-
-            if (!OfflineMapRepository.atomicReplaceFile(partFile, targetFile)) {
-                partFile.delete()
-                return OfflineThemeImportResult.ReadError("Unable to finalize custom theme file")
-            }
-
-            // Clean up previously imported custom theme if filename changed
-            val previousFileName = OfflineMapPreferences.getCustomThemeFileName(context)
-            if (!previousFileName.isNullOrBlank() && !previousFileName.equals(safeName, ignoreCase = true)) {
-                resolveCustomThemeFile(context, previousFileName)?.let { old ->
-                    if (OfflineMapStorage.isInsideThemesDirectory(context, old)) {
-                        old.delete()
-                    }
-                }
-            }
-
-            OfflineMapPreferences.setCustomThemeFileName(context, safeName)
-            OfflineMapPreferences.setRenderTheme(context, OfflineMapRenderTheme.CUSTOM)
-            onActivated()
-            return OfflineThemeImportResult.Success(
-                fileName = safeName,
-                displayName = formatCustomThemeDisplayName(safeName)
-            )
-        } catch (t: Throwable) {
-            partFile.delete()
-            return OfflineThemeImportResult.ReadError(t.message)
-        }
-    }
-
-    /** Convenience SAF wrapper importing a custom XML render theme from a document [Uri]. */
+    /** Convenience SAF wrapper importing a custom `.zip` or `.xml` render theme from a [Uri]. */
     fun importCustomThemeFromUri(context: Context, uri: Uri): OfflineThemeImportResult {
         val displayName = queryDisplayName(context, uri)
         return importCustomThemeFile(
@@ -326,48 +320,150 @@ object OfflineMapThemeManager {
         )
     }
 
-    /** Removes the imported custom XML theme file and reverts to [OfflineMapRenderTheme.AUTO]. */
+    /**
+     * Removes the imported custom theme file or extracted package directory and reverts to
+     * [OfflineMapRenderTheme.DEFAULT] (`CYCLING_GRAVEL`).
+     */
     fun clearCustomTheme(
         context: Context?,
         onUpdated: () -> Unit = { OfflineMapTileProviderManager.syncRenderTheme(context) }
     ) {
-        val existingName = OfflineMapPreferences.getCustomThemeFileName(context)
-        if (!existingName.isNullOrBlank()) {
-            resolveCustomThemeFile(context, existingName)?.let { file ->
-                if (OfflineMapStorage.isInsideThemesDirectory(context, file)) {
-                    file.delete()
-                }
-            }
+        val existingPath = OfflineMapPreferences.getCustomThemeFileName(context)
+        if (!existingPath.isNullOrBlank()) {
+            deleteStoredCustomTheme(context, existingPath)
         }
         OfflineMapPreferences.setCustomThemeFileName(context, null)
         if (OfflineMapPreferences.getRenderTheme(context) == OfflineMapRenderTheme.CUSTOM) {
-            OfflineMapPreferences.setRenderTheme(context, OfflineMapRenderTheme.AUTO)
+            OfflineMapPreferences.setRenderTheme(context, OfflineMapRenderTheme.DEFAULT)
         }
         onUpdated()
     }
 
-    /** Formats a stored custom XML filename (e.g., `elevate_v5.xml`) for concise UI display. */
+    /**
+     * Formats a stored custom theme path (e.g. `elevate/Elevate.xml` or `Elevate_V5.XML`) for
+     * concise UI display with case-insensitive `.xml`/`.zip` suffix stripping.
+     */
     @JvmStatic
     fun formatCustomThemeDisplayName(fileName: String?): String {
-        if (fileName.isNullOrBlank()) return ""
-        val stripped = fileName.removeSuffix(OfflineMapStorage.THEME_FILE_EXTENSION)
+        val leaf = fileName?.replace('\\', '/')?.substringAfterLast('/').orEmpty()
+        val stripped = leaf.replace(THEME_SUFFIX_REGEX, "")
             .replace(Regex("[_-]+"), " ")
             .trim()
-        return stripped.ifEmpty { fileName }
+        return stripped.ifEmpty { leaf }
     }
 
-    /** Resolves an existing stored custom theme [File] strictly inside `maps/themes/`. */
+    /**
+     * Resolves an existing stored custom theme XML [File] strictly inside `maps/themes/`,
+     * supporting both flat `.xml` files and extracted `.zip` package relative paths
+     * (`<slug>/.../<theme>.xml`) while rejecting path traversal (`..`, `\`, leading `/`, NUL).
+     */
     @JvmStatic
-    fun resolveCustomThemeFile(context: Context?, fileName: String?): File? {
-        if (context == null || fileName.isNullOrBlank()) return null
-        if (fileName.contains("/") || fileName.contains("\\") || fileName.contains("..")) return null
-        val themesDir = OfflineMapStorage.getThemesDirectory(context, createIfMissing = false) ?: return null
-        val candidate = File(themesDir, fileName)
-        return if (OfflineMapStorage.isInsideAnyDirectory(candidate, listOf(themesDir))) {
-            candidate
-        } else {
+    fun resolveCustomThemeFile(context: Context?, fileName: String?): File? =
+        fileName?.let(::normalizeStoredRelativePath)?.let { normalized ->
+            OfflineMapStorage.getThemesDirectory(context, createIfMissing = false)?.let { themesDir ->
+                File(themesDir, normalized).takeIf {
+                    OfflineMapStorage.isInsideAnyDirectory(it, listOf(themesDir))
+                }
+            }
+        }
+
+    internal fun sanitizeZipEntryPath(rawEntryName: String?): String? =
+        OfflineMapThemeArchiveImporter.sanitizeZipEntryPath(rawEntryName)
+
+    internal fun activateImportedTheme(
+        context: Context?,
+        storedRelativePath: String,
+        onActivated: () -> Unit
+    ): OfflineThemeImportResult.Success {
+        val previousPath = OfflineMapPreferences.getCustomThemeFileName(context)
+        OfflineMapPreferences.setCustomThemeFileName(context, storedRelativePath)
+        OfflineMapPreferences.setRenderTheme(context, OfflineMapRenderTheme.CUSTOM)
+        if (!previousPath.isNullOrBlank() && !previousPath.equals(storedRelativePath, ignoreCase = true)) {
+            deleteStoredCustomTheme(context, previousPath)
+        }
+        onActivated()
+        return OfflineThemeImportResult.Success(
+            fileName = storedRelativePath,
+            displayName = formatCustomThemeDisplayName(storedRelativePath)
+        )
+    }
+
+    private fun tryResolveCustomTheme(
+        context: Context?,
+        customThemeFileName: String
+    ): ResolvedOfflineTheme? {
+        val customFile = resolveCustomThemeFile(context, customThemeFileName)
+            ?.takeIf { it.isFile && it.canRead() && it.length() > 0L }
+            ?: return null
+        return try {
+            val external = ExternalRenderTheme(customFile, DEFAULT_STYLE_MENU_CALLBACK)
+            val normalizedPath = customThemeFileName.trim().replace('\\', '/')
+            ResolvedOfflineTheme(
+                themeKey = "custom:$normalizedPath:${customFile.lastModified()}",
+                xmlRenderTheme = external,
+                effectiveTheme = OfflineMapRenderTheme.CUSTOM,
+                assetFileName = null
+            )
+        } catch (_: Throwable) {
             null
         }
+    }
+
+    private fun resolveBuiltInTheme(
+        context: Context?,
+        preference: OfflineMapRenderTheme,
+        isDark: Boolean
+    ): ResolvedOfflineTheme {
+        val effectivePreset = if (preference == OfflineMapRenderTheme.CUSTOM) {
+            OfflineMapRenderTheme.CYCLING_GRAVEL
+        } else {
+            preference
+        }
+        val themeKey = builtInThemeKeyFor(effectivePreset, isDark)
+        val assetFileName = assetFileNameFor(effectivePreset, isDark)
+        val xmlTheme: XmlRenderTheme = if (assetFileName != null) {
+            openBundledAssetTheme(context, assetFileName) ?: MapsforgeThemes.DEFAULT
+        } else {
+            when (effectivePreset) {
+                OfflineMapRenderTheme.STANDARD_STREET ->
+                    StyleMenuAwareRenderTheme(MapsforgeThemes.DEFAULT)
+                OfflineMapRenderTheme.MAPSFORGE_BIKER ->
+                    StyleMenuAwareRenderTheme(MapsforgeThemes.BIKER)
+                OfflineMapRenderTheme.ROAD_TOURING ->
+                    StyleMenuAwareRenderTheme(MapsforgeThemes.MOTORIDER)
+                else -> MapsforgeThemes.DEFAULT
+            }
+        }
+        return ResolvedOfflineTheme(
+            themeKey = themeKey,
+            xmlRenderTheme = xmlTheme,
+            effectiveTheme = effectivePreset,
+            assetFileName = assetFileName
+        )
+    }
+
+    private fun deleteStoredCustomTheme(context: Context?, storedPath: String) {
+        val normalized = normalizeStoredRelativePath(storedPath) ?: return
+        val themesDir = OfflineMapStorage.getThemesDirectory(context, createIfMissing = false) ?: return
+        val target = if ('/' in normalized) {
+            File(themesDir, normalized.substringBefore('/'))
+        } else {
+            File(themesDir, normalized)
+        }
+        if (OfflineMapStorage.isInsideAnyDirectory(target, listOf(themesDir))) {
+            if (target.isDirectory) target.deleteRecursively() else target.delete()
+        }
+    }
+
+    private fun normalizeStoredRelativePath(rawPath: String): String? {
+        val trimmed = rawPath.trim()
+        val validSyntax = trimmed.isNotEmpty() &&
+            !rawPath.contains('\u0000') &&
+            !rawPath.contains('\\') &&
+            !trimmed.startsWith('/')
+        val segments = if (validSyntax) trimmed.split('/') else emptyList()
+        val segmentsSafe = validSyntax && segments.none { it.isEmpty() || it == "." || it == ".." }
+        return if (segmentsSafe) segments.joinToString("/") else null
     }
 
     private fun openBundledAssetTheme(context: Context?, assetFileName: String): XmlRenderTheme? {
@@ -377,8 +473,6 @@ object OfflineMapThemeManager {
             null
         } ?: return null
 
-        // Probe asset existence before constructing AssetsRenderTheme so isolated unit tests
-        // with empty AssetManagers fall back cleanly to MapsforgeThemes.DEFAULT.
         val exists = try {
             assets.open("$ASSETS_THEMES_PREFIX$assetFileName").use { true }
         } catch (_: Throwable) {
@@ -390,15 +484,6 @@ object OfflineMapThemeManager {
             AssetsRenderTheme(assets, ASSETS_THEMES_PREFIX, assetFileName)
         } catch (_: Throwable) {
             null
-        }
-    }
-
-    private fun DocumentBuilderFactory.setFeatureQuietly(feature: String, value: Boolean) {
-        try {
-            setFeature(feature, value)
-        } catch (_: Throwable) {
-            // Android Expat parser does not support all Apache Xerces feature flags;
-            // pre-parse FORBIDDEN_XML_CONSTRUCTS check already blocks DOCTYPE/ENTITY.
         }
     }
 

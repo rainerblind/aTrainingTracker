@@ -38,6 +38,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
 import com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.WorkoutBaseMapType
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import kotlinx.coroutines.flow.first
@@ -82,6 +83,7 @@ class OfflineMapLayerSwitcherUiTest {
         OfflineMapPreferences.resetForTesting()
     }
 
+    @Tst("TST-MAP-076.3")
     @Test
     fun offlineMapBaseSourceSection_togglesBaseSourceOrthogonallyWithoutManualThemePicker() {
         val prefManager = MyPreferenceManager.createForTesting(context, InMemoryPreferencesDataStore())
@@ -189,15 +191,17 @@ class OfflineMapLayerSwitcherUiTest {
         assertTrue("Cockpit Layers CTA must navigate via LocalOpenOfflineMaps", openedOfflineMaps)
     }
 
+    @Tst("TST-MAP-076.3")
     @Test
-    fun offlineMapsScreen_omitsManualStylePickerWhenNoCustomXmlAndShowsAutoSummary() {
+    fun offlineMapsScreen_exposesAllSixBuiltInPresetsInDropdownAndShowsAutoSummary() {
+        var selectedTheme by mutableStateOf(OfflineMapRenderTheme.CYCLING_GRAVEL)
         var importThemeClicked = false
 
         composeRule.setContent {
             ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
                 OfflineMapsScreenContent(
                     uiState = OfflineMapsUiState(
-                        renderTheme = OfflineMapRenderTheme.AUTO,
+                        renderTheme = selectedTheme,
                         customThemeFileName = null
                     ),
                     onNavigateBack = {},
@@ -211,12 +215,32 @@ class OfflineMapLayerSwitcherUiTest {
                     onDismissDelete = {},
                     onSearchQueryChange = {},
                     onSelectContinent = {},
+                    onSelectRenderTheme = { selectedTheme = it },
                     onImportCustomThemeClick = { importThemeClicked = true }
                 )
             }
         }
 
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_ROW).assertDoesNotExist()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+
+        // All 6 built-in presets are exposed in the ExposedDropdownMenuBox; CUSTOM is omitted until imported
+        for (preset in OfflineMapRenderTheme.BUILT_IN_PRESETS) {
+            composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(preset))
+                .assertIsDisplayed()
+        }
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.CUSTOM))
+            .assertDoesNotExist()
+
+        // Select HIKING_TRAIL from dropdown
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.HIKING_TRAIL))
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(OfflineMapRenderTheme.HIKING_TRAIL, selectedTheme)
+
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_AUTO_SUMMARY)
             .performScrollTo()
             .assertIsDisplayed()
@@ -227,8 +251,9 @@ class OfflineMapLayerSwitcherUiTest {
         composeRule.onNodeWithTag("offline_maps_clear_theme_button").assertDoesNotExist()
     }
 
+    @Tst("TST-MAP-076.3")
     @Test
-    fun offlineMapsScreen_exposesBinaryAutoVsCustomXmlToggleWhenCustomXmlImported() {
+    fun offlineMapsScreen_exposesCustomThemeOptionInDropdownWhenPackageImported() {
         var selectedTheme by mutableStateOf(OfflineMapRenderTheme.CUSTOM)
         var importThemeClicked = false
         var clearThemeClicked = false
@@ -238,7 +263,7 @@ class OfflineMapLayerSwitcherUiTest {
                 OfflineMapsScreenContent(
                     uiState = OfflineMapsUiState(
                         renderTheme = selectedTheme,
-                        customThemeFileName = "my_topo.xml"
+                        customThemeFileName = "elevate/Elevate.xml"
                     ),
                     onNavigateBack = {},
                     onSelectBaseSource = {},
@@ -258,19 +283,21 @@ class OfflineMapLayerSwitcherUiTest {
             }
         }
 
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_ROW)
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD)
             .performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.CUSTOM))
-            .assertIsSelected()
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_CUSTOM_ACTIVE)
             .assertIsDisplayed()
 
-        // Switch cleanly back to Automatic Light/Dark
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.AUTO))
+        // Open dropdown and verify CUSTOM plus all 6 built-in presets exist, then switch to MINIMAL_COURSE
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.CUSTOM))
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.MINIMAL_COURSE))
             .performClick()
         composeRule.waitForIdle()
-        assertEquals(OfflineMapRenderTheme.AUTO, selectedTheme)
+        assertEquals(OfflineMapRenderTheme.MINIMAL_COURSE, selectedTheme)
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_AUTO_SUMMARY)
             .assertIsDisplayed()
 
@@ -285,8 +312,9 @@ class OfflineMapLayerSwitcherUiTest {
         assertTrue(clearThemeClicked)
     }
 
+    @Tst("TST-MAP-076.4")
     @Test
-    fun offlineMapBaseSourceAndCustomThemeSegmentedButtons_singleLineZeroOverflowAcrossStressLocales_TST_LOC_004_2() {
+    fun offlineMapBaseSourceAndThemeDropdown_singleLineZeroOverflowAcrossStressLocales_TST_LOC_004_2() {
         StressLocaleComposeTestHelper.runAcrossStressLocales(
             composeRule = composeRule,
             baseContext = context,
@@ -300,8 +328,8 @@ class OfflineMapLayerSwitcherUiTest {
                             onOpenOfflineMaps = {}
                         )
                         OfflineMapThemeSettingsSection(
-                            selectedTheme = OfflineMapRenderTheme.AUTO,
-                            customThemeFileName = "elevate_v5.xml",
+                            selectedTheme = OfflineMapRenderTheme.CYCLING_GRAVEL,
+                            customThemeFileName = "elevate/Elevate.xml",
                             onSelectTheme = {}
                         )
                     }
@@ -323,20 +351,15 @@ class OfflineMapLayerSwitcherUiTest {
                     )
                 }
 
-                val themeRowBounds = composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_ROW)
+                // Verify theme dropdown field renders cleanly on a single line across de/pl/en @ 360dp 1.3x
+                val dropdownBounds = composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN)
                     .getUnclippedBoundsInRoot()
-                val themeLabels = mapOf(
-                    OfflineMapRenderTheme.AUTO to localizedContext.getString(R.string.offline_map_theme_auto),
-                    OfflineMapRenderTheme.CUSTOM to localizedContext.getString(R.string.offline_map_theme_custom)
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD),
+                    label = "$localeTag/themeDropdownField",
+                    expectedText = localizedContext.getString(R.string.offline_map_theme_cycling_gravel),
+                    containerBounds = dropdownBounds
                 )
-                themeLabels.forEach { (theme, expectedLabel) ->
-                    StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
-                        node = composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(theme)),
-                        label = "$localeTag/theme/$theme",
-                        expectedText = expectedLabel,
-                        containerBounds = themeRowBounds
-                    )
-                }
             }
         )
     }

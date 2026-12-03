@@ -1,7 +1,7 @@
 # Software Architecture: aTrainingTracker (ASPICE 4.0 SWE.2)
 
 **Document ID**: `DOC-ARC-MAIN`  
-**Version**: 1.0.80  
+**Version**: 1.0.81  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -501,3 +501,4 @@ In accordance with **ASPICE SUP.8 (Configuration and Release Management)**, **SW
 | `1.0.78` | 2026-12-02 | Lane 2 Author (`ATT-9851`, `--as agent1`) | `ATT-9851` | Registered `OfflineOsmPreviewProjection`, `OfflineOsmPreviewTileCache`, and `OfflineOsmPreviewCanvas` (`ui/map/offline/`) in §2 (`Maps, Polylines & Navigation`) for zero-OpenGL Web Mercator tile-stitched `PathPreviewMap` previews with bounded `4–8 MiB` `RGB_565` bitmap LRU, `MapMemoryTrimHelper` eviction, and reusable `ATT-9852` viewport/overlay API (`REQ-MAP-078`, `Rule 8.8`). |
 | `1.0.79` | 2026-12-03 | Lane 2 Author (`ATT-9863`, `--as agent1`) | `ATT-9863` | Registered `OfflineMapTileIndexReader` and `OfflineMapCatalogPolygons` (`ui/map/offline/`) in §2 (`Maps, Polylines & Navigation`) for Mapsforge v3–v5 binary `.map` sub-file tile-index & non-background block verification on `Dispatchers.IO` with bounded header/tile/route memoization (`rememberOfflineRouteCoverage`) and two-pass polygon-first irregular-border catalog matching (`REQ-MAP-074`, `Rule 8.8`). |
 | `1.0.80` | 2026-12-03 | Lane 1 Author (`ATT-9957`, `--as agent1`) | `ATT-9957` | Registered `DevicesDatabaseMigrationV18Helper` in §2 (`Settings, Profiles & Localization`) for `Devices.db` v17 -> v18 retirement of standalone Barometer (`ALTITUDE_FROM_PRESSURE`) and Topographic DEM (`ALTITUDE_FROM_POSITION`) rows into unified `ATT_FUSED`, with full calibration/drift/eager-DEM-seeding parity in `AttFusedDevice` and strictly 3 Smartphone Devices (`GPS`, `Google Fused`, `ATT Fused`) (`REQ-FIL-072`, `Rule 8.8`). |
+| `1.0.81` | 2026-12-03 | Lane 2 Author (`ATT-9865`, `--as agent1`) | `ATT-9865` | Extended `ui/map/offline/` theme architecture (`OfflineMapRenderTheme`, `OfflineMapThemeManager`, `OfflineMapStorage`, `OfflineMapLayerSwitcher`, `OfflineMapsScreen`, `assets/mapsforge_themes/`) with 6 built-in Light $\leftrightarrow$ AMOLED Dark presets (bundled `outdoor_hiking_trail.xml`, `amoled_hiking_trail_dark.xml`, `minimal_course_light.xml`, `minimal_course_amoled.xml`, plus `MapsforgeThemes.DEFAULT`/`BIKER`/`MOTORIDER` wrapped via `StyleMenuAwareRenderTheme` & `DEFAULT_STYLE_MENU_CALLBACK`), Zip-Slip/zip-bomb/XXE-hardened `.zip` theme package extraction (`maps/themes/<slug>/`, `ExternalRenderTheme(xmlFile)`), and M3 `ExposedDropdownMenuBox` preset selector (`REQ-MAP-073`, `Rule 8.8`). |
