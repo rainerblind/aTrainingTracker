@@ -4905,4 +4905,214 @@ class PolarOnlineStreamingBridgeTest {
             disBridge.shutDown()
         }
     }
+
+    // REQ-CON-067.2 / TST-CON-067.2
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-067.2")
+    @Test
+    fun testPeriodicBatteryRefresh_pollsEveryFiveMinutesUpdatesDbAndResetsOnUnsolicitedCallback_TST_CON_067_2() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityMac = "24:AC:AC:24:82:56"
+        val verityId = "24825632"
+        val devId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac, "Polar Sense $verityId", "Polar Electro", 65, true
+        )
+        val sharedApi = mockk<PolarBleApi>(relaxed = true)
+        PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> sharedApi }
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = verityMac,
+            dispatcher = testDispatcher,
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.BIKE },
+            apiFactory = { _, _ -> sharedApi }
+        )
+
+        var pollCount = 0
+        val simulatedLevels = ArrayDeque(listOf(62, null, 58, 51))
+        val helper = bridge.getBatteryRefreshHelperForTesting()
+        helper.readTrigger = { _, ids ->
+            assertTrue("Trigger must pass bridge identifiers", ids.contains(verityId))
+            pollCount++
+            val next = simulatedLevels.removeFirstOrNull()
+            if (next != null) {
+                PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting().batteryLevelReceived(verityId, next)
+                true
+            } else {
+                false
+            }
+        }
+
+        try {
+            bridge.startSearching()
+            val mux = PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting()
+            val info = PolarDeviceInfo(verityId, verityMac, -55, "Polar Sense $verityId", true)
+            val liveHr = PolarHrData(listOf(PolarHrData.PolarHrSample(75, 75, 0, listOf(800), listOf(800), true, true, true)))
+            mux.deviceConnected(info)
+            bridge.processHrData(liveHr, System.currentTimeMillis())
+            mux.batteryLevelReceived(verityId, 65)
+            assertEquals(65, bridge.getBatteryPercentage())
+            assertNotNull("Connected bridge must arm 5-minute battery refresh job", helper.currentJob())
+
+            // Duplicate deviceConnected mid-countdown must not starve/reset the 5-minute countdown
+            testScheduler.advanceTimeBy(180_000L)
+            testScheduler.runCurrent()
+            mux.deviceConnected(info)
+            assertEquals(0, pollCount)
+
+            // Remaining 2 minutes -> first 5-minute GATT 0x2A19 read fires and persists 62% to Devices.db
+            testScheduler.advanceTimeBy(120_000L)
+            testScheduler.runCurrent()
+            assertEquals(1, pollCount)
+            assertEquals(62, bridge.getBatteryPercentage())
+            assertEquals(62, db.getCriticalBatteryDevices(100).find { it.deviceId == devId }?.batteryPercentage)
+
+            // Second 5-minute tick fails transiently (returns false) -> battery stays 62% and timer still re-arms
+            testScheduler.advanceTimeBy(300_000L)
+            testScheduler.runCurrent()
+            assertEquals(2, pollCount)
+            assertEquals(62, bridge.getBatteryPercentage())
+            assertNotNull(helper.currentJob())
+
+            // Third 5-minute tick succeeds -> updates to 58%
+            testScheduler.advanceTimeBy(300_000L)
+            testScheduler.runCurrent()
+            assertEquals(3, pollCount)
+            assertEquals(58, bridge.getBatteryPercentage())
+            assertEquals(58, db.getCriticalBatteryDevices(100).find { it.deviceId == devId }?.batteryPercentage)
+
+            // Unsolicited batteryLevelReceived at t + 4 min resets countdown (no read at +5 min; fires at +9 min)
+            testScheduler.advanceTimeBy(240_000L)
+            testScheduler.runCurrent()
+            mux.batteryLevelReceived(verityId, 55)
+            assertEquals(55, bridge.getBatteryPercentage())
+            testScheduler.advanceTimeBy(60_000L)
+            testScheduler.runCurrent()
+            assertEquals("Unsolicited notification must reset 5-minute timer", 3, pollCount)
+
+            testScheduler.advanceTimeBy(240_000L)
+            testScheduler.runCurrent()
+            assertEquals(4, pollCount)
+            assertEquals(51, bridge.getBatteryPercentage())
+            assertEquals(51, db.getCriticalBatteryDevices(100).find { it.deviceId == devId }?.batteryPercentage)
+        } finally {
+            bridge.shutDown()
+        }
+    }
+
+    // REQ-CON-067.3 / TST-CON-067.3
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-067.3")
+    @Test
+    fun testPeriodicBatteryRefresh_pausesForOfflineYieldResumesAndCancelsOnDisconnectBtOffAndShutDown_TST_CON_067_3() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityMac = "24:AC:AC:24:82:56"
+        val verityId = "24825632"
+        val devId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac, "Polar Sense $verityId", "Polar Electro", 80, true
+        )
+        val sharedApi = mockk<PolarBleApi>(relaxed = true)
+        PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> sharedApi }
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = verityMac,
+            dispatcher = testDispatcher,
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.BIKE },
+            apiFactory = { _, _ -> sharedApi }
+        )
+
+        var pollCount = 0
+        val helper = bridge.getBatteryRefreshHelperForTesting()
+        helper.readTrigger = { _, _ ->
+            pollCount++
+            true
+        }
+
+        try {
+            bridge.startSearching()
+            val mux = PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting()
+            val info = PolarDeviceInfo(verityId, verityMac, -55, "Polar Sense $verityId", true)
+            val liveHr = PolarHrData(listOf(PolarHrData.PolarHrSample(75, 75, 0, listOf(800), listOf(800), true, true, true)))
+            mux.deviceConnected(info)
+            bridge.processHrData(liveHr, System.currentTimeMillis())
+            assertNotNull(helper.currentJob())
+
+            // 1) Offline PFTP yield pauses refresh immediately -> 0 reads over 10 minutes while yielded
+            PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+                context = context,
+                macAddress = verityMac,
+                polarId = verityId,
+                features = setOf(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING),
+                timeoutMs = 30_000L,
+                disconnectOnExit = false
+            ) {
+                assertTrue(bridge.isOfflineGattYielded())
+                assertNull("pauseForOfflineSync must cancel battery refresh job immediately", helper.currentJob())
+                testScheduler.advanceTimeBy(600_000L)
+                testScheduler.runCurrent()
+                assertEquals("Zero GATT 0x2A19 reads allowed during offline PFTP yield", 0, pollCount)
+            }
+
+            // 2) Releasing yield in already-connected branch resumes refresh and fires after 5 minutes
+            assertFalse(bridge.isOfflineGattYielded())
+            assertNotNull("resumeAfterOfflineSync (connected) must re-arm battery refresh", helper.currentJob())
+            bridge.processHrData(liveHr, System.currentTimeMillis())
+            testScheduler.advanceTimeBy(300_000L)
+            testScheduler.runCurrent()
+            assertEquals(1, pollCount)
+
+            // 3) Disconnect cancels refresh immediately -> 0 reads over 10 minutes
+            mux.deviceDisconnected(info)
+            assertNull("deviceDisconnected must cancel battery refresh job", helper.currentJob())
+            testScheduler.advanceTimeBy(600_000L)
+            testScheduler.runCurrent()
+            assertEquals(1, pollCount)
+
+            // 4) Second connected branch of resumeAfterOfflineSync (post-syncAlreadyOpenSessionIfReady):
+            //    yield starts while disconnected, session re-opens during yield, release syncs & arms refresh
+            PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+                context = context,
+                macAddress = verityMac,
+                polarId = verityId,
+                features = setOf(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING),
+                timeoutMs = 30_000L,
+                disconnectOnExit = false
+            ) {
+                every { sharedApi.isFeatureReady(verityId, PolarBleApi.PolarBleSdkFeature.FEATURE_BATTERY_INFO) } returns true
+                assertNull(helper.currentJob())
+            }
+            assertTrue("resumeAfterOfflineSync must sync already-open session", bridge.isReceivingData())
+            assertNotNull("resumeAfterOfflineSync (post-sync) must arm battery refresh", helper.currentJob())
+            bridge.processHrData(liveHr, System.currentTimeMillis())
+            testScheduler.advanceTimeBy(300_000L)
+            testScheduler.runCurrent()
+            assertEquals(2, pollCount)
+
+            // 5) Bluetooth power OFF cancels refresh immediately -> 0 reads over 10 minutes
+            mux.blePowerStateChanged(false)
+            assertNull("blePowerStateChanged(false) must cancel battery refresh job", helper.currentJob())
+            testScheduler.advanceTimeBy(600_000L)
+            testScheduler.runCurrent()
+            assertEquals(2, pollCount)
+
+            // 6) Reconnect then shutDown cancels immediately with zero leaked coroutines
+            mux.blePowerStateChanged(true)
+            mux.deviceConnected(info)
+            assertNotNull(helper.currentJob())
+            bridge.shutDown()
+            assertNull("shutDown must cancel battery refresh job", helper.currentJob())
+            testScheduler.advanceTimeBy(600_000L)
+            testScheduler.runCurrent()
+            assertEquals(2, pollCount)
+        } finally {
+            bridge.shutDown()
+        }
+    }
 }

@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.158  
+**Version**: 1.0.161  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 144
+**Total Tests**: 145
 
 ---
 
@@ -2906,6 +2906,29 @@
 
 ---
 
+### TST-CON-067: **Polar Live IMU Periodic 5-Minute GATT `0x2A19` Battery Polling Suite (`ATT-10015`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-CON-067` (`REQ-CON-067.1`–`REQ-CON-067.4`)
+- **Component**: `PolarBatteryRefreshHelper.kt`, `PolarOnlineStreamingBridge.kt`, `app/proguard-rules.pro`
+- **Jira**: `ATT-10015` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit
+- **Verified Test Methods**:
+  - `PolarBatteryRefreshHelperTest#testTriggerGattBatteryRead_resolvesExactSuperclassAndR8FieldAndIsolatesSiblings_TST_CON_067_1`
+  - `PolarBatteryRefreshHelperTest#testTriggerGattBatteryRead_nonThrowingGuardsForClosedUndiscoveredDisconnectedAndExceptions_TST_CON_067_1`
+  - `PolarBatteryRefreshHelperTest#testPeriodicPollingLoop_fiveMinuteCadenceTransientRecoveryUnsolicitedResetAndLockLinearizability_TST_CON_067_2`
+  - `PolarOnlineStreamingBridgeTest#testPeriodicBatteryRefresh_pollsEveryFiveMinutesUpdatesDbAndResetsOnUnsolicitedCallback_TST_CON_067_2`
+  - `PolarOnlineStreamingBridgeTest#testPeriodicBatteryRefresh_pausesForOfflineYieldResumesAndCancelsOnDisconnectBtOffAndShutDown_TST_CON_067_3`
+- **Test Description**:
+  1. *Safe Active GATT `0x2A19` Read Trigger & R8/ProGuard Resilience (`TST-CON-067.1` — `PolarBatteryRefreshHelperTest`)*:
+     • Verify superclass-walking cached reflection resolves `BleDeviceListener` via exact `"listener"` field AND R8-obfuscated fallback field (`"a"`), uses strictly read-only `listener.deviceSessions()` (`0` calls to mutating `sessionByAddress()`), enforces concurrent multi-sensor sibling isolation (H10 + Verity Sense both `SESSION_OPEN` in `deviceSessions()` -> invokes `readValue(0x180F, 0x2A19)` strictly on the matching bridge's session and `0` times on the sibling), verifies `BleBattClient.BATTERY_SERVICE` `isServiceDiscovered()` & `txInterface.isConnected()`, invokes `txInterface.readValue(BATTERY_SERVICE, BATTERY_LEVEL_CHARACTERISTIC)`, and confirms real `BleBattClient.processServiceData(0x2A19, byteArrayOf(73), 0, false)` emits `73`. Verify non-throwing `false` returns on closed session, undiscovered BAS, disconnected `txInterface`, `BleGattNotInitialized`/`BleServiceNotFound`/`BleCharacteristicNotFound`/`SecurityException`, and relaxed-mock `PolarBleApi`.
+  2. *Periodic 5-Minute Polling Loop, Unsolicited Reset & Transient-Failure Recovery (`TST-CON-067.2` — `PolarBatteryRefreshHelperTest`, `PolarOnlineStreamingBridgeTest`)*:
+     • Using deterministic `StandardTestDispatcher` virtual time (zero real sleeps), verify connected `PolarOnlineStreamingBridge` triggers active GATT `0x2A19` read after `300_000 ms` (`5 min`), updating `bridge.getBatteryPercentage()` and `Devices.db` (`DevicesDatabaseManager.setBatteryPercentage`), continues polling every `5 min` even after a transient `false`/throwing read, resets the 5-minute countdown on unsolicited `batteryLevelReceived` at `t = 4m` (no premature read at `t = 5m`, fires at `t = 9m`), and preserves countdown across duplicate `markBridgeConnected()`.
+  3. *Linearizable Pause/Cancel Across Offline Yield, Disconnect, BT-Off & Shutdown (`TST-CON-067.3` — `PolarOnlineStreamingBridgeTest`)*:
+     • Verify `pauseForOfflineSync()` cancels the active battery refresh timer immediately (`0` reads over `10 min` virtual time during PFTP yield) and `resumeAfterOfflineSync()` re-arms and fires after `5 min`; verify `deviceDisconnected()`, `blePowerStateChanged(false)`, and `shutDown()` immediately cancel (`currentJob() == null`, `0` reads over `10 min` virtual time, zero leaked coroutines).
+  4. *Regression, LoC Budgets & Governance Contracts (`TST-CON-067.4` — `PolarSessionBatteryCacheTest`, `PolarOfflineGattCoordinatorCoexistenceTest`, `PolarOnlineStreamingBridgeTest`, `PolarPmdStreamCoordinatorTest`, `PolarH10OfflineControllerTest`, `PolarVeritySenseOfflineControllerTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`)*:
+     • Verify 100% pass rate across all Polar & `REQ-CON-066` suites, ABI stability, LoC ceilings (`PolarBatteryRefreshHelper.kt <= 165`, `PolarOnlineStreamingBridge.kt <= 1,496`, untouched `PolarOfflineGattCoordinator.kt` `1,497/1,500`), `:app:detekt` (`0` findings), SWE.3 `my_btle_device.md` parity, and `Localization Parity: N/A - 0 string changes`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3188,3 +3211,6 @@
 | `1.0.156` | 2026-12-02 | Lane 3 Author (`ATT-9956`, `--as agent1`) | `ATT-9956` | Stage 6 Bounce 1/5 heal: restricted `ExtendedRtsOdometrySmoother.resolveCleanStartSeedIdx()` to a contiguous leading stationary/at-rest poor-fix prefix on `effectiveSamples` (breaking immediately on first confirmed moving sample), added `ExtendedRtsOdometrySmootherTest#testErtsMovingPoorGpsStartBeforeStopSign_doesNotTeleportOrFlipHeading_tstFil071_3` (`8` verbatim `@Tst("TST-FIL-071.*")` methods; `138/138` PASS across `6` targeted Android suites: `ExtendedRtsOdometrySmootherTest 21/21`, `UnicycleOdometryEkfTest 24/24`, `AttFusedColdStartHelperTest 4/4`, `SpeedAndLocationDevice_ATTFusedTest 48/48`, `AttFusedDeviceTest 12/12`, `ErtsPostWorkoutRecomputerTest 29/29`; `:app:detekt` `0` findings), synced exact LoC in `fusion_ekf.md` (`1,095`/`970`/`844`), and refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9956/`. |
 | `1.0.157` | 2026-12-03 | Lane 3 Author (`ATT-10014`, `--as agent1`) | `ATT-10014` | Added `[Planned]` `TST-CON-066` (`.1`–`.4`, strictly symmetric `REQ-CON-066`) covering lock-free `PolarSessionBatteryCache` & `PolarOfflineGattCoordinator.getLastBatteryLevel()` alias-closure precedence and targeted/global disconnect cleanup, already-open shared session & `FEATURE_BATTERY_INFO` hydration with safe `api.getBatteryLevel()` fallback, custom-named sensor late-alias replay & unified `matchesBridgeIdentifier` filtering, and LoC/ABI/SWE.3 contracts (`N/A - 0 string changes`). |
 | `1.0.158` | 2026-12-03 | Lane 3 Author (`ATT-10014`, `--as agent1`) | `ATT-10014` | Promoted `TST-CON-066` (`.1`–`.4`, symmetric with `REQ-CON-066`) to `[Verified]` with 5 verbatim `@Tst("TST-CON-066.*")` method citations (`179/179` Tier-1 targeted PASS across `9` Android suites: `PolarSessionBatteryCacheTest 2/2`, `PolarOfflineGattCoordinatorCoexistenceTest 15/15`, `PolarOnlineStreamingBridgeTest 66/66`, `PolarPmdStreamCoordinatorTest 16/16`, `PolarH10OfflineControllerTest 27/27`, `PolarVeritySenseOfflineControllerTest 33/33`, `ArchitectureConformanceContractTest 14/14`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `:app:detekt` `0` findings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10014/`). |
+| `1.0.159` | 2026-12-03 | Lane 3 Author (`ATT-10015`, `--as agent1`) | `ATT-10015` | Added `[Planned]` `TST-CON-067` (`.1`–`.4`, strictly symmetric `REQ-CON-067`) covering R8/ProGuard-resilient GATT `0x2A19` read trigger & real `BleBattClient.processServiceData` verification, virtual-time `StandardTestDispatcher` 5-minute periodic polling & unsolicited reset + transient-failure recovery, linearizable PFTP yield/disconnect/BT-off/shutdown cancellation, and LoC/ABI/SWE.3 contracts (`N/A - 0 string changes`). |
+| `1.0.160` | 2026-12-03 | Lane 3 Author (`ATT-10015`, `--as agent1`) | `ATT-10015` | Gate 3 (`ATT-10021`) Rev 1 alignment on `[Planned]` `TST-CON-067.1`: removed `sessionByAddress()` fallback (`0` calls enforced on strictly read-only `deviceSessions()`), added superclass-walking reflection check, and added explicit concurrent H10 + Verity Sense (`SESSION_OPEN` on both) sibling isolation assertion (`readValue` strictly on target, `0` on sibling). |
+| `1.0.161` | 2026-12-03 | Lane 3 Author (`ATT-10015`, `--as agent1`) | `ATT-10015` | Promoted `TST-CON-067` (`.1`–`.4`, symmetric with `REQ-CON-067`) to `[Verified]` with 5 verbatim `@Tst("TST-CON-067.*")` method citations (`190/190` Tier-1 targeted PASS across `11` Android suites: `PolarBatteryRefreshHelperTest 3/3`, `PolarOnlineStreamingBridgeTest 68/68`, `PolarSessionBatteryCacheTest 2/2`, `PolarOfflineGattCoordinatorCoexistenceTest 15/15`, `PolarPmdStreamCoordinatorTest 16/16`, `PolarH10OfflineControllerTest 27/27`, `PolarVeritySenseOfflineControllerTest 33/33`, `ArchitectureConformanceContractTest 14/14`, `InterfaceSignatureDriftContractTest 3/3`, `DetailedDesignParityContractTest 3/3`, `SourceTextReadingAuditContractTest 6/6`; `:app:detekt` `0` findings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10015/`). |

@@ -59,3 +59,8 @@
 # Preserve file names and line numbers for Firebase Crashlytics & Play Console deobfuscation
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# --- Polar BLE SDK Periodic GATT 0x2A19 Battery Refresh (ATT-10015 / REQ-CON-067.1) ---
+-keepclassmembers class com.polar.sdk.impl.BDBleApiImpl {
+    private com.polar.androidcommunications.api.ble.BleDeviceListener listener;
+}

@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.147  
+**Version**: 1.0.150  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 94
+**Total Requirements**: 95
 
 ---
 
@@ -2912,6 +2912,34 @@
 
 ---
 
+### REQ-CON-067: Polar Live IMU Periodic 5-Minute GATT `0x2A19` Battery Polling (`ATT-10015`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-CON-067`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-002`, `SYSREQ-DEX-007` — Periodically re-reads GATT Battery Level (`0x180F` / `0x2A19`) every 5 minutes on active `PolarOnlineStreamingBridge` sessions for parity with `MyBTLEDevice` without disrupting offline PFTP yield or `SYS.2`/`SYS.3` external interfaces (extends `REQ-CON-066`).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `PolarBatteryRefreshHelper.kt`, `PolarOnlineStreamingBridge.kt`, `app/proguard-rules.pro`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Bytecode inspection of `polar-ble-sdk:8.6.0` confirms `BleBattClient` reads GATT `0x2A19` once at discovery and `BDBleApiImpl.getBatteryLevel()` only returns `cachedBatteryPercentage.get()` (no BLE GATT I/O). When Polar Verity Sense or H10 firmware does not push unsolicited `0x2A19` notifications during long PMD streaming sessions, battery percentage in `MyDevice`, `Devices.db`, `DeviceDataRepository`, and `SensorBatteryNotificationManager` freezes across the workout, unlike `MyBTLEDevice.mBatteryReadRunnable` (`READ_BATTERY_PERCENTAGE_PERIOD = 5 * 60 * 1000 ms`) (`ATT-10015`, Epic `ATT-5910`).
+- **Description**:
+  1. *Safe Active GATT `0x2A19` Read Trigger & R8/ProGuard Resilience (`REQ-CON-067.1`)*: `PolarBatteryRefreshHelper` (`banalservice/devices/bluetooth_le/polar/`, internal) SHALL expose non-throwing `triggerGattBatteryRead(api: PolarBleApi, candidateIds: Collection<String>): Boolean`. It SHALL resolve `BDBleApiImpl`'s private `BleDeviceListener` via per-class cached reflection walking `api.javaClass` superclasses up to `Any::class.java`, matching `name == "listener"` with `BleDeviceListener` assignability first and falling back to any declared field assignable to `BleDeviceListener` (paired with `-keepclassmembers class com.polar.sdk.impl.BDBleApiImpl { private com.polar.androidcommunications.api.ble.BleDeviceListener listener; }` in `app/proguard-rules.pro`). Using strictly read-only `listener.deviceSessions()` (**never** calling mutating `listener.sessionByAddress()`), it SHALL locate strictly the matching `SESSION_OPEN` `BleDeviceSession` via `PolarOfflineGattCoordinator.matchesDeviceIdentifier()` (preserving sibling Polar sensor isolation), fetch `BleBattClient.BATTERY_SERVICE` (`0x180F`), verify `isServiceDiscovered() && txInterface.isConnected()`, and call `txInterface.readValue(BATTERY_SERVICE, BATTERY_LEVEL_CHARACTERISTIC)` (`0x2A19`), catching all `Throwable`s (`BleGattNotInitialized`, `BleServiceNotFound`, `BleCharacteristicNotFound`, `SecurityException`) and returning `false` safely.
+  2. *Periodic 5-Minute Polling Loop, Unsolicited Reset & Transient-Failure Recovery (`REQ-CON-067.2`)*: `PolarBatteryRefreshHelper` SHALL reuse `PolarPmdStreamCoordinator.OneShotTimer(scope)` with default `DEFAULT_BATTERY_POLL_PERIOD_MS = 5 * 60 * 1000L` (`300_000 ms`). `ensureStarted()` SHALL arm a single-flight timer when eligible (`!isShutDown && isConnected && !isOfflineGattYielded`) without resetting an already-armed countdown. On timer expiry, it SHALL acquire `gattActionLock` (outside `OneShotTimer.lock`), re-verify eligibility, invoke `readTrigger(api, candidateIds)`, release `gattActionLock`, and re-arm via `ensureStarted()` (preserving transient-failure self-recovery without churn if `resetTimer()` already re-armed synchronously). On accepted `sdkCallback.batteryLevelReceived(identifier, level)`, `PolarOnlineStreamingBridge` SHALL invoke `batteryRefreshHelper.resetTimer()` (mirroring `MyBTLEDevice.java:1284-1285`).
+  3. *Linearizable Pause/Cancel Across Offline Yield, Disconnect, BT-Off & Shutdown (`REQ-CON-067.3`)*: `PolarOnlineStreamingBridge` SHALL arm periodic refresh via `batteryRefreshHelper.ensureStarted()` on `markBridgeConnected()` and in **both** connected branches of `resumeAfterOfflineSync()` (already-connected and post-`syncAlreadyOpenSessionIfReady`), and cancel immediately via `batteryRefreshHelper.cancel()` on `pauseForOfflineSync()` (before `synchronized(gattActionLock) {}` quiescence barrier), on `detachBridgeSessionState()` (`deviceDisconnected`, `blePowerStateChanged(false)`, silent-HR disconnect), and on `shutDown()` — ensuring zero leaked coroutines and zero GATT contention during PFTP transfers.
+  4. *Hydration Parity, Lock-DAG Preservation, LoC Ceilings, ABI & SWE.3 Parity (`REQ-CON-067.4`)*: Consolidating `hydrate(...)` into `PolarBatteryRefreshHelper` SHALL preserve 100% of `REQ-CON-066`, the acyclic `gattActionLock -> OneShotTimer.lock -> offlineYieldLock` DAG, `PolarBatteryRefreshHelper.kt <= 165/1,500`, `PolarOnlineStreamingBridge.kt <= 1,496/1,500`, untouched `PolarOfflineGattCoordinator.kt` (`1,497/1,500`), `InterfaceSignatureDriftContractTest` ABI parity, `:app:detekt` `0` findings, `0` UI/string/DB/monolith edits, and SWE.3 `my_btle_device.md` parity (`REQ-PRO-114`).
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Net-new `REQ-CON-067` extending `REQ-CON-066` for periodic 5-minute GATT `0x2A19` refresh parity with `MyBTLEDevice` on `PolarOnlineStreamingBridge.kt`.
+2. *Historical Origin & Commit Trace*: `d0095748` (`ATT-10014`, `REQ-CON-066`), `ATT-9175` (`REQ-SET-120`), `ATT-9612` (`REQ-SET-129`), `ATT-9739` (`REQ-HRV-053`).
+3. *Root Reason for Existing Formulation*: `REQ-CON-066` handled initial shared-session hydration and late-alias replay while deferring active periodic mid-workout GATT `0x2A19` polling to `ATT-10015`.
+4. *Preservation of Core Invariants*: Preserves `REQ-CON-066` hydration, `REQ-SET-120`/`REQ-SET-129` offline yield quiescence & acyclic lock DAG, public ABI, `<= 1,500` LoC ceilings, and `0` UI/string/DB/coordinator edits.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a connected `PolarOnlineStreamingBridge` (`isConnected == true`, not yielded for offline sync) where the sensor does not push unsolicited `0x2A19` notifications, *When* `5 minutes` (`300_000 ms`) elapse, *Then* an active GATT `0x2A19` read is issued on the open Polar session and the returned battery percentage updates `MyDevice.setBatteryPercentage()` and `Devices.db` (`DeviceDataRepository.notifyBatteryUpdated`).
+• *Given* an active periodic battery refresh job on `PolarOnlineStreamingBridge`, *When* the bridge pauses for offline PFTP sync, disconnects, loses Bluetooth power, or shuts down, *Then* periodic GATT battery reads stop immediately with zero leaked coroutines and zero GATT contention during PFTP transfers, and resume cleanly on `resumeAfterOfflineSync()` when still connected.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3169,3 +3197,6 @@
 | `1.0.145` | 2026-12-02 | Lane 3 Author (`ATT-9956`, `--as agent1`) | `ATT-9956` | Promoted `REQ-FIL-071` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-10002`) PASS, Stage 4 implementation (`UnicycleOdometryEkf.kt` `970/975`, `AttFusedColdStartHelper.kt` `306/315`, `AttFusedHorizontalController.kt` `844/845`, `AttFusedDeviceHardwareHelper.kt` `498/505`, `AttFusedDevice.kt` `531/538`, `SpeedAndLocationDevice_ATTFused.kt` `448/455`, `ExtendedRtsOdometrySmoother.kt` `1,094/1,095` LoC; `docs/architecture/detailed_design/fusion_ekf.md` `v1.0.12`; `0` new compiler warnings, `:app:detekt` `0` findings, `0` UI/string/DB/monolith edits), Tier-1 targeted `187/187` PASS across `18` Android suites + `15/15` `test_aspice_swe_audit.py`, `emulator-5554` `:app:installDebug` + cold-launch smoke (`APP_PID=1499`, `0` crashes), SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9956/`, and `docs/engineering/walkthroughs/ATT-9956_walkthrough.md`. |
 | `1.0.146` | 2026-12-03 | Lane 3 Author (`ATT-10014`, `--as agent1`) | `ATT-10014` | Added `[Planned]` `REQ-CON-066` (`.1`–`.4`, linked to `SYSREQ-TRK-001`, `SYSREQ-TRK-002`, `SYSREQ-DEX-007`, refining `REQ-CON-050.2`, `REQ-SET-118.2`) for lock-free alias-aware shared Polar session battery caching & disconnect cleanup (`PolarSessionBatteryCache`, `PolarOfflineGattCoordinator.getLastBatteryLevel`), already-open & `FEATURE_BATTERY_INFO` battery hydration with safe `api.getBatteryLevel()` fallback, and unified `matchesBridgeIdentifier` filtering + late alias replay in `PolarOnlineStreamingBridge` (`N/A - 0 string changes`). |
 | `1.0.147` | 2026-12-03 | Lane 3 Author (`ATT-10014`, `--as agent1`) | `ATT-10014` | Promoted `REQ-CON-066` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-10020`) PASS, Stage 4 implementation (`PolarSessionBatteryCache.kt` `75/75`, `PolarOfflineGattCoordinator.kt` `1,497/1,499`, `PolarOnlineStreamingBridge.kt` `1,498/1,499` LoC; `docs/architecture/detailed_design/my_btle_device.md` `v1.0.20`; `:app:detekt` `0` findings, `0` new prod warnings, `0` UI/string/DB/monolith edits), Tier-1 targeted `179/179` PASS across `9` Android suites, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10014/`, and `docs/engineering/walkthroughs/ATT-10014_walkthrough.md`. |
+| `1.0.148` | 2026-12-03 | Lane 3 Author (`ATT-10015`, `--as agent1`) | `ATT-10015` | Added `[Planned]` `REQ-CON-067` (`.1`–`.4`, linked to `SYSREQ-TRK-001`, `SYSREQ-TRK-002`, `SYSREQ-DEX-007`, extending `REQ-CON-066`) for periodic 5-minute active GATT `0x2A19` battery polling in `PolarBatteryRefreshHelper` / `PolarOnlineStreamingBridge` with R8/ProGuard-resilient `BleDeviceListener` resolution, `gattActionLock`-linearized PFTP yield quiescence, unsolicited reset parity, and `<= 1,496/1,500` LoC budget (`N/A - 0 string changes`). |
+| `1.0.149` | 2026-12-03 | Lane 3 Author (`ATT-10015`, `--as agent1`) | `ATT-10015` | Gate 3 (`ATT-10021`) Rev 1 hardening on `[Planned]` `REQ-CON-067.1`–`.3`: removed mutating `sessionByAddress()` fallback in favor of strictly read-only `listener.deviceSessions()`, added superclass walk up to `Any::class.java` in cached reflection, explicitly guarded concurrent multi-sensor sibling isolation, switched post-poll re-arm to `ensureStarted()`, and required `ensureStarted()` in both connected branches of `resumeAfterOfflineSync()`. |
+| `1.0.150` | 2026-12-03 | Lane 3 Author (`ATT-10015`, `--as agent1`) | `ATT-10015` | Promoted `REQ-CON-067` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-10021`) PASS, Stage 4 implementation (`PolarBatteryRefreshHelper.kt` `164/165`, `PolarOnlineStreamingBridge.kt` `1,493/1,496`, untouched `PolarOfflineGattCoordinator.kt` `1,497/1,500`, `app/proguard-rules.pro` `66` LoC; `docs/architecture/detailed_design/my_btle_device.md` `v1.0.21`; `:app:detekt` `0` findings, `0` new prod warnings, `0` UI/string/DB/monolith edits), Tier-1 targeted `190/190` PASS across `11` Android suites, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10015/`, and `docs/engineering/walkthroughs/ATT-10015_walkthrough.md`. |
