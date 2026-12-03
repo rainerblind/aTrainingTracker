@@ -87,9 +87,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -99,6 +102,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.R
@@ -115,6 +119,12 @@ import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomShe
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapAntiFlashOverlay
 import com.atrainingtracker.trainingtracker.ui.map.DarkMapStyle
 import com.atrainingtracker.trainingtracker.ui.map.createCenteredHeartGlyphMarker
+import com.atrainingtracker.trainingtracker.ui.map.offline.MapsforgeOfflineTileProvider
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvas
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewMarker
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewProjection
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewViewport
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.LayoutConstants
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
@@ -664,10 +674,83 @@ fun KnownLocationMergeConfirmationDialog(
     )
 }
 
+private const val KNOWN_LOCATION_HEART_ALPHA = 0.85f
+private const val KNOWN_LOCATION_GEOFENCE_STROKE_DP = 2f
+
+private fun DrawScope.drawKnownLocationGeofenceOverlay(
+    viewport: OfflineOsmPreviewViewport,
+    centerLatLng: LatLng,
+    radiusMeters: Double
+) {
+    val radiusPx = viewport.metersToCanvasRadiusPx(centerLatLng.latitude, radiusMeters)
+    if (radiusPx <= 0f) return
+    val centerOffset = viewport.project(centerLatLng)
+    drawCircle(color = TTColor.GeofenceFill, radius = radiusPx, center = centerOffset)
+    drawCircle(
+        color = TTColor.GeofenceStroke,
+        radius = radiusPx,
+        center = centerOffset,
+        style = Stroke(width = KNOWN_LOCATION_GEOFENCE_STROKE_DP.dp.toPx())
+    )
+}
+
+@Composable
+private fun OfflineOsmKnownLocationThumbnail(
+    item: KnownLocationItem,
+    targetZoom: Float,
+    provider: MapsforgeOfflineTileProvider,
+    providerRevision: Long,
+    isDark: Boolean,
+    isThemeReady: Boolean,
+    onShowOnMap: () -> Unit,
+    onAllTilesUnsupported: () -> Unit
+) {
+    val density = LocalDensity.current.density
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val viewport = remember(item.latLng, targetZoom, containerSize, density) {
+        OfflineOsmPreviewProjection.computeViewportForCenterZoom(
+            center = item.latLng,
+            zoom = targetZoom,
+            widthPx = containerSize.width,
+            heightPx = containerSize.height,
+            density = density
+        )
+    }
+    val markers = remember(item.latLng) {
+        listOf(
+            OfflineOsmPreviewMarker.CenteredHeart(
+                position = item.latLng,
+                heartColor = TTColor.GeofencePin,
+                outlineColor = Color.White,
+                alpha = KNOWN_LOCATION_HEART_ALPHA
+            )
+        )
+    }
+    Box(modifier = Modifier.fillMaxSize().onSizeChanged { containerSize = it }) {
+        OfflineOsmPreviewCanvas(
+            viewport = viewport,
+            provider = provider,
+            providerRevision = providerRevision,
+            isDark = isDark,
+            modifier = Modifier.fillMaxSize(),
+            markers = markers,
+            showAttribution = true,
+            compactAttribution = true,
+            onMapClick = onShowOnMap,
+            onAllTilesUnsupported = onAllTilesUnsupported,
+            isThemeReady = isThemeReady,
+            underlayContent = { vp ->
+                drawKnownLocationGeofenceOverlay(vp, item.latLng, item.radius.toDouble())
+            }
+        )
+    }
+}
+
 /**
- * Compact map preview thumbnail for [KnownLocationCard] (REQ-UI-217, REQ-UI-244, REQ-UI-2785.1).
- * Displays a 175x120dp landscape map in lite mode, centered at the location coordinates with a heart pin marker
- * and geofence circle, styled for dark/light themes with an anti-flash overlay and offline preview fallback.
+ * Compact map preview thumbnail for [KnownLocationCard] (REQ-UI-217, REQ-UI-244, REQ-UI-2785.1, REQ-MAP-078.7).
+ * Displays a 175x120dp landscape map centered at the location coordinates with a heart pin marker
+ * and geofence circle, rendering zero-OpenGL Offline OSM tiles when `OFFLINE_OSM` is active and
+ * locally covered, or falling back seamlessly to Google Maps Lite Mode and inspection preview.
  */
 @Composable
 private fun KnownLocationThumbnailMap(
@@ -683,115 +766,139 @@ private fun KnownLocationThumbnailMap(
         color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         val isInspection = LocalInspectionMode.current
-        val mapsReadinessState = if (isInspection) {
-            MapsReadinessState.UNAVAILABLE
-        } else {
-            rememberGoogleMapsReadinessState()
-        }
-        if (isInspection || mapsReadinessState != MapsReadinessState.READY) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .clickable(onClick = onShowOnMap),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val circleRadius = size.minDimension * 0.35f
-                    drawCircle(
-                        color = TTColor.GeofenceFill,
-                        radius = circleRadius,
-                        center = center
-                    )
-                    drawCircle(
-                        color = TTColor.GeofenceStroke,
-                        radius = circleRadius,
-                        center = center,
-                        style = Stroke(width = 2.dp.toPx())
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Default.Favorite,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
-                )
-            }
-            return@Surface
-        }
-
-        val context = LocalContext.current
         val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-        val mapProperties = remember(isDark, context) {
-            DarkMapStyle.resolveMapProperties(isDark, context)
-        }
-        val heartMarkerIcon = remember(context) {
-            createCenteredHeartGlyphMarker(
-                context = context,
-                heartColor = TTColor.GeofencePin,
-                outlineColor = Color.White,
-                alpha = 0.85f
-            )
-        }
         val targetZoom = remember(item.radius, item.latLng.latitude) {
             KnownLocationZoomMath.calculateThumbnailZoom(item.radius, item.latLng.latitude)
         }
-        val cameraPositionState = rememberCameraPositionState {
-            position = CameraPosition.fromLatLngZoom(item.latLng, targetZoom)
+        val offlineState = if (isInspection) null else rememberOfflineBaseMapState(
+            isDark = isDark,
+            targetPoints = remember(item.latLng) { listOf(item.latLng) },
+            checkTargetCoverage = true,
+            coveredWhenNoTargetGeometry = false
+        )
+        var allTilesUnsupported by remember(item.latLng, targetZoom, offlineState?.providerRevision) {
+            mutableStateOf(false)
         }
-        var isMapLoaded by remember { mutableStateOf(false) }
-
-        LaunchedEffect(item.latLng, targetZoom, isMapLoaded) {
-            if (isMapLoaded) {
-                cameraPositionState.move(CameraUpdateFactory.newLatLngZoom(item.latLng, targetZoom))
+        val activeOfflineProvider = offlineState
+            ?.takeIf { it.offlineOsmActive && !allTilesUnsupported }
+            ?.offlineProvider
+        if (!isInspection && activeOfflineProvider != null) {
+            OfflineOsmKnownLocationThumbnail(
+                item = item,
+                targetZoom = targetZoom,
+                provider = activeOfflineProvider,
+                providerRevision = offlineState.providerRevision,
+                isDark = isDark,
+                isThemeReady = offlineState.isThemeReady,
+                onShowOnMap = onShowOnMap,
+                onAllTilesUnsupported = { allTilesUnsupported = true }
+            )
+        } else {
+            val mapsReadinessState = if (isInspection) {
+                MapsReadinessState.UNAVAILABLE
+            } else {
+                rememberGoogleMapsReadinessState()
             }
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(if (isDark) TTColor.DarkMapCanvas else Color.White)
-        ) {
-            GoogleMap(
-                modifier = Modifier.fillMaxSize(),
-                cameraPositionState = cameraPositionState,
-                googleMapOptionsFactory = {
-                    GoogleMapOptions().liteMode(true)
-                },
-                mapViewFactory = ::CleanupMapView,
-                properties = mapProperties,
-                onMapLoaded = { isMapLoaded = true },
-                uiSettings = MapUiSettings(
-                    zoomControlsEnabled = false,
-                    scrollGesturesEnabled = false,
-                    zoomGesturesEnabled = false,
-                    tiltGesturesEnabled = false,
-                    rotationGesturesEnabled = false,
-                    myLocationButtonEnabled = false,
-                    compassEnabled = false,
-                    mapToolbarEnabled = false
-                ),
-                onMapClick = { onShowOnMap() }
-            ) {
-                Marker(
-                    state = remember(item.latLng) { MarkerState(position = item.latLng) },
-                    icon = heartMarkerIcon,
-                    anchor = Offset(0.5f, 0.5f),
-                    onClick = {
-                        onShowOnMap()
-                        true
+            if (isInspection || mapsReadinessState != MapsReadinessState.READY) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .clickable(onClick = onShowOnMap),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val circleRadius = size.minDimension * 0.35f
+                        drawCircle(
+                            color = TTColor.GeofenceFill,
+                            radius = circleRadius,
+                            center = center
+                        )
+                        drawCircle(
+                            color = TTColor.GeofenceStroke,
+                            radius = circleRadius,
+                            center = center,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
                     }
-                )
-                Circle(
-                    center = item.latLng,
-                    radius = item.radius.toDouble(),
-                    fillColor = TTColor.GeofenceFill,
-                    strokeColor = TTColor.GeofenceStroke,
-                    strokeWidth = 2f
-                )
+                    Icon(
+                        imageVector = Icons.Default.Favorite,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                    )
+                }
+            } else {
+                val context = LocalContext.current
+                val mapProperties = remember(isDark, context) {
+                    DarkMapStyle.resolveMapProperties(isDark, context)
+                }
+                val heartMarkerIcon = remember(context) {
+                    createCenteredHeartGlyphMarker(
+                        context = context,
+                        heartColor = TTColor.GeofencePin,
+                        outlineColor = Color.White,
+                        alpha = 0.85f
+                    )
+                }
+                val cameraPositionState = rememberCameraPositionState {
+                    position = CameraPosition.fromLatLngZoom(item.latLng, targetZoom)
+                }
+                var isMapLoaded by remember { mutableStateOf(false) }
+
+                LaunchedEffect(item.latLng, targetZoom, isMapLoaded) {
+                    if (isMapLoaded) {
+                        cameraPositionState.move(CameraUpdateFactory.newLatLngZoom(item.latLng, targetZoom))
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(if (isDark) TTColor.DarkMapCanvas else Color.White)
+                ) {
+                    GoogleMap(
+                        modifier = Modifier.fillMaxSize(),
+                        cameraPositionState = cameraPositionState,
+                        googleMapOptionsFactory = {
+                            GoogleMapOptions().liteMode(true)
+                        },
+                        mapViewFactory = ::CleanupMapView,
+                        properties = mapProperties,
+                        onMapLoaded = { isMapLoaded = true },
+                        uiSettings = MapUiSettings(
+                            zoomControlsEnabled = false,
+                            scrollGesturesEnabled = false,
+                            zoomGesturesEnabled = false,
+                            tiltGesturesEnabled = false,
+                            rotationGesturesEnabled = false,
+                            myLocationButtonEnabled = false,
+                            compassEnabled = false,
+                            mapToolbarEnabled = false
+                        ),
+                        onMapClick = { onShowOnMap() }
+                    ) {
+                        Marker(
+                            state = remember(item.latLng) { MarkerState(position = item.latLng) },
+                            icon = heartMarkerIcon,
+                            anchor = Offset(0.5f, 0.5f),
+                            onClick = {
+                                onShowOnMap()
+                                true
+                            }
+                        )
+                        Circle(
+                            center = item.latLng,
+                            radius = item.radius.toDouble(),
+                            fillColor = TTColor.GeofenceFill,
+                            strokeColor = TTColor.GeofenceStroke,
+                            strokeWidth = 2f
+                        )
+                    }
+                    DarkMapAntiFlashOverlay(isMapLoaded = isMapLoaded, isDark = isDark)
+                }
             }
-            DarkMapAntiFlashOverlay(isMapLoaded = isMapLoaded, isDark = isDark)
         }
     }
 }

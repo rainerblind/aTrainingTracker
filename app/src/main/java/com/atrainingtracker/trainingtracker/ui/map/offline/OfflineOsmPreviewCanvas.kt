@@ -19,6 +19,8 @@
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -62,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.routes.WaypointType
 import com.atrainingtracker.trainingtracker.ui.map.PreviewPolyline
+import com.atrainingtracker.trainingtracker.ui.map.createCenteredHeartGlyphBitmap
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarkerBitmap
 import com.atrainingtracker.trainingtracker.ui.map.createWaypointBadgeBitmap
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -85,8 +88,14 @@ private const val MAX_CONCURRENT_PREVIEW_DECODES = 2
 private const val MAX_MARKER_BITMAP_CACHE_ENTRIES = 32
 private const val FALLBACK_MARKER_RADIUS_DP = 5f
 private const val PREVIEW_WAYPOINT_SIZE_DP = 20
+private const val DEFAULT_HEART_MARKER_ALPHA = 0.85f
+private const val DEFAULT_HEART_MARKER_SIZE_DP = 16
 private const val ATTRIBUTION_PADDING_DP = 6
+private const val COMPACT_ATTRIBUTION_PADDING_DP = 4
 private const val MIN_POLYLINE_POINTS = 2
+private const val MARKER_KIND_SENSOR_PIN = 1
+private const val MARKER_KIND_WAYPOINT = 2
+private const val MARKER_KIND_HEART = 3
 
 /** Bounded off-main-thread dispatcher preventing coroutine storms during fast `LazyColumn` flings. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -114,6 +123,16 @@ sealed interface OfflineOsmPreviewMarker {
         val waypointType: WaypointType,
         val sizeDp: Int = PREVIEW_WAYPOINT_SIZE_DP
     ) : OfflineOsmPreviewMarker
+
+    /** Concentric Material heart glyph anchored at `(0.5f, 0.5f)` matching `KnownLocationThumbnailMap`. */
+    @Immutable
+    data class CenteredHeart(
+        override val position: LatLng,
+        val heartColor: Color = TTColor.GeofencePin,
+        val outlineColor: Color = Color.White,
+        val alpha: Float = DEFAULT_HEART_MARKER_ALPHA,
+        val sizeDp: Int = DEFAULT_HEART_MARKER_SIZE_DP
+    ) : OfflineOsmPreviewMarker
 }
 
 /** Bounded preview marker `ImageBitmap` cache cleared by `MapMemoryTrimHelper` without `.recycle()`. */
@@ -130,7 +149,10 @@ internal object OfflineOsmPreviewMarkerCache {
     fun getOrCreateSensorPin(context: Context, @DrawableRes iconResId: Int, pin: Color, icon: Color): ImageBitmap? {
         val density = runCatching { context.resources.displayMetrics.density }.getOrNull()
         return density?.let { d ->
-            val key = Key(1, iconResId, pin.toArgb(), icon.toArgb(), java.lang.Float.floatToRawIntBits(d))
+            val key = Key(
+                MARKER_KIND_SENSOR_PIN, iconResId, pin.toArgb(), icon.toArgb(),
+                java.lang.Float.floatToRawIntBits(d)
+            )
             cache[key] ?: runCatching { createSensorMarkerBitmap(context, iconResId, pin, icon).asImageBitmap() }
                 .getOrNull()?.also { cache[key] = it }
         }
@@ -139,9 +161,31 @@ internal object OfflineOsmPreviewMarkerCache {
     fun getOrCreateWaypointBadge(context: Context, type: WaypointType, sizeDp: Int): ImageBitmap? {
         val density = runCatching { context.resources.displayMetrics.density }.getOrNull()
         return density?.let { d ->
-            val key = Key(2, type.ordinal, sizeDp, 0, java.lang.Float.floatToRawIntBits(d))
+            val key = Key(MARKER_KIND_WAYPOINT, type.ordinal, sizeDp, 0, java.lang.Float.floatToRawIntBits(d))
             cache[key] ?: runCatching { createWaypointBadgeBitmap(context, type, sizeDp).asImageBitmap() }
                 .getOrNull()?.also { cache[key] = it }
+        }
+    }
+
+    fun getOrCreateCenteredHeart(
+        context: Context,
+        heartColor: Color,
+        outlineColor: Color,
+        alpha: Float,
+        sizeDp: Int
+    ): ImageBitmap? {
+        val density = runCatching { context.resources.displayMetrics.density }.getOrNull()
+        return density?.let { d ->
+            val key = Key(
+                MARKER_KIND_HEART,
+                heartColor.copy(alpha = alpha).toArgb(),
+                outlineColor.toArgb(),
+                sizeDp,
+                java.lang.Float.floatToRawIntBits(d)
+            )
+            cache[key] ?: runCatching {
+                createCenteredHeartGlyphBitmap(context, heartColor, outlineColor, alpha, sizeDp).asImageBitmap()
+            }.getOrNull()?.also { cache[key] = it }
         }
     }
 
@@ -154,11 +198,19 @@ private data class PreparedPreviewMarker(
     val offset: Offset, val bitmap: ImageBitmap?, val anchorBottomCenter: Boolean, val fallbackColor: Color
 )
 private data class TileFetchBatchResult(val tiles: Map<Long, ImageBitmap>, val allTilesUnsupported: Boolean)
+private data class PreviewDrawLayers(
+    val baseTiles: Map<Long, ImageBitmap>,
+    val overlayTiles: Map<Long, ImageBitmap>,
+    val preparedPaths: List<PreparedPreviewPath>,
+    val preparedMarkers: List<PreparedPreviewMarker>,
+    val underlayContent: (DrawScope.(OfflineOsmPreviewViewport) -> Unit)?,
+    val overlayContent: (DrawScope.(OfflineOsmPreviewViewport) -> Unit)?
+)
 
 /**
  * Reusable zero-OpenGL Jetpack Compose `Canvas` preview stitching Mapsforge Web Mercator tiles off
- * the main thread (`REQ-MAP-078.3`, `REQ-MAP-078.4`). Reusable by `PathPreviewMap` (`ATT-9851`)
- * and `PeriodSummaryCard` / `KnownLocationsScreen` (`ATT-9852`).
+ * the main thread (`REQ-MAP-078.3`, `REQ-MAP-078.4`). Shared by `PathPreviewMap` (`ATT-9851`),
+ * `PeriodSummaryCard`, and `KnownLocationsScreen` (`ATT-9852`).
  */
 @Composable
 fun OfflineOsmPreviewCanvas(
@@ -168,19 +220,56 @@ fun OfflineOsmPreviewCanvas(
     onMapClick: (() -> Unit)? = null, onMapLongClick: (() -> Unit)? = null,
     onAllTilesUnsupported: (() -> Unit)? = null,
     tileDispatcher: CoroutineDispatcher = OFFLINE_PREVIEW_TILE_DISPATCHER, isThemeReady: Boolean = true,
+    overlayTileProvider: TileProvider? = null,
+    compactAttribution: Boolean = false,
+    underlayContent: (DrawScope.(OfflineOsmPreviewViewport) -> Unit)? = null,
     overlayContent: (DrawScope.(OfflineOsmPreviewViewport) -> Unit)? = null
 ) {
     val context = LocalContext.current
     remember(context) { OfflineOsmPreviewTileCache.ensureConfigured(context); true }
-    val currentOnAllTilesUnsupported by rememberUpdatedState(onAllTilesUnsupported)
+    val decodedTiles = rememberDecodedBaseTiles(
+        viewport, provider, providerRevision, isDark, isThemeReady, tileDispatcher, onAllTilesUnsupported
+    )
+    val decodedOverlayTiles = rememberDecodedOverlayTiles(viewport, overlayTileProvider, tileDispatcher)
+    val preparedPaths = remember(viewport, polylines) { preparePreviewPaths(viewport, polylines) }
+    val preparedMarkers = remember(viewport, markers, context) { preparePreviewMarkers(viewport, markers, context) }
+    val layers = PreviewDrawLayers(
+        decodedTiles, decodedOverlayTiles, preparedPaths, preparedMarkers, underlayContent, overlayContent
+    )
+    val backgroundColor = if (isDark) TTColor.DarkMapCanvas else MaterialTheme.colorScheme.surfaceContainerLow
+    val attributionPad = if (compactAttribution) COMPACT_ATTRIBUTION_PADDING_DP.dp else ATTRIBUTION_PADDING_DP.dp
 
+    Box(
+        modifier = modifier.background(backgroundColor).clipToBounds()
+            .then(buildPreviewGestureModifier(onMapClick, onMapLongClick))
+            .testTag(OFFLINE_OSM_PREVIEW_CANVAS_TEST_TAG)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            if (viewport != null) drawStitchedPreview(viewport, layers)
+        }
+        if (showAttribution) {
+            OfflineOsmAttributionBadge(
+                modifier = Modifier.align(Alignment.BottomEnd)
+                    .padding(end = attributionPad, bottom = attributionPad),
+                compact = compactAttribution
+            )
+        }
+    }
+}
+
+@Composable
+private fun rememberDecodedBaseTiles(
+    viewport: OfflineOsmPreviewViewport?, provider: MapsforgeOfflineTileProvider, providerRevision: Long,
+    isDark: Boolean, isThemeReady: Boolean, tileDispatcher: CoroutineDispatcher,
+    onAllTilesUnsupported: (() -> Unit)?
+): Map<Long, ImageBitmap> {
+    val currentOnAllTilesUnsupported by rememberUpdatedState(onAllTilesUnsupported)
     val initialCached = remember(viewport, provider, providerRevision, isDark, isThemeReady) {
         if (isThemeReady) lookupCachedTiles(viewport, provider, providerRevision, isDark) else emptyMap()
     }
     var decodedTiles by remember(viewport, provider, providerRevision, isDark, isThemeReady) {
         mutableStateOf(initialCached)
     }
-
     LaunchedEffect(viewport, provider, providerRevision, isDark, isThemeReady) {
         val ready = isThemeReady && viewport != null &&
             viewport.tiles.isNotEmpty() && initialCached.size < viewport.tiles.size
@@ -194,28 +283,27 @@ fun OfflineOsmPreviewCanvas(
         }
         if (batch.tiles.size != decodedTiles.size) decodedTiles = batch.tiles
     }
+    return decodedTiles
+}
 
-    val preparedPaths = remember(viewport, polylines) { preparePreviewPaths(viewport, polylines) }
-    val preparedMarkers = remember(viewport, markers, context) { preparePreviewMarkers(viewport, markers, context) }
-    val backgroundColor = if (isDark) TTColor.DarkMapCanvas else MaterialTheme.colorScheme.surfaceContainerLow
-
-    Box(
-        modifier = modifier.background(backgroundColor).clipToBounds()
-            .then(buildPreviewGestureModifier(onMapClick, onMapLongClick))
-            .testTag(OFFLINE_OSM_PREVIEW_CANVAS_TEST_TAG)
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            if (viewport != null) {
-                drawStitchedPreview(viewport, decodedTiles, preparedPaths, preparedMarkers, overlayContent)
-            }
-        }
-        if (showAttribution) {
-            OfflineOsmAttributionBadge(
-                modifier = Modifier.align(Alignment.BottomEnd)
-                    .padding(end = ATTRIBUTION_PADDING_DP.dp, bottom = ATTRIBUTION_PADDING_DP.dp)
-            )
-        }
+@Composable
+private fun rememberDecodedOverlayTiles(
+    viewport: OfflineOsmPreviewViewport?,
+    overlayTileProvider: TileProvider?,
+    tileDispatcher: CoroutineDispatcher
+): Map<Long, ImageBitmap> {
+    var decodedOverlayTiles by remember(viewport, overlayTileProvider) {
+        mutableStateOf<Map<Long, ImageBitmap>>(emptyMap())
     }
+    LaunchedEffect(viewport, overlayTileProvider) {
+        if (viewport == null || overlayTileProvider == null || viewport.tiles.isEmpty()) return@LaunchedEffect
+        val fetched = withContext(tileDispatcher) {
+            fetchOverlayTiles(viewport, overlayTileProvider)
+        }
+        ensureActive()
+        decodedOverlayTiles = fetched
+    }
+    return decodedOverlayTiles
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -238,15 +326,13 @@ private fun preparePreviewMarkers(
     if (viewport == null || markers.isEmpty()) emptyList()
     else markers.map { buildPreparedMarker(viewport, it, context) }
 
-private fun DrawScope.drawStitchedPreview(
+private fun DrawScope.drawTileLayer(
     viewport: OfflineOsmPreviewViewport,
-    decodedTiles: Map<Long, ImageBitmap>,
-    preparedPaths: List<PreparedPreviewPath>,
-    preparedMarkers: List<PreparedPreviewMarker>,
-    overlayContent: (DrawScope.(OfflineOsmPreviewViewport) -> Unit)?
+    tiles: Map<Long, ImageBitmap>
 ) {
+    if (tiles.isEmpty()) return
     viewport.tiles.forEach { placement ->
-        val bm = decodedTiles[MapsforgeOfflineTileProvider.packTileKey(placement.x, placement.y, placement.zoom)]
+        val bm = tiles[MapsforgeOfflineTileProvider.packTileKey(placement.x, placement.y, placement.zoom)]
         if (bm != null) {
             drawImage(
                 image = bm,
@@ -256,9 +342,18 @@ private fun DrawScope.drawStitchedPreview(
             )
         }
     }
-    preparedPaths.forEach { drawPath(path = it.path, color = it.color, style = it.stroke) }
+}
+
+private fun DrawScope.drawStitchedPreview(
+    viewport: OfflineOsmPreviewViewport,
+    layers: PreviewDrawLayers
+) {
+    drawTileLayer(viewport, layers.baseTiles)
+    drawTileLayer(viewport, layers.overlayTiles)
+    layers.underlayContent?.invoke(this, viewport)
+    layers.preparedPaths.forEach { drawPath(path = it.path, color = it.color, style = it.stroke) }
     val fallbackRadiusPx = FALLBACK_MARKER_RADIUS_DP.dp.toPx()
-    preparedMarkers.forEach { marker ->
+    layers.preparedMarkers.forEach { marker ->
         val bm = marker.bitmap
         if (bm != null) {
             val dstX = (marker.offset.x - bm.width / 2f).roundToInt().toFloat()
@@ -269,7 +364,7 @@ private fun DrawScope.drawStitchedPreview(
             drawCircle(color = marker.fallbackColor, radius = fallbackRadiusPx, center = marker.offset)
         }
     }
-    overlayContent?.invoke(this, viewport)
+    layers.overlayContent?.invoke(this, viewport)
 }
 
 private fun lookupCachedTiles(
@@ -308,6 +403,27 @@ private suspend fun fetchMissingTiles(
     return TileFetchBatchResult(result, allTilesUnsupported = !anySupported)
 }
 
+private suspend fun fetchOverlayTiles(
+    viewport: OfflineOsmPreviewViewport,
+    overlayTileProvider: TileProvider
+): Map<Long, ImageBitmap> {
+    val result = HashMap<Long, ImageBitmap>(viewport.tiles.size)
+    val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+    for (p in viewport.tiles) {
+        coroutineContext.ensureActive()
+        val tile = runCatching { overlayTileProvider.getTile(p.x, p.y, p.zoom) }.getOrNull()
+        coroutineContext.ensureActive()
+        val bytes = if (tile != null && tile != TileProvider.NO_TILE) tile.data else null
+        if (bytes != null && bytes.isNotEmpty()) {
+            val decoded = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) }.getOrNull()
+            if (decoded != null) {
+                result[MapsforgeOfflineTileProvider.packTileKey(p.x, p.y, p.zoom)] = decoded.asImageBitmap()
+            }
+        }
+    }
+    return result
+}
+
 private fun buildPreparedPath(viewport: OfflineOsmPreviewViewport, poly: PreviewPolyline): PreparedPreviewPath? {
     if (poly.points.size < MIN_POLYLINE_POINTS) return null
     val path = Path()
@@ -334,6 +450,11 @@ private fun buildPreparedMarker(
             offset, OfflineOsmPreviewMarkerCache.getOrCreateWaypointBadge(
                 context, marker.waypointType, marker.sizeDp
             ), false, TTColor.ApexPoint
+        )
+        is OfflineOsmPreviewMarker.CenteredHeart -> PreparedPreviewMarker(
+            offset, OfflineOsmPreviewMarkerCache.getOrCreateCenteredHeart(
+                context, marker.heartColor, marker.outlineColor, marker.alpha, marker.sizeDp
+            ), false, marker.heartColor
         )
     }
 }
