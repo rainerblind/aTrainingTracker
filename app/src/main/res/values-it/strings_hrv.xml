@@ -378,4 +378,18 @@
     <string name="wellness_empty_onboarding_desc">Registra durata del sonno, sensazione mattutina, dolore muscolare e tag di contesto nel controllo mattutino, con o senza sensore HRV.</string>
     <string name="wellness_empty_window_title">Nessun dato in questo periodo</string>
     <string name="wellness_empty_window_desc">Prova un intervallo più ampio o registra un nuovo controllo mattutino.</string>
+    <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
+    <string name="hrv_info_morning_protocol_title">Protocollo HRV mattutino</string>
+    <string name="hrv_info_morning_protocol_desc">Misura a riposo subito dopo il risveglio. Resta immobile, respira normalmente senza parlare e mantieni costante la postura (supino, seduto o in piedi) affinché la media mobile a 7 giorni e il corridoio SWC a 60 giorni restino affidabili.</string>
+    <string name="hrv_info_wellness_title">Sonno e benessere mattutino</string>
+    <string name="hrv_info_wellness_desc">Registra durata e qualità del sonno, energia mattutina, indolenzimento muscolare e tag di contesto (Malato, Alcol, Viaggio, Riposo) con o senza HRV. La percezione soggettiva arricchisce i trend HRV e SWC aiutando a distinguere la fatica da allenamento da sonno scarso, viaggi o malessere iniziale, e può essere compilata durante il conto alla rovescia o salvata separatamente.</string>
+    <string name="morning_hrv_protocol_hint_compact">Misura fermo al risveglio</string>
+    <string name="morning_hrv_protocol_expand_cd">Mostra o nascondi dettagli del protocollo</string>
+    <string name="morning_hrv_protocol_dismiss_cd">Chiudi suggerimento del protocollo</string>
+    <string name="morning_hrv_posture_duration_summary_fmt">%1$s · %2$d s</string>
+    <string name="morning_hrv_posture_duration_expand_cd">Modifica postura o durata della misurazione</string>
+    <string name="morning_hrv_pinned_phase_stabilizing">Stabilizzazione</string>
+    <string name="morning_hrv_pinned_phase_measuring">Misurazione</string>
+    <string name="morning_hrv_and_wellness_auto_saved_toast">HRV mattutina e benessere salvati automaticamente</string>
+    <string name="morning_hrv_wellness_auto_saved_banner">Sonno e benessere salvati</string>
 </resources>

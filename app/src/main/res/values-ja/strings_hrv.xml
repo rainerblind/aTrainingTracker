@@ -378,4 +378,18 @@
     <string name="wellness_empty_onboarding_desc">モーニングチェックで睡眠時間、朝の体調、筋肉痛、コンテキストタグを記録できます（HRVセンサー不要）。</string>
     <string name="wellness_empty_window_title">この期間の記録はありません</string>
     <string name="wellness_empty_window_desc">より長い期間に切り替えるか、新しいモーニングチェックを記録してください。</string>
+    <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
+    <string name="hrv_info_morning_protocol_title">朝のHRV測定プロトコル</string>
+    <string name="hrv_info_morning_protocol_desc">起床直後に安静状態で測定してください。動かず自然な呼吸を保ち会話せず、毎日同じ姿勢（仰向け・座位・立位）で測定することで、7日移動平均と60日SWC基準帯の精度を保てます。</string>
+    <string name="hrv_info_wellness_title">朝の睡眠とウェルネス</string>
+    <string name="hrv_info_wellness_desc">睡眠時間と質、朝のエネルギー、筋肉痛、コンテキストタグ（体調不良・アルコール・移動・休養）をHRVと一緒または単独で記録します。主観的な体調記録は安静時HRVやSWC推移の重要な文脈となり、トレーニング疲労と睡眠不足・移動・体調変化を見分けるのに役立ち、カウントダウン中にも入力できます。</string>
+    <string name="morning_hrv_protocol_hint_compact">起床直後に安静状態で測定</string>
+    <string name="morning_hrv_protocol_expand_cd">測定プロトコルの詳細を開閉</string>
+    <string name="morning_hrv_protocol_dismiss_cd">プロトコルのヒントを閉じる</string>
+    <string name="morning_hrv_posture_duration_summary_fmt">%1$s · %2$d 秒</string>
+    <string name="morning_hrv_posture_duration_expand_cd">姿勢または測定時間を変更</string>
+    <string name="morning_hrv_pinned_phase_stabilizing">安定化中</string>
+    <string name="morning_hrv_pinned_phase_measuring">測定中</string>
+    <string name="morning_hrv_and_wellness_auto_saved_toast">朝のHRVとウェルネスを自動保存しました</string>
+    <string name="morning_hrv_wellness_auto_saved_banner">睡眠とウェルネスを保存しました</string>
 </resources>

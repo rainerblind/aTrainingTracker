@@ -56,6 +56,7 @@ import kotlinx.coroutines.yield
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -437,5 +438,31 @@ class MorningHrvSleepViewModelTest {
             val savedId = realVm.saveStandaloneWellness()
             assertTrue("Standalone wellness row must be saved", savedId > 0L)
             assertEquals(22 * 60 + 40 to 6 * 60 + 25, tuningDataStore.lastSleepTimesFlow.first())
+        }
+
+    @Test
+    fun testSleepPrefillAndSmartDefault_keepHasUserEditedWellnessFalseUntilManualEdit_TST_HRV_055_3() =
+        runTest(testDispatcher) {
+            mockkObject(HealthConnectManager)
+            coEvery { HealthConnectManager.getLastNightSleepSession(any(), any()) } returns
+                com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectSleepSession(
+                    durationMinutes = 460,
+                    bedtimeMin = 23 * 60 + 10,
+                    wakeTimeMin = 6 * 60 + 50
+                )
+
+            val vm = createViewModel(LocalTime.of(6, 55))
+            advanceUntilIdle()
+            assertEquals(460, vm.uiState.value.sleepDurationMinutes)
+            assertFalse(
+                "Smart defaults and Health Connect prefill must not mark wellness as user-edited",
+                vm.uiState.value.hasUserEditedWellness
+            )
+
+            vm.setSleepBedtimeMinutes(23 * 60 + 5)
+            assertTrue(
+                "Manual bedtime edit must mark wellness as user-edited",
+                vm.uiState.value.hasUserEditedWellness
+            )
         }
 }

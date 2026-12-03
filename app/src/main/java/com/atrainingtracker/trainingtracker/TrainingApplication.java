@@ -513,6 +513,7 @@ public class TrainingApplication extends Application {
 
     public static final String SP_HRV_LAST_POSTURE = "hrvLastPosture";
     public static final String DEFAULT_HRV_LAST_POSTURE = "SUPINE";
+    public static final String SP_HRV_PROTOCOL_HINT_DISMISSED = "hrvProtocolHintDismissed";
 
     @NonNull
     public static String getLastHrvPosture() {
@@ -525,6 +526,16 @@ public class TrainingApplication extends Application {
     public static void setLastHrvPosture(@NonNull String posture) {
         if (cSharedPreferences != null) {
             cSharedPreferences.edit().putString(SP_HRV_LAST_POSTURE, posture).apply();
+        }
+    }
+
+    public static boolean isHrvProtocolHintDismissed() {
+        return cSharedPreferences != null && cSharedPreferences.getBoolean(SP_HRV_PROTOCOL_HINT_DISMISSED, false);
+    }
+
+    public static void setHrvProtocolHintDismissed(boolean dismissed) {
+        if (cSharedPreferences != null) {
+            cSharedPreferences.edit().putBoolean(SP_HRV_PROTOCOL_HINT_DISMISSED, dismissed).apply();
         }
     }
 

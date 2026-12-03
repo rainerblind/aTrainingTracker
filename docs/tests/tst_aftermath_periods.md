@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.86  
+**Version**: 1.0.88  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -636,13 +636,14 @@
 
 ### TST-PER-040: **Guided Morning Resting HRV Measurement & Waking Protocol Suite** [Verified]
 - **Requirement(s)**: `REQ-PER-032` (`REQ-PER-032.1`..`REQ-PER-032.6`)
-- **Component**: `MorningHrvCheckViewModelTest.kt`, `MorningHrvCheckScreenTest.kt`, `HrvReadinessRepositoryTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`
-- **Jira**: `ATT-3556`, `ATT-6719`, `ATT-9797`
+- **Component**: `MorningHrvCheckViewModelTest.kt`, `MorningHrvCheckScreenTest.kt`, `MorningHrvCompactHeaderAndPinnedBarUiTest.kt`, `HrvInfoBottomSheetTest.kt`, `HrvReadinessRepositoryTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`
+- **Jira**: `ATT-3556`, `ATT-6719`, `ATT-9797`, `ATT-10003`
 - **Test Description**:
-  1. *Measurement Lifecycle State Machine & UI Ergonomics (`TST-PER-040.1`, `MorningHrvCheckViewModelTest.kt`)*:
+  1. *Measurement Lifecycle State Machine, Compact Above-the-Fold Header & Pinned Live Bar (`TST-PER-040.1`, `MorningHrvCheckViewModelTest.kt`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testDismissProtocolHint_persistsAcrossViewModelInstances_TST_PER_040_1`, `MorningHrvCompactHeaderAndPinnedBarUiTest#testReadyCompactHeader_bringsWellnessAboveTheFoldAndExpandsDismissesControls_TST_PER_040_1`, `MorningHrvCompactHeaderAndPinnedBarUiTest#testPinnedLiveHrvBar_staysPinnedWhileScrollingWellnessInStabilizingAndMeasuring_TST_PER_040_1`, `MorningHrvCompactHeaderAndPinnedBarUiTest#testHrvOnlyMode_preservesCenteredMeasurementPacingCardInStabilizingAndMeasuring_TST_PER_040_1`)*:
   • Verify transition lifecycle: `READY` -> `STABILIZING` (15–30s countdown) -> `MEASURING` (60s/120s countdown) -> `COMPLETED`.
   • Verify cancel and reset behavior returns state machine cleanly to `READY`.
-  • Verify duration selector uses `SingleChoiceSegmentedButtonRow` and `keepScreenOn` is active during countdown.
+  • Verify compact 1-line protocol hint expand/dismiss persistence (`SP_HRV_PROTOCOL_HINT_DISMISSED`), collapsed-by-default 1-line Posture & Duration summary expanding inline (`SingleChoiceSegmentedButtonRow`), and above-the-fold visibility of **Morning Sleep & Wellness** on `360x800.dp`.
+  • Verify `PinnedLiveHrvBar` stays fixed at top during `STABILIZING`/`MEASURING` while scrolling Sleep & Wellness below when `enableMorningSleepAndWellness == true`, whereas HRV-only mode (`enableMorningSleepAndWellness == false`) preserves the full centered `MeasurementPacingCard`.
   2. *Sticky Posture & Duration Preference Contract Test (`TST-PER-040.2`, `MorningHrvCheckViewModelTest.kt`)*:
   • Verify that selecting `SEATED` or `STANDING` persists to `SP_HRV_LAST_POSTURE` and reloads on new ViewModel instances.
   • Verify duration selection (60s vs. 120s) configuration.
@@ -658,8 +659,8 @@
   • Verify clean completion (`artifactRatePct <= 5.0%`, `signalQualityStatus == VALID`, `rmssdMs > 0.0`) immediately auto-saves to `HrvReadinessRepository` with all 5 wellness columns `null`, sets `savedEntryId`, `isSaved = true`, & `isAutoSaved = true`, emits `readinessMutationEvents` + `autoSavedEvents` + `toastMessageResEvents`, and displays `morning_hrv_auto_saved_indicator` + *"Discard"* directly beneath `ReadinessResultCard` above the wellness section.
   • Verify poor-quality or dropout completions (`artifactRatePct > 5.0%`, `SMOOTHED_STREAM`/`QUANTIZED_SYNTHETIC`/`HIGH_ARTIFACTS`, `INSUFFICIENT_DATA` 1-beat / 15-beat `< 30`-beat dropout, or `rmssdMs <= 0.0`) do **not** auto-save (`isSaved = false`, `isAutoSaved = false`, `recommendDiscard = true`), preview `ReadinessStatus` in-memory, and show primary filled *"Discard"* + secondary outlined *"Save"* directly beneath `ReadinessResultCard`; manual save sets `isSaved = true, isAutoSaved = false` and renders *"Saved"* (not *"Automatically saved"*).
   • Verify tapping *"Discard"*, *"Save"*, or *"Save Morning Wellness"* completes SQLite mutations via ViewModel-owned `viewModelScope` + `withContext(NonCancellable)` even when a caller coroutine cancels immediately, deleting the persisted `savedEntryId` row (recomputing `is_primary_for_day` and emitting `readinessMutationEvents`) and resetting state to `READY`.
-  6. *Localization Parity, Instruction Hygiene & Semantic Color Audit (`TST-PER-040.6`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`)*:
-  • Verify 100% translation parity across all 9 locales in `strings_hrv.xml` with zero hardcoded English or `Locale.US` formatters.
+  6. *Localization Parity, Expanded `(i)` Info Sheet, Stress Locales & Semantic Color Audit (`TST-PER-040.6`, `MorningHrvCompactHeaderAndPinnedBarUiTest#testExpandedInfoSheet_displaysMorningProtocolAndWellnessSections_TST_PER_040_6`, `MorningHrvCompactHeaderAndPinnedBarUiTest#testPinnedLiveBarAndAutoSavedBanner_stressLocales_360dp_fontScale1_3_TST_PER_040_6`, `HrvInfoBottomSheetTest#testNineLocaleLocalizationParity_allHrvInfoStringsPresentInStringsHrvXml`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`)*:
+  • Verify 100% translation parity across all 9 locales in `strings_hrv.xml` with zero hardcoded English or `Locale.US` formatters, including expanded `(i)` `HrvInfoBottomSheet` Morning Protocol and Morning Sleep & Wellness sections and zero mid-word wrapping on `de`/`pl`/`es`/`fr` at `360.dp @ 1.3x`.
   • Verify `morning_hrv_instructions_desc` across all 9 locales does not contain bladder emptying phrasing and verifies rest phrasing (`TranslationParityTest.kt`).
   • Verify zero raw `Color.White` literals on readiness pills, adhering to `TTColor.ReadinessOnStatus`.
   7. *Tier 1 Clean-Room Targeted Regression Execution (`TST-PER-040.7`)*:
@@ -1151,20 +1152,22 @@
 
 ---
 
-### TST-HRV-040: Standalone No-Strap Wellness Logging Verification [Implemented]
+### TST-HRV-040: Standalone No-Strap & Resilient Morning Wellness Auto-Save Verification (`ATT-7034`, `ATT-10003`) [Verified]
 - **Target Requirement**: `REQ-HRV-040`
-- **Target Verification Component**: `MorningHrvCheckViewModelTest.kt`
-- **Verification Type**: Unit
+- **Target Verification Component**: `MorningHrvCheckViewModelTest.kt`, `MorningHrvAutoSaveAndWellnessDecouplingTest.kt`, `MorningHrvCompactHeaderAndPinnedBarUiTest.kt`
+- **Verification Type**: Unit, Integration
 - **Priority**: High
 - **Type**: Functional
-- **Verification Method**: Unit
+- **Verification Method**: Unit, Integration
 - **Test Description**:
-  1. *Standalone Wellness Logging Test (`TST-HRV-040`)*:
+  1. *Standalone & Resilient Wellness Auto-Save Tests (`TST-HRV-040`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testCancelMeasurement_autoSavesEditedWellnessOnlyWhenEdited_andMergesLaterHrv_TST_HRV_040`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testZeroRrFailureAndHighArtifactAndSmoothed_autoSaveEditedWellnessStandalone_TST_HRV_040`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testDiscardSavedHrvWithEarlierPrimaryHrvAndEditedWellness_preservesEarlierPrimaryAndWellness_TST_HRV_040`)*:
   • Verify saving with no HR connection inserts entry with null `rmssdMs`; SWC baseline query excludes standalone entries.
+  • Verify resilient standalone wellness auto-save when `hasUserEditedWellness == true` on HRV cancel (`cancelMeasurement`), zero-RR failure, high-artifact/smoothed-signal manual-save path, and HRV discard (preserving earlier primary HRV flag, emitting localized confirmation banner and toast, and retaining manual Wellness Save CTA).
+- **Verification Evidence**: `132/132` PASS across 11 targeted/UI/parity/contract suites (`MorningHrvAutoSaveAndWellnessDecouplingTest` `14/14`, `MorningHrvCompactHeaderAndPinnedBarUiTest` `6/6`, `MorningHrvCheckScreenTest` `27/27`, `MorningHrvCheckViewModelTest` `30/30`, `MorningHrvAutoSaveScreenTest` `7/7`, `MorningHrvOpticalPpiUiTest` `3/3`, `MorningHrvSleepUiTest` `7/7`, `MorningHrvSleepViewModelTest` `8/8`, `HrvInfoBottomSheetTest` `4/4`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`), `:app:detekt` `0` issues, live `emulator-5554` DE Light & Dark verification (`CRASH_LOG_LEN=0`), SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10003/`.
 
 ---
 
-### TST-HRV-041: Decoupled Morning Wellness Save & In-Place HRV Merge Verification (`ATT-7034`, `ATT-9833`) [Verified]
+### TST-HRV-041: Decoupled Morning Wellness Save, Explicit Edit Tracking & In-Place HRV Merge Verification (`ATT-7034`, `ATT-9833`, `ATT-10003`) [Verified]
 - **Target Requirement**: `REQ-HRV-041`
 - **Target Verification Component**: `MorningHrvAutoSaveAndWellnessDecouplingTest.kt`, `MorningHrvAutoSaveScreenTest.kt`, `MorningHrvCheckViewModelTest.kt`, `MorningHrvCheckScreenTest.kt`, `TranslationParityTest.kt`
 - **Verification Type**: Unit, Integration
@@ -1172,11 +1175,11 @@
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
 - **Test Description**:
-  1. *Decoupled In-Place Wellness Merge & Untouched-Default Protection Test (`TST-HRV-041`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testInPlaceWellnessMergeAfterAutoSave_andEditResetsSavedState_noDuplicates_TST_HRV_041`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testWellnessSavedInReady_thenCleanHrvCompletes_mergesIntoSameRowWithoutDuplicates_TST_HRV_041`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testUntouchedWellnessDefaultsNeverPersistedSilentlyOnNavigateAway_TST_HRV_041`, `MorningHrvAutoSaveScreenTest#testCompletedAutoSavedControls_stressLocales_360dp_fontScale1_3_TST_HRV_041`, `MorningHrvCheckViewModelTest#testSaveReading_persistsAlcoholPortionsWithHrvMetrics_TST_HRV_054_2`, `TranslationParityTest`)*:
-  • Verify clean HRV auto-save leaves all 5 wellness columns `null` when *"Save Morning Wellness"* is not tapped, even with `enableMorningSleepAndWellness == true`.
+  1. *Decoupled In-Place Wellness Merge, Explicit Edit Tracking & Untouched-Default Protection Test (`TST-HRV-041`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testCleanCompletionWithEditedWellnessDuringCountdown_autoMergesIntoSingleRow_TST_HRV_041`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testInPlaceWellnessMergeAfterAutoSave_andEditResetsSavedState_noDuplicates_TST_HRV_041`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testWellnessSavedInReady_thenCleanHrvCompletes_mergesIntoSameRowWithoutDuplicates_TST_HRV_041`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testUntouchedWellnessDefaultsNeverPersistedSilentlyOnNavigateAway_TST_HRV_041`, `MorningHrvAutoSaveScreenTest#testCompletedAutoSavedControls_stressLocales_360dp_fontScale1_3_TST_HRV_041`, `MorningHrvCheckViewModelTest#testSaveReading_persistsAlcoholPortionsWithHrvMetrics_TST_HRV_054_2`, `TranslationParityTest`)*:
+  • Verify clean HRV auto-save leaves all 5 wellness columns `null` when `hasUserEditedWellness == false` (untouched defaults never silently saved), and automatically merges edited Sleep & Wellness into the same `HrvReadinessEntry` row (`isWellnessSaved = true`, zero duplicates) when `hasUserEditedWellness == true`.
   • Verify tapping *"Save Morning Wellness"* after auto-save updates `savedEntryId` in-place via `updateEntry` preserving all HRV metrics with exactly 1 DB row, and editing any wellness input resets `isWellnessSaved = false` for in-place re-save.
   • Verify saving standalone wellness during `READY` and subsequently completing HRV merges HRV metrics into `savedWellnessEntryId` in-place with zero duplicate rows, while Pure Wellness Mode (`REQ-HRV-043`), `forceFullHrv` (`REQ-HRV-045`), `360.dp` @ `1.3x` stress-locale single-line layout (`de`/`pl`/`es`/`pt`), and 9-locale string parity remain intact.
-- **Verification Evidence**: `115/115` PASS (`0` fail, `0` err, `0` skip) across 9 suites (`MorningHrvAutoSaveAndWellnessDecouplingTest` `7/7`, `MorningHrvAutoSaveScreenTest` `5/5`, `MorningHrvCheckViewModelTest` `30/30`, `MorningHrvCheckScreenTest` `27/27`, `MorningHrvOpticalPpiUiTest` `3/3`, `HrvReadinessDatabaseManagerTest` `15/15`, `HrvReadinessRepositoryTest` `3/3`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `13/13`); live `emulator-5554` EN Light & DE Dark verification (`0` crashes/ANRs, 3 PNGs audited via `read_file`); SHA-256 evidence bundle at `docs/engineering/test_evidence/tickets/ATT-9833/`.
+- **Verification Evidence**: `132/132` PASS (`0` fail, `0` err, `0` skip) across 11 targeted/UI/parity/contract suites (`MorningHrvAutoSaveAndWellnessDecouplingTest` `14/14`, `MorningHrvAutoSaveScreenTest` `7/7`, `MorningHrvCheckViewModelTest` `30/30`, `MorningHrvCheckScreenTest` `27/27`, `MorningHrvCompactHeaderAndPinnedBarUiTest` `6/6`, `MorningHrvOpticalPpiUiTest` `3/3`, `MorningHrvSleepUiTest` `7/7`, `MorningHrvSleepViewModelTest` `8/8`, `HrvInfoBottomSheetTest` `4/4`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`); `:app:detekt` `0` issues; live `emulator-5554` DE Light & Dark verification (`CRASH_LOG_LEN=0`, 6 PNGs audited via `read_file`); SHA-256 evidence bundle at `docs/engineering/test_evidence/tickets/ATT-10003/`.
 
 ---
 
@@ -1734,11 +1737,11 @@
 
 ---
 
-### TST-HRV-055: **Morning Check Bedtime & Wake-up Sleep Input, Smart Defaults, Health Connect Prefill & SQLite v4 Migration Suite** (`ATT-9971`) [Verified]
+### TST-HRV-055: **Morning Check Bedtime & Wake-up Sleep Input, Smart Defaults, Health Connect Prefill & SQLite v4 Migration Suite** (`ATT-9971`, `ATT-10003`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Requirement(s)**: `REQ-HRV-055` (`REQ-HRV-055.1`–`REQ-HRV-055.5`)
 - **Component**: `SleepInputMode.kt`, `SleepScheduleMath.kt`, `MorningHrvSleepCoordinator.kt`, `MorningHrvSleepComponents.kt`, `HrvReadinessDatabaseManager.kt`, `HrvReadinessEntry.kt`, `HrvReadinessRepository.kt`, `HealthConnectManager.kt`, `TuningPreferencesDefaults.kt`, `TuningPreferencesDataStore.kt`, `MorningCheckSection.kt`, `AdvancedTuningScreen.kt`, `MorningHrvCheckViewModel.kt`, `MorningHrvContextComponents.kt`, `MorningHrvCheckScreen.kt`, `AthleteProfileScreen.kt`, `values*/strings_hrv.xml`
-- **Jira**: `ATT-9971`
+- **Jira**: `ATT-9971`, `ATT-10003`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -1748,8 +1751,8 @@
      • Verified `SleepScheduleMathTest#testComputeDurationMinutes_midnightWrapAndEqualTime_TST_HRV_055_1`, `testStepMinutes_wrapsCleanlyAcrossMidnight_TST_HRV_055_1`, `testRoundToNearest5Minutes_roundsAndWraps2358To0000_TST_HRV_055_1`, `testResolveSmartDefaultWakeMin_cutoff14hAndZeroGuards_TST_HRV_055_1`, and `testFormatters_hhmmDurationAndRange_TST_HRV_055_1`.
   2. *SQLite v3→v4 Migration, Cursor Symmetry & Schema Registry Parity (`TST-HRV-055.2` — `HrvReadinessDatabaseManagerTest` 16/16, `HrvReadinessEntryTest` 7/7, `DatabaseSchemaRegistryHrvTest` 3/3, `DatabaseSchemaRegistryParityContractTest` 2/2)*:
      • Verified `HrvReadinessDatabaseManagerTest#migrationV3ToV4_preservesHistoricalRowsAndMatchesFreshOnCreateSchema_TST_HRV_055_2`, `schemaUpgrade_v1ToV3_and_v2ToV3_matchOnCreateV3ExactParity_TST_HRV_049`, `HrvReadinessEntryTest#sleepBedtimeAndWake_roundTripSymmetricallyAndDefaultNullOnLegacyCursor_TST_HRV_055_2`, and v1..v4/v5 `DatabaseSchemaRegistry` parity.
-  3. *Health Connect Session Extraction, DataStore Mode/Last-Sleep Persistence & ViewModel Precedence (`TST-HRV-055.3` — `HealthConnectSyncTest` 8/8, `MorningHrvSleepViewModelTest` 7/7, `MorningHrvCheckViewModelTest` 30/30, `MorningHrvAutoSaveAndWellnessDecouplingTest` 9/9)*:
-     • Verified `HealthConnectSyncTest#testGetLastNightSleepSession_extractsBedtimeWakeAndDuration_TST_HRV_055_3`, `MorningHrvSleepViewModelTest#testSmartDefaults_beforeCutoffAfterCutoffAndOver14hFallback_TST_HRV_055_3`, `testHealthConnectPrefill_appliesWhenUneditedAndBlockedByManualEdit_TST_HRV_055_3`, `testHydratedTodayEntry_blocksSmartDefaultAndHcWithoutBindingHrvRow_TST_HRV_055_3`, `testSaveBedtimeWakePersistsColumnsAndLastSleepTimes_unclobberedBySaveTuningConfig_TST_HRV_055_3`, `testSwitchToDurationSlider_nullsBedtimeWakeOnExistingRowAndSkipsLastSleepSave_TST_HRV_055_3`, `testDurationSliderMode_preservesDefault450At0100AcrossBothEmissionOrderings_TST_HRV_055_3`, and `testSaveStandaloneWellness_persistsLastSleepTimesBeforeReturningWithoutExtraAdvance_TST_HRV_055_3`.
+  3. *Health Connect Session Extraction, DataStore Mode/Last-Sleep Persistence & ViewModel Precedence (`TST-HRV-055.3` — `HealthConnectSyncTest` 8/8, `MorningHrvSleepViewModelTest` 8/8, `MorningHrvCheckViewModelTest` 30/30, `MorningHrvAutoSaveAndWellnessDecouplingTest` 14/14)*:
+     • Verified `HealthConnectSyncTest#testGetLastNightSleepSession_extractsBedtimeWakeAndDuration_TST_HRV_055_3`, `MorningHrvSleepViewModelTest#testSmartDefaults_beforeCutoffAfterCutoffAndOver14hFallback_TST_HRV_055_3`, `testHealthConnectPrefill_appliesWhenUneditedAndBlockedByManualEdit_TST_HRV_055_3`, `testHydratedTodayEntry_blocksSmartDefaultAndHcWithoutBindingHrvRow_TST_HRV_055_3`, `testSaveBedtimeWakePersistsColumnsAndLastSleepTimes_unclobberedBySaveTuningConfig_TST_HRV_055_3`, `testSwitchToDurationSlider_nullsBedtimeWakeOnExistingRowAndSkipsLastSleepSave_TST_HRV_055_3`, `testDurationSliderMode_preservesDefault450At0100AcrossBothEmissionOrderings_TST_HRV_055_3`, `testSaveStandaloneWellness_persistsLastSleepTimesBeforeReturningWithoutExtraAdvance_TST_HRV_055_3`, and `testSleepPrefillAndSmartDefault_keepHasUserEditedWellnessFalseUntilManualEdit_TST_HRV_055_3`.
   4. *Compose UI Steppers, `AppModalBottomSheet` M3 `TimePicker`, Settings Toggle, Summary Range & `Rule 8.5` Multi-Surface Audit (`TST-HRV-055.4` — `MorningHrvSleepUiTest` 7/7, `MorningHrvCheckScreenTest` 27/27, `MorningHrvAutoSaveScreenTest` 7/7, `MorningCheckCutoffScreenshotTest` 2/2)*:
      • Verified `MorningHrvSleepUiTest#testBedtimeWakeSteppersAndAppModalBottomSheetTimePicker_TST_HRV_055_4`, `testDurationSliderModeAndOutOfRangeCoercion_TST_HRV_055_4`, `testResultAndHistorySummaryRangeDisplay_andCaptureLightDarkPngs_TST_HRV_055_4`, `testMorningCheckSection_subordinateToggleAndStressLocales360dp_TST_HRV_055_4`, `testStressLocales360dpFontScale1_3_settingsAndBedtimeSteppers_TST_HRV_055_4`, `testSleepTimePickerBottomSheet_rendersLightPng_TST_HRV_055_4`, and `testSleepTimePickerBottomSheet_rendersDarkPng_TST_HRV_055_4`.
   5. *9-Locale Parity, Architecture Contracts & Live `emulator-5554` Verification (`TST-HRV-055.5` — `TranslationParityTest` 12/12, `ArchitectureConformanceContractTest` 14/14, `ChipRowWrappingAuditContractTest` 4/4, `:app:detekt` 0 issues, live `emulator-5554`)*:
@@ -1870,3 +1873,5 @@
 | `1.0.84` | 2026-12-02 | Lane 1 Author (`ATT-9840`, `--as agent1`) | `ATT-9840` | Added and verified (`[Verified]`) `TST-SPT-009` (`.1`–`.3`) targeting `REQ-SPT-007` with verbatim test citations (`SportingJourneyCalculatorTest` `19/19`, `SportingJourneyInsightsRepositoryTest` `3/3`, `SportingJourneyInsightsUiTest` `5/5`, `SportingJourneyRepositoryTest` `14/14`, `SportingJourneyTrophyGalleryUiTest` `5/5`, `SportingJourneyScreenUiTest` `5/5`, `SportingJourneyComponentsTest` `6/6`, `SportingJourneyLocalizationContractTest` `2/2`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `6/6`, `ArchitectureConformanceContractTest` `14/14`; `107/107` total PASS, `:app:detekt` `0` issues), `13` PNGs audited via `read_file` (`Rule 8.5`, incl. Light/Dark/AMOLED-Imperial, `de`/`pl` `130%` `360.dp` scrolled views, and live `emulator-5554` `CRASH_LOG=<CLEAN>`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9840/`). |
 | `1.0.85` | 2026-12-02 | Lane 1 Author (`ATT-9840`, `--as agent1`) | `ATT-9840` | Stage 6 Bounce 1/5 heal: shortened long-locale `sporting_journey_races_epics_cta` & enabled 2-line centered CTA + non-breaking unit wrapping in `EpicHighlightRow`, centered co-located/narrow `FootprintScatterCanvas` coordinates via `normalizeFootprintPoints`, fixed `RaceResults.race_date` local-timezone parsing + `NULLIF(TRIM(...), '')` empty-string fallback, anchored `calculateCurrentActiveRun` to `<= referenceUnit` against future-dated outliers, removed 5 unnecessary `!!` warnings (`0` Kotlin compiler warnings), added 4 regression tests (`111/111` total PASS across 16 suites, `:app:detekt` `0` issues), and audited all `17` PNGs via `read_file` (every insight card visible across EN Light/Dark/AMOLED, `de`/`pl` `130%` `360.dp`, co-located Footprint, and live `emulator-5554` `CRASH_LOG=<CLEAN>`). |
 | `1.0.86` | 2026-12-02 | Lane 1 Author (`ATT-9839`, `--as agent1`) | `ATT-9839` | Added and verified (`[Verified]`) `TST-SPT-010` (`.1`–`.3`) targeting `REQ-SPT-008` with verbatim test citations (`SportingJourneyCalculatorTest` `23/23`, `SportingJourneyChartsRepositoryTest` `3/3`, `SportingJourneyChartsUiTest` `6/6`, `SportingJourneyInsightsRepositoryTest` `4/4`, `SportingJourneyInsightsUiTest` `6/6`, `SportingJourneyRepositoryTest` `14/14`, `SportingJourneyTrophyGalleryUiTest` `5/5`, `SportingJourneyScreenUiTest` `5/5`, `SportingJourneyComponentsTest` `7/7`, `SportingJourneyCardRendererTest` `3/3`, `SportingJourneyShareDispatchTest` `4/4`, `SportingJourneyShareHelperTest` `3/3`, `SportingJourneyShareSheetUiTest` `2/2`, `SportingJourneyViewModelTest` `4/4`, `SportingJourneyLocalizationContractTest` `2/2`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `6/6`, `ArchitectureConformanceContractTest` `14/14`; `123/123` total PASS, `:app:detekt` `0` issues, `0` Kotlin warnings on touched files), `15` PNGs audited via `read_file` (`Rule 8.5`, incl. Light/Dark/AMOLED-Imperial, `de`/`pl` `130%` `360.dp`, and live `emulator-5554` `CRASH_LOG=<CLEAN>`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9839/`). |
+| `1.0.87` | 2026-12-03 | Lane 2 Author (`ATT-10003`, `--as agent1`) | `ATT-10003` | Updated `TST-PER-040`, `TST-HRV-040`, `TST-HRV-041`, and `TST-HRV-055` (`[Implemented]`) for compact `READY` Morning HRV header, expanded 9-locale `HrvInfoBottomSheet`, pinned live HRV bar, `hasUserEditedWellness` clean auto-merge, and resilient standalone wellness auto-save verification. |
+| `1.0.88` | 2026-12-03 | Lane 2 Author (`ATT-10003`, `--as agent1`) | `ATT-10003` | Promoted `TST-PER-040`, `TST-HRV-040`, `TST-HRV-041`, and `TST-HRV-055` to `[Verified]` with verbatim method citations (`132/132` PASS across 11 targeted/UI/parity/contract suites, `:app:detekt` `0` issues, live `emulator-5554` DE Light & Dark `CRASH_LOG_LEN=0`, 6 Rule 8.5 audited PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10003/`). |

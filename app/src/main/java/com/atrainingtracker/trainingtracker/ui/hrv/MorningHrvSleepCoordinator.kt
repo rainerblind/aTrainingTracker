@@ -180,7 +180,14 @@ internal class MorningHrvSleepCoordinator(
 
     fun setSleepDurationMinutes(minutes: Int) = synchronized(lock) {
         hasUserEditedSleep.set(true)
-        uiState.update { it.copy(sleepDurationMinutes = minutes, isWellnessSaved = false) }
+        uiState.update {
+            it.copy(
+                sleepDurationMinutes = minutes,
+                hasUserEditedWellness = true,
+                isWellnessSaved = false,
+                wellnessAutoSavedNoticeResId = null
+            )
+        }
     }
 
     fun setSleepBedtimeMinutes(minutes: Int) = synchronized(lock) {
@@ -190,7 +197,9 @@ internal class MorningHrvSleepCoordinator(
             it.copy(
                 sleepBedtimeMinutes = norm,
                 sleepDurationMinutes = SleepScheduleMath.computeDurationMinutes(norm, it.sleepWakeMinutes),
-                isWellnessSaved = false
+                hasUserEditedWellness = true,
+                isWellnessSaved = false,
+                wellnessAutoSavedNoticeResId = null
             )
         }
     }
@@ -202,7 +211,9 @@ internal class MorningHrvSleepCoordinator(
             it.copy(
                 sleepWakeMinutes = norm,
                 sleepDurationMinutes = SleepScheduleMath.computeDurationMinutes(it.sleepBedtimeMinutes, norm),
-                isWellnessSaved = false
+                hasUserEditedWellness = true,
+                isWellnessSaved = false,
+                wellnessAutoSavedNoticeResId = null
             )
         }
     }

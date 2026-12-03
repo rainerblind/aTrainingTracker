@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.WarningAmber
@@ -62,6 +63,7 @@ fun HrvInfoBottomSheet(
     signalQualityStatus: HrvSignalQualityStatus? = null,
     dfaA1ThresholdT1: Float = 0.75f,
     dfaA1ThresholdT2: Float = 0.50f,
+    prioritizeMorningCheckInfo: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     AppModalBottomSheet(
@@ -88,23 +90,18 @@ fun HrvInfoBottomSheet(
                 )
             }
 
-            HrvInfoSectionCard(
-                icon = Icons.Default.Info,
-                title = stringResource(R.string.hrv_info_trailing_lag_title),
-                description = stringResource(R.string.hrv_info_trailing_lag_desc)
+            if (prioritizeMorningCheckInfo) {
+                HrvMorningCheckInfoSections()
+            }
+
+            HrvCoreInfoSections(
+                dfaA1ThresholdT1 = dfaA1ThresholdT1,
+                dfaA1ThresholdT2 = dfaA1ThresholdT2
             )
 
-            HrvInfoSectionCard(
-                icon = Icons.Default.Favorite,
-                title = stringResource(R.string.hrv_info_sensor_recommendation_title),
-                description = stringResource(R.string.hrv_info_sensor_recommendation_desc)
-            )
-
-            HrvInfoSectionCard(
-                icon = Icons.Default.Info,
-                title = stringResource(R.string.hrv_info_zones_title),
-                description = stringResource(R.string.hrv_info_zones_desc_fmt, dfaA1ThresholdT1, dfaA1ThresholdT2)
-            )
+            if (!prioritizeMorningCheckInfo) {
+                HrvMorningCheckInfoSections()
+            }
 
             HrvInfoSectionCard(
                 icon = Icons.Default.WarningAmber,
@@ -125,6 +122,47 @@ fun HrvInfoBottomSheet(
             Spacer(Modifier.height(8.dp))
         }
     }
+}
+
+@Composable
+private fun HrvCoreInfoSections(
+    dfaA1ThresholdT1: Float,
+    dfaA1ThresholdT2: Float
+) {
+    HrvInfoSectionCard(
+        icon = Icons.Default.Info,
+        title = stringResource(R.string.hrv_info_trailing_lag_title),
+        description = stringResource(R.string.hrv_info_trailing_lag_desc)
+    )
+
+    HrvInfoSectionCard(
+        icon = Icons.Default.Favorite,
+        title = stringResource(R.string.hrv_info_sensor_recommendation_title),
+        description = stringResource(R.string.hrv_info_sensor_recommendation_desc)
+    )
+
+    HrvInfoSectionCard(
+        icon = Icons.Default.Info,
+        title = stringResource(R.string.hrv_info_zones_title),
+        description = stringResource(R.string.hrv_info_zones_desc_fmt, dfaA1ThresholdT1, dfaA1ThresholdT2)
+    )
+}
+
+@Composable
+private fun HrvMorningCheckInfoSections() {
+    HrvInfoSectionCard(
+        icon = Icons.Default.Info,
+        title = stringResource(R.string.hrv_info_morning_protocol_title),
+        description = stringResource(R.string.hrv_info_morning_protocol_desc),
+        modifier = Modifier.testTag("hrv_info_morning_protocol_card")
+    )
+
+    HrvInfoSectionCard(
+        icon = Icons.Default.Bedtime,
+        title = stringResource(R.string.hrv_info_wellness_title),
+        description = stringResource(R.string.hrv_info_wellness_desc),
+        modifier = Modifier.testTag("hrv_info_wellness_card")
+    )
 }
 
 @Composable

@@ -378,4 +378,18 @@
     <string name="wellness_empty_onboarding_desc">Registre duração do sono, sensação matinal, dor muscular e marcadores de contexto no check matinal, com ou sem sensor HRV.</string>
     <string name="wellness_empty_window_title">Sem registros neste período</string>
     <string name="wellness_empty_window_desc">Tente selecionar um intervalo maior ou registre um novo check matinal.</string>
+    <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
+    <string name="hrv_info_morning_protocol_title">Protocolo de VFC matinal</string>
+    <string name="hrv_info_morning_protocol_desc">Meça em repouso logo após acordar. Permaneça imóvel, respire normalmente sem falar e mantenha sempre a mesma postura (deitado, sentado ou em pé) para que a média móvel de 7 dias e o corredor SWC de 60 dias permaneçam confiáveis.</string>
+    <string name="hrv_info_wellness_title">Sono e bem-estar matinal</string>
+    <string name="hrv_info_wellness_desc">Registe duração e qualidade do sono, energia matinal, dor muscular e etiquetas de contexto (Doente, Álcool, Viagem, Descanso) com ou sem VFC. A perceção subjetiva complementa as tendências de VFC e SWC, ajudando a distinguir fadiga de treino de sono fraco, viagens ou início de doença, e pode ser preenchida durante a contagem ou guardada de forma independente.</string>
+    <string name="morning_hrv_protocol_hint_compact">Meça imóvel ao acordar</string>
+    <string name="morning_hrv_protocol_expand_cd">Expandir ou recolher detalhes do protocolo</string>
+    <string name="morning_hrv_protocol_dismiss_cd">Fechar dica do protocolo</string>
+    <string name="morning_hrv_posture_duration_summary_fmt">%1$s · %2$d s</string>
+    <string name="morning_hrv_posture_duration_expand_cd">Alterar postura ou duração da medição</string>
+    <string name="morning_hrv_pinned_phase_stabilizing">Estabilizando</string>
+    <string name="morning_hrv_pinned_phase_measuring">Medindo</string>
+    <string name="morning_hrv_and_wellness_auto_saved_toast">VFC matinal e bem-estar guardados automaticamente</string>
+    <string name="morning_hrv_wellness_auto_saved_banner">Sono e bem-estar guardados</string>
 </resources>

@@ -40,6 +40,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -368,6 +369,27 @@ internal object MorningHrvUiTestHelpers {
             nodes = chipNodes,
             label = "$localeTag/contextTags"
         )
+        composeTestRule.onNodeWithTag("morning_hrv_posture_duration_summary")
+            .performScrollTo()
+            .assertIsDisplayed()
+        val summaryNode = composeTestRule.onNodeWithTag(
+            "morning_hrv_posture_duration_summary_text",
+            useUnmergedTree = true
+        ).assertIsDisplayed()
+        val expectedSummary = localizedContext.getString(
+            R.string.morning_hrv_posture_duration_summary_fmt,
+            localizedContext.getString(R.string.morning_hrv_posture_supine),
+            DEFAULT_HRV_DURATION_SEC
+        )
+        StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+            node = summaryNode,
+            label = "$localeTag/postureSummary",
+            expectedText = expectedSummary
+        )
+        if (composeTestRule.onAllNodesWithTag("morning_hrv_posture_duration_expanded").fetchSemanticsNodes().isEmpty()) {
+            composeTestRule.onNodeWithTag("morning_hrv_posture_duration_summary").performScrollTo().performClick()
+            composeTestRule.waitForIdle()
+        }
         POSTURE_LABEL_RESOURCES.forEach { postureRes ->
             val expectedLabel = localizedContext.getString(postureRes)
             val postureNode = composeTestRule.onNodeWithText(expectedLabel)

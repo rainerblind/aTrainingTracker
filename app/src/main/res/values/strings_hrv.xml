@@ -378,4 +378,19 @@
     <string name="wellness_empty_onboarding_desc">Log sleep duration, morning feeling, muscle soreness, and lifestyle context tags in Morning Check—with or without an HRV sensor.</string>
     <string name="wellness_empty_window_title">No entries in this period</string>
     <string name="wellness_empty_window_desc">Try switching to a longer time range or log a new Morning Check.</string>
+
+    <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
+    <string name="hrv_info_morning_protocol_title">Morning HRV Protocol</string>
+    <string name="hrv_info_morning_protocol_desc">Measure at rest right after waking. Remain still, breathe normally without speaking, and keep your posture consistent (supine, seated, or standing) so your 7-day rolling mean and 60-day SWC baseline corridor remain reliable.</string>
+    <string name="hrv_info_wellness_title">Morning Sleep &amp; Wellness</string>
+    <string name="hrv_info_wellness_desc">Track sleep duration and quality, morning energy, muscle soreness, and lifestyle context tags (Sick, Alcohol, Travel, Rest) alongside or without HRV. Subjective readiness provides essential context for resting HRV and SWC trends—helping distinguish training fatigue from poor sleep, travel, or early illness—and can be filled out during the HRV countdown or saved standalone.</string>
+    <string name="morning_hrv_protocol_hint_compact">Measure still right after waking</string>
+    <string name="morning_hrv_protocol_expand_cd">Toggle waking protocol details</string>
+    <string name="morning_hrv_protocol_dismiss_cd">Dismiss waking protocol hint</string>
+    <string name="morning_hrv_posture_duration_summary_fmt">%1$s · %2$d s</string>
+    <string name="morning_hrv_posture_duration_expand_cd">Change posture or measurement duration</string>
+    <string name="morning_hrv_pinned_phase_stabilizing">Stabilizing</string>
+    <string name="morning_hrv_pinned_phase_measuring">Measuring</string>
+    <string name="morning_hrv_and_wellness_auto_saved_toast">Morning HRV &amp; wellness automatically saved</string>
+    <string name="morning_hrv_wellness_auto_saved_banner">Sleep &amp; wellness saved</string>
 </resources>

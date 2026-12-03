@@ -382,6 +382,45 @@ private fun MorningHrvSleepBedtimeWakePreviewDark() {
     }
 }
 
+@Preview(name = "Pinned Live HRV Bar + Wellness - Light Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckPinnedMeasuringPreviewLight() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                phase = MorningHrvPhase.MEASURING,
+                remainingSec = 42,
+                currentHeartRateBpm = 53,
+                beatCount = 19,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true,
+                enableMuscleSoreness = true,
+                enableContextTags = true
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "Pinned Live HRV Bar + Wellness - AMOLED Dark Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckPinnedStabilizingPreviewAmoled() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                phase = MorningHrvPhase.STABILIZING,
+                remainingSec = 9,
+                currentHeartRateBpm = 56,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
 @Preview(name = "Sleep Summary - AMOLED", showBackground = true)
 @Composable
 private fun MorningHrvSleepSummaryPreviewAmoled() {

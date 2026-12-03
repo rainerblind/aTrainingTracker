@@ -405,12 +405,17 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             assertEquals(1, hrvRepository.getAllEntries().size)
             assertEquals(ENERGY_THREE, hrvRepository.getEntryById(autoSavedId)!!.morningEnergy1To5)
 
-            // Discarding the combined row deletes it and resets saved flags
+            // Discarding the combined HRV row deletes the HRV reading while preserving edited
+            // wellness as a standalone entry (ATT-10003 Criterion 6 / REQ-HRV-040)
             assertTrue(viewModel.discardReading())
             advanceUntilIdle()
-            assertTrue(hrvRepository.getAllEntries().isEmpty())
             assertFalse(viewModel.uiState.value.isSaved)
-            assertFalse(viewModel.uiState.value.isWellnessSaved)
+            assertTrue(viewModel.uiState.value.isWellnessSaved)
+            assertEquals(R.string.morning_hrv_wellness_auto_saved_banner, viewModel.uiState.value.wellnessAutoSavedNoticeResId)
+            val preserved = hrvRepository.getAllEntries().single()
+            assertNull("Discarded HRV metrics must be removed", preserved.rmssdMs)
+            assertEquals(SLEEP_DURATION_EDITED_MIN, preserved.sleepDurationMin)
+            assertEquals(ENERGY_THREE, preserved.morningEnergy1To5)
         }
 
     @Test
@@ -550,24 +555,294 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             advanceUntilIdle()
             assertEquals(SLEEP_DURATION_EDITED_MIN, hrvRepository.getEntryById(autoSavedId)?.sleepDurationMin)
 
-            // Simulate caller scope cancelling immediately after starting discard delete
+            // Simulate caller scope cancelling immediately after starting discard delete:
+            // HRV row is deleted via NonCancellable and edited wellness is preserved standalone
             val discardCallerJob = launch(start = CoroutineStart.UNDISPATCHED) {
                 viewModel.discardReading()
             }
             discardCallerJob.cancel()
             advanceUntilIdle()
-            assertNull("Discard delete must finish via NonCancellable", hrvRepository.getEntryById(autoSavedId))
+            assertNull("Discard delete must remove HRV row via NonCancellable", hrvRepository.getEntryById(autoSavedId))
+            val preservedStandalone = hrvRepository.getAllEntries().single()
+            assertNull(preservedStandalone.rmssdMs)
+            assertEquals(SLEEP_DURATION_EDITED_MIN, preservedStandalone.sleepDurationMin)
 
-            // Verify ViewModel-owned UI click triggers emit toasts cleanly
-            runDropoutMeasurement(viewModel, DROPOUT_SHORT_BEAT_COUNT)
-            viewModel.onSaveClicked()
-            viewModel.onSaveStandaloneWellnessClicked()
+            // Verify ViewModel-owned UI click triggers emit toasts cleanly on a fresh unedited session
+            hrvRepository.deleteEntry(preservedStandalone.id)
+            val freshViewModel = createViewModel()
             advanceUntilIdle()
-            assertTrue(R.string.morning_hrv_saved_toast in toasts)
-            assertTrue(R.string.morning_hrv_wellness_saved_toast in toasts)
-            viewModel.onDiscardClicked()
+            enableAllWellnessToggles(freshViewModel)
+            val freshToasts = mutableListOf<Int>()
+            val freshToastJob = launch(start = CoroutineStart.UNDISPATCHED) {
+                freshViewModel.toastMessageResEvents.collect { freshToasts.add(it) }
+            }
+            runDropoutMeasurement(freshViewModel, DROPOUT_SHORT_BEAT_COUNT)
+            freshViewModel.onSaveClicked()
+            freshViewModel.onSaveStandaloneWellnessClicked()
+            advanceUntilIdle()
+            assertTrue(R.string.morning_hrv_saved_toast in freshToasts)
+            assertTrue(R.string.morning_hrv_wellness_saved_toast in freshToasts)
+            freshViewModel.onDiscardClicked()
             advanceUntilIdle()
             assertTrue(hrvRepository.getAllEntries().isEmpty())
+            freshToastJob.cancel()
             toastJob.cancel()
+        }
+
+    @Test
+    fun testCleanCompletionWithEditedWellnessDuringCountdown_autoMergesIntoSingleRow_TST_HRV_041() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            enableAllWellnessToggles(viewModel)
+
+            val toasts = mutableListOf<Int>()
+            val toastJob = launch(start = CoroutineStart.UNDISPATCHED) {
+                viewModel.toastMessageResEvents.collect { toasts.add(it) }
+            }
+
+            viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
+            viewModel.setStabilizationDurationSec(TEST_STABILIZATION_SEC)
+            viewModel.setDurationSec(TEST_DURATION_SEC)
+            viewModel.startMeasurement()
+            advanceTimeBy(1_001L)
+
+            // Edit Sleep & Wellness during MEASURING without tapping manual Save Wellness
+            viewModel.setSleepBedtimeMinutes(23 * 60 + 15)
+            viewModel.setSleepWakeMinutes(6 * 60 + 45)
+            viewModel.setSleepQuality(SLEEP_QUALITY_FOUR)
+            viewModel.setMorningEnergy(ENERGY_FIVE)
+            viewModel.setMuscleSoreness(SORENESS_TWO)
+            viewModel.toggleContextTag("Alcohol")
+            viewModel.setAlcoholPortions(ALCOHOL_TWO)
+            assertTrue(viewModel.uiState.value.hasUserEditedWellness)
+
+            var ts = 1_000L
+            for (i in 0 until CLEAN_BEAT_COUNT) {
+                val rr = BASE_RR_MS + (i % RR_MODULO) * RR_STEP_MS
+                ts += rr.toLong()
+                viewModel.handleRrBeat(RrBeatEvent(ts, rr, i, ProtocolType.BLE))
+            }
+            advanceTimeBy(2_500L)
+            advanceUntilIdle()
+
+            val state = viewModel.uiState.value
+            assertEquals(MorningHrvPhase.COMPLETED, state.phase)
+            assertTrue(state.isSaved)
+            assertTrue(state.isAutoSaved)
+            assertTrue("Edited wellness must auto-save with clean HRV", state.isWellnessSaved)
+            assertNotNull(state.savedEntryId)
+            assertEquals(state.savedEntryId, state.savedWellnessEntryId)
+            assertTrue(R.string.morning_hrv_and_wellness_auto_saved_toast in toasts)
+
+            val singleRow = hrvRepository.getAllEntries().single()
+            assertNotNull(singleRow.rmssdMs)
+            assertEquals(450, singleRow.sleepDurationMin)
+            assertEquals(23 * 60 + 15, singleRow.sleepBedtimeMin)
+            assertEquals(6 * 60 + 45, singleRow.sleepWakeMin)
+            assertEquals(SLEEP_QUALITY_FOUR, singleRow.sleepQuality1To5)
+            assertEquals(ENERGY_FIVE, singleRow.morningEnergy1To5)
+            assertEquals(SORENESS_TWO, singleRow.muscleSoreness1To5)
+            assertEquals("Alcohol:2", singleRow.contextTags)
+            toastJob.cancel()
+        }
+
+    @Test
+    fun testCancelMeasurement_autoSavesEditedWellnessOnlyWhenEdited_andMergesLaterHrv_TST_HRV_040() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            enableAllWellnessToggles(viewModel)
+
+            val toasts = mutableListOf<Int>()
+            val toastJob = launch(start = CoroutineStart.UNDISPATCHED) {
+                viewModel.toastMessageResEvents.collect { toasts.add(it) }
+            }
+
+            // 1. Cancel without editing wellness -> 0 rows persisted
+            viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
+            viewModel.setStabilizationDurationSec(TEST_STABILIZATION_SEC)
+            viewModel.setDurationSec(TEST_DURATION_SEC)
+            viewModel.startMeasurement()
+            advanceTimeBy(500L)
+            viewModel.cancelMeasurement()
+            advanceUntilIdle()
+            assertTrue("Untouched defaults must not be saved on cancel", hrvRepository.getAllEntries().isEmpty())
+            assertFalse(viewModel.uiState.value.isWellnessSaved)
+            assertNull(viewModel.uiState.value.wellnessAutoSavedNoticeResId)
+
+            // 2. Edit wellness during STABILIZING and cancel -> standalone wellness auto-saved
+            viewModel.startMeasurement()
+            advanceTimeBy(500L)
+            viewModel.setSleepQuality(SLEEP_QUALITY_FOUR)
+            viewModel.setMorningEnergy(ENERGY_FIVE)
+            viewModel.cancelMeasurement()
+            advanceUntilIdle()
+
+            val afterCancel = viewModel.uiState.value
+            assertEquals(MorningHrvPhase.READY, afterCancel.phase)
+            assertTrue(afterCancel.isWellnessSaved)
+            assertNotNull(afterCancel.savedWellnessEntryId)
+            assertEquals(R.string.morning_hrv_wellness_auto_saved_banner, afterCancel.wellnessAutoSavedNoticeResId)
+            assertTrue(R.string.morning_hrv_wellness_saved_toast in toasts)
+            val standalone = hrvRepository.getAllEntries().single()
+            assertNull(standalone.rmssdMs)
+            assertEquals(SLEEP_QUALITY_FOUR, standalone.sleepQuality1To5)
+            assertEquals(ENERGY_FIVE, standalone.morningEnergy1To5)
+
+            // 3. Subsequent clean HRV merges into that same row with zero duplicates
+            runCleanMeasurementToCompletion(viewModel)
+            val merged = hrvRepository.getAllEntries().single()
+            assertEquals(standalone.id, merged.id)
+            assertNotNull(merged.rmssdMs)
+            assertEquals(SLEEP_QUALITY_FOUR, merged.sleepQuality1To5)
+            assertEquals(ENERGY_FIVE, merged.morningEnergy1To5)
+            toastJob.cancel()
+        }
+
+    @Test
+    fun testZeroRrFailureAndHighArtifactAndSmoothed_autoSaveEditedWellnessStandalone_TST_HRV_040() =
+        runTest(testDispatcher) {
+            // Case 1: Zero-RR abort on completeMeasurement()
+            val zeroRrVm = createViewModel()
+            advanceUntilIdle()
+            enableAllWellnessToggles(zeroRrVm)
+            zeroRrVm.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
+            zeroRrVm.setStabilizationDurationSec(TEST_STABILIZATION_SEC)
+            zeroRrVm.setDurationSec(TEST_DURATION_SEC)
+            zeroRrVm.startMeasurement()
+            advanceTimeBy(1_001L)
+            zeroRrVm.setMorningEnergy(ENERGY_FIVE)
+            advanceTimeBy(2_500L)
+            advanceUntilIdle()
+
+            assertEquals(R.string.morning_hrv_error_no_rr, zeroRrVm.uiState.value.errorMessageResId)
+            assertTrue(zeroRrVm.uiState.value.isWellnessSaved)
+            assertEquals(
+                R.string.morning_hrv_wellness_auto_saved_banner,
+                zeroRrVm.uiState.value.wellnessAutoSavedNoticeResId
+            )
+            val zeroRrSaved = hrvRepository.getAllEntries().single()
+            assertNull(zeroRrSaved.rmssdMs)
+            assertEquals(ENERGY_FIVE, zeroRrSaved.morningEnergy1To5)
+
+            // Case 2: High-artifact manual-save path -> HRV unsaved, wellness auto-saved standalone,
+            // and manual Save merges HRV into that same row without duplicates
+            hrvRepository.deleteEntry(zeroRrSaved.id)
+            val artifactVm = createViewModel()
+            advanceUntilIdle()
+            enableAllWellnessToggles(artifactVm)
+            artifactVm.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
+            artifactVm.setStabilizationDurationSec(TEST_STABILIZATION_SEC)
+            artifactVm.setDurationSec(TEST_DURATION_SEC)
+            artifactVm.startMeasurement()
+            advanceTimeBy(1_001L)
+            artifactVm.setSleepQuality(SLEEP_QUALITY_FOUR)
+            var ts = 1_000L
+            for (i in 0 until HIGH_ARTIFACT_BEATS) {
+                ts += 1_000L
+                val flag = if (i % 3 == 0) RrBeatEvent.ARTIFACT_GAP else RrBeatEvent.ARTIFACT_NORMAL
+                artifactVm.handleRrBeat(RrBeatEvent(ts, 1_000.0, i, ProtocolType.BLE, artifactFlag = flag))
+            }
+            advanceTimeBy(2_500L)
+            advanceUntilIdle()
+
+            assertTrue(artifactVm.uiState.value.highArtifactWarning)
+            assertFalse("High-artifact HRV must NOT auto-save", artifactVm.uiState.value.isSaved)
+            assertTrue("Edited wellness MUST auto-save standalone", artifactVm.uiState.value.isWellnessSaved)
+            val standaloneId = artifactVm.uiState.value.savedWellnessEntryId!!
+            assertNull(hrvRepository.getEntryById(standaloneId)!!.rmssdMs)
+
+            val manualId = artifactVm.saveReading()
+            advanceUntilIdle()
+            assertEquals("Manual HRV save must merge into standalone wellness row", standaloneId, manualId)
+            assertEquals(1, hrvRepository.getAllEntries().size)
+            assertNotNull(hrvRepository.getEntryById(standaloneId)!!.rmssdMs)
+            assertEquals(SLEEP_QUALITY_FOUR, hrvRepository.getEntryById(standaloneId)!!.sleepQuality1To5)
+
+            // Case 3: Smoothed/quantized synthetic path -> HRV unsaved, wellness auto-saved standalone,
+            // and discarding HRV preserves standalone wellness
+            hrvRepository.deleteEntry(standaloneId)
+            val smoothedVm = createViewModel()
+            advanceUntilIdle()
+            enableAllWellnessToggles(smoothedVm)
+            smoothedVm.handleRrBeat(RrBeatEvent(500L, CONSTANT_SYNTHETIC_RR_MS, 0, ProtocolType.BLE))
+            smoothedVm.setStabilizationDurationSec(TEST_STABILIZATION_SEC)
+            smoothedVm.setDurationSec(TEST_DURATION_SEC)
+            smoothedVm.startMeasurement()
+            advanceTimeBy(1_001L)
+            smoothedVm.toggleContextTag("Rest")
+            var tsSmooth = 1_000L
+            for (i in 0 until CLEAN_BEAT_COUNT) {
+                tsSmooth += CONSTANT_SYNTHETIC_RR_MS.toLong()
+                smoothedVm.handleRrBeat(RrBeatEvent(tsSmooth, CONSTANT_SYNTHETIC_RR_MS, i, ProtocolType.BLE))
+            }
+            advanceTimeBy(2_500L)
+            advanceUntilIdle()
+
+            assertEquals(HrvSignalQualityStatus.QUANTIZED_SYNTHETIC, smoothedVm.uiState.value.signalQualityStatus)
+            assertFalse(smoothedVm.uiState.value.isSaved)
+            assertTrue(smoothedVm.uiState.value.isWellnessSaved)
+            assertFalse(smoothedVm.discardReading())
+            advanceUntilIdle()
+            val afterDiscard = hrvRepository.getAllEntries().single()
+            assertNull(afterDiscard.rmssdMs)
+            assertEquals("Rest", afterDiscard.contextTags)
+        }
+
+    @Test
+    fun testDiscardSavedHrvWithEarlierPrimaryHrvAndEditedWellness_preservesEarlierPrimaryAndWellness_TST_HRV_040() =
+        runTest(testDispatcher) {
+            val todayIso = LocalDate.now().toString()
+            val earlierId = hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = System.currentTimeMillis() - 60_000L,
+                    dateIso = todayIso,
+                    timezoneId = "UTC",
+                    restingHrBpm = PRIOR_HR_BPM,
+                    rmssdMs = PRIOR_RMSSD_MS,
+                    lnRmssd = PRIOR_LN_RMSSD,
+                    hrvScore100 = PRIOR_SCORE_100,
+                    artifactRatePct = 1.0,
+                    durationSec = 60,
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = true
+                )
+            )
+
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            enableAllWellnessToggles(viewModel)
+            viewModel.setSleepQuality(SLEEP_QUALITY_FOUR)
+            runCleanMeasurementToCompletion(viewModel)
+
+            val newHrvId = viewModel.uiState.value.savedEntryId!!
+            assertTrue(viewModel.discardReading())
+            advanceUntilIdle()
+
+            assertNull(hrvRepository.getEntryById(newHrvId))
+            assertTrue(
+                "Earlier primary HRV row must remain primary after standalone wellness preservation",
+                hrvRepository.getEntryById(earlierId)!!.isPrimaryForDay
+            )
+            val standalone = hrvRepository.getAllEntries().single { it.id != earlierId }
+            assertNull(standalone.rmssdMs)
+            assertEquals(SLEEP_QUALITY_FOUR, standalone.sleepQuality1To5)
+            assertTrue(viewModel.uiState.value.isWellnessSaved)
+        }
+
+    @Test
+    fun testDismissProtocolHint_persistsAcrossViewModelInstances_TST_PER_040_1() =
+        runTest(testDispatcher) {
+            val vm1 = createViewModel()
+            advanceUntilIdle()
+            assertFalse(vm1.uiState.value.protocolHintDismissed)
+
+            vm1.dismissProtocolHint()
+            assertTrue(vm1.uiState.value.protocolHintDismissed)
+
+            val vm2 = createViewModel()
+            advanceUntilIdle()
+            assertTrue(vm2.uiState.value.protocolHintDismissed)
         }
 }
