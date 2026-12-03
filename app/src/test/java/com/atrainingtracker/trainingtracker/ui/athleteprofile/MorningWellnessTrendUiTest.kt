@@ -219,7 +219,7 @@ class MorningWellnessTrendUiTest {
                         onAddEntry = { _, _, _ -> },
                         onUpdateEntry = { _, _, _, _ -> },
                         onDeleteEntry = { _, _ -> },
-                        initialTab = 3 // Wellness tab (Body, PMC, HRV, Wellness)
+                        initialTab = 4 // Wellness tab (Body, MMP, PMC, HRV, Wellness)
                     )
                 }
             }
@@ -369,7 +369,7 @@ class MorningWellnessTrendUiTest {
                         onUpdateEntry = { _, _, _, _ -> },
                         onDeleteEntry = { _, _ -> },
                         onNavigateToMorningHrv = {},
-                        initialTab = 3
+                        initialTab = 4
                     )
                 }
             },

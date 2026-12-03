@@ -67,10 +67,10 @@ import kotlinx.coroutines.withContext
  * Resolves the list of active tab string resource IDs for the Fitness & Physiology hub
  * in physiological hierarchy order (REQ-UI-513.4, REQ-SET-138.2, REQ-HRV-056.1, TST-UI-513.3):
  * 1. Baseline Anthropometrics & Thresholds (Body & Thresholds)
- * 2. Training Load & Fatigue Progression (Banister PMC, conditional on [enablePmcModel])
- * 3. Autonomic Recovery & Readiness (HRV & Readiness)
- * 4. Subjective Morning Recovery & Context (Wellness)
- * 5. Power Curve / Mean Maximal Power (MMP, conditional on [hasMmpBenchmarks])
+ * 2. Power Curve / Mean Maximal Power (MMP, conditional on [hasMmpBenchmarks])
+ * 3. Training Load & Fatigue Progression (Banister PMC, conditional on [enablePmcModel])
+ * 4. Autonomic Recovery & Readiness (HRV & Readiness)
+ * 5. Subjective Morning Recovery & Context (Wellness)
  * 6. Longitudinal Efficiency (Cardio-Power, conditional on [enableCardioPowerDynamics])
  */
 fun resolveFitnessHubTabs(
@@ -79,14 +79,14 @@ fun resolveFitnessHubTabs(
     hasMmpBenchmarks: Boolean = false
 ): List<Int> = buildList {
     add(R.string.fitness_tab_body)
+    if (hasMmpBenchmarks) {
+        add(R.string.fitness_tab_mmp)
+    }
     if (enablePmcModel) {
         add(R.string.fitness_tab_pmc)
     }
     add(R.string.fitness_tab_hrv)
     add(R.string.fitness_tab_wellness)
-    if (hasMmpBenchmarks) {
-        add(R.string.fitness_tab_mmp)
-    }
     if (enableCardioPowerDynamics) {
         add(R.string.fitness_tab_cardio_power)
     }

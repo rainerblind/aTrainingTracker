@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.88  
+**Version**: 1.0.89  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1875,3 +1875,4 @@
 | `1.0.86` | 2026-12-02 | Lane 1 Author (`ATT-9839`, `--as agent1`) | `ATT-9839` | Added and verified (`[Verified]`) `TST-SPT-010` (`.1`–`.3`) targeting `REQ-SPT-008` with verbatim test citations (`SportingJourneyCalculatorTest` `23/23`, `SportingJourneyChartsRepositoryTest` `3/3`, `SportingJourneyChartsUiTest` `6/6`, `SportingJourneyInsightsRepositoryTest` `4/4`, `SportingJourneyInsightsUiTest` `6/6`, `SportingJourneyRepositoryTest` `14/14`, `SportingJourneyTrophyGalleryUiTest` `5/5`, `SportingJourneyScreenUiTest` `5/5`, `SportingJourneyComponentsTest` `7/7`, `SportingJourneyCardRendererTest` `3/3`, `SportingJourneyShareDispatchTest` `4/4`, `SportingJourneyShareHelperTest` `3/3`, `SportingJourneyShareSheetUiTest` `2/2`, `SportingJourneyViewModelTest` `4/4`, `SportingJourneyLocalizationContractTest` `2/2`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `6/6`, `ArchitectureConformanceContractTest` `14/14`; `123/123` total PASS, `:app:detekt` `0` issues, `0` Kotlin warnings on touched files), `15` PNGs audited via `read_file` (`Rule 8.5`, incl. Light/Dark/AMOLED-Imperial, `de`/`pl` `130%` `360.dp`, and live `emulator-5554` `CRASH_LOG=<CLEAN>`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-9839/`). |
 | `1.0.87` | 2026-12-03 | Lane 2 Author (`ATT-10003`, `--as agent1`) | `ATT-10003` | Updated `TST-PER-040`, `TST-HRV-040`, `TST-HRV-041`, and `TST-HRV-055` (`[Implemented]`) for compact `READY` Morning HRV header, expanded 9-locale `HrvInfoBottomSheet`, pinned live HRV bar, `hasUserEditedWellness` clean auto-merge, and resilient standalone wellness auto-save verification. |
 | `1.0.88` | 2026-12-03 | Lane 2 Author (`ATT-10003`, `--as agent1`) | `ATT-10003` | Promoted `TST-PER-040`, `TST-HRV-040`, `TST-HRV-041`, and `TST-HRV-055` to `[Verified]` with verbatim method citations (`132/132` PASS across 11 targeted/UI/parity/contract suites, `:app:detekt` `0` issues, live `emulator-5554` DE Light & Dark `CRASH_LOG_LEN=0`, 6 Rule 8.5 audited PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10003/`). |
+| `1.0.89` | 2026-12-03 | Lane 2 Author (`ATT-10012`, `--as agent1`) | `ATT-10012` | Aligned `TST-HRV-056.1` (`[Verified]`): re-verified `AthleteProfileContractAndLocalizationTest` 8-permutation `resolveFitnessHubTabs` order with `R.string.fitness_tab_mmp` at index `1` directly after `R.string.fitness_tab_body` while `R.string.fitness_tab_wellness` remains immediately after `R.string.fitness_tab_hrv`. |

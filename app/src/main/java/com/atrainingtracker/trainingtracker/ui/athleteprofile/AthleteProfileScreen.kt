@@ -192,9 +192,10 @@ fun AthleteProfileScreen(
  *
  * Hosts tabs in a [PrimaryScrollableTabRow] + [HorizontalPager] ordered by physiological hierarchy:
  * - Page 0: Body & Thresholds (`R.string.fitness_tab_body`)
+ * - Conditional (Page 1 when present): Power Curve (MMP) (`R.string.fitness_tab_mmp`, strictly when `hasMmpBenchmarks == true`)
  * - Conditional: PMC (`R.string.fitness_tab_pmc`)
  * - Always: HRV & Readiness (`R.string.fitness_tab_hrv`)
- * - Conditional: Power Curve (MMP) (`R.string.fitness_tab_mmp`, strictly when `hasMmpBenchmarks == true`)
+ * - Always: Wellness (`R.string.fitness_tab_wellness`)
  * - Conditional: Cardio-Power (`R.string.fitness_tab_cardio_power`)
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -356,7 +357,8 @@ fun AthleteProfileContent(
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                beyondViewportPageCount = 1
+                beyondViewportPageCount = 1,
+                key = { page -> tabTitleResIds.getOrNull(page) ?: page }
             ) { page ->
                 when (tabTitleResIds.getOrNull(page)) {
                     R.string.fitness_tab_pmc -> {

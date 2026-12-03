@@ -463,14 +463,14 @@ class AthleteProfileContractAndLocalizationTest {
             resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = false)
         )
 
-        // Permutations with MMP benchmarks (hasMmpBenchmarks = true)
+        // Permutations with MMP benchmarks (hasMmpBenchmarks = true -> MMP at index 1 directly after Body)
         assertEquals(
             listOf(
                 R.string.fitness_tab_body,
+                R.string.fitness_tab_mmp,
                 R.string.fitness_tab_pmc,
                 R.string.fitness_tab_hrv,
                 R.string.fitness_tab_wellness,
-                R.string.fitness_tab_mmp,
                 R.string.fitness_tab_cardio_power
             ),
             resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = true, hasMmpBenchmarks = true)
@@ -478,9 +478,9 @@ class AthleteProfileContractAndLocalizationTest {
         assertEquals(
             listOf(
                 R.string.fitness_tab_body,
+                R.string.fitness_tab_mmp,
                 R.string.fitness_tab_hrv,
                 R.string.fitness_tab_wellness,
-                R.string.fitness_tab_mmp,
                 R.string.fitness_tab_cardio_power
             ),
             resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = true, hasMmpBenchmarks = true)
@@ -488,19 +488,19 @@ class AthleteProfileContractAndLocalizationTest {
         assertEquals(
             listOf(
                 R.string.fitness_tab_body,
+                R.string.fitness_tab_mmp,
                 R.string.fitness_tab_pmc,
                 R.string.fitness_tab_hrv,
-                R.string.fitness_tab_wellness,
-                R.string.fitness_tab_mmp
+                R.string.fitness_tab_wellness
             ),
             resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = false, hasMmpBenchmarks = true)
         )
         assertEquals(
             listOf(
                 R.string.fitness_tab_body,
+                R.string.fitness_tab_mmp,
                 R.string.fitness_tab_hrv,
-                R.string.fitness_tab_wellness,
-                R.string.fitness_tab_mmp
+                R.string.fitness_tab_wellness
             ),
             resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = false, hasMmpBenchmarks = true)
         )
