@@ -46,6 +46,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -79,6 +80,7 @@ private const val SLEEP_DURATION_EDITED_MIN = 480
 private const val SLEEP_QUALITY_FOUR = 4
 private const val ENERGY_FIVE = 5
 private const val ENERGY_THREE = 3
+private const val MUSCLE_FEEL_FOUR = 4
 private const val SORENESS_TWO = 2
 private const val ALCOHOL_TWO = 2
 private const val PRIOR_HR_BPM = 51
@@ -255,6 +257,10 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
                 viewModel.handleRrBeat(RrBeatEvent(ts, 1_000.0, i, ProtocolType.BLE, artifactFlag = flag))
             }
             advanceTimeBy(2_500L)
+            runCurrent()
+            // ATT-10004: High artifact rate with live RR enters EXTENDING; finalize manually to verify unsaved COMPLETED preview
+            assertEquals(MorningHrvPhase.EXTENDING, viewModel.uiState.value.phase)
+            viewModel.finishExtensionNow()
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
@@ -379,7 +385,7 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             viewModel.setSleepDurationMinutes(SLEEP_DURATION_EDITED_MIN)
             viewModel.setSleepQuality(SLEEP_QUALITY_FOUR)
             viewModel.setMorningEnergy(ENERGY_FIVE)
-            viewModel.setMuscleSoreness(SORENESS_TWO)
+            viewModel.setMuscleFeel(MUSCLE_FEEL_FOUR)
             viewModel.toggleContextTag("Alcohol")
             viewModel.setAlcoholPortions(ALCOHOL_TWO)
             viewModel.toggleContextTag("Travel")
@@ -612,7 +618,7 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             viewModel.setSleepWakeMinutes(6 * 60 + 45)
             viewModel.setSleepQuality(SLEEP_QUALITY_FOUR)
             viewModel.setMorningEnergy(ENERGY_FIVE)
-            viewModel.setMuscleSoreness(SORENESS_TWO)
+            viewModel.setMuscleFeel(MUSCLE_FEEL_FOUR)
             viewModel.toggleContextTag("Alcohol")
             viewModel.setAlcoholPortions(ALCOHOL_TWO)
             assertTrue(viewModel.uiState.value.hasUserEditedWellness)
@@ -745,6 +751,10 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
                 artifactVm.handleRrBeat(RrBeatEvent(ts, 1_000.0, i, ProtocolType.BLE, artifactFlag = flag))
             }
             advanceTimeBy(2_500L)
+            runCurrent()
+            // ATT-10004: High artifact rate with live RR enters EXTENDING; finalize manually to verify resilient wellness auto-save
+            assertEquals(MorningHrvPhase.EXTENDING, artifactVm.uiState.value.phase)
+            artifactVm.finishExtensionNow()
             advanceUntilIdle()
 
             assertTrue(artifactVm.uiState.value.highArtifactWarning)

@@ -18,16 +18,40 @@
 
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
+import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.google.android.gms.maps.model.LatLng
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 /**
  * Pure-JVM unit verification suite for [OfflineRouteCoverageChecker] (`REQ-MAP-074.1`,
- * `REQ-MAP-074.2`, `TST-MAP-077.1`, `TST-MAP-077.2`).
+ * `REQ-MAP-074.2`, `TST-MAP-077.1`, `TST-MAP-077.2`, `ATT-9863`).
  */
 class OfflineRouteCoverageCheckerTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Before
+    fun setUp() {
+        OfflineMapTileIndexReader.clearCache()
+        OfflineRouteCoverageChecker.clearCache()
+    }
+
+    @After
+    fun tearDown() {
+        OfflineMapTileIndexReader.clearCache()
+        OfflineRouteCoverageChecker.clearCache()
+    }
 
     private fun installedFromCatalog(regionId: String): InstalledOfflineMap {
         val region = OfflineMapCatalog.findById(regionId)
@@ -307,6 +331,247 @@ class OfflineRouteCoverageCheckerTest {
             OfflineRouteCoverageChecker.shouldEvaluateCoverage(
                 baseSource = MapBaseSource.OFFLINE_OSM,
                 isNetworkAvailable = false
+            )
+        )
+    }
+
+    @Test
+    fun att9863_bayernBboxWithEmptyNeTiles_erz50AndErz49AreNotCoveredAndRecommendSachsenAndCzechia() {
+        // Exact Pixel 10 bayern.map header bounding box from PO defect report (ATT-9863)
+        val bayernBounds = OfflineMapBounds(47.16543, 8.875186, 50.66623, 13.94947)
+        val munich = OfflineRouteGeoPoint(48.137154, 11.576124)
+        val selb = OfflineRouteGeoPoint(50.1710, 12.1330)
+        // Erz_50_Zum_Kapellenberg (Bad Brambach / Hohendorf / Fleißen) inside bayern.map bbox NE corner
+        val erz50Route = listOf(
+            OfflineRouteGeoPoint(50.2230, 12.3100), // Bad Brambach (Sachsen)
+            OfflineRouteGeoPoint(50.2050, 12.3180), // Hohendorf (Sachsen)
+            OfflineRouteGeoPoint(50.1930, 12.2990), // Bärendorf (Sachsen)
+            OfflineRouteGeoPoint(50.2150, 12.3450)  // Fleißen / Plesná (Czech Republic)
+        )
+
+        val bayernFile = OfflineMapTileIndexReaderTest.SyntheticMapsforgeMapBuilder(
+            bounds = bayernBounds,
+            fileVersion = 5,
+            wayTags = listOf("natural=sea", "area=yes", "highway=secondary")
+        )
+            .addSubFile(
+                baseZoom = 14,
+                zoomMin = 12,
+                zoomMax = 21,
+                populatedBlocks = mapOf(
+                    munich to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(2))),
+                    selb to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(2))),
+                    // Official v5 sea-only background block in NE corner outside bayern.poly
+                    erz50Route[0] to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0, 1)))
+                )
+            )
+            .writeTo(File(tempFolder.root, "bayern.map"))
+
+        val installedBayern = OfflineMapRepository.buildInstalledMapModel(bayernFile)
+        assertTrue(
+            "Sanity check: Erz_50 coordinates lie inside bayern.map's coarse header rectangle",
+            erz50Route.all { installedBayern.boundingBox!!.contains(it.lat, it.lon) }
+        )
+
+        val result = OfflineRouteCoverageChecker.evaluateCoverage(
+            routePoints = erz50Route,
+            installedMaps = listOf(installedBayern)
+        )
+
+        assertEquals(OfflineRouteCoverageStatus.NOT_COVERED, result.status)
+        assertEquals(0, result.coveragePercent)
+        assertFalse("Erz_50 must NEVER be falsely marked FULLY_COVERED", result.isFullyCovered)
+        assertTrue(result.needsDownload)
+        val missingIds = result.missingRegions.map { it.id }
+        assertEquals(listOf("de_sachsen", "eu_czech_republic"), missingIds)
+        assertFalse("Thüringen must NOT be mis-recommended for Vogtland", "de_thueringen" in missingIds)
+        assertFalse("Already installed Bayern must never be recommended", "de_bayern" in missingIds)
+
+        // Crossing from Bavaria (Selb, populated) into Erz_50 (Bad Brambach, empty) -> PARTIALLY_COVERED
+        val crossBorder = listOf(selb, OfflineRouteGeoPoint(50.2230, 12.3100))
+        val partialResult = OfflineRouteCoverageChecker.evaluateCoverage(
+            routePoints = crossBorder,
+            installedMaps = listOf(installedBayern)
+        )
+        assertEquals(OfflineRouteCoverageStatus.PARTIALLY_COVERED, partialResult.status)
+        assertEquals(50, partialResult.coveragePercent)
+        assertEquals(listOf("de_sachsen"), partialResult.missingRegions.map { it.id })
+    }
+
+    @Test
+    fun att9863_badenWuerttembergBboxWithEmptyWesternTiles_alsaceAndBaselRecommendAccurateRegions() {
+        val bwBounds = OfflineMapBounds(47.43, 7.41, 49.89, 10.61)
+        val freiburg = OfflineRouteGeoPoint(47.9990, 7.8421)
+        val strasbourg = OfflineRouteGeoPoint(48.5830, 7.7480)
+        val basel = OfflineRouteGeoPoint(47.5590, 7.5890)
+
+        val bwFile = OfflineMapTileIndexReaderTest.SyntheticMapsforgeMapBuilder(
+            bounds = bwBounds,
+            fileVersion = 5,
+            wayTags = listOf("natural=sea", "natural=nosea", "area=yes", "highway=primary")
+        )
+            .addSubFile(
+                baseZoom = 14,
+                zoomMin = 12,
+                zoomMax = 21,
+                populatedBlocks = mapOf(
+                    freiburg to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(3))),
+                    strasbourg to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0, 2), listOf(1)))
+                )
+            )
+            .writeTo(File(tempFolder.root, "baden-wuerttemberg.map"))
+
+        val installedBw = OfflineMapRepository.buildInstalledMapModel(bwFile)
+        val bwBox = installedBw.boundingBox!!
+        assertTrue(bwBox.contains(strasbourg.lat, strasbourg.lon))
+        assertTrue(bwBox.contains(basel.lat, basel.lon))
+
+        // 1. Alsace route (Strasbourg inside BW header bbox, empty western tile) -> NOT_COVERED -> France — Alsace
+        val alsaceOnly = OfflineRouteCoverageChecker.evaluateCoverage(
+            routePoints = listOf(strasbourg),
+            installedMaps = listOf(installedBw)
+        )
+        assertEquals(OfflineRouteCoverageStatus.NOT_COVERED, alsaceOnly.status)
+        assertEquals(listOf("eu_france_alsace"), alsaceOnly.missingRegions.map { it.id })
+
+        // 2. Freiburg -> Strasbourg cross-border -> PARTIALLY_COVERED (50%) -> France — Alsace
+        val crossRhine = OfflineRouteCoverageChecker.evaluateCoverage(
+            routePoints = listOf(freiburg, strasbourg),
+            installedMaps = listOf(installedBw)
+        )
+        assertEquals(OfflineRouteCoverageStatus.PARTIALLY_COVERED, crossRhine.status)
+        assertEquals(50, crossRhine.coveragePercent)
+        assertEquals(listOf("eu_france_alsace"), crossRhine.missingRegions.map { it.id })
+
+        // 3. Basel (inside BW & Alsace header bboxes) -> Switzerland, NOT Alsace
+        val baselResult = OfflineRouteCoverageChecker.evaluateCoverage(
+            routePoints = listOf(basel),
+            installedMaps = listOf(installedBw)
+        )
+        assertEquals(OfflineRouteCoverageStatus.NOT_COVERED, baselResult.status)
+        assertEquals(listOf("eu_switzerland"), baselResult.missingRegions.map { it.id })
+    }
+
+    @Test
+    fun att9863_lakeConstanceBregenz_recommendsAustriaNotSwitzerland() {
+        val bw = installedFromCatalog("de_baden_wuerttemberg")
+        val bayern = installedFromCatalog("de_bayern")
+        // Bregenz (Austria) lies outside BW/Bayern polygons when tile-index reports uncovered
+        val bregenz = OfflineRouteGeoPoint(47.5030, 9.7470)
+
+        val result = OfflineRouteCoverageChecker.evaluateCoverageInternal(
+            routePoints = listOf(bregenz),
+            installedMaps = listOf(bw, bayern),
+            tileCoverageEvaluator = { _, pts -> BooleanArray(pts.size) { false } }
+        )
+
+        assertEquals(OfflineRouteCoverageStatus.NOT_COVERED, result.status)
+        assertEquals(listOf("eu_austria"), result.missingRegions.map { it.id })
+    }
+
+    @Test
+    fun att9863_genuineSparseRuralLakeAndMultiFileBorderCrossing_returnFullyCovered() {
+        val bayernBounds = OfflineMapBounds(47.16543, 8.875186, 50.66623, 13.94947)
+        val sachsenBounds = OfflineMapBounds(50.17, 11.87, 51.68, 15.04)
+
+        val chiemseeLake = OfflineRouteGeoPoint(47.8800, 12.4500)
+        val selbForest = OfflineRouteGeoPoint(50.1710, 12.1330)
+        val badBrambach = OfflineRouteGeoPoint(50.2230, 12.3100)
+
+        val bayernFile = OfflineMapTileIndexReaderTest.SyntheticMapsforgeMapBuilder(
+            bounds = bayernBounds,
+            fileVersion = 5,
+            wayTags = listOf("natural=water", "landuse=forest")
+        )
+            .addSubFile(
+                baseZoom = 14,
+                zoomMin = 12,
+                zoomMax = 21,
+                populatedBlocks = mapOf(
+                    chiemseeLake to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0))),
+                    selbForest to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(1)))
+                )
+            )
+            .writeTo(File(tempFolder.root, "bayern_full.map"))
+
+        val sachsenFile = OfflineMapTileIndexReaderTest.SyntheticMapsforgeMapBuilder(
+            bounds = sachsenBounds,
+            fileVersion = 5,
+            wayTags = listOf("highway=track")
+        )
+            .addSubFile(
+                baseZoom = 14,
+                zoomMin = 12,
+                zoomMax = 21,
+                populatedBlocks = mapOf(
+                    badBrambach to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0)))
+                )
+            )
+            .writeTo(File(tempFolder.root, "sachsen.map"))
+
+        val installedBayern = OfflineMapRepository.buildInstalledMapModel(bayernFile)
+        val installedSachsen = OfflineMapRepository.buildInstalledMapModel(sachsenFile)
+
+        // Multi-file border crossing (Chiemsee lake + Selb forest in Bayern + Bad Brambach in Sachsen)
+        val result = OfflineRouteCoverageChecker.evaluateCoverage(
+            routePoints = listOf(chiemseeLake, selbForest, badBrambach),
+            installedMaps = listOf(installedBayern, installedSachsen)
+        )
+
+        assertEquals(OfflineRouteCoverageStatus.FULLY_COVERED, result.status)
+        assertEquals(100, result.coveragePercent)
+        assertTrue(result.isFullyCovered)
+        assertFalse(result.needsDownload)
+        assertTrue(result.missingRegions.isEmpty())
+    }
+
+    @Test
+    fun att9863_routeCoverageMemoizationCache_hitsAndInvalidatesOnClearOrMapChange() {
+        val bw = installedFromCatalog("de_baden_wuerttemberg")
+        val path = listOf(
+            PathPoint(0.0, LatLng(48.7758, 9.1829), 250.0),
+            PathPoint(10_000.0, LatLng(48.5216, 9.0576), 340.0)
+        )
+
+        assertNull(
+            OfflineRouteCoverageChecker.getCachedRouteCoverage(
+                routeId = 7L,
+                path = path,
+                installedMaps = listOf(bw)
+            )
+        )
+
+        val evaluated = OfflineRouteCoverageChecker.evaluateRoutePathCached(
+            routeId = 7L,
+            path = path,
+            installedMaps = listOf(bw)
+        )
+        assertEquals(OfflineRouteCoverageStatus.FULLY_COVERED, evaluated.status)
+
+        val cached = OfflineRouteCoverageChecker.getCachedRouteCoverage(
+            routeId = 7L,
+            path = path,
+            installedMaps = listOf(bw)
+        )
+        assertNotNull(cached)
+        assertEquals(evaluated, cached)
+
+        // Different installed map set must miss cache
+        assertNull(
+            OfflineRouteCoverageChecker.getCachedRouteCoverage(
+                routeId = 7L,
+                path = path,
+                installedMaps = emptyList()
+            )
+        )
+
+        // Clearing cache invalidates entry
+        OfflineRouteCoverageChecker.clearCache()
+        assertNull(
+            OfflineRouteCoverageChecker.getCachedRouteCoverage(
+                routeId = 7L,
+                path = path,
+                installedMaps = listOf(bw)
             )
         )
     }

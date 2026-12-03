@@ -438,3 +438,64 @@ private fun MorningHrvSleepSummaryPreviewAmoled() {
         )
     }
 }
+
+@Preview(name = "Extending HRV (Pacing Card) - Light Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckExtendingPacingPreviewLight() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                phase = MorningHrvPhase.EXTENDING,
+                durationSec = 60,
+                extensionElapsedSec = 15,
+                currentHeartRateBpm = 53,
+                beatCount = 72,
+                artifactRatePct = 4.6,
+                enableMorningSleepAndWellness = false
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "Extending HRV (Pinned Bar + Wellness) - Dark Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckExtendingPinnedPreviewDark() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                phase = MorningHrvPhase.EXTENDING,
+                durationSec = 60,
+                extensionElapsedSec = 15,
+                currentHeartRateBpm = 53,
+                beatCount = 72,
+                artifactRatePct = 4.6,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "Extending HRV (Pinned Bar + Wellness) - AMOLED Dark Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckExtendingPinnedPreviewAmoled() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                phase = MorningHrvPhase.EXTENDING,
+                durationSec = 60,
+                extensionElapsedSec = 28,
+                currentHeartRateBpm = 51,
+                beatCount = 86,
+                artifactRatePct = 4.2,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true
+            ),
+            onNavigateBack = {}
+        )
+    }
+}

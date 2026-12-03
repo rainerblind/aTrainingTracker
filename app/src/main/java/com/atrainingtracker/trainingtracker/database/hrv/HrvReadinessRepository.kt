@@ -38,34 +38,34 @@ class HrvReadinessRepository(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
 
-    private val _readinessMutationEvents = MutableSharedFlow<Unit>(
-        replay = 0,
-        extraBufferCapacity = 16,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
-    val readinessMutationEvents: SharedFlow<Unit> = _readinessMutationEvents.asSharedFlow()
+    /**
+     * Process-wide mutation signal shared across all [HrvReadinessRepository] instances so
+     * Morning HRV auto-saves, manual saves, updates, deletions, and primary-flag changes
+     * immediately refresh every active observer (`REQ-PER-032.5`, `REQ-PER-033`, `REQ-UI-525.3`).
+     */
+    val readinessMutationEvents: SharedFlow<Unit> = sharedReadinessMutationEvents.asSharedFlow()
 
     suspend fun insertEntry(entry: HrvReadinessEntry): Long = withContext(ioDispatcher) {
         databaseManager.insertEntry(entry).also { rowId ->
-            if (rowId > 0L) _readinessMutationEvents.tryEmit(Unit)
+            if (rowId > 0L) sharedReadinessMutationEvents.tryEmit(Unit)
         }
     }
 
     suspend fun updateEntry(entry: HrvReadinessEntry): Boolean = withContext(ioDispatcher) {
         databaseManager.updateEntry(entry).also { updated ->
-            if (updated) _readinessMutationEvents.tryEmit(Unit)
+            if (updated) sharedReadinessMutationEvents.tryEmit(Unit)
         }
     }
 
     suspend fun deleteEntry(id: Long): Boolean = withContext(ioDispatcher) {
         databaseManager.deleteEntry(id).also { deleted ->
-            if (deleted) _readinessMutationEvents.tryEmit(Unit)
+            if (deleted) sharedReadinessMutationEvents.tryEmit(Unit)
         }
     }
 
     suspend fun setPrimaryReading(id: Long, isPrimary: Boolean = true): Boolean = withContext(ioDispatcher) {
         databaseManager.setPrimaryReading(id, isPrimary).also { updated ->
-            if (updated) _readinessMutationEvents.tryEmit(Unit)
+            if (updated) sharedReadinessMutationEvents.tryEmit(Unit)
         }
     }
 
@@ -115,6 +115,14 @@ class HrvReadinessRepository(
     }
 
     companion object {
+        private const val MUTATION_EVENT_BUFFER_CAPACITY = 32
+
+        private val sharedReadinessMutationEvents = MutableSharedFlow<Unit>(
+            replay = 0,
+            extraBufferCapacity = MUTATION_EVENT_BUFFER_CAPACITY,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST
+        )
+
         @Volatile
         private var instance: HrvReadinessRepository? = null
 

@@ -54,6 +54,7 @@ class KinematicAltitudeSlopeEkf(
         const val DEFAULT_Q_ALTITUDE = 1e-3 // Vertical process noise per second of travel
         const val DEFAULT_Q_BIAS = 1e-4 // Baro bias process noise per second
         const val DEFAULT_VAR_BARO = 0.25 // (0.5 m)^2
+        const val HIGH_PRECISION_ANCHOR_VAR = 0.25 // (0.5 m)^2 manual/KnownLocation anchor variance (REQ-FIL-072.3)
         const val DEFAULT_UNANCHORED_ALT_VAR = 400.0 // (20.0 m)^2 unanchored 3-state baro variance
         const val DEFAULT_VAR_DEM = 25.0 // (5.0 m)^2 SRTM/DEM vertical uncertainty (REQ-FIL-037.1)
         const val DEFAULT_VAR_GPS = 64.0 // (8.0 m)^2 GPS vertical uncertainty > DEFAULT_VAR_DEM (REQ-FIL-037.1)
@@ -202,8 +203,24 @@ class KinematicAltitudeSlopeEkf(
      */
     @Synchronized
     fun reanchorOnResume(lastAltitudeM: Double) {
-        if (!lastAltitudeM.isFinite() || lastAltitudeM <= -500.0 || lastAltitudeM >= 9000.0) return
-        altitude = lastAltitudeM
+        applyExplicitAnchor(lastAltitudeM, DEFAULT_VAR_DEM)
+    }
+
+    /**
+     * Explicitly calibrates the live EKF to ground-truth [referenceAltitudeM] (manual cockpit or
+     * Known-Location calibration, `REQ-FIL-072.3`, `ATT-9957`) using [HIGH_PRECISION_ANCHOR_VAR].
+     * Absorbs ISA pressure offset cleanly into [baroBias] (3-State) or [twoStateBaroOffsetM] /
+     * [pendingTwoStateResumeAnchor] (2-State) before or after the first barometer sample.
+     *
+     * @return `true` if [referenceAltitudeM] was finite and within `(-500, 9000)` m and applied.
+     */
+    @Synchronized
+    fun calibrateReferenceAltitude(referenceAltitudeM: Double): Boolean =
+        applyExplicitAnchor(referenceAltitudeM, HIGH_PRECISION_ANCHOR_VAR)
+
+    private fun applyExplicitAnchor(targetAltitudeM: Double, threeStateVarM2: Double): Boolean {
+        if (!targetAltitudeM.isFinite() || targetAltitudeM <= -500.0 || targetAltitudeM >= 9000.0) return false
+        altitude = targetAltitudeM
         slope = 0.0
         lastBaroVarM2 = rBaro
         p01 = 0.0
@@ -217,13 +234,13 @@ class KinematicAltitudeSlopeEkf(
         demJumpScore = 0.0
         demChatterVarM2 = 0.0
         if (is3StateMode) {
-            p00 = DEFAULT_VAR_DEM
+            p00 = threeStateVarM2
             p22 = 100.0
             hasReferenceAnchor = true
-            lastRefAltM = lastAltitudeM
-            lastRefVarM2 = DEFAULT_VAR_DEM
+            lastRefAltM = targetAltitudeM
+            lastRefVarM2 = threeStateVarM2
             if (hasBarometerSample && lastBaroAltM.isFinite()) {
-                baroBias = lastBaroAltM - lastAltitudeM
+                baroBias = lastBaroAltM - targetAltitudeM
                 lastRefBaroAltM = lastBaroAltM
                 resetJitterTracker(lastBaroAltM)
             } else {
@@ -237,7 +254,7 @@ class KinematicAltitudeSlopeEkf(
             p22 = 100.0
             lastRefVarM2 = Double.NaN
             if (hasBarometerSample && lastBaroAltM.isFinite()) {
-                twoStateBaroOffsetM = lastBaroAltM - lastAltitudeM
+                twoStateBaroOffsetM = lastBaroAltM - targetAltitudeM
                 pendingTwoStateResumeAnchor = false
                 resetJitterTracker(lastBaroAltM)
             } else {
@@ -246,6 +263,7 @@ class KinematicAltitudeSlopeEkf(
             }
         }
         isInitialized = true
+        return true
     }
 
     @Synchronized

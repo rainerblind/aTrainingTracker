@@ -29,6 +29,7 @@ import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.google.android.gms.maps.model.LatLng
@@ -649,5 +650,74 @@ class TrackOnMapAftermathViewModelTest {
         advanceUntilIdle()
         assertEquals(listOf(hydratedClimb), viewModel.uiState.value.climbs)
         assertEquals(listOf(hydratedLocation), viewModel.uiState.value.knownLocations)
+    }
+
+    /**
+     * TST-UI-279 (REQ-UI-319, ATT-10019): Segments overlapping the tracked workout path render
+     * dashed (`isDashed = true`) while off-track contextual segments remain solid (`isDashed = false`),
+     * and the exact flags propagate to FullScreenWorkoutMapOverlay via resolveFullscreenWorkoutMapContent.
+     */
+    @Tst("TST-UI-279")
+    @Test
+    fun loadAftermathData_dashesOverlappingSegmentsAndKeepsOffTrackSegmentsSolid() = runTest(testDispatcher) {
+        val trackLatLngs = (0..12).map { i -> LatLng(48.1370, 11.5700 + i * 0.0005) }
+        val trackPath = trackLatLngs.mapIndexed { idx, pt -> PathPoint(distance = idx * 37.0, latLng = pt, altitude = 520.0) }
+        coEvery { mockWorkoutRepo.loadWorkoutDetailTelemetry(777L, BSportType.BIKE) } returns
+            WorkoutRepository.WorkoutDetailTelemetry(
+                tracks = mapOf(TrackType.BEST to trackPath),
+                hrZoneDistribution = null,
+                powerZoneDistribution = null
+            )
+
+        val overlappingPts = (2..8).map { i -> LatLng(48.1370, 11.5700 + i * 0.0005) }
+        val offTrackPts = (0..6).map { i -> LatLng(48.1500, 11.5900 + i * 0.0005) }
+
+        val overlappingSegment = com.atrainingtracker.trainingtracker.segments.SegmentWithPath(
+            summary = com.atrainingtracker.trainingtracker.segments.SegmentSummary(
+                stravaId = 5001L, name = "On-Track Climb", bSportType = BSportType.BIKE,
+                climbCategory_raw = 0, climbCategory = "", prTime_raw = 60, prTime = "1:00",
+                city = "Munich", distance = "0.2 km", distance_raw = 220.0, averageGrade_raw = 3.0,
+                averageGrade = "3.0%", maxGrade = "5.0%", elevationGain_raw = 10.0, elevationGain = "10 m",
+                elevationMin = "520 m", elevationMax = "530 m", map_polyline = ""
+            ),
+            path = overlappingPts.mapIndexed { idx, pt -> PathPoint(idx * 37.0, pt, 520.0) },
+            latLngs = overlappingPts
+        )
+        val offTrackSegment = overlappingSegment.copy(
+            summary = overlappingSegment.summary.copy(stravaId = 5002L, name = "Nearby Off-Track"),
+            path = offTrackPts.mapIndexed { idx, pt -> PathPoint(idx * 37.0, pt, 520.0) },
+            latLngs = offTrackPts
+        )
+        every { SegmentsRepository.getInstance(any()).allSegmentsWithPath } returns
+            MutableStateFlow(listOf(overlappingSegment, offTrackSegment))
+
+        val viewModel = TrackOnMapAftermathViewModel(mockApplication, ioDispatcher = testDispatcher)
+        viewModel.loadAftermathData(createWorkout(777L))
+        advanceUntilIdle()
+
+        val uiSegments = viewModel.uiState.value.segments
+        assertEquals(2, uiSegments.size)
+        assertTrue(
+            "Segment overlapping workout track must be dashed (REQ-UI-319)",
+            uiSegments.first { it.stravaId == 5001L }.isDashed
+        )
+        assertFalse(
+            "Off-track contextual segment must remain solid (REQ-UI-319)",
+            uiSegments.first { it.stravaId == 5002L }.isDashed
+        )
+
+        val fullscreen = resolveFullscreenWorkoutMapContent(
+            tracks = viewModel.uiState.value.tracks,
+            segments = uiSegments,
+            routes = viewModel.uiState.value.routes,
+            markers = viewModel.uiState.value.markers,
+            lapSegment = emptyList(),
+            lapStartMarkerTitle = "Lap Start",
+            lapEndMarkerTitle = "Lap End",
+            enabledTrackTypes = setOf(TrackType.BEST),
+            showTechnicalTracks = false
+        )
+        assertTrue(fullscreen.segments.first { it.stravaId == 5001L }.isDashed)
+        assertFalse(fullscreen.segments.first { it.stravaId == 5002L }.isDashed)
     }
 }

@@ -155,6 +155,13 @@ class OfflineMapHeaderParserAndCatalogTest {
 
         assertTrue("Null island must return empty", OfflineMapCatalog.recommendRegionsForLocation(0.0, 0.0).isEmpty())
         assertTrue("NaN coordinates must return empty", OfflineMapCatalog.recommendRegionsForLocation(Double.NaN, 11.0).isEmpty())
+
+        // Irregular border polygon accuracy (ATT-9863)
+        assertEquals("de_sachsen", OfflineMapCatalog.recommendRegionsForLocation(50.223, 12.310).first().id)
+        assertEquals("eu_czech_republic", OfflineMapCatalog.recommendRegionsForLocation(50.215, 12.345).first().id)
+        assertEquals("eu_france_alsace", OfflineMapCatalog.recommendRegionsForLocation(48.583, 7.748).first().id)
+        assertEquals("eu_switzerland", OfflineMapCatalog.recommendRegionsForLocation(47.559, 7.589).first().id)
+        assertEquals("eu_austria", OfflineMapCatalog.recommendRegionsForLocation(47.503, 9.747).first().id)
     }
 
     @Test

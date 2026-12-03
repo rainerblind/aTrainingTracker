@@ -94,6 +94,7 @@ public class UIHelper {
 //		}
 //	}
 
+    @SuppressWarnings("deprecation")
     public static int getNameId(DeviceType deviceType) {
         if (deviceType == null) {
             return 0;
@@ -136,6 +137,7 @@ public class UIHelper {
         return 0;
     }
 
+    @SuppressWarnings("deprecation")
     public static int getShortNameId(DeviceType deviceType) {
         if (deviceType == null) {
             return 0;

@@ -79,6 +79,7 @@ enum class MorningHrvPhase {
     READY,
     STABILIZING,
     MEASURING,
+    EXTENDING,
     COMPLETED
 }
 
@@ -107,6 +108,8 @@ data class MorningHrvUiState(
     val posture: HrvPosture = HrvPosture.SUPINE,
     val durationSec: Int = 60,
     val remainingSec: Int = 0,
+    val extensionElapsedSec: Int = 0,
+    val maxExtensionSec: Int = MorningHrvCheckViewModel.MAX_EXTENSION_SEC,
     val stabilizationDurationSec: Int = 15,
     val currentHeartRateBpm: Int? = null,
     val beatCount: Int = 0,
@@ -138,7 +141,7 @@ data class MorningHrvUiState(
     val sleepDurationMinutes: Int = SleepScheduleMath.DEFAULT_SLEEP_DURATION_MIN,
     val sleepQuality1To5: Int = 3,
     val morningEnergy1To5: Int = 3,
-    val muscleSoreness1To5: Int = 1,
+    val muscleFeel1To5: Int = HrvReadinessEntry.DEFAULT_MUSCLE_FEEL_1_5,
     val selectedContextTags: Set<String> = emptySet(),
     val alcoholPortions: Int? = null,
     val isOpticalPpiSession: Boolean = false,
@@ -176,10 +179,12 @@ data class MorningHrvUiState(
 
     /**
      * Whether beat-to-beat RR/PPI intervals have stalled or dropped out during active
-     * stabilization or measurement (`REQ-HRV-052.4`).
+     * stabilization, measurement, or adaptive extension (`REQ-HRV-052.4`).
      */
     val isRrSignalLostDuringMeasurement: Boolean
-        get() = (phase == MorningHrvPhase.STABILIZING || phase == MorningHrvPhase.MEASURING) &&
+        get() = (phase == MorningHrvPhase.STABILIZING ||
+            phase == MorningHrvPhase.MEASURING ||
+            phase == MorningHrvPhase.EXTENDING) &&
             !isRrStreamAvailable
 
     /**
@@ -216,8 +221,10 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     private val rrStalenessJob = AtomicReference<Job?>(null)
     private val rrBeatGeneration = AtomicLong(0L)
     private val hadActiveHrSensorInRepo = AtomicBoolean(false)
+    private val isFinalizingMeasurement = AtomicBoolean(false)
     private val persistenceMutex = Mutex()
     private val sleepCoordinator: MorningHrvSleepCoordinator
+    private val extensionCoordinator: MorningHrvExtensionCoordinator
     private val wellnessPersistence = MorningHrvWellnessPersistenceHelper(
         hrvReadinessRepository = hrvReadinessRepository,
         localDateProvider = localDateProvider
@@ -266,6 +273,14 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             localTimeProvider = localTimeProvider,
             localDateProvider = localDateProvider
         )
+        extensionCoordinator = MorningHrvExtensionCoordinator(
+            uiState = _uiState,
+            bufferedBeats = bufferedBeats,
+            artifactFilter = artifactFilter,
+            hasActiveHrSensorInRepo = { hadActiveHrSensorInRepo.get() },
+            onComplete = { recordedDurationSec -> completeMeasurement(recordedDurationSec) },
+            onAbortCleanup = { previousState -> cleanupAfterExtensionAbort(previousState) }
+        )
 
         banalServiceRepository.bindToBANALService()
         banalServiceRepository.startSearchingForPairedDevices()
@@ -302,19 +317,23 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                     }
                 } else if (hadActiveHrSensorInRepo.compareAndSet(true, false)) {
                     cancelRrStalenessWatchdog()
-                    _uiState.update { current ->
-                        if (current.phase == MorningHrvPhase.READY) {
-                            current.copy(
-                                isHrSensorAvailable = false,
-                                isRrStreamAvailable = false,
-                                currentHeartRateBpm = null,
-                                isOpticalPpiSession = false
-                            )
-                        } else {
-                            current.copy(
-                                isHrSensorAvailable = false,
-                                isRrStreamAvailable = false
-                            )
+                    if (_uiState.value.phase == MorningHrvPhase.EXTENDING) {
+                        extensionCoordinator.abortOnSensorDropout(hrSensorStillAvailable = false)
+                    } else {
+                        _uiState.update { current ->
+                            if (current.phase == MorningHrvPhase.READY) {
+                                current.copy(
+                                    isHrSensorAvailable = false,
+                                    isRrStreamAvailable = false,
+                                    currentHeartRateBpm = null,
+                                    isOpticalPpiSession = false
+                                )
+                            } else {
+                                current.copy(
+                                    isHrSensorAvailable = false,
+                                    isRrStreamAvailable = false
+                                )
+                            }
                         }
                     }
                 }
@@ -415,12 +434,13 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Updates muscle soreness on a 1-5 scale (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`).
+     * Updates subjective muscle feel on a 1–5 upward-is-better scale (`1 = Very sore .. 5 = Fresh`)
+     * (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`, `ATT-10009`).
      */
-    fun setMuscleSoreness(soreness: Int) {
+    fun setMuscleFeel(feel: Int) {
         _uiState.update {
             it.copy(
-                muscleSoreness1To5 = soreness.coerceIn(MIN_WELLNESS_RATING, MAX_WELLNESS_RATING),
+                muscleFeel1To5 = feel.coerceIn(MIN_WELLNESS_RATING, MAX_WELLNESS_RATING),
                 hasUserEditedWellness = true,
                 isWellnessSaved = false,
                 wellnessAutoSavedNoticeResId = null
@@ -532,7 +552,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
 
     /**
      * Starts the standardized measurement protocol (`REQ-PER-032.1`, `REQ-HRV-052.2`).
-     * Transitions: READY -> STABILIZING -> MEASURING -> COMPLETED.
+     * Transitions: READY -> STABILIZING -> MEASURING -> [EXTENDING ->] COMPLETED.
      * Guarded against invocation when no compatible HR/HRV sensor is available.
      */
     fun startMeasurement() {
@@ -542,6 +562,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
 
         timerJob?.cancel()
         bufferedBeats.clear()
+        isFinalizingMeasurement.set(false)
         resetRrStalenessWatchdog()
 
         _uiState.update {
@@ -549,6 +570,8 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             it.copy(
                 phase = MorningHrvPhase.STABILIZING,
                 remainingSec = it.stabilizationDurationSec,
+                extensionElapsedSec = 0,
+                maxExtensionSec = MAX_EXTENSION_SEC,
                 beatCount = 0,
                 artifactRatePct = null,
                 highArtifactWarning = false,
@@ -569,31 +592,35 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         }
 
         timerJob = viewModelScope.launch(dispatcher) {
-            // Phase 1: Stabilization Countdown
-            val stabSec = _uiState.value.stabilizationDurationSec
-            for (sec in stabSec downTo 1) {
-                _uiState.update { it.copy(remainingSec = sec) }
-                delay(1000L)
-            }
+            extensionCoordinator.runMeasurementProtocol()
+        }
+    }
 
-            // Phase 2: Active Measurement
-            val targetSec = _uiState.value.durationSec
-            bufferedBeats.clear()
-            _uiState.update {
-                it.copy(
-                    phase = MorningHrvPhase.MEASURING,
-                    remainingSec = targetSec,
-                    beatCount = 0
-                )
-            }
+    /**
+     * Immediately finalizes an active adaptive extension (`EXTENDING`) using all beats collected
+     * so far and persists the actual recorded duration (`REQ-PER-032.1`, `REQ-PER-032.4`).
+     * Guards against cancelling an already in-flight finalization and tracks the manual-finish
+     * coroutine in [timerJob] so concurrent cancellation or dropout aborts cancel it cleanly.
+     */
+    fun finishExtensionNow() {
+        val state = _uiState.value
+        if (state.phase != MorningHrvPhase.EXTENDING || isFinalizingMeasurement.get()) return
+        timerJob?.cancel()
+        val actualDurationSec = state.durationSec + state.extensionElapsedSec
+        timerJob = viewModelScope.launch(dispatcher) {
+            completeMeasurement(recordedDurationSec = actualDurationSec)
+        }
+    }
 
-            for (sec in targetSec downTo 1) {
-                _uiState.update { it.copy(remainingSec = sec) }
-                delay(1000L)
+    private fun cleanupAfterExtensionAbort(previousState: MorningHrvUiState) {
+        timerJob?.cancel()
+        timerJob = null
+        bufferedBeats.clear()
+        isFinalizingMeasurement.set(false)
+        if (wellnessPersistence.hasUnsavedUserWellnessEdits(previousState)) {
+            viewModelScope.launch(dispatcher) {
+                autoSaveStandaloneWellnessIfEdited()
             }
-
-            // Phase 3: Completion and Post-Hoc Centered Filtering
-            completeMeasurement()
         }
     }
 
@@ -693,6 +720,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         timerJob?.cancel()
         timerJob = null
         bufferedBeats.clear()
+        isFinalizingMeasurement.set(false)
         if (!_uiState.value.isRrStreamAvailable) {
             cancelRrStalenessWatchdog()
         }
@@ -701,6 +729,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             current.copy(
                 phase = MorningHrvPhase.READY,
                 remainingSec = 0,
+                extensionElapsedSec = 0,
                 beatCount = 0,
                 artifactRatePct = null,
                 highArtifactWarning = false,
@@ -750,6 +779,10 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     }
 
     private fun onRrStreamStale() {
+        if (_uiState.value.phase == MorningHrvPhase.EXTENDING) {
+            extensionCoordinator.abortOnSensorDropout(hrSensorStillAvailable = hadActiveHrSensorInRepo.get())
+            return
+        }
         _uiState.update { current ->
             when (current.phase) {
                 MorningHrvPhase.READY -> {
@@ -767,7 +800,10 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                         )
                     }
                 }
-                MorningHrvPhase.STABILIZING, MorningHrvPhase.MEASURING, MorningHrvPhase.COMPLETED -> {
+                MorningHrvPhase.STABILIZING,
+                MorningHrvPhase.MEASURING,
+                MorningHrvPhase.EXTENDING,
+                MorningHrvPhase.COMPLETED -> {
                     current.copy(isRrStreamAvailable = false)
                 }
             }
@@ -787,90 +823,67 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             resetRrStalenessWatchdog()
         }
 
-        if (_uiState.value.phase == MorningHrvPhase.MEASURING) {
-            handleMeasuringRrBeat(event, hr, hasValidLiveBeat)
-        } else if (hasValidLiveBeat) {
-            _uiState.update {
-                it.copy(
-                    currentHeartRateBpm = hr,
-                    isOpticalPpiSession = event.isOpticalPpi,
-                    isHrSensorAvailable = true,
-                    isRrStreamAvailable = true
-                )
+        when (_uiState.value.phase) {
+            MorningHrvPhase.MEASURING -> extensionCoordinator.handleMeasuringRrBeat(event, hr, hasValidLiveBeat)
+            MorningHrvPhase.EXTENDING -> extensionCoordinator.handleExtendingRrBeat(event, hr, hasValidLiveBeat)
+            else -> if (hasValidLiveBeat) {
+                _uiState.update {
+                    it.copy(
+                        currentHeartRateBpm = hr,
+                        isOpticalPpiSession = event.isOpticalPpi,
+                        isHrSensorAvailable = true,
+                        isRrStreamAvailable = true
+                    )
+                }
             }
         }
-    }
-
-    private fun handleMeasuringRrBeat(event: RrBeatEvent, hr: Int?, hasValidLiveBeat: Boolean) {
-        bufferedBeats.add(event)
-        val currentBeats = bufferedBeats.toList()
-        val isOptical = currentBeats.any { it.isOpticalPpi }
-        val (rate, isHigh) = evaluateLiveCausalArtifactWarning(currentBeats)
-
-        _uiState.update {
-            it.copy(
-                currentHeartRateBpm = hr ?: it.currentHeartRateBpm,
-                beatCount = currentBeats.size,
-                artifactRatePct = rate,
-                highArtifactWarning = isHigh,
-                isOpticalPpiSession = isOptical,
-                isHrSensorAvailable = if (hasValidLiveBeat) true else it.isHrSensorAvailable,
-                isRrStreamAvailable = if (hasValidLiveBeat) true else it.isRrStreamAvailable
-            )
-        }
-    }
-
-    private fun evaluateLiveCausalArtifactWarning(
-        currentBeats: List<RrBeatEvent>
-    ): Pair<Double?, Boolean> {
-        val causalResult = artifactFilter.filterLiveCausal(currentBeats)
-        if (causalResult.totalCount <= 0) {
-            return Pair(_uiState.value.artifactRatePct, _uiState.value.highArtifactWarning)
-        }
-        val pct = causalResult.artifactRatePercent
-        val evaluatedInputCount = causalResult.inputArtifactFlags.size.takeIf { it > 0 }
-            ?: causalResult.totalCount
-        val flaggedInputCount = if (causalResult.inputArtifactFlags.isNotEmpty()) {
-            causalResult.inputArtifactFlags.count { it != RrBeatEvent.ARTIFACT_NORMAL }
-        } else {
-            causalResult.artifactCount
-        }
-        val meetsWarmupGate = evaluatedInputCount >= LIVE_ARTIFACT_WARNING_MIN_BEATS &&
-            flaggedInputCount >= LIVE_ARTIFACT_WARNING_MIN_COUNT
-        return Pair(pct, meetsWarmupGate && pct > ARTIFACT_THRESHOLD_PCT)
     }
 
     /**
      * Post-hoc full-window centered filtering and readiness calculation
      * (`REQ-PER-032.4`, `REQ-PER-032.5`, `REQ-HRV-049.2`).
      */
-    suspend fun completeMeasurement() {
-        val beats = bufferedBeats.toList()
-        if (beats.isEmpty()) {
-            _uiState.update {
-                it.copy(
-                    phase = MorningHrvPhase.READY,
-                    remainingSec = 0,
-                    currentHeartRateBpm = if (it.isHrSensorAvailable) it.currentHeartRateBpm else null,
-                    isOpticalPpiSession = if (it.isRrStreamAvailable) it.isOpticalPpiSession else false,
-                    errorMessageResId = R.string.morning_hrv_error_no_rr,
-                    errorMessage = "No RR intervals recorded. Please check heart rate sensor connection."
+    suspend fun completeMeasurement(
+        recordedDurationSec: Int = _uiState.value.durationSec + _uiState.value.extensionElapsedSec
+    ) {
+        val entryPhase = _uiState.value.phase
+        val isActivePhase = entryPhase == MorningHrvPhase.MEASURING || entryPhase == MorningHrvPhase.EXTENDING
+        if (!isActivePhase || !isFinalizingMeasurement.compareAndSet(false, true)) return
+        try {
+            val beats = bufferedBeats.toList()
+            if (beats.isEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        phase = MorningHrvPhase.READY,
+                        remainingSec = 0,
+                        extensionElapsedSec = 0,
+                        currentHeartRateBpm = if (it.isHrSensorAvailable) it.currentHeartRateBpm else null,
+                        isOpticalPpiSession = if (it.isRrStreamAvailable) it.isOpticalPpiSession else false,
+                        errorMessageResId = R.string.morning_hrv_error_no_rr,
+                        errorMessage = "No RR intervals recorded. Please check heart rate sensor connection."
+                    )
+                }
+                autoSaveStandaloneWellnessIfEdited()
+            } else {
+                val analysis = wellnessPersistence.analyzeCompletedBeats(
+                    beats = beats,
+                    artifactFilter = artifactFilter,
+                    durationSec = recordedDurationSec,
+                    posture = _uiState.value.posture
                 )
+                if (canAutoSaveCompletedReading(
+                        analysis.isHighArtifact,
+                        analysis.qualityResult.status,
+                        analysis.rmssdMs
+                    )
+                ) {
+                    autoSaveCompletedMeasurement(analysis)
+                } else {
+                    publishUnsavedCompletedState(analysis)
+                }
             }
-            autoSaveStandaloneWellnessIfEdited()
-            return
-        }
-
-        val analysis = wellnessPersistence.analyzeCompletedBeats(
-            beats = beats,
-            artifactFilter = artifactFilter,
-            durationSec = _uiState.value.durationSec,
-            posture = _uiState.value.posture
-        )
-        if (canAutoSaveCompletedReading(analysis.isHighArtifact, analysis.qualityResult.status, analysis.rmssdMs)) {
-            autoSaveCompletedMeasurement(analysis)
-        } else {
-            publishUnsavedCompletedState(analysis)
+        } finally {
+            isFinalizingMeasurement.set(false)
         }
     }
 
@@ -881,7 +894,9 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         var shouldFallbackUnsaved = false
         persistenceMutex.withLock {
             val currentState = _uiState.value
-            if (currentState.phase != MorningHrvPhase.MEASURING) return@withLock
+            if (currentState.phase != MorningHrvPhase.MEASURING &&
+                currentState.phase != MorningHrvPhase.EXTENDING
+            ) return@withLock
             val outcome = wellnessPersistence.persistHrvMeasurementLocked(analysis.entry, currentState)
             if (outcome != null) {
                 sleepStateToPersist = publishAutoSavedOutcomeLocked(analysis, currentState, outcome)
@@ -909,6 +924,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             it.copy(
                 phase = MorningHrvPhase.COMPLETED,
                 remainingSec = 0,
+                extensionElapsedSec = 0,
                 artifactRatePct = analysis.artifactRate,
                 highArtifactWarning = analysis.isHighArtifact,
                 signalQualityStatus = analysis.qualityResult.status,
@@ -941,6 +957,10 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         rmssdMs > 0.0
 
     private suspend fun publishUnsavedCompletedState(analysis: CompletedHrvAnalysis) {
+        val currentPhase = _uiState.value.phase
+        if (currentPhase != MorningHrvPhase.MEASURING && currentPhase != MorningHrvPhase.EXTENDING) {
+            return
+        }
         val entry = analysis.entry
         val existingEntries = hrvReadinessRepository.getAllEntries(entry.posture, analysis.modality)
         val candidateList = existingEntries.filter { it.dateIso != analysis.dateIso } + entry
@@ -951,20 +971,25 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             analysis.modality
         )
         _uiState.update {
-            it.copy(
-                phase = MorningHrvPhase.COMPLETED,
-                remainingSec = 0,
-                artifactRatePct = analysis.artifactRate,
-                highArtifactWarning = analysis.isHighArtifact,
-                signalQualityStatus = analysis.qualityResult.status,
-                signalQualityResult = analysis.qualityResult,
-                computedEntry = entry,
-                readinessResult = initialResult,
-                savedEntryId = null,
-                isSaved = false,
-                isAutoSaved = false,
-                isOpticalPpiSession = analysis.isOptical
-            )
+            if (it.phase != MorningHrvPhase.MEASURING && it.phase != MorningHrvPhase.EXTENDING) {
+                it
+            } else {
+                it.copy(
+                    phase = MorningHrvPhase.COMPLETED,
+                    remainingSec = 0,
+                    extensionElapsedSec = 0,
+                    artifactRatePct = analysis.artifactRate,
+                    highArtifactWarning = analysis.isHighArtifact,
+                    signalQualityStatus = analysis.qualityResult.status,
+                    signalQualityResult = analysis.qualityResult,
+                    computedEntry = entry,
+                    readinessResult = initialResult,
+                    savedEntryId = null,
+                    isSaved = false,
+                    isAutoSaved = false,
+                    isOpticalPpiSession = analysis.isOptical
+                )
+            }
         }
         autoSaveStandaloneWellnessIfEdited()
     }
@@ -1097,6 +1122,8 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
 
     companion object {
         const val ARTIFACT_THRESHOLD_PCT = 5.0
+        const val EXTENSION_TARGET_ARTIFACT_PCT = 4.0
+        const val MAX_EXTENSION_SEC = 60
         const val LIVE_ARTIFACT_WARNING_MIN_BEATS = 20
         const val LIVE_ARTIFACT_WARNING_MIN_COUNT = 2
         const val DEFAULT_STABILIZATION_SEC = 15

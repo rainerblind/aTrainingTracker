@@ -29,10 +29,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -43,9 +39,9 @@ import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.ui.components.EmptyStatePlaceholder
 import com.atrainingtracker.trainingtracker.ui.components.core.FastScrollableBox
 import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
-import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChecker
 import com.atrainingtracker.trainingtracker.ui.map.offline.enqueueMissingOfflineMapRegions
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineCoverageEnvironment
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineRouteCoverage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.ui.platform.LocalContext
@@ -68,7 +64,6 @@ fun RouteList(
     val context = LocalContext.current
     val openOfflineMaps = LocalOpenOfflineMaps.current
     val coverageEnv = rememberOfflineCoverageEnvironment()
-    var enqueuedRegionIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     // val topPadding = with(density) { (headerHeightPx + appBarOffsetPx).toDp() }
     val topPadding = with(density) { (headerHeightPx + appBarOffsetPx).toDp() }
     val bottomPadding = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
@@ -88,7 +83,6 @@ fun RouteList(
         )
     }
     else {
-        val installedMaps = coverageEnv.installedMaps
         FastScrollableBox(
             state = scrollState,
             modifier = Modifier.fillMaxSize(),
@@ -112,16 +106,10 @@ fun RouteList(
                     routes,
                     key = { route -> route.summary.id }
                 ) { route ->
-                    val routeCoverage = if (coverageEnv.shouldCheck && installedMaps != null) {
-                        remember(route.summary.id, route.path, installedMaps) {
-                            OfflineRouteCoverageChecker.evaluateRoute(route, installedMaps)
-                        }
-                    } else {
-                        null
-                    }
-                    val isRouteQueued = routeCoverage != null &&
-                        routeCoverage.missingRegions.isNotEmpty() &&
-                        routeCoverage.missingRegions.all { it.id in enqueuedRegionIds }
+                    val routeCoverage = rememberOfflineRouteCoverage(
+                        route = route,
+                        coverageEnv = coverageEnv
+                    )
                     RouteItem(
                         summary = route.summary,
                         pathPoints = route.path,
@@ -133,14 +121,11 @@ fun RouteList(
                         onDuplicateAsLocal = onDuplicateAsLocal,
                         waypoints = route.waypoints,
                         offlineCoverage = routeCoverage,
-                        isCoverageDownloadQueued = isRouteQueued,
+                        coverageDownloadStates = coverageEnv.downloadsByRegionId,
                         onDownloadMissingMaps = routeCoverage?.takeIf { it.needsDownload }?.let { cov ->
                             {
                                 if (cov.missingRegions.isNotEmpty()) {
-                                    val started = enqueueMissingOfflineMapRegions(context, cov.missingRegions)
-                                    if (started.isNotEmpty()) {
-                                        enqueuedRegionIds = enqueuedRegionIds + started
-                                    } else {
+                                    if (enqueueMissingOfflineMapRegions(context, cov.missingRegions).isEmpty()) {
                                         openOfflineMaps?.invoke()
                                     }
                                 } else {

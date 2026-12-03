@@ -63,6 +63,7 @@ object DevicesDatabaseMigrationV16Helper {
      * `"a Training Tracker"` / `"Google"` (`Devices.db` v15 -> v16, `ATT-8111`).
      */
     @JvmStatic
+    @Suppress("DEPRECATION")
     fun migrateAttFusedTitlesAndSmartphoneManufacturers(
         db: SQLiteDatabase,
         context: Context?

@@ -21,6 +21,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.SleepInputMode
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendMetricMode
@@ -31,6 +32,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkObject
+import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -262,4 +264,434 @@ class AthleteProfileViewModelHrvTest {
 
         collectJob.cancel()
     }
+
+    @Test
+    fun testHrvHistorySortedNewestFirst_whileHrvAndWellnessChartsStayChronological_TST_HRV_040() = runTest(testDispatcher) {
+        val today = java.time.LocalDate.now()
+        val dOld = today.minusDays(2).toString()
+        val dMid = today.minusDays(1).toString()
+        val dNew = today.toString()
+
+        val eOld = HrvReadinessEntry(
+            id = 1L,
+            timestampMs = 1_760_000_000_000L,
+            dateIso = dOld,
+            timezoneId = "UTC",
+            restingHrBpm = 54,
+            rmssdMs = 55.0,
+            lnRmssd = 4.01,
+            posture = HrvPosture.SUPINE,
+            isPrimaryForDay = true,
+            sleepDurationMin = 420
+        )
+        val eSameDayEarlier = HrvReadinessEntry(
+            id = 2L,
+            timestampMs = 1_760_086_400_000L,
+            dateIso = dMid,
+            timezoneId = "UTC",
+            restingHrBpm = 52,
+            rmssdMs = 60.0,
+            lnRmssd = 4.09,
+            posture = HrvPosture.SUPINE,
+            isPrimaryForDay = true,
+            sleepDurationMin = 450
+        )
+        val eSameDayLater = HrvReadinessEntry(
+            id = 3L,
+            timestampMs = 1_760_090_000_000L,
+            dateIso = dMid,
+            timezoneId = "UTC",
+            restingHrBpm = 51,
+            rmssdMs = 62.0,
+            lnRmssd = 4.13,
+            posture = HrvPosture.SUPINE,
+            isPrimaryForDay = false
+        )
+        val eNewest = HrvReadinessEntry(
+            id = 4L,
+            timestampMs = 1_760_172_800_000L,
+            dateIso = dNew,
+            timezoneId = "UTC",
+            restingHrBpm = 49,
+            rmssdMs = 68.0,
+            lnRmssd = 4.22,
+            posture = HrvPosture.SUPINE,
+            isPrimaryForDay = true,
+            sleepDurationMin = 480
+        )
+
+        val viewModel = createViewModel(listOf(eOld, eSameDayEarlier, eSameDayLater, eNewest))
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        testScheduler.advanceUntilIdle()
+
+        val state = viewModel.uiState.value
+        assertEquals(
+            "History list must be newest-first (dateIso DESC, timestampMs DESC)",
+            listOf(4L, 3L, 2L, 1L),
+            state.hrvReadinessEntries.map { it.id }
+        )
+
+        val hrvChartDates = state.hrvTrendSeries?.points?.map { it.dateIso }
+        assertEquals(
+            "HRV trend chart must remain oldest-to-newest left-to-right",
+            listOf(dOld, dMid, dNew),
+            hrvChartDates
+        )
+
+        val wellnessChartDates = state.wellnessTrendSeries.days.map { it.dateIso }
+        assertEquals(
+            "Wellness trend chart must remain oldest-to-newest left-to-right",
+            wellnessChartDates.sorted(),
+            wellnessChartDates
+        )
+        assertEquals(dNew, wellnessChartDates.last())
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun testUpdateHrvEntryWellness_preservesMeasuredHrvAndRefreshesHistoryAndWellness_TST_HRV_041() = runTest(testDispatcher) {
+        val todayIso = java.time.LocalDate.now().toString()
+        val original = HrvReadinessEntry(
+            id = 10L,
+            timestampMs = 1_760_200_000_000L,
+            dateIso = todayIso,
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = 48,
+            rmssdMs = 71.2,
+            lnRmssd = 4.27,
+            hrvScore100 = 85.4,
+            sdnnMs = 78.0,
+            artifactRatePct = 0.8,
+            durationSec = 60,
+            posture = HrvPosture.SUPINE,
+            isPrimaryForDay = true,
+            sleepDurationMin = null,
+            sleepQuality1To5 = null,
+            morningEnergy1To5 = null,
+            muscleSoreness1To5 = null,
+            contextTags = null
+        )
+        val storedEntries = mutableListOf(original)
+        coEvery { mockHrvRepo.getAllEntries() } answers { storedEntries.toList() }
+        coEvery { mockHrvRepo.getEntryById(10L) } answers { storedEntries.firstOrNull { it.id == 10L } }
+        val savedSlot = io.mockk.slot<HrvReadinessEntry>()
+        coEvery { mockHrvRepo.updateEntry(capture(savedSlot)) } answers {
+            val updated = savedSlot.captured
+            storedEntries.replaceAll { if (it.id == updated.id) updated else it }
+            true
+        }
+
+        val allEnabledTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { allEnabledTuning.tuningConfigFlow } returns flowOf(
+            TuningConfig(
+                enableCardioPowerDynamics = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true,
+                enableMuscleSoreness = true,
+                enableContextTags = true
+            )
+        )
+        every { TuningPreferencesDataStore.getInstance(any()) } returns allEnabledTuning
+
+        val viewModel = AthleteProfileViewModel(
+            application = mockApplication,
+            workoutRepository = mockWorkoutRepo,
+            ioDispatcher = testDispatcher
+        )
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        testScheduler.advanceUntilIdle()
+        assertFalse(viewModel.uiState.value.hasAnyWellnessEntries)
+
+        // Attempt to update wellness (even if caller tampered with rmssdMs, VM preserves authoritative DB HRV fields)
+        val editedPayload = original.copy(
+            rmssdMs = 999.0,
+            restingHrBpm = 99,
+            sleepDurationMin = 465,
+            sleepBedtimeMin = 1380,
+            sleepWakeMin = 405,
+            sleepQuality1To5 = 4,
+            morningEnergy1To5 = 5,
+            muscleSoreness1To5 = 2,
+            contextTags = "Alcohol:2,Travel"
+        )
+        viewModel.updateHrvEntryWellness(editedPayload)
+        testScheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { mockHrvRepo.updateEntry(any()) }
+        val persisted = savedSlot.captured
+        assertEquals(71.2, persisted.rmssdMs!!, 1e-6)
+        assertEquals(4.27, persisted.lnRmssd!!, 1e-6)
+        assertEquals(48, persisted.restingHrBpm)
+        assertEquals(78.0, persisted.sdnnMs!!, 1e-6)
+        assertEquals(0.8, persisted.artifactRatePct!!, 1e-6)
+        assertEquals(HrvPosture.SUPINE, persisted.posture)
+        assertEquals(todayIso, persisted.dateIso)
+        assertEquals(465, persisted.sleepDurationMin)
+        assertEquals(1380, persisted.sleepBedtimeMin)
+        assertEquals(405, persisted.sleepWakeMin)
+        assertEquals(4, persisted.sleepQuality1To5)
+        assertEquals(5, persisted.morningEnergy1To5)
+        assertEquals(2, persisted.muscleSoreness1To5)
+        assertEquals("Alcohol:2,Travel", persisted.contextTags)
+
+        val refreshed = viewModel.uiState.value
+        assertEquals(1, refreshed.hrvReadinessEntries.size)
+        assertEquals(465, refreshed.hrvReadinessEntries.first().sleepDurationMin)
+        assertTrue(refreshed.hasAnyWellnessEntries)
+        assertEquals(1, refreshed.wellnessTrendSeries.loggedDayCount)
+        val todayPoint = refreshed.wellnessTrendSeries.days.last()
+        assertEquals(465, todayPoint.sleepDurationMin)
+        assertEquals(4, todayPoint.sleepQuality1To5)
+        assertEquals(5, todayPoint.morningEnergy1To5)
+        assertEquals(4, todayPoint.muscleFeel1To5)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun testMorningCheckEditConfig_mirrorsExpertSettingsAndLastSleepTimes_TST_HRV_041() = runTest(testDispatcher) {
+        val customTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { customTuning.tuningConfigFlow } returns flowOf(
+            TuningConfig(
+                enableSleepDurationAndQuality = true,
+                sleepInputMode = SleepInputMode.DURATION_SLIDER,
+                enableMorningEnergy = true,
+                enableMuscleSoreness = false,
+                enableContextTags = true
+            )
+        )
+        every { customTuning.lastSleepTimesFlow } returns flowOf(1350 to 360)
+        every { TuningPreferencesDataStore.getInstance(any()) } returns customTuning
+
+        val viewModel = createViewModel(emptyList())
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        testScheduler.advanceUntilIdle()
+
+        val cfg = viewModel.uiState.value.morningCheckEditConfig
+        assertTrue(cfg.enableSleepDurationAndQuality)
+        assertEquals(SleepInputMode.DURATION_SLIDER, cfg.sleepInputMode)
+        assertTrue(cfg.enableMorningEnergy)
+        assertFalse(cfg.enableMuscleSoreness)
+        assertTrue(cfg.enableContextTags)
+        assertEquals(1350, cfg.defaultSleepBedtimeMin)
+        assertEquals(360, cfg.defaultSleepWakeMin)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun testAutoSavedMorningHrvFromSeparateRepository_immediatelyRefreshesTrendSeriesAcrossPostureAndModality_TST_PER_041() =
+        runTest(testDispatcher) {
+            val today = java.time.LocalDate.now()
+            val todayIso = today.toString()
+            val storedEntries = mutableListOf(
+                HrvReadinessEntry(
+                    id = 1L,
+                    timestampMs = 1_760_000_000_000L,
+                    dateIso = today.minusDays(3).toString(),
+                    timezoneId = "UTC",
+                    restingHrBpm = 52,
+                    rmssdMs = 55.0,
+                    lnRmssd = 4.01,
+                    posture = HrvPosture.OVERNIGHT_WEARABLE,
+                    isPrimaryForDay = true
+                ),
+                HrvReadinessEntry(
+                    id = 2L,
+                    timestampMs = 1_760_086_400_000L,
+                    dateIso = today.minusDays(2).toString(),
+                    timezoneId = "UTC",
+                    restingHrBpm = 51,
+                    rmssdMs = 57.0,
+                    lnRmssd = 4.04,
+                    posture = HrvPosture.OVERNIGHT_WEARABLE,
+                    isPrimaryForDay = true
+                ),
+                HrvReadinessEntry(
+                    id = 3L,
+                    timestampMs = 1_760_172_800_000L,
+                    dateIso = today.minusDays(1).toString(),
+                    timezoneId = "UTC",
+                    restingHrBpm = 50,
+                    rmssdMs = 59.0,
+                    lnRmssd = 4.08,
+                    posture = HrvPosture.OVERNIGHT_WEARABLE,
+                    isPrimaryForDay = true
+                ),
+                // Standalone wellness row for today prior to morning HRV measurement
+                HrvReadinessEntry(
+                    id = 4L,
+                    timestampMs = 1_760_250_000_000L,
+                    dateIso = todayIso,
+                    timezoneId = "UTC",
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = true,
+                    sleepDurationMin = 450,
+                    sleepQuality1To5 = 4
+                )
+            )
+            var nextId = 5L
+            val mockDbManager = mockk<com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager>(relaxed = true)
+            every { mockDbManager.getAllEntries(any(), any()) } answers { storedEntries.toList() }
+            every { mockDbManager.insertEntry(any()) } answers {
+                val e = firstArg<HrvReadinessEntry>()
+                val assignedId = nextId++
+                storedEntries.add(e.copy(id = assignedId))
+                assignedId
+            }
+            every { mockDbManager.updateEntry(any()) } answers {
+                val e = firstArg<HrvReadinessEntry>()
+                storedEntries.replaceAll { if (it.id == e.id) e else it }
+                true
+            }
+            every { mockDbManager.deleteEntry(any()) } answers {
+                val id = firstArg<Long>()
+                storedEntries.removeIf { it.id == id }
+            }
+
+            val profileRepo = HrvReadinessRepository(mockDbManager, testDispatcher)
+            val morningCheckRepo = HrvReadinessRepository(mockDbManager, testDispatcher)
+            HrvReadinessRepository.resetForTesting(profileRepo)
+
+            val viewModel = AthleteProfileViewModel(
+                application = mockApplication,
+                workoutRepository = mockWorkoutRepo,
+                ioDispatcher = testDispatcher
+            )
+            val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
+            testScheduler.advanceUntilIdle()
+
+            // Initial load ignores standalone wellness in SUPINE and defaults to OVERNIGHT_WEARABLE (3 readings)
+            val initialState = viewModel.uiState.value
+            assertEquals(HrvPosture.OVERNIGHT_WEARABLE, initialState.selectedHrvPosture)
+            assertEquals(3, initialState.hrvTrendSeries?.points?.size)
+
+            // Separate repository instance updates today's standalone wellness row in-place with an Optical PPI HRV check
+            val updated = morningCheckRepo.updateEntry(
+                storedEntries.last().copy(
+                    restingHrBpm = 48,
+                    rmssdMs = 64.0,
+                    lnRmssd = 4.16,
+                    hrvScore100 = 83.2,
+                    artifactRatePct = 1.2,
+                    durationSec = 60,
+                    posture = HrvPosture.SUPINE,
+                    sensorModality = com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality.OPTICAL_PPI
+                )
+            )
+            assertTrue(updated)
+            testScheduler.advanceUntilIdle()
+
+            val afterUpdateState = viewModel.uiState.value
+            assertEquals(HrvPosture.SUPINE, afterUpdateState.selectedHrvPosture)
+            assertEquals(
+                com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality.OPTICAL_PPI,
+                afterUpdateState.hrvTrendSeries?.sensorModality
+            )
+            assertTrue(
+                "Newly auto-saved/merged HRV reading must appear immediately on hrvTrendSeries",
+                afterUpdateState.hrvTrendSeries?.points?.any { it.dateIso == todayIso && it.rawValue == 4.16 } == true
+            )
+
+            // Deleting via separate repository instance immediately removes it from trend series
+            assertTrue(morningCheckRepo.deleteEntry(4L))
+            testScheduler.advanceUntilIdle()
+
+            val afterDeleteState = viewModel.uiState.value
+            assertEquals(HrvPosture.OVERNIGHT_WEARABLE, afterDeleteState.selectedHrvPosture)
+            assertFalse(
+                afterDeleteState.hrvTrendSeries?.points?.any { it.dateIso == todayIso } == true
+            )
+
+            collectJob.cancel()
+        }
+
+    @Test
+    fun testMutationReload_doesNotBlockLocalHrvRefreshBehindHealthConnectSync_TST_PER_041() =
+        runTest(testDispatcher) {
+            val todayIso = java.time.LocalDate.now().toString()
+            val storedEntries = mutableListOf<HrvReadinessEntry>()
+            val mockDbManager = mockk<com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager>(relaxed = true)
+            every { mockDbManager.getAllEntries(any(), any()) } answers { storedEntries.toList() }
+            every { mockDbManager.insertEntry(any()) } answers {
+                val e = firstArg<HrvReadinessEntry>()
+                storedEntries.add(e.copy(id = 101L))
+                101L
+            }
+
+            val repo = HrvReadinessRepository(mockDbManager, testDispatcher)
+            HrvReadinessRepository.resetForTesting(repo)
+
+            mockkStatic(com.atrainingtracker.trainingtracker.TrainingApplication::class)
+            every { com.atrainingtracker.trainingtracker.TrainingApplication.isHealthConnectHrvImportEnabled() } returns true
+            mockkObject(com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter)
+            io.mockk.coEvery {
+                com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter.importRecentHrv(
+                    any(),
+                    any(),
+                    any(),
+                    any()
+                )
+            } returns Result.success(0)
+
+            val viewModel = AthleteProfileViewModel(
+                application = mockApplication,
+                workoutRepository = mockWorkoutRepo,
+                ioDispatcher = testDispatcher
+            )
+            val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.uiState.collect {}
+            }
+            testScheduler.advanceUntilIdle()
+
+            // Initial startup sync ran once
+            io.mockk.coVerify(exactly = 1) {
+                com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter.importRecentHrv(
+                    any(),
+                    any(),
+                    any(),
+                    any()
+                )
+            }
+
+            // Subsequent local auto-save mutation refreshes immediately without re-invoking Health Connect IPC
+            repo.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1_760_260_000_000L,
+                    dateIso = todayIso,
+                    timezoneId = "UTC",
+                    restingHrBpm = 49,
+                    rmssdMs = 68.0,
+                    lnRmssd = 4.22,
+                    hrvScore100 = 84.4,
+                    artifactRatePct = 0.5,
+                    durationSec = 60,
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = true
+                )
+            )
+            testScheduler.advanceUntilIdle()
+
+            io.mockk.coVerify(exactly = 1) {
+                com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter.importRecentHrv(
+                    any(),
+                    any(),
+                    any(),
+                    any()
+                )
+            }
+            assertEquals(1, viewModel.uiState.value.hrvTrendSeries?.points?.size)
+            assertEquals(4.22, viewModel.uiState.value.hrvTrendSeries?.points?.first()?.rawValue!!, 1e-6)
+
+            collectJob.cancel()
+        }
 }

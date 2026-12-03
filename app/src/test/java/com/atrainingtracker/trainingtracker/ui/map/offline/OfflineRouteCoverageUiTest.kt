@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.map.offline
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,7 +32,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
@@ -39,8 +42,14 @@ import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.routes.RouteCard
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -50,6 +59,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowNetworkCapabilities
+import java.io.File
 
 /**
  * Behavioral Robolectric Jetpack Compose UI verification suite for pre-ride offline route coverage
@@ -70,10 +80,12 @@ class OfflineRouteCoverageUiTest {
         context = ApplicationProvider.getApplicationContext()
         OfflineMapPreferences.resetForTesting(initialSource = MapBaseSource.GOOGLE)
         OfflineMapTileProviderManager.resetForTesting()
+        OfflineMapDownloadWorker.resetForTesting(context)
     }
 
     @After
     fun tearDown() {
+        OfflineMapDownloadWorker.resetForTesting(context)
         OfflineMapPreferences.resetForTesting()
         OfflineMapTileProviderManager.resetForTesting()
     }
@@ -402,5 +414,677 @@ class OfflineRouteCoverageUiTest {
         isTracking = true
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.BANNER).assertDoesNotExist()
+    }
+
+    @Test
+    fun activeRoutePrompt_withPolygonClippedBayernMap_showsSachsenWarningForErz50() {
+        val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
+        val bayernFile = java.io.File(mapsDir, "bayern.map")
+        try {
+            val bayernBounds = OfflineMapBounds(47.16543, 8.875186, 50.66623, 13.94947)
+            OfflineMapTileIndexReaderTest.SyntheticMapsforgeMapBuilder(
+                bounds = bayernBounds,
+                fileVersion = 5,
+                wayTags = listOf("natural=sea", "area=yes", "highway=secondary")
+            )
+                .addSubFile(
+                    baseZoom = 14,
+                    zoomMin = 12,
+                    zoomMax = 21,
+                    populatedBlocks = mapOf(
+                        OfflineRouteGeoPoint(48.137154, 11.576124) to
+                            OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(2))),
+                        OfflineRouteGeoPoint(50.2230, 12.3100) to
+                            OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0, 1)))
+                    )
+                )
+                .writeTo(bayernFile)
+
+            val erz50Route = RouteWithPath(
+                summary = RouteSummary(
+                    id = 505L,
+                    externalId = "erz50",
+                    name = "Erz_50_Zum_Kapellenberg",
+                    description = "",
+                    isSelected = true,
+                    distance = 12_920.0,
+                    elevationGain = 249.0,
+                    bSportType = BSportType.RUN,
+                    source = RouteSource.LOCAL_GPX
+                ),
+                path = listOf(
+                    PathPoint(0.0, LatLng(50.2230, 12.3100), 580.0),
+                    PathPoint(6_000.0, LatLng(50.2050, 12.3180), 766.0)
+                )
+            )
+
+            OfflineMapPreferences.setBaseSource(context, MapBaseSource.OFFLINE_OSM)
+            composeRule.setContent {
+                ATrainingTrackerTheme {
+                    CompositionLocalProvider(LocalOpenOfflineMaps provides {}) {
+                        ActiveRouteOfflineCoveragePrompt(
+                            activeRoute = erz50Route,
+                            isTrackingActive = false
+                        )
+                    }
+                }
+            }
+
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                runCatching {
+                    composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.BANNER).assertIsDisplayed()
+                    true
+                }.getOrDefault(false)
+            }
+            composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.BANNER).assertIsDisplayed()
+            composeRule.onNodeWithText("Download Sachsen").assertIsDisplayed()
+        } finally {
+            bayernFile.delete()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun rememberOfflineRouteCoverage_switchingRouteOrMaps_clearsStaleCoverageImmediatelyWithoutFlash() {
+        val bwRegion = OfflineMapCatalog.findById("de_baden_wuerttemberg")!!
+        val installedBw = InstalledOfflineMap(
+            fileName = bwRegion.fileName,
+            absolutePath = "/maps/${bwRegion.fileName}",
+            displayName = bwRegion.displayName,
+            catalogRegionId = bwRegion.id,
+            fileSizeBytes = bwRegion.approxSizeBytes,
+            creationDateMs = 1_764_028_800_000L,
+            boundingBox = bwRegion.boundingBox
+        )
+        val bwRoute = RouteWithPath(
+            summary = RouteSummary(
+                id = 701L,
+                externalId = "bw701",
+                name = "Stuttgart Loop",
+                description = "",
+                isSelected = true,
+                distance = 25_000.0,
+                elevationGain = 350.0,
+                bSportType = BSportType.BIKE,
+                source = RouteSource.LOCAL_GPX
+            ),
+            path = listOf(
+                PathPoint(0.0, LatLng(48.7758, 9.1829), 250.0),
+                PathPoint(25_000.0, LatLng(48.5216, 9.0576), 340.0)
+            )
+        )
+        val alsaceRoute = RouteWithPath(
+            summary = RouteSummary(
+                id = 702L,
+                externalId = "fr702",
+                name = "Colmar Loop",
+                description = "",
+                isSelected = false,
+                distance = 30_000.0,
+                elevationGain = 200.0,
+                bSportType = BSportType.BIKE,
+                source = RouteSource.LOCAL_GPX
+            ),
+            path = listOf(
+                PathPoint(0.0, LatLng(48.0793, 7.3585), 195.0),
+                PathPoint(30_000.0, LatLng(48.5830, 7.7480), 140.0)
+            )
+        )
+
+        val ioDispatcher = StandardTestDispatcher()
+        var currentRoute by mutableStateOf(bwRoute)
+        var currentMaps by mutableStateOf(listOf(installedBw))
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                val coverage = rememberOfflineRouteCoverage(
+                    route = currentRoute,
+                    coverageEnv = OfflineCoverageEnvironment(
+                        shouldCheck = true,
+                        installedMaps = currentMaps
+                    ),
+                    ioDispatcher = ioDispatcher
+                )
+                if (coverage != null) {
+                    OfflineRouteCoverageChip(coverage = coverage)
+                }
+            }
+        }
+
+        // Before IO executes on cold route 1 -> nothing flashes prematurely
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.READY_CHIP).assertDoesNotExist()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.MISSING_CHIP).assertDoesNotExist()
+
+        // Complete IO for route 1 -> Offline ready chip displayed
+        ioDispatcher.scheduler.advanceUntilIdle()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.READY_CHIP).assertIsDisplayed()
+
+        // Switch to uncached route 2 WITHOUT running IO yet -> stale READY_CHIP MUST vanish immediately
+        currentRoute = alsaceRoute
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.READY_CHIP).assertDoesNotExist()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.MISSING_CHIP).assertDoesNotExist()
+
+        // Run IO for route 2 -> accurate missing Alsace chip displayed
+        ioDispatcher.scheduler.advanceUntilIdle()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.MISSING_CHIP).assertIsDisplayed()
+        composeRule.onNodeWithText("Missing: France — Alsace").assertIsDisplayed()
+
+        // Switch back to memoized route 1 -> Frame-0 cache hit without needing IO advance
+        currentRoute = bwRoute
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.READY_CHIP).assertIsDisplayed()
+
+        // Update installedMaps to empty WITHOUT running IO yet -> stale READY_CHIP MUST vanish immediately
+        currentMaps = emptyList()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.READY_CHIP).assertDoesNotExist()
+
+        // Run IO with empty maps -> missing BW chip displayed
+        ioDispatcher.scheduler.advanceUntilIdle()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.MISSING_CHIP).assertIsDisplayed()
+        composeRule.onNodeWithText("Missing: Baden-Württemberg").assertIsDisplayed()
+    }
+
+    @Test
+    fun liveDownloadLifecycle_enqueuedToRunningProgressNavigationRoundTripCancelAndFailedRetry() {
+        val sachsen = OfflineMapCatalog.findById("de_sachsen")!!
+        val coverage = OfflineRouteCoverageResult(
+            status = OfflineRouteCoverageStatus.NOT_COVERED,
+            coveragePercent = 0,
+            totalSampledPoints = 40,
+            coveredPointCount = 0,
+            missingRegions = listOf(sachsen)
+        )
+        val downloadsFlow = MutableStateFlow<Map<String, OfflineMapDownloadState>>(emptyMap())
+        var showRouteDetail by mutableStateOf(true)
+        var requestedDownloadIds = emptyList<String>()
+        var cancelledIds = emptyList<String>()
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                CompositionLocalProvider(LocalOfflineMapDownloadsFlow provides downloadsFlow) {
+                    if (showRouteDetail) {
+                        val liveDownloads = rememberOfflineMapDownloadStates()
+                        OfflineRouteCoverageBanner(
+                            coverage = coverage,
+                            downloadStates = liveDownloads,
+                            onDownloadRegions = { regions -> requestedDownloadIds = regions.map { it.id } },
+                            onCancelDownload = { ids -> cancelledIds = ids },
+                            onOpenOfflineMaps = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        // Initial idle state -> Download Sachsen CTA visible
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.DOWNLOAD_BUTTON).assertIsDisplayed()
+        composeRule.onNodeWithText("Download Sachsen").assertIsDisplayed()
+
+        // 1. Transition to ENQUEUED -> queued spinner + label, CTA hidden
+        downloadsFlow.value = mapOf(
+            sachsen.id to OfflineMapDownloadState(
+                regionId = sachsen.id,
+                status = OfflineMapDownloadStatus.ENQUEUED,
+                workId = "work-1"
+            )
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.QUEUED_STATUS).assertIsDisplayed()
+        composeRule.onNodeWithText("Download queued").assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.DOWNLOAD_BUTTON).assertDoesNotExist()
+
+        // 2. Transition to RUNNING (2% -> 45%) -> live progress bar + percentage
+        downloadsFlow.value = mapOf(
+            sachsen.id to OfflineMapDownloadState(
+                regionId = sachsen.id,
+                status = OfflineMapDownloadStatus.RUNNING,
+                workId = "work-1",
+                bytesDownloaded = 3_400_000L,
+                totalBytes = 170_000_000L,
+                progressFraction = 0.02f
+            )
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.DOWNLOADING_STATUS).assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.DOWNLOAD_PROGRESS_BAR).assertIsDisplayed()
+        composeRule.onNodeWithText("Downloading Sachsen (2%)…").assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.DOWNLOAD_BUTTON).assertDoesNotExist()
+
+        downloadsFlow.value = mapOf(
+            sachsen.id to OfflineMapDownloadState(
+                regionId = sachsen.id,
+                status = OfflineMapDownloadStatus.RUNNING,
+                workId = "work-1",
+                bytesDownloaded = 76_500_000L,
+                totalBytes = 170_000_000L,
+                progressFraction = 0.45f
+            )
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Downloading Sachsen (45%)…").assertIsDisplayed()
+
+        // 3. Navigation round-trip: navigate to OfflineMapsScreen (dispose route detail) and return via Back
+        showRouteDetail = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.BANNER).assertDoesNotExist()
+
+        showRouteDetail = true
+        composeRule.waitForIdle()
+        // Immediately reflects live 45% progress — NEVER reverts to "Download Sachsen"
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.DOWNLOADING_STATUS).assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.DOWNLOAD_PROGRESS_BAR).assertIsDisplayed()
+        composeRule.onNodeWithText("Downloading Sachsen (45%)…").assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.DOWNLOAD_BUTTON).assertDoesNotExist()
+
+        // Cancel button invokes cancel callback for active region
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.CANCEL_BUTTON).performClick()
+        assertEquals(listOf("de_sachsen"), cancelledIds)
+
+        // 4. Transition to CANCELLED -> cleanly re-enables Download CTA
+        downloadsFlow.value = mapOf(
+            sachsen.id to OfflineMapDownloadState(
+                regionId = sachsen.id,
+                status = OfflineMapDownloadStatus.CANCELLED,
+                workId = "work-1"
+            )
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.DOWNLOAD_BUTTON).assertIsDisplayed()
+        composeRule.onNodeWithText("Download Sachsen").assertIsDisplayed()
+
+        // 5. Transition to FAILED -> shows error status + Retry button triggering download
+        downloadsFlow.value = mapOf(
+            sachsen.id to OfflineMapDownloadState(
+                regionId = sachsen.id,
+                status = OfflineMapDownloadStatus.FAILED,
+                workId = "work-2",
+                errorCode = OfflineMapDownloadWorker.ERR_HTTP_ERROR
+            )
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.FAILED_STATUS).assertIsDisplayed()
+        composeRule.onNodeWithText("Download failed").assertIsDisplayed()
+        composeRule.onNodeWithText("Retry download").assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.DOWNLOAD_BUTTON).performClick()
+        assertEquals(listOf("de_sachsen"), requestedDownloadIds)
+
+        // Insufficient space error surfaces specific message
+        downloadsFlow.value = mapOf(
+            sachsen.id to OfflineMapDownloadState(
+                regionId = sachsen.id,
+                status = OfflineMapDownloadStatus.FAILED,
+                workId = "work-3",
+                errorCode = OfflineMapDownloadWorker.ERR_INSUFFICIENT_SPACE
+            )
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Not enough free storage").assertIsDisplayed()
+
+        // 6. Stale SUCCEEDED while map still missing on disk (e.g. after manual deletion) never traps CTA
+        downloadsFlow.value = mapOf(
+            sachsen.id to OfflineMapDownloadState(
+                regionId = sachsen.id,
+                status = OfflineMapDownloadStatus.SUCCEEDED,
+                workId = "work-old"
+            )
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.DOWNLOAD_BUTTON).assertIsDisplayed()
+        composeRule.onNodeWithText("Download Sachsen").assertIsDisplayed()
+    }
+
+    @Test
+    fun liveDownloadSucceeded_autoRefreshesInstalledMapsHidesBannerAndShowsOfflineReadyChip() {
+        val sachsen = OfflineMapCatalog.findById("de_sachsen")!!
+        val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
+        val sachsenFile = File(mapsDir, "sachsen.map")
+        sachsenFile.delete()
+
+        val erz50Route = RouteWithPath(
+            summary = RouteSummary(
+                id = 808L,
+                externalId = "erz50_dl",
+                name = "Erz_50_Zum_Kapellenberg",
+                description = "",
+                isSelected = true,
+                distance = 12_920.0,
+                elevationGain = 249.0,
+                bSportType = BSportType.RUN,
+                source = RouteSource.LOCAL_GPX
+            ),
+            path = listOf(
+                PathPoint(0.0, LatLng(50.2230, 12.3100), 580.0),
+                PathPoint(6_000.0, LatLng(50.2050, 12.3180), 766.0)
+            )
+        )
+
+        val downloadsFlow = MutableStateFlow<Map<String, OfflineMapDownloadState>>(emptyMap())
+        OfflineMapPreferences.setBaseSource(context, MapBaseSource.OFFLINE_OSM)
+
+        try {
+            composeRule.setContent {
+                ATrainingTrackerTheme {
+                    CompositionLocalProvider(
+                        LocalOpenOfflineMaps provides {},
+                        LocalOfflineMapDownloadsFlow provides downloadsFlow
+                    ) {
+                        val env = rememberOfflineCoverageEnvironment()
+                        val coverage = rememberOfflineRouteCoverage(route = erz50Route, coverageEnv = env)
+                        Column {
+                            if (coverage != null) {
+                                OfflineRouteCoverageChip(
+                                    coverage = coverage,
+                                    downloadStates = env.downloadsByRegionId
+                                )
+                                OfflineRouteCoverageBanner(
+                                    coverage = coverage,
+                                    downloadStates = env.downloadsByRegionId,
+                                    onDownloadRegions = {},
+                                    onOpenOfflineMaps = {}
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Initially missing Sachsen -> banner & missing chip visible
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                runCatching {
+                    composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.BANNER).assertIsDisplayed()
+                    true
+                }.getOrDefault(false)
+            }
+            composeRule.onNodeWithText("Download Sachsen").assertIsDisplayed()
+            composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.MISSING_CHIP).assertIsDisplayed()
+
+            // RUNNING 45% -> banner + chip both reflect live 45% progress
+            downloadsFlow.value = mapOf(
+                sachsen.id to OfflineMapDownloadState(
+                    regionId = sachsen.id,
+                    status = OfflineMapDownloadStatus.RUNNING,
+                    workId = "work-sachsen-42",
+                    bytesDownloaded = 76_500_000L,
+                    totalBytes = 170_000_000L,
+                    progressFraction = 0.45f
+                )
+            )
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Downloading Sachsen (45%)…").assertIsDisplayed()
+            composeRule.onNodeWithText("Downloading Sachsen (45%)").assertIsDisplayed()
+
+            // Simulate atomic install of sachsen.map covering Erz_50, then WorkManager emits SUCCEEDED
+            OfflineMapTileIndexReaderTest.SyntheticMapsforgeMapBuilder(
+                bounds = sachsen.boundingBox,
+                fileVersion = 5,
+                wayTags = listOf("highway=secondary")
+            )
+                .addSubFile(
+                    baseZoom = 14,
+                    zoomMin = 12,
+                    zoomMax = 21,
+                    populatedBlocks = mapOf(
+                        OfflineRouteGeoPoint(50.2230, 12.3100) to
+                            OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0))),
+                        OfflineRouteGeoPoint(50.2050, 12.3180) to
+                            OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0)))
+                    )
+                )
+                .writeTo(sachsenFile)
+
+            downloadsFlow.value = mapOf(
+                sachsen.id to OfflineMapDownloadState(
+                    regionId = sachsen.id,
+                    status = OfflineMapDownloadStatus.SUCCEEDED,
+                    workId = "work-sachsen-42",
+                    bytesDownloaded = sachsenFile.length(),
+                    totalBytes = sachsenFile.length(),
+                    progressFraction = 1f
+                )
+            )
+
+            // Auto-refresh reloads OfflineMapTileProviderManager -> banner disappears & Offline ready appears
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                runCatching {
+                    composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.READY_CHIP).assertIsDisplayed()
+                    true
+                }.getOrDefault(false)
+            }
+            composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.BANNER).assertDoesNotExist()
+            composeRule.onNodeWithText("Offline ready").assertIsDisplayed()
+        } finally {
+            sachsenFile.delete()
+        }
+    }
+
+    @Test
+    fun routeCardChip_reflectsLiveStatesAndAllowsRetryOnFailure() {
+        val sachsen = OfflineMapCatalog.findById("de_sachsen")!!
+        val route = RouteWithPath(
+            summary = RouteSummary(
+                id = 809L,
+                externalId = "r809",
+                name = "Vogtland Loop",
+                description = "",
+                isSelected = false,
+                distance = 45_000.0,
+                elevationGain = 650.0,
+                bSportType = BSportType.BIKE,
+                source = RouteSource.LOCAL_GPX
+            ),
+            path = listOf(
+                PathPoint(0.0, LatLng(50.2230, 12.3100), 580.0),
+                PathPoint(45_000.0, LatLng(50.2050, 12.3180), 766.0)
+            )
+        )
+        val coverage = OfflineRouteCoverageResult(
+            status = OfflineRouteCoverageStatus.NOT_COVERED,
+            coveragePercent = 0,
+            totalSampledPoints = 2,
+            coveredPointCount = 0,
+            missingRegions = listOf(sachsen)
+        )
+        var downloadStates by mutableStateOf<Map<String, OfflineMapDownloadState>>(emptyMap())
+        var clickCount = 0
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                RouteCard(
+                    route = route,
+                    isActive = false,
+                    onClick = {},
+                    offlineCoverage = coverage,
+                    coverageDownloadStates = downloadStates,
+                    onDownloadMissingMaps = { clickCount++ }
+                )
+            }
+        }
+
+        // RUNNING 2% -> chip displays live % and ignores duplicate download clicks
+        downloadStates = mapOf(
+            sachsen.id to OfflineMapDownloadState(
+                regionId = sachsen.id,
+                status = OfflineMapDownloadStatus.RUNNING,
+                bytesDownloaded = 3_400_000L,
+                totalBytes = 170_000_000L,
+                progressFraction = 0.02f
+            )
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Downloading Sachsen (2%)", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.MISSING_CHIP, useUnmergedTree = true).performClick()
+        assertEquals("Active download chip must not trigger duplicate enqueue", 0, clickCount)
+
+        // FAILED -> chip shows failure text and re-enables click for retry
+        downloadStates = mapOf(
+            sachsen.id to OfflineMapDownloadState(
+                regionId = sachsen.id,
+                status = OfflineMapDownloadStatus.FAILED,
+                errorCode = OfflineMapDownloadWorker.ERR_IO_ERROR
+            )
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Download failed").assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.MISSING_CHIP).performClick()
+        assertEquals("Failed chip must re-enable retry tap", 1, clickCount)
+    }
+
+    @Test
+    fun bannerStressLocales_deAndPlAt360dpAnd130PercentFontScale_zeroMidWordWrap() {
+        val sachsen = OfflineMapCatalog.findById("de_sachsen")!!
+        val coverage = OfflineRouteCoverageResult(
+            status = OfflineRouteCoverageStatus.PARTIALLY_COVERED,
+            coveragePercent = 60,
+            totalSampledPoints = 50,
+            coveredPointCount = 30,
+            missingRegions = listOf(sachsen)
+        )
+        var activeState by mutableStateOf(
+            mapOf(
+                sachsen.id to OfflineMapDownloadState(
+                    regionId = sachsen.id,
+                    status = OfflineMapDownloadStatus.RUNNING,
+                    bytesDownloaded = 3_400_000L,
+                    totalBytes = 170_000_000L,
+                    progressFraction = 0.02f
+                )
+            )
+        )
+
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeRule,
+            baseContext = context,
+            locales = listOf("de", "pl"),
+            widthDp = StressLocaleComposeTestHelper.COMPACT_WIDTH_DP,
+            fontScale = StressLocaleComposeTestHelper.STRESS_FONT_SCALE,
+            content = { _, _ ->
+                ATrainingTrackerTheme {
+                    OfflineRouteCoverageBanner(
+                        coverage = coverage,
+                        downloadStates = activeState,
+                        onDownloadRegions = {},
+                        onCancelDownload = {},
+                        onOpenOfflineMaps = {},
+                        onDismiss = {}
+                    )
+                }
+            },
+            verify = { localeTag, localizedCtx ->
+                // 1. RUNNING (2%) state
+                composeRule.runOnIdle {
+                    activeState = mapOf(
+                        sachsen.id to OfflineMapDownloadState(
+                            regionId = sachsen.id,
+                            status = OfflineMapDownloadStatus.RUNNING,
+                            bytesDownloaded = 3_400_000L,
+                            totalBytes = 170_000_000L,
+                            progressFraction = 0.02f
+                        )
+                    )
+                }
+                composeRule.waitForIdle()
+                val expectedRunning = localizedCtx.getString(
+                    R.string.offline_route_coverage_downloading_region_percent,
+                    sachsen.displayName,
+                    2
+                )
+                if (localeTag == "de") {
+                    assertEquals("Sachsen wird geladen (2 %)…", expectedRunning)
+                }
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.DOWNLOADING_STATUS),
+                    label = "$localeTag running status",
+                    expectedText = expectedRunning
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.CANCEL_BUTTON),
+                    label = "$localeTag running cancel"
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.MANAGE_BUTTON),
+                    label = "$localeTag running manage"
+                )
+
+                // 2. QUEUED state
+                composeRule.runOnIdle {
+                    activeState = mapOf(
+                        sachsen.id to OfflineMapDownloadState(
+                            regionId = sachsen.id,
+                            status = OfflineMapDownloadStatus.ENQUEUED
+                        )
+                    )
+                }
+                composeRule.waitForIdle()
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.QUEUED_STATUS),
+                    label = "$localeTag queued status"
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.CANCEL_BUTTON),
+                    label = "$localeTag queued cancel"
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.MANAGE_BUTTON),
+                    label = "$localeTag queued manage"
+                )
+
+                // 3. FAILED retry state
+                composeRule.runOnIdle {
+                    activeState = mapOf(
+                        sachsen.id to OfflineMapDownloadState(
+                            regionId = sachsen.id,
+                            status = OfflineMapDownloadStatus.FAILED,
+                            errorCode = OfflineMapDownloadWorker.ERR_HTTP_ERROR
+                        )
+                    )
+                }
+                composeRule.waitForIdle()
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.DOWNLOAD_BUTTON),
+                    label = "$localeTag failed retry button"
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.MANAGE_BUTTON),
+                    label = "$localeTag failed manage button"
+                )
+            }
+        )
+    }
+
+    @Test
+    fun observeDownloads_gracefullyHandlesUninitializedWorkManagerInRobolectric() {
+        // WorkManager is intentionally uninitialized in Robolectric unit tests; observeDownloads
+        // and currentDownloadsSnapshot must never throw and must still reflect queue state cleanly.
+        val initial = OfflineMapDownloadWorker.currentDownloadsSnapshot(context)
+        assertTrue(initial.isEmpty())
+
+        val firstEmission = runBlocking {
+            OfflineMapDownloadWorker.observeDownloads(context).first()
+        }
+        assertTrue(firstEmission.isEmpty())
+
+        // Queue fallback remains functional and never crashes
+        val sachsen = OfflineMapCatalog.findById("de_sachsen")!!
+        val uiState = resolveRouteCoverageDownloadUiState(
+            missingRegions = listOf(sachsen),
+            downloadStates = mapOf(
+                sachsen.id to OfflineMapDownloadState(
+                    regionId = sachsen.id,
+                    status = OfflineMapDownloadStatus.CANCELLED
+                )
+            ),
+            fallbackEnqueuedRegionIds = setOf(sachsen.id)
+        )
+        assertEquals(
+            "Authoritative CANCELLED must override stale fallbackEnqueuedRegionIds",
+            OfflineRouteCoverageDownloadUiState.Idle,
+            uiState
+        )
+        assertFalse(uiState is OfflineRouteCoverageDownloadUiState.Queued)
     }
 }

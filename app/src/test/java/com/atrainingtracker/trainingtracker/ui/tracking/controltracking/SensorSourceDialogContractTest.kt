@@ -596,4 +596,39 @@ class SensorSourceDialogContractTest {
         composeTestRule.onNodeWithText("Polar H10 Live-IMU", useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onNodeWithText("Verity Sense Live-IMU", useUnmergedTree = true).assertDoesNotExist()
     }
+
+    // TST-FIL-072.2: ALTITUDE source dialog lists ATT_FUSED + GPS + Google Fused without standalone Baro/DEM
+    @Test
+    fun testComposeRender_altitudeSourceDialogShowsAttFusedAndZeroStandaloneBaroDem_tstFil072_2() {
+        val altTypes = DeviceType.getDeviceTypeList(SensorType.ALTITUDE)
+        assertTrue(altTypes.contains(DeviceType.ATT_FUSED))
+        assertTrue(altTypes.contains(DeviceType.SPEED_AND_LOCATION_GPS))
+        assertTrue(altTypes.contains(DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED))
+        @Suppress("DEPRECATION")
+        assertTrue(!altTypes.contains(DeviceType.ALTITUDE_FROM_PRESSURE))
+        @Suppress("DEPRECATION")
+        assertTrue(!altTypes.contains(DeviceType.ALTITUDE_FROM_POSITION))
+
+        val attFused = createDevice(1L, "ATT Fused", DeviceType.ATT_FUSED)
+        val gps = createDevice(2L, "GPS", DeviceType.SPEED_AND_LOCATION_GPS)
+        val googleFused = createDevice(3L, "Google Fused", DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED)
+        val sourceTelemetry = createTelemetry(1L, SensorType.ALTITUDE)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                SensorSourceDialog(
+                    sensorType = SensorType.ALTITUDE,
+                    sourceDevice = attFused,
+                    allTelemetry = listOf(sourceTelemetry),
+                    allDevices = listOf(attFused, gps, googleFused),
+                    onDeviceClick = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("ATT Fused", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("GPS", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithText("Google Fused", useUnmergedTree = true).assertExists()
+    }
 }

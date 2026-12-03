@@ -384,4 +384,38 @@ class HrvReadinessTrendMathTest {
         assertEquals("Alcohol", series.points[1].contextTags)
         assertNull(series.points[2].contextTags)
     }
+
+    @Test
+    fun testResolveAvailablePostures_excludesStandaloneWellnessRowsWithoutHrvMetrics_TST_PER_041() {
+        val standaloneSupine1 = HrvReadinessEntry(
+            id = 1L,
+            timestampMs = 1730419200000L,
+            dateIso = "2026-11-01",
+            timezoneId = "UTC",
+            posture = HrvPosture.SUPINE,
+            sleepDurationMin = 450,
+            sleepQuality1To5 = 4
+        )
+        val standaloneSupine2 = HrvReadinessEntry(
+            id = 2L,
+            timestampMs = 1730505600000L,
+            dateIso = "2026-11-02",
+            timezoneId = "UTC",
+            posture = HrvPosture.SUPINE,
+            morningEnergy1To5 = 4
+        )
+        val validSeated = createEntry(
+            id = 3L,
+            dateIso = "2026-11-03",
+            posture = HrvPosture.SEATED,
+            rmssdMs = 58.0,
+            lnRmssd = 4.06
+        )
+
+        val (defaultPosture, available) = HrvReadinessTrendMath.resolveAvailablePostures(
+            listOf(standaloneSupine1, standaloneSupine2, validSeated)
+        )
+        assertEquals(HrvPosture.SEATED, defaultPosture)
+        assertEquals(listOf(HrvPosture.SEATED), available)
+    }
 }

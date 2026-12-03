@@ -430,12 +430,12 @@ private fun DayReadoutScoresFlow(
                 )
             )
         }
-        if (visibility.showMuscleSoreness && day.muscleSoreness1To5 != null) {
+        if (visibility.showMuscleSoreness && day.muscleFeel1To5 != null) {
             add(
                 Triple(
                     palette.muscleSoreness,
                     stringResource(R.string.wellness_legend_muscle_soreness),
-                    day.muscleSoreness1To5
+                    day.muscleFeel1To5
                 )
             )
         }

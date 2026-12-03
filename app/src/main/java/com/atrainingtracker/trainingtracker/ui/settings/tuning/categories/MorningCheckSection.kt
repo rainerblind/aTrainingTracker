@@ -48,7 +48,7 @@ import kotlin.math.round
  *
  * Bundles the 7 morning readiness check settings:
  * 1. Morning Sleep & Wellness tracking toggle + 4 subordinate dimension toggles
- *    (sleep duration & quality, morning energy, muscle soreness, context tags)
+ *    (sleep duration & quality, morning energy, muscle feel, context tags)
  * 2. Morning HRV Check shortcut toggle on the Start Tracking screen + cutoff hour slider (06:00..11:00)
  */
 @Composable

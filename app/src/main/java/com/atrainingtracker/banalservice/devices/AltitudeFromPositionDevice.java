@@ -49,13 +49,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Driver for the pairable Altitude-From-Position device (REQ-SEN-025.1).
  *
- * Resolves continuous topographic elevation from geographical coordinates backed by
- * a dedicated DEM elevation cache database (ElevationCache.db). On cache misses,
- * queries Open-Meteo DEM asynchronously via [ElevationService].
- * Strictly decoupled from KnownLocations.db (Lieblingsorte) with zero queries or writes.
- *
- * Traceability: REQ-SEN-025.1, REQ-SEN-025.2, REQ-SEN-025.3, REQ-SEN-025.4.
+ * @deprecated Absorbed into unified {@link AttFusedDevice} and {@link AttFusedDemResolver}
+ * ({@code REQ-FIL-072}, {@code ATT-9957}); retained for historical ABI and legacy unit tests.
  */
+@Deprecated
+@SuppressWarnings("deprecation")
 public class AltitudeFromPositionDevice extends MyDevice {
 
     private static final String TAG = "AltitudeFromPosDev";

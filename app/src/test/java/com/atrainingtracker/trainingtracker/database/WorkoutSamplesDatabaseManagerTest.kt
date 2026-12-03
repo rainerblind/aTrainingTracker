@@ -479,4 +479,46 @@ class WorkoutSamplesDatabaseManagerTest {
             io.mockk.unmockkStatic(com.atrainingtracker.database.SqliteSchemaUtils::class)
         }
     }
+
+    @Test
+    fun testApplyAltitudeDriftCorrection_shiftsAttFusedAndCanonicalWhileIsolatingGps_tstFil072_3() {
+        val fusedTable = "\"test_att_fused_cal_2026_12_03\""
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS $fusedTable (" +
+                "_id INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "time DATETIME DEFAULT CURRENT_TIMESTAMP, " +
+                "ALTITUDE REAL, " +
+                "\"ALTITUDE (att_fused)\" REAL, " +
+                "\"ALTITUDE (GPS)\" REAL)"
+        )
+        val tSec = 1796284800L
+        db.execSQL(
+            "INSERT INTO $fusedTable (time, ALTITUDE, \"ALTITUDE (att_fused)\", \"ALTITUDE (GPS)\") " +
+                "VALUES (datetime($tSec, 'unixepoch'), 380.0, 380.0, 445.0)"
+        )
+        db.execSQL(
+            "INSERT INTO $fusedTable (time, ALTITUDE, \"ALTITUDE (att_fused)\", \"ALTITUDE (GPS)\") " +
+                "VALUES (datetime(${tSec + 5}, 'unixepoch'), 382.5, 382.5, 447.0)"
+        )
+
+        val shifted = dbManager.applyAltitudeDriftCorrection(
+            fusedTable, 65.0, -1L, (tSec + 10) * 1000L, -1L
+        )
+        assertEquals("Both ATT Fused canonical rows must shift", 2, shifted)
+
+        db.rawQuery(
+            "SELECT ALTITUDE, \"ALTITUDE (att_fused)\", \"ALTITUDE (GPS)\" FROM $fusedTable ORDER BY _id ASC",
+            null
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(445.0, cursor.getDouble(0), 0.001)
+            assertEquals(445.0, cursor.getDouble(1), 0.001)
+            assertEquals("GPS column must remain immutable", 445.0, cursor.getDouble(2), 0.001)
+
+            assertTrue(cursor.moveToNext())
+            assertEquals(447.5, cursor.getDouble(0), 0.001)
+            assertEquals(447.5, cursor.getDouble(1), 0.001)
+            assertEquals("GPS column must remain immutable", 447.0, cursor.getDouble(2), 0.001)
+        }
+    }
 }

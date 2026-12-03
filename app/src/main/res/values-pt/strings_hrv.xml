@@ -303,7 +303,7 @@
     <string name="tuning_morning_sleep_wellness_short">Sono &amp; bem-estar</string>
     <string name="tuning_morning_sleep_duration_quality_title">Duração e qualidade do sono (1–5)</string>
     <string name="tuning_morning_energy_title">Energia matinal / sensação (1–5)</string>
-    <string name="tuning_morning_muscle_soreness_title">Dores musculares / pernas pesadas (1–5)</string>
+    <string name="tuning_morning_muscle_soreness_title">Sensação muscular (dores, 1–5)</string>
     <string name="tuning_morning_context_tags_title">Tags de contexto (Doente, Álcool, Viagem, Descanso)</string>
 
     <string name="morning_hrv_wellness_title">Sono e bem-estar matinal</string>
@@ -311,8 +311,14 @@
     <string name="morning_hrv_wellness_empty_hint">Nenhuma métrica de bem-estar ativada nas configurações avançadas.</string>
     <string name="morning_hrv_sleep_duration_label">Duração do sono: %s</string>
     <string name="morning_hrv_sleep_quality_label">Qualidade do sono: %d/5</string>
+    <string name="morning_hrv_sleep_quality_low">Fraca</string>
+    <string name="morning_hrv_sleep_quality_high">Excelente</string>
     <string name="morning_hrv_morning_energy_label">Energia matinal: %d/5</string>
-    <string name="morning_hrv_muscle_soreness_label">Dores musculares: %d/5</string>
+    <string name="morning_hrv_morning_energy_low">Exausto</string>
+    <string name="morning_hrv_morning_energy_high">Com energia</string>
+    <string name="morning_hrv_muscle_soreness_label">Sensação muscular: %d/5</string>
+    <string name="morning_hrv_muscle_feel_low">Muito dolorido</string>
+    <string name="morning_hrv_muscle_feel_high">Fresco</string>
     <string name="morning_hrv_context_tags_label">Tags de contexto</string>
     <string name="morning_hrv_tag_sick">Doente</string>
     <string name="morning_hrv_tag_alcohol">Álcool</string>
@@ -369,20 +375,20 @@
     <string name="wellness_legend_sleep_target">Meta 7,5h</string>
     <string name="wellness_legend_sleep_quality">Qualid. sono</string>
     <string name="wellness_legend_morning_feeling">Sensação matinal</string>
-    <string name="wellness_legend_muscle_soreness">Dor muscular</string>
+    <string name="wellness_legend_muscle_soreness">Sensação musc.</string>
     <string name="wellness_legend_alcohol_scale">Álcool (1–4+)</string>
     <string name="wellness_readout_no_entry">Sem registro</string>
     <string name="wellness_readout_score_fmt">%1$s: %2$d/5</string>
     <string name="wellness_readout_scrub_hint">Toque ou arraste para inspecionar</string>
     <string name="wellness_empty_onboarding_title">Acompanhe seu bem-estar matinal</string>
-    <string name="wellness_empty_onboarding_desc">Registre duração do sono, sensação matinal, dor muscular e marcadores de contexto no check matinal, com ou sem sensor HRV.</string>
+    <string name="wellness_empty_onboarding_desc">Registre duração do sono, sensação matinal, sensação muscular e marcadores de contexto no check matinal, com ou sem sensor HRV.</string>
     <string name="wellness_empty_window_title">Sem registros neste período</string>
     <string name="wellness_empty_window_desc">Tente selecionar um intervalo maior ou registre um novo check matinal.</string>
     <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
     <string name="hrv_info_morning_protocol_title">Protocolo de VFC matinal</string>
     <string name="hrv_info_morning_protocol_desc">Meça em repouso logo após acordar. Permaneça imóvel, respire normalmente sem falar e mantenha sempre a mesma postura (deitado, sentado ou em pé) para que a média móvel de 7 dias e o corredor SWC de 60 dias permaneçam confiáveis.</string>
     <string name="hrv_info_wellness_title">Sono e bem-estar matinal</string>
-    <string name="hrv_info_wellness_desc">Registe duração e qualidade do sono, energia matinal, dor muscular e etiquetas de contexto (Doente, Álcool, Viagem, Descanso) com ou sem VFC. A perceção subjetiva complementa as tendências de VFC e SWC, ajudando a distinguir fadiga de treino de sono fraco, viagens ou início de doença, e pode ser preenchida durante a contagem ou guardada de forma independente.</string>
+    <string name="hrv_info_wellness_desc">Registe duração e qualidade do sono, energia matinal, sensação muscular e etiquetas de contexto (Doente, Álcool, Viagem, Descanso) com ou sem VFC. A perceção subjetiva complementa as tendências de VFC e SWC, ajudando a distinguir fadiga de treino de sono fraco, viagens ou início de doença, e pode ser preenchida durante a contagem ou guardada de forma independente.</string>
     <string name="morning_hrv_protocol_hint_compact">Meça imóvel ao acordar</string>
     <string name="morning_hrv_protocol_expand_cd">Expandir ou recolher detalhes do protocolo</string>
     <string name="morning_hrv_protocol_dismiss_cd">Fechar dica do protocolo</string>
@@ -392,4 +398,17 @@
     <string name="morning_hrv_pinned_phase_measuring">Medindo</string>
     <string name="morning_hrv_and_wellness_auto_saved_toast">VFC matinal e bem-estar guardados automaticamente</string>
     <string name="morning_hrv_wellness_auto_saved_banner">Sono e bem-estar guardados</string>
+
+    <!-- Adaptive Morning HRV Auto-Extension on High Artifact Rate (ATT-10004 / REQ-PER-032) -->
+    <string name="morning_hrv_state_extending">A prolongar para sinal mais limpo… (+%1$d s)</string>
+    <string name="morning_hrv_extending_artifact_rate">Artefactos: %1$.1f%% · %2$d batimentos</string>
+    <string name="morning_hrv_pinned_artifact_rate">Artefactos: %1$.1f%%</string>
+    <string name="morning_hrv_btn_finish_now">Terminar agora</string>
+    <string name="morning_hrv_extension_aborted_dropout">Sinal do sensor perdido durante o prolongamento. Verifique o contacto do sensor de frequência cardíaca e tente novamente.</string>
+
+    <!-- Morning HRV History Edit Dialog (ATT-10005 / REQ-HRV-040, REQ-HRV-041) -->
+    <string name="hrv_history_edit_dialog_title">Editar check-in matinal</string>
+    <string name="hrv_history_edit_measured_readonly_hint">As métricas de VFC medidas são só de leitura</string>
+    <string name="hrv_history_edit_no_hrv_badge">Apenas bem-estar</string>
+    <string name="hrv_history_edit_entry_cd">Editar valores manuais do check-in matinal</string>
 </resources>

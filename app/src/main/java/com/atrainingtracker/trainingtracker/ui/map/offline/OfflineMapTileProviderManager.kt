@@ -188,6 +188,8 @@ object OfflineMapTileProviderManager {
             val loadedCount = provider.reload(reloadFiles, effectiveTheme)
             OfflineOsmPreviewTileCache.evictAll()
             OfflineOsmPreviewTileCache.fenceRevision(provider, provider.revision)
+            OfflineMapTileIndexReader.clearCache()
+            OfflineRouteCoverageChecker.clearCache()
             _activeThemeKeyFlow.value = effectiveKey
             loadedCount
         }
@@ -207,10 +209,14 @@ object OfflineMapTileProviderManager {
         return synchronized(this) {
             val fallbackTheme = renderTheme ?: MapsforgeThemes.DEFAULT
             OfflineOsmPreviewTileCache.evictAll()
+            OfflineMapTileIndexReader.clearCache()
+            OfflineRouteCoverageChecker.clearCache()
             providerInstance?.reload(emptyList(), fallbackTheme)
             try {
                 fileOperation()
             } finally {
+                OfflineMapTileIndexReader.clearCache()
+                OfflineRouteCoverageChecker.clearCache()
                 if (providerInstance != null) {
                     reload(context, renderTheme, sdkInt)
                 }
@@ -292,6 +298,8 @@ object OfflineMapTileProviderManager {
     ) {
         synchronized(this) {
             OfflineOsmPreviewTileCache.evictAll()
+            OfflineMapTileIndexReader.clearCache()
+            OfflineRouteCoverageChecker.clearCache()
             providerInstance?.close()
             providerInstance = customProvider
             initialScanCompleted = customProvider != null

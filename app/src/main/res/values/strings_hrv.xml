@@ -303,7 +303,7 @@
     <string name="tuning_morning_sleep_wellness_short">Sleep &amp; Wellness</string>
     <string name="tuning_morning_sleep_duration_quality_title">Sleep Duration &amp; Quality (1–5)</string>
     <string name="tuning_morning_energy_title">Morning Energy / Feel (1–5)</string>
-    <string name="tuning_morning_muscle_soreness_title">Muscle Soreness / Heavy Legs (1–5)</string>
+    <string name="tuning_morning_muscle_soreness_title">Muscle Feel (Soreness, 1–5)</string>
     <string name="tuning_morning_context_tags_title">Context Tags (Sick, Alcohol, Travel, Rest)</string>
 
     <string name="morning_hrv_wellness_title">Morning Sleep &amp; Wellness</string>
@@ -311,8 +311,14 @@
     <string name="morning_hrv_wellness_empty_hint">No wellness metrics enabled in Expert Settings.</string>
     <string name="morning_hrv_sleep_duration_label">Sleep Duration: %s</string>
     <string name="morning_hrv_sleep_quality_label">Sleep Quality: %d/5</string>
+    <string name="morning_hrv_sleep_quality_low">Poor</string>
+    <string name="morning_hrv_sleep_quality_high">Excellent</string>
     <string name="morning_hrv_morning_energy_label">Morning Energy: %d/5</string>
-    <string name="morning_hrv_muscle_soreness_label">Muscle Soreness: %d/5</string>
+    <string name="morning_hrv_morning_energy_low">Exhausted</string>
+    <string name="morning_hrv_morning_energy_high">Energized</string>
+    <string name="morning_hrv_muscle_soreness_label">Muscle Feel: %d/5</string>
+    <string name="morning_hrv_muscle_feel_low">Very sore</string>
+    <string name="morning_hrv_muscle_feel_high">Fresh</string>
     <string name="morning_hrv_context_tags_label">Context Tags</string>
     <string name="morning_hrv_tag_sick">Sick</string>
     <string name="morning_hrv_tag_alcohol">Alcohol</string>
@@ -369,13 +375,13 @@
     <string name="wellness_legend_sleep_target">7.5h target</string>
     <string name="wellness_legend_sleep_quality">Sleep quality</string>
     <string name="wellness_legend_morning_feeling">Morning feeling</string>
-    <string name="wellness_legend_muscle_soreness">Muscle soreness</string>
+    <string name="wellness_legend_muscle_soreness">Muscle feel</string>
     <string name="wellness_legend_alcohol_scale">Alcohol (1–4+)</string>
     <string name="wellness_readout_no_entry">No entry logged</string>
     <string name="wellness_readout_score_fmt">%1$s: %2$d/5</string>
     <string name="wellness_readout_scrub_hint">Tap or drag chart to inspect a day</string>
     <string name="wellness_empty_onboarding_title">Track Your Morning Wellness</string>
-    <string name="wellness_empty_onboarding_desc">Log sleep duration, morning feeling, muscle soreness, and lifestyle context tags in Morning Check—with or without an HRV sensor.</string>
+    <string name="wellness_empty_onboarding_desc">Log sleep duration, morning feeling, muscle feel, and lifestyle context tags in Morning Check—with or without an HRV sensor.</string>
     <string name="wellness_empty_window_title">No entries in this period</string>
     <string name="wellness_empty_window_desc">Try switching to a longer time range or log a new Morning Check.</string>
 
@@ -383,7 +389,7 @@
     <string name="hrv_info_morning_protocol_title">Morning HRV Protocol</string>
     <string name="hrv_info_morning_protocol_desc">Measure at rest right after waking. Remain still, breathe normally without speaking, and keep your posture consistent (supine, seated, or standing) so your 7-day rolling mean and 60-day SWC baseline corridor remain reliable.</string>
     <string name="hrv_info_wellness_title">Morning Sleep &amp; Wellness</string>
-    <string name="hrv_info_wellness_desc">Track sleep duration and quality, morning energy, muscle soreness, and lifestyle context tags (Sick, Alcohol, Travel, Rest) alongside or without HRV. Subjective readiness provides essential context for resting HRV and SWC trends—helping distinguish training fatigue from poor sleep, travel, or early illness—and can be filled out during the HRV countdown or saved standalone.</string>
+    <string name="hrv_info_wellness_desc">Track sleep duration and quality, morning energy, muscle feel, and lifestyle context tags (Sick, Alcohol, Travel, Rest) alongside or without HRV. Subjective readiness provides essential context for resting HRV and SWC trends—helping distinguish training fatigue from poor sleep, travel, or early illness—and can be filled out during the HRV countdown or saved standalone.</string>
     <string name="morning_hrv_protocol_hint_compact">Measure still right after waking</string>
     <string name="morning_hrv_protocol_expand_cd">Toggle waking protocol details</string>
     <string name="morning_hrv_protocol_dismiss_cd">Dismiss waking protocol hint</string>
@@ -393,4 +399,17 @@
     <string name="morning_hrv_pinned_phase_measuring">Measuring</string>
     <string name="morning_hrv_and_wellness_auto_saved_toast">Morning HRV &amp; wellness automatically saved</string>
     <string name="morning_hrv_wellness_auto_saved_banner">Sleep &amp; wellness saved</string>
+
+    <!-- Adaptive Morning HRV Auto-Extension on High Artifact Rate (ATT-10004 / REQ-PER-032) -->
+    <string name="morning_hrv_state_extending">Extending for cleaner signal… (+%1$d s)</string>
+    <string name="morning_hrv_extending_artifact_rate">Artifacts: %1$.1f%% · %2$d beats</string>
+    <string name="morning_hrv_pinned_artifact_rate">Artifacts: %1$.1f%%</string>
+    <string name="morning_hrv_btn_finish_now">Finish now</string>
+    <string name="morning_hrv_extension_aborted_dropout">Sensor signal lost during extension. Check heart rate sensor contact and try again.</string>
+
+    <!-- Morning HRV History Edit Dialog (ATT-10005 / REQ-HRV-040, REQ-HRV-041) -->
+    <string name="hrv_history_edit_dialog_title">Edit Morning Check</string>
+    <string name="hrv_history_edit_measured_readonly_hint">Measured HRV metrics are read-only</string>
+    <string name="hrv_history_edit_no_hrv_badge">Wellness-only entry</string>
+    <string name="hrv_history_edit_entry_cd">Edit manual Morning Check values</string>
 </resources>

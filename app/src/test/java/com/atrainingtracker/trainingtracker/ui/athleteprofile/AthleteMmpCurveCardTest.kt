@@ -37,7 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -110,6 +112,14 @@ class AthleteMmpCurveCardTest {
             minSamplesPerColumn = AthleteMmpBenchmarkQueries.MIN_WORKOUTS_FOR_DENSITY
         )
 
+    private fun assertMmpCardNotVisibleOnBodyTab() {
+        // HorizontalPager uses beyondViewportPageCount = 1, so Page 1 (MMP) is pre-composed offscreen while on Page 0.
+        composeTestRule.onNodeWithTag("athlete_mmp_curve_card").assertIsNotDisplayed()
+        composeTestRule
+            .onAllNodes(hasTestTag("athlete_mmp_curve_card") and hasAnyAncestor(hasTestTag("body_thresholds_list")))
+            .assertCountEquals(0)
+    }
+
     @Test
     fun athleteProfileContent_hidesMmpCardWhenNoPowerWorkouts_TST_SET_138_3() {
         composeTestRule.setContent {
@@ -142,6 +152,7 @@ class AthleteMmpCurveCardTest {
                         latestWeightEntry = AthleteMetricEntry(1L, 1_790_000_000_000L, AthleteMetricType.WEIGHT_KG, 72.0),
                         latestCpEntry = AthleteMetricEntry(2L, 1_790_000_000_000L, AthleteMetricType.CP_WATTS, 280.0),
                         latestWPrimeEntry = AthleteMetricEntry(3L, 1_790_000_000_000L, AthleteMetricType.W_PRIME_KJ, 20.0),
+                        enablePmcModel = true,
                         enableCriticalPowerModel = true,
                         selectedMmpTimeWindow = MmpTimeWindow.LAST_42_DAYS,
                         selectedMmpBenchmarks = recentBenchmarks,
@@ -160,9 +171,16 @@ class AthleteMmpCurveCardTest {
             }
         }
 
-        // Tab 0 (Body & Thresholds) must NOT host the MMP card; dedicated MMP tab must be present
+        // Tab 0 (Body & Thresholds) must NOT host the MMP card; dedicated MMP tab must sit at index 1 directly after Body
         composeTestRule.onNodeWithTag("fitness_hub_tab_body").assertIsSelected()
-        composeTestRule.onNodeWithTag("athlete_mmp_curve_card").assertDoesNotExist()
+        assertMmpCardNotVisibleOnBodyTab()
+        val bodyLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_body").fetchSemanticsNode().boundsInRoot.left
+        val mmpLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").fetchSemanticsNode().boundsInRoot.left
+        val pmcLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_pmc").fetchSemanticsNode().boundsInRoot.left
+        assertTrue(
+            "MMP tab must appear directly after Body and before PMC (bodyLeft=$bodyLeft, mmpLeft=$mmpLeft, pmcLeft=$pmcLeft)",
+            bodyLeft < mmpLeft && mmpLeft < pmcLeft
+        )
 
         // Navigate to the dedicated conditional Power Curve (MMP) tab
         composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").performScrollTo().performClick()
@@ -260,7 +278,7 @@ class AthleteMmpCurveCardTest {
         }
 
         // Tab 0 (Körper & Schwellen) stays uncluttered; German MMP tab is present and opens AthleteMmpCurveCard
-        composeTestRule.onNodeWithTag("athlete_mmp_curve_card").assertDoesNotExist()
+        assertMmpCardNotVisibleOnBodyTab()
         composeTestRule.onNodeWithTag("fitness_hub_tab_mmp")
             .performScrollTo()
             .assertTextEquals("Leistungskurve (MMP)")

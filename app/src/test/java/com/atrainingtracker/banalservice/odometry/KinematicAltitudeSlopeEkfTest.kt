@@ -841,6 +841,50 @@ class KinematicAltitudeSlopeEkfTest {
         }
     }
 
+    // REQ-FIL-072.3 / TST-FIL-072.3: Manual calibration in 2-State & 3-State before/after baro + bounds guard.
+    @Test
+    fun testCalibrateReferenceAltitude_twoStateAndThreeStateAndBoundsGuard_tstFil072_3() {
+        // 1. Out-of-bounds & non-finite values must be rejected cleanly
+        val guardEkf = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        assertFalse(guardEkf.calibrateReferenceAltitude(Double.NaN))
+        assertFalse(guardEkf.calibrateReferenceAltitude(Double.POSITIVE_INFINITY))
+        assertFalse(guardEkf.calibrateReferenceAltitude(-500.1))
+        assertFalse(guardEkf.calibrateReferenceAltitude(9000.1))
+        assertFalse(guardEkf.isInitialized)
+
+        // 2. 3-State after baro warmup: absorbs weather offset into baroBias with tight p00=0.25 and SPD covariance
+        val threeState = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        threeState.updateBarometer(570.0, isStandstill = true)
+        assertTrue(threeState.calibrateReferenceAltitude(440.0))
+        assertEquals(440.0, threeState.altitude, 1e-6)
+        assertEquals(130.0, threeState.baroBias, 1e-6)
+        assertEquals(KinematicAltitudeSlopeEkf.HIGH_PRECISION_ANCHOR_VAR, threeState.p00, 1e-6)
+        assertTrue(threeState.hasReferenceAnchor)
+        assertSymmetricSpd3x3(threeState)
+
+        // 3. 3-State BEFORE first barometer sample: seeds altitude & hasReferenceAnchor; first baro absorbs bias
+        val preBaro3 = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        assertTrue(preBaro3.calibrateReferenceAltitude(440.0))
+        assertEquals(440.0, preBaro3.altitude, 1e-6)
+        assertEquals(0.0, preBaro3.baroBias, 1e-6)
+        assertTrue(preBaro3.hasReferenceAnchor)
+        preBaro3.updateBarometer(570.0, isStandstill = true)
+        assertEquals(440.0, preBaro3.altitude, 0.5)
+        assertEquals(130.0, preBaro3.baroBias, 0.5)
+        assertSymmetricSpd3x3(preBaro3)
+
+        // 4. 2-State before and after barometer: anchors altitude directly with HIGH_PRECISION_ANCHOR_VAR
+        val twoState = KinematicAltitudeSlopeEkf(is3StateMode = false)
+        assertTrue(twoState.calibrateReferenceAltitude(320.0))
+        assertEquals(320.0, twoState.altitude, 1e-6)
+        assertEquals(0.0, twoState.baroBias, 1e-6)
+        assertEquals(KinematicAltitudeSlopeEkf.HIGH_PRECISION_ANCHOR_VAR, twoState.p00, 1e-6)
+        twoState.updateBarometer(330.0, isStandstill = false)
+        assertTrue(twoState.calibrateReferenceAltitude(350.0))
+        assertEquals(350.0, twoState.altitude, 1e-6)
+        assertEquals(0.0, twoState.baroBias, 1e-6)
+    }
+
     private fun assertSymmetricSpd3x3(filter: KinematicAltitudeSlopeEkf) {
         assertEquals("p01/p10 must be symmetric", filter.p01, filter.p10, 1e-12)
         assertEquals("p02/p20 must be symmetric", filter.p02, filter.p20, 1e-12)

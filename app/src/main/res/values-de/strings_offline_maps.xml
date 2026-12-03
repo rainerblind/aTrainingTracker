@@ -95,12 +95,17 @@
     <string name="offline_route_coverage_download_region_cta">%1$s laden</string>
     <string name="offline_route_coverage_download_regions_cta">%1$d Regionen laden</string>
     <string name="offline_route_coverage_download_queued">Download geplant</string>
+    <string name="offline_route_coverage_downloading_region_percent">%1$s wird geladen (%2$d %%)…</string>
+    <string name="offline_route_coverage_downloading_region_indeterminate">%1$s wird geladen…</string>
+    <string name="offline_route_coverage_retry_download_cta">Erneut laden</string>
     <string name="offline_route_coverage_manage_cta">Verwalten</string>
     <string name="offline_route_coverage_dismiss">Abdeckungshinweis schließen</string>
     <string name="offline_route_coverage_ready_badge">Offline bereit</string>
     <string name="offline_route_coverage_chip_missing_region">Fehlt: %1$s</string>
     <string name="offline_route_coverage_chip_missing_count">%1$d Regionen fehlen</string>
     <string name="offline_route_coverage_chip_incomplete">Offline-Karte unvollständig</string>
+    <string name="offline_route_coverage_chip_downloading_percent">Lädt: %1$s (%2$d %%)</string>
+    <string name="offline_route_coverage_chip_downloading_indeterminate">Lädt: %1$s</string>
 
     <string name="offline_maps_notification_channel_name">Offline-Karten-Downloads</string>
     <string name="offline_maps_notification_downloading_title">Offline-Karte wird geladen</string>

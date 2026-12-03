@@ -174,12 +174,11 @@ class DeviceManagerAttFusedLifecycleTest {
         assertNull("shutDown must clear mAttFusedDevice", dm.attFusedDevice)
     }
 
-    // TST-FIL-065.3: BANALService.reanchorBarometricAltitudeOnResume routes to dm.getAttFusedDevice()
+    // TST-FIL-065.3 / TST-FIL-072.2: BANALService.reanchorBarometricAltitudeOnResume routes exclusively to dm.getAttFusedDevice()
     @Test
     fun banalService_reanchorBarometricAltitudeOnResume_routesToUnifiedAttFusedDevice_tstFil065_3() {
         val mockAttFused = mockk<AttFusedDevice>(relaxed = true)
         val mockDm = mockk<DeviceManager>(relaxed = true) {
-            every { altitudeFromPressureDevice } returns null
             every { attFusedDevice } returns mockAttFused
         }
         setBanalDeviceManager(mockDm)
@@ -187,6 +186,40 @@ class DeviceManagerAttFusedLifecycleTest {
         BANALService.reanchorBarometricAltitudeOnResume(512.5)
 
         verify(exactly = 1) { mockAttFused.reanchorOnResume(512.5) }
+    }
+
+    // TST-FIL-072.2 / TST-FIL-072.3: DeviceType.getDeviceTypeList(ALTITUDE) excludes retired Baro/DEM;
+    // DeviceManager.calibrateAltimeter() & isAltimeterCalibrated() route to AttFusedDevice.
+    @Test
+    @Suppress("DEPRECATION")
+    fun deviceManager_retiresStandaloneAltitudeAndRoutesCalibrationToAttFused_tstFil072_2_tstFil072_3() {
+        val altitudeTypes = DeviceType.getDeviceTypeList(SensorType.ALTITUDE)
+        assertTrue(altitudeTypes.contains(DeviceType.ATT_FUSED))
+        assertFalse(altitudeTypes.contains(DeviceType.ALTITUDE_FROM_PRESSURE))
+        assertFalse(altitudeTypes.contains(DeviceType.ALTITUDE_FROM_POSITION))
+
+        attFusedPaired = true
+        val dm = DeviceManager(banalService, sensorManager, mockRepo)
+        try {
+            assertFalse("Uncalibrated 2-State ATT Fused starts uncalibrated", dm.isAltimeterCalibrated)
+            assertTrue("Manual calibration must succeed via AttFusedDevice", dm.calibrateAltimeter(432.5))
+            assertTrue("isAltimeterCalibrated must become true after calibration", dm.isAltimeterCalibrated)
+            assertEquals(432.5, dm.attFusedDevice!!.verticalEkf.altitude, 0.01)
+            assertFalse(
+                "Out-of-range altitude must fail calibration cleanly",
+                dm.calibrateAltimeter(12_000.0)
+            )
+            // Unpaired / null AttFused returns false
+            val unpairIntent = Intent(BANALService.PAIRING_CHANGED).apply {
+                putExtra(BANALService.DEVICE_ID, 42L)
+                putExtra(BANALService.PAIRED, false)
+            }
+            pairingReceiver(dm).onReceive(banalService, unpairIntent)
+            assertFalse(dm.isAltimeterCalibrated)
+            assertFalse(dm.calibrateAltimeter(500.0))
+        } finally {
+            dm.shutDown()
+        }
     }
 
     // TST-FIL-065.3: MySensorManager canonicalizes deprecated split shims across register/lookup/unregister/rank

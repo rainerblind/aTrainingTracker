@@ -27,7 +27,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -39,19 +38,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -75,7 +70,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -95,14 +89,6 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessResult
 import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
-import com.atrainingtracker.trainingtracker.ui.theme.DarkOnWarningContainer
-import com.atrainingtracker.trainingtracker.ui.theme.DarkWarning
-import com.atrainingtracker.trainingtracker.ui.theme.DarkWarningContainer
-import com.atrainingtracker.trainingtracker.ui.theme.LightOnWarningContainer
-import com.atrainingtracker.trainingtracker.ui.theme.LightWarning
-import com.atrainingtracker.trainingtracker.ui.theme.LightWarningAction
-import com.atrainingtracker.trainingtracker.ui.theme.LightWarningBorder
-import com.atrainingtracker.trainingtracker.ui.theme.LightWarningContainer
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.tracking.HrvInfoBottomSheet
 /**
@@ -125,7 +111,9 @@ fun MorningHrvCheckScreen(
     val context = LocalContext.current
 
     val currentView = LocalView.current
-    val keepAwake = uiState.phase == MorningHrvPhase.STABILIZING || uiState.phase == MorningHrvPhase.MEASURING
+    val keepAwake = uiState.phase == MorningHrvPhase.STABILIZING ||
+        uiState.phase == MorningHrvPhase.MEASURING ||
+        uiState.phase == MorningHrvPhase.EXTENDING
     DisposableEffect(keepAwake) {
         currentView.keepScreenOn = keepAwake
         onDispose { currentView.keepScreenOn = false }
@@ -147,11 +135,12 @@ fun MorningHrvCheckScreen(
         onSleepWakeChange = viewModel::setSleepWakeMinutes,
         onSleepQualityChange = viewModel::setSleepQuality,
         onMorningEnergyChange = viewModel::setMorningEnergy,
-        onMuscleSorenessChange = viewModel::setMuscleSoreness,
+        onMuscleFeelChange = viewModel::setMuscleFeel,
         onToggleContextTag = viewModel::toggleContextTag,
         onAlcoholPortionsChange = viewModel::setAlcoholPortions,
         onStart = viewModel::startMeasurement,
         onCancel = viewModel::cancelMeasurement,
+        onFinishExtensionNow = viewModel::finishExtensionNow,
         onDiscard = viewModel::onDiscardClicked,
         onSave = viewModel::onSaveClicked,
         onSaveStandaloneWellness = viewModel::onSaveStandaloneWellnessClicked,
@@ -178,11 +167,12 @@ fun MorningHrvCheckContent(
     onSleepWakeChange: (Int) -> Unit = {},
     onSleepQualityChange: (Int) -> Unit = {},
     onMorningEnergyChange: (Int) -> Unit = {},
-    onMuscleSorenessChange: (Int) -> Unit = {},
+    onMuscleFeelChange: (Int) -> Unit = {},
     onToggleContextTag: (String) -> Unit = {},
     onAlcoholPortionsChange: (Int) -> Unit = {},
     onStart: () -> Unit = {},
     onCancel: () -> Unit = {},
+    onFinishExtensionNow: () -> Unit = {},
     onDiscard: () -> Unit = {},
     onSave: () -> Unit = {},
     onSaveStandaloneWellness: () -> Unit = {},
@@ -216,11 +206,12 @@ fun MorningHrvCheckContent(
             onSleepWakeChange = onSleepWakeChange,
             onSleepQualityChange = onSleepQualityChange,
             onMorningEnergyChange = onMorningEnergyChange,
-            onMuscleSorenessChange = onMuscleSorenessChange,
+            onMuscleFeelChange = onMuscleFeelChange,
             onToggleContextTag = onToggleContextTag,
             onAlcoholPortionsChange = onAlcoholPortionsChange,
             onStart = onStart,
             onCancel = onCancel,
+            onFinishExtensionNow = onFinishExtensionNow,
             onDiscard = onDiscard,
             onSave = onSave,
             onSaveStandaloneWellness = onSaveStandaloneWellness,
@@ -249,18 +240,20 @@ private fun MorningHrvScaffoldBody(
     onSleepWakeChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
     onStart: () -> Unit,
     onCancel: () -> Unit,
+    onFinishExtensionNow: () -> Unit,
     onDiscard: () -> Unit,
     onSave: () -> Unit,
     onSaveStandaloneWellness: () -> Unit,
     onDismissProtocolHint: () -> Unit
 ) {
     val isActiveMeasurement = uiState.phase == MorningHrvPhase.STABILIZING ||
-        uiState.phase == MorningHrvPhase.MEASURING
+        uiState.phase == MorningHrvPhase.MEASURING ||
+        uiState.phase == MorningHrvPhase.EXTENDING
     val showPinnedLiveBar = !isPureWellnessMode &&
         uiState.enableMorningSleepAndWellness &&
         isActiveMeasurement
@@ -270,12 +263,13 @@ private fun MorningHrvScaffoldBody(
             uiState = uiState,
             innerPadding = innerPadding,
             onCancel = onCancel,
+            onFinishExtensionNow = onFinishExtensionNow,
             onSleepDurationChange = onSleepDurationChange,
             onSleepBedtimeChange = onSleepBedtimeChange,
             onSleepWakeChange = onSleepWakeChange,
             onSleepQualityChange = onSleepQualityChange,
             onMorningEnergyChange = onMorningEnergyChange,
-            onMuscleSorenessChange = onMuscleSorenessChange,
+            onMuscleFeelChange = onMuscleFeelChange,
             onToggleContextTag = onToggleContextTag,
             onAlcoholPortionsChange = onAlcoholPortionsChange,
             onSaveStandaloneWellness = onSaveStandaloneWellness
@@ -292,11 +286,12 @@ private fun MorningHrvScaffoldBody(
             onSleepWakeChange = onSleepWakeChange,
             onSleepQualityChange = onSleepQualityChange,
             onMorningEnergyChange = onMorningEnergyChange,
-            onMuscleSorenessChange = onMuscleSorenessChange,
+            onMuscleFeelChange = onMuscleFeelChange,
             onToggleContextTag = onToggleContextTag,
             onAlcoholPortionsChange = onAlcoholPortionsChange,
             onStart = onStart,
             onCancel = onCancel,
+            onFinishExtensionNow = onFinishExtensionNow,
             onDiscard = onDiscard,
             onSave = onSave,
             onSaveStandaloneWellness = onSaveStandaloneWellness,
@@ -317,11 +312,12 @@ private fun ScrollableMorningHrvScaffoldBody(
     onSleepWakeChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
     onStart: () -> Unit,
     onCancel: () -> Unit,
+    onFinishExtensionNow: () -> Unit,
     onDiscard: () -> Unit,
     onSave: () -> Unit,
     onSaveStandaloneWellness: () -> Unit,
@@ -348,7 +344,7 @@ private fun ScrollableMorningHrvScaffoldBody(
                 onSleepWakeChange = onSleepWakeChange,
                 onSleepQualityChange = onSleepQualityChange,
                 onMorningEnergyChange = onMorningEnergyChange,
-                onMuscleSorenessChange = onMuscleSorenessChange,
+                onMuscleFeelChange = onMuscleFeelChange,
                 onToggleContextTag = onToggleContextTag,
                 onAlcoholPortionsChange = onAlcoholPortionsChange,
                 onSaveStandaloneWellness = onSaveStandaloneWellness
@@ -363,11 +359,12 @@ private fun ScrollableMorningHrvScaffoldBody(
                 onSleepWakeChange = onSleepWakeChange,
                 onSleepQualityChange = onSleepQualityChange,
                 onMorningEnergyChange = onMorningEnergyChange,
-                onMuscleSorenessChange = onMuscleSorenessChange,
+                onMuscleFeelChange = onMuscleFeelChange,
                 onToggleContextTag = onToggleContextTag,
                 onAlcoholPortionsChange = onAlcoholPortionsChange,
                 onStart = onStart,
                 onCancel = onCancel,
+                onFinishExtensionNow = onFinishExtensionNow,
                 onDiscard = onDiscard,
                 onSave = onSave,
                 onSaveStandaloneWellness = onSaveStandaloneWellness,
@@ -382,12 +379,13 @@ private fun PinnedActiveMeasurementScaffoldBody(
     uiState: MorningHrvUiState,
     innerPadding: PaddingValues,
     onCancel: () -> Unit,
+    onFinishExtensionNow: () -> Unit,
     onSleepDurationChange: (Int) -> Unit,
     onSleepBedtimeChange: (Int) -> Unit,
     onSleepWakeChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
     onSaveStandaloneWellness: () -> Unit
@@ -402,6 +400,7 @@ private fun PinnedActiveMeasurementScaffoldBody(
         PinnedLiveHrvBar(
             uiState = uiState,
             onCancel = onCancel,
+            onFinishExtensionNow = onFinishExtensionNow,
             modifier = Modifier.testTag("morning_hrv_pinned_live_bar")
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DIVIDER_ALPHA))
@@ -437,7 +436,7 @@ private fun PinnedActiveMeasurementScaffoldBody(
                 onSleepWakeChange = onSleepWakeChange,
                 onSleepQualityChange = onSleepQualityChange,
                 onMorningEnergyChange = onMorningEnergyChange,
-                onMuscleSorenessChange = onMuscleSorenessChange,
+                onMuscleFeelChange = onMuscleFeelChange,
                 onToggleContextTag = onToggleContextTag,
                 onAlcoholPortionsChange = onAlcoholPortionsChange,
                 onSaveStandaloneWellness = onSaveStandaloneWellness
@@ -527,14 +526,14 @@ private fun PureWellnessBody(
     onSleepWakeChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
     onSaveStandaloneWellness: () -> Unit
 ) {
     MorningWellnessInputCard(
         uiState, onSleepDurationChange, onSleepQualityChange, onMorningEnergyChange,
-        onMuscleSorenessChange, onToggleContextTag, onAlcoholPortionsChange,
+        onMuscleFeelChange, onToggleContextTag, onAlcoholPortionsChange,
         onSleepBedtimeChange, onSleepWakeChange, Modifier.testTag("morning_hrv_wellness_card")
     )
     Spacer(modifier = Modifier.height(8.dp))
@@ -555,11 +554,12 @@ private fun FullHrvBody(
     onSleepWakeChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
     onStart: () -> Unit,
     onCancel: () -> Unit,
+    onFinishExtensionNow: () -> Unit,
     onDiscard: () -> Unit,
     onSave: () -> Unit,
     onSaveStandaloneWellness: () -> Unit,
@@ -594,6 +594,7 @@ private fun FullHrvBody(
         isPureWellnessMode = false,
         onStart = onStart,
         onCancel = onCancel,
+        onFinishExtensionNow = onFinishExtensionNow,
         onDiscard = onDiscard,
         onSave = onSave
     )
@@ -606,7 +607,7 @@ private fun FullHrvBody(
             onSleepWakeChange = onSleepWakeChange,
             onSleepQualityChange = onSleepQualityChange,
             onMorningEnergyChange = onMorningEnergyChange,
-            onMuscleSorenessChange = onMuscleSorenessChange,
+            onMuscleFeelChange = onMuscleFeelChange,
             onToggleContextTag = onToggleContextTag,
             onAlcoholPortionsChange = onAlcoholPortionsChange,
             onSaveStandaloneWellness = onSaveStandaloneWellness
@@ -651,7 +652,7 @@ private fun MorningWellnessSection(
     onSleepWakeChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
     onSaveStandaloneWellness: () -> Unit
@@ -664,7 +665,7 @@ private fun MorningWellnessSection(
     }
     MorningWellnessInputCard(
         uiState, onSleepDurationChange, onSleepQualityChange, onMorningEnergyChange,
-        onMuscleSorenessChange, onToggleContextTag, onAlcoholPortionsChange,
+        onMuscleFeelChange, onToggleContextTag, onAlcoholPortionsChange,
         onSleepBedtimeChange, onSleepWakeChange, Modifier.testTag("morning_hrv_wellness_card")
     )
     OutlinedButton(
@@ -682,31 +683,9 @@ private fun MorningWellnessSection(
 
 /**
  * Pacing card displaying phase indicator, countdown timer, live heart rate telemetry,
- * 3-state HR/RR-PPI readiness status, and live mid-measurement RR dropout guidance
- * (`REQ-PER-032.1`, `REQ-PER-032.3`, `REQ-HRV-052.3`, `REQ-HRV-052.4`).
+ * 3-state HR/RR-PPI readiness status, adaptive extension progress, and live mid-measurement
+ * RR dropout guidance (`REQ-PER-032.1`, `REQ-PER-032.3`, `REQ-HRV-052.3`, `REQ-HRV-052.4`).
  */
-private data class PacingWarningPalette(
-    val isDarkSurface: Boolean,
-    val container: androidx.compose.ui.graphics.Color,
-    val onContainer: androidx.compose.ui.graphics.Color,
-    val accent: androidx.compose.ui.graphics.Color,
-    val text: androidx.compose.ui.graphics.Color,
-    val border: androidx.compose.ui.graphics.Color
-)
-
-@Composable
-private fun rememberPacingWarningPalette(): PacingWarningPalette {
-    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < DARK_SURFACE_LUMINANCE_THRESHOLD
-    return PacingWarningPalette(
-        isDarkSurface = isDarkSurface,
-        container = if (isDarkSurface) DarkWarningContainer else LightWarningContainer,
-        onContainer = if (isDarkSurface) DarkOnWarningContainer else LightOnWarningContainer,
-        accent = if (isDarkSurface) DarkWarning else LightWarning,
-        text = if (isDarkSurface) DarkWarning else LightWarningAction,
-        border = if (isDarkSurface) DarkWarning else LightWarningBorder
-    )
-}
-
 @Composable
 private fun MeasurementPacingCard(
     uiState: MorningHrvUiState,
@@ -750,14 +729,7 @@ private fun MeasurementPacingCard(
                 isHrConnectedNoRrInReady = isHrConnectedNoRrInReady,
                 palette = palette
             )
-            if (uiState.phase == MorningHrvPhase.STABILIZING || uiState.phase == MorningHrvPhase.MEASURING) {
-                Text(
-                    text = "${uiState.remainingSec}s",
-                    style = MaterialTheme.typography.displayMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
+            PacingTimerDisplay(uiState = uiState, palette = palette)
             PacingHeartRateRow(
                 uiState = uiState,
                 isSensorMissingInReady = isSensorMissingInReady,
@@ -772,6 +744,29 @@ private fun MeasurementPacingCard(
                 palette = palette
             )
         }
+    }
+}
+
+@Composable
+private fun PacingTimerDisplay(
+    uiState: MorningHrvUiState,
+    palette: PacingWarningPalette
+) {
+    if (uiState.phase == MorningHrvPhase.STABILIZING || uiState.phase == MorningHrvPhase.MEASURING) {
+        Text(
+            text = "${uiState.remainingSec}s",
+            style = MaterialTheme.typography.displayMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.primary
+        )
+    } else if (uiState.phase == MorningHrvPhase.EXTENDING) {
+        Text(
+            text = "+${uiState.extensionElapsedSec}s",
+            style = MaterialTheme.typography.displayMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = palette.text,
+            modifier = Modifier.testTag("morning_hrv_extending_timer")
+        )
     }
 }
 
@@ -793,10 +788,15 @@ private fun PacingStatusBadge(
             palette.onContainer,
             stringResource(R.string.morning_hrv_state_no_rr)
         )
-        else -> phaseBadgeStyle(uiState)
+        else -> phaseBadgeStyle(uiState, palette)
+    }
+    val badgeShape = if (uiState.phase == MorningHrvPhase.EXTENDING) {
+        RoundedCornerShape(16.dp)
+    } else {
+        CircleShape
     }
     Surface(
-        shape = CircleShape,
+        shape = badgeShape,
         color = bg,
         modifier = Modifier.testTag("morning_hrv_sensor_status_badge")
     ) {
@@ -813,7 +813,8 @@ private fun PacingStatusBadge(
 
 @Composable
 private fun phaseBadgeStyle(
-    uiState: MorningHrvUiState
+    uiState: MorningHrvUiState,
+    palette: PacingWarningPalette
 ): Triple<androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color, String> = when (uiState.phase) {
     MorningHrvPhase.READY -> Triple(
         MaterialTheme.colorScheme.surfaceVariant,
@@ -833,6 +834,11 @@ private fun phaseBadgeStyle(
             uiState.durationSec - uiState.remainingSec,
             uiState.durationSec
         )
+    )
+    MorningHrvPhase.EXTENDING -> Triple(
+        palette.container,
+        palette.onContainer,
+        stringResource(R.string.morning_hrv_state_extending, uiState.extensionElapsedSec)
     )
     MorningHrvPhase.COMPLETED -> Triple(
         TTColor.ReadinessOptimal,
@@ -879,6 +885,18 @@ private fun PacingHeartRateRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = warningText,
                     modifier = Modifier.testTag("morning_hrv_rr_waiting_subtitle")
+                )
+            } else if (uiState.phase == MorningHrvPhase.EXTENDING) {
+                Text(
+                    text = stringResource(
+                        R.string.morning_hrv_extending_artifact_rate,
+                        uiState.artifactRatePct ?: 0.0,
+                        uiState.beatCount
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = warningText,
+                    modifier = Modifier.testTag("morning_hrv_extending_artifact_rate")
                 )
             } else if (uiState.phase == MorningHrvPhase.MEASURING) {
                 Text(
@@ -1229,215 +1247,7 @@ private fun ReadinessMetricsSummary(entry: HrvReadinessEntry) {
     }
 }
 
-/**
- * Action button bar managing lifecycle operations (`REQ-PER-032.1`, `REQ-PER-032.5`, `REQ-HRV-040`, `REQ-HRV-043`).
- */
-@Composable
-private fun ActionButtonsSection(
-    uiState: MorningHrvUiState,
-    isPureWellnessMode: Boolean,
-    onStart: () -> Unit,
-    onCancel: () -> Unit,
-    onDiscard: () -> Unit,
-    onSave: () -> Unit,
-    onSaveStandaloneWellness: () -> Unit = {},
-    modifier: Modifier = Modifier
-) {
-    Box(modifier = modifier.fillMaxWidth()) {
-        when (uiState.phase) {
-            MorningHrvPhase.READY -> ReadyActionButtons(
-                uiState = uiState,
-                isPureWellnessMode = isPureWellnessMode,
-                onStart = onStart,
-                onSaveStandaloneWellness = onSaveStandaloneWellness
-            )
-            MorningHrvPhase.STABILIZING, MorningHrvPhase.MEASURING -> OutlinedButton(
-                onClick = onCancel,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.morning_hrv_btn_cancel),
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            MorningHrvPhase.COMPLETED -> CompletedActionButtons(
-                isSaved = uiState.isSaved,
-                recommendDiscard = uiState.recommendDiscard,
-                onDiscard = onDiscard,
-                onSave = onSave
-            )
-        }
-    }
-}
-
-@Composable
-private fun ReadyActionButtons(
-    uiState: MorningHrvUiState,
-    isPureWellnessMode: Boolean,
-    onStart: () -> Unit,
-    onSaveStandaloneWellness: () -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (isPureWellnessMode) {
-            Button(
-                onClick = onSaveStandaloneWellness,
-                enabled = !uiState.isWellnessSaved,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("morning_hrv_save_wellness_primary_button"),
-                shape = RoundedCornerShape(12.dp),
-                colors = if (uiState.isWellnessSaved) {
-                    ButtonDefaults.buttonColors(
-                        containerColor = TTColor.ReadinessOptimal,
-                        contentColor = TTColor.ReadinessOnStatus,
-                        disabledContainerColor = TTColor.ReadinessOptimal,
-                        disabledContentColor = TTColor.ReadinessOnStatus
-                    )
-                } else {
-                    ButtonDefaults.buttonColors()
-                }
-            ) {
-                SaveWellnessButtonContent(isWellnessSaved = uiState.isWellnessSaved)
-            }
-        } else {
-            Button(
-                onClick = onStart,
-                enabled = uiState.canStartMeasurement,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("morning_hrv_start_button"),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.morning_hrv_btn_start),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SavedConfirmationBanner(isAutoSaved: Boolean) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = TTColor.ReadinessOptimal.copy(alpha = SAVED_BANNER_BG_ALPHA),
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(
-                width = 1.dp,
-                color = TTColor.ReadinessOptimal.copy(alpha = SAVED_BANNER_BORDER_ALPHA),
-                shape = RoundedCornerShape(8.dp)
-            )
-            .testTag("morning_hrv_saved_indicator")
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = null,
-                tint = TTColor.ReadinessOptimal,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = stringResource(
-                    if (isAutoSaved) R.string.morning_hrv_auto_saved_indicator
-                    else R.string.morning_hrv_btn_saved
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompletedActionButtons(
-    isSaved: Boolean,
-    recommendDiscard: Boolean,
-    onDiscard: () -> Unit,
-    onSave: () -> Unit
-) {
-    if (isSaved) {
-        OutlinedButton(
-            onClick = onDiscard,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .testTag("morning_hrv_discard_button"),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            SingleLineButtonText(text = stringResource(R.string.morning_hrv_btn_discard))
-        }
-        return
-    }
-    DualCompletedActionRow(
-        recommendDiscard = recommendDiscard,
-        onDiscard = onDiscard,
-        onSave = onSave
-    )
-}
-
-@Composable
-private fun DualCompletedActionRow(
-    recommendDiscard: Boolean,
-    onDiscard: () -> Unit,
-    onSave: () -> Unit
-) {
-    val shape = RoundedCornerShape(12.dp)
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        val discardMod = Modifier.weight(1f).heightIn(min = 52.dp).testTag("morning_hrv_discard_button")
-        val saveMod = Modifier.weight(1f).heightIn(min = 52.dp).testTag("morning_hrv_save_button")
-        if (recommendDiscard) {
-            Button(onClick = onDiscard, modifier = discardMod, shape = shape) {
-                SingleLineButtonText(text = stringResource(R.string.morning_hrv_btn_discard))
-            }
-            OutlinedButton(onClick = onSave, modifier = saveMod, shape = shape) {
-                SingleLineButtonText(text = stringResource(R.string.morning_hrv_btn_save))
-            }
-        } else {
-            OutlinedButton(onClick = onDiscard, modifier = discardMod, shape = shape) {
-                SingleLineButtonText(text = stringResource(R.string.morning_hrv_btn_discard))
-            }
-            Button(onClick = onSave, modifier = saveMod, shape = shape) {
-                SingleLineButtonText(text = stringResource(R.string.morning_hrv_btn_save))
-            }
-        }
-    }
-}
-
-@Composable
-private fun SingleLineButtonText(text: String) {
-    Text(
-        text = text,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Ellipsis
-    )
-}
-
-private const val SAVED_BANNER_BG_ALPHA = 0.14f
-private const val SAVED_BANNER_BORDER_ALPHA = 0.45f
 private const val DIVIDER_ALPHA = 0.4f
-private const val DARK_SURFACE_LUMINANCE_THRESHOLD = 0.5f
 private const val DARK_WARNING_BG_ALPHA = 0.55f
 private const val LIGHT_WARNING_BG_ALPHA = 0.45f
 private const val WARNING_BORDER_ALPHA = 0.7f
@@ -1446,31 +1256,3 @@ private const val SURFACE_HINT_ALPHA = 0.7f
 private const val PULSE_MIN_SCALE = 1.0f
 private const val PULSE_MAX_SCALE = 1.2f
 private const val PULSE_DURATION_MS = 600
-
-/**
- * Shared label and saved-checkmark content for standalone wellness save buttons.
- */
-@Composable
-private fun SaveWellnessButtonContent(isWellnessSaved: Boolean) {
-    if (isWellnessSaved) {
-        Icon(
-            imageVector = Icons.Default.Check,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = stringResource(R.string.morning_hrv_btn_saved),
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-    } else {
-        Text(
-            text = stringResource(R.string.morning_hrv_btn_save_wellness),
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}

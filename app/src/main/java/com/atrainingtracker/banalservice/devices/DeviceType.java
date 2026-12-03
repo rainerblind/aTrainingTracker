@@ -49,8 +49,10 @@ public enum DeviceType {
     /** @deprecated Replaced by {@link #ATT_FUSED} ({@code ATT-9860}); retained for legacy shim &amp; alias ABI. */
     @Deprecated SPEED_AND_LOCATION_ATT_FUSED(SensorType.SPEED_mps, BSportType.UNKNOWN, 1),
 
-    ALTITUDE_FROM_PRESSURE(SensorType.ALTITUDE, BSportType.UNKNOWN, 1),
-    ALTITUDE_FROM_POSITION(SensorType.ALTITUDE, BSportType.UNKNOWN, 1),
+    /** @deprecated Absorbed into {@link #ATT_FUSED} ({@code REQ-FIL-072}, {@code ATT-9957}); retained for historical ABI. */
+    @Deprecated ALTITUDE_FROM_PRESSURE(SensorType.ALTITUDE, BSportType.UNKNOWN, 1),
+    /** @deprecated Absorbed into {@link #ATT_FUSED} ({@code REQ-FIL-072}, {@code ATT-9957}); retained for historical ABI. */
+    @Deprecated ALTITUDE_FROM_POSITION(SensorType.ALTITUDE, BSportType.UNKNOWN, 1),
     /** @deprecated Replaced by {@link #ATT_FUSED} ({@code ATT-9860}); retained for legacy shim &amp; alias ABI. */
     @Deprecated ALTITUDE_AND_SLOPE_ATT_FUSED(SensorType.ALTITUDE, BSportType.UNKNOWN, 1),
 
@@ -164,10 +166,8 @@ public enum DeviceType {
                 deviceTypes.add(DeviceType.ATT_FUSED);
                 break;
 
-            // either from pressure of from location
+            // Unified ATT_FUSED (baro + DEM + GPS), external baro/temp, or raw GNSS altitude (REQ-FIL-072.2)
             case ALTITUDE:
-                deviceTypes.add(DeviceType.ALTITUDE_FROM_PRESSURE);
-                deviceTypes.add(DeviceType.ALTITUDE_FROM_POSITION);
                 deviceTypes.add(DeviceType.ATT_FUSED);
                 deviceTypes.add(DeviceType.ENVIRONMENT);
                 deviceTypes.add(DeviceType.SPEED_AND_LOCATION_GPS);

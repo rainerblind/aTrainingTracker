@@ -125,7 +125,7 @@ class MorningWellnessTrendProjectorTest {
         assertEquals(6 * 60 + 20, day.sleepWakeMin)
         assertEquals(5, day.sleepQuality1To5)
         assertEquals(4, day.morningEnergy1To5)
-        assertEquals(1, day.muscleSoreness1To5)
+        assertEquals(5, day.muscleFeel1To5)
         assertTrue(day.hasRest)
     }
 
@@ -156,7 +156,7 @@ class MorningWellnessTrendProjectorTest {
         assertNull("Disabled sleep duration must be filtered out", day.sleepDurationMin)
         assertNull("Disabled sleep quality must be filtered out", day.sleepQuality1To5)
         assertEquals(5, day.morningEnergy1To5)
-        assertNull("Disabled muscle soreness must be filtered out", day.muscleSoreness1To5)
+        assertNull("Disabled muscle feel must be filtered out", day.muscleFeel1To5)
         assertFalse("Disabled context tags must be filtered out", day.hasAlcohol)
         assertFalse(day.hasSick)
         assertNull(day.rawContextTags)
@@ -259,5 +259,40 @@ class MorningWellnessTrendProjectorTest {
         val longSleep = pureWellnessEntry(date = endDate, sleepMin = 11 * 60)
         val series = MorningWellnessTrendProjector.buildSeries(listOf(longSleep), WellnessTimeRange.DAYS_7, allEnabled, endDate)
         assertEquals(12f, series.sleepMaxHours, 0.01f)
+    }
+
+    @Test
+    fun `muscleFeel projects upward-is-better with legacy soreness inversion (TST-HRV-056_3, TST-HRV-056_4)`() {
+        // ATT-10009 Criterion 2 & 3: muscle_soreness_1_5 = 1 (no soreness) -> muscleFeel1To5 = 5 (top),
+        // muscle_soreness_1_5 = 5 (severe soreness) -> muscleFeel1To5 = 1 (bottom).
+        val freshDay = pureWellnessEntry(
+            id = 101L,
+            date = endDate.minusDays(1),
+            sleepQual = 5,
+            energy = 5,
+            soreness = 1
+        )
+        val soreDay = pureWellnessEntry(
+            id = 102L,
+            date = endDate,
+            sleepQual = 2,
+            energy = 1,
+            soreness = 5
+        )
+        val series = MorningWellnessTrendProjector.buildSeries(
+            entries = listOf(freshDay, soreDay),
+            timeRange = WellnessTimeRange.DAYS_7,
+            visibility = allEnabled,
+            endDate = endDate
+        )
+        val projectedFresh = series.days[5]
+        assertEquals(5, projectedFresh.sleepQuality1To5)
+        assertEquals(5, projectedFresh.morningEnergy1To5)
+        assertEquals(5, projectedFresh.muscleFeel1To5)
+
+        val projectedSore = series.days[6]
+        assertEquals(2, projectedSore.sleepQuality1To5)
+        assertEquals(1, projectedSore.morningEnergy1To5)
+        assertEquals(1, projectedSore.muscleFeel1To5)
     }
 }

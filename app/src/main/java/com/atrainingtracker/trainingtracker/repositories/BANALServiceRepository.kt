@@ -317,14 +317,23 @@ class BANALServiceRepository private constructor(context: Context) {
         _lapEvent.value = null
     }
 
-    // Listens for barometric altitude correction broadcasts to adjust live path points (REQ-TRK-047.2)
+    // Listens for barometric altitude correction broadcasts to adjust live path points (REQ-TRK-047.2, REQ-FIL-072.3)
     private val altitudeCorrectionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             intent?.let {
-                val delta = it.getDoubleExtra(com.atrainingtracker.banalservice.devices.AltitudeFromPressureDevice.ALTITUDE_CORRECTION_VALUE, 0.0)
+                val delta = it.getDoubleExtra(
+                    com.atrainingtracker.banalservice.devices.AttFusedDevice.ALTITUDE_CORRECTION_VALUE,
+                    0.0
+                )
                 if (Math.abs(delta) >= 0.1 && Math.abs(delta) <= 500.0) {
-                    val t0 = it.getLongExtra(com.atrainingtracker.banalservice.devices.AltitudeFromPressureDevice.PREV_CALIBRATION_TIME_MS_EXTRA, -1L)
-                    val t1 = it.getLongExtra(com.atrainingtracker.banalservice.devices.AltitudeFromPressureDevice.CALIBRATION_TIME_MS_EXTRA, System.currentTimeMillis())
+                    val t0 = it.getLongExtra(
+                        com.atrainingtracker.banalservice.devices.AttFusedDevice.PREV_CALIBRATION_TIME_MS_EXTRA,
+                        -1L
+                    )
+                    val t1 = it.getLongExtra(
+                        com.atrainingtracker.banalservice.devices.AttFusedDevice.CALIBRATION_TIME_MS_EXTRA,
+                        System.currentTimeMillis()
+                    )
                     applyRetroactiveAltitudeCorrection(delta, t0, t1)
                 }
             }
@@ -377,7 +386,7 @@ class BANALServiceRepository private constructor(context: Context) {
 
         registerInternalReceiver(
             altitudeCorrectionReceiver,
-            IntentFilter(com.atrainingtracker.banalservice.devices.AltitudeFromPressureDevice.ALTITUDE_CORRECTION_INTENT)
+            IntentFilter(com.atrainingtracker.banalservice.devices.AttFusedDevice.ALTITUDE_CORRECTION_INTENT)
         )
 
         registerInternalReceiver(

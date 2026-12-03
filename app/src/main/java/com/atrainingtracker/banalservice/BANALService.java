@@ -449,10 +449,6 @@ public class BANALService
         if (dm == null) {
             return;
         }
-        com.atrainingtracker.banalservice.devices.AltitudeFromPressureDevice baroDevice = dm.getAltitudeFromPressureDevice();
-        if (baroDevice != null) {
-            baroDevice.reanchorSilently(lastAltitudeM);
-        }
         com.atrainingtracker.banalservice.devices.AttFusedDevice attFusedDevice = dm.getAttFusedDevice();
         if (attFusedDevice != null) {
             attFusedDevice.reanchorOnResume(lastAltitudeM);

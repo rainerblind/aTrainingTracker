@@ -212,6 +212,7 @@ open class AltitudeAndSlopeDevice_ATTFused @JvmOverloads constructor(
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun createVerticalHost() = object : AttFusedVerticalController.VerticalHost {
         override fun resolveCarriageMode(): PhoneCarriageMode {
             val sensor = try {

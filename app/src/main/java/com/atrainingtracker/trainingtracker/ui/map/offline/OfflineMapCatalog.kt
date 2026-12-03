@@ -97,7 +97,8 @@ data class OfflineMapRegion(
     val approxSizeMb: Int,
     val boundingBox: OfflineMapBounds,
     val countryIsoCode: String = "",
-    val isFullCountryPack: Boolean = false
+    val isFullCountryPack: Boolean = false,
+    val coveragePolygon: List<OfflineRouteGeoPoint> = OfflineMapCatalogPolygons.forRegionId(id)
 ) {
     /** Canonical HTTPS mirror URL on `download.mapsforge.org/maps/v5/`. */
     val downloadUrl: String
@@ -106,6 +107,38 @@ data class OfflineMapRegion(
     /** Estimated size in bytes for pre-download disk-space checks. */
     val approxSizeBytes: Long
         get() = approxSizeMb.toLong() * 1024L * 1024L
+
+    /**
+     * Returns `true` when ([lat], [lon]) lies inside this region's simplified boundary polygon
+     * (when available), or inside its [boundingBox] for box-only regions (`REQ-MAP-074.2`,
+     * `ATT-9863`).
+     */
+    fun containsPoint(lat: Double, lon: Double): Boolean {
+        if (!boundingBox.isValid() || !boundingBox.contains(lat, lon)) {
+            return false
+        }
+        return if (coveragePolygon.size >= MIN_POLYGON_VERTICES) {
+            OfflineMapCatalogPolygons.containsPoint(lat, lon, coveragePolygon)
+        } else {
+            true
+        }
+    }
+
+    /**
+     * Effective geographic area in squared degrees using the polygon area when configured, falling
+     * back to [OfflineMapBounds.areaDegSq] so narrow regional packs win tie-breaks accurately.
+     */
+    fun effectiveAreaDegSq(): Double =
+        if (coveragePolygon.size >= MIN_POLYGON_VERTICES) {
+            OfflineMapCatalogPolygons.polygonAreaDegSq(coveragePolygon)
+                .takeIf { it > 0.0 } ?: boundingBox.areaDegSq()
+        } else {
+            boundingBox.areaDegSq()
+        }
+
+    private companion object {
+        const val MIN_POLYGON_VERTICES = 3
+    }
 
     /**
      * Clean sub-region display label when rendered nested inside its parent country accordion
@@ -1151,10 +1184,17 @@ object OfflineMapCatalog {
             // Reject null-island (0.0, 0.0) per Coding Standards §5.9
             return emptyList()
         }
-        return catalogRegions
-            .filter { it.boundingBox.isValid() && it.boundingBox.contains(latitude, longitude) }
-            .sortedBy { it.boundingBox.areaDegSq() }
-            .take(maxResults.coerceAtLeast(1))
+        val polygonMatches = catalogRegions
+            .filter { it.containsPoint(latitude, longitude) }
+            .sortedBy { it.effectiveAreaDegSq() }
+        val resolved = if (polygonMatches.isNotEmpty()) {
+            polygonMatches
+        } else {
+            catalogRegions
+                .filter { it.boundingBox.isValid() && it.boundingBox.contains(latitude, longitude) }
+                .sortedBy { it.effectiveAreaDegSq() }
+        }
+        return resolved.take(maxResults.coerceAtLeast(1))
     }
 
     /**

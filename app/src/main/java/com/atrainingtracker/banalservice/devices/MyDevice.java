@@ -240,7 +240,13 @@ public abstract class MyDevice {
     }
 
     public String getMainSensorStringValue() {
-        return getMainSensor().getStringValue();
+        MySensor mainSensor = getMainSensor();
+        if (mainSensor == null) {
+            SensorType fallbackType = getDeviceType().getMainSensorType();
+            String formatted = (fallbackType != null) ? fallbackType.getMyFormatter().format(null) : null;
+            return (formatted != null) ? formatted : "--";
+        }
+        return mainSensor.getStringValue();
     }
 
     protected MySensor getMainSensor() {
@@ -250,6 +256,14 @@ public abstract class MyDevice {
     @NonNull
     public SimpleSensorData getMainSensorData() {
         MySensor mainSensor = getMainSensor();
+        if (mainSensor == null) {
+            SensorType fallbackType = getDeviceType().getMainSensorType();
+            if (fallbackType == null) {
+                fallbackType = SensorType.ALTITUDE;
+            }
+            String formatted = fallbackType.getMyFormatter().format(null);
+            return new SimpleSensorData((formatted != null) ? formatted : "--", fallbackType);
+        }
 
         return new SimpleSensorData(mainSensor.getStringValue(), mainSensor.getSensorType());
     }

@@ -42,18 +42,71 @@ import com.atrainingtracker.trainingtracker.ui.segments.SegmentHeader
 import com.atrainingtracker.trainingtracker.ui.segments.SegmentDetails
 import com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMap
 import com.atrainingtracker.trainingtracker.ui.map.ElevationProfile
+import com.atrainingtracker.trainingtracker.ui.map.MapRoute
 import com.atrainingtracker.trainingtracker.ui.map.MapSegment
+import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.MapDetailLayout
 import com.atrainingtracker.trainingtracker.ui.map.MappablePath
+import com.atrainingtracker.trainingtracker.ui.map.SegmentOverlapMatcher
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.routes.RouteSegmentMatcher
 import com.atrainingtracker.trainingtracker.routes.SegmentMatchedRoute
 import com.atrainingtracker.trainingtracker.segments.SegmentWithPath
 import com.google.android.gms.maps.model.LatLng
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Computes which segments on [SegmentOnMapScreen] spatially overlap a displayed [MapRoute] or
+ * [MapTrack] in [backgroundPaths] (`REQ-UI-319`, `ATT-10019`). Returns empty when inspecting a
+ * standalone segment with no underlying route or track.
+ */
+internal fun findOverlappingSegmentOnMapIds(
+    segment: MapSegment?,
+    backgroundPaths: List<MappablePath>
+): Set<Long> {
+    val underlyingPolylines = backgroundPaths
+        .filter { it is MapRoute || it is MapTrack }
+        .map { it.latLngs }
+    if (underlyingPolylines.isEmpty()) return emptySet()
+
+    val candidateSegments = buildList {
+        if (segment != null) add(segment)
+        backgroundPaths.forEach { path ->
+            if (path is MapSegment) add(path)
+        }
+    }
+    return SegmentOverlapMatcher.findOverlappingSegmentIds(candidateSegments, underlyingPolylines)
+}
+
+/**
+ * Resolves overlap-aware [MapSegment.isDashed] flags for [SegmentOnMapScreen] (`REQ-UI-319`,
+ * `ATT-10019`): standalone segments always render solid (`isDashed = false`), even if an incoming
+ * [MapSegment] arrived dashed from another surface (e.g., `MapScreenWithTrack`).
+ */
+internal fun resolveSegmentOnMapPaths(
+    segment: MapSegment?,
+    backgroundPaths: List<MappablePath>,
+    overlappingSegmentIds: Set<Long>
+): Pair<MapSegment?, List<MappablePath>> {
+    val resolvedPrimary = segment?.let { seg ->
+        val shouldDash = seg.stravaId in overlappingSegmentIds
+        if (seg.isDashed == shouldDash) seg else seg.copy(isDashed = shouldDash)
+    }
+    val resolvedBackground = backgroundPaths.map { path ->
+        if (path is MapSegment) {
+            val shouldDash = path.stravaId in overlappingSegmentIds
+            if (path.isDashed == shouldDash) path else path.copy(isDashed = shouldDash)
+        } else {
+            path
+        }
+    }
+    return resolvedPrimary to resolvedBackground
+}
 
 @Composable
 fun SegmentOnMapScreen(
@@ -99,6 +152,20 @@ fun SegmentOnMapScreen(
         }
     }
 
+    val overlappingSegmentIds by produceState<Set<Long>>(
+        initialValue = emptySet(),
+        key1 = segment,
+        key2 = backgroundPaths
+    ) {
+        value = withContext(Dispatchers.Default) {
+            findOverlappingSegmentOnMapIds(segment, backgroundPaths)
+        }
+    }
+
+    val (resolvedSegment, resolvedBackgroundPaths) = remember(segment, backgroundPaths, overlappingSegmentIds) {
+        resolveSegmentOnMapPaths(segment, backgroundPaths, overlappingSegmentIds)
+    }
+
     MapDetailLayout(
         bSportType = bSportType,
         zoomFocus = if (segmentBounds != null) MapZoomFocus.EXPLICIT_BOUNDS else MapZoomFocus.FIT_PRIMARY,
@@ -135,8 +202,8 @@ fun SegmentOnMapScreen(
             }
         },
         mapContent = {
-            if (segment != null) segments(listOf(segment))
-            contextualPaths(backgroundPaths)
+            if (resolvedSegment != null) segments(listOf(resolvedSegment))
+            contextualPaths(resolvedBackgroundPaths)
         },
         modifier = modifier
     )

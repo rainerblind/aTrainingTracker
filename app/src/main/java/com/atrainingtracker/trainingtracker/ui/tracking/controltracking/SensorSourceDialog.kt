@@ -368,12 +368,14 @@ fun SensorSourceDialog(
                     )
                 }
                 val isInternalPossible = remember(sensorType) {
-                    potentialTypes.isNotEmpty() && potentialTypes.all { 
-                        it == DeviceType.CLOCK || 
-                        it == DeviceType.VERTICAL_SPEED_AND_SLOPE || 
-                        it.name.startsWith("SPEED_AND_LOCATION") || 
-                        it == DeviceType.ALTITUDE_FROM_PRESSURE || 
-                        it == DeviceType.ALTITUDE_FROM_POSITION 
+                    @Suppress("DEPRECATION")
+                    potentialTypes.isNotEmpty() && potentialTypes.all {
+                        it == DeviceType.CLOCK ||
+                            it == DeviceType.VERTICAL_SPEED_AND_SLOPE ||
+                            it == DeviceType.ATT_FUSED ||
+                            it.name.startsWith("SPEED_AND_LOCATION") ||
+                            it == DeviceType.ALTITUDE_FROM_PRESSURE ||
+                            it == DeviceType.ALTITUDE_FROM_POSITION
                     }
                 }
                 if (isInternalPossible) {

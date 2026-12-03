@@ -1,0 +1,767 @@
+/*
+ * aTrainingTracker (ANT+ BTLE)
+ * Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+ */
+
+package com.atrainingtracker.trainingtracker.ui.athleteprofile
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
+import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
+import com.atrainingtracker.trainingtracker.settings.SleepInputMode
+import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
+import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
+import com.atrainingtracker.trainingtracker.ui.hrv.HrvContextTagBadgesRow
+import com.atrainingtracker.trainingtracker.ui.hrv.HrvSleepSummaryRow
+import com.atrainingtracker.trainingtracker.ui.hrv.MorningWellnessInputFields
+import com.atrainingtracker.trainingtracker.ui.hrv.MorningWellnessInputState
+import com.atrainingtracker.trainingtracker.ui.hrv.SleepScheduleMath
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import java.util.Locale
+
+private const val RATING_MIN = 1
+private const val RATING_MAX = 5
+private const val RATING_DEFAULT = 3
+
+/**
+ * Ambient callbacks for Morning HRV History editing passed into [AthleteProfileContent] without
+ * altering its legacy composable signature (`REQ-HRV-040`, `REQ-HRV-041`).
+ */
+internal data class HrvHistoryCallbacks(
+    val onUpdateHrvReadingWellness: (HrvReadinessEntry) -> Unit = {}
+)
+
+internal val LocalHrvHistoryCallbacks = androidx.compose.runtime.staticCompositionLocalOf {
+    HrvHistoryCallbacks()
+}
+
+/**
+ * Editable draft state for manual Morning Check wellness values inside [MorningHrvHistoryEditDialog]
+ * (`REQ-HRV-040`, `REQ-HRV-041`).
+ */
+internal data class MorningHrvWellnessEditDraft(
+    val sleepDurationMin: Int,
+    val sleepBedtimeMin: Int,
+    val sleepWakeMin: Int,
+    val sleepQuality1To5: Int,
+    val morningEnergy1To5: Int,
+    val muscleFeel1To5: Int,
+    val selectedContextTags: Set<String>,
+    val preservedUnknownTags: Set<String>,
+    val alcoholPortions: Int?
+) {
+    fun toggleContextTag(tagKey: String): MorningHrvWellnessEditDraft {
+        val updatedTags = if (tagKey in selectedContextTags) {
+            selectedContextTags - tagKey
+        } else {
+            selectedContextTags + tagKey
+        }
+        val updatedPortions = when {
+            tagKey != HrvContextTagCodec.TAG_ALCOHOL -> alcoholPortions
+            HrvContextTagCodec.TAG_ALCOHOL in updatedTags ->
+                alcoholPortions ?: HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS
+            else -> null
+        }
+        return copy(selectedContextTags = updatedTags, alcoholPortions = updatedPortions)
+    }
+
+    fun withBedtime(minutes: Int): MorningHrvWellnessEditDraft {
+        val normBed = SleepScheduleMath.normalizeMinutes(minutes)
+        return copy(
+            sleepBedtimeMin = normBed,
+            sleepDurationMin = SleepScheduleMath.computeDurationMinutes(normBed, sleepWakeMin)
+        )
+    }
+
+    fun withWake(minutes: Int): MorningHrvWellnessEditDraft {
+        val normWake = SleepScheduleMath.normalizeMinutes(minutes)
+        return copy(
+            sleepWakeMin = normWake,
+            sleepDurationMin = SleepScheduleMath.computeDurationMinutes(sleepBedtimeMin, normWake)
+        )
+    }
+
+    companion object {
+        private val CANONICAL_TAGS_BY_LOWER = mapOf(
+            HrvContextTagCodec.TAG_SICK.lowercase(Locale.ROOT) to HrvContextTagCodec.TAG_SICK,
+            HrvContextTagCodec.TAG_ALCOHOL.lowercase(Locale.ROOT) to HrvContextTagCodec.TAG_ALCOHOL,
+            HrvContextTagCodec.TAG_TRAVEL.lowercase(Locale.ROOT) to HrvContextTagCodec.TAG_TRAVEL,
+            HrvContextTagCodec.TAG_REST.lowercase(Locale.ROOT) to HrvContextTagCodec.TAG_REST
+        )
+
+        /**
+         * Initializes a [MorningHrvWellnessEditDraft] from an existing [entry] and active [config].
+         * When [entry] is HRV-only (`sleepDurationMin == null`), seeds sensible defaults from
+         * [config] (last-used bedtime/wake-up or standard 7h30m duration and neutral 3/5 ratings).
+         */
+        fun fromEntry(
+            entry: HrvReadinessEntry,
+            config: MorningCheckEditConfig
+        ): MorningHrvWellnessEditDraft {
+            val (bedtimeMin, wakeMin, durationMin) = resolveInitialSleep(entry, config)
+            val parsed = HrvContextTagCodec.parse(entry.contextTags)
+            val canonicalSelected = LinkedHashSet<String>()
+            val unknownPreserved = LinkedHashSet<String>()
+            for (tag in parsed) {
+                val canonical = CANONICAL_TAGS_BY_LOWER[tag.key.lowercase(Locale.ROOT)]
+                if (canonical != null) {
+                    canonicalSelected.add(canonical)
+                } else {
+                    val token = tag.formattedCount?.let { "${tag.key}:$it" } ?: tag.key
+                    unknownPreserved.add(token)
+                }
+            }
+            return MorningHrvWellnessEditDraft(
+                sleepDurationMin = durationMin,
+                sleepBedtimeMin = bedtimeMin,
+                sleepWakeMin = wakeMin,
+                sleepQuality1To5 = (entry.sleepQuality1To5 ?: RATING_DEFAULT).coerceIn(RATING_MIN, RATING_MAX),
+                morningEnergy1To5 = (entry.morningEnergy1To5 ?: RATING_DEFAULT).coerceIn(RATING_MIN, RATING_MAX),
+                muscleFeel1To5 = (entry.muscleFeel1To5 ?: HrvReadinessEntry.DEFAULT_MUSCLE_FEEL_1_5)
+                    .coerceIn(RATING_MIN, RATING_MAX),
+                selectedContextTags = canonicalSelected,
+                preservedUnknownTags = unknownPreserved,
+                alcoholPortions = HrvContextTagCodec.extractAlcoholPortions(entry.contextTags)
+            )
+        }
+
+        private fun resolveInitialSleep(
+            entry: HrvReadinessEntry,
+            config: MorningCheckEditConfig
+        ): Triple<Int, Int, Int> {
+            val defaultBed = SleepScheduleMath.normalizeMinutes(config.defaultSleepBedtimeMin)
+            val defaultWake = SleepScheduleMath.normalizeMinutes(config.defaultSleepWakeMin)
+            return when {
+                entry.sleepBedtimeMin != null && entry.sleepWakeMin != null -> {
+                    val bed = SleepScheduleMath.normalizeMinutes(entry.sleepBedtimeMin)
+                    val wake = SleepScheduleMath.normalizeMinutes(entry.sleepWakeMin)
+                    val dur = entry.sleepDurationMin ?: SleepScheduleMath.computeDurationMinutes(bed, wake)
+                    Triple(bed, wake, dur)
+                }
+                entry.sleepDurationMin != null && config.sleepInputMode == SleepInputMode.BEDTIME_AND_WAKE -> {
+                    val derivedBed = SleepScheduleMath.normalizeMinutes(defaultWake - entry.sleepDurationMin)
+                    Triple(derivedBed, defaultWake, entry.sleepDurationMin)
+                }
+                entry.sleepDurationMin != null -> {
+                    Triple(defaultBed, defaultWake, entry.sleepDurationMin)
+                }
+                config.sleepInputMode == SleepInputMode.BEDTIME_AND_WAKE -> {
+                    val defaultDur = SleepScheduleMath.computeDurationMinutes(defaultBed, defaultWake)
+                    Triple(defaultBed, defaultWake, defaultDur)
+                }
+                else -> Triple(defaultBed, defaultWake, SleepScheduleMath.DEFAULT_SLEEP_DURATION_MIN)
+            }
+        }
+    }
+}
+
+/**
+ * Merges edited manual Morning Check values from [draft] onto [original], strictly preserving:
+ * 1. All measured physiological HRV fields (`rmssdMs`, `lnRmssd`, `restingHrBpm`, `sdnnMs`,
+ *    `artifactRatePct`, `hrvScore100`, `durationSec`, `posture`, `dateIso`, `sensorModality`, `isPrimaryForDay`).
+ * 2. Any manual wellness dimension currently disabled in [config] (untouched on save, Criterion 4).
+ */
+internal fun applyWellnessEditToEntry(
+    original: HrvReadinessEntry,
+    draft: MorningHrvWellnessEditDraft,
+    config: MorningCheckEditConfig
+): HrvReadinessEntry {
+    val updatedSleepDuration = if (config.enableSleepDurationAndQuality) {
+        draft.sleepDurationMin
+    } else {
+        original.sleepDurationMin
+    }
+    val updatedSleepQuality = if (config.enableSleepDurationAndQuality) {
+        draft.sleepQuality1To5.coerceIn(RATING_MIN, RATING_MAX)
+    } else {
+        original.sleepQuality1To5
+    }
+    val (updatedBedtime, updatedWake) = resolveUpdatedSleepTimes(original, draft, config)
+    val updatedEnergy = if (config.enableMorningEnergy) {
+        draft.morningEnergy1To5.coerceIn(RATING_MIN, RATING_MAX)
+    } else {
+        original.morningEnergy1To5
+    }
+    val updatedSoreness = if (config.enableMuscleSoreness) {
+        HrvReadinessEntry.muscleFeelToSoreness(draft.muscleFeel1To5)
+    } else {
+        original.muscleSoreness1To5
+    }
+    val updatedContextTags = if (config.enableContextTags) {
+        HrvContextTagCodec.encode(
+            selectedTags = draft.selectedContextTags + draft.preservedUnknownTags,
+            alcoholPortions = draft.alcoholPortions
+        )
+    } else {
+        original.contextTags
+    }
+    return original.copy(
+        sleepDurationMin = updatedSleepDuration,
+        sleepQuality1To5 = updatedSleepQuality,
+        sleepBedtimeMin = updatedBedtime,
+        sleepWakeMin = updatedWake,
+        morningEnergy1To5 = updatedEnergy,
+        muscleSoreness1To5 = updatedSoreness,
+        contextTags = updatedContextTags
+    )
+}
+
+private fun resolveUpdatedSleepTimes(
+    original: HrvReadinessEntry,
+    draft: MorningHrvWellnessEditDraft,
+    config: MorningCheckEditConfig
+): Pair<Int?, Int?> = when {
+    !config.enableSleepDurationAndQuality -> original.sleepBedtimeMin to original.sleepWakeMin
+    config.sleepInputMode == SleepInputMode.BEDTIME_AND_WAKE ->
+        SleepScheduleMath.normalizeMinutes(draft.sleepBedtimeMin) to
+            SleepScheduleMath.normalizeMinutes(draft.sleepWakeMin)
+    draft.sleepDurationMin != original.sleepDurationMin -> null to null
+    else -> original.sleepBedtimeMin to original.sleepWakeMin
+}
+
+/**
+ * Bottom-sheet editor (`AppModalBottomSheet` per `design_guidelines.md §5.3/§5.8`) allowing
+ * athletes to edit or retroactively backfill manual Morning Check values on an existing
+ * [HrvReadinessEntry] while keeping all measured HRV metrics strictly read-only (`REQ-HRV-040`,
+ * `REQ-HRV-041`).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MorningHrvHistoryEditDialog(
+    entry: HrvReadinessEntry,
+    config: MorningCheckEditConfig,
+    onDismiss: () -> Unit,
+    onSave: (HrvReadinessEntry) -> Unit
+) {
+    var draft by remember(entry.id, config) {
+        mutableStateOf(MorningHrvWellnessEditDraft.fromEntry(entry, config))
+    }
+
+    AppModalBottomSheet(
+        title = stringResource(R.string.hrv_history_edit_dialog_title),
+        icon = Icons.Default.Edit,
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("hrv_history_edit_dialog"),
+        actions = {
+            MorningHrvEditDialogActions(
+                saveEnabled = config.hasAnyEnabled,
+                onDismiss = onDismiss,
+                onSave = { onSave(applyWellnessEditToEntry(entry, draft, config)) }
+            )
+        }
+    ) {
+        MorningHrvEditDialogBody(
+            entry = entry,
+            draft = draft,
+            config = config,
+            onDraftChange = { draft = it }
+        )
+    }
+}
+
+@Composable
+private fun MorningHrvEditDialogBody(
+    entry: HrvReadinessEntry,
+    draft: MorningHrvWellnessEditDraft,
+    config: MorningCheckEditConfig,
+    onDraftChange: (MorningHrvWellnessEditDraft) -> Unit
+) {
+    HrvEntryReadOnlyHeaderCard(entry = entry)
+    MorningWellnessInputFields(
+        state = MorningWellnessInputState(
+            enableSleepDurationAndQuality = config.enableSleepDurationAndQuality,
+            sleepInputMode = config.sleepInputMode,
+            sleepDurationMinutes = draft.sleepDurationMin,
+            sleepBedtimeMinutes = draft.sleepBedtimeMin,
+            sleepWakeMinutes = draft.sleepWakeMin,
+            sleepQuality1To5 = draft.sleepQuality1To5,
+            enableMorningEnergy = config.enableMorningEnergy,
+            morningEnergy1To5 = draft.morningEnergy1To5,
+            enableMuscleSoreness = config.enableMuscleSoreness,
+            muscleFeel1To5 = draft.muscleFeel1To5,
+            enableContextTags = config.enableContextTags,
+            selectedContextTags = draft.selectedContextTags,
+            effectiveAlcoholPortions = draft.alcoholPortions
+                ?: HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS
+        ),
+        onSleepDurationChange = { onDraftChange(draft.copy(sleepDurationMin = it)) },
+        onSleepQualityChange = { onDraftChange(draft.copy(sleepQuality1To5 = it)) },
+        onMorningEnergyChange = { onDraftChange(draft.copy(morningEnergy1To5 = it)) },
+        onMuscleFeelChange = { onDraftChange(draft.copy(muscleFeel1To5 = it)) },
+        onToggleContextTag = { onDraftChange(draft.toggleContextTag(it)) },
+        onAlcoholPortionsChange = { onDraftChange(draft.copy(alcoholPortions = it)) },
+        onSleepBedtimeChange = { onDraftChange(draft.withBedtime(it)) },
+        onSleepWakeChange = { onDraftChange(draft.withWake(it)) }
+    )
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.MorningHrvEditDialogActions(
+    saveEnabled: Boolean,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onDismiss,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+        modifier = Modifier
+            .weight(1f)
+            .testTag("hrv_history_edit_cancel")
+    ) {
+        Text(
+            text = stringResource(R.string.morning_hrv_btn_cancel),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+    Button(
+        onClick = onSave,
+        enabled = saveEnabled,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+        modifier = Modifier
+            .weight(1f)
+            .testTag("hrv_history_edit_save")
+    ) {
+        Text(
+            text = stringResource(R.string.morning_hrv_btn_save),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * Compact read-only summary header inside [MorningHrvHistoryEditDialog] showing immutable date,
+ * posture, and measured HRV/HR telemetry when present (`REQ-HRV-041`).
+ */
+@Composable
+internal fun HrvEntryReadOnlyHeaderCard(
+    entry: HrvReadinessEntry,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("hrv_history_edit_readonly_header"),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = entry.dateIso,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = postureLabel(entry.posture),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            HrvReadOnlyMetricsSummary(entry = entry)
+        }
+    }
+}
+
+@Composable
+private fun HrvReadOnlyMetricsSummary(entry: HrvReadinessEntry) {
+    val hasMeasuredHrv = entry.rmssdMs != null || entry.lnRmssd != null || entry.restingHrBpm != null
+    if (hasMeasuredHrv) {
+        val lnStr = entry.lnRmssd?.let { String.format(Locale.getDefault(), "%.2f", it) } ?: "--"
+        val rmssdStr = entry.rmssdMs?.let { String.format(Locale.getDefault(), "%.1f ms", it) } ?: "--"
+        val hrStr = entry.restingHrBpm?.let { "$it bpm" } ?: "--"
+        Text(
+            text = "ln(rMSSD): $lnStr | rMSSD: $rmssdStr | HR: $hrStr",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = stringResource(R.string.hrv_history_edit_measured_readonly_hint),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    } else {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer
+        ) {
+            Text(
+                text = stringResource(R.string.hrv_history_edit_no_hrv_badge),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Clickable Morning HRV History row with independent Delete action (`REQ-HRV-040`, `REQ-HRV-041`).
+ * Tapping the row opens [MorningHrvHistoryEditDialog] to edit manual Morning Check values; tapping
+ * the Delete icon independently triggers the Delete confirmation dialog.
+ */
+@Composable
+internal fun HrvHistoryEntryRow(
+    entry: HrvReadinessEntry,
+    onClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        )
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .testTag("hrv_history_entry_${entry.id}")
+                    .clickable(
+                        onClickLabel = stringResource(R.string.hrv_history_edit_entry_cd),
+                        onClick = onClick
+                    )
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                HrvHistoryEntryDetailsColumn(
+                    entry = entry,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    IconButton(
+                        onClick = onDeleteClick,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .testTag("hrv_history_delete_${entry.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = stringResource(R.string.hrv_delete_entry_title),
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HrvHistoryEntryDetailsColumn(
+    entry: HrvReadinessEntry,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = entry.dateIso,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = postureLabel(entry.posture),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        val lnStr = entry.lnRmssd?.let { String.format(Locale.getDefault(), "%.2f", it) } ?: "--"
+        val rmssdStr = entry.rmssdMs?.let { String.format(Locale.getDefault(), "%.1f ms", it) } ?: "--"
+        val hrStr = entry.restingHrBpm?.let { "$it bpm" } ?: "--"
+        Text(
+            text = "ln(rMSSD): $lnStr | rMSSD: $rmssdStr | HR: $hrStr",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (entry.sleepDurationMin != null) {
+            HrvSleepSummaryRow(
+                entry = entry,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .testTag("hrv_history_entry_sleep_${entry.id}")
+            )
+        }
+        if (entry.sleepQuality1To5 != null || entry.morningEnergy1To5 != null || entry.muscleSoreness1To5 != null) {
+            HrvHistoryRatingsSummaryRow(
+                entry = entry,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .testTag("hrv_history_entry_ratings_${entry.id}")
+            )
+        }
+        if (!entry.contextTags.isNullOrBlank()) {
+            HrvContextTagBadgesRow(
+                contextTags = entry.contextTags,
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .testTag("hrv_history_entry_tags_${entry.id}")
+            )
+        }
+    }
+}
+
+@Composable
+private fun postureLabel(posture: HrvPosture): String = when (posture) {
+    HrvPosture.SUPINE -> stringResource(R.string.morning_hrv_posture_supine)
+    HrvPosture.SEATED -> stringResource(R.string.morning_hrv_posture_seated)
+    HrvPosture.STANDING -> stringResource(R.string.morning_hrv_posture_standing)
+    else -> posture.name
+}
+
+/**
+ * Compact wrapping summary displaying persisted subjective `1..5` Morning Check ratings
+ * (Sleep quality, Morning feeling, Muscle soreness) inside `HrvHistoryEntryRow` (`REQ-HRV-040`,
+ * `REQ-HRV-041`).
+ */
+@Composable
+internal fun HrvHistoryRatingsSummaryRow(
+    entry: HrvReadinessEntry,
+    modifier: Modifier = Modifier
+) {
+    val chips = buildList {
+        entry.sleepQuality1To5?.let { score ->
+            add(
+                stringResource(
+                    R.string.wellness_readout_score_fmt,
+                    stringResource(R.string.wellness_legend_sleep_quality),
+                    score
+                )
+            )
+        }
+        entry.morningEnergy1To5?.let { score ->
+            add(
+                stringResource(
+                    R.string.wellness_readout_score_fmt,
+                    stringResource(R.string.wellness_legend_morning_feeling),
+                    score
+                )
+            )
+        }
+        entry.muscleFeel1To5?.let { score ->
+            add(
+                stringResource(
+                    R.string.wellness_readout_score_fmt,
+                    stringResource(R.string.wellness_legend_muscle_soreness),
+                    score
+                )
+            )
+        }
+    }
+    if (chips.isEmpty()) return
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        chips.forEach { label ->
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Preview(name = "HRV History Edit Sheet - Light", showBackground = true)
+@Composable
+private fun MorningHrvHistoryEditDialogLightPreview() {
+    val sampleEntry = HrvReadinessEntry(
+        id = 1L,
+        timestampMs = 1_760_000_000_000L,
+        dateIso = "2026-12-03",
+        timezoneId = "Europe/Berlin",
+        restingHrBpm = 49,
+        rmssdMs = 68.4,
+        lnRmssd = 4.23,
+        posture = HrvPosture.SUPINE,
+        sleepDurationMin = 450,
+        sleepBedtimeMin = 1380,
+        sleepWakeMin = 390,
+        sleepQuality1To5 = 4,
+        morningEnergy1To5 = 5,
+        muscleSoreness1To5 = 2,
+        contextTags = "Alcohol:2,Travel"
+    )
+    val config = MorningCheckEditConfig()
+    ATrainingTrackerTheme(darkTheme = false) {
+        AppBottomSheetContent(
+            title = stringResource(R.string.hrv_history_edit_dialog_title),
+            icon = Icons.Default.Edit,
+            onDismissRequest = {},
+            actions = {
+                MorningHrvEditDialogActions(saveEnabled = true, onDismiss = {}, onSave = {})
+            }
+        ) {
+            MorningHrvEditDialogBody(
+                entry = sampleEntry,
+                draft = MorningHrvWellnessEditDraft.fromEntry(sampleEntry, config),
+                config = config,
+                onDraftChange = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "HRV History Edit Sheet - Dark Backfill", showBackground = true)
+@Composable
+private fun MorningHrvHistoryEditDialogDarkBackfillPreview() {
+    val hrvOnly = HrvReadinessEntry(
+        id = 2L,
+        timestampMs = 1_759_913_600_000L,
+        dateIso = "2026-12-02",
+        timezoneId = "Europe/Berlin",
+        restingHrBpm = 51,
+        rmssdMs = 62.1,
+        lnRmssd = 4.13,
+        posture = HrvPosture.SEATED
+    )
+    val config = MorningCheckEditConfig(
+        sleepInputMode = SleepInputMode.DURATION_SLIDER,
+        enableMuscleSoreness = false
+    )
+    ATrainingTrackerTheme(darkTheme = true) {
+        AppBottomSheetContent(
+            title = stringResource(R.string.hrv_history_edit_dialog_title),
+            icon = Icons.Default.Edit,
+            onDismissRequest = {},
+            actions = {
+                MorningHrvEditDialogActions(saveEnabled = true, onDismiss = {}, onSave = {})
+            }
+        ) {
+            MorningHrvEditDialogBody(
+                entry = hrvOnly,
+                draft = MorningHrvWellnessEditDraft.fromEntry(hrvOnly, config),
+                config = config,
+                onDraftChange = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "HRV History Edit Sheet - AMOLED Wellness Only", showBackground = true)
+@Composable
+private fun MorningHrvHistoryEditDialogAmoledPreview() {
+    val wellnessOnly = HrvReadinessEntry(
+        id = 3L,
+        timestampMs = 1_759_827_200_000L,
+        dateIso = "2026-12-01",
+        timezoneId = "Europe/Berlin",
+        posture = HrvPosture.SUPINE,
+        sleepDurationMin = 480,
+        sleepQuality1To5 = 5,
+        morningEnergy1To5 = 4
+    )
+    val config = MorningCheckEditConfig()
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        AppBottomSheetContent(
+            title = stringResource(R.string.hrv_history_edit_dialog_title),
+            icon = Icons.Default.Edit,
+            onDismissRequest = {},
+            actions = {
+                MorningHrvEditDialogActions(saveEnabled = true, onDismiss = {}, onSave = {})
+            }
+        ) {
+            MorningHrvEditDialogBody(
+                entry = wellnessOnly,
+                draft = MorningHrvWellnessEditDraft.fromEntry(wellnessOnly, config),
+                config = config,
+                onDraftChange = {}
+            )
+        }
+    }
+}

@@ -102,14 +102,14 @@ class DevicesDatabaseManagerMigrationV17Test {
         ).forEach { name -> context.deleteDatabase(name) }
     }
 
-    // TST-FIL-065.1: DB_VERSION == 17 & DatabaseSchemaRegistry parity
+    // TST-FIL-065.1: DB_VERSION >= 17 & DatabaseSchemaRegistry parity
     @Test
     fun dbVersion17_andSchemaRegistryParity_tstFil065_1() {
-        assertEquals(17, Db.DB_VERSION)
-        assertEquals(17, DatabaseSchemaRegistry.getMaxSupportedVersion(Db.DB_NAME))
+        assertTrue(Db.DB_VERSION >= 17)
+        assertEquals(Db.DB_VERSION, DatabaseSchemaRegistry.getMaxSupportedVersion(Db.DB_NAME))
         assertTrue(DatabaseSchemaRegistry.isVersionSupported(Db.DB_NAME, 16))
         assertTrue(DatabaseSchemaRegistry.isVersionSupported(Db.DB_NAME, 17))
-        assertFalse(DatabaseSchemaRegistry.isVersionSupported(Db.DB_NAME, 18))
+        assertFalse(DatabaseSchemaRegistry.isVersionSupported(Db.DB_NAME, Db.DB_VERSION + 1))
     }
 
     // TST-FIL-065.1: Fresh onCreate (case 17) seeds strictly ONE ATT_FUSED row & matches upgraded schema

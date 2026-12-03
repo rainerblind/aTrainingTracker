@@ -110,6 +110,9 @@ class PressureSensorRegistrationAndIconTest {
         mockBanalService = mockk(relaxed = true)
         every { mockBanalService.applicationContext } returns context
         every { mockBanalService.packageName } returns context.packageName
+        every { mockBanalService.getSharedPreferences(any(), any()) } answers {
+            context.getSharedPreferences(firstArg(), secondArg())
+        }
         every { mockBanalService.getSystemService(Context.SENSOR_SERVICE) } returns mockAndroidSensorManager
         every { mockBanalService.getSystemService(Context.LOCATION_SERVICE) } returns mockLocationManager
         every { mockBanalService.getString(R.string.devices_altitude_from_pressure) } returns "Barometer"
@@ -133,107 +136,102 @@ class PressureSensorRegistrationAndIconTest {
     }
 
     /**
-     * TST-BUG-008 & TST-BUG-011 (REQ-DAT-006): Deleting the ALTITUDE_FROM_PRESSURE row from
-     * Devices.db self-heals on DeviceManager initialization when hardware pressure sensor exists,
-     * registering the device eagerly as paired without requiring manual search.
+     * TST-BUG-008 & TST-BUG-011 (REQ-DAT-006, refined by REQ-FIL-072.2 / TST-FIL-072.2):
+     * Deleting ATT_FUSED self-heals canonical ATT_FUSED on DeviceManager startup without re-creating
+     * retired standalone ALTITUDE_FROM_PRESSURE or ALTITUDE_FROM_POSITION rows.
      */
     @Test
     fun testPressureSensor_deletedDbRowSelfHealsAndInstantiatesOnStartup_TST_BUG_008_TST_BUG_011() {
         val devicesDb = DevicesDatabaseManager.getInstance(context)
-        val initialId = devicesDb.altitudeFromPressureDeviceId
-        if (initialId > 0L) {
-            devicesDb.deleteDevice(initialId)
+        val initialAttId = devicesDb.attFusedDeviceId
+        if (initialAttId > 0L) {
+            devicesDb.deleteDevice(initialAttId)
         }
-        assertEquals(
-            "Precondition: ALTITUDE_FROM_PRESSURE must be absent from Devices table",
-            -1L,
-            devicesDb.altitudeFromPressureDeviceId
-        )
+        assertEquals("Precondition: ATT_FUSED must be absent", -1L, devicesDb.attFusedDeviceId)
 
         val repo = DeviceDataRepository.getInstance(context)
         val deviceManager = DeviceManager(mockBanalService, mockSensorManager, repo)
-
-        val healedId = devicesDb.altitudeFromPressureDeviceId
-        assertTrue("ALTITUDE_FROM_PRESSURE row must self-heal into Devices table", healedId > 0L)
-        assertTrue("Self-healed pressure sensor must default to paired", repo.isPaired(healedId))
-        assertNotNull(
-            "AltitudeFromPressureDevice must instantiate eagerly after self-healing",
-            deviceManager.altitudeFromPressureDevice
-        )
-        verify(atLeast = 1) {
-            mockAndroidSensorManager.registerListener(
-                deviceManager.altitudeFromPressureDevice,
-                mockPressureSensor,
-                SensorManager.SENSOR_DELAY_NORMAL
-            )
+        try {
+            assertTrue("ATT_FUSED row must self-heal into Devices table", devicesDb.attFusedDeviceId > 0L)
+            assertEquals("Retired ALTITUDE_FROM_PRESSURE must NOT be re-created", -1L, devicesDb.altitudeFromPressureDeviceId)
+            assertEquals("Retired ALTITUDE_FROM_POSITION must NOT be re-created", -1L, devicesDb.altitudeFromPositionDeviceId)
+        } finally {
+            deviceManager.shutDown()
         }
     }
 
     /**
-     * TST-BUG-009 (REQ-CON-010): Deactivating the paired pressure sensor shuts down the active
-     * AltitudeFromPressureDevice and unregisters hardware listener; reactivating creates it again.
+     * TST-BUG-009 (REQ-CON-010, refined by REQ-FIL-072.2 / TST-FIL-072.2):
+     * Pairing/unpairing ATT_FUSED starts and stops hardware Sensor.TYPE_PRESSURE registration cleanly.
      */
     @Test
     fun testPressureSensor_pairingToggleStopsAndRestartsSensorUpdates_TST_BUG_009() {
         val devicesDb = DevicesDatabaseManager.getInstance(context)
         val repo = DeviceDataRepository.getInstance(context)
+        val attFusedId = devicesDb.attFusedDeviceId
+        assertTrue(attFusedId > 0L)
+        devicesDb.database.execSQL(
+            "UPDATE ${DevicesDatabaseManager.DevicesDbHelper.DEVICES} " +
+                "SET ${DevicesDatabaseManager.DevicesDbHelper.PAIRED} = 1 " +
+                "WHERE ${DevicesDatabaseManager.DevicesDbHelper.C_ID} = $attFusedId"
+        )
+
         val deviceManager = DeviceManager(mockBanalService, mockSensorManager, repo)
+        try {
+            val initialDevice = deviceManager.attFusedDevice
+            assertNotNull("AttFusedDevice must start active when ATT_FUSED is paired", initialDevice)
+            verify(atLeast = 1) {
+                mockAndroidSensorManager.registerListener(
+                    initialDevice,
+                    mockPressureSensor,
+                    SensorManager.SENSOR_DELAY_NORMAL
+                )
+            }
 
-        val deviceId = devicesDb.altitudeFromPressureDeviceId
-        assertTrue(deviceId > 0L)
-        val initialDevice = deviceManager.altitudeFromPressureDevice
-        assertNotNull("AltitudeFromPressureDevice must start active when paired", initialDevice)
+            val pairingReceiver = capturedReceivers.firstOrNull { (_, filter) ->
+                filter.hasAction(BANALService.PAIRING_CHANGED)
+            }?.first
+            assertNotNull("DeviceManager must register mPairingChangedReceiver", pairingReceiver)
 
-        val pairingReceiver = capturedReceivers.firstOrNull { (_, filter) ->
-            filter.hasAction(BANALService.PAIRING_CHANGED)
-        }?.first
-        assertNotNull("DeviceManager must register mPairingChangedReceiver", pairingReceiver)
-
-        // Deactivate sensor
-        pairingReceiver!!.onReceive(
-            mockBanalService,
-            Intent(BANALService.PAIRING_CHANGED)
-                .putExtra(BANALService.DEVICE_ID, deviceId)
-                .putExtra(BANALService.PAIRED, false)
-        )
-        assertNull(
-            "AltitudeFromPressureDevice must shut down and clear when unpaired",
-            deviceManager.altitudeFromPressureDevice
-        )
-        verify(exactly = 1) {
-            mockAndroidSensorManager.unregisterListener(initialDevice)
-        }
-
-        // Reactivate sensor
-        pairingReceiver.onReceive(
-            mockBanalService,
-            Intent(BANALService.PAIRING_CHANGED)
-                .putExtra(BANALService.DEVICE_ID, deviceId)
-                .putExtra(BANALService.PAIRED, true)
-        )
-        val restartedDevice = deviceManager.altitudeFromPressureDevice
-        assertNotNull(
-            "AltitudeFromPressureDevice must recreate when re-paired",
-            restartedDevice
-        )
-        verify(atLeast = 1) {
-            mockAndroidSensorManager.registerListener(
-                restartedDevice,
-                mockPressureSensor,
-                SensorManager.SENSOR_DELAY_NORMAL
+            // Deactivate sensor
+            pairingReceiver!!.onReceive(
+                mockBanalService,
+                Intent(BANALService.PAIRING_CHANGED)
+                    .putExtra(BANALService.DEVICE_ID, attFusedId)
+                    .putExtra(BANALService.PAIRED, false)
             )
+            assertNull("AttFusedDevice must shut down and clear when unpaired", deviceManager.attFusedDevice)
+            verify(atLeast = 1) { mockAndroidSensorManager.unregisterListener(initialDevice) }
+
+            // Reactivate sensor
+            pairingReceiver.onReceive(
+                mockBanalService,
+                Intent(BANALService.PAIRING_CHANGED)
+                    .putExtra(BANALService.DEVICE_ID, attFusedId)
+                    .putExtra(BANALService.PAIRED, true)
+            )
+            val restartedDevice = deviceManager.attFusedDevice
+            assertNotNull("AttFusedDevice must recreate when re-paired", restartedDevice)
+            verify(atLeast = 1) {
+                mockAndroidSensorManager.registerListener(
+                    restartedDevice,
+                    mockPressureSensor,
+                    SensorManager.SENSOR_DELAY_NORMAL
+                )
+            }
+        } finally {
+            deviceManager.shutDown()
         }
     }
 
     /**
-     * TST-BUG-010 (REQ-UI-119): Verifies specialized altitude iconography for smartphone internal
-     * pressure sensor instead of generic phone icon.
+     * TST-BUG-010 (REQ-UI-119): Verifies specialized altitude iconography for legacy pressure type
+     * and unified ATT_FUSED hub iconography.
      */
     @Test
+    @Suppress("DEPRECATION")
     fun testPressureSensor_usesAltitudeIconResource_TST_BUG_010() {
-        assertEquals(
-            R.drawable.ic_altitude,
-            getIconId(DeviceType.ALTITUDE_FROM_PRESSURE, Protocol.SMARTPHONE)
-        )
+        assertEquals(R.drawable.ic_altitude, getIconId(DeviceType.ALTITUDE_FROM_PRESSURE, Protocol.SMARTPHONE))
+        assertEquals(R.drawable.ic_att_fused, getIconId(DeviceType.ATT_FUSED, Protocol.SMARTPHONE))
     }
 }

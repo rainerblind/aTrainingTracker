@@ -559,6 +559,9 @@ internal fun TestScope.verifyLiveArtifactWarmupPreservesFinalVerdict(
     }
 
     advanceTimeBy(2500L)
+    runCurrent()
+    assertEquals(MorningHrvPhase.EXTENDING, shortVm.uiState.value.phase)
+    shortVm.finishExtensionNow()
     advanceUntilIdle()
     val shortCompleted = shortVm.uiState.value
     assertEquals(MorningHrvPhase.COMPLETED, shortCompleted.phase)
@@ -626,6 +629,9 @@ internal fun TestScope.verifyCancelAndResetClearsArtifactState(
         viewModel.handleRrBeat(RrBeatEvent(ts, 1000.0, i, ProtocolType.BLE, artifactFlag = flag))
     }
     advanceTimeBy(2500L)
+    runCurrent()
+    assertEquals(MorningHrvPhase.EXTENDING, viewModel.uiState.value.phase)
+    viewModel.finishExtensionNow()
     advanceUntilIdle()
     assertEquals(MorningHrvPhase.COMPLETED, viewModel.uiState.value.phase)
     assertTrue(viewModel.uiState.value.highArtifactWarning)

@@ -70,6 +70,14 @@ open class AttFusedDevice @JvmOverloads constructor(
     companion object {
         private const val TAG = "AttFusedDevice"
         const val TECHNICAL_DEVICE_NAME = "att_fused"
+        const val ALTITUDE_CORRECTION_VALUE =
+            "com.atrainingtracker.banalservice.Devices.AltitudeFromPressureDevice.ALTITUDE_CORRECTION_VALUE"
+        const val ALTITUDE_CORRECTION_INTENT =
+            "com.atrainingtracker.banalservice.Devices.AltitudeFromPressureDevice.ALTITUDE_CORRECTION_INTENT"
+        const val PREV_CALIBRATION_TIME_MS_EXTRA =
+            "com.atrainingtracker.banalservice.Devices.AltitudeFromPressureDevice.PREV_CALIBRATION_TIME_MS_EXTRA"
+        const val CALIBRATION_TIME_MS_EXTRA =
+            "com.atrainingtracker.banalservice.Devices.AltitudeFromPressureDevice.CALIBRATION_TIME_MS_EXTRA"
     }
 
     @Volatile private var mIsShuttingDown = false
@@ -176,6 +184,8 @@ open class AttFusedDevice @JvmOverloads constructor(
         AttFusedDeviceHardwareHelper.hasActivityRecognitionPermission(mContext)
 
     override fun addSensors() {}
+    override fun getMainSensor(): MySensor<*>? =
+        getSensor(SensorType.SPEED_mps) ?: mVerticalAltitudeSensor ?: getSensor(SensorType.ALTITUDE)
     override fun managesOwnAltitudeSensor(): Boolean = true
     override fun getName(): String = TECHNICAL_DEVICE_NAME
     override fun shouldReleaseColdStartStationaryPin(location: Location?): Boolean = mAllowColdStartPinRelease
@@ -192,6 +202,9 @@ open class AttFusedDevice @JvmOverloads constructor(
         syncHorizontalAxis(posEnabled)
         val altState = verticalController.refreshCachedPreferences()
         syncVerticalAxis(altEnabled)
+        if (altEnabled && altState.isDemActive) {
+            getOrCreateDemResolver()?.triggerBackgroundSeedingAsync()
+        }
         val needGnss = (posEnabled && AttFusedPreferences.isEffectiveGnssActive(mContext)) ||
             (altEnabled && (altState.isDemActive || altState.isGpsActive))
         hardwareBinder.syncLocationListener(this, needGnss, SAMPLING_TIME.toLong(), MIN_DISTANCE.toFloat())
@@ -281,6 +294,27 @@ open class AttFusedDevice @JvmOverloads constructor(
     fun reanchorOnResume(lastAltitudeM: Double) {
         if (isAltitudeFusionEnabled && !mIsShuttingDown) verticalController.reanchorOnResume(lastAltitudeM)
     }
+
+    /** Calibrates vertical altitude (`REQ-FIL-072.3`) using UTC wall-clock ms, broadcasting outside vertical lock. */
+    fun calibrateAltimeter(referenceAltitudeM: Double): Boolean {
+        if (!isAltitudeFusionEnabled || mIsShuttingDown) return false
+        val outcome = verticalController.calibrate(referenceAltitudeM, currentTimeMillis())
+        outcome.dispatch?.let { d ->
+            runCatching {
+                mContext.sendBroadcast(
+                    Intent(ALTITUDE_CORRECTION_INTENT).setPackage(mContext.packageName)
+                        .putExtra(ALTITUDE_CORRECTION_VALUE, d.deltaOffset)
+                        .putExtra(PREV_CALIBRATION_TIME_MS_EXTRA, d.prevCalibrationWallMs)
+                        .putExtra(CALIBRATION_TIME_MS_EXTRA, d.currentCalibrationWallMs)
+                )
+            }
+        }
+        return outcome.applied
+    }
+
+    /** Returns `true` when vertical altitude is calibrated or anchored (`REQ-FIL-072.3`). */
+    fun isAltimeterCalibrated(): Boolean =
+        isAltitudeFusionEnabled && !mIsShuttingDown && verticalController.isCalibrated()
 
     @VisibleForTesting internal fun resetAccumulatorsForTest() = onAccumulatorsReset()
     @VisibleForTesting internal fun onTrackingModeChangedForTesting(mode: TrackingMode, timestampMs: Long) {
@@ -526,6 +560,6 @@ open class AttFusedDevice @JvmOverloads constructor(
         override fun onEmitDescentIncrement(deltaM: Double) { mDescentSensor?.increment(deltaM) }
         override fun onEmitSlope(slopePercent: Int) { mSlopeSensor?.newValue(slopePercent) }
         override fun onEmitVerticalSpeed(vamMph: Int) { mVerticalSpeedSensor?.newValue(vamMph) }
-        override fun currentAltitudeValue(): Double? = (mVerticalAltitudeSensor?.value as? Number)?.toDouble()
+        override fun currentAltitudeValue(): Double? = mVerticalAltitudeSensor?.value?.toDouble()
     }
 }

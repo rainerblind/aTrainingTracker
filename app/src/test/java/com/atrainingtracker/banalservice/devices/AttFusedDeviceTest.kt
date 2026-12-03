@@ -496,7 +496,7 @@ class AttFusedDeviceTest {
 
     @Test
     fun lateLocationOrResolverAccessAfterShutDownNeverCreatesDemResolverOrExecutor() {
-        AttFusedAltitudePreferences.setDemEnabled(mockContext, true)
+        AttFusedAltitudePreferences.setDemEnabled(mockContext, false)
         var factoryCalls = 0
         val device = TestableAttFusedDevice(
             demResolverFactory = { cb ->
@@ -513,10 +513,145 @@ class AttFusedDeviceTest {
         assertEquals(0, factoryCalls)
 
         device.shutDown()
+        AttFusedAltitudePreferences.setDemEnabled(mockContext, true)
+        device.refreshPreferences()
         device.onLocationChanged(gpsLocation(48.77580, 9.18290, altM = 300.0, monoMs = 11_000L))
         assertNull(device.getOrCreateDemResolver())
         assertEquals(0, factoryCalls)
         verify(exactly = 0) { mockCacheDb.getElevationItem(any<Double>(), any<Double>(), any<Int>()) }
+    }
+
+    @Tst("TST-FIL-072.3")
+    @Test
+    fun testCalibrateAltimeter_wallClockExtrasIdempotencyZeroPhantomAscentAndResumeParity_tstFil072_3() {
+        AttFusedAltitudePreferences.setDemEnabled(mockContext, true)
+        var seedCount = 0
+        var factoryCalls = 0
+        val sentIntents = mutableListOf<Intent>()
+        every { mockContext.sendBroadcast(capture(sentIntents)) } returns Unit
+
+        val device = TestableAttFusedDevice(
+            demResolverFactory = { cb ->
+                factoryCalls++
+                AttFusedDemResolver(
+                    elevationCacheDbProvider = { mockCacheDb },
+                    elevationService = mockElevationService,
+                    executor = InlineExecutor(),
+                    wallClockMsProvider = { fakeWallMs },
+                    seedingAction = { seedCount++ },
+                    onElevationResolved = cb
+                )
+            }
+        )
+        try {
+            // 1. Eager DEM seeding fired once on refreshPreferences() during init & idempotent on repeat
+            assertEquals(1, factoryCalls)
+            assertEquals(1, seedCount)
+            device.refreshPreferences()
+            assertEquals(1, seedCount)
+            assertFalse(device.isAltimeterCalibrated())
+
+            // 2. Establish barometer baseline at ~240 m (985 hPa -> ~238 m ISA)
+            device.onSensorChanged(pressureEvent(985.0f, 10_000L))
+            device.calculateVerticalMetrics(10_000L)
+            val preCalAlt = device.verticalEkf.altitude
+
+            // 3. First manual calibration at wall-clock t1 -> broadcasts ALTITUDE_CORRECTION_ACTION with UTC wall-clock ms
+            fakeWallMs = 1_700_000_100_000L
+            fakeMonoMs = 12_000L
+            sentIntents.clear()
+            device.calibrateAltimeter(450.0)
+            assertTrue(device.isAltimeterCalibrated())
+            assertEquals(450.0, device.verticalEkf.altitude, 0.01)
+            assertEquals(450.0, (device.mVerticalAltitudeSensor?.value as Number).toDouble(), 0.01)
+            assertEquals(1, sentIntents.size)
+            verify {
+                anyConstructed<Intent>().putExtra(
+                    AttFusedDevice.ALTITUDE_CORRECTION_VALUE,
+                    match<Double> { kotlin.math.abs(it - (450.0 - preCalAlt)) < 0.01 }
+                )
+                anyConstructed<Intent>().putExtra(AttFusedDevice.PREV_CALIBRATION_TIME_MS_EXTRA, -1L)
+                anyConstructed<Intent>().putExtra(AttFusedDevice.CALIBRATION_TIME_MS_EXTRA, 1_700_000_100_000L)
+            }
+
+            // 4. Subsequent barometer reading at same pressure produces 0.0 m phantom ascent/descent
+            fakeMonoMs = 13_000L
+            device.onSensorChanged(pressureEvent(985.0f, 13_000L))
+            device.calculateVerticalMetrics(13_000L)
+            assertEquals(0.0, (device.mAscentSensor?.value as? Number)?.toDouble() ?: 0.0, 0.01)
+            assertEquals(0.0, (device.mDescentSensor?.value as? Number)?.toDouble() ?: 0.0, 0.01)
+
+            // 5. Idempotency: delta < 0.5 m suppresses broadcast while keeping calibrated state
+            sentIntents.clear()
+            fakeWallMs = 1_700_000_200_000L
+            device.calibrateAltimeter(450.2)
+            assertTrue(sentIntents.isEmpty())
+
+            // 6. Second calibration > 0.5 m chains prevWallMs = 1_700_000_100_000L
+            fakeWallMs = 1_700_000_300_000L
+            device.calibrateAltimeter(465.0)
+            assertEquals(1, sentIntents.size)
+            verify {
+                anyConstructed<Intent>().putExtra(AttFusedDevice.PREV_CALIBRATION_TIME_MS_EXTRA, 1_700_000_100_000L)
+                anyConstructed<Intent>().putExtra(AttFusedDevice.CALIBRATION_TIME_MS_EXTRA, 1_700_000_300_000L)
+            }
+
+            // 7. onAccumulatorsReset() clears lastCalibrationWallTimeMs so next workout starts with prev=-1L
+            device.resetAccumulatorsForTest()
+            sentIntents.clear()
+            fakeWallMs = 1_700_000_400_000L
+            device.calibrateAltimeter(480.0)
+            assertEquals(1, sentIntents.size)
+            verify {
+                anyConstructed<Intent>().putExtra(AttFusedDevice.PREV_CALIBRATION_TIME_MS_EXTRA, -1L)
+                anyConstructed<Intent>().putExtra(AttFusedDevice.CALIBRATION_TIME_MS_EXTRA, 1_700_000_400_000L)
+            }
+        } finally {
+            device.shutDown()
+        }
+
+        // 8. Fresh device reanchorOnResume() marks isAltimeterCalibrated()==true silently (0 broadcasts)
+        val resumed = TestableAttFusedDevice()
+        try {
+            assertFalse(resumed.isAltimeterCalibrated())
+            sentIntents.clear()
+            resumed.reanchorOnResume(512.0)
+            assertTrue(resumed.isAltimeterCalibrated())
+            assertTrue(sentIntents.isEmpty())
+        } finally {
+            resumed.shutDown()
+        }
+    }
+
+    @Tst("TST-FIL-072.2")
+    @Test
+    fun testMainSensorDataAndStringValue_allFourAxisToggleCombinationsNeverThrow_tstFil072_2() {
+        val cases = listOf(
+            Triple(true, true, SensorType.SPEED_mps),
+            Triple(true, false, SensorType.SPEED_mps),
+            Triple(false, true, SensorType.ALTITUDE),
+            Triple(false, false, SensorType.SPEED_mps)
+        )
+        for ((posEnabled, altEnabled, expectedType) in cases) {
+            AttFusedPreferences.setPositionFusionEnabled(mockContext, posEnabled)
+            AttFusedPreferences.setAltitudeFusionEnabled(mockContext, altEnabled)
+            val device = TestableAttFusedDevice()
+            try {
+                val mainData = device.mainSensorData
+                val mainStr = device.mainSensorStringValue
+                assertNotNull("mainSensorData must never be null for ($posEnabled,$altEnabled)", mainData)
+                assertNotNull("mainSensorStringValue must never be null for ($posEnabled,$altEnabled)", mainStr)
+                assertEquals("Unexpected mainSensorType for ($posEnabled,$altEnabled)", expectedType, mainData.sensor)
+                assertTrue("mainSensorData.value must be non-blank for ($posEnabled,$altEnabled)", mainData.value.isNotBlank())
+                if (!posEnabled && altEnabled) {
+                    device.reanchorOnResume(438.0)
+                    assertEquals(SensorType.ALTITUDE, device.mainSensorData.sensor)
+                    assertNotNull(device.mainSensorStringValue)
+                }
+            } finally {
+                device.shutDown()
+            }
+        }
     }
 
     @Tst("TST-FIL-069.2")

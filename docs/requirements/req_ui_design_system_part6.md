@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.45  
+**Version**: 1.0.46  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -759,13 +759,15 @@
      - `isDrawerItemSelected` SHALL recognize `R.id.drawer_training_zones` independently from `R.id.drawer_athlete_profile`, preserving deep-link backward compatibility, and SHALL recognize `R.id.drawer_offline_maps` with `Settings` auto-expanded (`isDrawerGroupInitiallyExpanded`).
   3. *Clean Periods Screen Decoupling (`REQ-UI-513.3`)*:
      - `PeriodsTabsScreen.kt` and `PeriodsViewModel.kt` SHALL strictly display calendar volume aggregations, removing `HrvReadinessTrendCard` and unnecessary `HrvReadinessRepository` loading overhead.
-  4. *Unified Fitness & Physiology Analytical Hub (`REQ-UI-513.4`)*:
+  4. *Unified Fitness & Physiology Analytical Hub (`REQ-UI-513.4`, refined `ATT-9792`, `ATT-9952`, `ATT-10012`)*:
      - `AthleteProfileScreen.kt` (Fitness & Physiology) SHALL host tabs in `PrimaryScrollableTabRow` + `HorizontalPager` with standard fixed header `LayoutConstants.HEADER_TITLE_ROW_HEIGHT` and synchronized `MetricsTimeRange` (`1M | 3M | 6M | 1Y | All`) calendar X-axis:
        - **Tab 1: Body & Thresholds (`R.string.fitness_tab_body`)**: Primary baseline physiological inputs and thresholds (Weight, Resting HR, FTP, CP, W', W/kg) with `+` Add Entry action visible in top header bar, `AthleteMetricTimeSeriesChart`, and filterable History Log. Default landing tab (`initialTab = 0`).
-       - **Tab 2: Fitness & Fatigue (PMC) (`R.string.fitness_tab_pmc`)**: Conditionally displayed when `enablePmcModel` is true. `CTL / ATL / TSB / ACWR` + Ramp Rate KPI summary tiles and `PerformanceManagementChartCard`. When `enablePmcModel` is false, the tab header and page SHALL be omitted entirely from the hub (no empty placeholder card).
-       - **Tab 3: HRV & Readiness (`R.string.fitness_tab_hrv`)**: Primary "Measure Morning HRV" CTA button launching `MorningHrvCheckScreen`, empty-state onboarding card when 0 readings exist in `HrvReadiness.db`, `HrvReadinessTrendCard` (60d posture-isolated SWC corridor + 7d rolling trend + optional Training-Load overlay), and chronological history log of recorded morning HRV entries with delete support.
-       - **Tab 4: Cardio-Power (`R.string.fitness_tab_cardio_power`)**: Longitudinal `CardioPowerTrendsCard` (`Fresh HR@200W`, Time Constant `τ`, Slope `1/K`), conditionally displayed when `enableCardioPowerDynamics` is true.
-     - Tab resolution SHALL be executed via pure function `resolveFitnessHubTabs(enablePmcModel: Boolean, enableCardioPowerDynamics: Boolean): List<Int>`.
+       - **Tab 2 (Conditional): Power Curve (MMP) (`R.string.fitness_tab_mmp`)**: Conditionally displayed at index `1` directly after *Body & Thresholds* strictly when `hasMmpBenchmarks == true` (`REQ-SET-138.2`, `ATT-10012`). When `hasMmpBenchmarks == false`, the tab header and page SHALL be omitted entirely from the hub.
+       - **Tab 3 (Conditional): Fitness & Fatigue (PMC) (`R.string.fitness_tab_pmc`)**: Conditionally displayed when `enablePmcModel` is true. `CTL / ATL / TSB / ACWR` + Ramp Rate KPI summary tiles and `PerformanceManagementChartCard`. When `enablePmcModel` is false, the tab header and page SHALL be omitted entirely from the hub (no empty placeholder card).
+       - **Tab 4: HRV & Readiness (`R.string.fitness_tab_hrv`)**: Primary "Measure Morning HRV" CTA button launching `MorningHrvCheckScreen`, empty-state onboarding card when 0 readings exist in `HrvReadiness.db`, `HrvReadinessTrendCard` (60d posture-isolated SWC corridor + 7d rolling trend + optional Training-Load overlay), and chronological history log of recorded morning HRV entries with delete support.
+       - **Tab 5: Wellness (`R.string.fitness_tab_wellness`)**: Dedicated 3-lane morning wellness tab immediately after *HRV & Readiness* (`REQ-HRV-056.1`, `ATT-9952`).
+       - **Tab 6 (Conditional): Cardio-Power (`R.string.fitness_tab_cardio_power`)**: Longitudinal `CardioPowerTrendsCard` (`Fresh HR@200W`, Time Constant `τ`, Slope `1/K`), conditionally displayed when `enableCardioPowerDynamics` is true.
+     - Tab resolution SHALL be executed via pure function `resolveFitnessHubTabs(enablePmcModel: Boolean, enableCardioPowerDynamics: Boolean, hasMmpBenchmarks: Boolean = false): List<Int>`.
      - On dynamic shrinkage of active tabs, `pagerState.currentPage` MUST be safely clamped to `0..tabTitleResIds.lastIndex`.
   5. *Dedicated Settings Training Zones Hub (`REQ-UI-513.5`)*:
      - `NavRoutes.TRAINING_ZONES` SHALL route directly to `ZoneSettingsScreen` in `ZonesSettingsActivity.kt` hosting the 3 zone configuration tabs (`HR Run`, `HR Bike`, `Power Bike`), Zone Calculator dialog, and Zone History dialog.
@@ -1946,3 +1948,4 @@
 | `1.0.42` | 2026-11-27 | Lane 1 Author (`ATT-9799`, `--as agent1`) | `ATT-9799` | Added and verified `REQ-UI-2807` (`[Verified]`, `.1`–`.3`) unifying all destructive confirmation dialog buttons app-wide onto canonical filled red `AppDialogActions.DestructiveConfirmButton` (`error`/`onError`) across Light, Dark, and AMOLED themes (`76/76` targeted unit/UI/contract tests PASS across 14 suites, 8 Light/Dark/AMOLED & live `emulator-5554` PNGs visually verified via `read_file`, `0` crashes in `logcat -b crash -d`). |
 | `1.0.44` | 2026-11-28 | Lane 2 Author (`ATT-9809`, `--as agent1`) | `ATT-9809` | Refined `REQ-UI-2807` (`[Verified]`, `.1`–`.3`, `docs/design_guidelines.md` §5.3 `v1.0.5`): switched `AppDialogActions.DestructiveConfirmButton` from a filled red `Button` pill to a borderless red `TextButton` (`ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)`) with muted disabled state across Light, Dark, and AMOLED themes (`23/23` targeted unit/UI/audit tests PASS, 5 Robolectric Light/Dark/AMOLED `en`/`de` + 4 live `emulator-5554` Light/Dark PNGs visually verified via `read_file`, `0` crashes). |
 | `1.0.45` | 2026-12-02 | Lane 1 Author (`ATT-9862`, `--as agent1`) | `ATT-9862` | Aligned `REQ-UI-513.2` (`[Verified]`): inserted `R.id.drawer_offline_maps` (`R.drawable.ic_map`, `R.string.offline_maps_title`) directly below `R.id.drawer_display_settings` in `drawer__settings` (8 release items, 9 debug items; `defaultVisibleCount = 10` unchanged; `165/165 PASS` + 5 live `emulator-5554` Light/Dark `de` screenshots inspected via `read_file`). |
+| `1.0.46` | 2026-12-03 | Lane 3 Author (`ATT-10012`, `--as agent1`) | `ATT-10012` | Aligned `REQ-UI-513.4` (`[Verified]`): updated `resolveFitnessHubTabs(enablePmcModel, enableCardioPowerDynamics, hasMmpBenchmarks)` canonical tab order so conditional *Power Curve (MMP)* (`R.string.fitness_tab_mmp`, when `hasMmpBenchmarks == true`) sits at index `1` directly after *Body & Thresholds*, followed by *PMC*, *HRV & Readiness*, *Wellness*, and *Cardio-Power*. |

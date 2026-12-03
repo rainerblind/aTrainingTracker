@@ -19,11 +19,14 @@
 package com.atrainingtracker.banalservice.devices
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManager
 import com.atrainingtracker.trainingtracker.database.ElevationCacheItem
+import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
 import com.atrainingtracker.trainingtracker.elevation.ElevationResult
 import com.atrainingtracker.trainingtracker.elevation.ElevationService
+import com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManager
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -31,9 +34,10 @@ import kotlin.math.abs
 
 /**
  * Direct background DEM resolver backed by [ElevationCacheDatabaseManager] and [ElevationService]
- * (`REQ-FIL-064.3`, `ATT-9859`): runs strictly off 50-Hz IMU/main threads, rejects `(0.0, 0.0)`
- * Null-Island and corrupt `0.0 m` seeds, upgrades neighbor seeds (`REQ-SEN-025.7`), and gates
- * callbacks on `@Volatile isShutDown`.
+ * (`REQ-FIL-064.3`, `REQ-FIL-072.3`, `ATT-9859`, `ATT-9957`): runs strictly off 50-Hz IMU/main
+ * threads, absorbs idempotent background route/segment seeding, rejects `(0.0, 0.0)` Null-Island
+ * and corrupt `0.0 m` seeds, upgrades neighbor seeds (`REQ-SEN-025.7`), and gates callbacks on
+ * `@Volatile isShutDown`.
  */
 @Suppress("TooGenericExceptionCaught")
 class AttFusedDemResolver @JvmOverloads constructor(
@@ -41,10 +45,19 @@ class AttFusedDemResolver @JvmOverloads constructor(
     private val elevationService: ElevationService = ElevationService.getInstance(),
     private val executor: ExecutorService = Executors.newSingleThreadExecutor(),
     private val wallClockMsProvider: () -> Long = System::currentTimeMillis,
+    private val seedingAction: ((ElevationCacheDatabaseManager) -> Unit)? = null,
     private val onElevationResolved: (Double) -> Unit
 ) {
     constructor(context: Context, onElevationResolved: (Double) -> Unit) : this(
         elevationCacheDbProvider = { ElevationCacheDatabaseManager.getInstance(context) },
+        seedingAction = if (Build.VERSION.SDK_INT == 0) {
+            null
+        } else {
+            { db ->
+                db.seedFromRoutes(RoutesDatabaseManager.getInstance(context))
+                db.seedFromSegments(SegmentsDatabaseManager.getInstance(context))
+            }
+        },
         onElevationResolved = onElevationResolved
     )
 
@@ -56,6 +69,7 @@ class AttFusedDemResolver @JvmOverloads constructor(
     }
 
     private val isDemQueryInFlight = AtomicBoolean(false)
+    private val hasTriggeredSeeding = AtomicBoolean(false)
 
     @Volatile
     var isShutDown: Boolean = false
@@ -64,6 +78,32 @@ class AttFusedDemResolver @JvmOverloads constructor(
     @Volatile private var lastLatE5: Int = Int.MIN_VALUE
     @Volatile private var lastLonE5: Int = Int.MIN_VALUE
     @Volatile private var lastAltitude: Double = Double.NaN
+
+    /**
+     * Triggers one-shot idempotent background seeding of `ElevationCache.db` from saved routes and
+     * segments strictly on the background worker executor (`REQ-FIL-072.3`, `ATT-9957`).
+     */
+    fun triggerBackgroundSeedingAsync() {
+        val action = seedingAction ?: return
+        if (isShutDown || !hasTriggeredSeeding.compareAndSet(false, true)) return
+        try {
+            executor.execute {
+                if (isShutDown) return@execute
+                try {
+                    val db = elevationCacheDbProvider()
+                    if (!isShutDown) action(db)
+                } catch (e: Exception) {
+                    if (Build.VERSION.SDK_INT != 0) {
+                        Log.w(TAG, "Background route/segment elevation seeding failed: ${e.message}")
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            if (Build.VERSION.SDK_INT != 0) {
+                Log.d(TAG, "Skipped background DEM seeding submission: ${e.message}")
+            }
+        }
+    }
 
     /** Schedules background DEM cache/network resolution for [latitude], [longitude]. */
     fun resolveLocation(latitude: Double, longitude: Double) {

@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.57  
+**Version**: 1.0.58  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1173,8 +1173,8 @@
   2. *Periods Screen Clean Decoupling Test (`TST-UI-513.2`, `PeriodsViewModelTest.kt`)*:
   • Verify `PeriodsViewModel` operates cleanly without `HrvReadinessRepository` dependencies and `PeriodsTabsScreen` contains zero HRV trend composables.
   3. *Fitness & Physiology Tab Structure & HRV Hub Test (`TST-UI-513.3`, `AthleteProfileContractAndLocalizationTest.kt` / `FitnessPhysiologyTest.kt`)*:
-  • Verify tab ordering starts with Body & Thresholds (`R.string.fitness_tab_body`), followed by conditional PMC (`R.string.fitness_tab_pmc`), HRV & Readiness (`R.string.fitness_tab_hrv`), and conditional Cardio-Power (`R.string.fitness_tab_cardio_power`).
-  • Verify all 4 boolean permutations of `resolveFitnessHubTabs(enablePmcModel, enableCardioPowerDynamics)`.
+  • Verify tab ordering starts with Body & Thresholds (`R.string.fitness_tab_body`), followed by conditional Power Curve (MMP) (`R.string.fitness_tab_mmp` at index `1` when `hasMmpBenchmarks == true` per `ATT-10012`), conditional PMC (`R.string.fitness_tab_pmc`), HRV & Readiness (`R.string.fitness_tab_hrv`), Wellness (`R.string.fitness_tab_wellness`), and conditional Cardio-Power (`R.string.fitness_tab_cardio_power`).
+  • Verify all 8 boolean permutations of `resolveFitnessHubTabs(enablePmcModel, enableCardioPowerDynamics, hasMmpBenchmarks)`.
   • Verify PMC tab is suppressed when `enablePmcModel = false`.
   • Verify Morning HRV measurement CTA and empty state when 0 readings exist.
   • Verify `+` Add Entry action is visible on default landing tab (`initialTab = 0`).
@@ -2101,3 +2101,4 @@
 | `1.0.55` | 2026-11-27 | Lane 1 Author (`ATT-9799`, `--as agent1`) | `ATT-9799` | Added and verified `TST-UI-2807` (`[Verified]`, `.1`–`.3`) covering `AppDialogActions.DestructiveConfirmButton`, Light/Dark/AMOLED `en`/`de` Compose UI & pixel chromaticity tests (`DestructiveDialogActionUiTest` `5/5`), app-wide static guardrail (`GlobalDeleteContextMenuAuditTest` `6/6`), `76/76` PASS across 14 suites, and 8 Robolectric + live `emulator-5554` PNGs (`0` crashes). |
 | `1.0.56` | 2026-11-28 | Lane 2 Author (`ATT-9809`, `--as agent1`) | `ATT-9809` | Updated `TST-UI-2807` (`[Verified]`, `.1`–`.3`) for borderless red `TextButton` (`AppDialogActions.DestructiveConfirmButton`): added `< 25%` red-pixel ratio, `0` red perimeter-fill, and `0`-red-pixel disabled-state assertions across Light, Dark, and AMOLED (`en`/`de`) in `DestructiveDialogActionUiTest` (`5/5`), re-verified `GlobalDeleteContextMenuAuditTest` (`6/6`), `AppDialogActionsIntegrityTest` (`4/4`), `DeleteOldWorkouts*` (`4/4`), `DeleteLapConfirmationDialogTest` (`4/4`), and inspected 5 Robolectric + 4 live `emulator-5554` Step 1/Step 2 Light/Dark PNGs via `read_file` (`CRASH_LOGCAT_CLEAN=0`). |
 | `1.0.57` | 2026-12-02 | Lane 1 Author (`ATT-9862`, `--as agent1`) | `ATT-9862` | Aligned `TST-UI-513.1` (`[Verified]`): updated expected `drawer__settings` order to 8 release items (9 debug items) with `drawer_offline_maps` directly below `drawer_display_settings` and verified auto-expansion in `NavigationDrawerStateTest`, `AppNavigationDrawerTest`, `AutoPauseNavigationTest`, and `NavigationDrawerAndDialogContractTest` (`165/165 PASS` + 5 live `emulator-5554` Light/Dark `de` screenshots). |
+| `1.0.58` | 2026-12-03 | Lane 3 Author (`ATT-10012`, `--as agent1`) | `ATT-10012` | Aligned `TST-UI-513.3` (`[Verified]`): updated `resolveFitnessHubTabs` 8-permutation order assertion in `AthleteProfileContractAndLocalizationTest` so `R.string.fitness_tab_mmp` sits at index `1` directly after `R.string.fitness_tab_body`. |
