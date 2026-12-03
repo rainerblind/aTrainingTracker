@@ -303,7 +303,7 @@
     <string name="tuning_morning_sleep_wellness_short">Schlaf &amp; Wohlbefinden</string>
     <string name="tuning_morning_sleep_duration_quality_title">Schlafdauer &amp; -qualität (1–5)</string>
     <string name="tuning_morning_energy_title">Morgendliche Energie / Befinden (1–5)</string>
-    <string name="tuning_morning_muscle_soreness_title">Muskelkater / Schwere Beine (1–5)</string>
+    <string name="tuning_morning_muscle_soreness_title">Muskelgefühl (Muskelkater, 1–5)</string>
     <string name="tuning_morning_context_tags_title">Kontext-Tags (Krank, Alkohol, Reise, Ruhetag)</string>
 
     <string name="morning_hrv_wellness_title">Morgenschlaf &amp; Wohlbefinden</string>
@@ -311,8 +311,14 @@
     <string name="morning_hrv_wellness_empty_hint">Keine Wohlbefindens-Metriken in den Experteneinstellungen aktiviert.</string>
     <string name="morning_hrv_sleep_duration_label">Schlafdauer: %s</string>
     <string name="morning_hrv_sleep_quality_label">Schlafqualität: %d/5</string>
+    <string name="morning_hrv_sleep_quality_low">Schlecht</string>
+    <string name="morning_hrv_sleep_quality_high">Sehr gut</string>
     <string name="morning_hrv_morning_energy_label">Morgendliche Energie: %d/5</string>
-    <string name="morning_hrv_muscle_soreness_label">Muskelkater: %d/5</string>
+    <string name="morning_hrv_morning_energy_low">Erschöpft</string>
+    <string name="morning_hrv_morning_energy_high">Topfit</string>
+    <string name="morning_hrv_muscle_soreness_label">Muskelgefühl: %d/5</string>
+    <string name="morning_hrv_muscle_feel_low">Starker Kater</string>
+    <string name="morning_hrv_muscle_feel_high">Frisch</string>
     <string name="morning_hrv_context_tags_label">Kontext-Tags</string>
     <string name="morning_hrv_tag_sick">Krank</string>
     <string name="morning_hrv_tag_alcohol">Alkohol</string>
@@ -369,20 +375,20 @@
     <string name="wellness_legend_sleep_target">7,5h Ziel</string>
     <string name="wellness_legend_sleep_quality">Schlafqualität</string>
     <string name="wellness_legend_morning_feeling">Morgenbefinden</string>
-    <string name="wellness_legend_muscle_soreness">Muskelkater</string>
+    <string name="wellness_legend_muscle_soreness">Muskelgefühl</string>
     <string name="wellness_legend_alcohol_scale">Alkohol (1–4+)</string>
     <string name="wellness_readout_no_entry">Kein Eintrag</string>
     <string name="wellness_readout_score_fmt">%1$s: %2$d/5</string>
     <string name="wellness_readout_scrub_hint">Tippen oder ziehen für Tagesdetails</string>
     <string name="wellness_empty_onboarding_title">Morgen-Wohlbefinden verfolgen</string>
-    <string name="wellness_empty_onboarding_desc">Erfasse Schlafdauer, Morgenbefinden, Muskelkater und Kontext-Tags im Morgen-Check – mit oder ohne HRV-Sensor.</string>
+    <string name="wellness_empty_onboarding_desc">Erfasse Schlafdauer, Morgenbefinden, Muskelgefühl und Kontext-Tags im Morgen-Check – mit oder ohne HRV-Sensor.</string>
     <string name="wellness_empty_window_title">Keine Einträge in diesem Zeitraum</string>
     <string name="wellness_empty_window_desc">Wähle einen längeren Zeitraum oder erfasse einen neuen Morgen-Check.</string>
     <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
     <string name="hrv_info_morning_protocol_title">Morgendliches HRV-Protokoll</string>
     <string name="hrv_info_morning_protocol_desc">Direkt nach dem Aufwachen in Ruhe messen. Ruhig bleiben, normal atmen, nicht sprechen und die Körperhaltung (liegend, sitzend oder stehend) konstant halten, damit der 7-Tage-Schnitt und der 60-Tage-SWC-Korridor verlässlich bleiben.</string>
     <string name="hrv_info_wellness_title">Morgenschlaf &amp; Wohlbefinden</string>
-    <string name="hrv_info_wellness_desc">Erfasse Schlafdauer und -qualität, morgendliche Energie, Muskelkater und Kontext-Tags (Krank, Alkohol, Reise, Ruhetag) zusammen mit oder ohne HRV. Subjektive Bereitschaft ergänzt Ruhe-HRV- und SWC-Trends ideal – so unterscheidest du Trainingsmüdigkeit von schlechtem Schlaf, Reisen oder beginnender Krankheit – und lässt sich bequem während des HRV-Countdowns ausfüllen oder eigenständig speichern.</string>
+    <string name="hrv_info_wellness_desc">Erfasse Schlafdauer und -qualität, morgendliche Energie, Muskelgefühl und Kontext-Tags (Krank, Alkohol, Reise, Ruhetag) zusammen mit oder ohne HRV. Subjektive Bereitschaft ergänzt Ruhe-HRV- und SWC-Trends ideal – so unterscheidest du Trainingsmüdigkeit von schlechtem Schlaf, Reisen oder beginnender Krankheit – und lässt sich bequem während des HRV-Countdowns ausfüllen oder eigenständig speichern.</string>
     <string name="morning_hrv_protocol_hint_compact">Direkt nach dem Aufwachen ruhig messen</string>
     <string name="morning_hrv_protocol_expand_cd">Protokoll-Hinweise ein- oder ausklappen</string>
     <string name="morning_hrv_protocol_dismiss_cd">Protokoll-Hinweis schließen</string>

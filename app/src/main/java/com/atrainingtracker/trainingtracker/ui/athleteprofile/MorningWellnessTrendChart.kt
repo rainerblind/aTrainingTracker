@@ -478,7 +478,7 @@ private fun buildActiveRatingSpecs(
         add(RatingSeriesRenderSpec(palette.morningFeeling, RatingMarkerShape.SOLID_CIRCLE) { it.morningEnergy1To5 })
     }
     if (visibility.showMuscleSoreness) {
-        add(RatingSeriesRenderSpec(palette.muscleSoreness, RatingMarkerShape.DIAMOND) { it.muscleSoreness1To5 })
+        add(RatingSeriesRenderSpec(palette.muscleSoreness, RatingMarkerShape.DIAMOND) { it.muscleFeel1To5 })
     }
 }
 

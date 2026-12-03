@@ -437,4 +437,64 @@ class MorningWellnessTrendUiTest {
         composeRule.onNodeWithTag("wellness_trend_card").assertIsDisplayed()
         saveScreenshotIfEnabled("07_wellness_28d_dark_de_360dp.png")
     }
+
+    @Test
+    fun `wellness trend card displays Muscle Feel 5_5 for soreness 1 and 1_5 for soreness 5 (ATT-10009, TST-HRV-056_4)`() {
+        val entries = listOf(
+            HrvReadinessEntry(
+                id = 201L,
+                timestampMs = 1_764_300_000_000L,
+                dateIso = endDate.minusDays(2).toString(),
+                timezoneId = "UTC",
+                posture = HrvPosture.SUPINE,
+                isPrimaryForDay = true,
+                sleepDurationMin = 390,
+                sleepQuality1To5 = 2,
+                morningEnergy1To5 = 2,
+                muscleSoreness1To5 = 5 // legacy severe soreness -> Muscle Feel 1/5
+            ),
+            HrvReadinessEntry(
+                id = 202L,
+                timestampMs = 1_764_386_400_000L,
+                dateIso = endDate.toString(),
+                timezoneId = "UTC",
+                posture = HrvPosture.SUPINE,
+                isPrimaryForDay = true,
+                sleepDurationMin = 495,
+                sleepQuality1To5 = 5,
+                morningEnergy1To5 = 5,
+                muscleSoreness1To5 = 1 // no soreness -> Muscle Feel 5/5 (top of 1..5 chart)
+            )
+        )
+        val series = MorningWellnessTrendProjector.buildSeries(entries, WellnessTimeRange.DAYS_7, allEnabled, endDate)
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                MorningWellnessTrendCard(
+                    series = series,
+                    selectedTimeRange = WellnessTimeRange.DAYS_7,
+                    onSelectTimeRange = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val sleepQ = context.getString(R.string.wellness_legend_sleep_quality)
+        val energy = context.getString(R.string.wellness_legend_morning_feeling)
+        val muscle = context.getString(R.string.wellness_legend_muscle_soreness)
+
+        // Default selected day is endDate (all 5/5)
+        composeRule.onNodeWithText(context.getString(R.string.wellness_readout_score_fmt, sleepQ, 5)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.wellness_readout_score_fmt, energy, 5)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.wellness_readout_score_fmt, muscle, 5)).assertIsDisplayed()
+        composeRule.onNodeWithText(muscle).assertIsDisplayed()
+
+        // Tap slot 4 (endDate - 2d, legacy muscle_soreness_1_5 = 5 -> Muscle feel: 1/5)
+        composeRule.onNodeWithTag("wellness_trend_canvas").performTouchInput {
+            click(Offset(x = width * 0.68f, y = height * 0.5f))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.wellness_readout_score_fmt, muscle, 1)).assertIsDisplayed()
+    }
 }

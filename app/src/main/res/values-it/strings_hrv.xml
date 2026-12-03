@@ -303,7 +303,7 @@
     <string name="tuning_morning_sleep_wellness_short">Sonno &amp; benessere</string>
     <string name="tuning_morning_sleep_duration_quality_title">Durata e qualità del sonno (1–5)</string>
     <string name="tuning_morning_energy_title">Energia mattutina / sensazione (1–5)</string>
-    <string name="tuning_morning_muscle_soreness_title">Dolori muscolari / gambe pesanti (1–5)</string>
+    <string name="tuning_morning_muscle_soreness_title">Sensazione muscolare (dolori, 1–5)</string>
     <string name="tuning_morning_context_tags_title">Tag contestuali (Malato, Alcol, Viaggio, Riposo)</string>
 
     <string name="morning_hrv_wellness_title">Sonno e benessere mattutino</string>
@@ -311,8 +311,14 @@
     <string name="morning_hrv_wellness_empty_hint">Nessuna metrica di benessere attivata nelle impostazioni avanzate.</string>
     <string name="morning_hrv_sleep_duration_label">Durata del sonno: %s</string>
     <string name="morning_hrv_sleep_quality_label">Qualità del sonno: %d/5</string>
+    <string name="morning_hrv_sleep_quality_low">Scarsa</string>
+    <string name="morning_hrv_sleep_quality_high">Eccellente</string>
     <string name="morning_hrv_morning_energy_label">Energia mattutina: %d/5</string>
-    <string name="morning_hrv_muscle_soreness_label">Dolori muscolari: %d/5</string>
+    <string name="morning_hrv_morning_energy_low">Esausto</string>
+    <string name="morning_hrv_morning_energy_high">Pieno di energia</string>
+    <string name="morning_hrv_muscle_soreness_label">Sensazione muscolare: %d/5</string>
+    <string name="morning_hrv_muscle_feel_low">Molto indolenzito</string>
+    <string name="morning_hrv_muscle_feel_high">Fresco</string>
     <string name="morning_hrv_context_tags_label">Tag contestuali</string>
     <string name="morning_hrv_tag_sick">Malato</string>
     <string name="morning_hrv_tag_alcohol">Alcol</string>
@@ -369,20 +375,20 @@
     <string name="wellness_legend_sleep_target">Obiettivo 7,5h</string>
     <string name="wellness_legend_sleep_quality">Qualità sonno</string>
     <string name="wellness_legend_morning_feeling">Sensazione matt.</string>
-    <string name="wellness_legend_muscle_soreness">Dolore muscolare</string>
+    <string name="wellness_legend_muscle_soreness">Sensaz. musc.</string>
     <string name="wellness_legend_alcohol_scale">Alcol (1–4+)</string>
     <string name="wellness_readout_no_entry">Nessun dato</string>
     <string name="wellness_readout_score_fmt">%1$s: %2$d/5</string>
     <string name="wellness_readout_scrub_hint">Tocca o trascina per un giorno</string>
     <string name="wellness_empty_onboarding_title">Monitora il benessere mattutino</string>
-    <string name="wellness_empty_onboarding_desc">Registra durata del sonno, sensazione mattutina, dolore muscolare e tag di contesto nel controllo mattutino, con o senza sensore HRV.</string>
+    <string name="wellness_empty_onboarding_desc">Registra durata del sonno, sensazione mattutina, sensazione muscolare e tag di contesto nel controllo mattutino, con o senza sensore HRV.</string>
     <string name="wellness_empty_window_title">Nessun dato in questo periodo</string>
     <string name="wellness_empty_window_desc">Prova un intervallo più ampio o registra un nuovo controllo mattutino.</string>
     <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
     <string name="hrv_info_morning_protocol_title">Protocollo HRV mattutino</string>
     <string name="hrv_info_morning_protocol_desc">Misura a riposo subito dopo il risveglio. Resta immobile, respira normalmente senza parlare e mantieni costante la postura (supino, seduto o in piedi) affinché la media mobile a 7 giorni e il corridoio SWC a 60 giorni restino affidabili.</string>
     <string name="hrv_info_wellness_title">Sonno e benessere mattutino</string>
-    <string name="hrv_info_wellness_desc">Registra durata e qualità del sonno, energia mattutina, indolenzimento muscolare e tag di contesto (Malato, Alcol, Viaggio, Riposo) con o senza HRV. La percezione soggettiva arricchisce i trend HRV e SWC aiutando a distinguere la fatica da allenamento da sonno scarso, viaggi o malessere iniziale, e può essere compilata durante il conto alla rovescia o salvata separatamente.</string>
+    <string name="hrv_info_wellness_desc">Registra durata e qualità del sonno, energia mattutina, sensazione muscolare e tag di contesto (Malato, Alcol, Viaggio, Riposo) con o senza HRV. La percezione soggettiva arricchisce i trend HRV e SWC aiutando a distinguere la fatica da allenamento da sonno scarso, viaggi o malessere iniziale, e può essere compilata durante il conto alla rovescia o salvata separatamente.</string>
     <string name="morning_hrv_protocol_hint_compact">Misura fermo al risveglio</string>
     <string name="morning_hrv_protocol_expand_cd">Mostra o nascondi dettagli del protocollo</string>
     <string name="morning_hrv_protocol_dismiss_cd">Chiudi suggerimento del protocollo</string>

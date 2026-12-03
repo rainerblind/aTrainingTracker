@@ -303,7 +303,7 @@
     <string name="tuning_morning_sleep_wellness_short">Sen &amp; samopoczucie</string>
     <string name="tuning_morning_sleep_duration_quality_title">Czas i jakość snu (1–5)</string>
     <string name="tuning_morning_energy_title">Poranna energia / samopoczucie (1–5)</string>
-    <string name="tuning_morning_muscle_soreness_title">Bolesność mięśni / ciężkie nogi (1–5)</string>
+    <string name="tuning_morning_muscle_soreness_title">Samopoczucie mięśni (zakwasy, 1–5)</string>
     <string name="tuning_morning_context_tags_title">Tagi kontekstowe (Choroba, Alkohol, Podróż, Odpoczynek)</string>
 
     <string name="morning_hrv_wellness_title">Poranny sen i samopoczucie</string>
@@ -311,8 +311,14 @@
     <string name="morning_hrv_wellness_empty_hint">Brak włączonych metryk samopoczucia w ustawieniach zaawansowanych.</string>
     <string name="morning_hrv_sleep_duration_label">Czas snu: %s</string>
     <string name="morning_hrv_sleep_quality_label">Jakość snu: %d/5</string>
+    <string name="morning_hrv_sleep_quality_low">Słaba</string>
+    <string name="morning_hrv_sleep_quality_high">Świetna</string>
     <string name="morning_hrv_morning_energy_label">Poranna energia: %d/5</string>
-    <string name="morning_hrv_muscle_soreness_label">Bolesność mięśni: %d/5</string>
+    <string name="morning_hrv_morning_energy_low">Wyczerpany</string>
+    <string name="morning_hrv_morning_energy_high">Pełen energii</string>
+    <string name="morning_hrv_muscle_soreness_label">Samopoczucie mięśni: %d/5</string>
+    <string name="morning_hrv_muscle_feel_low">Silne zakwasy</string>
+    <string name="morning_hrv_muscle_feel_high">Świeże</string>
     <string name="morning_hrv_context_tags_label">Tagi kontekstowe</string>
     <string name="morning_hrv_tag_sick">Choroba</string>
     <string name="morning_hrv_tag_alcohol">Alkohol</string>
@@ -369,20 +375,20 @@
     <string name="wellness_legend_sleep_target">Cel 7,5h</string>
     <string name="wellness_legend_sleep_quality">Jakość snu</string>
     <string name="wellness_legend_morning_feeling">Samopoczucie</string>
-    <string name="wellness_legend_muscle_soreness">Ból mięśni</string>
+    <string name="wellness_legend_muscle_soreness">Mięśnie</string>
     <string name="wellness_legend_alcohol_scale">Alkohol (1–4+)</string>
     <string name="wellness_readout_no_entry">Brak wpisu</string>
     <string name="wellness_readout_score_fmt">%1$s: %2$d/5</string>
     <string name="wellness_readout_scrub_hint">Dotknij lub przeciągnij, aby sprawdzić dzień</string>
     <string name="wellness_empty_onboarding_title">Śledź poranne samopoczucie</string>
-    <string name="wellness_empty_onboarding_desc">Zapisuj czas snu, poranne samopoczucie, ból mięśni i tagi kontekstowe w porannym teście – z czujnikiem HRV lub bez niego.</string>
+    <string name="wellness_empty_onboarding_desc">Zapisuj czas snu, poranne samopoczucie, samopoczucie mięśni i tagi kontekstowe w porannym teście – z czujnikiem HRV lub bez niego.</string>
     <string name="wellness_empty_window_title">Brak wpisów w tym okresie</string>
     <string name="wellness_empty_window_desc">Przełącz na dłuższy zakres czasu lub zapisz nowy poranny test.</string>
     <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
     <string name="hrv_info_morning_protocol_title">Poranny protokół HRV</string>
     <string name="hrv_info_morning_protocol_desc">Mierz w spoczynku tuż po przebudzeniu. Pozostań nieruchomo, oddychaj spokojnie bez mówienia i zachowuj stałą pozycję (leżąc, siedząc lub stojąc), aby 7-dniowa średnia i 60-dniowy korytarz SWC były wiarygodne.</string>
     <string name="hrv_info_wellness_title">Poranny sen i samopoczucie</string>
-    <string name="hrv_info_wellness_desc">Zapisuj czas i jakość snu, poranną energię, zakwasy oraz tagi kontekstowe (Chory, Alkohol, Podróż, Odpoczynek) razem z HRV lub samodzielnie. Subiektywna gotowość uzupełnia trendy HRV i SWC, pomagając odróżnić zmęczenie treningowe od słabego snu, podróży lub infekcji, i można ją wypełnić podczas odliczania lub zapisać osobno.</string>
+    <string name="hrv_info_wellness_desc">Zapisuj czas i jakość snu, poranną energię, samopoczucie mięśni oraz tagi kontekstowe (Chory, Alkohol, Podróż, Odpoczynek) razem z HRV lub samodzielnie. Subiektywna gotowość uzupełnia trendy HRV i SWC, pomagając odróżnić zmęczenie treningowe od słabego snu, podróży lub infekcji, i można ją wypełnić podczas odliczania lub zapisać osobno.</string>
     <string name="morning_hrv_protocol_hint_compact">Mierz spokojnie po przebudzeniu</string>
     <string name="morning_hrv_protocol_expand_cd">Rozwiń lub zwiń szczegóły protokołu</string>
     <string name="morning_hrv_protocol_dismiss_cd">Zamknij wskazówkę protokołu</string>

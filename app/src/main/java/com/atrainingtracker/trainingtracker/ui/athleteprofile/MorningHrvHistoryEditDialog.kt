@@ -96,7 +96,7 @@ internal data class MorningHrvWellnessEditDraft(
     val sleepWakeMin: Int,
     val sleepQuality1To5: Int,
     val morningEnergy1To5: Int,
-    val muscleSoreness1To5: Int,
+    val muscleFeel1To5: Int,
     val selectedContextTags: Set<String>,
     val preservedUnknownTags: Set<String>,
     val alcoholPortions: Int?
@@ -168,7 +168,8 @@ internal data class MorningHrvWellnessEditDraft(
                 sleepWakeMin = wakeMin,
                 sleepQuality1To5 = (entry.sleepQuality1To5 ?: RATING_DEFAULT).coerceIn(RATING_MIN, RATING_MAX),
                 morningEnergy1To5 = (entry.morningEnergy1To5 ?: RATING_DEFAULT).coerceIn(RATING_MIN, RATING_MAX),
-                muscleSoreness1To5 = (entry.muscleSoreness1To5 ?: RATING_DEFAULT).coerceIn(RATING_MIN, RATING_MAX),
+                muscleFeel1To5 = (entry.muscleFeel1To5 ?: HrvReadinessEntry.DEFAULT_MUSCLE_FEEL_1_5)
+                    .coerceIn(RATING_MIN, RATING_MAX),
                 selectedContextTags = canonicalSelected,
                 preservedUnknownTags = unknownPreserved,
                 alcoholPortions = HrvContextTagCodec.extractAlcoholPortions(entry.contextTags)
@@ -233,7 +234,7 @@ internal fun applyWellnessEditToEntry(
         original.morningEnergy1To5
     }
     val updatedSoreness = if (config.enableMuscleSoreness) {
-        draft.muscleSoreness1To5.coerceIn(RATING_MIN, RATING_MAX)
+        HrvReadinessEntry.muscleFeelToSoreness(draft.muscleFeel1To5)
     } else {
         original.muscleSoreness1To5
     }
@@ -328,7 +329,7 @@ private fun MorningHrvEditDialogBody(
             enableMorningEnergy = config.enableMorningEnergy,
             morningEnergy1To5 = draft.morningEnergy1To5,
             enableMuscleSoreness = config.enableMuscleSoreness,
-            muscleSoreness1To5 = draft.muscleSoreness1To5,
+            muscleFeel1To5 = draft.muscleFeel1To5,
             enableContextTags = config.enableContextTags,
             selectedContextTags = draft.selectedContextTags,
             effectiveAlcoholPortions = draft.alcoholPortions
@@ -337,7 +338,7 @@ private fun MorningHrvEditDialogBody(
         onSleepDurationChange = { onDraftChange(draft.copy(sleepDurationMin = it)) },
         onSleepQualityChange = { onDraftChange(draft.copy(sleepQuality1To5 = it)) },
         onMorningEnergyChange = { onDraftChange(draft.copy(morningEnergy1To5 = it)) },
-        onMuscleSorenessChange = { onDraftChange(draft.copy(muscleSoreness1To5 = it)) },
+        onMuscleFeelChange = { onDraftChange(draft.copy(muscleFeel1To5 = it)) },
         onToggleContextTag = { onDraftChange(draft.toggleContextTag(it)) },
         onAlcoholPortionsChange = { onDraftChange(draft.copy(alcoholPortions = it)) },
         onSleepBedtimeChange = { onDraftChange(draft.withBedtime(it)) },
@@ -626,7 +627,7 @@ internal fun HrvHistoryRatingsSummaryRow(
                 )
             )
         }
-        entry.muscleSoreness1To5?.let { score ->
+        entry.muscleFeel1To5?.let { score ->
             add(
                 stringResource(
                     R.string.wellness_readout_score_fmt,

@@ -447,7 +447,7 @@ class AthleteProfileViewModelHrvTest {
         assertEquals(465, todayPoint.sleepDurationMin)
         assertEquals(4, todayPoint.sleepQuality1To5)
         assertEquals(5, todayPoint.morningEnergy1To5)
-        assertEquals(2, todayPoint.muscleSoreness1To5)
+        assertEquals(4, todayPoint.muscleFeel1To5)
 
         collectJob.cancel()
     }

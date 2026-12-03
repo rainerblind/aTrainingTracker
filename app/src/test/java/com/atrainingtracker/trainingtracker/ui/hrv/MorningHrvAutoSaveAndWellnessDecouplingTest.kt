@@ -80,6 +80,7 @@ private const val SLEEP_DURATION_EDITED_MIN = 480
 private const val SLEEP_QUALITY_FOUR = 4
 private const val ENERGY_FIVE = 5
 private const val ENERGY_THREE = 3
+private const val MUSCLE_FEEL_FOUR = 4
 private const val SORENESS_TWO = 2
 private const val ALCOHOL_TWO = 2
 private const val PRIOR_HR_BPM = 51
@@ -384,7 +385,7 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             viewModel.setSleepDurationMinutes(SLEEP_DURATION_EDITED_MIN)
             viewModel.setSleepQuality(SLEEP_QUALITY_FOUR)
             viewModel.setMorningEnergy(ENERGY_FIVE)
-            viewModel.setMuscleSoreness(SORENESS_TWO)
+            viewModel.setMuscleFeel(MUSCLE_FEEL_FOUR)
             viewModel.toggleContextTag("Alcohol")
             viewModel.setAlcoholPortions(ALCOHOL_TWO)
             viewModel.toggleContextTag("Travel")
@@ -617,7 +618,7 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             viewModel.setSleepWakeMinutes(6 * 60 + 45)
             viewModel.setSleepQuality(SLEEP_QUALITY_FOUR)
             viewModel.setMorningEnergy(ENERGY_FIVE)
-            viewModel.setMuscleSoreness(SORENESS_TWO)
+            viewModel.setMuscleFeel(MUSCLE_FEEL_FOUR)
             viewModel.toggleContextTag("Alcohol")
             viewModel.setAlcoholPortions(ALCOHOL_TWO)
             assertTrue(viewModel.uiState.value.hasUserEditedWellness)

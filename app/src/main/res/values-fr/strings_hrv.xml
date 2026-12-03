@@ -303,7 +303,7 @@
     <string name="tuning_morning_sleep_wellness_short">Sommeil &amp; bien-être</string>
     <string name="tuning_morning_sleep_duration_quality_title">Durée et qualité du sommeil (1–5)</string>
     <string name="tuning_morning_energy_title">Énergie / forme matinale (1–5)</string>
-    <string name="tuning_morning_muscle_soreness_title">Courbatures musculaires / jambes lourdes (1–5)</string>
+    <string name="tuning_morning_muscle_soreness_title">Ressenti musculaire (courbatures, 1–5)</string>
     <string name="tuning_morning_context_tags_title">Balises contextuelles (Malade, Alcool, Voyage, Repos)</string>
 
     <string name="morning_hrv_wellness_title">Sommeil et bien-être matinal</string>
@@ -311,8 +311,14 @@
     <string name="morning_hrv_wellness_empty_hint">Aucune métrique de bien-être activée dans les paramètres experts.</string>
     <string name="morning_hrv_sleep_duration_label">Durée du sommeil : %s</string>
     <string name="morning_hrv_sleep_quality_label">Qualité du sommeil : %d/5</string>
+    <string name="morning_hrv_sleep_quality_low">Mauvaise</string>
+    <string name="morning_hrv_sleep_quality_high">Excellente</string>
     <string name="morning_hrv_morning_energy_label">Énergie matinale : %d/5</string>
-    <string name="morning_hrv_muscle_soreness_label">Courbatures : %d/5</string>
+    <string name="morning_hrv_morning_energy_low">Épuisé</string>
+    <string name="morning_hrv_morning_energy_high">En forme</string>
+    <string name="morning_hrv_muscle_soreness_label">Ressenti musculaire : %d/5</string>
+    <string name="morning_hrv_muscle_feel_low">Très courbaturé</string>
+    <string name="morning_hrv_muscle_feel_high">Frais</string>
     <string name="morning_hrv_context_tags_label">Balises contextuelles</string>
     <string name="morning_hrv_tag_sick">Malade</string>
     <string name="morning_hrv_tag_alcohol">Alcool</string>
@@ -369,20 +375,20 @@
     <string name="wellness_legend_sleep_target">Objectif 7,5h</string>
     <string name="wellness_legend_sleep_quality">Qualité sommeil</string>
     <string name="wellness_legend_morning_feeling">Ressenti matinal</string>
-    <string name="wellness_legend_muscle_soreness">Courbatures</string>
+    <string name="wellness_legend_muscle_soreness">Ressenti musc.</string>
     <string name="wellness_legend_alcohol_scale">Alcool (1–4+)</string>
     <string name="wellness_readout_no_entry">Aucune saisie</string>
     <string name="wellness_readout_score_fmt">%1$s : %2$d/5</string>
     <string name="wellness_readout_scrub_hint">Touchez ou glissez pour inspecter</string>
     <string name="wellness_empty_onboarding_title">Suivez votre bien-être matinal</string>
-    <string name="wellness_empty_onboarding_desc">Enregistrez durée de sommeil, ressenti matinal, courbatures et étiquettes de contexte dans le bilan matinal, avec ou sans capteur VRC.</string>
+    <string name="wellness_empty_onboarding_desc">Enregistrez durée de sommeil, ressenti matinal, ressenti musculaire et étiquettes de contexte dans le bilan matinal, avec ou sans capteur VRC.</string>
     <string name="wellness_empty_window_title">Aucune entrée sur cette période</string>
     <string name="wellness_empty_window_desc">Sélectionnez une plage plus longue ou enregistrez un nouveau bilan matinal.</string>
     <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
     <string name="hrv_info_morning_protocol_title">Protocole VFC matinal</string>
     <string name="hrv_info_morning_protocol_desc">Mesurez au repos dès le réveil. Restez immobile, respirez normalement sans parler et gardez toujours la même posture (allongé, assis ou debout) afin de préserver la fiabilité de votre moyenne sur 7 jours et du corridor SWC sur 60 jours.</string>
     <string name="hrv_info_wellness_title">Sommeil &amp; bien-être matinal</string>
-    <string name="hrv_info_wellness_desc">Suivez la durée et la qualité du sommeil, l\'énergie matinale, les courbatures et les tags de contexte (Malade, Alcool, Voyage, Repos) avec ou sans VFC. Le ressenti subjectif éclaire les tendances VFC et SWC pour distinguer la fatigue d\'entraînement d\'un mauvais sommeil, d\'un voyage ou d\'un début de maladie, et peut être rempli pendant le décompte ou enregistré seul.</string>
+    <string name="hrv_info_wellness_desc">Suivez la durée et la qualité du sommeil, l\'énergie matinale, le ressenti musculaire et les tags de contexte (Malade, Alcool, Voyage, Repos) avec ou sans VFC. Le ressenti subjectif éclaire les tendances VFC et SWC pour distinguer la fatigue d\'entraînement d\'un mauvais sommeil, d\'un voyage ou d\'un début de maladie, et peut être rempli pendant le décompte ou enregistré seul.</string>
     <string name="morning_hrv_protocol_hint_compact">Mesurez immobile au réveil</string>
     <string name="morning_hrv_protocol_expand_cd">Afficher ou masquer les détails du protocole</string>
     <string name="morning_hrv_protocol_dismiss_cd">Fermer le conseil du protocole</string>

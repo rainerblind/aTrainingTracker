@@ -303,7 +303,7 @@
     <string name="tuning_morning_sleep_wellness_short">睡眠とウェルネス</string>
     <string name="tuning_morning_sleep_duration_quality_title">睡眠時間と質 (1–5)</string>
     <string name="tuning_morning_energy_title">朝のエネルギー / 気分 (1–5)</string>
-    <string name="tuning_morning_muscle_soreness_title">筋肉痛 / 脚の重さ (1–5)</string>
+    <string name="tuning_morning_muscle_soreness_title">筋肉の調子 (筋肉痛, 1–5)</string>
     <string name="tuning_morning_context_tags_title">コンテキストタグ (体調不良、飲酒、移動、休養)</string>
 
     <string name="morning_hrv_wellness_title">朝の睡眠とウェルネス</string>
@@ -311,8 +311,14 @@
     <string name="morning_hrv_wellness_empty_hint">詳細設定でウェルネス項目が有効になっていません。</string>
     <string name="morning_hrv_sleep_duration_label">睡眠時間: %s</string>
     <string name="morning_hrv_sleep_quality_label">睡眠の質: %d/5</string>
+    <string name="morning_hrv_sleep_quality_low">悪い</string>
+    <string name="morning_hrv_sleep_quality_high">とても良い</string>
     <string name="morning_hrv_morning_energy_label">朝のエネルギー: %d/5</string>
-    <string name="morning_hrv_muscle_soreness_label">筋肉痛: %d/5</string>
+    <string name="morning_hrv_morning_energy_low">ぐったり</string>
+    <string name="morning_hrv_morning_energy_high">絶好調</string>
+    <string name="morning_hrv_muscle_soreness_label">筋肉の調子: %d/5</string>
+    <string name="morning_hrv_muscle_feel_low">強い筋肉痛</string>
+    <string name="morning_hrv_muscle_feel_high">軽快</string>
     <string name="morning_hrv_context_tags_label">コンテキストタグ</string>
     <string name="morning_hrv_tag_sick">体調不良</string>
     <string name="morning_hrv_tag_alcohol">飲酒</string>
@@ -369,20 +375,20 @@
     <string name="wellness_legend_sleep_target">目標 7.5h</string>
     <string name="wellness_legend_sleep_quality">睡眠の質</string>
     <string name="wellness_legend_morning_feeling">朝の体調</string>
-    <string name="wellness_legend_muscle_soreness">筋肉痛</string>
+    <string name="wellness_legend_muscle_soreness">筋肉の調子</string>
     <string name="wellness_legend_alcohol_scale">飲酒 (1–4+)</string>
     <string name="wellness_readout_no_entry">記録なし</string>
     <string name="wellness_readout_score_fmt">%1$s: %2$d/5</string>
     <string name="wellness_readout_scrub_hint">タップまたはドラッグで日別表示</string>
     <string name="wellness_empty_onboarding_title">朝のウェルネスを記録</string>
-    <string name="wellness_empty_onboarding_desc">モーニングチェックで睡眠時間、朝の体調、筋肉痛、コンテキストタグを記録できます（HRVセンサー不要）。</string>
+    <string name="wellness_empty_onboarding_desc">モーニングチェックで睡眠時間、朝の体調、筋肉の調子、コンテキストタグを記録できます（HRVセンサー不要）。</string>
     <string name="wellness_empty_window_title">この期間の記録はありません</string>
     <string name="wellness_empty_window_desc">より長い期間に切り替えるか、新しいモーニングチェックを記録してください。</string>
     <!-- Compact Morning HRV Header, Pinned Live Bar, Expanded Info & Resilient Wellness Auto-Save (ATT-10003) -->
     <string name="hrv_info_morning_protocol_title">朝のHRV測定プロトコル</string>
     <string name="hrv_info_morning_protocol_desc">起床直後に安静状態で測定してください。動かず自然な呼吸を保ち会話せず、毎日同じ姿勢（仰向け・座位・立位）で測定することで、7日移動平均と60日SWC基準帯の精度を保てます。</string>
     <string name="hrv_info_wellness_title">朝の睡眠とウェルネス</string>
-    <string name="hrv_info_wellness_desc">睡眠時間と質、朝のエネルギー、筋肉痛、コンテキストタグ（体調不良・アルコール・移動・休養）をHRVと一緒または単独で記録します。主観的な体調記録は安静時HRVやSWC推移の重要な文脈となり、トレーニング疲労と睡眠不足・移動・体調変化を見分けるのに役立ち、カウントダウン中にも入力できます。</string>
+    <string name="hrv_info_wellness_desc">睡眠時間と質、朝のエネルギー、筋肉の調子、コンテキストタグ（体調不良・アルコール・移動・休養）をHRVと一緒または単独で記録します。主観的な体調記録は安静時HRVやSWC推移の重要な文脈となり、トレーニング疲労と睡眠不足・移動・体調変化を見分けるのに役立ち、カウントダウン中にも入力できます。</string>
     <string name="morning_hrv_protocol_hint_compact">起床直後に安静状態で測定</string>
     <string name="morning_hrv_protocol_expand_cd">測定プロトコルの詳細を開閉</string>
     <string name="morning_hrv_protocol_dismiss_cd">プロトコルのヒントを閉じる</string>

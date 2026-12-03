@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -155,7 +156,7 @@ internal data class MorningWellnessInputState(
     val enableMorningEnergy: Boolean,
     val morningEnergy1To5: Int,
     val enableMuscleSoreness: Boolean,
-    val muscleSoreness1To5: Int,
+    val muscleFeel1To5: Int,
     val enableContextTags: Boolean,
     val selectedContextTags: Set<String>,
     val effectiveAlcoholPortions: Int
@@ -173,7 +174,7 @@ internal fun MorningWellnessInputCard(
     onSleepDurationChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit = {},
     onSleepBedtimeChange: (Int) -> Unit = {},
@@ -208,7 +209,7 @@ internal fun MorningWellnessInputCard(
                     enableMorningEnergy = uiState.enableMorningEnergy,
                     morningEnergy1To5 = uiState.morningEnergy1To5,
                     enableMuscleSoreness = uiState.enableMuscleSoreness,
-                    muscleSoreness1To5 = uiState.muscleSoreness1To5,
+                    muscleFeel1To5 = uiState.muscleFeel1To5,
                     enableContextTags = uiState.enableContextTags,
                     selectedContextTags = uiState.selectedContextTags,
                     effectiveAlcoholPortions = uiState.effectiveAlcoholPortions
@@ -217,7 +218,7 @@ internal fun MorningWellnessInputCard(
                 onSleepDurationChange = onSleepDurationChange,
                 onSleepQualityChange = onSleepQualityChange,
                 onMorningEnergyChange = onMorningEnergyChange,
-                onMuscleSorenessChange = onMuscleSorenessChange,
+                onMuscleFeelChange = onMuscleFeelChange,
                 onToggleContextTag = onToggleContextTag,
                 onAlcoholPortionsChange = onAlcoholPortionsChange,
                 onSleepBedtimeChange = onSleepBedtimeChange,
@@ -237,7 +238,7 @@ internal fun MorningWellnessInputFields(
     onSleepDurationChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit = {},
     onSleepBedtimeChange: (Int) -> Unit = {},
@@ -265,11 +266,38 @@ internal fun MorningWellnessInputFields(
             onSleepBedtimeChange = onSleepBedtimeChange,
             onSleepWakeChange = onSleepWakeChange
         )
+    }
+    MorningWellnessRatingsBlock(
+        state = state,
+        onSleepQualityChange = onSleepQualityChange,
+        onMorningEnergyChange = onMorningEnergyChange,
+        onMuscleFeelChange = onMuscleFeelChange
+    )
+    if (state.enableContextTags) {
+        MorningContextTagsSection(
+            selectedContextTags = state.selectedContextTags,
+            effectivePortions = state.effectiveAlcoholPortions,
+            onToggleContextTag = onToggleContextTag,
+            onAlcoholPortionsChange = onAlcoholPortionsChange
+        )
+    }
+}
+
+@Composable
+private fun MorningWellnessRatingsBlock(
+    state: MorningWellnessInputState,
+    onSleepQualityChange: (Int) -> Unit,
+    onMorningEnergyChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit
+) {
+    if (state.enableSleepDurationAndQuality) {
         MorningRatingSegmentedRow(
             label = stringResource(R.string.morning_hrv_sleep_quality_label, state.sleepQuality1To5),
             selectedScore = state.sleepQuality1To5,
             onScoreSelected = onSleepQualityChange,
-            tagPrefix = "morning_hrv_sleep_quality"
+            tagPrefix = "morning_hrv_sleep_quality",
+            lowLabel = stringResource(R.string.morning_hrv_sleep_quality_low),
+            highLabel = stringResource(R.string.morning_hrv_sleep_quality_high)
         )
     }
     if (state.enableMorningEnergy) {
@@ -277,23 +305,19 @@ internal fun MorningWellnessInputFields(
             label = stringResource(R.string.morning_hrv_morning_energy_label, state.morningEnergy1To5),
             selectedScore = state.morningEnergy1To5,
             onScoreSelected = onMorningEnergyChange,
-            tagPrefix = "morning_hrv_morning_energy"
+            tagPrefix = "morning_hrv_morning_energy",
+            lowLabel = stringResource(R.string.morning_hrv_morning_energy_low),
+            highLabel = stringResource(R.string.morning_hrv_morning_energy_high)
         )
     }
     if (state.enableMuscleSoreness) {
         MorningRatingSegmentedRow(
-            label = stringResource(R.string.morning_hrv_muscle_soreness_label, state.muscleSoreness1To5),
-            selectedScore = state.muscleSoreness1To5,
-            onScoreSelected = onMuscleSorenessChange,
-            tagPrefix = "morning_hrv_muscle_soreness"
-        )
-    }
-    if (state.enableContextTags) {
-        MorningContextTagsSection(
-            selectedContextTags = state.selectedContextTags,
-            effectivePortions = state.effectiveAlcoholPortions,
-            onToggleContextTag = onToggleContextTag,
-            onAlcoholPortionsChange = onAlcoholPortionsChange
+            label = stringResource(R.string.morning_hrv_muscle_soreness_label, state.muscleFeel1To5),
+            selectedScore = state.muscleFeel1To5,
+            onScoreSelected = onMuscleFeelChange,
+            tagPrefix = "morning_hrv_muscle_soreness",
+            lowLabel = stringResource(R.string.morning_hrv_muscle_feel_low),
+            highLabel = stringResource(R.string.morning_hrv_muscle_feel_high)
         )
     }
 }
@@ -349,7 +373,9 @@ private fun MorningRatingSegmentedRow(
     label: String,
     selectedScore: Int,
     onScoreSelected: (Int) -> Unit,
-    tagPrefix: String
+    tagPrefix: String,
+    lowLabel: String,
+    highLabel: String
 ) {
     Column(
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -371,6 +397,38 @@ private fun MorningRatingSegmentedRow(
                     Text("$score")
                 }
             }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp)
+                .testTag("${tagPrefix}_anchors"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = lowLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Start,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(end = 8.dp)
+                    .testTag("${tagPrefix}_anchor_low")
+            )
+            Text(
+                text = highLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.testTag("${tagPrefix}_anchor_high")
+            )
         }
     }
 }
@@ -504,7 +562,7 @@ private fun MorningWellnessAlcoholPortionsPreviewLight() {
             onSleepDurationChange = {},
             onSleepQualityChange = {},
             onMorningEnergyChange = {},
-            onMuscleSorenessChange = {},
+            onMuscleFeelChange = {},
             onToggleContextTag = {},
             onAlcoholPortionsChange = {}
         )
@@ -528,7 +586,7 @@ private fun MorningWellnessAlcoholPortionsPreviewDark() {
             onSleepDurationChange = {},
             onSleepQualityChange = {},
             onMorningEnergyChange = {},
-            onMuscleSorenessChange = {},
+            onMuscleFeelChange = {},
             onToggleContextTag = {},
             onAlcoholPortionsChange = {}
         )

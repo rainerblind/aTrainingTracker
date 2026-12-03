@@ -141,7 +141,7 @@ class MorningHrvHistoryEditDialogTest {
         assertEquals(480, bedtimeDraft.sleepDurationMin)
         assertEquals(3, bedtimeDraft.sleepQuality1To5)
         assertEquals(3, bedtimeDraft.morningEnergy1To5)
-        assertEquals(3, bedtimeDraft.muscleSoreness1To5)
+        assertEquals(5, bedtimeDraft.muscleFeel1To5)
         assertTrue(bedtimeDraft.selectedContextTags.isEmpty())
 
         val sliderCfg = MorningCheckEditConfig(sleepInputMode = SleepInputMode.DURATION_SLIDER)
@@ -172,7 +172,7 @@ class MorningHrvHistoryEditDialogTest {
             .copy(
                 sleepQuality1To5 = 5,
                 morningEnergy1To5 = 4,
-                muscleSoreness1To5 = 1 // Must be ignored because enableMuscleSoreness == false
+                muscleFeel1To5 = 5 // Must be ignored because enableMuscleSoreness == false
             )
             .toggleContextTag("Alcohol")
             .copy(alcoholPortions = 2)
@@ -247,7 +247,7 @@ class MorningHrvHistoryEditDialogTest {
         val edited = applyWellnessEditToEntry(
             original = stored1,
             draft = MorningHrvWellnessEditDraft.fromEntry(stored1, config)
-                .copy(sleepQuality1To5 = 5, morningEnergy1To5 = 4, muscleSoreness1To5 = 1)
+                .copy(sleepQuality1To5 = 5, morningEnergy1To5 = 4, muscleFeel1To5 = 5)
                 .toggleContextTag("Travel"),
             config = config
         )
@@ -262,6 +262,7 @@ class MorningHrvHistoryEditDialogTest {
         assertEquals(5, reloaded.sleepQuality1To5)
         assertEquals(4, reloaded.morningEnergy1To5)
         assertEquals(1, reloaded.muscleSoreness1To5)
+        assertEquals(5, reloaded.muscleFeel1To5)
         assertEquals("Travel", reloaded.contextTags)
         assertNotNull(repo.getEntryById(row2Id))
 
@@ -612,5 +613,93 @@ class MorningHrvHistoryEditDialogTest {
                 cancelBounds.right <= saveBounds.left
             )
         }
+    }
+
+    @Test
+    fun editDialogAndHistoryRow_invertLegacyMuscleSorenessRowsAndRoundTrip_ATT10009_TST_HRV_041() {
+        // ATT-10009 Criterion 1 & 3:
+        // Legacy DB row muscle_soreness_1_5 = 1 (no soreness) renders as Muscle feel: 5/5,
+        // loads Muscle Feel 5 in Edit Dialog (with left/right anchors), and changing to 1 saves 5.
+        val legacyFresh = sampleMeasuredEntry(
+            id = 21L,
+            dateIso = "2026-12-03",
+            muscleSoreness1To5 = 1
+        )
+        val legacySore = sampleMeasuredEntry(
+            id = 22L,
+            dateIso = "2026-12-02",
+            muscleSoreness1To5 = 5
+        )
+        val config = MorningCheckEditConfig(
+            enableSleepDurationAndQuality = true,
+            enableMorningEnergy = true,
+            enableMuscleSoreness = true,
+            enableContextTags = false
+        )
+        var editingEntry by mutableStateOf<HrvReadinessEntry?>(null)
+        val savedEntries = mutableListOf<HrvReadinessEntry>()
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Column {
+                    HrvHistoryEntryRow(
+                        entry = legacyFresh,
+                        onClick = { editingEntry = legacyFresh },
+                        onDeleteClick = {}
+                    )
+                    HrvHistoryEntryRow(
+                        entry = legacySore,
+                        onClick = { editingEntry = legacySore },
+                        onDeleteClick = {}
+                    )
+                }
+                editingEntry?.let { entry ->
+                    MorningHrvHistoryEditDialog(
+                        entry = entry,
+                        config = config,
+                        onDismiss = { editingEntry = null },
+                        onSave = { updated ->
+                            savedEntries.add(updated)
+                            editingEntry = null
+                        }
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val muscleLabel = context.getString(R.string.wellness_legend_muscle_soreness)
+        composeRule.onNodeWithText(
+            context.getString(R.string.wellness_readout_score_fmt, muscleLabel, 5)
+        ).assertIsDisplayed()
+        composeRule.onNodeWithText(
+            context.getString(R.string.wellness_readout_score_fmt, muscleLabel, 1)
+        ).assertIsDisplayed()
+
+        // Tap legacyFresh (soreness=1 -> feel=5), verify anchor labels & header 5/5, tap 1 (Very sore) -> saves soreness=5
+        composeRule.onNodeWithTag("hrv_history_entry_21").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.morning_hrv_muscle_soreness_label, 5)).assertIsDisplayed()
+        composeRule.onNodeWithTag("morning_hrv_muscle_soreness_anchor_low").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("morning_hrv_muscle_soreness_anchor_high").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("morning_hrv_muscle_soreness_1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("hrv_history_edit_save").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, savedEntries.size)
+        assertEquals(5, savedEntries[0].muscleSoreness1To5)
+        assertEquals(1, savedEntries[0].muscleFeel1To5)
+
+        // Tap legacySore (soreness=5 -> feel=1), save untouched -> preserves soreness=5
+        composeRule.onNodeWithTag("hrv_history_entry_22").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(context.getString(R.string.morning_hrv_muscle_soreness_label, 1)).assertIsDisplayed()
+        composeRule.onNodeWithTag("hrv_history_edit_save").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(2, savedEntries.size)
+        assertEquals(5, savedEntries[1].muscleSoreness1To5)
+        assertEquals(1, savedEntries[1].muscleFeel1To5)
     }
 }

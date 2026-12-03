@@ -135,7 +135,7 @@ fun MorningHrvCheckScreen(
         onSleepWakeChange = viewModel::setSleepWakeMinutes,
         onSleepQualityChange = viewModel::setSleepQuality,
         onMorningEnergyChange = viewModel::setMorningEnergy,
-        onMuscleSorenessChange = viewModel::setMuscleSoreness,
+        onMuscleFeelChange = viewModel::setMuscleFeel,
         onToggleContextTag = viewModel::toggleContextTag,
         onAlcoholPortionsChange = viewModel::setAlcoholPortions,
         onStart = viewModel::startMeasurement,
@@ -167,7 +167,7 @@ fun MorningHrvCheckContent(
     onSleepWakeChange: (Int) -> Unit = {},
     onSleepQualityChange: (Int) -> Unit = {},
     onMorningEnergyChange: (Int) -> Unit = {},
-    onMuscleSorenessChange: (Int) -> Unit = {},
+    onMuscleFeelChange: (Int) -> Unit = {},
     onToggleContextTag: (String) -> Unit = {},
     onAlcoholPortionsChange: (Int) -> Unit = {},
     onStart: () -> Unit = {},
@@ -206,7 +206,7 @@ fun MorningHrvCheckContent(
             onSleepWakeChange = onSleepWakeChange,
             onSleepQualityChange = onSleepQualityChange,
             onMorningEnergyChange = onMorningEnergyChange,
-            onMuscleSorenessChange = onMuscleSorenessChange,
+            onMuscleFeelChange = onMuscleFeelChange,
             onToggleContextTag = onToggleContextTag,
             onAlcoholPortionsChange = onAlcoholPortionsChange,
             onStart = onStart,
@@ -240,7 +240,7 @@ private fun MorningHrvScaffoldBody(
     onSleepWakeChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
     onStart: () -> Unit,
@@ -269,7 +269,7 @@ private fun MorningHrvScaffoldBody(
             onSleepWakeChange = onSleepWakeChange,
             onSleepQualityChange = onSleepQualityChange,
             onMorningEnergyChange = onMorningEnergyChange,
-            onMuscleSorenessChange = onMuscleSorenessChange,
+            onMuscleFeelChange = onMuscleFeelChange,
             onToggleContextTag = onToggleContextTag,
             onAlcoholPortionsChange = onAlcoholPortionsChange,
             onSaveStandaloneWellness = onSaveStandaloneWellness
@@ -286,7 +286,7 @@ private fun MorningHrvScaffoldBody(
             onSleepWakeChange = onSleepWakeChange,
             onSleepQualityChange = onSleepQualityChange,
             onMorningEnergyChange = onMorningEnergyChange,
-            onMuscleSorenessChange = onMuscleSorenessChange,
+            onMuscleFeelChange = onMuscleFeelChange,
             onToggleContextTag = onToggleContextTag,
             onAlcoholPortionsChange = onAlcoholPortionsChange,
             onStart = onStart,
@@ -312,7 +312,7 @@ private fun ScrollableMorningHrvScaffoldBody(
     onSleepWakeChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
     onStart: () -> Unit,
@@ -344,7 +344,7 @@ private fun ScrollableMorningHrvScaffoldBody(
                 onSleepWakeChange = onSleepWakeChange,
                 onSleepQualityChange = onSleepQualityChange,
                 onMorningEnergyChange = onMorningEnergyChange,
-                onMuscleSorenessChange = onMuscleSorenessChange,
+                onMuscleFeelChange = onMuscleFeelChange,
                 onToggleContextTag = onToggleContextTag,
                 onAlcoholPortionsChange = onAlcoholPortionsChange,
                 onSaveStandaloneWellness = onSaveStandaloneWellness
@@ -359,7 +359,7 @@ private fun ScrollableMorningHrvScaffoldBody(
                 onSleepWakeChange = onSleepWakeChange,
                 onSleepQualityChange = onSleepQualityChange,
                 onMorningEnergyChange = onMorningEnergyChange,
-                onMuscleSorenessChange = onMuscleSorenessChange,
+                onMuscleFeelChange = onMuscleFeelChange,
                 onToggleContextTag = onToggleContextTag,
                 onAlcoholPortionsChange = onAlcoholPortionsChange,
                 onStart = onStart,
@@ -385,7 +385,7 @@ private fun PinnedActiveMeasurementScaffoldBody(
     onSleepWakeChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
     onSaveStandaloneWellness: () -> Unit
@@ -436,7 +436,7 @@ private fun PinnedActiveMeasurementScaffoldBody(
                 onSleepWakeChange = onSleepWakeChange,
                 onSleepQualityChange = onSleepQualityChange,
                 onMorningEnergyChange = onMorningEnergyChange,
-                onMuscleSorenessChange = onMuscleSorenessChange,
+                onMuscleFeelChange = onMuscleFeelChange,
                 onToggleContextTag = onToggleContextTag,
                 onAlcoholPortionsChange = onAlcoholPortionsChange,
                 onSaveStandaloneWellness = onSaveStandaloneWellness
@@ -526,14 +526,14 @@ private fun PureWellnessBody(
     onSleepWakeChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
     onSaveStandaloneWellness: () -> Unit
 ) {
     MorningWellnessInputCard(
         uiState, onSleepDurationChange, onSleepQualityChange, onMorningEnergyChange,
-        onMuscleSorenessChange, onToggleContextTag, onAlcoholPortionsChange,
+        onMuscleFeelChange, onToggleContextTag, onAlcoholPortionsChange,
         onSleepBedtimeChange, onSleepWakeChange, Modifier.testTag("morning_hrv_wellness_card")
     )
     Spacer(modifier = Modifier.height(8.dp))
@@ -554,7 +554,7 @@ private fun FullHrvBody(
     onSleepWakeChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
     onStart: () -> Unit,
@@ -607,7 +607,7 @@ private fun FullHrvBody(
             onSleepWakeChange = onSleepWakeChange,
             onSleepQualityChange = onSleepQualityChange,
             onMorningEnergyChange = onMorningEnergyChange,
-            onMuscleSorenessChange = onMuscleSorenessChange,
+            onMuscleFeelChange = onMuscleFeelChange,
             onToggleContextTag = onToggleContextTag,
             onAlcoholPortionsChange = onAlcoholPortionsChange,
             onSaveStandaloneWellness = onSaveStandaloneWellness
@@ -652,7 +652,7 @@ private fun MorningWellnessSection(
     onSleepWakeChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
-    onMuscleSorenessChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
     onAlcoholPortionsChange: (Int) -> Unit,
     onSaveStandaloneWellness: () -> Unit
@@ -665,7 +665,7 @@ private fun MorningWellnessSection(
     }
     MorningWellnessInputCard(
         uiState, onSleepDurationChange, onSleepQualityChange, onMorningEnergyChange,
-        onMuscleSorenessChange, onToggleContextTag, onAlcoholPortionsChange,
+        onMuscleFeelChange, onToggleContextTag, onAlcoholPortionsChange,
         onSleepBedtimeChange, onSleepWakeChange, Modifier.testTag("morning_hrv_wellness_card")
     )
     OutlinedButton(

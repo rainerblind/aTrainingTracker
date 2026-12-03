@@ -444,4 +444,42 @@ class HrvReadinessEntryTest {
         assertNull(legacySingle.sleepWakeMin)
         assertEquals(450, legacySingle.sleepDurationMin)
     }
+
+    @Test
+    fun muscleFeel1To5_andConversionHelpers_roundTripAndClampBounds_TST_HRV_040() {
+        // ATT-10009 Criterion 2 & 3: Zero-migration 6 - x conversion between DB soreness and UI Muscle Feel
+        for (soreness in 1..5) {
+            val expectedFeel = 6 - soreness
+            assertEquals(expectedFeel, HrvReadinessEntry.sorenessToMuscleFeel(soreness))
+            assertEquals(soreness, HrvReadinessEntry.muscleFeelToSoreness(expectedFeel))
+            val entry = HrvReadinessEntry(
+                timestampMs = 1731576400000L,
+                dateIso = "2026-12-03",
+                timezoneId = "Europe/Berlin",
+                posture = HrvPosture.SUPINE,
+                muscleSoreness1To5 = soreness
+            )
+            assertEquals(expectedFeel, entry.muscleFeel1To5)
+        }
+
+        val nullEntry = HrvReadinessEntry(
+            timestampMs = 1731576400000L,
+            dateIso = "2026-12-03",
+            timezoneId = "Europe/Berlin",
+            posture = HrvPosture.SUPINE,
+            muscleSoreness1To5 = null
+        )
+        assertNull(nullEntry.muscleFeel1To5)
+
+        // Range guards clamp out-of-bounds values safely into 1..5
+        assertEquals(5, HrvReadinessEntry.sorenessToMuscleFeel(0))
+        assertEquals(5, HrvReadinessEntry.sorenessToMuscleFeel(-4))
+        assertEquals(1, HrvReadinessEntry.sorenessToMuscleFeel(6))
+        assertEquals(1, HrvReadinessEntry.sorenessToMuscleFeel(99))
+        assertEquals(5, HrvReadinessEntry.muscleFeelToSoreness(0))
+        assertEquals(5, HrvReadinessEntry.muscleFeelToSoreness(-2))
+        assertEquals(1, HrvReadinessEntry.muscleFeelToSoreness(6))
+        assertEquals(1, HrvReadinessEntry.muscleFeelToSoreness(42))
+        assertEquals(5, HrvReadinessEntry.DEFAULT_MUSCLE_FEEL_1_5)
+    }
 }

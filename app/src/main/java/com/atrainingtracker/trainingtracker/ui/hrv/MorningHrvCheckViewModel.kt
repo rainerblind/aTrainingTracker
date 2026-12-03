@@ -141,7 +141,7 @@ data class MorningHrvUiState(
     val sleepDurationMinutes: Int = SleepScheduleMath.DEFAULT_SLEEP_DURATION_MIN,
     val sleepQuality1To5: Int = 3,
     val morningEnergy1To5: Int = 3,
-    val muscleSoreness1To5: Int = 1,
+    val muscleFeel1To5: Int = HrvReadinessEntry.DEFAULT_MUSCLE_FEEL_1_5,
     val selectedContextTags: Set<String> = emptySet(),
     val alcoholPortions: Int? = null,
     val isOpticalPpiSession: Boolean = false,
@@ -434,12 +434,13 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Updates muscle soreness on a 1-5 scale (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`).
+     * Updates subjective muscle feel on a 1–5 upward-is-better scale (`1 = Very sore .. 5 = Fresh`)
+     * (`REQ-HRV-038`, `REQ-HRV-040`, `REQ-HRV-041`, `ATT-10009`).
      */
-    fun setMuscleSoreness(soreness: Int) {
+    fun setMuscleFeel(feel: Int) {
         _uiState.update {
             it.copy(
-                muscleSoreness1To5 = soreness.coerceIn(MIN_WELLNESS_RATING, MAX_WELLNESS_RATING),
+                muscleFeel1To5 = feel.coerceIn(MIN_WELLNESS_RATING, MAX_WELLNESS_RATING),
                 hasUserEditedWellness = true,
                 isWellnessSaved = false,
                 wellnessAutoSavedNoticeResId = null

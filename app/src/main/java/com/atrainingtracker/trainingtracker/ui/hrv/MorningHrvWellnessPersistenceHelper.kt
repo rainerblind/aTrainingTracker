@@ -244,7 +244,11 @@ internal class MorningHrvWellnessPersistenceHelper(
             sleepBedtimeMin = bedtime,
             sleepWakeMin = wake,
             morningEnergy1To5 = if (state.enableMorningEnergy) state.morningEnergy1To5 else null,
-            muscleSoreness1To5 = if (state.enableMuscleSoreness) state.muscleSoreness1To5 else null,
+            muscleSoreness1To5 = if (state.enableMuscleSoreness) {
+                HrvReadinessEntry.muscleFeelToSoreness(state.muscleFeel1To5)
+            } else {
+                null
+            },
             contextTags = tagsString
         )
     }

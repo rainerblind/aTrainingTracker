@@ -412,10 +412,12 @@ class MorningHrvCheckViewModelTest {
             enableContextTags = true
         )
 
+        assertEquals(5, viewModel.uiState.value.muscleFeel1To5)
+
         viewModel.setSleepDurationMinutes(450)
         viewModel.setSleepQuality(4)
         viewModel.setMorningEnergy(5)
-        viewModel.setMuscleSoreness(2)
+        viewModel.setMuscleFeel(4) // Muscle Feel 4/5 -> DB muscle_soreness_1_5 = 2
         viewModel.toggleContextTag("REST_DAY")
 
         val savedId = viewModel.saveStandaloneWellness()
@@ -433,6 +435,7 @@ class MorningHrvCheckViewModelTest {
         assertEquals(4, saved.sleepQuality1To5)
         assertEquals(5, saved.morningEnergy1To5)
         assertEquals(2, saved.muscleSoreness1To5)
+        assertEquals(4, saved.muscleFeel1To5)
         assertEquals("REST_DAY", saved.contextTags)
     }
 
@@ -441,17 +444,18 @@ class MorningHrvCheckViewModelTest {
         val viewModel = newViewModel()
         advanceUntilIdle()
 
+        assertEquals(5, viewModel.uiState.value.muscleFeel1To5)
         viewModel.setSleepDurationMinutes(420)
         viewModel.setSleepQuality(3)
         viewModel.setMorningEnergy(4)
-        viewModel.setMuscleSoreness(1)
+        viewModel.setMuscleFeel(1)
         viewModel.toggleContextTag("TRAVEL")
 
         val state = viewModel.uiState.value
         assertEquals(420, state.sleepDurationMinutes)
         assertEquals(3, state.sleepQuality1To5)
         assertEquals(4, state.morningEnergy1To5)
-        assertEquals(1, state.muscleSoreness1To5)
+        assertEquals(1, state.muscleFeel1To5)
         assertTrue(state.selectedContextTags.contains("TRAVEL"))
     }
 

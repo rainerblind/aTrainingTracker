@@ -64,6 +64,14 @@ data class HrvReadinessEntry(
     val alcoholPortions: Int?
         get() = HrvContextTagCodec.extractAlcoholPortions(contextTags)
 
+    /**
+     * Subjective Muscle Feel (`1 = Very sore` .. `5 = Fresh`, higher = better) derived from
+     * persisted [muscleSoreness1To5] (`1 = no soreness` .. `5 = severe soreness`) without
+     * requiring a SQLite schema migration (`REQ-HRV-040`, `REQ-HRV-056`, `ATT-10009`).
+     */
+    val muscleFeel1To5: Int?
+        get() = muscleSoreness1To5?.let { sorenessToMuscleFeel(it) }
+
     fun toContentValues(): ContentValues {
         val cv = ContentValues()
         if (id > 0) {
@@ -154,6 +162,29 @@ data class HrvReadinessEntry(
     }
 
     companion object {
+        const val RATING_MIN = 1
+        const val RATING_MAX = 5
+        const val RATING_INVERSION_SUM = 6
+        const val DEFAULT_MUSCLE_FEEL_1_5 = 5
+
+        /**
+         * Converts persisted `muscle_soreness_1_5` (`1 = no soreness` .. `5 = severe soreness`)
+         * into unified upward-is-better Muscle Feel (`5 = Fresh` .. `1 = Very sore`), clamping
+         * out-of-range values into `1..5` (`REQ-HRV-040`, `REQ-HRV-056`, `ATT-10009`).
+         */
+        @JvmStatic
+        fun sorenessToMuscleFeel(soreness: Int): Int =
+            RATING_INVERSION_SUM - soreness.coerceIn(RATING_MIN, RATING_MAX)
+
+        /**
+         * Converts unified upward-is-better Muscle Feel (`1 = Very sore` .. `5 = Fresh`) back
+         * into the persisted `muscle_soreness_1_5` representation (`5 = severe soreness` .. `1 = no soreness`),
+         * clamping out-of-range values into `1..5` (`REQ-HRV-040`, `REQ-HRV-041`, `ATT-10009`).
+         */
+        @JvmStatic
+        fun muscleFeelToSoreness(feel: Int): Int =
+            RATING_INVERSION_SUM - feel.coerceIn(RATING_MIN, RATING_MAX)
+
         /**
          * Extracts a single [HrvReadinessEntry] from the current row of [cursor] without advancing or closing it (Rule 20).
          */

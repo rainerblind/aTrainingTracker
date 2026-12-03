@@ -86,7 +86,7 @@ data class MorningWellnessDayPoint(
     val sleepWakeMin: Int? = null,
     val sleepQuality1To5: Int? = null,
     val morningEnergy1To5: Int? = null,
-    val muscleSoreness1To5: Int? = null,
+    val muscleFeel1To5: Int? = null,
     val hasAlcohol: Boolean = false,
     val alcoholPortions: Int? = null,
     val alcoholIsPlus: Boolean = false,
@@ -320,8 +320,8 @@ object MorningWellnessTrendProjector {
         } else {
             null
         }
-        val soreness = if (visibility.showMuscleSoreness) {
-            entry.muscleSoreness1To5?.coerceIn(MIN_RATING, MAX_RATING)
+        val muscleFeel = if (visibility.showMuscleSoreness) {
+            entry.muscleFeel1To5
         } else {
             null
         }
@@ -337,7 +337,7 @@ object MorningWellnessTrendProjector {
             sleepWakeMin = sleepWake,
             sleepQuality1To5 = sleepQual,
             morningEnergy1To5 = energy,
-            muscleSoreness1To5 = soreness,
+            muscleFeel1To5 = muscleFeel,
             hasAlcohol = hasAlcohol,
             alcoholPortions = alcoholTag?.count,
             alcoholIsPlus = alcoholTag?.isPlus == true,
