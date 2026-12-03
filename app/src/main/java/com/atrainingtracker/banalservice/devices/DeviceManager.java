@@ -73,6 +73,7 @@ import com.google.android.gms.common.GooglePlayServicesUtil;
 
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -875,9 +876,11 @@ public class DeviceManager {
                 }
                 MyRemoteDevice myRemoteDevice = createRemoteDevice(deviceId);
                 if (myRemoteDevice != null) {
-                    mMyRemoteDeviceTries.put(myRemoteDevice, 1);   // 1 should be sufficient here.
-                    if (!isSearchingForARemoteDevice()) {
-                        searchForNextRemoteDevice();
+                    mMyRemoteDeviceTries.put(myRemoteDevice, Math.max(1, TrainingApplication.getNumberOfSearchTries()));
+                    synchronized (mSearchQueue) {
+                        if (!isSearchingForARemoteDevice()) {
+                            searchForNextRemoteDevice();
+                        }
                     }
                 }
             }
@@ -1564,6 +1567,7 @@ public class DeviceManager {
     public void stopSearchForNewRemoteDevices() {
         if (DEBUG) Log.i(TAG, "stopSearchForNewRemoteDevices");
 
+        Set<Long> newlyFoundSnapshot = new LinkedHashSet<>(mNewlyFoundDevices);
         mNewlyFoundDevices.clear();
 
         // ANT_PLUS:
@@ -1578,6 +1582,54 @@ public class DeviceManager {
         mBTSearchForNewDevicesEngine = null;
         if (btEngine != null) {
             btEngine.stopAsyncSearch();
+        }
+
+        requeueStrandedNewlyFoundDevices(newlyFoundSnapshot);
+    }
+
+    /** Post-discovery safety net for stranded paired newly found sensors ({@code REQ-CON-068.3}). */
+    private void requeueStrandedNewlyFoundDevices(Set<Long> newlyFoundSnapshot) {
+        if (mIsShutDown || newlyFoundSnapshot.isEmpty() || TrainingApplication.getTrackingMode() == TrackingMode.TRACKING) return;
+        boolean queuedDuringActiveSearch = false;
+        int tries = -1;
+        for (Long deviceId : newlyFoundSnapshot) {
+            if (deviceId == null || deviceId <= 0 || !mDeviceDataRepository.isPaired(deviceId)) continue;
+            MyRemoteDevice existing = mMyRemoteDevices.get(deviceId);
+            if (existing != null && existing.isReceivingData()) continue;
+            final boolean alreadyActiveOrQueued;
+            final boolean idle;
+            synchronized (mSearchQueue) {
+                alreadyActiveOrQueued = existing != null && (existing == cMyRemoteDeviceCurrentlySearchingFor || mSearchQueue.contains(existing));
+                idle = !isSearchingForARemoteDevice();
+            }
+            if (alreadyActiveOrQueued) continue;
+            if (idle) {
+                startSearchForPairedDevices();
+                return;
+            }
+            if (tries < 0) tries = Math.max(1, TrainingApplication.getNumberOfSearchTries());
+            if (existing == null) {
+                if (isFreeTierQuotaRestricted() && mMyRemoteDevices.size() >= com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) continue;
+                // createRemoteDevice() already inserts into mSearchQueue (addFirst); invoke strictly outside mSearchQueue lock.
+                MyRemoteDevice recreated = createRemoteDevice(deviceId);
+                if (recreated != null) {
+                    mMyRemoteDeviceTries.put(recreated, tries);
+                    queuedDuringActiveSearch = true;
+                }
+            } else {
+                synchronized (mSearchQueue) {
+                    if (!existing.isReceivingData() && existing != cMyRemoteDeviceCurrentlySearchingFor && !mSearchQueue.contains(existing)) {
+                        mMyRemoteDeviceTries.put(existing, tries);
+                        mSearchQueue.addLast(existing);
+                        queuedDuringActiveSearch = true;
+                    }
+                }
+            }
+        }
+        if (queuedDuringActiveSearch) {
+            synchronized (mSearchQueue) {
+                if (!isSearchingForARemoteDevice() && !mSearchQueue.isEmpty()) searchForNextRemoteDevice();
+            }
         }
     }
 

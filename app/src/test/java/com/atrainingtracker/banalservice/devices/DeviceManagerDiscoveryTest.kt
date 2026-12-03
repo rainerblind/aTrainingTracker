@@ -35,6 +35,7 @@ import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.dsi.ant.plugins.antplus.pcc.AntPlusBikePowerPcc
 import com.dsi.ant.plugins.antplus.pccbase.MultiDeviceSearch
 import io.mockk.*
@@ -412,5 +413,139 @@ class DeviceManagerDiscoveryTest {
                 DeviceType.BIKE_POWER, "Stages Pro", 88888, true, "Stages", 95
             )
         }
+    }
+
+    @Tst("TST-CON-068.3")
+    @Test
+    fun testAutoPairRetryBudgetAndPostDiscoverySafetyNet_TST_CON_068_3() {
+        every { TrainingApplication.getNumberOfSearchTries() } returns 3
+        every { mockDevicesDbManager.isBluetoothDeviceInDB(DeviceType.BIKE_SPEED, "AA:BB:CC:DD:10:01") } returns false
+        every {
+            mockDevicesDbManager.insertNewBluetoothDeviceIntoDB(
+                DeviceType.BIKE_SPEED, "AA:BB:CC:DD:10:01", "Front Speed", "Garmin", 90, true
+            )
+        } returns 101L
+        every { mockDevicesDbManager.getProtocol(101L) } returns com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE
+        every { mockDevicesDbManager.getDeviceType(101L) } returns DeviceType.BIKE_SPEED
+        every { mockDevicesDbManager.getBluetoothMACAddress(101L) } returns "AA:BB:CC:DD:10:01"
+        every { mockDevicesDbManager.isPaired(101L) } returns true
+
+        val dm = spyk(DeviceManager(mockBanalService, mockSensorManager))
+        every { dm.startSearchForPairedDevices() } returns Unit
+
+        // 1. Auto-pair seeds mMyRemoteDeviceTries with TrainingApplication.getNumberOfSearchTries() (3, not 1)
+        dm.mBTSearchInterface.onNewDeviceFound(DeviceType.BIKE_SPEED, "AA:BB:CC:DD:10:01", "Front Speed", "Garmin", 90)
+        val triesField = DeviceManager::class.java.getDeclaredField("mMyRemoteDeviceTries").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val triesMap = triesField.get(dm) as MutableMap<MyRemoteDevice, Int>
+        val devicesField = DeviceManager::class.java.getDeclaredField("mMyRemoteDevices").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val remoteMap = devicesField.get(dm) as MutableMap<Long, MyRemoteDevice>
+        val createdDev = remoteMap[101L]!!
+        assertEquals("pairingChanged must seed full retry budget", 3, triesMap[createdDev])
+
+        // 2. Actively searching device is NOT considered stranded -> stopSearchForNewRemoteDevices skips recovery
+        DeviceManager.cMyRemoteDeviceCurrentlySearchingFor = createdDev
+        val mockBtEngine = mockk<com.atrainingtracker.banalservice.devices.bluetooth_le.search_new.BTSearchForNewDevicesEngine>(relaxed = true)
+        dm.mBTSearchForNewDevicesEngine = mockBtEngine
+        dm.stopSearchForNewRemoteDevices()
+        verify(exactly = 1) { mockBtEngine.stopAsyncSearch() }
+        verify(exactly = 0) { dm.startSearchForPairedDevices() }
+
+        // 3. Idle evicted paired newly found sensor -> stops engine FIRST, then invokes startSearchForPairedDevices()
+        DeviceManager.cMyRemoteDeviceCurrentlySearchingFor = null
+        remoteMap.remove(101L)
+        dm.mNewlyFoundDevices.add(101L)
+        dm.mNewlyFoundDevices.add(101L) // duplicate entry deduplicated
+        val mockBtEngine2 = mockk<com.atrainingtracker.banalservice.devices.bluetooth_le.search_new.BTSearchForNewDevicesEngine>(relaxed = true)
+        dm.mBTSearchForNewDevicesEngine = mockBtEngine2
+        dm.stopSearchForNewRemoteDevices()
+        verifyOrder {
+            mockBtEngine2.stopAsyncSearch()
+            dm.startSearchForPairedDevices()
+        }
+
+        // 4. Already-streaming sensor and unpaired sensor skip recovery
+        clearMocks(dm, answers = false, recordedCalls = true, childMocks = false)
+        val streamingDev = mockk<MyRemoteDevice>(relaxed = true)
+        every { streamingDev.deviceId } returns 102L
+        every { streamingDev.isReceivingData } returns true
+        remoteMap[102L] = streamingDev
+        every { mockDevicesDbManager.isPaired(102L) } returns true
+        every { mockDevicesDbManager.isPaired(103L) } returns false
+        dm.mNewlyFoundDevices.addAll(listOf(102L, 103L))
+        dm.stopSearchForNewRemoteDevices()
+        verify(exactly = 0) { dm.startSearchForPairedDevices() }
+
+        // 5a. Mid-search stranded recovery respects Free-tier quota clamping (MAX_FREE_EXTERNAL_PAIRED_DEVICES = 1)
+        val proFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val mockPro = mockk<com.atrainingtracker.trainingtracker.monetization.ProFeatureManager>(relaxed = true)
+        every { mockPro.isProActive } returns proFlow
+        mockkObject(com.atrainingtracker.trainingtracker.monetization.ProFeatureManager.Companion)
+        every { com.atrainingtracker.trainingtracker.monetization.ProFeatureManager.getInstance(any()) } returns mockPro
+
+        val activeOther = mockk<MyRemoteDevice>(relaxed = true)
+        every { activeOther.deviceId } returns 200L
+        DeviceManager.cMyRemoteDeviceCurrentlySearchingFor = activeOther
+        dm.searchQueue.clear()
+        every { mockDevicesDbManager.isPaired(104L) } returns true
+        every { mockDevicesDbManager.getProtocol(104L) } returns com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE
+        every { mockDevicesDbManager.getDeviceType(104L) } returns DeviceType.BIKE_SPEED
+        every { mockDevicesDbManager.getBluetoothMACAddress(104L) } returns "AA:BB:CC:DD:10:04"
+
+        dm.mNewlyFoundDevices.add(104L)
+        dm.stopSearchForNewRemoteDevices()
+        assertEquals("Free tier must clamp recreation when >= 1 remote already exists", 0, dm.searchQueue.count { it.deviceId == 104L })
+
+        // 5b. On Pro tier: mid-search stranded recovery recreates evicted sensor 104L without duplicate queue entry and re-enqueues idle disconnected 105L with tries=3
+        proFlow.value = true
+        val idleDisconnected = mockk<MyRemoteDevice>(relaxed = true)
+        every { idleDisconnected.deviceId } returns 105L
+        every { idleDisconnected.isReceivingData } returns false
+        remoteMap[105L] = idleDisconnected
+        every { mockDevicesDbManager.isPaired(105L) } returns true
+
+        dm.mNewlyFoundDevices.addAll(listOf(104L, 104L, 105L))
+        dm.stopSearchForNewRemoteDevices()
+        assertEquals(1, dm.searchQueue.count { it.deviceId == 104L })
+        assertEquals(1, dm.searchQueue.count { it.deviceId == 105L })
+        assertEquals(3, triesMap[remoteMap[104L]])
+        assertEquals(3, triesMap[idleDisconnected])
+        verify(exactly = 0) { dm.startSearchForPairedDevices() }
+
+        // 6. Mid-search -> idle TOCTOU window: if active search clears during createRemoteDevice(), final re-check starts queued device
+        dm.searchQueue.clear()
+        every { mockDevicesDbManager.isPaired(106L) } returns true
+        every { mockDevicesDbManager.getProtocol(106L) } answers {
+            DeviceManager.cMyRemoteDeviceCurrentlySearchingFor = null
+            com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE
+        }
+        every { mockDevicesDbManager.getDeviceType(106L) } returns DeviceType.BIKE_SPEED
+        every { mockDevicesDbManager.getBluetoothMACAddress(106L) } returns "AA:BB:CC:DD:10:06"
+        DeviceManager.cMyRemoteDeviceCurrentlySearchingFor = activeOther
+        dm.mNewlyFoundDevices.add(106L)
+        dm.stopSearchForNewRemoteDevices()
+        assertEquals("Mid-search -> idle TOCTOU must start newly queued sensor 106L", 106L, DeviceManager.cMyRemoteDeviceCurrentlySearchingFor?.deviceId)
+    }
+
+    @Tst("TST-CON-068.4")
+    @Test
+    fun testStopSearchForNewRemoteDevices_trackingModeAndShutDownSuppressRecovery_TST_CON_068_4() {
+        every { mockDevicesDbManager.isPaired(301L) } returns true
+        val dm = spyk(DeviceManager(mockBanalService, mockSensorManager))
+        every { dm.startSearchForPairedDevices() } returns Unit
+
+        // 1. Active workout (TRACKING) suppresses post-discovery recovery
+        every { TrainingApplication.getTrackingMode() } returns TrackingMode.TRACKING
+        dm.mNewlyFoundDevices.add(301L)
+        dm.stopSearchForNewRemoteDevices()
+        verify(exactly = 0) { dm.startSearchForPairedDevices() }
+        assertTrue(dm.searchQueue.isEmpty())
+
+        // 2. shutDown() in READY mode sets mIsShutDown = true before stopping discovery -> 0 paired searches
+        every { TrainingApplication.getTrackingMode() } returns TrackingMode.READY
+        dm.mNewlyFoundDevices.add(301L)
+        dm.shutDown()
+        verify(exactly = 0) { dm.startSearchForPairedDevices() }
     }
 }

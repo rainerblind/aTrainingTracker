@@ -23,6 +23,7 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GooglePlayServicesUtil
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -38,6 +39,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 /**
@@ -148,5 +150,34 @@ class BANALServiceLifecycleTest {
         assertNull(deviceManager.attFusedDevice)
 
         controller.destroy()
+    }
+
+    @Tst("TST-CON-068.4")
+    @Test
+    fun serviceLifecycle_onDestroy_withNewlyFoundDisconnectedPairedDevice_doesNotTriggerPairedSearch_TST_CON_068_4() {
+        val controller = Robolectric.buildService(BANALService::class.java)
+        val service = controller.create().get()
+        val deviceManager = BANALService.getDeviceManager()!!
+
+        // Insert a paired BLE sensor in DB and record it as newly found (not connected/streaming)
+        val dbManager = com.atrainingtracker.banalservice.database.DevicesDatabaseManager.getInstance(context)
+        val deviceId = dbManager.insertNewBluetoothDeviceIntoDB(
+            DeviceType.BIKE_SPEED, "AA:BB:CC:DD:EE:77", "Rear Wheel", "Garmin", 95, true
+        )
+        assertTrue(deviceId > 0)
+        val newlyFoundField = DeviceManager::class.java.getDeclaredField("mNewlyFoundDevices").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (newlyFoundField.get(deviceManager) as MutableList<Long>).add(deviceId)
+
+        val shadowApp = Shadows.shadowOf(service.application)
+        shadowApp.clearBroadcastIntents()
+
+        controller.destroy()
+
+        assertFalse(
+            "BANALService.onDestroy() must NOT launch startSearchForPairedDevices() via pre-shutdown stopSearchForNewRemoteDevices()",
+            shadowApp.broadcastIntents.any { it.action == BANALService.SEARCHING_STARTED_FOR_ALL_INTENT }
+        )
+        assertFalse(DeviceManager.isSearchingForARemoteDevice())
     }
 }
