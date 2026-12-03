@@ -46,6 +46,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -255,6 +256,10 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
                 viewModel.handleRrBeat(RrBeatEvent(ts, 1_000.0, i, ProtocolType.BLE, artifactFlag = flag))
             }
             advanceTimeBy(2_500L)
+            runCurrent()
+            // ATT-10004: High artifact rate with live RR enters EXTENDING; finalize manually to verify unsaved COMPLETED preview
+            assertEquals(MorningHrvPhase.EXTENDING, viewModel.uiState.value.phase)
+            viewModel.finishExtensionNow()
             advanceUntilIdle()
 
             val state = viewModel.uiState.value
@@ -745,6 +750,10 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
                 artifactVm.handleRrBeat(RrBeatEvent(ts, 1_000.0, i, ProtocolType.BLE, artifactFlag = flag))
             }
             advanceTimeBy(2_500L)
+            runCurrent()
+            // ATT-10004: High artifact rate with live RR enters EXTENDING; finalize manually to verify resilient wellness auto-save
+            assertEquals(MorningHrvPhase.EXTENDING, artifactVm.uiState.value.phase)
+            artifactVm.finishExtensionNow()
             advanceUntilIdle()
 
             assertTrue(artifactVm.uiState.value.highArtifactWarning)

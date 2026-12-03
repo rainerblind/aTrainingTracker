@@ -392,4 +392,11 @@
     <string name="morning_hrv_pinned_phase_measuring">Medindo</string>
     <string name="morning_hrv_and_wellness_auto_saved_toast">VFC matinal e bem-estar guardados automaticamente</string>
     <string name="morning_hrv_wellness_auto_saved_banner">Sono e bem-estar guardados</string>
+
+    <!-- Adaptive Morning HRV Auto-Extension on High Artifact Rate (ATT-10004 / REQ-PER-032) -->
+    <string name="morning_hrv_state_extending">A prolongar para sinal mais limpo… (+%1$d s)</string>
+    <string name="morning_hrv_extending_artifact_rate">Artefactos: %1$.1f%% · %2$d batimentos</string>
+    <string name="morning_hrv_pinned_artifact_rate">Artefactos: %1$.1f%%</string>
+    <string name="morning_hrv_btn_finish_now">Terminar agora</string>
+    <string name="morning_hrv_extension_aborted_dropout">Sinal do sensor perdido durante o prolongamento. Verifique o contacto do sensor de frequência cardíaca e tente novamente.</string>
 </resources>

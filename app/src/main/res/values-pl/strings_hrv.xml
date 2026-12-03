@@ -392,4 +392,11 @@
     <string name="morning_hrv_pinned_phase_measuring">Pomiar</string>
     <string name="morning_hrv_and_wellness_auto_saved_toast">Poranne HRV i samopoczucie zapisane automatycznie</string>
     <string name="morning_hrv_wellness_auto_saved_banner">Sen i samopoczucie zapisane</string>
+
+    <!-- Adaptive Morning HRV Auto-Extension on High Artifact Rate (ATT-10004 / REQ-PER-032) -->
+    <string name="morning_hrv_state_extending">Wydłużanie dla czystszego sygnału… (+%1$d s)</string>
+    <string name="morning_hrv_extending_artifact_rate">Artefakty: %1$.1f%% · %2$d uderzeń</string>
+    <string name="morning_hrv_pinned_artifact_rate">Artefakty: %1$.1f%%</string>
+    <string name="morning_hrv_btn_finish_now">Zakończ teraz</string>
+    <string name="morning_hrv_extension_aborted_dropout">Utracono sygnał czujnika podczas wydłużania. Sprawdź kontakt czujnika tętna ze skórą i spróbuj ponownie.</string>
 </resources>

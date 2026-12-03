@@ -52,6 +52,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -272,7 +273,11 @@ class MorningHrvCheckViewModelTest {
         )
         beats.forEach { viewModel.handleRrBeat(it) }
 
-        advanceTimeBy(3000L)
+        advanceTimeBy(2500L)
+        runCurrent()
+        // ATT-10004: High artifact rate with live RR enters EXTENDING; finalize manually to inspect post-hoc COMPLETED verdict
+        assertEquals(MorningHrvPhase.EXTENDING, viewModel.uiState.value.phase)
+        viewModel.finishExtensionNow()
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
@@ -537,6 +542,10 @@ class MorningHrvCheckViewModelTest {
             )
         }
         advanceTimeBy(2500L)
+        runCurrent()
+        // ATT-10004: High artifact rate with live RR enters EXTENDING; finalize manually to verify post-hoc optical verdict
+        assertEquals(MorningHrvPhase.EXTENDING, viewModel.uiState.value.phase)
+        viewModel.finishExtensionNow()
         advanceUntilIdle()
 
         val state = viewModel.uiState.value

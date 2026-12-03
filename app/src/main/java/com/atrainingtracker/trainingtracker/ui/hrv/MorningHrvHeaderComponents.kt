@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -57,6 +58,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -87,6 +89,8 @@ private const val BANNER_BORDER_ALPHA = 0.45f
 private const val PINNED_PULSE_MIN_SCALE = 1.0f
 private const val PINNED_PULSE_MAX_SCALE = 1.2f
 private const val PINNED_PULSE_DURATION_MS = 600
+private const val PINNED_EXTENDING_FINISH_WEIGHT = 1.25f
+private const val PINNED_WARNING_BORDER_ALPHA = 0.7f
 
 /**
  * Compact 1-line collapsible and dismissible waking protocol hint (`REQ-PER-032.1`, `ATT-10003`).
@@ -359,22 +363,20 @@ private fun localizedPostureLabel(posture: HrvPosture): String = when (posture) 
 
 /**
  * Compact pinned live HRV measurement status bar rendered above the scrollable Morning Sleep &
- * Wellness container during `STABILIZING` and `MEASURING` when `enableMorningSleepAndWellness == true`
- * (`REQ-PER-032.1`, `ATT-10003`).
+ * Wellness container during `STABILIZING`, `MEASURING`, and `EXTENDING` when
+ * `enableMorningSleepAndWellness == true` (`REQ-PER-032.1`, `ATT-10003`, `ATT-10004`).
  */
 @Composable
 internal fun PinnedLiveHrvBar(
     uiState: MorningHrvUiState,
     onCancel: () -> Unit,
+    onFinishExtensionNow: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isStabilizing = uiState.phase == MorningHrvPhase.STABILIZING
-    val totalSec = if (isStabilizing) {
-        uiState.stabilizationDurationSec.coerceAtLeast(1)
-    } else {
-        uiState.durationSec.coerceAtLeast(1)
-    }
-    val progress = ((totalSec - uiState.remainingSec).toFloat() / totalSec.toFloat()).coerceIn(0f, 1f)
+    val isExtending = uiState.phase == MorningHrvPhase.EXTENDING
+    val palette = rememberPacingWarningPalette()
+    val progress = computePinnedLiveProgress(uiState)
     val infiniteTransition = rememberInfiniteTransition(label = "PinnedHeartbeatTransition")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = PINNED_PULSE_MIN_SCALE,
@@ -397,16 +399,120 @@ internal fun PinnedLiveHrvBar(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            PinnedLiveHrvTopRow(isStabilizing = isStabilizing, onCancel = onCancel)
-            PinnedLiveHrvMetricsRow(uiState = uiState, pulseScale = pulseScale)
+            if (isExtending) {
+                PinnedLiveHrvExtendingBanner(uiState.extensionElapsedSec, palette)
+            } else {
+                PinnedLiveHrvTopRow(isStabilizing = isStabilizing, onCancel = onCancel)
+            }
+            PinnedLiveHrvMetricsRow(uiState = uiState, pulseScale = pulseScale, palette = palette)
+            if (isExtending) {
+                PinnedLiveHrvExtendingActionRow(onCancel = onCancel, onFinishNow = onFinishExtensionNow)
+            }
             LinearProgressIndicator(
                 progress = { progress },
+                color = if (isExtending) palette.accent else ProgressIndicatorDefaults.linearColor,
                 drawStopIndicator = {},
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(4.dp)
                     .clip(RoundedCornerShape(2.dp))
                     .testTag("morning_hrv_pinned_progress")
+            )
+        }
+    }
+}
+
+private fun computePinnedLiveProgress(uiState: MorningHrvUiState): Float = when (uiState.phase) {
+    MorningHrvPhase.EXTENDING -> {
+        val cap = uiState.maxExtensionSec.coerceAtLeast(1)
+        (uiState.extensionElapsedSec.toFloat() / cap.toFloat()).coerceIn(0f, 1f)
+    }
+    MorningHrvPhase.STABILIZING -> {
+        val total = uiState.stabilizationDurationSec.coerceAtLeast(1)
+        ((total - uiState.remainingSec).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    }
+    else -> {
+        val total = uiState.durationSec.coerceAtLeast(1)
+        ((total - uiState.remainingSec).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+    }
+}
+
+@Composable
+private fun PinnedLiveHrvExtendingBanner(
+    extensionElapsedSec: Int,
+    palette: PacingWarningPalette
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = palette.container,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = palette.border.copy(alpha = PINNED_WARNING_BORDER_ALPHA),
+                shape = RoundedCornerShape(12.dp)
+            )
+            .testTag("morning_hrv_pinned_phase_badge")
+    ) {
+        Text(
+            text = stringResource(R.string.morning_hrv_state_extending, extensionElapsedSec),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = palette.onContainer,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun PinnedLiveHrvExtendingActionRow(
+    onCancel: () -> Unit,
+    onFinishNow: () -> Unit
+) {
+    val shape = RoundedCornerShape(8.dp)
+    val padding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OutlinedButton(
+            onClick = onCancel,
+            shape = shape,
+            contentPadding = padding,
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 36.dp)
+                .testTag("morning_hrv_pinned_cancel_button")
+        ) {
+            Text(
+                text = stringResource(R.string.morning_hrv_btn_cancel),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Button(
+            onClick = onFinishNow,
+            shape = shape,
+            contentPadding = padding,
+            modifier = Modifier
+                .weight(PINNED_EXTENDING_FINISH_WEIGHT)
+                .heightIn(min = 36.dp)
+                .testTag("morning_hrv_pinned_finish_now_button")
+        ) {
+            Text(
+                text = stringResource(R.string.morning_hrv_btn_finish_now),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -477,19 +583,21 @@ private fun PinnedLiveHrvTopRow(
 @Composable
 private fun PinnedLiveHrvMetricsRow(
     uiState: MorningHrvUiState,
-    pulseScale: Float
+    pulseScale: Float,
+    palette: PacingWarningPalette
 ) {
     val hasActiveBpm = uiState.currentHeartRateBpm != null
+    val isExtending = uiState.phase == MorningHrvPhase.EXTENDING
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "${uiState.remainingSec}s",
+            text = if (isExtending) "+${uiState.extensionElapsedSec}s" else "${uiState.remainingSec}s",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.primary,
+            color = if (isExtending) palette.text else MaterialTheme.colorScheme.primary,
             maxLines = 1,
             softWrap = false,
             modifier = Modifier.testTag("morning_hrv_pinned_countdown")
@@ -516,18 +624,43 @@ private fun PinnedLiveHrvMetricsRow(
                 modifier = Modifier.testTag("morning_hrv_pinned_hr")
             )
         }
-        if (uiState.phase == MorningHrvPhase.MEASURING) {
-            Text(
-                text = stringResource(R.string.morning_hrv_beat_count, uiState.beatCount),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        PinnedLiveHrvTrailingTelemetry(
+            uiState = uiState,
+            palette = palette,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun PinnedLiveHrvTrailingTelemetry(
+    uiState: MorningHrvUiState,
+    palette: PacingWarningPalette,
+    modifier: Modifier = Modifier
+) {
+    if (uiState.phase == MorningHrvPhase.EXTENDING) {
+        Text(
+            text = stringResource(R.string.morning_hrv_pinned_artifact_rate, uiState.artifactRatePct ?: 0.0),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = palette.text,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = modifier.testTag("morning_hrv_pinned_artifact_rate")
+        )
+    } else if (uiState.phase == MorningHrvPhase.MEASURING) {
+        Text(
+            text = stringResource(R.string.morning_hrv_beat_count, uiState.beatCount),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = modifier
+        )
     }
 }
 

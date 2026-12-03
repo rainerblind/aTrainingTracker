@@ -393,4 +393,11 @@
     <string name="morning_hrv_pinned_phase_measuring">Measuring</string>
     <string name="morning_hrv_and_wellness_auto_saved_toast">Morning HRV &amp; wellness automatically saved</string>
     <string name="morning_hrv_wellness_auto_saved_banner">Sleep &amp; wellness saved</string>
+
+    <!-- Adaptive Morning HRV Auto-Extension on High Artifact Rate (ATT-10004 / REQ-PER-032) -->
+    <string name="morning_hrv_state_extending">Extending for cleaner signal… (+%1$d s)</string>
+    <string name="morning_hrv_extending_artifact_rate">Artifacts: %1$.1f%% · %2$d beats</string>
+    <string name="morning_hrv_pinned_artifact_rate">Artifacts: %1$.1f%%</string>
+    <string name="morning_hrv_btn_finish_now">Finish now</string>
+    <string name="morning_hrv_extension_aborted_dropout">Sensor signal lost during extension. Check heart rate sensor contact and try again.</string>
 </resources>
