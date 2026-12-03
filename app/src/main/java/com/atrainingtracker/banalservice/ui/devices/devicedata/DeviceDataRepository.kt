@@ -805,6 +805,7 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
         devicesDatabaseManager.altitudeAndSlopeAttFusedDeviceId
 
     /** Returns the device row ID for the smartphone barometric altitude device, or -1 if absent. */
+    @Suppress("DEPRECATION")
     fun getAltitudeFromPressureDeviceId(): Long =
         devicesDatabaseManager.altitudeFromPressureDeviceId
 

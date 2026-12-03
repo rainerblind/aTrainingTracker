@@ -145,8 +145,7 @@ class BANALServiceLifecycleTest {
 
         assertNull(deviceManager.clockDevice)
         assertNull(deviceManager.batteryDevice)
-        assertNull(deviceManager.altitudeFromPressureDevice)
-        assertNull(deviceManager.altitudeFromPositionDevice)
+        assertNull(deviceManager.attFusedDevice)
 
         controller.destroy()
     }

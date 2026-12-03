@@ -60,6 +60,22 @@ class AttFusedVerticalController(
         fun currentAltitudeValue(): Double?
     }
 
+    /**
+     * Payload returned by [calibrate] so the host device dispatches `ALTITUDE_CORRECTION_INTENT`
+     * strictly outside this controller's monitor (`REQ-FIL-072.3`, `ATT-9957`).
+     */
+    data class CalibrationDispatch(
+        val deltaOffset: Double,
+        val prevCalibrationWallMs: Long,
+        val currentCalibrationWallMs: Long
+    )
+
+    /** Result of [calibrate], carrying whether calibration succeeded and any optional drift broadcast. */
+    data class CalibrationOutcome(
+        val applied: Boolean,
+        val dispatch: CalibrationDispatch? = null
+    )
+
     companion object {
         private const val TAG = "AttFusedVerticalCtrl"
         private const val DEFAULT_MIN_SPEED_MPS = 0.5
@@ -68,6 +84,9 @@ class AttFusedVerticalController(
         private const val MIN_RBARO_M2 = 0.1
         private const val MIN_VALID_RESUME_ALT_M = -500.0
         private const val MAX_VALID_RESUME_ALT_M = 9000.0
+        private const val CALIBRATION_IDEMPOTENT_EPS_M = 0.5
+        private const val MIN_BROADCAST_DELTA_M = 0.1
+        private const val MAX_BROADCAST_DELTA_M = 500.0
         private const val MAX_VAM_MPH = 3000.0
         const val ASCENT_DESCENT_HYSTERESIS_METERS = 2.0
         const val DEM_STALENESS_THRESHOLD_MS = 15_000L
@@ -90,6 +109,8 @@ class AttFusedVerticalController(
     private var startupGraceStartTimestampMs: Long = -1L
     private var lastBaroEmitTimestampMs: Long = -1L
     private var lastBaroBucketTimestampMs: Long = -1L
+    private var isExplicitlyCalibrated: Boolean = false
+    private var lastCalibrationWallTimeMs: Long = -1L
     private var effectiveRBaro: Double = KinematicAltitudeSlopeEkf.DEFAULT_VAR_BARO
     private var lastObservedCarriageMode: PhoneCarriageMode = PhoneCarriageMode.UNKNOWN
 
@@ -252,7 +273,60 @@ class AttFusedVerticalController(
         return max(0.0, host.resolveSpeedMps())
     }
 
-    /** Silently re-anchors live EKF & hysteresis on crash/service resume (`REQ-STB-025.3`). */
+    /** Returns whether vertical altitude has a trusted ground-truth anchor or calibration (`REQ-FIL-072.3`). */
+    @Synchronized
+    fun isCalibrated(): Boolean = isExplicitlyCalibrated || (ekf.is3StateMode && ekf.hasReferenceAnchor)
+
+    /**
+     * Calibrates vertical altitude to ground-truth [referenceAltitudeM] (manual cockpit or Known
+     * Location calibration, `REQ-FIL-072.3`, `ATT-9957`) using UTC wall-clock [wallClockMs] matching
+     * SQLite `strftime('%s', time)`. Returns any significant drift broadcast payload so the host
+     * dispatches `ALTITUDE_CORRECTION_INTENT` strictly outside this controller's monitor.
+     */
+    @Synchronized
+    fun calibrate(referenceAltitudeM: Double, wallClockMs: Long): CalibrationOutcome {
+        if (!referenceAltitudeM.isFinite() ||
+            referenceAltitudeM <= MIN_VALID_RESUME_ALT_M ||
+            referenceAltitudeM >= MAX_VALID_RESUME_ALT_M
+        ) {
+            return CalibrationOutcome(applied = false)
+        }
+        if (isCalibrated() && ekf.isInitialized &&
+            abs(ekf.altitude - referenceAltitudeM) < CALIBRATION_IDEMPOTENT_EPS_M
+        ) {
+            return CalibrationOutcome(applied = true)
+        }
+
+        val wasInitialized = ekf.isInitialized
+        val deltaOffset = if (wasInitialized) referenceAltitudeM - ekf.altitude else 0.0
+
+        baroBucket.reset()
+        lastBaroEmitTimestampMs = -1L
+        lastBaroBucketTimestampMs = -1L
+        ekf.setMode(isEffectiveDem || isEffectiveGps)
+        if (!ekf.calibrateReferenceAltitude(referenceAltitudeM)) {
+            return CalibrationOutcome(applied = false)
+        }
+
+        isExplicitlyCalibrated = true
+        ascentDescentAnchorAltitude = referenceAltitudeM
+        lastAltitude = referenceAltitudeM
+        host.onEmitAltitude(referenceAltitudeM)
+
+        val prevWallMs = lastCalibrationWallTimeMs
+        lastCalibrationWallTimeMs = wallClockMs
+        val dispatch = if (wasInitialized &&
+            abs(deltaOffset) >= MIN_BROADCAST_DELTA_M &&
+            abs(deltaOffset) <= MAX_BROADCAST_DELTA_M
+        ) {
+            CalibrationDispatch(deltaOffset, prevWallMs, wallClockMs)
+        } else {
+            null
+        }
+        return CalibrationOutcome(applied = true, dispatch = dispatch)
+    }
+
+    /** Silently re-anchors live EKF & hysteresis on crash/service resume (`REQ-STB-025.3`, `REQ-FIL-072.3`). */
     @Synchronized
     fun reanchorOnResume(lastAltitudeM: Double) {
         if (!lastAltitudeM.isFinite() ||
@@ -266,6 +340,7 @@ class AttFusedVerticalController(
         lastBaroBucketTimestampMs = -1L
         ekf.setMode(isEffectiveDem || isEffectiveGps)
         ekf.reanchorOnResume(lastAltitudeM)
+        isExplicitlyCalibrated = true
         ascentDescentAnchorAltitude = lastAltitudeM
         lastAltitude = lastAltitudeM
         host.onEmitAltitude(lastAltitudeM)
@@ -275,6 +350,7 @@ class AttFusedVerticalController(
     @Synchronized
     fun onAccumulatorsReset() {
         resetAscentDescentAnchor()
+        lastCalibrationWallTimeMs = -1L
         if (ekf.is3StateMode && !ekf.hasReferenceAnchor) {
             firstBaroTimestampMs = -1L
             startupGraceStartTimestampMs = -1L
@@ -284,7 +360,7 @@ class AttFusedVerticalController(
         }
     }
 
-    /** Resets all internal EKF, barometer, grace-clock, and buffered reference state on teardown. */
+    /** Resets all internal EKF, barometer, grace-clock, calibration, and buffered reference state on teardown. */
     @Synchronized
     fun reset() {
         baroFilter.reset()
@@ -300,6 +376,8 @@ class AttFusedVerticalController(
         startupGraceStartTimestampMs = -1L
         lastBaroEmitTimestampMs = -1L
         lastBaroBucketTimestampMs = -1L
+        isExplicitlyCalibrated = false
+        lastCalibrationWallTimeMs = -1L
         effectiveRBaro = KinematicAltitudeSlopeEkf.DEFAULT_VAR_BARO
         lastObservedCarriageMode = PhoneCarriageMode.UNKNOWN
         directDemAltitudeM = Double.NaN

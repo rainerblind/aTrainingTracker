@@ -204,7 +204,7 @@ class DevicesDatabaseManagerOrderingTest {
             }
         }
 
-        assertTrue(devices.size >= 4)
+        assertEquals(3, devices.size)
         assertEquals(1L, devices[0].first)
         assertEquals(DeviceType.SPEED_AND_LOCATION_GPS.name, devices[0].second)
         assertEquals(0, devices[0].third) // Unpaired when Play Services is available
@@ -215,11 +215,7 @@ class DevicesDatabaseManagerOrderingTest {
 
         assertEquals(3L, devices[2].first)
         assertEquals(DeviceType.ATT_FUSED.name, devices[2].second)
-        assertEquals(0, devices[2].third) // Unpaired by default (REQ-FIL-065.2, ATT-9860)
-
-        assertEquals(4L, devices[3].first)
-        assertEquals(DeviceType.ALTITUDE_FROM_POSITION.name, devices[3].second)
-        assertEquals(0, devices[3].third)
+        assertEquals(0, devices[2].third) // Unpaired by default (REQ-FIL-065.2, REQ-FIL-072.1, ATT-9957)
     }
 
     /**
@@ -267,7 +263,7 @@ class DevicesDatabaseManagerOrderingTest {
             }
         }
 
-        assertTrue(devices.size >= 4)
+        assertEquals(3, devices.size)
         assertEquals(1L, devices[0].first)
         assertEquals(DeviceType.SPEED_AND_LOCATION_GPS.name, devices[0].second)
         assertEquals(1, devices[0].third) // Paired on de-Googled fallback
@@ -278,11 +274,7 @@ class DevicesDatabaseManagerOrderingTest {
 
         assertEquals(3L, devices[2].first)
         assertEquals(DeviceType.ATT_FUSED.name, devices[2].second)
-        assertEquals(0, devices[2].third) // Unpaired by default (REQ-FIL-065.2, ATT-9860)
-
-        assertEquals(4L, devices[3].first)
-        assertEquals(DeviceType.ALTITUDE_FROM_POSITION.name, devices[3].second)
-        assertEquals(0, devices[3].third)
+        assertEquals(0, devices[2].third) // Unpaired by default (REQ-FIL-065.2, REQ-FIL-072.1, ATT-9957)
     }
 
     /**

@@ -53,6 +53,7 @@ public class Manufacturer {
      * for Google Fused Location, and {@link Build#BRAND} for physical phone hardware sensors.
      */
     @NonNull
+    @SuppressWarnings("deprecation")
     public static String getSmartphoneManufacturer(@Nullable DeviceType deviceType) {
         if (deviceType != null) {
             switch (deviceType) {

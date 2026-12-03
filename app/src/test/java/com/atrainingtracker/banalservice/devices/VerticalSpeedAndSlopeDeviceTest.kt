@@ -877,4 +877,114 @@ class VerticalSpeedAndSlopeDeviceTest {
         device.shutDown()
         unmockkAll()
     }
+
+    /**
+     * TST-FIL-072.3 (Stage 6 Bounce 1/5): Verifies VerticalSpeedAndSlopeDevice accepts
+     * AttFusedDevice.ALTITUDE_CORRECTION_INTENT for canonical ATT_FUSED (< 15 m smooth shift,
+     * >= 15 m broadcast-first shift, AND >= 15 m 1-Hz timer-race reseed without double-shift).
+     */
+    @Test
+    fun testAttFusedCalibrationBroadcast_shiftsUnder15mAndSuppresses1HzRaceDoubleShiftAbove15m_tstFil072_3() {
+        mockkConstructor(Intent::class)
+        every { anyConstructed<Intent>().setPackage(any()) } answers { self as Intent }
+        mockkStatic(ContextCompat::class)
+        every { ContextCompat.registerReceiver(any(), any(), any(), any()) } returns null
+        mockkStatic(DevicesDatabaseManager::class)
+        every { DevicesDatabaseManager.getInstance(any()) } returns mockk(relaxed = true)
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        every { SettingsDataStoreJavaHelper.getSlopeMinSpeed(any()) } returns 0.5f
+
+        val mockFilterManager = mockk<FilterManager>(relaxed = true)
+        BANALService.setFilterManager(mockFilterManager)
+
+        var filter21 = 413.0
+        var filter300 = 413.0
+        every { mockFilterManager.getFilteredSensorData(any()) } answers {
+            val fd = firstArg<FilterData>()
+            when (fd.sensorType) {
+                SensorType.ALTITUDE -> {
+                    val v = if (fd.filterConstant == 21.0) filter21 else filter300
+                    FilteredSensorData(SensorType.ALTITUDE, v, "$v m", null, FilterType.MOVING_AVERAGE_TIME, fd.filterConstant)
+                }
+                SensorType.SPEED_mps -> FilteredSensorData(SensorType.SPEED_mps, 3.0, "3 m/s", null, FilterType.MOVING_AVERAGE_TIME, 21.0)
+                else -> FilteredSensorData(SensorType.ACCURACY, 5.0, "5 m", null, FilterType.INSTANTANEOUS, 1.0)
+            }
+        }
+        every { mockFilterManager.shiftFilter(any(), any()) } answers {
+            val fd = firstArg<FilterData>()
+            val d = secondArg<Double>()
+            if (fd.filterConstant == 21.0) filter21 += d else filter300 += d
+        }
+        every { mockFilterManager.reseedFilter(any(), any()) } answers {
+            val fd = firstArg<FilterData>()
+            val num = secondArg<Number>().toDouble()
+            if (fd.filterConstant == 21.0) filter21 = num else filter300 = num
+        }
+
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSensorManager = mockk<MySensorManager>(relaxed = true)
+        val attFusedDevice = mockk<MyDevice>(relaxed = true)
+        every { attFusedDevice.name } returns "att_fused"
+        every { attFusedDevice.deviceType } returns DeviceType.ATT_FUSED
+        var rawAlt = 413.0
+        val altSensor = mockk<MySensor<Number>>(relaxed = true)
+        every { altSensor.device } returns attFusedDevice
+        every { altSensor.value } answers { rawAlt }
+        val proxySensor = mockk<ProxySensor<Number>>(relaxed = true)
+        every { proxySensor.bestSensor } returns altSensor
+        every { mockSensorManager.getSensor(SensorType.ALTITUDE) } returns proxySensor
+
+        val device = VerticalSpeedAndSlopeDevice(mockContext, mockSensorManager, false)
+        try {
+            // Establish flat baseline at 413.0 m
+            repeat(3) { device.calculateMetrics() }
+            assertEquals(413.0, device.lastAltitudeSuperFiltered, 0.001)
+
+            // 1. Sub-threshold (< 15 m) manual calibration (+8.0 m -> 421.0 m) MUST shift filters cleanly
+            rawAlt = 421.0
+            val smallIntent = mockk<Intent>()
+            every { smallIntent.getDoubleExtra(AttFusedDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns 8.0
+            device.altitudeCorrectionReceiver.onReceive(mockContext, smallIntent)
+            assertEquals(421.0, device.lastAltitudeSuperFiltered, 0.001)
+            assertEquals(421.0, filter21, 0.001)
+            assertEquals(421.0, filter300, 0.001)
+            device.calculateMetrics()
+            assertEquals(0.0, (device.ascentSensor.value as Number).toDouble(), 0.001)
+            assertEquals(0.0, (device.descentSensor.value as Number).toDouble(), 0.001)
+
+            // 2. Large (>= 15 m) calibration (+25.0 m -> 446.0 m) where broadcast arrives BEFORE 1-Hz tick
+            rawAlt = 446.0
+            val largeBeforeTickIntent = mockk<Intent>()
+            every { largeBeforeTickIntent.getDoubleExtra(AttFusedDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns 25.0
+            device.altitudeCorrectionReceiver.onReceive(mockContext, largeBeforeTickIntent)
+            assertEquals(446.0, device.lastAltitudeSuperFiltered, 0.001)
+            assertEquals(446.0, filter21, 0.001)
+            device.calculateMetrics()
+            verify(exactly = 0) { mockFilterManager.reseedFilter(any(), any()) }
+            assertEquals(446.0, device.lastAltitudeSuperFiltered, 0.001)
+            assertEquals(0.0, (device.ascentSensor.value as Number).toDouble(), 0.001)
+
+            // 3. Large (>= 15 m) calibration (+30.0 m -> 476.0 m) where 1-Hz tick races BEFORE async broadcast
+            rawAlt = 476.0
+            device.calculateMetrics() // checkAltitudeSourceTransition() reseeds cleanly to 476.0 m
+            verify(exactly = 1) { mockFilterManager.reseedFilter(match { it.filterConstant == 21.0 }, 476.0) }
+            assertEquals(476.0, device.lastAltitudeSuperFiltered, 0.001)
+
+            val racingIntent = mockk<Intent>()
+            every { racingIntent.getDoubleExtra(AttFusedDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns 30.0
+            device.altitudeCorrectionReceiver.onReceive(mockContext, racingIntent)
+            assertEquals("Racing broadcast must NOT double-shift 476.0 -> 506.0", 476.0, device.lastAltitudeSuperFiltered, 0.001)
+            assertEquals(476.0, filter21, 0.001)
+            assertEquals(476.0, filter300, 0.001)
+            device.calculateMetrics()
+            assertEquals(0.0, (device.ascentSensor.value as Number).toDouble(), 0.001)
+            assertEquals(0.0, (device.descentSensor.value as Number).toDouble(), 0.001)
+        } finally {
+            device.shutDown()
+        }
+    }
 }

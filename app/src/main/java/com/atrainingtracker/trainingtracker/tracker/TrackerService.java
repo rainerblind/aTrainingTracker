@@ -59,7 +59,7 @@ import com.atrainingtracker.BuildConfig;
 import com.atrainingtracker.R;
 import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.BANALService.BANALServiceComm;
-import com.atrainingtracker.banalservice.devices.AltitudeFromPressureDevice;
+import com.atrainingtracker.banalservice.devices.AttFusedDevice;
 import com.atrainingtracker.banalservice.devices.ClockTickSnapshot;
 import com.atrainingtracker.banalservice.sensor.LapTelemetryExtractor;
 import com.atrainingtracker.banalservice.sensor.LapTelemetrySnapshot;
@@ -177,7 +177,7 @@ public class TrackerService extends Service {
     public static final String EXTRA_INDOOR = "com.atrainingtracker.trainingtracker.tracker.EXTRA_INDOOR";
     private static final String TAG = "TrackerService";
     private static final boolean DEBUG = TrainingApplication.getDebug(false);
-    protected final IntentFilter mAltitudeCorrectionFilter = new IntentFilter(AltitudeFromPressureDevice.ALTITUDE_CORRECTION_INTENT);
+    protected final IntentFilter mAltitudeCorrectionFilter = new IntentFilter(AttFusedDevice.ALTITUDE_CORRECTION_INTENT);
     protected final IntentFilter mSearchingFinishedFilter = new IntentFilter(BANALService.SEARCHING_FINISHED_FOR_ALL_INTENT);
     protected final IntentFilter mLapSummaryFilter = new IntentFilter(BANALService.LAP_SUMMARY);
     private final ScheduledExecutorService mScheduler = Executors.newScheduledThreadPool(1);
@@ -752,7 +752,7 @@ public class TrackerService extends Service {
 
         @Override
         public void onReceive(Context context, @NonNull Intent intent) {
-            double altitudeCorrection = intent.getDoubleExtra(AltitudeFromPressureDevice.ALTITUDE_CORRECTION_VALUE, 0.0);
+            double altitudeCorrection = intent.getDoubleExtra(AttFusedDevice.ALTITUDE_CORRECTION_VALUE, 0.0);
             if (altitudeCorrection == 0.0) return;
 
             // REQ-CON-017: Reject runaway retroactive shifts exceeding 500m
@@ -761,8 +761,8 @@ public class TrackerService extends Service {
                 return;
             }
 
-            long prevCalTimeMs = intent.getLongExtra(AltitudeFromPressureDevice.PREV_CALIBRATION_TIME_MS_EXTRA, -1L);
-            long currentCalTimeMs = intent.getLongExtra(AltitudeFromPressureDevice.CALIBRATION_TIME_MS_EXTRA, System.currentTimeMillis());
+            long prevCalTimeMs = intent.getLongExtra(AttFusedDevice.PREV_CALIBRATION_TIME_MS_EXTRA, -1L);
+            long currentCalTimeMs = intent.getLongExtra(AttFusedDevice.CALIBRATION_TIME_MS_EXTRA, System.currentTimeMillis());
             final long sessionEpochStartTimeMs = mSessionEpochStartTimeMs;
 
             // REQ-FIL-018.2: Only update canonical LiveWorkoutSession & WorkoutSummaries when pressure is the active canonical ALTITUDE source
@@ -827,9 +827,13 @@ public class TrackerService extends Service {
         }
         try {
             long bestAltDeviceId = banal.getSourceDeviceId(SensorType.ALTITUDE);
-            long baroDeviceId = getDeviceDataRepository().getAltitudeFromPressureDeviceId();
-            if (bestAltDeviceId > 0 && baroDeviceId > 0 && bestAltDeviceId != baroDeviceId) {
-                return false;
+            if (bestAltDeviceId > 0) {
+                long baroDeviceId = getDeviceDataRepository().getAltitudeFromPressureDeviceId();
+                long attFusedDeviceId = getDeviceDataRepository().getAttFusedDeviceId();
+                if (baroDeviceId > 0 || attFusedDeviceId > 0) {
+                    return (baroDeviceId > 0 && bestAltDeviceId == baroDeviceId)
+                            || (attFusedDeviceId > 0 && bestAltDeviceId == attFusedDeviceId);
+                }
             }
         } catch (Throwable ignored) {
         }

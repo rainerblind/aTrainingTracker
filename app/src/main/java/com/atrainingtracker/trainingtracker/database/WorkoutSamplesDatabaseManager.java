@@ -871,9 +871,12 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
         return sb.toString();
     }
 
+    @SuppressWarnings("deprecation")
     private Set<String> resolveBarometricDeviceNames() {
         Set<String> names = new HashSet<>(Arrays.asList(
-                // 9-locale defaults for R.string.devices_altitude_from_pressure + ATT-5073 legacy names
+                // Unified ATT Fused technical name + 9-locale defaults for R.string.devices_altitude_from_pressure
+                com.atrainingtracker.banalservice.devices.AttFusedDevice.TECHNICAL_DEVICE_NAME,
+                "ATT Fused",
                 "Altitude from Pressure", "Höhe aus Luftdruck", "Altitud por presión",
                 "Altitude par pression", "Altitudine da pressione", "気圧からの高度",
                 "Hoogte uit luchtdruk", "Wysokość z ciśnienia", "Altitude por pressão",
@@ -893,8 +896,8 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             try (Cursor cursor = devicesDb.query(
                     DevicesDbHelper.DEVICES,
                     new String[]{DevicesDbHelper.NAME},
-                    DevicesDbHelper.DEVICE_TYPE + "=?",
-                    new String[]{DeviceType.ALTITUDE_FROM_PRESSURE.name()},
+                    DevicesDbHelper.DEVICE_TYPE + " IN (?,?)",
+                    new String[]{DeviceType.ALTITUDE_FROM_PRESSURE.name(), DeviceType.ATT_FUSED.name()},
                     null, null, null)) {
                 if (cursor != null) {
                     int nameIdx = cursor.getColumnIndex(DevicesDbHelper.NAME);

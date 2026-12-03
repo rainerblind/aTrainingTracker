@@ -55,18 +55,17 @@ import java.util.concurrent.Executors;
 /**
  * Driver for the internal smartphone barometric pressure sensor, providing high-precision altitude.
  *
- * This device implements barometric formula logic to derive altitude from raw pressure. It
- * features an automated "Location Learning" loop that utilizes GPS-confirmed starting
- * locations to correct the pressure sensor's baseline drift.
- *
- * Architectural Role: Internal hardware sensor driver.
+ * @deprecated Absorbed into unified {@link AttFusedDevice} ({@code REQ-FIL-072}, {@code ATT-9957});
+ * retained for historical ABI and legacy unit test compatibility.
  */
+@Deprecated
+@SuppressWarnings("deprecation")
 public class AltitudeFromPressureDevice extends MyDevice
         implements SensorEventListener {
-    public static final String ALTITUDE_CORRECTION_VALUE = "com.atrainingtracker.banalservice.Devices.AltitudeFromPressureDevice.ALTITUDE_CORRECTION_VALUE";
-    public static final String ALTITUDE_CORRECTION_INTENT = "com.atrainingtracker.banalservice.Devices.AltitudeFromPressureDevice.ALTITUDE_CORRECTION_INTENT";
-    public static final String PREV_CALIBRATION_TIME_MS_EXTRA = "com.atrainingtracker.banalservice.Devices.AltitudeFromPressureDevice.PREV_CALIBRATION_TIME_MS_EXTRA";
-    public static final String CALIBRATION_TIME_MS_EXTRA = "com.atrainingtracker.banalservice.Devices.AltitudeFromPressureDevice.CALIBRATION_TIME_MS_EXTRA";
+    public static final String ALTITUDE_CORRECTION_VALUE = AttFusedDevice.ALTITUDE_CORRECTION_VALUE;
+    public static final String ALTITUDE_CORRECTION_INTENT = AttFusedDevice.ALTITUDE_CORRECTION_INTENT;
+    public static final String PREV_CALIBRATION_TIME_MS_EXTRA = AttFusedDevice.PREV_CALIBRATION_TIME_MS_EXTRA;
+    public static final String CALIBRATION_TIME_MS_EXTRA = AttFusedDevice.CALIBRATION_TIME_MS_EXTRA;
     protected static final double MY_PRESSURE_STANDARD_ATMOSPHERE = 1013.25;
     private static final boolean DEBUG = BANALService.getDebug(false);
     protected final IntentFilter mGPSProviderEnabledFilter = new IntentFilter(BANALService.LOCATION_AVAILABLE_INTENT);

@@ -87,22 +87,48 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
     // Instantaneous same-device altitude step threshold for EKF/source re-anchor re-seeding (REQ-FIL-024.3, ATT-8707)
     public static final double ALTITUDE_STEP_RESEED_THRESHOLD_METERS = 15.0;
 
+    // Tracks recent same-device step reseed delta to suppress double-shift if 1-Hz calculateMetrics()
+    // raced ahead of asynchronous AttFusedDevice.ALTITUDE_CORRECTION_INTENT delivery (REQ-FIL-072.3).
+    private double mPendingReseedStepDelta = 0.0;
+    private int mPendingReseedTicksRemaining = 0;
+
+    @SuppressWarnings("deprecation")
+    private static boolean isCalibrationCapableAltitudeDevice(@Nullable MyDevice device) {
+        if (device == null || device.getDeviceType() == null) return false;
+        DeviceType type = device.getDeviceType();
+        return type == DeviceType.ALTITUDE_FROM_PRESSURE || type == DeviceType.ATT_FUSED;
+    }
+
     private final BroadcastReceiver mAltitudeCorrectionReceiver = new BroadcastReceiver() {
         @Override
+        @SuppressWarnings("deprecation")
         public void onReceive(Context context, Intent intent) {
             if (intent == null) return;
-            double delta = intent.getDoubleExtra(AltitudeFromPressureDevice.ALTITUDE_CORRECTION_VALUE, 0.0);
+            double delta = intent.getDoubleExtra(AttFusedDevice.ALTITUDE_CORRECTION_VALUE, 0.0);
             if (!Double.isFinite(delta) || Math.abs(delta) < 0.1 || Math.abs(delta) > 500.0) return;
 
-            // REQ-FIL-024.1: Only shift filters when barometric pressure is the active canonical ALTITUDE source.
+            // REQ-FIL-024.1 / REQ-FIL-072.3: Only shift filters when barometric / ATT_FUSED is the canonical ALTITUDE source.
             MySensor<?> activeAltSensor = resolveActiveAltitudeSensor();
             MyDevice activeDevice = (activeAltSensor != null) ? activeAltSensor.getDevice() : null;
-            if (activeDevice == null || activeDevice.getDeviceType() != DeviceType.ALTITUDE_FROM_PRESSURE) {
-                if (DEBUG) Log.d(TAG, "Ignoring ALTITUDE_CORRECTION_INTENT (active source is not ALTITUDE_FROM_PRESSURE)");
+            if (!isCalibrationCapableAltitudeDevice(activeDevice)) {
+                if (DEBUG) Log.d(TAG, "Ignoring ALTITUDE_CORRECTION_INTENT (active source is not barometric/ATT_FUSED)");
                 return;
             }
 
             synchronized (VerticalSpeedAndSlopeDevice.this) {
+                // Guard against >= 15 m 1-Hz timer-race double-shift on ATT_FUSED where checkAltitudeSourceTransition()
+                // already re-seeded filters to the post-calibration value before this async broadcast arrived.
+                if (activeDevice.getDeviceType().canonical() == DeviceType.ATT_FUSED
+                        && mPendingReseedTicksRemaining > 0
+                        && Math.abs(mPendingReseedStepDelta) >= ALTITUDE_STEP_RESEED_THRESHOLD_METERS
+                        && Math.abs(delta - mPendingReseedStepDelta) <= 2.0) {
+                    if (DEBUG) Log.d(TAG, "Skipping duplicate shift after same-device step reseed (delta=" + delta + ")");
+                    mPendingReseedStepDelta = 0.0;
+                    mPendingReseedTicksRemaining = 0;
+                    return;
+                }
+                mPendingReseedStepDelta = 0.0;
+                mPendingReseedTicksRemaining = 0;
                 if (mLastAltitudeSuperFiltered != null) {
                     mLastAltitudeSuperFiltered += delta;
                 }
@@ -136,7 +162,7 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
         BANALService.createFilter(cAccuracyFilter);
 
         ContextCompat.registerReceiver(mContext, mAltitudeCorrectionReceiver,
-                new IntentFilter(AltitudeFromPressureDevice.ALTITUDE_CORRECTION_INTENT),
+                new IntentFilter(AttFusedDevice.ALTITUDE_CORRECTION_INTENT),
                 ContextCompat.RECEIVER_NOT_EXPORTED);
 
         registerSensors();
@@ -276,6 +302,8 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
         mLastAltitudeSuperFiltered = null;
         mLastAltitude = null;
         mLastAltitudeSourceDevice = null;
+        mPendingReseedStepDelta = 0.0;
+        mPendingReseedTicksRemaining = 0;
         mAltitudeHistoryHead = 0;
         mAltitudeHistoryCount = 0;
         Arrays.fill(mAltitudeHistory, 0.0);
@@ -384,6 +412,7 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
      * to eliminate phantom historical decay and linear regression slope jumps
      * (REQ-FIL-012.5, REQ-FIL-024.3, ATT-5373, ATT-8707).
      */
+    @SuppressWarnings("deprecation")
     protected synchronized void checkAltitudeSourceTransition() {
         MySensor<?> altSensor = resolveActiveAltitudeSensor();
         if (altSensor == null) return;
@@ -414,11 +443,20 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
             if (currentDevice.getDeviceType() != DeviceType.ALTITUDE_FROM_PRESSURE
                     && mLastAltitude != null
                     && Math.abs(rawAlt - mLastAltitude) >= ALTITUDE_STEP_RESEED_THRESHOLD_METERS) {
+                double stepDelta = rawAlt - mLastAltitude;
                 if (DEBUG) Log.i(TAG, "Same-device altitude step detected on "
                         + currentDevice.getName() + ": " + mLastAltitude + " -> " + rawAlt
                         + "; reseeding filters");
                 reseedAltitudeFilters(rawAlt);
+                mPendingReseedStepDelta = stepDelta;
+                mPendingReseedTicksRemaining = 2;
             } else {
+                if (mPendingReseedTicksRemaining > 0) {
+                    mPendingReseedTicksRemaining--;
+                    if (mPendingReseedTicksRemaining == 0) {
+                        mPendingReseedStepDelta = 0.0;
+                    }
+                }
                 mLastAltitude = rawAlt;
             }
         }

@@ -82,6 +82,7 @@ object AttFusedAltitudePreferences {
 
     // --- Guard Checks ---
 
+    @Suppress("DEPRECATION")
     fun isBarometerAvailable(context: Context): Boolean {
         val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return false
         val hasHardware = sm.getDefaultSensor(Sensor.TYPE_PRESSURE) != null
@@ -90,12 +91,14 @@ object AttFusedAltitudePreferences {
         return hasHardware && (pressureDeviceId != -1L && db.isPaired(pressureDeviceId))
     }
 
+    @Suppress("DEPRECATION")
     fun isDemAvailable(context: Context): Boolean {
         val db = DevicesDatabaseManager.getInstance(context)
         val demDeviceId = db.getSmartphoneDeviceId(DeviceType.ALTITUDE_FROM_POSITION)
         return demDeviceId != -1L && db.isPaired(demDeviceId)
     }
 
+    @Suppress("DEPRECATION")
     fun isGpsAvailable(context: Context): Boolean {
         if (!TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)) return false
         val db = DevicesDatabaseManager.getInstance(context)

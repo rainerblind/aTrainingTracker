@@ -243,4 +243,58 @@ class AttFusedDemResolverTest {
         assertTrue(resolved.isEmpty())
         verify(exactly = 0) { mockCacheDb.putElevationE5(any(), any(), any(), any(), any()) }
     }
+
+    @Test
+    fun triggerBackgroundSeedingAsyncRunsOnceOffThreadAndSkipsAfterShutDown_tstFil072_3() {
+        var seedCalls = 0
+        val capturing = CapturingExecutorService()
+        val resolver = AttFusedDemResolver(
+            elevationCacheDbProvider = { mockCacheDb },
+            elevationService = mockElevationService,
+            executor = capturing,
+            wallClockMsProvider = { 1_700_000_000_000L },
+            seedingAction = { seedCalls++ },
+            onElevationResolved = { resolved.add(it) }
+        )
+
+        // Repeat calls must schedule strictly once via AtomicBoolean idempotency
+        resolver.triggerBackgroundSeedingAsync()
+        resolver.triggerBackgroundSeedingAsync()
+        assertEquals(1, capturing.pending.size)
+        assertEquals(0, seedCalls)
+
+        capturing.pending.single().run()
+        assertEquals(1, seedCalls)
+
+        // Already-shut-down resolver must never schedule or run seeding
+        var postShutdownSeedCalls = 0
+        val capturing2 = CapturingExecutorService()
+        val downResolver = AttFusedDemResolver(
+            elevationCacheDbProvider = { mockCacheDb },
+            elevationService = mockElevationService,
+            executor = capturing2,
+            wallClockMsProvider = { 1_700_000_000_000L },
+            seedingAction = { postShutdownSeedCalls++ },
+            onElevationResolved = { resolved.add(it) }
+        )
+        downResolver.shutDown()
+        downResolver.triggerBackgroundSeedingAsync()
+        assertTrue(capturing2.pending.isEmpty())
+        assertEquals(0, postShutdownSeedCalls)
+    }
+
+    @Test
+    fun contextConstructorOnPureJvm_setsNullSeedingActionAndSkipsDbTouch_tstFil072_3() {
+        val mockCtx = mockk<android.content.Context>(relaxed = true)
+        io.mockk.mockkObject(ElevationCacheDatabaseManager.Companion)
+        val resolver = AttFusedDemResolver(mockCtx) { resolved.add(it) }
+        try {
+            // On pure JVM (Build.VERSION.SDK_INT == 0), seedingAction is null so triggerBackgroundSeedingAsync()
+            // returns immediately without touching ElevationCacheDatabaseManager.getInstance(context) or executor.
+            resolver.triggerBackgroundSeedingAsync()
+            verify(exactly = 0) { ElevationCacheDatabaseManager.Companion.getInstance(any()) }
+        } finally {
+            resolver.shutDown()
+        }
+    }
 }

@@ -99,18 +99,14 @@ class DevicesDatabaseManagerMigrationV16Test {
         helper.onCreate(freshDb)
 
         val unified = readNameAndMfgByType(freshDb, DeviceType.ATT_FUSED)
-        val dem = readNameAndMfgByType(freshDb, DeviceType.ALTITUDE_FROM_POSITION)
         val googleFused = readNameAndMfgByType(freshDb, DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED)
         val gps = readNameAndMfgByType(freshDb, DeviceType.SPEED_AND_LOCATION_GPS)
-        val baro = readNameAndMfgByType(freshDb, DeviceType.ALTITUDE_FROM_PRESSURE)
 
         assertEquals(context.getString(R.string.track_type_att_fused), unified.first)
         assertEquals("a Training Tracker", unified.second)
 
-        assertEquals("a Training Tracker", dem.second)
         assertEquals("Google", googleFused.second)
         assertEquals(Manufacturer.getSmartphoneManufacturer(DeviceType.SPEED_AND_LOCATION_GPS), gps.second)
-        assertEquals(Manufacturer.getSmartphoneManufacturer(DeviceType.ALTITUDE_FROM_PRESSURE), baro.second)
 
         freshDb.close()
     }

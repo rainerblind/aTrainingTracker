@@ -65,7 +65,6 @@ import com.atrainingtracker.banalservice.sensor.MySensorManager;
 import com.atrainingtracker.banalservice.sensor.SensorType;
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository;
 import com.atrainingtracker.banalservice.ui.devices.devicedata.PairedRemoteDeviceDto;
-import com.atrainingtracker.banalservice.helpers.HavePressureSensor;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.atrainingtracker.trainingtracker.TrackingMode;
 import com.dsi.ant.plugins.antplus.pccbase.MultiDeviceSearch;
@@ -103,12 +102,9 @@ public class DeviceManager {
     protected volatile SpeedAndLocationDevice mSpeedAndLocationDevice_GPS, mSpeedAndLocationDevice_GoogleFused;
     protected volatile AttFusedDevice mAttFusedDevice;
     protected volatile boolean mIsIndoorMode = false;
-    protected volatile AltitudeFromPressureDevice mAltitudeFromPressureDevice;
-    protected volatile AltitudeFromPositionDevice mAltitudeFromPositionDevice;
     protected volatile VerticalSpeedAndSlopeDevice mVerticalSpeedAndSlopeDevice;
     protected volatile CyclingPowerMetricsDevice mCyclingPowerMetricsDevice;
     protected volatile HRVMetricsDevice mHrvMetricsDevice;
-    protected boolean mHavePressureSensor = false;
     protected IntentFilter mPairingChangedFilter = new IntentFilter(BANALService.PAIRING_CHANGED);
     protected IntentFilter mPolarLiveImuChangedFilter = new IntentFilter(BANALService.POLAR_LIVE_IMU_CHANGED);
     // protected IntentFilter mRemoveDeviceFilter            = new IntentFilter(BANALService.REMOVE_DEVICE);
@@ -377,17 +373,13 @@ public class DeviceManager {
         mBanalService = banalService;
         mPeriodicRetryCoordinator = new DeviceSearchPeriodicRetryCoordinator(mContext);
         mDeviceDataRepository = deviceDataRepository != null ? deviceDataRepository : DeviceDataRepository.Companion.getInstance(mContext);
-        
-        // ATT-353: Eager registration of the pressure sensor to ensure ID resolution works 
-        // on the very first run (Breaks the circular dependency).
-        mHavePressureSensor = HavePressureSensor.havePressureSensor(mContext);
-        if (mHavePressureSensor) {
-            mDeviceDataRepository.ensureSmartphoneDeviceExists(
-                    DeviceType.ALTITUDE_FROM_PRESSURE,
-                    true,
-                    getStringSafely(R.string.devices_altitude_from_pressure, "Barometer")
-            );
-        }
+
+        // Self-heal canonical ATT_FUSED row if deleted (standalone Barometer & DEM absorbed in REQ-FIL-072, ATT-9957).
+        mDeviceDataRepository.ensureSmartphoneDeviceExists(
+                DeviceType.ATT_FUSED,
+                false,
+                getStringSafely(R.string.track_type_att_fused, "ATT Fused")
+        );
 
         mSensorManager = mySensorManager;
 
@@ -396,21 +388,6 @@ public class DeviceManager {
             mClockDevice.startTimer();
         }
         mBatteryDevice = new BatteryDevice(mContext, mSensorManager);
-        
-        long altitudePressureId = mDeviceDataRepository.getSmartphoneDeviceId(DeviceType.ALTITUDE_FROM_PRESSURE);
-        if (mHavePressureSensor && mDeviceDataRepository.isPaired(altitudePressureId)) {
-            mAltitudeFromPressureDevice = new AltitudeFromPressureDevice(mContext, mSensorManager);
-        }
-
-        mDeviceDataRepository.ensureSmartphoneDeviceExists(
-                DeviceType.ALTITUDE_FROM_POSITION,
-                false,
-                getStringSafely(R.string.devices_altitude_from_position, "GPS Altitude")
-        );
-        long altitudePositionId = mDeviceDataRepository.getSmartphoneDeviceId(DeviceType.ALTITUDE_FROM_POSITION);
-        if (mDeviceDataRepository.isPaired(altitudePositionId)) {
-            mAltitudeFromPositionDevice = new AltitudeFromPositionDevice(mContext, mSensorManager);
-        }
 
         // create the location devices when they are paired.
         LocationManager locationManager = (LocationManager) mContext.getSystemService(Context.LOCATION_SERVICE);
@@ -801,8 +778,6 @@ public class DeviceManager {
         mSpeedAndLocationDevice_GPS = null;
         mSpeedAndLocationDevice_GoogleFused = null;
         mAttFusedDevice = null;
-        mAltitudeFromPressureDevice = null;
-        mAltitudeFromPositionDevice = null;
         mVerticalSpeedAndSlopeDevice = null;
         mCyclingPowerMetricsDevice = null;
         mHrvMetricsDevice = null;
@@ -883,29 +858,6 @@ public class DeviceManager {
             }
             return;
         }
-
-        long altitudePressureId = mDeviceDataRepository.getSmartphoneDeviceId(DeviceType.ALTITUDE_FROM_PRESSURE);
-        if (deviceId == altitudePressureId) {
-            if (paired && mAltitudeFromPressureDevice == null) {
-                mAltitudeFromPressureDevice = new AltitudeFromPressureDevice(mContext, mSensorManager);
-            } else if (!paired && mAltitudeFromPressureDevice != null) {
-                mAltitudeFromPressureDevice.shutDown();
-                mAltitudeFromPressureDevice = null;
-            }
-            return;
-        }
-
-        long altitudePositionId = mDeviceDataRepository.getSmartphoneDeviceId(DeviceType.ALTITUDE_FROM_POSITION);
-        if (deviceId == altitudePositionId) {
-            if (paired && mAltitudeFromPositionDevice == null) {
-                mAltitudeFromPositionDevice = new AltitudeFromPositionDevice(mContext, mSensorManager);
-            } else if (!paired && mAltitudeFromPositionDevice != null) {
-                mAltitudeFromPositionDevice.shutDown();
-                mAltitudeFromPositionDevice = null;
-            }
-            return;
-        }
-
 
         if (mMyRemoteDevices.containsKey(deviceId)) {
             if (paired) {  // mMyRemoteDevices should contain only paired devices, so this should never ever happen!
@@ -1136,37 +1088,21 @@ public class DeviceManager {
 
         result.addAll(getActiveRemoteDevices());
         result.addAll(getActiveSpeedAndLocationDevices());
-        AltitudeFromPressureDevice altDevice = mAltitudeFromPressureDevice;
-        if (altDevice != null) {
-            result.add(altDevice);
-        }
-        AltitudeFromPositionDevice altPosDevice = mAltitudeFromPositionDevice;
-        if (altPosDevice != null) {
-            result.add(altPosDevice);
-        }
 
         return result;
     }
 
-    public AltitudeFromPositionDevice getAltitudeFromPositionDevice() {
-        return mAltitudeFromPositionDevice;
-    }
-
-    public AltitudeFromPressureDevice getAltitudeFromPressureDevice() {
-        return mAltitudeFromPressureDevice;
-    }
-
     public boolean calibrateAltimeter(double referenceAltitude) {
-        AltitudeFromPressureDevice altDevice = mAltitudeFromPressureDevice;
-        if (altDevice != null) {
-            return altDevice.calibrate(referenceAltitude);
+        AttFusedDevice attFusedDevice = mAttFusedDevice;
+        if (attFusedDevice != null) {
+            return attFusedDevice.calibrateAltimeter(referenceAltitude);
         }
         return false;
     }
 
     public boolean isAltimeterCalibrated() {
-        AltitudeFromPressureDevice altDevice = mAltitudeFromPressureDevice;
-        return altDevice != null && altDevice.isCalibrated();
+        AttFusedDevice attFusedDevice = mAttFusedDevice;
+        return attFusedDevice != null && attFusedDevice.isAltimeterCalibrated();
     }
 
     public List<Long> getIdsOfNewlyFoundDevices() {
@@ -1220,7 +1156,6 @@ public class DeviceManager {
         MyDevice[] localDevices = {
                 mClockDevice, mBatteryDevice, mSpeedAndLocationDevice_GPS,
                 mSpeedAndLocationDevice_GoogleFused, mAttFusedDevice,
-                mAltitudeFromPressureDevice, mAltitudeFromPositionDevice,
                 mVerticalSpeedAndSlopeDevice,
                 mCyclingPowerMetricsDevice, mHrvMetricsDevice
         };

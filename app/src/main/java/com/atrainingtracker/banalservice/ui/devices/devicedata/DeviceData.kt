@@ -229,26 +229,31 @@ internal fun formatAttFusedCapabilitySubtitle(
  * Google Fused Location) while normalizing phone OEM brands and localized unknown placeholders
  * (`ATT-8111`).
  */
+@Suppress("DEPRECATION")
 internal fun formatDeviceManufacturer(rawData: DeviceRawData, context: Context): String {
-    if (rawData.protocol == Protocol.SMARTPHONE) {
+    val override = if (rawData.protocol == Protocol.SMARTPHONE) {
         when (rawData.deviceType) {
             DeviceType.ATT_FUSED,
             DeviceType.SPEED_AND_LOCATION_ATT_FUSED,
             DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED,
-            DeviceType.ALTITUDE_FROM_POSITION -> return Manufacturer.MANUFACTURER_A_TRAINING_TRACKER
-            DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED -> return Manufacturer.MANUFACTURER_GOOGLE
-            else -> {
-                val base = rawData.manufacturer?.takeIf { it.isNotBlank() }
-                    ?: context.getString(R.string.devices_unknown_manufacturer)
-                return base.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
-            }
+            DeviceType.ALTITUDE_FROM_POSITION -> Manufacturer.MANUFACTURER_A_TRAINING_TRACKER
+            DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED -> Manufacturer.MANUFACTURER_GOOGLE
+            else -> null
         }
+    } else {
+        null
     }
-    val base = rawData.manufacturer ?: context.getString(R.string.devices_unknown_manufacturer)
-    if (base == Manufacturer.MANUFACTURER_A_TRAINING_TRACKER) {
-        return base
+    if (override != null) return override
+    val base = if (rawData.protocol == Protocol.SMARTPHONE) {
+        rawData.manufacturer?.takeIf { it.isNotBlank() } ?: context.getString(R.string.devices_unknown_manufacturer)
+    } else {
+        rawData.manufacturer ?: context.getString(R.string.devices_unknown_manufacturer)
     }
-    return base.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+    return if (base == Manufacturer.MANUFACTURER_A_TRAINING_TRACKER) {
+        base
+    } else {
+        base.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+    }
 }
 
 // Helper to get the smartphone battery percentage
@@ -342,6 +347,7 @@ fun getBatteryStatusIconRes(batteryStatusPercentage: Int): Int {
 }
 
 
+@Suppress("DEPRECATION")
 fun getIconId(deviceType: DeviceType, protocol: Protocol): Int {
     return when (protocol) {
         Protocol.ANT_PLUS -> {

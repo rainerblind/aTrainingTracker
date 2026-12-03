@@ -47,7 +47,6 @@ import com.atrainingtracker.database.DatabaseConstants;
 import com.atrainingtracker.util.CursorUtils;
 import com.atrainingtracker.util.EnumUtils;
 import com.atrainingtracker.banalservice.helpers.BatteryStatusHelper;
-import com.atrainingtracker.banalservice.helpers.HavePressureSensor;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.dsi.ant.plugins.antplus.pcc.defines.BatteryStatus;
 import com.google.android.gms.common.ConnectionResult;
@@ -1039,7 +1038,9 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
     public long getAttFusedDeviceId() { return getSmartphoneDeviceId(DeviceType.ATT_FUSED); }
     public long getSpeedAndLocationAttFusedDeviceId() { return getSmartphoneDeviceId(DeviceType.SPEED_AND_LOCATION_ATT_FUSED); }
     public long getAltitudeAndSlopeAttFusedDeviceId() { return getSmartphoneDeviceId(DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED); }
+    @SuppressWarnings("deprecation")
     public long getAltitudeFromPositionDeviceId() { return getSmartphoneDeviceId(DeviceType.ALTITUDE_FROM_POSITION); }
+    @SuppressWarnings("deprecation")
     public long getAltitudeFromPressureDeviceId() { return getSmartphoneDeviceId(DeviceType.ALTITUDE_FROM_PRESSURE); }
 
     public long getSmartphoneDeviceId(DeviceType deviceType) {
@@ -1171,7 +1172,8 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
         // static final int DB_VERSION = 14;   // upgraded at 16.11.2026: added polarLiveImuEnabled (ATT-8016)
         // static final int DB_VERSION = 15;   // upgraded at 24.11.2026: sanitized NUL bytes in Devices4 (ATT-8996)
         // static final int DB_VERSION = 16;   // upgraded at 25.11.2026: removed 'ATT ' prefix from Fused titles and fixed smartphone manufacturers (ATT-8111)
-        public static final int DB_VERSION = 17;   // upgraded at 29.11.2026: unified ATT_FUSED smartphone sensor & cross-DB ID remap (ATT-9860)
+        // static final int DB_VERSION = 17;   // upgraded at 29.11.2026: unified ATT_FUSED smartphone sensor & cross-DB ID remap (ATT-9860)
+        public static final int DB_VERSION = 18;   // upgraded at 03.12.2026: absorbed standalone Barometer & DEM into ATT_FUSED (ATT-9957)
         private static final String TAG = "DeviceDbHelper";
         private static final boolean DEBUG = BANALService.getDebug(false);
         private static final String DEVICES_V3 = "Devices";               // in version 3, the table was simply called Devices
@@ -1301,6 +1303,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
                 case 15:
                 case 16:
                 case 17:
+                case 18:
                     db.execSQL(CREATE_DEVICE_DB_14);
                     if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_DEVICE_DB_14);
                     db.execSQL(CREATE_BIKE_POWER_SENSORS_TABLE_6);
@@ -1477,6 +1480,11 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
                 if (DEBUG) Log.i(TAG, "onUpgrade: upgrading from Version <= 16 to 17 (unifying ATT_FUSED device row)");
                 DevicesDatabaseMigrationV17Helper.migrateToUnifiedAttFused(db, mContext);
             }
+
+            if (oldVersion <= 17 && newVersion >= 18) {
+                if (DEBUG) Log.i(TAG, "onUpgrade: upgrading from Version <= 17 to 18 (absorbing Barometer & DEM into ATT_FUSED)");
+                DevicesDatabaseMigrationV18Helper.absorbStandaloneAltitudeDevicesIntoAttFused(db, mContext);
+            }
         }
 
         private static void addColumnIfMissing(SQLiteDatabase db, String columnName, String columnDef) {
@@ -1547,6 +1555,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
          * Idempotent migration updating legacy default names for ALTITUDE_FROM_PRESSURE devices
          * across all 9 locales while strictly preserving custom user renames (REQ-SEN-026.2, ATT-5073).
          */
+        @SuppressWarnings("deprecation")
         public int migrateAltitudeFromPressureLegacyNames(SQLiteDatabase db) {
             String newName = getStringSafely(R.string.devices_altitude_from_pressure, "Barometer");
             String[] legacyNames = new String[] {
@@ -1634,24 +1643,6 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
             contentValues.put(NAME, getStringSafely(R.string.track_type_att_fused, "ATT Fused"));
             contentValues.put(MANUFACTURER_NAME, Manufacturer.getSmartphoneManufacturer(DeviceType.ATT_FUSED));
             db.insert(DEVICES, null, contentValues);
-
-            contentValues = new ContentValues();
-            contentValues.put(PROTOCOL, Protocol.SMARTPHONE.name());
-            contentValues.put(DEVICE_TYPE, DeviceType.ALTITUDE_FROM_POSITION.name());
-            contentValues.put(PAIRED, false);
-            contentValues.put(NAME, getStringSafely(R.string.devices_altitude_from_position, "GPS Altitude"));
-            contentValues.put(MANUFACTURER_NAME, Manufacturer.getSmartphoneManufacturer(DeviceType.ALTITUDE_FROM_POSITION));
-            db.insert(DEVICES, null, contentValues);
-
-            if (HavePressureSensor.havePressureSensor(mContext)) {
-                contentValues = new ContentValues();
-                contentValues.put(PROTOCOL, Protocol.SMARTPHONE.name());
-                contentValues.put(DEVICE_TYPE, DeviceType.ALTITUDE_FROM_PRESSURE.name());
-                contentValues.put(PAIRED, true);
-                contentValues.put(NAME, getStringSafely(R.string.devices_altitude_from_pressure, "Barometer"));
-                contentValues.put(MANUFACTURER_NAME, Manufacturer.getSmartphoneManufacturer(DeviceType.ALTITUDE_FROM_PRESSURE));
-                db.insert(DEVICES, null, contentValues);
-            }
         }
     }
 }

@@ -118,6 +118,7 @@ public class MySensorManager extends MyDevice {
      * (DEM) and Barometric Altitude when paired by the athlete, followed by Google Fused and GPS
      * elevation ({@code REQ-FIL-016.4}, {@code REQ-FIL-065.1}, {@code ATT-6279}, {@code ATT-9860}).
      */
+    @SuppressWarnings("deprecation")
     protected static final DeviceType[] ALTITUDE_PRIORITY
             = new DeviceType[]{
             DeviceType.ATT_FUSED,

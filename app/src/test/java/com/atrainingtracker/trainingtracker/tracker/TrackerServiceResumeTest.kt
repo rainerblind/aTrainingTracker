@@ -1215,9 +1215,9 @@ class TrackerServiceResumeTest {
         every { androidx.localbroadcastmanager.content.LocalBroadcastManager.getInstance(any()) } returns mockk(relaxed = true)
 
         val altIntent = mockk<Intent>(relaxed = true).apply {
-            every { getDoubleExtra(com.atrainingtracker.banalservice.devices.AltitudeFromPressureDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns 12.5
-            every { getLongExtra(com.atrainingtracker.banalservice.devices.AltitudeFromPressureDevice.PREV_CALIBRATION_TIME_MS_EXTRA, -1L) } returns 0L
-            every { getLongExtra(com.atrainingtracker.banalservice.devices.AltitudeFromPressureDevice.CALIBRATION_TIME_MS_EXTRA, any()) } returns 1_000L
+            every { getDoubleExtra(com.atrainingtracker.banalservice.devices.AttFusedDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns 12.5
+            every { getLongExtra(com.atrainingtracker.banalservice.devices.AttFusedDevice.PREV_CALIBRATION_TIME_MS_EXTRA, -1L) } returns 0L
+            every { getLongExtra(com.atrainingtracker.banalservice.devices.AttFusedDevice.CALIBRATION_TIME_MS_EXTRA, any()) } returns 1_000L
         }
         val liveSessionField = TrackerService::class.java.getDeclaredField("mLiveSession").apply { isAccessible = true }
         val receiver = TrackerService::class.java.getDeclaredField("mAltitudeCorrectionReceiver").apply { isAccessible = true }
@@ -1251,5 +1251,35 @@ class TrackerServiceResumeTest {
         verify(exactly = 1) {
             mockRepo.syncAltitudeSummaryFromSession(eq(88L), match { it.isNotEmpty() }, any(), any(), isNull())
         }
+    }
+
+    @Test
+    @Tst("TST-FIL-072.3")
+    fun testIsBarometricCanonicalAltitude_postV18MatchesAttFusedAndRejectsGpsAndExternalEnvironment_tstFil072_3() {
+        val mockDeviceRepo = mockk<com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository>(relaxed = true)
+        every { mockDeviceRepo.getAltitudeFromPressureDeviceId() } returns -1L
+        every { mockDeviceRepo.getAttFusedDeviceId() } returns 3L
+        TrackerService::class.java.getDeclaredField("mDeviceDataRepository").apply { isAccessible = true }.set(service, mockDeviceRepo)
+
+        val mockBanal = mockk<BANALServiceComm>(relaxed = true)
+        TrackerService::class.java.getDeclaredField("mBanalService").apply { isAccessible = true }.set(service, mockBanal)
+
+        val method: Method = TrackerService::class.java.getDeclaredMethod("isBarometricCanonicalAltitude")
+        method.isAccessible = true
+
+        // Post-v18: baroId == -1L, attFusedId == 3L -> ATT_FUSED (3L) matches; GPS (1L) & external ENVIRONMENT (99L) do not
+        every { mockBanal.getSourceDeviceId(SensorType.ALTITUDE) } returns 3L
+        assertTrue(method.invoke(service) as Boolean)
+
+        every { mockBanal.getSourceDeviceId(SensorType.ALTITUDE) } returns 1L
+        assertFalse(method.invoke(service) as Boolean)
+
+        every { mockBanal.getSourceDeviceId(SensorType.ALTITUDE) } returns 99L
+        assertFalse(method.invoke(service) as Boolean)
+
+        // When both smartphone baro and ATT_FUSED IDs are absent (-1L), never false-match -1L
+        every { mockDeviceRepo.getAttFusedDeviceId() } returns -1L
+        every { mockBanal.getSourceDeviceId(SensorType.ALTITUDE) } returns 3L
+        assertTrue(method.invoke(service) as Boolean) // fallback when neither smartphone barometric ID exists
     }
 }
