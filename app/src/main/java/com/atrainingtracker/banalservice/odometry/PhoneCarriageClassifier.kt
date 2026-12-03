@@ -139,6 +139,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         private const val WALK_MAX_SPEED_MPS = 2.50
         private const val BIKE_SPEED_FLOOR_WINDOW_MS = 3_000L
         private const val INTERLEAVED_HIGH_SPEED_HOLD_MS = 1_200L
+        private const val WORLD_Z_ROTVEC_STALENESS_MS = 2_000L
         private const val SCORE_MARGIN = 0.85
     }
 
@@ -154,7 +155,8 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
     )
     private data class RawEvaluation(
         val mode: PhoneCarriageMode,
-        val unambiguousMotionExit: Boolean = false
+        val unambiguousMotionExit: Boolean = false,
+        val waistExtractionCorroborated: Boolean = false
     )
     private data class GravityShiftWindow(
         val deltaDeg: Double,
@@ -175,6 +177,8 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
     private val accResampler = UniformGridResampler(ImuCadenceDspConstants.GRID_STEP_MS)
     private val impactBandPass = BiquadBandPass(ImuCadenceDspConstants.FS_HZ, ACCEL_IMPACT_HPF_HZ, ACCEL_IMPACT_LPF_HZ)
     private val impactRing = DoubleRingBuffer(ImuCadenceDspConstants.WINDOW_SAMPLES)
+    private val worldZRing = DoubleRingBuffer(ImuCadenceDspConstants.WINDOW_SAMPLES)
+    private var lastWorldZTimestampMs: Long = Long.MIN_VALUE
     private var firstAccelTimestampMs: Long = Long.MIN_VALUE
     private var lastAccelTimestampMs: Long = Long.MIN_VALUE
     private var stepDetectorRegistered: Boolean = false
@@ -241,6 +245,8 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         accResampler.reset()
         impactBandPass.reset()
         impactRing.clear()
+        worldZRing.clear()
+        lastWorldZTimestampMs = Long.MIN_VALUE
         firstAccelTimestampMs = Long.MIN_VALUE
         lastAccelTimestampMs = Long.MIN_VALUE
         lastGnssSpeedMps = null
@@ -342,6 +348,8 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             accResampler.reset()
             impactBandPass.reset()
             impactRing.clear()
+            worldZRing.clear()
+            lastWorldZTimestampMs = Long.MIN_VALUE
             firstAccelTimestampMs = timestampMs
         }
         if (firstAccelTimestampMs == Long.MIN_VALUE || timestampMs < firstAccelTimestampMs) {
@@ -349,8 +357,22 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         }
         lastAccelTimestampMs = max(lastAccelTimestampMs, timestampMs)
         noteTimestamp(timestampMs)
-        accResampler.push(timestampMs, axMps2, ayMps2, azMps2, mag) { _, _, _, _, iMag ->
+        accResampler.push(timestampMs, axMps2, ayMps2, azMps2, mag) { gridTsMs, ix, iy, iz, iMag ->
             impactRing.add(impactBandPass.step(iMag))
+            val grav = gravitySamples.peekLast()
+            if (grav != null && isAbsTimestampDeltaWithin(gridTsMs, grav.timestampMs, WORLD_Z_ROTVEC_STALENESS_MS)) {
+                val worldZ = ix * grav.gx + iy * grav.gy + iz * grav.gz
+                if (worldZ.isFinite()) {
+                    if (lastWorldZTimestampMs > Long.MIN_VALUE &&
+                        (gridTsMs <= lastWorldZTimestampMs ||
+                            gridTsMs - lastWorldZTimestampMs > ImuCadenceDspConstants.GRID_STEP_MS)
+                    ) {
+                        worldZRing.clear()
+                    }
+                    worldZRing.add(worldZ)
+                    lastWorldZTimestampMs = gridTsMs
+                }
+            }
         }
         pruneWindows(timestampMs)
     }
@@ -530,7 +552,9 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             return committedMode
         }
 
-        if (committedMode.isRunningMode() && rawCandidate == PhoneCarriageMode.RUN_HANDHELD && isGlanceActive(effectiveNowMs)) {
+        // Option 4A (REQ-FIL-073.2): Never bypass dismountHysteresisMs (0 ms) on isGlanceActive while in RUN_WAIST_HIP.
+        val canFastGlanceCommit = committedMode.isRunningMode() && committedMode != PhoneCarriageMode.RUN_WAIST_HIP
+        if (canFastGlanceCommit && rawCandidate == PhoneCarriageMode.RUN_HANDHELD && isGlanceActive(effectiveNowMs)) {
             commitMode(rawCandidate, effectiveNowMs)
             return committedMode
         }
@@ -562,14 +586,12 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             return committedMode
         }
 
-        val baseDwellMs = requiredDwellMs(committedMode, rawCandidate)
+        val baseDwellMs = requiredDwellMs(committedMode, rawCandidate, rawEval.waistExtractionCorroborated)
         val canTransition = if (isUnlikelyDirectSwap(committedMode, rawCandidate)) {
             val inStartupRefinement = candidateSinceMs - firstSampleTimestampMs <= STARTUP_REFINEMENT_WINDOW_MS ||
                 (cyclingRegimeSinceMs > Long.MIN_VALUE &&
                     (candidateSinceMs - cyclingRegimeSinceMs) in 0L..POST_MOUNT_REFINEMENT_WINDOW_MS)
-            val handlingRecent = lastHandlingEventMs > Long.MIN_VALUE &&
-                effectiveNowMs >= lastHandlingEventMs &&
-                (effectiveNowMs - lastHandlingEventMs) <= HANDLING_MEMORY_MS
+            val handlingRecent = isTimestampWithin(effectiveNowMs, lastHandlingEventMs, HANDLING_MEMORY_MS)
             when {
                 inStartupRefinement -> effectiveNowMs - candidateSinceMs >= baseDwellMs
                 handlingRecent -> effectiveNowMs - maxOf(candidateSinceMs, lastHandlingEventMs) >= baseDwellMs
@@ -622,10 +644,18 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
      * - `WALKING_TRANSITION -> RUN_*`, `RUN_* -> STATIONARY`, `STATIONARY <-> *`, `BIKE_* <-> WALKING_TRANSITION`:
      *   fast `dismountHysteresisMs` (2.0 s default).
      */
-    private fun requiredDwellMs(from: PhoneCarriageMode, to: PhoneCarriageMode): Long = when {
+    private fun requiredDwellMs(
+        from: PhoneCarriageMode,
+        to: PhoneCarriageMode,
+        waistExtractionCorroborated: Boolean = false
+    ): Long = when {
         from.isRunningMode() && to == PhoneCarriageMode.WALKING_TRANSITION -> mountHysteresisMs
         from == PhoneCarriageMode.RUN_WAIST_HIP && to == PhoneCarriageMode.RUN_HANDHELD ->
-            maxOf(mountHysteresisMs, WAIST_TO_HANDHELD_HYSTERESIS_MIN_MS)
+            if (waistExtractionCorroborated) {
+                dismountHysteresisMs
+            } else {
+                maxOf(mountHysteresisMs, WAIST_TO_HANDHELD_HYSTERESIS_MIN_MS)
+            }
         from.isRunningMode() && to.isRunningMode() -> maxOf(mountHysteresisMs, INTRA_RUN_HYSTERESIS_MIN_MS)
         from == PhoneCarriageMode.BIKE_JERSEY_BACK && to == PhoneCarriageMode.BIKE_FRONT_POCKET ->
             maxOf(mountHysteresisMs, JERSEY_TO_FRONT_POCKET_HYSTERESIS_MIN_MS)
@@ -844,26 +874,48 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         }
 
         val sBikeHandlebar = if (suppressCycling) Double.NEGATIVE_INFINITY
-            else cyclingPrior + scoreBikeHandlebar(orientationStats, yawResidualRms, baroStepRms, effectiveSpeed)
+            else cyclingPrior + PhoneCarriageModeScorer.scoreBikeHandlebar(
+                orientationStats, yawResidualRms, baroStepRms, effectiveSpeed
+            )
         val sBikeJersey = if (suppressCycling) Double.NEGATIVE_INFINITY
-            else cyclingPrior + scoreBikeJerseyBack(orientationStats, yawResidualRms, rawGyroRms, baroStepRms)
+            else cyclingPrior + PhoneCarriageModeScorer.scoreBikeJerseyBack(
+                orientationStats, yawResidualRms, rawGyroRms, baroStepRms
+            )
         val sBikeFrontPocket = if (suppressCycling) Double.NEGATIVE_INFINITY
-            else cyclingPrior + scoreBikeFrontPocket(
+            else cyclingPrior + PhoneCarriageModeScorer.scoreBikeFrontPocket(
                 orientationStats, yawResidualRms, rawGyroRms, baroStepRms, dominantFreqHz
             )
         val allowGlance = hasActiveRunningCadence ||
             sportHint == SportContextHint.RUNNING || committedMode.isRunningMode()
+        val worldZArmSwing = if (isTimestampWithin(nowMs, lastWorldZTimestampMs, WORLD_Z_ROTVEC_STALENESS_MS)) {
+            PhoneCarriageModeScorer.computeWorldZArmSwing(worldZRing, admittedRunStepFreqHz)
+        } else {
+            null
+        }
+        val isHandlingRecent = isTimestampWithin(nowMs, lastHandlingEventMs, HANDLING_MEMORY_MS)
+        val isWaistGlanceCorroborated = worldZArmSwing?.isArmSwingCorroborated == true ||
+            (isHandlingRecent && worldZArmSwing?.isPelvisLocked != true)
+        val effectiveGlanceCount = if (committedMode == PhoneCarriageMode.RUN_WAIST_HIP && !isWaistGlanceCorroborated) {
+            0
+        } else {
+            glanceCount
+        }
+        val waistExtractionCorroborated = isWaistGlanceCorroborated && (glanceCount >= 1 || isHandlingRecent)
         val sRunWaist = if (suppressRunningForNoFootstrikes) Double.NEGATIVE_INFINITY else runningPrior +
-            scoreRunWaistHip(
-                orientationStats, yawResidualRms, baroStepRms, admittedRunStepFreqHz, glanceCount, allowGlance
+            PhoneCarriageModeScorer.scoreRunWaistHip(
+                orientationStats, yawResidualRms, rawGyroRms, baroStepRms,
+                admittedRunStepFreqHz, worldZArmSwing, effectiveGlanceCount, allowGlance
             )
         val sRunBicep = if (suppressRunningForNoFootstrikes) Double.NEGATIVE_INFINITY else runningPrior +
-            scoreRunBicepArm(
-                orientationStats, yawResidualRms, baroStepRms,
-                dominantFreqHz, admittedRunStepFreqHz, glanceCount, allowGlance
+            PhoneCarriageModeScorer.scoreRunBicepArm(
+                orientationStats, yawResidualRms, rawGyroRms, baroStepRms,
+                dominantFreqHz, admittedRunStepFreqHz, worldZArmSwing, effectiveGlanceCount, allowGlance
             )
         val sRunHandheld = if (suppressRunningForNoFootstrikes) Double.NEGATIVE_INFINITY else runningPrior +
-            scoreRunHandheld(orientationStats, yawResidualRms, baroStepRms, glanceCount, allowGlance)
+            PhoneCarriageModeScorer.scoreRunHandheld(
+                orientationStats, yawResidualRms, rawGyroRms, baroStepRms,
+                worldZArmSwing, effectiveGlanceCount, allowGlance
+            )
 
         var bestMode = if (suppressCycling) PhoneCarriageMode.RUN_WAIST_HIP else PhoneCarriageMode.BIKE_HANDLEBAR
         var bestScore = if (suppressCycling) sRunWaist else sBikeHandlebar
@@ -884,10 +936,23 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             PhoneCarriageMode.RUN_HANDHELD -> sRunHandheld
             else -> Double.NEGATIVE_INFINITY
         }
-        if (committedScore.isFinite() && bestMode != committedMode && bestScore < committedScore + SCORE_MARGIN) {
-            return RawEvaluation(committedMode, unambiguousMotionExit)
+        val selectedMode = if (committedScore.isFinite() && bestMode != committedMode &&
+            bestScore < committedScore + SCORE_MARGIN
+        ) {
+            committedMode
+        } else {
+            bestMode
         }
-        return RawEvaluation(bestMode, unambiguousMotionExit)
+        return RawEvaluation(selectedMode, unambiguousMotionExit, waistExtractionCorroborated)
+    }
+
+    private fun isTimestampWithin(nowMs: Long, tsMs: Long, maxAgeMs: Long): Boolean {
+        return tsMs > Long.MIN_VALUE && nowMs >= tsMs && (nowMs - tsMs) <= maxAgeMs
+    }
+
+    private fun isAbsTimestampDeltaWithin(aMs: Long, bMs: Long, maxDeltaMs: Long): Boolean {
+        if (aMs == Long.MIN_VALUE || bMs == Long.MIN_VALUE) return false
+        return if (aMs >= bMs) (aMs - bMs) <= maxDeltaMs else (bMs - aMs) <= maxDeltaMs
     }
 
     private fun isAccelOnlyFootstrikeBlocked(effectiveSpeed: Double?, bikeSpeedEvalMps: Double?): Boolean {
@@ -898,194 +963,6 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         val speedEval = bikeSpeedEvalMps ?: effectiveSpeed
         val speedGuard = minOf(sportSpeedPriors.maxRunSpeedMps, ACCEL_ONLY_CYCLING_GUARD_SPEED_MPS)
         return cyclingGuard && (stepDetectorRegistered || (speedEval != null && speedEval >= speedGuard))
-    }
-
-    private fun handlebarInclinationScore(inc: Double, sd: Double): Double = when {
-        inc < 18.0 && sd < 8.5 -> 3.2
-        inc < 28.0 && sd < 4.5 -> 2.0
-        inc < 35.0 && sd < 2.0 -> 0.8
-        inc >= 42.0 -> -1.8
-        else -> 0.0
-    }
-
-    private fun scoreBikeHandlebar(
-        o: OrientationStats?,
-        yawResidualRms: Double?,
-        baroStepRms: Double?,
-        speedMps: Double?
-    ): Double {
-        var score = 0.0
-        if (o != null) {
-            score += if (o.swingSdDeg < 3.8) 3.0 else if (o.swingSdDeg < 5.5) 1.5 else -2.5
-            score += handlebarInclinationScore(o.meanInclinationDeg, o.swingSdDeg)
-        }
-        if (yawResidualRms != null) {
-            score += if (yawResidualRms < 0.12) 2.2 else if (yawResidualRms < 0.32) 1.4
-                else if (yawResidualRms < 0.45) 0.2 else -2.0
-        }
-        if (baroStepRms != null) {
-            score += if (baroStepRms < 0.22) 1.8 else if (baroStepRms < 0.35) 1.0
-                else if (baroStepRms < 0.55) 0.0 else -1.5
-        }
-        if (speedMps != null && speedMps > 2.2) score += 0.3
-        return score
-    }
-
-    private fun scoreBikeJerseyBack(
-        o: OrientationStats?, yawResidualRms: Double?, rawGyroRms: Double?, baroStepRms: Double?
-    ): Double {
-        var score = 0.0
-        if (o != null) {
-            score += when {
-                o.meanInclinationDeg in 28.0..75.0 -> 2.2
-                o.meanInclinationDeg >= 20.0 && o.meanInclinationDeg < 28.0 -> 0.4
-                o.meanInclinationDeg < 18.0 -> -4.5
-                else -> 0.0
-            }
-            score += if (o.swingSdDeg < 1.2) 0.4 else if (o.swingSdDeg <= 7.5) 2.8
-                else if (o.swingSdDeg <= 11.5) 1.4 else if (o.swingSdDeg <= 13.5) -1.2 else -3.5
-        }
-        if (yawResidualRms != null) {
-            score += if (yawResidualRms < 0.06) 0.4 else if (yawResidualRms <= 0.35) 2.4
-                else if (yawResidualRms <= 0.50) 1.0 else -1.5
-        }
-        if (rawGyroRms != null) score += if (rawGyroRms >= 1.45) -3.2 else if (rawGyroRms >= 1.15) -1.2 else 0.0
-        if (baroStepRms != null) score += if (baroStepRms >= 0.15) 0.8 else 0.2
-        return score
-    }
-
-    private fun scoreBikeFrontPocket(
-        o: OrientationStats?, yawResidualRms: Double?, rawGyroRms: Double?,
-        baroStepRms: Double?, dominantFreqHz: Double?
-    ): Double {
-        var score = 0.0
-        if (o != null) {
-            score += if (o.swingSdDeg >= 15.0) 4.6 else if (o.swingSdDeg >= 12.5) 3.0
-                else if (o.swingSdDeg >= 11.0) 0.8 else if (o.swingSdDeg >= 9.0) -1.2 else -2.8
-            if (o.meanInclinationDeg < 18.0 && o.swingSdDeg < 8.5) score -= 2.5
-        }
-        if (yawResidualRms != null) {
-            score += if (yawResidualRms >= 0.50) 2.8 else if (yawResidualRms >= 0.38) 1.8
-                else if (yawResidualRms >= 0.28) 0.6 else -2.0
-        }
-        if (rawGyroRms != null) score += if (rawGyroRms >= 1.45) 2.8 else if (rawGyroRms >= 1.15) 1.2
-            else if (rawGyroRms < 1.00) -2.8 else -1.0
-        if (baroStepRms != null) score += if (baroStepRms >= 0.35) 1.0 else if (baroStepRms >= 0.26) 0.4 else -0.8
-        if (dominantFreqHz != null && dominantFreqHz in 0.80..1.75) {
-            score += if (o == null || o.swingSdDeg >= 11.0) 1.0 else 0.2
-        }
-        return score
-    }
-
-    private fun scoreRunWaistHip(
-        o: OrientationStats?,
-        yawResidualRms: Double?,
-        baroStepRms: Double?,
-        stepFreqHz: Double?,
-        glanceCount: Int,
-        allowGlanceTerm: Boolean
-    ): Double {
-        var score = 0.0
-        if (o != null) {
-            score += when {
-                o.swingSdDeg < 10.0 -> 2.6
-                o.swingSdDeg < 16.0 -> 2.0
-                o.swingSdDeg < 18.0 -> 0.8
-                o.swingSdDeg < 22.0 -> -0.5
-                else -> -2.0
-            }
-        }
-        if (yawResidualRms != null) {
-            score += when {
-                yawResidualRms < 0.06 -> 0.8
-                yawResidualRms <= 0.48 -> 2.2
-                yawResidualRms <= 0.85 -> 1.8
-                yawResidualRms <= 1.15 -> 0.4
-                else -> -1.2
-            }
-        }
-        if (baroStepRms != null) {
-            score += when {
-                baroStepRms < 0.45 -> 1.2
-                baroStepRms < 0.60 -> 0.5
-                else -> -0.6
-            }
-        }
-        if (stepFreqHz != null && stepFreqHz >= EASY_RUN_MIN_STEP_HZ) {
-            score += 0.8
-        }
-        if (allowGlanceTerm) score += if (glanceCount == 0) 1.4 else -1.8
-        return score
-    }
-
-    private fun scoreRunBicepArm(
-        o: OrientationStats?,
-        yawResidualRms: Double?,
-        baroStepRms: Double?,
-        dominantFreqHz: Double?,
-        stepFreqHz: Double?,
-        glanceCount: Int,
-        allowGlanceTerm: Boolean
-    ): Double {
-        var score = 0.0
-        if (o != null) {
-            score += when {
-                o.swingSdDeg >= 15.5 -> 2.6
-                o.swingSdDeg >= 11.5 -> 0.8
-                else -> -0.8
-            }
-        }
-        if (yawResidualRms != null) {
-            score += when {
-                yawResidualRms < 0.16 -> -1.0
-                yawResidualRms <= 0.48 -> 2.0
-                yawResidualRms <= 0.60 -> 0.3
-                else -> -0.8
-            }
-        }
-        if (baroStepRms != null) {
-            score += if (baroStepRms < 0.36) 1.6 else -0.8
-        }
-        if (dominantFreqHz != null && stepFreqHz != null && abs(dominantFreqHz - 0.5 * stepFreqHz) <= 0.35) {
-            score += 1.4
-        } else if (dominantFreqHz != null && dominantFreqHz in 1.1..1.85) {
-            score += 0.8
-        }
-        if (allowGlanceTerm) score += if (glanceCount == 0) 0.8 else -2.2
-        return score
-    }
-
-    private fun scoreRunHandheld(
-        o: OrientationStats?,
-        yawResidualRms: Double?,
-        baroStepRms: Double?,
-        glanceCount: Int,
-        allowGlanceBonus: Boolean
-    ): Double {
-        var score = 0.0
-        if (o != null) {
-            score += when {
-                o.swingSdDeg >= 17.5 -> 1.8
-                o.swingSdDeg >= 13.5 -> 0.4
-                else -> -1.6
-            }
-        }
-        if (yawResidualRms != null) {
-            score += when {
-                yawResidualRms >= 0.72 -> 2.4
-                yawResidualRms >= 0.55 -> 0.6
-                else -> -1.5
-            }
-        }
-        if (baroStepRms != null) {
-            score += when {
-                baroStepRms >= 0.60 -> 2.4
-                baroStepRms >= 0.45 -> 0.4
-                else -> -0.4
-            }
-        }
-        score += if (allowGlanceBonus && glanceCount >= 1) 3.8 else -1.8
-        return score
     }
 
     /**
@@ -1129,13 +1006,6 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             else -> w
         }
     }
-
-    private data class OrientationStats(
-        val meanInclinationDeg: Double,
-        val swingSdDeg: Double,
-        val oscillationAnglesDeg: DoubleArray,
-        val timestampsMs: LongArray
-    )
 
     private fun computeOrientationStats(): OrientationStats {
         val n = gravitySamples.size
