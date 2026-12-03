@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
+import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.DarkOnWarningContainer
 import com.atrainingtracker.trainingtracker.ui.theme.DarkWarning
@@ -78,6 +80,7 @@ import com.atrainingtracker.trainingtracker.ui.theme.LightWarningAction
 import com.atrainingtracker.trainingtracker.ui.theme.LightWarningBorder
 import com.atrainingtracker.trainingtracker.ui.theme.LightWarningContainer
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -197,6 +200,78 @@ fun rememberOfflineCoverageEnvironment(
         installedMaps = loadedMaps
     )
 }
+
+/**
+ * Evaluates offline coverage for a planned route asynchronously on `Dispatchers.IO` with Frame-0
+ * memoized cache hits (`REQ-MAP-074.1`, `ATT-9863`).
+ *
+ * Returns `null` while coverage evaluation is disabled (`!coverageEnv.shouldCheck`), while
+ * installed map headers are still loading, or during a cold tile-index check so no premature
+ * `Offline ready` badge flashes before `.map` tile-index verification completes.
+ */
+@Composable
+fun rememberOfflineRouteCoverage(
+    routeId: Long,
+    path: List<PathPoint>,
+    minLat: Double?,
+    minLng: Double?,
+    maxLat: Double?,
+    maxLng: Double?,
+    coverageEnv: OfflineCoverageEnvironment,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+): OfflineRouteCoverageResult? {
+    val installedMaps = coverageEnv.installedMaps
+    if (!coverageEnv.shouldCheck || installedMaps == null) {
+        return null
+    }
+    val cached = remember(routeId, path, minLat, minLng, maxLat, maxLng, installedMaps) {
+        OfflineRouteCoverageChecker.getCachedRouteCoverage(
+            routeId = routeId,
+            path = path,
+            minLat = minLat,
+            minLng = minLng,
+            maxLat = maxLat,
+            maxLng = maxLng,
+            installedMaps = installedMaps
+        )
+    }
+    val coverageState = remember(routeId, path, minLat, minLng, maxLat, maxLng, installedMaps) {
+        mutableStateOf(cached)
+    }
+    LaunchedEffect(routeId, path, minLat, minLng, maxLat, maxLng, installedMaps, ioDispatcher) {
+        if (coverageState.value == null) {
+            coverageState.value = withContext(ioDispatcher) {
+                OfflineRouteCoverageChecker.evaluateRoutePathCached(
+                    routeId = routeId,
+                    path = path,
+                    minLat = minLat,
+                    minLng = minLng,
+                    maxLat = maxLat,
+                    maxLng = maxLng,
+                    installedMaps = installedMaps
+                )
+            }
+        }
+    }
+    return coverageState.value
+}
+
+/** Convenience overload of [rememberOfflineRouteCoverage] accepting a [RouteWithPath]. */
+@Composable
+fun rememberOfflineRouteCoverage(
+    route: RouteWithPath,
+    coverageEnv: OfflineCoverageEnvironment,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+): OfflineRouteCoverageResult? = rememberOfflineRouteCoverage(
+    routeId = route.summary.id,
+    path = route.path,
+    minLat = route.summary.minLat,
+    minLng = route.summary.minLng,
+    maxLat = route.summary.maxLat,
+    maxLng = route.summary.maxLng,
+    coverageEnv = coverageEnv,
+    ioDispatcher = ioDispatcher
+)
 
 /**
  * Non-blocking pre-ride banner alerting the athlete when a planned route crosses outside installed
@@ -555,12 +630,7 @@ fun ActiveRouteOfflineCoveragePrompt(
     val context = LocalContext.current
     val openOfflineMaps = LocalOpenOfflineMaps.current
     val env = rememberOfflineCoverageEnvironment()
-    val installedMaps = env.installedMaps ?: return
-    if (!env.shouldCheck) return
-
-    val coverage = remember(activeRoute.summary.id, activeRoute.path, installedMaps) {
-        OfflineRouteCoverageChecker.evaluateRoute(activeRoute, installedMaps)
-    }
+    val coverage = rememberOfflineRouteCoverage(route = activeRoute, coverageEnv = env) ?: return
     if (!coverage.needsDownload) return
 
     var dismissedForRouteId by rememberSaveable { mutableStateOf<Long?>(null) }

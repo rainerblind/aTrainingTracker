@@ -43,9 +43,9 @@ import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.ui.components.EmptyStatePlaceholder
 import com.atrainingtracker.trainingtracker.ui.components.core.FastScrollableBox
 import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
-import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChecker
 import com.atrainingtracker.trainingtracker.ui.map.offline.enqueueMissingOfflineMapRegions
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineCoverageEnvironment
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineRouteCoverage
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.ui.platform.LocalContext
@@ -88,7 +88,6 @@ fun RouteList(
         )
     }
     else {
-        val installedMaps = coverageEnv.installedMaps
         FastScrollableBox(
             state = scrollState,
             modifier = Modifier.fillMaxSize(),
@@ -112,13 +111,10 @@ fun RouteList(
                     routes,
                     key = { route -> route.summary.id }
                 ) { route ->
-                    val routeCoverage = if (coverageEnv.shouldCheck && installedMaps != null) {
-                        remember(route.summary.id, route.path, installedMaps) {
-                            OfflineRouteCoverageChecker.evaluateRoute(route, installedMaps)
-                        }
-                    } else {
-                        null
-                    }
+                    val routeCoverage = rememberOfflineRouteCoverage(
+                        route = route,
+                        coverageEnv = coverageEnv
+                    )
                     val isRouteQueued = routeCoverage != null &&
                         routeCoverage.missingRegions.isNotEmpty() &&
                         routeCoverage.missingRegions.all { it.id in enqueuedRegionIds }

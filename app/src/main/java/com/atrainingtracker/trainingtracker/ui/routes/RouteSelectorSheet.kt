@@ -70,12 +70,12 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageBanner
-import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChecker
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChip
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageResult
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageStatus
 import com.atrainingtracker.trainingtracker.ui.map.offline.enqueueMissingOfflineMapRegions
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineCoverageEnvironment
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineRouteCoverage
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import java.util.Locale
 
@@ -155,31 +155,28 @@ fun RouteSelectorContent(
 
         // Pre-ride offline coverage warning for active route when incomplete (REQ-MAP-074.3)
         val activeRoute = uiState.activeRoute
-        val installedMaps = coverageEnv.installedMaps
-        if (activeRoute != null && coverageEnv.shouldCheck && installedMaps != null &&
-            dismissedBannerRouteId != activeRoute.summary.id
-        ) {
-            val activeCoverage = remember(activeRoute.summary.id, activeRoute.path, installedMaps) {
-                OfflineRouteCoverageChecker.evaluateRoute(activeRoute, installedMaps)
-            }
-            if (activeCoverage.needsDownload) {
-                OfflineRouteCoverageBanner(
-                    coverage = activeCoverage,
-                    enqueuedRegionIds = enqueuedRegionIds,
-                    onDownloadRegions = { regions ->
-                        val started = enqueueMissingOfflineMapRegions(context, regions)
-                        if (started.isNotEmpty()) {
-                            enqueuedRegionIds = enqueuedRegionIds + started
-                        } else {
-                            openOfflineMaps?.invoke()
-                        }
-                    },
-                    onOpenOfflineMaps = openOfflineMaps,
-                    onDismiss = { dismissedBannerRouteId = activeRoute.summary.id },
-                    compact = true,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-            }
+        val activeCoverage = if (activeRoute != null && dismissedBannerRouteId != activeRoute.summary.id) {
+            rememberOfflineRouteCoverage(route = activeRoute, coverageEnv = coverageEnv)
+        } else {
+            null
+        }
+        if (activeRoute != null && activeCoverage != null && activeCoverage.needsDownload) {
+            OfflineRouteCoverageBanner(
+                coverage = activeCoverage,
+                enqueuedRegionIds = enqueuedRegionIds,
+                onDownloadRegions = { regions ->
+                    val started = enqueueMissingOfflineMapRegions(context, regions)
+                    if (started.isNotEmpty()) {
+                        enqueuedRegionIds = enqueuedRegionIds + started
+                    } else {
+                        openOfflineMaps?.invoke()
+                    }
+                },
+                onOpenOfflineMaps = openOfflineMaps,
+                onDismiss = { dismissedBannerRouteId = activeRoute.summary.id },
+                compact = true,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
         }
 
         // Mid-Ride Heimweg Card (REQ-UI-282 / ATT-2462)
@@ -223,13 +220,10 @@ fun RouteSelectorContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 items(uiState.routes, key = { it.summary.id }) { route ->
-                    val routeCoverage = if (coverageEnv.shouldCheck && installedMaps != null) {
-                        remember(route.summary.id, route.path, installedMaps) {
-                            OfflineRouteCoverageChecker.evaluateRoute(route, installedMaps)
-                        }
-                    } else {
-                        null
-                    }
+                    val routeCoverage = rememberOfflineRouteCoverage(
+                        route = route,
+                        coverageEnv = coverageEnv
+                    )
                     val isRouteQueued = routeCoverage != null &&
                         routeCoverage.missingRegions.isNotEmpty() &&
                         routeCoverage.missingRegions.all { it.id in enqueuedRegionIds }

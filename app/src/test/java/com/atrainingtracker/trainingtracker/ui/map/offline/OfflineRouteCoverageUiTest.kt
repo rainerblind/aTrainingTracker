@@ -39,6 +39,8 @@ import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.routes.RouteCard
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.google.android.gms.maps.model.LatLng
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -402,5 +404,178 @@ class OfflineRouteCoverageUiTest {
         isTracking = true
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.BANNER).assertDoesNotExist()
+    }
+
+    @Test
+    fun activeRoutePrompt_withPolygonClippedBayernMap_showsSachsenWarningForErz50() {
+        val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
+        val bayernFile = java.io.File(mapsDir, "bayern.map")
+        try {
+            val bayernBounds = OfflineMapBounds(47.16543, 8.875186, 50.66623, 13.94947)
+            OfflineMapTileIndexReaderTest.SyntheticMapsforgeMapBuilder(
+                bounds = bayernBounds,
+                fileVersion = 5,
+                wayTags = listOf("natural=sea", "area=yes", "highway=secondary")
+            )
+                .addSubFile(
+                    baseZoom = 14,
+                    zoomMin = 12,
+                    zoomMax = 21,
+                    populatedBlocks = mapOf(
+                        OfflineRouteGeoPoint(48.137154, 11.576124) to
+                            OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(2))),
+                        OfflineRouteGeoPoint(50.2230, 12.3100) to
+                            OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0, 1)))
+                    )
+                )
+                .writeTo(bayernFile)
+
+            val erz50Route = RouteWithPath(
+                summary = RouteSummary(
+                    id = 505L,
+                    externalId = "erz50",
+                    name = "Erz_50_Zum_Kapellenberg",
+                    description = "",
+                    isSelected = true,
+                    distance = 12_920.0,
+                    elevationGain = 249.0,
+                    bSportType = BSportType.RUN,
+                    source = RouteSource.LOCAL_GPX
+                ),
+                path = listOf(
+                    PathPoint(0.0, LatLng(50.2230, 12.3100), 580.0),
+                    PathPoint(6_000.0, LatLng(50.2050, 12.3180), 766.0)
+                )
+            )
+
+            OfflineMapPreferences.setBaseSource(context, MapBaseSource.OFFLINE_OSM)
+            composeRule.setContent {
+                ATrainingTrackerTheme {
+                    CompositionLocalProvider(LocalOpenOfflineMaps provides {}) {
+                        ActiveRouteOfflineCoveragePrompt(
+                            activeRoute = erz50Route,
+                            isTrackingActive = false
+                        )
+                    }
+                }
+            }
+
+            composeRule.waitUntil(timeoutMillis = 5_000L) {
+                runCatching {
+                    composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.BANNER).assertIsDisplayed()
+                    true
+                }.getOrDefault(false)
+            }
+            composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.BANNER).assertIsDisplayed()
+            composeRule.onNodeWithText("Download Sachsen").assertIsDisplayed()
+        } finally {
+            bayernFile.delete()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun rememberOfflineRouteCoverage_switchingRouteOrMaps_clearsStaleCoverageImmediatelyWithoutFlash() {
+        val bwRegion = OfflineMapCatalog.findById("de_baden_wuerttemberg")!!
+        val installedBw = InstalledOfflineMap(
+            fileName = bwRegion.fileName,
+            absolutePath = "/maps/${bwRegion.fileName}",
+            displayName = bwRegion.displayName,
+            catalogRegionId = bwRegion.id,
+            fileSizeBytes = bwRegion.approxSizeBytes,
+            creationDateMs = 1_764_028_800_000L,
+            boundingBox = bwRegion.boundingBox
+        )
+        val bwRoute = RouteWithPath(
+            summary = RouteSummary(
+                id = 701L,
+                externalId = "bw701",
+                name = "Stuttgart Loop",
+                description = "",
+                isSelected = true,
+                distance = 25_000.0,
+                elevationGain = 350.0,
+                bSportType = BSportType.BIKE,
+                source = RouteSource.LOCAL_GPX
+            ),
+            path = listOf(
+                PathPoint(0.0, LatLng(48.7758, 9.1829), 250.0),
+                PathPoint(25_000.0, LatLng(48.5216, 9.0576), 340.0)
+            )
+        )
+        val alsaceRoute = RouteWithPath(
+            summary = RouteSummary(
+                id = 702L,
+                externalId = "fr702",
+                name = "Colmar Loop",
+                description = "",
+                isSelected = false,
+                distance = 30_000.0,
+                elevationGain = 200.0,
+                bSportType = BSportType.BIKE,
+                source = RouteSource.LOCAL_GPX
+            ),
+            path = listOf(
+                PathPoint(0.0, LatLng(48.0793, 7.3585), 195.0),
+                PathPoint(30_000.0, LatLng(48.5830, 7.7480), 140.0)
+            )
+        )
+
+        val ioDispatcher = StandardTestDispatcher()
+        var currentRoute by mutableStateOf(bwRoute)
+        var currentMaps by mutableStateOf(listOf(installedBw))
+
+        composeRule.setContent {
+            ATrainingTrackerTheme {
+                val coverage = rememberOfflineRouteCoverage(
+                    route = currentRoute,
+                    coverageEnv = OfflineCoverageEnvironment(
+                        shouldCheck = true,
+                        installedMaps = currentMaps
+                    ),
+                    ioDispatcher = ioDispatcher
+                )
+                if (coverage != null) {
+                    OfflineRouteCoverageChip(coverage = coverage)
+                }
+            }
+        }
+
+        // Before IO executes on cold route 1 -> nothing flashes prematurely
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.READY_CHIP).assertDoesNotExist()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.MISSING_CHIP).assertDoesNotExist()
+
+        // Complete IO for route 1 -> Offline ready chip displayed
+        ioDispatcher.scheduler.advanceUntilIdle()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.READY_CHIP).assertIsDisplayed()
+
+        // Switch to uncached route 2 WITHOUT running IO yet -> stale READY_CHIP MUST vanish immediately
+        currentRoute = alsaceRoute
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.READY_CHIP).assertDoesNotExist()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.MISSING_CHIP).assertDoesNotExist()
+
+        // Run IO for route 2 -> accurate missing Alsace chip displayed
+        ioDispatcher.scheduler.advanceUntilIdle()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.MISSING_CHIP).assertIsDisplayed()
+        composeRule.onNodeWithText("Missing: France — Alsace").assertIsDisplayed()
+
+        // Switch back to memoized route 1 -> Frame-0 cache hit without needing IO advance
+        currentRoute = bwRoute
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.READY_CHIP).assertIsDisplayed()
+
+        // Update installedMaps to empty WITHOUT running IO yet -> stale READY_CHIP MUST vanish immediately
+        currentMaps = emptyList()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.READY_CHIP).assertDoesNotExist()
+
+        // Run IO with empty maps -> missing BW chip displayed
+        ioDispatcher.scheduler.advanceUntilIdle()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineRouteCoverageTestTags.MISSING_CHIP).assertIsDisplayed()
+        composeRule.onNodeWithText("Missing: Baden-Württemberg").assertIsDisplayed()
     }
 }

@@ -73,10 +73,10 @@ import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
 import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDropdownSourceBlock
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageBanner
-import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChecker
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChip
 import com.atrainingtracker.trainingtracker.ui.map.offline.enqueueMissingOfflineMapRegions
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineCoverageEnvironment
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineRouteCoverage
 import com.atrainingtracker.trainingtracker.ui.segments.SegmentDetailSheet
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -203,25 +203,19 @@ fun RouteOnMapScreen(
     }
     var showLayersMenu by remember { mutableStateOf(false) }
 
-    // Pre-ride offline map coverage check (REQ-MAP-074 / ATT-8172)
+    // Pre-ride offline map coverage check (REQ-MAP-074 / ATT-8172 / ATT-9863)
     val openOfflineMaps = LocalOpenOfflineMaps.current
-    val coverageEnv = rememberOfflineCoverageEnvironment()
-    val offlineCoverage = remember(route?.path, routeSummary, coverageEnv) {
-        val maps = coverageEnv.installedMaps
-        if (!coverageEnv.shouldCheck || maps == null) {
-            null
-        } else {
-            OfflineRouteCoverageChecker.evaluateRoutePath(
-                path = route?.path ?: emptyList(),
-                minLat = routeSummary?.minLat ?: route?.minLat,
-                minLng = routeSummary?.minLng ?: route?.minLng,
-                maxLat = routeSummary?.maxLat ?: route?.maxLat,
-                maxLng = routeSummary?.maxLng ?: route?.maxLng,
-                installedMaps = maps
-            )
-        }
-    }
     val routeCoverageKey = routeSummary?.id ?: route?.id ?: -1L
+    val coverageEnv = rememberOfflineCoverageEnvironment()
+    val offlineCoverage = rememberOfflineRouteCoverage(
+        routeId = routeCoverageKey,
+        path = route?.path ?: emptyList(),
+        minLat = routeSummary?.minLat ?: route?.minLat,
+        minLng = routeSummary?.minLng ?: route?.minLng,
+        maxLat = routeSummary?.maxLat ?: route?.maxLat,
+        maxLng = routeSummary?.maxLng ?: route?.maxLng,
+        coverageEnv = coverageEnv
+    )
     var coverageBannerDismissed by rememberSaveable(routeCoverageKey) { mutableStateOf(false) }
     var enqueuedCoverageRegionIds by remember(routeCoverageKey) { mutableStateOf<Set<String>>(emptySet()) }
 
