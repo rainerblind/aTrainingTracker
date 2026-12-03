@@ -142,6 +142,26 @@ fun HrvContextTagBadgesRow(
 }
 
 /**
+ * Shared UI state model driving [MorningWellnessInputFields] across both [MorningWellnessInputCard]
+ * and Athlete Profile HRV History editing (`REQ-HRV-040`, `REQ-HRV-041`, `coding_standards.md §1.1`).
+ */
+internal data class MorningWellnessInputState(
+    val enableSleepDurationAndQuality: Boolean,
+    val sleepInputMode: SleepInputMode,
+    val sleepDurationMinutes: Int,
+    val sleepBedtimeMinutes: Int,
+    val sleepWakeMinutes: Int,
+    val sleepQuality1To5: Int,
+    val enableMorningEnergy: Boolean,
+    val morningEnergy1To5: Int,
+    val enableMuscleSoreness: Boolean,
+    val muscleSoreness1To5: Int,
+    val enableContextTags: Boolean,
+    val selectedContextTags: Set<String>,
+    val effectiveAlcoholPortions: Int
+)
+
+/**
  * Interactive subjective sleep and morning wellness input card (`REQ-HRV-038`, `REQ-HRV-040`,
  * `REQ-HRV-041`, `REQ-HRV-054`), extracted from `MorningHrvCheckScreen.kt` to keep the host
  * screen modular and well under the monolith ceiling.
@@ -177,8 +197,23 @@ internal fun MorningWellnessInputCard(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            MorningWellnessCardBody(
-                uiState = uiState,
+            MorningWellnessInputFields(
+                state = MorningWellnessInputState(
+                    enableSleepDurationAndQuality = uiState.enableSleepDurationAndQuality,
+                    sleepInputMode = uiState.sleepInputMode,
+                    sleepDurationMinutes = uiState.sleepDurationMinutes,
+                    sleepBedtimeMinutes = uiState.sleepBedtimeMinutes,
+                    sleepWakeMinutes = uiState.sleepWakeMinutes,
+                    sleepQuality1To5 = uiState.sleepQuality1To5,
+                    enableMorningEnergy = uiState.enableMorningEnergy,
+                    morningEnergy1To5 = uiState.morningEnergy1To5,
+                    enableMuscleSoreness = uiState.enableMuscleSoreness,
+                    muscleSoreness1To5 = uiState.muscleSoreness1To5,
+                    enableContextTags = uiState.enableContextTags,
+                    selectedContextTags = uiState.selectedContextTags,
+                    effectiveAlcoholPortions = uiState.effectiveAlcoholPortions
+                        ?: HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS
+                ),
                 onSleepDurationChange = onSleepDurationChange,
                 onSleepQualityChange = onSleepQualityChange,
                 onMorningEnergyChange = onMorningEnergyChange,
@@ -192,22 +227,26 @@ internal fun MorningWellnessInputCard(
     }
 }
 
+/**
+ * Reusable interactive subjective sleep & morning wellness controls respecting active
+ * `TuningPreferencesDataStore` sub-toggles and `SleepInputMode` (`REQ-HRV-040`, `REQ-HRV-041`).
+ */
 @Composable
-private fun MorningWellnessCardBody(
-    uiState: MorningHrvUiState,
+internal fun MorningWellnessInputFields(
+    state: MorningWellnessInputState,
     onSleepDurationChange: (Int) -> Unit,
     onSleepQualityChange: (Int) -> Unit,
     onMorningEnergyChange: (Int) -> Unit,
     onMuscleSorenessChange: (Int) -> Unit,
     onToggleContextTag: (String) -> Unit,
-    onAlcoholPortionsChange: (Int) -> Unit,
-    onSleepBedtimeChange: (Int) -> Unit,
-    onSleepWakeChange: (Int) -> Unit
+    onAlcoholPortionsChange: (Int) -> Unit = {},
+    onSleepBedtimeChange: (Int) -> Unit = {},
+    onSleepWakeChange: (Int) -> Unit = {}
 ) {
-    val hasAnyDimensionEnabled = uiState.enableSleepDurationAndQuality ||
-        uiState.enableMorningEnergy ||
-        uiState.enableMuscleSoreness ||
-        uiState.enableContextTags
+    val hasAnyDimensionEnabled = state.enableSleepDurationAndQuality ||
+        state.enableMorningEnergy ||
+        state.enableMuscleSoreness ||
+        state.enableContextTags
     if (!hasAnyDimensionEnabled) {
         Text(
             text = stringResource(R.string.morning_hrv_wellness_empty_hint),
@@ -216,38 +255,43 @@ private fun MorningWellnessCardBody(
             modifier = Modifier.testTag("morning_hrv_wellness_empty_hint")
         )
     }
-    if (uiState.enableSleepDurationAndQuality) {
+    if (state.enableSleepDurationAndQuality) {
         MorningSleepInputBlock(
-            uiState = uiState,
+            sleepInputMode = state.sleepInputMode,
+            sleepDurationMinutes = state.sleepDurationMinutes,
+            sleepBedtimeMinutes = state.sleepBedtimeMinutes,
+            sleepWakeMinutes = state.sleepWakeMinutes,
             onSleepDurationChange = onSleepDurationChange,
             onSleepBedtimeChange = onSleepBedtimeChange,
             onSleepWakeChange = onSleepWakeChange
         )
         MorningRatingSegmentedRow(
-            label = stringResource(R.string.morning_hrv_sleep_quality_label, uiState.sleepQuality1To5),
-            selectedScore = uiState.sleepQuality1To5,
-            onScoreSelected = onSleepQualityChange
+            label = stringResource(R.string.morning_hrv_sleep_quality_label, state.sleepQuality1To5),
+            selectedScore = state.sleepQuality1To5,
+            onScoreSelected = onSleepQualityChange,
+            tagPrefix = "morning_hrv_sleep_quality"
         )
     }
-    if (uiState.enableMorningEnergy) {
+    if (state.enableMorningEnergy) {
         MorningRatingSegmentedRow(
-            label = stringResource(R.string.morning_hrv_morning_energy_label, uiState.morningEnergy1To5),
-            selectedScore = uiState.morningEnergy1To5,
-            onScoreSelected = onMorningEnergyChange
+            label = stringResource(R.string.morning_hrv_morning_energy_label, state.morningEnergy1To5),
+            selectedScore = state.morningEnergy1To5,
+            onScoreSelected = onMorningEnergyChange,
+            tagPrefix = "morning_hrv_morning_energy"
         )
     }
-    if (uiState.enableMuscleSoreness) {
+    if (state.enableMuscleSoreness) {
         MorningRatingSegmentedRow(
-            label = stringResource(R.string.morning_hrv_muscle_soreness_label, uiState.muscleSoreness1To5),
-            selectedScore = uiState.muscleSoreness1To5,
-            onScoreSelected = onMuscleSorenessChange
+            label = stringResource(R.string.morning_hrv_muscle_soreness_label, state.muscleSoreness1To5),
+            selectedScore = state.muscleSoreness1To5,
+            onScoreSelected = onMuscleSorenessChange,
+            tagPrefix = "morning_hrv_muscle_soreness"
         )
     }
-    if (uiState.enableContextTags) {
+    if (state.enableContextTags) {
         MorningContextTagsSection(
-            selectedContextTags = uiState.selectedContextTags,
-            effectivePortions = uiState.effectiveAlcoholPortions
-                ?: HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS,
+            selectedContextTags = state.selectedContextTags,
+            effectivePortions = state.effectiveAlcoholPortions,
             onToggleContextTag = onToggleContextTag,
             onAlcoholPortionsChange = onAlcoholPortionsChange
         )
@@ -256,23 +300,26 @@ private fun MorningWellnessCardBody(
 
 @Composable
 private fun MorningSleepInputBlock(
-    uiState: MorningHrvUiState,
+    sleepInputMode: SleepInputMode,
+    sleepDurationMinutes: Int,
+    sleepBedtimeMinutes: Int,
+    sleepWakeMinutes: Int,
     onSleepDurationChange: (Int) -> Unit,
     onSleepBedtimeChange: (Int) -> Unit,
     onSleepWakeChange: (Int) -> Unit
 ) {
-    if (uiState.sleepInputMode == SleepInputMode.BEDTIME_AND_WAKE) {
+    if (sleepInputMode == SleepInputMode.BEDTIME_AND_WAKE) {
         SleepBedtimeWakeInputSection(
-            bedtimeMinutes = uiState.sleepBedtimeMinutes,
-            wakeMinutes = uiState.sleepWakeMinutes,
-            durationMinutes = uiState.sleepDurationMinutes,
+            bedtimeMinutes = sleepBedtimeMinutes,
+            wakeMinutes = sleepWakeMinutes,
+            durationMinutes = sleepDurationMinutes,
             onBedtimeChange = onSleepBedtimeChange,
             onWakeChange = onSleepWakeChange
         )
     } else {
         val minMin = SleepScheduleMath.SLIDER_MIN_MINUTES
         val maxMin = SleepScheduleMath.SLIDER_MAX_MINUTES
-        val clampedDurationMin = uiState.sleepDurationMinutes.coerceIn(minMin, maxMin)
+        val clampedDurationMin = sleepDurationMinutes.coerceIn(minMin, maxMin)
         val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
         val durationText = SleepScheduleMath.formatDuration(clampedDurationMin, locale)
         Column(
@@ -301,9 +348,13 @@ private fun MorningSleepInputBlock(
 private fun MorningRatingSegmentedRow(
     label: String,
     selectedScore: Int,
-    onScoreSelected: (Int) -> Unit
+    onScoreSelected: (Int) -> Unit,
+    tagPrefix: String
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.testTag("${tagPrefix}_section")
+    ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
@@ -314,7 +365,8 @@ private fun MorningRatingSegmentedRow(
                 SegmentedButton(
                     selected = selectedScore == score,
                     onClick = { onScoreSelected(score) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = 5)
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = 5),
+                    modifier = Modifier.testTag("${tagPrefix}_$score")
                 ) {
                     Text("$score")
                 }

@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.90  
+**Version**: 1.0.91  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1154,9 +1154,9 @@
 
 ---
 
-### TST-HRV-040: Standalone No-Strap & Resilient Morning Wellness Auto-Save Verification (`ATT-7034`, `ATT-10003`) [Verified]
+### TST-HRV-040: Standalone No-Strap, Resilient Morning Wellness Auto-Save & Newest-First History Backfill Verification (`ATT-7034`, `ATT-10003`, `ATT-10005`) [Verified]
 - **Target Requirement**: `REQ-HRV-040`
-- **Target Verification Component**: `MorningHrvCheckViewModelTest.kt`, `MorningHrvAutoSaveAndWellnessDecouplingTest.kt`, `MorningHrvCompactHeaderAndPinnedBarUiTest.kt`
+- **Target Verification Component**: `MorningHrvCheckViewModelTest.kt`, `MorningHrvAutoSaveAndWellnessDecouplingTest.kt`, `MorningHrvCompactHeaderAndPinnedBarUiTest.kt`, `AthleteProfileViewModelHrvTest.kt`, `MorningHrvHistoryEditDialogTest.kt`
 - **Verification Type**: Unit, Integration
 - **Priority**: High
 - **Type**: Functional
@@ -1165,13 +1165,15 @@
   1. *Standalone & Resilient Wellness Auto-Save Tests (`TST-HRV-040`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testCancelMeasurement_autoSavesEditedWellnessOnlyWhenEdited_andMergesLaterHrv_TST_HRV_040`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testZeroRrFailureAndHighArtifactAndSmoothed_autoSaveEditedWellnessStandalone_TST_HRV_040`, `MorningHrvAutoSaveAndWellnessDecouplingTest#testDiscardSavedHrvWithEarlierPrimaryHrvAndEditedWellness_preservesEarlierPrimaryAndWellness_TST_HRV_040`)*:
   • Verify saving with no HR connection inserts entry with null `rmssdMs`; SWC baseline query excludes standalone entries.
   • Verify resilient standalone wellness auto-save when `hasUserEditedWellness == true` on HRV cancel (`cancelMeasurement`), zero-RR failure, high-artifact/smoothed-signal manual-save path, and HRV discard (preserving earlier primary HRV flag, emitting localized confirmation banner and toast, and retaining manual Wellness Save CTA).
-- **Verification Evidence**: `132/132` PASS across 11 targeted/UI/parity/contract suites (`MorningHrvAutoSaveAndWellnessDecouplingTest` `14/14`, `MorningHrvCompactHeaderAndPinnedBarUiTest` `6/6`, `MorningHrvCheckScreenTest` `27/27`, `MorningHrvCheckViewModelTest` `30/30`, `MorningHrvAutoSaveScreenTest` `7/7`, `MorningHrvOpticalPpiUiTest` `3/3`, `MorningHrvSleepUiTest` `7/7`, `MorningHrvSleepViewModelTest` `8/8`, `HrvInfoBottomSheetTest` `4/4`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`), `:app:detekt` `0` issues, live `emulator-5554` DE Light & Dark verification (`CRASH_LOG_LEN=0`), SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10003/`.
+  2. *Newest-First Morning HRV History & HRV-Only Retroactive Backfill Tests (`ATT-10005`, `AthleteProfileViewModelHrvTest#testHrvHistorySortedNewestFirst_whileHrvAndWellnessChartsStayChronological_TST_HRV_040`, `MorningHrvHistoryEditDialogTest#draftFromHrvOnlyEntry_seedsSensibleDefaultsPerSleepInputMode_TST_HRV_040`, `MorningHrvHistoryEditDialogTest#hrvHistoryList_rendersNewestFirst_andEditsExistingWellnessOnSave_Criterion1And2_TST_HRV_040`, `MorningHrvHistoryEditDialogTest#hrvOnlyEntry_backfillsWellnessAndReflectsImmediatelyOnRow_Criterion3_TST_HRV_040`)*:
+  • Verify Morning HRV History displays newest-first (`dateIso` desc, `timestampMs` desc) while `hrvTrendSeries` and `wellnessTrendSeries` stay strictly ascending oldest-to-newest left-to-right, and verify tapping an HRV-only row seeds defaults and persists backfilled wellness onto the existing row with immediate display on `HrvHistoryEntryRow`.
+- **Verification Evidence**: `ATT-10005`: `81/81` PASS across 8 targeted/UI/parity/contract suites (`AthleteProfileViewModelHrvTest` `9/9`, `MorningHrvHistoryEditDialogTest` `8/8`, `AthleteProfileTabFlowIsolationTest` `5/5`, `MorningWellnessTrendUiTest` `11/11`, `MorningHrvCheckScreenTest` `21/21`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`, `AndroidViewModelReflectionContractTest` `1/1`), `:app:detekt` `0` issues, live `emulator-5554` DE Light & Dark verification (`CRASH_LOG_LEN=0`, 4 Rule 8.5 audited PNGs), SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10005/`.
 
 ---
 
-### TST-HRV-041: Decoupled Morning Wellness Save, Explicit Edit Tracking & In-Place HRV Merge Verification (`ATT-7034`, `ATT-9833`, `ATT-10003`) [Verified]
+### TST-HRV-041: Decoupled Morning Wellness Save, Explicit Edit Tracking & In-Place HRV Record Merge / History Editing Verification (`ATT-7034`, `ATT-9833`, `ATT-10003`, `ATT-10005`) [Verified]
 - **Target Requirement**: `REQ-HRV-041`
-- **Target Verification Component**: `MorningHrvAutoSaveAndWellnessDecouplingTest.kt`, `MorningHrvAutoSaveScreenTest.kt`, `MorningHrvCheckViewModelTest.kt`, `MorningHrvCheckScreenTest.kt`, `TranslationParityTest.kt`
+- **Target Verification Component**: `MorningHrvAutoSaveAndWellnessDecouplingTest.kt`, `MorningHrvAutoSaveScreenTest.kt`, `MorningHrvCheckViewModelTest.kt`, `MorningHrvCheckScreenTest.kt`, `AthleteProfileViewModelHrvTest.kt`, `MorningHrvHistoryEditDialogTest.kt`, `TranslationParityTest.kt`
 - **Verification Type**: Unit, Integration
 - **Priority**: High
 - **Type**: Functional
@@ -1181,7 +1183,9 @@
   • Verify clean HRV auto-save leaves all 5 wellness columns `null` when `hasUserEditedWellness == false` (untouched defaults never silently saved), and automatically merges edited Sleep & Wellness into the same `HrvReadinessEntry` row (`isWellnessSaved = true`, zero duplicates) when `hasUserEditedWellness == true`.
   • Verify tapping *"Save Morning Wellness"* after auto-save updates `savedEntryId` in-place via `updateEntry` preserving all HRV metrics with exactly 1 DB row, and editing any wellness input resets `isWellnessSaved = false` for in-place re-save.
   • Verify saving standalone wellness during `READY` and subsequently completing HRV merges HRV metrics into `savedWellnessEntryId` in-place with zero duplicate rows, while Pure Wellness Mode (`REQ-HRV-043`), `forceFullHrv` (`REQ-HRV-045`), `360.dp` @ `1.3x` stress-locale single-line layout (`de`/`pl`/`es`/`pt`), and 9-locale string parity remain intact.
-- **Verification Evidence**: `132/132` PASS (`0` fail, `0` err, `0` skip) across 11 targeted/UI/parity/contract suites (`MorningHrvAutoSaveAndWellnessDecouplingTest` `14/14`, `MorningHrvAutoSaveScreenTest` `7/7`, `MorningHrvCheckViewModelTest` `30/30`, `MorningHrvCheckScreenTest` `27/27`, `MorningHrvCompactHeaderAndPinnedBarUiTest` `6/6`, `MorningHrvOpticalPpiUiTest` `3/3`, `MorningHrvSleepUiTest` `7/7`, `MorningHrvSleepViewModelTest` `8/8`, `HrvInfoBottomSheetTest` `4/4`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`); `:app:detekt` `0` issues; live `emulator-5554` DE Light & Dark verification (`CRASH_LOG_LEN=0`, 6 PNGs audited via `read_file`); SHA-256 evidence bundle at `docs/engineering/test_evidence/tickets/ATT-10003/`.
+  2. *Morning HRV History Edit Dialog, Expert Settings Filtering, Cancel/Delete Independence & Stress-Locale Verification (`ATT-10005`, `AthleteProfileViewModelHrvTest#testUpdateHrvEntryWellness_preservesMeasuredHrvAndRefreshesHistoryAndWellness_TST_HRV_041`, `AthleteProfileViewModelHrvTest#testMorningCheckEditConfig_mirrorsExpertSettingsAndLastSleepTimes_TST_HRV_041`, `MorningHrvHistoryEditDialogTest#applyWellnessEdit_preservesMeasuredHrvAndDisabledFieldsUntouched_TST_HRV_041`, `MorningHrvHistoryEditDialogTest#realSqliteRepository_updatesRowInPlaceWithZeroDuplicates_TST_HRV_041`, `MorningHrvHistoryEditDialogTest#editDialog_respectsExpertSettingsTogglesAndSleepInputMode_Criterion4_TST_HRV_041`, `MorningHrvHistoryEditDialogTest#cancelPerformsZeroSave_andDeleteIconTriggersOnlyDeleteConfirmation_Criterion5_TST_HRV_041`, `MorningHrvHistoryEditDialogTest#stressLocales_deAndPl_360dp_fontScale1_3_singleLineActionsAndZeroOverflow_TST_HRV_041`)*:
+  • Verify `MorningHrvHistoryEditDialog` updates rows in-place in real SQLite (`HrvReadinessRepository.updateEntry`) with zero duplicate rows, preserves all measured HRV telemetry and disabled wellness fields untouched, respects Expert Settings toggles & `SleepInputMode`, reactively refreshes HRV History and Wellness trends, performs zero DB writes on Cancel/dismiss, keeps the row Delete `IconButton` strictly independent, passes `de`/`pl` `360.dp @ 1.3x` single-line layout checks, and maintains 9-locale string parity.
+- **Verification Evidence**: `ATT-10005`: `81/81` PASS (`0` fail, `0` err, `0` skip) across 8 targeted/UI/parity/contract suites (`AthleteProfileViewModelHrvTest` `9/9`, `MorningHrvHistoryEditDialogTest` `8/8`, `AthleteProfileTabFlowIsolationTest` `5/5`, `MorningWellnessTrendUiTest` `11/11`, `MorningHrvCheckScreenTest` `21/21`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`, `AndroidViewModelReflectionContractTest` `1/1`); `:app:detekt` `0` issues; `0` new Kotlin warnings; live `emulator-5554` DE Light & Dark verification (`CRASH_LOG_LEN=0`, 4 PNGs audited via `read_file`); SHA-256 evidence bundle at `docs/engineering/test_evidence/tickets/ATT-10005/`.
 
 ---
 
@@ -1878,3 +1882,4 @@
 | `1.0.87` | 2026-12-03 | Lane 2 Author (`ATT-10003`, `--as agent1`) | `ATT-10003` | Updated `TST-PER-040`, `TST-HRV-040`, `TST-HRV-041`, and `TST-HRV-055` (`[Implemented]`) for compact `READY` Morning HRV header, expanded 9-locale `HrvInfoBottomSheet`, pinned live HRV bar, `hasUserEditedWellness` clean auto-merge, and resilient standalone wellness auto-save verification. |
 | `1.0.88` | 2026-12-03 | Lane 2 Author (`ATT-10003`, `--as agent1`) | `ATT-10003` | Promoted `TST-PER-040`, `TST-HRV-040`, `TST-HRV-041`, and `TST-HRV-055` to `[Verified]` with verbatim method citations (`132/132` PASS across 11 targeted/UI/parity/contract suites, `:app:detekt` `0` issues, live `emulator-5554` DE Light & Dark `CRASH_LOG_LEN=0`, 6 Rule 8.5 audited PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10003/`). |
 | `1.0.89` | 2026-12-03 | Lane 2 Author (`ATT-10012`, `--as agent1`) | `ATT-10012` | Aligned `TST-HRV-056.1` (`[Verified]`): re-verified `AthleteProfileContractAndLocalizationTest` 8-permutation `resolveFitnessHubTabs` order with `R.string.fitness_tab_mmp` at index `1` directly after `R.string.fitness_tab_body` while `R.string.fitness_tab_wellness` remains immediately after `R.string.fitness_tab_hrv`. |
+| `1.0.91` | 2026-12-03 | Lane 3 Author (`ATT-10005`, `--as agent1`) | `ATT-10005` | Updated and verified (`[Verified]`) `TST-HRV-040` and `TST-HRV-041` with verbatim method citations for newest-first Morning HRV History ordering, ascending HRV/Wellness charts, HRV-only backfill, `MorningHrvHistoryEditDialog` Expert Settings filtering, real SQLite in-place `updateEntry` (zero duplicates), Cancel/Delete independence, and `de`/`pl` `360.dp @ 1.3x` stress layout (`81/81` PASS across 8 suites, `:app:detekt` `0` issues, live `emulator-5554` DE Light & Dark `CRASH_LOG_LEN=0`, 4 Rule 8.5 audited PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10005/`). |

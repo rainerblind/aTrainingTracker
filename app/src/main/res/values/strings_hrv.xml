@@ -400,4 +400,10 @@
     <string name="morning_hrv_pinned_artifact_rate">Artifacts: %1$.1f%%</string>
     <string name="morning_hrv_btn_finish_now">Finish now</string>
     <string name="morning_hrv_extension_aborted_dropout">Sensor signal lost during extension. Check heart rate sensor contact and try again.</string>
+
+    <!-- Morning HRV History Edit Dialog (ATT-10005 / REQ-HRV-040, REQ-HRV-041) -->
+    <string name="hrv_history_edit_dialog_title">Edit Morning Check</string>
+    <string name="hrv_history_edit_measured_readonly_hint">Measured HRV metrics are read-only</string>
+    <string name="hrv_history_edit_no_hrv_badge">Wellness-only entry</string>
+    <string name="hrv_history_edit_entry_cd">Edit manual Morning Check values</string>
 </resources>

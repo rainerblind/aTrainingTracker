@@ -399,4 +399,10 @@
     <string name="morning_hrv_pinned_artifact_rate">Artefactos: %1$.1f%%</string>
     <string name="morning_hrv_btn_finish_now">Terminar agora</string>
     <string name="morning_hrv_extension_aborted_dropout">Sinal do sensor perdido durante o prolongamento. Verifique o contacto do sensor de frequência cardíaca e tente novamente.</string>
+
+    <!-- Morning HRV History Edit Dialog (ATT-10005 / REQ-HRV-040, REQ-HRV-041) -->
+    <string name="hrv_history_edit_dialog_title">Editar check-in matinal</string>
+    <string name="hrv_history_edit_measured_readonly_hint">As métricas de VFC medidas são só de leitura</string>
+    <string name="hrv_history_edit_no_hrv_badge">Apenas bem-estar</string>
+    <string name="hrv_history_edit_entry_cd">Editar valores manuais do check-in matinal</string>
 </resources>

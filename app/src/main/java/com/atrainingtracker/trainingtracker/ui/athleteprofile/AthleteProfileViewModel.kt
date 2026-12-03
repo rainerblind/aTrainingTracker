@@ -43,6 +43,7 @@ import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.physiology.WorkoutThresholds
 import com.atrainingtracker.trainingtracker.physiology.WorkoutTrainingLoadSample
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.SleepInputMode
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.banalservice.BSportType
@@ -259,6 +260,7 @@ data class AthleteProfileUiState(
     val selectedHrvMetricMode: HrvTrendMetricMode = HrvTrendMetricMode.LN_RMSSD,
     val showHrvTrainingLoad: Boolean = false,
     val hasHrvReadings: Boolean = false,
+    val morningCheckEditConfig: MorningCheckEditConfig = MorningCheckEditConfig(),
     val selectedMmpTimeWindow: MmpTimeWindow = MmpTimeWindow.LAST_42_DAYS,
     val selectedMmpBenchmarks: List<AthleteMmpBenchmark> = emptyList(),
     val allTimeMmpBenchmarks: List<AthleteMmpBenchmark> = emptyList(),
@@ -310,7 +312,40 @@ data class AthletePmcTabUiState(
 )
 
 /**
- * Isolated tab UI state for Tab 3 (HRV & Readiness) (`REQ-UI-2803.3`).
+ * Expert Settings snapshot governing which manual Morning Check controls are shown in the
+ * HRV History Edit Dialog and which default sleep times seed HRV-only backfills (`REQ-HRV-040`,
+ * `REQ-HRV-041`).
+ */
+data class MorningCheckEditConfig(
+    val enableSleepDurationAndQuality: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_SLEEP_DURATION_AND_QUALITY,
+    val sleepInputMode: SleepInputMode = TuningPreferencesDefaults.DEFAULT_SLEEP_INPUT_MODE,
+    val enableMorningEnergy: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_MORNING_ENERGY,
+    val enableMuscleSoreness: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_MUSCLE_SORENESS,
+    val enableContextTags: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_CONTEXT_TAGS,
+    val defaultSleepBedtimeMin: Int = TuningPreferencesDefaults.DEFAULT_LAST_SLEEP_BEDTIME_MIN,
+    val defaultSleepWakeMin: Int = TuningPreferencesDefaults.DEFAULT_LAST_SLEEP_WAKE_MIN
+) {
+    val hasAnyEnabled: Boolean
+        get() = enableSleepDurationAndQuality ||
+            enableMorningEnergy ||
+            enableMuscleSoreness ||
+            enableContextTags
+}
+
+/**
+ * Sorts Morning HRV History rows newest-first (`dateIso` descending, tie-breaking by
+ * `timestampMs` descending and `id` descending) without altering ascending chart series
+ * (`REQ-HRV-040`, `REQ-HRV-041`).
+ */
+internal fun sortHrvHistoryNewestFirst(entries: List<HrvReadinessEntry>): List<HrvReadinessEntry> =
+    entries.sortedWith(
+        compareByDescending<HrvReadinessEntry> { it.dateIso }
+            .thenByDescending { it.timestampMs }
+            .thenByDescending { it.id }
+    )
+
+/**
+ * Isolated tab UI state for Tab 3 (HRV & Readiness) (`REQ-UI-2803.3`, `REQ-HRV-040`, `REQ-HRV-041`).
  */
 data class AthleteHrvTabUiState(
     val hrvReadinessEntries: List<HrvReadinessEntry> = emptyList(),
@@ -318,7 +353,8 @@ data class AthleteHrvTabUiState(
     val selectedHrvPosture: HrvPosture = HrvPosture.SUPINE,
     val selectedHrvMetricMode: HrvTrendMetricMode = HrvTrendMetricMode.LN_RMSSD,
     val showHrvTrainingLoad: Boolean = false,
-    val hasHrvReadings: Boolean = false
+    val hasHrvReadings: Boolean = false,
+    val morningCheckEditConfig: MorningCheckEditConfig = MorningCheckEditConfig()
 )
 
 /**
@@ -402,6 +438,10 @@ class AthleteProfileViewModel @JvmOverloads constructor(
     private val _mmpDensityByWindow = MutableStateFlow<Map<MmpTimeWindow, MmpDensityGrid>>(emptyMap())
     private val _showMmpDensityHeatmap = MutableStateFlow(true)
     private val _selectedWellnessTimeRange = MutableStateFlow(WellnessTimeRange.DAYS_14)
+    private val _lastSleepTimes = MutableStateFlow(
+        TuningPreferencesDefaults.DEFAULT_LAST_SLEEP_BEDTIME_MIN to
+            TuningPreferencesDefaults.DEFAULT_LAST_SLEEP_WAKE_MIN
+    )
 
     private val enableCriticalPowerFlow = tuningDataStore.tuningConfigFlow
         .map { it.enableCriticalPowerModel }
@@ -425,6 +465,21 @@ class AthleteProfileViewModel @JvmOverloads constructor(
             )
         }
         .distinctUntilChanged()
+
+    private val morningCheckEditConfigFlow = combine(
+        tuningDataStore.tuningConfigFlow,
+        _lastSleepTimes
+    ) { config, (defaultBedMin, defaultWakeMin) ->
+        MorningCheckEditConfig(
+            enableSleepDurationAndQuality = config.enableSleepDurationAndQuality,
+            sleepInputMode = config.sleepInputMode,
+            enableMorningEnergy = config.enableMorningEnergy,
+            enableMuscleSoreness = config.enableMuscleSoreness,
+            enableContextTags = config.enableContextTags,
+            defaultSleepBedtimeMin = defaultBedMin,
+            defaultSleepWakeMin = defaultWakeMin
+        )
+    }.distinctUntilChanged()
 
     private val pmcThresholdEntriesFlow = repository.entriesFlow
         .map { entries -> entries.filter { it.metricType in PMC_THRESHOLD_METRIC_TYPES } }
@@ -563,38 +618,43 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         initialValue = AthletePmcTabUiState()
     )
 
-    /** Tab 3 (HRV & Readiness) isolated state flow (`REQ-UI-2803.3`). */
+    /** Tab 3 (HRV & Readiness) isolated state flow (`REQ-UI-2803.3`, `REQ-HRV-040`, `REQ-HRV-041`). */
     val hrvUiState: StateFlow<AthleteHrvTabUiState> = combine(
-        _hrvReadinessEntries,
-        _selectedHrvPosture,
-        _selectedHrvMetricMode,
-        _showHrvTrainingLoad,
-        dailyTrainingLoadsFlow
-    ) { hrvEntries, selectedPosture, metricMode, showTrainingLoad, dailyLoads ->
-        val (defaultPosture, availablePostures) = HrvReadinessTrendMath.resolveAvailablePostures(hrvEntries)
-        val postureToUse = if (selectedPosture != null && (availablePostures.isEmpty() || availablePostures.contains(selectedPosture))) {
-            selectedPosture
-        } else {
-            defaultPosture
-        }
-        val hrvSeries = if (hrvEntries.isNotEmpty()) {
-            HrvReadinessTrendMath.calculateTrendSeries(
-                entries = hrvEntries,
-                selectedPosture = postureToUse,
-                metricMode = metricMode,
-                dailyTrainingLoads = dailyLoads
+        combine(
+            _hrvReadinessEntries,
+            _selectedHrvPosture,
+            _selectedHrvMetricMode,
+            _showHrvTrainingLoad,
+            dailyTrainingLoadsFlow
+        ) { hrvEntries, selectedPosture, metricMode, showTrainingLoad, dailyLoads ->
+            val (defaultPosture, availablePostures) = HrvReadinessTrendMath.resolveAvailablePostures(hrvEntries)
+            val postureToUse = if (selectedPosture != null && (availablePostures.isEmpty() || availablePostures.contains(selectedPosture))) {
+                selectedPosture
+            } else {
+                defaultPosture
+            }
+            val hrvSeries = if (hrvEntries.isNotEmpty()) {
+                HrvReadinessTrendMath.calculateTrendSeries(
+                    entries = hrvEntries,
+                    selectedPosture = postureToUse,
+                    metricMode = metricMode,
+                    dailyTrainingLoads = dailyLoads
+                )
+            } else {
+                null
+            }
+            AthleteHrvTabUiState(
+                hrvReadinessEntries = sortHrvHistoryNewestFirst(hrvEntries),
+                hrvTrendSeries = hrvSeries,
+                selectedHrvPosture = postureToUse,
+                selectedHrvMetricMode = metricMode,
+                showHrvTrainingLoad = showTrainingLoad,
+                hasHrvReadings = hrvEntries.isNotEmpty()
             )
-        } else {
-            null
-        }
-        AthleteHrvTabUiState(
-            hrvReadinessEntries = hrvEntries,
-            hrvTrendSeries = hrvSeries,
-            selectedHrvPosture = postureToUse,
-            selectedHrvMetricMode = metricMode,
-            showHrvTrainingLoad = showTrainingLoad,
-            hasHrvReadings = hrvEntries.isNotEmpty()
-        )
+        },
+        morningCheckEditConfigFlow
+    ) { baseHrv, editConfig ->
+        baseHrv.copy(morningCheckEditConfig = editConfig)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -722,6 +782,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
                 selectedHrvMetricMode = hrv.selectedHrvMetricMode,
                 showHrvTrainingLoad = hrv.showHrvTrainingLoad,
                 hasHrvReadings = hrv.hasHrvReadings,
+                morningCheckEditConfig = hrv.morningCheckEditConfig,
                 selectedMmpTimeWindow = mmp.selectedMmpTimeWindow,
                 selectedMmpBenchmarks = mmp.selectedMmpBenchmarks,
                 allTimeMmpBenchmarks = mmp.allTimeMmpBenchmarks,
@@ -775,6 +836,17 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             settingsDataStore.mmpDensityHeatmapEnabledFlow.collect { enabled ->
                 _showMmpDensityHeatmap.value = enabled
+            }
+        }
+        viewModelScope.launch {
+            try {
+                tuningDataStore.lastSleepTimesFlow.collect { times ->
+                    _lastSleepTimes.value = times
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Defensive guard for plain-JVM tests using unstubbed relaxed MockK Flows
             }
         }
         viewModelScope.launch(ioDispatcher) {
@@ -880,6 +952,38 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         viewModelScope.launch(ioDispatcher) {
             hrvReadinessRepo.deleteEntry(id)
             loadHrvData()
+        }
+    }
+
+    /**
+     * Persists edited manual Morning Check wellness fields onto an existing `HrvReadinessEntry` row
+     * in-place (`REQ-HRV-040`, `REQ-HRV-041`), strictly preserving all measured HRV fields intact
+     * and refreshing both the HRV History list and Wellness trend series.
+     */
+    fun updateHrvEntryWellness(updatedEntry: HrvReadinessEntry) {
+        if (updatedEntry.id <= 0L) return
+        viewModelScope.launch(ioDispatcher) {
+            val current = try {
+                hrvReadinessRepo.getEntryById(updatedEntry.id)
+            } catch (_: Throwable) {
+                null
+            }
+            val safeEntry = if (current != null) {
+                current.copy(
+                    sleepDurationMin = updatedEntry.sleepDurationMin,
+                    sleepQuality1To5 = updatedEntry.sleepQuality1To5,
+                    morningEnergy1To5 = updatedEntry.morningEnergy1To5,
+                    muscleSoreness1To5 = updatedEntry.muscleSoreness1To5,
+                    contextTags = updatedEntry.contextTags,
+                    sleepBedtimeMin = updatedEntry.sleepBedtimeMin,
+                    sleepWakeMin = updatedEntry.sleepWakeMin
+                )
+            } else {
+                updatedEntry
+            }
+            if (hrvReadinessRepo.updateEntry(safeEntry)) {
+                loadHrvData()
+            }
         }
     }
 

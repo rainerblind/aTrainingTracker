@@ -399,4 +399,10 @@
     <string name="morning_hrv_pinned_artifact_rate">Artefakte: %1$.1f%%</string>
     <string name="morning_hrv_btn_finish_now">Jetzt beenden</string>
     <string name="morning_hrv_extension_aborted_dropout">Sensorsignal während der Verlängerung verloren. Prüfe den Hautkontakt des Herzfrequenzsensors und versuche es erneut.</string>
+
+    <!-- Morning HRV History Edit Dialog (ATT-10005 / REQ-HRV-040, REQ-HRV-041) -->
+    <string name="hrv_history_edit_dialog_title">Morgen-Check bearbeiten</string>
+    <string name="hrv_history_edit_measured_readonly_hint">Gemessene HRV-Werte sind schreibgeschützt</string>
+    <string name="hrv_history_edit_no_hrv_badge">Nur Wohlbefinden</string>
+    <string name="hrv_history_edit_entry_cd">Manuelle Morgen-Check-Werte bearbeiten</string>
 </resources>

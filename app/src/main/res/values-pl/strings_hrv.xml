@@ -399,4 +399,10 @@
     <string name="morning_hrv_pinned_artifact_rate">Artefakty: %1$.1f%%</string>
     <string name="morning_hrv_btn_finish_now">Zakończ teraz</string>
     <string name="morning_hrv_extension_aborted_dropout">Utracono sygnał czujnika podczas wydłużania. Sprawdź kontakt czujnika tętna ze skórą i spróbuj ponownie.</string>
+
+    <!-- Morning HRV History Edit Dialog (ATT-10005 / REQ-HRV-040, REQ-HRV-041) -->
+    <string name="hrv_history_edit_dialog_title">Edytuj poranny check</string>
+    <string name="hrv_history_edit_measured_readonly_hint">Zmierzone wartości HRV są tylko do odczytu</string>
+    <string name="hrv_history_edit_no_hrv_badge">Tylko samopoczucie</string>
+    <string name="hrv_history_edit_entry_cd">Edytuj ręczne wartości porannego checku</string>
 </resources>

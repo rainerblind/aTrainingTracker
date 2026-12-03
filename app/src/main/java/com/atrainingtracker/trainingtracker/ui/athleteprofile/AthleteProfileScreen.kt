@@ -109,8 +109,6 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvReadinessTrendCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendMetricMode
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendSeries
-import com.atrainingtracker.trainingtracker.ui.hrv.HrvContextTagBadgesRow
-import com.atrainingtracker.trainingtracker.ui.hrv.HrvSleepSummaryRow
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.components.DeleteConfirmationDialog
@@ -158,6 +156,9 @@ fun AthleteProfileScreen(
         LocalWellnessTabCallbacks provides WellnessTabCallbacks(
             onSelectTimeRange = viewModel::selectWellnessTimeRange,
             onNavigateToMorningWellness = onNavigateToMorningWellness
+        ),
+        LocalHrvHistoryCallbacks provides HrvHistoryCallbacks(
+            onUpdateHrvReadingWellness = viewModel::updateHrvEntryWellness
         )
     ) {
         AthleteProfileContent(
@@ -227,6 +228,7 @@ fun AthleteProfileContent(
     var showAddDialogForMetric by remember { mutableStateOf<AthleteMetricType?>(null) }
     var editingEntry by remember { mutableStateOf<AthleteMetricEntry?>(null) }
     var deletingEntry by remember { mutableStateOf<AthleteMetricEntry?>(null) }
+    var editingHrvEntry by remember { mutableStateOf<HrvReadinessEntry?>(null) }
     var deletingHrvEntry by remember { mutableStateOf<HrvReadinessEntry?>(null) }
     var showCardioInfoDialog by remember { mutableStateOf(false) }
     val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -383,6 +385,9 @@ fun AthleteProfileContent(
                         }
                     }
                     R.string.fitness_tab_hrv -> {
+                        val sortedHrvHistory = remember(uiState.hrvReadinessEntries) {
+                            sortHrvHistoryNewestFirst(uiState.hrvReadinessEntries)
+                        }
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
@@ -459,7 +464,7 @@ fun AthleteProfileContent(
                                     )
                                 }
 
-                                // 3. Chronological History Log
+                                // 3. Chronological History Log (newest-first, REQ-HRV-040 / REQ-HRV-041)
                                 item {
                                     Text(
                                         text = stringResource(R.string.hrv_history_title),
@@ -470,11 +475,12 @@ fun AthleteProfileContent(
                                 }
 
                                 items(
-                                    items = uiState.hrvReadinessEntries,
+                                    items = sortedHrvHistory,
                                     key = { it.id }
                                 ) { entry ->
                                     HrvHistoryEntryRow(
                                         entry = entry,
+                                        onClick = { editingHrvEntry = entry },
                                         onDeleteClick = { deletingHrvEntry = entry }
                                     )
                                 }
@@ -1035,6 +1041,20 @@ fun AthleteProfileContent(
         )
     }
 
+    // Edit Morning Check Wellness Values Bottom Sheet (REQ-HRV-040, REQ-HRV-041)
+    val hrvHistoryCallbacks = LocalHrvHistoryCallbacks.current
+    editingHrvEntry?.let { entry ->
+        MorningHrvHistoryEditDialog(
+            entry = entry,
+            config = uiState.morningCheckEditConfig,
+            onDismiss = { editingHrvEntry = null },
+            onSave = { updated ->
+                hrvHistoryCallbacks.onUpdateHrvReadingWellness(updated)
+                editingHrvEntry = null
+            }
+        )
+    }
+
     // Delete HRV Reading Confirmation Dialog
     deletingHrvEntry?.let { entry ->
         DeleteConfirmationDialog(
@@ -1052,92 +1072,6 @@ fun AthleteProfileContent(
         PowerHrDynamicsInfoDialog(
             onDismissRequest = { showCardioInfoDialog = false }
         )
-    }
-}
-
-@Composable
-private fun HrvHistoryEntryRow(
-    entry: HrvReadinessEntry,
-    onDeleteClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = entry.dateIso,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    val postureStr = when (entry.posture) {
-                        HrvPosture.SUPINE -> stringResource(R.string.morning_hrv_posture_supine)
-                        HrvPosture.SEATED -> stringResource(R.string.morning_hrv_posture_seated)
-                        HrvPosture.STANDING -> stringResource(R.string.morning_hrv_posture_standing)
-                        else -> entry.posture.name
-                    }
-                    Text(
-                        text = postureStr,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                val lnStr = entry.lnRmssd?.let { String.format(Locale.getDefault(), "%.2f", it) } ?: "--"
-                val rmssdStr = entry.rmssdMs?.let { String.format(Locale.getDefault(), "%.1f ms", it) } ?: "--"
-                val hrStr = entry.restingHrBpm?.let { "$it bpm" } ?: "--"
-                Text(
-                    text = "ln(rMSSD): $lnStr | rMSSD: $rmssdStr | HR: $hrStr",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (entry.sleepDurationMin != null) {
-                    HrvSleepSummaryRow(
-                        entry = entry,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .testTag("hrv_history_entry_sleep_${entry.id}")
-                    )
-                }
-                if (!entry.contextTags.isNullOrBlank()) {
-                    HrvContextTagBadgesRow(
-                        contextTags = entry.contextTags,
-                        modifier = Modifier
-                            .padding(top = 4.dp)
-                            .testTag("hrv_history_entry_tags_${entry.id}")
-                    )
-                }
-            }
-            IconButton(
-                onClick = onDeleteClick,
-                modifier = Modifier.size(36.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = stringResource(R.string.hrv_delete_entry_title),
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
     }
 }
 
