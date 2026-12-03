@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 3 of 5)
 
 **Document ID**: `DOC-REQ-UI-P3`  
-**Version**: 1.0.4  
+**Version**: 1.0.5  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1690,48 +1690,55 @@ c. Span distance consistency: $
 4. *Segments Layer Menu Availability Refinement*:
 • In the route map layers dropdown menu, the Segments layer entry SHALL be enabled if `matchedSegments.isNotEmpty()
 
-### REQ-UI-319: Multi-Tier Route Map Polyline Layering: Solid Climb Overlay and Dashed Segment Overlay Synergy [Verified]
+### REQ-UI-319: Multi-Tier Map Polyline Layering: Solid Climb Overlay and Overlap-Aware Dashed Segment Overlay Synergy [Verified]
 - **Tests**: `TST-UI-279`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `MapModels.kt`, `MapContentScope.kt`, `MapLayers.kt`, `RouteOnMapScreen.kt`
-- **Rationale**: The system SHALL establish an unambiguous multi-tier polyline layering hierarchy on the route map canvas in `RouteOnMapScreen.kt`, rendering climbs as a continuous solid polyline above both layers of the route line and rendering segments as a dashed polyline above the climb polyline with transparent gaps (ATT-2864, amending `REQ-UI-298`, `REQ-UI-302`, and `REQ-UI-319`):
+- **Implementation**: `MapModels.kt`, `MapContentScope.kt`, `MapLayers.kt`, `SegmentOverlapMatcher.kt`, `RouteOnMapScreen.kt`, `TrackOnMapAftermathViewModel.kt`, `MapFragmentWithTrackViewModel.kt`, `TrackingMapStateFlowBuilder.kt`, `SegmentOnMapScreen.kt`
+- **Rationale**: The system SHALL establish an unambiguous multi-tier polyline layering hierarchy across map surfaces, rendering climbs as a continuous solid polyline above both layers of the route line and rendering Strava segments as a dashed polyline with transparent gaps **strictly when spatially overlapping a currently displayed Planned Route, Climb, Tracked Workout, or Live Track** beneath them, and **solid** everywhere else (`ATT-2864`, amended by `ATT-10019`):
 1. *Strict Z-Ordering Hierarchy Across Dual-Layer Routes, Climbs, and Segments (`MapVisualization`, `MapStyle`, `MapModels.kt`, `MapContentScope.kt`)*:
 • Selected Route Base Line: `zIndex = MapVisualization.ROUTE_BASE_Z_INDEX = 20.0f` (or `24.0f` for active navigation), rendered as a solid royal blue ribbon (`TTColor.RouteSelected`, width = 10f).
 • Selected Route Patterned Overlay: `overlayZIndex = MapVisualization.ROUTE_OVERLAY_Z_INDEX = 22.0f` (or `26.0f` for active navigation), rendered strictly below the climb tier ($22.0\text{f} < 28.0\text{f}$).
 • Climb Span Overlay: `zIndex = MapVisualization.CLIMB_Z_INDEX = 28.0f`, rendered as a continuous solid polyline (width = 10f, `jointType = JointType.ROUND`) in its UCI category color (`getClimbCategoryColors`), positioned strictly above both route layers.
-• Segment Overlay: `zIndex = MapVisualization.SEGMENT_Z_INDEX = 30.0f`, rendered as a dashed polyline above the climb polyline.
-2. *Dashed Segment Overlay Pattern & Transparent Gap Synergy*:
+• Segment Overlay: `zIndex = MapVisualization.SEGMENT_Z_INDEX = 30.0f`, rendered above climbs, routes, and track base polylines.
+2. *Dashed Segment Overlay Pattern & Transparent Gap Synergy (`MapModels.kt`, `MapLayers.kt`)*:
 • `MapVisualization` SHALL declare `SEGMENT_DASH_LENGTH = 20f` and `SEGMENT_GAP_LENGTH = 15f`.
-• `MapSegment` SHALL declare property `val isDashed: Boolean = false`. When `isDashed == true`, `pattern` SHALL evaluate to `listOf(Dash(SEGMENT_DASH_LENGTH), Gap(SEGMENT_GAP_LENGTH))`.
-• `XRayPolyline` in `MapLayers.kt` SHALL support `hasSolidBase: Boolean = !isDashedSegment`, ensuring that when `isDashed == true`, no solid orange base polyline is drawn beneath the dashes. The gaps between dashes SHALL be completely transparent, allowing the underlying solid climb category polyline (or base route ribbon) to be clearly visible without occlusion.
-3. *Route On Map Screen Synergy (`RouteOnMapScreen.kt`)*:
-• In `RouteOnMapScreen.kt`, all matched segments rendered via `segments(...)` SHALL set `isDashed = true`.
-• All background segments rendered via `contextualPaths(...)` SHALL be mapped with `isDashed = true`.
-• Standalone segment inspection in `SegmentOnMapScreen.kt` SHALL preserve solid rendering (`isDashed = false`).
+• `MapSegment` SHALL declare property `val isDashed: Boolean = false`. When `isDashed == true`, `pattern` SHALL evaluate to `listOf(Dash(SEGMENT_DASH_LENGTH), Gap(SEGMENT_GAP_LENGTH))`. When `isDashed == false`, `pattern` SHALL evaluate to `null`.
+• `MappablePathLayer` / `XRayPolyline` in `MapLayers.kt` SHALL resolve `hasSolidBase = !isDashedSegment` (`resolveMappablePathStrokeStyle`), ensuring that when `isDashed == true`, no solid orange base polyline is drawn beneath the dashes and transparent gaps reveal underlying climb, route, or track lines even at contextual alpha (`0.5f`), whereas when `isDashed == false`, a continuous solid polyline (`hasSolidBase = true`, `pattern = null`) is rendered.
+3. *Unified Overlap-Aware Segment Dashing Across All Map Surfaces (`SegmentOverlapMatcher.kt`, `ATT-10019`)*:
+• **Route Inspection (`RouteOnMapScreen.kt`)**: All route-matched segments (`matchedSegments`) rendered via `segments(...)` SHALL render dashed (`isDashed = true`, `alpha = 1.0f`). Unmatched background segments (`stravaId !in matchedSegmentIds`) rendered via `contextualPaths(..., sameSportAlpha = TTAlpha.Medium)` SHALL render **solid** (`isDashed = false`, `hasSolidBase = true`) unless they spatially overlap the displayed route, a visible climb, or another underlying route/track path (e.g., reverse-direction or partial overlap), computed off the Main thread.
+• **Workout Detail & Full-Screen Workout Map (`TrackOnMapAftermathViewModel.kt`, `TrackOnMapScreen.kt`, `FullScreenWorkoutMapOverlay.kt`)**: Segments spatially overlapping the workout's tracked path (or displayed contextual routes) SHALL be detected off the Main thread and rendered **dashed** (`isDashed = true`, `hasSolidBase = false`), while off-track contextual segments remain **solid** (`isDashed = false`, `hasSolidBase = true`, `alpha = 0.5f`).
+• **General Map (`MapFragmentWithTrackViewModel.kt` / `MapScreenWithTrack.kt`) & Live Cockpit (`TrackingMapStateFlowBuilder.kt` / `SensorGridScreen.kt`)**: Standalone segments SHALL render **solid** (`isDashed = false`) by default and set `isDashed = true` strictly when spatially overlapping a currently visible/enabled Route, Climb, or Live Track on that map, computed off the Main thread with incremental live-track updates and memoized list identity so 1-Hz live tracking incurs zero per-frame geometry recomputation or list churn.
+• **Segment Inspection (`SegmentOnMapScreen.kt`)**: Standalone segment inspection SHALL render **solid** (`isDashed = false`, `hasSolidBase = true`) when no underlying route or track is displayed, and SHALL dash strictly segments overlapping a displayed `MapRoute` or `MapTrack` in `backgroundPaths`.
 4. *Preservation of System Invariants*:
 • Selected route line (`TTColor.RouteSelected`) remains permanently anchored at the base (`REQ-UI-308.1`).
 • Start (`control_start`) and End (`control_stop`) navigation markers remain visible at all times (`REQ-UI-308.3`).
-• UCI climb category colors, Strava Orange, and 100% test pass rate MUST NOT be broken.
+• UCI climb category colors, Strava Orange, Null-Island `(0.0, 0.0)` filtering, and 100% test pass rate MUST NOT be broken.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Requirement ID & Target*: Amends `REQ-UI-319` (*Multi-Tier Route Map Polyline Layering: Solid Climb Overlay and Dashed Segment Overlay Synergy*).
-2. *Historical Origin & Commit Trace*: Ticket `ATT-2864`, Sprint `2026-41.5` -> `2026-41.6`, target release `V4.9.40`, Epic `ATT-66` (*Improve Routes*).
-3. *Root Reason for Existing Formulation*: Originally in `MapVisualization`, `ROUTE_OVERLAY_Z_INDEX` was set to `40.0f` to ensure the route pattern was visible above legacy elements. However, when climbs (28.0f) and segments (30.0f) were added, the route overlay's z-index at 40.0f remained higher than both, causing the route's upper layer to render over climbs and segments.
-4. *Preservation of Core Invariants*: Lowering `ROUTE_OVERLAY_Z_INDEX` to 22.0f and `ROUTE_ACTIVE_OVERLAY_Z_INDEX` to 26.0f groups the route's layers together below climbs (28.0f) and segments (30.0f), while preserving track overlays (50.0f), markers (>= 50.0f), and user location (100.0f) in their correct positions.
+2. *Historical Origin & Commit Trace*: Originally authored in `ATT-2864` (Sprint `2026-41.5` -> `2026-41.6`, `V4.9.40`, Epic `ATT-66`); amended in `ATT-10019` (Sprint `2026-12-02_03_Nacht`, `V5.0.0`, Epic `ATT-66`).
+3. *Root Reason for Existing Formulation*: `ATT-2864` lowered `ROUTE_OVERLAY_Z_INDEX` (22f) and `ROUTE_ACTIVE_OVERLAY_Z_INDEX` (26f) below climbs (28f) and segments (30f), and dashed `RouteOnMapScreen` background segments unconditionally while leaving all other map surfaces unconditionally solid. In Offline OpenStreetMap mode (`outdoor_cycling_topo.xml`, `amoled_outdoor_dark.xml`), unconditionally dashing off-route background segments caused floating semi-transparent dashes to collide visually with dashed gravel tracks and trails, while solid overlapping segments on `TrackOnMapScreen`, `MapScreenWithTrack`, and `SensorGridScreen` occluded underlying tracks, routes, and climbs.
+4. *Preservation of Core Invariants*: Replacing unconditional dashing/solid styling with spatial overlap detection preserves the entire z-index hierarchy (`20f < 22f < 24f < 26f < 28f < 30f`), dash/gap constants (`20f/15f`), transparent gap rendering (`hasSolidBase = !isDashed`), and start/end markers while enforcing consistent overlap-aware dashing across all 4 map surface families.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* an athlete viewing a route with recognized climbs on `RouteOnMapScreen`,
 • *When* inspecting the map canvas,
 • *Then* each climb span SHALL render as a continuous solid polyline in its category color positioned strictly above both route layers ($z = 28.0\text{f} > 22.0\text{f} > 20.0\text{f}$).
-• *Given* a route where a Strava segment coincides with a climb span,
-• *When* inspecting the coincident section,
-• *Then* the segment SHALL render as a dashed Strava Orange polyline positioned above the climb line ($z = 30.0\text{f} > 28.0\text{f}$),
-• *And* the solid climb category color SHALL remain clearly visible through the transparent gaps of the segment dashes.
-• *Given* an athlete inspecting an isolated segment on `SegmentOnMapScreen`,
+• *Given* a route where a Strava segment coincides with the planned route or climb span,
+• *When* inspecting the coincident section on `RouteOnMapScreen`,
+• *Then* the matched segment SHALL render as a dashed Strava Orange polyline (`isDashed = true`, `hasSolidBase = false`, `alpha = 1.0f`) positioned above the climb line ($z = 30.0\text{f} > 28.0\text{f}$),
+• *And* unmatched off-route background segments SHALL render as solid polylines (`isDashed = false`, `hasSolidBase = true`, `sameSportAlpha = TTAlpha.Medium`) unless spatially overlapping a visible path beneath them.
+• *Given* an athlete viewing a completed workout on `TrackOnMapScreen` or `FullScreenWorkoutMapOverlay`,
+• *When* contextual Strava segments are loaded in `TrackOnMapAftermathViewModel`,
+• *Then* segments overlapping the tracked workout path SHALL render dashed (`isDashed = true`), while off-track contextual segments SHALL render solid (`isDashed = false`, `alpha = 0.5f`).
+• *Given* an athlete viewing `MapScreenWithTrack` or the Live Cockpit map (`SensorGridScreen` / `TrackingMapStateFlowBuilder`),
+• *When* segments are rendered alongside enabled Routes, Climbs, or a Live Track,
+• *Then* only segments spatially overlapping a currently visible/enabled Route, Climb, or Live Track SHALL set `isDashed = true`, while non-overlapping or layer-disabled segments remain solid (`isDashed = false`), with zero per-frame geometry recomputation on unchanged 1-Hz live tracking ticks.
+• *Given* an athlete inspecting an isolated segment on `SegmentOnMapScreen` (with no underlying route/track displayed),
 • *When* the map is displayed,
-• *Then* the segment SHALL render as a solid polyline (`isDashed = false`).
+• *Then* the segment SHALL render as a solid polyline (`isDashed = false`, `hasSolidBase = true`).
 
 **Invariants**: Route line anchor, start/end markers, climb colors, and 100% unit test pass rate MUST NOT be broken.
 
@@ -3348,3 +3355,4 @@ c. Smoothly auto-scroll the `LazyListState` to index 0 (`scrollState.animateScro
 | `1.0.2` | 2026-11-23 | AI Agent 1 (`ATT-9065`) | `ATT-9065` | Refined `REQ-UI-353` for durable outer-scope DataStore suppression, synchronous dismissal guard, and cold-start hydration gate; promoted to `[Verified]`. |
 | `1.0.3` | 2026-11-26 | Lane 2 Author (`ATT-9717`, `--as agent1`) | `ATT-9717` | Amended `REQ-UI-344` (`[Verified]`): updated fresh-install default tab toggle matrix (`SHOW_LIVE_CLIMBS = 1` on compact 2-row `Map`, `SHOW_MMP_CURVE = 1` on `BIKE_POWER` `Power+`, `DB_VERSION = 22` non-destructive upgrade preservation), verified by `102/102 PASS` targeted suites + live `emulator-5554` verification (`docs/engineering/tickets/ATT-9717.md`). |
 | `1.0.4` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Reinforced `REQ-UI-355` (`[Verified]`): sanitized recorded live `pathPoints` via `ElevationProfilePathSanitizer.sanitizeMonotonicPathPoints` in `TrackingElevationProfileResolver` & `ElevationProfile` and increased `SensorGridScreen` portrait floating-button clearance to `FLOATING_ACTION_BUTTON_BOTTOM_CLEARANCE = 88.dp`, verified by `59/59` targeted unit/Compose tests + Light/Dark `411.dp` & live `emulator-5554` screenshots (`docs/engineering/test_evidence/tickets/ATT-9816/`). |
+| `1.0.5` | 2026-12-03 | Lane 1 Author (`ATT-10019`, `--as agent1`) | `ATT-10019` | Amended `REQ-UI-319` (`[Verified]`): unified overlap-aware Strava segment dashing (`isDashed = true`, `hasSolidBase = false` strictly when overlapping a displayed Planned Route, Climb, Tracked Workout, or Live Track; solid everywhere else) via `SegmentOverlapMatcher.kt` across `RouteOnMapScreen`, `TrackOnMapAftermathViewModel`, `MapFragmentWithTrackViewModel`, `TrackingMapStateFlowBuilder`, `SegmentOnMapScreen`, and `MapLayers.kt`, verified by `41/41 PASS` targeted unit tests + `:app:detekt` `0` issues + live `emulator-5554` Monaco Offline OSM Light/Dark screenshots (`docs/engineering/test_evidence/tickets/ATT-10019/`). |

@@ -19,9 +19,14 @@
 package com.atrainingtracker.trainingtracker.ui.routes
 
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.map.MapRoute
 import com.atrainingtracker.trainingtracker.ui.map.MapSegment
 import com.atrainingtracker.trainingtracker.ui.map.MapStyle
+import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.MapVisualization
+import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.ui.map.resolveMappablePathStrokeStyle
 import com.google.android.gms.maps.model.Dash
 import com.google.android.gms.maps.model.Gap
 import org.junit.Assert.assertEquals
@@ -34,7 +39,8 @@ import java.lang.reflect.Modifier
 
 /**
  * Architectural contract test for multi-tier route map polyline layering:
- * solid climb overlay above route line and dashed segment overlay above climbs (REQ-UI-319, TST-UI-279, ATT-2864).
+ * solid climb overlay above route line and overlap-aware dashed segment overlay above climbs
+ * (REQ-UI-319, TST-UI-279, ATT-2864, ATT-10019).
  */
 class RouteClimbSegmentLayeringContractTest {
 
@@ -143,6 +149,7 @@ class RouteClimbSegmentLayeringContractTest {
     /**
      * TST-UI-279.4: MappablePathLayer and RouteOnMapScreen dashed segment transparent gap synergy.
      */
+    @Tst("TST-UI-279")
     @Test
     fun testMapLayersAndRouteOnMapScreen_dashedSegmentTransparentGapContract() {
         val mapLayersClass = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapLayersKt")
@@ -160,5 +167,43 @@ class RouteClimbSegmentLayeringContractTest {
             it.name.startsWith("RouteOnMapScreen") && Modifier.isPublic(it.modifiers)
         }
         assertNotNull("RouteOnMapScreen composable must be declared and public", routeScreenMethod)
+
+        // Behavioral stroke-style verification (ATT-10019 / TST-UI-279.4)
+        val dashedSegment = MapSegment(
+            stravaId = 2001L,
+            name = "Overlapping Segment",
+            bSportType = BSportType.BIKE,
+            path = emptyList(),
+            isDashed = true
+        )
+        val solidSegment = dashedSegment.copy(stravaId = 2002L, isDashed = false)
+
+        // Dashed segment must omit solid base and preserve dash pattern at both primary & contextual alpha
+        val dashedPrimary = resolveMappablePathStrokeStyle(dashedSegment, alpha = 1.0f)
+        assertFalse("Dashed segment must set hasSolidBase = false", dashedPrimary.hasSolidBase)
+        assertEquals(MapVisualization.SEGMENT_DASH_PATTERN, dashedPrimary.pattern)
+
+        val dashedContextual = resolveMappablePathStrokeStyle(dashedSegment, alpha = 0.5f)
+        assertFalse("Contextual dashed segment must set hasSolidBase = false", dashedContextual.hasSolidBase)
+        assertEquals(MapVisualization.SEGMENT_DASH_PATTERN, dashedContextual.pattern)
+
+        // Solid segment must draw solid base with null pattern at both primary & contextual alpha
+        val solidPrimary = resolveMappablePathStrokeStyle(solidSegment, alpha = 1.0f)
+        assertTrue("Solid segment must set hasSolidBase = true", solidPrimary.hasSolidBase)
+        assertNull("Solid segment must have null pattern", solidPrimary.pattern)
+
+        val solidContextual = resolveMappablePathStrokeStyle(solidSegment, alpha = 0.5f)
+        assertTrue("Contextual solid segment must set hasSolidBase = true", solidContextual.hasSolidBase)
+        assertNull("Contextual solid segment must have null pattern", solidContextual.pattern)
+
+        // Non-segment paths (MapRoute / MapTrack) preserve solid base and alpha-gated pattern
+        val route = MapRoute(id = 1L, name = "R", isSelected = true, bSportType = BSportType.BIKE, path = emptyList())
+        assertTrue(resolveMappablePathStrokeStyle(route, alpha = 1.0f).hasSolidBase)
+        assertEquals(MapVisualization.ROUTE_DASH_PATTERN, resolveMappablePathStrokeStyle(route, alpha = 1.0f).pattern)
+        assertNull(resolveMappablePathStrokeStyle(route, alpha = 0.5f).pattern)
+
+        val track = MapTrack(id = 1L, type = TrackType.BEST, bSportType = BSportType.BIKE, path = emptyList())
+        assertTrue(resolveMappablePathStrokeStyle(track, alpha = 1.0f).hasSolidBase)
+        assertEquals(MapVisualization.TRACK_BEST_PATTERN, resolveMappablePathStrokeStyle(track, alpha = 1.0f).pattern)
     }
 }

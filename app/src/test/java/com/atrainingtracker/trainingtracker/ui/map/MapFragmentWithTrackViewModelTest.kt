@@ -32,6 +32,7 @@ import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.clearAllMocks
 import io.mockk.coVerify
@@ -81,6 +82,7 @@ class MapFragmentWithTrackViewModelTest {
     private val fakeLocationsFlow = MutableStateFlow<List<KnownLocationItem>>(emptyList())
     private val fakeSportTypeFlow = MutableStateFlow(BSportType.UNKNOWN)
     private val fakeCurrentTrackFlow = MutableStateFlow<List<LatLng>>(emptyList())
+    private val fakeSegmentsFlow = MutableStateFlow<List<com.atrainingtracker.trainingtracker.segments.SegmentWithPath>>(emptyList())
     private val fakeRoutesFlow = MutableStateFlow<List<com.atrainingtracker.trainingtracker.database.RouteWithPath>>(emptyList())
     private val fakeActiveNavigatedRouteIdFlow = MutableStateFlow<Long?>(null)
     private val fakeClustersFlow = MutableStateFlow<List<WorkoutCluster>>(emptyList())
@@ -102,7 +104,7 @@ class MapFragmentWithTrackViewModelTest {
         every { mockBanalRepository.bSportType } returns fakeSportTypeFlow
         every { mockBanalRepository.currentTrack } returns fakeCurrentTrackFlow
         every { mockBanalRepository.currentLocation } returns MutableStateFlow(null)
-        every { mockSegmentsRepository.allSegmentsWithPath } returns MutableStateFlow(emptyList())
+        every { mockSegmentsRepository.allSegmentsWithPath } returns fakeSegmentsFlow
         every { mockRoutesRepository.allRoutes } returns fakeRoutesFlow
         every { mockRoutesRepository.activeNavigatedRouteId } returns fakeActiveNavigatedRouteIdFlow
         every { mockWorkoutClusterRepository.allClusters } returns fakeClustersFlow
@@ -419,5 +421,99 @@ class MapFragmentWithTrackViewModelTest {
         assertEquals(stats, clusters[0].stats)
         assertEquals(900L, clusters[0].stats?.bestDurationSec)
         assertEquals(30L, clusters[0].stats?.avgAscentMeters)
+    }
+
+    /**
+     * TST-UI-279 (REQ-UI-319, ATT-10019): General Map dashes segments strictly when overlapping
+     * an enabled Route, Climb, or Live Track, reverts to solid when layers are toggled off, and
+     * preserves list reference across unchanged 1-Hz live tracking ticks.
+     */
+    @Tst("TST-UI-279")
+    @Test
+    fun testUiState_segmentDashingRespectsEnabledRoutesClimbsAndLiveTrack() = runTest {
+        val routePts = (0..12).map { i -> LatLng(48.1370, 11.5700 + i * 0.0005) }
+        val climbPts = (0..8).map { i -> LatLng(48.1450, 11.5700 + i * 0.0005) }
+        val trackPts = (0..8).map { i -> LatLng(48.1530, 11.5700 + i * 0.0005) }
+        val standalonePts = (0..6).map { i -> LatLng(48.1700, 11.6100 + i * 0.0005) }
+
+        fun makeSeg(id: Long, pts: List<LatLng>) = com.atrainingtracker.trainingtracker.segments.SegmentWithPath(
+            summary = com.atrainingtracker.trainingtracker.segments.SegmentSummary(
+                stravaId = id, name = "Seg $id", bSportType = BSportType.BIKE,
+                climbCategory_raw = 0, climbCategory = "", prTime_raw = 60, prTime = "1:00",
+                city = "Munich", distance = "0.3 km", distance_raw = 300.0, averageGrade_raw = 2.0,
+                averageGrade = "2.0%", maxGrade = "4.0%", elevationGain_raw = 10.0, elevationGain = "10 m",
+                elevationMin = "500 m", elevationMax = "510 m", map_polyline = ""
+            ),
+            path = pts.mapIndexed { idx, pt -> PathPoint(idx * 37.0, pt, 500.0) },
+            latLngs = pts
+        )
+
+        fakeSegmentsFlow.value = listOf(
+            makeSeg(1L, routePts.subList(2, 10)),
+            makeSeg(2L, climbPts.subList(1, 7)),
+            makeSeg(3L, trackPts.subList(1, 7)),
+            makeSeg(4L, standalonePts)
+        )
+        fakeRoutesFlow.value = listOf(
+            RouteWithPath(
+                summary = RouteSummary(
+                    id = 10L, externalId = "r10", name = "Route 10", description = "",
+                    isSelected = true, distance = 500.0, elevationGain = 20.0,
+                    bSportType = BSportType.BIKE, source = RouteSource.LOCAL_GPX
+                ),
+                path = routePts.mapIndexed { idx, pt -> PathPoint(idx * 37.0, pt, 500.0) },
+                latLngs = routePts
+            )
+        )
+        fakeStoredClimbsFlow.value = listOf(
+            Climb(
+                id = 20L, name = "Climb 20",
+                startLat = climbPts.first().latitude, startLng = climbPts.first().longitude,
+                endLat = climbPts.last().latitude, endLng = climbPts.last().longitude,
+                distanceMeters = 300.0, elevationGainMeters = 25.0,
+                avgGradePercent = 7.0, maxGradePercent = 9.0, category = ClimbCategory.CAT_4,
+                pathPoints = climbPts.mapIndexed { idx, pt -> PathPoint(idx * 37.0, pt, 500.0) }
+            )
+        )
+
+        val mockPrefs = mockk<SharedPreferences>(relaxed = true)
+        every { mockPrefs.getStringSet(MapFragmentWithTrackViewModel.PREF_GENERAL_MAP_ENABLED_LAYERS, null) } returns null
+        val viewModel = createViewModel(prefs = mockPrefs)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Default layers: ROUTES + SEGMENTS + TRACK enabled, CLIMBS disabled
+        assertTrue("Segment overlapping enabled Route must be dashed", viewModel.uiState.value.segments.first { it.stravaId == 1L }.isDashed)
+        assertFalse("Segment overlapping disabled Climb must stay solid", viewModel.uiState.value.segments.first { it.stravaId == 2L }.isDashed)
+        assertFalse("Segment with no live track yet must stay solid", viewModel.uiState.value.segments.first { it.stravaId == 3L }.isDashed)
+        assertFalse("Standalone segment must stay solid", viewModel.uiState.value.segments.first { it.stravaId == 4L }.isDashed)
+
+        // Enable CLIMBS -> seg 2 becomes dashed
+        viewModel.toggleLayer(GeneralMapLayer.CLIMBS)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue("Segment overlapping enabled Climb must be dashed", viewModel.uiState.value.segments.first { it.stravaId == 2L }.isDashed)
+
+        // Disable ROUTES -> seg 1 reverts to solid
+        viewModel.toggleLayer(GeneralMapLayer.ROUTES)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse("Disabling ROUTES must revert seg 1 to solid", viewModel.uiState.value.segments.first { it.stravaId == 1L }.isDashed)
+
+        // 1-Hz off-segment live tick preserves exact segments list reference
+        val refBeforeTick = viewModel.uiState.value.segments
+        fakeCurrentTrackFlow.value = listOf(LatLng(48.1000, 11.5000), LatLng(48.1001, 11.5001))
+        testDispatcher.scheduler.advanceUntilIdle()
+        org.junit.Assert.assertSame("Unchanged 1-Hz tick must preserve uiState.segments list reference", refBeforeTick, viewModel.uiState.value.segments)
+
+        // Live track overlaps seg 3 -> seg 3 becomes dashed; disabling TRACK reverts seg 3 to solid
+        fakeCurrentTrackFlow.value = trackPts
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue("Segment overlapping enabled Live Track must be dashed", viewModel.uiState.value.segments.first { it.stravaId == 3L }.isDashed)
+
+        viewModel.toggleLayer(GeneralMapLayer.TRACK)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse("Disabling TRACK must revert seg 3 to solid", viewModel.uiState.value.segments.first { it.stravaId == 3L }.isDashed)
+        assertFalse("Standalone segment must always remain solid", viewModel.uiState.value.segments.first { it.stravaId == 4L }.isDashed)
     }
 }

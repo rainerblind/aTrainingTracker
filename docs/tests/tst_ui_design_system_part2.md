@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 2 of 3)
 
 **Document ID**: `DOC-TST-UI-P2`  
-**Version**: 1.0.14  
+**Version**: 1.0.15  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -452,10 +452,10 @@
   2. *Full Clean-Room Regression Suite*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with 0 regressions.
 
-### TST-UI-279: **Multi-Tier Route Map Polyline Layering: Solid Climb Overlay and Dashed Segment Overlay Synergy Verification** [Verified]
+### TST-UI-279: **Multi-Tier Map Polyline Layering: Solid Climb Overlay and Overlap-Aware Dashed Segment Overlay Synergy Verification** [Verified]
 - **Requirement(s)**: `REQ-UI-319`
-- **Component**: **Multi-Tier Route Map Polyline Layering: Solid Climb Overlay and Dashed Segment Overlay Synergy Verification**
-- **Jira**: ``ATT-2864``
+- **Component**: **Multi-Tier Map Polyline Layering: Solid Climb Overlay and Overlap-Aware Dashed Segment Overlay Synergy Verification**
+- **Jira**: `ATT-2864`, `ATT-10019`
 - **Test Description**:
   1. *MapVisualization Z-Index Hierarchy Contract (`RouteClimbSegmentLayeringContractTest.kt`)*:
   • Assert `ROUTE_BASE_Z_INDEX` (20.0f) < `ROUTE_OVERLAY_Z_INDEX` (22.0f).
@@ -471,11 +471,18 @@
   3. *ClimbHighlightData Z-Index Contract (`RouteClimbSegmentLayeringContractTest.kt`)*:
   • Assert `MapContentScope.ClimbHighlightData` default `zIndex` equals `MapVisualization.CLIMB_Z_INDEX` (28f).
   • Assert `MapContentScope.climbs(...)` renders solid polylines with `JointType.ROUND`.
-  4. *MappablePathLayer Transparent Gap Base Omission (`RouteClimbSegmentLayeringContractTest.kt`)*:
-  • Assert `MappablePathLayer` sets `hasSolidBase = false` when `path is MapSegment && path.isDashed`.
-  • Assert `XRayPolyline` skips solid base rendering when `hasSolidBase == false`.
-  5. *Clean-Room Full Suite Regression Execution*:
-  • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with 0 regressions.
+  4. *MappablePathLayer Transparent Gap Stroke Style Resolution (`RouteClimbSegmentLayeringContractTest.kt`)*:
+  • Assert `resolveMappablePathStrokeStyle` returns `hasSolidBase = false` and `SEGMENT_DASH_PATTERN` for dashed `MapSegment` at both primary (`1.0f`) and contextual (`0.5f`) alpha.
+  • Assert `resolveMappablePathStrokeStyle` returns `hasSolidBase = true` and `pattern = null` for solid `MapSegment` at both primary (`1.0f`) and contextual (`0.5f`) alpha.
+  5. *Unified Spatial-Overlap Segment Dashing Across All Map Surfaces (`SegmentOverlapMatcherTest.kt`, `TrackOnMapAftermathViewModelTest.kt`, `MapFragmentWithTrackViewModelTest.kt`, `ATT-10019`)*:
+  • Verify `SegmentOverlapMatcher` detects forward, reverse, and partial polyline overlap within corridor tolerance, rejects distant segments, rejects perpendicular 90-degree crossings, and ignores Null-Island `(0.0, 0.0)` coordinates.
+  • Verify `IncrementalLiveTrackSegmentOverlapTracker` incrementally detects newly overlapped segments without full re-scans, resets on session change, and preserves `List<MapSegment>` reference stability on unchanged 1-Hz live tracking ticks.
+  • Verify `RouteOnMapScreen` background path resolution keeps off-route background segments solid (`isDashed = false`) while dashing overlapping background segments (`isDashed = true`).
+  • Verify `TrackOnMapAftermathViewModel` dashes segments overlapping the workout track and keeps off-track contextual segments solid.
+  • Verify `MapFragmentWithTrackViewModel` and `TrackingMapStateFlowBuilder` dash segments strictly when overlapping enabled/visible Routes, Climbs, or Live Tracks, and revert to solid when underlying layers are disabled.
+  • Verify `SegmentOnMapScreen` renders standalone segments solid (`isDashed = false`, even if an incoming `MapSegment` had `isDashed = true`) and dashes only when overlapping a displayed `MapRoute`/`MapTrack` in `backgroundPaths`.
+  6. *Live Emulator Visual Verification & Targeted Regression Suite*:
+  • Execute targeted unit tests + `:app:detekt` + `verify_requirement_governance.py` and verify Light & Dark screenshots on `emulator-5554` via `read_file` (`Rule 8.5`).
 
 ### TST-UI-280: **Preservation of Authentic Sport Type Icon Colors in Quick Route Selector Verification** [Verified]
 - **Requirement(s)**: `REQ-UI-320`
@@ -3199,3 +3206,4 @@
 | `1.0.12` | 2026-11-27 | Lane 2 Author (`ATT-9794`, `--as agent1`) | `ATT-9794` | Updated `TST-UI-379.3` (`[Verified]`) with canonical `TTColor.Zone1..Zone5` fill-color verification (`WPrimeBatteryGaugeBarLayoutTest.testCanonicalZoneFillColorsAcrossAllFiveTiers_noLightStrokeRemap` + Robolectric Light-mode pixel assertion `ZonesSettingsWPrimeDisplayTest.wPrimeBatteryGaugeBar_lightModeZone1_rendersCanonicalZone1Color`) and live Light-mode `emulator-5554` visual verification (`Rule 8.5`). |
 | `1.0.13` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Updated `TST-UI-315` (`[Verified]`) with `ElevationProfilePathSanitizerTest` (`9/9`), `TrackingElevationProfileResolutionTest` (`7/7`), and `LiveElevationProfileRegressionUiTest` (`2/2` Robolectric `411.dp` Light/Dark single-curve sanitization + `88.dp` floating-button clearance) + live `emulator-5554` Karte tab smoke (`docs/engineering/test_evidence/tickets/ATT-9816/`). |
 | `1.0.14` | 2026-12-01 | Lane 3 Author (`ATT-9981`, `--as agent1`) | `ATT-9981` | Updated `TST-UI-371` (`[Verified]`) with `WorkoutDetailTabsConfigRenameUiTest` (`7/7` JVM + Robolectric Compose UI tests simulating delayed/out-of-order async DataStore round-trips, rapid typing/backspace, German Unicode, whitespace, IME `Done`, sibling edits, and Reset to defaults; `39/39` total across adjacent tab suites + `:app:detekt` `0` issues) and live `emulator-5554` EN+DE interactive rename/persistence screenshots (`docs/engineering/test_evidence/tickets/ATT-9981/screenshots/`, `Rule 8.5`). |
+| `1.0.15` | 2026-12-03 | Lane 1 Author (`ATT-10019`, `--as agent1`) | `ATT-10019` | Updated `TST-UI-279` (`[Verified]`) with `SegmentOverlapMatcherTest` (`7/7`), expanded `RouteClimbSegmentLayeringContractTest` (`4/4`), `TrackOnMapAftermathViewModelTest` (`14/14`), and `MapFragmentWithTrackViewModelTest` (`8/8`) (`41/41 PASS` across 7 targeted suites + `:app:detekt` `0` issues) plus live `emulator-5554` Monaco Offline OSM Light & Dark screenshots inspected via `read_file` (`docs/engineering/test_evidence/tickets/ATT-10019/screenshots/`, `Rule 8.5`). |

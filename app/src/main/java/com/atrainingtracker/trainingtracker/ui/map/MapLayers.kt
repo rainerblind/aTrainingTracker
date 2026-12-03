@@ -49,6 +49,30 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 
 /**
+ * Resolved polyline stroke styling for [MappablePathLayer] (`REQ-UI-319`, `ATT-10019`).
+ */
+internal data class ResolvedPathStrokeStyle(
+    val pattern: List<PatternItem>?,
+    val hasSolidBase: Boolean
+)
+
+/**
+ * Pure stroke-style resolver enforcing transparent gaps (`hasSolidBase = false`) strictly for
+ * dashed [MapSegment]s and solid base rendering (`hasSolidBase = true`) everywhere else (`REQ-UI-319`).
+ */
+internal fun resolveMappablePathStrokeStyle(
+    path: MappablePath,
+    alpha: Float
+): ResolvedPathStrokeStyle {
+    val isDashedSegment = path is MapSegment && path.isDashed
+    val pattern = if (isDashedSegment || alpha >= 1.0f) path.pattern else null
+    return ResolvedPathStrokeStyle(
+        pattern = pattern,
+        hasSolidBase = !isDashedSegment
+    )
+}
+
+/**
  * A unified layer that can render any MappablePath (Track, Route, or Segment).
  * It automatically applies the correct styling (Solid vs X-Ray) and
  * adds specialized decorations like segment arrows or start/finish markers.
@@ -66,16 +90,15 @@ fun MappablePathLayer(
     // 1. Core Path Rendering (Handles both Solid and X-Ray styles)
     // Only apply the X-Ray pattern if the path is primary (alpha = 1.0) or a dashed segment,
     // to avoid visual artifacts with overlapping transparent layers while preserving segment dashes.
-    val isDashedSegment = path is MapSegment && path.isDashed
-    val pattern = if (isDashedSegment || alpha >= 1.0f) path.pattern else null
+    val strokeStyle = resolveMappablePathStrokeStyle(path, alpha)
     XRayPolyline(
         points = path.latLngs,
         color = path.color.copy(alpha = alpha),
         width = path.width,
         baseZIndex = path.zIndex,
         overlayZIndex = path.overlayZIndex ?: path.zIndex,
-        pattern = pattern,
-        hasSolidBase = !isDashedSegment,
+        pattern = strokeStyle.pattern,
+        hasSolidBase = strokeStyle.hasSolidBase,
         clickable = true,
         onClick = { onPathClick(path.id) },
         overlayColor = (path.overlayColor ?: path.color).copy(alpha = alpha),

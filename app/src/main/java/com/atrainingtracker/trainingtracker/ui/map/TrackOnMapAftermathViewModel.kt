@@ -367,33 +367,39 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
                 }
             }
 
-            // --- PHASE 5: Segments (All for spatial context) ---
-            val allSegments = segmentsRepository.allSegmentsWithPath.value
-            val mapSegments = allSegments
-                .map { segment ->
-                    MapSegment(
-                        stravaId = segment.summary.stravaId,
-                        name = segment.summary.name,
-                        path = segment.path,
-                        bSportType = segment.summary.bSportType,
-                        showStartAndFinishText = false,
-                    )
-                }
-
-            withContext(Dispatchers.Main) {
-                _uiState.update { it.copy(segments = mapSegments) }
-            }
-
-            // --- PHASE 6: Routes, Climbs & Favorite Locations (All for spatial context, REQ-MAP-069.3) ---
+            // --- PHASE 5 & 6: Segments, Routes, Climbs & Favorite Locations (REQ-MAP-069.3, REQ-UI-319) ---
             val allRoutes = routesRepository.allRoutes.value
-            val mapRoutes = allRoutes
-                .map { it.toMapRoute() }
+            val mapRoutes = allRoutes.map { it.toMapRoute() }
+            val displayedTracks = if (hasValidSampleTrack) fullTracks else _uiState.value.tracks
+            val allSegments = segmentsRepository.allSegmentsWithPath.value
+            val rawMapSegments = allSegments.map { segment ->
+                MapSegment(
+                    stravaId = segment.summary.stravaId,
+                    name = segment.summary.name,
+                    path = segment.path,
+                    bSportType = segment.summary.bSportType,
+                    showStartAndFinishText = false,
+                )
+            }
+            val underlyingPolylines = buildList {
+                displayedTracks.forEach { add(it.latLngs) }
+                mapRoutes.forEach { add(it.latLngs) }
+            }
+            val overlappingSegmentIds = SegmentOverlapMatcher.findOverlappingSegmentIds(
+                segments = rawMapSegments,
+                underlyingPolylines = underlyingPolylines
+            )
+            val mapSegments = SegmentOverlapMatcher.applySegmentOverlapDashing(
+                segments = rawMapSegments,
+                overlappingIds = overlappingSegmentIds
+            )
             val storedClimbs = liveClimbsFlow?.value
             val favoriteLocations = knownLocationsFlow?.value
 
             withContext(Dispatchers.Main) {
                 _uiState.update { current ->
                     current.copy(
+                        segments = mapSegments,
                         routes = mapRoutes,
                         climbs = storedClimbs ?: current.climbs,
                         knownLocations = favoriteLocations ?: current.knownLocations
