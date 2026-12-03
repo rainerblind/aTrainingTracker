@@ -1,7 +1,7 @@
 # Living Requirements: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-REQ-REVIEWS`  
-**Version**: 1.0.22  
+**Version**: 1.0.23  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -677,13 +677,14 @@
   • *Given* a Running Dynamics workout in Workout Details -> Charts, *When* toggling Distance/Time X-axis, scrubbing the crosshair, zooming/panning, or toggling visibility/reordering in `TelemetryChartsConfigSheet`, *Then* both charts stay 1:1 synchronized and persist visibility and order cleanly.
 - **Invariants**: Preserves `REQ-REV-021` canonical prefix order (`SPEED_PACE`..`HRV_RMSSD`), `Rule 64` horizontal plot alignment (`startPadding = 50.dp`), `REQ-UI-2797` `Ø` average label collision priority, `REQ-UI-2803` `drawWithCache` scrubbing, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` (`WorkoutRepository.kt` shrunk to `4,967/5,117` LoC, `TelemetryMetricGraph.kt` at `1,789/1,965` LoC).
 
-### REQ-REV-026: Manual Historical Race Entry, Standalone Race CRUD, Same-Day Workout Overlap Linking & Backup Parity (`ATT-9866`) [Verified]
+### REQ-REV-026: Manual Historical Race Entry, Standalone Race CRUD, Same-Day Workout Overlap Linking & Backup Parity (`ATT-9866`) [Implemented] (Reverted: ATT-10029)
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-REV-026`
 - **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` & `SYSREQ-DEX-001` (Manual historical race entry, same-day workout reconciliation, and `.attbackup` preservation)
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
+- **Reverted By**: `ATT-10029` (2026-12-03) — Severity-major follow-up bug ATT-10029 filed against accepted ticket ATT-9866
 - **Implementation**: `RaceResultsSchema.kt`, `WorkoutSummariesDatabaseManager.java`, `RaceResult.kt`, `RaceResultsStore.kt`, `WorkoutRepository.kt`, `StandaloneRaceImportHelper.kt`, `ImportEngine.kt`, `RaceResultFormState.kt`, `MilestoneModels.kt`, `MilestoneShowcaseComponents.kt`, `ManualRaceEntryModels.kt`, `ManualRaceEntrySheet.kt`, `SameDayWorkoutOverlapSheet.kt`, `StandaloneRaceCard.kt`, `RacesAndEpicsViewModel.kt`, `RacesAndEpicsScreen.kt`, `RaceHistoryEvaluationView.kt`, `values*/strings_race_history.xml`
 - **Localization Parity**: All 9 locales (`values*/strings_race_history.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
 - **Rationale**: Athletes often have historical races completed before adopting aTrainingTracker (or unflagged workouts recorded on the same day). `RaceResults` (`REQ-DAT-051`) already supports nullable `workout_id` and `RaceHistoryEvaluator` (`REQ-REV-020`) already evaluates standalone rows, yet users lacked UI to manually add/edit/delete standalone races, reconcile same-day workouts, view standalone entries in `Races -> List`, or merge standalone rows cleanly via `.attbackup`.
