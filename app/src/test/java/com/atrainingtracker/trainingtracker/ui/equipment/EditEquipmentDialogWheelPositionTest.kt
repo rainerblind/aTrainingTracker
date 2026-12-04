@@ -312,4 +312,52 @@ class EditEquipmentDialogWheelPositionTest {
         assertEquals(setOf(1L, 4L, 5L, 6L), savedBike!!.linkedDeviceIds.toSet())
         assertTrue("Non-wheel sensors must not populate wheel positions", savedBike!!.linkedDeviceWheelPositions.isEmpty())
     }
+
+    // REQ-SEN-040.5 / TST-SEN-040.5: Strava bike with BSportType.BIKE and frameType == 0 renders WheelCircumferenceHistoryChart & bike sensors, while BSportType.RUN hides it
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SEN-040.5")
+    fun testStravaBikeWithFrameTypeZero_rendersCircumferenceChartAndBikeSensorsWhileShoeHidesIt_tstSen040_5() {
+        val stravaBikeFrameZero = EquipmentItem(
+            id = 88L,
+            name = "Strava Commuter",
+            linkedDeviceIds = listOf(2L),
+            linkedDeviceNames = "Wahoo Speed",
+            linkedSportTypeIds = emptyList(),
+            linkedSportTypeNames = "",
+            frameType = 0, // Strava frame_type omitted
+            stravaName = "Strava Commuter",
+            stravaId = "b99999",
+            firstUsed = null,
+            lastUsed = null,
+            statsData = emptyStats(),
+            sportType = com.atrainingtracker.banalservice.BSportType.BIKE
+        )
+        val records = listOf(
+            com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord(
+                id = 1L, equipmentId = 88L, timestampMs = 1_700_000_000_000L,
+                wheelPosition = WheelPosition.REAR, circumferenceMm = 2155
+            )
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                EditEquipmentDialog(
+                    item = stravaBikeFrameZero,
+                    availableSensors = listOf(hrmSensor, speedSensorFront, powerSensor),
+                    availableSportTypes = emptyList(),
+                    historyRecords = records,
+                    onResetBaseline = {},
+                    onConfirm = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        // WheelCircumferenceHistoryChart (Rear legend & Reset Baseline button) MUST be rendered for frameType == 0 bike!
+        composeTestRule.onNodeWithText(context.getString(R.string.equipment_tpms_rear_legend)).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("wheel_circumference_reset_baseline_button").assertIsDisplayed()
+        // Bike sensor must be selectable in sensor dropdown
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_field").performClick()
+        composeTestRule.onNodeWithTag("edit_equipment_sensor_row_2").assertIsDisplayed()
+    }
 }

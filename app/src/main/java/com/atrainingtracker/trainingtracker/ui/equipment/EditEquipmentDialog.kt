@@ -166,11 +166,11 @@ fun EditEquipmentDialog(
     var isRetired by remember(item.id) { mutableStateOf(item.isRetired) }
     var wheelDialogSensor by remember { mutableStateOf<SimpleSensorInfo?>(null) }
 
-    val isBike = item.frameType > 0
+    val isBike = item.isBike
     val iconRes = if (isBike) BSportType.BIKE.iconResId else BSportType.RUN.iconResId
 
     // Multi-select for Sensors (Defensive compatibility filtering & prioritized ordering: REQ-UI-256, REQ-UI-283)
-    val compatibleSensors = remember(availableSensors, item.frameType) {
+    val compatibleSensors = remember(availableSensors, isBike) {
         val sportType = if (isBike) BSportType.BIKE else BSportType.RUN
         val filtered = availableSensors.filter { sensor ->
             if (sensor.deviceType == null) {

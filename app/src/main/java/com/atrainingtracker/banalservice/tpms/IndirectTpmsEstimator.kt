@@ -20,49 +20,63 @@ package com.atrainingtracker.banalservice.tpms
 
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
  * Indirect Tire Pressure Monitoring System (iTPMS) Estimator
- * (`REQ-TRK-050`, `REQ-SEN-036.1`, `REQ-SEN-039`, `ATT-4880`, `ATT-9948`, `ATT-9989`).
+ * (`REQ-TRK-050`, `REQ-SEN-036.1`, `REQ-SEN-039`, `REQ-SEN-040.1`, `ATT-4880`, `ATT-9948`,
+ * `ATT-9989`, `ATT-10034`).
  *
- * Fuses 3D GNSS ground displacement with ANT+/BLE wheel speed revolutions to detect multi-day tire
- * deflation and in-ride slow punctures via a sliding-window one-sided CUSUM detector. Phase 1 locks
- * [startCircumferenceMeters] using quasi-independent equal-distance `250 m` blocks in a bounded
- * `32`-block (`8.0 km`) ring buffer, requiring `>= 8` blocks (`2.0 km`) and a two-sided Student-t
- * 95% confidence interval relative half-width `<= 0.20%`.
+ * Fuses 3D GNSS ground displacement with ANT+/BLE wheel revolutions using synchronized anchor
+ * holding (eliminating `-50% / +100%` async phase-slip spikes), gyro-preferred straight-line
+ * gating with circular-EMA GPS bearing fallback, and accuracy-weighted equal-distance `250 m`
+ * blocks in a bounded `32`-block (`8.0 km`) ring buffer gated on a two-sided 95% Student-t CI
+ * relative half-width `<= 0.20%`.
  */
 class IndirectTpmsEstimator(
     var baselineCircumferenceMeters: Double = 0.0
 ) {
-    /**
-     * Whether this wheel sensor has an established calibrated rolling circumference baseline
-     * (`REQ-SEN-036.1`, `ATT-9948`). Alerts (`LowPressure`, `SlowPuncture`) are suppressed while `false`,
-     * while Phase 1 continues locking [startCircumferenceMeters] for workout-end persistence.
-     */
+    /** True when this sensor has a calibrated baseline (`REQ-SEN-036.1`). */
     val isBaselineCalibrated: Boolean
         get() = baselineCircumferenceMeters.isFinite() && baselineCircumferenceMeters > 0.0
 
     companion object {
         const val MAX_BEARING_RATE_DEG_PER_SEC = 3.0
-        const val MAX_GNSS_ACCURACY_METERS = 6.0
+        val MAX_YAW_RATE_RAD_PER_SEC = Math.toRadians(MAX_BEARING_RATE_DEG_PER_SEC)
+        const val SHARP_TURN_RAW_BEARING_RATE_DEG_PER_SEC = 8.0
+        const val BEARING_EMA_ALPHA = 0.4
+        const val MAX_GNSS_ACCURACY_METERS = 10.0
+        const val ACCURACY_WEIGHT_FLOOR_METERS = 3.0
+        const val DEFAULT_STEP_ACCURACY_METERS = 5.0
+        const val MIN_EFFECTIVE_CALIBRATION_BLOCKS = 6.0
+        const val MAX_STALL_TICKS = 3
         const val MIN_SPEED_MPS = 4.0 // 14.4 km/h
-        const val GATED_DISTANCE_START_LOCK_METERS = 2000.0 // 8 x 250 m clean baseline lock
-        const val WINDOW_DISTANCE_SHORT_METERS = 2000.0 // 2.0 km sliding window for C_short
-        const val CALIBRATION_BLOCK_DISTANCE_METERS = 250.0 // Quasi-independent gated block length
-        const val MIN_CALIBRATION_BLOCKS = 8 // 8 x 250 m = 2.0 km minimum before CI lock
-        const val MAX_CALIBRATION_BLOCKS = 32 // 32 x 250 m = 8.0 km rolling calibration ring
-        const val MAX_CALIBRATION_CI_HALF_WIDTH_RATIO = 0.002 // 0.20% 95% Student-t CI half-width
-        const val MAX_PLAUSIBLE_SPEED_MPS = 45.0 // 162 km/h GNSS teleport rejection guard
+        const val GATED_DISTANCE_START_LOCK_METERS = 2000.0
+        const val WINDOW_DISTANCE_SHORT_METERS = 2000.0
+        const val CALIBRATION_BLOCK_DISTANCE_METERS = 250.0
+        const val MIN_CALIBRATION_BLOCKS = 8
+        const val MAX_CALIBRATION_BLOCKS = 32
+        const val MAX_CALIBRATION_CI_HALF_WIDTH_RATIO = 0.002
+        const val MAX_PLAUSIBLE_SPEED_MPS = 45.0
         const val MIN_VALID_CIRCUMFERENCE_METERS = 0.5
         const val MAX_VALID_CIRCUMFERENCE_METERS = 4.0
-        const val LOW_PRESSURE_THRESHOLD_RATIO = 0.006 // 0.6% drop below pumped baseline
-        const val SLOW_PUNCTURE_THRESHOLD_RATIO = 0.010 // 1.0% drop below ride-start baseline
-        const val CUSUM_SLACK = 0.003 // 0.3% slack allowance
-        const val CUSUM_THRESHOLD = 0.007 // 0.7% cumulative drift trigger
-        const val MIN_WINDOW_SAMPLES_DISTANCE_METERS = 500.0 // Minimum distance to evaluate sliding window
+        const val LOW_PRESSURE_THRESHOLD_RATIO = 0.006
+        const val SLOW_PUNCTURE_THRESHOLD_RATIO = 0.010
+        const val CUSUM_SLACK = 0.003
+        const val CUSUM_THRESHOLD = 0.007
+        const val MIN_WINDOW_SAMPLES_DISTANCE_METERS = 500.0
 
         private const val MAX_DT_SEC = 5.0
+        private const val MAX_ANCHOR_SPAN_SEC = 5.0
+        private const val MIN_GNSS_FRESH_MOVE_METERS = 0.25
+        private const val WHEEL_EPSILON_METERS = 1e-6
+        private const val WEIGHT_DENOM_EPSILON = 1e-12
+        private const val DF_EPSILON = 1e-9
         private const val MILLIS_PER_SECOND = 1000.0
         private const val MILLIMETERS_PER_METER = 1000.0
         private const val PERCENT_SCALE = 100.0
@@ -78,10 +92,8 @@ class IndirectTpmsEstimator(
         private const val CF_COEFF_3 = 16.0
         private const val CF_COEFF_1 = 3.0
 
-        // Exact two-sided 95% Student-t critical values t_{0.975, df} for df = 0..31.
         private val STUDENT_T_95_TWO_SIDED = doubleArrayOf(
-            0.0,
-            12.706205, 4.302653, 3.182446, 2.776445, 2.570582, 2.446912, 2.364624, 2.306004,
+            0.0, 12.706205, 4.302653, 3.182446, 2.776445, 2.570582, 2.446912, 2.364624, 2.306004,
             2.262157, 2.228139, 2.200985, 2.178813, 2.160369, 2.144787, 2.131450, 2.119905,
             2.109816, 2.100922, 2.093024, 2.085963, 2.079614, 2.073873, 2.068658, 2.063899,
             2.059539, 2.055529, 2.051831, 2.048407, 2.045230, 2.042272, 2.039513
@@ -90,46 +102,51 @@ class IndirectTpmsEstimator(
         private fun studentTCrit95(df: Int): Double {
             if (df in 1 until STUDENT_T_95_TWO_SIDED.size) return STUDENT_T_95_TWO_SIDED[df]
             val d = df.toDouble()
-            val z2 = Z_975 * Z_975
-            val z3 = z2 * Z_975
-            val z5 = z3 * z2
-            return Z_975 +
-                (z3 + Z_975) / (CF_DENOM_1 * d) +
+            val z2 = Z_975 * Z_975; val z3 = z2 * Z_975; val z5 = z3 * z2
+            return Z_975 + (z3 + Z_975) / (CF_DENOM_1 * d) +
                 (CF_COEFF_5 * z5 + CF_COEFF_3 * z3 + CF_COEFF_1 * Z_975) / (CF_DENOM_2 * d * d)
         }
     }
 
     sealed interface TpmsAlertResult {
         val dropPercentage: Double
-
         data class LowPressure(
-            override val dropPercentage: Double,
-            val currentCircumferenceMm: Int,
-            val baselineCircumferenceMm: Int
+            override val dropPercentage: Double, val currentCircumferenceMm: Int, val baselineCircumferenceMm: Int
         ) : TpmsAlertResult
-
         data class SlowPuncture(
-            override val dropPercentage: Double,
-            val currentCircumferenceMm: Int,
-            val startCircumferenceMm: Int
+            override val dropPercentage: Double, val currentCircumferenceMm: Int, val startCircumferenceMm: Int
         ) : TpmsAlertResult
     }
 
     private data class GatedStep(val distance3dMeters: Double, val wheelRevolutions: Double)
 
-    // Previous location state for differential math (unboxed primitives for zero 1-Hz allocation)
-    private var hasPreviousAnchor: Boolean = false
-    private var prevLat: Double = 0.0
-    private var prevLon: Double = 0.0
-    private var prevBearingDeg: Double = 0.0
-    private var prevElevationMeters: Double? = null
-    private var prevTimestampMs: Long = 0L
-    private var prevWheelDistanceMeters: Double = 0.0
+    private var hasAnchor: Boolean = false
+    private var anchorLat: Double = 0.0
+    private var anchorLon: Double = 0.0
+    private var anchorElevationMeters: Double? = null
+    private var anchorTimestampMs: Long = 0L
+    private var anchorWheelDistanceMeters: Double = 0.0
 
-    // Ride-start block-based 95% Student-t CI calibration state (REQ-SEN-039)
+    private var hasPrevTick: Boolean = false
+    private var prevTickLat: Double = 0.0
+    private var prevTickLon: Double = 0.0
+    private var prevTickElevationMeters: Double? = null
+    private var prevTickTimestampMs: Long = 0L
+    private var lastObservedWheelDistanceMeters: Double = 0.0
+    private var wheelStallTicks: Int = 0
+    private var gnssStallTicks: Int = 0
+
+    private var hasSmoothedBearing: Boolean = false
+    private var smoothedBearingCos: Double = 0.0
+    private var smoothedBearingSin: Double = 0.0
+    private var prevSmoothedBearingDeg: Double = 0.0
+    private var prevRawBearingDeg: Double = 0.0
+
     private var currentBlockDistanceMeters: Double = 0.0
     private var currentBlockRevolutions: Double = 0.0
+    private var currentBlockAccDistSum: Double = 0.0
     private val calibrationBlocks = DoubleArray(MAX_CALIBRATION_BLOCKS)
+    private val calibrationBlockWeights = DoubleArray(MAX_CALIBRATION_BLOCKS)
     private var calibrationRingWriteIndex: Int = 0
 
     var calibrationBlockCount: Int = 0; private set
@@ -139,7 +156,6 @@ class IndirectTpmsEstimator(
     var isStartLocked: Boolean = false; private set
     var startCircumferenceMeters: Double = 0.0; private set
 
-    // Live rolling window & CUSUM detector state
     private val slidingWindow = ArrayDeque<GatedStep>()
     private var slidingDistanceMeters: Double = 0.0
     private var slidingRevolutions: Double = 0.0
@@ -147,11 +163,20 @@ class IndirectTpmsEstimator(
     private var lowPressureAlertFired: Boolean = false
     private var slowPunctureAlertFired: Boolean = false
 
+    /** Breaks in-flight anchor/bearing continuity without wiping completed blocks (`REQ-SEN-040.1`). */
+    fun breakSegment() {
+        clearAnchorAndStalls()
+        clearSmoothedBearing()
+        hasPrevTick = false
+        prevTickLat = 0.0; prevTickLon = 0.0; prevTickElevationMeters = null
+        prevTickTimestampMs = 0L; lastObservedWheelDistanceMeters = 0.0
+    }
+
     /** Resets session accumulators, calibration block ring, CI diagnostics, and detector states. */
     fun resetSession() {
-        clearPreviousTelemetry()
-        currentBlockDistanceMeters = 0.0; currentBlockRevolutions = 0.0
-        calibrationBlocks.fill(0.0); calibrationRingWriteIndex = 0
+        breakSegment()
+        currentBlockDistanceMeters = 0.0; currentBlockRevolutions = 0.0; currentBlockAccDistSum = 0.0
+        calibrationBlocks.fill(0.0); calibrationBlockWeights.fill(0.0); calibrationRingWriteIndex = 0
         calibrationBlockCount = 0; totalCalibrationBlocksCompleted = 0
         calibrationCiHalfWidthMeters = Double.NaN; calibrationCiRelativeHalfWidth = Double.NaN
         isStartLocked = false; startCircumferenceMeters = 0.0
@@ -159,88 +184,134 @@ class IndirectTpmsEstimator(
         cusumAccumulator = 0.0; lowPressureAlertFired = false; slowPunctureAlertFired = false
     }
 
-    /**
-     * Ingests a 1-Hz telemetry update with GNSS coordinates and wheel sensor distance.
-     *
-     * @return [TpmsAlertResult] if an alert condition is triggered, null otherwise.
-     */
+    /** Ingests raw GNSS coordinates, wheel distance, and optional gyro yaw-rate (`REQ-SEN-040.1`). */
+    @JvmOverloads
     @Suppress("LongParameterList")
     fun processTelemetry(
-        lat: Double,
-        lon: Double,
-        bearingDeg: Double,
-        accuracyMeters: Double,
-        speedMps: Double,
-        elevationMeters: Double?,
-        wheelDistanceMeters: Double,
-        calibrationFactorMeters: Double,
-        timestampMs: Long = System.currentTimeMillis()
+        lat: Double, lon: Double, bearingDeg: Double, accuracyMeters: Double, speedMps: Double,
+        elevationMeters: Double?, wheelDistanceMeters: Double, calibrationFactorMeters: Double,
+        timestampMs: Long = System.currentTimeMillis(), yawRateRadPerSec: Double? = null
     ): TpmsAlertResult? {
-        val validInputs = areGnssInputsValid(lat, lon, bearingDeg, accuracyMeters) &&
-            areMotionInputsValid(speedMps, elevationMeters, wheelDistanceMeters, calibrationFactorMeters)
-        if (!validInputs) {
-            clearPreviousTelemetry()
-            return null
-        }
-
-        val alert = if (hasPreviousAnchor) {
-            evaluateFromPreviousAnchor(
-                lat, lon, bearingDeg, accuracyMeters, speedMps,
-                elevationMeters, wheelDistanceMeters, calibrationFactorMeters, timestampMs
-            )
-        } else {
-            null
-        }
-        hasPreviousAnchor = true
-        prevLat = lat; prevLon = lon; prevBearingDeg = bearingDeg
-        prevElevationMeters = elevationMeters; prevTimestampMs = timestampMs
-        prevWheelDistanceMeters = wheelDistanceMeters
-        return alert
-    }
-
-    @Suppress("LongParameterList")
-    private fun evaluateFromPreviousAnchor(
-        lat: Double,
-        lon: Double,
-        bearingDeg: Double,
-        accuracyMeters: Double,
-        speedMps: Double,
-        elevationMeters: Double?,
-        wheelDistanceMeters: Double,
-        calibrationFactorMeters: Double,
-        timestampMs: Long
-    ): TpmsAlertResult? {
-        val dtSec = (timestampMs - prevTimestampMs) / MILLIS_PER_SECOND
-        val wheelDistDelta = wheelDistanceMeters - prevWheelDistanceMeters
-        val gateOk = isDifferentialGatePass(dtSec, accuracyMeters, speedMps, bearingDeg, prevBearingDeg) &&
-            wheelDistDelta > 0.0 && calibrationFactorMeters > 0.0
+        val hasGyroYaw = yawRateRadPerSec != null && yawRateRadPerSec.isFinite()
+        val inputsValid = areTelemetryInputsValid(
+            lat, lon, bearingDeg, accuracyMeters, speedMps, elevationMeters,
+            wheelDistanceMeters, calibrationFactorMeters, yawRateRadPerSec, hasGyroYaw
+        )
         var alert: TpmsAlertResult? = null
-        if (gateOk) {
-            val dist3d = computeDistance3dMeters(prevLat, prevLon, lat, lon, prevElevationMeters, elevationMeters)
-            if (isPlausibleTelemetryStep(dist3d, dtSec)) {
-                alert = onGatedStep(dist3d, wheelDistDelta / calibrationFactorMeters)
+        if (!inputsValid) {
+            breakSegment()
+        } else {
+            val dtPrevSec = if (hasPrevTick) (timestampMs - prevTickTimestampMs) / MILLIS_PER_SECOND else Double.NaN
+            if (!hasPrevTick || isPositiveFinite(dtPrevSec)) {
+                alert = evaluateGatedTelemetry(
+                    lat, lon, bearingDeg, accuracyMeters, speedMps, elevationMeters,
+                    wheelDistanceMeters, calibrationFactorMeters, timestampMs, yawRateRadPerSec, hasGyroYaw, dtPrevSec
+                )
             }
         }
         return alert
     }
 
+    @Suppress("LongParameterList")
+    private fun areTelemetryInputsValid(
+        lat: Double, lon: Double, bearingDeg: Double, accuracyMeters: Double, speedMps: Double,
+        elevationMeters: Double?, wheelDistanceMeters: Double, calibrationFactorMeters: Double,
+        yawRateRadPerSec: Double?, hasGyroYaw: Boolean
+    ): Boolean = areGnssInputsValid(lat, lon, bearingDeg, accuracyMeters, hasGyroYaw) &&
+        areMotionInputsValid(speedMps, elevationMeters, wheelDistanceMeters, calibrationFactorMeters) &&
+        (yawRateRadPerSec == null || hasGyroYaw)
+
+    @Suppress("LongParameterList")
+    private fun evaluateGatedTelemetry(
+        lat: Double, lon: Double, bearingDeg: Double, accuracyMeters: Double, speedMps: Double,
+        elevationMeters: Double?, wheelDistanceMeters: Double, calibrationFactorMeters: Double,
+        timestampMs: Long, yawRateRadPerSec: Double?, hasGyroYaw: Boolean, dtPrevSec: Double
+    ): TpmsAlertResult? {
+        val timingOk = !hasPrevTick || dtPrevSec <= MAX_DT_SEC
+        val wheelBackward = hasPrevTick && wheelDistanceMeters < lastObservedWheelDistanceMeters - WHEEL_EPSILON_METERS
+        val straightOk = evaluateStraightLineGate(hasGyroYaw, yawRateRadPerSec, bearingDeg, dtPrevSec, timingOk)
+        val qualityOk = timingOk && !wheelBackward && straightOk &&
+            accuracyMeters <= MAX_GNSS_ACCURACY_METERS && speedMps >= MIN_SPEED_MPS
+        return if (!qualityOk) {
+            clearAnchorAndStalls()
+            if (!straightOk || !timingOk || wheelBackward) clearSmoothedBearing()
+            updatePrevTick(lat, lon, elevationMeters, timestampMs, wheelDistanceMeters)
+            null
+        } else {
+            evaluateAnchoredStep(
+                lat, lon, accuracyMeters, elevationMeters, wheelDistanceMeters, calibrationFactorMeters, timestampMs
+            )
+        }
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun evaluateAnchoredStep(
+        lat: Double, lon: Double, accuracyMeters: Double, elevationMeters: Double?,
+        wheelDistanceMeters: Double, calibrationFactorMeters: Double, timestampMs: Long
+    ): TpmsAlertResult? {
+        if (!hasAnchor) {
+            setAnchor(lat, lon, elevationMeters, timestampMs, wheelDistanceMeters)
+            updatePrevTick(lat, lon, elevationMeters, timestampMs, wheelDistanceMeters)
+            return null
+        }
+        val dtAnchorSec = (timestampMs - anchorTimestampMs) / MILLIS_PER_SECOND
+        if (!dtAnchorSec.isFinite() || dtAnchorSec <= 0.0 || dtAnchorSec > MAX_ANCHOR_SPAN_SEC) {
+            setAnchor(lat, lon, elevationMeters, timestampMs, wheelDistanceMeters)
+            updatePrevTick(lat, lon, elevationMeters, timestampMs, wheelDistanceMeters)
+            return null
+        }
+        val wheelFresh = wheelDistanceMeters > lastObservedWheelDistanceMeters + WHEEL_EPSILON_METERS
+        val gnssStep = computeDistance3dMeters(
+            prevTickLat, prevTickLon, lat, lon, prevTickElevationMeters, elevationMeters
+        )
+        val gnssFresh = gnssStep.isFinite() && gnssStep > MIN_GNSS_FRESH_MOVE_METERS
+        if (!wheelFresh) {
+            wheelStallTicks++
+            updatePrevTick(lat, lon, elevationMeters, timestampMs, wheelDistanceMeters)
+            if (wheelStallTicks > MAX_STALL_TICKS) clearAnchorAndStalls()
+            return null
+        }
+        if (!gnssFresh) {
+            gnssStallTicks++
+            updatePrevTick(lat, lon, elevationMeters, timestampMs, wheelDistanceMeters)
+            if (gnssStallTicks > MAX_STALL_TICKS) clearAnchorAndStalls()
+            return null
+        }
+        val wheelDelta = wheelDistanceMeters - anchorWheelDistanceMeters
+        val dist3d = computeDistance3dMeters(anchorLat, anchorLon, lat, lon, anchorElevationMeters, elevationMeters)
+        setAnchor(lat, lon, elevationMeters, timestampMs, wheelDistanceMeters)
+        updatePrevTick(lat, lon, elevationMeters, timestampMs, wheelDistanceMeters)
+        return if (wheelDelta > 0.0 && isPlausibleTelemetryStep(dist3d, dtAnchorSec)) {
+            onGatedStepWithAccuracy(dist3d, wheelDelta / calibrationFactorMeters, accuracyMeters)
+        } else null
+    }
+
     /** Ingests a pre-gated or simulated differential step (`IF-SWE-03`). */
-    fun onGatedStep(dist3dMeters: Double, wheelRevDelta: Double): TpmsAlertResult? {
+    fun onGatedStep(dist3dMeters: Double, wheelRevDelta: Double): TpmsAlertResult? =
+        onGatedStepWithAccuracy(dist3dMeters, wheelRevDelta, DEFAULT_STEP_ACCURACY_METERS)
+
+    internal fun onGatedStepWithAccuracy(
+        dist3dMeters: Double, wheelRevDelta: Double, accuracyMeters: Double
+    ): TpmsAlertResult? {
         if (!isPositiveFinite(dist3dMeters) || !isPositiveFinite(wheelRevDelta)) return null
+        val safeAcc = if (accuracyMeters.isFinite() && accuracyMeters >= 0.0) {
+            accuracyMeters.coerceAtLeast(ACCURACY_WEIGHT_FLOOR_METERS)
+        } else DEFAULT_STEP_ACCURACY_METERS
         return when {
-            !isStartLocked -> accumulateCalibrationPhase(dist3dMeters, wheelRevDelta)
+            !isStartLocked -> accumulateCalibrationPhase(dist3dMeters, wheelRevDelta, safeAcc)
             !isBaselineCalibrated -> null
             else -> evaluateSlidingWindowPhase(dist3dMeters, wheelRevDelta)
         }
     }
 
-    private fun accumulateCalibrationPhase(dist3dMeters: Double, wheelRevDelta: Double): TpmsAlertResult? {
+    private fun accumulateCalibrationPhase(
+        dist3dMeters: Double, wheelRevDelta: Double, stepAccMeters: Double
+    ): TpmsAlertResult? {
         var remainingDist = dist3dMeters
         var remainingRevs = wheelRevDelta
         var slicesThisCall = 0
         var keepSlicing = true
         var alert: TpmsAlertResult? = null
-
         while (keepSlicing && !isStartLocked) {
             val needed = CALIBRATION_BLOCK_DISTANCE_METERS - currentBlockDistanceMeters
             val hasPositive = remainingDist > 0.0 && remainingRevs > 0.0
@@ -248,6 +319,7 @@ class IndirectTpmsEstimator(
                 if (hasPositive) {
                     currentBlockDistanceMeters += remainingDist
                     currentBlockRevolutions += remainingRevs
+                    currentBlockAccDistSum += remainingDist * stepAccMeters
                 }
                 keepSlicing = false
             } else if (slicesThisCall >= MAX_SLICES_PER_STEP) {
@@ -259,9 +331,11 @@ class IndirectTpmsEstimator(
                 val nextRevs = (remainingRevs - takeRevs).coerceAtLeast(0.0)
                 val blockDist = currentBlockDistanceMeters + takeDist
                 val blockRevs = currentBlockRevolutions + takeRevs
-                currentBlockDistanceMeters = 0.0; currentBlockRevolutions = 0.0
+                val blockAccSum = currentBlockAccDistSum + takeDist * stepAccMeters
+                currentBlockDistanceMeters = 0.0; currentBlockRevolutions = 0.0; currentBlockAccDistSum = 0.0
                 slicesThisCall++
-                alert = onCompletedCalibrationBlock(blockDist, blockRevs)
+                val meanAcc = (blockAccSum / blockDist).coerceAtLeast(ACCURACY_WEIGHT_FLOOR_METERS)
+                alert = onCompletedCalibrationBlock(blockDist, blockRevs, 1.0 / (meanAcc * meanAcc))
                 keepSlicing = nextDist < remainingDist && nextDist > 0.0 && nextRevs > 0.0
                 remainingDist = nextDist; remainingRevs = nextRevs
             }
@@ -269,48 +343,50 @@ class IndirectTpmsEstimator(
         return alert
     }
 
-    private fun onCompletedCalibrationBlock(blockDist: Double, blockRevs: Double): TpmsAlertResult? {
+    private fun onCompletedCalibrationBlock(
+        blockDist: Double, blockRevs: Double, blockWeight: Double
+    ): TpmsAlertResult? {
         val blockCirc = if (isPositiveFinite(blockDist) && isPositiveFinite(blockRevs)) {
             blockDist / blockRevs
-        } else {
-            Double.NaN
-        }
-        if (!isValidCircumference(blockCirc)) return null
-
+        } else Double.NaN
+        if (!isValidCircumference(blockCirc) || !isPositiveFinite(blockWeight)) return null
         calibrationBlocks[calibrationRingWriteIndex] = blockCirc
+        calibrationBlockWeights[calibrationRingWriteIndex] = blockWeight
         calibrationRingWriteIndex = (calibrationRingWriteIndex + 1) % MAX_CALIBRATION_BLOCKS
         totalCalibrationBlocksCompleted++
         if (calibrationBlockCount < MAX_CALIBRATION_BLOCKS) calibrationBlockCount++
-
         return if (calibrationBlockCount >= 2) evaluateCalibrationConfidence() else null
     }
 
     private fun evaluateCalibrationConfidence(): TpmsAlertResult? {
         val n = calibrationBlockCount
-        var sum = 0.0
-        for (i in 0 until n) sum += calibrationBlocks[i]
-        val mean = sum / n
-        if (!isValidCircumference(mean)) return null
-
-        var sumSq = 0.0
+        var sumW = 0.0; var sumW2 = 0.0; var sumWC = 0.0
         for (i in 0 until n) {
-            val diff = calibrationBlocks[i] - mean
-            sumSq += diff * diff
+            val w = calibrationBlockWeights[i]
+            sumW += w; sumW2 += w * w; sumWC += w * calibrationBlocks[i]
         }
-        val standardError = sqrt(sumSq / (n.toDouble() * (n - 1).toDouble()))
-        val halfWidth = studentTCrit95(n - 1) * standardError
-        val relHalfWidth = halfWidth / mean
-        calibrationCiHalfWidthMeters = halfWidth
-        calibrationCiRelativeHalfWidth = relHalfWidth
-
-        val ciConverged = n >= MIN_CALIBRATION_BLOCKS &&
-            relHalfWidth.isFinite() &&
-            relHalfWidth <= MAX_CALIBRATION_CI_HALF_WIDTH_RATIO
+        val denom = sumW * sumW - sumW2
+        val mean = if (sumW > 0.0 && denom > WEIGHT_DENOM_EPSILON) sumWC / sumW else Double.NaN
         var alert: TpmsAlertResult? = null
-        if (ciConverged) {
-            startCircumferenceMeters = mean
-            isStartLocked = true
-            alert = evaluateLowPressureAlert()
+        if (isValidCircumference(mean)) {
+            var weightedSumSq = 0.0
+            for (i in 0 until n) {
+                val diff = calibrationBlocks[i] - mean
+                weightedSumSq += calibrationBlockWeights[i] * diff * diff
+            }
+            val nEff = (sumW * sumW) / sumW2
+            val df = (floor(nEff + DF_EPSILON).toInt() - 1).coerceAtLeast(1)
+            val halfWidth = studentTCrit95(df) * sqrt((sumW2 / (sumW * denom)) * weightedSumSq)
+            val relHalfWidth = halfWidth / mean
+            calibrationCiHalfWidthMeters = halfWidth
+            calibrationCiRelativeHalfWidth = relHalfWidth
+            val ciConverged = n >= MIN_CALIBRATION_BLOCKS && nEff >= MIN_EFFECTIVE_CALIBRATION_BLOCKS &&
+                relHalfWidth.isFinite() && relHalfWidth <= MAX_CALIBRATION_CI_HALF_WIDTH_RATIO
+            if (ciConverged) {
+                startCircumferenceMeters = mean
+                isStartLocked = true
+                alert = evaluateLowPressureAlert()
+            }
         }
         return alert
     }
@@ -323,8 +399,8 @@ class IndirectTpmsEstimator(
                 lowPressureAlertFired = true
                 alert = TpmsAlertResult.LowPressure(
                     dropPercentage = abs(driftRatio) * PERCENT_SCALE,
-                    currentCircumferenceMm = (startCircumferenceMeters * MILLIMETERS_PER_METER).toInt(),
-                    baselineCircumferenceMm = (baselineCircumferenceMeters * MILLIMETERS_PER_METER).toInt()
+                    currentCircumferenceMm = (startCircumferenceMeters * MILLIMETERS_PER_METER).roundToInt(),
+                    baselineCircumferenceMm = (baselineCircumferenceMeters * MILLIMETERS_PER_METER).roundToInt()
                 )
             }
         }
@@ -333,82 +409,110 @@ class IndirectTpmsEstimator(
 
     private fun evaluateSlidingWindowPhase(dist3dMeters: Double, wheelRevDelta: Double): TpmsAlertResult? {
         slidingWindow.addLast(GatedStep(dist3dMeters, wheelRevDelta))
-        slidingDistanceMeters += dist3dMeters
-        slidingRevolutions += wheelRevDelta
-
+        slidingDistanceMeters += dist3dMeters; slidingRevolutions += wheelRevDelta
         while (slidingDistanceMeters > WINDOW_DISTANCE_SHORT_METERS && slidingWindow.size > 1) {
             val removed = slidingWindow.removeFirst()
             slidingDistanceMeters -= removed.distance3dMeters
             slidingRevolutions -= removed.wheelRevolutions
         }
-
         var alert: TpmsAlertResult? = null
         if (slidingDistanceMeters >= MIN_WINDOW_SAMPLES_DISTANCE_METERS && slidingRevolutions > 0.0) {
             val cShort = slidingDistanceMeters / slidingRevolutions
             val relativeDrop = (startCircumferenceMeters - cShort) / startCircumferenceMeters
             cusumAccumulator = (cusumAccumulator + (relativeDrop - CUSUM_SLACK)).coerceAtLeast(0.0)
-            val triggerPuncture = relativeDrop >= SLOW_PUNCTURE_THRESHOLD_RATIO ||
-                cusumAccumulator >= CUSUM_THRESHOLD
-            if (!slowPunctureAlertFired && triggerPuncture) {
+            val trigger = relativeDrop >= SLOW_PUNCTURE_THRESHOLD_RATIO || cusumAccumulator >= CUSUM_THRESHOLD
+            if (!slowPunctureAlertFired && trigger) {
                 slowPunctureAlertFired = true
                 alert = TpmsAlertResult.SlowPuncture(
                     dropPercentage = relativeDrop * PERCENT_SCALE,
-                    currentCircumferenceMm = (cShort * MILLIMETERS_PER_METER).toInt(),
-                    startCircumferenceMm = (startCircumferenceMeters * MILLIMETERS_PER_METER).toInt()
+                    currentCircumferenceMm = (cShort * MILLIMETERS_PER_METER).roundToInt(),
+                    startCircumferenceMm = (startCircumferenceMeters * MILLIMETERS_PER_METER).roundToInt()
                 )
             }
         }
         return alert
     }
 
-    private fun clearPreviousTelemetry() {
-        hasPreviousAnchor = false
-        prevLat = 0.0; prevLon = 0.0; prevBearingDeg = 0.0
-        prevElevationMeters = null; prevTimestampMs = 0L; prevWheelDistanceMeters = 0.0
+    private fun evaluateStraightLineGate(
+        hasGyroYaw: Boolean, yawRateRadPerSec: Double?, bearingDeg: Double, dtPrevSec: Double, timingOk: Boolean
+    ): Boolean {
+        val straight: Boolean
+        if (hasGyroYaw && yawRateRadPerSec != null) {
+            clearSmoothedBearing()
+            straight = abs(yawRateRadPerSec) < MAX_YAW_RATE_RAD_PER_SEC
+        } else {
+            val rad = Math.toRadians(bearingDeg)
+            val cRaw = cos(rad); val sRaw = sin(rad)
+            val canAdvance = hasSmoothedBearing && timingOk && isPositiveFinite(dtPrevSec)
+            if (!canAdvance) {
+                smoothedBearingCos = cRaw; smoothedBearingSin = sRaw
+                prevSmoothedBearingDeg = normalizeDeg(bearingDeg); prevRawBearingDeg = prevSmoothedBearingDeg
+                hasSmoothedBearing = true
+                straight = true
+            } else {
+                val normBearing = normalizeDeg(bearingDeg)
+                val rawRate = angularDiffDeg(normBearing, prevRawBearingDeg) / dtPrevSec
+                val nextC = (1.0 - BEARING_EMA_ALPHA) * smoothedBearingCos + BEARING_EMA_ALPHA * cRaw
+                val nextS = (1.0 - BEARING_EMA_ALPHA) * smoothedBearingSin + BEARING_EMA_ALPHA * sRaw
+                val smoothedDeg = normalizeDeg(Math.toDegrees(atan2(nextS, nextC)))
+                val smoothedRate = angularDiffDeg(smoothedDeg, prevSmoothedBearingDeg) / dtPrevSec
+                smoothedBearingCos = nextC; smoothedBearingSin = nextS
+                prevSmoothedBearingDeg = smoothedDeg; prevRawBearingDeg = normBearing
+                straight = rawRate < SHARP_TURN_RAW_BEARING_RATE_DEG_PER_SEC &&
+                    smoothedRate < MAX_BEARING_RATE_DEG_PER_SEC
+            }
+        }
+        return straight
+    }
+
+    private fun setAnchor(lat: Double, lon: Double, elev: Double?, ts: Long, wheelDist: Double) {
+        hasAnchor = true; anchorLat = lat; anchorLon = lon; anchorElevationMeters = elev
+        anchorTimestampMs = ts; anchorWheelDistanceMeters = wheelDist
+        wheelStallTicks = 0; gnssStallTicks = 0
+    }
+
+    private fun updatePrevTick(lat: Double, lon: Double, elev: Double?, ts: Long, wheelDist: Double) {
+        hasPrevTick = true; prevTickLat = lat; prevTickLon = lon; prevTickElevationMeters = elev
+        prevTickTimestampMs = ts; lastObservedWheelDistanceMeters = wheelDist
+    }
+
+    private fun clearAnchorAndStalls() {
+        hasAnchor = false; anchorLat = 0.0; anchorLon = 0.0; anchorElevationMeters = null
+        anchorTimestampMs = 0L; anchorWheelDistanceMeters = 0.0; wheelStallTicks = 0; gnssStallTicks = 0
+    }
+
+    private fun clearSmoothedBearing() {
+        hasSmoothedBearing = false; smoothedBearingCos = 0.0; smoothedBearingSin = 0.0
+        prevSmoothedBearingDeg = 0.0; prevRawBearingDeg = 0.0
     }
 
     private fun areGnssInputsValid(
-        lat: Double, lon: Double, bearingDeg: Double, accuracyMeters: Double
-    ): Boolean {
-        val coordsFinite = lat.isFinite() && lon.isFinite() && bearingDeg.isFinite()
-        return coordsFinite && accuracyMeters.isFinite() && accuracyMeters >= 0.0
-    }
+        lat: Double, lon: Double, bearingDeg: Double, accuracyMeters: Double, hasGyroYaw: Boolean
+    ): Boolean = lat.isFinite() && lon.isFinite() && (hasGyroYaw || bearingDeg.isFinite()) &&
+        accuracyMeters.isFinite() && accuracyMeters >= 0.0
 
     private fun areMotionInputsValid(
-        speedMps: Double, elevationMeters: Double?, wheelDistanceMeters: Double, calibrationFactorMeters: Double
-    ): Boolean {
-        val wheelValid = wheelDistanceMeters.isFinite() && calibrationFactorMeters.isFinite()
-        val elevValid = elevationMeters == null || elevationMeters.isFinite()
-        return speedMps.isFinite() && wheelValid && elevValid
-    }
+        speedMps: Double, elev: Double?, wheelDist: Double, calib: Double
+    ): Boolean = speedMps.isFinite() && wheelDist.isFinite() && calib.isFinite() && calib > 0.0 &&
+        (elev == null || elev.isFinite())
 
-    private fun isDifferentialGatePass(
-        dtSec: Double, accuracyMeters: Double, speedMps: Double, bearingDeg: Double, prevBearingDeg: Double
-    ): Boolean {
-        val timingOk = dtSec.isFinite() && dtSec > 0.0 && dtSec <= MAX_DT_SEC
-        val qualityOk = accuracyMeters <= MAX_GNSS_ACCURACY_METERS && speedMps >= MIN_SPEED_MPS
-        if (!timingOk || !qualityOk) return false
-        val deltaDeg = (bearingDeg - prevBearingDeg) % FULL_CIRCLE_DEG
-        val wrapped = (deltaDeg + HALF_CIRCLE_OFFSET_DEG) % FULL_CIRCLE_DEG
-        return (abs(wrapped - HALF_CIRCLE_DEG) / dtSec) < MAX_BEARING_RATE_DEG_PER_SEC
-    }
-
-    private fun isPlausibleTelemetryStep(dist3d: Double, dtSec: Double): Boolean {
-        val distOk = isPositiveFinite(dist3d) && dist3d < CALIBRATION_BLOCK_DISTANCE_METERS
-        return distOk && (dist3d / dtSec) <= MAX_PLAUSIBLE_SPEED_MPS
-    }
+    private fun isPlausibleTelemetryStep(dist3d: Double, dtSec: Double): Boolean =
+        isPositiveFinite(dist3d) && dist3d < CALIBRATION_BLOCK_DISTANCE_METERS &&
+            (dist3d / dtSec) <= MAX_PLAUSIBLE_SPEED_MPS
 
     private fun computeDistance3dMeters(
         lat1: Double, lon1: Double, lat2: Double, lon2: Double, elev1: Double?, elev2: Double?
     ): Double {
         val dist2d = GeoUtils.haversineDistanceMeters(lat1, lon1, lat2, lon2)
         return if (elev1 != null && elev2 != null) {
-            val dh = elev2 - elev1
-            sqrt(dist2d * dist2d + dh * dh)
-        } else {
-            dist2d
-        }
+            val dh = elev2 - elev1; sqrt(dist2d * dist2d + dh * dh)
+        } else dist2d
     }
+
+    private fun normalizeDeg(deg: Double): Double = ((deg % FULL_CIRCLE_DEG) + FULL_CIRCLE_DEG) % FULL_CIRCLE_DEG
+
+    private fun angularDiffDeg(a: Double, b: Double): Double =
+        abs((((a - b) % FULL_CIRCLE_DEG) + HALF_CIRCLE_OFFSET_DEG) % FULL_CIRCLE_DEG - HALF_CIRCLE_DEG)
 
     private fun isPositiveFinite(value: Double): Boolean = value.isFinite() && value > 0.0
 

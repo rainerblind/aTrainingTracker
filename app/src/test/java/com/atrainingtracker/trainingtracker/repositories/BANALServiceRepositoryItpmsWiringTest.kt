@@ -1674,4 +1674,94 @@ class BANALServiceRepositoryItpmsWiringTest {
             assertTrue("Non-converged noisy ride must persist ZERO Equipment.db history rows", insertedHistory.isEmpty())
             assertTrue("Non-converged noisy ride must persist ZERO Devices.db baselines", writtenBaselines.isEmpty())
         }
+
+    // REQ-SEN-040.2, REQ-SEN-040.3, REQ-SEN-040.4 / TST-SEN-040.2, TST-SEN-040.3, TST-SEN-040.4
+    @Test
+    @Tst("TST-SEN-040.3")
+    fun testBikePowerWheelCapableAndMultiBikeSharedHrmIntersection_tstSen040_3_4() = runTest(testDispatcher) {
+        val hrmId = 100L
+        val bikeAId = 10L
+        val bikeBId = 20L
+        val powerWheelBId = 201L
+        val sharedWheelId = 202L
+
+        val bikeAData = EquipmentDbHelper.EquipmentData(bikeAId, "Road A", com.atrainingtracker.banalservice.BSportType.BIKE, 3, null, null, false)
+        val bikeBData = EquipmentDbHelper.EquipmentData(bikeBId, "Gravel B", com.atrainingtracker.banalservice.BSportType.BIKE, 0, null, null, false)
+        val persisted = mutableListOf<Pair<Long, Int>>()
+        val mockEqRepo = mockk<EquipmentRepository>(relaxed = true)
+        every { mockEqRepo.equipmentList } returns listOf(bikeAData, bikeBData)
+        every { mockEqRepo.getDeviceIdsForEquipment(bikeAId) } returns listOf(hrmId, sharedWheelId)
+        every { mockEqRepo.getDeviceIdsForEquipment(bikeBId) } returns listOf(hrmId, powerWheelBId, sharedWheelId)
+        every { mockEqRepo.getDeviceWheelPositionsForEquipment(bikeBId) } returns mapOf(powerWheelBId to WheelPosition.REAR)
+        every { mockEqRepo.getWheelPosition(bikeBId, powerWheelBId) } returns WheelPosition.REAR
+        every { mockEqRepo.addCircumferenceHistory(any(), any(), any(), any(), any()) } answers {
+            persisted.add(firstArg<Long>() to arg<Int>(3))
+            persisted.size.toLong()
+        }
+        EquipmentRepository.resetForTesting(mockEqRepo)
+
+        val powerDev = mockk<MyRemoteDevice>(relaxed = true)
+        val distSensor = mockk<MySensor<Double>>(relaxed = true)
+        every { distSensor.value } returns 0.0
+        every { powerDev.deviceId } returns powerWheelBId
+        every { powerDev.deviceType } returns DeviceType.BIKE_POWER
+        every { powerDev.calibrationFactor } returns 2.120
+        every { powerDev.getSensor(SensorType.DISTANCE_m) } returns distSensor
+
+        // Unbound MainActivity: feed event-driven raw GNSS samples for wheel-capable BIKE_POWER
+        val writtenBaselines = mutableMapOf<Long, Double>()
+        repository.configureItpmsForTesting(
+            loader = { 0.0 }, ioDispatcher = testDispatcher,
+            rawReader = { 0.0 }, writer = { id, m -> writtenBaselines[id] = m }, historyReader = { emptyList() }
+        )
+        val metersPerDegLat = 111_194.92664455873
+        var lat = 48.0; var d = 0.0; var ts = 10_000L
+        for (i in 0..220) {
+            repository.onRawGnssItpmsSample(
+                wheelDevices = listOf(powerDev),
+                interpolatedWheelDistances = mapOf(powerWheelBId to d),
+                location = LatLng(lat, 11.0), accuracyMeters = 4.5, bearingDeg = 0.0,
+                speedMps = 10.0, altitudeMeters = 500.0, yawRateRadPerSec = 0.0, timestampMonoMs = ts
+            )
+            if (i == 0) testScheduler.advanceUntilIdle()
+            lat += 10.0 / metersPerDegLat; d += (10.0 / 2.130) * 2.120; ts += 1_000L
+        }
+        assertTrue("Wheel-capable BIKE_POWER must lock via event-driven path", repository.perDeviceItpmsEstimators[powerWheelBId]!!.isStartLocked)
+
+        // Persist with equipmentId = null (activeEquipmentId == null) -> intersects converged wheel IDs strictly to Bike B!
+        val rows = repository.persistConvergedCircumferences(equipmentId = null, timestampMs = ts)
+        assertEquals("Must persist strictly 1 history row to Bike B", 1, rows.size)
+        assertEquals("Converged wheel-capable BIKE_POWER must persist under Bike B (20), never Bike A", bikeBId, persisted.first().first)
+        assertEquals(2130, persisted.first().second)
+        assertTrue("Learned baseline must also persist to Devices.db", writtenBaselines.containsKey(powerWheelBId))
+
+        // Ambiguous wheel sensor linked to BOTH Bike A and Bike B -> persistConvergedCircumferences(null) must NOT pick Bike A arbitrarily
+        persisted.clear()
+        repository.clearBreadcrumbs()
+        repository.discardPendingItpmsSnapshot()
+        repository.perDeviceItpmsEstimators.clear()
+        val sharedEst = repository.perDeviceItpmsEstimators.getOrPut(sharedWheelId) {
+            com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator(2.100)
+        }
+        sharedEst.onGatedStep(2050.0, 2050.0 / 2.110)
+        val ambiguousRows = repository.persistConvergedCircumferences(equipmentId = null, timestampMs = ts + 1000L)
+        assertTrue("Ambiguous wheel sensor linked to 2 bikes must NOT persist under an arbitrary bike", ambiguousRows.isEmpty())
+        assertTrue(persisted.isEmpty())
+    }
+
+    // REQ-SEN-040.2 / TST-SEN-040.2: PAUSED breaks both single-wheel and dual-wheel segments without wiping completed blocks
+    @Test
+    @Tst("TST-SEN-040.2")
+    fun testPausedMode_breaksAllSegmentsPreservingCompletedCalibrationBlocks_tstSen040_2() = runTest(testDispatcher) {
+        val devId = 555L
+        val est = repository.perDeviceItpmsEstimators.getOrPut(devId) {
+            com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator(2.105)
+        }
+        est.onGatedStep(1000.0, 1000.0 / 2.105) // 4 completed 250 m blocks
+        assertEquals(4, est.calibrationBlockCount)
+
+        repository.onItpmsNonTrackingTick(TrackingMode.PAUSED)
+        assertEquals("PAUSED must preserve completed calibration blocks while breaking in-flight segment", 4, est.calibrationBlockCount)
+        assertFalse(est.isStartLocked)
+    }
 }

@@ -180,4 +180,43 @@ class BANALServiceLifecycleTest {
         )
         assertFalse(DeviceManager.isSearchingForARemoteDevice())
     }
+
+    // REQ-SEN-040.2 / TST-SEN-040.2
+    @Tst("TST-SEN-040.2")
+    @Test
+    fun serviceLifecycle_registersAndUnregistersItpmsListenersWithoutColdInstantiatingRepository_tstSen040_2() {
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+        val controller = Robolectric.buildService(BANALService::class.java)
+        val service = controller.create().get()
+        val dm = BANALService.getDeviceManager()!!
+        val sm = BANALService.getSensorManager()!!
+
+        val clockListenersField = com.atrainingtracker.banalservice.devices.ClockDevice::class.java
+            .getDeclaredField("mClockTickListeners").apply { isAccessible = true }
+        val wheelListenersField = MySensorManager::class.java
+            .getDeclaredField("mWheelMeasurementListeners").apply { isAccessible = true }
+        val itpmsClockField = BANALService::class.java
+            .getDeclaredField("mItpmsClockTickListener").apply { isAccessible = true }
+        val itpmsWheelField = BANALService::class.java
+            .getDeclaredField("mItpmsWheelMeasurementListener").apply { isAccessible = true }
+
+        val clockListeners = clockListenersField.get(dm.clockDevice) as Collection<*>
+        val wheelListeners = wheelListenersField.get(sm) as Collection<*>
+        assertTrue("onCreate must register mItpmsClockTickListener", clockListeners.contains(itpmsClockField.get(service)))
+        assertTrue("onCreate must register mItpmsWheelMeasurementListener", wheelListeners.contains(itpmsWheelField.get(service)))
+
+        // Trigger a READY clock tick -> must NOT cold-instantiate BANALServiceRepository (§5.5)
+        val snap = com.atrainingtracker.banalservice.devices.ClockTickSnapshot(
+            1L, 1, 0, 0, 1, false, "12:00:00", "2026-12-03T12:00:00Z", 5_000L, 5_000L
+        )
+        com.atrainingtracker.banalservice.tpms.ItpmsLocationBridge.onClockTick(service, snap)
+        assertNull(
+            "READY lifecycle tick must never cold-instantiate BANALServiceRepository",
+            com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.getExistingInstanceOrNull()
+        )
+
+        controller.destroy()
+        assertFalse("onDestroy must unregister mItpmsClockTickListener", clockListeners.contains(itpmsClockField.get(service)))
+        assertFalse("onDestroy must unregister mItpmsWheelMeasurementListener", wheelListeners.contains(itpmsWheelField.get(service)))
+    }
 }

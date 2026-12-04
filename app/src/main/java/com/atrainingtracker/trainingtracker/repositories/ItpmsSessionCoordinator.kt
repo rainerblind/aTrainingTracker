@@ -55,7 +55,8 @@ internal data class ItpmsTelemetryTick(
     val altitudeMeters: Double?,
     val yawRateRadPerSec: Double?,
     val timestampMs: Long,
-    val bearingTimestampMs: Long? = if (bearingDeg != null) timestampMs else null
+    val bearingTimestampMs: Long? = if (bearingDeg != null) timestampMs else null,
+    val overrideWheelDistances: Map<Long, Double>? = null
 )
 
 /**
@@ -117,6 +118,27 @@ internal class ItpmsSessionCoordinator(
         for (alert in pendingAlerts) emitTpmsAlert(alert)
     }
 
+    /** Event-driven single-wheel raw GNSS path decoupled from the 1-Hz dual-wheel clock (`REQ-SEN-040.2`). */
+    internal fun processSingleWheelGnssSample(tick: ItpmsTelemetryTick) {
+        if (tick.wheelDevices.isEmpty() || !isValidGnssTick(tick)) return
+        val pendingAlerts = mutableListOf<PendingTpmsAlert>()
+        synchronized(itpmsLock) { processSingleWheelGnssTick(tick, pendingAlerts) }
+        for (alert in pendingAlerts) emitTpmsAlert(alert)
+    }
+
+    /** 1-Hz GPS-free dual-wheel evaluation driven by `ClockDevice` (`REQ-SEN-040.2`). */
+    internal fun processDualWheelClockTick(
+        tick: ItpmsTelemetryTick,
+        wheelPositionResolver: (MyDevice) -> WheelPosition?
+    ) {
+        val pendingAlerts = mutableListOf<PendingTpmsAlert>()
+        synchronized(itpmsLock) {
+            if (tick.wheelDevices.size >= 2) processDualWheelTick(tick, wheelPositionResolver, pendingAlerts)
+            else breakDualWheelSegmentLocked()
+        }
+        for (alert in pendingAlerts) emitTpmsAlert(alert)
+    }
+
     private fun isValidGnssTick(tick: ItpmsTelemetryTick): Boolean {
         val acc = tick.accuracyMeters
         val bearing = tick.bearingDeg
@@ -128,13 +150,20 @@ internal class ItpmsSessionCoordinator(
         val acc = tick.accuracyMeters
         val bearing = tick.bearingDeg
         if (loc == null || acc == null || bearing == null) return
+        val overrides = tick.overrideWheelDistances
         for (dev in tick.wheelDevices) {
-            val dist = (dev.getSensor(SensorType.DISTANCE_m)?.value as? Number)?.toDouble() ?: continue
-            val calib = (dev as? MyRemoteDevice)?.calibrationFactor ?: DEFAULT_CALIBRATION_METERS
-            getOrCreateItpmsEstimator(dev.deviceId).processTelemetry(
-                loc.latitude, loc.longitude, bearing, acc, tick.speedMps ?: 0.0,
-                tick.altitudeMeters, dist, calib, tick.timestampMs
-            )?.let { pendingAlerts.add(mapSingleWheelAlert(it)) }
+            val dist = if (overrides != null) {
+                overrides[dev.deviceId]
+            } else {
+                (dev.getSensor(SensorType.DISTANCE_m)?.value as? Number)?.toDouble()
+            }
+            if (dist != null) {
+                val calib = (dev as? MyRemoteDevice)?.calibrationFactor ?: DEFAULT_CALIBRATION_METERS
+                getOrCreateItpmsEstimator(dev.deviceId).processTelemetry(
+                    loc.latitude, loc.longitude, bearing, acc, tick.speedMps ?: 0.0,
+                    tick.altitudeMeters, dist, calib, tick.timestampMs, tick.yawRateRadPerSec
+                )?.let { pendingAlerts.add(mapSingleWheelAlert(it)) }
+            }
         }
     }
     private fun processDualWheelTick(
@@ -189,6 +218,15 @@ internal class ItpmsSessionCoordinator(
         acc != null && acc.isFinite() && acc in 0.0..MAX_FALLBACK_ACC_M
 
     internal fun breakDualWheelSegment() = synchronized(itpmsLock) { breakDualWheelSegmentLocked() }
+    internal fun breakAllSegments() = synchronized(itpmsLock) {
+        itpmsEstimator.breakSegment()
+        perDeviceItpmsEstimators.values.forEach { it.breakSegment() }
+        breakDualWheelSegmentLocked()
+    }
+    internal fun onWheelSensorDisconnected(sensorId: Long) = synchronized(itpmsLock) {
+        perDeviceItpmsEstimators[sensorId]?.breakSegment()
+        breakDualWheelSegmentLocked()
+    }
     private fun breakDualWheelSegmentLocked() {
         dualWheelTpmsEstimator.breakSegment()
         clearDualBearingFallbackLocked()
@@ -268,7 +306,8 @@ internal class ItpmsSessionCoordinator(
     internal fun persistConvergedCircumferences(
         targetEquipmentId: Long?,
         positionLookup: (Long, Long) -> WheelPosition,
-        timestampMs: Long
+        timestampMs: Long,
+        fallbackEquipmentResolver: ((Set<Long>) -> Long?)? = null
     ): List<Long> {
         val mergedPerDevice = LinkedHashMap<Long, Double>()
         val resolvedFallback: Double?
@@ -279,8 +318,10 @@ internal class ItpmsSessionCoordinator(
             clearPendingPersistLocked()
         }
         persistLearnedDeviceBaselines(mergedPerDevice)
-        if (targetEquipmentId == null || targetEquipmentId <= 0L) return emptyList()
-        return persistHistoryRecords(targetEquipmentId, mergedPerDevice, resolvedFallback, positionLookup, timestampMs)
+        val resolvedEqId = targetEquipmentId?.takeIf { it > 0L }
+            ?: fallbackEquipmentResolver?.invoke(mergedPerDevice.keys)?.takeIf { it > 0L }
+            ?: return emptyList()
+        return persistHistoryRecords(resolvedEqId, mergedPerDevice, resolvedFallback, positionLookup, timestampMs)
     }
     private fun persistHistoryRecords(
         eqId: Long,

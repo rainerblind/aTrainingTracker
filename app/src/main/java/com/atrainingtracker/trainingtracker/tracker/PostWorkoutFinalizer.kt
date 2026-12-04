@@ -399,15 +399,13 @@ object PostWorkoutFinalizer {
             diagnosticCollector.record(DiagnosticStage.FINALIZE, t, "Error evaluating milestone auto-naming")
         }
 
-        // 7a. Persist Converged Wheel Circumferences for Bike Equipment (REQ-SEN-030.3, ATT-7753)
+        // 7a. Persist Converged Wheel Circumferences for Bike Equipment (REQ-SEN-030.3, REQ-SEN-040.4)
         try {
-            val targetEquipmentId = if (identity != null && identity.equipmentId > 0) {
-                identity.equipmentId
-            } else {
-                -1L
-            }
+            val targetEquipmentId = identity?.equipmentId?.takeIf { it > 0L }
+                ?: runCatching { repository.getWorkoutDataDirect(workoutId)?.equipmentId }
+                    .getOrNull()?.takeIf { it > 0L }
             BANALServiceRepository.getInstance(context).persistConvergedCircumferences(
-                if (targetEquipmentId > 0) targetEquipmentId else null,
+                targetEquipmentId,
                 System.currentTimeMillis()
             )
         } catch (t: Throwable) {

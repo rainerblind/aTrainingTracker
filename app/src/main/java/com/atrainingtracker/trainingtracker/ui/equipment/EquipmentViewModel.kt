@@ -61,7 +61,10 @@ data class EquipmentItem(
     val lastUsed: String?,
     val statsData: StatsData,
     val linkedDeviceWheelPositions: Map<Long, WheelPosition> = emptyMap(),
-)
+    val sportType: BSportType = if (frameType > 0) BSportType.BIKE else BSportType.RUN,
+) {
+    val isBike: Boolean get() = sportType == BSportType.BIKE
+}
 
 /**
  * ViewModel for managing equipment items (Bikes and Shoes), their linked sensors and sport types,
@@ -260,7 +263,8 @@ class EquipmentViewModel @JvmOverloads constructor(
                             stats = stats,
                             equipmentId = data.id
                         ),
-                        linkedDeviceWheelPositions = wheelPositions
+                        linkedDeviceWheelPositions = wheelPositions,
+                        sportType = data.sportType
                     )
                 }
             }

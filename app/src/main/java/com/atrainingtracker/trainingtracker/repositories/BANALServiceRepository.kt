@@ -45,6 +45,7 @@ import com.atrainingtracker.banalservice.sensor.PrimaryHrSensorArbitrator
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.tpms.DualWheelTpmsEstimator
 import com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator
+import com.atrainingtracker.banalservice.tpms.ItpmsLocationBridge
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
@@ -203,7 +204,10 @@ class BANALServiceRepository private constructor(context: Context) {
         itpmsEstimator = itpmsEstimator,
         perDeviceItpmsEstimators = perDeviceItpmsEstimators,
         dualWheelTpmsEstimator = dualWheelTpmsEstimator,
-        activeDeviceIdsProvider = { _activeRemoteDevicesIds.value }
+        activeDeviceIdsProvider = {
+            BANALService.getDeviceManager()?.databaseIdsOfActiveRemoteDevices?.takeIf { it.isNotEmpty() }
+                ?: _activeRemoteDevicesIds.value
+        }
     )
 
     @VisibleForTesting
@@ -228,6 +232,8 @@ class BANALServiceRepository private constructor(context: Context) {
     private val cachedScopedWheelPositions = ConcurrentHashMap<Pair<Long, Long>, WheelPosition>()
     @Volatile
     private var activeEquipmentId: Long? = null
+    @Volatile
+    private var lastObservedItpmsWheelIds: Set<Long> = emptySet()
 
     // Current movement bearing
     private val _currentBearing = MutableStateFlow<Double?>(null)
@@ -276,7 +282,7 @@ class BANALServiceRepository private constructor(context: Context) {
                 clearSparklineBuffers()
                 itpmsCoordinator.onTrackingStarted()
             }
-            if (newTrackingMode == TrackingMode.PAUSED) itpmsCoordinator.breakDualWheelSegment()
+            if (newTrackingMode == TrackingMode.PAUSED) itpmsCoordinator.breakAllSegments()
             if (isActive) checkAndTriggerRehydration()
         }
     }
@@ -704,32 +710,6 @@ class BANALServiceRepository private constructor(context: Context) {
                             }
                         }
 
-                        // REQ-TRK-050, REQ-SEN-030 & REQ-SEN-034: Indirect Tire Pressure Monitoring (iTPMS)
-                        if (TrainingApplication.getTrackingMode() == TrackingMode.TRACKING) {
-                            val activeDevices = binder.activeDevicesIncludingSpeedAndLocationDevices
-                            val wheelDevices = activeDevices?.filter {
-                                it.deviceType == DeviceType.BIKE_SPEED || it.deviceType == DeviceType.BIKE_SPEED_AND_CADENCE
-                            } ?: emptyList()
-
-                            if (wheelDevices.isNotEmpty()) {
-                                val yawValue = binder
-                                    .getBestSensorData(SensorType.WORLD_YAW_RATE_radps)?.value
-                                val currentYawRate = (yawValue as? Number)
-                                    ?.toDouble()?.takeIf { it.isFinite() }
-                                val bearingTs = bearingData?.timestamp?.takeIf { it > 0L }
-                                processItpmsTelemetryTick(
-                                    wheelDevices = wheelDevices,
-                                    location = location,
-                                    accuracyMeters = currentAccuracy,
-                                    bearingDeg = _currentBearing.value,
-                                    speedMps = currentSpeed,
-                                    altitudeMeters = currentAltitude,
-                                    yawRateRadPerSec = currentYawRate,
-                                    bearingTimestampMs = bearingTs
-                                )
-                            } else itpmsCoordinator.breakDualWheelSegment()
-                        }
-
                         if (DEBUG) Log.i(TAG, "BANALService update loop - binder=$binder")
 
                         delay(1000) // Pulse every second
@@ -741,47 +721,71 @@ class BANALServiceRepository private constructor(context: Context) {
         }
     }
 
-    /**
-     * Evaluates one 1-Hz iTPMS telemetry tick across active wheel sensors (REQ-TRK-050, REQ-SEN-030, REQ-SEN-034).
-     *
-     * Section 1 (GNSS [IndirectTpmsEstimator]) requires non-null, finite location, accuracy (`>= 0.0`),
-     * and bearing without fabricating synthetic gating values. Section 2 (GPS-free [DualWheelTpmsEstimator])
-     * runs whenever paired FRONT + REAR wheel sensors are active even when GNSS fix, accuracy, or bearing is absent.
-     */
+    /** Event-driven single-wheel raw GNSS sample forwarded by [ItpmsLocationBridge] (`REQ-SEN-040.2`). */
+    @Suppress("LongParameterList")
+    internal fun onRawGnssItpmsSample(
+        wheelDevices: List<MyDevice>, interpolatedWheelDistances: Map<Long, Double>, location: LatLng,
+        accuracyMeters: Double, bearingDeg: Double, speedMps: Double?, altitudeMeters: Double?,
+        yawRateRadPerSec: Double?, timestampMonoMs: Long
+    ) {
+        ensureWheelCacheFreshForDevices(wheelDevices)
+        itpmsCoordinator.processSingleWheelGnssSample(
+            ItpmsTelemetryTick(
+                wheelDevices, location, accuracyMeters, bearingDeg, speedMps, altitudeMeters,
+                yawRateRadPerSec, timestampMonoMs, timestampMonoMs, interpolatedWheelDistances
+            )
+        )
+    }
+
+    /** 1-Hz GPS-free dual-wheel clock tick forwarded by [ItpmsLocationBridge] (`REQ-SEN-040.2`). */
+    internal fun onDualWheelClockTick(
+        wheelDevices: List<MyDevice>, speedMps: Double?, yawRateRadPerSec: Double?,
+        bearingDeg: Double?, accuracyMeters: Double?, bearingTimestampMs: Long?, timestampMonoMs: Long
+    ) {
+        ensureWheelCacheFreshForDevices(wheelDevices)
+        val currentEqId = activeEquipmentId
+        itpmsCoordinator.processDualWheelClockTick(
+            ItpmsTelemetryTick(
+                wheelDevices, null, accuracyMeters, bearingDeg, speedMps, null,
+                yawRateRadPerSec, timestampMonoMs, bearingTimestampMs
+            )
+        ) { dev -> resolveCachedWheelPosition(currentEqId, dev.deviceId) }
+    }
+
+    internal fun onWheelSensorDisconnected(sensorId: Long) = itpmsCoordinator.onWheelSensorDisconnected(sensorId)
+    internal fun onItpmsNonTrackingTick(mode: TrackingMode) {
+        if (mode == TrackingMode.PAUSED) itpmsCoordinator.breakAllSegments()
+    }
+    internal fun onItpmsNoActiveWheelDevices() = itpmsCoordinator.breakDualWheelSegment()
+
+    private fun ensureWheelCacheFreshForDevices(wheelDevices: List<MyDevice>) {
+        val ids = wheelDevices.map { it.deviceId }.filter { it > 0L }.toSet()
+        if (ids.isNotEmpty() && ids != lastObservedItpmsWheelIds) {
+            lastObservedItpmsWheelIds = ids
+            refreshWheelPositionsCache()
+            refreshAllItpmsBaselines()
+        }
+    }
+
+    private fun resolveCachedWheelPosition(eqId: Long?, deviceId: Long): WheelPosition? =
+        if (eqId != null && eqId > 0L) {
+            cachedScopedWheelPositions[Pair(eqId, deviceId)] ?: cachedActiveWheelPositions[deviceId]
+        } else cachedActiveWheelPositions[deviceId]
+
     @VisibleForTesting
     internal fun processItpmsTelemetryTick(
-        wheelDevices: List<MyDevice>,
-        location: LatLng?,
-        accuracyMeters: Double?,
-        bearingDeg: Double?,
-        speedMps: Double?,
-        altitudeMeters: Double?,
-        yawRateRadPerSec: Double?,
+        wheelDevices: List<MyDevice>, location: LatLng?, accuracyMeters: Double?, bearingDeg: Double?,
+        speedMps: Double?, altitudeMeters: Double?, yawRateRadPerSec: Double?,
         timestampMs: Long = System.currentTimeMillis(),
         bearingTimestampMs: Long? = if (bearingDeg != null) timestampMs else null
     ) {
         val currentEqId = activeEquipmentId
         itpmsCoordinator.processTelemetryTick(
-            tick = ItpmsTelemetryTick(
-                wheelDevices = wheelDevices,
-                location = location,
-                accuracyMeters = accuracyMeters,
-                bearingDeg = bearingDeg,
-                speedMps = speedMps,
-                altitudeMeters = altitudeMeters,
-                yawRateRadPerSec = yawRateRadPerSec,
-                timestampMs = timestampMs,
-                bearingTimestampMs = bearingTimestampMs
-            ),
-            wheelPositionResolver = { dev ->
-                if (currentEqId != null && currentEqId > 0) {
-                    cachedScopedWheelPositions[Pair(currentEqId, dev.deviceId)]
-                        ?: cachedActiveWheelPositions[dev.deviceId]
-                } else {
-                    cachedActiveWheelPositions[dev.deviceId]
-                }
-            }
-        )
+            ItpmsTelemetryTick(
+                wheelDevices, location, accuracyMeters, bearingDeg, speedMps, altitudeMeters,
+                yawRateRadPerSec, timestampMs, bearingTimestampMs
+            )
+        ) { dev -> resolveCachedWheelPosition(currentEqId, dev.deviceId) }
     }
 
     /**
@@ -806,7 +810,7 @@ class BANALServiceRepository private constructor(context: Context) {
     }
 
     @VisibleForTesting
-    internal fun onItpmsTrackingPausedForTesting() = itpmsCoordinator.breakDualWheelSegment()
+    internal fun onItpmsTrackingPausedForTesting() = itpmsCoordinator.breakAllSegments()
 
     fun clearBreadcrumbs() {
         if (DEBUG) Log.i(TAG, "clearBreadcrumbs()")
@@ -814,6 +818,8 @@ class BANALServiceRepository private constructor(context: Context) {
             _currentTrack.value = emptyList()
             _currentPathPoints.value = emptyList()
         }
+        ItpmsLocationBridge.resetSessionState()
+        lastObservedItpmsWheelIds = emptySet()
         itpmsCoordinator.clearSession()
         clearSparklineBuffers()
         cachedRehydrationSamples = null
@@ -822,60 +828,70 @@ class BANALServiceRepository private constructor(context: Context) {
     /** Discards any unconsumed pending iTPMS circumference snapshot (REQ-SEN-038.2). */
     fun discardPendingItpmsSnapshot() = itpmsCoordinator.discardPendingPersist()
 
-    /**
-     * Refreshes in-memory wheel position mappings off the main thread (REQ-SEN-030.2, ATT-7753 Finding 1 & 2).
-     */
+    /** Refreshes in-memory wheel position mappings off the main thread (`REQ-SEN-030.2`, `REQ-SEN-040.2`, `.4`). */
     fun refreshWheelPositionsCache() {
         trackBackgroundIoJob(repositoryScope.launch(Dispatchers.IO) {
             try {
                 val eqRepo = EquipmentRepository.getInstance(appContext)
                 val equipmentList = eqRepo.equipmentList.filter { !it.isRetired }
                 val newScopedMap = mutableMapOf<Pair<Long, Long>, WheelPosition>()
-                val activeDeviceIds = _activeRemoteDevicesIds.value.toSet()
+                val activeDeviceIds = BANALService.getDeviceManager()?.databaseIdsOfActiveRemoteDevices
+                    ?.toSet()?.takeIf { it.isNotEmpty() } ?: _activeRemoteDevicesIds.value.toSet()
 
                 for (eq in equipmentList) {
-                    val posMap = eqRepo.getDeviceWheelPositionsForEquipment(eq.id)
-                    for ((devId, pos) in posMap) {
+                    for ((devId, pos) in eqRepo.getDeviceWheelPositionsForEquipment(eq.id)) {
                         newScopedMap[Pair(eq.id, devId)] = pos
                     }
                 }
                 cachedScopedWheelPositions.clear()
                 cachedScopedWheelPositions.putAll(newScopedMap)
 
-                // Resolve active bike: equipment linked to active connected devices
-                val activeEquipments = equipmentList.filter { eq ->
-                    val linked = eqRepo.getDeviceIdsForEquipment(eq.id)
-                    linked.any { activeDeviceIds.contains(it) }
-                }
-                val resolvedEqId = if (activeEquipments.size == 1) {
-                    activeEquipments.first().id
-                } else {
-                    activeEquipments.firstOrNull()?.id
-                }
+                val resolvedEqId = resolveUniqueBikeIdForDevices(activeDeviceIds, eqRepo, equipmentList)
                 activeEquipmentId = resolvedEqId
 
                 val newActiveDeviceMap = mutableMapOf<Long, WheelPosition>()
                 if (resolvedEqId != null) {
                     for ((key, pos) in newScopedMap) {
-                        if (key.first == resolvedEqId) {
-                            newActiveDeviceMap[key.second] = pos
-                        }
+                        if (key.first == resolvedEqId) newActiveDeviceMap[key.second] = pos
                     }
                 } else {
-                    for ((key, pos) in newScopedMap) {
-                        newActiveDeviceMap.putIfAbsent(key.second, pos)
-                    }
+                    for ((key, pos) in newScopedMap) newActiveDeviceMap.putIfAbsent(key.second, pos)
                 }
                 cachedActiveWheelPositions.clear()
                 cachedActiveWheelPositions.putAll(newActiveDeviceMap)
             } catch (t: Throwable) {
-                try {
-                    if (DEBUG) Log.w(TAG, "Failed to refresh wheel positions cache: ${t.message}")
-                } catch (_: Throwable) {
-                }
+                runCatching { if (DEBUG) Log.w(TAG, "Failed to refresh wheel positions cache: ${t.message}") }
             }
         })
     }
+
+    private fun resolveUniqueBikeIdForDevices(
+        deviceIds: Set<Long>,
+        eqRepo: EquipmentRepository,
+        nonRetiredEquipment: List<com.atrainingtracker.trainingtracker.database.EquipmentDbHelper.EquipmentData>
+    ): Long? {
+        val activeBikes = if (deviceIds.isEmpty()) emptyList() else {
+            nonRetiredEquipment.filter { it.sportType == BSportType.BIKE }
+        }
+        val bikeLinkedDevices = activeBikes.associate { it.id to eqRepo.getDeviceIdsForEquipment(it.id).toSet() }
+        val nonEmptyPerDeviceBikeSets = deviceIds.mapNotNull { devId ->
+            activeBikes.filter { bikeLinkedDevices[it.id]?.contains(devId) == true }.map { it.id }.toSet()
+                .takeIf { it.isNotEmpty() }
+        }
+        val intersection = if (nonEmptyPerDeviceBikeSets.isEmpty()) {
+            emptySet()
+        } else {
+            nonEmptyPerDeviceBikeSets.reduce { acc, set -> acc intersect set }
+        }
+        return if (intersection.size == 1) intersection.first() else null
+    }
+
+    private fun resolveUniqueBikeIdForWheelDevices(convergedWheelIds: Set<Long>): Long? = runCatching {
+        if (convergedWheelIds.isEmpty()) null else {
+            val eqRepo = EquipmentRepository.getInstance(appContext)
+            resolveUniqueBikeIdForDevices(convergedWheelIds, eqRepo, eqRepo.equipmentList.filter { !it.isRetired })
+        }
+    }.getOrNull()
 
     @androidx.annotation.VisibleForTesting
     fun setCachedWheelPosition(deviceId: Long, position: WheelPosition, equipmentId: Long? = null) {
@@ -886,19 +902,13 @@ class BANALServiceRepository private constructor(context: Context) {
         }
     }
 
-    /**
-     * Persists converged wheel circumference estimates from active wheel sensors into WheelCircumferenceHistory (REQ-SEN-030.3).
-     *
-     * @param equipmentId Target bike equipment ID. If null, attempts to resolve from active bike / cache.
-     * @param timestampMs Timestamp of workout completion in milliseconds.
-     */
+    /** Persists converged wheel circumferences into WheelCircumferenceHistory (`REQ-SEN-030.3`, `REQ-SEN-040.4`). */
     @JvmOverloads
     fun persistConvergedCircumferences(
         equipmentId: Long? = null,
         timestampMs: Long = System.currentTimeMillis()
     ): List<Long> {
-        val targetEqId = equipmentId ?: activeEquipmentId
-            ?: cachedScopedWheelPositions.keys.firstOrNull()?.first
+        val targetEqId = equipmentId?.takeIf { it > 0L } ?: activeEquipmentId
         return itpmsCoordinator.persistConvergedCircumferences(
             targetEquipmentId = targetEqId,
             positionLookup = { eqId, devId ->
@@ -907,7 +917,8 @@ class BANALServiceRepository private constructor(context: Context) {
                     ?: EquipmentRepository.getInstance(appContext).getWheelPosition(eqId, devId)
                     ?: WheelPosition.UNSPECIFIED
             },
-            timestampMs = timestampMs
+            timestampMs = timestampMs,
+            fallbackEquipmentResolver = { convergedWheelIds -> resolveUniqueBikeIdForWheelDevices(convergedWheelIds) }
         )
     }
 
@@ -1256,6 +1267,10 @@ class BANALServiceRepository private constructor(context: Context) {
         fun setDispatcherForTesting(dispatcher: CoroutineDispatcher?) {
             dispatcherOverrideForTesting = dispatcher
         }
+
+        /** Returns the already-instantiated singleton without cold-creating a new one (`§5.5`). */
+        @JvmStatic
+        internal fun getExistingInstanceOrNull(): BANALServiceRepository? = INSTANCE
 
         /**
          * Returns the thread-safe singleton instance of the repository.

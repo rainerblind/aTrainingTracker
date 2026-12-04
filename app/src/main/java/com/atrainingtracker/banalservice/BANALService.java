@@ -235,6 +235,10 @@ public class BANALService
     private volatile boolean mVehicleDrivingAlertDismissed = false;
     private final com.atrainingtracker.banalservice.devices.ClockTickListener mVehicleDrivingClockTickListener =
             snapshot -> VehicleDrivingBridge.evaluateOnClockTick(BANALService.this, snapshot);
+    private final com.atrainingtracker.banalservice.devices.ClockTickListener mItpmsClockTickListener =
+            snapshot -> com.atrainingtracker.banalservice.tpms.ItpmsLocationBridge.onClockTick(BANALService.this, snapshot);
+    private final MySensorManager.WheelMeasurementListener mItpmsWheelMeasurementListener =
+            com.atrainingtracker.banalservice.tpms.ItpmsLocationBridge.createWheelMeasurementListener();
 
     public static long getDefaultSportTypeId() {
         return SportTypesRepository.getDefaultSportTypeId();
@@ -646,6 +650,7 @@ public class BANALService
         mMovingSpeedSummary = null;
         mVehicleDrivingAlertDismissed = false;
         mVehicleDrivingDetector.reset();
+        com.atrainingtracker.banalservice.tpms.ItpmsLocationBridge.resetSessionState();
         if (this.equals(cServiceInstance)) VehicleDrivingBridge.refreshSportSpeedPriorsAsync(this, mVehicleDrivingDetector);
     }
 
@@ -894,6 +899,8 @@ public class BANALService
         cDeviceManager.createCyclingPowerMetricsDevice();
         cDeviceManager.createHrvMetricsDevice();
         cDeviceManager.addClockTickListener(mVehicleDrivingClockTickListener);
+        cDeviceManager.addClockTickListener(mItpmsClockTickListener);
+        cSensorManager.addWheelMeasurementListener(mItpmsWheelMeasurementListener);
         VehicleDrivingBridge.refreshSportSpeedPriorsAsync(this, mVehicleDrivingDetector);
 
         ContextCompat.registerReceiver(this, mStartSearchForPairedDevices, new IntentFilter(REQUEST_START_SEARCH_FOR_PAIRED_DEVICES), ContextCompat.RECEIVER_NOT_EXPORTED);
@@ -913,9 +920,11 @@ public class BANALService
         if (deviceManager != null) {
             // DeviceManager.shutDown() sets mIsShutDown = true before stopping new-device search (REQ-CON-068.4)
             deviceManager.removeClockTickListener(mVehicleDrivingClockTickListener);
+            deviceManager.removeClockTickListener(mItpmsClockTickListener);
             deviceManager.shutDown();
         }
         if (sensorManager != null) {
+            sensorManager.removeWheelMeasurementListener(mItpmsWheelMeasurementListener);
             sensorManager.shutDown();
         }
         if (filterManager != null) {

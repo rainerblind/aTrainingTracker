@@ -384,22 +384,24 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
      * Resolves identity using in-memory active devices for immediate accuracy in TrackerService.
      */
     fun resolveIdentity(deviceIds: Set<Long>, bSportType: BSportType, averageSpeed: Double): InferredIdentity {
-        val linkedEquipmentIds = getLinkedEquipmentIds(deviceIds)
+        val uniqueEquipmentId = resolveUniqueEquipmentFromDevices(deviceIds, bSportType)
 
         var sportId: Long = -1
         var equipmentId: Long = -1
         var isHighConfidence = false
 
-        if (linkedEquipmentIds.size == 1) {
-            equipmentId = linkedEquipmentIds.first()
+        if (uniqueEquipmentId != null) {
+            equipmentId = uniqueEquipmentId
             isHighConfidence = true
             val linkedSportIds = sportTypeEquipmentLinkHelper.getSportTypeIdsForEquipment(equipmentId)
-            sportId = if (linkedSportIds.size == 1) {
-                linkedSportIds.first()
-            } else {
-                val candidatesFromSpeed = getSpeedBasedSportTypeIds(bSportType, averageSpeed)
-                val intersect = linkedSportIds intersect candidatesFromSpeed
-                if (intersect.isNotEmpty()) intersect.first() else linkedSportIds.first()
+            sportId = when {
+                linkedSportIds.isEmpty() -> resolveSportType(deviceIds, bSportType, averageSpeed)
+                linkedSportIds.size == 1 -> linkedSportIds.first()
+                else -> {
+                    val candidatesFromSpeed = getSpeedBasedSportTypeIds(bSportType, averageSpeed)
+                    val intersect = linkedSportIds intersect candidatesFromSpeed
+                    if (intersect.isNotEmpty()) intersect.first() else linkedSportIds.first()
+                }
             }
         } else {
             sportId = resolveSportType(deviceIds, bSportType, averageSpeed)
@@ -420,6 +422,32 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
             uploadToStrava = if (stravaSportName != null) 1 else 0,
             isHighConfidence = isHighConfidence
         )
+    }
+
+    /** Intersects non-empty per-device non-retired equipment sets with `bSportType` fallback (`REQ-SEN-040.4`). */
+    private fun resolveUniqueEquipmentFromDevices(deviceIds: Set<Long>, bSportType: BSportType): Long? {
+        val perDeviceSets = deviceIds.mapNotNull { deviceId ->
+            equipmentDbHelper.getLinkedEquipmentIdsFromDeviceId(deviceId)
+                .filter { !equipmentDbHelper.isEquipmentRetired(it) }.toSet().takeIf { it.isNotEmpty() }
+        }
+        val fullIntersection = if (perDeviceSets.isEmpty()) {
+            emptySet()
+        } else {
+            perDeviceSets.reduce { a, b -> a intersect b }
+        }
+        return when {
+            fullIntersection.size == 1 -> fullIntersection.first()
+            fullIntersection.isEmpty() && perDeviceSets.isNotEmpty() && bSportType != BSportType.UNKNOWN ->
+                intersectSportFilteredSets(perDeviceSets, bSportType)
+            else -> null
+        }
+    }
+
+    private fun intersectSportFilteredSets(perDeviceSets: List<Set<Long>>, bSportType: BSportType): Long? {
+        val sportEqIds = equipmentDbHelper.getEquipmentItems(bSportType, true).map { it.id }.toSet()
+        val filtered = perDeviceSets.mapNotNull { (it intersect sportEqIds).takeIf { s -> s.isNotEmpty() } }
+        val intersection = if (filtered.isEmpty()) emptySet() else filtered.reduce { a, b -> a intersect b }
+        return if (intersection.size == 1) intersection.first() else null
     }
 
     /**
