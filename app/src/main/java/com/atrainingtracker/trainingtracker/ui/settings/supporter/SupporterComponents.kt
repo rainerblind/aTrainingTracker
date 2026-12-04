@@ -202,11 +202,17 @@ internal enum class PlanCardHierarchyState {
 
 internal fun getPlanCardHierarchyState(
     plan: SupporterBasePlan,
-    effectiveTier: SupporterTier
+    effectiveTier: SupporterTier,
+    activeBasePlanId: String? = null
 ): PlanCardHierarchyState {
+    val activePlanMatchesTier = activeBasePlanId != null &&
+        SupporterBasePlan.fromBasePlanId(activeBasePlanId)?.tier == effectiveTier
     return when {
+        plan.tier == effectiveTier && activePlanMatchesTier && plan.basePlanId != activeBasePlanId ->
+            PlanCardHierarchyState.LOWER_TIER
         plan.tier == effectiveTier -> PlanCardHierarchyState.CURRENT_TIER
-        effectiveTier.isPro && effectiveTier != SupporterTier.PIONEER && plan.tier.rank < effectiveTier.rank -> PlanCardHierarchyState.LOWER_TIER
+        effectiveTier.isPro && effectiveTier != SupporterTier.PIONEER && plan.tier.rank < effectiveTier.rank ->
+            PlanCardHierarchyState.LOWER_TIER
         else -> PlanCardHierarchyState.UPGRADE_TIER
     }
 }
@@ -227,13 +233,14 @@ internal fun SupporterPlanCard(
     isCurrentTier: Boolean = false,
     effectiveTier: SupporterTier = if (isCurrentTier) plan.tier else SupporterTier.FREE,
     isPioneer: Boolean = false,
+    activeBasePlanId: String? = null,
     isPreSelected: Boolean = false,
     isGarageMatch: Boolean = false,
     resolvedOffer: ResolvedPlanOffer? = null,
     modifier: Modifier = Modifier,
     onSelectPlan: () -> Unit
 ) {
-    val state = getPlanCardHierarchyState(plan, effectiveTier)
+    val state = getPlanCardHierarchyState(plan, effectiveTier, activeBasePlanId)
     val showRecommendation = plan.isRecommended && effectiveTier.rank < SupporterTier.SILVER.rank
     val showGarageMatch = isGarageMatch && state == PlanCardHierarchyState.UPGRADE_TIER
     val showFreeTrial = resolvedOffer?.hasEligibleFreeTrial == true &&
@@ -242,41 +249,18 @@ internal fun SupporterPlanCard(
 
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = when {
-                isPreSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-                state == PlanCardHierarchyState.CURRENT_TIER -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f)
-                state == PlanCardHierarchyState.UPGRADE_TIER && showRecommendation -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-                showGarageMatch -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
-                else -> MaterialTheme.colorScheme.surface
-            }
+            containerColor = supporterPlanCardContainerColor(state, isPreSelected, showRecommendation, showGarageMatch)
         ),
         shape = RoundedCornerShape(12.dp),
-        border = when {
-            isPreSelected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-            state == PlanCardHierarchyState.CURRENT_TIER -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-            state == PlanCardHierarchyState.UPGRADE_TIER && showRecommendation -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-            showGarageMatch -> BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
-            else -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
-        },
+        border = supporterPlanCardBorder(state, isPreSelected, showRecommendation, showGarageMatch),
         modifier = modifier.fillMaxWidth()
     ) {
         val contentAlpha = if (state == PlanCardHierarchyState.LOWER_TIER) 0.85f else 1f
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            SupporterPlanCardHeaderRow(
-                plan = plan,
-                contentAlpha = contentAlpha
-            )
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            SupporterPlanCardHeaderRow(plan = plan, contentAlpha = contentAlpha)
             if (showRecommendation || showGarageMatch || showFreeTrial) {
                 Spacer(modifier = Modifier.height(8.dp))
-                SupporterPlanHeaderBadges(
-                    showRecommendation = showRecommendation,
-                    showGarageMatch = showGarageMatch,
-                    showFreeTrial = showFreeTrial
-                )
+                SupporterPlanHeaderBadges(showRecommendation, showGarageMatch, showFreeTrial)
             }
             Spacer(modifier = Modifier.height(8.dp))
             Row(
@@ -285,26 +269,46 @@ internal fun SupporterPlanCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .alpha(contentAlpha)
+                    modifier = Modifier.weight(1f).alpha(contentAlpha)
                         .testTag("supporter_plan_details_${plan.basePlanId}")
                 ) {
-                    SupporterPlanPriceAndSubtitle(
-                        plan = plan,
-                        resolvedOffer = resolvedOffer,
-                        showFreeTrial = showFreeTrial
-                    )
+                    SupporterPlanPriceAndSubtitle(plan, resolvedOffer, showFreeTrial)
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                SupporterPlanActionButton(
-                    state = state,
-                    planId = plan.basePlanId,
-                    onSelectPlan = onSelectPlan
-                )
+                SupporterPlanActionButton(state = state, planId = plan.basePlanId, onSelectPlan = onSelectPlan)
             }
         }
     }
+}
+
+@Composable
+private fun supporterPlanCardContainerColor(
+    state: PlanCardHierarchyState,
+    isPreSelected: Boolean,
+    showRecommendation: Boolean,
+    showGarageMatch: Boolean
+): Color = when {
+    isPreSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+    state == PlanCardHierarchyState.CURRENT_TIER -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f)
+    state == PlanCardHierarchyState.UPGRADE_TIER && showRecommendation ->
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+    showGarageMatch -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
+    else -> MaterialTheme.colorScheme.surface
+}
+
+@Composable
+private fun supporterPlanCardBorder(
+    state: PlanCardHierarchyState,
+    isPreSelected: Boolean,
+    showRecommendation: Boolean,
+    showGarageMatch: Boolean
+): BorderStroke = when {
+    isPreSelected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+    state == PlanCardHierarchyState.CURRENT_TIER -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+    state == PlanCardHierarchyState.UPGRADE_TIER && showRecommendation ->
+        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+    showGarageMatch -> BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
+    else -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
@@ -539,7 +543,11 @@ internal fun handlePlanSelection(
             )
             context.startActivity(intent)
         } catch (e: Exception) {
-            Toast.makeText(context, "Google Play Store unavailable", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                context.getString(R.string.supporter_billing_unavailable),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 }

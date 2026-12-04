@@ -77,11 +77,21 @@ class SupporterPlanCardHierarchyTest {
             assertEquals(PlanCardHierarchyState.UPGRADE_TIER, getPlanCardHierarchyState(plan, SupporterTier.PIONEER))
         }
 
-        // Scenario 6: Active Bronze supporter
+        // Scenario 6: Active Bronze supporter (legacy/unknown basePlanId)
         assertEquals(PlanCardHierarchyState.CURRENT_TIER, getPlanCardHierarchyState(bronzeMonthly, SupporterTier.BRONZE))
         assertEquals(PlanCardHierarchyState.CURRENT_TIER, getPlanCardHierarchyState(bronzeYearly, SupporterTier.BRONZE))
         assertEquals(PlanCardHierarchyState.UPGRADE_TIER, getPlanCardHierarchyState(silverYearly, SupporterTier.BRONZE))
         assertEquals(PlanCardHierarchyState.UPGRADE_TIER, getPlanCardHierarchyState(goldYearly, SupporterTier.BRONZE))
+
+        // Scenario 7: Active Bronze supporter with known basePlanId allows sibling cadence switch (ATT-6291)
+        assertEquals(PlanCardHierarchyState.CURRENT_TIER, getPlanCardHierarchyState(bronzeMonthly, SupporterTier.BRONZE, "bronze-monthly"))
+        assertEquals(PlanCardHierarchyState.LOWER_TIER, getPlanCardHierarchyState(bronzeYearly, SupporterTier.BRONZE, "bronze-monthly"))
+        assertEquals(PlanCardHierarchyState.CURRENT_TIER, getPlanCardHierarchyState(bronzeYearly, SupporterTier.BRONZE, "bronze-yearly"))
+        assertEquals(PlanCardHierarchyState.LOWER_TIER, getPlanCardHierarchyState(bronzeMonthly, SupporterTier.BRONZE, "bronze-yearly"))
+
+        // Scenario 8: Mismatched debug override ignores activeBasePlanId (ATT-6291)
+        assertEquals(PlanCardHierarchyState.CURRENT_TIER, getPlanCardHierarchyState(goldYearly, SupporterTier.GOLD, "bronze-monthly"))
+        assertEquals(PlanCardHierarchyState.UPGRADE_TIER, getPlanCardHierarchyState(bronzeMonthly, SupporterTier.FREE, "bronze-monthly"))
     }
 
     @Test
@@ -174,7 +184,8 @@ class SupporterPlanCardHierarchyTest {
     @Test
     @Tst("TST-SET-086", "TST-SET-117")
     fun testSupporterBasePlanSkusAndPersonaSubtitlesPreserved() {
-        // TST-SET-117.4, TST-SET-086 (Silver-first fair anchoring order, ATT-9637)
+        // TST-SET-117.4, TST-SET-086 (Silver-first fair anchoring order, ATT-9637, ATT-6291)
+        assertEquals("att_suppoerter_sub", SupporterBasePlan.PRODUCT_ID)
         val plans = SupporterBasePlan.PLANS
         assertEquals(5, plans.size)
         assertEquals(

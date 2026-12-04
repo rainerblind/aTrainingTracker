@@ -642,7 +642,10 @@ class MainActivityWithNavigation :
         }
 
         try {
-            com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.getInstance(this).checkDowngradeReconciliation()
+            com.atrainingtracker.trainingtracker.monetization.SupporterBillingClient
+                .getInstance(this).refreshPurchases()
+            com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
+                .getInstance(this).checkDowngradeReconciliation()
         } catch (e: Throwable) {
             // Defensive guard for testing environments
         }

@@ -28,4 +28,8 @@
     <string name="supporter_free_trial_badge">30 dias grátis</string>
     <string name="supporter_trial_renewal_subtitle">30 dias grátis, depois %1$s / ano — cancela a qualquer momento no Google Play</string>
     <string name="supporter_trial_dialog_hint">Os planos anuais incluem 30 dias de teste grátis — cancela a qualquer momento no Google Play.</string>
+    <string name="supporter_billing_purchase_activated">Estado de apoiante ativo: %1$s</string>
+    <string name="supporter_billing_purchase_pending">Pagamento pendente no Google Play. O teu estado de apoiante será ativado automaticamente após confirmação.</string>
+    <string name="supporter_billing_unavailable">O Google Play Billing está indisponível de momento. Tenta novamente mais tarde.</string>
+    <string name="supporter_billing_purchase_error">Não foi possível concluir a compra. Tenta novamente no Google Play.</string>
 </resources>

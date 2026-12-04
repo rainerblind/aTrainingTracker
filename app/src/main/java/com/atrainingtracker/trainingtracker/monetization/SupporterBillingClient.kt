@@ -23,35 +23,51 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import com.android.billingclient.api.AcknowledgePurchaseParams
 import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingClientStateListener
 import com.android.billingclient.api.BillingFlowParams
 import com.android.billingclient.api.BillingResult
 import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.ProductDetails
+import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
+import com.android.billingclient.api.QueryPurchasesParams
+import com.atrainingtracker.BuildConfig
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-/**
- * Unwraps nested [ContextWrapper] instances (e.g., Compose [android.view.ContextThemeWrapper])
- * to locate the hosting [Activity] without retaining any Activity reference across lifecycles.
- */
+/** Unwraps nested [ContextWrapper] instances to locate the hosting [Activity] without retaining it. */
 fun Context.findActivity(): Activity? =
     generateSequence(this) { (it as? ContextWrapper)?.baseContext }
         .filterIsInstance<Activity>()
         .firstOrNull()
 
 /**
- * Abstraction over Google Play Billing subscription offer querying and purchase sheet launching
- * for [SupporterBasePlan.PRODUCT_ID] (REQ-SET-086.6, ATT-9637).
+ * Abstraction over Play Billing offer querying, purchase launching, acknowledgment, proration,
+ * and startup restoration for [SupporterBasePlan.PRODUCT_ID] (`"att_suppoerter_sub"`) (REQ-SET-086).
  */
 interface SupporterBillingOfferProvider {
     val subscriptionOffers: StateFlow<List<SubscriptionOfferCandidate>>
+    val activeBasePlanId: StateFlow<String?>
+    val billingEvents: SharedFlow<SupporterBillingEvent>
 
     fun refreshOffers()
+    fun refreshPurchases()
 
     fun launchSubscriptionFlow(
         activity: Activity,
@@ -62,16 +78,19 @@ interface SupporterBillingOfferProvider {
 }
 
 /**
- * Thin Google Play Billing Library 9.1.0 adapter for querying [ProductDetails.subscriptionOfferDetails]
- * and launching [BillingClient.launchBillingFlow] with the selected trial or base-plan `offerToken`
- * (REQ-SET-086.6, REQ-SET-128, ATT-9637).
- *
- * Retains strictly [Context.getApplicationContext] (never an [Activity]) and fails closed
- * (`emptyList()` / `false`) on Play-Store-absent environments (AOSP emulators, Robolectric,
- * offline, or pre-Play-Console setup). Full purchase acknowledgment and entitlement persistence
- * remain scoped to ATT-6291.
+ * Google Play Billing Library 9.1.0 adapter for querying [ProductDetails.subscriptionOfferDetails],
+ * launching prorated [BillingClient.launchBillingFlow] with non-PII `obfuscatedProfileId`,
+ * acknowledging verified purchases within 3 days, and restoring active subscriptions across
+ * restarts and device migrations (REQ-SET-086.6, REQ-SET-086.9, ATT-6291).
  */
-class SupporterBillingClient private constructor(context: Context) : SupporterBillingOfferProvider {
+class SupporterBillingClient private constructor(
+    context: Context,
+    private val settingsDataStoreProvider: () -> SettingsDataStore,
+    private val billingCache: SupporterBillingCache,
+    private val billingClientFactory: ((Context, PurchasesUpdatedListener) -> BillingClient?)? = null,
+    private val coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val isDebugBuild: Boolean = BuildConfig.DEBUG
+) : SupporterBillingOfferProvider {
 
     private data class ProductOfferSnapshot(
         val productDetails: ProductDetails?,
@@ -79,52 +98,127 @@ class SupporterBillingClient private constructor(context: Context) : SupporterBi
     )
 
     private val appContext: Context = context.applicationContext ?: context
+    private val connectionLock = Any()
+    private val ackLock = Any()
+    private val entitlementMutex = Mutex()
+
     private val _subscriptionOffers = MutableStateFlow<List<SubscriptionOfferCandidate>>(emptyList())
     override val subscriptionOffers: StateFlow<List<SubscriptionOfferCandidate>> = _subscriptionOffers.asStateFlow()
 
-    @Volatile
-    private var productOfferSnapshot = ProductOfferSnapshot(null, emptyList())
+    private val _activeBasePlanId = MutableStateFlow<String?>(null)
+    override val activeBasePlanId: StateFlow<String?> = _activeBasePlanId.asStateFlow()
 
-    @Volatile
-    private var billingClient: BillingClient? = null
+    private val _billingEvents = MutableSharedFlow<SupporterBillingEvent>(
+        replay = 0,
+        extraBufferCapacity = EVENT_BUFFER_CAPACITY,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    override val billingEvents: SharedFlow<SupporterBillingEvent> = _billingEvents.asSharedFlow()
 
-    private val purchasesUpdatedListener = PurchasesUpdatedListener { billingResult, _ ->
+    @Volatile private var productOfferSnapshot = ProductOfferSnapshot(null, emptyList())
+    @Volatile private var billingClient: BillingClient? = null
+    @Volatile private var activePurchaseToken: String? = null
+    @Volatile private var pendingLaunchedBasePlanId: String? = null
+    @Volatile private var hadPendingPurchaseObserved: Boolean = false
+
+    private var isConnecting: Boolean = false
+    private var pendingOfferRefresh: Boolean = false
+    private var pendingPurchaseRefresh: Boolean = false
+    private var pendingPurchaseNotifyIfActive: Boolean = false
+    private val inFlightAckTokens = mutableSetOf<String>()
+    private val acknowledgedTokens = mutableSetOf<String>()
+
+    init {
+        runCatching {
+            val cached = billingCache.read()
+            activePurchaseToken = cached.purchaseToken
+            _activeBasePlanId.value = cached.basePlanId
+        }
+    }
+
+    private val purchasesUpdatedListener = PurchasesUpdatedListener { billingResult, purchases ->
         when (billingResult.responseCode) {
-            BillingClient.BillingResponseCode.OK -> {
-                Log.d(TAG, "Play Billing flow completed OK (acknowledgment & entitlement sync tracked in ATT-6291)")
+            BillingClient.BillingResponseCode.OK -> processPurchaseRecords(
+                records = purchases.orEmpty().map(::mapPurchaseToRecord),
+                isAuthoritativeQuery = false,
+                isUserInitiated = true
+            )
+            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
+                pendingLaunchedBasePlanId = null
+                refreshPurchasesInternal(notifyIfActive = true)
             }
             BillingClient.BillingResponseCode.USER_CANCELED -> {
+                pendingLaunchedBasePlanId = null
                 Log.d(TAG, "Play Billing flow canceled by user")
             }
             else -> {
-                Log.w(TAG, "Play Billing flow returned code=${billingResult.responseCode}: ${billingResult.debugMessage}")
+                pendingLaunchedBasePlanId = null
+                Log.w(TAG, "Play Billing flow code=${billingResult.responseCode}: ${billingResult.debugMessage}")
+                _billingEvents.tryEmit(SupporterBillingEvent.PurchaseError)
             }
         }
     }
 
-    override fun refreshOffers() {
+    override fun refreshOffers() =
+        scheduleConnectionAction(requestOffers = true, requestPurchases = false, notifyIfActive = false)
+
+    override fun refreshPurchases() = refreshPurchasesInternal(notifyIfActive = false)
+
+    private fun refreshPurchasesInternal(notifyIfActive: Boolean) =
+        scheduleConnectionAction(requestOffers = false, requestPurchases = true, notifyIfActive = notifyIfActive)
+
+    private fun drainPendingFlagsLocked(): Triple<Boolean, Boolean, Boolean> {
+        val drained = Triple(pendingOfferRefresh, pendingPurchaseRefresh, pendingPurchaseNotifyIfActive)
+        pendingOfferRefresh = false
+        pendingPurchaseRefresh = false
+        pendingPurchaseNotifyIfActive = false
+        return drained
+    }
+
+    private fun scheduleConnectionAction(requestOffers: Boolean, requestPurchases: Boolean, notifyIfActive: Boolean) {
         val client = getOrCreateBillingClient() ?: return
         try {
-            if (client.isReady) {
-                querySupporterProductDetails(client)
-                return
+            var shouldStart = false
+            var immediate = Triple(false, false, false)
+            synchronized(connectionLock) {
+                if (requestOffers) pendingOfferRefresh = true
+                if (requestPurchases) pendingPurchaseRefresh = true
+                if (notifyIfActive) pendingPurchaseNotifyIfActive = true
+                if (client.isReady) {
+                    immediate = drainPendingFlagsLocked()
+                } else if (!isConnecting) {
+                    isConnecting = true
+                    shouldStart = true
+                }
             }
-            client.startConnection(
-                object : BillingClientStateListener {
+            if (immediate.first) querySupporterProductDetails(client)
+            if (immediate.second) queryActiveSubscriptions(client, notifyIfActive = immediate.third)
+            if (shouldStart) {
+                client.startConnection(object : BillingClientStateListener {
                     override fun onBillingSetupFinished(billingResult: BillingResult) {
+                        val drained = synchronized(connectionLock) {
+                            isConnecting = false
+                            drainPendingFlagsLocked()
+                        }
                         if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                            querySupporterProductDetails(client)
+                            if (drained.first) querySupporterProductDetails(client)
+                            if (drained.second) queryActiveSubscriptions(client, notifyIfActive = drained.third)
                         } else {
                             clearOffersFailClosed("setup code=${billingResult.responseCode}")
                         }
                     }
 
                     override fun onBillingServiceDisconnected() {
+                        synchronized(connectionLock) { isConnecting = false }
                         Log.d(TAG, "Play Billing service disconnected; auto-reconnection enabled")
                     }
-                }
-            )
+                })
+            }
         } catch (t: Throwable) {
+            synchronized(connectionLock) {
+                isConnecting = false
+                drainPendingFlagsLocked()
+            }
             clearOffersFailClosed("refresh exception: ${t.javaClass.simpleName}")
         }
     }
@@ -137,45 +231,92 @@ class SupporterBillingClient private constructor(context: Context) : SupporterBi
     ): Boolean {
         val snapshot = productOfferSnapshot
         val productDetails = snapshot.productDetails ?: return false
-        val resolved = SupporterOfferSelector.selectPreferredOffer(
-            plan = plan,
-            offers = snapshot.offers,
-            effectiveTier = effectiveTier,
-            isPioneer = isPioneer
-        )
+        val resolved = SupporterOfferSelector.selectPreferredOffer(plan, snapshot.offers, effectiveTier, isPioneer)
         val offerToken = resolved.offerToken?.takeIf { it.isNotBlank() } ?: return false
         val client = getOrCreateBillingClient() ?: return false
         return try {
             if (!client.isReady) return false
-            val productDetailsParams = BillingFlowParams.ProductDetailsParams.newBuilder()
-                .setProductDetails(productDetails)
-                .setOfferToken(offerToken)
-                .build()
-            val billingFlowParams = BillingFlowParams.newBuilder()
-                .setProductDetailsParamsList(listOf(productDetailsParams))
-                .build()
-            val result = client.launchBillingFlow(activity, billingFlowParams)
-            result.responseCode == BillingClient.BillingResponseCode.OK
+            val currentToken = activePurchaseToken
+            val currentBasePlanId = _activeBasePlanId.value
+            if (SupporterPurchaseProcessor.isSameActiveBasePlan(currentToken, currentBasePlanId, plan)) {
+                refreshPurchasesInternal(notifyIfActive = false)
+                return true
+            }
+            val flowParams = buildBillingFlowParams(productDetails, offerToken, plan, currentToken, currentBasePlanId)
+            pendingLaunchedBasePlanId = plan.basePlanId
+            handleLaunchBillingResult(client.launchBillingFlow(activity, flowParams))
         } catch (t: Throwable) {
+            pendingLaunchedBasePlanId = null
             Log.w(TAG, "launchBillingFlow unavailable: ${t.javaClass.simpleName}")
             false
         }
+    }
+
+    private fun buildBillingFlowParams(
+        productDetails: ProductDetails,
+        offerToken: String,
+        plan: SupporterBasePlan,
+        currentToken: String?,
+        currentBasePlanId: String?
+    ): BillingFlowParams {
+        val isReplacement = SupporterPurchaseProcessor.shouldAttachSubscriptionUpdate(
+            currentToken, currentBasePlanId, plan
+        )
+        val productDetailsParamsBuilder = BillingFlowParams.ProductDetailsParams.newBuilder()
+            .setProductDetails(productDetails)
+            .setOfferToken(offerToken)
+        if (isReplacement) {
+            val mode = SupporterPurchaseProcessor.selectReplacementMode(currentBasePlanId, plan)
+            productDetailsParamsBuilder.setSubscriptionProductReplacementParams(
+                BillingFlowParams.ProductDetailsParams.SubscriptionProductReplacementParams.newBuilder()
+                    .setOldProductId(SupporterBasePlan.PRODUCT_ID)
+                    .setReplacementMode(mode)
+                    .build()
+            )
+        }
+        val paramsBuilder = BillingFlowParams.newBuilder()
+            .setProductDetailsParamsList(listOf(productDetailsParamsBuilder.build()))
+            .setObfuscatedProfileId(SupporterPurchaseProcessor.encodeProfileId(plan.basePlanId))
+        if (isReplacement) {
+            paramsBuilder.setSubscriptionUpdateParams(
+                BillingFlowParams.SubscriptionUpdateParams.newBuilder()
+                    .setOldPurchaseToken(currentToken!!)
+                    .build()
+            )
+        }
+        return paramsBuilder.build()
+    }
+
+    private fun handleLaunchBillingResult(result: BillingResult): Boolean {
+        when (result.responseCode) {
+            BillingClient.BillingResponseCode.OK -> Unit
+            BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
+                pendingLaunchedBasePlanId = null
+                refreshPurchasesInternal(notifyIfActive = true)
+            }
+            BillingClient.BillingResponseCode.USER_CANCELED -> {
+                pendingLaunchedBasePlanId = null
+            }
+            else -> {
+                pendingLaunchedBasePlanId = null
+                Log.w(TAG, "launchBillingFlow code=${result.responseCode}: ${result.debugMessage}")
+                _billingEvents.tryEmit(SupporterBillingEvent.PurchaseError)
+            }
+        }
+        return true
     }
 
     private fun getOrCreateBillingClient(): BillingClient? {
         billingClient?.let { return it }
         return synchronized(this) {
             billingClient ?: try {
-                BillingClient.newBuilder(appContext)
-                    .setListener(purchasesUpdatedListener)
-                    .enablePendingPurchases(
-                        PendingPurchasesParams.newBuilder()
-                            .enableOneTimeProducts()
-                            .build()
-                    )
-                    .enableAutoServiceReconnection()
-                    .build()
-                    .also { billingClient = it }
+                val created = billingClientFactory?.invoke(appContext, purchasesUpdatedListener)
+                    ?: BillingClient.newBuilder(appContext)
+                        .setListener(purchasesUpdatedListener)
+                        .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
+                        .enableAutoServiceReconnection()
+                        .build()
+                created.also { billingClient = it }
             } catch (t: Throwable) {
                 Log.w(TAG, "BillingClient creation unavailable: ${t.javaClass.simpleName}")
                 null
@@ -189,9 +330,7 @@ class SupporterBillingClient private constructor(context: Context) : SupporterBi
                 .setProductId(SupporterBasePlan.PRODUCT_ID)
                 .setProductType(BillingClient.ProductType.SUBS)
                 .build()
-            val params = QueryProductDetailsParams.newBuilder()
-                .setProductList(listOf(product))
-                .build()
+            val params = QueryProductDetailsParams.newBuilder().setProductList(listOf(product)).build()
             client.queryProductDetailsAsync(params) { billingResult, queryProductDetailsResult ->
                 if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
                     clearOffersFailClosed("query code=${billingResult.responseCode}")
@@ -212,6 +351,125 @@ class SupporterBillingClient private constructor(context: Context) : SupporterBi
         }
     }
 
+    private fun queryActiveSubscriptions(client: BillingClient, notifyIfActive: Boolean) {
+        try {
+            val params = QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.SUBS).build()
+            client.queryPurchasesAsync(params) { billingResult, purchases ->
+                if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
+                    Log.d(TAG, "queryPurchasesAsync non-OK (${billingResult.responseCode}); preserving cached tier")
+                    return@queryPurchasesAsync
+                }
+                processPurchaseRecords(
+                    records = purchases.map(::mapPurchaseToRecord),
+                    isAuthoritativeQuery = true,
+                    isUserInitiated = notifyIfActive
+                )
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "queryPurchasesAsync exception: ${t.javaClass.simpleName}")
+        }
+    }
+
+    private fun processPurchaseRecords(
+        records: List<SupporterPurchaseRecord>,
+        isAuthoritativeQuery: Boolean,
+        isUserInitiated: Boolean
+    ) {
+        coroutineScope.launch {
+            entitlementMutex.withLock {
+                val cached = runCatching { billingCache.read() }.getOrDefault(CachedBillingSnapshot())
+                val persistedTier = readPersistedTierSafely(cached.tier ?: SupporterTier.FREE)
+                val entitlement = SupporterPurchaseProcessor.resolveEntitlement(
+                    purchases = records,
+                    pendingLaunchedBasePlanId = pendingLaunchedBasePlanId,
+                    previouslyPersistedTier = persistedTier,
+                    lastKnownPurchaseToken = activePurchaseToken ?: cached.purchaseToken,
+                    lastKnownBasePlanId = _activeBasePlanId.value ?: cached.basePlanId
+                )
+                applyResolvedEntitlement(entitlement, cached, isAuthoritativeQuery, isUserInitiated)
+            }
+        }
+    }
+
+    private suspend fun applyResolvedEntitlement(
+        entitlement: ResolvedPurchaseEntitlement,
+        cached: CachedBillingSnapshot,
+        isAuthoritativeQuery: Boolean,
+        isUserInitiated: Boolean
+    ) {
+        val wasPending = hadPendingPurchaseObserved
+        hadPendingPurchaseObserved = entitlement.hasPendingPurchase
+        when {
+            entitlement.tier.isPro -> applyActiveEntitlement(entitlement, isUserInitiated, wasPending)
+            entitlement.hasPendingPurchase -> {
+                pendingLaunchedBasePlanId = null
+                if (isUserInitiated || !wasPending) _billingEvents.tryEmit(SupporterBillingEvent.PurchasePending)
+            }
+            isAuthoritativeQuery -> applyEmptyAuthoritativeResult(cached, isUserInitiated)
+            isUserInitiated -> pendingLaunchedBasePlanId = null
+        }
+    }
+
+    private suspend fun applyActiveEntitlement(
+        entitlement: ResolvedPurchaseEntitlement,
+        isUserInitiated: Boolean,
+        wasPending: Boolean
+    ) {
+        pendingLaunchedBasePlanId = null
+        activePurchaseToken = entitlement.activePurchaseToken
+        _activeBasePlanId.value = entitlement.activeBasePlanId
+        entitlement.activePurchaseToken?.let { token ->
+            billingCache.writeActive(token, entitlement.activeBasePlanId, entitlement.tier)
+        }
+        writePersistedTierSafely(entitlement.tier)
+        entitlement.purchaseTokensToAcknowledge.forEach(::acknowledgeTokenIfNeeded)
+        if (isUserInitiated || (wasPending && !entitlement.hasPendingPurchase)) {
+            _billingEvents.tryEmit(SupporterBillingEvent.PurchaseActivated(entitlement.tier))
+        }
+    }
+
+    private suspend fun applyEmptyAuthoritativeResult(cached: CachedBillingSnapshot, isUserInitiated: Boolean) {
+        activePurchaseToken = null
+        _activeBasePlanId.value = null
+        val shouldClearPersisted = !isDebugBuild || cached.hadPlayPurchase
+        billingCache.clearActivePreservingHistory()
+        if (shouldClearPersisted) writePersistedTierSafely(SupporterTier.FREE)
+        if (isUserInitiated) _billingEvents.tryEmit(SupporterBillingEvent.PurchaseError)
+    }
+
+    private fun acknowledgeTokenIfNeeded(purchaseToken: String) {
+        val client = getOrCreateBillingClient()
+        if (client == null || !client.isReady || !tryMarkAckInFlight(purchaseToken)) return
+        try {
+            val params = AcknowledgePurchaseParams.newBuilder().setPurchaseToken(purchaseToken).build()
+            client.acknowledgePurchase(params) { billingResult ->
+                synchronized(ackLock) {
+                    inFlightAckTokens.remove(purchaseToken)
+                    if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
+                        acknowledgedTokens.add(purchaseToken)
+                    } else {
+                        Log.w(TAG, "acknowledgePurchase failed (${billingResult.responseCode}); will retry on resume")
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            synchronized(ackLock) { inFlightAckTokens.remove(purchaseToken) }
+            Log.w(TAG, "acknowledgePurchase exception: ${t.javaClass.simpleName}")
+        }
+    }
+
+    private fun tryMarkAckInFlight(purchaseToken: String): Boolean = synchronized(ackLock) {
+        if (purchaseToken in acknowledgedTokens || purchaseToken in inFlightAckTokens) false
+        else inFlightAckTokens.add(purchaseToken)
+    }
+
+    private suspend fun readPersistedTierSafely(fallback: SupporterTier): SupporterTier =
+        runCatching { settingsDataStoreProvider().supporterTier.first() }.getOrDefault(fallback)
+
+    private suspend fun writePersistedTierSafely(tier: SupporterTier) {
+        runCatching { settingsDataStoreProvider().setSupporterTier(tier) }
+    }
+
     private fun clearOffersFailClosed(reason: String) {
         Log.d(TAG, "Supporter Billing fail-closed ($reason)")
         productOfferSnapshot = ProductOfferSnapshot(null, emptyList())
@@ -220,16 +478,34 @@ class SupporterBillingClient private constructor(context: Context) : SupporterBi
 
     companion object {
         private const val TAG = "SupporterBillingClient"
+        private const val EVENT_BUFFER_CAPACITY = 8
 
-        @Volatile
-        private var instance: SupporterBillingOfferProvider? = null
+        @Volatile private var instance: SupporterBillingOfferProvider? = null
 
         @JvmStatic
         @Synchronized
         fun getInstance(context: Context): SupporterBillingOfferProvider {
             val appContext = context.applicationContext ?: context
-            return instance ?: SupporterBillingClient(appContext).also { instance = it }
+            return instance ?: SupporterBillingClient(
+                context = appContext,
+                settingsDataStoreProvider = { SettingsDataStore.getInstance(appContext) },
+                billingCache = SharedPreferencesSupporterBillingCache(appContext)
+            ).also { instance = it }
         }
+
+        @VisibleForTesting
+        internal fun createForTesting(
+            context: Context,
+            settingsDataStoreProvider: () -> SettingsDataStore = {
+                SettingsDataStore.getInstance(context.applicationContext ?: context)
+            },
+            billingCache: SupporterBillingCache = SharedPreferencesSupporterBillingCache(context),
+            billingClientFactory: ((Context, PurchasesUpdatedListener) -> BillingClient?)? = null,
+            coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            isDebugBuild: Boolean = false
+        ): SupporterBillingClient = SupporterBillingClient(
+            context, settingsDataStoreProvider, billingCache, billingClientFactory, coroutineScope, isDebugBuild
+        )
 
         @VisibleForTesting
         @Synchronized
@@ -238,26 +514,25 @@ class SupporterBillingClient private constructor(context: Context) : SupporterBi
         }
 
         @VisibleForTesting
+        internal fun mapPurchaseToRecord(purchase: Purchase): SupporterPurchaseRecord = SupporterPurchaseRecord(
+            products = purchase.products, purchaseToken = purchase.purchaseToken,
+            purchaseState = purchase.purchaseState, isAcknowledged = purchase.isAcknowledged,
+            isAutoRenewing = purchase.isAutoRenewing, isSuspended = purchase.isSuspended,
+            obfuscatedProfileId = purchase.accountIdentifiers?.obfuscatedProfileId,
+            purchaseTime = purchase.purchaseTime, hasPendingPurchaseUpdate = purchase.pendingPurchaseUpdate != null
+        )
+
+        @VisibleForTesting
         internal fun mapProductDetailsToOfferCandidates(
             productDetails: ProductDetails
-        ): List<SubscriptionOfferCandidate> {
-            val offerDetailsList = productDetails.subscriptionOfferDetails.orEmpty()
-            return offerDetailsList.map { offerDetails ->
-                val phases = offerDetails.pricingPhases.pricingPhaseList.map { phase ->
+        ): List<SubscriptionOfferCandidate> =
+            productDetails.subscriptionOfferDetails.orEmpty().map { d ->
+                val phases = d.pricingPhases.pricingPhaseList.map { p ->
                     SubscriptionPricingPhase(
-                        priceAmountMicros = phase.priceAmountMicros,
-                        formattedPrice = phase.formattedPrice,
-                        billingPeriod = phase.billingPeriod,
-                        billingCycleCount = phase.billingCycleCount
+                        p.priceAmountMicros, p.formattedPrice, p.billingPeriod, p.billingCycleCount
                     )
                 }
-                SubscriptionOfferCandidate(
-                    basePlanId = offerDetails.basePlanId,
-                    offerId = offerDetails.offerId,
-                    offerToken = offerDetails.offerToken,
-                    pricingPhases = phases
-                )
+                SubscriptionOfferCandidate(d.basePlanId, d.offerId, d.offerToken, phases)
             }
-        }
     }
 }

@@ -1218,7 +1218,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
             return false;
         }
         String query = "SELECT COUNT(*) FROM " + WorkoutSummaries.TABLE
-                + " WHERE " + WorkoutSummaries.TIME_START + " <= ?";
+                + " WHERE TRIM(" + WorkoutSummaries.TIME_START + ") != '' AND " + WorkoutSummaries.TIME_START + " <= ?";
         try (Cursor cursor = db.rawQuery(query, new String[]{cutoffTimestamp})) {
             if (cursor != null && cursor.moveToFirst()) {
                 return cursor.getInt(0) > 0;
@@ -1247,7 +1247,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         if (db == null || !db.isOpen()) {
             return null;
         }
-        String query = "SELECT MIN(" + WorkoutSummaries.TIME_START + ") FROM " + WorkoutSummaries.TABLE;
+        String query = "SELECT MIN(" + WorkoutSummaries.TIME_START + ") FROM " + WorkoutSummaries.TABLE + " WHERE TRIM(" + WorkoutSummaries.TIME_START + ") != ''";
         try (Cursor cursor = db.rawQuery(query, null)) {
             if (cursor != null && cursor.moveToFirst()) {
                 String earliestTime = cursor.getString(0);

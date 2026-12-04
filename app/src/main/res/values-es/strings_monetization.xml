@@ -28,4 +28,8 @@
     <string name="supporter_free_trial_badge">30 días gratis</string>
     <string name="supporter_trial_renewal_subtitle">30 días gratis, luego %1$s / año — cancela en cualquier momento en Google Play</string>
     <string name="supporter_trial_dialog_hint">Los planes anuales incluyen 30 días de prueba gratis — cancela cuando quieras en Google Play.</string>
+    <string name="supporter_billing_purchase_activated">Estado de colaborador activo: %1$s</string>
+    <string name="supporter_billing_purchase_pending">El pago está pendiente en Google Play. Tu estado de colaborador se activará automáticamente al confirmarse.</string>
+    <string name="supporter_billing_unavailable">Google Play Billing no está disponible en este momento. Inténtalo de nuevo más tarde.</string>
+    <string name="supporter_billing_purchase_error">No se pudo completar la compra. Inténtalo de nuevo en Google Play.</string>
 </resources>

@@ -59,7 +59,7 @@ enum class SupporterTierOverride {
 }
 
 /**
- * Google Play Billing base plan configuration for "att_supporter_sub" (REQ-SET-086.1).
+ * Google Play Billing base plan configuration for "att_suppoerter_sub" (REQ-SET-086.1, ATT-6291).
  */
 data class SupporterBasePlan(
     val basePlanId: String,
@@ -85,7 +85,7 @@ data class SupporterBasePlan(
     }
 
     companion object {
-        const val PRODUCT_ID = "att_supporter_sub"
+        const val PRODUCT_ID = "att_suppoerter_sub"
 
         // Silver-first fair anchoring order (REQ-SET-086.1, REQ-SET-115.3, ATT-9637)
         val PLANS = listOf(
@@ -95,5 +95,9 @@ data class SupporterBasePlan(
             SupporterBasePlan("bronze-yearly", SupporterTier.BRONZE, "10 €", "year"),
             SupporterBasePlan("bronze-monthly", SupporterTier.BRONZE, "2 €", "month")
         )
+
+        /** Resolves a canonical [SupporterBasePlan] from its Play Billing [basePlanId], or null if unrecognized. */
+        fun fromBasePlanId(basePlanId: String?): SupporterBasePlan? =
+            basePlanId?.let { id -> PLANS.firstOrNull { it.basePlanId == id } }
     }
 }

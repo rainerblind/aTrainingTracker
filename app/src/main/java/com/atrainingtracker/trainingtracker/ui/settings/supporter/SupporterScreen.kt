@@ -41,6 +41,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -65,6 +67,7 @@ import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.monetization.ResolvedPlanOffer
 import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
 import com.atrainingtracker.trainingtracker.monetization.SupporterBillingClient
+import com.atrainingtracker.trainingtracker.monetization.SupporterBillingEvent
 import com.atrainingtracker.trainingtracker.monetization.SupporterOfferSelector
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
@@ -85,9 +88,8 @@ fun SupporterScreen(
     val proFeatureManager = remember { ProFeatureManager.getInstance(context) }
     val billingOfferProvider = remember(context) { SupporterBillingClient.getInstance(context) }
 
-    LaunchedEffect(billingOfferProvider) {
-        billingOfferProvider.refreshOffers()
-    }
+    val snackbarHostState = remember { SnackbarHostState() }
+    SupporterBillingLifecycleEffects(billingOfferProvider, snackbarHostState)
 
     val effectiveTier by proFeatureManager.effectiveTier.collectAsState()
     // Fail-closed Frame-0 Pioneer hydration (Rule 82 / docs/coding_standards.md §5.10)
@@ -96,6 +98,7 @@ fun SupporterScreen(
     val isPioneerForTrial = isPioneerState ?: true
     val pioneerSinceYear by proFeatureManager.pioneerSinceYear.collectAsState()
     val subscriptionOffers by billingOfferProvider.subscriptionOffers.collectAsState()
+    val activeBasePlanId by billingOfferProvider.activeBasePlanId.collectAsState()
     val resolvedOffers = remember(subscriptionOffers, effectiveTier, isPioneerForTrial) {
         SupporterOfferSelector.resolveAllPlanOffers(
             plans = SupporterBasePlan.PLANS,
@@ -114,7 +117,8 @@ fun SupporterScreen(
                 onNavigateBack = onNavigateBack,
                 onOpenDrawer = onOpenDrawer
             )
-        }
+        },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         SupporterScreenBody(
             modifier = Modifier.padding(innerPadding),
@@ -124,6 +128,7 @@ fun SupporterScreen(
             pioneerSinceYear = pioneerSinceYear,
             qualifiedLeague = qualifiedLeague,
             resolvedOffers = resolvedOffers,
+            activeBasePlanId = activeBasePlanId,
             preSelectedPlanId = preSelectedPlanId,
             onSelectPlan = { plan ->
                 handlePlanSelection(
@@ -136,6 +141,33 @@ fun SupporterScreen(
                 )
             }
         )
+    }
+}
+
+@Composable
+private fun SupporterBillingLifecycleEffects(
+    billingOfferProvider: com.atrainingtracker.trainingtracker.monetization.SupporterBillingOfferProvider,
+    snackbarHostState: SnackbarHostState
+) {
+    val context = LocalContext.current
+    LaunchedEffect(billingOfferProvider) {
+        billingOfferProvider.refreshOffers()
+        billingOfferProvider.refreshPurchases()
+    }
+    LaunchedEffect(billingOfferProvider, context) {
+        billingOfferProvider.billingEvents.collect { event ->
+            val message = when (event) {
+                is SupporterBillingEvent.PurchaseActivated -> context.getString(
+                    R.string.supporter_billing_purchase_activated,
+                    context.getString(event.tier.titleRes)
+                )
+                SupporterBillingEvent.PurchasePending ->
+                    context.getString(R.string.supporter_billing_purchase_pending)
+                SupporterBillingEvent.PurchaseError ->
+                    context.getString(R.string.supporter_billing_purchase_error)
+            }
+            snackbarHostState.showSnackbar(message)
+        }
     }
 }
 
@@ -189,6 +221,7 @@ internal fun SupporterScreenBody(
     pioneerSinceYear: Int?,
     qualifiedLeague: GarageLeague,
     resolvedOffers: Map<String, ResolvedPlanOffer>,
+    activeBasePlanId: String? = null,
     preSelectedPlanId: String?,
     onSelectPlan: (SupporterBasePlan) -> Unit
 ) {
@@ -232,6 +265,7 @@ internal fun SupporterScreenBody(
                 isCurrentTier = effectiveTier == plan.tier,
                 effectiveTier = effectiveTier,
                 isPioneer = isPioneerForTrial,
+                activeBasePlanId = activeBasePlanId,
                 isPreSelected = plan.basePlanId == preSelectedPlanId,
                 isGarageMatch = isGarageMatchForPlan(plan, qualifiedLeague, effectiveTier),
                 resolvedOffer = resolvedOffers[plan.basePlanId],
