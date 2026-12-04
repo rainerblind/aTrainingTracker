@@ -4,15 +4,15 @@
     "batch_size": 45,
     "batches_executed": 1,
     "batches_total": 1,
-    "details": "133 Android unit tests passed (26 JUnit XML, 1 batch(es)).",
+    "details": "141 Android unit tests passed (27 JUnit XML, 1 batch(es), 8 reused).",
     "failing_tests": [],
     "passed": true,
-    "ran": 133,
-    "reused_xml_count": 0
+    "ran": 141,
+    "reused_xml_count": 8
   },
   "checks": [
     {
-      "details": "Android: 133 Android unit tests passed (26 JUnit XML, 1 batch(es)). | Python: No Python tests selected.",
+      "details": "Android: 141 Android unit tests passed (27 JUnit XML, 1 batch(es), 8 reused). | Python: No Python tests selected.",
       "failing_tests": [],
       "name": "dependent_unit_tests",
       "passed": true
@@ -38,13 +38,13 @@
       "passed": true
     },
     {
-      "details": "PASS: Zero Git conflict markers detected (19084 tracked file(s) scanned).",
+      "details": "PASS: Zero Git conflict markers detected (19258 tracked file(s) scanned).",
       "name": "conflict_markers",
       "passed": true
     }
   ],
   "ci_run_url": null,
-  "commit_sha": "7281dbe359a7831f7732f79728d2e2e1354359a5",
+  "commit_sha": "30331cd80d775c3754545879a05d86670dedcddf",
   "detekt_summary": {
     "details": "Detekt passed (0 findings across 11 modified .kt file(s)).",
     "findings": [],
@@ -52,13 +52,13 @@
     "modified_kt_files": [
       "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapFragmentWithTrackViewModel.kt",
       "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapLayers.kt",
-      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/SegmentOverlapMatcher.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapModels.kt",
       "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/TrackOnMapAftermathViewModel.kt",
       "app/src/main/java/com/atrainingtracker/trainingtracker/ui/routes/RouteOnMapScreen.kt",
       "app/src/main/java/com/atrainingtracker/trainingtracker/ui/segments/SegmentOnMapScreen.kt",
       "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/TrackingMapStateFlowBuilder.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/ATrainingTrackerMapOfflineModeTest.kt",
       "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/MapFragmentWithTrackViewModelTest.kt",
-      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/SegmentOverlapMatcherTest.kt",
       "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/TrackOnMapAftermathViewModelTest.kt",
       "app/src/test/java/com/atrainingtracker/trainingtracker/ui/routes/RouteClimbSegmentLayeringContractTest.kt"
     ],
@@ -75,10 +75,10 @@
     "errors": 0,
     "failures": 0,
     "skipped": 0,
-    "source_xml_count": 26,
-    "suites": 26,
-    "tests": 133,
-    "time_seconds": 95.547
+    "source_xml_count": 27,
+    "suites": 27,
+    "tests": 141,
+    "time_seconds": 144.962
   },
   "junit_xml_files": [],
   "prod_or_test_changed": true,
@@ -89,9 +89,9 @@
     "passed": true,
     "ran": 0
   },
-  "reuse_junit_xmls": false,
+  "reuse_junit_xmls": true,
   "risk_tier": "tier-b",
-  "run_started_utc": "2026-12-03T03:42:37.985945+00:00",
+  "run_started_utc": "2026-12-04T07:54:44.673539+00:00",
   "run_tests": true,
   "schema_version": "2.0.0",
   "screenshots": [

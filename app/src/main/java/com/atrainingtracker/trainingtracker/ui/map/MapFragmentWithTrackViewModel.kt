@@ -141,9 +141,23 @@ class MapFragmentWithTrackViewModel @JvmOverloads constructor(
         }
     }.flowOn(defaultDispatcher).distinctUntilChanged()
 
-    private val rawSegmentsFlow = segmentsRepository.allSegmentsWithPath
-        .map { segments ->
-            segments.map { liveSegment ->
+    private data class StaticMapLayers(
+        val segments: List<MapSegment>,
+        val routes: List<MapRoute>,
+        val clusters: List<MapCluster>,
+        val climbs: List<Climb>,
+        val knownLocations: List<KnownLocationItem>
+    )
+
+    private val staticMapLayersFlow = combine(
+        segmentsRepository.allSegmentsWithPath,
+        mapRoutesFlow,
+        mapClustersFlow,
+        mapClimbsFlow,
+        knownLocationsRepository.locationsFlow
+    ) { segments, routes, clusters, climbs, knownLocations ->
+        StaticMapLayers(
+            segments = segments.map { liveSegment ->
                 MapSegment(
                     stravaId = liveSegment.summary.stravaId,
                     name = liveSegment.summary.name,
@@ -156,63 +170,7 @@ class MapFragmentWithTrackViewModel @JvmOverloads constructor(
                     showStartAndFinishText = true,
                     latLngs = liveSegment.latLngs
                 )
-            }
-        }
-        .flowOn(defaultDispatcher)
-        .distinctUntilChanged()
-
-    private data class StaticSegmentOverlapState(
-        val rawSegments: List<MapSegment>,
-        val staticOverlappingSegmentIds: Set<Long>,
-        val isSegmentsLayerEnabled: Boolean,
-        val isTrackLayerEnabled: Boolean
-    )
-
-    private val staticSegmentOverlapFlow = combine(
-        enabledLayers,
-        rawSegmentsFlow,
-        mapRoutesFlow,
-        mapClimbsFlow
-    ) { layers, rawSegments, routes, climbs ->
-        val isSegmentsEnabled = GeneralMapLayer.SEGMENTS in layers
-        val staticOverlappingIds = if (!isSegmentsEnabled || rawSegments.isEmpty()) {
-            emptySet()
-        } else {
-            val underlyingPolylines = buildList {
-                if (GeneralMapLayer.ROUTES in layers) {
-                    routes.forEach { add(it.latLngs) }
-                }
-                if (GeneralMapLayer.CLIMBS in layers) {
-                    climbs.forEach { add(SegmentOverlapMatcher.climbOverlayLatLngs(it)) }
-                }
-            }
-            SegmentOverlapMatcher.findOverlappingSegmentIds(rawSegments, underlyingPolylines)
-        }
-        StaticSegmentOverlapState(
-            rawSegments = rawSegments,
-            staticOverlappingSegmentIds = staticOverlappingIds,
-            isSegmentsLayerEnabled = isSegmentsEnabled,
-            isTrackLayerEnabled = GeneralMapLayer.TRACK in layers
-        )
-    }.flowOn(defaultDispatcher).distinctUntilChanged()
-
-    private data class StaticMapLayers(
-        val segmentOverlap: StaticSegmentOverlapState,
-        val routes: List<MapRoute>,
-        val clusters: List<MapCluster>,
-        val climbs: List<Climb>,
-        val knownLocations: List<KnownLocationItem>
-    )
-
-    private val staticMapLayersFlow = combine(
-        staticSegmentOverlapFlow,
-        mapRoutesFlow,
-        mapClustersFlow,
-        mapClimbsFlow,
-        knownLocationsRepository.locationsFlow
-    ) { segmentOverlap, routes, clusters, climbs, knownLocations ->
-        StaticMapLayers(
-            segmentOverlap = segmentOverlap,
+            },
             routes = routes,
             clusters = clusters,
             climbs = climbs,
@@ -220,17 +178,11 @@ class MapFragmentWithTrackViewModel @JvmOverloads constructor(
         )
     }
 
-    private val liveTrackOverlapTracker = IncrementalLiveTrackSegmentOverlapTracker()
-    private val segmentDashingCache = SegmentDashingCache()
-
     val uiState: StateFlow<MapFragmentUIState> = combine(
         banalRepository.bSportType,
         banalRepository.currentTrack,
         staticMapLayersFlow
     ) { bSportType, currentTrack, staticLayers ->
-        val segState = staticLayers.segmentOverlap
-        val resolvedSegments = resolveGeneralMapSegments(segState, currentTrack)
-
         // Logic for Start Marker
         val markers = if (currentTrack.isNotEmpty()) {
             listOf(
@@ -245,7 +197,7 @@ class MapFragmentWithTrackViewModel @JvmOverloads constructor(
         }
 
         MapFragmentUIState(
-            segments = resolvedSegments,
+            segments = staticLayers.segments,
             routes = staticLayers.routes,
             clusters = staticLayers.clusters,
             climbs = staticLayers.climbs,
@@ -259,25 +211,6 @@ class MapFragmentWithTrackViewModel @JvmOverloads constructor(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = MapFragmentUIState()
     )
-
-    private fun resolveGeneralMapSegments(
-        segState: StaticSegmentOverlapState,
-        currentTrack: List<LatLng>
-    ): List<MapSegment> {
-        if (!segState.isSegmentsLayerEnabled) return segState.rawSegments
-        val hasLiveTrack = segState.isTrackLayerEnabled && currentTrack.size >= MIN_TRACK_POINTS_FOR_OVERLAP
-        val liveOverlappingIds = if (hasLiveTrack) {
-            liveTrackOverlapTracker.updateAndGetOverlappingIds(segState.rawSegments, currentTrack)
-        } else {
-            emptySet()
-        }
-        val dashedIds = if (liveOverlappingIds.isEmpty()) {
-            segState.staticOverlappingSegmentIds
-        } else {
-            segState.staticOverlappingSegmentIds + liveOverlappingIds
-        }
-        return segmentDashingCache.resolve(segState.rawSegments, dashedIds)
-    }
 
     val currentLocation: StateFlow<LatLng?> = banalRepository.currentLocation
 
@@ -310,7 +243,6 @@ class MapFragmentWithTrackViewModel @JvmOverloads constructor(
 
     companion object {
         private const val TAG = "MapFragmentWithTrackVM"
-        private const val MIN_TRACK_POINTS_FOR_OVERLAP = 2
         const val PREF_GENERAL_MAP_ENABLED_LAYERS = "pref_general_map_enabled_layers"
     }
 }

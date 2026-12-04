@@ -97,6 +97,7 @@ data class MapStyle(
     val routeDashLength: Float = 15f,
     val routeGapLength: Float = 15f,
     val segmentWidth: Float = 10f,
+    val segmentBaseZIndex: Float = 4f,
     val segmentZIndex: Float = 30f,
     val segmentDashLength: Float = 20f,
     val segmentGapLength: Float = 15f,
@@ -110,6 +111,19 @@ data class MapStyle(
 )
 
 val LocalMapStyle = androidx.compose.runtime.staticCompositionLocalOf { MapStyle() }
+
+private const val DEFAULT_SEGMENT_DASH_LENGTH = 20f
+private const val DEFAULT_SEGMENT_GAP_LENGTH = 15f
+
+/**
+ * Referentially stable complementary inverse-dash pattern (`[Gap(20f), Dash(15f)]`) for
+ * semi-transparent [MapSegment] background layers (`REQ-UI-319`, `ATT-10019`), eliminating
+ * alpha double-darkening on bare stretches without referencing deprecated [MapVisualization].
+ */
+internal val SEGMENT_INVERSE_DASH_PATTERN_SINGLETON: List<com.google.android.gms.maps.model.PatternItem> = listOf(
+    com.google.android.gms.maps.model.Gap(DEFAULT_SEGMENT_DASH_LENGTH),
+    com.google.android.gms.maps.model.Dash(DEFAULT_SEGMENT_GAP_LENGTH)
+)
 
 @Deprecated("Use LocalMapStyle.current instead", replaceWith = ReplaceWith("LocalMapStyle.current"))
 object MapVisualization {
@@ -133,6 +147,7 @@ object MapVisualization {
     const val ROUTE_DASH_LENGTH = 15f
     const val ROUTE_GAP_LENGTH = 15f
     const val SEGMENT_WIDTH = 10f
+    const val SEGMENT_BASE_Z_INDEX = 4.0f
     const val SEGMENT_Z_INDEX = 30.0f
     const val SEGMENT_DASH_LENGTH = 20f
     const val SEGMENT_GAP_LENGTH = 15f
@@ -150,6 +165,8 @@ object MapVisualization {
         com.google.android.gms.maps.model.Dash(SEGMENT_DASH_LENGTH),
         com.google.android.gms.maps.model.Gap(SEGMENT_GAP_LENGTH)
     )
+    val SEGMENT_INVERSE_DASH_PATTERN: List<com.google.android.gms.maps.model.PatternItem> =
+        SEGMENT_INVERSE_DASH_PATTERN_SINGLETON
     val ROUTE_DASH_PATTERN: List<com.google.android.gms.maps.model.PatternItem> = listOf(
         com.google.android.gms.maps.model.Dash(ROUTE_DASH_LENGTH),
         com.google.android.gms.maps.model.Gap(ROUTE_GAP_LENGTH)
@@ -487,15 +504,17 @@ data class MapSegment(
     override val maxLat: Double? = null,
     override val maxLng: Double? = null,
     val showStartAndFinishText: Boolean = true,
-    val isDashed: Boolean = false,
+    val isDashed: Boolean = true,
     override val onClick: ((Long) -> Unit)? = null,
     override val latLngs: List<LatLng> = path.map { it.latLng }
 ) : MappablePath {
     override val id: Long get() = stravaId
     override val color: Color get() = TTColor.StravaOrange
     override val width: Float get() = MapVisualization.SEGMENT_WIDTH
-    override val zIndex: Float get() = MapVisualization.SEGMENT_Z_INDEX
-    override val overlayZIndex: Float? get() = null
+    override val zIndex: Float
+        get() = if (isDashed) MapVisualization.SEGMENT_BASE_Z_INDEX else MapVisualization.SEGMENT_Z_INDEX
+    override val overlayZIndex: Float?
+        get() = if (isDashed) MapVisualization.SEGMENT_Z_INDEX else null
     override val pattern: List<com.google.android.gms.maps.model.PatternItem>?
         get() = if (isDashed) {
             MapVisualization.SEGMENT_DASH_PATTERN
@@ -648,7 +667,7 @@ fun RouteWithPath.toMapRoute(isActiveNavigation: Boolean = false): MapRoute {
  */
 fun SegmentWithPath.toMapSegment(
     showStartAndFinishText: Boolean = true,
-    isDashed: Boolean = false
+    isDashed: Boolean = true
 ): MapSegment {
     return MapSegment(
         stravaId = this.summary.stravaId,

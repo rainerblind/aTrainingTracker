@@ -20,36 +20,65 @@ package com.atrainingtracker.trainingtracker.ui.routes
 
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.map.MapCluster
 import com.atrainingtracker.trainingtracker.ui.map.MapRoute
 import com.atrainingtracker.trainingtracker.ui.map.MapSegment
 import com.atrainingtracker.trainingtracker.ui.map.MapStyle
 import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.MapVisualization
+import com.atrainingtracker.trainingtracker.ui.map.OFFLINE_BASE_TILE_Z_INDEX
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.atrainingtracker.trainingtracker.ui.map.resolveMappablePathStrokeStyle
 import com.google.android.gms.maps.model.Dash
 import com.google.android.gms.maps.model.Gap
+import com.google.android.gms.maps.model.PatternItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Modifier
 
 /**
- * Architectural contract test for multi-tier route map polyline layering:
- * solid climb overlay above route line and overlap-aware dashed segment overlay above climbs
- * (REQ-UI-319, TST-UI-279, ATT-2864, ATT-10019).
+ * Architectural and behavioral contract tests for multi-tier map polyline layering:
+ * solid climb overlay above route line and two-layer X-Ray z-index sandwich for Strava segments
+ * across Google Maps & Offline OpenStreetMap with anti-double-darkening alpha handling
+ * (`REQ-UI-319`, `TST-UI-279`, `ATT-2864`, `ATT-10019`).
  */
 class RouteClimbSegmentLayeringContractTest {
 
     /**
-     * TST-UI-279.1: MapVisualization and MapStyle z-index hierarchy and styling constants.
+     * TST-UI-279.1: Complete Z-Index sandwich hierarchy across Offline OSM tiles, Heatmaps/Geofences,
+     * Segment Base, Routes, Tracks, Clusters, Climbs, Segment Overlay, Track Overlay, and User Location.
      */
     @Test
     fun testMapVisualizationAndStyleConstants_zIndexHierarchy() {
-        // Z-Index ordering: Route Base < Route Overlay < Active Route Base < Active Route Overlay < Climb < Segment
+        assertTrue(
+            "OFFLINE_BASE_TILE_Z_INDEX ($OFFLINE_BASE_TILE_Z_INDEX) must be strictly less than Heatmap/Geofence (0f)",
+            OFFLINE_BASE_TILE_Z_INDEX < 0f
+        )
+        assertTrue(
+            "Heatmap/Geofence (0f) must be strictly less than SEGMENT_BASE_Z_INDEX (${MapVisualization.SEGMENT_BASE_Z_INDEX})",
+            0f < MapVisualization.SEGMENT_BASE_Z_INDEX
+        )
+        assertTrue(
+            "SEGMENT_BASE_Z_INDEX (${MapVisualization.SEGMENT_BASE_Z_INDEX}) must be strictly less than ROUTE_UNSELECTED_Z_INDEX (${MapVisualization.ROUTE_UNSELECTED_Z_INDEX})",
+            MapVisualization.SEGMENT_BASE_Z_INDEX < MapVisualization.ROUTE_UNSELECTED_Z_INDEX
+        )
+        assertTrue(
+            "ROUTE_UNSELECTED_Z_INDEX (${MapVisualization.ROUTE_UNSELECTED_Z_INDEX}) must be strictly less than TRACK_BASE_Z_INDEX (${MapVisualization.TRACK_BASE_Z_INDEX})",
+            MapVisualization.ROUTE_UNSELECTED_Z_INDEX < MapVisualization.TRACK_BASE_Z_INDEX
+        )
+        assertTrue(
+            "TRACK_BASE_Z_INDEX (${MapVisualization.TRACK_BASE_Z_INDEX}) must be strictly less than CLUSTER_Z_INDEX (${MapVisualization.CLUSTER_Z_INDEX})",
+            MapVisualization.TRACK_BASE_Z_INDEX < MapVisualization.CLUSTER_Z_INDEX
+        )
+        assertTrue(
+            "CLUSTER_Z_INDEX (${MapVisualization.CLUSTER_Z_INDEX}) must be strictly less than ROUTE_BASE_Z_INDEX (${MapVisualization.ROUTE_BASE_Z_INDEX})",
+            MapVisualization.CLUSTER_Z_INDEX < MapVisualization.ROUTE_BASE_Z_INDEX
+        )
         assertTrue(
             "ROUTE_BASE_Z_INDEX (${MapVisualization.ROUTE_BASE_Z_INDEX}) must be strictly less than ROUTE_OVERLAY_Z_INDEX (${MapVisualization.ROUTE_OVERLAY_Z_INDEX})",
             MapVisualization.ROUTE_BASE_Z_INDEX < MapVisualization.ROUTE_OVERLAY_Z_INDEX
@@ -70,7 +99,16 @@ class RouteClimbSegmentLayeringContractTest {
             "CLIMB_Z_INDEX (${MapVisualization.CLIMB_Z_INDEX}) must be strictly less than SEGMENT_Z_INDEX (${MapVisualization.SEGMENT_Z_INDEX})",
             MapVisualization.CLIMB_Z_INDEX < MapVisualization.SEGMENT_Z_INDEX
         )
+        assertTrue(
+            "SEGMENT_Z_INDEX (${MapVisualization.SEGMENT_Z_INDEX}) must be strictly less than TRACK_OVERLAY_Z_INDEX (${MapVisualization.TRACK_OVERLAY_Z_INDEX})",
+            MapVisualization.SEGMENT_Z_INDEX < MapVisualization.TRACK_OVERLAY_Z_INDEX
+        )
+        assertTrue(
+            "TRACK_OVERLAY_Z_INDEX (${MapVisualization.TRACK_OVERLAY_Z_INDEX}) must be strictly less than USER_LOCATION_Z_INDEX (${MapVisualization.USER_LOCATION_Z_INDEX})",
+            MapVisualization.TRACK_OVERLAY_Z_INDEX < MapVisualization.USER_LOCATION_Z_INDEX
+        )
 
+        assertEquals("SEGMENT_BASE_Z_INDEX must be 4.0f", 4.0f, MapVisualization.SEGMENT_BASE_Z_INDEX, 0.001f)
         assertEquals("ROUTE_BASE_Z_INDEX must be 20.0f", 20.0f, MapVisualization.ROUTE_BASE_Z_INDEX, 0.001f)
         assertEquals("ROUTE_OVERLAY_Z_INDEX must be 22.0f", 22.0f, MapVisualization.ROUTE_OVERLAY_Z_INDEX, 0.001f)
         assertEquals("ROUTE_ACTIVE_BASE_Z_INDEX must be 24.0f", 24.0f, MapVisualization.ROUTE_ACTIVE_BASE_Z_INDEX, 0.001f)
@@ -83,6 +121,7 @@ class RouteClimbSegmentLayeringContractTest {
 
         // MapStyle defaults
         val defaultStyle = MapStyle()
+        assertEquals("MapStyle segmentBaseZIndex must be 4f", 4f, defaultStyle.segmentBaseZIndex, 0.001f)
         assertEquals("MapStyle routeOverlayZIndex must be 22f", 22f, defaultStyle.routeOverlayZIndex, 0.001f)
         assertEquals("MapStyle routeActiveBaseZIndex must be 24f", 24f, defaultStyle.routeActiveBaseZIndex, 0.001f)
         assertEquals("MapStyle routeActiveOverlayZIndex must be 26f", 26f, defaultStyle.routeActiveOverlayZIndex, 0.001f)
@@ -94,38 +133,59 @@ class RouteClimbSegmentLayeringContractTest {
     }
 
     /**
-     * TST-UI-279.2: MapSegment pattern & isDashed contract.
+     * TST-UI-279.2: MapSegment defaults to the two-layer X-Ray sandwich (`baseZ = 4f`, `overlayZ = 30f`,
+     * singleton `SEGMENT_DASH_PATTERN`), while explicit `isDashed = false` stays single-layer solid.
      */
     @Test
-    fun testMapSegment_patternAndIsDashedContract() {
-        val solidSegment = MapSegment(
+    fun testMapSegment_twoLayerXRaySandwichAndComplementaryPatternContract() {
+        val defaultSegment = MapSegment(
             stravaId = 1001L,
-            name = "Test Solid Segment",
+            name = "Default X-Ray Segment",
             bSportType = BSportType.BIKE,
             path = emptyList()
         )
-        assertFalse("isDashed must default to false", solidSegment.isDashed)
-        assertNull("Solid segment pattern must be null", solidSegment.pattern)
+        assertTrue("isDashed must default to true for universal two-layer X-Ray sandwich", defaultSegment.isDashed)
+        assertEquals(
+            "Default X-Ray segment base zIndex must sit at SEGMENT_BASE_Z_INDEX (4f)",
+            MapVisualization.SEGMENT_BASE_Z_INDEX,
+            defaultSegment.zIndex,
+            0.001f
+        )
+        assertEquals(
+            "Default X-Ray segment overlayZIndex must sit at SEGMENT_Z_INDEX (30f)",
+            MapVisualization.SEGMENT_Z_INDEX,
+            defaultSegment.overlayZIndex ?: -1f,
+            0.001f
+        )
+        val pattern = defaultSegment.pattern
+        assertSame("Dashed segment pattern must reuse singleton SEGMENT_DASH_PATTERN", MapVisualization.SEGMENT_DASH_PATTERN, pattern)
+        assertNotNull(pattern)
+        assertEquals(2, pattern!!.size)
+        assertEquals(MapVisualization.SEGMENT_DASH_LENGTH, (pattern[0] as Dash).length, 0.001f)
+        assertEquals(MapVisualization.SEGMENT_GAP_LENGTH, (pattern[1] as Gap).length, 0.001f)
 
-        val dashedSegment = MapSegment(
+        // Complementary inverse-dash pattern matches exact period (20f + 15f = 35f)
+        val inversePattern = MapVisualization.SEGMENT_INVERSE_DASH_PATTERN
+        assertEquals(2, inversePattern.size)
+        val invGap = inversePattern[0] as? Gap
+        val invDash = inversePattern[1] as? Dash
+        assertNotNull("First inverse pattern item must be Gap", invGap)
+        assertNotNull("Second inverse pattern item must be Dash", invDash)
+        assertEquals(MapVisualization.SEGMENT_DASH_LENGTH, invGap!!.length, 0.001f)
+        assertEquals(MapVisualization.SEGMENT_GAP_LENGTH, invDash!!.length, 0.001f)
+
+        // Explicit solid-only fallback (`isDashed = false`)
+        val solidOnlySegment = MapSegment(
             stravaId = 1002L,
-            name = "Test Dashed Segment",
+            name = "Explicit Solid Segment",
             bSportType = BSportType.BIKE,
             path = emptyList(),
-            isDashed = true
+            isDashed = false
         )
-        assertTrue("isDashed must be true", dashedSegment.isDashed)
-        val pattern = dashedSegment.pattern
-        assertNotNull("Dashed segment pattern must not be null", pattern)
-        assertEquals("Dashed segment pattern must contain 2 items (Dash and Gap)", 2, pattern!!.size)
-
-        val dashItem = pattern[0] as? Dash
-        assertNotNull("First pattern item must be Dash", dashItem)
-        assertEquals("Dash length must match MapVisualization.SEGMENT_DASH_LENGTH", MapVisualization.SEGMENT_DASH_LENGTH, dashItem!!.length, 0.001f)
-
-        val gapItem = pattern[1] as? Gap
-        assertNotNull("Second pattern item must be Gap", gapItem)
-        assertEquals("Gap length must match MapVisualization.SEGMENT_GAP_LENGTH", MapVisualization.SEGMENT_GAP_LENGTH, gapItem!!.length, 0.001f)
+        assertFalse(solidOnlySegment.isDashed)
+        assertNull("Explicit solid-only segment must have null pattern", solidOnlySegment.pattern)
+        assertNull("Explicit solid-only segment must have null overlayZIndex", solidOnlySegment.overlayZIndex)
+        assertEquals(MapVisualization.SEGMENT_Z_INDEX, solidOnlySegment.zIndex, 0.001f)
     }
 
     /**
@@ -147,63 +207,171 @@ class RouteClimbSegmentLayeringContractTest {
     }
 
     /**
-     * TST-UI-279.4: MappablePathLayer and RouteOnMapScreen dashed segment transparent gap synergy.
+     * TST-UI-279.4: Anti-double-darkening stroke style resolution & Porter-Duff pixel compositing
+     * proof for opaque (`1.0f`) and semi-transparent contextual (`0.5f`, `0.2f`) segments across both
+     * bare stretches and stretches overlapping a route, climb, or workout track.
      */
     @Tst("TST-UI-279")
     @Test
-    fun testMapLayersAndRouteOnMapScreen_dashedSegmentTransparentGapContract() {
+    fun testMapLayers_twoLayerXRaySandwichAndAntiDoubleDarkeningContract() {
         val mapLayersClass = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapLayersKt")
         assertNotNull("MapLayersKt class must exist", mapLayersClass)
-
-        val methods = mapLayersClass.declaredMethods
-        val xRayMethod = methods.find { it.name.startsWith("XRayPolyline") }
-        assertNotNull("XRayPolyline composable must be declared in MapLayersKt", xRayMethod)
+        assertNotNull(
+            "XRayPolyline composable must be declared in MapLayersKt",
+            mapLayersClass.declaredMethods.find { it.name.startsWith("XRayPolyline") }
+        )
 
         val routeScreenClass = Class.forName("com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreenKt")
-        assertNotNull("RouteOnMapScreenKt class must exist", routeScreenClass)
-
-        val screenMethods = routeScreenClass.declaredMethods
-        val routeScreenMethod = screenMethods.find {
-            it.name.startsWith("RouteOnMapScreen") && Modifier.isPublic(it.modifiers)
-        }
-        assertNotNull("RouteOnMapScreen composable must be declared and public", routeScreenMethod)
-
-        // Behavioral stroke-style verification (ATT-10019 / TST-UI-279.4)
-        val dashedSegment = MapSegment(
-            stravaId = 2001L,
-            name = "Overlapping Segment",
-            bSportType = BSportType.BIKE,
-            path = emptyList(),
-            isDashed = true
+        assertNotNull(
+            "RouteOnMapScreen composable must be declared and public",
+            routeScreenClass.declaredMethods.find {
+                it.name.startsWith("RouteOnMapScreen") && Modifier.isPublic(it.modifiers)
+            }
         )
-        val solidSegment = dashedSegment.copy(stravaId = 2002L, isDashed = false)
 
-        // Dashed segment must omit solid base and preserve dash pattern at both primary & contextual alpha
-        val dashedPrimary = resolveMappablePathStrokeStyle(dashedSegment, alpha = 1.0f)
-        assertFalse("Dashed segment must set hasSolidBase = false", dashedPrimary.hasSolidBase)
-        assertEquals(MapVisualization.SEGMENT_DASH_PATTERN, dashedPrimary.pattern)
+        val xRaySegment = MapSegment(
+            stravaId = 2001L,
+            name = "Partial-Overlap Segment",
+            bSportType = BSportType.BIKE,
+            path = emptyList()
+        )
+        val solidOnlySegment = xRaySegment.copy(stravaId = 2002L, isDashed = false)
 
-        val dashedContextual = resolveMappablePathStrokeStyle(dashedSegment, alpha = 0.5f)
-        assertFalse("Contextual dashed segment must set hasSolidBase = false", dashedContextual.hasSolidBase)
-        assertEquals(MapVisualization.SEGMENT_DASH_PATTERN, dashedContextual.pattern)
+        // 1. Opaque segment (alpha = 1.0f): solid base (4f) + dashed overlay (30f) -> zero seams, zero double-darkening
+        val opaqueStyle = resolveMappablePathStrokeStyle(xRaySegment, alpha = 1.0f)
+        assertTrue("Opaque X-Ray segment must render base layer", opaqueStyle.hasSolidBase)
+        assertNull("Opaque X-Ray segment must use continuous solid base (null pattern)", opaqueStyle.basePattern)
+        assertSame(MapVisualization.SEGMENT_DASH_PATTERN, opaqueStyle.overlayPattern)
 
-        // Solid segment must draw solid base with null pattern at both primary & contextual alpha
-        val solidPrimary = resolveMappablePathStrokeStyle(solidSegment, alpha = 1.0f)
-        assertTrue("Solid segment must set hasSolidBase = true", solidPrimary.hasSolidBase)
-        assertNull("Solid segment must have null pattern", solidPrimary.pattern)
+        // 2. Semi-transparent contextual segments (alpha = 0.5f and 0.2f): complementary inverse-dash base + dashed overlay
+        for (contextualAlpha in listOf(0.5f, 0.2f)) {
+            val ctxStyle = resolveMappablePathStrokeStyle(xRaySegment, alpha = contextualAlpha)
+            assertTrue("Contextual X-Ray segment must render base layer", ctxStyle.hasSolidBase)
+            assertSame(
+                "Contextual X-Ray segment (alpha=$contextualAlpha) must use SEGMENT_INVERSE_DASH_PATTERN on base to prevent double-darkening",
+                MapVisualization.SEGMENT_INVERSE_DASH_PATTERN,
+                ctxStyle.basePattern
+            )
+            assertSame(
+                "Contextual X-Ray segment (alpha=$contextualAlpha) must use SEGMENT_DASH_PATTERN on overlay",
+                MapVisualization.SEGMENT_DASH_PATTERN,
+                ctxStyle.overlayPattern
+            )
 
-        val solidContextual = resolveMappablePathStrokeStyle(solidSegment, alpha = 0.5f)
-        assertTrue("Contextual solid segment must set hasSolidBase = true", solidContextual.hasSolidBase)
-        assertNull("Contextual solid segment must have null pattern", solidContextual.pattern)
+            // Verify Porter-Duff SrcOver pixel compositing across every pixel in a full 35px period:
+            // - Over bare map (nothing between 4f and 30f): EVERY pixel composites to exact opacity `contextualAlpha` (never 0.75f!)
+            // - Over an opaque Route (20f) / Climb (28f) / Track (12f): dash pixels [0..20) show overlay, gap pixels [20..35) show 0% orange (100% pure underlying path)
+            val periodPx = (MapVisualization.SEGMENT_DASH_LENGTH + MapVisualization.SEGMENT_GAP_LENGTH).toInt()
+            for (px in 0 until periodPx) {
+                val basePainted = isPixelPainted(ctxStyle.basePattern, px.toFloat() + 0.5f)
+                val overlayPainted = isPixelPainted(ctxStyle.overlayPattern, px.toFloat() + 0.5f)
+                assertTrue(
+                    "Base and overlay must be strictly complementary (XOR) at px=$px",
+                    basePainted xor overlayPainted
+                )
 
-        // Non-segment paths (MapRoute / MapTrack) preserve solid base and alpha-gated pattern
+                // Bare stretch compositing: SrcOver of base then overlay
+                var bareAlpha = 0f
+                if (basePainted) bareAlpha = srcOverAlpha(contextualAlpha, bareAlpha)
+                if (overlayPainted) bareAlpha = srcOverAlpha(contextualAlpha, bareAlpha)
+                assertEquals(
+                    "Bare pixel px=$px must have exact uniform opacity $contextualAlpha (zero double-darkening)",
+                    contextualAlpha,
+                    bareAlpha,
+                    1e-5f
+                )
+
+                // Overlapping stretch compositing: base (4f) is occluded by opaque route/climb/track (10f..28f)
+                val overlapSegmentAlpha = if (overlayPainted) contextualAlpha else 0f
+                if (px < MapVisualization.SEGMENT_DASH_LENGTH.toInt()) {
+                    assertEquals("Dash pixel px=$px over route must show overlay", contextualAlpha, overlapSegmentAlpha, 1e-5f)
+                } else {
+                    assertEquals("Gap pixel px=$px over route must expose 100% pure underlying path", 0f, overlapSegmentAlpha, 1e-5f)
+                }
+            }
+        }
+
+        // 3. Explicit solid-only segment (`isDashed = false`) renders solid base with null overlay pattern
+        val solidPrimary = resolveMappablePathStrokeStyle(solidOnlySegment, alpha = 1.0f)
+        assertTrue(solidPrimary.hasSolidBase)
+        assertNull(solidPrimary.basePattern)
+        assertNull(solidPrimary.overlayPattern)
+
+        // 4. Non-segment paths (MapRoute, MapTrack, MapCluster) preserve solid base and alpha-gated pattern
         val route = MapRoute(id = 1L, name = "R", isSelected = true, bSportType = BSportType.BIKE, path = emptyList())
-        assertTrue(resolveMappablePathStrokeStyle(route, alpha = 1.0f).hasSolidBase)
-        assertEquals(MapVisualization.ROUTE_DASH_PATTERN, resolveMappablePathStrokeStyle(route, alpha = 1.0f).pattern)
-        assertNull(resolveMappablePathStrokeStyle(route, alpha = 0.5f).pattern)
+        val routePrimary = resolveMappablePathStrokeStyle(route, alpha = 1.0f)
+        assertTrue(routePrimary.hasSolidBase)
+        assertNull(routePrimary.basePattern)
+        assertSame(MapVisualization.ROUTE_DASH_PATTERN, routePrimary.overlayPattern)
+        assertNull(resolveMappablePathStrokeStyle(route, alpha = 0.5f).overlayPattern)
 
         val track = MapTrack(id = 1L, type = TrackType.BEST, bSportType = BSportType.BIKE, path = emptyList())
         assertTrue(resolveMappablePathStrokeStyle(track, alpha = 1.0f).hasSolidBase)
-        assertEquals(MapVisualization.TRACK_BEST_PATTERN, resolveMappablePathStrokeStyle(track, alpha = 1.0f).pattern)
+        assertNull(resolveMappablePathStrokeStyle(track, alpha = 1.0f).basePattern)
+        assertSame(MapVisualization.TRACK_BEST_PATTERN, resolveMappablePathStrokeStyle(track, alpha = 1.0f).overlayPattern)
+
+        val cluster = MapCluster(id = 1L, name = "C", bSportType = BSportType.BIKE, hitCount = 3, refDistance = 1000.0)
+        assertTrue(resolveMappablePathStrokeStyle(cluster, alpha = 1.0f).hasSolidBase)
+        assertNull(resolveMappablePathStrokeStyle(cluster, alpha = 1.0f).basePattern)
+        assertNull(resolveMappablePathStrokeStyle(cluster, alpha = 1.0f).overlayPattern)
     }
+
+    /**
+     * TST-UI-279.5: RouteOnMapScreen background path filtering suppresses hidden/matched/disabled
+     * segments while preserving two-layer X-Ray sandwich segments (`zIndex = 4f`, `overlayZIndex = 30f`).
+     */
+    @Test
+    fun testRouteOnMapScreen_backgroundSegmentFilteringPreservesTwoLayerXRaySandwich() {
+        val matchedSeg = MapSegment(stravaId = 101L, name = "Matched", bSportType = BSportType.BIKE, path = emptyList())
+        val unmatchedSeg = MapSegment(stravaId = 102L, name = "Partial / Off-Route", bSportType = BSportType.BIKE, path = emptyList())
+        val hiddenSeg = MapSegment(stravaId = 103L, name = "Hidden", bSportType = BSportType.BIKE, path = emptyList())
+        val bgRoute = MapRoute(id = 201L, name = "Nearby Route", isSelected = false, bSportType = BSportType.BIKE, path = emptyList())
+
+        val visible = resolveRouteVisibleBackgroundPaths(
+            backgroundPaths = listOf(matchedSeg, unmatchedSeg, hiddenSeg, bgRoute),
+            isSegmentsLayerEnabled = true,
+            hiddenSegmentIds = setOf(103L),
+            matchedSegmentIds = setOf(101L)
+        )
+        assertEquals(listOf(unmatchedSeg, bgRoute), visible)
+        val renderedBgSeg = visible.filterIsInstance<MapSegment>().single()
+        assertTrue(renderedBgSeg.isDashed)
+        assertEquals(MapVisualization.SEGMENT_BASE_Z_INDEX, renderedBgSeg.zIndex, 0.001f)
+        assertEquals(MapVisualization.SEGMENT_Z_INDEX, renderedBgSeg.overlayZIndex ?: -1f, 0.001f)
+
+        val segmentsDisabled = resolveRouteVisibleBackgroundPaths(
+            backgroundPaths = listOf(matchedSeg, unmatchedSeg, hiddenSeg, bgRoute),
+            isSegmentsLayerEnabled = false,
+            hiddenSegmentIds = emptySet(),
+            matchedSegmentIds = setOf(101L)
+        )
+        assertEquals(listOf(bgRoute), segmentsDisabled)
+    }
+
+    private fun isPixelPainted(pattern: List<PatternItem>?, posPx: Float): Boolean {
+        if (pattern == null) return true
+        var period = 0f
+        for (item in pattern) {
+            period += when (item) {
+                is Dash -> item.length
+                is Gap -> item.length
+                else -> 0f
+            }
+        }
+        if (period <= 0f) return true
+        var cursor = posPx % period
+        for (item in pattern) {
+            val len = when (item) {
+                is Dash -> item.length
+                is Gap -> item.length
+                else -> 0f
+            }
+            if (cursor < len) return item is Dash
+            cursor -= len
+        }
+        return false
+    }
+
+    private fun srcOverAlpha(srcAlpha: Float, dstAlpha: Float): Float =
+        srcAlpha + dstAlpha * (1f - srcAlpha)
 }

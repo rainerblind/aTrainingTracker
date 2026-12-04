@@ -130,6 +130,14 @@ class ATrainingTrackerMapOfflineModeTest {
         val defaultStyle = MapStyle()
         assertEquals(-100f, OFFLINE_BASE_TILE_Z_INDEX)
         assertTrue("Offline tiles must render below heatmaps (z=0f)", OFFLINE_BASE_TILE_Z_INDEX < 0f)
+        assertTrue(
+            "Offline tiles must render below segment X-Ray base (z=4f)",
+            OFFLINE_BASE_TILE_Z_INDEX < defaultStyle.segmentBaseZIndex
+        )
+        assertTrue(
+            "Segment X-Ray base (z=4f) must sit strictly above heatmaps (z=0f) and below unselected routes (z=5f)",
+            0f < defaultStyle.segmentBaseZIndex && defaultStyle.segmentBaseZIndex < defaultStyle.routeUnselectedZIndex
+        )
         assertTrue("Offline tiles must render below live track (z=5f)", OFFLINE_BASE_TILE_Z_INDEX < 5f)
         assertTrue("Offline tiles must render below tracks", OFFLINE_BASE_TILE_Z_INDEX < defaultStyle.trackBaseZIndex)
         assertTrue("Offline tiles must render below routes", OFFLINE_BASE_TILE_Z_INDEX < defaultStyle.routeUnselectedZIndex)

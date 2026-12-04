@@ -653,13 +653,14 @@ class TrackOnMapAftermathViewModelTest {
     }
 
     /**
-     * TST-UI-279 (REQ-UI-319, ATT-10019): Segments overlapping the tracked workout path render
-     * dashed (`isDashed = true`) while off-track contextual segments remain solid (`isDashed = false`),
-     * and the exact flags propagate to FullScreenWorkoutMapOverlay via resolveFullscreenWorkoutMapContent.
+     * TST-UI-279 (REQ-UI-319, ATT-10019): Workout detail and full-screen map segments use the
+     * two-layer X-Ray z-index sandwich (`zIndex = 4f`, `overlayZIndex = 30f`, `isDashed = true`)
+     * so stretches overlapping the tracked workout (`12f`) appear dashed pixel-for-pixel while
+     * bare stretches render uniformly solid at contextual alpha with zero double-darkening.
      */
     @Tst("TST-UI-279")
     @Test
-    fun loadAftermathData_dashesOverlappingSegmentsAndKeepsOffTrackSegmentsSolid() = runTest(testDispatcher) {
+    fun loadAftermathData_emitsTwoLayerXRaySandwichSegmentsForTrackAndFullscreenMaps() = runTest(testDispatcher) {
         val trackLatLngs = (0..12).map { i -> LatLng(48.1370, 11.5700 + i * 0.0005) }
         val trackPath = trackLatLngs.mapIndexed { idx, pt -> PathPoint(distance = idx * 37.0, latLng = pt, altitude = 520.0) }
         coEvery { mockWorkoutRepo.loadWorkoutDetailTelemetry(777L, BSportType.BIKE) } returns
@@ -669,27 +670,28 @@ class TrackOnMapAftermathViewModelTest {
                 powerZoneDistribution = null
             )
 
-        val overlappingPts = (2..8).map { i -> LatLng(48.1370, 11.5700 + i * 0.0005) }
+        val partialOverlapPts = (2..8).map { i -> LatLng(48.1370, 11.5700 + i * 0.0005) } +
+            (1..4).map { i -> LatLng(48.1370 + i * 0.0005, 11.5740) }
         val offTrackPts = (0..6).map { i -> LatLng(48.1500, 11.5900 + i * 0.0005) }
 
-        val overlappingSegment = com.atrainingtracker.trainingtracker.segments.SegmentWithPath(
+        val partialSegment = com.atrainingtracker.trainingtracker.segments.SegmentWithPath(
             summary = com.atrainingtracker.trainingtracker.segments.SegmentSummary(
-                stravaId = 5001L, name = "On-Track Climb", bSportType = BSportType.BIKE,
+                stravaId = 5001L, name = "Partial-Overlap Climb", bSportType = BSportType.BIKE,
                 climbCategory_raw = 0, climbCategory = "", prTime_raw = 60, prTime = "1:00",
-                city = "Munich", distance = "0.2 km", distance_raw = 220.0, averageGrade_raw = 3.0,
+                city = "Munich", distance = "0.4 km", distance_raw = 400.0, averageGrade_raw = 3.0,
                 averageGrade = "3.0%", maxGrade = "5.0%", elevationGain_raw = 10.0, elevationGain = "10 m",
                 elevationMin = "520 m", elevationMax = "530 m", map_polyline = ""
             ),
-            path = overlappingPts.mapIndexed { idx, pt -> PathPoint(idx * 37.0, pt, 520.0) },
-            latLngs = overlappingPts
+            path = partialOverlapPts.mapIndexed { idx, pt -> PathPoint(idx * 37.0, pt, 520.0) },
+            latLngs = partialOverlapPts
         )
-        val offTrackSegment = overlappingSegment.copy(
-            summary = overlappingSegment.summary.copy(stravaId = 5002L, name = "Nearby Off-Track"),
+        val offTrackSegment = partialSegment.copy(
+            summary = partialSegment.summary.copy(stravaId = 5002L, name = "Nearby Off-Track"),
             path = offTrackPts.mapIndexed { idx, pt -> PathPoint(idx * 37.0, pt, 520.0) },
             latLngs = offTrackPts
         )
         every { SegmentsRepository.getInstance(any()).allSegmentsWithPath } returns
-            MutableStateFlow(listOf(overlappingSegment, offTrackSegment))
+            MutableStateFlow(listOf(partialSegment, offTrackSegment))
 
         val viewModel = TrackOnMapAftermathViewModel(mockApplication, ioDispatcher = testDispatcher)
         viewModel.loadAftermathData(createWorkout(777L))
@@ -697,13 +699,17 @@ class TrackOnMapAftermathViewModelTest {
 
         val uiSegments = viewModel.uiState.value.segments
         assertEquals(2, uiSegments.size)
+        uiSegments.forEach { seg ->
+            assertTrue("Segment ${seg.stravaId} must enable two-layer X-Ray sandwich (REQ-UI-319)", seg.isDashed)
+            assertEquals(MapVisualization.SEGMENT_BASE_Z_INDEX, seg.zIndex, 0.001f)
+            assertEquals(MapVisualization.SEGMENT_Z_INDEX, seg.overlayZIndex ?: -1f, 0.001f)
+            assertEquals(MapVisualization.SEGMENT_DASH_PATTERN, seg.pattern)
+        }
+        val bestTrack = viewModel.uiState.value.tracks.first { it.type == TrackType.BEST }
         assertTrue(
-            "Segment overlapping workout track must be dashed (REQ-UI-319)",
-            uiSegments.first { it.stravaId == 5001L }.isDashed
-        )
-        assertFalse(
-            "Off-track contextual segment must remain solid (REQ-UI-319)",
-            uiSegments.first { it.stravaId == 5002L }.isDashed
+            "Workout track base (${bestTrack.zIndex}) must sit strictly between segment base (${MapVisualization.SEGMENT_BASE_Z_INDEX}) and overlay (${MapVisualization.SEGMENT_Z_INDEX})",
+            bestTrack.zIndex > MapVisualization.SEGMENT_BASE_Z_INDEX &&
+                bestTrack.zIndex < MapVisualization.SEGMENT_Z_INDEX
         )
 
         val fullscreen = resolveFullscreenWorkoutMapContent(
@@ -717,7 +723,10 @@ class TrackOnMapAftermathViewModelTest {
             enabledTrackTypes = setOf(TrackType.BEST),
             showTechnicalTracks = false
         )
-        assertTrue(fullscreen.segments.first { it.stravaId == 5001L }.isDashed)
-        assertFalse(fullscreen.segments.first { it.stravaId == 5002L }.isDashed)
+        fullscreen.segments.forEach { seg ->
+            assertTrue(seg.isDashed)
+            assertEquals(MapVisualization.SEGMENT_BASE_Z_INDEX, seg.zIndex, 0.001f)
+            assertEquals(MapVisualization.SEGMENT_Z_INDEX, seg.overlayZIndex ?: -1f, 0.001f)
+        }
     }
 }

@@ -49,27 +49,57 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 
 /**
- * Resolved polyline stroke styling for [MappablePathLayer] (`REQ-UI-319`, `ATT-10019`).
+ * Resolved dual-layer polyline stroke styling for [MappablePathLayer] (`REQ-UI-319`, `ATT-10019`).
+ *
+ * - [basePattern]: Pattern for the background base polyline (`null` = continuous solid stroke;
+ *   [MapVisualization.SEGMENT_INVERSE_DASH_PATTERN] for semi-transparent [MapSegment]s so bare
+ *   stretches composite once at exact opacity `alpha` with zero double-darkening).
+ * - [overlayPattern]: Pattern for the foreground overlay polyline (`null` omits the overlay layer).
+ * - [hasSolidBase]: `true` when the base layer is rendered (solid or complementary inverse-dash).
  */
 internal data class ResolvedPathStrokeStyle(
-    val pattern: List<PatternItem>?,
-    val hasSolidBase: Boolean
-)
+    val basePattern: List<PatternItem>?,
+    val overlayPattern: List<PatternItem>?,
+    val hasSolidBase: Boolean = true
+) {
+    /** Alias for [overlayPattern]. */
+    val pattern: List<PatternItem>? get() = overlayPattern
+}
 
 /**
- * Pure stroke-style resolver enforcing transparent gaps (`hasSolidBase = false`) strictly for
- * dashed [MapSegment]s and solid base rendering (`hasSolidBase = true`) everywhere else (`REQ-UI-319`).
+ * Pure stroke-style resolver implementing the two-layer X-Ray z-index sandwich for [MapSegment]s
+ * with anti-double-darkening alpha handling (`REQ-UI-319`, `ATT-10019`):
+ * - Opaque X-Ray [MapSegment] (`isDashed == true`, `alpha >= 1.0f`): solid base (`basePattern = null`)
+ *   at [MapVisualization.SEGMENT_BASE_Z_INDEX] (`4.0f`) + dashed overlay
+ *   [MapVisualization.SEGMENT_DASH_PATTERN] at [MapVisualization.SEGMENT_Z_INDEX] (`30.0f`).
+ * - Semi-transparent contextual X-Ray [MapSegment] (`isDashed == true`, `alpha < 1.0f`):
+ *   complementary inverse-dash base [MapVisualization.SEGMENT_INVERSE_DASH_PATTERN]
+ *   (`[Gap(20f), Dash(15f)]`) at `4.0f` + dashed overlay `[Dash(20f), Gap(15f)]` at `30.0f`
+ *   so disjoint dash intervals paint every bare pixel once at exact opacity `alpha` (zero
+ *   double-darkening zebra banding), while any route/track/climb between `4.0f` and `30.0f`
+ *   occludes the base layer so overlapping stretches appear dashed pixel-for-pixel.
+ * - Non-segment paths (`MapRoute`, `MapTrack`, `MapCluster`) and solid-only segments
+ *   (`isDashed == false`): solid base (`basePattern = null`) with overlay pattern applied only
+ *   when `alpha >= 1.0f`.
  */
 internal fun resolveMappablePathStrokeStyle(
     path: MappablePath,
     alpha: Float
 ): ResolvedPathStrokeStyle {
-    val isDashedSegment = path is MapSegment && path.isDashed
-    val pattern = if (isDashedSegment || alpha >= 1.0f) path.pattern else null
-    return ResolvedPathStrokeStyle(
-        pattern = pattern,
-        hasSolidBase = !isDashedSegment
-    )
+    val isXRaySegment = path is MapSegment && path.isDashed
+    return if (isXRaySegment) {
+        ResolvedPathStrokeStyle(
+            basePattern = if (alpha < 1.0f) SEGMENT_INVERSE_DASH_PATTERN_SINGLETON else null,
+            overlayPattern = path.pattern,
+            hasSolidBase = true
+        )
+    } else {
+        ResolvedPathStrokeStyle(
+            basePattern = null,
+            overlayPattern = if (alpha >= 1.0f) path.pattern else null,
+            hasSolidBase = true
+        )
+    }
 }
 
 /**
@@ -87,9 +117,7 @@ fun MappablePathLayer(
     visibleBounds: MapViewportBounds? = null,
     onPathClick: (Long) -> Unit = {}
 ) {
-    // 1. Core Path Rendering (Handles both Solid and X-Ray styles)
-    // Only apply the X-Ray pattern if the path is primary (alpha = 1.0) or a dashed segment,
-    // to avoid visual artifacts with overlapping transparent layers while preserving segment dashes.
+    // 1. Core Path Rendering (Two-layer X-Ray sandwich for segments; solid/X-Ray for routes & tracks)
     val strokeStyle = resolveMappablePathStrokeStyle(path, alpha)
     XRayPolyline(
         points = path.latLngs,
@@ -97,7 +125,8 @@ fun MappablePathLayer(
         width = path.width,
         baseZIndex = path.zIndex,
         overlayZIndex = path.overlayZIndex ?: path.zIndex,
-        pattern = strokeStyle.pattern,
+        basePattern = strokeStyle.basePattern,
+        pattern = strokeStyle.overlayPattern,
         hasSolidBase = strokeStyle.hasSolidBase,
         clickable = true,
         onClick = { onPathClick(path.id) },
@@ -714,6 +743,11 @@ fun ScrubMarkerLayer(
 
 /**
  * Shared helper to render a dual-polyline with a patterned overlay for high visibility.
+ *
+ * Supports an optional [basePattern] (used by semi-transparent [MapSegment]s with
+ * [MapVisualization.SEGMENT_INVERSE_DASH_PATTERN] to eliminate alpha double-darkening) and
+ * propagates [clickable] to both base and overlay polylines so segments remain tappable when
+ * sandwiched around routes or climbs (`REQ-UI-319`, `ATT-10019`).
  */
 @Composable
 private fun XRayPolyline(
@@ -722,6 +756,7 @@ private fun XRayPolyline(
     width: Float,
     baseZIndex: Float,
     overlayZIndex: Float,
+    basePattern: List<PatternItem>? = null,
     pattern: List<PatternItem>? = null,
     hasSolidBase: Boolean = true,
     jointType: Int = JointType.DEFAULT,
@@ -730,19 +765,20 @@ private fun XRayPolyline(
     overlayColor: Color = color,
     overlayWidth: Float = width
 ) {
-    // 1. Solid Base
+    // 1. Base Layer (solid for opaque paths; complementary inverse-dash for semi-transparent segments)
     if (hasSolidBase) {
         Polyline(
             points = points,
             color = color,
             width = width,
             zIndex = baseZIndex,
+            pattern = basePattern,
             clickable = clickable,
             onClick = { if (clickable) onClick() },
             jointType = jointType
         )
     }
-    
+
     // 2. Patterned Overlay
     if (pattern != null) {
         Polyline(
@@ -752,8 +788,8 @@ private fun XRayPolyline(
             zIndex = overlayZIndex,
             pattern = pattern,
             jointType = jointType,
-            clickable = !hasSolidBase && clickable,
-            onClick = { if (!hasSolidBase && clickable) onClick() }
+            clickable = clickable,
+            onClick = { if (clickable) onClick() }
         )
     }
 }
