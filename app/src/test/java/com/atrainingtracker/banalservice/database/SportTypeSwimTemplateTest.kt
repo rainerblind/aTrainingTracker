@@ -64,6 +64,8 @@ class SportTypeSwimTemplateTest {
         every { context.getString(R.string.sport_type_bike) } returns "Bike"
         every { context.getString(R.string.sport_type_walk) } returns "Walk"
         every { context.getString(R.string.sport_type_MTB) } returns "MTB"
+        every { context.getString(R.string.sport_type_gravel) } returns "Gravel"
+        every { context.getString(R.string.sport_type_hike) } returns "Hike"
         every { context.getString(R.string.sport_type_swim) } returns "Swimming"
 
         mockkStatic(TrainingApplication::class)
@@ -88,10 +90,10 @@ class SportTypeSwimTemplateTest {
     }
 
     @Test
-    fun testFreshDatabase_seedsOnlyFiveDefaultsWithoutSwimming() {
+    fun testFreshDatabase_seedsSevenBuiltInDefaultsWithoutSwimming() {
         val dbManager = SportTypeDatabaseManager.getInstance(context)
         val ids = dbManager.sportTypesIdList
-        assertEquals("Fresh SportType.db must seed strictly 5 default sport types", 5, ids.size)
+        assertEquals("Fresh SportType.db v4 must seed strictly 7 built-in default sport types", 7, ids.size)
         assertFalse("Fresh install must not activate Swimming by default", dbManager.isSwimSportTypeActivated)
         assertEquals(
             "DatabaseSchemaRegistry must match SportTypeDbHelper.DB_VERSION",
@@ -113,7 +115,7 @@ class SportTypeSwimTemplateTest {
         assertEquals("Repeated ensureSwimSportTypeExists() must return existing ID", firstId, secondId)
 
         val dbManager = SportTypeDatabaseManager.getInstance(context)
-        assertEquals(6, dbManager.sportTypesIdList.size)
+        assertEquals(8, dbManager.sportTypesIdList.size)
         assertEquals(context.getString(R.string.sport_type_swim), dbManager.getUIName(firstId))
         assertEquals(BSportType.UNKNOWN, dbManager.getBSportType(firstId))
         assertEquals("Swim", dbManager.getStravaName(firstId))
@@ -143,7 +145,7 @@ class SportTypeSwimTemplateTest {
 
         val resolvedId = SportTypesRepository.getInstance(context).ensureSwimSportTypeExists()
         assertEquals("Existing user Swim row must be reused without duplicates", userSwimId, resolvedId)
-        assertEquals(6, dbManager.sportTypesIdList.size)
+        assertEquals(8, dbManager.sportTypesIdList.size)
     }
 
     @Test
@@ -175,16 +177,22 @@ class SportTypeSwimTemplateTest {
         assertTrue("Inserted custom sport ID must be positive", privateId > 0L)
         org.junit.Assert.assertNull(dbManager.getStravaName(privateId))
 
-        // TST-INT-003: "GravelRide" persists and round-trips via getStravaName and lookup
-        val gravelId = dbManager.updateSportType(
-            -1L, "Gravel Bike", BSportType.BIKE, 2.0, 12.0, "GravelRide", "Biking", "bike"
+        // TST-INT-003 & TST-SET-142.3: Built-in "GravelRide" resolves to seeded Gravel (ID 6),
+        // and custom non-seeded Strava types (e.g. "TrailRun") persist and round-trip cleanly.
+        val seededGravelId = dbManager.getSportTypeIdFromStravaName("GravelRide")
+        assertEquals("Built-in Gravel must be seeded at ID 6 with GravelRide", 6L, seededGravelId)
+        assertEquals("GravelRide", dbManager.getStravaName(seededGravelId))
+
+        val trailRunId = dbManager.updateSportType(
+            -1L, "Trail Running", BSportType.RUN, 2.0, 5.5, "TrailRun", "Running", "run"
         )
-        assertTrue("Inserted Gravel Bike sport ID must be positive", gravelId > 0L)
-        assertEquals("GravelRide", dbManager.getStravaName(gravelId))
-        assertEquals(gravelId, dbManager.getSportTypeIdFromStravaName("GravelRide"))
+        assertTrue("Inserted custom Trail Running sport ID must be positive", trailRunId > 0L)
+        assertEquals("TrailRun", dbManager.getStravaName(trailRunId))
+        assertEquals(trailRunId, dbManager.getSportTypeIdFromStravaName("TrailRun"))
 
         val stravaValues = context.resources.getStringArray(R.array.Strava_Sport_Types_Strava_Names)
         assertTrue("arrays.xml must include GravelRide", stravaValues.contains("GravelRide"))
+        assertTrue("arrays.xml must include TrailRun", stravaValues.contains("TrailRun"))
     }
 
     /**

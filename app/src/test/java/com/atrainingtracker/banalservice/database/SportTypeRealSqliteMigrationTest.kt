@@ -237,4 +237,255 @@ class SportTypeRealSqliteMigrationTest {
         assertTrue(RealSqliteTestHelper.hasTable(database, SportType.TABLE))
         assertEquals(5L, RealSqliteTestHelper.getRowCount(database, SportType.TABLE))
     }
+
+    /**
+     * TST-SET-142.1 (REQ-SET-142.1): Fresh v4 onCreate seeds 7 built-in defaults including
+     * Gravel (ID 6, BIKE) and Hike (ID 7, RUN) with validated speed bands, export names, and canDelete.
+     */
+    @Test
+    fun testFreshV4OnCreate_seedsSevenDefaultsWithGravelAndHikeAndSchemaParity_TST_SET_142_1() {
+        val freshDbName = "test_sport_type_v4_fresh.db"
+        context.deleteDatabase(freshDbName)
+        val freshDb = context.openOrCreateDatabase(freshDbName, Context.MODE_PRIVATE, null)
+        try {
+            helper.onCreate(freshDb)
+            freshDb.version = SportTypeDbHelper.DB_VERSION
+
+            assertEquals(4, SportTypeDbHelper.DB_VERSION)
+            assertEquals(7L, RealSqliteTestHelper.getRowCount(freshDb, SportType.TABLE))
+            assertTrue(SportTypeDatabaseManager.canDelete(6L))
+            assertTrue(SportTypeDatabaseManager.canDelete(7L))
+            assertEquals(5L, SportTypeDatabaseManager.SYSTEM_SPORT_ID_THRESHOLD)
+
+            freshDb.query(SportType.TABLE, null, "${SportType.C_ID} = ?", arrayOf("6"), null, null, null).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Gravel", c.getString(c.getColumnIndexOrThrow(SportType.UI_NAME)))
+                assertEquals(BSportType.BIKE.name, c.getString(c.getColumnIndexOrThrow(SportType.BASE_SPORT_TYPE)))
+                assertEquals("gravel", c.getString(c.getColumnIndexOrThrow(SportType.GOLDEN_CHEETAH_NAME)))
+                assertEquals("GravelRide", c.getString(c.getColumnIndexOrThrow(SportType.STRAVA_NAME)))
+                assertEquals("Biking", c.getString(c.getColumnIndexOrThrow(SportType.TCX_NAME)))
+                assertEquals("Cycling", c.getString(c.getColumnIndexOrThrow(SportType.RUNKEEPER_NAME)))
+                assertEquals("Bike", c.getString(c.getColumnIndexOrThrow(SportType.TRAINING_PEAKS_NAME)))
+                assertEquals(4.75, c.getDouble(c.getColumnIndexOrThrow(SportType.MIN_AVG_SPEED)), 0.05)
+                assertEquals(8.75, c.getDouble(c.getColumnIndexOrThrow(SportType.MAX_AVG_SPEED)), 0.05)
+                assertEquals(0, c.getInt(c.getColumnIndexOrThrow(SportType.IS_PLACEHOLDER)))
+            }
+
+            freshDb.query(SportType.TABLE, null, "${SportType.C_ID} = ?", arrayOf("7"), null, null, null).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals("Hike", c.getString(c.getColumnIndexOrThrow(SportType.UI_NAME)))
+                assertEquals(BSportType.RUN.name, c.getString(c.getColumnIndexOrThrow(SportType.BASE_SPORT_TYPE)))
+                assertEquals("hike", c.getString(c.getColumnIndexOrThrow(SportType.GOLDEN_CHEETAH_NAME)))
+                assertEquals("Hike", c.getString(c.getColumnIndexOrThrow(SportType.STRAVA_NAME)))
+                assertEquals("Walking", c.getString(c.getColumnIndexOrThrow(SportType.TCX_NAME)))
+                assertEquals("Hiking", c.getString(c.getColumnIndexOrThrow(SportType.RUNKEEPER_NAME)))
+                assertEquals("Walk", c.getString(c.getColumnIndexOrThrow(SportType.TRAINING_PEAKS_NAME)))
+                assertEquals(0.1, c.getDouble(c.getColumnIndexOrThrow(SportType.MIN_AVG_SPEED)), 0.05)
+                assertEquals(2.0, c.getDouble(c.getColumnIndexOrThrow(SportType.MAX_AVG_SPEED)), 0.05)
+                assertEquals(0, c.getInt(c.getColumnIndexOrThrow(SportType.IS_PLACEHOLDER)))
+            }
+
+            // Verify PRAGMA table_info parity between fresh v4 onCreate and chained v1 -> v4 upgrade
+            val upgradedDb = checkNotNull(db)
+            scaffoldV1Schema(upgradedDb)
+            helper.onUpgrade(upgradedDb, 1, 4)
+            upgradedDb.version = 4
+            assertEquals(
+                RealSqliteTestHelper.getTableColumns(freshDb, SportType.TABLE),
+                RealSqliteTestHelper.getTableColumns(upgradedDb, SportType.TABLE)
+            )
+            assertEquals(7L, RealSqliteTestHelper.getRowCount(upgradedDb, SportType.TABLE))
+        } finally {
+            RealSqliteTestHelper.cleanupDatabase(freshDb, freshDbName)
+        }
+    }
+
+    /**
+     * TST-SET-142.2 (REQ-SET-142.2): Upgrading v3 -> v4 preserves existing custom user sports at IDs 6 & 7
+     * and inserts Gravel & Hike via AUTOINCREMENT at IDs >= 8; v4 -> v3 downgrade strictly throws.
+     */
+    @Test
+    fun testUpgradeV3ToV4_preservesCustomIds6And7AndAppendsGravelAndHike_TST_SET_142_2() {
+        val database = checkNotNull(db)
+        scaffoldV1Schema(database)
+        helper.onUpgrade(database, 1, 3)
+        database.version = 3
+
+        database.insertOrThrow(SportType.TABLE, null, ContentValues().apply {
+            put(SportType.C_ID, 6L)
+            put(SportType.UI_NAME, "Rollerblading")
+            put(SportType.BASE_SPORT_TYPE, BSportType.RUN.name)
+            put(SportType.STRAVA_NAME, "InlineSkate")
+            put(SportType.IS_PLACEHOLDER, 0)
+        })
+        database.insertOrThrow(SportType.TABLE, null, ContentValues().apply {
+            put(SportType.C_ID, 7L)
+            put(SportType.UI_NAME, "Kayaking")
+            put(SportType.BASE_SPORT_TYPE, BSportType.UNKNOWN.name)
+            put(SportType.STRAVA_NAME, "Kayaking")
+            put(SportType.IS_PLACEHOLDER, 0)
+        })
+
+        helper.onUpgrade(database, 3, 4)
+        database.version = 4
+
+        assertEquals(9L, RealSqliteTestHelper.getRowCount(database, SportType.TABLE))
+        database.query(SportType.TABLE, null, "${SportType.C_ID} = ?", arrayOf("6"), null, null, null).use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("Rollerblading", c.getString(c.getColumnIndexOrThrow(SportType.UI_NAME)))
+        }
+        database.query(SportType.TABLE, null, "${SportType.C_ID} = ?", arrayOf("7"), null, null, null).use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("Kayaking", c.getString(c.getColumnIndexOrThrow(SportType.UI_NAME)))
+        }
+        database.query(SportType.TABLE, null, "${SportType.STRAVA_NAME} = ?", arrayOf("GravelRide"), null, null, null).use { c ->
+            assertTrue(c.moveToFirst())
+            assertTrue("Gravel must be inserted at ID >= 8", c.getLong(c.getColumnIndexOrThrow(SportType.C_ID)) >= 8L)
+        }
+        database.query(SportType.TABLE, null, "${SportType.STRAVA_NAME} = ?", arrayOf("Hike"), null, null, null).use { c ->
+            assertTrue(c.moveToFirst())
+            assertTrue("Hike must be inserted at ID >= 8", c.getLong(c.getColumnIndexOrThrow(SportType.C_ID)) >= 8L)
+        }
+
+        // Idempotency: re-running upgrade adds 0 rows
+        helper.onUpgrade(database, 3, 4)
+        assertEquals(9L, RealSqliteTestHelper.getRowCount(database, SportType.TABLE))
+
+        // Downgrade v4 -> v3 must throw SQLiteException without dropping table
+        try {
+            helper.onDowngrade(database, 4, 3)
+            fail("Expected SQLiteException on v4 -> v3 downgrade")
+        } catch (e: SQLiteException) {
+            assertTrue(e.message?.contains("Downgrade from 4 to 3 is not supported") == true)
+        }
+        assertEquals(9L, RealSqliteTestHelper.getRowCount(database, SportType.TABLE))
+    }
+
+    /**
+     * TST-SET-142.2 (REQ-SET-142.2): Non-destructive v3 -> v4 upgrade deduplicates case-insensitively
+     * across English name, localized Unicode name ("RANDONNÉE", "WĘDRÓWKA"), Strava name, and
+     * NULL is_placeholder, while ignoring is_placeholder = 1 rows and inverted user speed prefs.
+     */
+    @Test
+    fun testUpgradeV3ToV4_deduplicatesUnicodeAndStravaAndIgnoresPlaceholdersAndInvertedPrefs_TST_SET_142_2() {
+        val database = checkNotNull(db)
+        scaffoldV1Schema(database)
+        helper.onUpgrade(database, 1, 3)
+        database.version = 3
+
+        // Custom lowercase "gravel" with Strava "Ride" and NULL is_placeholder (must be preserved, no duplicate)
+        database.insertOrThrow(SportType.TABLE, null, ContentValues().apply {
+            put(SportType.C_ID, 6L)
+            put(SportType.UI_NAME, "  gravel ")
+            put(SportType.BASE_SPORT_TYPE, BSportType.BIKE.name)
+            put(SportType.STRAVA_NAME, "Ride")
+            putNull(SportType.IS_PLACEHOLDER)
+        })
+        // Placeholder row named "Hike" (is_placeholder = 1) MUST NOT suppress seeding active Hike
+        database.insertOrThrow(SportType.TABLE, null, ContentValues().apply {
+            put(SportType.C_ID, 7L)
+            put(SportType.UI_NAME, "Hike")
+            put(SportType.BASE_SPORT_TYPE, BSportType.UNKNOWN.name)
+            put(SportType.STRAVA_NAME, "Hike")
+            put(SportType.IS_PLACEHOLDER, 1)
+        })
+
+        // Configure inverted speed preferences to verify resolveSpeedBand fallback during upgrade
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        prefs.edit()
+            .putString("minWalkSpeed", "10.0")
+            .putString("maxWalkSpeed", "2.0")
+            .putString("maxRunSpeed", "30.0")
+            .putString("maxMTBSpeed", "15.0")
+            .commit()
+
+        helper.onUpgrade(database, 3, 4)
+
+        // 5 original + 1 custom gravel (6) + 1 placeholder (7) + 1 new active Hike (8) = 8 rows
+        assertEquals(8L, RealSqliteTestHelper.getRowCount(database, SportType.TABLE))
+        // Verify custom "gravel" preserved untouched
+        database.query(SportType.TABLE, null, "${SportType.C_ID} = ?", arrayOf("6"), null, null, null).use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("  gravel ", c.getString(c.getColumnIndexOrThrow(SportType.UI_NAME)))
+            assertEquals("Ride", c.getString(c.getColumnIndexOrThrow(SportType.STRAVA_NAME)))
+        }
+        // Verify active Hike was seeded with canonical non-inverted fallback speed band [0.1, 2.0]
+        database.query(
+            SportType.TABLE, null,
+            "${SportType.STRAVA_NAME} = ? AND ${SportType.IS_PLACEHOLDER} = 0",
+            arrayOf("Hike"), null, null, null
+        ).use { c ->
+            assertTrue(c.moveToFirst())
+            assertTrue(c.getLong(c.getColumnIndexOrThrow(SportType.C_ID)) >= 8L)
+            assertEquals(0.1, c.getDouble(c.getColumnIndexOrThrow(SportType.MIN_AVG_SPEED)), 1e-6)
+            assertEquals(2.0, c.getDouble(c.getColumnIndexOrThrow(SportType.MAX_AVG_SPEED)), 1e-6)
+        }
+
+        // Unicode case-insensitive dedup check with French ("RANDONNÉE") & Polish ("WĘDRÓWKA") localized contexts
+        val frConfig = android.content.res.Configuration(context.resources.configuration).apply {
+            setLocale(java.util.Locale.FRENCH)
+        }
+        val frHelper = SportTypeDbHelper(context.createConfigurationContext(frConfig))
+        val frDbName = "test_sport_type_v4_fr.db"
+        context.deleteDatabase(frDbName)
+        val frDb = context.openOrCreateDatabase(frDbName, Context.MODE_PRIVATE, null)
+        try {
+            scaffoldV1Schema(frDb)
+            frHelper.onUpgrade(frDb, 1, 3)
+            frDb.insertOrThrow(SportType.TABLE, null, ContentValues().apply {
+                put(SportType.C_ID, 6L)
+                put(SportType.UI_NAME, "RANDONNÉE")
+                put(SportType.BASE_SPORT_TYPE, BSportType.RUN.name)
+                put(SportType.STRAVA_NAME, "Walk")
+                put(SportType.IS_PLACEHOLDER, 0)
+            })
+            frDb.insertOrThrow(SportType.TABLE, null, ContentValues().apply {
+                put(SportType.C_ID, 7L)
+                put(SportType.UI_NAME, "Mon Vélo Tout Chemin")
+                put(SportType.BASE_SPORT_TYPE, BSportType.BIKE.name)
+                put(SportType.STRAVA_NAME, "gravelride")
+                put(SportType.IS_PLACEHOLDER, 0)
+            })
+            frHelper.onUpgrade(frDb, 3, 4)
+            assertEquals("French RANDONNÉE & Strava gravelride must both suppress duplicates", 7L, RealSqliteTestHelper.getRowCount(frDb, SportType.TABLE))
+        } finally {
+            frHelper.close()
+            RealSqliteTestHelper.cleanupDatabase(frDb, frDbName)
+        }
+
+        val plConfig = android.content.res.Configuration(context.resources.configuration).apply {
+            setLocale(java.util.Locale.forLanguageTag("pl"))
+        }
+        val plHelper = SportTypeDbHelper(context.createConfigurationContext(plConfig))
+        val plDbName = "test_sport_type_v4_pl.db"
+        context.deleteDatabase(plDbName)
+        val plDb = context.openOrCreateDatabase(plDbName, Context.MODE_PRIVATE, null)
+        try {
+            scaffoldV1Schema(plDb)
+            plHelper.onUpgrade(plDb, 1, 3)
+            plDb.insertOrThrow(SportType.TABLE, null, ContentValues().apply {
+                put(SportType.C_ID, 6L)
+                put(SportType.UI_NAME, "WĘDRÓWKA")
+                put(SportType.BASE_SPORT_TYPE, BSportType.RUN.name)
+                put(SportType.STRAVA_NAME, "Walk")
+                put(SportType.IS_PLACEHOLDER, 0)
+            })
+            plHelper.onUpgrade(plDb, 3, 4)
+            // 5 original + 1 Polish WĘDRÓWKA (6) + 1 seeded Gravel (7) = 7 rows (no duplicate Hike)
+            assertEquals("Polish WĘDRÓWKA must suppress Hike while Gravel is seeded", 7L, RealSqliteTestHelper.getRowCount(plDb, SportType.TABLE))
+            // Verify Gravel seeded under inverted maxRunSpeed/maxMTBSpeed prefs uses canonical fallback [4.75, 8.75]
+            plDb.query(
+                SportType.TABLE, null,
+                "${SportType.STRAVA_NAME} = ? AND ${SportType.IS_PLACEHOLDER} = 0",
+                arrayOf("GravelRide"), null, null, null
+            ).use { c ->
+                assertTrue(c.moveToFirst())
+                assertEquals(4.75, c.getDouble(c.getColumnIndexOrThrow(SportType.MIN_AVG_SPEED)), 1e-6)
+                assertEquals(8.75, c.getDouble(c.getColumnIndexOrThrow(SportType.MAX_AVG_SPEED)), 1e-6)
+            }
+        } finally {
+            plHelper.close()
+            RealSqliteTestHelper.cleanupDatabase(plDb, plDbName)
+        }
+    }
 }

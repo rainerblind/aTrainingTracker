@@ -1,0 +1,19 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "c02f4e7399036fd8f6cfa1a3cfe9790f3a51d660",
+  "files": {
+    "evidence_summary.json": "c6257dd03b3d727550e6ff081f9cca8bfdf3448d9a8d73532158432e99fc8bc9",
+    "junit_summary.json": "956f004b15496aad5a11665fb86dca35b94516eb1b034ac6ec188b24672a9cb7",
+    "screenshots/ATT-10052_sport_types_all.png": "949ffdd34ffdfff3f72a12299c3fe368122c232648234faa09a88f0ecef0d14a",
+    "screenshots/ATT-10052_sport_types_bike.png": "ccba9385ba3694280eb6dc9bb806ace2fe8b69f68dc8d396098c013073247168",
+    "screenshots/ATT-10052_sport_types_run.png": "519f49dcd65be83ac174b311d3c058fc58ba57094a43e8ca0977140e219fd86b"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-04T13:37:13.665869+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10052"
+}

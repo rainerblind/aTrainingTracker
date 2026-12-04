@@ -243,6 +243,8 @@
     <string name="sport_type_run">course</string>
     <string name="sport_type_MTB">VTT</string>
     <string name="sport_type_bike">vélo</string>
+    <string name="sport_type_gravel">Gravel</string>
+    <string name="sport_type_hike">Randonnée</string>
     <string name="sport_type_other">autre</string>
 
     <!-- Bike Power Features -->

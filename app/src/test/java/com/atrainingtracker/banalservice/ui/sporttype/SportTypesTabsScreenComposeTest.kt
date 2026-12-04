@@ -84,6 +84,8 @@ class SportTypesTabsScreenComposeTest {
         every { application.getString(R.string.sport_type_bike) } returns "Bike"
         every { application.getString(R.string.sport_type_walk) } returns "Walk"
         every { application.getString(R.string.sport_type_MTB) } returns "MTB"
+        every { application.getString(R.string.sport_type_gravel) } returns "Gravel"
+        every { application.getString(R.string.sport_type_hike) } returns "Hike"
         every { application.getString(R.string.sport_type_swim) } returns "Swimming"
         every { application.getString(R.string.stats_total) } returns "Total"
 
@@ -142,7 +144,7 @@ class SportTypesTabsScreenComposeTest {
         }
 
         composeTestRule.waitUntil(timeoutMillis = 3000) {
-            viewModel.sportTypes.value.size == 5
+            viewModel.sportTypes.value.size == 7
         }
         composeTestRule.onNodeWithText("Swimming").assertDoesNotExist()
 
@@ -159,6 +161,17 @@ class SportTypesTabsScreenComposeTest {
         composeTestRule.onNodeWithText(otherTabLabel).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Swimming").assertIsDisplayed()
+
+        // TST-SET-142.3: Switch to Bike tab -> Gravel displayed; Run tab -> Hike displayed
+        val bikeTabLabel = application.getString(R.string.sport_type_tab_bike)
+        composeTestRule.onNodeWithText(bikeTabLabel).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Gravel").assertIsDisplayed()
+
+        val runTabLabel = application.getString(R.string.sport_type_tab_run)
+        composeTestRule.onNodeWithText(runTabLabel).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Hike").assertIsDisplayed()
     }
 
     @Test

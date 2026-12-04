@@ -318,6 +318,8 @@
     <string name="sport_type_run">run</string>
     <string name="sport_type_MTB">MTB</string>
     <string name="sport_type_bike">bike</string>
+    <string name="sport_type_gravel">Gravel</string>
+    <string name="sport_type_hike">Hike</string>
     <string name="sport_type_other">other</string>
     <string name="sport_type_file_mapping_format" translatable="false">%1$s, %2$s</string>
 
