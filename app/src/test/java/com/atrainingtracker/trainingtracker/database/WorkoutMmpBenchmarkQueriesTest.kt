@@ -320,4 +320,146 @@ class WorkoutMmpBenchmarkQueriesTest {
         assertEquals(310.0, snapAfter.allTimePrExcludingCurrent[1200]!!, 0.01)
         assertEquals(310.0, snapAfter.rolling90DayPrExcludingCurrent[1200]!!, 0.01)
     }
+
+    @Test
+    fun partialAndEmptyPersistedPeaks_selfHealIntoExtremumValuesAndMatchAthleteBenchmarks_ATT9911() {
+        summariesDb.execSQL(
+            "CREATE TABLE ${WorkoutSummaries.TABLE_ACCUMULATED_SENSORS} (" +
+                "${WorkoutSummaries.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "${WorkoutSummaries.WORKOUT_ID} INTEGER, " +
+                "${WorkoutSummaries.SENSOR_TYPE} TEXT)"
+        )
+        summariesDb.execSQL("ALTER TABLE ${WorkoutSummaries.TABLE} ADD COLUMN ${WorkoutSummaries.WORKOUT_NAME} TEXT")
+
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(java.time.ZoneOffset.UTC)
+        val startEpoch = 1_780_000_000L
+
+        fun seedSamples(tableName: String, watts: Double, countSec: Int) {
+            samplesDb.execSQL(
+                "CREATE TABLE $tableName (" +
+                    "${WorkoutSamplesDbHelper.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                    "${WorkoutSamplesDbHelper.TIME} TEXT, " +
+                    "\"${SensorType.POWER.name}\" REAL)"
+            )
+            samplesDb.beginTransaction()
+            try {
+                for (s in 0 until countSec) {
+                    samplesDb.insertOrThrow(
+                        tableName,
+                        null,
+                        ContentValues().apply {
+                            put(WorkoutSamplesDbHelper.TIME, fmt.format(java.time.Instant.ofEpochSecond(startEpoch + s)))
+                            put(SensorType.POWER.name, watts)
+                        }
+                    )
+                }
+                samplesDb.setTransactionSuccessful()
+            } finally {
+                samplesDb.endTransaction()
+            }
+        }
+
+        // Baseline lower workout (429 W) already persisted
+        insertWorkout(200L, "2026-07-01 08:00:00", "baseline_429")
+        insertExtrema(200L, SensorType.POWER_PEAK_20M, ExtremaType.MAX, 429.0)
+
+        // Workout 201: Partial peaks (5s/1m/5m present, 20m missing) + case-mismatched sample table
+        val file201 = "Partial_Case_201"
+        insertWorkout(201L, "2026-07-10 08:00:00", file201)
+        insertExtrema(201L, SensorType.POWER_PEAK_5S, ExtremaType.MAX, 750.0)
+        insertExtrema(201L, SensorType.POWER_PEAK_1M, ExtremaType.MAX, 510.0)
+        insertExtrema(201L, SensorType.POWER_PEAK_5M, ExtremaType.MAX, 480.0)
+        seedSamples(file201.lowercase(java.util.Locale.ROOT), 465.0, 1210)
+
+        val snap201 = WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(summariesDb, samplesDb, 201L)
+        assertTrue("Missing 20m peak must trigger best-effort self-heal", snap201.healedPersistedPeaks)
+        assertEquals(750.0, snap201.sessionPeaks[5]!!, 0.01) // preserves authoritative persisted 5s
+        assertEquals(465.0, snap201.sessionPeaks[1200]!!, 0.5)
+
+        // Workout 202: Empty persisted peaks (472 W) self-healed on read
+        val file202 = "empty_peaks_202"
+        insertWorkout(202L, "2026-07-15 08:00:00", file202)
+        seedSamples(file202, 472.0, 1210)
+
+        val snap202 = WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(summariesDb, samplesDb, 202L)
+        assertTrue(snap202.healedPersistedPeaks)
+        assertEquals(472.0, snap202.sessionPeaks[1200]!!, 0.5)
+
+        // Second read requires zero re-healing
+        val snap202Repeat = WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(summariesDb, samplesDb, 202L)
+        assertFalse(snap202Repeat.healedPersistedPeaks)
+
+        // Overall AthleteMmpBenchmarkQueries MUST now report exact 20m parity (472 W, not 429 W!)
+        val overallBenchmarks = AthleteMmpBenchmarkQueries.queryBenchmarks(
+            summariesDb,
+            MmpTimeWindow.ALL_TIME,
+            (startEpoch + 86_400L) * 1000L
+        ).associateBy { it.durationSeconds }
+        assertEquals(
+            snap202.sessionPeaks[1200]!!,
+            overallBenchmarks[1200]!!.peakWatts,
+            0.01
+        )
+        assertEquals(202L, overallBenchmarks[1200]!!.workoutId)
+    }
+
+    @Test
+    fun failedExtremumInsert_writesNoOrphanAccumulatedSensorAndReturnsHealedFalse_ATT9911() {
+        summariesDb.execSQL(
+            "CREATE TABLE ${WorkoutSummaries.TABLE_ACCUMULATED_SENSORS} (" +
+                "${WorkoutSummaries.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "${WorkoutSummaries.WORKOUT_ID} INTEGER, " +
+                "${WorkoutSummaries.SENSOR_TYPE} TEXT)"
+        )
+        // Simulate SQLiteDatabase.insert() returning -1L (swallowed SQLiteConstraintException)
+        summariesDb.execSQL(
+            "CREATE TRIGGER abort_peak_inserts BEFORE INSERT ON ${WorkoutSummaries.TABLE_EXTREMA_VALUES} " +
+                "WHEN NEW.${WorkoutSummaries.SENSOR_TYPE} LIKE 'POWER_PEAK_%' " +
+                "BEGIN SELECT RAISE(ABORT, 'simulated insert failure'); END"
+        )
+
+        val baseFile = "blocked_insert_301"
+        insertWorkout(301L, "2026-07-20 08:00:00", baseFile)
+        samplesDb.execSQL(
+            "CREATE TABLE $baseFile (" +
+                "${WorkoutSamplesDbHelper.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "${WorkoutSamplesDbHelper.TIME} TEXT, " +
+                "\"${SensorType.POWER.name}\" REAL)"
+        )
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(java.time.ZoneOffset.UTC)
+        val startEpoch = 1_780_000_000L
+        samplesDb.beginTransaction()
+        try {
+            for (s in 0 until 1210) {
+                samplesDb.insertOrThrow(
+                    baseFile,
+                    null,
+                    ContentValues().apply {
+                        put(WorkoutSamplesDbHelper.TIME, fmt.format(java.time.Instant.ofEpochSecond(startEpoch + s)))
+                        put(SensorType.POWER.name, 455.0)
+                    }
+                )
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+
+        val snapshot = WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(summariesDb, samplesDb, 301L)
+        assertTrue(snapshot.hasSessionPeaks)
+        assertEquals(455.0, snapshot.sessionPeaks[1200]!!, 0.5)
+        assertFalse(
+            "Failed extremum insert must NOT set healedPersistedPeaks=true (prevents refresh loop)",
+            snapshot.healedPersistedPeaks
+        )
+
+        val accCount = summariesDb.rawQuery(
+            "SELECT COUNT(*) FROM ${WorkoutSummaries.TABLE_ACCUMULATED_SENSORS} WHERE ${WorkoutSummaries.WORKOUT_ID} = 301",
+            null
+        ).use { c ->
+            c.moveToFirst()
+            c.getInt(0)
+        }
+        assertEquals("Failed extremum insert must NOT leave orphan AccumulatedSensors rows", 0, accCount)
+    }
 }

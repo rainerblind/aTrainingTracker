@@ -55,6 +55,8 @@ internal object WorkoutTimestampParser {
         }
     }
 
+    private const val DATE_TIME_SEPARATOR_INDEX = 10
+
     /**
      * Parses an ISO-8601 timestamp (`Z`, numeric offset `+HH:MM`/`-HH:MM`, optional fractional
      * seconds `.SSS`, bare local ISO, or `"yyyy-MM-dd HH:mm:ss"` DB format) directly into UTC
@@ -64,13 +66,18 @@ internal object WorkoutTimestampParser {
     fun parseIsoToEpochMillis(rawTime: String): Long? {
         val trimmed = rawTime.trim()
         if (trimmed.isEmpty()) return null
+        val normalized = if (trimmed.length > DATE_TIME_SEPARATOR_INDEX && trimmed[DATE_TIME_SEPARATOR_INDEX] == ' ') {
+            trimmed.replaceFirst(' ', 'T')
+        } else {
+            trimmed
+        }
         return try {
-            OffsetDateTime.parse(trimmed, DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+            OffsetDateTime.parse(normalized, DateTimeFormatter.ISO_OFFSET_DATE_TIME)
                 .toInstant()
                 .toEpochMilli()
         } catch (_: Exception) {
             try {
-                LocalDateTime.parse(trimmed, DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                LocalDateTime.parse(normalized, DateTimeFormatter.ISO_LOCAL_DATE_TIME)
                     .toInstant(ZoneOffset.UTC)
                     .toEpochMilli()
             } catch (_: Exception) {

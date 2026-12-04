@@ -30,12 +30,14 @@ import com.atrainingtracker.banalservice.devices.MyRemoteDevice
 import com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutSamplesHrRrBackfillHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRecomputer
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrInterval
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.PostWorkoutPhysiologyRecomputer
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.polar.sdk.api.PolarBleApi
@@ -293,7 +295,8 @@ class PolarH10OfflineControllerTest {
         coEvery { mockApi.stopRecording(any()) } just Runs
         every { mockApi.listExercises(any()) } returns flowOf(testEntry)
         coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } returns exerciseData
-        every { mockSamplesDb.patchMissingHeartRateSamples("2026-11-15_123456", any(), any()) } returns 3
+        every { mockSamplesDb.patchMissingHrAndRrSamples("2026-11-15_123456", any(), any(), "Polar H10 1C3B2421") } returns
+            WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(3, 3, 3)
         coEvery { mockRrRepo.insertIntervals(any()) } returns 3
         coEvery { mockApi.removeExercise("1C3B2421", testEntry) } just Runs
         coEvery { mockApi.disconnectFromDevice(any()) } just Runs
@@ -304,8 +307,8 @@ class PolarH10OfflineControllerTest {
         // Then (TST-SET-107.2 & TST-SET-107.3): Fetches exercise, patches DBs, recomputes, cleans up
         assertTrue("Backfill should succeed", result)
         coVerify(exactly = 1) { mockApi.fetchExercise("1C3B2421", testEntry) }
-        verify(exactly = 1) { mockSamplesDb.patchMissingHeartRateSamples("2026-11-15_123456", any(), any()) }
-        verify(exactly = 1) { mockWorkoutRepo.addAccumulatedSensorTypes(123L, setOf(SensorType.HR)) }
+        verify(exactly = 1) { mockSamplesDb.patchMissingHrAndRrSamples("2026-11-15_123456", any(), any(), "Polar H10 1C3B2421") }
+        verify(exactly = 1) { mockWorkoutRepo.addAccumulatedSensorTypes(123L, setOf(SensorType.HR, SensorType.RR_INTERVAL)) }
         coVerify(exactly = 1) { mockRrRepo.insertIntervals(any()) }
         coVerify(exactly = 1) { HrvPostWorkoutRecomputer.recomputeWorkout(any(), 123L) }
         coVerify(exactly = 1) { mockApi.removeExercise("1C3B2421", testEntry) }
@@ -334,7 +337,7 @@ class PolarH10OfflineControllerTest {
         )
         every { mockApi.listExercises(any()) } returns flowOf(testEntry)
         coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } returns exerciseData
-        every { mockSamplesDb.patchMissingHeartRateSamples(any(), any(), any()) } throws RuntimeException("SQLite disk error")
+        every { mockSamplesDb.patchMissingHrAndRrSamples(any(), any(), any(), any()) } throws RuntimeException("SQLite disk error")
 
         // When: stopAndBackfillWorkout is executed
         val result = PolarH10OfflineController.stopAndBackfillWorkout(context, 123L, "2026-11-15_123456", 1000L)
@@ -410,7 +413,8 @@ class PolarH10OfflineControllerTest {
         coEvery { mockApi.requestRecordingStatus("1C3B2421") } returns PolarH10OfflineExerciseApi.PolarRecordingStatus(false, "", true)
         every { mockApi.listExercises("1C3B2421") } returns flowOf(testEntry)
         coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } returns exerciseData
-        every { mockSamplesDb.patchMissingHeartRateSamples(any(), any(), any()) } returns 3
+        every { mockSamplesDb.patchMissingHrAndRrSamples(any(), any(), any(), "Polar H10 1C3B2421") } returns
+            WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(3, 3, 3)
         coEvery { mockRrRepo.insertIntervals(any()) } returns 3
         coEvery { mockApi.removeExercise("1C3B2421", testEntry) } just Runs
         coEvery { mockApi.disconnectFromDevice("1C3B2421") } just Runs
@@ -421,7 +425,7 @@ class PolarH10OfflineControllerTest {
         // Then (TST-SET-108.4): Deferred sync patches DBs, clears flag, removes exercise from strap, refreshes UI
         assertTrue("Deferred sync should succeed", result)
         coVerify(exactly = 1) { mockApi.fetchExercise("1C3B2421", testEntry) }
-        verify(exactly = 1) { mockWorkoutRepo.addAccumulatedSensorTypes(123L, setOf(SensorType.HR)) }
+        verify(exactly = 1) { mockWorkoutRepo.addAccumulatedSensorTypes(123L, setOf(SensorType.HR, SensorType.RR_INTERVAL)) }
         coVerify(exactly = 1) { mockRrRepo.insertIntervals(any()) }
         coVerify(exactly = 1) { HrvPostWorkoutRecomputer.recomputeWorkout(any(), 123L) }
         verify(exactly = 1) { mockSummariesDb.clearPolarSyncPending(123L) }
@@ -468,20 +472,21 @@ class PolarH10OfflineControllerTest {
         val result = PolarH10OfflineController.syncPendingWorkout(context, 123L)
 
         assertTrue(result)
-        verify(exactly = 0) { mockSamplesDb.patchMissingHeartRateSamples(any(), any(), any()) }
+        verify(exactly = 0) { mockSamplesDb.patchMissingHrAndRrSamples(any(), any(), any(), any()) }
         verify(exactly = 0) { mockWorkoutRepo.addAccumulatedSensorTypes(any(), any()) }
     }
 
     @Test
     fun testStopAndBackfill_zeroPatchedRows_doesNotRecordHrAccumulatedSensorType() = runBlocking {
-        // REQ-TRK-084.4: When patchMissingHeartRateSamples returns 0, SensorType.HR is not upserted
+        // REQ-TRK-084.4: When patchMissingHrAndRrSamples patches 0 cells, neither HR nor RR_INTERVAL is upserted
         PolarH10OfflineController.sdkIntOverride = 33
         PolarH10OfflineController.apiOverride = mockApi
         PolarH10OfflineController.setArmedForTesting(true)
 
         every { mockRrRepo.getIntervalsForWorkoutBlocking(123L) } returns emptyList()
         every { mockSamplesDb.hasMissingHeartRateSamples("2026-11-15_123456") } returns true
-        every { mockSamplesDb.patchMissingHeartRateSamples("2026-11-15_123456", any(), any()) } returns 0
+        every { mockSamplesDb.patchMissingHrAndRrSamples("2026-11-15_123456", any(), any(), "Polar H10 1C3B2421") } returns
+            WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(0, 0, 0)
 
         val exerciseData = PolarExerciseData(recordingInterval = 1, hrSamples = listOf(800, 850, 750))
         coEvery { mockApi.connectToDevice(any()) } just Runs
@@ -496,7 +501,7 @@ class PolarH10OfflineControllerTest {
         val result = PolarH10OfflineController.stopAndBackfillWorkout(context, 123L, "2026-11-15_123456", 1000L)
 
         assertTrue(result)
-        verify(exactly = 1) { mockSamplesDb.patchMissingHeartRateSamples("2026-11-15_123456", any(), any()) }
+        verify(exactly = 1) { mockSamplesDb.patchMissingHrAndRrSamples("2026-11-15_123456", any(), any(), "Polar H10 1C3B2421") }
         verify(exactly = 0) { mockWorkoutRepo.addAccumulatedSensorTypes(any(), any()) }
     }
 
@@ -964,7 +969,8 @@ class PolarH10OfflineControllerTest {
         every { mockSummariesDb.getPolarPendingSyncData(505L) } returns
             WorkoutSummariesDatabaseManager.PolarPendingSyncData("1C3B2421", "ATT_505", startMs, startMs + 3_000L, true)
         every { mockWorkoutRepo.getBaseFileName(505L) } returns "2026-11-23_091500"
-        every { mockSamplesDb.patchMissingHeartRateSamples("2026-11-23_091500", startMs, any()) } returns 0
+        every { mockSamplesDb.patchMissingHrAndRrSamples("2026-11-23_091500", startMs, any(), "Polar H10 1C3B2421") } returns
+            WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(0, 0, 0)
         coEvery { mockApi.connectToDevice("1C3B2421") } just Runs
         coEvery { mockApi.waitForConnection("1C3B2421") } just Runs
         coEvery { mockApi.requestRecordingStatus("1C3B2421") } returns PolarH10OfflineExerciseApi.PolarRecordingStatus(false, "", true)
@@ -976,8 +982,85 @@ class PolarH10OfflineControllerTest {
         val synced = PolarH10OfflineController.syncPendingWorkout(context, 505L)
         assertTrue("H10 RR-only backfill must still commit and clean up flash when patchedHrRows == 0", synced)
         coVerify(exactly = 1) { mockRrRepo.insertIntervals(match { it.size == 3 }) }
-        verify(exactly = 0) { mockWorkoutRepo.addAccumulatedSensorTypes(505L, setOf(SensorType.HR)) }
+        verify(exactly = 0) { mockWorkoutRepo.addAccumulatedSensorTypes(505L, any()) }
         verify(exactly = 1) { mockSummariesDb.clearPolarSyncPending(505L) }
+        coVerify(exactly = 1) { mockApi.removeExercise("1C3B2421", testEntry) }
+    }
+
+    @Tst("TST-SET-141.2")
+    @Test
+    fun testStopAndBackfill_dualHrmTailDropout_detectsMissingRrAndPassesDeviceName_TST_SET_141_2() = runBlocking {
+        PolarH10OfflineController.sdkIntOverride = 33
+        PolarH10OfflineController.apiOverride = mockApi
+        PolarH10OfflineController.setArmedForTesting(true)
+
+        // Main HR is 100% populated by Verity Sense and WorkoutRr.db has beats with 0 ARTIFACT_GAP,
+        // yet per-device/RR columns have tail-dropout NULLs -> must NOT take Zero-Gap Fast Path!
+        every { mockRrRepo.getIntervalsForWorkoutBlocking(601L) } returns listOf(
+            WorkoutRrInterval(workoutId = 601L, beatIndex = 0, beatTimestampMs = 1_800L, rrMs = 800f, artifactFlag = 0, gapBeats = 0)
+        )
+        every { mockSamplesDb.hasMissingHeartRateSamples("2026-12-02_190618") } returns false
+        every { mockSamplesDb.hasMissingPerDeviceOrRrSamples("2026-12-02_190618", "Polar H10 1C3B2421") } returns true
+        every { mockSamplesDb.hasMissingPerDeviceOrRrSamples("2026-12-02_190618", null) } returns false
+
+        // 3-arg ABI preserved while 4-arg detects dual-HRM per-device tail dropout
+        assertFalse(PolarH10OfflineController.shouldBackfill(context, "2026-12-02_190618", 601L))
+        assertTrue(PolarH10OfflineController.shouldBackfill(context, "2026-12-02_190618", 601L, "Polar H10 1C3B2421"))
+
+        val samplesSlot = slot<List<WorkoutSamplesHrRrBackfillHelper.HrRrSample>>()
+        every {
+            mockSamplesDb.patchMissingHrAndRrSamples("2026-12-02_190618", 1_000L, capture(samplesSlot), "Polar H10 1C3B2421")
+        } returns WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(2, 0, 2)
+
+        coEvery { mockApi.connectToDevice("1C3B2421") } just Runs
+        coEvery { mockApi.waitForConnection("1C3B2421") } just Runs
+        coEvery { mockApi.requestRecordingStatus("1C3B2421") } returns PolarH10OfflineExerciseApi.PolarRecordingStatus(false, "", true)
+        every { mockApi.listExercises("1C3B2421") } returns flowOf(testEntry)
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } returns PolarExerciseData(1, listOf(400, 410))
+        coEvery { mockRrRepo.insertIntervals(any()) } returns 2
+        coEvery { mockApi.removeExercise("1C3B2421", testEntry) } just Runs
+        coEvery { mockApi.disconnectFromDevice("1C3B2421") } just Runs
+
+        val ok = PolarH10OfflineController.stopAndBackfillWorkout(context, 601L, "2026-12-02_190618", 1_000L)
+        assertTrue(ok)
+        coVerify(exactly = 1) { mockApi.fetchExercise("1C3B2421", testEntry) }
+        assertEquals(listOf(400, 410), samplesSlot.captured.map { it.rrMs })
+        // hrCellsPatched == 0, rrCellsPatched == 2 -> records strictly SensorType.RR_INTERVAL
+        verify(exactly = 1) { mockWorkoutRepo.addAccumulatedSensorTypes(601L, setOf(SensorType.RR_INTERVAL)) }
+        coVerify(exactly = 1) { mockApi.removeExercise("1C3B2421", testEntry) }
+    }
+
+    @Tst("TST-SET-141.2")
+    @Test
+    fun testSyncPendingWorkout_resolvesH10DeviceNameAndRecordsHrAndRrAccumulatedSensors_TST_SET_141_2() = runBlocking {
+        PolarH10OfflineController.sdkIntOverride = 33
+        PolarH10OfflineController.apiOverride = mockApi
+
+        val startMs = 1_700_000_000_000L
+        every { mockSummariesDb.getPolarPendingSyncData(602L) } returns
+            WorkoutSummariesDatabaseManager.PolarPendingSyncData("1C3B2421", "ATT_602", startMs, startMs + 5_000L, true)
+        every { mockWorkoutRepo.getBaseFileName(602L) } returns "2026-12-02_190618_pending"
+
+        val samplesSlot = slot<List<WorkoutSamplesHrRrBackfillHelper.HrRrSample>>()
+        every {
+            mockSamplesDb.patchMissingHrAndRrSamples("2026-12-02_190618_pending", startMs, capture(samplesSlot), "Polar H10 1C3B2421")
+        } returns WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(2, 2, 4)
+
+        coEvery { mockApi.connectToDevice("1C3B2421") } just Runs
+        coEvery { mockApi.waitForConnection("1C3B2421") } just Runs
+        coEvery { mockApi.requestRecordingStatus("1C3B2421") } returns PolarH10OfflineExerciseApi.PolarRecordingStatus(false, "", true)
+        every { mockApi.listExercises("1C3B2421") } returns flowOf(testEntry)
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } returns PolarExerciseData(1, listOf(500, 520))
+        coEvery { mockRrRepo.insertIntervals(any()) } returns 2
+        coEvery { mockApi.removeExercise("1C3B2421", testEntry) } just Runs
+        coEvery { mockApi.disconnectFromDevice("1C3B2421") } just Runs
+
+        assertEquals("Polar H10 1C3B2421", PolarH10OfflineController.resolveDeviceNameForPolarId(context, "1C3B2421"))
+        val ok = PolarH10OfflineController.syncPendingWorkout(context, 602L)
+        assertTrue(ok)
+        assertEquals(listOf(500, 520), samplesSlot.captured.map { it.rrMs })
+        verify(exactly = 1) { mockWorkoutRepo.addAccumulatedSensorTypes(602L, setOf(SensorType.HR, SensorType.RR_INTERVAL)) }
+        verify(exactly = 1) { mockSummariesDb.clearPolarSyncPending(602L) }
         coVerify(exactly = 1) { mockApi.removeExercise("1C3B2421", testEntry) }
     }
 }

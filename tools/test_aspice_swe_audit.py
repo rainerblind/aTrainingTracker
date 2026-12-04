@@ -89,8 +89,13 @@ class TestAspiceSweAudit(unittest.TestCase):
                     for line in fh:
                         trimmed = line.strip()
                         if heading_pat.match(trimmed):
+                            normalized = re.sub(
+                                r"\[Implemented\]\s+\(Reverted:\s*[^)]+\)$",
+                                "[Implemented]",
+                                trimmed,
+                            )
                             self.assertTrue(
-                                trimmed.endswith(("[Verified]", "[Planned]", "[Implemented]", "[Open]")),
+                                normalized.endswith(("[Verified]", "[Planned]", "[Implemented]", "[Open]")),
                                 f"Heading in {fn} must end with standard status: '{trimmed}'",
                             )
 

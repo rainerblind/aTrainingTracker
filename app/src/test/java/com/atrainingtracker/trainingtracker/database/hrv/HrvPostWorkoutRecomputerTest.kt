@@ -21,13 +21,24 @@ package com.atrainingtracker.trainingtracker.database.hrv
 import android.content.ContentValues
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.banalservice.Protocol
+import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineCapabilityStore
 import com.atrainingtracker.banalservice.devices.hrv.FilteredRrBeat
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutSamplesHrRrBackfillHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.exporter.ExportInfo
+import com.atrainingtracker.trainingtracker.exporter.ExportType
+import com.atrainingtracker.trainingtracker.exporter.FileFormat
+import com.atrainingtracker.trainingtracker.exporter.writer.CSVFileWriter
+import com.atrainingtracker.trainingtracker.testing.Tst
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.*
@@ -792,6 +803,232 @@ class HrvPostWorkoutRecomputerTest {
             assertNull(HrvPostWorkoutRecomputer.parseTimestampMs("not-a-timestamp"))
         } finally {
             java.util.TimeZone.setDefault(originalTz)
+        }
+    }
+
+    @Tst("TST-SET-141.3")
+    @Test
+    @Suppress("LongMethod")
+    fun testRecomputeWorkout_populatesCompositeSdnnAndSingleH10PerDeviceHrvAndCsvExport_TST_SET_141_3() {
+        runBlocking {
+        DevicesDatabaseManager.resetForTesting()
+        val baseFileName = "2026-12-02_190618_hrv_csv"
+        val workoutId = createWorkout(baseFileName)
+        samplesDbManager.createNewTable(baseFileName, listOf(SensorType.HR, SensorType.RR_INTERVAL))
+
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        val h10Hr = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HR (Polar H10)")
+        val h10Rr = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("RR_INTERVAL (Polar H10)")
+        val h10Rmssd = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HRV_RMSSD (Polar H10)")
+        val h10Dfa = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HRV_DFA_A1 (Polar H10)")
+        val h10Art = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HRV_ARTIFACT_RATE (Polar H10)")
+        val h10Sdnn = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HRV_SDNN (Polar H10)")
+        val garminRmssd = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HRV_RMSSD (Garmin HRM-Pro)")
+        for (col in listOf(h10Hr, h10Rr)) samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN $col int")
+        for (col in listOf(h10Rmssd, h10Dfa, h10Art, h10Sdnn, garminRmssd)) {
+            samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN $col real")
+        }
+
+        val startTs = 1_700_000_000_000L
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+            .withZone(java.time.ZoneOffset.UTC)
+        samplesDb.beginTransaction()
+        try {
+            for (sec in 0 until 120) {
+                samplesDb.insertOrThrow(tableName, null, ContentValues().apply {
+                    put("time", fmt.format(java.time.Instant.ofEpochMilli(startTs + sec * 1000L)))
+                    put(SensorType.HR.name, 145) // Verity Sense live HR
+                    if (sec in 40..79) {
+                        // Mid-workout Polar H10 BLE dropout window
+                        putNull(SensorType.RR_INTERVAL.name)
+                        putNull(h10Hr)
+                        putNull(h10Rr)
+                        putNull(h10Rmssd)
+                        putNull(h10Dfa)
+                        putNull(h10Art)
+                        putNull(h10Sdnn)
+                    } else {
+                        put(SensorType.RR_INTERVAL.name, 800)
+                        put(h10Hr, 145)
+                        put(h10Rr, 800)
+                    }
+                    put(garminRmssd, 42.5)
+                })
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+
+        val rrList = mutableListOf<WorkoutRrInterval>()
+        val hrRrSamples = mutableListOf<WorkoutSamplesHrRrBackfillHelper.HrRrSample>()
+        var beatTs = startTs - 10_000L
+        for (idx in 0 until 180) {
+            val rr = if (idx % 2 == 0) 790 else 820
+            rrList.add(
+                WorkoutRrInterval(
+                    workoutId = workoutId,
+                    beatIndex = idx,
+                    beatTimestampMs = beatTs,
+                    rrMs = rr.toFloat(),
+                    artifactFlag = 0,
+                    gapBeats = 0
+                )
+            )
+            hrRrSamples.add(WorkoutSamplesHrRrBackfillHelper.HrRrSample(beatTs, 75, rr))
+            beatTs += rr
+        }
+        rrDbManager.insertIntervals(rrList)
+        val patchRes = samplesDbManager.patchMissingHrAndRrSamples(baseFileName, startTs, hrRrSamples, "Polar H10")
+        assertEquals(40, patchRes.patchedRowCount)
+
+        // Invoke 2-arg public recomputeWorkout ABI
+        assertTrue(HrvPostWorkoutRecomputer.recomputeWorkout(context, workoutId))
+
+        // Verify composite HRV_* (incl. centered 120s HRV_SDNN), Polar H10 per-device HRV_*, and sibling Garmin preservation
+        var dropoutRowsChecked = 0
+        samplesDb.rawQuery(
+            "SELECT HRV_RMSSD, HRV_DFA_A1, HRV_ARTIFACT_RATE, HRV_SDNN, " +
+                "$h10Rmssd, $h10Dfa, $h10Art, $h10Sdnn, $garminRmssd " +
+                "FROM $tableName WHERE _id BETWEEN 41 AND 80 ORDER BY _id ASC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                dropoutRowsChecked++
+                assertFalse("Composite HRV_RMSSD must be populated", c.isNull(0))
+                assertFalse("Composite HRV_ARTIFACT_RATE must be populated", c.isNull(2))
+                assertFalse("Composite centered HRV_SDNN must be populated", c.isNull(3))
+                assertEquals(c.getDouble(0), c.getDouble(4), 1e-6)
+                if (!c.isNull(1)) assertEquals(c.getDouble(1), c.getDouble(5), 1e-6)
+                assertEquals(c.getDouble(2), c.getDouble(6), 1e-6)
+                assertEquals(c.getDouble(3), c.getDouble(7), 1e-6)
+                assertEquals("Sibling non-H10 Garmin HRV must never be overwritten", 42.5, c.getDouble(8), 1e-6)
+            }
+        }
+        assertEquals(40, dropoutRowsChecked)
+        assertNotNull(
+            "Whole-session SDNN extrema in WorkoutSummaries.db must be preserved",
+            summariesDbManager.getExtremaValue(workoutId, SensorType.HRV_SDNN, ExtremaType.AVG)
+        )
+
+        // End-to-end CSVFileWriter verification across dropout window
+        val csvFile = java.io.File(context.filesDir, "att_10007_export.csv")
+        csvFile.delete()
+        val writer = object : CSVFileWriter(context) {
+            override fun getBufferedWriter(shortPath: String): java.io.BufferedWriter =
+                java.io.BufferedWriter(java.io.FileWriter(csvFile))
+        }
+        val exportResult = writer.doExport(ExportInfo(baseFileName, FileFormat.CSV, ExportType.FILE))
+        assertTrue(exportResult.success())
+        val lines = csvFile.readLines()
+        assertEquals(121, lines.size)
+        val headers = lines.first().split(",").map { it.trim().removeSurrounding("\"") }
+        val rrIdx = headers.indexOf("RR_INTERVAL")
+        val h10HrIdx = headers.indexOf("HR (Polar H10)")
+        val h10RrIdx = headers.indexOf("RR_INTERVAL (Polar H10)")
+        val h10RmssdIdx = headers.indexOf("HRV_RMSSD (Polar H10)")
+        val h10SdnnIdx = headers.indexOf("HRV_SDNN (Polar H10)")
+        assertTrue("CSV header must contain RR_INTERVAL & per-device H10 columns (was $headers)", rrIdx >= 0 && h10HrIdx >= 0 && h10RrIdx >= 0 && h10RmssdIdx >= 0 && h10SdnnIdx >= 0)
+        for (rowIdx in 41..80) {
+            val cols = lines[rowIdx].split(",").map { it.trim().removeSurrounding("\"") }
+            assertTrue("Dropout row $rowIdx RR_INTERVAL non-empty in CSV", cols[rrIdx].isNotBlank())
+            assertTrue("Dropout row $rowIdx HR (Polar H10) non-empty in CSV", cols[h10HrIdx].isNotBlank())
+            assertTrue("Dropout row $rowIdx RR_INTERVAL (Polar H10) non-empty in CSV", cols[h10RrIdx].isNotBlank())
+            assertTrue("Dropout row $rowIdx HRV_RMSSD (Polar H10) non-empty in CSV", cols[h10RmssdIdx].isNotBlank())
+            assertTrue("Dropout row $rowIdx HRV_SDNN (Polar H10) non-empty in CSV", cols[h10SdnnIdx].isNotBlank())
+        }
+        csvFile.delete()
+        }
+    }
+
+    @Tst("TST-SET-141.3")
+    @Test
+    @Suppress("LongMethod")
+    fun testRecomputeWorkout_multiH10DisambiguationAndAuthoritativeDevicesDbExclusion_TST_SET_141_3() {
+        runBlocking {
+        DevicesDatabaseManager.resetForTesting()
+        PolarOfflineCapabilityStore.resetForTesting()
+        val devicesDb = DevicesDatabaseManager.getInstance(context)
+        val macH10A = "AA:BB:CC:DD:EE:01"
+        val macH10B = "AA:BB:CC:DD:EE:02"
+        val macSpoof = "AA:BB:CC:DD:EE:03"
+        val macCustom = "AA:BB:CC:DD:EE:04"
+        devicesDb.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, macH10A, "Polar H10 A", "Polar", 100, true)
+        devicesDb.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, macH10B, "Polar H10 B", "Polar", 100, true)
+        devicesDb.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, macSpoof, "Polar H10", "OtherMfg", 100, true)
+        devicesDb.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, macCustom, "My Chest Strap", "Polar", 100, true)
+        PolarOfflineCapabilityStore.recordSdkDeviceType(context, macH10A, PolarOfflineCapabilityStore.PolarDeviceType.H10, "1111AAAA")
+        PolarOfflineCapabilityStore.recordSdkDeviceType(context, macH10B, PolarOfflineCapabilityStore.PolarDeviceType.H10, "2222BBBB")
+        PolarOfflineCapabilityStore.recordGattServiceCapabilities(context, macSpoof, hasPmdService = false, hasPftpService = false)
+        PolarOfflineCapabilityStore.recordSdkDeviceType(context, macCustom, PolarOfflineCapabilityStore.PolarDeviceType.H10, "4444DDDD")
+
+        try {
+            // Case 1: 2 paired H10s in Devices.db, only 1 in workout table -> updates that 1 H10 safely
+            val oneInTable = HrvPostWorkoutRecomputer.resolveTargetH10PerDeviceHrvColumns(
+                context, "\"w1\"", setOf("HRV_RMSSD", "HRV_RMSSD (Polar H10 A)", "HRV_SDNN (Polar H10 A)")
+            )
+            assertEquals(2, oneInTable.size)
+            assertTrue(oneInTable.all { it.columnName.endsWith("(Polar H10 A)") })
+
+            // Case 2: 2 distinct H10s in the SAME workout table -> ambiguous, updates composite HRV_* only
+            val twoInSameTable = HrvPostWorkoutRecomputer.resolveTargetH10PerDeviceHrvColumns(
+                context, "\"w2\"", setOf("HRV_RMSSD (Polar H10 A)", "HRV_RMSSD (Polar H10 B)")
+            )
+            assertTrue("Ambiguous 2-H10 workout table must update composite HRV_* only", twoInSameTable.isEmpty())
+
+            // Case 3: Confirmed non-H10 GATT device named "Polar H10" in Devices.db -> EXCLUDED authoritatively
+            val spoofExcluded = HrvPostWorkoutRecomputer.resolveTargetH10PerDeviceHrvColumns(
+                context, "\"w3\"", setOf("HRV_RMSSD (Polar H10)", "HRV_SDNN (Polar H10)")
+            )
+            assertTrue(
+                "Authoritative Devices.db non-H10 device must be excluded without isPolarH10Name fallback",
+                spoofExcluded.isEmpty()
+            )
+
+            // Case 4: Custom-named H10 in Devices.db updates ONLY existing per-device columns without fabricating absent ones
+            val baseFileName = "2026-12-03_090000_custom_h10"
+            val workoutId = createWorkout(baseFileName)
+            samplesDbManager.createNewTable(baseFileName, listOf(SensorType.HR))
+            val samplesDb = samplesDbManager.database
+            val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+            val qCustomRmssd = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HRV_RMSSD (My Chest Strap)")
+            samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN $qCustomRmssd real")
+            val startTs = 1_700_000_000_000L
+            val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+                .withZone(java.time.ZoneOffset.UTC)
+            for (sec in 0 until 60) {
+                samplesDb.insertOrThrow(tableName, null, ContentValues().apply {
+                    put("time", fmt.format(java.time.Instant.ofEpochMilli(startTs + sec * 1000L)))
+                    put(SensorType.HR.name, 75)
+                })
+            }
+            val beats = (0 until 90).map { idx ->
+                WorkoutRrInterval(
+                    workoutId = workoutId,
+                    beatIndex = idx,
+                    beatTimestampMs = startTs - 5_000L + idx * 800L,
+                    rrMs = if (idx % 2 == 0) 795f else 815f,
+                    artifactFlag = 0,
+                    gapBeats = 0
+                )
+            }
+            rrDbManager.insertIntervals(beats)
+
+            assertTrue(HrvPostWorkoutRecomputer.recomputeWorkout(context, workoutId))
+            assertFalse(
+                "Absent per-device HRV_SDNN column must never be fabricated",
+                SqliteSchemaUtils.hasColumn(samplesDb, tableName, "HRV_SDNN (My Chest Strap)")
+            )
+            samplesDb.rawQuery("SELECT $qCustomRmssd FROM $tableName WHERE _id = 30", null).use { c ->
+                assertTrue(c.moveToFirst())
+                assertFalse("Custom-named H10 existing HRV_RMSSD column must be recomputed", c.isNull(0))
+                assertTrue(c.getDouble(0) > 0.0)
+            }
+        } finally {
+            PolarOfflineCapabilityStore.resetForTesting()
+            DevicesDatabaseManager.resetForTesting()
+        }
         }
     }
 }

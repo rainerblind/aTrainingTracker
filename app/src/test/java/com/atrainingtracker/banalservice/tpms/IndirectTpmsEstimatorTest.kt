@@ -119,12 +119,12 @@ class IndirectTpmsEstimatorTest {
             timestampMs = 1000L
         )
 
-        // Accuracy is 7.5m (> 6.0m limit)
+        // Accuracy is 12.0m (> 10.0m limit; 7.5m is now accepted with reduced reliability weight per REQ-SEN-040.1)
         val alert = estimator.processTelemetry(
             lat = 48.0000,
             lon = 11.0001,
             bearingDeg = 90.0,
-            accuracyMeters = 7.5,
+            accuracyMeters = 12.0,
             speedMps = 8.0,
             elevationMeters = 500.0,
             wheelDistanceMeters = 8.0,
@@ -132,7 +132,8 @@ class IndirectTpmsEstimatorTest {
             timestampMs = 2000L
         )
 
-        assertNull("Step with degraded GNSS accuracy must be rejected", alert)
+        assertNull("Step with degraded GNSS accuracy (> 10.0m) must be rejected", alert)
+        assertEquals(0, estimator.calibrationBlockCount)
     }
 
     @Test
@@ -519,5 +520,93 @@ class IndirectTpmsEstimatorTest {
         assertEquals(8, estimator.calibrationBlockCount)
         assertEquals(trueCirc, estimator.startCircumferenceMeters, 1e-6)
         assertEquals(0.0, estimator.calibrationCiRelativeHalfWidth, 1e-9)
+    }
+
+    // REQ-SEN-040.1 / TST-SEN-040.1: Anchor holding across staggered BLE/GPS ticks eliminates -50%/+100% spikes; breakSegment() preserves completed blocks
+    @Test
+    @Tst("TST-SEN-040.1")
+    fun testAnchorHoldingEliminatesAsyncStallSpikesAndBreakSegmentPreservesBlocks_tstSen040_1() {
+        val est = IndirectTpmsEstimator(baselineCircumferenceMeters = 2.105)
+        val metersPerDegLat = 111_194.92664455873
+        var lat = 48.0
+        var wheelDist = 0.0
+        var ts = 10_000L
+
+        // 260 ticks (2.6 km @ 10 m/s): every 5th tick BLE stalls (wheelDist unchanged) and catches up on next tick!
+        // Legacy estimator dropped prevLat/prevLon causing +100% spikes; anchor-holding integrates clean 2s span.
+        for (i in 0..260) {
+            val isStall = i > 0 && i % 5 == 0
+            val reportedWheel = if (isStall) wheelDist else i * 10.0
+            if (i > 0) {
+                lat += 10.0 / metersPerDegLat
+                if (!isStall) wheelDist = reportedWheel
+            }
+            val alert = est.processTelemetry(
+                lat = lat, lon = 11.0, bearingDeg = 0.0, accuracyMeters = 5.6, speedMps = 10.0,
+                elevationMeters = 500.0, wheelDistanceMeters = if (i == 0) 0.0 else reportedWheel,
+                calibrationFactorMeters = 2.105, timestampMs = ts, yawRateRadPerSec = 0.0
+            )
+            assertNull("Clean tire with staggered BLE stalls must never fire false alert", alert)
+            // Mid-ride breakSegment() after 4 blocks must NOT wipe completed blocks
+            if (i == 105) {
+                val blocksBefore = est.calibrationBlockCount
+                assertTrue("Must have completed blocks before pause", blocksBefore >= 3)
+                est.breakSegment()
+                assertEquals("breakSegment() must preserve completed blocks", blocksBefore, est.calibrationBlockCount)
+            }
+            ts += 1_000L
+        }
+        assertTrue("Anchor-holding must lock cleanly across staggered BLE stalls and 5.6m GNSS", est.isStartLocked)
+        assertEquals(2.105, est.startCircumferenceMeters, 0.004)
+    }
+
+    // REQ-SEN-040.1 / TST-SEN-040.1: Gyro yaw-rate preferred over noisy GPS bearing; circular-EMA fallback tolerates +/-4 deg jitter while rejecting sharp turns
+    @Test
+    @Tst("TST-SEN-040.1")
+    fun testGyroPreferredStraightGateAndCircularEmaFallback_tstSen040_1() {
+        val metersPerDegLat = 111_194.92664455873
+
+        // 1. With gyro yawRate = 0.01 rad/s (< 3 deg/s), +/-5 deg raw GPS bearing jitter is accepted and locks
+        val gyroEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 2.105)
+        var lat = 48.0; var wheel = 0.0; var ts = 1_000L
+        for (i in 0..220) {
+            val noisyBearing = if (i % 2 == 0) 355.0 else 5.0 // 10 deg raw swing across 0/360 wrap!
+            gyroEst.processTelemetry(
+                lat = lat, lon = 11.0, bearingDeg = noisyBearing, accuracyMeters = 6.0, speedMps = 10.0,
+                elevationMeters = 500.0, wheelDistanceMeters = wheel, calibrationFactorMeters = 2.105,
+                timestampMs = ts, yawRateRadPerSec = 0.01
+            )
+            lat += 10.0 / metersPerDegLat; wheel += 10.0; ts += 1_000L
+        }
+        assertTrue("Clean gyro yaw-rate must allow straight lock despite raw GPS bearing jitter", gyroEst.isStartLocked)
+
+        // 2. Without gyro (yawRate = null), circular-EMA tolerates +/-2 deg alternating GPS jitter across 0/360
+        // while rejecting an immediate >= 8 deg/s sharp turn
+        val emaEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 2.105)
+        lat = 48.0; wheel = 0.0; ts = 1_000L
+        for (i in 0..220) {
+            val jitterBearing = if (i % 2 == 0) 358.5 else 1.5 // 3.0 deg raw oscillation across north
+            emaEst.processTelemetry(
+                lat = lat, lon = 11.0, bearingDeg = jitterBearing, accuracyMeters = 5.0, speedMps = 10.0,
+                elevationMeters = 500.0, wheelDistanceMeters = wheel, calibrationFactorMeters = 2.105,
+                timestampMs = ts, yawRateRadPerSec = null
+            )
+            lat += 10.0 / metersPerDegLat; wheel += 10.0; ts += 1_000L
+        }
+        assertTrue("Circular-EMA fallback must lock across zero-mean +/-1.5 deg bearing jitter", emaEst.isStartLocked)
+    }
+
+    // REQ-SEN-040.1 / TST-SEN-040.1: Reliability-weighted Student-t CI weights accurate blocks higher and enforces Kish n_eff >= 6.0
+    @Test
+    @Tst("TST-SEN-040.1")
+    fun testAccuracyWeightedStudentTCi_weightsGoodBlocksHigherAndEnforcesKishNeff_tstSen040_1() {
+        val est = IndirectTpmsEstimator(baselineCircumferenceMeters = 2.105)
+        // 6 high-accuracy blocks (3.0 m -> w = 1/9) at 2.105 m + 2 degraded-accuracy blocks (9.5 m -> w = 1/90.25) at 2.095 m
+        repeat(6) { assertNull(est.onGatedStepWithAccuracy(250.0, 250.0 / 2.105, 3.0)) }
+        repeat(2) { assertNull(est.onGatedStepWithAccuracy(250.0, 250.0 / 2.095, 9.5)) }
+        // Weighted mean must stay tightly biased toward the 3.0 m accurate blocks (>> unweighted mean 2.1025)
+        assertTrue("High-accuracy blocks must dominate low-accuracy blocks and lock cleanly", est.isStartLocked)
+        assertTrue("Weighted mean (${est.startCircumferenceMeters}) must be closer to 2.105 than unweighted 2.1025",
+            est.startCircumferenceMeters > 2.104)
     }
 }

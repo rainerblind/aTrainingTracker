@@ -25,8 +25,12 @@ import android.content.Context
 import android.util.Pair
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutSamplesHrRrBackfillHelper
+import com.atrainingtracker.trainingtracker.database.WorkoutSamplesHrRrBackfillHelper.HrRrSample
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -258,5 +262,263 @@ class WorkoutSamplesHrBackfillTest {
         samplesDb.createNewTable(emptyTableBase, listOf(SensorType.HR))
         val inserted = samplesDb.patchMissingHeartRateSamples(emptyTableBase, (t0Sec + 6L) * 1_000L, offlinePairs)
         assertEquals("Empty-table insert path must remain preserved", 3, inserted)
+    }
+
+    @Tst("TST-SET-141.1")
+    @Test
+    @Suppress("LongMethod")
+    fun testPatchMissingHrAndRrSamples_dualHrmPreservesLiveMainHrAndFillsRrAndPerDeviceIdempotently_TST_SET_141_1() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        WorkoutSamplesDatabaseManager.resetForTesting(null)
+        val samplesDb = WorkoutSamplesDatabaseManager.getInstance(context)
+        val baseFileName = "2026-12-02_190618_dual_hrm"
+        val table = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        samplesDb.createNewTable(baseFileName, listOf(SensorType.HR, SensorType.RR_INTERVAL, SensorType.POWER))
+        val db = samplesDb.database
+        val h10HrCol = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HR (Polar H10)")
+        val h10RrCol = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("RR_INTERVAL (Polar H10)")
+        val verityHrCol = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HR (Polar Verity Sense)")
+        db.execSQL("ALTER TABLE $table ADD COLUMN $h10HrCol int")
+        db.execSQL("ALTER TABLE $table ADD COLUMN $h10RrCol int")
+        db.execSQL("ALTER TABLE $table ADD COLUMN $verityHrCol int")
+
+        val timeCol = WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME
+        val t0Sec = java.time.Instant.parse("2026-12-02T18:06:18Z").epochSecond
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+            .withZone(java.time.ZoneOffset.UTC)
+
+        // Row 0: both sensors live -> must remain untouched
+        db.insertOrThrow(table, null, ContentValues().apply {
+            put(timeCol, fmt.format(java.time.Instant.ofEpochSecond(t0Sec)))
+            put(SensorType.HR.name, 140)
+            put(SensorType.RR_INTERVAL.name, 428)
+            put(SensorType.POWER.name, 250)
+            put(h10HrCol, 140)
+            put(h10RrCol, 428)
+            put(verityHrCol, 139)
+        })
+        // Row 1: H10 dropped, Verity Sense kept main HR=154 non-null -> RR & H10 cols filled, main HR preserved
+        db.insertOrThrow(table, null, ContentValues().apply {
+            put(timeCol, fmt.format(java.time.Instant.ofEpochSecond(t0Sec + 10)))
+            put(SensorType.HR.name, 154)
+            putNull(SensorType.RR_INTERVAL.name)
+            put(SensorType.POWER.name, 260)
+            putNull(h10HrCol)
+            putNull(h10RrCol)
+            put(verityHrCol, 154)
+        })
+        // Row 2: Main HR non-null, H10 HR non-null, RR cols NULL, matched beat has rrMs=null -> no-op row skipped, NULL preserved
+        db.insertOrThrow(table, null, ContentValues().apply {
+            put(timeCol, fmt.format(java.time.Instant.ofEpochSecond(t0Sec + 11)))
+            put(SensorType.HR.name, 155)
+            putNull(SensorType.RR_INTERVAL.name)
+            put(SensorType.POWER.name, 265)
+            put(h10HrCol, 155)
+            putNull(h10RrCol)
+            put(verityHrCol, 155)
+        })
+        // Row 3: Out-of-window (20s after last offline beat > 5000ms) -> skipped cleanly
+        db.insertOrThrow(table, null, ContentValues().apply {
+            put(timeCol, fmt.format(java.time.Instant.ofEpochSecond(t0Sec + 35)))
+            put(SensorType.HR.name, 158)
+            putNull(SensorType.RR_INTERVAL.name)
+            put(SensorType.POWER.name, 270)
+            putNull(h10HrCol)
+            putNull(h10RrCol)
+            put(verityHrCol, 158)
+        })
+
+        assertFalse("Main HR is 100% populated by Verity Sense", samplesDb.hasMissingHeartRateSamples(baseFileName))
+        assertTrue(
+            "Dual-HRM missing RR/H10 per-device cells must be detected",
+            samplesDb.hasMissingPerDeviceOrRrSamples(baseFileName, "Polar H10")
+        )
+
+        val offlineSamples = listOf(
+            HrRrSample(t0Sec * 1_000L, 142, 422),
+            HrRrSample((t0Sec + 10L) * 1_000L, 148, 405),
+            HrRrSample((t0Sec + 11L) * 1_000L, 150, null)
+        )
+        val firstPass = samplesDb.patchMissingHrAndRrSamples(baseFileName, t0Sec * 1_000L, offlineSamples, "Polar H10")
+        assertEquals("Only Row 1 has patchable cells (Row 2 is no-op, Row 3 is >5s)", 1, firstPass.patchedRowCount)
+        assertEquals("Only per-device HR (Polar H10) cell patched on Row 1", 1, firstPass.hrCellsPatched)
+        assertEquals("Both main RR_INTERVAL and RR_INTERVAL (Polar H10) cells patched on Row 1", 2, firstPass.rrCellsPatched)
+
+        // Second pass must be 100% idempotent
+        val secondPass = samplesDb.patchMissingHrAndRrSamples(baseFileName, t0Sec * 1_000L, offlineSamples, "Polar H10")
+        assertEquals(0, secondPass.patchedRowCount)
+        assertEquals(0, secondPass.hrCellsPatched)
+        assertEquals(0, secondPass.rrCellsPatched)
+
+        db.rawQuery(
+            "SELECT HR, RR_INTERVAL, $h10HrCol, $h10RrCol, $verityHrCol, POWER FROM $table ORDER BY _id ASC",
+            null
+        ).use { c ->
+            assertTrue(c.moveToNext()) // Row 0 untouched
+            assertEquals(140, c.getInt(0))
+            assertEquals(428, c.getInt(1))
+            assertEquals(140, c.getInt(2))
+            assertEquals(428, c.getInt(3))
+            assertEquals(139, c.getInt(4))
+            assertEquals(250, c.getInt(5))
+
+            assertTrue(c.moveToNext()) // Row 1: main HR stays 154, RR & H10 filled
+            assertEquals("Main HR from Verity Sense must NOT be overwritten", 154, c.getInt(0))
+            assertEquals(405, c.getInt(1))
+            assertEquals(148, c.getInt(2))
+            assertEquals(405, c.getInt(3))
+            assertEquals(154, c.getInt(4))
+            assertEquals(260, c.getInt(5))
+
+            assertTrue(c.moveToNext()) // Row 2: COALESCE(NULL, col) preserves NULL, never writes 0
+            assertEquals(155, c.getInt(0))
+            assertTrue("NULL RR_INTERVAL must stay NULL when matched sample has rrMs=null", c.isNull(1))
+            assertEquals(155, c.getInt(2))
+            assertTrue("NULL per-device RR must stay NULL when matched sample has rrMs=null", c.isNull(3))
+
+            assertTrue(c.moveToNext()) // Row 3: out of 5s window stays NULL
+            assertEquals(158, c.getInt(0))
+            assertTrue(c.isNull(1))
+            assertTrue(c.isNull(2))
+            assertTrue(c.isNull(3))
+        }
+    }
+
+    @Tst("TST-SET-141.1")
+    @Test
+    @Suppress("LongMethod")
+    fun testPatchMissingHrAndRrSamples_quotingAbsentColsHrOnlyFallbackAndEmptyTable_TST_SET_141_1() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        WorkoutSamplesDatabaseManager.resetForTesting(null)
+        val samplesDb = WorkoutSamplesDatabaseManager.getInstance(context)
+        val db = samplesDb.database
+        val timeCol = WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME
+        val t0Sec = 1_700_000_000L
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+            .withZone(java.time.ZoneOffset.UTC)
+
+        // 1. Zero-gap fast-path guard: table with ONLY main HR (no RR or H10 per-device columns) -> false
+        val hrOnlyBase = "2026-12-03_080000_hr_only"
+        val hrOnlyTable = WorkoutSamplesDatabaseManager.getTableName(hrOnlyBase)
+        samplesDb.createNewTable(hrOnlyBase, listOf(SensorType.HR))
+        db.insertOrThrow(hrOnlyTable, null, ContentValues().apply {
+            put(timeCol, fmt.format(java.time.Instant.ofEpochSecond(t0Sec)))
+            put(SensorType.HR.name, 130)
+        })
+        assertFalse(
+            "Absent RR/H10 columns must return false to preserve Zero-Gap Fast Path",
+            samplesDb.hasMissingPerDeviceOrRrSamples(hrOnlyBase, "Polar H10")
+        )
+
+        // 2. !hasRrData omits RR_INTERVAL creation and does not touch per-device H10 column via HR-only API
+        val verityBase = "2026-12-03_080500_verity_hr_only"
+        val verityTable = WorkoutSamplesDatabaseManager.getTableName(verityBase)
+        samplesDb.createNewTable(verityBase, listOf(SensorType.HR))
+        val qH10Hr = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HR (Polar H10)")
+        db.execSQL("ALTER TABLE $verityTable ADD COLUMN $qH10Hr int")
+        db.insertOrThrow(verityTable, null, ContentValues().apply {
+            put(timeCol, fmt.format(java.time.Instant.ofEpochSecond(t0Sec)))
+            putNull(SensorType.HR.name)
+            putNull(qH10Hr)
+        })
+        val hrOnlyPatched = samplesDb.patchMissingHeartRateSamples(verityBase, t0Sec * 1_000L, listOf(Pair(t0Sec * 1_000L, 145)))
+        assertEquals(1, hrOnlyPatched)
+        assertFalse("HR-only patch must not create RR_INTERVAL column", SqliteSchemaUtils.hasColumn(db, verityTable, SensorType.RR_INTERVAL.name))
+        db.rawQuery("SELECT HR, $qH10Hr FROM $verityTable", null).use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(145, c.getInt(0))
+            assertTrue("HR-only Verity backfill must not write into Polar H10 per-device column", c.isNull(1))
+        }
+
+        // 3. Apostrophe + embedded double-quote SQL identifier safety + never fabricating absent per-device cols
+        val specialDev = "Rainer's \"H10\""
+        val specialBase = "2026-12-03_081000_special_quote"
+        val specialTable = WorkoutSamplesDatabaseManager.getTableName(specialBase)
+        samplesDb.createNewTable(specialBase, listOf(SensorType.HR))
+        val qSpecHr = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HR ($specialDev)")
+        db.execSQL("ALTER TABLE $specialTable ADD COLUMN $qSpecHr int")
+        db.insertOrThrow(specialTable, null, ContentValues().apply {
+            put(timeCol, fmt.format(java.time.Instant.ofEpochSecond(t0Sec)))
+            putNull(SensorType.HR.name)
+            putNull(qSpecHr)
+        })
+        val specResult = samplesDb.patchMissingHrAndRrSamples(
+            specialBase, t0Sec * 1_000L, listOf(HrRrSample(t0Sec * 1_000L, 150, 400)), specialDev
+        )
+        assertEquals(1, specResult.patchedRowCount)
+        assertEquals(2, specResult.hrCellsPatched)
+        assertEquals(1, specResult.rrCellsPatched)
+        assertFalse(
+            "Absent per-device RR column must never be fabricated",
+            SqliteSchemaUtils.hasColumn(db, specialTable, "RR_INTERVAL ($specialDev)")
+        )
+        db.rawQuery("SELECT HR, RR_INTERVAL, $qSpecHr FROM $specialTable", null).use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(150, c.getInt(0))
+            assertEquals(400, c.getInt(1))
+            assertEquals(150, c.getInt(2))
+        }
+
+        // 4. Distinct-name Set<String> unique H10 fallback (when renamed deviceName matches 0 cols) vs ambiguous 2-H10 skip
+        val fallbackBase = "2026-12-03_081500_renamed_h10"
+        val fallbackTable = WorkoutSamplesDatabaseManager.getTableName(fallbackBase)
+        samplesDb.createNewTable(fallbackBase, listOf(SensorType.HR, SensorType.RR_INTERVAL))
+        val qRenamedHr = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HR (Polar H10 250FA637)")
+        val qRenamedRr = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("RR_INTERVAL (Polar H10 250FA637)")
+        db.execSQL("ALTER TABLE $fallbackTable ADD COLUMN $qRenamedHr int")
+        db.execSQL("ALTER TABLE $fallbackTable ADD COLUMN $qRenamedRr int")
+        db.insertOrThrow(fallbackTable, null, ContentValues().apply {
+            put(timeCol, fmt.format(java.time.Instant.ofEpochSecond(t0Sec)))
+            put(SensorType.HR.name, 140)
+            putNull(SensorType.RR_INTERVAL.name)
+            putNull(qRenamedHr)
+            putNull(qRenamedRr)
+        })
+        val fbRes = samplesDb.patchMissingHrAndRrSamples(
+            fallbackBase, t0Sec * 1_000L, listOf(HrRrSample(t0Sec * 1_000L, 141, 425)), "Renamed Strap"
+        )
+        assertEquals(1, fbRes.patchedRowCount)
+        assertEquals(1, fbRes.hrCellsPatched)
+        assertEquals(2, fbRes.rrCellsPatched)
+
+        // Ambiguous 2 distinct H10 per-device columns with non-matching deviceName -> skips per-device cols, patches main RR only
+        val ambigBase = "2026-12-03_081700_ambig_two_h10"
+        val ambigTable = WorkoutSamplesDatabaseManager.getTableName(ambigBase)
+        samplesDb.createNewTable(ambigBase, listOf(SensorType.HR, SensorType.RR_INTERVAL))
+        val qH10AHr = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HR (Polar H10 A)")
+        val qH10BHr = WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier("HR (Polar H10 B)")
+        db.execSQL("ALTER TABLE $ambigTable ADD COLUMN $qH10AHr int")
+        db.execSQL("ALTER TABLE $ambigTable ADD COLUMN $qH10BHr int")
+        db.insertOrThrow(ambigTable, null, ContentValues().apply {
+            put(timeCol, fmt.format(java.time.Instant.ofEpochSecond(t0Sec)))
+            put(SensorType.HR.name, 140)
+            putNull(SensorType.RR_INTERVAL.name)
+            putNull(qH10AHr)
+            putNull(qH10BHr)
+        })
+        val ambigRes = samplesDb.patchMissingHrAndRrSamples(
+            ambigBase, t0Sec * 1_000L, listOf(HrRrSample(t0Sec * 1_000L, 142, 420)), "Renamed Strap"
+        )
+        assertEquals(1, ambigRes.patchedRowCount)
+        assertEquals("Ambiguous 2-H10 fallback must skip per-device HR columns", 0, ambigRes.hrCellsPatched)
+        assertEquals("Main RR_INTERVAL still patched", 1, ambigRes.rrCellsPatched)
+        db.rawQuery("SELECT $qH10AHr, $qH10BHr FROM $ambigTable", null).use { c ->
+            assertTrue(c.moveToFirst())
+            assertTrue(c.isNull(0))
+            assertTrue(c.isNull(1))
+        }
+
+        // 5. Empty-table swim insert populates HR + RR_INTERVAL with exact counts
+        val emptySwimBase = "2026-12-03_082000_empty_h10_swim"
+        samplesDb.createNewTable(emptySwimBase, listOf(SensorType.HR))
+        val swimRes = samplesDb.patchMissingHrAndRrSamples(
+            emptySwimBase,
+            t0Sec * 1_000L,
+            listOf(HrRrSample(t0Sec * 1_000L, 132, 454), HrRrSample((t0Sec + 1L) * 1_000L, 135, 444)),
+            "Polar H10"
+        )
+        assertEquals(2, swimRes.patchedRowCount)
+        assertEquals(2, swimRes.hrCellsPatched)
+        assertEquals(2, swimRes.rrCellsPatched)
     }
 }

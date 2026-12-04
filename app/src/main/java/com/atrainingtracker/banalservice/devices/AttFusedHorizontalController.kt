@@ -305,6 +305,7 @@ class AttFusedHorizontalController(
         VehicleDrivingBridge.forwardAttFusedGnssSample(
             context, location, if (inp.hasGpsSpeed) inp.gpsSpeed else inp.gnssDispSpeed, inp.acc, inp.timestampMs
         )
+        com.atrainingtracker.banalservice.tpms.ItpmsLocationBridge.onRawGnssLocation(context, location)
         val wheelState = wheelFreshnessTracker.evaluateAt(inp.timestampMs, wheelCalibrator.circumferenceMeters)
         if (wheelState.shouldNotifyClassifierZero) {
             carriageClassifier.ingestWheelSpeed(0.0, inp.timestampMs)

@@ -518,7 +518,12 @@ class MainActivityWithNavigation :
             checkGpsEnabledIfPermitted()
             com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator
                 .recoverPendingWorkouts(applicationContext)
-            WorkoutRepository.getInstance(applicationContext).triggerHistoricalPowerPeakBackfillIfPending()
+            runCatching {
+                WorkoutRepository.getInstance(applicationContext).triggerHistoricalPowerPeakBackfillIfPending()
+            }.onFailure { err ->
+                if (err is kotlinx.coroutines.CancellationException) throw err
+                Log.w(TAG, "Failed to launch historical power peak backfill", err)
+            }
             com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
                 .getInstance(applicationContext).triggerDriftedClusterHealIfPending()
         }

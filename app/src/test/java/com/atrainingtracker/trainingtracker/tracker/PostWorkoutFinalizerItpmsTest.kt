@@ -220,4 +220,71 @@ class PostWorkoutFinalizerItpmsTest {
         PostWorkoutFinalizer.finalizeLiveSession(input)
         assertEquals("Second finalizeLiveSession must not duplicate wheel history rows", 2, persisted.size)
     }
+
+    // REQ-SEN-040.4 / TST-SEN-040.4: Stage 7a honors post-cluster WorkoutData.equipmentId when pre-cluster identity.equipmentId == -1L
+    @Test
+    @Tst("TST-SEN-040.4")
+    fun testFinalizeLiveSession_honorsPostClusterEquipmentIdWhenPreClusterIdentityAmbiguous_tstSen040_4() {
+        val postClusterBikeId = 77L
+        val wheelSensorId = 401L
+        val persisted = mutableListOf<WheelCircumferenceRecord>()
+
+        val mockEqRepo = mockk<EquipmentRepository>(relaxed = true)
+        every { mockEqRepo.getWheelPosition(postClusterBikeId, wheelSensorId) } returns WheelPosition.REAR
+        every { mockEqRepo.addCircumferenceHistory(any(), any(), any(), any(), any()) } answers {
+            val rec = WheelCircumferenceRecord(
+                id = (persisted.size + 1).toLong(), equipmentId = firstArg(), timestampMs = secondArg(),
+                wheelPosition = thirdArg(), circumferenceMm = arg(3), source = arg(4)
+            )
+            persisted.add(rec); rec.id
+        }
+        EquipmentRepository.resetForTesting(mockEqRepo)
+
+        val repo = BANALServiceRepository.getInstance(mockContext)
+        repo.configureItpmsForTesting(loader = { 2.105 }, ioDispatcher = testDispatcher, rawReader = { 2.105 }, writer = { _, _ -> })
+        val est = repo.perDeviceItpmsEstimators.getOrPut(wheelSensorId) { IndirectTpmsEstimator(2.105) }
+        est.onGatedStep(2050.0, 2050.0 / 2.142)
+        repo.clearBreadcrumbs()
+
+        mockkStatic(StreamSummaryCalculator::class)
+        every { StreamSummaryCalculator.encodePolyline(any(), any()) } returns ""
+        every { StreamSummaryCalculator.encodeDoubleStreamOrEmpty(any()) } returns ""
+
+        val mockDiscovery = mockk<EquipmentAndSportTypeDiscoveryManager>(relaxed = true)
+        mockkObject(EquipmentAndSportTypeDiscoveryManager.Companion)
+        every { EquipmentAndSportTypeDiscoveryManager.getInstance(any()) } returns mockDiscovery
+        // Pre-cluster identity is ambiguous (equipmentId == -1L)
+        every { mockDiscovery.resolveIdentity(any<Set<Long>>(), any(), any()) } returns
+            EquipmentAndSportTypeDiscoveryManager.InferredIdentity(1L, BSportType.BIKE, -1L, "Ride", 0, false)
+
+        val mockClusterEngine = mockk<WorkoutClusterEngine>(relaxed = true)
+        mockkObject(WorkoutClusterEngine.Companion)
+        every { WorkoutClusterEngine.getInstance(any()) } returns mockClusterEngine
+        SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
+        TuningPreferencesDataStore.setInstanceForTesting(mockk(relaxed = true))
+        mockkStatic(MilestoneAutoNamingManager::class)
+        every { MilestoneAutoNamingManager.evaluateAndApplyMilestone(any(), any(), any(), any(), any()) } returns null
+
+        val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+        val postClusterWorkoutData = mockk<com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData>(relaxed = true)
+        every { postClusterWorkoutData.equipmentId } returns postClusterBikeId
+        every { mockWorkoutRepo.getWorkoutDataDirect(999L) } returns postClusterWorkoutData
+
+        val input = PostWorkoutFinalizer.FinalizationInput(
+            context = mockContext, repository = mockWorkoutRepo,
+            knownLocationsRepositoryProvider = { mockk<KnownLocationsRepository>(relaxed = true) },
+            banalService = null, diagnosticCollector = WorkoutRecordingErrorCollector(), snapshot = null,
+            workoutId = 999L, baseFileName = null, liveSession = LiveWorkoutSession(999L, emptySet()),
+            effectiveAvgSpeed = 8.0, effectiveAvgSpeedCalculable = true, effectiveDistanceTotalM = 5000.0,
+            effectiveTimeActiveS = 625, deferHrPhysiologyToPostProcessing = true,
+            activeSessionDeviceIdsProvider = { setOf(wheelSensorId) }, fallbackSportTypeIdProvider = { 1L },
+            importantSensorTypes = emptySet(), guessCommuteAndTrainerCallback = {}, debugLogging = false
+        )
+
+        PostWorkoutFinalizer.finalizeLiveSession(input)
+
+        assertEquals("Stage 7a must persist converged circumference under post-cluster bike 77", 1, persisted.size)
+        assertEquals(postClusterBikeId, persisted.first().equipmentId)
+        assertEquals(2142, persisted.first().circumferenceMm)
+    }
 }

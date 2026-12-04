@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.components.core.FastScrollableBox
 import com.atrainingtracker.trainingtracker.ui.common.DateTimeUtils
 import androidx.compose.foundation.pager.HorizontalPager
@@ -92,8 +93,8 @@ fun EquipmentTabsScreen(
     // State to track which item is being edited or having stats viewed
     var itemToConfigure by remember { mutableStateOf<EquipmentItem?>(null) }
 
-    LaunchedEffect(itemToConfigure?.id, itemToConfigure?.frameType) {
-        viewModel.observeCircumferenceHistory(itemToConfigure?.takeIf { it.frameType > 0 }?.id)
+    LaunchedEffect(itemToConfigure?.id, itemToConfigure?.sportType) {
+        viewModel.observeCircumferenceHistory(itemToConfigure?.takeIf { it.isBike }?.id)
     }
     DisposableEffect(viewModel) {
         onDispose { viewModel.observeCircumferenceHistory(null) }
@@ -271,7 +272,8 @@ fun EquipmentTabsScreen(
                 totalDistanceWithUnits = "0",
                 timeWithUnits = "0",
                 totalAscentWithUnits = "0"
-            )
+            ),
+            sportType = if (isBikeTab) BSportType.BIKE else BSportType.RUN
         )
 
         EditEquipmentDialog(
@@ -311,13 +313,9 @@ fun EquipmentTabsScreen(
     // Show Configuration Dialog if an item is selected
     itemToConfigure?.let { item ->
         // Determine which sensor list to use
-        val availableSensors = if (item.frameType > 0) {
-            bikeSensors
-        } else {
-            shoeSensors
-        }
-        val availableSportTypes = if (item.frameType > 0) viewModel.bikeSportTypes else viewModel.runSportTypes
-        val historyRecords = if (item.frameType > 0) selectedCircumferenceHistory else emptyList()
+        val availableSensors = if (item.isBike) bikeSensors else shoeSensors
+        val availableSportTypes = if (item.isBike) viewModel.bikeSportTypes else viewModel.runSportTypes
+        val historyRecords = if (item.isBike) selectedCircumferenceHistory else emptyList()
 
         EditEquipmentDialog(
             item = item,

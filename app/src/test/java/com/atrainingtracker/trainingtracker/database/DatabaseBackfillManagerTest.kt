@@ -23,10 +23,14 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.provider.BaseColumns
+import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.testutil.RealSqliteTestHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager.WorkoutClusterContract
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.dataStore
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 import kotlinx.coroutines.runBlocking
@@ -418,5 +422,100 @@ class DatabaseBackfillManagerTest {
             null
         ).use { c -> c.moveToFirst(); c.getInt(0) }
         assertEquals("Rolled-back batch must leave 0 POWER_PEAK_* rows committed", 0, persistedPeakRows)
+    }
+
+    @Test
+    fun testV2Backfill_healsMissingSummaryPowerExtremaUnfinishedPartialPeaksLongFileNamesAndCaseMismatch_ATT9911() = runBlocking {
+        // 1. Pre-populate V1 completion flag only (simulating Pixel 10 upgraded from ATT-9720/ATT-9817)
+        context.dataStore.edit { prefs ->
+            prefs[SettingsDataStore.KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1] = true
+        }
+        val settings = SettingsDataStore.getInstance(context)
+        assertFalse("V2 flag must still be false when only V1 is set", settings.isHistoricalPowerPeakBackfillCompleted())
+
+        val summariesMgr = WorkoutSummariesDatabaseManager.getInstance(context)
+        val samplesMgr = WorkoutSamplesDatabaseManager.getInstance(context)
+        val samplesDb = samplesMgr.database
+        val startEpoch = 1_730_000_000L
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(java.time.ZoneOffset.UTC)
+
+        fun insertSamples(tableName: String, powerSamples: List<Double?>) {
+            samplesDb.beginTransaction()
+            try {
+                for (i in powerSamples.indices) {
+                    val row = ContentValues().apply {
+                        put(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME, fmt.format(java.time.Instant.ofEpochSecond(startEpoch + i)))
+                        val p = powerSamples[i]
+                        if (p != null) put(SensorType.POWER.name, p)
+                    }
+                    samplesDb.insertOrThrow(tableName, null, row)
+                }
+                samplesDb.setTransactionSuccessful()
+            } finally {
+                samplesDb.endTransaction()
+            }
+        }
+
+        // 2. Workout with > 64-char fileBaseName (must NOT throw uncaught IllegalArgumentException and abort scan!)
+        summariesDb.insertOrThrow(
+            WorkoutSummaries.TABLE,
+            null,
+            ContentValues().apply {
+                put(WorkoutSummaries.WORKOUT_NAME, "Overlong Base Name")
+                put(WorkoutSummaries.FILE_BASE_NAME, "x".repeat(70))
+                put(WorkoutSummaries.FINISHED, 1)
+                put(WorkoutSummaries.B_SPORT, "BIKE")
+            }
+        )
+
+        // 3. Unfinished workout (finished = 0) with NO POWER/NORMALIZED_POWER summary extrema and mixed-case table name
+        val mixedBaseName = "LegacyCase_Ride"
+        val unfinishedNoPowerSummaryId = summariesDb.insertOrThrow(
+            WorkoutSummaries.TABLE,
+            null,
+            ContentValues().apply {
+                put(WorkoutSummaries.WORKOUT_NAME, "No Summary Power Ride")
+                put(WorkoutSummaries.FILE_BASE_NAME, mixedBaseName)
+                put(WorkoutSummaries.FINISHED, 0)
+                put(WorkoutSummaries.B_SPORT, "BIKE")
+            }
+        )
+        samplesMgr.createNewTable(mixedBaseName.lowercase(java.util.Locale.ROOT), listOf(SensorType.POWER))
+        insertSamples(
+            WorkoutSamplesDatabaseManager.getTableName(mixedBaseName.lowercase(java.util.Locale.ROOT)),
+            List(1210) { 462.0 }
+        )
+
+        // 4. Partial-peak workout holding POWER_PEAK_5S/1M/5M MAX + non-MAX AVG 20m row, missing POWER_PEAK_20M MAX
+        val partialId = seedPowerWorkout(
+            baseFileName = "partial_peaks_ride",
+            powerSamples = List(1210) { 478.0 },
+            preSeedPowerPeak5s = 710.0
+        )
+        summariesMgr.updateExtremaValue(summariesDb, partialId, SensorType.POWER_PEAK_1M, ExtremaType.MAX, 520.0, null)
+        summariesMgr.updateExtremaValue(summariesDb, partialId, SensorType.POWER_PEAK_5M, ExtremaType.MAX, 490.0, null)
+        summariesMgr.updateExtremaValue(summariesDb, partialId, SensorType.POWER_PEAK_20M, ExtremaType.AVG, 350.0, null)
+
+        assertTrue(DatabaseBackfillManager.hasPendingHistoricalPowerPeaks(summariesDb))
+
+        var callbackCount = 0
+        val updated = DatabaseBackfillManager.backfillHistoricalPowerPeaksIfPending(context) { callbackCount++ }
+        assertEquals(2, updated)
+        assertEquals(1, callbackCount)
+        assertTrue(settings.isHistoricalPowerPeakBackfillCompleted())
+
+        // Existing MAX peaks preserved idempotently, missing POWER_PEAK_20M healed on both workouts
+        assertEquals(710.0, summariesMgr.getExtremaValue(partialId, SensorType.POWER_PEAK_5S, ExtremaType.MAX)!!, 0.01)
+        assertEquals(478.0, summariesMgr.getExtremaValue(partialId, SensorType.POWER_PEAK_20M, ExtremaType.MAX)!!, 0.5)
+        assertEquals(462.0, summariesMgr.getExtremaValue(unfinishedNoPowerSummaryId, SensorType.POWER_PEAK_20M, ExtremaType.MAX)!!, 0.5)
+        assertEquals(478.0, summariesMgr.historicalPowerBenchmarks[1200]!!, 0.5)
+        assertTrue(
+            summariesMgr.getAccumulatedSensorTypes(unfinishedNoPowerSummaryId)
+                .contains(SensorType.POWER_PEAK_20M)
+        )
+
+        // Subsequent launch skips O(1) via V2 flag
+        assertEquals(0, DatabaseBackfillManager.backfillHistoricalPowerPeaksIfPending(context) { callbackCount++ })
+        assertEquals(1, callbackCount)
     }
 }

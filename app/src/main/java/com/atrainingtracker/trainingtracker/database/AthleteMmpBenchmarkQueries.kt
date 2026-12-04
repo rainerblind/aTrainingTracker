@@ -127,11 +127,11 @@ object AthleteMmpBenchmarkQueries {
             "e.${WorkoutSummaries.VALUE}"
         )
         val startEpochSec = computeWindowStartEpochSec(window, nowMs, zoneId)
-        val epochExpr = "CAST(strftime('%s', w.${WorkoutSummaries.TIME_START}) AS INTEGER)"
+        val epochExpr = "CAST(strftime('%s', TRIM(w.${WorkoutSummaries.TIME_START})) AS INTEGER)"
 
         val sqlBuilder = StringBuilder()
             .append("SELECT e.").append(WorkoutSummaries.SENSOR_TYPE).append(" AS sensor_type, ")
-            .append("e.").append(WorkoutSummaries.VALUE).append(" AS peak_value, ")
+            .append("CAST(e.").append(WorkoutSummaries.VALUE).append(" AS REAL) AS peak_value, ")
             .append("w.").append(WorkoutSummaries.C_ID).append(" AS workout_id, ")
             .append("COALESCE(w.").append(WorkoutSummaries.WORKOUT_NAME).append(", '') AS workout_name, ")
             .append("w.").append(WorkoutSummaries.TIME_START).append(" AS time_start_str, ")
@@ -154,7 +154,7 @@ object AthleteMmpBenchmarkQueries {
                 .append("AND ").append(epochExpr).append(" >= ? ")
             args.add(startEpochSec.toString())
         }
-        sqlBuilder.append("ORDER BY e.").append(WorkoutSummaries.VALUE).append(" DESC, ")
+        sqlBuilder.append("ORDER BY CAST(e.").append(WorkoutSummaries.VALUE).append(" AS REAL) DESC, ")
             .append(epochExpr).append(" DESC, ")
             .append("w.").append(WorkoutSummaries.C_ID).append(" DESC")
 
@@ -218,11 +218,11 @@ object AthleteMmpBenchmarkQueries {
             "e.${WorkoutSummaries.VALUE}"
         )
         val startEpochSec = computeWindowStartEpochSec(window, nowMs, zoneId)
-        val epochExpr = "CAST(strftime('%s', w.${WorkoutSummaries.TIME_START}) AS INTEGER)"
+        val epochExpr = "CAST(strftime('%s', TRIM(w.${WorkoutSummaries.TIME_START})) AS INTEGER)"
 
         val sqlBuilder = StringBuilder()
             .append("SELECT e.").append(WorkoutSummaries.SENSOR_TYPE).append(" AS sensor_type, ")
-            .append("MAX(e.").append(WorkoutSummaries.VALUE).append(") AS peak_value ")
+            .append("MAX(CAST(e.").append(WorkoutSummaries.VALUE).append(" AS REAL)) AS peak_value ")
             .append("FROM ").append(WorkoutSummaries.TABLE_EXTREMA_VALUES).append(" e ")
             .append("INNER JOIN ").append(WorkoutSummaries.TABLE).append(" w ")
             .append("ON e.").append(WorkoutSummaries.WORKOUT_ID).append(" = w.").append(WorkoutSummaries.C_ID).append(' ')

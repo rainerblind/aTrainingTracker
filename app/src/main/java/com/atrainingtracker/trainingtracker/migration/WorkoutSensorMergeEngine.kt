@@ -768,6 +768,7 @@ object WorkoutSensorMergeEngine {
                     workoutRepo.updateExtremaValue(target.workoutId, peakSensor, ExtremaType.MAX, peakWatts, null)
                 }
                 workoutRepo.addAccumulatedSensorTypes(target.workoutId, mmpPeaks.keys)
+                workoutRepo.notifyHistoricalPowerBenchmarksUpdated(target.workoutId)
             }
 
             val dynamics = PowerHrDynamicsCalculator.calculate(

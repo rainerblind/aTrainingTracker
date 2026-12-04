@@ -312,4 +312,48 @@ class AthleteMmpBenchmarkQueriesTest {
         assertEquals(3, distributions[60]!!.size)
         assertEquals(3, distributions[300]!!.size)
     }
+
+    @Test
+    fun queryBenchmarks_numericCastAndTrimmedIsoTimestampsAchieve20mParity_ATT9911() {
+        // Baseline 429 W ride
+        insertWorkout(501L, "Baseline 429", "2026-08-01 10:00:00")
+        insertPeak(501L, SensorType.POWER_PEAK_20M, 429.0)
+
+        // Higher eligible 20m ride stored with TEXT affinity ("462.0" vs "99.0" lexicographical trap)
+        // and whitespace-padded ISO 'Z' timeStart
+        insertWorkout(502L, "Strong 462", " 2026-08-10T10:00:00Z ")
+        db.execSQL(
+            "INSERT INTO ${WorkoutSummaries.TABLE_EXTREMA_VALUES} " +
+                "(${WorkoutSummaries.WORKOUT_ID}, ${WorkoutSummaries.SENSOR_TYPE}, ${WorkoutSummaries.EXTREMA_TYPE}, ${WorkoutSummaries.VALUE}) " +
+                "VALUES (502, '${SensorType.POWER_PEAK_20M.name}', '${ExtremaType.MAX.name}', '462.0')"
+        )
+        insertWorkout(503L, "Short Text 99", "2026-08-11 10:00:00")
+        db.execSQL(
+            "INSERT INTO ${WorkoutSummaries.TABLE_EXTREMA_VALUES} " +
+                "(${WorkoutSummaries.WORKOUT_ID}, ${WorkoutSummaries.SENSOR_TYPE}, ${WorkoutSummaries.EXTREMA_TYPE}, ${WorkoutSummaries.VALUE}) " +
+                "VALUES (503, '${SensorType.POWER_PEAK_20M.name}', '${ExtremaType.MAX.name}', '99.0')"
+        )
+
+        // Excluded ride (490 W) and >600 W glitch ride (650 W) must not override 462 W
+        insertWorkout(504L, "Excluded 490", "2026-08-12 10:00:00")
+        insertPeak(504L, SensorType.POWER_PEAK_20M, 490.0)
+        assertEquals(1, WorkoutMmpBenchmarkQueries.setWorkoutExcludedFromPrs(db, 504L, true))
+        insertWorkout(505L, "Glitch 650", "2026-08-13 10:00:00")
+        insertPeak(505L, SensorType.POWER_PEAK_20M, 650.0)
+
+        val expectedSession20m = WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(
+            db,
+            null,
+            502L,
+            fixedNowMs / 1000L
+        ).sessionPeaks[1200]!!
+
+        for (window in MmpTimeWindow.entries) {
+            val benchmarks = AthleteMmpBenchmarkQueries.queryBenchmarks(db, window, fixedNowMs, utcZone)
+                .associateBy { it.durationSeconds }
+            val best20m = benchmarks[1200]!!
+            assertEquals("Window $window must match workout 502 20m peak", expectedSession20m, best20m.peakWatts, 0.01)
+            assertEquals(502L, best20m.workoutId)
+        }
+    }
 }

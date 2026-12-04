@@ -154,4 +154,48 @@ class EquipmentAndSportTypeDiscoveryManagerMovingSpeedTest {
         )
         assertEquals(3L, bikeId)
     }
+
+    // REQ-SEN-040.4 / TST-SEN-040.4: Multi-bike shared HRM + unlinked GPS/ATT_FUSED + unique wheel sensor resolves uniquely via non-empty intersection
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SEN-040.4")
+    fun resolveIdentity_sharedHrmAndUnlinkedGpsWithUniqueBikeWheelSensorResolvesToCorrectBike_tstSen040_4() {
+        val ctx = mockk<Context>(relaxed = true)
+        val sportDb = mockk<SportTypeDatabaseManager>(relaxed = true)
+        val activeDevices = mockk<ActiveDevicesDbHelper>(relaxed = true)
+        val equipDb = mockk<EquipmentDbHelper>(relaxed = true)
+        val linkMgr = mockk<SportTypeEquipmentLinkManager>(relaxed = true)
+        val summaries = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+
+        val hrmId = 1L; val gpsId = 2L; val attFusedId = 3L; val bikeBWheelId = 4L
+        val bikeAId = 10L; val bikeBId = 20L; val shoeId = 30L
+        val gravelSportId = 50L
+
+        every { equipDb.getLinkedEquipmentIdsFromDeviceId(hrmId) } returns listOf(bikeAId, bikeBId)
+        every { equipDb.getLinkedEquipmentIdsFromDeviceId(gpsId) } returns emptyList()
+        every { equipDb.getLinkedEquipmentIdsFromDeviceId(attFusedId) } returns emptyList()
+        every { equipDb.getLinkedEquipmentIdsFromDeviceId(bikeBWheelId) } returns listOf(bikeBId)
+        every { equipDb.isEquipmentRetired(any()) } returns false
+        every { linkMgr.getSportTypeIdsForEquipment(bikeBId) } returns listOf(gravelSportId)
+        every { sportDb.getBSportType(gravelSportId) } returns BSportType.BIKE
+        every { sportDb.getStravaName(gravelSportId) } returns "GravelRide"
+
+        val manager = EquipmentAndSportTypeDiscoveryManager(
+            ctx, sportDb, activeDevices, equipDb, linkMgr, summaries
+        )
+
+        val identity = manager.resolveIdentity(setOf(hrmId, gpsId, attFusedId, bikeBWheelId), BSportType.BIKE, 7.8)
+        assertEquals("Non-empty intersection must resolve uniquely to Bike B", bikeBId, identity.equipmentId)
+        assertEquals(gravelSportId, identity.sportId)
+        org.junit.Assert.assertTrue("Uniquely intersected bike must have isHighConfidence == true", identity.isHighConfidence)
+
+        // Cross-sport fallback: HRM linked ONLY to Shoe (30), Bike B wheel linked to Bike B (20)
+        every { equipDb.getLinkedEquipmentIdsFromDeviceId(hrmId) } returns listOf(shoeId)
+        every { equipDb.getEquipmentItems(BSportType.BIKE, true) } returns listOf(
+            EquipmentDbHelper.EquipmentData(bikeAId, "Road", BSportType.BIKE, 3, null, null, false),
+            EquipmentDbHelper.EquipmentData(bikeBId, "Gravel", BSportType.BIKE, 0, null, null, false)
+        )
+        val crossSportIdentity = manager.resolveIdentity(setOf(hrmId, gpsId, bikeBWheelId), BSportType.BIKE, 7.8)
+        assertEquals("Sport-filtered fallback must resolve uniquely to Bike B", bikeBId, crossSportIdentity.equipmentId)
+        org.junit.Assert.assertTrue(crossSportIdentity.isHighConfidence)
+    }
 }

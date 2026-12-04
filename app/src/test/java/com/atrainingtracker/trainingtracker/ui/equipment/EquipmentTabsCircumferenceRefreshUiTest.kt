@@ -197,4 +197,56 @@ class EquipmentTabsCircumferenceRefreshUiTest {
             viewModel.selectedCircumferenceHistory.value.isEmpty()
         )
     }
+
+    // REQ-SEN-040.5 / TST-SEN-040.5: EquipmentTabsScreen loads & displays WheelCircumferenceHistoryChart for Strava BSportType.BIKE with frameType == 0 while hiding for BSportType.RUN shoe
+    @Test
+    @Tst("TST-SEN-040.5")
+    fun testEquipmentTabsScreen_observesAndRendersChartForStravaFrameZeroBikeAndHidesForShoe_tstSen040_5() {
+        // Insert a Strava-synced bike with SPORT_TYPE = BIKE and FRAME_TYPE = 0 directly into SQLite
+        val cv = android.content.ContentValues().apply {
+            put(EquipmentDbHelper.NAME, "Strava Bike Frame0")
+            put(EquipmentDbHelper.SPORT_TYPE, com.atrainingtracker.banalservice.BSportType.BIKE.name)
+            put(EquipmentDbHelper.FRAME_TYPE, 0)
+            put(EquipmentDbHelper.STRAVA_ID, "b123456")
+            put(EquipmentDbHelper.STRAVA_NAME, "Strava Bike Frame0")
+            put(EquipmentDbHelper.RETIRED, 0)
+        }
+        val frameZeroBikeId = dbHelper.writableDatabase.insert(EquipmentDbHelper.EQUIPMENT, null, cv)
+        assertTrue(frameZeroBikeId > 0L)
+        repository.addCircumferenceHistory(frameZeroBikeId, 1_700_000_005_000L, WheelPosition.REAR, 2155)
+
+        val shoeId = dbHelper.addEquipment("Daily Trainer Shoe", 0, emptyList())
+        assertTrue(shoeId > 0L)
+        viewModel.loadEquipment()
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                EquipmentTabsScreen(
+                    viewModel = viewModel,
+                    initialTab = 0,
+                    onNavigateToWorkouts = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Open Strava bike with frameType == 0 -> EquipmentTabsScreen MUST observe history and render Rear legend
+        composeTestRule.onNodeWithText("Strava Bike Frame0").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, viewModel.selectedCircumferenceHistory.value.size)
+        composeTestRule
+            .onNodeWithText(context.getString(R.string.equipment_tpms_rear_legend))
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // Close bike dialog, switch to Shoe tab, open shoe (frameType == 0, BSportType.RUN) -> chart MUST stay hidden
+        composeTestRule.onNodeWithText(context.getString(R.string.Cancel)).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.equipment_type_shoe)).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Daily Trainer Shoe").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue("Opening a shoe must clear/skip circumference observation", viewModel.selectedCircumferenceHistory.value.isEmpty())
+        composeTestRule.onAllNodesWithText(context.getString(R.string.equipment_tpms_rear_legend)).assertCountEquals(0)
+    }
 }

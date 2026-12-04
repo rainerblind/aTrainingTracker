@@ -626,6 +626,9 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                         location, location.getTime() > 0L ? location.getTime() : System.currentTimeMillis(), rawChannel);
                 com.atrainingtracker.banalservice.odometry.VehicleDrivingBridge.forwardLocationSample(
                         mContext, location);
+                if (getDeviceType() == DeviceType.SPEED_AND_LOCATION_GPS) {
+                    com.atrainingtracker.banalservice.tpms.ItpmsLocationBridge.onRawGnssLocation(mContext, location);
+                }
             }
             double accuracyThreshold = SettingsDataStoreJavaHelper.getGpsAccuracyThreshold(mContext);
             if (DEBUG)
