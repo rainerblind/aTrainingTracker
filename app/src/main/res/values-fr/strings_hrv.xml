@@ -110,10 +110,13 @@
 
     <!-- Longitudinal HRV Readiness Trend in Periods Screen (ATT-3557 / REQ-PER-033) -->
     <string name="hrv_readiness_trend_title">Tendance de récupération VRC</string>
+    <string name="hrv_readiness_trend_title_with_rhr">Tendance VRC et FC au repos</string>
     <string name="hrv_readiness_trend_subtitle">Moyenne sur 7 jours et corridor SWC sur 60 jours</string>
     <string name="hrv_readiness_metric_ln_rmssd">ln(rMSSD)</string>
     <string name="hrv_readiness_metric_rmssd">rMSSD (ms)</string>
     <string name="hrv_readiness_toggle_training_load">Charge d’entraînement</string>
+    <string name="hrv_readiness_toggle_resting_hr">FC au repos (bpm)</string>
+    <string name="hrv_readiness_rhr_axis_unit">bpm</string>
     <string name="hrv_readiness_no_entries_posture">Aucune mesure enregistrée pour la posture %1$s</string>
     <string name="hrv_readiness_swc_baseline_label">Base SWC 60 j</string>
     <string name="hrv_readiness_rolling_avg_label">Moyenne mobile 7 j</string>

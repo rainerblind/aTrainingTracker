@@ -20,18 +20,26 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.periodlist
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -46,6 +54,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -55,6 +64,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 import kotlin.math.abs
 
@@ -399,5 +410,359 @@ class HrvReadinessTrendCardUiTest {
         val scaledSwitchBounds = composeTestRule.onNodeWithTag("hrv_trend_training_load_switch").fetchSemanticsNode().boundsInRoot
         assertTrue(scaledLoadRowBounds.top >= scaledMetricBounds.bottom - 1f)
         assertTrue(scaledSwitchBounds.right <= scaledLoadRowBounds.right + 1f)
+    }
+
+    @Test
+    @Tst("TST-HRV-057")
+    fun testHrvReadinessTrendCard_restingHrToggleUpdatesTitleLegendAndScrubTooltipInEnDeEs_TST_HRV_057() {
+        val samplePoints = listOf(
+            HrvTrendPoint("2026-11-01", 1L, 4.10, 4.05, 3.85, 4.25, ReadinessStatus.OPTIMAL, 65.0, restingHrBpm = 50),
+            HrvTrendPoint("2026-11-02", 2L, 4.22, 4.10, 3.85, 4.25, ReadinessStatus.OPTIMAL, 40.0, restingHrBpm = 48),
+            HrvTrendPoint("2026-11-03", 3L, 3.78, 4.02, 3.85, 4.25, ReadinessStatus.FATIGUED_LOW, 110.0, restingHrBpm = 56, contextTags = "Travel"),
+            HrvTrendPoint("2026-11-04", 4L, 4.15, 4.06, 3.85, 4.25, ReadinessStatus.OPTIMAL, 25.0, restingHrBpm = 51)
+        )
+        val series = HrvTrendSeries(
+            posture = HrvPosture.SUPINE,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            points = samplePoints,
+            availablePostures = listOf(HrvPosture.SUPINE, HrvPosture.SEATED),
+            yMin = 3.6,
+            yMax = 4.5,
+            maxTrainingLoad = 110.0
+        )
+
+        var showRestingHr by mutableStateOf(false)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                HrvReadinessTrendCard(
+                    series = series,
+                    selectedPosture = HrvPosture.SUPINE,
+                    onSelectPosture = {},
+                    metricMode = HrvTrendMetricMode.LN_RMSSD,
+                    onSelectMetricMode = {},
+                    showTrainingLoad = true,
+                    onToggleTrainingLoad = {},
+                    showRestingHr = showRestingHr,
+                    onToggleRestingHr = { showRestingHr = it }
+                )
+            }
+        }
+
+        // Initially RHR is off: standard title & no RHR legend swatch
+        composeTestRule.onNodeWithText(context.getString(R.string.hrv_readiness_trend_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hrv_trend_resting_hr_row").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hrv_trend_resting_hr_legend").assertDoesNotExist()
+
+        // RHR row sits cleanly below Trainingsbelastung row without switch clipping
+        val loadRowBounds = composeTestRule.onNodeWithTag("hrv_trend_training_load_row").fetchSemanticsNode().boundsInRoot
+        val rhrRowBounds = composeTestRule.onNodeWithTag("hrv_trend_resting_hr_row").fetchSemanticsNode().boundsInRoot
+        val rhrSwitchBounds = composeTestRule.onNodeWithTag("hrv_trend_resting_hr_switch").fetchSemanticsNode().boundsInRoot
+        assertTrue(rhrRowBounds.top >= loadRowBounds.bottom - 1f)
+        assertTrue(rhrSwitchBounds.right <= rhrRowBounds.right + 1f)
+
+        // Toggle RHR ON -> header updates to combined HRV & Resting HR title and reveals RHR legend swatch
+        composeTestRule.onNodeWithTag("hrv_trend_resting_hr_switch").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(showRestingHr)
+        composeTestRule.onNodeWithText(context.getString(R.string.hrv_readiness_trend_title_with_rhr)).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hrv_trend_resting_hr_legend").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hrv_trend_training_load_legend").assertIsDisplayed()
+
+        // Horizontal scrub across Day D HRV/RHR and Day D + 0.5 load bar with right-hand bpm Y-axis active
+        composeTestRule.onNodeWithTag("hrv_readiness_trend_canvas").performTouchInput {
+            down(Offset(left + width * 0.25f, centerY))
+            moveTo(Offset(left + width * 0.60f, centerY))
+            moveTo(Offset(left + width * 0.85f, centerY))
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        // Tooltip lines include localized RHR when showRestingHr == true and omit when false
+        val day3 = samplePoints[2]
+        val enRhrLines = formatHrvTrendTooltipLines(
+            point = day3,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            locale = Locale.ENGLISH,
+            context = context,
+            showTrainingLoad = true,
+            showRestingHr = true
+        )
+        assertEquals(4, enRhrLines.size)
+        assertEquals("Resting HR: 56 bpm", enRhrLines[1])
+        assertEquals("Training Load (3 Nov): 110", enRhrLines[2])
+
+        val enNoRhrLines = formatHrvTrendTooltipLines(
+            point = day3,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            locale = Locale.ENGLISH,
+            context = context,
+            showTrainingLoad = true,
+            showRestingHr = false
+        )
+        assertFalse(enNoRhrLines.any { it.contains("56 bpm") })
+
+        val deContext = context.createConfigurationContext(
+            Configuration(context.resources.configuration).apply { setLocale(Locale.GERMAN) }
+        )
+        val deRhrLines = formatHrvTrendTooltipLines(
+            point = day3.copy(contextTags = null),
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            locale = Locale.GERMAN,
+            context = deContext,
+            showTrainingLoad = false,
+            showRestingHr = true
+        )
+        assertEquals(2, deRhrLines.size)
+        assertEquals("Ruhepuls: 56 bpm", deRhrLines[1])
+
+        val esContext = context.createConfigurationContext(
+            Configuration(context.resources.configuration).apply { setLocale(Locale.forLanguageTag("es")) }
+        )
+        val esRhrLines = formatHrvTrendTooltipLines(
+            point = day3.copy(contextTags = null),
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            locale = Locale.forLanguageTag("es"),
+            context = esContext,
+            showTrainingLoad = false,
+            showRestingHr = true
+        )
+        assertEquals("FC en reposo: 56 ppm", esRhrLines[1])
+    }
+
+    @Test
+    @Tst("TST-HRV-057")
+    fun testHrvReadinessTrendCard_restingHrStressLocales360dpFontScale1_3EnDePlNoClipping_TST_HRV_057() {
+        val samplePoints = listOf(
+            HrvTrendPoint("2026-11-01", 1L, 4.10, 4.05, 3.85, 4.25, ReadinessStatus.OPTIMAL, 65.0, restingHrBpm = 50),
+            HrvTrendPoint("2026-11-02", 2L, 4.22, 4.10, 3.85, 4.25, ReadinessStatus.OPTIMAL, 40.0, restingHrBpm = 48),
+            HrvTrendPoint("2026-11-03", 3L, 3.78, 4.02, 3.85, 4.25, ReadinessStatus.FATIGUED_LOW, 110.0, restingHrBpm = 56),
+            HrvTrendPoint("2026-11-04", 4L, 4.15, 4.06, 3.85, 4.25, ReadinessStatus.OPTIMAL, 85.0, restingHrBpm = 51)
+        )
+        val seriesWithRhr = HrvTrendSeries(
+            posture = HrvPosture.SUPINE,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            points = samplePoints,
+            availablePostures = listOf(HrvPosture.SUPINE, HrvPosture.SEATED, HrvPosture.OVERNIGHT_WEARABLE),
+            yMin = 3.6,
+            yMax = 4.5,
+            maxTrainingLoad = 110.0
+        )
+
+        var activeLocale by mutableStateOf(Locale.ENGLISH)
+        var activeSeries by mutableStateOf(seriesWithRhr)
+        composeTestRule.setContent {
+            val baseContext = LocalContext.current
+            val localizedContext = Configuration(baseContext.resources.configuration).apply {
+                setLocale(activeLocale)
+            }.let { baseContext.createConfigurationContext(it) }
+            val currentDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalDensity provides Density(density = currentDensity.density, fontScale = 1.3f)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    HrvReadinessTrendCard(
+                        series = activeSeries,
+                        selectedPosture = HrvPosture.SUPINE,
+                        onSelectPosture = {},
+                        metricMode = HrvTrendMetricMode.LN_RMSSD,
+                        onSelectMetricMode = {},
+                        showTrainingLoad = true,
+                        onToggleTrainingLoad = {},
+                        showRestingHr = true,
+                        onToggleRestingHr = {},
+                        modifier = Modifier.width(360.dp)
+                    )
+                }
+            }
+        }
+
+        val expectedByLocale = listOf(
+            Triple(Locale.ENGLISH, "HRV & Resting HR Trend", "Resting HR (bpm)"),
+            Triple(Locale.GERMAN, "HRV- & Ruhepuls-Trend", "Ruhepuls (bpm)"),
+            Triple(Locale.forLanguageTag("pl"), "Trend HRV i tętna spoczynkowego", "Tętno spoczynkowe (bpm)")
+        )
+
+        expectedByLocale.forEach { (locale, expectedTitle, expectedToggle) ->
+            activeLocale = locale
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithText(expectedTitle).assertIsDisplayed()
+            composeTestRule.onNodeWithTag("hrv_trend_resting_hr_row").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("hrv_trend_resting_hr_legend").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("hrv_trend_training_load_legend").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("hrv_readiness_trend_canvas").assertIsDisplayed()
+
+            val loadRowBounds = composeTestRule.onNodeWithTag("hrv_trend_training_load_row").fetchSemanticsNode().boundsInRoot
+            val rhrRowBounds = composeTestRule.onNodeWithTag("hrv_trend_resting_hr_row").fetchSemanticsNode().boundsInRoot
+            val rhrSwitchBounds = composeTestRule.onNodeWithTag("hrv_trend_resting_hr_switch").fetchSemanticsNode().boundsInRoot
+            val canvasBounds = composeTestRule.onNodeWithTag("hrv_readiness_trend_canvas").fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "[$locale] RHR row ($expectedToggle) must sit below training load row",
+                rhrRowBounds.top >= loadRowBounds.bottom - 1f
+            )
+            assertTrue(
+                "[$locale] RHR switch must not clip beyond row right edge",
+                rhrSwitchBounds.right <= rhrRowBounds.right + 1f
+            )
+            assertTrue(
+                "[$locale] Canvas must sit cleanly below RHR toggle row",
+                canvasBounds.top >= rhrRowBounds.bottom - 1f
+            )
+        }
+
+        // Graceful omission when active series has no RHR readings (even with showRestingHr == true)
+        activeLocale = Locale.GERMAN
+        activeSeries = seriesWithRhr.copy(points = samplePoints.map { it.copy(restingHrBpm = null) })
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("HRV-Bereitschaftstrend").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("hrv_trend_resting_hr_legend").assertDoesNotExist()
+    }
+
+    @Test
+    @Tst("TST-HRV-057")
+    fun testHrvReadinessTrendCard_rendersRhrPixelsAndCaptures360dpStressLocaleBitmaps_TST_HRV_057() {
+        val samplePoints = listOf(
+            HrvTrendPoint("2026-11-25", 1L, 4.10, 4.05, 3.85, 4.25, ReadinessStatus.OPTIMAL, 65.0, restingHrBpm = 50),
+            HrvTrendPoint("2026-11-26", 2L, 4.22, 4.10, 3.85, 4.25, ReadinessStatus.OPTIMAL, 40.0, restingHrBpm = 48),
+            HrvTrendPoint("2026-11-27", 3L, 3.78, 4.02, 3.85, 4.25, ReadinessStatus.FATIGUED_LOW, 110.0, restingHrBpm = 56, contextTags = "Travel"),
+            HrvTrendPoint("2026-11-28", 4L, 4.15, 4.06, 3.85, 4.25, ReadinessStatus.OPTIMAL, 25.0, restingHrBpm = 51),
+            HrvTrendPoint("2026-11-29", 5L, 4.35, 4.12, 3.85, 4.25, ReadinessStatus.ABOVE_NORMAL, 85.0, restingHrBpm = 47)
+        )
+        val series = HrvTrendSeries(
+            posture = HrvPosture.SUPINE,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            points = samplePoints,
+            availablePostures = listOf(HrvPosture.SUPINE, HrvPosture.SEATED, HrvPosture.OVERNIGHT_WEARABLE),
+            yMin = 3.6,
+            yMax = 4.5,
+            maxTrainingLoad = 110.0
+        )
+
+        var activeLocale by mutableStateOf(Locale.ENGLISH)
+        var darkTheme by mutableStateOf(false)
+        var amoledTheme by mutableStateOf(false)
+        var showRestingHr by mutableStateOf(true)
+        composeTestRule.setContent {
+            val baseContext = LocalContext.current
+            val localizedContext = Configuration(baseContext.resources.configuration).apply {
+                setLocale(activeLocale)
+            }.let { baseContext.createConfigurationContext(it) }
+            val currentDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalDensity provides Density(density = currentDensity.density, fontScale = 1.3f)
+            ) {
+                ATrainingTrackerTheme(darkTheme = darkTheme, amoled = amoledTheme) {
+                    Box(
+                        modifier = Modifier
+                            .width(360.dp)
+                            .background(MaterialTheme.colorScheme.background)
+                            .testTag("att10042_capture_root")
+                    ) {
+                        HrvReadinessTrendCard(
+                            series = series,
+                            selectedPosture = HrvPosture.SUPINE,
+                            onSelectPosture = {},
+                            metricMode = HrvTrendMetricMode.LN_RMSSD,
+                            onSelectMetricMode = {},
+                            showTrainingLoad = true,
+                            onToggleTrainingLoad = {},
+                            showRestingHr = showRestingHr,
+                            onToggleRestingHr = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        val screenshotDirProp = System.getProperty("att10042.screenshotDir")
+            ?: System.getenv("ATT10042_SCREENSHOT_DIR")
+        val outDir = screenshotDirProp?.takeIf { it.isNotBlank() }?.let { raw ->
+            val candidate = File(raw)
+            if (candidate.isAbsolute) candidate else File(if (File("..", "docs").exists()) File("..") else File("."), raw)
+        }
+
+        data class CaptureCase(
+            val locale: Locale,
+            val isDark: Boolean,
+            val isAmoled: Boolean,
+            val rhrEnabled: Boolean,
+            val fileName: String
+        )
+
+        val cases = listOf(
+            CaptureCase(Locale.ENGLISH, isDark = false, isAmoled = false, rhrEnabled = true, fileName = "ATT-10042_en_light_360dp_1_3x_rhr_active.png"),
+            CaptureCase(Locale.GERMAN, isDark = false, isAmoled = false, rhrEnabled = false, fileName = "ATT-10042_de_light_360dp_1_3x_rhr_off.png"),
+            CaptureCase(Locale.GERMAN, isDark = false, isAmoled = false, rhrEnabled = true, fileName = "ATT-10042_de_light_360dp_1_3x_rhr_active.png"),
+            CaptureCase(Locale.forLanguageTag("pl"), isDark = false, isAmoled = false, rhrEnabled = true, fileName = "ATT-10042_pl_light_360dp_1_3x_rhr_active.png"),
+            CaptureCase(Locale.GERMAN, isDark = true, isAmoled = false, rhrEnabled = true, fileName = "ATT-10042_de_dark_360dp_1_3x_rhr_active.png"),
+            CaptureCase(Locale.GERMAN, isDark = true, isAmoled = true, rhrEnabled = true, fileName = "ATT-10042_de_amoled_360dp_1_3x_rhr_active.png")
+        )
+
+        val prevDefaultLocale = Locale.getDefault()
+        try {
+            var rhrOffAccentPixels = -1
+            var rhrOnDeAccentPixels = -1
+            cases.forEach { case ->
+                Locale.setDefault(case.locale)
+                activeLocale = case.locale
+                darkTheme = case.isDark
+                amoledTheme = case.isAmoled
+                showRestingHr = case.rhrEnabled
+                composeTestRule.waitForIdle()
+
+                val canvasBmp = composeTestRule.onNodeWithTag("hrv_readiness_trend_canvas")
+                    .captureToImage()
+                    .asAndroidBitmap()
+                val expectedAccent = if (case.isDark) TTColor.Zone4StrokeDark.toArgb() else TTColor.Zone4StrokeLight.toArgb()
+                val accentPixels = countMatchingColorPixels(canvasBmp, expectedAccent)
+                if (case.rhrEnabled) {
+                    assertTrue(
+                        "[${case.fileName}] Canvas must paint visible RHR overlay/axis pixels (found=$accentPixels)",
+                        accentPixels > 40
+                    )
+                    if (case.locale == Locale.GERMAN && !case.isDark) {
+                        rhrOnDeAccentPixels = accentPixels
+                    }
+                } else {
+                    rhrOffAccentPixels = accentPixels
+                }
+
+                if (outDir != null) {
+                    outDir.mkdirs()
+                    val cardBmp = composeTestRule.onNodeWithTag("att10042_capture_root")
+                        .captureToImage()
+                        .asAndroidBitmap()
+                    FileOutputStream(File(outDir, case.fileName)).use { out ->
+                        cardBmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                }
+            }
+            assertTrue(
+                "Enabling RHR must visibly add RHR overlay/axis pixels compared to RHR OFF (off=$rhrOffAccentPixels, on=$rhrOnDeAccentPixels)",
+                rhrOnDeAccentPixels > rhrOffAccentPixels + 40
+            )
+        } finally {
+            Locale.setDefault(prevDefaultLocale)
+        }
+    }
+
+    private fun countMatchingColorPixels(bitmap: Bitmap, targetArgb: Int, tolerance: Int = 28): Int {
+        val tr = (targetArgb shr 16) and 0xFF
+        val tg = (targetArgb shr 8) and 0xFF
+        val tb = targetArgb and 0xFF
+        var count = 0
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                val px = bitmap.getPixel(x, y)
+                val pr = (px shr 16) and 0xFF
+                val pg = (px shr 8) and 0xFF
+                val pb = px and 0xFF
+                if (abs(pr - tr) <= tolerance && abs(pg - tg) <= tolerance && abs(pb - tb) <= tolerance) {
+                    count++
+                }
+            }
+        }
+        return count
     }
 }

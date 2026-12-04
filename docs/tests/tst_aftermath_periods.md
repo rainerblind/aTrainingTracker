@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.96  
+**Version**: 1.0.97  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 94
+**Total Tests**: 95
 
 ---
 
@@ -1798,6 +1798,27 @@
 
 ---
 
+### TST-HRV-057: **HRV Readiness Trend Optional Morning Resting HR (RHR) Overlay, Secondary `bpm` Y-Axis, Persisted Preference & 9-Locale Stress Verification Suite** (`ATT-10042`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-HRV-057` (`REQ-HRV-057.1`–`REQ-HRV-057.4`)
+- **Component**: `HrvReadinessTrendMath.kt`, `HrvReadinessTrendCanvas.kt`, `HrvReadinessTrendCard.kt`, `HrvReadinessTrendChart.kt`, `SettingsDataStore.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`, `MorningHrvHistoryEditDialog.kt`, `values*/strings_hrv.xml`
+- **Jira**: `ATT-10042`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Localization Parity**: `9/9 locales (values*/strings_hrv.xml: hrv_readiness_trend_title_with_rhr, hrv_readiness_toggle_resting_hr, hrv_readiness_rhr_axis_unit)`
+- **Test Description**:
+  1. *RHR Propagation, Posture/Modality Isolation, Integer Nice-Step Axis & `ATT-9909` Geometry Invariance (`HrvReadinessTrendMathTest` 24/24)*:
+     • Verified `HrvReadinessTrendMathTest#testCalculateTrendSeries_propagatesRestingHrBpmWithPostureAndModalityIsolation_TST_HRV_057` (positive `restingHrBpm` propagation, `0`/missing normalization to `null`, ECG vs. Optical-PPI & posture cohort isolation), `HrvReadinessTrendMathTest#testComputeRhrYAxisSpec_uniqueIntegerNiceStepTicksAcrossNarrowWideSingleAndOutlierSpans_TST_HRV_057` (null on empty, single-day, narrow `47..56`, wide `42..88`, Rule 48 IQR clamping on `140 bpm` outlier), and `HrvReadinessTrendMathTest#testRestingHrDayDAlignment_preservesHalfDayTrainingLoadGeometryAndRightPadInvariance_TST_HRV_057` (Day `D` RHR alignment, `D + 0.5` load centering, trailing clearance, synchronized `resolveHrvCanvasRightPadDp`).
+  2. *Persisted Preference & Reactive ViewModel State (`AthleteProfileViewModelHrvTest` 12/12)*:
+     • Verified `AthleteProfileViewModelHrvTest#testHrvPostureAndMetricModeSelection` (default `false`, toggle updates `uiState`/`hrvUiState` and invokes `SettingsDataStore.setHrvTrendShowRestingHr`) and `AthleteProfileViewModelHrvTest#testHrvRestingHrPreference_restoresPersistedStateFromSettingsDataStore_TST_HRV_057` (restores persisted `true` from `hrvTrendShowRestingHrFlow` on startup and writes back on toggle).
+  3. *Behavioral Compose UI Toggle, Dynamic Title, Legend Swatch, Scrub Tooltip, Light/Dark/AMOLED & `360.dp @ 1.3x` Stress-Locale Bitmaps (`HrvReadinessTrendCardUiTest` 8/8, `HrvReadinessTrendCardTest` 2/2, `TranslationParityTest` 12/12)*:
+     • Verified `HrvReadinessTrendCardUiTest#testHrvReadinessTrendCard_restingHrToggleUpdatesTitleLegendAndScrubTooltipInEnDeEs_TST_HRV_057`, `HrvReadinessTrendCardUiTest#testHrvReadinessTrendCard_restingHrStressLocales360dpFontScale1_3EnDePlNoClipping_TST_HRV_057`, and `HrvReadinessTrendCardUiTest#testHrvReadinessTrendCard_rendersRhrPixelsAndCaptures360dpStressLocaleBitmaps_TST_HRV_057` (visible RHR overlay pixels on Light EN/DE/PL, Dark DE, AMOLED DE, RHR OFF vs. ON pixel delta, zero mid-word wrapping, zero clipping); verified `9/9` locale parity in `HrvReadinessTrendCardTest` & `TranslationParityTest` (`12/12`).
+  4. *Static Hygiene, Live `emulator-5554` Verification & `Rule 8.5` Visual Inspection (`58/58` PASS, `:app:detekt` 0 issues, live `emulator-5554`)*:
+     • Verified `58/58` targeted/UI/parity PASS (`0` fail, `0` skip), `:app:detekt` `0` issues, `0` Kotlin compiler warnings on touched files, live `emulator-5554` (`Pixel_8_Android_15`) install + seeded `HrvReadiness.db` + deterministic `uiautomator` toggle `OFF -> ON` + `am force-stop` cold-restart persistence verification (`CRASH_LOG_LEN=0`), and `read_file` visual inspection of all 9 PNGs (6 Robolectric `360.dp @ 1.3x` Light/Dark/AMOLED + 3 live emulator captures) under `docs/engineering/test_evidence/tickets/ATT-10042/screenshots/`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1897,3 +1918,4 @@
 | `1.0.94` | 2026-12-03 | Lane 3 Author (`ATT-9909`, `--as agent1`) | `ATT-9909` | Updated and verified (`[Verified]`) `TST-PER-041.3` with verbatim `@Tst("TST-PER-041.3")` method citations across `HrvReadinessTrendMathTest` (5 new geometry/hit-testing tests) and `HrvReadinessTrendCardUiTest` (4 new Robolectric Compose UI tests incl. `360.dp @ 1.3x` `de`/`pl` stress locales), `38/38` targeted PASS (`0` Kotlin warnings on touched files), live `emulator-5554` EN/DE Light/Dark + active scrub (`CRASH_LOG_LEN=0`, 4 Rule 8.5 audited PNGs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9909/`. |
 | `1.0.95` | 2026-12-03 | Lane 3 Author (`ATT-9910`, `--as agent1`) | `ATT-9910` | Updated and verified (`[Verified]`) `TST-PER-041.3` with verbatim `@Tst("TST-PER-041.3")` method citations across `HrvReadinessTrendMathTest` (3 new Y-axis nice-step uniqueness & 2-point horizontal plot padding tests) and `HrvReadinessTrendCardUiTest` (new German `360.dp @ 1.0x/1.3x` geometric assertions for dedicated `Trainingsbelastung` row, compact `Sitzend`+`Optisches PPI` cohort `FlowRow`, and passive inline legend), `42/42` targeted PASS, `:app:detekt` `0` findings (`0` Kotlin warnings on touched files), live `emulator-5554` EN/DE Light/Dark + exact Pixel 10 sparse 2-point narrow-span (`CRASH_LOG_LEN=0`, 4 Rule 8.5 audited PNGs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9910/`. |
 | `1.0.96` | 2026-12-03 | Lane 3 Author (`ATT-9978`, `--as agent1`) | `ATT-9978` | Updated and verified (`[Verified]`) `TST-HRV-054` (`.4`–`.6`) with verbatim `@Tst("TST-HRV-054.4".."TST-HRV-054.6")` method citations across `HrvContextTagCodecTest` (`9/9`), `HrvReadinessEntryTest` (`9/9`), `MorningHrvStructuredTagsViewModelTest` (`4/4`), `MorningHrvStructuredTagsUiTest` (`3/3`, incl. `360.dp @ 1.3x` `de`/`pl` stress locales), `MorningHrvHistoryEditDialogTest` (`10/10`), `MorningHrvCheckViewModelTest` (`30/30`), `MorningHrvCheckScreenTest` (`27/27`), `MorningWellnessTrendProjectorTest` (`7/7`), `TranslationParityTest` (`12/12`), `ArchitectureConformanceContractTest` (`14/14`), and `ChipRowWrappingAuditContractTest` (`125/125` PASS, `:app:detekt` `0` findings, `0` Kotlin warnings on touched files), live `emulator-5554` EN/DE Light/Dark verification (`CRASH_LOG_LEN=0`, live carry-over confirmed, 6 Rule 8.5 audited PNGs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9978/`. |
+| `1.0.97` | 2026-12-04 | Lane 2 Author (`ATT-10042`, `--as agent1`) | `ATT-10042` | Added and verified (`[Verified]`) `TST-HRV-057` with verbatim `@Tst("TST-HRV-057")` citations across `HrvReadinessTrendMathTest` (`24/24`), `HrvReadinessTrendCardTest` (`2/2`), `HrvReadinessTrendCardUiTest` (`8/8`, incl. `360.dp @ 1.3x` Light/Dark/AMOLED `en`/`de`/`pl` captures), `AthleteProfileViewModelHrvTest` (`12/12`, incl. `SettingsDataStore` persistence restoration), and `TranslationParityTest` (`12/12`) — `58/58` PASS, `:app:detekt` `0` issues, `0` Kotlin warnings on touched files, live `emulator-5554` toggle + cold-restart persistence (`CRASH_LOG_LEN=0`), 9 Rule 8.5 audited PNGs, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10042/`. |

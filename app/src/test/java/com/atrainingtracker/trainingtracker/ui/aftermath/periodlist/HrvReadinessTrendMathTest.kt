@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.periodlist
 
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
+import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
 import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.*
@@ -821,6 +822,150 @@ class HrvReadinessTrendMathTest {
         assertTrue(
             "Final day training load bar (D2 + 0.5) must stay inside plotRight",
             loadGeom.trainingLoadBarRightX(d2) <= plotRight + 1e-3f
+        )
+    }
+
+    @Test
+    @Tst("TST-HRV-057")
+    fun testCalculateTrendSeries_propagatesRestingHrBpmWithPostureAndModalityIsolation_TST_HRV_057() {
+        val entries = listOf(
+            createEntry(id = 1, dateIso = "2026-11-01", posture = HrvPosture.SUPINE, rmssdMs = 60.0, lnRmssd = 4.09)
+                .copy(restingHrBpm = 50, sensorModality = HrvSensorModality.ECG),
+            createEntry(id = 2, dateIso = "2026-11-03", posture = HrvPosture.SUPINE, rmssdMs = 52.0, lnRmssd = 3.95)
+                .copy(restingHrBpm = 56, sensorModality = HrvSensorModality.ECG),
+            createEntry(id = 3, dateIso = "2026-11-04", posture = HrvPosture.SUPINE, rmssdMs = 58.0, lnRmssd = 4.06)
+                .copy(restingHrBpm = 0, sensorModality = HrvSensorModality.ECG),
+            // Different modality (OPTICAL_PPI) on same posture must stay isolated
+            createEntry(id = 4, dateIso = "2026-11-01", posture = HrvPosture.SUPINE, rmssdMs = 45.0, lnRmssd = 3.81)
+                .copy(restingHrBpm = 62, sensorModality = HrvSensorModality.OPTICAL_PPI),
+            // Different posture must stay isolated
+            createEntry(id = 5, dateIso = "2026-11-01", posture = HrvPosture.SEATED, rmssdMs = 42.0, lnRmssd = 3.74)
+                .copy(restingHrBpm = 68, sensorModality = HrvSensorModality.ECG)
+        )
+
+        val ecgSeries = HrvReadinessTrendMath.calculateTrendSeries(
+            entries = entries,
+            selectedPosture = HrvPosture.SUPINE,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            dailyTrainingLoads = mapOf("2026-11-02" to 90.0),
+            selectedModality = HrvSensorModality.ECG
+        )
+        assertTrue("ECG series must report hasRestingHr == true", ecgSeries.hasRestingHr)
+        assertEquals(4, ecgSeries.points.size)
+        assertEquals(50, ecgSeries.points[0].restingHrBpm)
+        assertNull("Workout-only day must not invent a restingHrBpm", ecgSeries.points[1].restingHrBpm)
+        assertEquals(56, ecgSeries.points[2].restingHrBpm)
+        assertNull("Non-positive restingHrBpm (0) must normalize to null", ecgSeries.points[3].restingHrBpm)
+
+        val opticalSeries = ecgSeries.seriesByModality[HrvSensorModality.OPTICAL_PPI]
+        assertNotNull(opticalSeries)
+        assertEquals(1, opticalSeries!!.points.size)
+        assertEquals(62, opticalSeries.points.first().restingHrBpm)
+
+        val seatedSeries = HrvReadinessTrendMath.calculateTrendSeries(
+            entries = entries,
+            selectedPosture = HrvPosture.SEATED,
+            metricMode = HrvTrendMetricMode.LN_RMSSD
+        )
+        assertEquals(68, seatedSeries.points.first().restingHrBpm)
+    }
+
+    @Test
+    @Tst("TST-HRV-057")
+    fun testComputeRhrYAxisSpec_uniqueIntegerNiceStepTicksAcrossNarrowWideSingleAndOutlierSpans_TST_HRV_057() {
+        // 1. Empty or all-null RHR -> null
+        val noRhrPoints = listOf(
+            HrvTrendPoint("2026-11-01", 1L, 4.10, null, null, null, ReadinessStatus.CALIBRATING, restingHrBpm = null),
+            HrvTrendPoint("2026-11-02", 2L, 4.20, null, null, null, ReadinessStatus.CALIBRATING, restingHrBpm = 0)
+        )
+        assertNull(HrvReadinessTrendMath.computeRhrYAxisSpec(noRhrPoints, java.util.Locale.ENGLISH))
+
+        // 2. Single-day & flat RHR (52 bpm) -> clean integer ticks enclosing 52 with >= 2 unique ticks
+        val singleDayRhr = listOf(
+            HrvTrendPoint("2026-11-01", 1L, 4.10, null, null, null, ReadinessStatus.CALIBRATING, restingHrBpm = 52)
+        )
+        val singleSpec = HrvReadinessTrendMath.computeRhrYAxisSpec(singleDayRhr, java.util.Locale.GERMAN)
+        assertNotNull(singleSpec)
+        assertEquals(0, singleSpec!!.decimalPlaces)
+        assertTrue("Single-day RHR axis must enclose 52 bpm", singleSpec.yMin < 52.0 && singleSpec.yMax > 52.0)
+        assertTrue(singleSpec.ticks.size in 2..6)
+        assertEquals(singleSpec.ticks.size, singleSpec.ticks.map { it.label }.distinct().size)
+        singleSpec.ticks.forEach { tick ->
+            assertEquals("RHR tick must be exact integer", kotlin.math.round(tick.value), tick.value, 1e-9)
+            assertFalse("Integer bpm label must have no decimal separator: ${tick.label}", tick.label.contains(".") || tick.label.contains(","))
+        }
+
+        // 3. Realistic narrow endurance RHR range (47..56 bpm)
+        val normalRhr = listOf(50, 48, 56, 51, 47).mapIndexed { idx, bpm ->
+            HrvTrendPoint("2026-11-0${idx + 1}", idx.toLong(), 4.1, null, null, null, ReadinessStatus.OPTIMAL, restingHrBpm = bpm)
+        }
+        val normalSpec = HrvReadinessTrendMath.computeRhrYAxisSpec(normalRhr, java.util.Locale.ENGLISH)
+        assertNotNull(normalSpec)
+        assertTrue("Normal RHR axis must enclose 47..56 bpm", normalSpec!!.yMin <= 47.0 && normalSpec.yMax >= 56.0)
+        assertTrue(normalSpec.ticks.size in 2..6)
+        assertEquals(normalSpec.ticks.size, normalSpec.ticks.map { it.label }.distinct().size)
+        for (i in 1 until normalSpec.ticks.size) {
+            assertTrue("RHR ticks must be strictly ascending", normalSpec.ticks[i].value > normalSpec.ticks[i - 1].value)
+        }
+
+        // 4. Wide RHR range (42..88 bpm)
+        val wideRhr = listOf(42, 55, 70, 88).mapIndexed { idx, bpm ->
+            HrvTrendPoint("2026-11-0${idx + 1}", idx.toLong(), 4.0, null, null, null, ReadinessStatus.OPTIMAL, restingHrBpm = bpm)
+        }
+        val wideSpec = HrvReadinessTrendMath.computeRhrYAxisSpec(wideRhr, java.util.Locale.US)
+        assertNotNull(wideSpec)
+        assertTrue(wideSpec!!.yMin <= 42.0 && wideSpec.yMax >= 88.0)
+        assertTrue(wideSpec.ticks.size in 2..6)
+        assertEquals(wideSpec.ticks.size, wideSpec.ticks.map { it.label }.distinct().size)
+
+        // 5. Rule 48 IQR outlier clamping: single anomalous 140 bpm reading must not compress normal 48..54 bpm range
+        val outlierRhr = listOf(48, 50, 51, 52, 53, 54, 140).mapIndexed { idx, bpm ->
+            HrvTrendPoint("2026-11-0${idx + 1}", idx.toLong(), 4.1, null, null, null, ReadinessStatus.OPTIMAL, restingHrBpm = bpm)
+        }
+        val outlierSpec = HrvReadinessTrendMath.computeRhrYAxisSpec(outlierRhr, java.util.Locale.ENGLISH)
+        assertNotNull(outlierSpec)
+        assertTrue(
+            "Outlier 140 bpm must be clamped so normal 48..54 bpm range stays readable (yMax=${outlierSpec!!.yMax})",
+            outlierSpec.yMax < 75.0 && outlierSpec.yMin <= 48.0 && outlierSpec.yMax >= 54.0
+        )
+    }
+
+    @Test
+    @Tst("TST-HRV-057")
+    fun testRestingHrDayDAlignment_preservesHalfDayTrainingLoadGeometryAndRightPadInvariance_TST_HRV_057() {
+        assertEquals(16, resolveHrvCanvasRightPadDp(showRestingHr = false, hasRestingHr = true))
+        assertEquals(16, resolveHrvCanvasRightPadDp(showRestingHr = true, hasRestingHr = false))
+        assertEquals(42, resolveHrvCanvasRightPadDp(showRestingHr = true, hasRestingHr = true))
+
+        val points = listOf(
+            HrvTrendPoint("2026-11-01", 1L, 4.10, 4.05, 3.85, 4.25, ReadinessStatus.OPTIMAL, 65.0, restingHrBpm = 50),
+            HrvTrendPoint("2026-11-02", 2L, 4.22, 4.10, 3.85, 4.25, ReadinessStatus.OPTIMAL, 40.0, restingHrBpm = 48),
+            HrvTrendPoint("2026-11-03", 3L, 3.78, 4.02, 3.85, 4.25, ReadinessStatus.FATIGUED_LOW, 110.0, restingHrBpm = 56)
+        )
+        val leftPad = 48f
+        val rhrRightPad = resolveHrvCanvasRightPadDp(showRestingHr = true, hasRestingHr = true).toFloat()
+        val plotW = 360f - leftPad - rhrRightPad
+        val geometry = HrvReadinessTrendMath.computeXAxisGeometry(
+            points = points,
+            plotLeft = leftPad,
+            plotWidth = plotW,
+            showTrainingLoad = true
+        )
+
+        val d1 = points[0].epochDay
+        val d2 = points[1].epochDay
+        val d3 = points[2].epochDay
+        // Day D morning RHR shares x(hrv, D), strictly preceding Day D training load at D + 0.5
+        assertTrue(geometry.hrvPointX(d1) < geometry.trainingLoadCenterX(d1))
+        assertEquals(
+            "ATT-9909 half-day load midpoint invariance must hold with right RHR Y-axis active",
+            0.5f * (geometry.hrvPointX(d1) + geometry.hrvPointX(d2)),
+            geometry.trainingLoadCenterX(d1),
+            1e-3f
+        )
+        assertTrue(
+            "Final Day D3 + 0.5 bar must stay strictly inside narrowed plotRight",
+            geometry.trainingLoadBarRightX(d3) <= geometry.plotRight + 1e-3f
         )
     }
 }

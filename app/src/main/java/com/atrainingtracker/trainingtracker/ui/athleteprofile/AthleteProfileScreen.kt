@@ -158,7 +158,8 @@ fun AthleteProfileScreen(
             onNavigateToMorningWellness = onNavigateToMorningWellness
         ),
         LocalHrvHistoryCallbacks provides HrvHistoryCallbacks(
-            onUpdateHrvReadingWellness = viewModel::updateHrvEntryWellness
+            onUpdateHrvReadingWellness = viewModel::updateHrvEntryWellness,
+            onToggleHrvRestingHr = viewModel::toggleHrvRestingHr
         )
     ) {
         AthleteProfileContent(
@@ -453,6 +454,7 @@ fun AthleteProfileContent(
                                 }
                             } else {
                                 item {
+                                    val hrvCallbacks = LocalHrvHistoryCallbacks.current
                                     HrvReadinessTrendCard(
                                         series = uiState.hrvTrendSeries,
                                         selectedPosture = uiState.selectedHrvPosture,
@@ -460,7 +462,9 @@ fun AthleteProfileContent(
                                         metricMode = uiState.selectedHrvMetricMode,
                                         onSelectMetricMode = onSelectHrvMetricMode,
                                         showTrainingLoad = uiState.showHrvTrainingLoad,
-                                        onToggleTrainingLoad = onToggleHrvTrainingLoad
+                                        onToggleTrainingLoad = onToggleHrvTrainingLoad,
+                                        showRestingHr = uiState.showHrvRestingHr,
+                                        onToggleRestingHr = hrvCallbacks.onToggleHrvRestingHr
                                     )
                                 }
 

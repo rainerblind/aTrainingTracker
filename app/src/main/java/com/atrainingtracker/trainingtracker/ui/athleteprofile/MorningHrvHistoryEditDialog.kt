@@ -76,11 +76,13 @@ private const val RATING_MAX = 5
 private const val RATING_DEFAULT = 3
 
 /**
- * Ambient callbacks for Morning HRV History editing passed into [AthleteProfileContent] without
- * altering its legacy composable signature (`REQ-HRV-040`, `REQ-HRV-041`).
+ * Ambient callbacks for Morning HRV History editing and HRV Trend overlays passed into
+ * [AthleteProfileContent] without altering its legacy composable signature
+ * (`REQ-HRV-040`, `REQ-HRV-041`, `REQ-HRV-057`).
  */
 internal data class HrvHistoryCallbacks(
-    val onUpdateHrvReadingWellness: (HrvReadinessEntry) -> Unit = {}
+    val onUpdateHrvReadingWellness: (HrvReadinessEntry) -> Unit = {},
+    val onToggleHrvRestingHr: (Boolean) -> Unit = {}
 )
 
 internal val LocalHrvHistoryCallbacks = androidx.compose.runtime.staticCompositionLocalOf {

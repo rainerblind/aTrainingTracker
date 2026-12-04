@@ -54,6 +54,7 @@ enum class HrvTrendMetricMode {
  * @property swcUpper Upper 60-day Smallest Worthwhile Change boundary (`null` if < 14 readings in `[D-59, D]`).
  * @property status Autonomic readiness classification on this day.
  * @property trainingLoad Daily training load (TSS/ATL) for this day, if available.
+ * @property restingHrBpm Morning resting heart rate in bpm for this day, if recorded (`REQ-HRV-057`).
  */
 data class HrvTrendPoint(
     val dateIso: String,
@@ -66,12 +67,13 @@ data class HrvTrendPoint(
     val trainingLoad: Double? = null,
     val epochDay: Long = try { LocalDate.parse(dateIso).toEpochDay() } catch (_: Exception) { 0L },
     val notes: String? = null,
-    val contextTags: String? = null
+    val contextTags: String? = null,
+    val restingHrBpm: Int? = null
 )
 
 /**
  * Encapsulates the complete processed time series for a posture and isolated sensor modality
- * (`REQ-PER-033.1`, `REQ-PER-033.2`, `REQ-HRV-049.4`).
+ * (`REQ-PER-033.1`, `REQ-PER-033.2`, `REQ-HRV-049.4`, `REQ-HRV-057`).
  */
 data class HrvTrendSeries(
     val posture: HrvPosture,
@@ -84,7 +86,11 @@ data class HrvTrendSeries(
     val sensorModality: HrvSensorModality = HrvSensorModality.ECG,
     val availableModalities: List<HrvSensorModality> = listOf(sensorModality),
     val seriesByModality: Map<HrvSensorModality, HrvTrendSeries> = emptyMap()
-)
+) {
+    /** True when at least one plotted day carries a positive morning resting HR (`REQ-HRV-057`). */
+    val hasRestingHr: Boolean
+        get() = points.any { (it.restingHrBpm ?: 0) > 0 }
+}
 
 /**
  * Immutable X-axis coordinate geometry for `HrvReadinessTrendCanvas` (`REQ-PER-033.3`, `REQ-PER-033.6`).
@@ -194,7 +200,17 @@ object HrvReadinessTrendMath {
     private val Y_AXIS_RMSSD_CANDIDATE_STEPS = doubleArrayOf(
         0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0, 500.0
     )
+    private val Y_AXIS_RHR_CANDIDATE_STEPS = doubleArrayOf(1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0)
     private val DYNAMIC_STEP_MULTIPLIERS = doubleArrayOf(1.0, 2.0, 5.0, 10.0)
+    private const val RHR_IQR_MIN_SAMPLE_COUNT = 4
+    private const val RHR_IQR_MIN_BPM = 4.0
+    private const val RHR_IQR_FENCE_FACTOR = 1.5
+    private const val RHR_MIN_SPAN_BPM = 4.0
+    private const val RHR_HALF_SPAN_FACTOR = 0.5
+    private const val RHR_MIN_PAD_BPM = 1.0
+    private const val RHR_SPAN_PAD_FRACTION = 0.12
+    private const val RHR_QUARTILE_DIVISOR = 4
+    private const val RHR_UPPER_QUARTILE_NUMERATOR = 3
 
     /**
      * Resolves all postures with valid readings and identifies the default posture
@@ -419,7 +435,8 @@ object HrvReadinessTrendMath {
                     trainingLoad = load,
                     epochDay = targetDate.toEpochDay(),
                     notes = dayEntry?.notes,
-                    contextTags = dayEntry?.contextTags
+                    contextTags = dayEntry?.contextTags,
+                    restingHrBpm = dayEntry?.restingHrBpm?.takeIf { it > 0 }
                 )
             )
         }
@@ -534,6 +551,92 @@ object HrvReadinessTrendMath {
             step = step,
             decimalPlaces = decimals,
             ticks = ticks
+        )
+    }
+
+    /**
+     * Computes an outlier-resilient secondary right-hand Y-axis specification for Morning Resting HR
+     * (`restingHrBpm`) with strictly unique integer `bpm` ticks (`REQ-HRV-057`, `ATT-9910`, Rule 48).
+     *
+     * Returns `null` when [points] contains no positive `restingHrBpm` values.
+     */
+    fun computeRhrYAxisSpec(
+        points: List<HrvTrendPoint>,
+        locale: Locale = Locale.getDefault()
+    ): HrvTrendYAxisSpec? {
+        val rhrValues = points
+            .mapNotNull { it.restingHrBpm?.takeIf { bpm -> bpm > 0 }?.toDouble() }
+            .sorted()
+        if (rhrValues.isEmpty()) return null
+
+        val (rawMin, rawMax) = computeOutlierResilientRhrBounds(rhrValues)
+        val rawSpan = rawMax - rawMin
+        val paddedMin: Double
+        val paddedMax: Double
+        if (rawSpan < RHR_MIN_SPAN_BPM) {
+            val mid = (rawMin + rawMax) * RHR_HALF_SPAN_FACTOR
+            val halfMinSpan = RHR_MIN_SPAN_BPM * RHR_HALF_SPAN_FACTOR
+            paddedMin = max(0.0, mid - halfMinSpan)
+            paddedMax = max(paddedMin + RHR_MIN_SPAN_BPM, mid + halfMinSpan)
+        } else {
+            val pad = max(RHR_MIN_PAD_BPM, rawSpan * RHR_SPAN_PAD_FRACTION)
+            paddedMin = max(0.0, rawMin - pad)
+            paddedMax = rawMax + pad
+        }
+
+        val (step, minIndex, maxIndex) = resolveNiceIntegerRhrStep(paddedMin, paddedMax)
+        val ticks = (minIndex..maxIndex).map { idx ->
+            val intTick = round(idx * step).toInt()
+            HrvTrendYAxisTick(
+                value = intTick.toDouble(),
+                label = String.format(locale, "%d", intTick)
+            )
+        }
+
+        return HrvTrendYAxisSpec(
+            yMin = ticks.first().value,
+            yMax = ticks.last().value,
+            step = step,
+            decimalPlaces = 0,
+            ticks = ticks
+        )
+    }
+
+    private fun computeOutlierResilientRhrBounds(sortedRhr: List<Double>): Pair<Double, Double> {
+        if (sortedRhr.size < RHR_IQR_MIN_SAMPLE_COUNT) {
+            return Pair(sortedRhr.first().coerceAtLeast(0.0), sortedRhr.last().coerceAtLeast(0.0))
+        }
+        val q1 = sortedRhr[sortedRhr.size / RHR_QUARTILE_DIVISOR]
+        val q3 = sortedRhr[(sortedRhr.size * RHR_UPPER_QUARTILE_NUMERATOR) / RHR_QUARTILE_DIVISOR]
+        val iqr = (q3 - q1).coerceAtLeast(RHR_IQR_MIN_BPM)
+        val lowerFence = q1 - RHR_IQR_FENCE_FACTOR * iqr
+        val upperFence = q3 + RHR_IQR_FENCE_FACTOR * iqr
+        val bounded = sortedRhr.filter { it in lowerFence..upperFence }
+        val minVal = (bounded.minOrNull() ?: sortedRhr.first()).coerceAtLeast(0.0)
+        val maxVal = (bounded.maxOrNull() ?: sortedRhr.last()).coerceAtLeast(minVal)
+        return Pair(minVal, maxVal)
+    }
+
+    private fun resolveNiceIntegerRhrStep(
+        safeMin: Double,
+        safeMax: Double
+    ): Triple<Double, Int, Int> {
+        val roughStep = ((safeMax - safeMin) / Y_AXIS_MAX_INTERVALS.toDouble()).coerceAtLeast(1.0)
+        val magnitude = TEN.pow(floor(log10(roughStep)))
+        val dynamicCandidates = DYNAMIC_STEP_MULTIPLIERS.map { max(1.0, round(it * magnitude)) }
+        val allCandidates = (Y_AXIS_RHR_CANDIDATE_STEPS.asList() + dynamicCandidates).distinct().sorted()
+
+        val chosen = allCandidates.firstNotNullOfOrNull { step ->
+            val minIdx = floor(safeMin / step + Y_AXIS_TICK_EPSILON).toInt().coerceAtLeast(0)
+            val maxIdx = ceil(safeMax / step - Y_AXIS_TICK_EPSILON).toInt().coerceAtLeast(minIdx + 1)
+            if (maxIdx - minIdx <= Y_AXIS_MAX_INTERVALS) Triple(step, minIdx, maxIdx) else null
+        }
+
+        val fallbackStep = max(1.0, round(TEN * magnitude))
+        return chosen ?: Triple(
+            fallbackStep,
+            floor(safeMin / fallbackStep + Y_AXIS_TICK_EPSILON).toInt().coerceAtLeast(0),
+            ceil(safeMax / fallbackStep - Y_AXIS_TICK_EPSILON).toInt().coerceAtLeast(1)
         )
     }
 

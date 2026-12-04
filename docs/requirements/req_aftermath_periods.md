@@ -1,14 +1,14 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.86  
+**Version**: 1.0.87  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 87
+**Total Requirements**: 88
 
 ---
 
@@ -2623,6 +2623,30 @@
 
 ---
 
+### REQ-HRV-057: HRV Readiness Trend Optional Morning Resting HR (RHR) Overlay, Secondary `bpm` Y-Axis & Persisted Preference (`ATT-10042`) [Verified]
+- **System Requirement(s)**: Derived (SW-only) extending `SYSREQ-TRK-012` & `REQ-PER-033` (longitudinal autonomic readiness interpretation pairing Morning HRV with Morning Resting HR)
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-HRV-057`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `HrvReadinessTrendMath.kt`, `HrvReadinessTrendCanvas.kt`, `HrvReadinessTrendCard.kt`, `HrvReadinessTrendChart.kt`, `SettingsDataStore.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`, `MorningHrvHistoryEditDialog.kt`, `values*/strings_hrv.xml`
+- **Localization Parity**: `9/9 locales (values*/strings_hrv.xml: hrv_readiness_trend_title_with_rhr, hrv_readiness_toggle_resting_hr, hrv_readiness_rhr_axis_unit)`
+- **Rationale**: Pairing Morning Resting HR (`restingHrBpm`, already stored in `HrvReadiness.db`) with `ln(rMSSD)`/`rMSSD` distinguishes acute sympathetic stress/illness (`HRV ↓ + RHR ↑`) from parasympathetic saturation (`HRV ↓ + RHR ↓`) and supercompensation (`HRV ↑ + RHR ↓`) directly on the readiness trend chart without compressing the primary HRV scale (`ATT-10042`).
+- **Description**:
+  1. *Posture/Modality-Isolated `restingHrBpm` Propagation & Nice-Step Secondary `bpm` Y-Axis (`REQ-HRV-057.1`)*: `HrvReadinessTrendMath.computeSingleModalitySeries` SHALL propagate positive `restingHrBpm` values into `HrvTrendPoint.restingHrBpm` (normalizing non-positive/missing values to `null`) under strict posture and ECG/Optical-PPI cohort isolation, exposing `HrvTrendSeries.hasRestingHr`. `HrvReadinessTrendMath.computeRhrYAxisSpec` SHALL compute an outlier-resilient (`Rule 48` IQR-clamped when `N >= 4`) secondary right-hand Y-axis specification with strictly unique enclosing integer `bpm` ticks (`decimalPlaces = 0`, returning `null` when no positive RHR exists).
+  2. *Persisted Optional Toggle, Dynamic 9-Locale Title & Passive Inline Legend (`REQ-HRV-057.2`)*: `HrvReadinessTrendCard` SHALL render a dedicated compact scaled-switch (`0.8f`) row (`R.string.hrv_readiness_toggle_resting_hr`) aligned below `Trainingsbelastung`, wired via `AthleteProfileViewModel.toggleHrvRestingHr` to `SettingsDataStore.KEY_HRV_TREND_SHOW_RESTING_HR` (default `false` so the default chart stays clean, persisted across cold restarts). When enabled and `displayedSeries.hasRestingHr == true`, the card header SHALL dynamically switch from `R.string.hrv_readiness_trend_title` to `R.string.hrv_readiness_trend_title_with_rhr` across all 9 locales and `HrvTrendLegendRow` SHALL show a passive inline dashed+hollow-ring swatch (`hrv_trend_resting_hr_legend`).
+  3. *Day `D` Dashed Hollow-Ring Overlay, Synchronized Hit-Testing & Scrub Tooltip (`REQ-HRV-057.3`)*: `HrvReadinessTrendCanvas` SHALL plot Morning RHR strictly at Day `D` (`geometry.hrvPointX(point.epochDay)`) using theme-adaptive WCAG AA heart-rate tokens (`TTColor.Zone4StrokeLight` / `Zone4StrokeDark`) as a dashed curve with surface-filled hollow rings scaled against the right-hand `bpm`/`ppm` spine + outward ticks (with clear vertical top clearance above the top tick at `1.3x` font scale). `resolveHrvCanvasRightPadDp` SHALL synchronize right padding (`42.dp` when active with data, `16.dp` otherwise) between Canvas drawing and `pointerInput` hit-testing, preserving `ATT-9909` half-day `D + 0.5` training-load bars and `ATT-9910` unique left Y-axis ticks. `formatHrvTrendTooltipLines` SHALL include localized Morning Resting HR (`R.string.morning_hrv_summary_resting_hr`) when RHR overlay is active.
+  4. *9-Locale Parity, Light/Dark/AMOLED Contrast & `360.dp @ 1.3x` Stress-Locale Ergonomics (`REQ-HRV-057.4`)*: All new strings SHALL maintain `9/9` locale parity in `values*/strings_hrv.xml` and render cleanly across Light, Dark, and AMOLED themes and `360.dp @ 1.3x` (`en`/`de`/`pl`) with zero mid-word wrapping, zero clipping, and zero Detekt/compiler warnings.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* morning HRV readings containing `restingHrBpm` values, *When* the user opens *Fitness & Physiology → HRV & Readiness*, *Then* the `Resting HR (bpm)` / `Ruhepuls (bpm)` toggle defaults to OFF with the standard HRV title and clean single Y-axis.
+  • *Given* the user enables the `Resting HR (bpm)` toggle, *When* viewing the chart and restarting the app, *Then* the preference persists via `SettingsDataStore`, the title updates to *HRV & Resting HR Trend* / *HRV- & Ruhepuls-Trend*, the dashed hollow-ring RHR curve aligns at Day `D` against a right-hand integer `bpm` Y-axis without compressing HRV or disturbing `D + 0.5` training-load bars, and the passive inline legend swatch appears.
+  • *Given* the user scrubs horizontally across days with RHR active, *When* inspecting the tooltip in `en`, `de`, or `es`, *Then* the localized Morning Resting HR readout (`Resting HR: 56 bpm` / `Ruhepuls: 56 bpm` / `FC en reposo: 56 ppm`) appears alongside Day `D` HRV and optional Day `D` training load.
+  • *Given* `360.dp @ 1.3x` font scale in `en`, `de`, and `pl` across Light, Dark, and AMOLED themes, *When* `HrvReadinessTrendCard` renders with both overlays enabled, *Then* there is zero mid-word wrapping, zero switch clipping, and clean vertical clearance between the `bpm` axis unit header and top tick.
+- **Invariants**: `ATT-9909` `D + 0.5` half-day load bar centering & trailing clearance preserved; `ATT-9910` unique nice-step left Y-axis ticks & compact layout preserved; `HrvReadiness.db` schema untouched; `0` Detekt issues; `0` compiler warnings on touched files; `9/9` locale parity (`TranslationParityTest` PASS).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2713,3 +2737,4 @@
 | `1.0.84` | 2026-12-03 | Lane 3 Author (`ATT-9909`, `--as agent1`) | `ATT-9909` | Refined and verified (`[Verified]`) `REQ-PER-033.3`, `REQ-PER-033.4`, and `REQ-PER-033.6`: extracted pure-Kotlin `HrvTrendXAxisGeometry` (`HrvReadinessTrendMath.computeXAxisGeometry`) positioning Day `D` training-load bars at half-day calendar offset `D + 0.5` between Day `D` and Day `D + 1` morning HRV points with trailing domain/pixel clearance on `D_last + 0.5`, single-day/multi-day-gap integrity, feature-aware scrub hit-testing (`findNearestPoint` + `scrubCursorX`), active load-bar highlighting, localized Day `D` training-load tooltip readout, measured non-overlapping X-axis date ticks, and responsive `FlowRow` controls/legend pills (`38/38` targeted/UI PASS, `0` Kotlin warnings on touched files, live `emulator-5554` EN/DE Light/Dark + active scrub `CRASH_LOG_LEN=0`, 4 Rule 8.5 audited PNGs). |
 | `1.0.85` | 2026-12-03 | Lane 3 Author (`ATT-9910`, `--as agent1`) | `ATT-9910` | Refined and verified (`[Verified]`) `REQ-PER-033.6`: placed `Trainingsbelastung` on its own dedicated compact scaled-switch (`0.8f`) row below a full-width `ln(rMSSD) | rMSSD (ms)` segmented selector, added pure-Kotlin nice-step Y-axis tick generator `HrvReadinessTrendMath.computeYAxisSpec` guaranteeing strictly unique locale-formatted labels (2 decimals on narrow `ln(rMSSD)` spans `< 0.4`, clean nice steps across `ln(rMSSD)` & `rMSSD`), combined posture & provenance badges (`Sitzend` + `Optisches PPI`) into a single compact cohort `FlowRow`, replaced button-like legend pills with an understated passive inline `FlowRow` swatch+caption legend, and added subtle horizontal plot padding (`12.dp` base, `8%` sparse 2–3 day inset) preserving `ATT-9909` `D + 0.5` bar geometry (`42/42` targeted/UI PASS, `:app:detekt` `0` issues, `0` Kotlin warnings on touched files, live `emulator-5554` EN/DE Light/Dark + sparse 2-point narrow-span `CRASH_LOG_LEN=0`, 4 Rule 8.5 audited PNGs). |
 | `1.0.86` | 2026-12-03 | Lane 3 Author (`ATT-9978`, `--as agent1`) | `ATT-9978` | Refined and verified (`[Verified]`) `REQ-HRV-054` (`.5`–`.8`): added `TAG_INJURED` and structured `Injured`/`Sick` metadata (`severity 1..3`, 10 body regions / 7 symptoms incl. `other`, RFC 3986 UTF-8 percent-escaped single-line note) inside existing `context_tags TEXT` (`DB_VERSION = 4`, zero migration, 100% legacy compatibility, zero HRV score formula impact), progressive-disclosure `StructuredContextTagDetailPanel` (`AnimatedVisibility`, `SingleChoiceSegmentedButtonRow` with `icon = {}`, `FlowRow` chips, shared with `MorningHrvHistoryEditDialog`), compact `HrvContextTagFormatter` readouts (`Injured (Moderate)` / `Sick (Mild)`), multi-day carry-over via `MorningHrvContextTagCoordinator`, and 9-locale `values*/strings_hrv.xml` parity (`125/125` targeted/UI/parity/contract PASS, `:app:detekt` `0` issues, `0` Kotlin warnings on touched files, live `emulator-5554` EN/DE Light/Dark `CRASH_LOG_LEN=0`, 6 Rule 8.5 audited PNGs). |
+| `1.0.87` | 2026-12-04 | Lane 2 Author (`ATT-10042`, `--as agent1`) | `ATT-10042` | Added and verified (`[Verified]`) `REQ-HRV-057` (`.1`–`.4`, extending `REQ-PER-033`): propagated posture/modality-isolated `restingHrBpm` into `HrvTrendPoint`, added pure-Kotlin IQR-clamped integer nice-step secondary RHR Y-axis (`HrvReadinessTrendMath.computeRhrYAxisSpec`), extracted modular `HrvReadinessTrendCanvas.kt` with Day `D` dashed hollow-ring RHR overlay & right-hand `bpm` Y-axis synchronized with `pointerInput` hit-testing, wired persisted `KEY_HRV_TREND_SHOW_RESTING_HR` toggle (`SettingsDataStore` -> `AthleteProfileViewModel` -> `AthleteProfileScreen`), added localized scrub tooltip readout, passive inline legend swatch, dynamic 9-locale title (`hrv_readiness_trend_title_with_rhr`), and AMOLED preview (`58/58` targeted/UI/parity PASS, `:app:detekt` `0` issues, `0` Kotlin warnings on touched files, live `emulator-5554` toggle + cold-restart persistence `CRASH_LOG_LEN=0`, 9 Rule 8.5 audited PNGs). |
