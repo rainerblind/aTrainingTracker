@@ -3,8 +3,8 @@
 **Document ID**: `DOC-MGT-INVENTORY`  
 **Document Identifier**: `INV-TOOL-DOC-ATT`  
 **Standard**: ASPICE 4.0 `MAN.3` / `SUP.8` (Process Infrastructure & Documentation Hygiene)  
-**Target Release**: `V5.0.0` | **Version**: 1.0.0  
-**Status**: Approved | **Approver**: Rainer Blind (PO) | **Last Review Date**: 2026-11-21  
+**Target Release**: `V5.0.0` | **Version**: 1.0.1  
+**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Last Review Date**: 2026-12-04  
 **Governing Ticket**: [ATT-9547](https://rainerblind.atlassian.net/browse/ATT-9547) (Parent Epic [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537))  
 
 ---
@@ -15,7 +15,7 @@
 
 ---
 
-## 2. Inventory of Non-Test `tools/*.py` Scripts (34 Tools)
+## 2. Inventory of Non-Test `tools/*.py` Scripts (35 Tools)
 
 | Tool (`tools/`) | LoC | Last Touch | Tests | Callers | Category / Owner | Decision | Rationale |
 | :--- | ---: | :---: | :---: | ---: | :--- | :---: | :--- |
@@ -40,6 +40,7 @@
 | `check_static_analysis_baselines.py` | 299 | 2026-11-19 | Y | 1 | Static analysis | **KEEP** | Lint/Detekt ratchet check. |
 | `shard_living_docs.py` | 853 | 2026-11-18 | Y | 2 | Living docs | **KEEP** | Requirement/test shard splitter & index sync. |
 | `verify_skills.py` | 124 | 2026-11-21 | Y* | 1 | Skill contract | **KEEP** | Validates `.agents/skills/` frontmatter & templates. |
+| `archive_schicht_chats.py` | 676 | 2026-12-04 | Y | 1 | Schicht hygiene | **KEEP** | Auto-archives older closed `Schicht` (keeping last 3 visible) & idle Stage 6 chats via `ConversationService` (`ATT-10062`). |
 | `sprint_bisect.py` | 346 | 2026-11-08 | Y | 1 | Diagnostics | **KEEP** | Exponential regression bisection (`regression-bisect`). |
 | `review_tool.py` | 375 | 2026-11-07 | Y | 1 | Human review UX | **KEEP** | Isolated `.reviews/` Emacs inline review staging. |
 | `agent_emulator.py` | 489 | 2026-11-11 | Y | 9 | Product testing | **KEEP** | `emulator-5554` bootstrap & golden DB seeding. |
@@ -75,3 +76,4 @@
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-21 | Workflow Architect (`Interactive-PO`) | `ATT-9547` | Initial inventory of all 34 `tools/*.py` scripts and `docs/` categories with PO-approved `KEEP`/`MERGE`/`ARCHIVE` decisions; archived `repair_requirement_shards.py` and `resample_high_density_drawables.py` to `tools/archive/`; established `Rule 8.10` Measured-Problem Gate. |
+| `1.0.1` | 2026-12-04 | Lane 1 Author (`ATT-10062`, `--as agent1`) | `ATT-10062` | Added `tools/archive_schicht_chats.py` (`35` tools total) for best-effort `Schichtwechsel` sidebar hygiene (keeping last 3 `Schicht` chats visible and archiving older idle `Schicht` + Stage 6 review chats via `ConversationService/UpdateConversation`). |
