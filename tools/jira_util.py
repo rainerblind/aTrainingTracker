@@ -6934,8 +6934,215 @@ def ensure_weekly_play_store_beta_ticket(role="coordinator", force=False):
     return new_key
 
 
+DEFAULT_WEEKLY_REDDIT_SUBREDDITS = (
+    "cycling",
+    "bicycling",
+    "velo",
+    "running",
+    "triathlon",
+    "strava",
+    "garmin",
+    "Polarfitness",
+    "polar",
+    "AndroidApps",
+    "fossdroid",
+)
+
+
+_WEEKLY_REDDIT_SCAN_SUMMARY_RE = re.compile(
+    r"^weekly\s+read-only\s+reddit\b.*\(\d{4}-(?:kw|w)\d{2}\)",
+    re.IGNORECASE,
+)
+
+
+def _resolve_weekly_reddit_subreddits(subreddits=None):
+    """Return normalized 'r/<sub_name>' entries from explicit list, env override, or defaults."""
+    if subreddits is None:
+        env_raw = os.environ.get("ATT_WEEKLY_REDDIT_SUBREDDITS", "").strip()
+        raw_items = [s for s in env_raw.split(",") if s.strip()] if env_raw else list(DEFAULT_WEEKLY_REDDIT_SUBREDDITS)
+    elif isinstance(subreddits, str):
+        raw_items = [s for s in subreddits.split(",") if s.strip()]
+    else:
+        raw_items = list(subreddits)
+
+    resolved = []
+    seen = set()
+    for item in raw_items:
+        clean = re.sub(r"^/?r/", "", str(item).strip(), flags=re.IGNORECASE).strip("/")
+        if not clean:
+            continue
+        norm_key = clean.lower()
+        if norm_key not in seen:
+            seen.add(norm_key)
+            resolved.append(f"r/{clean}")
+    return resolved
+
+
+def _parse_weekly_reddit_scan_timestamp(file_path):
+    """
+    Extract a naive local datetime from a weekly Reddit community report
+    (docs/engineering/community/weekly_reddit_YYYY-KWww.md):
+      1. Explicit Markdown header date ('| **Date** | YYYY-MM-DD |' or '**Date**: YYYY-MM-DD')
+      2. Embedded YYYY-MM-DD date in filename (weekly_reddit_YYYY-MM-DD.md)
+      3. ISO week encoded in filename (weekly_reddit_YYYY-KWww.md -> Sunday of that ISO week)
+      4. Filesystem mtime fallback
+    """
+    fname = os.path.basename(file_path)
+    try:
+        with open(file_path, "r", encoding="utf-8", errors="replace") as fh:
+            head = fh.read(4096)
+        m_date = re.search(
+            r"(?:\|\s*\*\*(?:Date|Timestamp)\*\*\s*\|\s*|\*\*(?:Date|Timestamp)\*\*\s*:\s*`?)(\d{4}-\d{2}-\d{2})\b",
+            head,
+        )
+        if m_date:
+            return datetime.strptime(m_date.group(1), "%Y-%m-%d")
+    except Exception:
+        pass
+
+    m_fdate = re.match(r"^weekly_reddit_(\d{4}-\d{2}-\d{2})\.md$", fname, re.IGNORECASE)
+    if m_fdate:
+        try:
+            return datetime.strptime(m_fdate.group(1), "%Y-%m-%d")
+        except Exception:
+            pass
+
+    m_kw = re.match(r"^weekly_reddit_(\d{4})[-_](?:KW|W)(\d{2})\.md$", fname, re.IGNORECASE)
+    if m_kw:
+        try:
+            year, week = int(m_kw.group(1)), int(m_kw.group(2))
+            return datetime.fromisocalendar(year, week, 7)
+        except Exception:
+            pass
+
+    try:
+        return datetime.fromtimestamp(os.path.getmtime(file_path))
+    except Exception:
+        return None
+
+
+def is_weekly_reddit_scan_overdue(community_dir=None, days_threshold=6, repo_root=None, now=None):
+    """
+    REQ-PRO-145 / ATT-10061:
+    Returns True if no weekly_reddit_*.md report exists in docs/engineering/community/ or
+    days_threshold (default 6) or more days have elapsed since the latest weekly Reddit scan report.
+    """
+    if repo_root is None:
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if community_dir is None:
+        community_dir = os.path.join(repo_root, "docs", "engineering", "community")
+
+    if not os.path.isdir(community_dir):
+        return True
+
+    report_files = [
+        f for f in os.listdir(community_dir)
+        if f.startswith("weekly_reddit_") and f.endswith(".md") and not f.startswith("template_")
+    ]
+    if not report_files:
+        return True
+
+    latest_date = None
+    for f in report_files:
+        dt = _parse_weekly_reddit_scan_timestamp(os.path.join(community_dir, f))
+        if dt is not None and (latest_date is None or dt > latest_date):
+            latest_date = dt
+
+    if latest_date is None:
+        return True
+
+    ref_now = now if now is not None else datetime.now()
+    elapsed = (ref_now - latest_date).days
+    return elapsed >= days_threshold
+
+
+def ensure_weekly_reddit_scan_ticket(role="coordinator", force=False, subreddits=None):
+    """
+    REQ-PRO-145 / ATT-10061:
+    Ensures one deduplicated Weekly Read-Only Reddit Community & Product-Idea Scan ticket
+    exists under Epic ATT-2273 when overdue (>= 6 days since latest
+    docs/engineering/community/weekly_reddit_*.md), ranked at rank-top in Product Backlog
+    (add_to_sprint=False, tier-c). Evaluates local overdue status before querying Jira.
+    """
+    if not force and not is_weekly_reddit_scan_overdue():
+        print("Weekly Read-Only Reddit Community Scan is not overdue (< 6 days).")
+        return None
+
+    iso_year, iso_week, _ = datetime.now().isocalendar()
+    week_label = f"{iso_year}-KW{iso_week:02d}"
+    today_str = datetime.now().strftime("%Y-%m-%d")
+    config = get_config()
+    jql = (
+        f'project = ATT AND parent = ATT-2273 AND (status != "Erledigt" OR summary ~ "{week_label}") '
+        'AND (labels = "weekly-reddit-scan" OR summary ~ "Weekly Read-Only Reddit Community") '
+        'ORDER BY created DESC'
+    )
+    existing = paged_jql_search(jql, ["summary", "status", "labels", "issuetype"], role=role, config=config)
+    for issue in existing:
+        fields = issue.get("fields", {}) or {}
+        summary = str(fields.get("summary") or "").strip()
+        labels = [str(lbl).lower() for lbl in (fields.get("labels") or [])]
+        issuetype_name = str((fields.get("issuetype") or {}).get("name") or "").strip().lower()
+        is_canonical_recurring_summary = (
+            summary.lower().startswith("weekly read-only reddit community")
+            or bool(_WEEKLY_REDDIT_SCAN_SUMMARY_RE.match(summary))
+        )
+        if "weekly-reddit-scan" in labels or (
+            is_canonical_recurring_summary and issuetype_name not in ("feature", "bug")
+        ):
+            status = fields.get("status", {}).get("name", "Unknown")
+            print(f"Weekly Read-Only Reddit Community Scan ticket already exists: {issue['key']} — {summary} [{status}]")
+            return issue["key"]
+
+    target_subs = _resolve_weekly_reddit_subreddits(subreddits=subreddits)
+    subs_display = ", ".join(f"`{sub}`" for sub in target_subs)
+    report_target = f"docs/engineering/community/weekly_reddit_{week_label}.md"
+    summary = f"Weekly Read-Only Reddit Community & Product-Idea Scan ({week_label})"
+    desc = (
+        f"h2. Weekly Read-Only Reddit Community & Product-Idea Scan ({week_label})\n"
+        "*Cadence & Governance*: Weekly community & product-idea scan pillar under Epic `ATT-2273` "
+        "(REQ-PRO-145 / ATT-10061, `tier-c`, Product Backlog awaiting PO promotion).\n\n"
+        "h3. Hard Non-Goals & Strictly Read-Only Boundary\n"
+        "* *NEVER post, comment, upvote/downvote, log in, or use Reddit OAuth/bot credentials or interact with Reddit accounts.* "
+        "All posting on Reddit remains 100% manual by the human Product Owner.\n"
+        "* *NEVER auto-create product backlog tickets* from Reddit threads without explicit PO approval.\n\n"
+        "h3. Target Subreddits (Configurable)\n"
+        f"{subs_display}\n\n"
+        "h3. Credential-Free Read-Only Scan Methodology\n"
+        "1. Query public read-only Reddit JSON/RSS feeds (`https://www.reddit.com/r/<sub>/new.json`, "
+        "`top.json?t=week`, or `.rss` with a descriptive read-only User-Agent) plus targeted `site:reddit.com` web searches.\n"
+        "2. Cover high-value topics: phone-as-bike-computer, ANT+/BLE sensors, Polar H10 / Verity Sense / offline RR / HRV / DFA-a1, "
+        "Garmin Varia radar on Android, offline OSM/DEM maps, and open-source / privacy-friendly Strava alternatives.\n"
+        "3. Read both post bodies *and* top comments of promising threads (prioritize active threads `< 7 days` old for reply opportunities; "
+        "scan up to `14 days` for deeper feature-idea mining).\n"
+        "4. Deduplicate against previous `docs/engineering/community/weekly_reddit_*.md` reports so prior threads are not repeated.\n\n"
+        f"h3. Deliverable (`{report_target}` + Jira Summary Comment)\n"
+        f"Write `{report_target}` (including a `| **Date** | {today_str} |` header row) targeting *10–15 high-signal findings* split into:\n"
+        "* *Section A — Helpful-Reply / Promotion Opportunities (5–8 threads)*: Subreddit, post title & direct URL, age, engagement, "
+        "concise user problem, why `aTrainingTracker` is a genuine fit, and a transparent, non-spammy draft reply for manual PO review/posting.\n"
+        "* *Section B — Feature / UX Ideas & Competitor Gaps (5–7 threads/themes)*: Recurring pain points, sensor/app frustrations, "
+        "and concrete feature/UX hypotheses (strictly proposals for PO review).\n"
+        "Post a concise summary of Sections A & B onto this Jira ticket before advancing to `Final Review (Human)`.\n"
+    )
+    new_key = create_issue(
+        summary=summary,
+        description=desc,
+        issuetype_id="Verbesserung",
+        parent_key="ATT-2273",
+        role=role,
+        add_to_sprint=False,
+        priority="Medium",
+        labels=["process", "community", "reddit-scan", "weekly-reddit-scan", "weekly-review", "tier-c"],
+        rank_top=True,
+        points=2.0,
+        tier="tier-c",
+    )
+    print(f"Created Weekly Read-Only Reddit Community Scan ticket {new_key} ({week_label}) under ATT-2273 ranked at top of backlog.")
+    return new_key
+
+
 def ensure_weekly_reviews(role="coordinator", force=False):
-    """Coordinates all 6 weekly governance, verification & Open Testing pillars (REQ-PRO-095/096/135/136/144)."""
+    """Coordinates all 7 weekly governance, verification, Open Testing & community scan pillars (REQ-PRO-095/096/135/136/144/145)."""
     return {
         "code_review": ensure_weekly_review_ticket(role=role, force=force),
         "aspice_audit": ensure_weekly_aspice_audit_ticket(role=role, force=force),
@@ -6943,6 +7150,7 @@ def ensure_weekly_reviews(role="coordinator", force=False):
         "full_test_suite": ensure_weekly_full_test_suite_ticket(role=role, force=force),
         "qa_sample": ensure_weekly_qa_sample_ticket(role=role, force=force),
         "play_store_beta": ensure_weekly_play_store_beta_ticket(role=role, force=force),
+        "reddit_scan": ensure_weekly_reddit_scan_ticket(role=role, force=force),
     }
 
 
@@ -9237,7 +9445,7 @@ USAGE_TEXT = (
     "  ensure-weekly-retro                                   Check/create rolling 'Wochen Review & Retro' ticket under ATT-232\n"
     "  post-weekly-rollup [--sprint <ID|NAME>] [--retro-file <FILE>] [--note <TEXT>]\n"
     "                                                        Idempotently post Schicht Retro insights, proposals & QA findings to rolling Wochen Review & Retro\n"
-    "  ensure-weekly-reviews [--force]                       Check/create mandatory 6-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite, QA Sample & Play Store Beta tickets\n"
+    "  ensure-weekly-reviews [--force]                       Check/create mandatory 7-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite, QA Sample, Play Store Beta & Reddit Community Scan tickets\n"
     "  add-label KEY LABEL[,LABEL2]                          Append label(s) to an issue idempotently\n"
     "  link-issue FROM_KEY TO_KEY [LINK_TYPE]                Create Jira issueLink where FROM_KEY <outward> TO_KEY (e.g. Follow-up, Beifang, Relates, Blocks)\n"
     "  pack-sprint TARGET_SPRINT_ID [--lanes N] [--max-sp-per-lane SP]\n"

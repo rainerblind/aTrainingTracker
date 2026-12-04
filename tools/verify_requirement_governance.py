@@ -639,6 +639,7 @@ ALLOWED_ENGINEERING_ENTRIES = {
     "analysis",
     "aspice_audits",
     "code_reviews",
+    "community",
     "emulator_sweeps",
     "gates",
     "metrics",
