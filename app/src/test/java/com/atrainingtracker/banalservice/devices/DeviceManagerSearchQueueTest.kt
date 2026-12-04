@@ -29,6 +29,7 @@ import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.helpers.HavePressureSensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -536,5 +537,53 @@ class DeviceManagerSearchQueueTest {
         assertTrue(deviceManager.searchQueue.isEmpty())
         assertEquals(null, deviceManager.currentlySearchingForRemoteDevice)
         assertEquals(false, DeviceManager.isSearchingForARemoteDevice())
+    }
+
+    /**
+     * TST-CON-069.2: When an offline Polar sensor ahead of a reachable BLE bike speed sensor finishes
+     * searching at the user-configured timeout (5s instead of 15s) and emits SEARCHING_STOPPED_FOR_ONE_INTENT
+     * with success=false, DeviceManager immediately advances mSearchQueue to search the next BLE sensor.
+     */
+    @Test
+    @Tst("TST-CON-069.2")
+    fun testOfflinePolarSearchTimeout_advancesQueueImmediatelyToNextBleSensor_TST_CON_069_2() {
+        val deviceManager = DeviceManager(mockBanalService, mockSensorManager)
+        val devicesMap = getRemoteDevicesMap(deviceManager)
+
+        val offlinePolar = mockk<MyRemoteDevice>(relaxed = true)
+        val reachableBikeSpeed = mockk<MyRemoteDevice>(relaxed = true)
+        every { offlinePolar.deviceId } returns 201L
+        every { offlinePolar.deviceType } returns DeviceType.HRM
+        every { offlinePolar.isSearching } returns false
+        every { offlinePolar.isReceivingData } returns false
+        every { offlinePolar.hasConnectedInSession() } returns false
+        every { offlinePolar.shouldKeepAliveOnSearchTimeout() } returns false
+
+        every { reachableBikeSpeed.deviceId } returns 202L
+        every { reachableBikeSpeed.deviceType } returns DeviceType.BIKE_SPEED
+        every { reachableBikeSpeed.isSearching } returns false
+        every { reachableBikeSpeed.isReceivingData } returns false
+
+        devicesMap[201L] = offlinePolar
+        devicesMap[202L] = reachableBikeSpeed
+        setDeviceTries(deviceManager, offlinePolar, 1)
+        setDeviceTries(deviceManager, reachableBikeSpeed, 1)
+        setCurrentlySearching(deviceManager, offlinePolar)
+        deviceManager.searchQueue.clear()
+        deviceManager.searchQueue.addLast(reachableBikeSpeed)
+
+        val timeoutIntent = mockk<Intent>()
+        every { timeoutIntent.getLongExtra(BANALService.DEVICE_ID, -1) } returns 201L
+        every { timeoutIntent.getBooleanExtra(BANALService.SEARCHING_FINISHED_SUCCESS, false) } returns false
+        deviceManager.searchingStoppedForOneReceiver.onReceive(mockBanalService, timeoutIntent)
+
+        verify(exactly = 1) { offlinePolar.shutDown() }
+        verify(exactly = 1) { reachableBikeSpeed.startSearching() }
+        assertSame(
+            "Next BLE bike speed sensor must become active immediately after Polar timeout",
+            reachableBikeSpeed,
+            deviceManager.currentlySearchingForRemoteDevice
+        )
+        setCurrentlySearching(deviceManager, null)
     }
 }
