@@ -40,6 +40,7 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutSamplesHrRrBackfillHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRecomputer
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrInterval
@@ -274,11 +275,18 @@ object PolarH10OfflineController {
     }
 
     /**
-     * Evaluates live telemetry continuity across WorkoutSamples.db and WorkoutRr.db (REQ-SET-105.1).
-     * Returns false if 100% continuous (zero missing seconds and zero ARTIFACT_GAP), true if gaps exist.
+     * Evaluates live telemetry continuity across WorkoutSamples.db and WorkoutRr.db (`REQ-SET-105.1`, `REQ-SET-141.2`).
+     * Returns false if 100% continuous (zero missing main HR, RR_INTERVAL, or H10 per-device seconds
+     * and zero ARTIFACT_GAP), true if gaps exist.
      */
     @JvmStatic
-    fun shouldBackfill(context: Context, baseFileName: String, workoutId: Long): Boolean {
+    @JvmOverloads
+    fun shouldBackfill(
+        context: Context,
+        baseFileName: String,
+        workoutId: Long,
+        deviceName: String? = null
+    ): Boolean {
         if (getEffectiveSdkInt() < Build.VERSION_CODES.TIRAMISU) {
             return false
         }
@@ -294,13 +302,76 @@ object PolarH10OfflineController {
             return true
         }
 
-        // 2. Check WorkoutSamples.db for missing/unpopulated HR samples
+        // 2. Check WorkoutSamples.db for missing/unpopulated HR, RR_INTERVAL, or H10 per-device samples
         val samplesDb = WorkoutSamplesDatabaseManager.getInstance(appContext)
         if (samplesDb.hasMissingHeartRateSamples(baseFileName)) {
             return true
         }
+        if (samplesDb.hasMissingPerDeviceOrRrSamples(baseFileName, deviceName)) {
+            return true
+        }
 
         return false
+    }
+
+    /**
+     * Resolves the persisted `Devices4.NAME` display name matching [polarId] for deferred Aftermath
+     * per-device column backfill (`REQ-SET-141.2`).
+     */
+    internal fun resolveDeviceNameForPolarId(context: Context, polarId: String): String? {
+        if (polarId.isBlank()) return null
+        return try {
+            val db = DevicesDatabaseManager.getInstance(context)
+            db.allDevicesForCache
+                ?.asSequence()
+                ?.filter { it.type == DeviceType.HRM && it.protocol == Protocol.BLUETOOTH_LE }
+                ?.firstOrNull { dev ->
+                    val mac = db.getBluetoothMACAddress(dev.id)
+                    val name = dev.name ?: ""
+                    val storedPolarId = PolarOfflineCapabilityStore.getPolarDeviceId(context, mac)
+                    (mac != null && PolarOfflineGattCoordinator.matchesDeviceIdentifier(mac, polarId)) ||
+                        PolarOfflineGattCoordinator.matchesDeviceIdentifier(storedPolarId, polarId) ||
+                        name.contains(polarId, ignoreCase = true)
+                }
+                ?.name
+                ?.takeIf { it.isNotBlank() }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun patchSamplesAndRecordSensors(
+        appContext: Context,
+        workoutId: Long,
+        baseFileName: String?,
+        anchorMs: Long,
+        intervals: List<WorkoutRrInterval>,
+        deviceName: String?
+    ): Int {
+        if (baseFileName.isNullOrEmpty() || intervals.isEmpty()) return 0
+        val samples = intervals.mapNotNull { interval ->
+            val rrMs = interval.rrMs.roundToInt()
+            if (rrMs <= 0) {
+                null
+            } else {
+                val bpm = (60_000.0 / interval.rrMs).roundToInt().coerceIn(30, 250)
+                WorkoutSamplesHrRrBackfillHelper.HrRrSample(interval.beatTimestampMs, bpm, rrMs)
+            }
+        }
+        if (samples.isEmpty()) return 0
+        val samplesManager = WorkoutSamplesDatabaseManager.getInstance(appContext)
+        val result = samplesManager.patchMissingHrAndRrSamples(baseFileName, anchorMs, samples, deviceName)
+        when {
+            result.hrCellsPatched > 0 && result.rrCellsPatched > 0 ->
+                PolarOfflineGattCoordinator.recordBackfilledSensorTypes(
+                    appContext, workoutId, SensorType.HR, SensorType.RR_INTERVAL
+                )
+            result.hrCellsPatched > 0 ->
+                PolarOfflineGattCoordinator.recordBackfilledSensorTypes(appContext, workoutId, SensorType.HR)
+            result.rrCellsPatched > 0 ->
+                PolarOfflineGattCoordinator.recordBackfilledSensorTypes(appContext, workoutId, SensorType.RR_INTERVAL)
+        }
+        return result.patchedRowCount
     }
 
     /**
@@ -404,8 +475,9 @@ object PolarH10OfflineController {
         }
         val targetMac = targetDevice.macAddress
         val targetId = targetDevice.polarId
+        val targetDeviceName = targetDevice.name
 
-        val needsBackfill = shouldBackfill(appContext, baseFileName, workoutId)
+        val needsBackfill = shouldBackfill(appContext, baseFileName, workoutId, targetDeviceName)
         Log.i(TAG, "Polar H10 stopAndBackfillWorkout: polarId=$targetId, needsBackfill=$needsBackfill")
 
         if (apiOverride == null && PolarOfflineGattCoordinator.isTargetConfirmedDisconnected(targetId, targetMac)) {
@@ -497,16 +569,17 @@ object PolarH10OfflineController {
                                 entry.date.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                             }
 
-                            val (intervals, hrPairs) = buildAnchoredSamples(workoutId, hrSamples, anchorMs, endTimeMs)
+                            val (intervals, _) = buildAnchoredSamples(workoutId, hrSamples, anchorMs, endTimeMs)
                             var patchedHrRows = 0
                             if (intervals.isNotEmpty()) {
-                                // Patch WorkoutSamples.db and record SensorType.HR when rows are patched
-                                patchedHrRows = PolarOfflineGattCoordinator.patchMissingHeartRateAndRecordSensorType(
-                                    appContext,
-                                    workoutId,
-                                    baseFileName,
-                                    anchorMs,
-                                    hrPairs
+                                // Patch WorkoutSamples.db (main HR/RR + existing H10 per-device columns) and record AccumulatedSensors
+                                patchedHrRows = patchSamplesAndRecordSensors(
+                                    appContext = appContext,
+                                    workoutId = workoutId,
+                                    baseFileName = baseFileName,
+                                    anchorMs = anchorMs,
+                                    intervals = intervals,
+                                    deviceName = targetDeviceName
                                 )
 
                                 // Patch WorkoutRr.db
@@ -650,6 +723,7 @@ object PolarH10OfflineController {
         }
 
         val targetMac = PolarOfflineGattCoordinator.findMacAddressForPolarId(appContext, targetId)
+        val targetDeviceName = resolveDeviceNameForPolarId(appContext, targetId)
         return try {
             PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
                 context = appContext,
@@ -719,7 +793,7 @@ object PolarH10OfflineController {
                         matchingEntry.date.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                     }
 
-                    val (intervals, hrPairs) = buildAnchoredSamples(
+                    val (intervals, _) = buildAnchoredSamples(
                         workoutId = workoutId,
                         hrSamples = hrSamples,
                         anchorMs = anchorMs,
@@ -731,12 +805,13 @@ object PolarH10OfflineController {
 
                     var patchedHrRows = 0
                     if (intervals.isNotEmpty()) {
-                        patchedHrRows = PolarOfflineGattCoordinator.patchMissingHeartRateAndRecordSensorType(
-                            appContext,
-                            workoutId,
-                            baseFileName,
-                            anchorMs,
-                            hrPairs
+                        patchedHrRows = patchSamplesAndRecordSensors(
+                            appContext = appContext,
+                            workoutId = workoutId,
+                            baseFileName = baseFileName,
+                            anchorMs = anchorMs,
+                            intervals = intervals,
+                            deviceName = targetDeviceName
                         )
 
                         val rrRepo = WorkoutRrRepository.getInstance(appContext)

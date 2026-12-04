@@ -19,22 +19,28 @@
 package com.atrainingtracker.trainingtracker.database.hrv
 
 import android.content.Context
-import android.database.Cursor
 import android.util.Log
+import com.atrainingtracker.banalservice.Protocol
+import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.ProtocolType
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.devices.RrBeatNormalization
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
 import com.atrainingtracker.banalservice.devices.hrv.DfaCalculator
 import com.atrainingtracker.banalservice.devices.hrv.FilteredRrBeat
 import com.atrainingtracker.banalservice.devices.hrv.HrvRmssdCalculator
+import com.atrainingtracker.banalservice.devices.hrv.HrvRollingEngine
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityAnalyzer
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityResult
 import com.atrainingtracker.banalservice.devices.hrv.RrArtifactFilter
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.database.inTransaction
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
+import com.atrainingtracker.trainingtracker.database.WorkoutSamplesHrRrBackfillHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
@@ -182,112 +188,131 @@ object HrvPostWorkoutRecomputer {
             val rmssdValues = mutableListOf<Double>()
             val dfaValues = mutableListOf<Double>()
 
+            SqliteSchemaUtils.addColumnIfNotExistsLenient(samplesDb, tableName, SensorType.HRV_DFA_A1.name, "real")
+            SqliteSchemaUtils.addColumnIfNotExistsLenient(samplesDb, tableName, SensorType.HRV_RMSSD.name, "real")
+            SqliteSchemaUtils.addColumnIfNotExistsLenient(
+                samplesDb, tableName, SensorType.HRV_ARTIFACT_RATE.name, "real"
+            )
+            SqliteSchemaUtils.addColumnIfNotExistsLenient(samplesDb, tableName, SensorType.HRV_SDNN.name, "real")
+
+            val existingCols = SqliteSchemaUtils.getTableColumnNames(samplesDb, tableName)
+            val targetHrvCols = buildList {
+                add(HrvColumnBinding(SensorType.HRV_DFA_A1.name, HrvMetricKind.DFA_A1))
+                add(HrvColumnBinding(SensorType.HRV_RMSSD.name, HrvMetricKind.RMSSD))
+                add(HrvColumnBinding(SensorType.HRV_ARTIFACT_RATE.name, HrvMetricKind.ARTIFACT_RATE))
+                add(HrvColumnBinding(SensorType.HRV_SDNN.name, HrvMetricKind.SDNN))
+                addAll(resolveTargetH10PerDeviceHrvColumns(context, tableName, existingCols))
+            }
+            val setClause = targetHrvCols.joinToString(", ") {
+                "${WorkoutSamplesHrRrBackfillHelper.quoteSqlIdentifier(it.columnName)} = ?"
+            }
+            val updateSql = "UPDATE $tableName SET $setClause WHERE ${WorkoutSamplesDbHelper.C_ID} = ?"
+
             samplesDb.inTransaction {
-                val updateSql = """
-                    UPDATE $tableName SET 
-                        ${SensorType.HRV_DFA_A1.name} = ?, 
-                        ${SensorType.HRV_RMSSD.name} = ?, 
-                        ${SensorType.HRV_ARTIFACT_RATE.name} = ? 
-                    WHERE ${WorkoutSamplesDbHelper.C_ID} = ?
-                """.trimIndent()
-                val stmt = samplesDb.compileStatement(updateSql)
+                samplesDb.compileStatement(updateSql).use { stmt ->
+                    var dfaLeft = 0
+                    var dfaRight = 0
+                    var rmssdLeft = 0
+                    var rmssdRight = 0
 
-                var dfaLeft = 0
-                var dfaRight = 0
-                var rmssdLeft = 0
-                var rmssdRight = 0
+                    var lastGridTimeMs: Long? = null
+                    var cachedDfaAlpha1: Double? = null
+                    var cachedRmssd: Double? = null
+                    var cachedArtifactRate: Double = 0.0
+                    var cachedSdnn: Double? = null
 
-                var lastGridTimeMs: Long? = null
-                var cachedDfaAlpha1: Double? = null
-                var cachedRmssd: Double? = null
-                var cachedArtifactRate: Double = 0.0
+                    for (row in sampleRows) {
+                        val t = row.timestampMs
 
-                for (row in sampleRows) {
-                    val t = row.timestampMs
+                        // Evaluate metrics on 5s grid (REQ-PER-034.3, REQ-SET-141.3)
+                        val prevGrid = lastGridTimeMs
+                        val shouldEvaluate = (prevGrid == null || (t - prevGrid >= 5000L))
+                        if (shouldEvaluate) {
+                            lastGridTimeMs = t
 
-                    // Evaluate metrics on 5s grid (REQ-PER-034.3)
-                    val shouldEvaluate = (lastGridTimeMs == null || (t - lastGridTimeMs!! >= 5000L))
-                    if (shouldEvaluate) {
-                        lastGridTimeMs = t
+                            // 1. Artifact rate, DFA alpha 1 & centered 120s SDNN in window [t - 60s, t + 60s]
+                            val dfaMinTs = t - WINDOW_DFA_HALF_MS
+                            val dfaMaxTs = t + WINDOW_DFA_HALF_MS
 
-                        // 1. Artifact rate & DFA alpha 1 in centered window [t - 60s, t + 60s]
-                        val dfaMinTs = t - WINDOW_DFA_HALF_MS
-                        val dfaMaxTs = t + WINDOW_DFA_HALF_MS
+                            if (dfaLeft > 0 && dfaLeft <= totalBeats && (dfaLeft == totalBeats || sortedBeats[dfaLeft].beatTimestampMs > dfaMinTs)) {
+                                if (dfaMinTs < sortedBeats[dfaLeft - 1].beatTimestampMs) {
+                                    dfaLeft = 0
+                                    dfaRight = 0
+                                }
+                            }
+                            while (dfaLeft < totalBeats && sortedBeats[dfaLeft].beatTimestampMs < dfaMinTs) {
+                                dfaLeft++
+                            }
+                            if (dfaRight < dfaLeft) {
+                                dfaRight = dfaLeft
+                            }
+                            while (dfaRight < totalBeats && sortedBeats[dfaRight].beatTimestampMs <= dfaMaxTs) {
+                                dfaRight++
+                            }
 
-                        if (dfaLeft > 0 && dfaLeft <= totalBeats && (dfaLeft == totalBeats || sortedBeats[dfaLeft].beatTimestampMs > dfaMinTs)) {
-                            if (dfaMinTs < sortedBeats[dfaLeft - 1].beatTimestampMs) {
-                                dfaLeft = 0
-                                dfaRight = 0
+                            val dfaBeats = sortedBeats.subList(dfaLeft, dfaRight)
+                            val artifactCount = dfaBeats.count { it.isArtifact }
+                            cachedArtifactRate = if (dfaBeats.isNotEmpty()) {
+                                (artifactCount.toDouble() / dfaBeats.size) * 100.0
+                            } else 0.0
+
+                            cachedDfaAlpha1 = if (cachedArtifactRate <= effectiveGateThreshold && dfaBeats.size >= MIN_DFA_BEATS) {
+                                val nnIntervals = dfaBeats.map { it.correctedRrMs }.toDoubleArray()
+                                val calculated = DfaCalculator.computeDfaAlpha1(nnIntervals)
+                                if (calculated.isFinite() && calculated > 0.0) calculated else null
+                            } else null
+
+                            cachedSdnn = computeCenteredWindowSdnn(dfaBeats, cachedArtifactRate, effectiveGateThreshold)
+
+                            // 2. Bias-free rMSSD in centered window [t - 30s, t + 30s]
+                            val rmssdMinTs = t - WINDOW_RMSSD_HALF_MS
+                            val rmssdMaxTs = t + WINDOW_RMSSD_HALF_MS
+
+                            if (rmssdLeft > 0 && rmssdLeft <= totalBeats && (rmssdLeft == totalBeats || sortedBeats[rmssdLeft].beatTimestampMs > rmssdMinTs)) {
+                                if (rmssdMinTs < sortedBeats[rmssdLeft - 1].beatTimestampMs) {
+                                    rmssdLeft = 0
+                                    rmssdRight = 0
+                                }
+                            }
+                            while (rmssdLeft < totalBeats && sortedBeats[rmssdLeft].beatTimestampMs < rmssdMinTs) {
+                                rmssdLeft++
+                            }
+                            if (rmssdRight < rmssdLeft) {
+                                rmssdRight = rmssdLeft
+                            }
+                            while (rmssdRight < totalBeats && sortedBeats[rmssdRight].beatTimestampMs <= rmssdMaxTs) {
+                                rmssdRight++
+                            }
+
+                            val rmssdBeats = sortedBeats.subList(rmssdLeft, rmssdRight)
+                            cachedRmssd = computeBiasFreeRmssd(rmssdBeats)
+                        }
+
+                        // Step-latch values to intermediate 1-Hz trackpoint rows
+                        val dfaAlpha1 = cachedDfaAlpha1
+                        val rmssd = cachedRmssd
+                        val artifactRate = cachedArtifactRate
+                        val sdnn = cachedSdnn
+
+                        if (dfaAlpha1 != null) dfaValues.add(dfaAlpha1)
+                        if (rmssd != null) rmssdValues.add(rmssd)
+
+                        for (idx in targetHrvCols.indices) {
+                            val bindValue: Double? = when (targetHrvCols[idx].kind) {
+                                HrvMetricKind.DFA_A1 -> dfaAlpha1
+                                HrvMetricKind.RMSSD -> rmssd
+                                HrvMetricKind.ARTIFACT_RATE -> artifactRate
+                                HrvMetricKind.SDNN -> sdnn
+                            }
+                            if (bindValue != null) {
+                                stmt.bindDouble(idx + 1, bindValue)
+                            } else {
+                                stmt.bindNull(idx + 1)
                             }
                         }
-                        while (dfaLeft < totalBeats && sortedBeats[dfaLeft].beatTimestampMs < dfaMinTs) {
-                            dfaLeft++
-                        }
-                        if (dfaRight < dfaLeft) {
-                            dfaRight = dfaLeft
-                        }
-                        while (dfaRight < totalBeats && sortedBeats[dfaRight].beatTimestampMs <= dfaMaxTs) {
-                            dfaRight++
-                        }
-
-                        val dfaBeats = sortedBeats.subList(dfaLeft, dfaRight)
-                        val artifactCount = dfaBeats.count { it.isArtifact }
-                        cachedArtifactRate = if (dfaBeats.isNotEmpty()) {
-                            (artifactCount.toDouble() / dfaBeats.size) * 100.0
-                        } else 0.0
-
-                        cachedDfaAlpha1 = if (cachedArtifactRate <= effectiveGateThreshold && dfaBeats.size >= MIN_DFA_BEATS) {
-                            val nnIntervals = dfaBeats.map { it.correctedRrMs }.toDoubleArray()
-                            val calculated = DfaCalculator.computeDfaAlpha1(nnIntervals)
-                            if (calculated.isFinite() && calculated > 0.0) calculated else null
-                        } else null
-
-                        // 2. Bias-free rMSSD in centered window [t - 30s, t + 30s]
-                        val rmssdMinTs = t - WINDOW_RMSSD_HALF_MS
-                        val rmssdMaxTs = t + WINDOW_RMSSD_HALF_MS
-
-                        if (rmssdLeft > 0 && rmssdLeft <= totalBeats && (rmssdLeft == totalBeats || sortedBeats[rmssdLeft].beatTimestampMs > rmssdMinTs)) {
-                            if (rmssdMinTs < sortedBeats[rmssdLeft - 1].beatTimestampMs) {
-                                rmssdLeft = 0
-                                rmssdRight = 0
-                            }
-                        }
-                        while (rmssdLeft < totalBeats && sortedBeats[rmssdLeft].beatTimestampMs < rmssdMinTs) {
-                            rmssdLeft++
-                        }
-                        if (rmssdRight < rmssdLeft) {
-                            rmssdRight = rmssdLeft
-                        }
-                        while (rmssdRight < totalBeats && sortedBeats[rmssdRight].beatTimestampMs <= rmssdMaxTs) {
-                            rmssdRight++
-                        }
-
-                        val rmssdBeats = sortedBeats.subList(rmssdLeft, rmssdRight)
-                        cachedRmssd = computeBiasFreeRmssd(rmssdBeats)
+                        stmt.bindLong(targetHrvCols.size + 1, row.rowId)
+                        stmt.executeUpdateDelete()
                     }
-
-                    // Step-latch values to intermediate 1-Hz trackpoint rows
-                    val dfaAlpha1 = cachedDfaAlpha1
-                    val rmssd = cachedRmssd
-                    val artifactRate = cachedArtifactRate
-
-                    if (dfaAlpha1 != null) {
-                        stmt.bindDouble(1, dfaAlpha1)
-                        dfaValues.add(dfaAlpha1)
-                    } else {
-                        stmt.bindNull(1)
-                    }
-
-                    if (rmssd != null) {
-                        stmt.bindDouble(2, rmssd)
-                        rmssdValues.add(rmssd)
-                    } else {
-                        stmt.bindNull(2)
-                    }
-
-                    stmt.bindDouble(3, artifactRate)
-                    stmt.bindLong(4, row.rowId)
-                    stmt.executeUpdateDelete()
                 }
             }
 
@@ -489,8 +514,98 @@ object HrvPostWorkoutRecomputer {
         }
     }
 
-    private data class SampleTimeRow(
-        val rowId: Long,
-        val timestampMs: Long
-    )
+    /**
+     * Computes centered 120s unbiased sample SDNN (`N - 1`) over valid non-artifact beats
+     * (`>= HrvRollingEngine.MIN_SDNN_VALID_BEATS`, gated by [effectiveGateThreshold]) (`REQ-SET-141.3`).
+     */
+    internal fun computeCenteredWindowSdnn(
+        beats: List<FilteredRrBeat>,
+        artifactRatePercent: Double,
+        effectiveGateThreshold: Double
+    ): Double? {
+        val validBeats = if (beats.isEmpty() || artifactRatePercent > effectiveGateThreshold) {
+            emptyList()
+        } else {
+            beats.filter { !it.isArtifact }
+        }
+        if (validBeats.size < HrvRollingEngine.MIN_SDNN_VALID_BEATS) return null
+        val mean = validBeats.sumOf { it.correctedRrMs } / validBeats.size.toDouble()
+        var sumSq = 0.0
+        for (beat in validBeats) {
+            val diff = beat.correctedRrMs - mean
+            sumSq += diff * diff
+        }
+        val sdnn = sqrt(sumSq / (validBeats.size - 1).toDouble())
+        return if (sdnn.isFinite() && !sdnn.isNaN()) sdnn else null
+    }
+
+    /**
+     * Resolves existing per-device Polar H10 `HRV_* (<deviceName>)` columns in `PRAGMA table_info`
+     * without fabricating absent columns (`REQ-SET-141.3`).
+     *
+     * Authoritatively trusts [DevicesDatabaseManager] + [PolarOfflineGattCoordinator.isPolarH10Device]
+     * whenever `<colDev>` exists in `Devices.db` (excluding non-H10 devices without falling back to
+     * `isPolarH10Name`), and requires `matchingH10DeviceNames.size == 1` in the workout table.
+     */
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
+    internal fun resolveTargetH10PerDeviceHrvColumns(
+        context: Context,
+        tableName: String,
+        existingCols: Set<String>
+    ): List<HrvColumnBinding> {
+        val perDeviceByKey = LinkedHashMap<String, Pair<String, MutableList<HrvColumnBinding>>>()
+        val prefixes = listOf(
+            "${SensorType.HRV_DFA_A1.name} (" to HrvMetricKind.DFA_A1,
+            "${SensorType.HRV_RMSSD.name} (" to HrvMetricKind.RMSSD,
+            "${SensorType.HRV_ARTIFACT_RATE.name} (" to HrvMetricKind.ARTIFACT_RATE,
+            "${SensorType.HRV_SDNN.name} (" to HrvMetricKind.SDNN
+        )
+        for (col in existingCols) {
+            if (!col.endsWith(")")) continue
+            for ((prefix, kind) in prefixes) {
+                if (col.startsWith(prefix, ignoreCase = true)) {
+                    val devName = col.substring(prefix.length, col.length - 1)
+                    if (devName.isNotBlank()) {
+                        val key = devName.lowercase(Locale.ROOT)
+                        val entry = perDeviceByKey.getOrPut(key) { devName to mutableListOf() }
+                        entry.second.add(HrvColumnBinding(col, kind))
+                    }
+                    break
+                }
+            }
+        }
+        if (perDeviceByKey.isEmpty()) return emptyList()
+
+        val devicesDb = try { DevicesDatabaseManager.getInstance(context) } catch (_: Throwable) { null }
+        val cachedDevices = try { devicesDb?.allDevicesForCache } catch (_: Throwable) { null }
+
+        val matchingH10Entries = mutableListOf<Pair<String, List<HrvColumnBinding>>>()
+        for ((_, devPair) in perDeviceByKey) {
+            val (colDev, bindings) = devPair
+            val dbMatches = cachedDevices?.filter { (it.name ?: "").equals(colDev, ignoreCase = true) }
+            val isH10 = if (devicesDb != null && !dbMatches.isNullOrEmpty()) {
+                dbMatches.any { dev ->
+                    dev.type == DeviceType.HRM && dev.protocol == Protocol.BLUETOOTH_LE &&
+                        PolarOfflineGattCoordinator.isPolarH10Device(
+                            context, dev.name ?: "", macAddress = devicesDb.getBluetoothMACAddress(dev.id)
+                        )
+                }
+            } else {
+                PolarOfflineGattCoordinator.isPolarH10Name(colDev)
+            }
+            if (isH10) matchingH10Entries.add(colDev to bindings)
+        }
+
+        return if (matchingH10Entries.size > 1) {
+            val names = matchingH10Entries.map { it.first }
+            Log.w(TAG, "Multiple Polar H10 HRV column sets ($names) in $tableName; updating composite HRV_* only.")
+            emptyList()
+        } else {
+            matchingH10Entries.singleOrNull()?.second.orEmpty()
+        }
+    }
+
+    internal enum class HrvMetricKind { DFA_A1, RMSSD, ARTIFACT_RATE, SDNN }
+    internal data class HrvColumnBinding(val columnName: String, val kind: HrvMetricKind)
+    private data class SampleTimeRow(val rowId: Long, val timestampMs: Long)
 }

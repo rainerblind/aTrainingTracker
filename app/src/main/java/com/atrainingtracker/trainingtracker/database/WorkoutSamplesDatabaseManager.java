@@ -941,6 +941,19 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
     }
 
     /**
+     * Checks whether any strictly existing {@code RR_INTERVAL} or matching Polar H10 per-device
+     * {@code HR}/{@code RR_INTERVAL} column has missing ({@code NULL} or {@code <= 0}) cells
+     * ({@code ATT-10007}, {@code REQ-SET-141.2}). Returns {@code false} when none of those columns exist.
+     */
+    public boolean hasMissingPerDeviceOrRrSamples(@Nullable String baseFileName, @Nullable String deviceName) {
+        if (baseFileName == null || !existsTable(baseFileName)) {
+            return false;
+        }
+        return WorkoutSamplesHrRrBackfillHelper.hasMissingPerDeviceOrRrSamples(
+                getDatabase(), getTableName(baseFileName), deviceName);
+    }
+
+    /**
      * Maximum timestamp distance (in milliseconds) allowed when matching an offline Polar HR sample
      * to a missing row in {@code WorkoutSamples.db} ({@code ATT-9611}, {@code REQ-SET-130.2}).
      * Prevents unbounded endpoint clamping across misaligned or out-of-window gaps.
@@ -961,94 +974,26 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
         if (baseFileName == null || !existsTable(baseFileName) || hrSamples.isEmpty()) {
             return 0;
         }
-        SQLiteDatabase db = getDatabase();
-        String table = getTableName(baseFileName);
+        return WorkoutSamplesHrRrBackfillHelper.patchMissingHrSamples(
+                getDatabase(), getTableName(baseFileName), startTimeMs, hrSamples, MAX_HR_MATCH_TOLERANCE_MS);
+    }
 
-        // Ensure HR column exists
-        if (!existsColumnInTable(db, table, SensorType.HR.name())) {
-            try {
-                db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + SensorType.HR.name() + " int");
-            } catch (Exception e) {
-                Log.w(TAG, "Failed adding HR column to " + table + ": " + e.getMessage());
-            }
+    /**
+     * Patches missing main {@code HR}, main {@code RR_INTERVAL}, and existing per-device Polar H10
+     * {@code HR}/{@code RR_INTERVAL} cells in a single SQLite transaction ({@code ATT-10007}, {@code REQ-SET-141.1}).
+     */
+    @NonNull
+    public WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult patchMissingHrAndRrSamples(
+            @NonNull String baseFileName,
+            long startTimeMs,
+            @NonNull List<WorkoutSamplesHrRrBackfillHelper.HrRrSample> samples,
+            @Nullable String deviceName
+    ) {
+        if (baseFileName == null || !existsTable(baseFileName) || samples.isEmpty()) {
+            return new WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(0, 0, 0);
         }
-
-        java.util.TreeMap<Long, Integer> hrMap = new java.util.TreeMap<>();
-        for (Pair<Long, Integer> sample : hrSamples) {
-            if (sample != null && sample.first != null && sample.second != null && sample.second > 0) {
-                hrMap.put(sample.first, sample.second);
-            }
-        }
-        if (hrMap.isEmpty()) {
-            return 0;
-        }
-
-        int patchedCount = 0;
-        db.beginTransaction();
-        try {
-            List<Pair<Long, Long>> missingRows = new java.util.ArrayList<>();
-            try (Cursor cursor = db.rawQuery(
-                    "SELECT " + WorkoutSamplesDbHelper.C_ID + ", " + WorkoutSamplesDbHelper.TIME + ", CAST(strftime('%s', " + WorkoutSamplesDbHelper.TIME + ") AS INTEGER) FROM " + table + " WHERE " + SensorType.HR.name() + " IS NULL OR " + SensorType.HR.name() + " <= 0", null)) {
-                if (cursor != null) {
-                    while (cursor.moveToNext()) {
-                        long rowId = cursor.getLong(0);
-                        String timeStr = cursor.getString(1);
-                        long timeSec = cursor.getLong(2);
-                        long tsMs = 0L;
-                        if (timeSec > 0) {
-                            tsMs = timeSec * 1000L;
-                        } else if (timeStr != null) {
-                            tsMs = parseTimestampMs(timeStr);
-                        }
-                        missingRows.add(new Pair<>(rowId, tsMs));
-                    }
-                }
-            }
-
-            if (!missingRows.isEmpty()) {
-                SQLiteStatement stmt = db.compileStatement("UPDATE " + table + " SET " + SensorType.HR.name() + " = ? WHERE " + WorkoutSamplesDbHelper.C_ID + " = ?");
-                for (Pair<Long, Long> row : missingRows) {
-                    long rowId = row.first;
-                    long tsMs = row.second > 0 ? row.second : startTimeMs;
-                    java.util.Map.Entry<Long, Integer> floor = hrMap.floorEntry(tsMs);
-                    java.util.Map.Entry<Long, Integer> ceiling = hrMap.ceilingEntry(tsMs);
-                    long floorDelta = (floor != null) ? Math.abs(tsMs - floor.getKey()) : Long.MAX_VALUE;
-                    long ceilingDelta = (ceiling != null) ? Math.abs(tsMs - ceiling.getKey()) : Long.MAX_VALUE;
-                    Integer hr = null;
-                    if (Math.min(floorDelta, ceilingDelta) <= MAX_HR_MATCH_TOLERANCE_MS) {
-                        hr = (floorDelta <= ceilingDelta && floor != null) ? floor.getValue() : ceiling.getValue();
-                    }
-                    if (hr != null && hr > 0) {
-                        stmt.bindLong(1, hr);
-                        stmt.bindLong(2, rowId);
-                        stmt.executeUpdateDelete();
-                        patchedCount++;
-                    }
-                }
-            } else {
-                int totalRows = 0;
-                try (Cursor countCursor = db.rawQuery("SELECT COUNT(*) FROM " + table, null)) {
-                    if (countCursor != null && countCursor.moveToFirst()) {
-                        totalRows = countCursor.getInt(0);
-                    }
-                }
-                if (totalRows == 0) {
-                    SQLiteStatement insertStmt = db.compileStatement("INSERT INTO " + table + " (" + WorkoutSamplesDbHelper.TIME + ", " + SensorType.HR.name() + ") VALUES (datetime(?, 'unixepoch'), ?)");
-                    for (java.util.Map.Entry<Long, Integer> entry : hrMap.entrySet()) {
-                        long sec = entry.getKey() / 1000L;
-                        insertStmt.bindLong(1, sec);
-                        insertStmt.bindLong(2, entry.getValue());
-                        insertStmt.executeInsert();
-                        patchedCount++;
-                    }
-                }
-            }
-
-            db.setTransactionSuccessful();
-        } finally {
-            db.endTransaction();
-        }
-        return patchedCount;
+        return WorkoutSamplesHrRrBackfillHelper.patchMissingHrAndRrSamples(
+                getDatabase(), getTableName(baseFileName), startTimeMs, samples, deviceName, MAX_HR_MATCH_TOLERANCE_MS);
     }
 
     /**
