@@ -108,6 +108,15 @@ class IndirectTpmsEstimator(
         }
     }
 
+    /**
+     * Completed accuracy-weighted `250 m` calibration block snapshot for cross-ride carry-over
+     * (`REQ-SEN-041.1`, `ATT-10035`).
+     */
+    data class CalibrationBlock(
+        val circumferenceMeters: Double,
+        val weight: Double
+    )
+
     sealed interface TpmsAlertResult {
         val dropPercentage: Double
         data class LowPressure(
@@ -148,6 +157,8 @@ class IndirectTpmsEstimator(
     private val calibrationBlocks = DoubleArray(MAX_CALIBRATION_BLOCKS)
     private val calibrationBlockWeights = DoubleArray(MAX_CALIBRATION_BLOCKS)
     private var calibrationRingWriteIndex: Int = 0
+    private var hasRestoredCarryOver: Boolean = false
+    private var restoredCarryOverCount: Int = 0
 
     var calibrationBlockCount: Int = 0; private set
     var totalCalibrationBlocksCompleted: Int = 0; private set
@@ -177,11 +188,67 @@ class IndirectTpmsEstimator(
         breakSegment()
         currentBlockDistanceMeters = 0.0; currentBlockRevolutions = 0.0; currentBlockAccDistSum = 0.0
         calibrationBlocks.fill(0.0); calibrationBlockWeights.fill(0.0); calibrationRingWriteIndex = 0
+        hasRestoredCarryOver = false; restoredCarryOverCount = 0
         calibrationBlockCount = 0; totalCalibrationBlocksCompleted = 0
         calibrationCiHalfWidthMeters = Double.NaN; calibrationCiRelativeHalfWidth = Double.NaN
         isStartLocked = false; startCircumferenceMeters = 0.0
         slidingWindow.clear(); slidingDistanceMeters = 0.0; slidingRevolutions = 0.0
         cusumAccumulator = 0.0; lowPressureAlertFired = false; slowPunctureAlertFired = false
+    }
+
+    /**
+     * Exports completed `250 m` calibration blocks with their accuracy weights in chronological
+     * oldest-to-newest order when Phase 1 has not yet locked (`REQ-SEN-041.1`). Excludes any
+     * in-progress `< 250 m` partial segment.
+     */
+    fun exportPartialCalibrationBlocks(): List<CalibrationBlock> {
+        if (isStartLocked || calibrationBlockCount <= 0) return emptyList()
+        val count = calibrationBlockCount.coerceAtMost(MAX_CALIBRATION_BLOCKS)
+        val startIndex = if (count < MAX_CALIBRATION_BLOCKS) 0 else calibrationRingWriteIndex
+        val result = ArrayList<CalibrationBlock>(count)
+        for (i in 0 until count) {
+            val idx = (startIndex + i) % MAX_CALIBRATION_BLOCKS
+            val circ = calibrationBlocks[idx]
+            val weight = calibrationBlockWeights[idx]
+            if (isValidCircumference(circ) && isPositiveFinite(weight)) {
+                result.add(CalibrationBlock(circ, weight))
+            }
+        }
+        return result
+    }
+
+    /**
+     * Restores persisted carry-over blocks once per session, prepending ahead of current-ride
+     * blocks (`REQ-SEN-041.1`). Leaves [totalCalibrationBlocksCompleted] unchanged.
+     */
+    fun restorePartialCalibrationBlocks(blocks: List<CalibrationBlock>): TpmsAlertResult? {
+        val validIncoming = if (isStartLocked || hasRestoredCarryOver) emptyList()
+        else blocks.filter { isValidCircumference(it.circumferenceMeters) && isPositiveFinite(it.weight) }
+        if (validIncoming.isEmpty()) return null
+        val existing = exportPartialCalibrationBlocks()
+        val combined = (validIncoming + existing).takeLast(MAX_CALIBRATION_BLOCKS)
+        hasRestoredCarryOver = true; restoredCarryOverCount = (combined.size - existing.size).coerceAtLeast(0)
+        writeCalibrationRingBlocks(combined)
+        return if (calibrationBlockCount >= 2) evaluateCalibrationConfidence(totalCalibrationBlocksCompleted > 0)
+        else null
+    }
+    /** Evicts only oldest restored carry-over blocks while preserving live ride blocks (`REQ-SEN-041.1`). */
+    fun evictRestoredCarryOverBlocks() {
+        if (isStartLocked) return
+        val n = restoredCarryOverCount
+        val live = if (n > 0) exportPartialCalibrationBlocks().drop(n) else null
+        hasRestoredCarryOver = false; restoredCarryOverCount = 0
+        if (live == null) return
+        writeCalibrationRingBlocks(live)
+        if (calibrationBlockCount >= 2) evaluateCalibrationConfidence(allowLock = false)
+        else { calibrationCiHalfWidthMeters = Double.NaN; calibrationCiRelativeHalfWidth = Double.NaN }
+    }
+    private fun writeCalibrationRingBlocks(blocks: List<CalibrationBlock>) {
+        calibrationBlocks.fill(0.0); calibrationBlockWeights.fill(0.0)
+        for (i in blocks.indices) {
+            calibrationBlocks[i] = blocks[i].circumferenceMeters; calibrationBlockWeights[i] = blocks[i].weight
+        }
+        calibrationBlockCount = blocks.size; calibrationRingWriteIndex = blocks.size % MAX_CALIBRATION_BLOCKS
     }
 
     /** Ingests raw GNSS coordinates, wheel distance, and optional gyro yaw-rate (`REQ-SEN-040.1`). */
@@ -355,10 +422,11 @@ class IndirectTpmsEstimator(
         calibrationRingWriteIndex = (calibrationRingWriteIndex + 1) % MAX_CALIBRATION_BLOCKS
         totalCalibrationBlocksCompleted++
         if (calibrationBlockCount < MAX_CALIBRATION_BLOCKS) calibrationBlockCount++
+        else if (restoredCarryOverCount > 0) restoredCarryOverCount--
         return if (calibrationBlockCount >= 2) evaluateCalibrationConfidence() else null
     }
 
-    private fun evaluateCalibrationConfidence(): TpmsAlertResult? {
+    private fun evaluateCalibrationConfidence(allowLock: Boolean = true): TpmsAlertResult? {
         val n = calibrationBlockCount
         var sumW = 0.0; var sumW2 = 0.0; var sumWC = 0.0
         for (i in 0 until n) {
@@ -382,7 +450,7 @@ class IndirectTpmsEstimator(
             calibrationCiRelativeHalfWidth = relHalfWidth
             val ciConverged = n >= MIN_CALIBRATION_BLOCKS && nEff >= MIN_EFFECTIVE_CALIBRATION_BLOCKS &&
                 relHalfWidth.isFinite() && relHalfWidth <= MAX_CALIBRATION_CI_HALF_WIDTH_RATIO
-            if (ciConverged) {
+            if (allowLock && ciConverged) {
                 startCircumferenceMeters = mean
                 isStartLocked = true
                 alert = evaluateLowPressureAlert()

@@ -28,6 +28,7 @@ import com.atrainingtracker.banalservice.devices.MyRemoteDevice
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.tpms.DualWheelTpmsEstimator
 import com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator
+import com.atrainingtracker.banalservice.tpms.ItpmsCalibrationCarryOverStore
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
@@ -47,14 +48,9 @@ import kotlinx.coroutines.withContext
 
 /** Snapshot of one 1-Hz iTPMS telemetry tick forwarded from [BANALServiceRepository]. */
 internal data class ItpmsTelemetryTick(
-    val wheelDevices: List<MyDevice>,
-    val location: LatLng?,
-    val accuracyMeters: Double?,
-    val bearingDeg: Double?,
-    val speedMps: Double?,
-    val altitudeMeters: Double?,
-    val yawRateRadPerSec: Double?,
-    val timestampMs: Long,
+    val wheelDevices: List<MyDevice>, val location: LatLng?, val accuracyMeters: Double?,
+    val bearingDeg: Double?, val speedMps: Double?, val altitudeMeters: Double?,
+    val yawRateRadPerSec: Double?, val timestampMs: Long,
     val bearingTimestampMs: Long? = if (bearingDeg != null) timestampMs else null,
     val overrideWheelDistances: Map<Long, Double>? = null
 )
@@ -69,19 +65,25 @@ internal class ItpmsSessionCoordinator(
     private val itpmsEstimator: IndirectTpmsEstimator,
     private val perDeviceItpmsEstimators: ConcurrentHashMap<Long, IndirectTpmsEstimator>,
     private val dualWheelTpmsEstimator: DualWheelTpmsEstimator,
-    private val activeDeviceIdsProvider: () -> List<Long>
+    private val activeDeviceIdsProvider: () -> List<Long>,
+    private val activeEquipmentIdProvider: () -> Long? = { null }
 ) {
     private data class PendingTpmsAlert(
-        val titleRes: Int,
-        val msgRes: Int,
-        val severity: WorkoutNavigationEvents.TpmsAlertSeverity,
-        val dropPercentage: Double
+        val titleRes: Int, val msgRes: Int,
+        val severity: WorkoutNavigationEvents.TpmsAlertSeverity, val dropPercentage: Double
     )
     private val itpmsLock = Any()
     private val cachedBaselineCircumferences = ConcurrentHashMap<Long, Double>()
     private val pendingBaselineLoads = ConcurrentHashMap.newKeySet<Long>()
     private val baselineLoadGenerations = ConcurrentHashMap<Long, AtomicLong>()
+    private val explicitResetGenerations = ConcurrentHashMap<Long, AtomicLong>()
+    private val explicitEquipmentResetGenerations = ConcurrentHashMap<Long, AtomicLong>()
+    private val sessionGeneration = AtomicLong(0L)
     private val pendingPersistPerDevice = LinkedHashMap<Long, Double>()
+    private val pendingPartialBlocksPerDevice =
+        LinkedHashMap<Long, List<IndirectTpmsEstimator.CalibrationBlock>>()
+    private val restoredOrPendingCarryOverPairs = HashSet<Pair<Long, Long>>()
+    private val restoredCarryOverEquipmentPerDevice = HashMap<Long, Long>()
     private var pendingPersistFallbackMeters: Double? = null
     private var prevDualBearingDeg: Double? = null
     private var prevDualBearingTimestampMs: Long? = null
@@ -91,22 +93,45 @@ internal class ItpmsSessionCoordinator(
     @Volatile private var baselineCircumferenceWriter: (Long, Double) -> Unit = ::writeBaselineMeters
     @Volatile private var circumferenceHistoryReader: (Long) -> List<WheelCircumferenceRecord> =
         ::readCircumferenceHistoryForDevice
+    private val defaultCarryOverLoader: (Long, Long, Long) -> List<IndirectTpmsEstimator.CalibrationBlock> =
+        { d, e, now -> ItpmsCalibrationCarryOverStore.load(appContext, d, e, now) }
+    private val defaultCarryOverSaver: (Long, Long, List<IndirectTpmsEstimator.CalibrationBlock>, Long) -> Unit =
+        { d, e, b, ts -> ItpmsCalibrationCarryOverStore.save(appContext, d, e, b, ts) }
+    private val defaultCarryOverClearPair: (Long, Long) -> Unit =
+        { d, e -> ItpmsCalibrationCarryOverStore.clear(appContext, d, e) }
+    private val defaultCarryOverClearDevice: (Long) -> Unit =
+        { d -> ItpmsCalibrationCarryOverStore.clearForDevice(appContext, d) }
+    @Volatile private var carryOverLoader = defaultCarryOverLoader
+    @Volatile private var carryOverSaver = defaultCarryOverSaver
+    @Volatile private var carryOverClearPair = defaultCarryOverClearPair
+    @Volatile private var carryOverClearDevice = defaultCarryOverClearDevice
+    @Volatile private var wallClockMsProvider: () -> Long = System::currentTimeMillis
+    @Suppress("LongParameterList")
     internal fun configureForTesting(
-        loader: (suspend (Long) -> Double)? = null,
-        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-        rawReader: ((Long) -> Double)? = null,
-        writer: ((Long, Double) -> Unit)? = null,
-        historyReader: ((Long) -> List<WheelCircumferenceRecord>)? = null
+        loader: (suspend (Long) -> Double)? = null, ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+        rawReader: ((Long) -> Double)? = null, writer: ((Long, Double) -> Unit)? = null,
+        historyReader: ((Long) -> List<WheelCircumferenceRecord>)? = null,
+        carryOverReader: ((Long, Long, Long) -> List<IndirectTpmsEstimator.CalibrationBlock>)? = null,
+        carryOverWriter: ((Long, Long, List<IndirectTpmsEstimator.CalibrationBlock>, Long) -> Unit)? = null,
+        carryOverPairClearer: ((Long, Long) -> Unit)? = null, carryOverDeviceClearer: ((Long) -> Unit)? = null,
+        clockProvider: (() -> Long)? = null
     ) {
         itpmsIoDispatcher = ioDispatcher
         rawBaselineReader = rawReader ?: ::readRawBaselineMeters
         baselineCircumferenceWriter = writer ?: ::writeBaselineMeters
         circumferenceHistoryReader = historyReader ?: ::readCircumferenceHistoryForDevice
         baselineCircumferenceLoader = loader ?: ::loadPersistedBaselineMeters
-        cachedBaselineCircumferences.clear()
-        pendingBaselineLoads.clear()
-        baselineLoadGenerations.clear()
-        synchronized(itpmsLock) { clearPendingPersistLocked(); clearDualBearingFallbackLocked() }
+        carryOverLoader = carryOverReader ?: defaultCarryOverLoader
+        carryOverSaver = carryOverWriter ?: defaultCarryOverSaver
+        carryOverClearPair = carryOverPairClearer ?: defaultCarryOverClearPair
+        carryOverClearDevice = carryOverDeviceClearer ?: defaultCarryOverClearDevice
+        wallClockMsProvider = clockProvider ?: System::currentTimeMillis
+        cachedBaselineCircumferences.clear(); pendingBaselineLoads.clear(); baselineLoadGenerations.clear()
+        explicitResetGenerations.clear(); explicitEquipmentResetGenerations.clear()
+        sessionGeneration.incrementAndGet()
+        synchronized(itpmsLock) {
+            clearPendingPersistLocked(); clearCarryOverTrackingLocked(); clearDualBearingFallbackLocked()
+        }
     }
     internal fun processTelemetryTick(tick: ItpmsTelemetryTick, wheelPositionResolver: (MyDevice) -> WheelPosition?) {
         val pendingAlerts = mutableListOf<PendingTpmsAlert>()
@@ -151,7 +176,9 @@ internal class ItpmsSessionCoordinator(
         val bearing = tick.bearingDeg
         if (loc == null || acc == null || bearing == null) return
         val overrides = tick.overrideWheelDistances
+        val activeEqId = activeEquipmentIdProvider()?.takeIf { it > 0L }
         for (dev in tick.wheelDevices) {
+            if (activeEqId != null && dev.deviceId > 0L) ensureCarryOverLoadedLocked(dev.deviceId, activeEqId)
             val dist = if (overrides != null) {
                 overrides[dev.deviceId]
             } else {
@@ -274,32 +301,109 @@ internal class ItpmsSessionCoordinator(
         if (targets.isEmpty()) return
         repositoryScope.launch { for ((id, gen) in targets) loadAndApplyBaseline(id, gen, fromExplicitEvent = false) }
     }
-    /** Clears unconsumed stale snapshots on `READY -> TRACKING` start and refreshes baselines (`REQ-SEN-036.3`). */
+    /** Clears stale snapshots on start, pre-warms carry-over & baselines (`REQ-SEN-036.3`, `REQ-SEN-041.3`). */
     internal fun onTrackingStarted() {
-        synchronized(itpmsLock) { clearPendingPersistLocked(); clearDualBearingFallbackLocked() }
-        refreshAllBaselines()
-    }
-    /** Discards any unconsumed pending circumference snapshot (abort, idle-stop, fresh start; `REQ-SEN-038.2`). */
-    internal fun discardPendingPersist() = synchronized(itpmsLock) { clearPendingPersistLocked() }
-    /** Snapshots locked circumferences before reset across duplicate `clearBreadcrumbs()` (`REQ-SEN-036.3`). */
-    internal fun clearSession() {
+        sessionGeneration.incrementAndGet()
+        val activeEqId = activeEquipmentIdProvider()?.takeIf { it > 0L }
+        val targetIds = if (activeEqId != null) collectActiveDeviceIds() else emptyList()
         synchronized(itpmsLock) {
-            snapshotLockedEstimatorsLocked(pendingPersistPerDevice)
-            liveLockedFallbackMeters()?.let { pendingPersistFallbackMeters = it }
-            itpmsEstimator.resetSession()
-            perDeviceItpmsEstimators.values.forEach { it.resetSession() }
-            dualWheelTpmsEstimator.resetSession()
-            clearDualBearingFallbackLocked()
+            clearPendingPersistLocked(); clearCarryOverTrackingLocked(); clearDualBearingFallbackLocked()
+            if (activeEqId != null) targetIds.forEach { ensureCarryOverLoadedLocked(it, activeEqId) }
         }
         refreshAllBaselines()
     }
-    private fun clearPendingPersistLocked() { pendingPersistPerDevice.clear(); pendingPersistFallbackMeters = null }
+    /** Evicts wrong-bike carry-over and triggers deduped async restore once bike resolves (`REQ-SEN-041.3`). */
+    internal fun onActiveEquipmentResolved(resolvedEquipmentId: Long?) {
+        val eqId = resolvedEquipmentId?.takeIf { it > 0L }
+        val targetIds = if (eqId != null) collectActiveDeviceIds() else emptyList()
+        synchronized(itpmsLock) {
+            evictMismatchedCarryOverLocked(eqId)
+            if (eqId != null) targetIds.forEach { ensureCarryOverLoadedLocked(it, eqId) }
+        }
+    }
+    /** Discards pending locked & partial snapshots on abort/idle/fresh start (`REQ-SEN-038.2`, `REQ-SEN-041.3`). */
+    internal fun discardPendingPersist() {
+        sessionGeneration.incrementAndGet()
+        synchronized(itpmsLock) { clearPendingPersistLocked() }
+    }
+    /** Snapshots locked & new-block partials before reset across duplicate calls (`REQ-SEN-036.3`, `REQ-SEN-041.3`). */
+    internal fun clearSession() {
+        sessionGeneration.incrementAndGet()
+        synchronized(itpmsLock) {
+            snapshotLockedEstimatorsLocked(pendingPersistPerDevice)
+            for (lockedId in pendingPersistPerDevice.keys) pendingPartialBlocksPerDevice.remove(lockedId)
+            snapshotPartialEstimatorsLocked(pendingPartialBlocksPerDevice)
+            liveLockedFallbackMeters()?.let { pendingPersistFallbackMeters = it }
+            itpmsEstimator.resetSession(); dualWheelTpmsEstimator.resetSession()
+            perDeviceItpmsEstimators.values.forEach { it.resetSession() }
+            clearCarryOverTrackingLocked(); clearDualBearingFallbackLocked()
+        }
+        refreshAllBaselines()
+    }
+    /** Clears in-memory session & pending carry-over state when a device is unpaired or deleted (`REQ-SEN-041.4`). */
+    internal fun onDeviceUnpairedOrDeleted(deviceId: Long) {
+        if (deviceId <= 0L) return
+        nextExplicitResetGeneration(deviceId)
+        synchronized(itpmsLock) {
+            pendingPersistPerDevice.remove(deviceId); pendingPartialBlocksPerDevice.remove(deviceId)
+            clearCarryOverTrackingForDeviceLocked(deviceId); cachedBaselineCircumferences.remove(deviceId)
+            perDeviceItpmsEstimators.remove(deviceId)?.resetSession(); breakDualWheelSegmentLocked()
+        }
+    }
+    /** Invalidates equipment carry-over generation; clears live state only if active (`REQ-SEN-041.4`). */
+    internal fun onEquipmentCarryOverCleared(equipmentId: Long) {
+        if (equipmentId <= 0L) return
+        nextExplicitEquipmentResetGeneration(equipmentId)
+        synchronized(itpmsLock) {
+            restoredOrPendingCarryOverPairs.removeAll { it.second == equipmentId }
+            val matched = restoredCarryOverEquipmentPerDevice.entries.filter { it.value == equipmentId }.map { it.key }
+            matched.forEach { restoredCarryOverEquipmentPerDevice.remove(it) }
+            if (activeEquipmentIdProvider() == equipmentId) {
+                pendingPartialBlocksPerDevice.clear()
+                perDeviceItpmsEstimators.values.forEach { est -> if (!est.isStartLocked) est.resetSession() }
+            } else {
+                matched.forEach { id -> perDeviceItpmsEstimators[id]?.evictRestoredCarryOverBlocks() }
+            }
+        }
+    }
+    private fun evictMismatchedCarryOverLocked(resolvedEqId: Long?) {
+        if (resolvedEqId == null && activeDeviceIdsProvider().none { it > 0L }) return
+        val stale = restoredCarryOverEquipmentPerDevice.entries.filter { it.value != resolvedEqId }
+        for ((devId, prevEqId) in stale) {
+            val est = perDeviceItpmsEstimators[devId]
+            if (resolvedEqId == null && (est?.totalCalibrationBlocksCompleted ?: 0) > 0) continue
+            restoredCarryOverEquipmentPerDevice.remove(devId)
+            restoredOrPendingCarryOverPairs.remove(Pair(devId, prevEqId))
+            est?.evictRestoredCarryOverBlocks()
+        }
+    }
+    private fun clearCarryOverTrackingLocked() {
+        restoredOrPendingCarryOverPairs.clear(); restoredCarryOverEquipmentPerDevice.clear()
+    }
+    private fun clearCarryOverTrackingForDeviceLocked(id: Long) {
+        restoredOrPendingCarryOverPairs.removeAll { it.first == id }; restoredCarryOverEquipmentPerDevice.remove(id)
+    }
+    private fun collectActiveDeviceIds(): List<Long> = activeDeviceIdsProvider().filter { it > 0L }.distinct()
+        .ifEmpty { perDeviceItpmsEstimators.keys.filter { it > 0L }.distinct() }
+    private fun clearPendingPersistLocked() {
+        pendingPersistPerDevice.clear(); pendingPartialBlocksPerDevice.clear(); pendingPersistFallbackMeters = null
+    }
     private fun liveLockedFallbackMeters(): Double? = itpmsEstimator.startCircumferenceMeters
         .takeIf { itpmsEstimator.isStartLocked && isValidCircumferenceMeters(it) }
     private fun snapshotLockedEstimatorsLocked(target: MutableMap<Long, Double>) {
         for ((devId, est) in perDeviceItpmsEstimators) {
             if (est.isStartLocked && isValidCircumferenceMeters(est.startCircumferenceMeters)) {
                 target[devId] = est.startCircumferenceMeters
+            }
+        }
+    }
+    private fun snapshotPartialEstimatorsLocked(
+        target: MutableMap<Long, List<IndirectTpmsEstimator.CalibrationBlock>>
+    ) {
+        for ((devId, est) in perDeviceItpmsEstimators) {
+            if (!est.isStartLocked && est.totalCalibrationBlocksCompleted > 0 && devId !in pendingPersistPerDevice) {
+                val exported = est.exportPartialCalibrationBlocks()
+                if (exported.isNotEmpty()) target[devId] = exported
             }
         }
     }
@@ -310,25 +414,31 @@ internal class ItpmsSessionCoordinator(
         fallbackEquipmentResolver: ((Set<Long>) -> Long?)? = null
     ): List<Long> {
         val mergedPerDevice = LinkedHashMap<Long, Double>()
+        val mergedPartialPerDevice = LinkedHashMap<Long, List<IndirectTpmsEstimator.CalibrationBlock>>()
         val resolvedFallback: Double?
         synchronized(itpmsLock) {
             mergedPerDevice.putAll(pendingPersistPerDevice)
             snapshotLockedEstimatorsLocked(mergedPerDevice)
+            mergedPartialPerDevice.putAll(pendingPartialBlocksPerDevice)
+            snapshotPartialEstimatorsLocked(mergedPartialPerDevice)
+            for (lockedId in mergedPerDevice.keys) mergedPartialPerDevice.remove(lockedId)
             resolvedFallback = liveLockedFallbackMeters() ?: pendingPersistFallbackMeters
             clearPendingPersistLocked()
         }
         persistLearnedDeviceBaselines(mergedPerDevice)
         val resolvedEqId = targetEquipmentId?.takeIf { it > 0L }
-            ?: fallbackEquipmentResolver?.invoke(mergedPerDevice.keys)?.takeIf { it > 0L }
+            ?: fallbackEquipmentResolver?.invoke(mergedPerDevice.keys + mergedPartialPerDevice.keys)
+                ?.takeIf { it > 0L }
             ?: return emptyList()
+        for (lockedId in mergedPerDevice.keys) runCatching { carryOverClearPair(lockedId, resolvedEqId) }
+        for ((devId, blocks) in mergedPartialPerDevice) {
+            runCatching { carryOverSaver(devId, resolvedEqId, blocks, timestampMs) }
+        }
         return persistHistoryRecords(resolvedEqId, mergedPerDevice, resolvedFallback, positionLookup, timestampMs)
     }
     private fun persistHistoryRecords(
-        eqId: Long,
-        mergedPerDevice: Map<Long, Double>,
-        fallbackMeters: Double?,
-        positionLookup: (Long, Long) -> WheelPosition,
-        timestampMs: Long
+        eqId: Long, mergedPerDevice: Map<Long, Double>, fallbackMeters: Double?,
+        positionLookup: (Long, Long) -> WheelPosition, timestampMs: Long
     ): List<Long> {
         val eqRepo = EquipmentRepository.getInstance(appContext)
         val inserted = mutableListOf<Long>()
@@ -351,14 +461,11 @@ internal class ItpmsSessionCoordinator(
         for ((devId, circMeters) in convergedPerDevice) {
             val existingRaw = if (devId > 0L && isValidCircumferenceMeters(circMeters)) {
                 runCatching { rawBaselineReader(devId) }.getOrNull()
-            } else {
-                null
-            }
+            } else null
             val needsPersist = existingRaw != null && (!existingRaw.isFinite() || existingRaw <= 0.0)
             if (needsPersist && runCatching { baselineCircumferenceWriter(devId, circMeters) }.isSuccess) {
                 synchronized(itpmsLock) {
-                    nextBaselineLoadGeneration(devId)
-                    cachedBaselineCircumferences[devId] = circMeters
+                    nextBaselineLoadGeneration(devId); cachedBaselineCircumferences[devId] = circMeters
                     perDeviceItpmsEstimators[devId]?.baselineCircumferenceMeters = circMeters
                 }
                 DeviceDataRepository.notifyBaselineCircumferenceLearned(devId, circMeters)
@@ -370,9 +477,7 @@ internal class ItpmsSessionCoordinator(
         if (deviceId > 0L && pendingBaselineLoads.add(deviceId)) {
             val gen = nextBaselineLoadGeneration(deviceId)
             repositoryScope.launch {
-                try {
-                    loadAndApplyBaseline(deviceId, gen, fromExplicitEvent = false)
-                } finally {
+                try { loadAndApplyBaseline(deviceId, gen, fromExplicitEvent = false) } finally {
                     pendingBaselineLoads.remove(deviceId)
                 }
             }
@@ -385,8 +490,52 @@ internal class ItpmsSessionCoordinator(
         if (cachedBaselineCircumferences.containsKey(deviceId)) est.baselineCircumferenceMeters = baseline
         return est
     }
+    private fun ensureCarryOverLoadedLocked(deviceId: Long, equipmentId: Long) {
+        if (deviceId <= 0L || equipmentId <= 0L || perDeviceItpmsEstimators[deviceId]?.isStartLocked == true) return
+        if (!restoredOrPendingCarryOverPairs.add(Pair(deviceId, equipmentId))) return
+        val sGen = sessionGeneration.get()
+        val dGen = explicitResetGenerations[deviceId]?.get() ?: 0L
+        val eGen = explicitEquipmentResetGenerations[equipmentId]?.get() ?: 0L
+        repositoryScope.launch { loadAndApplyCarryOver(deviceId, equipmentId, sGen, dGen, eGen) }
+    }
+    private suspend fun loadAndApplyCarryOver(
+        deviceId: Long, equipmentId: Long, sessGen: Long, devResetGen: Long, eqResetGen: Long
+    ) {
+        val pair = Pair(deviceId, equipmentId)
+        val loaded = runCatching {
+            withContext(itpmsIoDispatcher) { carryOverLoader(deviceId, equipmentId, wallClockMsProvider()) }
+        }.onFailure { err ->
+            synchronized(itpmsLock) {
+                if (sessionGeneration.get() == sessGen) restoredOrPendingCarryOverPairs.remove(pair)
+            }
+            if (err is CancellationException) throw err
+        }.getOrNull() ?: return
+        val pendingAlert = synchronized(itpmsLock) {
+            if (!isCarryOverGenerationValid(deviceId, equipmentId, sessGen, devResetGen, eqResetGen)) {
+                restoredOrPendingCarryOverPairs.remove(pair); null
+            } else if (loaded.isEmpty()) null else {
+                val est = getOrCreateItpmsEstimator(deviceId); val wasUnlocked = !est.isStartLocked
+                val alert = est.restorePartialCalibrationBlocks(loaded)?.let(::mapSingleWheelAlert)
+                if (wasUnlocked && est.calibrationBlockCount > 0) {
+                    restoredCarryOverEquipmentPerDevice[deviceId] = equipmentId
+                }
+                alert
+            }
+        }
+        if (pendingAlert != null) emitTpmsAlert(pendingAlert)
+    }
+    private fun isCarryOverGenerationValid(
+        deviceId: Long, equipmentId: Long, sessGen: Long, devResetGen: Long, eqResetGen: Long
+    ): Boolean = sessionGeneration.get() == sessGen &&
+        (explicitResetGenerations[deviceId]?.get() ?: 0L) == devResetGen &&
+        (explicitEquipmentResetGenerations[equipmentId]?.get() ?: 0L) == eqResetGen &&
+        activeEquipmentIdProvider() == equipmentId
     private fun nextBaselineLoadGeneration(deviceId: Long): Long =
         baselineLoadGenerations.computeIfAbsent(deviceId) { AtomicLong(0L) }.incrementAndGet()
+    private fun nextExplicitResetGeneration(deviceId: Long): Long =
+        explicitResetGenerations.computeIfAbsent(deviceId) { AtomicLong(0L) }.incrementAndGet()
+    private fun nextExplicitEquipmentResetGeneration(equipmentId: Long): Long =
+        explicitEquipmentResetGenerations.computeIfAbsent(equipmentId) { AtomicLong(0L) }.incrementAndGet()
     private suspend fun loadAndApplyBaseline(deviceId: Long, generation: Long, fromExplicitEvent: Boolean) {
         if (deviceId <= 0L) return
         val raw = runCatching {
@@ -395,15 +544,18 @@ internal class ItpmsSessionCoordinator(
             if (err is CancellationException) throw err
             if (DEBUG) runCatching { Log.w(TAG, "Failed to load iTPMS baseline for $deviceId: ${err.message}") }
         }.getOrNull()
-        if (raw != null) {
+        val resetTriggered = if (raw != null) {
             synchronized(itpmsLock) {
                 if (baselineLoadGenerations[deviceId]?.get() == generation) {
                     applyResolvedBaseline(deviceId, raw, fromExplicitEvent)
-                }
+                } else false
             }
+        } else false
+        if (resetTriggered) {
+            runCatching { withContext(itpmsIoDispatcher) { carryOverClearDevice(deviceId) } }
         }
     }
-    private fun applyResolvedBaseline(deviceId: Long, rawBaselineMeters: Double, fromExplicitEvent: Boolean) {
+    private fun applyResolvedBaseline(deviceId: Long, rawBaselineMeters: Double, fromExplicitEvent: Boolean): Boolean {
         val prev = cachedBaselineCircumferences[deviceId] ?: 0.0
         val resolved = if (rawBaselineMeters.isFinite() && rawBaselineMeters > 0.0) rawBaselineMeters else 0.0
         val explicitReset = fromExplicitEvent && rawBaselineMeters.isFinite() && rawBaselineMeters < 0.0
@@ -414,18 +566,16 @@ internal class ItpmsSessionCoordinator(
             if (resetTriggered) est.resetSession()
         }
         if (resetTriggered) {
-            pendingPersistPerDevice.remove(deviceId)
-            dualWheelTpmsEstimator.resetSession()
-            dualWheelTpmsEstimator.isCalibrated = false
+            nextExplicitResetGeneration(deviceId)
+            pendingPersistPerDevice.remove(deviceId); pendingPartialBlocksPerDevice.remove(deviceId)
+            clearCarryOverTrackingForDeviceLocked(deviceId)
+            dualWheelTpmsEstimator.resetSession(); dualWheelTpmsEstimator.isCalibrated = false
             clearDualBearingFallbackLocked()
         }
+        return resetTriggered
     }
     private fun loadPersistedBaselineMeters(deviceId: Long): Double = rawBaselineReader(deviceId).let { raw ->
-        when {
-            !raw.isFinite() -> 0.0
-            raw != 0.0 -> raw
-            else -> tryBackfillLegacyGnssBaseline(deviceId)
-        }
+        if (!raw.isFinite()) 0.0 else if (raw != 0.0) raw else tryBackfillLegacyGnssBaseline(deviceId)
     }
     private fun tryBackfillLegacyGnssBaseline(deviceId: Long): Double {
         val latest = runCatching { circumferenceHistoryReader(deviceId).lastOrNull() }.getOrNull()
@@ -454,8 +604,7 @@ internal class ItpmsSessionCoordinator(
         private const val MAX_DUAL_BEARING_DT_SEC = 5.0
         private const val MAX_DUAL_BEARING_AGE_MS = 5_000L
         private const val MAX_FALLBACK_ACC_M = 12.0
-        private const val FULL_CIRCLE_DEG = 360.0
-        private const val HALF_CIRCLE_DEG = 180.0
+        private const val FULL_CIRCLE_DEG = 360.0; private const val HALF_CIRCLE_DEG = 180.0
         private const val HALF_CIRCLE_OFFSET_DEG = 540.0
         internal const val MIN_VALID_CIRCUMFERENCE_METERS = 0.5
         internal const val MAX_VALID_CIRCUMFERENCE_METERS = 4.0

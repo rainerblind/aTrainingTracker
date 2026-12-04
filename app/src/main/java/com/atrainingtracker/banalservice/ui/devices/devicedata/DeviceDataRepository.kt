@@ -40,12 +40,14 @@ import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisStringSanitizer
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineCapabilityStore
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
+import com.atrainingtracker.banalservice.tpms.ItpmsCalibrationCarryOverStore
 import com.atrainingtracker.banalservice.ui.devices.devicedata.RawDeviceDataProvider
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.WheelPosition
+import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -542,6 +544,16 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
                     finalState.wheelCircumference?.div(1000.0)
                 )
             }
+            val wasUnpaired = originalState.isPaired && !finalState.isPaired
+            val baselineExplicitlyReset =
+                originalState.baselineCircumference != finalState.baselineCircumference &&
+                    (finalState.baselineCircumference ?: 0.0) <= 0.0
+            if (wasUnpaired || baselineExplicitlyReset) {
+                ItpmsCalibrationCarryOverStore.clearForDevice(application, finalState.id)
+                if (wasUnpaired) {
+                    BANALServiceRepository.getExistingInstanceOrNull()?.onItpmsDeviceUnpairedOrDeleted(finalState.id)
+                }
+            }
             if (originalState.isPaired != finalState.isPaired) {
                 if (!finalState.isPaired) {
                     val mac = devicesDatabaseManager.getBluetoothMACAddress(finalState.id)
@@ -670,6 +682,7 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
             } else {
                 devicesDatabaseManager.resetBaselineCircumference(deviceId)
             }
+            ItpmsCalibrationCarryOverStore.clearForDevice(application, deviceId)
             notifyBaselineCircumferenceChanged(deviceId)
             refreshDeviceFromDb(deviceId)
         }
@@ -693,6 +706,10 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
             sendPairingChangedBroadcast(deviceId, false)
             com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
                 .forceDisconnectDevice(application, mac, null)
+            withContext(ioDispatcher) {
+                ItpmsCalibrationCarryOverStore.clearForDevice(application, deviceId)
+            }
+            BANALServiceRepository.getExistingInstanceOrNull()?.onItpmsDeviceUnpairedOrDeleted(deviceId)
             devicesDatabaseManager.deleteDevice(deviceId)
             loadAllDevices()
         }

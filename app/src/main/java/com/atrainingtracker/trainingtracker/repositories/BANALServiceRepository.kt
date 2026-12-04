@@ -207,23 +207,35 @@ class BANALServiceRepository private constructor(context: Context) {
         activeDeviceIdsProvider = {
             BANALService.getDeviceManager()?.databaseIdsOfActiveRemoteDevices?.takeIf { it.isNotEmpty() }
                 ?: _activeRemoteDevicesIds.value
-        }
+        },
+        activeEquipmentIdProvider = { activeEquipmentId }
     )
 
+    @Suppress("LongParameterList")
     @VisibleForTesting
     internal fun configureItpmsForTesting(
         loader: (suspend (Long) -> Double)? = null,
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
         rawReader: ((Long) -> Double)? = null,
         writer: ((Long, Double) -> Unit)? = null,
-        historyReader: ((Long) -> List<WheelCircumferenceRecord>)? = null
+        historyReader: ((Long) -> List<WheelCircumferenceRecord>)? = null,
+        carryOverReader: ((Long, Long, Long) -> List<IndirectTpmsEstimator.CalibrationBlock>)? = null,
+        carryOverWriter: ((Long, Long, List<IndirectTpmsEstimator.CalibrationBlock>, Long) -> Unit)? = null,
+        carryOverPairClearer: ((Long, Long) -> Unit)? = null,
+        carryOverDeviceClearer: ((Long) -> Unit)? = null,
+        clockProvider: (() -> Long)? = null
     ) {
         itpmsCoordinator.configureForTesting(
             loader = loader,
             ioDispatcher = ioDispatcher,
             rawReader = rawReader,
             writer = writer,
-            historyReader = historyReader
+            historyReader = historyReader,
+            carryOverReader = carryOverReader,
+            carryOverWriter = carryOverWriter,
+            carryOverPairClearer = carryOverPairClearer,
+            carryOverDeviceClearer = carryOverDeviceClearer,
+            clockProvider = clockProvider
         )
     }
 
@@ -280,6 +292,7 @@ class BANALServiceRepository private constructor(context: Context) {
             val isActive = newTrackingMode == TrackingMode.TRACKING || newTrackingMode == TrackingMode.PAUSED
             if (wasIdle && isActive) {
                 clearSparklineBuffers()
+                refreshWheelPositionsCache()
                 itpmsCoordinator.onTrackingStarted()
             }
             if (newTrackingMode == TrackingMode.PAUSED) itpmsCoordinator.breakAllSegments()
@@ -810,6 +823,16 @@ class BANALServiceRepository private constructor(context: Context) {
     }
 
     @VisibleForTesting
+    internal fun simulateActiveEquipmentResolvedForTesting(
+        equipmentId: Long?,
+        activeDeviceIds: List<Long>? = null
+    ) {
+        if (activeDeviceIds != null) _activeRemoteDevicesIds.value = activeDeviceIds
+        activeEquipmentId = equipmentId
+        itpmsCoordinator.onActiveEquipmentResolved(equipmentId)
+    }
+
+    @VisibleForTesting
     internal fun onItpmsTrackingPausedForTesting() = itpmsCoordinator.breakAllSegments()
 
     fun clearBreadcrumbs() {
@@ -825,8 +848,16 @@ class BANALServiceRepository private constructor(context: Context) {
         cachedRehydrationSamples = null
     }
 
-    /** Discards any unconsumed pending iTPMS circumference snapshot (REQ-SEN-038.2). */
+    /** Discards any unconsumed pending iTPMS circumference snapshot (REQ-SEN-038.2, REQ-SEN-041.3). */
     fun discardPendingItpmsSnapshot() = itpmsCoordinator.discardPendingPersist()
+
+    /** Clears in-memory iTPMS session/carry-over state when a device is unpaired or deleted (`REQ-SEN-041.4`). */
+    internal fun onItpmsDeviceUnpairedOrDeleted(deviceId: Long) =
+        itpmsCoordinator.onDeviceUnpairedOrDeleted(deviceId)
+
+    /** Invalidates equipment carry-over, clearing live state only if active (`REQ-SEN-041.4`). */
+    internal fun onItpmsEquipmentCarryOverCleared(equipmentId: Long) =
+        itpmsCoordinator.onEquipmentCarryOverCleared(equipmentId)
 
     /** Refreshes in-memory wheel position mappings off the main thread (`REQ-SEN-030.2`, `REQ-SEN-040.2`, `.4`). */
     fun refreshWheelPositionsCache() {
@@ -848,6 +879,7 @@ class BANALServiceRepository private constructor(context: Context) {
 
                 val resolvedEqId = resolveUniqueBikeIdForDevices(activeDeviceIds, eqRepo, equipmentList)
                 activeEquipmentId = resolvedEqId
+                itpmsCoordinator.onActiveEquipmentResolved(resolvedEqId)
 
                 val newActiveDeviceMap = mutableMapOf<Long, WheelPosition>()
                 if (resolvedEqId != null) {

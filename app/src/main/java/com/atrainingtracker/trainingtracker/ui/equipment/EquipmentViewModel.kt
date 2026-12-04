@@ -25,9 +25,11 @@ import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.tpms.ItpmsCalibrationCarryOverStore
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.SimpleSensorInfo
 import com.atrainingtracker.banalservice.ui.devices.devicedata.isWheelSpeedSensor
+import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
@@ -397,6 +399,8 @@ class EquipmentViewModel @JvmOverloads constructor(
             val wheelCapableIds = linkedDeviceIds.filter { devId ->
                 isWheelCapableLinkedSensor(devId, sensorTypesById, wheelPositions)
             }
+            ItpmsCalibrationCarryOverStore.clearForEquipment(getApplication(), equipmentId)
+            BANALServiceRepository.getExistingInstanceOrNull()?.onItpmsEquipmentCarryOverCleared(equipmentId)
             for (deviceId in wheelCapableIds) {
                 effectiveDeviceRepo.resetTirePressureBaseline(deviceId, null)
             }
