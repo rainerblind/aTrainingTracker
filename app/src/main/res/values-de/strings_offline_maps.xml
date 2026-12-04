@@ -13,11 +13,9 @@
     <string name="offline_maps_base_source_label">Aktive Basiskarte</string>
     <string name="offline_maps_wifi_only_title">Nur über WLAN laden</string>
     <string name="offline_maps_wifi_only_summary">Downloads im Mobilfunknetz pausieren</string>
-    <string name="offline_maps_import_local_button">Lokale .map-Datei importieren</string>
-    <string name="offline_maps_importing">Karte wird importiert…</string>
 
     <string name="offline_maps_installed_section_title">Installierte Karten</string>
-    <string name="offline_maps_installed_empty">Noch keine Offline-Karten installiert. Lade unten eine Region herunter oder importiere eine lokale .map-Datei.</string>
+    <string name="offline_maps_installed_empty">Noch keine Offline-Karten installiert. Lade unten eine Region aus dem Katalog herunter.</string>
     <string name="offline_maps_installed_meta_format">%1$s · Stand %2$s</string>
     <string name="offline_maps_installed_badge">Installiert</string>
     <string name="offline_maps_action_download">Laden</string>
@@ -63,10 +61,6 @@
     <string name="offline_maps_delete_dialog_title">Offline-Karte löschen?</string>
     <string name="offline_maps_delete_dialog_message">%1$s (%2$s) vom Gerätespeicher entfernen?</string>
 
-    <string name="offline_maps_feedback_import_success">%1$s importiert</string>
-    <string name="offline_maps_feedback_import_invalid">Ungültige Datei: keine Mapsforge-.map-Datei.</string>
-    <string name="offline_maps_feedback_import_space">Nicht genügend Speicherplatz für den Import.</string>
-    <string name="offline_maps_feedback_import_failed">Ausgewählte Kartendatei konnte nicht gelesen werden.</string>
     <string name="offline_maps_feedback_delete_success">%1$s gelöscht</string>
     <string name="offline_maps_feedback_delete_failed">Kartendatei konnte nicht gelöscht werden.</string>
     <string name="offline_maps_feedback_download_started">Download gestartet: %1$s</string>
@@ -85,25 +79,14 @@
     <string name="offline_map_theme_mapsforge_biker_subtitle">Offizielle Mapsforge-Rad-Symbole</string>
     <string name="offline_map_theme_road_touring">Straße / Touren</string>
     <string name="offline_map_theme_road_touring_subtitle">Gut lesbare asphaltierte Tourenstraßen</string>
-    <string name="offline_map_theme_custom">Eigenes Theme</string>
     <string name="offline_map_theme_auto_summary">Folgt automatisch dem Hell- und Dunkelmodus</string>
-    <string name="offline_map_theme_custom_active_format">Eigenes Theme: %1$s</string>
-    <string name="offline_map_import_theme_button">Theme importieren (.zip / .xml)</string>
-    <string name="offline_map_import_theme_hint">Unterstützt .zip-Theme-Pakete (Elevate, Freizeitkarte) und einzelne .xml-Dateien</string>
-    <string name="offline_map_importing_theme">Importiere Theme…</string>
-    <string name="offline_map_clear_custom_theme">Eigenes Theme entfernen</string>
     <string name="offline_map_no_maps_prompt">Noch keine Offline-Karten installiert. Lade eine Region für Offline-OSM herunter.</string>
     <string name="offline_map_no_maps_cta">Offline-Karten laden</string>
-    <string name="offline_map_feedback_theme_import_success">Theme importiert: %1$s</string>
-    <string name="offline_map_feedback_theme_import_invalid">Ungültige Datei: kein gültiges Mapsforge-.zip- oder -.xml-Theme.</string>
-    <string name="offline_map_feedback_theme_import_large">Theme-Paket ist zu groß (max. 25 MB .zip / 5 MB .xml).</string>
-    <string name="offline_map_feedback_theme_import_failed">Ausgewählte Theme-Datei konnte nicht gelesen werden.</string>
-    <string name="offline_map_feedback_theme_removed">Eigenes Theme entfernt</string>
 
     <string name="offline_route_coverage_partial_title">Offline-Karte unvollständig (%1$d%%)</string>
     <string name="offline_route_coverage_missing_title">Offline-Karte für Route fehlt</string>
     <string name="offline_route_coverage_missing_regions_format">Fehlt: %1$s (~%2$d MB)</string>
-    <string name="offline_route_coverage_uncatalogued_hint">Lade oder importiere eine regionale .map-Datei vor der Offline-Fahrt.</string>
+    <string name="offline_route_coverage_uncatalogued_hint">Lade vor der Offline-Fahrt eine regionale Karte aus dem Katalog herunter.</string>
     <string name="offline_route_coverage_download_region_cta">%1$s laden</string>
     <string name="offline_route_coverage_download_regions_cta">%1$d Regionen laden</string>
     <string name="offline_route_coverage_download_queued">Download geplant</string>

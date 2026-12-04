@@ -141,66 +141,6 @@ class OfflineMapRepositoryAndWorkerTest {
     }
 
     @Test
-    fun repository_importValidMapInstallsAtomicallyAndUpdatesList() {
-        val validBytes = OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(
-            creationDateMs = 1764028800000L
-        )
-        val closedHandlesCalled = AtomicInteger(0)
-
-        val result = OfflineMapRepository.importLocalMapFile(
-            context = context,
-            displayNameHint = "monaco.map",
-            expectedSizeBytes = validBytes.size.toLong(),
-            openInputStream = { ByteArrayInputStream(validBytes) },
-            availableBytesProvider = { 500L * 1024L * 1024L },
-            runWithClosedHandles = { op ->
-                closedHandlesCalled.incrementAndGet()
-                op()
-            }
-        )
-
-        assertTrue("Expected ImportResult.Success, got $result", result is OfflineMapImportResult.Success)
-        assertEquals(1, closedHandlesCalled.get())
-
-        val mapsDir = OfflineMapStorage.getMapsDirectory(context)!!
-        assertTrue(File(mapsDir, "monaco.map").isFile)
-        assertTrue(
-            "Zero .part leftovers permitted after import",
-            mapsDir.listFiles().orEmpty().none { it.name.endsWith(OfflineMapStorage.PART_FILE_EXTENSION) }
-        )
-
-        val installed = OfflineMapRepository.listInstalledMaps(context)
-        assertEquals(1, installed.size)
-        assertEquals("Monaco", installed.first().displayName)
-        assertEquals("eu_monaco", installed.first().catalogRegionId)
-        assertEquals(1764028800000L, installed.first().creationDateMs)
-    }
-
-    @Test
-    fun repository_importRejectsCorruptHeaderAndInsufficientSpaceWithoutLeftovers() {
-        val corrupt = OfflineMapRepository.importLocalMapFile(
-            context = context,
-            displayNameHint = "broken.map",
-            expectedSizeBytes = 128L,
-            openInputStream = { ByteArrayInputStream("definitely not a mapsforge file".toByteArray()) },
-            availableBytesProvider = { 500L * 1024L * 1024L }
-        )
-        assertEquals(OfflineMapImportResult.InvalidHeader, corrupt)
-        val mapsDir = OfflineMapStorage.getMapsDirectory(context)!!
-        assertTrue("Corrupt import must leave zero files behind", mapsDir.listFiles().orEmpty().isEmpty())
-
-        val validBytes = OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader()
-        val lowSpace = OfflineMapRepository.importLocalMapFile(
-            context = context,
-            displayNameHint = "bayern.map",
-            expectedSizeBytes = 600L * 1024L * 1024L,
-            openInputStream = { ByteArrayInputStream(validBytes) },
-            availableBytesProvider = { 100L * 1024L * 1024L }
-        )
-        assertEquals(OfflineMapImportResult.InsufficientSpace, lowSpace)
-    }
-
-    @Test
     fun repository_deleteClosesHandlesBeforeUnlinkingAndBlocksPathTraversal() {
         val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
         val mapFile = File(mapsDir, "monaco.map").apply {

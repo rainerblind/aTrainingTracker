@@ -282,8 +282,7 @@ fun rememberOfflineBaseMapState(
 private data class ThemeSyncRequest(
     val isDark: Boolean,
     val useMutedStyle: Boolean,
-    val renderTheme: OfflineMapRenderTheme,
-    val customThemeFileName: String?
+    val renderTheme: OfflineMapRenderTheme
 )
 
 @Composable
@@ -295,9 +294,6 @@ private fun observeProviderAndSyncTheme(
 ): Pair<MapsforgeOfflineTileProvider?, Boolean> {
     val selectedRenderTheme by remember(context) {
         OfflineMapPreferences.observeRenderTheme(context)
-    }.collectAsStateWithLifecycle()
-    val customThemeFileName by remember(context) {
-        OfflineMapPreferences.observeCustomThemeFileName(context)
     }.collectAsStateWithLifecycle()
 
     val offlineProvider = remember(context, effectiveBaseSource, useMutedStyle) {
@@ -321,13 +317,12 @@ private fun observeProviderAndSyncTheme(
     }
     val activeThemeKey by activeThemeKeyFlow.collectAsStateWithLifecycle()
     val effectiveRenderTheme = if (useMutedStyle) OfflineMapRenderTheme.MINIMAL_COURSE else selectedRenderTheme
-    val effectiveCustomName = if (useMutedStyle) null else customThemeFileName
-    val currentRequest = ThemeSyncRequest(isDark, useMutedStyle, effectiveRenderTheme, effectiveCustomName)
+    val currentRequest = ThemeSyncRequest(isDark, useMutedStyle, effectiveRenderTheme)
     var completedSyncRequest by remember(effectiveBaseSource, useMutedStyle) {
         mutableStateOf<ThemeSyncRequest?>(null)
     }
 
-    LaunchedEffect(effectiveBaseSource, isDark, useMutedStyle, effectiveRenderTheme, effectiveCustomName) {
+    LaunchedEffect(effectiveBaseSource, isDark, useMutedStyle, effectiveRenderTheme) {
         if (effectiveBaseSource == MapBaseSource.OFFLINE_OSM) {
             completedSyncRequest = null
             withContext(Dispatchers.IO) {
@@ -341,11 +336,11 @@ private fun observeProviderAndSyncTheme(
         }
     }
 
-    val expectedThemeKey = remember(context, isDark, useMutedStyle, effectiveRenderTheme, effectiveCustomName) {
+    val expectedThemeKey = remember(isDark, useMutedStyle, effectiveRenderTheme) {
         if (useMutedStyle) {
             OfflineMapThemeManager.periodMutedThemeKeyFor(isDark)
         } else {
-            OfflineMapThemeManager.expectedThemeKey(context, effectiveRenderTheme, isDark, effectiveCustomName)
+            OfflineMapThemeManager.expectedThemeKey(effectiveRenderTheme, isDark)
         }
     }
     val isThemeReady = effectiveBaseSource != MapBaseSource.OFFLINE_OSM ||

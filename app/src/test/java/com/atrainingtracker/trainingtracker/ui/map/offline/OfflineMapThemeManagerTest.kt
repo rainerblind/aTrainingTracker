@@ -42,24 +42,18 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
 import org.mapsforge.map.model.DisplayModel
-import org.mapsforge.map.rendertheme.ExternalRenderTheme
 import org.mapsforge.map.rendertheme.XmlRenderTheme
 import org.mapsforge.map.rendertheme.rule.RenderThemeHandler
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.charset.StandardCharsets
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 
 /**
  * Robolectric verification suite for all 6 built-in offline Mapsforge v5 render presets (Light &
  * AMOLED Dark), automatic Light/Dark & tracking-tab dark mode resolution, legacy preference upgrade
- * mapping, hardened `.zip` / `.xml` theme package import (Zip-Slip, zip-bomb, entry-cap, XXE,
- * relative SVG resolution, recursive cleanup), and cache-invalidating hot-swapping
- * (`REQ-MAP-073.1`, `REQ-MAP-073.2`, `TST-MAP-076.1`, `TST-MAP-076.2`, `ATT-9865`).
+ * mapping (including legacy `"CUSTOM"` -> `CYCLING_GRAVEL` per `ATT-10048`), and cache-invalidating
+ * hot-swapping (`REQ-MAP-073.1`, `REQ-MAP-073.2`, `TST-MAP-076.1`, `TST-MAP-076.2`).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -76,7 +70,6 @@ class OfflineMapThemeManagerTest {
             .commit()
         OfflineMapPreferences.resetForTesting()
         OfflineMapTileProviderManager.resetForTesting()
-        OfflineMapStorage.getThemesDirectory(context, createIfMissing = false)?.deleteRecursively()
         OfflineMapStorage.getMapsDirectory(context, createIfMissing = false)?.deleteRecursively()
     }
 
@@ -84,7 +77,6 @@ class OfflineMapThemeManagerTest {
     fun tearDown() {
         OfflineMapPreferences.resetForTesting()
         OfflineMapTileProviderManager.resetForTesting()
-        OfflineMapStorage.getThemesDirectory(context, createIfMissing = false)?.deleteRecursively()
         OfflineMapStorage.getMapsDirectory(context, createIfMissing = false)?.deleteRecursively()
     }
 
@@ -135,13 +127,13 @@ class OfflineMapThemeManagerTest {
         // Parse EVERY built-in preset (all 6) in BOTH Light and Dark mode through Mapsforge 0.25.0 RenderThemeHandler
         val displayModel = DisplayModel()
         val seenKeys = mutableSetOf<String>()
+        assertEquals("Exactly 6 built-in presets must exist", 6, OfflineMapRenderTheme.entries.size)
         for (preset in OfflineMapRenderTheme.BUILT_IN_PRESETS) {
             for (isDark in listOf(false, true)) {
                 val resolved = OfflineMapThemeManager.resolveTheme(
                     context = context,
                     preference = preset,
-                    isDark = isDark,
-                    customThemeFileName = null
+                    isDark = isDark
                 )
                 assertEquals(preset, resolved.effectiveTheme)
                 assertTrue(
@@ -170,10 +162,12 @@ class OfflineMapThemeManagerTest {
     @Tst("TST-MAP-076.2")
     @Test
     fun renderThemeResolution_followsAutoLightDarkAndTrackingTabOverrideAndMigratesLegacyPrefs() = runTest {
-        // Legacy preference tokens upgrade safely to CYCLING_GRAVEL without crashing
+        // Legacy preference tokens (including retired CUSTOM) upgrade safely to CYCLING_GRAVEL without crashing
         assertEquals(OfflineMapRenderTheme.CYCLING_GRAVEL, OfflineMapRenderTheme.safeValueOf(null))
         assertEquals(OfflineMapRenderTheme.CYCLING_GRAVEL, OfflineMapRenderTheme.safeValueOf(""))
         assertEquals(OfflineMapRenderTheme.CYCLING_GRAVEL, OfflineMapRenderTheme.safeValueOf("AUTO"))
+        assertEquals(OfflineMapRenderTheme.CYCLING_GRAVEL, OfflineMapRenderTheme.safeValueOf("CUSTOM"))
+        assertEquals(OfflineMapRenderTheme.CYCLING_GRAVEL, OfflineMapRenderTheme.safeValueOf("custom"))
         assertEquals(OfflineMapRenderTheme.CYCLING_GRAVEL, OfflineMapRenderTheme.safeValueOf("OUTDOOR_CYCLING_TOPO"))
         assertEquals(OfflineMapRenderTheme.CYCLING_GRAVEL, OfflineMapRenderTheme.safeValueOf("AMOLED_OUTDOOR_DARK"))
         assertEquals(OfflineMapRenderTheme.CYCLING_GRAVEL, OfflineMapRenderTheme.safeValueOf("CYCLING_TOPO"))
@@ -184,23 +178,22 @@ class OfflineMapThemeManagerTest {
         assertEquals(OfflineMapRenderTheme.STANDARD_STREET, OfflineMapRenderTheme.safeValueOf("STANDARD_STREET"))
         assertEquals(OfflineMapRenderTheme.MAPSFORGE_BIKER, OfflineMapRenderTheme.safeValueOf("MAPSFORGE_BIKER"))
         assertEquals(OfflineMapRenderTheme.ROAD_TOURING, OfflineMapRenderTheme.safeValueOf("ROAD_TOURING"))
-        assertEquals(OfflineMapRenderTheme.CUSTOM, OfflineMapRenderTheme.safeValueOf("custom"))
 
         // Global Light vs. Dark follows isDark automatically for every built-in preset
-        val cyclingLight = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.CYCLING_GRAVEL, isDark = false, customThemeFileName = null)
-        val cyclingDark = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.CYCLING_GRAVEL, isDark = true, customThemeFileName = null)
+        val cyclingLight = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.CYCLING_GRAVEL, isDark = false)
+        val cyclingDark = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.CYCLING_GRAVEL, isDark = true)
         assertEquals(OfflineMapThemeManager.ASSET_OUTDOOR_CYCLING_TOPO, cyclingLight.assetFileName)
         assertEquals(OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK, cyclingDark.assetFileName)
         assertEquals("builtin:CYCLING_GRAVEL:LIGHT", cyclingLight.themeKey)
         assertEquals("builtin:CYCLING_GRAVEL:DARK", cyclingDark.themeKey)
 
-        val hikingLight = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.HIKING_TRAIL, isDark = false, customThemeFileName = null)
-        val hikingDark = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.HIKING_TRAIL, isDark = true, customThemeFileName = null)
+        val hikingLight = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.HIKING_TRAIL, isDark = false)
+        val hikingDark = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.HIKING_TRAIL, isDark = true)
         assertEquals(OfflineMapThemeManager.ASSET_OUTDOOR_HIKING_TRAIL, hikingLight.assetFileName)
         assertEquals(OfflineMapThemeManager.ASSET_AMOLED_HIKING_TRAIL_DARK, hikingDark.assetFileName)
 
-        val minimalLight = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.MINIMAL_COURSE, isDark = false, customThemeFileName = null)
-        val minimalDark = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.MINIMAL_COURSE, isDark = true, customThemeFileName = null)
+        val minimalLight = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.MINIMAL_COURSE, isDark = false)
+        val minimalDark = OfflineMapThemeManager.resolveTheme(context, OfflineMapRenderTheme.MINIMAL_COURSE, isDark = true)
         assertEquals(OfflineMapThemeManager.ASSET_MINIMAL_COURSE_LIGHT, minimalLight.assetFileName)
         assertEquals(OfflineMapThemeManager.ASSET_MINIMAL_COURSE_AMOLED, minimalDark.assetFileName)
 
@@ -210,8 +203,8 @@ class OfflineMapThemeManagerTest {
             OfflineMapRenderTheme.MAPSFORGE_BIKER,
             OfflineMapRenderTheme.ROAD_TOURING
         )) {
-            val light = OfflineMapThemeManager.resolveTheme(context, jarPreset, isDark = false, customThemeFileName = null)
-            val dark = OfflineMapThemeManager.resolveTheme(context, jarPreset, isDark = true, customThemeFileName = null)
+            val light = OfflineMapThemeManager.resolveTheme(context, jarPreset, isDark = false)
+            val dark = OfflineMapThemeManager.resolveTheme(context, jarPreset, isDark = true)
             assertNull("$jarPreset Light must come from classpath JAR, not asset file", light.assetFileName)
             assertEquals(OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK, dark.assetFileName)
         }
@@ -238,333 +231,16 @@ class OfflineMapThemeManagerTest {
         assertEquals(OfflineMapRenderTheme.HIKING_TRAIL, OfflineMapPreferences.getRenderTheme(context))
         assertEquals(WorkoutBaseMapType.HYBRID, prefManager.workoutMapLayerConfigFlow.first().baseMapType)
 
-        // Missing custom XML file falls back gracefully to CYCLING_GRAVEL Light/Dark
-        OfflineMapPreferences.setRenderTheme(context, OfflineMapRenderTheme.CUSTOM)
-        val missingCustomFallback = OfflineMapThemeManager.resolveActiveTheme(context, isDark = true)
-        assertEquals(OfflineMapRenderTheme.CYCLING_GRAVEL, missingCustomFallback.effectiveTheme)
-        assertEquals(OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK, missingCustomFallback.assetFileName)
-    }
-
-    @Tst("TST-MAP-076.2")
-    @Test
-    fun customZipThemePackageImport_extractsRelativeSvgAssetsParsesViaMapsforgeAndCleansUpRecursively() {
-        val app = context.applicationContext as Application
-        AndroidGraphicFactory.createInstance(app)
-
-        val svgIcon = """
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
-                <circle cx="8" cy="8" r="6" fill="#0288D1" />
-            </svg>
-        """.trimIndent()
-        val elevateXml = """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <rendertheme xmlns="http://mapsforge.org/renderTheme" version="5" map-background="#F4F4EE">
-                <stylemenu defaultlang="en" defaultvalue="elv-cycling" id="elevate">
-                    <layer id="elv-cycling" visible="true">
-                        <name lang="en" value="Cycling" />
-                        <cat id="cycling" />
-                    </layer>
-                </stylemenu>
-                <rule e="node" k="amenity" v="drinking_water" cat="cycling">
-                    <symbol src="file:ele_res/s_water.svg" symbol-width="16" symbol-height="16" />
-                </rule>
-                <rule e="way" k="highway" v="cycleway" cat="cycling">
-                    <line stroke="#1565C0" stroke-width="2.0" />
-                </rule>
-            </rendertheme>
-        """.trimIndent()
-
-        val zipBytes = buildZipBytes(
-            mapOf(
-                "__MACOSX/._Elevate.xml" to "macos junk".toByteArray(),
-                "Elevate.xml" to elevateXml.toByteArray(StandardCharsets.UTF_8),
-                "ele_res/s_water.svg" to svgIcon.toByteArray(StandardCharsets.UTF_8)
-            )
-        )
-
-        var activations = 0
-        val result = OfflineMapThemeManager.importCustomThemeFile(
-            context = context,
-            displayNameHint = "Elevate.zip",
-            openInputStream = { ByteArrayInputStream(zipBytes) },
-            onActivated = { activations++ }
-        )
-        assertTrue("Valid .zip theme package must import successfully, got $result", result is OfflineThemeImportResult.Success)
-        val success = result as OfflineThemeImportResult.Success
-        assertEquals("elevate/Elevate.xml", success.fileName)
-        assertEquals("Elevate", success.displayName)
-        assertEquals(1, activations)
-        assertEquals(OfflineMapRenderTheme.CUSTOM, OfflineMapPreferences.getRenderTheme(context))
-        assertEquals("elevate/Elevate.xml", OfflineMapPreferences.getCustomThemeFileName(context))
-
-        val extractedXml = requireNotNull(OfflineMapThemeManager.resolveCustomThemeFile(context, success.fileName))
-        assertTrue(extractedXml.isFile)
-        val extractedSvg = File(extractedXml.parentFile, "ele_res/s_water.svg")
-        assertTrue("Companion relative SVG resource must be extracted next to XML", extractedSvg.isFile)
-
-        // Parse via real Mapsforge RenderThemeHandler to verify relative file:ele_res/s_water.svg resolves natively!
-        val resolved = OfflineMapThemeManager.resolveActiveTheme(context, isDark = false)
-        assertEquals(OfflineMapRenderTheme.CUSTOM, resolved.effectiveTheme)
-        assertTrue(resolved.xmlRenderTheme is ExternalRenderTheme)
-        val parsed = RenderThemeHandler.getRenderTheme(
-            AndroidGraphicFactory.INSTANCE,
-            DisplayModel(),
-            resolved.xmlRenderTheme
-        )
-        assertNotNull("Extracted .zip ExternalRenderTheme with relative SVG must parse cleanly", parsed)
-        parsed.destroy()
-
-        // Clear custom theme -> recursively deletes entire maps/themes/elevate/ package directory and reverts to default
-        val packageDir = extractedXml.parentFile!!
-        OfflineMapThemeManager.clearCustomTheme(context, onUpdated = { activations++ })
-        assertEquals(2, activations)
-        assertFalse("Extracted theme package directory must be deleted recursively", packageDir.exists())
-        assertNull(OfflineMapPreferences.getCustomThemeFileName(context))
+        // Legacy persisted CUSTOM preference hydrates cleanly to CYCLING_GRAVEL Light/Dark
+        context.getSharedPreferences(OfflineMapPreferences.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(OfflineMapPreferences.KEY_RENDER_THEME, "CUSTOM")
+            .commit()
+        OfflineMapPreferences.resetForTesting()
         assertEquals(OfflineMapRenderTheme.CYCLING_GRAVEL, OfflineMapPreferences.getRenderTheme(context))
-    }
-
-    @Tst("TST-MAP-076.2")
-    @Test
-    fun customZipImport_blocksZipSlipXxeZipBombAndEntryCountCapWithZeroLeakedTempFiles() {
-        val validXml = """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <rendertheme xmlns="http://mapsforge.org/renderTheme" version="5">
-                <rule e="way" k="highway" v="track"><line stroke="#888888" stroke-width="1.0" /></rule>
-            </rendertheme>
-        """.trimIndent().toByteArray(StandardCharsets.UTF_8)
-
-        // 1. Zip-Slip traversal entry must be rejected cleanly
-        val zipSlipBytes = buildZipBytes(
-            mapOf(
-                "../evil.xml" to validXml,
-                "theme.xml" to validXml
-            )
-        )
-        assertEquals(
-            OfflineThemeImportResult.InvalidXml,
-            OfflineMapThemeManager.importCustomThemeFile(
-                context = context,
-                displayNameHint = "evil.zip",
-                openInputStream = { ByteArrayInputStream(zipSlipBytes) },
-                onActivated = {}
-            )
-        )
-        val themesDir = OfflineMapStorage.getThemesDirectory(context, createIfMissing = false)!!
-        assertFalse("Zip-Slip must never write outside themes dir", File(themesDir.parentFile, "evil.xml").exists())
-        assertNull(OfflineMapPreferences.getCustomThemeFileName(context))
-
-        // 2. XXE payload inside ANY .xml entry in a .zip must be rejected atomically
-        val xxeXml = """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <!DOCTYPE foo [ <!ENTITY xxe SYSTEM "file:///etc/passwd"> ]>
-            <rendertheme xmlns="http://mapsforge.org/renderTheme" version="5">&xxe;</rendertheme>
-        """.trimIndent().toByteArray(StandardCharsets.UTF_8)
-        val xxeZipBytes = buildZipBytes(
-            mapOf(
-                "good_theme.xml" to validXml,
-                "helper_xxe.xml" to xxeXml
-            )
-        )
-        assertEquals(
-            OfflineThemeImportResult.InvalidXml,
-            OfflineMapThemeManager.importCustomThemeFile(
-                context = context,
-                displayNameHint = "xxe_pack.zip",
-                openInputStream = { ByteArrayInputStream(xxeZipBytes) },
-                onActivated = {}
-            )
-        )
-        assertNull(OfflineMapPreferences.getCustomThemeFileName(context))
-
-        // 3. Extracted byte cap / zip-bomb guard rejects oversized extraction atomically
-        val repetitivePayload = ByteArray(128 * 1024) { 'A'.code.toByte() }
-        val bombZipBytes = buildZipBytes(
-            mapOf(
-                "theme.xml" to validXml,
-                "ele_res/huge.bin" to repetitivePayload
-            )
-        )
-        assertEquals(
-            OfflineThemeImportResult.FileTooLarge,
-            OfflineMapThemeManager.importCustomThemeFileWithLimits(
-                context = context,
-                displayNameHint = "bomb.zip",
-                openInputStream = { ByteArrayInputStream(bombZipBytes) },
-                onActivated = {},
-                maxZipExtractedBytes = 64 * 1024L
-            )
-        )
-
-        // 4. Entry count cap rejects archives exceeding maxZipEntries
-        val manyEntries = LinkedHashMap<String, ByteArray>().apply {
-            put("theme.xml", validXml)
-            for (i in 1..15) {
-                put("ele_res/icon_$i.svg", "<svg/>".toByteArray())
-            }
-        }
-        val tooManyZipBytes = buildZipBytes(manyEntries)
-        assertEquals(
-            OfflineThemeImportResult.FileTooLarge,
-            OfflineMapThemeManager.importCustomThemeFileWithLimits(
-                context = context,
-                displayNameHint = "many.zip",
-                openInputStream = { ByteArrayInputStream(tooManyZipBytes) },
-                onActivated = {},
-                maxZipEntries = 10
-            )
-        )
-
-        // Verify zero leaked staging or .part files remain in maps/themes/
-        val leftoverFiles = themesDir.listFiles().orEmpty()
-        assertTrue("All failed zip imports must clean up staging/temp files, found: ${leftoverFiles.map { it.name }}", leftoverFiles.isEmpty())
-    }
-
-    @Tst("TST-MAP-076.2")
-    @Test
-    fun customZipImport_blocksStreamingCompressionRatioBombBelowMaxExtractedBytes() {
-        val validXml = """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <rendertheme xmlns="http://mapsforge.org/renderTheme" version="5">
-                <rule e="way" k="highway" v="track"><line stroke="#888888" stroke-width="1.0" /></rule>
-            </rendertheme>
-        """.trimIndent().toByteArray(StandardCharsets.UTF_8)
-
-        // 2 MiB of identical zero bytes compresses to ~2 KiB (> 500:1 ratio) while staying well below
-        // the 50 MiB maxZipExtractedBytes cap; ZipInputStream reports entry.compressedSize == -1L
-        // for standard DEFLATED ZipOutputStream entries, exercising the aggregate ratio guard!
-        val twoMegZeros = ByteArray(2 * 1024 * 1024)
-        val streamingBombZip = buildZipBytes(
-            mapOf(
-                "theme.xml" to validXml,
-                "ele_res/bomb.bin" to twoMegZeros
-            )
-        )
-        assertTrue(
-            "Streaming bomb archive should be compact (< 10 KiB) so ratio >> 100x",
-            streamingBombZip.size < 10 * 1024
-        )
-
-        val result = OfflineMapThemeManager.importCustomThemeFile(
-            context = context,
-            displayNameHint = "ratio_bomb.zip",
-            openInputStream = { ByteArrayInputStream(streamingBombZip) },
-            onActivated = {}
-        )
-        assertEquals(OfflineThemeImportResult.FileTooLarge, result)
-        assertNull(OfflineMapPreferences.getCustomThemeFileName(context))
-        val themesDir = OfflineMapStorage.getThemesDirectory(context, createIfMissing = false)!!
-        assertTrue(
-            "Failed streaming ratio-bomb import must leave zero temp files",
-            themesDir.listFiles().orEmpty().isEmpty()
-        )
-    }
-
-    @Tst("TST-MAP-076.2")
-    @Test
-    fun customXmlAndZipImport_blocksUtf16LeAndBeXxePayloadsAndStripsUppercaseSuffixes() {
-        val xxeSource = """
-            <?xml version="1.0" encoding="UTF-16"?>
-            <!DOCTYPE foo [ <!ENTITY xxe SYSTEM "file:///etc/passwd"> ]>
-            <rendertheme xmlns="http://mapsforge.org/renderTheme" version="5">&xxe;</rendertheme>
-        """.trimIndent()
-
-        val bomLe = byteArrayOf(0xFF.toByte(), 0xFE.toByte())
-        val bomBe = byteArrayOf(0xFE.toByte(), 0xFF.toByte())
-        val utf16Payloads = listOf(
-            "UTF-16LE with BOM" to (bomLe + xxeSource.toByteArray(StandardCharsets.UTF_16LE)),
-            "UTF-16BE with BOM" to (bomBe + xxeSource.toByteArray(StandardCharsets.UTF_16BE)),
-            "BOM-less UTF-16LE" to xxeSource.toByteArray(StandardCharsets.UTF_16LE),
-            "BOM-less UTF-16BE" to xxeSource.toByteArray(StandardCharsets.UTF_16BE)
-        )
-
-        for ((label, bytes) in utf16Payloads) {
-            assertFalse("$label XXE payload must be rejected by validateThemeXml", OfflineMapThemeManager.validateThemeXml(bytes))
-            assertFalse("$label XXE payload must be rejected by isXxeSafeXml", OfflineMapThemeManager.isXxeSafeXml(bytes))
-
-            val standaloneResult = OfflineMapThemeManager.importCustomThemeFile(
-                context = context,
-                displayNameHint = "utf16_xxe.XML",
-                openInputStream = { ByteArrayInputStream(bytes) },
-                onActivated = {}
-            )
-            assertEquals("$label standalone import must fail with InvalidXml", OfflineThemeImportResult.InvalidXml, standaloneResult)
-
-            val zipBytes = buildZipBytes(mapOf("theme.xml" to bytes))
-            val zipResult = OfflineMapThemeManager.importCustomThemeFile(
-                context = context,
-                displayNameHint = "utf16_xxe.ZIP",
-                openInputStream = { ByteArrayInputStream(zipBytes) },
-                onActivated = {}
-            )
-            assertEquals("$label zip import must fail with InvalidXml", OfflineThemeImportResult.InvalidXml, zipResult)
-        }
-
-        // Case-insensitive .XML and .ZIP suffix stripping in formatCustomThemeDisplayName
-        assertEquals("Elevate V5", OfflineMapThemeManager.formatCustomThemeDisplayName("elevate/Elevate_V5.XML"))
-        assertEquals("Freizeitkarte", OfflineMapThemeManager.formatCustomThemeDisplayName("Freizeitkarte.ZIP"))
-        assertEquals("Trail Pack", OfflineMapThemeManager.formatCustomThemeDisplayName("Trail-Pack.Xml"))
-    }
-
-    @Tst("TST-MAP-076.2")
-    @Test
-    fun customStandaloneXmlImport_validatesXxeSafetyImportsActivatesAndClearsCleanly() {
-        val xxePayload = """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <!DOCTYPE foo [ <!ENTITY xxe SYSTEM "file:///etc/passwd"> ]>
-            <rendertheme xmlns="http://mapsforge.org/renderTheme" version="5">&xxe;</rendertheme>
-        """.trimIndent().toByteArray(StandardCharsets.UTF_8)
-        assertFalse("DOCTYPE/ENTITY XXE payload must be rejected", OfflineMapThemeManager.validateThemeXml(xxePayload))
-
-        val wrongRoot = "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>".toByteArray(StandardCharsets.UTF_8)
-        assertFalse("Non-rendertheme XML root must be rejected", OfflineMapThemeManager.validateThemeXml(wrongRoot))
-
-        val invalidResult = OfflineMapThemeManager.importCustomThemeFile(
-            context = context,
-            displayNameHint = "../../evil.xml",
-            openInputStream = { ByteArrayInputStream(xxePayload) },
-            onActivated = {}
-        )
-        assertEquals(OfflineThemeImportResult.InvalidXml, invalidResult)
-
-        val validCustomXml = """
-            <?xml version="1.0" encoding="UTF-8"?>
-            <rendertheme xmlns="http://mapsforge.org/renderTheme" version="5" map-background="#101010">
-                <rule e="way" k="highway" v="cycleway">
-                    <line stroke="#00E5FF" stroke-width="2.0" />
-                </rule>
-            </rendertheme>
-        """.trimIndent().toByteArray(StandardCharsets.UTF_8)
-
-        var activationCount = 0
-        val okResult = OfflineMapThemeManager.importCustomThemeFile(
-            context = context,
-            displayNameHint = "../Elevate_V5.xml",
-            openInputStream = { ByteArrayInputStream(validCustomXml) },
-            onActivated = { activationCount++ }
-        )
-        assertTrue("Valid XML theme must import successfully", okResult is OfflineThemeImportResult.Success)
-        val success = okResult as OfflineThemeImportResult.Success
-        assertEquals("Elevate_V5.xml", success.fileName)
-        assertEquals(1, activationCount)
-        assertEquals(OfflineMapRenderTheme.CUSTOM, OfflineMapPreferences.getRenderTheme(context))
-
-        val resolvedCustom = OfflineMapThemeManager.resolveActiveTheme(context, isDark = false)
-        assertEquals(OfflineMapRenderTheme.CUSTOM, resolvedCustom.effectiveTheme)
-        assertTrue(resolvedCustom.xmlRenderTheme is ExternalRenderTheme)
-
-        // Switching to a built-in preset keeps custom file available for re-selection
-        OfflineMapPreferences.setRenderTheme(context, OfflineMapRenderTheme.HIKING_TRAIL)
-        val hikingDark = OfflineMapThemeManager.resolveActiveTheme(context, isDark = true)
-        assertEquals(OfflineMapRenderTheme.HIKING_TRAIL, hikingDark.effectiveTheme)
-        assertEquals(OfflineMapThemeManager.ASSET_AMOLED_HIKING_TRAIL_DARK, hikingDark.assetFileName)
-        assertEquals("Elevate_V5.xml", OfflineMapPreferences.getCustomThemeFileName(context))
-
-        // Clearing removes file and reverts to CYCLING_GRAVEL
-        OfflineMapPreferences.setRenderTheme(context, OfflineMapRenderTheme.CUSTOM)
-        OfflineMapThemeManager.clearCustomTheme(context, onUpdated = { activationCount++ })
-        assertEquals(2, activationCount)
-        assertNull(OfflineMapPreferences.getCustomThemeFileName(context))
-        assertEquals(OfflineMapRenderTheme.CYCLING_GRAVEL, OfflineMapPreferences.getRenderTheme(context))
+        val migratedCustom = OfflineMapThemeManager.resolveActiveTheme(context, isDark = true)
+        assertEquals(OfflineMapRenderTheme.CYCLING_GRAVEL, migratedCustom.effectiveTheme)
+        assertEquals(OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK, migratedCustom.assetFileName)
     }
 
     @Tst("TST-MAP-076.2")
@@ -631,52 +307,30 @@ class OfflineMapThemeManagerTest {
 
     @Tst("TST-MAP-076.2")
     @Test
-    fun expectedThemeKey_handlesAllBuiltInPresetsAndCustomFallback() {
+    fun expectedThemeKey_handlesAllBuiltInPresets() {
         assertEquals(
             "builtin:CYCLING_GRAVEL:LIGHT",
-            OfflineMapThemeManager.expectedThemeKey(context, OfflineMapRenderTheme.CYCLING_GRAVEL, isDark = false, customThemeFileName = null)
+            OfflineMapThemeManager.expectedThemeKey(OfflineMapRenderTheme.CYCLING_GRAVEL, isDark = false)
         )
         assertEquals(
             "builtin:HIKING_TRAIL:DARK",
-            OfflineMapThemeManager.expectedThemeKey(context, OfflineMapRenderTheme.HIKING_TRAIL, isDark = true, customThemeFileName = null)
+            OfflineMapThemeManager.expectedThemeKey(OfflineMapRenderTheme.HIKING_TRAIL, isDark = true)
         )
         assertEquals(
             "builtin:MINIMAL_COURSE:LIGHT",
-            OfflineMapThemeManager.expectedThemeKey(context, OfflineMapRenderTheme.MINIMAL_COURSE, isDark = false, customThemeFileName = null)
+            OfflineMapThemeManager.expectedThemeKey(OfflineMapRenderTheme.MINIMAL_COURSE, isDark = false)
         )
         assertEquals(
             "builtin:STANDARD_STREET:LIGHT",
-            OfflineMapThemeManager.expectedThemeKey(context, OfflineMapRenderTheme.STANDARD_STREET, isDark = false, customThemeFileName = null)
+            OfflineMapThemeManager.expectedThemeKey(OfflineMapRenderTheme.STANDARD_STREET, isDark = false)
         )
         assertEquals(
             "builtin:MAPSFORGE_BIKER:LIGHT",
-            OfflineMapThemeManager.expectedThemeKey(context, OfflineMapRenderTheme.MAPSFORGE_BIKER, isDark = false, customThemeFileName = null)
+            OfflineMapThemeManager.expectedThemeKey(OfflineMapRenderTheme.MAPSFORGE_BIKER, isDark = false)
         )
         assertEquals(
             "builtin:ROAD_TOURING:DARK",
-            OfflineMapThemeManager.expectedThemeKey(context, OfflineMapRenderTheme.ROAD_TOURING, isDark = true, customThemeFileName = null)
+            OfflineMapThemeManager.expectedThemeKey(OfflineMapRenderTheme.ROAD_TOURING, isDark = true)
         )
-
-        // Missing custom file falls back cleanly to CYCLING_GRAVEL Light/Dark
-        assertEquals(
-            "builtin:CYCLING_GRAVEL:DARK",
-            OfflineMapThemeManager.expectedThemeKey(context, OfflineMapRenderTheme.CUSTOM, isDark = true, customThemeFileName = "missing/theme.xml")
-        )
-        // Traversal custom path rejected cleanly
-        assertNull(OfflineMapThemeManager.resolveCustomThemeFile(context, "../escape.xml"))
-        assertNull(OfflineMapThemeManager.resolveCustomThemeFile(context, "/etc/passwd"))
-        assertNull(OfflineMapThemeManager.resolveCustomThemeFile(context, "a/../../escape.xml"))
-    }
-
-    private fun buildZipBytes(entries: Map<String, ByteArray>): ByteArray {
-        val baos = ByteArrayOutputStream()
-        ZipOutputStream(baos).use { zos ->
-            for ((name, content) in entries) {
-                zos.putNextEntry(ZipEntry(name))
-                zos.write(content)
-                zos.closeEntry()
-            }
-        }
-        return baos.toByteArray()
     }
 }

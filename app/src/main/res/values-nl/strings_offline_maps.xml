@@ -13,11 +13,9 @@
     <string name="offline_maps_base_source_label">Actieve basiskaart</string>
     <string name="offline_maps_wifi_only_title">Alleen via wifi downloaden</string>
     <string name="offline_maps_wifi_only_summary">Wacht op een onbeperkte wifiverbinding</string>
-    <string name="offline_maps_import_local_button">Lokaal .map-bestand importeren</string>
-    <string name="offline_maps_importing">Kaart importeren…</string>
 
     <string name="offline_maps_installed_section_title">Geïnstalleerde kaarten</string>
-    <string name="offline_maps_installed_empty">Nog geen offline kaarten geïnstalleerd. Download hieronder een regio of importeer een lokaal .map-bestand.</string>
+    <string name="offline_maps_installed_empty">Nog geen offline kaarten geïnstalleerd. Download hieronder een regio uit de catalogus.</string>
     <string name="offline_maps_installed_meta_format">%1$s · Bijgewerkt %2$s</string>
     <string name="offline_maps_installed_badge">Geïnstalleerd</string>
     <string name="offline_maps_action_download">Downloaden</string>
@@ -63,10 +61,6 @@
     <string name="offline_maps_delete_dialog_title">Offline kaart verwijderen?</string>
     <string name="offline_maps_delete_dialog_message">%1$s (%2$s) verwijderen van apparaatopslag?</string>
 
-    <string name="offline_maps_feedback_import_success">%1$s geïmporteerd</string>
-    <string name="offline_maps_feedback_import_invalid">Ongeldig bestand: geen Mapsforge .map-bestand.</string>
-    <string name="offline_maps_feedback_import_space">Onvoldoende vrije opslag om deze kaart te importeren.</string>
-    <string name="offline_maps_feedback_import_failed">Kan geselecteerd kaartbestand niet lezen.</string>
     <string name="offline_maps_feedback_delete_success">%1$s verwijderd</string>
     <string name="offline_maps_feedback_delete_failed">Kan kaartbestand niet verwijderen.</string>
     <string name="offline_maps_feedback_download_started">Download gestart: %1$s</string>
@@ -85,25 +79,14 @@
     <string name="offline_map_theme_mapsforge_biker_subtitle">Officiële Mapsforge-fietssymbolen</string>
     <string name="offline_map_theme_road_touring">Weg / Toeren</string>
     <string name="offline_map_theme_road_touring_subtitle">Goed zichtbare verharde toerwegen</string>
-    <string name="offline_map_theme_custom">Eigen thema</string>
     <string name="offline_map_theme_auto_summary">Volgt automatisch de lichte en donkere modus</string>
-    <string name="offline_map_theme_custom_active_format">Eigen: %1$s</string>
-    <string name="offline_map_import_theme_button">Thema importeren (.zip / .xml)</string>
-    <string name="offline_map_import_theme_hint">Ondersteunt .zip-themapakketten (Elevate, Freizeitkarte) en losse .xml-bestanden</string>
-    <string name="offline_map_importing_theme">Thema importeren…</string>
-    <string name="offline_map_clear_custom_theme">Eigen thema verwijderen</string>
     <string name="offline_map_no_maps_prompt">Nog geen offline kaarten geïnstalleerd. Download een regio voor Offline OSM.</string>
     <string name="offline_map_no_maps_cta">Offline kaarten downloaden</string>
-    <string name="offline_map_feedback_theme_import_success">Thema geïmporteerd: %1$s</string>
-    <string name="offline_map_feedback_theme_import_invalid">Ongeldig bestand: geen geldig Mapsforge .zip- of .xml-thema.</string>
-    <string name="offline_map_feedback_theme_import_large">Themapakket is te groot (max. 25 MB .zip / 5 MB .xml).</string>
-    <string name="offline_map_feedback_theme_import_failed">Kan geselecteerd themabestand niet lezen.</string>
-    <string name="offline_map_feedback_theme_removed">Eigen thema verwijderd</string>
 
     <string name="offline_route_coverage_partial_title">Offlinekaart onvolledig (%1$d%%)</string>
     <string name="offline_route_coverage_missing_title">Offlinekaart ontbreekt voor route</string>
     <string name="offline_route_coverage_missing_regions_format">Ontbreekt: %1$s (~%2$d MB)</string>
-    <string name="offline_route_coverage_uncatalogued_hint">Download of importeer een regionaal .map-bestand voordat je offline rijdt.</string>
+    <string name="offline_route_coverage_uncatalogued_hint">Download een regionale kaart uit de catalogus voordat je offline rijdt.</string>
     <string name="offline_route_coverage_download_region_cta">%1$s downloaden</string>
     <string name="offline_route_coverage_download_regions_cta">%1$d regio\'s downloaden</string>
     <string name="offline_route_coverage_download_queued">Download in wachtrij</string>

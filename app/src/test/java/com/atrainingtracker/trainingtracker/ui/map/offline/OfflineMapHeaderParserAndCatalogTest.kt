@@ -407,8 +407,8 @@ class OfflineMapHeaderParserAndCatalogTest {
         assertEquals("bayern.map", OfflineMapStorage.sanitizeMapFileName("bayern.map"))
         assertEquals("secret.map", OfflineMapStorage.sanitizeMapFileName("../../etc/secret.map"))
         assertEquals("alps_custom.map", OfflineMapStorage.sanitizeMapFileName("alps custom"))
-        assertEquals("imported_map.map", OfflineMapStorage.sanitizeMapFileName("   "))
-        assertEquals("imported_map.map", OfflineMapStorage.sanitizeMapFileName("..."))
+        assertEquals("offline_map.map", OfflineMapStorage.sanitizeMapFileName("   "))
+        assertEquals("offline_map.map", OfflineMapStorage.sanitizeMapFileName("..."))
     }
 
     @Test

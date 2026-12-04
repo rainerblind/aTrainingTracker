@@ -180,6 +180,7 @@ class OfflineMapPreferencesAndStorageTest {
         val prefs = context.getSharedPreferences(OfflineMapPreferences.PREFS_NAME, Context.MODE_PRIVATE)
         val legacyTokens = listOf(
             "AUTO",
+            "CUSTOM",
             "OUTDOOR_CYCLING_TOPO",
             "AMOLED_OUTDOOR_DARK",
             "CYCLING_TOPO",
@@ -201,11 +202,6 @@ class OfflineMapPreferencesAndStorageTest {
             OfflineMapPreferences.resetForTesting()
             assertEquals(preset, OfflineMapPreferences.getRenderTheme(context))
         }
-
-        // Verify ZIP theme package slug sanitization blocks traversal & special characters
-        assertEquals("elevate_5", OfflineMapStorage.sanitizeThemePackageSlug("../Elevate 5.zip"))
-        assertEquals("freizeitkarte-v5", OfflineMapStorage.sanitizeThemePackageSlug("Freizeitkarte-v5.ZIP"))
-        assertEquals("custom_theme", OfflineMapStorage.sanitizeThemePackageSlug("..///..."))
     }
 
     // Linked test specs: TST-MAP-074.1, TST-STB-027.3
