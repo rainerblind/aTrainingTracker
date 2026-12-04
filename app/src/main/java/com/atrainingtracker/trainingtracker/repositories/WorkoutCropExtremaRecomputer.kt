@@ -248,8 +248,12 @@ object WorkoutCropExtremaRecomputer {
         m.maxPowerToWeight?.let { out.add(ExtremaUpdateRecord(SensorType.POWER_TO_WEIGHT, ExtremaType.MAX, it, null)) }
     }
 
-    internal fun parseUtcMillis(timeStr: String?): Long? =
-        if (timeStr.isNullOrBlank()) null else runCatching { UTC_FMT.get()?.parse(timeStr.trim())?.time }.getOrNull()
+    internal fun parseUtcMillis(timeStr: String?): Long? {
+        if (timeStr.isNullOrBlank()) return null
+        return com.atrainingtracker.trainingtracker.migration.parsers.WorkoutTimestampParser
+            .parseIsoToEpochMillis(timeStr)
+            ?: runCatching { UTC_FMT.get()?.parse(timeStr.trim())?.time }.getOrNull()
+    }
 
     private data class Cols(
         val time: Int, val lat: Int, val lon: Int, val speed: Int,

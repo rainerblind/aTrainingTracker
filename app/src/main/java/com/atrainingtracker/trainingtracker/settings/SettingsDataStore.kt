@@ -268,8 +268,9 @@ class SettingsDataStore private constructor(
         val KEY_ATHLETE_WEIGHT_KG = floatPreferencesKey("athlete_weight_kg")
         val KEY_ATHLETE_METRICS_SEEDED = booleanPreferencesKey("athlete_metrics_seeded")
         val KEY_SPORT_HR_MAX_SEEDED = booleanPreferencesKey("sport_hr_max_seeded")
-        // Historical MMP Power Peak Backfill Completion Flag (ATT-9720 / REQ-DAT-052.4)
+        // Historical MMP Power Peak Backfill Completion Flag (ATT-9720 / ATT-9911 / REQ-DAT-052.4)
         val KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1 = booleanPreferencesKey("historical_power_peak_backfill_v1")
+        val KEY_HISTORICAL_POWER_PEAK_BACKFILL_V2 = booleanPreferencesKey("historical_power_peak_backfill_v2")
         // MMP 2D Power-Duration Density Heatmap Toggle (ATT-9819 / REQ-REV-024.3, shared with ATT-9821; default ON)
         val KEY_MMP_DENSITY_HEATMAP_ENABLED = booleanPreferencesKey("mmp_density_heatmap_enabled")
         // MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4; default ALL_TIME)
@@ -1454,20 +1455,20 @@ class SettingsDataStore private constructor(
     }
 
     /**
-     * Returns whether the one-time historical MMP power peak backfill (`REQ-DAT-052.4`) has completed.
+     * Returns whether the one-time historical MMP power peak backfill (`REQ-DAT-052.4`, `ATT-9911`) has completed.
      */
     suspend fun isHistoricalPowerPeakBackfillCompleted(): Boolean {
         return dataStore.data
             .catch { emit(emptyPreferences()) }
-            .first()[KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1] ?: false
+            .first()[KEY_HISTORICAL_POWER_PEAK_BACKFILL_V2] ?: false
     }
 
     /**
-     * Persists completion status of the one-time historical MMP power peak backfill (`REQ-DAT-052.4`).
+     * Persists completion status of the one-time historical MMP power peak backfill (`REQ-DAT-052.4`, `ATT-9911`).
      */
     suspend fun setHistoricalPowerPeakBackfillCompleted(completed: Boolean) {
         dataStore.edit { prefs ->
-            prefs[KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1] = completed
+            prefs[KEY_HISTORICAL_POWER_PEAK_BACKFILL_V2] = completed
         }
     }
 

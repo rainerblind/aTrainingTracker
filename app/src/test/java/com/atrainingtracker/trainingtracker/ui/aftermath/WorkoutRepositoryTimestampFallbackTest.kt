@@ -88,4 +88,42 @@ class WorkoutRepositoryTimestampFallbackTest {
         assertNull(offset)
         assertEquals(1234L, anchor)
     }
+
+    @Test
+    fun testParseTimestampOffset_isoZuluMillisAndOffsets_compute20mSmartRecordingMmp_ATT9911() {
+        val inputs = listOf(
+            "2026-11-29T10:00:00Z" to 0L,
+            "2026-11-29T10:00:05.250Z" to 5L,
+            "2026-11-29 10:00:10.500" to 10L,
+            "2026-11-29T11:00:15+01:00" to 15L
+        )
+        var anchor: Long? = null
+        for ((ts, expectedOffset) in inputs) {
+            val (offset, nextAnchor) = WorkoutRepository.parseTimestampOffset(ts, anchor)
+            anchor = nextAnchor
+            assertEquals("Failed offset for $ts", expectedOffset, offset)
+        }
+
+        // Smart Recording 5-s intervals over 25 min (300 rows < 1200): must still produce POWER_PEAK_20M!
+        var smartAnchor: Long? = null
+        val baseInstant = java.time.Instant.parse("2026-11-29T10:00:00Z")
+        val timestampsSec = ArrayList<Long?>(301)
+        val powerSamples = ArrayList<Double?>(301)
+        for (idx in 0..300) {
+            val tsStr = baseInstant.plusSeconds(idx * 5L).toString() // ISO-8601 'Z'
+            val (offset, nextAnchor) = WorkoutRepository.parseTimestampOffset(tsStr, smartAnchor)
+            smartAnchor = nextAnchor
+            timestampsSec.add(offset)
+            powerSamples.add(465.0)
+        }
+        val peaks = com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator.computeMmpPeakPowers(
+            powerSamplesWatts = powerSamples,
+            timestampsSec = timestampsSec
+        )
+        assertEquals(
+            465.0,
+            peaks[com.atrainingtracker.banalservice.sensor.SensorType.POWER_PEAK_20M]!!,
+            0.5
+        )
+    }
 }

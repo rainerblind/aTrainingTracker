@@ -492,4 +492,15 @@ class WorkoutCropExtremaRecomputerTest {
             1e-3
         )
     }
+
+    @Test
+    fun testParseUtcMillis_supportsIsoZuluMillisAndOffsets_ATT9911() {
+        val expected = java.time.Instant.parse("2026-11-29T10:00:05Z").toEpochMilli()
+        assertEquals(expected, WorkoutCropExtremaRecomputer.parseUtcMillis("2026-11-29 10:00:05"))
+        assertEquals(expected, WorkoutCropExtremaRecomputer.parseUtcMillis("2026-11-29T10:00:05Z"))
+        assertEquals(expected + 250L, WorkoutCropExtremaRecomputer.parseUtcMillis("2026-11-29T10:00:05.250Z"))
+        assertEquals(expected + 250L, WorkoutCropExtremaRecomputer.parseUtcMillis("2026-11-29 10:00:05.250"))
+        assertEquals(expected, WorkoutCropExtremaRecomputer.parseUtcMillis("2026-11-29T11:00:05+01:00"))
+        assertEquals(expected, WorkoutCropExtremaRecomputer.parseUtcMillis("2026-11-29 11:00:05+01:00"))
+    }
 }

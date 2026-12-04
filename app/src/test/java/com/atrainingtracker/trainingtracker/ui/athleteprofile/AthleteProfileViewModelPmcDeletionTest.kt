@@ -432,4 +432,45 @@ class AthleteProfileViewModelPmcDeletionTest {
             Dispatchers.setMain(testDispatcher)
         }
     }
+
+    @Test
+    fun testExcludeFromPrsToggleOnFinishedWorkout_triggersMmpBenchmarkReload_ATT9911() = runTest(testDispatcher) {
+        val benchmarkBefore = listOf(
+            com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmark(1200, 480.0, 77L, "Excluded Ride", 1_780_000_000_000L)
+        )
+        val benchmarkAfter = listOf(
+            com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmark(1200, 429.0, 12L, "Baseline Ride", 1_779_000_000_000L)
+        )
+        var currentBenchmarks = benchmarkBefore
+        every { mockWorkoutRepo.getAthleteMmpBenchmarks(any(), any()) } answers { currentBenchmarks }
+
+        val wInitial = mockk<WorkoutData>(relaxed = true) {
+            every { id } returns 77L
+            every { workoutName } returns "Excluded Ride"
+            every { finished } returns true
+            every { excludeFromPrs } returns false
+        }
+        val wExcluded = mockk<WorkoutData>(relaxed = true) {
+            every { id } returns 77L
+            every { workoutName } returns "Excluded Ride"
+            every { finished } returns true
+            every { excludeFromPrs } returns true
+        }
+        allWorkoutsFlow.value = listOf(wInitial)
+
+        val viewModel = AthleteProfileViewModel(mockApp, mockWorkoutRepo, ioDispatcher = testDispatcher)
+        val mmpJob = launch { viewModel.mmpUiState.collect {} }
+        try {
+            advanceUntilIdle()
+            assertEquals(480.0, viewModel.mmpUiState.value.allTimeMmpBenchmarks.first().peakWatts, 0.01)
+
+            currentBenchmarks = benchmarkAfter
+            allWorkoutsFlow.value = listOf(wExcluded)
+            advanceUntilIdle()
+
+            assertEquals(429.0, viewModel.mmpUiState.value.allTimeMmpBenchmarks.first().peakWatts, 0.01)
+        } finally {
+            mmpJob.cancel()
+        }
+    }
 }

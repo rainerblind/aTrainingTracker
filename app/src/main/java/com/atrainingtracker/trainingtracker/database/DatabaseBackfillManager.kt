@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.util.TreeMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -43,6 +44,15 @@ object DatabaseBackfillManager {
         "'POWER_PEAK_5S', 'POWER_PEAK_1M', 'POWER_PEAK_5M', 'POWER_PEAK_20M'"
 
     private const val POWER_SOURCE_SENSORS_SQL = "'POWER', 'NORMALIZED_POWER'"
+
+    private const val MIN_20M_DURATION_SECONDS: Int = 1200
+
+    private val POWER_PEAK_SENSOR_BY_NAME: Map<String, SensorType> = mapOf(
+        SensorType.POWER_PEAK_5S.name to SensorType.POWER_PEAK_5S,
+        SensorType.POWER_PEAK_1M.name to SensorType.POWER_PEAK_1M,
+        SensorType.POWER_PEAK_5M.name to SensorType.POWER_PEAK_5M,
+        SensorType.POWER_PEAK_20M.name to SensorType.POWER_PEAK_20M
+    )
 
     /**
      * Checks whether any legacy rows remain unpopulated across WorkoutSummaries,
@@ -99,20 +109,32 @@ object DatabaseBackfillManager {
     }
 
     /**
-     * Checks whether any finished historical power workouts lack `POWER_PEAK_*` rows (`REQ-DAT-052.4`).
+     * Checks whether any historical power workouts lack valid `POWER_PEAK_*` (`MAX`) rows,
+     * including workouts holding partial peaks missing `POWER_PEAK_20M` (`REQ-DAT-052.4`, `ATT-9911`).
      */
     @JvmStatic
     fun hasPendingHistoricalPowerPeaks(db: SQLiteDatabase): Boolean {
+        val maxWattsInt = PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS.toInt()
+        val durationExpr = "COALESCE(w.${WorkoutSummaries.TIME_TOTAL_s}, w.${WorkoutSummaries.TIME_ACTIVE_s}, 0)"
         val sql = "SELECT 1 FROM ${WorkoutSummaries.TABLE} w " +
-            "WHERE w.${WorkoutSummaries.FINISHED} = 1 " +
-            "AND w.${WorkoutSummaries.FILE_BASE_NAME} IS NOT NULL " +
+            "WHERE w.${WorkoutSummaries.FILE_BASE_NAME} IS NOT NULL " +
             "AND w.${WorkoutSummaries.FILE_BASE_NAME} != '' " +
             "AND EXISTS (SELECT 1 FROM ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e " +
             "WHERE e.${WorkoutSummaries.WORKOUT_ID} = w.${WorkoutSummaries.C_ID} " +
-            "AND e.${WorkoutSummaries.SENSOR_TYPE} IN ($POWER_SOURCE_SENSORS_SQL)) " +
+            "AND e.${WorkoutSummaries.SENSOR_TYPE} IN ($POWER_SOURCE_SENSORS_SQL, $POWER_PEAK_SENSORS_SQL)) " +
+            "AND (NOT EXISTS (SELECT 1 FROM ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e " +
+            "WHERE e.${WorkoutSummaries.WORKOUT_ID} = w.${WorkoutSummaries.C_ID} " +
+            "AND e.${WorkoutSummaries.SENSOR_TYPE} = '${SensorType.POWER_PEAK_5S.name}' " +
+            "AND e.${WorkoutSummaries.EXTREMA_TYPE} = '${ExtremaType.MAX.name}' " +
+            "AND CAST(e.${WorkoutSummaries.VALUE} AS REAL) > 0 " +
+            "AND CAST(e.${WorkoutSummaries.VALUE} AS REAL) <= $maxWattsInt) " +
+            "OR (($durationExpr >= $MIN_20M_DURATION_SECONDS OR $durationExpr <= 0) " +
             "AND NOT EXISTS (SELECT 1 FROM ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e " +
             "WHERE e.${WorkoutSummaries.WORKOUT_ID} = w.${WorkoutSummaries.C_ID} " +
-            "AND e.${WorkoutSummaries.SENSOR_TYPE} IN ($POWER_PEAK_SENSORS_SQL)) " +
+            "AND e.${WorkoutSummaries.SENSOR_TYPE} = '${SensorType.POWER_PEAK_20M.name}' " +
+            "AND e.${WorkoutSummaries.EXTREMA_TYPE} = '${ExtremaType.MAX.name}' " +
+            "AND CAST(e.${WorkoutSummaries.VALUE} AS REAL) > 0 " +
+            "AND CAST(e.${WorkoutSummaries.VALUE} AS REAL) <= $maxWattsInt))) " +
             "LIMIT 1"
         return try {
             db.rawQuery(sql, null).use { cursor -> cursor.moveToFirst() }
@@ -218,11 +240,11 @@ object DatabaseBackfillManager {
 
     /**
      * One-time, crash-safe, re-entry-guarded background backfill of historical `POWER_PEAK_5S/1M/5M/20M`
-     * extrema (`REQ-DAT-052.4`). Uses [SettingsDataStore.KEY_HISTORICAL_POWER_PEAK_BACKFILL_V1] as an O(1)
-     * completion guard (honoring post-restore re-trigger markers) and invokes [onBenchmarksUpdated] when
-     * `>= 1` workout is backfilled so UI observers refresh without upward `database -> ui` imports.
+     * extrema (`REQ-DAT-052.4`, `ATT-9911`). Uses [SettingsDataStore.KEY_HISTORICAL_POWER_PEAK_BACKFILL_V2]
+     * as an O(1) completion guard (honoring post-restore re-trigger markers) and invokes [onBenchmarksUpdated]
+     * when `>= 1` workout receives missing `POWER_PEAK_*` rows without upward `database -> ui` imports.
      *
-     * @return Number of workouts whose `POWER_PEAK_*` rows were persisted during this pass.
+     * @return Number of workouts whose missing `POWER_PEAK_*` rows were persisted during this pass.
      */
     suspend fun backfillHistoricalPowerPeaksIfPending(
         context: Context,
@@ -348,18 +370,20 @@ object DatabaseBackfillManager {
             return PowerPeakBackfillResult(updatedWorkouts = 0, completedCleanly = false)
         }
 
+        val maxWattsInt = PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS.toInt()
+        val expectedPeakCount = POWER_PEAK_SENSOR_BY_NAME.size
         val candidates = ArrayList<Pair<Long, String>>()
         val candidateSql = "SELECT w.${WorkoutSummaries.C_ID}, w.${WorkoutSummaries.FILE_BASE_NAME} " +
             "FROM ${WorkoutSummaries.TABLE} w " +
-            "WHERE w.${WorkoutSummaries.FINISHED} = 1 " +
-            "AND w.${WorkoutSummaries.FILE_BASE_NAME} IS NOT NULL " +
+            "WHERE w.${WorkoutSummaries.FILE_BASE_NAME} IS NOT NULL " +
             "AND w.${WorkoutSummaries.FILE_BASE_NAME} != '' " +
-            "AND EXISTS (SELECT 1 FROM ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e " +
+            "AND (SELECT COUNT(DISTINCT e.${WorkoutSummaries.SENSOR_TYPE}) " +
+            "FROM ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e " +
             "WHERE e.${WorkoutSummaries.WORKOUT_ID} = w.${WorkoutSummaries.C_ID} " +
-            "AND e.${WorkoutSummaries.SENSOR_TYPE} IN ($POWER_SOURCE_SENSORS_SQL)) " +
-            "AND NOT EXISTS (SELECT 1 FROM ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e " +
-            "WHERE e.${WorkoutSummaries.WORKOUT_ID} = w.${WorkoutSummaries.C_ID} " +
-            "AND e.${WorkoutSummaries.SENSOR_TYPE} IN ($POWER_PEAK_SENSORS_SQL)) " +
+            "AND e.${WorkoutSummaries.SENSOR_TYPE} IN ($POWER_PEAK_SENSORS_SQL) " +
+            "AND e.${WorkoutSummaries.EXTREMA_TYPE} = '${ExtremaType.MAX.name}' " +
+            "AND CAST(e.${WorkoutSummaries.VALUE} AS REAL) > 0 " +
+            "AND CAST(e.${WorkoutSummaries.VALUE} AS REAL) <= $maxWattsInt) < $expectedPeakCount " +
             "ORDER BY w.${WorkoutSummaries.C_ID} ASC"
 
         try {
@@ -381,71 +405,27 @@ object DatabaseBackfillManager {
             return PowerPeakBackfillResult(updatedWorkouts = 0, completedCleanly = true)
         }
 
-        val summariesManager = WorkoutSummariesDatabaseManager.getInstance(context)
-        // Query sqlite_master once on the explicit samplesDb handle: avoids N per-workout table checks
-        // and forces SQLite to validate the schema cookie after another connection (e.g. ImportEngine
-        // ATTACH DDL) creates new sample tables in WorkoutSamples.db.
-        val existingSampleTables = HashSet<String>()
-        try {
-            samplesDb.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use { cursor ->
-                while (cursor.moveToNext()) {
-                    val name = cursor.getString(0)
-                    if (!name.isNullOrEmpty()) {
-                        existingSampleTables.add(name)
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to list sample tables for power peak backfill", e)
-            return PowerPeakBackfillResult(updatedWorkouts = 0, completedCleanly = false)
-        }
+        val existingPeakSensorsByWorkout = loadExistingValidMaxPeakSensors(summariesDb, maxWattsInt)
+        val existingSampleTables = loadSampleTablesCaseInsensitive(samplesDb)
+            ?: return PowerPeakBackfillResult(updatedWorkouts = 0, completedCleanly = false)
 
+        val summariesManager = WorkoutSummariesDatabaseManager.getInstance(context)
         var updatedWorkouts = 0
         var hadFatalError = false
 
         for (batch in candidates.chunked(HISTORICAL_POWER_PEAK_BATCH_SIZE)) {
             val batchResults = ArrayList<Pair<Long, Map<SensorType, Double>>>(batch.size)
             for ((workoutId, baseFileName) in batch) {
-                if (!existingSampleTables.contains(baseFileName)) continue
-                val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
-                if (!SqliteSchemaUtils.hasColumn(samplesDb, tableName, SensorType.POWER.name)) continue
-
-                val hasTimeCol = SqliteSchemaUtils.hasColumn(samplesDb, tableName, WorkoutSamplesDbHelper.TIME)
-                val powerSamples = ArrayList<Double?>()
-                val timestampsSec = if (hasTimeCol) ArrayList<Long?>() else emptyList<Long?>()
-
-                val sql = if (hasTimeCol) {
-                    "SELECT CAST(strftime('%s', ${WorkoutSamplesDbHelper.TIME}) AS INTEGER), " +
-                        "\"${SensorType.POWER.name}\" FROM $tableName ORDER BY ${WorkoutSamplesDbHelper.C_ID} ASC"
-                } else {
-                    "SELECT \"${SensorType.POWER.name}\" FROM $tableName ORDER BY ${WorkoutSamplesDbHelper.C_ID} ASC"
-                }
-
-                try {
-                    samplesDb.rawQuery(sql, null).use { cursor ->
-                        while (cursor.moveToNext()) {
-                            if (hasTimeCol) {
-                                val ts = if (!cursor.isNull(0)) cursor.getLong(0) else null
-                                val power = if (!cursor.isNull(1)) cursor.getDouble(1) else null
-                                (timestampsSec as ArrayList<Long?>).add(ts)
-                                powerSamples.add(power)
-                            } else {
-                                val power = if (!cursor.isNull(0)) cursor.getDouble(0) else null
-                                powerSamples.add(power)
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "Skipping unreadable samples table $tableName during power peak backfill", e)
-                    continue
-                }
-
-                val peaks = PowerPhysiologyCalculator.computeMmpPeakPowers(
-                    powerSamplesWatts = powerSamples,
-                    timestampsSec = timestampsSec
+                val existingPeaks = existingPeakSensorsByWorkout[workoutId].orEmpty()
+                val missingPeaks = computeMissingPowerPeaksForWorkout(
+                    samplesDb = samplesDb,
+                    existingSampleTables = existingSampleTables,
+                    baseFileName = baseFileName,
+                    existingPeaks = existingPeaks,
+                    maxWattsInt = maxWattsInt
                 )
-                if (peaks.isNotEmpty()) {
-                    batchResults.add(workoutId to peaks)
+                if (missingPeaks.isNotEmpty()) {
+                    batchResults.add(workoutId to missingPeaks)
                 }
             }
 
@@ -481,5 +461,158 @@ object DatabaseBackfillManager {
             updatedWorkouts = updatedWorkouts,
             completedCleanly = !hadFatalError
         )
+    }
+
+    private fun loadExistingValidMaxPeakSensors(
+        summariesDb: SQLiteDatabase,
+        maxWattsInt: Int
+    ): Map<Long, MutableSet<SensorType>> {
+        val map = HashMap<Long, MutableSet<SensorType>>()
+        val sql = "SELECT ${WorkoutSummaries.WORKOUT_ID}, ${WorkoutSummaries.SENSOR_TYPE} " +
+            "FROM ${WorkoutSummaries.TABLE_EXTREMA_VALUES} " +
+            "WHERE ${WorkoutSummaries.SENSOR_TYPE} IN ($POWER_PEAK_SENSORS_SQL) " +
+            "AND ${WorkoutSummaries.EXTREMA_TYPE} = '${ExtremaType.MAX.name}' " +
+            "AND CAST(${WorkoutSummaries.VALUE} AS REAL) > 0 " +
+            "AND CAST(${WorkoutSummaries.VALUE} AS REAL) <= $maxWattsInt"
+        try {
+            collectValidPeakSensors(summariesDb, sql, map)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed preloading existing power peak sensor sets", e)
+        }
+        return map
+    }
+
+    private fun collectValidPeakSensors(
+        summariesDb: SQLiteDatabase,
+        sql: String,
+        target: MutableMap<Long, MutableSet<SensorType>>
+    ) {
+        summariesDb.rawQuery(sql, null).use { cursor ->
+            while (cursor.moveToNext()) {
+                val workoutId = cursor.getLong(0)
+                val sensorType = cursor.getString(1)?.let { POWER_PEAK_SENSOR_BY_NAME[it] }
+                if (sensorType != null) {
+                    target.getOrPut(workoutId) { HashSet() }.add(sensorType)
+                }
+            }
+        }
+    }
+
+    private fun loadSampleTablesCaseInsensitive(samplesDb: SQLiteDatabase): Map<String, String>? {
+        val tables = TreeMap<String, String>(String.CASE_INSENSITIVE_ORDER)
+        return try {
+            collectSampleTableNames(samplesDb, tables)
+            tables
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to list sample tables for power peak backfill", e)
+            null
+        }
+    }
+
+    private fun collectSampleTableNames(samplesDb: SQLiteDatabase, tables: MutableMap<String, String>) {
+        samplesDb.rawQuery("SELECT name FROM sqlite_master WHERE type = 'table'", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(0)
+                if (!name.isNullOrEmpty()) {
+                    tables[name] = name
+                }
+            }
+        }
+    }
+
+    private fun computeMissingPowerPeaksForWorkout(
+        samplesDb: SQLiteDatabase,
+        existingSampleTables: Map<String, String>,
+        baseFileName: String,
+        existingPeaks: Set<SensorType>,
+        maxWattsInt: Int
+    ): Map<SensorType, Double> {
+        val tableName = resolveValidatedPowerTableName(samplesDb, existingSampleTables, baseFileName, maxWattsInt)
+        val samples = tableName?.let { readPowerSamplesFromTable(samplesDb, it) }
+        return if (samples == null) {
+            emptyMap()
+        } else {
+            PowerPhysiologyCalculator.computeMmpPeakPowers(
+                powerSamplesWatts = samples.first,
+                timestampsSec = samples.second
+            ).filterKeys { it !in existingPeaks }
+        }
+    }
+
+    private fun resolveValidatedPowerTableName(
+        samplesDb: SQLiteDatabase,
+        existingSampleTables: Map<String, String>,
+        baseFileName: String,
+        maxWattsInt: Int
+    ): String? {
+        val actualTableName = existingSampleTables[baseFileName]
+        val tableName = actualTableName?.let {
+            try {
+                WorkoutSamplesDatabaseManager.getTableName(it)
+            } catch (e: IllegalArgumentException) {
+                Log.w(TAG, "Skipping invalid sample table name during power peak backfill: $it", e)
+                null
+            }
+        }
+        val isValidPowerTable = tableName != null &&
+            SqliteSchemaUtils.hasColumn(samplesDb, tableName, SensorType.POWER.name) &&
+            checkPositivePowerSample(samplesDb, tableName, maxWattsInt)
+        return if (isValidPowerTable) tableName else null
+    }
+
+    private fun checkPositivePowerSample(
+        samplesDb: SQLiteDatabase,
+        tableName: String,
+        maxWattsInt: Int
+    ): Boolean = try {
+        samplesDb.rawQuery(
+            "SELECT 1 FROM $tableName WHERE \"${SensorType.POWER.name}\" > 0 " +
+                "AND \"${SensorType.POWER.name}\" <= $maxWattsInt LIMIT 1",
+            null
+        ).use { cursor -> cursor.moveToFirst() }
+    } catch (e: Exception) {
+        Log.w(TAG, "Skipping unreadable power probe on $tableName during power peak backfill", e)
+        false
+    }
+
+    private fun readPowerSamplesFromTable(
+        samplesDb: SQLiteDatabase,
+        tableName: String
+    ): Pair<List<Double?>, List<Long?>>? {
+        val hasTimeCol = SqliteSchemaUtils.hasColumn(samplesDb, tableName, WorkoutSamplesDbHelper.TIME)
+        val powerSamples = ArrayList<Double?>()
+        val timestampsSec = if (hasTimeCol) ArrayList<Long?>() else emptyList<Long?>()
+        val sql = if (hasTimeCol) {
+            "SELECT CAST(strftime('%s', TRIM(${WorkoutSamplesDbHelper.TIME})) AS INTEGER), " +
+                "\"${SensorType.POWER.name}\" FROM $tableName ORDER BY ${WorkoutSamplesDbHelper.C_ID} ASC"
+        } else {
+            "SELECT \"${SensorType.POWER.name}\" FROM $tableName ORDER BY ${WorkoutSamplesDbHelper.C_ID} ASC"
+        }
+        return try {
+            readPowerCursorRows(samplesDb, sql, hasTimeCol, powerSamples, timestampsSec as? ArrayList<Long?>)
+            powerSamples to timestampsSec
+        } catch (e: Exception) {
+            Log.w(TAG, "Skipping unreadable samples table $tableName during power peak backfill", e)
+            null
+        }
+    }
+
+    private fun readPowerCursorRows(
+        samplesDb: SQLiteDatabase,
+        sql: String,
+        hasTimeCol: Boolean,
+        powerSamples: MutableList<Double?>,
+        timestampsSec: MutableList<Long?>?
+    ) {
+        samplesDb.rawQuery(sql, null).use { cursor ->
+            while (cursor.moveToNext()) {
+                if (hasTimeCol) {
+                    timestampsSec?.add(if (!cursor.isNull(0)) cursor.getLong(0) else null)
+                    powerSamples.add(if (!cursor.isNull(1)) cursor.getDouble(1) else null)
+                } else {
+                    powerSamples.add(if (!cursor.isNull(0)) cursor.getDouble(0) else null)
+                }
+            }
+        }
     }
 }

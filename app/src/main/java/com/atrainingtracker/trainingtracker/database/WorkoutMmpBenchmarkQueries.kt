@@ -78,6 +78,13 @@ object WorkoutMmpBenchmarkQueries {
         SensorType.POWER_PEAK_20M.name to 1200
     )
 
+    private val DURATION_SEC_TO_SENSOR: Map<Int, SensorType> = mapOf(
+        5 to SensorType.POWER_PEAK_5S,
+        60 to SensorType.POWER_PEAK_1M,
+        300 to SensorType.POWER_PEAK_5M,
+        1200 to SensorType.POWER_PEAK_20M
+    )
+
     private const val POWER_PEAK_SENSORS_SQL =
         "'POWER_PEAK_5S', 'POWER_PEAK_1M', 'POWER_PEAK_5M', 'POWER_PEAK_20M'"
 
@@ -91,7 +98,8 @@ object WorkoutMmpBenchmarkQueries {
         val c1m = PowerPhysiologyCalculator.MAX_PLAUSIBLE_PR_1M_WATTS.toInt()
         val c5m = PowerPhysiologyCalculator.MAX_PLAUSIBLE_PR_5M_WATTS.toInt()
         val c20m = PowerPhysiologyCalculator.MAX_PLAUSIBLE_PR_20M_WATTS.toInt()
-        return "($valueCol > 0 AND $valueCol <= CASE $sensorTypeCol " +
+        val numVal = "CAST($valueCol AS REAL)"
+        return "($numVal > 0 AND $numVal <= CASE $sensorTypeCol " +
             "WHEN '${SensorType.POWER_PEAK_5S.name}' THEN $c5s " +
             "WHEN '${SensorType.POWER_PEAK_1M.name}' THEN $c1m " +
             "WHEN '${SensorType.POWER_PEAK_5M.name}' THEN $c5m " +
@@ -102,7 +110,7 @@ object WorkoutMmpBenchmarkQueries {
     /**
      * Immutable data-layer snapshot containing this workout's MMP peaks and the athlete's
      * historical All-Time, 42-Day, 90-Day, and 12-Month PR benchmarks **excluding** [workoutId]
-     * and workouts marked `excludeFromPrs = 1` (`REQ-REV-023.1`, `REQ-DAT-053`).
+     * and workouts marked `excludeFromPrs = 1` (`REQ-REV-023.1`, `REQ-DAT-053`, `ATT-9911`).
      */
     data class Snapshot(
         val workoutId: Long,
@@ -112,7 +120,8 @@ object WorkoutMmpBenchmarkQueries {
         val densityGrid: MmpDensityGrid? = null,
         val rolling90DayPrExcludingCurrent: Map<Int, Double> = emptyMap(),
         val rolling12MonthPrExcludingCurrent: Map<Int, Double> = emptyMap(),
-        val isExcludedFromPrs: Boolean = false
+        val isExcludedFromPrs: Boolean = false,
+        val healedPersistedPeaks: Boolean = false
     ) {
         val hasSessionPeaks: Boolean
             get() = sessionPeaks.values.any { it.isFinite() && it > 0.0 && it <= PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS }
@@ -146,11 +155,12 @@ object WorkoutMmpBenchmarkQueries {
         val windowClause = if (windowSec != null) {
             val startSec = (nowEpochSec - windowSec).coerceAtLeast(0L)
             args.add(startSec.toString())
-            "AND CAST(strftime('%s', w.${WorkoutSummaries.TIME_START}) AS INTEGER) >= ? "
+            "AND CAST(strftime('%s', TRIM(w.${WorkoutSummaries.TIME_START})) AS INTEGER) >= ? "
         } else {
             ""
         }
-        val sql = "SELECT e.${WorkoutSummaries.SENSOR_TYPE}, MAX(e.${WorkoutSummaries.VALUE}) AS max_val " +
+        val sql = "SELECT e.${WorkoutSummaries.SENSOR_TYPE}, " +
+            "MAX(CAST(e.${WorkoutSummaries.VALUE} AS REAL)) AS max_val " +
             "FROM ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e " +
             "LEFT JOIN ${WorkoutSummaries.TABLE} w ON w.${WorkoutSummaries.C_ID} = e.${WorkoutSummaries.WORKOUT_ID} " +
             "WHERE e.${WorkoutSummaries.SENSOR_TYPE} IN ($POWER_PEAK_SENSORS_SQL) " +
@@ -233,16 +243,34 @@ object WorkoutMmpBenchmarkQueries {
         val persistedPeaks = querySessionPersistedPeaks(summariesDb, workoutId)
         val loadedSamples = loadWorkoutPowerSamples(summariesDb, samplesDb, workoutId)
 
-        val sessionPeaks = if (persistedPeaks.isNotEmpty()) {
-            persistedPeaks
-        } else if (loadedSamples != null) {
-            computePeaksFromLoadedSamples(loadedSamples.powerSamples, loadedSamples.timestampsSec)
+        val missingComputedPeaks: Map<Int, Double>
+        val sessionPeaks: Map<Int, Double>
+        if (loadedSamples != null && persistedPeaks.size < PowerPhysiologyCalculator.MMP_BENCHMARK_WINDOWS.size) {
+            val computed = computePeaksFromLoadedSamples(loadedSamples.powerSamples, loadedSamples.timestampsSec)
+            val merged = LinkedHashMap<Int, Double>(PowerPhysiologyCalculator.MMP_BENCHMARK_WINDOWS.size)
+            merged.putAll(persistedPeaks)
+            val missing = LinkedHashMap<Int, Double>()
+            for ((durationSec, watts) in computed) {
+                if (!merged.containsKey(durationSec)) {
+                    merged[durationSec] = watts
+                    missing[durationSec] = watts
+                }
+            }
+            sessionPeaks = merged
+            missingComputedPeaks = missing
         } else {
-            emptyMap()
+            sessionPeaks = persistedPeaks
+            missingComputedPeaks = emptyMap()
         }
 
         if (sessionPeaks.isEmpty()) {
             return Snapshot(workoutId = workoutId)
+        }
+
+        val healedPersistedPeaks = if (missingComputedPeaks.isNotEmpty()) {
+            persistMissingSessionPeaksBestEffort(summariesDb, workoutId, missingComputedPeaks)
+        } else {
+            false
         }
 
         val densityGrid = if (loadedSamples != null) {
@@ -289,7 +317,8 @@ object WorkoutMmpBenchmarkQueries {
             densityGrid = densityGrid,
             rolling90DayPrExcludingCurrent = rolling90dExcluding,
             rolling12MonthPrExcludingCurrent = rolling12mExcluding,
-            isExcludedFromPrs = isExcluded
+            isExcludedFromPrs = isExcluded,
+            healedPersistedPeaks = healedPersistedPeaks
         )
     }
 
@@ -304,12 +333,13 @@ object WorkoutMmpBenchmarkQueries {
         workoutId: Long
     ): Map<Int, Double> {
         val maxWatts = PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS
-        val sql = "SELECT ${WorkoutSummaries.SENSOR_TYPE}, MAX(${WorkoutSummaries.VALUE}) AS max_val " +
+        val numVal = "CAST(${WorkoutSummaries.VALUE} AS REAL)"
+        val sql = "SELECT ${WorkoutSummaries.SENSOR_TYPE}, MAX($numVal) AS max_val " +
             "FROM ${WorkoutSummaries.TABLE_EXTREMA_VALUES} " +
             "WHERE ${WorkoutSummaries.WORKOUT_ID} = ? " +
             "AND ${WorkoutSummaries.SENSOR_TYPE} IN ($POWER_PEAK_SENSORS_SQL) " +
             "AND ${WorkoutSummaries.EXTREMA_TYPE} = '${ExtremaType.MAX.name}' " +
-            "AND ${WorkoutSummaries.VALUE} > 0 AND ${WorkoutSummaries.VALUE} <= ${maxWatts.toInt()} " +
+            "AND $numVal > 0 AND $numVal <= ${maxWatts.toInt()} " +
             "GROUP BY ${WorkoutSummaries.SENSOR_TYPE}"
         return executeBenchmarkQuery(summariesDb, sql, arrayOf(workoutId.toString()), enforceDurationCeilings = false)
     }
@@ -331,7 +361,8 @@ object WorkoutMmpBenchmarkQueries {
         )
         val ceilingSql = buildDurationCeilingSql("e.${WorkoutSummaries.SENSOR_TYPE}", "e.${WorkoutSummaries.VALUE}")
         val excludeClause = if (hasExcludeCol) "AND COALESCE(w.${WorkoutSummaries.EXCLUDE_FROM_PRS}, 0) = 0 " else ""
-        val sql = "SELECT e.${WorkoutSummaries.SENSOR_TYPE}, MAX(e.${WorkoutSummaries.VALUE}) AS max_val " +
+        val sql = "SELECT e.${WorkoutSummaries.SENSOR_TYPE}, " +
+            "MAX(CAST(e.${WorkoutSummaries.VALUE} AS REAL)) AS max_val " +
             "FROM ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e " +
             "INNER JOIN ${WorkoutSummaries.TABLE} w ON w.${WorkoutSummaries.C_ID} = e.${WorkoutSummaries.WORKOUT_ID} " +
             "WHERE e.${WorkoutSummaries.WORKOUT_ID} != ? " +
@@ -389,7 +420,8 @@ object WorkoutMmpBenchmarkQueries {
         val ceilingSql = buildDurationCeilingSql("e.${WorkoutSummaries.SENSOR_TYPE}", "e.${WorkoutSummaries.VALUE}")
         val excludeClause = if (hasExcludeCol) "AND COALESCE(w.${WorkoutSummaries.EXCLUDE_FROM_PRS}, 0) = 0 " else ""
         val windowStartEpochSec = (windowEndEpochSec - windowSeconds).coerceAtLeast(0L)
-        val sql = "SELECT e.${WorkoutSummaries.SENSOR_TYPE}, MAX(e.${WorkoutSummaries.VALUE}) AS max_val " +
+        val sql = "SELECT e.${WorkoutSummaries.SENSOR_TYPE}, " +
+            "MAX(CAST(e.${WorkoutSummaries.VALUE} AS REAL)) AS max_val " +
             "FROM ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e " +
             "INNER JOIN ${WorkoutSummaries.TABLE} w ON w.${WorkoutSummaries.C_ID} = e.${WorkoutSummaries.WORKOUT_ID} " +
             "WHERE e.${WorkoutSummaries.WORKOUT_ID} != ? " +
@@ -397,8 +429,8 @@ object WorkoutMmpBenchmarkQueries {
             "AND e.${WorkoutSummaries.EXTREMA_TYPE} = '${ExtremaType.MAX.name}' " +
             "AND $ceilingSql " +
             excludeClause +
-            "AND CAST(strftime('%s', w.${WorkoutSummaries.TIME_START}) AS INTEGER) >= ? " +
-            "AND CAST(strftime('%s', w.${WorkoutSummaries.TIME_START}) AS INTEGER) <= ? " +
+            "AND CAST(strftime('%s', TRIM(w.${WorkoutSummaries.TIME_START})) AS INTEGER) >= ? " +
+            "AND CAST(strftime('%s', TRIM(w.${WorkoutSummaries.TIME_START})) AS INTEGER) <= ? " +
             "GROUP BY e.${WorkoutSummaries.SENSOR_TYPE}"
         return executeBenchmarkQuery(
             summariesDb,
@@ -440,9 +472,14 @@ object WorkoutMmpBenchmarkQueries {
         if (samplesDb == null || !samplesDb.isOpen) return null
 
         val baseFileName = queryBaseFileName(summariesDb, workoutId) ?: return null
-        if (!sampleTableExists(samplesDb, baseFileName)) return null
+        val actualTableName = resolveSampleTableName(samplesDb, baseFileName) ?: return null
 
-        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        val tableName = try {
+            WorkoutSamplesDatabaseManager.getTableName(actualTableName)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "Invalid sample table name for workout $workoutId: $actualTableName", e)
+            return null
+        }
         if (!SqliteSchemaUtils.hasColumn(samplesDb, tableName, SensorType.POWER.name)) {
             return null
         }
@@ -466,7 +503,7 @@ object WorkoutMmpBenchmarkQueries {
         val timestampsSec = if (hasTimeCol) ArrayList<Long?>() else emptyList<Long?>()
 
         val sql = if (hasTimeCol) {
-            "SELECT CAST(strftime('%s', ${WorkoutSamplesDbHelper.TIME}) AS INTEGER), " +
+            "SELECT CAST(strftime('%s', TRIM(${WorkoutSamplesDbHelper.TIME})) AS INTEGER), " +
                 "\"${SensorType.POWER.name}\" FROM $tableName ORDER BY ${WorkoutSamplesDbHelper.C_ID} ASC"
         } else {
             "SELECT \"${SensorType.POWER.name}\" FROM $tableName ORDER BY ${WorkoutSamplesDbHelper.C_ID} ASC"
@@ -552,7 +589,7 @@ object WorkoutMmpBenchmarkQueries {
     private fun queryWorkoutStartEpochSec(summariesDb: SQLiteDatabase, workoutId: Long): Long? {
         return try {
             summariesDb.rawQuery(
-                "SELECT CAST(strftime('%s', ${WorkoutSummaries.TIME_START}) AS INTEGER) " +
+                "SELECT CAST(strftime('%s', TRIM(${WorkoutSummaries.TIME_START})) AS INTEGER) " +
                     "FROM ${WorkoutSummaries.TABLE} WHERE ${WorkoutSummaries.C_ID} = ? LIMIT 1",
                 arrayOf(workoutId.toString())
             ).use { cursor ->
@@ -587,15 +624,106 @@ object WorkoutMmpBenchmarkQueries {
         }
     }
 
-    private fun sampleTableExists(samplesDb: SQLiteDatabase, baseFileName: String): Boolean {
+    private fun resolveSampleTableName(samplesDb: SQLiteDatabase, baseFileName: String): String? {
         return try {
             samplesDb.rawQuery(
-                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ? COLLATE NOCASE LIMIT 1",
                 arrayOf(baseFileName)
-            ).use { cursor -> cursor.moveToFirst() }
+            ).use { cursor ->
+                if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                    cursor.getString(0)?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Failed checking sample table existence for $baseFileName", e)
+            null
+        }
+    }
+
+    private fun persistMissingSessionPeaksBestEffort(
+        summariesDb: SQLiteDatabase,
+        workoutId: Long,
+        missingPeaks: Map<Int, Double>
+    ): Boolean {
+        val isWritableTarget = !summariesDb.isReadOnly && summariesDb.isOpen
+        val hasValidInput = workoutId > 0L && missingPeaks.isNotEmpty()
+        if (!isWritableTarget || !hasValidInput) return false
+        val hasAccTable = hasAccumulatedSensorsTable(summariesDb)
+        return try {
+            persistMissingPeaksInTransaction(summariesDb, workoutId, missingPeaks, hasAccTable)
+        } catch (e: Exception) {
+            Log.w(TAG, "Best-effort persistence of missing MMP peaks skipped for workout $workoutId", e)
             false
         }
+    }
+
+    private fun persistMissingPeaksInTransaction(
+        summariesDb: SQLiteDatabase,
+        workoutId: Long,
+        missingPeaks: Map<Int, Double>,
+        hasAccTable: Boolean
+    ): Boolean {
+        summariesDb.beginTransaction()
+        try {
+            var persistedAny = false
+            for ((durationSec, peakWatts) in missingPeaks) {
+                val sensor = DURATION_SEC_TO_SENSOR[durationSec] ?: continue
+                if (upsertSingleSessionPeakRow(summariesDb, workoutId, sensor, peakWatts, hasAccTable)) {
+                    persistedAny = true
+                }
+            }
+            summariesDb.setTransactionSuccessful()
+            return persistedAny
+        } finally {
+            summariesDb.endTransaction()
+        }
+    }
+
+    private fun hasAccumulatedSensorsTable(summariesDb: SQLiteDatabase): Boolean = try {
+        summariesDb.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+            arrayOf(WorkoutSummaries.TABLE_ACCUMULATED_SENSORS)
+        ).use { cursor -> cursor.moveToFirst() }
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun upsertSingleSessionPeakRow(
+        summariesDb: SQLiteDatabase,
+        workoutId: Long,
+        sensor: SensorType,
+        peakWatts: Double,
+        hasAccTable: Boolean
+    ): Boolean {
+        val where = "${WorkoutSummaries.WORKOUT_ID}=? AND ${WorkoutSummaries.SENSOR_TYPE}=? " +
+            "AND ${WorkoutSummaries.EXTREMA_TYPE}=?"
+        val cv = ContentValues(4).apply {
+            put(WorkoutSummaries.WORKOUT_ID, workoutId)
+            put(WorkoutSummaries.SENSOR_TYPE, sensor.name)
+            put(WorkoutSummaries.EXTREMA_TYPE, ExtremaType.MAX.name)
+            put(WorkoutSummaries.VALUE, peakWatts)
+        }
+        val args = arrayOf(workoutId.toString(), sensor.name, ExtremaType.MAX.name)
+        val updated = summariesDb.update(WorkoutSummaries.TABLE_EXTREMA_VALUES, cv, where, args) > 0
+        val written = updated || summariesDb.insert(WorkoutSummaries.TABLE_EXTREMA_VALUES, null, cv) != -1L
+        if (!written) return false
+        if (hasAccTable) {
+            val exists = summariesDb.rawQuery(
+                "SELECT 1 FROM ${WorkoutSummaries.TABLE_ACCUMULATED_SENSORS} " +
+                    "WHERE ${WorkoutSummaries.WORKOUT_ID} = ? " +
+                    "AND ${WorkoutSummaries.SENSOR_TYPE} = ? LIMIT 1",
+                arrayOf(workoutId.toString(), sensor.name)
+            ).use { c -> c.moveToFirst() }
+            if (!exists) {
+                val accCv = ContentValues(2).apply {
+                    put(WorkoutSummaries.WORKOUT_ID, workoutId)
+                    put(WorkoutSummaries.SENSOR_TYPE, sensor.name)
+                }
+                summariesDb.insert(WorkoutSummaries.TABLE_ACCUMULATED_SENSORS, null, accCv)
+            }
+        }
+        return true
     }
 }

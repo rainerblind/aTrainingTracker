@@ -227,6 +227,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
 
         internal const val MAX_OVERLAY_POINTS = WorkoutMultiSourceSampleDiscovery.MAX_OVERLAY_POINTS
         internal const val HRV_THRESHOLD_CACHE_SIZE = 64
+        private const val MILLIS_PER_SECOND = 1000L
 
         /**
          * Discovers source-qualified columns strictly matching `"^${type.name} \\((.+)\\)$"` or
@@ -258,18 +259,15 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
          */
         @JvmStatic
         internal fun parseTimestampOffset(timeStr: String?, initialEpochSec: Long?): Pair<Long?, Long?> {
-            if (timeStr.isNullOrBlank()) return Pair(null, initialEpochSec)
-            return try {
-                val formatted = if (timeStr.length == 19 && timeStr[10] == ' ') {
-                    timeStr.replace(' ', 'T')
-                } else {
-                    timeStr
-                }
-                val epoch = java.time.LocalDateTime.parse(formatted).toEpochSecond(java.time.ZoneOffset.UTC)
+            val epochMs = timeStr?.takeIf { it.isNotBlank() }?.let {
+                com.atrainingtracker.trainingtracker.migration.parsers.WorkoutTimestampParser.parseIsoToEpochMillis(it)
+            }
+            return if (epochMs == null) {
+                Pair(null, initialEpochSec)
+            } else {
+                val epoch = Math.floorDiv(epochMs, MILLIS_PER_SECOND)
                 val anchor = initialEpochSec ?: epoch
                 Pair((epoch - anchor).coerceAtLeast(0L), anchor)
-            } catch (e: Exception) {
-                Pair(null, initialEpochSec)
             }
         }
 
@@ -356,7 +354,15 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         )
 
     suspend fun getWorkoutMmpSnapshot(workoutId: Long): WorkoutMmpBenchmarkQueries.Snapshot = withContext(Dispatchers.IO) {
-        WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(summariesManager.database, samplesManager.database, workoutId)
+        val snapshot = WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(
+            summariesManager.database,
+            samplesManager.database,
+            workoutId
+        )
+        if (snapshot.healedPersistedPeaks) {
+            notifyHistoricalPowerBenchmarksUpdated(workoutId)
+        }
+        snapshot
     }
 
     fun notifyHistoricalPowerBenchmarksUpdated(workoutId: Long = -1L) {

@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "cdbad3289ffb08e645ec393879810941fcdd6069",
+  "files": {
+    "evidence_summary.json": "98afdc013a4c2dee87807261f29eefd4efaebc0de942a7a56e01c6dc4bbef445",
+    "junit_summary.json": "7dc18047cc079b6ded592b4030c54d1b6cd9704e4bd20737241de90c6f518a2b",
+    "screenshots/ATT-9911_emulator_verify.png": "5911011bba5a10d9467bce6a817a0964d10f5909ed7690e716fca927d90883ab"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-04T02:22:12.365250+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9911"
+}
