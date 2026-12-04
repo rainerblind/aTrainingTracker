@@ -185,6 +185,9 @@ open class SpeedAndLocationDevice_ATTFused(
     override fun shouldReleaseColdStartStationaryPin(location: Location?): Boolean = mAllowColdStartPinRelease
     override fun trustsFusedLocationSpeed(): Boolean = true
     override fun recordsRawLocationDirectly(): Boolean = true
+    override fun resolveFusedDistanceIncrementMeters(location: Location?, dtMs: Long, rawChordMeters: Double): Double =
+        location?.let { horizontalController.consumePendingKinematicDistance(it) } ?: Double.NaN
+    override fun onDistanceSuppressedByStationaryPin() = horizontalController.clearPendingKinematicDistance()
 
     @Synchronized
     fun registerUpdates() {
@@ -444,5 +447,16 @@ open class SpeedAndLocationDevice_ATTFused(
         override fun isAccelerometerAtRest(timestampMs: Long) =
             this@SpeedAndLocationDevice_ATTFused.isAccelerometerAtRest(timestampMs)
         override fun isStationaryPinned(): Boolean = mIsStationaryPinned
+        override fun isIndoorMode(): Boolean = mIsIndoorMode
+        override fun isDistanceAccumulationPaused(): Boolean =
+            !TrainingApplication.isTracking() || TrainingApplication.isPaused() || TrainingApplication.isAutoPaused()
+        override fun isTrackingPausedOrAutoPaused(): Boolean =
+            TrainingApplication.getTrackingMode() == TrackingMode.PAUSED || TrainingApplication.isAutoPaused()
+        override fun onEmitKinematicDistance(deltaMeters: Double) {
+            if (mIsShuttingDown || !LocationAvailable || mIsIndoorMode) return
+            if (mIsStationaryPinned || !deltaMeters.isFinite() || deltaMeters <= 0.0) return
+            mDistanceSensor?.increment(deltaMeters)
+            mLapDistanceSensor?.increment(deltaMeters)
+        }
     }
 }

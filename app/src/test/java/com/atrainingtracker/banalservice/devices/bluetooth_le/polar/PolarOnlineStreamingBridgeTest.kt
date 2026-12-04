@@ -19,7 +19,14 @@
 package com.atrainingtracker.banalservice.devices.bluetooth_le.polar
 
 import android.app.Application
+import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
+import android.bluetooth.le.BluetoothLeScanner
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanRecord
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
@@ -39,6 +46,7 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.polar.androidcommunications.api.ble.exceptions.BleControlPointCommandError
 import com.polar.androidcommunications.api.ble.model.DisInfo
 import com.polar.androidcommunications.api.ble.model.gatt.client.pmd.PmdControlPointResponse
@@ -54,7 +62,10 @@ import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.runs
+import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
@@ -104,12 +115,14 @@ class PolarOnlineStreamingBridgeTest {
         PolarOfflineCapabilityStore.resetForTesting()
         PolarOfflineGattCoordinator.resetForTesting()
         PolarPmdStreamCoordinator.resetWarningsForTesting()
+        PolarSearchPreScanCoordinator.resetScanQuotaForTesting()
         sensorManager = MySensorManager(context)
     }
 
     @After
     fun tearDown() {
         TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+        PolarSearchPreScanCoordinator.resetScanQuotaForTesting()
         PolarOfflineCapabilityStore.resetForTesting()
         PolarOfflineGattCoordinator.resetForTesting()
         PolarPmdStreamCoordinator.resetWarningsForTesting()
@@ -5113,6 +5126,442 @@ class PolarOnlineStreamingBridgeTest {
             assertEquals(2, pollCount)
         } finally {
             bridge.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-069.2")
+    fun testPreScanOfflineSensor_respectsUserSearchTimeoutWithoutConnectingOr15sExtension_TST_CON_069_2() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityMac = "24:AC:AC:24:82:56"
+        val verityId = "24825632"
+        val devId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac, "Polar Sense $verityId", "Polar Electro", 90, true
+        )
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val scanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val capturedCb = slot<ScanCallback>()
+        every { scanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), capture(capturedCb)) } just runs
+
+        var configuredTimeoutMs = 3_000L
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = verityMac,
+            dispatcher = StandardTestDispatcher(testScheduler),
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN },
+            apiFactory = { _, _ -> mockApi },
+            searchTimeoutMsProvider = { configuredTimeoutMs }
+        )
+        val preScan = bridge.getSearchPreScanCoordinatorForTesting()
+        preScan.scannerProvider = { scanner }
+        preScan.hasScanPermissionProvider = { true }
+        val shadowApp = Shadows.shadowOf(context as Application)
+
+        try {
+            // 1) User-configured 3_000 ms timeout: offline sensor never calls connectToDevice or extends to 15s
+            shadowApp.clearBroadcastIntents()
+            bridge.startSearching()
+            assertTrue(bridge.isSearching)
+            assertTrue(preScan.isScanning())
+            verify(exactly = 1) { scanner.startScan(any(), any(), any<ScanCallback>()) }
+            verify(exactly = 0) { mockApi.connectToDevice(any()) }
+
+            // Stray deviceConnecting while still awaiting pre-scan MUST be ignored (zero 15s extension)
+            bridge.getSdkCallbackForTesting().deviceConnecting(
+                PolarDeviceInfo(verityId, verityMac, -70, "Polar Sense $verityId", true)
+            )
+
+            testScheduler.advanceTimeBy(3_001L)
+            testScheduler.runCurrent()
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+            assertFalse("Offline Polar must finish searching at exact 3s user timeout", bridge.isSearching)
+            assertFalse("Pre-scan must stop on timeout", preScan.isScanning())
+            verify(exactly = 1) { scanner.stopScan(capturedCb.captured) }
+            verify(exactly = 0) { mockApi.connectToDevice(any()) }
+            verify(exactly = 0) { mockApi.disconnectFromDevice(any()) }
+            val stopIntent = shadowApp.broadcastIntents.lastOrNull {
+                it.action == BANALService.SEARCHING_STOPPED_FOR_ONE_INTENT &&
+                    it.getLongExtra(BANALService.DEVICE_ID, -1L) == devId
+            }
+            assertNotNull(stopIntent)
+            assertFalse(stopIntent!!.getBooleanExtra(BANALService.SEARCHING_FINISHED_SUCCESS, true))
+
+            // 2) User-configured 5_000 ms timeout also respected identically
+            configuredTimeoutMs = 5_000L
+            bridge.startSearching()
+            testScheduler.advanceTimeBy(4_999L)
+            testScheduler.runCurrent()
+            assertTrue("Must remain searching until exact 5s user timeout", bridge.isSearching)
+            testScheduler.advanceTimeBy(2L)
+            testScheduler.runCurrent()
+            assertFalse("Must finish at exact 5s user timeout", bridge.isSearching)
+            verify(exactly = 0) { mockApi.connectToDevice(any()) }
+        } finally {
+            bridge.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-069.2")
+    fun testPreScanAdvertisingSensor_stopsScanBeforeConnectAndExtendsLateDetectionTo15sGrace_TST_CON_069_2() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityMac = "24:AC:AC:24:82:70"
+        val verityId = "24825670"
+        val devId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac, "My Custom Polar", "Polar Electro", 90, true
+        )
+        val events = mutableListOf<String>()
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        every { mockApi.connectToDevice(any()) } answers { events.add("connectToDevice:${firstArg<String>()}") }
+        val scanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val capturedCb = slot<ScanCallback>()
+        every { scanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), capture(capturedCb)) } just runs
+        every { scanner.stopScan(any<ScanCallback>()) } answers { events.add("stopScan") }
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = verityMac,
+            dispatcher = StandardTestDispatcher(testScheduler),
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN },
+            apiFactory = { _, _ -> mockApi },
+            searchTimeoutMsProvider = { 5_000L }
+        )
+        bridge.connectingHandshakeTimeoutMs = 15_000L
+        val preScan = bridge.getSearchPreScanCoordinatorForTesting()
+        preScan.scannerProvider = { scanner }
+        preScan.hasScanPermissionProvider = { true }
+
+        try {
+            bridge.startSearching()
+            assertTrue(bridge.isSearching)
+
+            // Late advertisement arrives at t = 4_800 ms of 5_000 ms user timeout
+            testScheduler.advanceTimeBy(4_800L)
+            testScheduler.runCurrent()
+            val mockDevice = mockk<BluetoothDevice>(relaxed = true) { every { address } returns verityMac }
+            val mockRecord = mockk<ScanRecord>(relaxed = true) { every { deviceName } returns "Polar Sense $verityId" }
+            val scanResult = mockk<ScanResult>(relaxed = true) {
+                every { device } returns mockDevice
+                every { scanRecord } returns mockRecord
+            }
+            capturedCb.captured.onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, scanResult)
+            testScheduler.runCurrent()
+
+            // Strict ordering: stopScan() completed strictly BEFORE PolarBleApi.connectToDevice()
+            assertEquals(2, events.size)
+            assertEquals("stopScan", events[0])
+            assertTrue("connectToDevice must follow stopScan", events[1].startsWith("connectToDevice:"))
+            assertTrue(
+                "Advertised 8-hex Polar ID alias must be registered",
+                PolarOfflineGattCoordinator.matchesDeviceIdentifier(verityId, verityMac)
+            )
+
+            // Past t = 5_001 ms (original scan deadline): single-shot 15s grace keeps handshake alive!
+            testScheduler.advanceTimeBy(1_000L) // t = 5_800 ms
+            testScheduler.runCurrent()
+            assertTrue("Late-detected sensor must retain 15s handshake grace past 5s", bridge.isSearching)
+            verify(exactly = 0) { mockApi.disconnectFromDevice(any()) }
+
+            // Duplicate deviceConnecting at t = 10_000 ms must NOT re-extend 15s deadline
+            val info = PolarDeviceInfo(verityId, verityMac, -55, "Polar Sense $verityId", true)
+            testScheduler.advanceTimeBy(4_200L) // t = 10_000 ms
+            PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting().deviceConnecting(info)
+            testScheduler.runCurrent()
+            assertTrue(bridge.isSearching)
+
+            // deviceConnected at t = 12_000 ms completes handshake & cancels timeout cleanly
+            testScheduler.advanceTimeBy(2_000L)
+            PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting().deviceConnected(info)
+            testScheduler.runCurrent()
+            assertTrue(bridge.isReceivingData())
+            assertFalse(bridge.isSearching)
+            assertNull(bridge.getSearchTimeoutJobForTesting())
+            verify(exactly = 0) { mockApi.disconnectFromDevice(any()) }
+        } finally {
+            bridge.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-069.2")
+    fun testPreScanFallbackAndStaleAsyncGuards_onScanFailedBtOffAndSupersedingAttempt_TST_CON_069_2() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityMac = "24:AC:AC:24:82:71"
+        val verityId = "24825671"
+        val devId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac, "Polar Sense $verityId", "Polar Electro", 90, true
+        )
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val scanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val capturedCb = slot<ScanCallback>()
+        every { scanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), capture(capturedCb)) } just runs
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = verityMac,
+            dispatcher = StandardTestDispatcher(testScheduler),
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN },
+            apiFactory = { _, _ -> mockApi },
+            searchTimeoutMsProvider = { 5_000L }
+        )
+        val preScan = bridge.getSearchPreScanCoordinatorForTesting()
+        preScan.scannerProvider = { scanner }
+        preScan.hasScanPermissionProvider = { true }
+
+        try {
+            // 1) onScanFailed falls back immediately to connectPersistentSession() preserving REQ-SET-120.3
+            bridge.startSearching()
+            capturedCb.captured.onScanFailed(ScanCallback.SCAN_FAILED_INTERNAL_ERROR)
+            testScheduler.runCurrent()
+            verify(exactly = 1) { mockApi.connectToDevice(verityId) }
+            bridge.getSdkCallbackForTesting().deviceConnecting(
+                PolarDeviceInfo(verityId, verityMac, -60, "Polar Sense $verityId", true)
+            )
+            testScheduler.advanceTimeBy(6_000L)
+            testScheduler.runCurrent()
+            assertTrue("Fallback connect must still honor single-shot 15s deviceConnecting grace", bridge.isSearching)
+
+            // 2) Stale async scope.launch callback after blePowerStateChanged(false) issues 0 connectToDevice
+            clearMocks(mockApi, answers = false, recordedCalls = true)
+            PolarSearchPreScanCoordinator.resetScanQuotaForTesting()
+            bridge.getSdkCallbackForTesting().blePowerStateChanged(false)
+            bridge.getSdkCallbackForTesting().blePowerStateChanged(true)
+            bridge.startSearching()
+            val mockDevice = mockk<BluetoothDevice>(relaxed = true) { every { address } returns verityMac }
+            val scanResult = mockk<ScanResult>(relaxed = true) { every { device } returns mockDevice }
+            capturedCb.captured.onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, scanResult)
+            // Before testScheduler runs queued scope.launch coroutine, BT powers off!
+            bridge.getSdkCallbackForTesting().blePowerStateChanged(false)
+            testScheduler.runCurrent()
+            verify(exactly = 0) { mockApi.connectToDevice(any()) }
+
+            // 3) Calling startSearching() while bleEnabled == false (!shouldArm -> null watchdog) skips startScan and releases isSearching
+            clearMocks(scanner, answers = false, recordedCalls = true)
+            bridge.startSearching()
+            assertFalse("Unarmed watchdog must release isSearching cleanly", bridge.isSearching)
+            verify(exactly = 0) { scanner.startScan(any(), any(), any<ScanCallback>()) }
+            verify(exactly = 0) { mockApi.connectToDevice(any()) }
+        } finally {
+            bridge.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-069.3")
+    fun testAlreadyConnectedSharedSession_skipsPreScanAcrossAllIdsAndColdBridgeGetActiveSession_TST_CON_069_3() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityMac = "24:AC:AC:24:82:72"
+        val verityId = "24825672"
+        val devId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac, "Polar Sense $verityId", "Polar Electro", 90, true
+        )
+        val sharedApi = mockk<PolarBleApi>(relaxed = true)
+        every { sharedApi.isFeatureReady(verityId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR) } returns true
+        val scanner = mockk<BluetoothLeScanner>(relaxed = true)
+
+        // Pre-register an already-open shared session in PolarOfflineGattCoordinator BEFORE cold bridge exists
+        PolarOfflineGattCoordinator.registerActiveSession(verityId, sharedApi, null, verityMac)
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = verityMac,
+            dispatcher = StandardTestDispatcher(testScheduler),
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN },
+            apiFactory = { _, _ -> sharedApi },
+            searchTimeoutMsProvider = { 5_000L }
+        )
+        val preScan = bridge.getSearchPreScanCoordinatorForTesting()
+        preScan.scannerProvider = { scanner }
+        preScan.hasScanPermissionProvider = { true }
+
+        try {
+            // Cold bridge (polarApi == null) detects ready feature via PolarOfflineGattCoordinator.getActiveSession()
+            // and skips BLE pre-scan completely (0 startScan calls)!
+            bridge.startSearching()
+            testScheduler.runCurrent()
+            verify(exactly = 0) { scanner.startScan(any(), any(), any<ScanCallback>()) }
+            assertTrue("Cold bridge must immediately sync already-open shared session", bridge.isReceivingData())
+            assertFalse(bridge.isSearching)
+        } finally {
+            bridge.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-069.3")
+    fun testOfflineYieldBtOffShutdownResetAndBackoffReconnect_stopScanAndPreserveZeroScanReconnect_TST_CON_069_3() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityMac = "24:AC:AC:24:82:73"
+        val verityId = "24825673"
+        val devId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac, "Polar Sense $verityId", "Polar Electro", 90, true
+        )
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val scanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val capturedCb = slot<ScanCallback>()
+        every { scanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), capture(capturedCb)) } just runs
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId,
+            macAddress = verityMac,
+            dispatcher = StandardTestDispatcher(testScheduler),
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN },
+            apiFactory = { _, _ -> mockApi },
+            searchTimeoutMsProvider = { 5_000L }
+        )
+        val preScan = bridge.getSearchPreScanCoordinatorForTesting()
+        preScan.scannerProvider = { scanner }
+        preScan.hasScanPermissionProvider = { true }
+        PolarOfflineGattCoordinator.deviceManagerProvider = { null }
+
+        try {
+            // 1) Offline PFTP yield stops active pre-scan and rejects any late Binder onScanResult (0 connectToDevice)
+            bridge.startSearching()
+            assertTrue(preScan.isScanning())
+            val yieldCb = capturedCb.captured
+            PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+                context = context,
+                macAddress = verityMac,
+                polarId = verityId,
+                features = setOf(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING),
+                timeoutMs = 30_000L,
+                disconnectOnExit = false
+            ) {
+                assertFalse("pauseForOfflineSync must stop active pre-scan", preScan.isScanning())
+                val mockDevice = mockk<BluetoothDevice>(relaxed = true) { every { address } returns verityMac }
+                val scanResult = mockk<ScanResult>(relaxed = true) { every { device } returns mockDevice }
+                yieldCb.onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, scanResult)
+                testScheduler.runCurrent()
+                verify(exactly = 0) { mockApi.connectToDevice(any()) }
+            }
+
+            // 2) Mid-session scheduleBackoffReconnect() consumes 0 pre-scans and connects directly
+            PolarSearchPreScanCoordinator.resetScanQuotaForTesting()
+            bridge.getSdkCallbackForTesting().deviceConnected(
+                PolarDeviceInfo(verityId, verityMac, -55, "Polar Sense $verityId", true)
+            )
+            assertTrue(bridge.isReceivingData())
+            clearMocks(scanner, mockApi, answers = false, recordedCalls = true)
+            bridge.getSdkCallbackForTesting().deviceDisconnected(
+                PolarDeviceInfo(verityId, verityMac, -55, "Polar Sense $verityId", true)
+            )
+            assertNotNull("Backoff reconnect must be scheduled after mid-session disconnect", bridge.getReconnectJobForTesting())
+            testScheduler.advanceTimeBy(1_500L)
+            testScheduler.runCurrent()
+            verify(exactly = 0) { scanner.startScan(any(), any(), any<ScanCallback>()) }
+            verify(exactly = 1) { mockApi.connectToDevice(verityId) }
+
+            // 3) resetSessionConnectionState() while !isSearching cancels watchdog in-memory and leaves !isScanning
+            bridge.resetSessionConnectionState()
+            assertNull(bridge.getSearchTimeoutJobForTesting())
+            assertFalse(preScan.isScanning())
+        } finally {
+            bridge.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-069.2")
+    fun testStaleOrShutdownAsyncPreScanCallbacks_neverAcquireOrLeakPersistentPolarSession_TST_CON_069_2() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val verityMac1 = "24:AC:AC:24:82:74"
+        val verityId1 = "24825674"
+        val devId1 = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac1, "Polar Sense $verityId1", "Polar Electro", 90, true
+        )
+        val scanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val capturedCb = slot<ScanCallback>()
+        every { scanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), capture(capturedCb)) } just runs
+
+        // 1) Pre-check before acquirePersistentSession: shutdown before queued onPreScanTargetDetected invokes 0 apiFactory calls
+        var factoryCalls1 = 0
+        val mockApi1 = mockk<PolarBleApi>(relaxed = true)
+        val bridge1 = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId1,
+            macAddress = verityMac1,
+            dispatcher = StandardTestDispatcher(testScheduler),
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN },
+            apiFactory = { _, _ -> factoryCalls1++; mockApi1 },
+            searchTimeoutMsProvider = { 5_000L }
+        )
+        bridge1.getSearchPreScanCoordinatorForTesting().apply {
+            scannerProvider = { scanner }
+            hasScanPermissionProvider = { true }
+        }
+        try {
+            bridge1.startSearching()
+            val mockDevice = mockk<BluetoothDevice>(relaxed = true) { every { address } returns verityMac1 }
+            val scanResult = mockk<ScanResult>(relaxed = true) { every { device } returns mockDevice }
+            capturedCb.captured.onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, scanResult)
+            bridge1.shutDown()
+            testScheduler.runCurrent()
+            assertEquals("Shutdown before async detection must invoke 0 apiFactory calls", 0, factoryCalls1)
+            assertNull(PolarOfflineGattCoordinator.getActiveSession(verityId1))
+            verify(exactly = 0) { mockApi1.connectToDevice(any()) }
+        } finally {
+            bridge1.shutDown()
+        }
+
+        // 2) Concurrent shutDown() during acquirePersistentSession() releases freshly acquired persistent session cleanly (0 leaks)
+        PolarSearchPreScanCoordinator.resetScanQuotaForTesting()
+        val verityMac2 = "24:AC:AC:24:82:75"
+        val verityId2 = "24825675"
+        val devId2 = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, verityMac2, "Polar Sense $verityId2", "Polar Electro", 90, true
+        )
+        val mockApi2 = mockk<PolarBleApi>(relaxed = true)
+        var bridge2Ref: PolarOnlineStreamingBridge? = null
+        val bridge2 = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = devId2,
+            macAddress = verityMac2,
+            dispatcher = StandardTestDispatcher(testScheduler),
+            sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN },
+            apiFactory = { _, _ ->
+                // Simulate concurrent shutDown() completing while acquirePersistentSession is in-flight!
+                bridge2Ref?.shutDown()
+                mockApi2
+            },
+            searchTimeoutMsProvider = { 5_000L }
+        )
+        bridge2Ref = bridge2
+        bridge2.getSearchPreScanCoordinatorForTesting().apply {
+            scannerProvider = { scanner }
+            hasScanPermissionProvider = { true }
+        }
+        try {
+            bridge2.startSearching()
+            capturedCb.captured.onScanFailed(ScanCallback.SCAN_FAILED_INTERNAL_ERROR)
+            testScheduler.runCurrent()
+            verify(exactly = 0) { mockApi2.connectToDevice(any()) }
+            verify(exactly = 1) { mockApi2.shutDown() }
+            assertNull(
+                "Freshly acquired persistent session must be released when shutDown() raced mid-acquire",
+                PolarOfflineGattCoordinator.getActiveSession(verityId2)
+            )
+        } finally {
+            bridge2.shutDown()
         }
     }
 }

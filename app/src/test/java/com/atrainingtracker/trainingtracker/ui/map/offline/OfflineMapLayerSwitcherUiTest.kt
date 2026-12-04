@@ -193,21 +193,18 @@ class OfflineMapLayerSwitcherUiTest {
 
     @Tst("TST-MAP-076.3")
     @Test
-    fun offlineMapsScreen_exposesAllSixBuiltInPresetsInDropdownAndShowsAutoSummary() {
+    fun offlineMapsScreen_exposesAllSixBuiltInPresetsInDropdownAndOmitsManualImportControls() {
         var selectedTheme by mutableStateOf(OfflineMapRenderTheme.CYCLING_GRAVEL)
-        var importThemeClicked = false
 
         composeRule.setContent {
             ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
                 OfflineMapsScreenContent(
                     uiState = OfflineMapsUiState(
-                        renderTheme = selectedTheme,
-                        customThemeFileName = null
+                        renderTheme = selectedTheme
                     ),
                     onNavigateBack = {},
                     onSelectBaseSource = {},
                     onToggleWifiOnly = {},
-                    onImportLocalClick = {},
                     onDownloadRegion = {},
                     onCancelDownload = {},
                     onRequestDelete = {},
@@ -215,11 +212,16 @@ class OfflineMapLayerSwitcherUiTest {
                     onDismissDelete = {},
                     onSearchQueryChange = {},
                     onSelectContinent = {},
-                    onSelectRenderTheme = { selectedTheme = it },
-                    onImportCustomThemeClick = { importThemeClicked = true }
+                    onSelectRenderTheme = { selectedTheme = it }
                 )
             }
         }
+
+        // Neither manual import button, theme hint, nor clear-custom-theme control exists (ATT-10048)
+        composeRule.onNodeWithTag("offline_maps_import_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_maps_import_theme_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_maps_import_theme_hint").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_maps_clear_theme_button").assertDoesNotExist()
 
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD)
             .performScrollTo()
@@ -227,13 +229,12 @@ class OfflineMapLayerSwitcherUiTest {
             .performClick()
         composeRule.waitForIdle()
 
-        // All 6 built-in presets are exposed in the ExposedDropdownMenuBox; CUSTOM is omitted until imported
+        // Strictly all 6 built-in presets are exposed in the ExposedDropdownMenuBox (no CUSTOM item)
         for (preset in OfflineMapRenderTheme.BUILT_IN_PRESETS) {
             composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(preset))
                 .assertIsDisplayed()
         }
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.CUSTOM))
-            .assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_switcher_theme_CUSTOM").assertDoesNotExist()
 
         // Select HIKING_TRAIL from dropdown
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.HIKING_TRAIL))
@@ -244,72 +245,6 @@ class OfflineMapLayerSwitcherUiTest {
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_AUTO_SUMMARY)
             .performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithTag("offline_maps_import_theme_button")
-            .performScrollTo()
-            .performClick()
-        assertTrue(importThemeClicked)
-        composeRule.onNodeWithTag("offline_maps_clear_theme_button").assertDoesNotExist()
-    }
-
-    @Tst("TST-MAP-076.3")
-    @Test
-    fun offlineMapsScreen_exposesCustomThemeOptionInDropdownWhenPackageImported() {
-        var selectedTheme by mutableStateOf(OfflineMapRenderTheme.CUSTOM)
-        var importThemeClicked = false
-        var clearThemeClicked = false
-
-        composeRule.setContent {
-            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
-                OfflineMapsScreenContent(
-                    uiState = OfflineMapsUiState(
-                        renderTheme = selectedTheme,
-                        customThemeFileName = "elevate/Elevate.xml"
-                    ),
-                    onNavigateBack = {},
-                    onSelectBaseSource = {},
-                    onToggleWifiOnly = {},
-                    onImportLocalClick = {},
-                    onDownloadRegion = {},
-                    onCancelDownload = {},
-                    onRequestDelete = {},
-                    onConfirmDelete = {},
-                    onDismissDelete = {},
-                    onSearchQueryChange = {},
-                    onSelectContinent = {},
-                    onSelectRenderTheme = { selectedTheme = it },
-                    onImportCustomThemeClick = { importThemeClicked = true },
-                    onClearCustomThemeClick = { clearThemeClicked = true }
-                )
-            }
-        }
-
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD)
-            .performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_CUSTOM_ACTIVE)
-            .assertIsDisplayed()
-
-        // Open dropdown and verify CUSTOM plus all 6 built-in presets exist, then switch to MINIMAL_COURSE
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD).performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.CUSTOM))
-            .assertIsDisplayed()
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.MINIMAL_COURSE))
-            .performClick()
-        composeRule.waitForIdle()
-        assertEquals(OfflineMapRenderTheme.MINIMAL_COURSE, selectedTheme)
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_AUTO_SUMMARY)
-            .assertIsDisplayed()
-
-        composeRule.onNodeWithTag("offline_maps_import_theme_button")
-            .performScrollTo()
-            .performClick()
-        assertTrue(importThemeClicked)
-
-        composeRule.onNodeWithTag("offline_maps_clear_theme_button")
-            .performScrollTo()
-            .performClick()
-        assertTrue(clearThemeClicked)
     }
 
     @Tst("TST-MAP-076.4")
@@ -329,7 +264,6 @@ class OfflineMapLayerSwitcherUiTest {
                         )
                         OfflineMapThemeSettingsSection(
                             selectedTheme = OfflineMapRenderTheme.CYCLING_GRAVEL,
-                            customThemeFileName = "elevate/Elevate.xml",
                             onSelectTheme = {}
                         )
                     }

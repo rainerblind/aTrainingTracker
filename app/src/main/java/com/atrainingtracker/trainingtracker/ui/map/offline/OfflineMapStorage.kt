@@ -27,26 +27,19 @@ import java.util.Locale
  * Play-Store-compliant scoped directory & file-discovery helper for offline Mapsforge `.map` files
  * (`REQ-MAP-071.2`, `REQ-MAP-072.1`).
  *
- * Stores new downloads and SAF imports strictly in app-specific external storage
+ * Stores catalog downloads strictly in app-specific external storage
  * (`context.getExternalFilesDir("maps")`, falling back to internal `filesDir/maps`), requiring
  * **zero** runtime storage permissions on Android 10–15+, while seamlessly continuing to read any
  * pre-existing legacy `offline_maps/` files.
  */
 object OfflineMapStorage {
     const val MAPS_DIR_NAME = "maps"
-    const val THEMES_DIR_NAME = "themes"
     const val OFFLINE_MAPS_DIR_NAME = "offline_maps"
     const val MAP_FILE_EXTENSION = ".map"
-    const val THEME_FILE_EXTENSION = ".xml"
-    const val THEME_ARCHIVE_EXTENSION = ".zip"
     const val PART_FILE_EXTENSION = ".part"
     const val PART_META_FILE_EXTENSION = ".part.meta"
-    private const val FALLBACK_IMPORT_NAME = "imported_map.map"
-    private const val FALLBACK_THEME_IMPORT_NAME = "custom_theme.xml"
-    private const val FALLBACK_THEME_PACKAGE_SLUG = "custom_theme"
-    private const val MAX_THEME_SLUG_LENGTH = 48
+    private const val FALLBACK_MAP_NAME = "offline_map.map"
     private val INVALID_FILENAME_CHARS = Regex("[^A-Za-z0-9._-]")
-    private val INVALID_SLUG_CHARS = Regex("[^a-z0-9_-]")
 
     /**
      * Resolves the canonical Play-Store-compliant offline maps directory
@@ -152,12 +145,12 @@ object OfflineMapStorage {
     }
 
     /**
-     * Sanitizes an untrusted filename (from catalog, URL, or SAF `OpenDocument` display name)
-     * against path traversal (`../`, `/`, `\`, NUL) and enforces a `.map` extension.
+     * Sanitizes an untrusted filename (from catalog or URL) against path traversal
+     * (`../`, `/`, `\`, NUL) and enforces a `.map` extension.
      */
     @JvmStatic
     fun sanitizeMapFileName(rawName: String?): String {
-        if (rawName.isNullOrBlank()) return FALLBACK_IMPORT_NAME
+        if (rawName.isNullOrBlank()) return FALLBACK_MAP_NAME
         val base = rawName
             .replace('\\', '/')
             .substringAfterLast('/')
@@ -168,7 +161,7 @@ object OfflineMapStorage {
             .replace(Regex("_+"), "_")
             .trim('_')
         if (cleaned.isBlank() || cleaned == MAP_FILE_EXTENSION) {
-            return FALLBACK_IMPORT_NAME
+            return FALLBACK_MAP_NAME
         }
         val withExt = if (cleaned.endsWith(MAP_FILE_EXTENSION, ignoreCase = true)) {
             cleaned.substring(0, cleaned.length - MAP_FILE_EXTENSION.length) + MAP_FILE_EXTENSION
@@ -231,92 +224,5 @@ object OfflineMapStorage {
                 -1L
             }
         }
-    }
-
-    /**
-     * Resolves the scoped directory for SAF-imported custom Mapsforge XML render themes
-     * (`<maps>/themes/`, zero runtime storage permissions, `REQ-MAP-073.2`).
-     */
-    @JvmStatic
-    fun getThemesDirectory(context: Context?, createIfMissing: Boolean = false): File? {
-        val mapsDir = getMapsDirectory(context, createIfMissing = createIfMissing) ?: return null
-        val themesDir = File(mapsDir, THEMES_DIR_NAME)
-        if (createIfMissing && !themesDir.exists()) {
-            try {
-                themesDir.mkdirs()
-            } catch (_: Throwable) {
-                // Non-fatal; caller inspects existence/readability
-            }
-        }
-        return themesDir
-    }
-
-    /**
-     * Sanitizes an untrusted SAF XML theme filename against path traversal (`../`, `/`, `\`, NUL)
-     * and enforces a `.xml` extension (`REQ-MAP-073.2`).
-     */
-    @JvmStatic
-    fun sanitizeThemeFileName(rawName: String?): String {
-        if (rawName.isNullOrBlank()) return FALLBACK_THEME_IMPORT_NAME
-        val base = rawName
-            .replace('\\', '/')
-            .substringAfterLast('/')
-            .replace("\u0000", "")
-            .trim()
-            .trimStart('.')
-        val cleaned = INVALID_FILENAME_CHARS.replace(base, "_")
-            .replace(Regex("_+"), "_")
-            .trim('_')
-        if (cleaned.isBlank() || cleaned == THEME_FILE_EXTENSION) {
-            return FALLBACK_THEME_IMPORT_NAME
-        }
-        val withExt = if (cleaned.endsWith(THEME_FILE_EXTENSION, ignoreCase = true)) {
-            cleaned.substring(0, cleaned.length - THEME_FILE_EXTENSION.length) + THEME_FILE_EXTENSION
-        } else {
-            "$cleaned$THEME_FILE_EXTENSION"
-        }
-        return if (withExt.length > 128) {
-            withExt.take(124) + THEME_FILE_EXTENSION
-        } else {
-            withExt
-        }
-    }
-
-    /**
-     * Sanitizes an untrusted SAF `.zip` theme archive name into a safe single-segment lowercase
-     * directory slug for `maps/themes/<slug>/` (`REQ-MAP-073.2`, `ATT-9865`).
-     */
-    @JvmStatic
-    fun sanitizeThemePackageSlug(rawName: String?): String {
-        val base = rawName
-            ?.replace('\\', '/')
-            ?.substringAfterLast('/')
-            ?.replace("\u0000", "")
-            ?.trim()
-            ?.trimStart('.')
-            .orEmpty()
-        val withoutExt = when {
-            base.endsWith(THEME_ARCHIVE_EXTENSION, ignoreCase = true) ->
-                base.substring(0, base.length - THEME_ARCHIVE_EXTENSION.length)
-            base.endsWith(THEME_FILE_EXTENSION, ignoreCase = true) ->
-                base.substring(0, base.length - THEME_FILE_EXTENSION.length)
-            else -> base
-        }
-        val slug = INVALID_SLUG_CHARS.replace(withoutExt.lowercase(Locale.ROOT), "_")
-            .replace(Regex("_+"), "_")
-            .trim('_', '-')
-        return slug
-            .take(MAX_THEME_SLUG_LENGTH)
-            .trimEnd('_', '-')
-            .ifBlank { FALLBACK_THEME_PACKAGE_SLUG }
-    }
-
-    /**
-     * Verifies [target] resolves canonically inside the app-owned offline map themes directory.
-     */
-    @JvmStatic
-    fun isInsideThemesDirectory(context: Context?, target: File): Boolean {
-        val themesDir = getThemesDirectory(context, createIfMissing = false) ?: return false
-        return isInsideAnyDirectory(target, listOf(themesDir))
     }
 }

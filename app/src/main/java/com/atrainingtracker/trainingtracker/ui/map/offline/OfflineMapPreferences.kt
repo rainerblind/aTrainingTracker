@@ -26,7 +26,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Isolated preference store for the orthogonal binary [MapBaseSource] setting (`REQ-MAP-071.3`).
+ * Isolated preference store for the orthogonal binary [MapBaseSource] setting (`REQ-MAP-071.3`),
+ * Wi-Fi-only download preference (`REQ-MAP-072.2`), and built-in [OfflineMapRenderTheme] preset
+ * (`REQ-MAP-073.2`, `ATT-10048`).
  *
  * Persists strictly in `"offline_map_prefs"` without touching `SettingsDataStore` or
  * `MyPreferenceManager` (preserving `WorkoutBaseMapType` orthogonally and avoiding background
@@ -37,13 +39,11 @@ object OfflineMapPreferences {
     const val KEY_MAP_BASE_SOURCE = "map_base_source"
     const val KEY_DOWNLOAD_WIFI_ONLY = "offline_map_download_wifi_only"
     const val KEY_RENDER_THEME = "offline_map_render_theme"
-    const val KEY_CUSTOM_THEME_FILE = "offline_map_custom_theme_file"
     const val DEFAULT_DOWNLOAD_WIFI_ONLY = true
 
     private val _baseSourceFlow = MutableStateFlow(MapBaseSource.DEFAULT)
     private val _wifiOnlyDownloadsFlow = MutableStateFlow(DEFAULT_DOWNLOAD_WIFI_ONLY)
     private val _renderThemeFlow = MutableStateFlow(OfflineMapRenderTheme.DEFAULT)
-    private val _customThemeFileNameFlow = MutableStateFlow<String?>(null)
 
     @Volatile
     private var hydratedFromDisk = false
@@ -75,15 +75,6 @@ object OfflineMapPreferences {
         return _renderThemeFlow.asStateFlow()
     }
 
-    /**
-     * Returns the reactive [StateFlow] of the SAF-imported custom render theme relative path
-     * inside `maps/themes/`, or `null` if none is imported (`REQ-MAP-073.2`).
-     */
-    fun observeCustomThemeFileName(context: Context?): StateFlow<String?> {
-        ensureHydrated(context)
-        return _customThemeFileNameFlow.asStateFlow()
-    }
-
     /** Reads the currently persisted [MapBaseSource], defaulting safely to [MapBaseSource.GOOGLE]. */
     @JvmStatic
     fun getBaseSource(context: Context?): MapBaseSource {
@@ -103,13 +94,6 @@ object OfflineMapPreferences {
     fun getRenderTheme(context: Context?): OfflineMapRenderTheme {
         ensureHydrated(context)
         return _renderThemeFlow.value
-    }
-
-    /** Reads the persisted custom XML render theme filename, or `null` if none is configured. */
-    @JvmStatic
-    fun getCustomThemeFileName(context: Context?): String? {
-        ensureHydrated(context)
-        return _customThemeFileNameFlow.value
     }
 
     /** Persists [source] immediately and notifies all reactive observers. */
@@ -160,29 +144,6 @@ object OfflineMapPreferences {
         }
     }
 
-    /** Persists or clears the imported custom XML render theme filename (`REQ-MAP-073.2`). */
-    @JvmStatic
-    fun setCustomThemeFileName(context: Context?, fileName: String?) {
-        val normalized = fileName?.trim()?.takeIf { it.isNotEmpty() }
-        synchronized(this) {
-            safePrefs(context)?.let { prefs ->
-                try {
-                    val editor = prefs.edit()
-                    if (normalized == null) {
-                        editor.remove(KEY_CUSTOM_THEME_FILE)
-                    } else {
-                        editor.putString(KEY_CUSTOM_THEME_FILE, normalized)
-                    }
-                    editor.apply()
-                } catch (_: Throwable) {
-                    // Defensive guard for mocked/JVM test contexts
-                }
-            }
-            hydratedFromDisk = true
-            _customThemeFileNameFlow.value = normalized
-        }
-    }
-
     private fun ensureHydrated(context: Context?) {
         if (hydratedFromDisk || context == null) return
         synchronized(this) {
@@ -203,15 +164,9 @@ object OfflineMapPreferences {
             } catch (_: Throwable) {
                 OfflineMapRenderTheme.DEFAULT
             }
-            val resolvedCustomFile = try {
-                prefs.getString(KEY_CUSTOM_THEME_FILE, null)?.trim()?.takeIf { it.isNotEmpty() }
-            } catch (_: Throwable) {
-                null
-            }
             _baseSourceFlow.value = resolvedSource
             _wifiOnlyDownloadsFlow.value = resolvedWifiOnly
             _renderThemeFlow.value = resolvedTheme
-            _customThemeFileNameFlow.value = resolvedCustomFile
             hydratedFromDisk = true
         }
     }
@@ -230,15 +185,13 @@ object OfflineMapPreferences {
     internal fun resetForTesting(
         initialSource: MapBaseSource = MapBaseSource.DEFAULT,
         initialWifiOnly: Boolean = DEFAULT_DOWNLOAD_WIFI_ONLY,
-        initialRenderTheme: OfflineMapRenderTheme = OfflineMapRenderTheme.DEFAULT,
-        initialCustomThemeFileName: String? = null
+        initialRenderTheme: OfflineMapRenderTheme = OfflineMapRenderTheme.DEFAULT
     ) {
         synchronized(this) {
             hydratedFromDisk = false
             _baseSourceFlow.value = initialSource
             _wifiOnlyDownloadsFlow.value = initialWifiOnly
             _renderThemeFlow.value = initialRenderTheme
-            _customThemeFileNameFlow.value = initialCustomThemeFileName
         }
     }
 }

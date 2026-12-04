@@ -297,9 +297,13 @@ class SupporterCopyContractTest {
             "supporter_plan_subtitle_diamond_yearly",
             "supporter_garage_match_badge",
             "supporter_free_trial_badge",
-            "supporter_trial_dialog_hint"
+            "supporter_trial_dialog_hint",
+            "supporter_billing_purchase_pending",
+            "supporter_billing_unavailable",
+            "supporter_billing_purchase_error"
         )
         val renewalKey = "supporter_trial_renewal_subtitle"
+        val activatedKey = "supporter_billing_purchase_activated"
         val formatArgPattern = Pattern.compile("%(?:\\d+\\$)?[sdfoxXeEgGaA]")
         val emojiPattern = Pattern.compile("[\\x{1F300}-\\x{1F64F}\\x{1F680}-\\x{1F6FF}\\x{2600}-\\x{26FF}\\x{2700}-\\x{27BF}]")
         val forbiddenBuzzwords = listOf(
@@ -333,6 +337,17 @@ class SupporterCopyContractTest {
                     )
                 }
             }
+            val activatedValue = strings[activatedKey]
+            assertNotNull("Key '$activatedKey' must exist in $dirName/strings_monetization.xml", activatedValue)
+            assertFalse("Key '$activatedKey' must not be blank in $dirName", activatedValue!!.trim().isEmpty())
+            assertTrue(
+                "Key '$activatedKey' in $dirName must include positional '%1\$s' placeholder",
+                activatedValue.contains("%1\$s")
+            )
+            assertFalse(
+                "Key '$activatedKey' in $dirName must not contain emojis (ATT-5400)",
+                emojiPattern.matcher(activatedValue).find()
+            )
             val renewalValue = strings[renewalKey]
             assertNotNull("Key '$renewalKey' must exist in $dirName/strings_monetization.xml", renewalValue)
             assertFalse("Key '$renewalKey' must not be blank in $dirName", renewalValue!!.trim().isEmpty())

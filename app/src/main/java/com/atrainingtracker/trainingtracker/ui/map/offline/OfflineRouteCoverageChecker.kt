@@ -128,6 +128,7 @@ object OfflineRouteCoverageChecker {
     /** Maximum distinct missing regional packs recommended for 1-tap download. */
     const val MAX_MISSING_REGIONS = 4
 
+    private const val MIN_POLYGON_VERTICES = 3
     private const val MIN_SAMPLE_BUDGET = 8
     private const val EXTREMA_RESERVED_SLOTS = 4
     private const val MIN_STRIDE_COUNT = 2
@@ -144,7 +145,14 @@ object OfflineRouteCoverageChecker {
         val pathSize: Int,
         val pathSignature: Long,
         val bounds: OfflineMapBounds?,
-        val installedMapsSignature: Long
+        val installedMapsSignature: Long,
+        val catalogRegionsSignature: Int
+    )
+
+    private data class BorderOwnershipContext(
+        val catalogById: Map<String, OfflineMapRegion>,
+        val catalogByFileName: Map<String, OfflineMapRegion>,
+        val uninstalledPolygonNeighbors: List<OfflineMapRegion>
     )
 
     private val routeCacheLock = Any()
@@ -332,7 +340,12 @@ object OfflineRouteCoverageChecker {
         maxMissingRegions: Int,
         tileCoverageEvaluator: (InstalledOfflineMap, List<OfflineRouteGeoPoint>) -> BooleanArray?
     ): OfflineRouteCoverageResult {
-        val coveredFlags = resolveCoveredPointFlags(samples, validMaps, tileCoverageEvaluator)
+        val coveredFlags = resolveCoveredPointFlags(
+            samples = samples,
+            validMaps = validMaps,
+            catalogRegions = catalogRegions,
+            tileCoverageEvaluator = tileCoverageEvaluator
+        )
         var coveredCount = 0
         val uncovered = ArrayList<OfflineRouteGeoPoint>()
         for (i in samples.indices) {
@@ -384,9 +397,11 @@ object OfflineRouteCoverageChecker {
     private fun resolveCoveredPointFlags(
         samples: List<OfflineRouteGeoPoint>,
         validMaps: List<InstalledOfflineMap>,
+        catalogRegions: List<OfflineMapRegion>,
         tileCoverageEvaluator: (InstalledOfflineMap, List<OfflineRouteGeoPoint>) -> BooleanArray?
     ): BooleanArray {
         val covered = BooleanArray(samples.size)
+        val borderContext = buildBorderOwnershipContext(validMaps, catalogRegions)
         for (map in validMaps) {
             val box = map.boundingBox ?: continue
             val candidateIndices = ArrayList<Int>()
@@ -399,7 +414,15 @@ object OfflineRouteCoverageChecker {
             }
             if (candidatePoints.isNotEmpty()) {
                 val tileVerdicts = tileCoverageEvaluator(map, candidatePoints)
-                applyMapTileVerdicts(covered, candidateIndices, tileVerdicts)
+                val mapRegion = resolveCatalogRegion(map, borderContext)
+                applyMapTileVerdicts(
+                    covered = covered,
+                    candidateIndices = candidateIndices,
+                    samples = samples,
+                    mapRegion = mapRegion,
+                    borderContext = borderContext,
+                    tileVerdicts = tileVerdicts
+                )
             }
         }
         return covered
@@ -408,15 +431,81 @@ object OfflineRouteCoverageChecker {
     private fun applyMapTileVerdicts(
         covered: BooleanArray,
         candidateIndices: List<Int>,
+        samples: List<OfflineRouteGeoPoint>,
+        mapRegion: OfflineMapRegion?,
+        borderContext: BorderOwnershipContext,
         tileVerdicts: BooleanArray?
     ) {
         for (k in candidateIndices.indices) {
-            val isCovered = tileVerdicts == null || (k < tileVerdicts.size && tileVerdicts[k])
-            if (isCovered) {
-                covered[candidateIndices[k]] = true
+            val tileCovered = tileVerdicts == null || (k < tileVerdicts.size && tileVerdicts[k])
+            if (tileCovered) {
+                val sampleIdx = candidateIndices[k]
+                if (isPointAllowedForInstalledMap(samples[sampleIdx], mapRegion, borderContext)) {
+                    covered[sampleIdx] = true
+                }
             }
         }
     }
+
+    private fun buildBorderOwnershipContext(
+        installedMaps: List<InstalledOfflineMap>,
+        catalogRegions: List<OfflineMapRegion>
+    ): BorderOwnershipContext {
+        val installedRegionIds = installedMaps.mapNotNull { it.catalogRegionId }.toSet()
+        val installedFileNames = installedMaps.map { it.fileName.lowercase(Locale.ROOT) }.toSet()
+        val byId = catalogRegions.associateBy { it.id }
+        val byFileName = catalogRegions.associateBy { it.fileName.lowercase(Locale.ROOT) }
+        val uninstalledNeighbors = catalogRegions.filter { region ->
+            region.id !in installedRegionIds &&
+                region.fileName.lowercase(Locale.ROOT) !in installedFileNames &&
+                region.coveragePolygon.size >= MIN_POLYGON_VERTICES
+        }
+        return BorderOwnershipContext(
+            catalogById = byId,
+            catalogByFileName = byFileName,
+            uninstalledPolygonNeighbors = uninstalledNeighbors
+        )
+    }
+
+    private fun resolveCatalogRegion(
+        map: InstalledOfflineMap,
+        borderContext: BorderOwnershipContext
+    ): OfflineMapRegion? =
+        map.catalogRegionId?.let { borderContext.catalogById[it] }
+            ?: borderContext.catalogByFileName[map.fileName.lowercase(Locale.ROOT)]
+
+    /**
+     * Prevents a catalog-matched pack's border-straddling z14 tile (`~1.6 km` wide at 50°N) from
+     * marking a coordinate inside an uninstalled neighbor's `coveragePolygon` (e.g., Czechia
+     * inside `sachsen.map`) as covered, while preserving:
+     * 1. Full tile-index coverage for custom/SAF-imported `.map` files (`mapRegion == null`),
+     * 2. Coverage inside `mapRegion`'s own `coveragePolygon` or outside all neighbor polygons,
+     * 3. Coverage of uninstalled sub-regions by an installed same-country parent pack
+     *    (`isFullCountryPack == true`, strictly directional — sub-regions never suppress parents).
+     */
+    private fun isPointAllowedForInstalledMap(
+        point: OfflineRouteGeoPoint,
+        mapRegion: OfflineMapRegion?,
+        borderContext: BorderOwnershipContext
+    ): Boolean = when {
+        mapRegion == null -> true
+        mapRegion.coveragePolygon.size >= MIN_POLYGON_VERTICES &&
+            mapRegion.containsPoint(point.lat, point.lon) -> true
+        else -> borderContext.uninstalledPolygonNeighbors.none { neighbor ->
+            neighbor.id != mapRegion.id &&
+                !isParentCountryPackOf(installedRegion = mapRegion, candidateNeighbor = neighbor) &&
+                neighbor.containsPoint(point.lat, point.lon)
+        }
+    }
+
+    private fun isParentCountryPackOf(
+        installedRegion: OfflineMapRegion,
+        candidateNeighbor: OfflineMapRegion
+    ): Boolean =
+        installedRegion.isFullCountryPack &&
+            !candidateNeighbor.isFullCountryPack &&
+            installedRegion.countryIsoCode.isNotBlank() &&
+            installedRegion.countryIsoCode.equals(candidateNeighbor.countryIsoCode, ignoreCase = true)
 
     private fun defaultTileCoverageEvaluator(
         map: InstalledOfflineMap,
@@ -466,9 +555,16 @@ object OfflineRouteCoverageChecker {
         minLng: Double? = null,
         maxLat: Double? = null,
         maxLng: Double? = null,
-        installedMaps: List<InstalledOfflineMap>
+        installedMaps: List<InstalledOfflineMap>,
+        catalogRegions: List<OfflineMapRegion> = OfflineMapCatalog.ALL_REGIONS
     ): OfflineRouteCoverageResult? {
-        val key = buildMemoKey(routeId, path, minLat, minLng, maxLat, maxLng, installedMaps)
+        val key = buildMemoKey(
+            routeId = routeId,
+            path = path,
+            bounds = buildSummaryBounds(minLat, minLng, maxLat, maxLng),
+            installedMaps = installedMaps,
+            catalogRegions = catalogRegions
+        )
         return synchronized(routeCacheLock) { routeCache[key] }
     }
 
@@ -488,7 +584,13 @@ object OfflineRouteCoverageChecker {
         installedMaps: List<InstalledOfflineMap>,
         catalogRegions: List<OfflineMapRegion> = OfflineMapCatalog.ALL_REGIONS
     ): OfflineRouteCoverageResult {
-        val key = buildMemoKey(routeId, path, minLat, minLng, maxLat, maxLng, installedMaps)
+        val key = buildMemoKey(
+            routeId = routeId,
+            path = path,
+            bounds = buildSummaryBounds(minLat, minLng, maxLat, maxLng),
+            installedMaps = installedMaps,
+            catalogRegions = catalogRegions
+        )
         synchronized(routeCacheLock) {
             routeCache[key]?.let { return it }
         }
@@ -539,11 +641,9 @@ object OfflineRouteCoverageChecker {
     private fun buildMemoKey(
         routeId: Long,
         path: List<PathPoint>,
-        minLat: Double?,
-        minLng: Double?,
-        maxLat: Double?,
-        maxLng: Double?,
-        installedMaps: List<InstalledOfflineMap>
+        bounds: OfflineMapBounds?,
+        installedMaps: List<InstalledOfflineMap>,
+        catalogRegions: List<OfflineMapRegion>
     ): RouteMemoKey {
         var pathSig = path.size.toLong()
         if (path.isNotEmpty()) {
@@ -559,17 +659,21 @@ object OfflineRouteCoverageChecker {
         }
         var mapsSig = installedMaps.size.toLong()
         for (map in installedMaps) {
+            mapsSig = mixHash(mapsSig, map.fileName.hashCode().toLong())
             mapsSig = mixHash(mapsSig, map.absolutePath.hashCode().toLong())
             mapsSig = mixHash(mapsSig, map.fileSizeBytes)
             mapsSig = mixHash(mapsSig, map.creationDateMs)
             mapsSig = mixHash(mapsSig, map.boundingBox.hashCode().toLong())
+            mapsSig = mixHash(mapsSig, (map.catalogRegionId ?: "").hashCode().toLong())
         }
+        val catalogSig = if (catalogRegions === OfflineMapCatalog.ALL_REGIONS) 0 else catalogRegions.hashCode()
         return RouteMemoKey(
             routeId = routeId,
             pathSize = path.size,
             pathSignature = pathSig,
-            bounds = buildSummaryBounds(minLat, minLng, maxLat, maxLng),
-            installedMapsSignature = mapsSig
+            bounds = bounds,
+            installedMapsSignature = mapsSig,
+            catalogRegionsSignature = catalogSig
         )
     }
 

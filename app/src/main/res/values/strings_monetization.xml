@@ -28,4 +28,8 @@
     <string name="supporter_free_trial_badge">30 days free</string>
     <string name="supporter_trial_renewal_subtitle">30 days free, then %1$s / year — cancel anytime in Google Play</string>
     <string name="supporter_trial_dialog_hint">Yearly Supporter plans include a 30-day free trial — cancel anytime in Google Play.</string>
+    <string name="supporter_billing_purchase_activated">Supporter status active: %1$s</string>
+    <string name="supporter_billing_purchase_pending">Payment is pending in Google Play. Your Supporter status will activate automatically once confirmed.</string>
+    <string name="supporter_billing_unavailable">Google Play Billing is currently unavailable. Please try again later.</string>
+    <string name="supporter_billing_purchase_error">Purchase could not be completed. Please try again in Google Play.</string>
 </resources>

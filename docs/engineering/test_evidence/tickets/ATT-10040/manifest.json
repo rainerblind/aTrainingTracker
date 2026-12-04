@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "3153613fb18a5a17a48a7b309e0c41e844f16a97",
+  "files": {
+    "evidence_summary.json": "79bc1dc58924860adabcda1021845fa073b004f75d5339970414fc6ac8c73c92",
+    "junit_summary.json": "40ff6914290e17d2381feb06cc8b94f9fa0d4542b847bf3892fd861d38ed34dd",
+    "screenshots/att10040_routes_list.png": "94c0e562f6c9f5d20afb52b97e6129b5a1361820762d3d761f8445d96baa9821"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-04T15:27:12.866450+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10040"
+}

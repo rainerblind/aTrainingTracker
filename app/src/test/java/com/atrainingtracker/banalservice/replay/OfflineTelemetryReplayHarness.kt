@@ -30,10 +30,13 @@ import com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel
 import com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryReader
 import com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow
 import com.atrainingtracker.banalservice.odometry.AltitudeSource
+import com.atrainingtracker.banalservice.odometry.AttFusedColdStartHelper
 import com.atrainingtracker.banalservice.odometry.BarometricBucketDispersion
+import com.atrainingtracker.banalservice.odometry.DirectedGnssBaselineEstimator
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsAltitudeSlopeSmoother
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother
 import com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf
+import com.atrainingtracker.banalservice.odometry.KinematicDistanceIntegrator
 import com.atrainingtracker.banalservice.odometry.KinematicSportTypeDiscriminator
 import com.atrainingtracker.banalservice.odometry.MultisportHardwareSignals
 import com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor
@@ -50,6 +53,7 @@ import com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingDetector
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingTelemetry
+import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -151,6 +155,10 @@ object OfflineTelemetryReplayHarness {
         val vehicleDrivingDetector = VehicleDrivingDetector(sportSpeedPriors = config.sportSpeedPriors)
         val vehicleDrivingEvents = ArrayList<VehicleDrivingEvent>()
         val odometryEkf = UnicycleOdometryEkf(recordSnapshots = true)
+        val wheelFreshnessTracker = WheelSpeedFreshnessTracker()
+        val coldStartHelper = AttFusedColdStartHelper()
+        val directedBaselineEstimator = DirectedGnssBaselineEstimator()
+        val kinematicDistanceIntegrator = KinematicDistanceIntegrator()
         val altitudeEkf = KinematicAltitudeSlopeEkf(
             is3StateMode = config.altitude3StateEnabled,
             qg = config.altitudeQg,
@@ -283,9 +291,35 @@ object OfflineTelemetryReplayHarness {
         val useAdaptiveCarriageRBaro = config.altitudeRBaro == KinematicAltitudeSlopeEkf.DEFAULT_VAR_BARO
         var effectiveRBaro = config.altitudeRBaro
 
-        var prevEkfEast = 0.0
-        var prevEkfNorth = 0.0
-        var hasPrevEkfPos = false
+        val accRestTs = ArrayDeque<Long>()
+        val accRestMag = ArrayDeque<Double>()
+        fun recordAccRestSample(x: Double, y: Double, z: Double, tMs: Long) {
+            val mag = sqrt(x * x + y * y + z * z)
+            if (!mag.isFinite()) return
+            accRestTs.addLast(tMs)
+            accRestMag.addLast(mag)
+            val cutoff = tMs - 2_000L
+            while (accRestTs.isNotEmpty() && accRestTs.first() < cutoff) {
+                accRestTs.removeFirst()
+                accRestMag.removeFirst()
+            }
+        }
+        fun isAccelAtRest(tMs: Long): Boolean {
+            val cutoff = tMs - 2_000L
+            while (accRestTs.isNotEmpty() && accRestTs.first() < cutoff) {
+                accRestTs.removeFirst()
+                accRestMag.removeFirst()
+            }
+            if (accRestMag.size < 3) return false
+            if (abs(tMs - accRestTs.last()) > 1_000L) return false
+            var sum = 0.0
+            for (m in accRestMag) sum += m
+            val mean = sum / accRestMag.size
+            var sq = 0.0
+            for (m in accRestMag) { val d = m - mean; sq += d * d }
+            return (sq / accRestMag.size) <= 0.05
+        }
+
         var ekfTotalDistanceM = 0.0
         var lastAltStepMs = Long.MIN_VALUE
         var ekfAscentDescentAnchorAlt = Double.NaN
@@ -424,7 +458,12 @@ object OfflineTelemetryReplayHarness {
                     }
                 }
 
-                val speed = odometryEkf.speedMps.coerceAtLeast(0.0)
+                val wheelEvalEmit = wheelFreshnessTracker.evaluateAt(secMs, 2.136)
+                val isStatEmit = (currentMode.profile.forceStationaryPinning &&
+                    !wheelEvalEmit.isAnyWheelFreshlyMoving && odometryEkf.speedMps <= 0.25) ||
+                    (wheelEvalEmit.isWheelConfirmedStationary && (lastGnssSpeed == null || lastGnssSpeed!! <= 0.6))
+                val speed = if (isStatEmit) 0.0 else odometryEkf.speedMps.coerceAtLeast(0.0)
+                val liveDistAtSec = ekfTotalDistanceM + kinematicDistanceIntegrator.currentPendingDistanceMeters()
                 val slopePct = if (altitudeEkf.isInitialized) altitudeEkf.slope * 100.0 else 0.0
                 val altM = if (altitudeEkf.isInitialized) altitudeEkf.altitude else (lastGnssAlt ?: 0.0)
 
@@ -480,7 +519,7 @@ object OfflineTelemetryReplayHarness {
                         carriageMode = currentMode,
                         inferredSport = lastInferredSport,
                         ekfSpeedMps = speed,
-                        ekfDistanceM = ekfTotalDistanceM,
+                        ekfDistanceM = liveDistAtSec,
                         ekfAltitudeM = altM,
                         ekfSlopePct = slopePct,
                         ertsSpeedMps = null,
@@ -597,6 +636,7 @@ object OfflineTelemetryReplayHarness {
                     val r = ev.row
                     when (r.channel) {
                         PhoneRawChannel.ACC -> {
+                            recordAccRestSample(r.v0, r.v1, r.v2, tMs)
                             sportDiscriminator.onAccSample(r.v0, r.v1, r.v2, tMs)
                             classifier.ingestAccelerometer(r.v0, r.v1, r.v2, tMs)
                             phoneCadenceEstimator.onAccSample(r.v0, r.v1, r.v2, tMs, currentMode, cadenceSportHint)
@@ -622,18 +662,26 @@ object OfflineTelemetryReplayHarness {
                             classifier.ingestGyro(yawRate, rawMag, tMs)
                             sportDiscriminator.onGyroSample(rawMag, tMs)
                             phoneCadenceEstimator.onGyroSample(r.v0, r.v1, r.v2, tMs, currentMode, cadenceSportHint)
+                            val wheelStateGyro = wheelFreshnessTracker.evaluateAt(tMs, 2.136)
+                            if (wheelStateGyro.shouldNotifyClassifierZero) {
+                                classifier.ingestWheelSpeed(0.0, tMs)
+                            }
                             if (lastGyroMs != Long.MIN_VALUE && tMs > lastGyroMs) {
                                 val dt = (tMs - lastGyroMs) / 1000.0
                                 if (dt in 0.001..0.5) {
-                                    odometryEkf.predict(dt, yawRate, tMs, currentMode.profile.gyroNoiseScale)
-                                    val e = odometryEkf.eastMeters
-                                    val n = odometryEkf.northMeters
-                                    if (hasPrevEkfPos) {
-                                        ekfTotalDistanceM += hypot(e - prevEkfEast, n - prevEkfNorth)
+                                    if (wheelStateGyro.hasStaleHeldWheel && wheelStateGyro.physicalUpperBoundSpeedMps.isFinite()) {
+                                        odometryEkf.applySpeedUpperBound(wheelStateGyro.physicalUpperBoundSpeedMps, 0.25, tMs)
                                     }
-                                    prevEkfEast = e
-                                    prevEkfNorth = n
-                                    hasPrevEkfPos = true
+                                    odometryEkf.predict(dt, yawRate, tMs, currentMode.profile.gyroNoiseScale)
+                                    val isStatPin = currentMode.profile.forceStationaryPinning &&
+                                        !wheelStateGyro.isAnyWheelFreshlyMoving &&
+                                        odometryEkf.speedMps <= 0.25
+                                    val wheelSuppresses6B = wheelStateGyro.isAnyWheelFreshlyMoving ||
+                                        wheelStateGyro.hasStaleHeldWheel
+                                    val gapFlush = kinematicDistanceIntegrator.onKinematicStep(
+                                        odometryEkf.speedMps, dt, tMs, isStatPin, wheelSuppresses6B, isPaused = false
+                                    )
+                                    if (gapFlush > 0.0) ekfTotalDistanceM += gapFlush
                                     noteMotion(tMs)
                                 }
                             }
@@ -749,34 +797,121 @@ object OfflineTelemetryReplayHarness {
                                 }
                             }
 
+                            val wheelStateGnss = wheelFreshnessTracker.evaluateAt(tMs, 2.136)
+                            if (wheelStateGnss.shouldNotifyClassifierZero) {
+                                classifier.ingestWheelSpeed(0.0, tMs)
+                            }
                             if (accValid) {
-                                val rLat = refLat
-                                val rLon = refLon
+                                val accTrusted = acc <= UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS
+                                val isStatByClass = currentMode.profile.forceStationaryPinning &&
+                                    !wheelStateGnss.isAnyWheelFreshlyMoving && !(accTrusted && spd > 0.25)
+                                val isStatGnss = isStatByClass ||
+                                    (wheelStateGnss.isWheelConfirmedStationary && (!accTrusted || spd <= 0.6)) ||
+                                    (accTrusted && spd <= 0.1 && (isAccelAtRest(tMs) || odometryEkf.speedMps <= 0.1))
+                                val wheelSuppresses6B = wheelStateGnss.isAnyWheelFreshlyMoving ||
+                                    wheelStateGnss.hasStaleHeldWheel
+                                val activeMotion = currentMode.isRunningMode() ||
+                                    currentMode == PhoneCarriageMode.WALKING_TRANSITION ||
+                                    currentMode.isCyclingMode() ||
+                                    classifier.currentStepFrequencyHz(tMs) != null
+                                val baselineEst = directedBaselineEstimator.recordAndEvaluateBaseline(
+                                    lat, lon, acc, tMs, isStatGnss, isPausedOrIndoor = false,
+                                    wheelSuppresses6B, activeMotion
+                                )
+                                var rLat = refLat
+                                var rLon = refLon
+                                var newlyAnchored = false
                                 if (rLat == null || rLon == null) {
-                                    refLat = lat
-                                    refLon = lon
-                                    odometryEkf.updateGnssPosition(0.0, 0.0, acc, tMs)
-                                    prevEkfEast = odometryEkf.eastMeters
-                                    prevEkfNorth = odometryEkf.northMeters
-                                    hasPrevEkfPos = true
-                                } else {
-                                    val (eastM, northM) = ExtendedRtsOdometrySmoother.latLngToEnu(lat, lon, rLat, rLon)
-                                    odometryEkf.updateGnssPosition(eastM, northM, acc, tMs)
-                                    val e = odometryEkf.eastMeters
-                                    val n = odometryEkf.northMeters
-                                    ekfTotalDistanceM += hypot(e - prevEkfEast, n - prevEkfNorth)
-                                    prevEkfEast = e
-                                    prevEkfNorth = n
+                                    if (accTrusted) {
+                                        refLat = lat
+                                        refLon = lon
+                                        rLat = lat
+                                        rLon = lon
+                                        newlyAnchored = true
+                                        odometryEkf.reanchorPosition(0.0, 0.0, max(25.0, acc * acc))
+                                        coldStartHelper.recordInitialAnchor(acc)
+                                    } else if (isStatGnss) {
+                                        odometryEkf.applyZeroVelocityUpdate(tMs)
+                                        kinematicDistanceIntegrator.onStationaryOrPaused(armPostPauseHold = true)
+                                    }
                                 }
-                                if (spd > 1.0 && brg.isFinite()) {
-                                    odometryEkf.updateGnssDoppler(
-                                        speedMps = spd,
-                                        bearingDeg = brg,
-                                        speedVariance = max(0.25, (acc / 10.0) * (acc / 10.0)),
-                                        timestampMs = tMs
+                                if (rLat != null && rLon != null) {
+                                    val (eastM, northM) = ExtendedRtsOdometrySmoother.latLngToEnu(lat, lon, rLat, rLon)
+                                    val poorAnchorAcc = coldStartHelper.currentPoorColdStartAnchorAccuracy()
+                                    val cold = coldStartHelper.evaluateStep(
+                                        eastM, northM, acc, tMs, accTrusted && spd.isFinite() && spd >= 0.0,
+                                        if (spd.isFinite()) spd else 0.0, if (brg.isFinite()) brg else null,
+                                        wheelStateGnss.isAnyWheelFreshlyMoving, isStatGnss,
+                                        isStatByClass, activeMotion
                                     )
-                                } else if (spd.isFinite() && spd >= 0.0) {
-                                    odometryEkf.updateSpeed(spd, max(0.25, (acc / 10.0) * (acc / 10.0)), tMs)
+                                    if (isStatGnss) {
+                                        odometryEkf.applyZeroVelocityUpdate(tMs)
+                                    } else {
+                                        if (wheelStateGnss.hasStaleHeldWheel &&
+                                            wheelStateGnss.physicalUpperBoundSpeedMps.isFinite()
+                                        ) {
+                                            odometryEkf.applySpeedUpperBound(
+                                                wheelStateGnss.physicalUpperBoundSpeedMps, 0.25, tMs
+                                            )
+                                        }
+                                        if (spd.isFinite() && spd >= 0.0) {
+                                            val effDopplerVar = DirectedGnssBaselineEstimator
+                                                .calibratedDopplerVariance(acc, wheelSuppresses6B)
+                                            val bypassHuber = wheelStateGnss.hasStaleHeldWheel &&
+                                                spd < odometryEkf.speedMps
+                                            odometryEkf.updateSpeed(spd, effDopplerVar, tMs, bypassHuber)
+                                        }
+                                        if (baselineEst != null) {
+                                            odometryEkf.updateSpeed(baselineEst.speedMps, baselineEst.variance, tMs)
+                                        }
+                                    }
+                                    if (cold.seedHeadingRad != null &&
+                                        odometryEkf.seedInitialHeading(cold.seedHeadingRad, cold.seedHeadingVarRad2, tMs)
+                                    ) {
+                                        coldStartHelper.markHeadingAnchored()
+                                    }
+                                    val priorE = odometryEkf.eastMeters
+                                    val priorN = odometryEkf.northMeters
+                                    val posAccepted = odometryEkf.updateGnssPosition(
+                                        eastM, northM, acc, tMs, isStatGnss, cold.decouplePositionVelocity, poorAnchorAcc
+                                    )
+                                    val dE = odometryEkf.eastMeters - priorE
+                                    val dN = odometryEkf.northMeters - priorN
+                                    val clusterSnapped = odometryEkf.consumeStationaryClusterSnapped()
+                                    val coldRefined = odometryEkf.consumeColdStartAnchorRefined()
+                                    if (posAccepted) {
+                                        if (isStatGnss) {
+                                            if (poorAnchorAcc.isFinite()) {
+                                                coldStartHelper.onStationaryAnchorUpdated(
+                                                    acc, hypot(eastM - odometryEkf.eastMeters, northM - odometryEkf.northMeters)
+                                                )
+                                            }
+                                        } else if (!newlyAnchored && (cold.shouldReleasePin ||
+                                                wheelStateGnss.isAnyWheelFreshlyMoving || coldStartHelper.hasAnchoredHeading)
+                                        ) {
+                                            coldStartHelper.clearPoorColdStartAnchor()
+                                        }
+                                    }
+                                    if (!isStatGnss && spd > UnicycleOdometryEkf.MIN_DOPPLER_SPEED_MPS && brg.isFinite()) {
+                                        val enuRad = Math.toRadians((450.0 - brg) % 360.0)
+                                        val dopplerHeadingStdRad = Math.toRadians(5.0)
+                                        if (odometryEkf.updateDopplerHeading(
+                                                enuRad, dopplerHeadingStdRad * dopplerHeadingStdRad, tMs
+                                            )
+                                        ) {
+                                            coldStartHelper.markHeadingAnchored()
+                                        }
+                                    }
+                                    val allowCatchUp = posAccepted && !cold.decouplePositionVelocity &&
+                                        !clusterSnapped && !coldRefined
+                                    kinematicDistanceIntegrator.recordLongitudinalInnovation(
+                                        dE, dN, odometryEkf.headingRad, acc, isStatGnss,
+                                        wheelSuppresses6B, baselineEst != null, allowCatchUp, isPaused = false
+                                    )
+                                    kinematicDistanceIntegrator.advanceToLocationEpoch(
+                                        odometryEkf.speedMps, tMs, isStatGnss, wheelSuppresses6B, isPaused = false
+                                    )
+                                    ekfTotalDistanceM += kinematicDistanceIntegrator.consumePendingDistance(tMs)
                                 }
                                 noteMotion(tMs)
                             }
@@ -798,13 +933,26 @@ object OfflineTelemetryReplayHarness {
                             if (speedMps >= config.motionSpeedThresholdMps && firstMotionCueMs == null) {
                                 firstMotionCueMs = tMs
                             }
-                            classifier.ingestWheelSpeed(speedMps, tMs)
-                            val inferred = sportDiscriminator.onSpeedSample(speedMps, tMs, isExternalBikeHardware = true)
-                            if (inferred != BSportType.UNKNOWN) {
-                                lastInferredSport = inferred
-                                syncCadenceSportHint(tMs)
+                            val wheelDec = wheelFreshnessTracker.recordSpeed(
+                                WheelSpeedFreshnessTracker.DEFAULT_SENSOR_ID, speedMps, tMs, 2.136
+                            )
+                            when (wheelDec.action) {
+                                WheelSpeedFreshnessTracker.SpeedAction.ACCEPT -> {
+                                    val eff = wheelDec.effectiveSpeedMps
+                                    classifier.ingestWheelSpeed(eff, tMs)
+                                    val inferred = sportDiscriminator.onSpeedSample(eff, tMs, isExternalBikeHardware = true)
+                                    if (inferred != BSportType.UNKNOWN) {
+                                        lastInferredSport = inferred
+                                        syncCadenceSportHint(tMs)
+                                    }
+                                    odometryEkf.updateSpeed(eff, variance, tMs)
+                                }
+                                WheelSpeedFreshnessTracker.SpeedAction.STALE_UPPER_BOUND -> {
+                                    if (wheelDec.notifyClassifierZero) classifier.ingestWheelSpeed(0.0, tMs)
+                                    odometryEkf.applySpeedUpperBound(wheelDec.effectiveSpeedMps, 0.25, tMs)
+                                }
+                                WheelSpeedFreshnessTracker.SpeedAction.IGNORE -> Unit
                             }
-                            odometryEkf.updateSpeed(speedMps, variance, tMs)
                             updateCarriageIfDue(tMs, force = false)
                             noteMotion(tMs)
                         }
@@ -857,6 +1005,7 @@ object OfflineTelemetryReplayHarness {
         }
 
         emitUpToSecond(lastTRelMs / 1_000L)
+        ekfTotalDistanceM += kinematicDistanceIntegrator.consumePendingDistance(lastTRelMs)
 
         // Post-workout ERTS forward-backward smoothing pass
         var ertsDistM: Double? = null

@@ -13,11 +13,9 @@
     <string name="offline_maps_base_source_label">Mapa base ativo</string>
     <string name="offline_maps_wifi_only_title">Baixar apenas por Wi-Fi</string>
     <string name="offline_maps_wifi_only_summary">Aguardar conexão Wi-Fi sem franquia</string>
-    <string name="offline_maps_import_local_button">Importar arquivo .map local</string>
-    <string name="offline_maps_importing">Importando mapa…</string>
 
     <string name="offline_maps_installed_section_title">Mapas instalados</string>
-    <string name="offline_maps_installed_empty">Nenhum mapa offline instalado ainda. Baixe uma região abaixo ou importe um arquivo .map local.</string>
+    <string name="offline_maps_installed_empty">Nenhum mapa offline instalado ainda. Baixe uma região do catálogo abaixo.</string>
     <string name="offline_maps_installed_meta_format">%1$s · Atual. %2$s</string>
     <string name="offline_maps_installed_badge">Instalado</string>
     <string name="offline_maps_action_download">Baixar</string>
@@ -63,10 +61,6 @@
     <string name="offline_maps_delete_dialog_title">Excluir mapa offline?</string>
     <string name="offline_maps_delete_dialog_message">Remover %1$s (%2$s) do armazenamento do dispositivo?</string>
 
-    <string name="offline_maps_feedback_import_success">%1$s importado</string>
-    <string name="offline_maps_feedback_import_invalid">Arquivo inválido: não é um arquivo Mapsforge .map.</string>
-    <string name="offline_maps_feedback_import_space">Espaço insuficiente para importar este mapa.</string>
-    <string name="offline_maps_feedback_import_failed">Não foi possível ler o arquivo selecionado.</string>
     <string name="offline_maps_feedback_delete_success">%1$s excluído</string>
     <string name="offline_maps_feedback_delete_failed">Não foi possível excluir o arquivo do mapa.</string>
     <string name="offline_maps_feedback_download_started">Download iniciado: %1$s</string>
@@ -85,25 +79,14 @@
     <string name="offline_map_theme_mapsforge_biker_subtitle">Símbolos de ciclismo oficiais Mapsforge</string>
     <string name="offline_map_theme_road_touring">Estrada / Cicloturismo</string>
     <string name="offline_map_theme_road_touring_subtitle">Estradas asfaltadas de alta visibilidade</string>
-    <string name="offline_map_theme_custom">Tema próprio</string>
     <string name="offline_map_theme_auto_summary">Segue automaticamente o modo claro e escuro</string>
-    <string name="offline_map_theme_custom_active_format">Próprio: %1$s</string>
-    <string name="offline_map_import_theme_button">Importar tema (.zip / .xml)</string>
-    <string name="offline_map_import_theme_hint">Suporta pacotes .zip (Elevate, Freizeitkarte) ou arquivos .xml</string>
-    <string name="offline_map_importing_theme">Importando tema…</string>
-    <string name="offline_map_clear_custom_theme">Remover tema próprio</string>
     <string name="offline_map_no_maps_prompt">Nenhum mapa offline instalado ainda. Baixe uma região para usar o OSM offline.</string>
     <string name="offline_map_no_maps_cta">Baixar mapas offline</string>
-    <string name="offline_map_feedback_theme_import_success">Tema importado: %1$s</string>
-    <string name="offline_map_feedback_theme_import_invalid">Arquivo inválido: não é um tema .zip ou .xml do Mapsforge.</string>
-    <string name="offline_map_feedback_theme_import_large">O pacote de tema é muito grande (máx. 25 MB .zip / 5 MB .xml).</string>
-    <string name="offline_map_feedback_theme_import_failed">Não foi possível ler o arquivo de tema selecionado.</string>
-    <string name="offline_map_feedback_theme_removed">Tema próprio removido</string>
 
     <string name="offline_route_coverage_partial_title">Mapa offline incompleto (%1$d%%)</string>
     <string name="offline_route_coverage_missing_title">Mapa offline ausente para a rota</string>
     <string name="offline_route_coverage_missing_regions_format">Falta: %1$s (~%2$d MB)</string>
-    <string name="offline_route_coverage_uncatalogued_hint">Baixe ou importe um arquivo .map regional antes de pedalar offline.</string>
+    <string name="offline_route_coverage_uncatalogued_hint">Baixe um mapa regional do catálogo antes de pedalar offline.</string>
     <string name="offline_route_coverage_download_region_cta">Baixar %1$s</string>
     <string name="offline_route_coverage_download_regions_cta">Baixar %1$d regiões</string>
     <string name="offline_route_coverage_download_queued">Download na fila</string>

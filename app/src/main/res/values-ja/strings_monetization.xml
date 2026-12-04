@@ -28,4 +28,8 @@
     <string name="supporter_free_trial_badge">30日間無料</string>
     <string name="supporter_trial_renewal_subtitle">30日間無料、その後は年額 %1$s（Google Play でいつでも解約可能）</string>
     <string name="supporter_trial_dialog_hint">年間サポータープランには30日間の無料トライアルが含まれます（Google Play でいつでも解約可能）。</string>
+    <string name="supporter_billing_purchase_activated">サポーターステータス有効：%1$s</string>
+    <string name="supporter_billing_purchase_pending">Google Play でお支払い処理中です。確認完了後、サポーターステータスが自動的に有効になります。</string>
+    <string name="supporter_billing_unavailable">現在 Google Play 課金をご利用いただけません。しばらくしてから再度お試しください。</string>
+    <string name="supporter_billing_purchase_error">購入を完了できませんでした。Google Play でもう一度お試しください。</string>
 </resources>

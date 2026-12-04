@@ -799,4 +799,76 @@ class AttFusedDeviceTest {
         device.onTrackingModeChangedForTesting(TrackingMode.PAUSED, 20_000L)
         device.onTrackingModeChangedForTesting(TrackingMode.TRACKING, 21_000L)
     }
+
+    @Test
+    @Tst("TST-FIL-074.1")
+    fun testAttFusedDevice6A6BParity_unixClockGapFlushIndoorSuppressionAndPositionOffGuard_tstFil074_1() {
+        val device = AttFusedDevice(mockContext, mockSensorManager, autoStartScheduler = false)
+        try {
+            val baseLat = 48.65671; val baseLon = 9.05434
+            val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+            val distSensor = device.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            val rotId = floatArrayOf(0f, 0f, 0f, 1f)
+
+            fun mkLoc(northM: Double, spd: Float, acc: Float, monoMs: Long): Location {
+                var cLat = baseLat + northM * degLat; var cLon = baseLon
+                var cSpd = spd; var cAcc = acc; var cBrg = 0f
+                return mockk<Location>(relaxed = true) {
+                    every { latitude } answers { cLat }
+                    every { latitude = any() } answers { cLat = firstArg() }
+                    every { longitude } answers { cLon }
+                    every { longitude = any() } answers { cLon = firstArg() }
+                    every { hasAccuracy() } returns true
+                    every { accuracy } answers { cAcc }
+                    every { accuracy = any() } answers { cAcc = firstArg() }
+                    every { hasSpeed() } returns true
+                    every { speed } answers { cSpd }
+                    every { speed = any() } answers { cSpd = firstArg() }
+                    every { hasBearing() } returns true
+                    every { bearing } answers { cBrg }
+                    every { bearing = any() } answers { cBrg = firstArg() }
+                    every { elapsedRealtimeNanos } returns monoMs * 1_000_000L
+                    every { time } returns (fakeWallMs + monoMs)
+                    every { distanceTo(any()) } answers {
+                        (kotlin.math.abs(cLat - firstArg<Location>().latitude) / degLat).toFloat()
+                    }
+                }
+            }
+
+            // 1. Moving with position snap at sec=5 (20 m jump) -> kinematic distance stays smooth
+            var prevDist = 0.0; var maxStep = 0.0
+            for (sec in 1..8) {
+                val tMs = sec * 1_000L
+                for (k in 1..50) {
+                    device.horizontalController.ingestImuMeasurement(rotId, floatArrayOf(0f, 0f, 0f), 0.02, tMs - 1_000L + k * 20L)
+                }
+                val snap = if (sec == 5) 20.0 else 0.0
+                device.onLocationChanged(mkLoc(sec * 2.5 + snap, 2.5f, 15.0f, tMs))
+                val cur = (distSensor.value as? Number)?.toDouble() ?: 0.0
+                if (sec > 1) maxStep = maxOf(maxStep, cur - prevDist)
+                prevDist = cur
+            }
+            assertTrue("AttFusedDevice must suppress 20 m snap jump (maxStep=$maxStep m)", maxStep <= 4.0)
+
+            // 2. Unix wall-clock location.time + monotonic elapsedRealtimeNanos -> >= 1_150 ms gap flush works
+            val beforeGap = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            for (k in 1..65) {
+                device.horizontalController.ingestImuMeasurement(rotId, floatArrayOf(0f, 0f, 0f), 0.02, 8_000L + k * 20L)
+            }
+            val afterGap = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            assertTrue("Monotonic gap flush must emit positive distance (delta=${afterGap - beforeGap})", afterGap - beforeGap > 1.5)
+
+            // 3. Indoor mode suppresses distance & clears pending/baseline
+            device.setIndoorMode(true)
+            val beforeIndoor = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            for (k in 1..65) {
+                device.horizontalController.ingestImuMeasurement(rotId, floatArrayOf(0f, 0f, 0f), 0.02, 10_000L + k * 20L)
+            }
+            device.onLocationChanged(mkLoc(40.0, 2.5f, 15.0f, 11_300L))
+            val afterIndoor = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            assertEquals("Indoor mode must emit 0.0 m distance", beforeIndoor, afterIndoor, 1e-6)
+        } finally {
+            device.shutDown()
+        }
+    }
 }

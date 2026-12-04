@@ -22,7 +22,7 @@ import java.util.Locale
 
 /**
  * Persisted Mapsforge v5 render theme preset for Offline OpenStreetMap tiles (`REQ-MAP-073.1`,
- * `REQ-MAP-073.2`, `ATT-9865`).
+ * `REQ-MAP-073.2`, `ATT-9865`, `ATT-10048`).
  *
  * Every built-in preset (`CYCLING_GRAVEL` through `ROAD_TOURING`) works 100% offline with zero
  * separate downloads and follows active Light vs. Dark/AMOLED mode automatically (including
@@ -33,8 +33,6 @@ import java.util.Locale
  * - [STANDARD_STREET]: `MapsforgeThemes.DEFAULT` (Light) / `amoled_outdoor_dark.xml` (Dark).
  * - [MAPSFORGE_BIKER]: `MapsforgeThemes.BIKER` (Light) / `amoled_outdoor_dark.xml` (Dark).
  * - [ROAD_TOURING]: `MapsforgeThemes.MOTORIDER` (Light) / `amoled_outdoor_dark.xml` (Dark).
- * - [CUSTOM]: SAF-imported external `.zip` theme package (e.g. *Elevate* / *Freizeitkarte*) or
- *   standalone `.xml` render theme, falling back cleanly to [CYCLING_GRAVEL] if absent/unreadable.
  */
 enum class OfflineMapRenderTheme {
     CYCLING_GRAVEL,
@@ -42,8 +40,7 @@ enum class OfflineMapRenderTheme {
     MINIMAL_COURSE,
     STANDARD_STREET,
     MAPSFORGE_BIKER,
-    ROAD_TOURING,
-    CUSTOM;
+    ROAD_TOURING;
 
     companion object {
         /** Canonical default preset following Light/AMOLED Dark automatically. */
@@ -62,10 +59,10 @@ enum class OfflineMapRenderTheme {
         /**
          * Defensively resolves a persisted preference token into [OfflineMapRenderTheme].
          *
-         * Safely migrates legacy tokens (`AUTO` from `ATT-9772`, `OUTDOOR_CYCLING_TOPO`,
-         * `AMOLED_OUTDOOR_DARK`, `CYCLING_TOPO`, `AMOLED_DARK`), null, blank, or unknown future
-         * tokens to [DEFAULT] (`CYCLING_GRAVEL`), reproducing previous users' exact Light/Dark
-         * behavior (`Coding Standards §5.6`).
+         * Safely migrates legacy tokens (`AUTO` from `ATT-9772`, `CUSTOM` retired in `ATT-10048`,
+         * `OUTDOOR_CYCLING_TOPO`, `AMOLED_OUTDOOR_DARK`, `CYCLING_TOPO`, `AMOLED_DARK`), null,
+         * blank, or unknown future tokens to [DEFAULT] (`CYCLING_GRAVEL`), reproducing previous
+         * users' safe Light/Dark behavior (`Coding Standards §5.6`).
          */
         @JvmStatic
         fun safeValueOf(raw: String?): OfflineMapRenderTheme {
@@ -73,6 +70,7 @@ enum class OfflineMapRenderTheme {
             val normalized = raw.trim().uppercase(Locale.ROOT)
             return when (normalized) {
                 "AUTO",
+                "CUSTOM",
                 "OUTDOOR_CYCLING_TOPO",
                 "AMOLED_OUTDOOR_DARK",
                 "CYCLING_TOPO",

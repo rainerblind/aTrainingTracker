@@ -63,6 +63,7 @@ class OfflineMapsScreenUiTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    @Tst("TST-MAP-075.3")
     @Test
     fun offlineMapsScreen_displaysControlsInstalledMapsDeleteDialogAndActions() {
         val monaco = InstalledOfflineMap(
@@ -78,7 +79,6 @@ class OfflineMapsScreenUiTest {
 
         var selectedSource = MapBaseSource.GOOGLE
         var wifiOnly = true
-        var importClicked = false
         var deletedConfirmed = false
         var downloadedRegionId: String? = null
         var uiState by mutableStateOf(
@@ -106,7 +106,6 @@ class OfflineMapsScreenUiTest {
                         wifiOnly = it
                         uiState = uiState.copy(wifiOnlyDownloads = it)
                     },
-                    onImportLocalClick = { importClicked = true },
                     onDownloadRegion = { downloadedRegionId = it.id },
                     onCancelDownload = {},
                     onRequestDelete = { uiState = uiState.copy(pendingDeleteMap = it) },
@@ -140,9 +139,11 @@ class OfflineMapsScreenUiTest {
         composeRule.onNodeWithTag("offline_maps_wifi_only_switch").performClick()
         assertFalse(wifiOnly)
 
-        // Trigger SAF local import
-        composeRule.onNodeWithTag("offline_maps_import_button").performClick()
-        assertTrue(importClicked)
+        // Manual .map and .zip/.xml theme import buttons are removed (ATT-10048)
+        composeRule.onNodeWithTag("offline_maps_import_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_maps_import_theme_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_maps_import_theme_hint").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_maps_clear_theme_button").assertDoesNotExist()
 
         // Verify installed Monaco map renders and delete flow requires confirmation dialog
         composeRule.onNodeWithTag("offline_maps_list")
@@ -173,7 +174,6 @@ class OfflineMapsScreenUiTest {
                     onNavigateBack = {},
                     onSelectBaseSource = {},
                     onToggleWifiOnly = {},
-                    onImportLocalClick = {},
                     onDownloadRegion = {},
                     onCancelDownload = {},
                     onRequestDelete = {},
@@ -225,7 +225,6 @@ class OfflineMapsScreenUiTest {
                     onOpenDrawer = { drawerOpened = true },
                     onSelectBaseSource = {},
                     onToggleWifiOnly = {},
-                    onImportLocalClick = {},
                     onDownloadRegion = {},
                     onCancelDownload = {},
                     onRequestDelete = {},
@@ -260,7 +259,6 @@ class OfflineMapsScreenUiTest {
                     onOpenDrawer = null,
                     onSelectBaseSource = {},
                     onToggleWifiOnly = {},
-                    onImportLocalClick = {},
                     onDownloadRegion = {},
                     onCancelDownload = {},
                     onRequestDelete = {},
@@ -310,7 +308,6 @@ class OfflineMapsScreenUiTest {
                     onNavigateBack = {},
                     onSelectBaseSource = {},
                     onToggleWifiOnly = {},
-                    onImportLocalClick = {},
                     onDownloadRegion = {},
                     onCancelDownload = { cancelledIds.add(it) },
                     onRequestDelete = {},
@@ -356,7 +353,6 @@ class OfflineMapsScreenUiTest {
                     onNavigateBack = {},
                     onSelectBaseSource = {},
                     onToggleWifiOnly = {},
-                    onImportLocalClick = {},
                     onDownloadRegion = {},
                     onCancelDownload = {},
                     onRequestDelete = {},
@@ -384,13 +380,11 @@ class OfflineMapsScreenUiTest {
             ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
                 OfflineMapsScreenContent(
                     uiState = OfflineMapsUiState(
-                        renderTheme = selectedTheme,
-                        customThemeFileName = null
+                        renderTheme = selectedTheme
                     ),
                     onNavigateBack = {},
                     onSelectBaseSource = {},
                     onToggleWifiOnly = {},
-                    onImportLocalClick = {},
                     onDownloadRegion = {},
                     onCancelDownload = {},
                     onRequestDelete = {},
@@ -453,7 +447,6 @@ class OfflineMapsScreenUiTest {
                     onNavigateBack = {},
                     onSelectBaseSource = {},
                     onToggleWifiOnly = {},
-                    onImportLocalClick = {},
                     onDownloadRegion = { downloadedId = it.id },
                     onCancelDownload = {},
                     onRequestDelete = {},
@@ -533,7 +526,6 @@ class OfflineMapsScreenUiTest {
                     onNavigateBack = {},
                     onSelectBaseSource = {},
                     onToggleWifiOnly = {},
-                    onImportLocalClick = {},
                     onDownloadRegion = {},
                     onCancelDownload = {},
                     onRequestDelete = {},
@@ -610,7 +602,6 @@ class OfflineMapsScreenUiTest {
                     onNavigateBack = {},
                     onSelectBaseSource = {},
                     onToggleWifiOnly = {},
-                    onImportLocalClick = {},
                     onDownloadRegion = {},
                     onCancelDownload = {},
                     onRequestDelete = {},
@@ -703,7 +694,6 @@ class OfflineMapsScreenUiTest {
                     onNavigateBack = {},
                     onSelectBaseSource = {},
                     onToggleWifiOnly = {},
-                    onImportLocalClick = {},
                     onDownloadRegion = {},
                     onCancelDownload = {},
                     onRequestDelete = {},
@@ -819,7 +809,6 @@ class OfflineMapsScreenUiTest {
                     onNavigateBack = {},
                     onSelectBaseSource = {},
                     onToggleWifiOnly = {},
-                    onImportLocalClick = {},
                     onDownloadRegion = {},
                     onCancelDownload = {},
                     onRequestDelete = {},
@@ -891,7 +880,6 @@ class OfflineMapsScreenUiTest {
                     onNavigateBack = {},
                     onSelectBaseSource = {},
                     onToggleWifiOnly = {},
-                    onImportLocalClick = {},
                     onDownloadRegion = {},
                     onCancelDownload = {},
                     onRequestDelete = {},
@@ -922,7 +910,7 @@ class OfflineMapsScreenUiTest {
 
     @Tst("TST-MAP-076.4")
     @Test
-    fun offlineMapsScreen_themeDropdownAndImportButtonHaveZeroMidWordWrapAcrossStressLocales() {
+    fun offlineMapsScreen_themeDropdownHasZeroMidWordWrapAndNoManualImportControlsAcrossStressLocales() {
         val baseContext = ApplicationProvider.getApplicationContext<android.content.Context>()
         StressLocaleComposeTestHelper.runAcrossStressLocales(
             composeRule = composeRule,
@@ -934,13 +922,11 @@ class OfflineMapsScreenUiTest {
                             installedMaps = emptyList(),
                             recommendedRegions = emptyList(),
                             filteredCatalogRegions = emptyList(),
-                            renderTheme = OfflineMapRenderTheme.MINIMAL_COURSE,
-                            customThemeFileName = "elevate/Elevate.xml"
+                            renderTheme = OfflineMapRenderTheme.MINIMAL_COURSE
                         ),
                         onNavigateBack = {},
                         onSelectBaseSource = {},
                         onToggleWifiOnly = {},
-                        onImportLocalClick = {},
                         onDownloadRegion = {},
                         onCancelDownload = {},
                         onRequestDelete = {},
@@ -960,12 +946,10 @@ class OfflineMapsScreenUiTest {
                     expectedText = localizedContext.getString(R.string.offline_map_theme_minimal_course),
                     containerBounds = cardBounds
                 )
-                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
-                    node = composeRule.onNodeWithTag("offline_maps_import_theme_button"),
-                    label = "$localeTag/importThemeButton",
-                    expectedText = localizedContext.getString(R.string.offline_map_import_theme_button),
-                    containerBounds = cardBounds
-                )
+                composeRule.onNodeWithTag("offline_maps_import_button").assertDoesNotExist()
+                composeRule.onNodeWithTag("offline_maps_import_theme_button").assertDoesNotExist()
+                composeRule.onNodeWithTag("offline_maps_import_theme_hint").assertDoesNotExist()
+                composeRule.onNodeWithTag("offline_maps_clear_theme_button").assertDoesNotExist()
             }
         )
     }

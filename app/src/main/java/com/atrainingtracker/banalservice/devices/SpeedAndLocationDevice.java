@@ -53,7 +53,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
     protected static final int MIN_DISTANCE = 0;
     private static final String TAG = "GPSSpeedAndLocationDevice";
     private static final boolean DEBUG = BANALService.getDebug(false);
-    protected boolean LocationAvailable = false;
+    protected volatile boolean LocationAvailable = false;
     protected MySensor<Double> mLongitudeSensor;
     protected MySensor<Double> mLatitudeSensor;
     protected MySensor<Double> mAccuracySensor;
@@ -70,7 +70,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
 
     // REQ-TRK-048.2 & REQ-TRK-048.3: Stationary anchor coordinates and pinning state
     protected Location mStationaryAnchor = null;
-    protected boolean mIsStationaryPinned = false;
+    protected volatile boolean mIsStationaryPinned = false;
     protected double mFilteredLatitude = Double.NaN;
     protected double mFilteredLongitude = Double.NaN;
 
@@ -613,6 +613,21 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
         return false;
     }
 
+    /** Optional subclass kinematic distance increment (m), or NaN for default 2D chord (REQ-FIL-074.1). */
+    protected double resolveFusedDistanceIncrementMeters(Location location, long dtMs, double rawChordMeters) {
+        return Double.NaN;
+    }
+
+    /** Notifies kinematic subclasses when indoor/stationary pinning suppresses distance (REQ-FIL-074.1). */
+    protected void onDistanceSuppressedByStationaryPin() {
+        // Default no-op for standalone GPS and Google Fused devices.
+    }
+
+    private double applyFusedDistanceOverride(Location location, long dtMs, double rawChordMeters, double fallbackDelta) {
+        double fusedDelta = resolveFusedDistanceIncrementMeters(location, dtMs, rawChordMeters);
+        return Double.isNaN(fusedDelta) ? fallbackDelta : Math.max(0.0, fusedDelta);
+    }
+
     public void onNewLocation(Location location) {
         if (DEBUG) Log.i(TAG, "onNewLocation()");
 
@@ -685,6 +700,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                     mStationaryHysteresisCount = 0;
                     delta_distance = 0.0;
                     speed = 0.0;
+                    onDistanceSuppressedByStationaryPin();
                 } else if (mIsStationaryPinned && mStationaryAnchor != null) {
                     mStationaryHysteresisCount = 0;
                     float distFromAnchor = mStationaryAnchor.distanceTo(location);
@@ -717,6 +733,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                             delta_distance = 0.0;
                             calcSpeed = 0.0;
                         }
+                        delta_distance = applyFusedDistanceOverride(location, dt_ms, distFromAnchor, delta_distance);
 
                         // REQ-TRK-056.2 / REQ-FIL-041.3: Fall back to geometric speed if provider reports zero or damped speed (< 0.2 * calcSpeed)
                         if (hasSpeed && rawSpeed > SPEED_ZERO_THRESHOLD && (trustsFusedLocationSpeed() || calcSpeed <= 1.0 || rawSpeed >= 0.2 * calcSpeed)) {
@@ -728,6 +745,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                         // Suppress distance creep and zero speed while pinned
                         delta_distance = 0.0;
                         speed = 0.0;
+                        onDistanceSuppressedByStationaryPin();
                     }
                 } else {
                     double rawDelta = (mPrevLocation != null) ? mPrevLocation.distanceTo(location) : 0.0;
@@ -739,6 +757,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                         mStationaryHysteresisCount = 0;
                         delta_distance = 0.0;
                         speed = 0.0;
+                        onDistanceSuppressedByStationaryPin();
                     } else {
                         // REQ-TRK-074.2 & REQ-TRK-077.2 & REQ-TRK-077.3: Candidate stationary update while moving evaluated against deadbandRadius
                         boolean isCandidateStationary = (isDopplerStationary && rawDelta <= deadbandRadius)
@@ -755,6 +774,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                                 mStationaryHysteresisCount = 0;
                                 delta_distance = 0.0;
                                 speed = 0.0;
+                                onDistanceSuppressedByStationaryPin();
                             } else {
                                 // Transient candidate tick: treat as movement with geometric fallback, do NOT pin
                                 delta_distance = rawDelta;
@@ -763,6 +783,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                                     delta_distance = 0.0;
                                     calcSpeed = 0.0;
                                 }
+                                delta_distance = applyFusedDistanceOverride(location, dt_ms, rawDelta, delta_distance);
                                 if (hasSpeed && rawSpeed > SPEED_ZERO_THRESHOLD && (trustsFusedLocationSpeed() || calcSpeed <= 1.0 || rawSpeed >= 0.2 * calcSpeed)) {
                                     speed = rawSpeed;
                                 } else if (calcSpeed > 0.0 && calcSpeed <= 70.0) {
@@ -780,6 +801,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                                 delta_distance = 0.0;
                                 calcSpeed = 0.0;
                             }
+                            delta_distance = applyFusedDistanceOverride(location, dt_ms, rawDelta, delta_distance);
 
                             // REQ-TRK-056.2 / REQ-FIL-041.3: Fall back to geometric speed if provider reports zero or damped speed (< 0.2 * calcSpeed)
                             if (hasSpeed && rawSpeed > SPEED_ZERO_THRESHOLD && (trustsFusedLocationSpeed() || calcSpeed <= 1.0 || rawSpeed >= 0.2 * calcSpeed)) {

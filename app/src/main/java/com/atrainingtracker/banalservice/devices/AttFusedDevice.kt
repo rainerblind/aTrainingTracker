@@ -191,6 +191,13 @@ open class AttFusedDevice @JvmOverloads constructor(
     override fun shouldReleaseColdStartStationaryPin(location: Location?): Boolean = mAllowColdStartPinRelease
     override fun trustsFusedLocationSpeed(): Boolean = true
     override fun recordsRawLocationDirectly(): Boolean = true
+    override fun resolveFusedDistanceIncrementMeters(location: Location?, dtMs: Long, rawChordMeters: Double): Double =
+        if (isPositionFusionEnabled && location != null) {
+            horizontalController.consumePendingKinematicDistance(location)
+        } else {
+            Double.NaN
+        }
+    override fun onDistanceSuppressedByStationaryPin() = horizontalController.clearPendingKinematicDistance()
 
     @Synchronized
     fun refreshPreferences() {
@@ -548,6 +555,20 @@ open class AttFusedDevice @JvmOverloads constructor(
             this@AttFusedDevice.isExternalSpeedSensorStationary(timestampMs)
         override fun isAccelerometerAtRest(timestampMs: Long) = this@AttFusedDevice.isAccelerometerAtRest(timestampMs)
         override fun isStationaryPinned(): Boolean = mIsStationaryPinned
+        override fun isIndoorMode(): Boolean = mIsIndoorMode
+        override fun isDistanceAccumulationPaused(): Boolean =
+            !TrainingApplication.isTracking() || TrainingApplication.isPaused() || TrainingApplication.isAutoPaused()
+        override fun isTrackingPausedOrAutoPaused(): Boolean =
+            TrainingApplication.getTrackingMode() == TrackingMode.PAUSED || TrainingApplication.isAutoPaused()
+        override fun onEmitKinematicDistance(deltaMeters: Double) {
+            val active = isPositionFusionEnabled && !mIsShuttingDown && LocationAvailable
+            val moving = !mIsIndoorMode && !mIsStationaryPinned
+            if (!active || !moving) return
+            if (deltaMeters.isFinite() && deltaMeters > 0.0) {
+                mDistanceSensor?.increment(deltaMeters)
+                mLapDistanceSensor?.increment(deltaMeters)
+            }
+        }
     }
 
     private fun createVerticalHost() = object : AttFusedVerticalController.VerticalHost {

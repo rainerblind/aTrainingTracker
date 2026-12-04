@@ -117,6 +117,13 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         private const val TAG = "PolarOnlineImuBridge"
         private const val NS_PER_MS = 1_000_000L
         internal const val DEFAULT_CONNECTING_HANDSHAKE_TIMEOUT_MS = 15_000L
+        private val SYNCED_SDK_FEATURES = listOf(
+            PolarBleApi.PolarBleSdkFeature.FEATURE_HR,
+            PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING,
+            PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_H10_EXERCISE_RECORDING,
+            PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING,
+            PolarBleApi.PolarBleSdkFeature.FEATURE_BATTERY_INFO
+        )
 
         private val activeBridges = CopyOnWriteArrayList<PolarOnlineStreamingBridge>()
 
@@ -284,10 +291,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         }
     }
 
-    private val searchTimeoutLock = Any()
-    @Volatile private var searchTimeoutJob: Job? = null
-    private var searchAttemptGeneration: Long = 0L
-    private var handshakeGraceExtendedInAttempt: Boolean = false
+    private val searchCoordinator = PolarSearchPreScanCoordinator(mContext, scope, sdkIntProvider)
     @VisibleForTesting internal var connectingHandshakeTimeoutMs: Long = DEFAULT_CONNECTING_HANDSHAKE_TIMEOUT_MS
     private val resumeSearchAfterOfflineSync = AtomicBoolean(false)
     private val resumeSilentWatchdogAfterOfflineSync = AtomicBoolean(false)
@@ -342,7 +346,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
             resumeSilentWatchdogAfterOfflineSync.set(true)
         }
         cancelReconnectJob()
-        cancelSearchTimeoutWatchdog()
+        searchCoordinator.cancelWatchdogAndStopScan()
         cancelSilentHrWatchdog(resetState = true)
         cancelHrStalenessTimer(); batteryRefreshHelper.cancel()
         verityPpiRecovery.pauseForYield()
@@ -522,47 +526,8 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         }
     }
 
-    private fun armSearchTimeoutWatchdog(
-        timeoutMs: Long = searchTimeoutMsProvider(),
-        resetHandshakeGrace: Boolean = true
-    ) {
-        val previous = synchronized(searchTimeoutLock) {
-            val existing = searchTimeoutJob
-            val generation = ++searchAttemptGeneration
-            if (isShutDown.get() || isOfflineGattYielded() || isConnectedFlag.get()) {
-                searchTimeoutJob = null
-                handshakeGraceExtendedInAttempt = false
-            } else {
-                if (resetHandshakeGrace) handshakeGraceExtendedInAttempt = false
-                searchTimeoutJob = scope.launch {
-                    try {
-                        delay(timeoutMs)
-                        synchronized(searchTimeoutLock) {
-                            if (coroutineContext[Job] === searchTimeoutJob) searchTimeoutJob = null
-                        }
-                        onSearchTimeout(generation, timeoutMs)
-                    } finally {
-                        synchronized(searchTimeoutLock) {
-                            if (coroutineContext[Job] === searchTimeoutJob) searchTimeoutJob = null
-                        }
-                    }
-                }
-            }
-            existing
-        }
-        previous?.cancel()
-    }
-
-    private fun cancelSearchTimeoutWatchdog() {
-        val previous = synchronized(searchTimeoutLock) {
-            val existing = searchTimeoutJob
-            searchTimeoutJob = null
-            searchAttemptGeneration++
-            handshakeGraceExtendedInAttempt = false
-            existing
-        }
-        previous?.cancel()
-    }
+    private fun canArmSearchWatchdog(): Boolean =
+        !isShutDown.get() && !isOfflineGattYielded() && !isConnectedFlag.get() && bleEnabled.get()
 
     private fun cancelReconnectJob() {
         val previous = synchronized(reconnectLock) {
@@ -581,15 +546,18 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         currentReconnectDelayMs = SensorReconnectBackoffPolicy.INITIAL_DELAY_MS
         cancelReconnectJob()
         super.resetSessionConnectionState()
+        var didReset = false
         if (!isReceivingData() && !isSearching && !isOfflineGattYielded()) {
             synchronized(gattActionLock) {
                 if (isShutDown.get() || isReceivingData() || isSearching || isOfflineGattYielded()) return
-                cancelSearchTimeoutWatchdog(); sessionOpenPendingFeatures.set(false)
+                searchCoordinator.cancelWatchdogOnly(); sessionOpenPendingFeatures.set(false)
                 val sessionId = sdkSessionId
                 try { polarApi?.disconnectFromDevice(sessionId) } catch (_: Throwable) {}
                 PolarOfflineGattCoordinator.clearConnectingState(sessionId, macAddress)
+                didReset = true
             }
         }
+        if (didReset) searchCoordinator.stopScan()
     }
 
     override fun shouldKeepAliveOnSearchTimeout(): Boolean =
@@ -615,8 +583,10 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
                     if (isShutDown.get() || !bleEnabled.get() || isOfflineGattYielded() || isReceivingData()) return@launch
                     Log.i(TAG, "Polar background reconnect firing for $polarId after ${delayMs}ms backoff")
                     PolarOfflineGattCoordinator.registerDeviceAliases(polarId, macAddress)
-                    armSearchTimeoutWatchdog()
-                    connectPersistentSession()
+                    val gen = searchCoordinator.armDirectConnectWatchdog(
+                        searchTimeoutMsProvider(), ::canArmSearchWatchdog, ::onSearchTimeout
+                    )
+                    if (gen != null) connectPersistentSession(expectedWatchdogGen = gen)
                 } finally {
                     synchronized(reconnectLock) {
                         if (coroutineContext[Job] === reconnectJob) {
@@ -632,17 +602,26 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         var yieldBailedWhileSearching = false
         val timedOut = synchronized(gattActionLock) {
             if (isShutDown.get()) return
-            if (isOfflineGattYielded()) { yieldBailedWhileSearching = isSearching; false } else {
-                if (!synchronized(searchTimeoutLock) { searchAttemptGeneration == expectedGeneration } || isReceivingData()) return
-                val sessionId = sdkSessionId
-                Log.i(TAG, "Search timed out for Polar sensor $sessionId after $timeoutMs ms")
-                try { polarApi?.disconnectFromDevice(sessionId) } catch (t: Throwable) {
-                    Log.w(TAG, "Error disconnecting Polar API on search timeout for $sessionId: ${t.message}")
+            if (isOfflineGattYielded()) { yieldBailedWhileSearching = isSearching; false } else if (isReceivingData()) {
+                return
+            } else {
+                when (val outcome = searchCoordinator.consumeTimeoutIfCurrent(expectedGeneration)) {
+                    PolarSearchPreScanCoordinator.TimeoutOutcome.Stale -> return
+                    is PolarSearchPreScanCoordinator.TimeoutOutcome.TimedOut -> {
+                        val sessionId = sdkSessionId
+                        Log.i(TAG, "Search timed out for Polar sensor $sessionId after $timeoutMs ms")
+                        if (outcome.shouldDisconnectSdk) {
+                            try { polarApi?.disconnectFromDevice(sessionId) } catch (t: Throwable) {
+                                Log.w(TAG, "Polar disconnect error on timeout ($sessionId): ${t.message}")
+                            }
+                            PolarOfflineGattCoordinator.clearConnectingState(sessionId, macAddress)
+                        }
+                        true
+                    }
                 }
-                PolarOfflineGattCoordinator.clearConnectingState(sessionId, macAddress)
-                true
             }
         }
+        searchCoordinator.stopScanIfAttempt(expectedGeneration)
         if (yieldBailedWhileSearching) {
             resumeSearchAfterOfflineSync.set(true)
             if (isSearching) notifyStopSearching(false)
@@ -671,7 +650,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
 
     private fun markBridgeConnected(notifySearchSuccess: Boolean) {
         sessionOpenPendingFeatures.set(false)
-        cancelSearchTimeoutWatchdog()
+        searchCoordinator.cancelWatchdogAndStopScan()
         cancelReconnectJob()
         hasConnectedInSession.set(true)
         currentReconnectDelayMs = SensorReconnectBackoffPolicy.INITIAL_DELAY_MS
@@ -719,7 +698,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
             bleEnabled.set(powered)
             if (!powered) {
                 cancelReconnectJob()
-                cancelSearchTimeoutWatchdog()
+                searchCoordinator.cancelWatchdogAndStopScan()
                 cancelSilentHrWatchdog(resetState = true)
                 detachBridgeSessionState()
                 if (isSearching) notifyStopSearching(false)
@@ -730,18 +709,12 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
 
         override fun deviceConnecting(polarDeviceInfo: PolarDeviceInfo) {
             if (!matchesBridgeDeviceInfo(polarDeviceInfo) || isShutDown.get() || isConnectedFlag.get() || isOfflineGattYielded()) return
-            val shouldExtend = synchronized(searchTimeoutLock) {
-                if (searchTimeoutJob?.isActive == true && !handshakeGraceExtendedInAttempt) {
-                    handshakeGraceExtendedInAttempt = true
-                    true
-                } else {
-                    false
-                }
-            }
-            if (shouldExtend) {
-                val graceMs = maxOf(searchTimeoutMsProvider(), connectingHandshakeTimeoutMs)
+            val graceMs = maxOf(searchTimeoutMsProvider(), connectingHandshakeTimeoutMs)
+            val extended = searchCoordinator.extendForConnectingHandshakeIfEligible(
+                graceMs, ::canArmSearchWatchdog, ::onSearchTimeout
+            )
+            if (extended != null) {
                 Log.i(TAG, "Polar sensor ${polarDeviceInfo.deviceId} connecting; extending handshake timeout to ${graceMs}ms")
-                armSearchTimeoutWatchdog(timeoutMs = graceMs, resetHandshakeGrace = false)
             }
         }
 
@@ -822,97 +795,137 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         }
 
         override fun disInformationReceived(identifier: String, uuid: UUID, value: String) {
-            if (!matchesBridgeIdentifier(identifier)) return
-            handleDisCharacteristic(uuid.toString(), value)
+            if (matchesBridgeIdentifier(identifier)) handleDisCharacteristic(uuid.toString(), value)
         }
-
         override fun disInformationReceived(identifier: String, disInfo: DisInfo) {
-            if (!matchesBridgeIdentifier(identifier)) return
-            handleDisCharacteristic(disInfo.key, disInfo.value)
+            if (matchesBridgeIdentifier(identifier)) handleDisCharacteristic(disInfo.key, disInfo.value)
         }
-
-        override fun htsNotificationReceived(identifier: String, data: PolarHealthThermometerData) {
-            // No-op stub.
-        }
+        override fun htsNotificationReceived(identifier: String, data: PolarHealthThermometerData) = Unit
     }
-
-    override fun addSensors() {
-        mHeartRateSensor = MySensor(this, SensorType.HR)
-        addSensor(mHeartRateSensor)
-    }
-
+    override fun addSensors() { mHeartRateSensor = MySensor(this, SensorType.HR); addSensor(mHeartRateSensor) }
     override fun getProtocol(): Protocol = Protocol.BLUETOOTH_LE
-
     fun getAddress(): String = macAddress
-
     override fun isReceivingData(): Boolean = isConnectedFlag.get() && !isShutDown.get()
 
+    private fun isAlreadyConnectedOnSharedApi(): Boolean = bleEnabled.get() && (
+        bridgeSessionIdentifiers().any { PolarOfflineGattCoordinator.isDeviceConnected(it) } ||
+            resolveSharedPolarApi()?.let { api ->
+                SYNCED_SDK_FEATURES.any { findReadySessionIdentifier(api, it) != null }
+            } == true
+        )
+    private fun resolveSharedPolarApi(): PolarBleApi? = polarApi
+        ?: PolarOfflineGattCoordinator.getActiveSession(polarId)
+        ?: PolarOfflineGattCoordinator.getActiveSession(macAddress)
+    private fun releaseUnarmedSearch() {
+        if (isOfflineGattYielded()) resumeSearchAfterOfflineSync.set(true)
+        if (isSearching) notifyStopSearching(isConnectedFlag.get())
+    }
     // Runtime API >= 33 gate is enforced via sdkIntProvider() seam for unit testability.
     @SuppressLint("NewApi")
     override fun startSearching() {
-        if (isShutDown.get() || sdkIntProvider() < Build.VERSION_CODES.TIRAMISU) {
-            notifyStopSearching(false)
-            return
-        }
-        if (isOfflineGattYielded()) {
-            resumeSearchAfterOfflineSync.set(true)
-            notifyStopSearching(false)
-            return
-        }
-        if (isReceivingData()) {
-            notifyStopSearching(true)
-            return
-        }
-        cancelReconnectJob()
-        notifyStartSearching()
+        if (isShutDown.get() || sdkIntProvider() < Build.VERSION_CODES.TIRAMISU) { notifyStopSearching(false); return }
+        if (isOfflineGattYielded()) { resumeSearchAfterOfflineSync.set(true); notifyStopSearching(false); return }
+        if (isReceivingData()) { notifyStopSearching(true); return }
+        cancelReconnectJob(); notifyStartSearching()
         PolarOfflineGattCoordinator.registerDeviceAliases(polarId, macAddress)
-        armSearchTimeoutWatchdog()
-        connectPersistentSession()
+        val timeoutMs = searchTimeoutMsProvider()
+        if (isAlreadyConnectedOnSharedApi()) {
+            val gen = searchCoordinator.armDirectConnectWatchdog(timeoutMs, ::canArmSearchWatchdog, ::onSearchTimeout)
+            if (gen == null) releaseUnarmedSearch() else connectPersistentSession(expectedWatchdogGen = gen)
+            return
+        }
+        val attemptGen = searchCoordinator.armPreScanWatchdog(timeoutMs, ::canArmSearchWatchdog, ::onSearchTimeout)
+        if (attemptGen == null) { releaseUnarmedSearch(); return }
+        val startResult = searchCoordinator.startPreScan(
+            attemptGen = attemptGen, macAddress = macAddress, polarId = polarId,
+            onTargetDetected = { _, foundId -> launchPreScanCallback { onPreScanTargetDetected(attemptGen, foundId) } },
+            onScanFailed = { launchPreScanCallback { onPreScanFailed(attemptGen) } }
+        )
+        if (startResult == PolarSearchPreScanCoordinator.StartResult.UNAVAILABLE &&
+            searchCoordinator.consumePreScanFallback(attemptGen)
+        ) {
+            connectPersistentSession(expectedWatchdogGen = attemptGen)
+        }
     }
-
+    private fun launchPreScanCallback(action: () -> Unit) {
+        scope.launch {
+            if (isShutDown.get() || isConnectedFlag.get() || !bleEnabled.get()) return@launch
+            if (isOfflineGattYielded()) {
+                resumeSearchAfterOfflineSync.set(true)
+                if (isSearching) notifyStopSearching(false)
+                return@launch
+            }
+            action()
+        }
+    }
+    @SuppressLint("NewApi")
+    private fun onPreScanTargetDetected(attemptGen: Long, discoveredPolarId: String?) {
+        if (!discoveredPolarId.isNullOrBlank()) {
+            PolarOfflineGattCoordinator.registerDeviceAliases(discoveredPolarId, polarId, macAddress)
+        }
+        val graceMs = maxOf(searchTimeoutMsProvider(), connectingHandshakeTimeoutMs)
+        val handshakeGen = searchCoordinator.consumePreScanDetection(
+            attemptGen, graceMs, ::canArmSearchWatchdog, ::onSearchTimeout
+        ) ?: return
+        connectPersistentSession(expectedWatchdogGen = handshakeGen)
+    }
+    @SuppressLint("NewApi")
+    private fun onPreScanFailed(attemptGen: Long) {
+        if (searchCoordinator.consumePreScanFallback(attemptGen)) {
+            connectPersistentSession(expectedWatchdogGen = attemptGen)
+        }
+    }
+    private fun canConnectNow(expectedWatchdogGen: Long?): Boolean =
+        !isShutDown.get() && bleEnabled.get() &&
+            (expectedWatchdogGen == null || searchCoordinator.isWatchdogGenerationCurrent(expectedWatchdogGen))
+    private fun acquirePersistentApiIfNeeded(coordKey: String): Pair<PolarBleApi, Boolean> {
+        val existing = synchronized(gattActionLock) { polarApi }
+        return if (existing != null) existing to false else PolarOfflineGattCoordinator.acquirePersistentSession(
+            context = mContext, polarId = coordKey, macAddress = macAddress,
+            callback = sdkCallback, apiFactory = apiFactory
+        ).also { it.setAutomaticReconnection(true) } to true
+    }
+    private fun publishApiLocked(api: PolarBleApi, acquiredNow: Boolean, allowed: Boolean): Int = when {
+        !acquiredNow -> 0
+        !allowed -> if (polarApi == null) 2 else 1
+        polarApi == null -> { polarApi = api; 0 }
+        else -> 1
+    }
+    private fun cleanupUnpublishedApi(coordKey: String, api: PolarBleApi, mode: Int) {
+        if (mode == 2) PolarOfflineGattCoordinator.releasePersistentSession(coordKey, macAddress, api, sdkCallback)
+        else if (mode == 1) PolarOfflineGattCoordinator.releasePolarApi(api)
+    }
+    private fun handleConnectSessionFailure(t: Throwable) {
+        sessionOpenPendingFeatures.set(false)
+        Log.w(TAG, "Failed to start persistent Polar PMD session for $polarId: ${t.message}", t)
+        searchCoordinator.cancelWatchdogAndStopScan()
+        if (isSearching) notifyStopSearching(false)
+        if (!isShutDown.get() && bleEnabled.get() && !isOfflineGattYielded() && hasConnectedInSession.get()) {
+            scheduleBackoffReconnect()
+        }
+    }
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private fun connectPersistentSession() {
+    private fun connectPersistentSession(expectedWatchdogGen: Long? = null) {
+        if (!canConnectNow(expectedWatchdogGen)) return
         try {
             val coordKey = coordinatorSessionKey ?: polarId.also { coordinatorSessionKey = it }
             val streamId = activeSdkStreamId ?: coordKey.also { activeSdkStreamId = it }
-            var api = polarApi
-            if (api == null) {
-                api = PolarOfflineGattCoordinator.acquirePersistentSession(
-                    context = mContext,
-                    polarId = coordKey,
-                    macAddress = macAddress,
-                    callback = sdkCallback,
-                    apiFactory = apiFactory
-                )
-                polarApi = api
-                api.setAutomaticReconnection(true)
-            }
-            var yieldBailed = false
-            val connectedIssued = synchronized(gattActionLock) {
-                if (isShutDown.get()) return
-                if (isOfflineGattYielded()) { yieldBailed = true; false } else {
-                    sessionOpenPendingFeatures.set(true); api.connectToDevice(streamId); true
+            val (api, acquiredNow) = acquirePersistentApiIfNeeded(coordKey)
+            var releaseMode = 0; var yieldBailed = false
+            val targetApi = synchronized(gattActionLock) {
+                val allowed = canConnectNow(expectedWatchdogGen)
+                releaseMode = publishApiLocked(api, acquiredNow, allowed)
+                val active = polarApi ?: api
+                when {
+                    !allowed -> null
+                    isOfflineGattYielded() -> { yieldBailed = true; null }
+                    else -> { sessionOpenPendingFeatures.set(true); active.connectToDevice(streamId); active }
                 }
             }
-            if (yieldBailed) {
-                if (isSearching) {
-                    resumeSearchAfterOfflineSync.set(true)
-                    notifyStopSearching(false)
-                }
-                return
-            }
-            if (connectedIssued) syncAlreadyOpenSessionIfReady(api)
-        } catch (t: Throwable) {
-            sessionOpenPendingFeatures.set(false)
-            Log.w(TAG, "Failed to start persistent Polar PMD session for $polarId: ${t.message}", t)
-            cancelSearchTimeoutWatchdog()
-            if (isSearching) {
-                notifyStopSearching(false)
-            }
-            if (!isShutDown.get() && bleEnabled.get() && !isOfflineGattYielded() && hasConnectedInSession.get()) {
-                scheduleBackoffReconnect()
-            }
-        }
+            if (releaseMode != 0) cleanupUnpublishedApi(coordKey, api, releaseMode)
+            if (yieldBailed && isSearching) { resumeSearchAfterOfflineSync.set(true); notifyStopSearching(false) }
+            if (targetApi != null) syncAlreadyOpenSessionIfReady(targetApi)
+        } catch (t: Throwable) { handleConnectSessionFailure(t) }
     }
 
     private fun isFeatureReadySafe(
@@ -1388,7 +1401,8 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     @VisibleForTesting fun isAccStreamingForTesting(): Boolean = streamCoordinator.isActive(PolarPmdStreamCoordinator.StreamSlot.ACC)
     @VisibleForTesting fun isGyroStreamingForTesting(): Boolean = streamCoordinator.isActive(PolarPmdStreamCoordinator.StreamSlot.GYRO)
     @VisibleForTesting fun isPpiStreamingForTesting(): Boolean = streamCoordinator.isActive(PolarPmdStreamCoordinator.StreamSlot.PPI)
-    @VisibleForTesting fun getSearchTimeoutJobForTesting(): Job? = synchronized(searchTimeoutLock) { searchTimeoutJob }
+    @VisibleForTesting fun getSearchTimeoutJobForTesting(): Job? = searchCoordinator.currentTimeoutJob()
+    @VisibleForTesting internal fun getSearchPreScanCoordinatorForTesting() = searchCoordinator
     @VisibleForTesting fun getReconnectJobForTesting(): Job? = reconnectJob
     @VisibleForTesting fun getCurrentReconnectDelayMsForTesting(): Long = currentReconnectDelayMs
     @VisibleForTesting fun getPolarBleSessionIdForTesting(): String? = activeSdkStreamId
@@ -1421,42 +1435,24 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     override fun shutDown() = shutDown(null)
 
     override fun shutDown(onTeardownComplete: Runnable?) {
-        if (!isShutDown.compareAndSet(false, true)) {
-            onTeardownComplete?.run()
-            return
-        }
+        if (!isShutDown.compareAndSet(false, true)) { onTeardownComplete?.run(); return }
         PolarOfflineGattCoordinator.unregisterOfflineYieldListener(offlineYieldListener)
-        resumeSearchAfterOfflineSync.set(false)
-        resumeSilentWatchdogAfterOfflineSync.set(false)
+        resumeSearchAfterOfflineSync.set(false); resumeSilentWatchdogAfterOfflineSync.set(false)
         resumeAccAfterOfflineSync.set(false)
-        sessionOpenPendingFeatures.set(false); onlineStreamingReady.set(false)
-        hasConnectedInSession.set(false)
-        cancelSearchTimeoutWatchdog()
-        cancelReconnectJob()
-        cancelSilentHrWatchdog(resetState = true)
+        sessionOpenPendingFeatures.set(false); onlineStreamingReady.set(false); hasConnectedInSession.set(false)
+        searchCoordinator.cancelWatchdogAndStopScan(); cancelReconnectJob(); cancelSilentHrWatchdog(resetState = true)
         cancelHrStalenessTimer(); verityPpiRecovery.cancel(); batteryRefreshHelper.cancel()
-        hrHealthMonitor.reset()
-        isConnectedFlag.set(false)
-
+        hrHealthMonitor.reset(); isConnectedFlag.set(false)
         LifecycleUtils.safeUnregisterReceiver(mContext, sportChangedReceiver, TAG)
-
         cancelActiveStreamJobs()
-
-        val streamId = sdkSessionId
-        val coordKey = coordinatorSessionKey ?: streamId
+        val streamId = sdkSessionId; val coordKey = coordinatorSessionKey ?: streamId
         streamCoordinator.resetSessionWarningState(polarId, streamId, coordKey, macAddress)
-        activeSdkStreamId = null
-        coordinatorSessionKey = null
-        val api = polarApi
-        polarApi = null
+        activeSdkStreamId = null; coordinatorSessionKey = null
+        val api = synchronized(gattActionLock) { polarApi.also { polarApi = null } }
         if (api != null) {
             if (isVeritySense) {
                 PolarPmdStreamCoordinator.stopPmdStreamsQuietly(
-                    api,
-                    streamId,
-                    PmdMeasurementType.ACC,
-                    PmdMeasurementType.GYRO,
-                    PmdMeasurementType.PPI
+                    api, streamId, PmdMeasurementType.ACC, PmdMeasurementType.GYRO, PmdMeasurementType.PPI
                 )
             } else {
                 PolarPmdStreamCoordinator.stopPmdStreamsQuietly(api, streamId, PmdMeasurementType.ACC)
@@ -1466,28 +1462,12 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         releaseOnlineAccChannels()
         PolarOfflineGattCoordinator.releaseAccChannel(streamId, PolarOfflineGattCoordinator.ACC_OWNER_ONLINE)
         PolarOfflineGattCoordinator.releaseAccChannel(coordKey, PolarOfflineGattCoordinator.ACC_OWNER_ONLINE)
-        PolarOfflineGattCoordinator.forceDisconnectDevice(
-            context = mContext,
-            macAddress = macAddress,
-            polarId = streamId,
-            clearRegistrations = true
-        )
+        PolarOfflineGattCoordinator.forceDisconnectDevice(mContext, macAddress, streamId, clearRegistrations = true)
         if (api != null) {
-            PolarOfflineGattCoordinator.releasePersistentSession(
-                polarId = coordKey,
-                macAddress = macAddress,
-                api = api,
-                callback = sdkCallback
-            )
+            PolarOfflineGattCoordinator.releasePersistentSession(coordKey, macAddress, api, sdkCallback)
         }
-
-        activeBridges.remove(this)
-        perDeviceHrvController.shutDown()
-        unregisterSensors()
-        rrBeatListeners.clear()
-        imuFrameListeners.clear()
-        scope.cancel()
-        super.shutDown()
+        activeBridges.remove(this); perDeviceHrvController.shutDown(); unregisterSensors()
+        rrBeatListeners.clear(); imuFrameListeners.clear(); scope.cancel(); super.shutDown()
         onTeardownComplete?.run()
     }
 }

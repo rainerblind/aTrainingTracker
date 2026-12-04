@@ -28,4 +28,8 @@
     <string name="supporter_free_trial_badge">30 jours gratuits</string>
     <string name="supporter_trial_renewal_subtitle">30 jours gratuits, puis %1$s / an — résiliable à tout moment sur Google Play</string>
     <string name="supporter_trial_dialog_hint">Les formules annuelles incluent 30 jours d\'essai gratuit — résiliable à tout moment sur Google Play.</string>
+    <string name="supporter_billing_purchase_activated">Statut Supporter actif : %1$s</string>
+    <string name="supporter_billing_purchase_pending">Paiement en attente sur Google Play. Votre statut Supporter s\'activera automatiquement après confirmation.</string>
+    <string name="supporter_billing_unavailable">Google Play Billing est actuellement indisponible. Veuillez réessayer plus tard.</string>
+    <string name="supporter_billing_purchase_error">L\'achat n\'a pas pu être finalisé. Veuillez réessayer sur Google Play.</string>
 </resources>

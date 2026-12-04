@@ -130,7 +130,6 @@ class OfflineMapPeriodMutedThemeTest {
         OfflineMapPreferences.resetForTesting()
         GoogleMapsAvailabilityGuard.resetForTesting()
         OfflineMapStorage.getMapsDirectory(context, createIfMissing = false)?.deleteRecursively()
-        OfflineMapStorage.getThemesDirectory(context, createIfMissing = false)?.deleteRecursively()
     }
 
     @Tst("TST-MAP-076.5")
@@ -638,10 +637,6 @@ class OfflineMapPeriodMutedThemeTest {
                 ?: return@waitUntil false
             bitmapContainsColorNear(bmp, TTColor.DarkMapCanvas.toArgb(), tolerance = 14)
         }
-        assertNull(
-            "No custom theme should be set",
-            OfflineMapPreferences.getCustomThemeFileName(context)
-        )
     }
 
     private fun contextWithActivityManager(
