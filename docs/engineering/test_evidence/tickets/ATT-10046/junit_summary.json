@@ -1,0 +1,222 @@
+{
+  "commit_sha": "d0b5db7cdc4853a1a9947bc27602d289071664fc",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-04T20:39:21.818889+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.AttFusedDemResolverTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.AttFusedDemResolverTest.xml",
+      "source_xml_sha256": "47fb86828ac0c34f617f8538fe55805039a735ab7832dda625f91e8a4c6bc3d7",
+      "tests": 11,
+      "time": 4.212
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.AttFusedDeviceTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.AttFusedDeviceTest.xml",
+      "source_xml_sha256": "cc4bba59bc19721eb43cc12eabcaf04163f4ab8cfa2e0d7f0b847ef86dcaed63",
+      "tests": 15,
+      "time": 29.189
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.devices.AttFusedRunningDynamicsTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.devices.AttFusedRunningDynamicsTest.xml",
+      "source_xml_sha256": "84145f571e7b0bf01cd9cec12e27467645d4ec00ade223d35f92f822aaf9967c",
+      "tests": 2,
+      "time": 8.324
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest.xml",
+      "source_xml_sha256": "205af7be6d91031259d8f1bdae71615857d5e23b18641ab8c4c35bfafb1ad30d",
+      "tests": 2,
+      "time": 0.414
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+      "source_xml_sha256": "dc643433b7a3799fec31d387535c977279b57b3b81d16993118139be36ae7c17",
+      "tests": 14,
+      "time": 8.018
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml",
+      "source_xml_sha256": "e66a9574befb7dc9b986361f2bf7f24c6af62101661bbd0889fca078e8fd78a2",
+      "tests": 3,
+      "time": 1.238
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml",
+      "source_xml_sha256": "3bde5e6f676f92c12cb356c1c4e79f9213b1e4d95976c9d7e647579119fca0e7",
+      "tests": 3,
+      "time": 1.502
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.elevation.HgtDemReaderTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.elevation.HgtDemReaderTest.xml",
+      "source_xml_sha256": "af2740964d1acbfbe0e84c00bbbac5ca54d22e89b6258c598e03b16d4c894dfa",
+      "tests": 5,
+      "time": 0.097
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.elevation.OfflineDemStorageTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.elevation.OfflineDemStorageTest.xml",
+      "source_xml_sha256": "1ff3689f4de0de8b9ebfc72a006298d4e6829c74c821efd73fec8e835f833aa8",
+      "tests": 7,
+      "time": 1.106
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.routes.GpxRouteImporterElevationTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.routes.GpxRouteImporterElevationTest.xml",
+      "source_xml_sha256": "10992975349b013d10ccaa5d0c95c0feb865816089ec44f1cd6d465afeb73d92",
+      "tests": 10,
+      "time": 3.738
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.routes.GpxRouteImporterWaypointTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.routes.GpxRouteImporterWaypointTest.xml",
+      "source_xml_sha256": "c05543bc892479be844226c924f66bb7caaba963a241069e41133a2fb05bc9e8",
+      "tests": 2,
+      "time": 1.513
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.routes.SchwaebischeAlbWaypointIntegrationTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.routes.SchwaebischeAlbWaypointIntegrationTest.xml",
+      "source_xml_sha256": "7ed6b3952a081d3194c4f437ba523072d9fa1a9dd07f2c51fb405a0c98327175",
+      "tests": 1,
+      "time": 1.319
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest.xml",
+      "source_xml_sha256": "cd3200c6bd924fef329632a71814afc6cef88489d06e05cbbda9f9d9850a3ea3",
+      "tests": 7,
+      "time": 7.567
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest.xml",
+      "source_xml_sha256": "d0d07c849d408542a378ad8ffb61578be90a8b41ea62ced4b01ceb0262b2bfb1",
+      "tests": 5,
+      "time": 14.092
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest.xml",
+      "source_xml_sha256": "2c48026faad39e09631676a8255bc40e515e1a486518dfc0504a0420f15b57d8",
+      "tests": 23,
+      "time": 3.848
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest.xml",
+      "source_xml_sha256": "491e2255c770c77a8369dafe9cee63e8ebdc50307d18c8595a343ba9ec1c3461",
+      "tests": 18,
+      "time": 18.064
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageUiTest.xml",
+      "source_xml_sha256": "997ca6a5eb84d14a76ae542046d1d728520db760eb83a6b0c48c4f920d0ef52d",
+      "tests": 15,
+      "time": 3.329
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.routes.GpxImportViewModelTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.routes.GpxImportViewModelTest.xml",
+      "source_xml_sha256": "9b58eb4c5e13e719fbe944ef842c3d7f82a8083a11cab4937d9ecd95700dddb3",
+      "tests": 12,
+      "time": 0.52
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelFilterTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelFilterTest.xml",
+      "source_xml_sha256": "edc464fedbafe4a2009e5fcfdf256a4284439ff022d65d27097bafbaa8d82f43",
+      "tests": 6,
+      "time": 9.796
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelTest.xml",
+      "source_xml_sha256": "e58dfc58d270fa850f7e4bcc5523a3e00d19c08b1ed09da1fed14f5616b981d0",
+      "tests": 7,
+      "time": 8.034
+    }
+  ],
+  "ticket_key": "ATT-10046",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 20,
+    "suites": 20,
+    "tests": 168,
+    "time_seconds": 125.92
+  }
+}

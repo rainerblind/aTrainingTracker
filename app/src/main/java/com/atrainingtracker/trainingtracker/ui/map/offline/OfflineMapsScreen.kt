@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -81,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.elevation.InstalledDemTile
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import java.text.DateFormat
@@ -110,19 +113,13 @@ fun OfflineMapsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
+    val demImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) viewModel.importDemUris(uris)
+    }
 
     LaunchedEffect(uiState.feedback) {
         val feedback = uiState.feedback ?: return@LaunchedEffect
-        val message = when (feedback) {
-            is OfflineMapsFeedback.DeleteSucceeded ->
-                resources.getString(R.string.offline_maps_feedback_delete_success, feedback.mapName)
-            OfflineMapsFeedback.DeleteFailed ->
-                resources.getString(R.string.offline_maps_feedback_delete_failed)
-            is OfflineMapsFeedback.DownloadStarted ->
-                resources.getString(R.string.offline_maps_feedback_download_started, feedback.regionName)
-            OfflineMapsFeedback.DownloadUnavailable ->
-                resources.getString(R.string.offline_maps_feedback_download_unavailable)
-        }
+        val message = formatFeedbackMessage(resources, feedback)
         snackbarHostState.showSnackbar(message)
         viewModel.clearFeedback()
     }
@@ -144,8 +141,51 @@ fun OfflineMapsScreen(
         onToggleCountryExpanded = viewModel::toggleCountryExpanded,
         onRetryLoadCountry = viewModel::retryLoadCountrySubfolder,
         onRefreshCatalog = viewModel::refreshRemoteCatalog,
-        onSelectRenderTheme = viewModel::setRenderTheme
+        onSelectRenderTheme = viewModel::setRenderTheme,
+        onImportDemClick = { demImportLauncher.launch(arrayOf("*/*")) },
+        onToggleDemTilesExpanded = viewModel::toggleDemTileListExpanded,
+        onRequestDeleteDemTile = viewModel::requestDeleteDemTile,
+        onConfirmDeleteDemTile = viewModel::confirmDeleteDemTile,
+        onDismissDeleteDemTile = viewModel::dismissDeleteDemTileDialog,
+        onRequestDeleteAllDem = viewModel::requestDeleteAllDemTiles,
+        onConfirmDeleteAllDem = viewModel::confirmDeleteAllDemTiles,
+        onDismissDeleteAllDem = viewModel::dismissDeleteAllDemDialog
     )
+}
+
+private fun formatFeedbackMessage(
+    resources: android.content.res.Resources,
+    feedback: OfflineMapsFeedback
+): String = when (feedback) {
+    is OfflineMapsFeedback.DeleteSucceeded ->
+        resources.getString(R.string.offline_maps_feedback_delete_success, feedback.mapName)
+    OfflineMapsFeedback.DeleteFailed ->
+        resources.getString(R.string.offline_maps_feedback_delete_failed)
+    is OfflineMapsFeedback.DownloadStarted ->
+        resources.getString(R.string.offline_maps_feedback_download_started, feedback.regionName)
+    OfflineMapsFeedback.DownloadUnavailable ->
+        resources.getString(R.string.offline_maps_feedback_download_unavailable)
+    is OfflineMapsFeedback.DemImportSucceeded -> when {
+        feedback.skippedCount > 0 -> resources.getString(
+            R.string.offline_dem_feedback_import_partial,
+            feedback.importedCount,
+            feedback.skippedCount
+        )
+        feedback.importedCount == 1 ->
+            resources.getString(R.string.offline_dem_feedback_import_success_single)
+        else ->
+            resources.getString(R.string.offline_dem_feedback_import_success_plural, feedback.importedCount)
+    }
+    OfflineMapsFeedback.DemImportInvalid ->
+        resources.getString(R.string.offline_dem_feedback_import_invalid)
+    OfflineMapsFeedback.DemImportInsufficientSpace ->
+        resources.getString(R.string.offline_dem_feedback_import_no_space)
+    is OfflineMapsFeedback.DemDeleteSucceeded ->
+        resources.getString(R.string.offline_maps_feedback_delete_success, feedback.tileName)
+    is OfflineMapsFeedback.DemDeleteAllSucceeded ->
+        resources.getString(R.string.offline_dem_feedback_delete_all_success, feedback.deletedCount)
+    OfflineMapsFeedback.DemDeleteFailed ->
+        resources.getString(R.string.offline_maps_feedback_delete_failed)
 }
 
 @Composable
@@ -166,7 +206,15 @@ internal fun OfflineMapsScreenContent(
     onToggleCountryExpanded: (String) -> Unit = {},
     onRetryLoadCountry: (String) -> Unit = {},
     onRefreshCatalog: () -> Unit = {},
-    onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit = {}
+    onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit = {},
+    onImportDemClick: () -> Unit = {},
+    onToggleDemTilesExpanded: () -> Unit = {},
+    onRequestDeleteDemTile: (InstalledDemTile) -> Unit = {},
+    onConfirmDeleteDemTile: () -> Unit = {},
+    onDismissDeleteDemTile: () -> Unit = {},
+    onRequestDeleteAllDem: () -> Unit = {},
+    onConfirmDeleteAllDem: () -> Unit = {},
+    onDismissDeleteAllDem: () -> Unit = {}
 ) {
     val installedByFileName = remember(uiState.installedMaps) {
         uiState.installedMaps.associateBy { it.fileName.lowercase(Locale.ROOT) }
@@ -176,6 +224,11 @@ internal fun OfflineMapsScreenContent(
     val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val catalogCallbacks = remember(onDownloadRegion, onCancelDownload, onToggleCountryExpanded, onRetryLoadCountry) {
         CatalogListCallbacks(onDownloadRegion, onCancelDownload, onToggleCountryExpanded, onRetryLoadCountry)
+    }
+    val demCallbacks = remember(
+        onImportDemClick, onToggleDemTilesExpanded, onRequestDeleteDemTile, onRequestDeleteAllDem
+    ) {
+        OfflineDemCallbacks(onImportDemClick, onToggleDemTilesExpanded, onRequestDeleteDemTile, onRequestDeleteAllDem)
     }
 
     Scaffold(
@@ -201,6 +254,7 @@ internal fun OfflineMapsScreenContent(
                 )
             }
             installedMapsSection(uiState, onDownloadRegion, onCancelDownload, onRequestDelete)
+            offlineDemSection(uiState, demCallbacks)
             recommendedRegionsSection(uiState, installedByFileName, currentLocale, onDownloadRegion, onCancelDownload)
             catalogHeaderAndFilters(
                 uiState, effectiveCountryGroups.size, onRefreshCatalog, onSearchQueryChange, onSelectContinent
@@ -209,11 +263,30 @@ internal fun OfflineMapsScreenContent(
         }
     }
 
-    uiState.pendingDeleteMap?.let { pendingDelete ->
-        DeleteOfflineMapDialog(
-            pendingDelete = pendingDelete,
-            onConfirmDelete = onConfirmDelete,
-            onDismissDelete = onDismissDelete
+    OfflineMapsConfirmationDialogs(
+        uiState, onConfirmDelete, onDismissDelete, onConfirmDeleteDemTile,
+        onDismissDeleteDemTile, onConfirmDeleteAllDem, onDismissDeleteAllDem
+    )
+}
+
+@Composable
+private fun OfflineMapsConfirmationDialogs(
+    uiState: OfflineMapsUiState,
+    onConfirmDelete: () -> Unit,
+    onDismissDelete: () -> Unit,
+    onConfirmDeleteDemTile: () -> Unit,
+    onDismissDeleteDemTile: () -> Unit,
+    onConfirmDeleteAllDem: () -> Unit,
+    onDismissDeleteAllDem: () -> Unit
+) {
+    uiState.pendingDeleteMap?.let { DeleteOfflineMapDialog(it, onConfirmDelete, onDismissDelete) }
+    uiState.pendingDeleteDemTile?.let { DeleteDemTileDialog(it, onConfirmDeleteDemTile, onDismissDeleteDemTile) }
+    if (uiState.pendingDeleteAllDem) {
+        DeleteAllDemDialog(
+            tileCount = uiState.installedDemTiles.size,
+            totalDemBytes = uiState.totalDemBytes,
+            onConfirm = onConfirmDeleteAllDem,
+            onDismiss = onDismissDeleteAllDem
         )
     }
 }

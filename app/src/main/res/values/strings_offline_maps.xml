@@ -105,4 +105,25 @@
     <string name="offline_maps_notification_channel_name">Offline map downloads</string>
     <string name="offline_maps_notification_downloading_title">Downloading offline map</string>
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
+
+    <string name="offline_dem_section_title">Elevation Data (.hgt DEM)</string>
+    <string name="offline_dem_empty_hint">Import 1°×1° SRTM or Sonny .hgt / .zip files for offline ATT Fused altitude and instant route elevation profiles.</string>
+    <string name="offline_dem_summary_format">%1$d tiles · %2$s</string>
+    <string name="offline_dem_summary_single_format">1 tile · %1$s</string>
+    <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
+    <string name="offline_dem_action_import">Import .hgt / .zip</string>
+    <string name="offline_dem_importing_status">Importing elevation data…</string>
+    <string name="offline_dem_action_delete_all">Delete all</string>
+    <string name="offline_dem_show_tiles_format">Show %1$d tiles</string>
+    <string name="offline_dem_hide_tiles">Hide tiles</string>
+    <string name="offline_dem_delete_dialog_title">Delete elevation tile?</string>
+    <string name="offline_dem_delete_dialog_message">Remove %1$s (%2$s) from device storage?</string>
+    <string name="offline_dem_delete_all_dialog_title">Delete all elevation data?</string>
+    <string name="offline_dem_delete_all_dialog_message">Remove all %1$d elevation tiles (%2$s) from device storage?</string>
+    <string name="offline_dem_feedback_import_success_single">Imported 1 elevation tile.</string>
+    <string name="offline_dem_feedback_import_success_plural">Imported %1$d elevation tiles.</string>
+    <string name="offline_dem_feedback_import_partial">Imported %1$d tiles (%2$d skipped).</string>
+    <string name="offline_dem_feedback_import_invalid">No valid SRTM/Sonny .hgt files found.</string>
+    <string name="offline_dem_feedback_import_no_space">Not enough free storage to import elevation data.</string>
+    <string name="offline_dem_feedback_delete_all_success">Deleted %1$d elevation tiles.</string>
 </resources>

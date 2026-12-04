@@ -26,6 +26,7 @@ import com.atrainingtracker.trainingtracker.database.ElevationCacheItem
 import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
 import com.atrainingtracker.trainingtracker.elevation.ElevationResult
 import com.atrainingtracker.trainingtracker.elevation.ElevationService
+import com.atrainingtracker.trainingtracker.elevation.HgtDemReader
 import com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManager
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -33,11 +34,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /**
- * Direct background DEM resolver backed by [ElevationCacheDatabaseManager] and [ElevationService]
- * (`REQ-FIL-064.3`, `REQ-FIL-072.3`, `ATT-9859`, `ATT-9957`): runs strictly off 50-Hz IMU/main
- * threads, absorbs idempotent background route/segment seeding, rejects `(0.0, 0.0)` Null-Island
- * and corrupt `0.0 m` seeds, upgrades neighbor seeds (`REQ-SEN-025.7`), and gates callbacks on
- * `@Volatile isShutDown`.
+ * Direct background DEM resolver prioritizing local offline `.hgt` tiles ([HgtDemReader],
+ * `REQ-MAP-080.3`) and falling back seamlessly to [ElevationCacheDatabaseManager] and
+ * [ElevationService] (`REQ-FIL-064.3`, `REQ-FIL-072.3`, `ATT-9859`, `ATT-9957`, `ATT-10046`):
+ * runs strictly off 50-Hz IMU/main threads, absorbs idempotent background route/segment seeding,
+ * rejects `(0.0, 0.0)` Null-Island and corrupt `0.0 m` seeds, upgrades neighbor seeds
+ * (`REQ-SEN-025.7`), and gates callbacks on `@Volatile isShutDown`.
  */
 @Suppress("TooGenericExceptionCaught")
 class AttFusedDemResolver @JvmOverloads constructor(
@@ -46,6 +48,7 @@ class AttFusedDemResolver @JvmOverloads constructor(
     private val executor: ExecutorService = Executors.newSingleThreadExecutor(),
     private val wallClockMsProvider: () -> Long = System::currentTimeMillis,
     private val seedingAction: ((ElevationCacheDatabaseManager) -> Unit)? = null,
+    private val localHgtLookup: ((Double, Double) -> Double?)? = null,
     private val onElevationResolved: (Double) -> Unit
 ) {
     constructor(context: Context, onElevationResolved: (Double) -> Unit) : this(
@@ -57,6 +60,11 @@ class AttFusedDemResolver @JvmOverloads constructor(
                 db.seedFromRoutes(RoutesDatabaseManager.getInstance(context))
                 db.seedFromSegments(SegmentsDatabaseManager.getInstance(context))
             }
+        },
+        localHgtLookup = if (Build.VERSION.SDK_INT == 0) {
+            null
+        } else {
+            { lat, lon -> HgtDemReader.readElevation(context, lat, lon) }
         },
         onElevationResolved = onElevationResolved
     )
@@ -143,6 +151,27 @@ class AttFusedDemResolver @JvmOverloads constructor(
 
     private fun resolveOnWorker(latitude: Double, longitude: Double, latE5: Int, lonE5: Int) {
         if (isShutDown) return
+        val localElevation = tryResolveLocalHgt(latitude, longitude)
+        if (!isShutDown && localElevation != null && localElevation.isFinite()) {
+            emitIfActive(latE5, lonE5, localElevation)
+        } else if (!isShutDown) {
+            resolveFromCacheOrNetwork(latitude, longitude, latE5, lonE5)
+        }
+    }
+
+    private fun tryResolveLocalHgt(latitude: Double, longitude: Double): Double? =
+        localHgtLookup?.let { lookup ->
+            try {
+                lookup(latitude, longitude)
+            } catch (e: Exception) {
+                if (Build.VERSION.SDK_INT != 0) {
+                    Log.w(TAG, "Local .hgt DEM lookup failed: ${e.message}")
+                }
+                null
+            }
+        }
+
+    private fun resolveFromCacheOrNetwork(latitude: Double, longitude: Double, latE5: Int, lonE5: Int) {
         val db = try {
             elevationCacheDbProvider()
         } catch (e: Exception) {

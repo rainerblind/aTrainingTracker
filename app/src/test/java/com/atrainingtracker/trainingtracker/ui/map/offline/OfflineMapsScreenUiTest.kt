@@ -39,6 +39,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.testing.StressLocaleComposeTestHelper
+import com.atrainingtracker.trainingtracker.elevation.HgtDemReader
+import com.atrainingtracker.trainingtracker.elevation.InstalledDemTile
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.NavigationSection
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -950,6 +952,161 @@ class OfflineMapsScreenUiTest {
                 composeRule.onNodeWithTag("offline_maps_import_theme_button").assertDoesNotExist()
                 composeRule.onNodeWithTag("offline_maps_import_theme_hint").assertDoesNotExist()
                 composeRule.onNodeWithTag("offline_maps_clear_theme_button").assertDoesNotExist()
+            }
+        )
+    }
+
+    @Tst("TST-MAP-080.5")
+    @Test
+    fun offlineMapsScreen_demSectionSupportsImportSingleDeleteAndDeleteAllDialogs() {
+        val tile1 = InstalledDemTile("N47E011.hgt", "/dem/N47E011.hgt", HgtDemReader.SRTM1_FILE_SIZE_BYTES, HgtDemReader.HgtResolution.SRTM1, 0L)
+        val tile2 = InstalledDemTile("N48E009.hgt", "/dem/N48E009.hgt", HgtDemReader.SRTM3_FILE_SIZE_BYTES, HgtDemReader.HgtResolution.SRTM3, 0L)
+        var importClicked = false
+        var deletedTileName: String? = null
+        var deletedAll = false
+        var uiState by mutableStateOf(
+            OfflineMapsUiState(
+                installedMaps = emptyList(),
+                installedDemTiles = listOf(tile1, tile2),
+                totalDemBytes = tile1.fileSizeBytes + tile2.fileSizeBytes,
+                recommendedRegions = emptyList(),
+                filteredCatalogRegions = emptyList()
+            )
+        )
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = uiState,
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {},
+                    onImportDemClick = { importClicked = true },
+                    onRequestDeleteDemTile = { uiState = uiState.copy(pendingDeleteDemTile = it) },
+                    onConfirmDeleteDemTile = {
+                        deletedTileName = uiState.pendingDeleteDemTile?.fileName
+                        uiState = uiState.copy(pendingDeleteDemTile = null)
+                    },
+                    onDismissDeleteDemTile = { uiState = uiState.copy(pendingDeleteDemTile = null) },
+                    onRequestDeleteAllDem = { uiState = uiState.copy(pendingDeleteAllDem = true) },
+                    onConfirmDeleteAllDem = {
+                        deletedAll = true
+                        uiState = uiState.copy(pendingDeleteAllDem = false, installedDemTiles = emptyList(), totalDemBytes = 0L)
+                    },
+                    onDismissDeleteAllDem = { uiState = uiState.copy(pendingDeleteAllDem = false) }
+                )
+            }
+        }
+
+        // ATT-10048 retired .map & theme import buttons stay absent
+        composeRule.onNodeWithTag("offline_maps_import_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_maps_import_theme_button").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("offline_maps_list").performScrollToNode(hasTestTag("offline_dem_import_button"))
+        composeRule.onNodeWithTag("offline_dem_import_button").performClick()
+        assertTrue(importClicked)
+
+        composeRule.onNodeWithTag("offline_maps_list").performScrollToNode(hasTestTag("installed_dem_N47E011.hgt"))
+        composeRule.onNodeWithTag("delete_dem_N47E011.hgt").performClick()
+        composeRule.onNodeWithTag("offline_dem_confirm_delete").assertIsDisplayed().performClick()
+        assertEquals("N47E011.hgt", deletedTileName)
+
+        composeRule.onNodeWithTag("offline_maps_list").performScrollToNode(hasTestTag("offline_dem_delete_all_button"))
+        composeRule.onNodeWithTag("offline_dem_delete_all_button").performClick()
+        composeRule.onNodeWithTag("offline_dem_confirm_delete_all").assertIsDisplayed().performClick()
+        assertTrue(deletedAll)
+    }
+
+    @Tst("TST-MAP-080.5")
+    @Test
+    fun offlineMapsScreen_demSectionCollapsesPacksOverFiveTilesAndExpandsOnTap() {
+        val tiles = (45..52).map { lat ->
+            InstalledDemTile("N${lat}E009.hgt", "/dem/N${lat}E009.hgt", HgtDemReader.SRTM3_FILE_SIZE_BYTES, HgtDemReader.HgtResolution.SRTM3, 0L)
+        }
+        var uiState by mutableStateOf(
+            OfflineMapsUiState(
+                installedMaps = emptyList(),
+                installedDemTiles = tiles,
+                totalDemBytes = tiles.sumOf { it.fileSizeBytes },
+                isDemTileListExpanded = false,
+                recommendedRegions = emptyList(),
+                filteredCatalogRegions = emptyList()
+            )
+        )
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = uiState,
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {},
+                    onToggleDemTilesExpanded = { uiState = uiState.copy(isDemTileListExpanded = !uiState.isDemTileListExpanded) }
+                )
+            }
+        }
+
+        // > 5 tiles collapsed by default
+        composeRule.onNodeWithTag("installed_dem_N45E009.hgt").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_maps_list").performScrollToNode(hasTestTag("offline_dem_toggle_tiles"))
+        composeRule.onNodeWithTag("offline_dem_toggle_tiles").performClick()
+        composeRule.waitForIdle()
+
+        // Expanded renders tiles via LazyColumn virtualization
+        composeRule.onNodeWithTag("offline_maps_list").performScrollToNode(hasTestTag("installed_dem_N45E009.hgt"))
+        composeRule.onNodeWithTag("installed_dem_N45E009.hgt").assertIsDisplayed()
+    }
+
+    @Tst("TST-MAP-080.5")
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-xxhdpi")
+    fun offlineMapsScreen_demSectionGermanStressLocaleRendersWithoutOverflow() {
+        val baseContext = ApplicationProvider.getApplicationContext<android.content.Context>()
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeRule,
+            baseContext = baseContext,
+            content = { _, _ ->
+                ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+                    OfflineDemSummaryCard(
+                        tiles = listOf(
+                            InstalledDemTile("N47E011.hgt", "/dem/N47E011.hgt", HgtDemReader.SRTM1_FILE_SIZE_BYTES, HgtDemReader.HgtResolution.SRTM1, 0L),
+                            InstalledDemTile("N48E009.hgt", "/dem/N48E009.hgt", HgtDemReader.SRTM3_FILE_SIZE_BYTES, HgtDemReader.HgtResolution.SRTM3, 0L)
+                        ),
+                        totalDemBytes = HgtDemReader.SRTM1_FILE_SIZE_BYTES + HgtDemReader.SRTM3_FILE_SIZE_BYTES,
+                        isImporting = false,
+                        isExpanded = false,
+                        callbacks = OfflineDemCallbacks({}, {}, {}, {})
+                    )
+                }
+            },
+            verify = { localeTag, localizedContext ->
+                val cardBounds = composeRule.onNodeWithTag("offline_dem_section_card").getUnclippedBoundsInRoot()
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag("offline_dem_import_button"),
+                    label = "$localeTag/demImportButton",
+                    expectedText = localizedContext.getString(R.string.offline_dem_action_import),
+                    containerBounds = cardBounds
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag("offline_dem_delete_all_button"),
+                    label = "$localeTag/demDeleteAllButton",
+                    expectedText = localizedContext.getString(R.string.offline_dem_action_delete_all),
+                    containerBounds = cardBounds
+                )
             }
         )
     }

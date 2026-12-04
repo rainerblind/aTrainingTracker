@@ -105,4 +105,25 @@
     <string name="offline_maps_notification_channel_name">Download mappe offline</string>
     <string name="offline_maps_notification_downloading_title">Download mappa offline</string>
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
+
+    <string name="offline_dem_section_title">Dati altimetrici (.hgt DEM)</string>
+    <string name="offline_dem_empty_hint">Importa file .hgt o .zip SRTM/Sonny 1°×1° per quota ATT Fused offline e profili altimetrici immediati.</string>
+    <string name="offline_dem_summary_format">%1$d riquadri · %2$s</string>
+    <string name="offline_dem_summary_single_format">1 riquadro · %1$s</string>
+    <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
+    <string name="offline_dem_action_import">Importa .hgt / .zip</string>
+    <string name="offline_dem_importing_status">Importazione dati altimetrici…</string>
+    <string name="offline_dem_action_delete_all">Elimina tutto</string>
+    <string name="offline_dem_show_tiles_format">Mostra %1$d riquadri</string>
+    <string name="offline_dem_hide_tiles">Nascondi riquadri</string>
+    <string name="offline_dem_delete_dialog_title">Eliminare riquadro altimetrico?</string>
+    <string name="offline_dem_delete_dialog_message">Rimuovere %1$s (%2$s) dalla memoria del dispositivo?</string>
+    <string name="offline_dem_delete_all_dialog_title">Eliminare tutti i dati altimetrici?</string>
+    <string name="offline_dem_delete_all_dialog_message">Rimuovere tutti i %1$d riquadri altimetrici (%2$s) dalla memoria del dispositivo?</string>
+    <string name="offline_dem_feedback_import_success_single">1 riquadro altimetrico importato.</string>
+    <string name="offline_dem_feedback_import_success_plural">%1$d riquadri altimetrici importati.</string>
+    <string name="offline_dem_feedback_import_partial">%1$d riquadri importati (%2$d ignorati).</string>
+    <string name="offline_dem_feedback_import_invalid">Nessun file .hgt SRTM/Sonny valido trovato.</string>
+    <string name="offline_dem_feedback_import_no_space">Spazio libero insufficiente per importare i dati altimetrici.</string>
+    <string name="offline_dem_feedback_delete_all_success">%1$d riquadri altimetrici eliminati.</string>
 </resources>

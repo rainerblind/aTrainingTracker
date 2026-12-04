@@ -23,6 +23,7 @@ import com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManag
 import com.atrainingtracker.trainingtracker.database.ElevationCacheItem
 import com.atrainingtracker.trainingtracker.elevation.ElevationResult
 import com.atrainingtracker.trainingtracker.elevation.ElevationService
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -296,5 +297,74 @@ class AttFusedDemResolverTest {
         } finally {
             resolver.shutDown()
         }
+    }
+
+    @Tst("TST-MAP-080.3")
+    @Test
+    fun localHgtHitEmitsImmediatelyWithoutTouchingCacheDbOrElevationService() {
+        val lat = 48.77580
+        val lon = 9.18290
+        val resolver = AttFusedDemResolver(
+            elevationCacheDbProvider = { mockCacheDb },
+            elevationService = mockElevationService,
+            executor = InlineExecutorService(),
+            wallClockMsProvider = { 1_700_000_000_000L },
+            localHgtLookup = { _, _ -> 318.75 },
+            onElevationResolved = { resolved.add(it) }
+        )
+
+        resolver.resolveLocation(lat, lon)
+
+        assertEquals(listOf(318.75), resolved)
+        verify(exactly = 0) { mockCacheDb.getElevationItem(any<Double>(), any<Double>(), any<Int>()) }
+        verify(exactly = 0) { mockCacheDb.putElevationE5(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { mockElevationService.fetchElevation(any(), any()) }
+    }
+
+    @Tst("TST-MAP-080.3")
+    @Test
+    fun localHgtMissAndExceptionFallBackSeamlesslyToCacheAndOpenMeteo() {
+        val lat = 48.77580
+        val lon = 9.18290
+        every { mockCacheDb.getElevationItem(lat, lon, 2) } returns null
+        every { mockElevationService.fetchElevation(lat, lon) } returns ElevationResult.Success(264.0, lat, lon)
+
+        val resolver = AttFusedDemResolver(
+            elevationCacheDbProvider = { mockCacheDb },
+            elevationService = mockElevationService,
+            executor = InlineExecutorService(),
+            wallClockMsProvider = { 1_700_000_000_000L },
+            localHgtLookup = { _, _ -> throw java.io.IOException("disk busy") },
+            onElevationResolved = { resolved.add(it) }
+        )
+
+        resolver.resolveLocation(lat, lon)
+
+        assertEquals(listOf(264.0), resolved)
+        verify(exactly = 1) { mockElevationService.fetchElevation(lat, lon) }
+    }
+
+    @Tst("TST-MAP-080.3")
+    @Test
+    fun shutDownDuringLocalHgtLookupSuppressesCallback() {
+        val lat = 48.77580
+        val lon = 9.18290
+        lateinit var resolver: AttFusedDemResolver
+        resolver = AttFusedDemResolver(
+            elevationCacheDbProvider = { mockCacheDb },
+            elevationService = mockElevationService,
+            executor = InlineExecutorService(),
+            wallClockMsProvider = { 1_700_000_000_000L },
+            localHgtLookup = { _, _ ->
+                resolver.shutDown()
+                512.0
+            },
+            onElevationResolved = { resolved.add(it) }
+        )
+
+        resolver.resolveLocation(lat, lon)
+
+        assertTrue(resolver.isShutDown)
+        assertTrue(resolved.isEmpty())
     }
 }
