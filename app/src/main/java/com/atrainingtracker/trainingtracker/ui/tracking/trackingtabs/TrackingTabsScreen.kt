@@ -24,7 +24,6 @@ import android.content.IntentFilter
 import android.content.res.Configuration
 import android.util.Log
 import android.view.KeyEvent
-import androidx.activity.compose.BackHandler
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.ui.devices.polar.PolarPmdStreamWarningEffect
@@ -466,13 +465,17 @@ fun TrackingTabsScreen(
 
     val scope = rememberCoroutineScope()
 
-    // BACK NAVIGATION HANDLER: CONFIG -> PREVIEW -> TRACKING (ATT-245 / ATT-1456)
-    BackHandler(enabled = screenMode == ScreenMode.CONFIGURATION) {
-        trackingTabsViewModel.handleBackPressToPreview()
-    }
-    BackHandler(enabled = screenMode == ScreenMode.PREVIEW) {
-        trackingTabsViewModel.exitConfiguration()
-    }
+    TrackingTabsBackHandlers(
+        screenMode = screenMode,
+        currentPage = pagerState.currentPage,
+        onBackToPreview = { trackingTabsViewModel.handleBackPressToPreview() },
+        onExitConfiguration = { trackingTabsViewModel.exitConfiguration() },
+        onNavigateToControlTab = {
+            scope.launch {
+                pagerState.animateScrollToPage(0)
+            }
+        }
+    )
 
     // -- Show Lap Summary Dialog
     val lapEvent by trackingTabsViewModel.lapEvent.observeAsState()

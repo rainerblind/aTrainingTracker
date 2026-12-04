@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 1 of 2)
 
 **Document ID**: `DOC-TST-TRK-P1`  
-**Version**: 1.0.131  
+**Version**: 1.0.132  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1754,7 +1754,7 @@
 
 ### TST-TRK-059: **Live Sparkline Graph Cockpit Tiles & Database Migration Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-059`
-- **Component**: `TrackingViewsDatabaseManager.java`, `TrackingViewsDbHelper.java`, `SensorFieldView.kt`, `EditSensorFieldDialog.kt`, `LiveSparklineBuffer.kt`, `SensorSparklineView.kt`, `BANALServiceRepository.kt`, `TrackingViewModel.kt`, `ATrainingTrackerApp.kt`
+- **Component**: `TrackingViewsDatabaseManager.java`, `TrackingViewsDbHelper.java`, `SensorFieldView.kt`, `EditSensorFieldDialog.kt`, `LiveSparklineBuffer.kt`, `SensorSparklineView.kt`, `BANALServiceRepository.kt`, `TrackingViewModel.kt`, `ATrainingTrackerApp.kt`, `TrackingTabsScreen.kt`
 - **Jira**: `ATT-1294`, `ATT-6710`, `ATT-6695`, `ATT-6690`
 - **Test Description**:
   1. *Database Schema v19 Migration & Default Column Integrity Unit Test (`TST-TRK-059.1`, `TrackingViewsDbMigrationV19Test.kt`)*:
@@ -1797,6 +1797,10 @@
   12. *Sparkline Buffer History Preservation Across Horizon Transition Test (`TST-TRK-059.12`, `LiveSparklineBufferSpanTest.kt`, `BANALServiceRepositorySparklineTest.kt`, `ATT-7314`)*:
   • Verify LiveSparklineBuffer.transferFrom preserves historical samples when expanding horizon (e.g. 60s to 300s), contracting horizon (e.g. 300s to 60s taking trailing samples), transitioning to Full Workout, and transitioning from Full Workout to fixed horizon.
   • Verify BANALServiceRepository.registerSparklineBuffer preserves existing buffer samples and span when re-registering an identical sensor configuration with a modified time horizon.
+  13. *Non-Control Tracking Tab Back Navigation Robolectric UI Suite (`TST-TRK-059.13`, `TrackingTabsBackNavigationTest.kt`, `ATT-9929`)*:
+  • Verify via Robolectric Compose UI test (`@Tst("TST-TRK-059.13")`) that pressing Back in `ScreenMode.TRACKING` on `currentPage > 0` (both idle and active tracking) returns `pagerState.currentPage` to `0` without falling through to root `moveTaskToBack`.
+  • Verify that pressing Back when `pagerState.currentPage == 0` disables the tab-return handler and delegates to the root `BackHandler` (`moveTaskToBack(true)`).
+  • Verify that active child overlays, Navigation Drawer, `ScreenMode.CONFIGURATION`, and `ScreenMode.PREVIEW` intercept Back before `TrackingTabsBackHandlers` tab-return logic.
 
 ### TST-FIL-015: **Filter Initialization State Tracking, Alpha Validation & Zero-Bias Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-FIL-015`, `REQ-FIL-011`, `REQ-FIL-012`, `REQ-FIL-013`, `REQ-FIL-002`
@@ -1991,6 +1995,7 @@
 
 | Version | Date | Author | Ticket | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.132` | 2026-12-04 | Lane 1 Author (`ATT-9929`, `--as agent1`) | `ATT-9929` | Added and verified `TST-TRK-059.13` (`TrackingTabsBackNavigationTest.kt`: `4/4` PASS; `68/68` PASS across 9 targeted suites + live `emulator-5554` verification) covering Back press from non-zero tracking tabs returning to Control tab `0`, page `0` fallthrough to `moveTaskToBack(true)`, and overlay/`CONFIGURATION`/`PREVIEW` LIFO precedence. |
 | `1.0.131` | 2026-12-01 | Lane 1 Author (`ATT-9950`, `--as agent1`) | `ATT-9950` | Refined `TST-TRK-050.5` with `TpmsAlertBannerUiTest.kt` (`7/7` PASS, `164/164` dependent Android tests PASS, `0` Detekt issues) covering enlarged typography/icon, `56.dp × 56.dp` dismiss target, bidirectional swipe-to-dismiss inside `HorizontalPager`, and Light/Dark/AMOLED + `de`/`pl` `360dp` @ `1.3x` font-scale screenshots. |
 | `1.0.130` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Promoted `TST-CON-065` to `[Verified]` (`206/206` PASS across 12 targeted unit/contract suites including `RadarLightControllerTest`, `TrackerServiceRadarCyclingTest`, `BANALServiceSportInferenceTest`, `BTLERadarDeviceTest`, `ANTBikeRadarDeviceTest`, `RadarBrakeLightConcurrencyStressTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`; `N/A - 0 string changes`). |
 | `1.0.129` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Added `[Planned]` `TST-CON-065` (`.1`–`.4`, symmetric with `REQ-CON-065`) covering bind-race-safe cycling resolution, resume/mid-ride radar light self-healing, `TrackerService` lifecycle sync, and BLE/ANT+ radar sport readiness (`N/A - 0 string changes`). |

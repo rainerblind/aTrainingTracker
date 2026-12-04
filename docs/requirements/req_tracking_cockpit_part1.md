@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P1`  
-**Version**: 1.0.30  
+**Version**: 1.0.31  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -3523,7 +3523,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `TrackingViewsDatabaseManager.java`, `TrackingViewsDbHelper.java`, `SensorFieldView.kt`, `EditSensorFieldDialog.kt`, `LiveSparklineBuffer.kt`, `SensorSparklineView.kt`, `BANALServiceRepository.kt`, `TrackingViewModel.kt`, `ATrainingTrackerApp.kt`
+- **Implementation**: `TrackingViewsDatabaseManager.java`, `TrackingViewsDbHelper.java`, `SensorFieldView.kt`, `EditSensorFieldDialog.kt`, `LiveSparklineBuffer.kt`, `SensorSparklineView.kt`, `BANALServiceRepository.kt`, `TrackingViewModel.kt`, `ATrainingTrackerApp.kt`, `TrackingTabsScreen.kt`
 - **Rationale**: Athletes monitoring live telemetry benefit from seeing dynamic temporal trends (whether metric values are rising, steady, or falling) directly within cockpit tiles. Generalizing sparkline visualization across all numeric sensor types with configurable time horizons (1m to Full Workout) enhances tactical pacing without increasing cognitive load or battery drain (ATT-1294, refined by ATT-6710, ATT-6695, ATT-6690, ATT-6689, ATT-7314, and ATT-7522, Parent Epic ATT-5908, extending `REQ-TRK-046` and `REQ-UI-436`).
 - **Description**:
 1. *Database Schema v19 Persistence & Migration (`REQ-TRK-059.1`)*:
@@ -3580,6 +3580,10 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 • For fixed horizons (`horizonSeconds > 0`), the new buffer SHALL preserve the trailing `min(prevSamples.size, horizonSeconds)` samples and clamp `totalElapsedSeconds` to `minOf(previous.totalElapsedSeconds, horizonSeconds)`.
 • For full workout mode (`horizonSeconds <= 0`), the new buffer SHALL preserve all previous samples into `fullWorkoutBuffer` and apply pairwise decimation if sample count exceeds `MAX_FULL_WORKOUT_SAMPLES`.
 • In `BANALServiceRepository.kt:registerSparklineBuffer()`, when re-registering an existing tile with an updated `horizonSeconds` but matching `configHash`, the repository SHALL invoke `buffer.transferFrom(existing.buffer)` to preserve historical samples rather than dropping to 0 samples.
+13. *Non-Control Tracking Tab Back Navigation to Control Tab (`REQ-TRK-059.13`, `ATT-9929`)*:
+• In `TrackingTabsBackHandlers.kt` (`TrackingTabsScreen.kt`), `TrackingTabsBackHandlers` SHALL register a Compose `BackHandler(enabled = screenMode == ScreenMode.TRACKING && pagerState.currentPage != 0)` that launches `pagerState.animateScrollToPage(0)` on the UI `CoroutineScope` to return to the Control Tracking view (page `0`) while remaining in the foreground across all `TrackingMode` states (`READY`, `TRACKING`, `PAUSED`).
+• When `pagerState.currentPage == 0` in `ScreenMode.TRACKING` (with no open overlay or back stack entry), the handler SHALL be disabled so system Back falls through to `ATrainingTrackerApp.kt` Layer 3 (`activity.moveTaskToBack(true)`, `REQ-TRK-059.8`).
+• Compose LIFO precedence SHALL remain intact so Navigation Drawer (`ATrainingTrackerApp.kt:284`), Settings bottom sheets (`ATrainingTrackerApp.kt:269`), child overlays (`MapScreenWithTrack` peek `MapScreenWithTrack.kt:689`, `LapSummaryDialog`), and `ScreenMode.CONFIGURATION`/`PREVIEW` intercept Back before tab-return navigation.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Requirement ID & Target*: Net-new requirement `REQ-TRK-059`, extending `REQ-TRK-046` (`ShowValue`/`ShowBar` display elements), `REQ-UI-436` (Bar-only mode), and `REQ-UI-159` (Root BackHandler navigation). Refined by `ATT-6710` (singleton repository persistence in `BANALServiceRepository.kt`), `ATT-6695` (X-axis time labels `-T`, `-T/2`, `Now`), `ATT-6690` (replacing 7-chip `FlowRow` with stepped `Slider` per Design Guidelines §1.4 in `EditSensorFieldDialog.kt`), `ATT-6689` (Graph-only tile intrinsic height constraint in `SensorFieldView.kt` and workout start/reset buffer clearance in `BANALServiceRepository.kt` and `TrackingViewModel.kt`), `ATT-7314` (Preview sparkline curve in configuration mode and buffer history preservation across horizon changes), and `ATT-7522` (Dimmed dashed placeholder sparkline curve for inactive sensors during live tracking).
@@ -3630,6 +3634,9 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 • *Given* an inactive sensor tile displaying the placeholder curve during `ScreenMode.TRACKING`,
 • *When* the sensor connects and emits its first live telemetry samples,
 • *Then* `SensorFieldView` immediately switches to authentic live samples with `isPlaceholder = false`, rendering the solid trend polyline with terminal dot and live elapsed span.
+• *Given* `TrackingTabsScreen` in `ScreenMode.TRACKING` on any non-control tab (`pagerState.currentPage != 0`) while idle, tracking, or paused with no drawer or child overlay open,
+• *When* the user presses the system Back button,
+• *Then* the pager navigates back to page `0` (Control Tracking view) and the app stays in the foreground; pressing Back again from page `0` delegates to Layer 3 `moveTaskToBack(true)` (`REQ-TRK-059.8`), while active overlays or `CONFIGURATION`/`PREVIEW` modes continue intercepting Back first.
 
 **Invariants**: Existing display element flags (`showValue`, `showBar`) and gauge bar rendering preserved; 100% 9-language translation parity in `strings_cockpit.xml`; database upgrade idempotency; bounded memory ($\le 1\text{ KB}$ per tile).
 
@@ -3944,6 +3951,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.31` | 2026-12-04 | Lane 1 Author (`ATT-9929`, `--as agent1`) | `ATT-9929` | Added and verified `REQ-TRK-059.13` (`TrackingTabsBackHandlers` in `TrackingTabsScreen.kt`) specifying Back navigation from non-control tracking tabs (`currentPage != 0`) back to Control Tracking view (`page 0`) while preserving `REQ-TRK-059.8` `moveTaskToBack(true)` on page `0` and LIFO overlay/`CONFIGURATION`/`PREVIEW` precedence (`TST-TRK-059.13`, `N/A - 0 string changes`). |
 | `1.0.30` | 2026-12-01 | Lane 1 Author (`ATT-9950`, `--as agent1`) | `ATT-9950` | Refined `REQ-TRK-050.5` for handlebar-legible iTPMS banner ergonomics (`TpmsAlertBanner.kt`, `ic_tpms_warning.xml`): enlarged `titleLarge` bold & `bodyLarge` typography, `40.dp` ISO tire-pressure icon, `56.dp × 56.dp` dismiss touch target, and bidirectional `SwipeToDismissBox` without flipping `HorizontalPager`. |
 | `1.0.29` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Promoted `REQ-CON-065` to `[Verified]` after Stage 4–5 implementation (`RadarLightController.kt` `1,072` LoC, `TrackerService.java` `3,210/3,220` LoC, `BTLERadarDevice.java` `1,485/1,500` LoC, `ANTBikeRadarDevice.kt` `672` LoC), `206/206` PASS across 12 targeted unit/contract suites (`0` fail, `0` err, `0` skip, `0` new warnings), and clean `emulator-5554` APK install & cold-boot smoke (`0` crashes). |
 | `1.0.28` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Added `[Planned]` `REQ-CON-065` (`.1`–`.4`, `SYSREQ-TRK-007`, `SYSREQ-TRK-001`) for bind-race-safe cycling resolution, resume/mid-ride radar light self-healing, and BLE/ANT+ radar search-to-`BIKE` readiness (`TST-CON-065`, `N/A - 0 string changes`). |
