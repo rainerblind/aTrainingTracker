@@ -24,6 +24,7 @@ import android.content.Context
 import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
@@ -68,6 +69,7 @@ class MainActivityLifecycleTest {
     private lateinit var context: Context
     private lateinit var workoutRepoMock: WorkoutRepository
     private lateinit var clusterRepoMock: WorkoutClusterRepository
+    private lateinit var deviceDataRepoMock: DeviceDataRepository
 
     @Before
     fun setUp() {
@@ -78,6 +80,8 @@ class MainActivityLifecycleTest {
         WorkoutRepository.resetForTesting(workoutRepoMock)
         clusterRepoMock = mockk(relaxed = true)
         WorkoutClusterRepository.resetForTesting(clusterRepoMock)
+        deviceDataRepoMock = mockk(relaxed = true)
+        DeviceDataRepository.resetForTesting(deviceDataRepoMock)
 
         mockkStatic(MapsInitializer::class)
         every { MapsInitializer.initialize(any(), any(), any()) } returns 0
@@ -99,18 +103,21 @@ class MainActivityLifecycleTest {
 
         MainActivityWithNavigation.sInRideAlertedSensorIds.clear()
         MainActivityWithNavigation.sInRideCriticalAlertedSensorIds.clear()
+        MainActivityWithNavigation.sHasPerformedColdLaunchBatteryCheck.set(false)
         TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
         TrainingApplication.setResumeFromCrash(false)
     }
 
     @After
     fun tearDown() {
+        DeviceDataRepository.resetForTesting(null)
         WorkoutClusterRepository.resetForTesting(null)
         WorkoutRepository.resetForTesting(null)
         TrackingViewsRepository.resetForTesting(null)
         unmockkAll()
         MainActivityWithNavigation.sInRideAlertedSensorIds.clear()
         MainActivityWithNavigation.sInRideCriticalAlertedSensorIds.clear()
+        MainActivityWithNavigation.sHasPerformedColdLaunchBatteryCheck.set(false)
         MainActivityWithNavigation.defaultIoDispatcher = Dispatchers.IO
         Dispatchers.resetMain()
         TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)

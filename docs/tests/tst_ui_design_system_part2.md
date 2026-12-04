@@ -1168,20 +1168,17 @@
   6. *Clean-Room Full Suite Regression Execution*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with zero regressions.
 
-### TST-UI-316: **Workout Start & In-Ride Low Sensor Battery Alert Snackbars with Navigation Bar Inset Compliance & Semantic Severity Color Tiering Verification** [Verified]
+### TST-UI-316: **Cold-Launch, Pre-Start & In-Ride Low Sensor Battery Alert Snackbars with Navigation Bar Inset Compliance & Semantic Severity Color Tiering Verification** [Verified]
 - **Requirement(s)**: `REQ-UI-356`
-- **Component**: **Workout Start & In-Ride Low Sensor Battery Alert Snackbars with Navigation Bar Inset Compliance & Semantic Severity Color Tiering Verification**
-- **Jira**: ``ATT-3313`, `ATT-3451``
+- **Component**: **Cold-Launch, Pre-Start & In-Ride Low Sensor Battery Alert Snackbars with Navigation Bar Inset Compliance & Semantic Severity Color Tiering Verification**
+- **Jira**: ``ATT-3313`, `ATT-3451`, `ATT-9938``
 - **Test Description**:
-  1. *Workout Start & In-Ride Severity Classification (`SensorBatteryAlertTest.kt`)*:
-  • Verify that when starting a workout or in-ride, sensors with battery $\le 10\%$ are assigned `BatteryAlertSeverity.CRITICAL`.
-  • Verify that sensors with battery in $11\dots 20\%$ are assigned `BatteryAlertSeverity.WARNING`.
-  • Verify that when all sensors have battery $> 20\%$, zero alerts are dispatched.
-  2. *In-Ride Battery Drop & Critical Escalation (`SensorBatteryAlertTest.kt`)*:
-  • Verify that when an active session sensor drops to $\le 20\%$ during an active ride, `WorkoutNavigationEvents.lowBatteryAlert` is triggered with `WARNING`.
-  • Verify that subsequent reports at $18\%$ or $15\%$ for the same sensor are suppressed by session deduplication.
-  • Verify that when the sensor subsequently drops to $\le 10\%$, an escalated `CRITICAL` alert is triggered.
-  • Verify duplicate reports at $\le 10\%$ are suppressed.
+  1. *Once-Per-Cold-Launch & Severity Classification (`MainActivityBatteryAlertLifecycleTest.kt`, `SensorBatteryAlertTest.kt`)*:
+  • Verify cold launch alerts paired sensors with battery $\le 10\%$ as `BatteryAlertSeverity.CRITICAL` and $11\dots 20\%$ as `BatteryAlertSeverity.WARNING` off the main thread once per process.
+  • Verify subsequent `onResume()`, screen rotations, active tracking / interrupted workout recovery, and normal batteries $> 20\%$ do not trigger or duplicate launch alerts.
+  2. *Pre-Start & In-Ride Battery Drop & Critical Escalation (`MainActivityBatteryAlertLifecycleTest.kt`, `SensorBatteryAlertTest.kt`)*:
+  • Verify that while idle on the Start screen or during an active ride, `DeviceDataRepository.deviceBatteryUpdates` at $\le 20\%$ triggers `WorkoutNavigationEvents.lowBatteryAlert` immediately with `WARNING`, suppresses duplicate reports in the same tier, and escalates to `CRITICAL` at $\le 10\%$.
+  • Verify pressing Start (`REQUEST_START_TRACKING`) emits zero duplicate alerts for sensors already alerted at cold launch or pre-start, while workout stop clears deduplication and preserves `checkSensorBatteryAfterWorkout(workoutId)`.
   3. *Snackbar Preemption & Typed Visuals (`SensorBatteryAlertTest.kt`)*:
   • Verify that when a `CRITICAL` alert arrives while a snackbar is active, `currentSnackbarData?.dismiss()` is executed immediately.
   • Verify `BatterySnackbarVisuals` carries `severity` and satisfies `SnackbarVisuals` interface.

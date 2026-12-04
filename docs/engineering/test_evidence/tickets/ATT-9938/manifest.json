@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "d126796b04b5fc84bce81ca526e8efd74742cb18",
+  "files": {
+    "evidence_summary.json": "e7dfd599f8cc7a57a6494989c8da1b3a6bd838dc31759d226a6678f63622fbfc",
+    "junit_summary.json": "05f73b7b35f6ac03e2cc2464d66c85ac2ce112d86061140c4a31e3cd0f59ff16",
+    "screenshots/att9938_cold_launch_battery_snackbar.png": "53c823e7f3e34751c3ef3cbe6d842d7a802e2e61ad5e1ac186709fe9da667685"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-04T05:38:36.808759+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-9938"
+}

@@ -12,23 +12,24 @@
 
 ---
 
-### REQ-UI-356: Workout Start & In-Ride Low Sensor Battery Alert Snackbars with Navigation Bar Inset Compliance & Semantic Severity Color Tiering [Verified]
+### REQ-UI-356: Cold-Launch, Pre-Start & In-Ride Low Sensor Battery Alert Snackbars with Navigation Bar Inset Compliance & Semantic Severity Color Tiering [Verified]
 - **Tests**: `TST-UI-316`, `TST-STB-019`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
 - **Implementation**: `TrackingTabsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`, `MainActivityWithNavigation.kt`, `WorkoutNavigationEvents.kt`, `Color.kt`
-- **Rationale**: The system SHALL evaluate paired and active sensors at workout start and during active live tracking, dispatching non-blocking Material 3 alert snackbars with system navigation bar inset compliance, floating control clearance, and dedicated semantic severity color tiering (ATT-3313, ATT-3451, refining and extending `REQ-UI-350` and `REQ-CON-007`):
-1. *Workout Start Evaluation & Severity Tiering*:
-• Upon tracking launch (`REQUEST_START_TRACKING`), the system SHALL asynchronously evaluate all paired remote devices in SQLite storage (`DevicesDbHelper.PAIRED > 0`).
+- **Rationale**: The system SHALL evaluate paired and active sensors once per cold app launch and live during pre-start connection as well as active live tracking, dispatching non-blocking Material 3 alert snackbars with system navigation bar inset compliance, floating control clearance, and dedicated semantic severity color tiering (ATT-3313, ATT-3451, refined in ATT-9938, extending `REQ-UI-350` and `REQ-CON-007`):
+1. *Once-Per-Cold-Launch Evaluation & Severity Tiering (`ATT-9938`)*:
+• Upon cold app launch (`checkSensorBatteryOnLaunch()`, guarded once per process via `sHasPerformedColdLaunchBatteryCheck` when idle and not recovering an active or interrupted workout), the system SHALL asynchronously evaluate all paired remote devices in SQLite storage (`DevicesDbHelper.PAIRED > 0`) off the main thread (`ioDispatcher`).
+• It SHALL NOT re-trigger on subsequent `onResume()` calls or screen rotations/activity recreations in the same process, and SHALL NOT emit duplicate alerts when Start (`REQUEST_START_TRACKING`) is pressed.
 • If one or more paired remote sensors have `LAST_BATTERY_PERCENTAGE >= 0` and `<= 20`, the system SHALL emit a `LowBatteryAlert` event via `WorkoutNavigationEvents.triggerLowBatteryAlert(...)`.
 • The alert SHALL assign `BatteryAlertSeverity.CRITICAL` if any alerted sensor has battery $\le 10\%$, and `BatteryAlertSeverity.WARNING` if all alerted sensors have battery in $[11, 20]$.
-2. *In-Ride Real-Time Battery Drop & Escalation Evaluation*:
-• During active tracking (`TrackingMode.TRACKING` or `TrackingMode.PAUSED`), whenever an active session sensor reports a battery percentage in $[0, 20]$ via `DeviceDataRepository.deviceBatteryUpdates`, the system SHALL evaluate the sensor's alert state.
+2. *Pre-Start & In-Ride Real-Time Battery Drop & Escalation Evaluation (`ATT-9938`)*:
+• While resumed on the Start screen (`TrackingMode.READY`) as well as during active tracking (`TrackingMode.TRACKING` or `TrackingMode.PAUSED`), whenever a paired sensor reports a battery percentage in $[0, 20]$ via `DeviceDataRepository.deviceBatteryUpdates`, the system SHALL evaluate the sensor's alert state immediately.
 • If the sensor has not yet alerted in the session, a `LowBatteryAlert` event SHALL be emitted with the appropriate severity (`WARNING` for $11\dots 20\%$, `CRITICAL` for $\le 10\%$).
-• If the sensor previously triggered a `WARNING` alert, and subsequently drops to $\le 10\%$, the system SHALL emit an escalated `CRITICAL` alert.
-• Repeated updates within the same severity tier SHALL be suppressed by session deduplication.
-• Session deduplication sets SHALL be cleared whenever tracking is stopped or a new workout is created.
+• If the sensor previously triggered a `WARNING` alert (at cold launch, pre-start, or in-ride), and subsequently drops to $\le 10\%$, the system SHALL emit an escalated `CRITICAL` alert.
+• Repeated updates within the same severity tier SHALL be suppressed by synchronized session deduplication (`sInRideAlertedSensorIds`, `sInRideCriticalAlertedSensorIds`).
+• Session deduplication sets SHALL be cleared whenever tracking is stopped (`REQUEST_STOP_TRACKING` / `TRACKING_FINISHED_INTENT`), while `checkSensorBatteryAfterWorkout(workoutId)` continues to alert workout-active sensors via notification and Snackbar.
 3. *Tracking & Aftermath Screen Presentation & Preemption (`TrackingTabsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`)*:
 • Both screens SHALL host a `SnackbarHost` collecting `WorkoutNavigationEvents.lowBatteryAlert` and displaying `BatterySnackbarVisuals`.
 • *Instantaneous Preemption*: When a `CRITICAL` alert arrives while a snackbar is active, the active snackbar SHALL be immediately dismissed via `snackbarHostState.currentSnackbarData?.dismiss()` so the critical alert renders without delay.
@@ -52,12 +53,15 @@
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* a paired sensor with recorded battery percentage 15% in the database,
-• *When* the athlete starts a workout,
-• *Then* a snackbar is displayed on `TrackingTabsScreen` with amber container and high-contrast text stating `⚠️ [Sensor Name]: Akku schwach (15%)` with action `[Zu Sensoren]` in high-contrast amber.
+• *When* the athlete cold-launches the app while idle,
+• *Then* a snackbar is displayed on `TrackingTabsScreen` with amber container and high-contrast text stating `⚠️ [Sensor Name]: Akku schwach (15%)` with action `[Zu Sensoren]` in high-contrast amber, and does NOT re-trigger on `onResume`, screen rotation, or pressing **Start**.
+• *Given* the athlete is idle on the Start screen and a paired sensor connects emitting 18% via `DeviceDataRepository.deviceBatteryUpdates`,
+• *When* received while resumed,
+• *Then* the low-battery snackbar is shown immediately before Start is pressed, deduplicated per sensor and severity tier.
 • *Given* an active workout tracking session where an active sensor drops to 8%,
 • *When* the alert is triggered,
 • *Then* the snackbar renders in red `errorContainer` and `onErrorContainer`.
-• *Given* an active sensor that alerted at 18% (warning),
+• *Given* an active or pre-start sensor that alerted at 18% (warning),
 • *When* the sensor subsequently drops to 9% (critical),
 • *Then* an escalated critical alert is triggered.
 • *Given* a warning snackbar currently resting on screen when a critical alert arrives,
