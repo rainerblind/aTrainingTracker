@@ -88,7 +88,6 @@ private const val EQUATOR_BADGE_PAD_X = 18f
 private const val EQUATOR_ROW_GAP = 16f
 private const val PROGRESS_HEIGHT = 18f
 private const val PROGRESS_RADIUS = 9f
-private const val PERCENT_FULL = 100.0
 
 private const val GRID_TOP_Y = 596f
 private const val GRID_GAP = 24f
@@ -835,10 +834,12 @@ object SportingJourneyCardRenderer {
         val monthLetters = (1..MONTHS_COUNT).map { m ->
             Month.of(m).getDisplayName(TextStyle.NARROW, locale).uppercase(locale)
         }
+        val lapProgress = SportingJourneyTierCatalog.calculateEquatorLapProgress(totals.equatorPercentage)
         val eqBadge = str1(
             context, R.string.sporting_journey_hero_equator_badge, "%1\$.1f%% of Equator",
-            locale, totals.equatorPercentage
+            locale, lapProgress.totalPercentage
         )
+        val eqLabel = resolveEquatorLabel(context, lapProgress, locale)
         val everestSub = str1(
             context, R.string.sporting_journey_hero_everest_sub, "%1\$.1f× Mt. Everest",
             locale, totals.everestMultiplier
@@ -862,9 +863,9 @@ object SportingJourneyCardRenderer {
             archetypeTitle = data.athleteArchetype?.let { resolveArchetypeTitle(context, it.id) },
             distanceLabel = str(context, R.string.sporting_journey_hero_distance_label, "Total distance recorded"),
             distanceValue = formatJourneyDistance(totals.totalDistanceKm, 1, isImperial, locale),
-            equatorLabel = str(context, R.string.sporting_journey_equator_progress_label, "Earth Equator progress"),
+            equatorLabel = eqLabel,
             equatorBadge = eqBadge,
-            equatorFraction = (totals.equatorPercentage / PERCENT_FULL).coerceIn(0.0, 1.0).toFloat(),
+            equatorFraction = lapProgress.currentLapFraction,
             elevationValue = formatJourneyElevation(totals.totalElevationM, isImperial, locale),
             everestSub = everestSub,
             activeHoursValue = "${String.format(locale, "%,.0f", totals.totalActiveHours)} h",
@@ -882,6 +883,24 @@ object SportingJourneyCardRenderer {
             ),
             monthLetters = monthLetters
         )
+    }
+
+    private fun resolveEquatorLabel(
+        context: Context,
+        lapProgress: EquatorLapProgress,
+        locale: Locale
+    ): String = if (lapProgress.isMultiLap) {
+        str3(
+            context,
+            R.string.sporting_journey_equator_card_multi_lap,
+            "%1\$d× Equator · %2\$d%% → %3\$d×",
+            locale,
+            lapProgress.completedLaps,
+            lapProgress.currentLapPercent,
+            lapProgress.nextLapTarget
+        )
+    } else {
+        str(context, R.string.sporting_journey_equator_progress_label, "Earth Equator progress")
     }
 
     private fun resolveFourthTile(
@@ -963,6 +982,28 @@ object SportingJourneyCardRenderer {
         } catch (_: Throwable) {
             try {
                 String.format(locale, fallback, arg1, arg2)
+            } catch (_: Throwable) {
+                fallback
+            }
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun str3(
+        context: Context,
+        resId: Int,
+        fallback: String,
+        locale: Locale,
+        arg1: Any,
+        arg2: Any,
+        arg3: Any
+    ): String {
+        val template = str(context, resId, fallback)
+        return try {
+            String.format(locale, template, arg1, arg2, arg3)
+        } catch (_: Throwable) {
+            try {
+                String.format(locale, fallback, arg1, arg2, arg3)
             } catch (_: Throwable) {
                 fallback
             }
