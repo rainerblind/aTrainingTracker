@@ -108,6 +108,8 @@ object OfflineMapThemeManager {
     const val ASSET_AMOLED_HIKING_TRAIL_DARK = "amoled_hiking_trail_dark.xml"
     const val ASSET_MINIMAL_COURSE_LIGHT = "minimal_course_light.xml"
     const val ASSET_MINIMAL_COURSE_AMOLED = "minimal_course_amoled.xml"
+    const val ASSET_PERIOD_MUTED_LIGHT = "period_muted_light.xml"
+    const val ASSET_PERIOD_MUTED_DARK = "period_muted_dark.xml"
 
     const val MAX_CUSTOM_THEME_BYTES: Long = 5L * 1024L * 1024L
     const val MAX_CUSTOM_ZIP_RAW_BYTES: Long = 25L * 1024L * 1024L
@@ -164,6 +166,42 @@ object OfflineMapThemeManager {
         OfflineMapRenderTheme.ROAD_TOURING ->
             if (isDark) ASSET_AMOLED_OUTDOOR_DARK else null
         OfflineMapRenderTheme.CUSTOM -> null
+    }
+
+    /** Returns the dedicated muted Period/Heatmap asset filename for [isDark] (`REQ-MAP-073.5`, `ATT-10033`). */
+    @JvmStatic
+    fun periodMutedAssetFileNameFor(isDark: Boolean): String =
+        if (isDark) ASSET_PERIOD_MUTED_DARK else ASSET_PERIOD_MUTED_LIGHT
+
+    /**
+     * Returns the deterministic cache/invalidation key for the dedicated muted Period/Heatmap
+     * Mapsforge theme (`REQ-MAP-073.5`, `ATT-10033`), strictly disjoint from regular `"builtin:*"`
+     * and `"custom:*"` keys.
+     */
+    @JvmStatic
+    fun periodMutedThemeKeyFor(isDark: Boolean): String =
+        if (isDark) "period_muted:DARK" else "period_muted:LIGHT"
+
+    /**
+     * Resolves the dedicated muted/minimalist Mapsforge XML render theme for Period & Heatmap maps
+     * (`PeriodSummaryCard`, `InteractivePeriodMap` / `PeriodMapScreen`) (`REQ-MAP-073.5`, `ATT-10033`).
+     *
+     * Independent of the user's regular outdoor preset so Period/Heatmap views stay visually quiet
+     * while regular navigation/route/workout detail maps preserve full outdoor detail.
+     */
+    @JvmStatic
+    fun resolvePeriodMutedTheme(
+        context: Context?,
+        isDark: Boolean
+    ): ResolvedOfflineTheme {
+        val assetFileName = periodMutedAssetFileNameFor(isDark)
+        val xmlTheme = openBundledAssetTheme(context, assetFileName) ?: MapsforgeThemes.DEFAULT
+        return ResolvedOfflineTheme(
+            themeKey = periodMutedThemeKeyFor(isDark),
+            xmlRenderTheme = xmlTheme,
+            effectiveTheme = OfflineMapRenderTheme.MINIMAL_COURSE,
+            assetFileName = assetFileName
+        )
     }
 
     /** Returns the deterministic cache key for the default Cycling & Gravel Light/Dark theme. */

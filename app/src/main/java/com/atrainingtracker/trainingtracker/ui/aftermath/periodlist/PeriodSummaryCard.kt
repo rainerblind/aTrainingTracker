@@ -746,7 +746,8 @@ private fun PeriodMultiWorkoutMap(
         targetPoints = targetPoints,
         targetBounds = finalBounds,
         checkTargetCoverage = true,
-        coveredWhenNoTargetGeometry = false
+        coveredWhenNoTargetGeometry = false,
+        useMutedStyle = true
     )
     var allTilesUnsupported by remember(finalBounds, offlineState?.providerRevision) { mutableStateOf(false) }
     val activeOfflineProvider = offlineState?.takeIf { it.offlineOsmActive && !allTilesUnsupported }?.offlineProvider

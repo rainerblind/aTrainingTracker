@@ -28,9 +28,13 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Composite key isolating decoded preview tiles by provider identity, revision, and Light/Dark theme. */
+/** Composite key isolating decoded preview tiles by provider identity, revision, Light/Dark, and muted style. */
 internal data class DecodedPreviewTileKey(
-    val providerId: Int, val revision: Long, val isDark: Boolean, val tileKey: Long
+    val providerId: Int,
+    val revision: Long,
+    val isDark: Boolean,
+    val tileKey: Long,
+    val isMuted: Boolean = false
 )
 
 /**
@@ -164,7 +168,11 @@ object OfflineOsmPreviewTileCache {
     private fun buildKey(
         provider: MapsforgeOfflineTileProvider, revision: Long, isDark: Boolean, x: Int, y: Int, zoom: Int
     ): DecodedPreviewTileKey = DecodedPreviewTileKey(
-        System.identityHashCode(provider), revision, isDark, MapsforgeOfflineTileProvider.packTileKey(x, y, zoom)
+        providerId = System.identityHashCode(provider),
+        revision = revision,
+        isDark = isDark,
+        tileKey = MapsforgeOfflineTileProvider.packTileKey(x, y, zoom, provider.isMutedTheme),
+        isMuted = provider.isMutedTheme
     )
 
     @VisibleForTesting

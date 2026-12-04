@@ -297,6 +297,7 @@ class MapsforgeOfflineTileProvider internal constructor(
     val tileSize: Int = DEFAULT_TILE_SIZE,
     val textScale: Float = DEFAULT_TEXT_SCALE,
     val maxCacheBytes: Int = DEFAULT_MAX_CACHE_BYTES,
+    val isMutedTheme: Boolean = false,
     private val engineFactory: (List<File>, XmlRenderTheme, Int, Float) -> OfflineVectorTileEngine?,
     private val resourceCacheClearer: () -> Unit = ::clearAndroidGraphicFactoryResourceCacheSafely
 ) : TileProvider, Closeable {
@@ -316,11 +317,13 @@ class MapsforgeOfflineTileProvider internal constructor(
     constructor(
         tileSize: Int = DEFAULT_TILE_SIZE,
         textScale: Float = DEFAULT_TEXT_SCALE,
-        maxCacheBytes: Int = DEFAULT_MAX_CACHE_BYTES
+        maxCacheBytes: Int = DEFAULT_MAX_CACHE_BYTES,
+        isMutedTheme: Boolean = false
     ) : this(
         tileSize = tileSize,
         textScale = textScale,
         maxCacheBytes = maxCacheBytes,
+        isMutedTheme = isMutedTheme,
         engineFactory = { files, theme, size, scale ->
             MapsforgeVectorTileEngine.open(files, theme, size, scale)
         },
@@ -351,7 +354,7 @@ class MapsforgeOfflineTileProvider internal constructor(
         if (!isValidTileCoordinate(x, y, zoom)) {
             return TileProvider.NO_TILE
         }
-        val key = packTileKey(x, y, zoom)
+        val key = packTileKey(x, y, zoom, isMutedTheme)
 
         return stateLock.read {
             if (closed) return@read TileProvider.NO_TILE
@@ -538,9 +541,14 @@ class MapsforgeOfflineTileProvider internal constructor(
         const val DEFAULT_TEXT_SCALE: Float = 1.0f
         const val MIN_CACHE_BYTES: Int = 4 * 1024 * 1024 // 4 MiB floor
         const val LOW_RAM_MAX_CACHE_BYTES: Int = 8 * 1024 * 1024 // 8 MiB ceiling for low-RAM devices
+        const val MUTED_MAX_CACHE_BYTES: Int = 8 * 1024 * 1024 // 8 MiB ceiling for muted Period/Heatmap provider
         const val DEFAULT_MAX_CACHE_BYTES: Int = 16 * 1024 * 1024 // 16 MiB ceiling for 256x256 mode
         const val HIDPI_MIN_CACHE_BYTES: Int = 24 * 1024 * 1024 // 24 MiB floor for 512x512 HiDPI mode
         const val HIDPI_MAX_CACHE_BYTES: Int = 32 * 1024 * 1024 // 32 MiB ceiling for 512x512 HiDPI mode
+
+        private const val TILE_KEY_MUTED_SHIFT: Int = 56
+        private const val TILE_KEY_ZOOM_SHIFT: Int = 48
+        private const val TILE_KEY_X_SHIFT: Int = 24
 
         const val DEFAULT_PNG_BUFFER_BYTES: Int = 16 * 1024
         const val HIDPI_PNG_BUFFER_BYTES: Int = 64 * 1024
@@ -642,13 +650,19 @@ class MapsforgeOfflineTileProvider internal constructor(
 
         /**
          * Resolves capability-gated [TileProviderConfig] from Android [Context] display & memory
-         * metrics, falling back safely to `256x256` / `16 MiB` when `context == null` or `sdkInt <= 0`.
+         * metrics, falling back safely to `256x256` / `16 MiB` (or `8 MiB` when [isMutedTheme] is
+         * `true`) when `context == null` or `sdkInt <= 0`.
+         *
+         * When [isMutedTheme] is `true`, delegates cache sizing to [computeMutedCacheBytes] so
+         * low-RAM / `< 256 MB` devices enforce the strict `4 MiB` muted LRU ceiling (`REQ-STB-027.3`,
+         * `ATT-10033`).
          */
         @JvmStatic
         @JvmOverloads
         fun resolveTileConfig(
             context: Context?,
-            sdkInt: Int = Build.VERSION.SDK_INT
+            sdkInt: Int = Build.VERSION.SDK_INT,
+            isMutedTheme: Boolean = false
         ): TileProviderConfig {
             val activityManager = if (context != null && sdkInt > 0) {
                 runCatching { context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager }.getOrNull()
@@ -658,7 +672,7 @@ class MapsforgeOfflineTileProvider internal constructor(
             if (context == null || sdkInt <= 0 || activityManager == null) {
                 return TileProviderConfig(
                     tileSize = DEFAULT_TILE_SIZE,
-                    maxCacheBytes = DEFAULT_MAX_CACHE_BYTES
+                    maxCacheBytes = if (isMutedTheme) MUTED_MAX_CACHE_BYTES else DEFAULT_MAX_CACHE_BYTES
                 )
             }
             val density = runCatching { context.resources?.displayMetrics?.density }.getOrNull() ?: 1.0f
@@ -674,11 +688,18 @@ class MapsforgeOfflineTileProvider internal constructor(
                 memoryClassMb = memoryClassMb,
                 totalMemBytes = totalMemBytes
             )
-            val maxCacheBytes = computeDynamicCacheBytes(
-                tileSize = tileSize,
-                memoryClassMb = memoryClassMb,
-                isLowRamDevice = isLowRam
-            )
+            val maxCacheBytes = if (isMutedTheme) {
+                computeMutedCacheBytes(
+                    memoryClassMb = memoryClassMb,
+                    isLowRamDevice = isLowRam
+                )
+            } else {
+                computeDynamicCacheBytes(
+                    tileSize = tileSize,
+                    memoryClassMb = memoryClassMb,
+                    isLowRamDevice = isLowRam
+                )
+            }
             return TileProviderConfig(tileSize = tileSize, maxCacheBytes = maxCacheBytes)
         }
 
@@ -712,12 +733,34 @@ class MapsforgeOfflineTileProvider internal constructor(
         }
 
         /**
-         * Packs validated `(x, y, zoom)` into a collision-free `Long` cache key (zero String
-         * allocation per tile lookup).
+         * Computes a compact byte-bounded PNG LRU capacity for the secondary muted Period/Heatmap
+         * provider (`4 MiB` on low-RAM / `memoryClass < 256`, `8 MiB` otherwise; `REQ-STB-027.3`,
+         * `ATT-10033`).
          */
         @JvmStatic
-        fun packTileKey(x: Int, y: Int, zoom: Int): Long =
-            (zoom.toLong() shl 48) or (x.toLong() shl 24) or y.toLong()
+        fun computeMutedCacheBytes(
+            memoryClassMb: Int,
+            isLowRamDevice: Boolean
+        ): Int = if (!isLowRamDevice && memoryClassMb >= HIDPI_MIN_MEMORY_CLASS_MB) {
+            MUTED_MAX_CACHE_BYTES
+        } else {
+            MIN_CACHE_BYTES
+        }
+
+        /**
+         * Packs validated `(x, y, zoom)` and optional [isMutedTheme] namespace bit into a
+         * collision-free `Long` cache key (zero String allocation per tile lookup; bit 56 isolates
+         * muted Period/Heatmap tiles from standard outdoor tiles, `ATT-10033`).
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun packTileKey(x: Int, y: Int, zoom: Int, isMutedTheme: Boolean = false): Long {
+            val styleBits = if (isMutedTheme) 1L shl TILE_KEY_MUTED_SHIFT else 0L
+            return styleBits or
+                (zoom.toLong() shl TILE_KEY_ZOOM_SHIFT) or
+                (x.toLong() shl TILE_KEY_X_SHIFT) or
+                y.toLong()
+        }
 
         private fun clearAndroidGraphicFactoryResourceCacheSafely() {
             if (!OfflineMapGraphicInitializer.isInitialized()) return
