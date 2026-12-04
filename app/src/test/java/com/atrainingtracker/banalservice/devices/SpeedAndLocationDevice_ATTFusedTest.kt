@@ -3808,6 +3808,168 @@ class SpeedAndLocationDevice_ATTFusedTest {
         }
     }
 
+    @Test
+    @Tst("TST-FIL-074.1")
+    fun testCausalKinematicDistance_preventsPositionSnapChordInflation_handlesUnixClockGapFlushAndPause_tstFil074_1() {
+        mockkStatic(TrainingApplication::class)
+        var tracking = true; var paused = false; var autoPaused = false; var mode = TrackingMode.TRACKING
+        every { TrainingApplication.isTracking() } answers { tracking }
+        every { TrainingApplication.isPaused() } answers { paused }
+        every { TrainingApplication.isAutoPaused() } answers { autoPaused }
+        every { TrainingApplication.getTrackingMode() } answers { mode }
+
+        val device = SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager)
+        try {
+            val distSensor = device.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            val baseLat = 48.6567; val baseLon = 9.0545
+            val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+            val wallBaseMs = 1_796_000_000_000L
+            val rotId = floatArrayOf(0f, 0f, 0f, 1f)
+
+            fun mkUnixLoc(northM: Double, spd: Float, acc: Float, monoMs: Long, rawChordOverrideM: Float? = null): Location {
+                var cLat = baseLat + northM * degLat; var cLon = baseLon
+                var cSpd = spd; var cAcc = acc; var cBrg = 0f
+                return mockk<Location>(relaxed = true) {
+                    every { latitude } answers { cLat }
+                    every { latitude = any() } answers { cLat = firstArg() }
+                    every { longitude } answers { cLon }
+                    every { longitude = any() } answers { cLon = firstArg() }
+                    every { hasAccuracy() } returns true
+                    every { accuracy } answers { cAcc }
+                    every { accuracy = any() } answers { cAcc = firstArg() }
+                    every { hasSpeed() } returns true
+                    every { speed } answers { cSpd }
+                    every { speed = any() } answers { cSpd = firstArg() }
+                    every { hasBearing() } returns true
+                    every { bearing } answers { cBrg }
+                    every { bearing = any() } answers { cBrg = firstArg() }
+                    every { elapsedRealtimeNanos } returns monoMs * 1_000_000L
+                    every { time } returns (wallBaseMs + monoMs)
+                    every { distanceTo(any()) } answers {
+                        rawChordOverrideM ?: (kotlin.math.abs(cLat - firstArg<Location>().latitude) / degLat).toFloat()
+                    }
+                }
+            }
+
+            // 1. Steady 2.2 m/s run for 10 s with an injected 25 m sideways/forward GNSS snap at sec=6 & >70 m/s raw chord at sec=8
+            var prevDist = 0.0; var max1sJump = 0.0
+            for (sec in 1..10) {
+                val tMs = sec * 1_000L
+                for (k in 1..50) {
+                    device.ingestImuMeasurement(rotId, floatArrayOf(0f, 0f, 0f), 0.02, tMs - 1_000L + k * 20L)
+                }
+                val snapOffset = if (sec == 6) 25.0 else 0.0
+                val rawOverride = if (sec == 8) 95.0f else null
+                device.onLocationChanged(mkUnixLoc(sec * 2.2 + snapOffset, 2.2f, 16.0f, tMs, rawOverride))
+                val curDist = (distSensor.value as? Number)?.toDouble() ?: 0.0
+                if (sec > 1) max1sJump = maxOf(max1sJump, curDist - prevDist)
+                prevDist = curDist
+            }
+            assertTrue("Position snap must never inflate 1s distance > 4.5 m (max=$max1sJump m)", max1sJump <= 3.5)
+            assertTrue("Total distance over 9 moving intervals at 2.2 m/s must stay near 19.8 m (was $prevDist)", prevDist in 15.0..24.0)
+
+            // 2. GNSS silence > 1_150 ms with Unix wall-clock location.time: 50-Hz gyro MUST flush smoothly!
+            val distBeforeGap = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            for (k in 1..70) {
+                device.ingestImuMeasurement(rotId, floatArrayOf(0f, 0f, 0f), 0.02, 10_000L + k * 20L)
+            }
+            val distAfterGap = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            assertTrue(
+                "Monotonic clock domain must allow >= 1_150 ms GNSS-gap gyro flush (delta=${distAfterGap - distBeforeGap})",
+                (distAfterGap - distBeforeGap) > 1.5
+            )
+
+            // 3. Paused shop walk (15 m while paused) -> 0.0 m added during pause & on resume!
+            paused = true; mode = TrackingMode.PAUSED
+            device.onTrackingModeChangedForTesting(TrackingMode.PAUSED, 12_000L)
+            val distAtPause = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            for (sec in 13..18) {
+                val tMs = sec * 1_000L
+                for (k in 1..50) {
+                    device.ingestImuMeasurement(rotId, floatArrayOf(0f, 0f, 0f), 0.02, tMs - 1_000L + k * 20L)
+                }
+                device.onLocationChanged(mkUnixLoc(22.0 + (sec - 12) * 2.5, 1.5f, 6.0f, tMs))
+            }
+            paused = false; mode = TrackingMode.TRACKING
+            device.onTrackingModeChangedForTesting(TrackingMode.TRACKING, 19_000L)
+            device.onLocationChanged(mkUnixLoc(39.0, 2.2f, 6.0f, 19_000L))
+            val distAfterResume = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            assertEquals("Paused shop walk must add 0.0 m on resume", distAtPause, distAfterResume, 1e-6)
+        } finally {
+            device.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-FIL-074.2")
+    fun testDirectedBaseline_liftsShadowedBiasedDopplerAndRespectsStaleHeldWheelBraking_tstFil074_2() {
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
+        every { TrainingApplication.getTrackingMode() } returns TrackingMode.TRACKING
+
+        val device = SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager)
+        try {
+            val baseLat = 48.6567; val baseLon = 9.0545
+            val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+            val rotId = floatArrayOf(0f, 0f, 0f, 1f)
+
+            // 1. Rear-hip shadowed run: true progression 2.25 m/s, biased chipset Doppler 1.75 m/s at acc = 19.0 m
+            for (sec in 1..20) {
+                val tMs = sec * 1_000L
+                device.ingestStepEventForTesting(tMs - 500L)
+                device.ingestStepEventForTesting(tMs - 150L)
+                for (k in 1..10) {
+                    device.ingestImuMeasurement(rotId, floatArrayOf(0f, 0f, 0f), 0.1, tMs - 1_000L + k * 100L)
+                }
+                device.onLocationChanged(
+                    createMutableLocation(
+                        baseLat + (sec * 2.25) * degLat, baseLon, acc = 19.0f, timeMs = tMs,
+                        hasSpeedFlag = true, speedMps = 1.75f, hasBearingFlag = true, bearingDeg = 0f
+                    )
+                )
+            }
+            assertTrue(
+                "Part 6B baseline must lift shadowed biased Doppler (1.75 -> ~2.25 m/s, was ${device.ekf.speedMps})",
+                device.ekf.speedMps in 2.00..2.50
+            )
+
+            // 2. Stale-held wheel braking under acc = 16.0 m must NOT be fought by Part 6B (REQ-FIL-070.2)
+            var wheelDist = 0.0
+            for (sec in 21..30) {
+                val tMs = sec * 1_000L
+                wheelDist += 4.5
+                device.onWheelDistance(11L, wheelDist, tMs)
+                device.onWheelMeasurement(11L, 4.5, 0.05, tMs)
+                device.onLocationChanged(
+                    createMutableLocation(
+                        baseLat + (45.0 + (sec - 20) * 4.5) * degLat, baseLon, acc = 16.0f, timeMs = tMs,
+                        hasSpeedFlag = true, speedMps = 4.5f, hasBearingFlag = true, bearingDeg = 0f
+                    )
+                )
+            }
+            // Brake sharply to 0.2 m/s while wheel holds stale 4.5 m/s with flat wheelDist
+            for (sec in 31..34) {
+                val tMs = sec * 1_000L
+                device.onWheelDistance(11L, wheelDist, tMs)
+                device.onWheelMeasurement(11L, 4.5, 0.05, tMs)
+                device.onLocationChanged(
+                    createMutableLocation(
+                        baseLat + 90.0 * degLat, baseLon, acc = 16.0f, timeMs = tMs,
+                        hasSpeedFlag = true, speedMps = 0.2f, hasBearingFlag = true, bearingDeg = 0f
+                    )
+                )
+            }
+            assertTrue(
+                "Stale-held wheel braking under acc=16m must pull EKF speed down < 1.2 m/s (was ${device.ekf.speedMps})",
+                device.ekf.speedMps < 1.2
+            )
+        } finally {
+            device.shutDown()
+        }
+    }
+
     private fun createSyntheticSensorEvent(sensorType: Int, timestampNs: Long, data: FloatArray): SensorEvent {
         val mockSensor = mockk<Sensor>(relaxed = true) {
             every { type } returns sensorType
