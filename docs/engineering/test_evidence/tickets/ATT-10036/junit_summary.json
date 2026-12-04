@@ -1,0 +1,82 @@
+{
+  "commit_sha": "2d22067c917c167c7c3977c185e378c20fa97a53",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-04T03:34:12.691119+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceWheelCircumferenceTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceWheelCircumferenceTest.xml",
+      "source_xml_sha256": "e4b2d075273bc352b69f1f26b87ac3327d4f86758bb49b6a9072916dfba762df",
+      "tests": 14,
+      "time": 25.264
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.equipment.EditEquipmentDialogWheelPositionTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.equipment.EditEquipmentDialogWheelPositionTest.xml",
+      "source_xml_sha256": "b499f9f05cf47c77d9d9561f13850222c36548cc1e8615afc4b8c635fabd5317",
+      "tests": 5,
+      "time": 22.884
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.equipment.EquipmentTabsCircumferenceRefreshUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.equipment.EquipmentTabsCircumferenceRefreshUiTest.xml",
+      "source_xml_sha256": "106cfd438a988e46dd925182f2f6c3f3766491d3bdbcabdfd0e1fd1bdf9853bd",
+      "tests": 3,
+      "time": 19.587
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.equipment.WheelCircumferenceHistoryChartTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.equipment.WheelCircumferenceHistoryChartTest.xml",
+      "source_xml_sha256": "64cabf8f9067aab171c7f8449c74a6c17df4f92a07d038c1a9e3e4fa023fc453",
+      "tests": 7,
+      "time": 0.136
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.equipment.WheelCircumferenceHistoryChartUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.equipment.WheelCircumferenceHistoryChartUiTest.xml",
+      "source_xml_sha256": "911d7cd5c29e3ae3d839ea8fafffc6579dd5c7a70002e38d0029a52d75daad22",
+      "tests": 5,
+      "time": 7.448
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest.xml",
+      "source_xml_sha256": "6fb09e044bad35a6234a152ee276ce66776dce91091fad406cfc392baab1fd06",
+      "tests": 6,
+      "time": 0.524
+    }
+  ],
+  "ticket_key": "ATT-10036",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 6,
+    "suites": 6,
+    "tests": 40,
+    "time_seconds": 75.843
+  }
+}

@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P2`  
-**Version**: 1.0.117  
+**Version**: 1.0.118  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2058,9 +2058,10 @@
      - Upon workout finalization, converged circumference estimates from active wheel sensors SHALL be persisted into `WheelCircumferenceHistory`.
      - `EquipmentRepository` and `EquipmentViewModel` SHALL expose `getCircumferenceHistory(equipmentId)` and `setPumpedBaseline(equipmentId, deviceId)`.
   4. *Bike Equipment UI Circumference History Chart (`REQ-SEN-030.4`)*:
-     - In Bike Equipment details, `WheelCircumferenceHistoryChart` SHALL render Front and Rear circumference curves over time side-by-side with localized legends.
-     - The UI SHALL offer a *"Reifen gerade aufgepumpt (Baseline setzen)"* button to reset the pumped baseline for the selected bike/wheel.
-     - Layout SHALL comply with `Rule 84` visual inspection with zero text clipping across all 9 languages.
+     - In Bike Equipment details (and embedded wheel-sensor details), `WheelCircumferenceHistoryChart` SHALL render Front, Rear, and optional Unspecified circumference curves over a **shared chronological X-axis domain `[minTimestampMs, maxTimestampMs]`** mapping each point proportionally to `record.timestampMs` (centering cleanly at `w / 2f` with zero `NaN` when `minTimestampMs == maxTimestampMs`, `ATT-10036`).
+     - The chart SHALL render clean, unique `mm` Y-axis tick labels alongside horizontal grid lines without clipping plotted strokes/dots, and localized short X-axis date ticks (start/end, plus centered mid tick when horizontal space allows; collapsing to a single centered date label when all records share one timestamp or calendar day, `ATT-10036`).
+     - The UI SHALL offer a *"Reifen gerade aufgepumpt (Baseline setzen)"* button to reset the pumped baseline for the selected bike/wheel and preserve the empty-state card when `historyRecords` is empty.
+     - Layout SHALL comply with `Rule 8.5` visual inspection with zero text clipping or overlap across Light, Dark, and AMOLED themes, `360 dp` compact viewports, `1.3x` font scaling, and all 9 languages.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Requirement ID & Target*: Net-new requirement `REQ-SEN-030`, extending `REQ-TRK-050` (*iTPMS Single-Sensor GNSS*, `ATT-4880`) and `REQ-SEN-029` (*Wheel Mounting Positions*, `ATT-7752`). Targets `DualWheelTpmsEstimator.kt`, `IndirectTpmsEstimator.kt`, `BANALServiceRepository.kt`, `EquipmentDbHelper.java`, `EquipmentRepository.kt`, `EquipmentViewModel.kt`, and `WheelCircumferenceHistoryChart.kt`.
@@ -2463,3 +2464,4 @@
 | `1.0.115` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Reinforced & re-verified `REQ-TRK-080.2` (`[Verified]`): guarded live `_currentPathPoints` appends (`appendMonotonicLivePathPoint`) and async DB rehydration merges (`mergeRehydratedPathPoints`) in `BANALServiceRepository.kt` via `ElevationProfilePathSanitizer.kt` to prevent double overlapping live elevation curves (`ElevationProfilePathSanitizerTest`, `BANALServiceRepositoryTest`, `docs/engineering/test_evidence/tickets/ATT-9816/`). |
 | `1.0.116` | 2026-11-28 | Lane 3 Author (`ATT-9815`, `--as agent1`) | `ATT-9815` | Refined & re-verified `REQ-TRK-062.5/.6` (`[Verified]`): introduced orthogonal `RadarOverlayMode` (`COMPACT_STRIP` / `SMART_OVERLAY`) with lossless upgrade migration from legacy `RadarEdgeSide.FULL_SCREEN`, renamed mode labels to `Compact Strip` / `Smart Overlay` (DE: `Kompakte Leiste` / `Smart-Overlay`) across settings, accordion summaries, and all 9 locales (`112/112` PASS across 9 suites, `docs/engineering/test_evidence/tickets/ATT-9815/`). |
 | `1.0.117` | 2026-11-28 | Lane 1 Author (`ATT-9833`, `--as agent1`) | `ATT-9833` | Refined `REQ-TRK-068.3` to prevent auto-save on poor-quality readings (`recommendDiscard == true`) and anchor completed HRV Discard/Save actions directly beneath `ReadinessResultCard` above the wellness divider. |
+| `1.0.118` | 2026-12-04 | Lane 1 Author (`ATT-10036`, `--as agent1`) | `ATT-10036` | Refined & re-verified `REQ-SEN-030.4` (`[Verified]`): added shared chronological `[minTimestampMs, maxTimestampMs]` X-axis plotting (NaN-free midpoint centering on single timestamp), unique rounded `mm` Y-axis ticks, and localized short X-axis date ticks (start/mid/end with same-day single-label collapse and narrow-width overlap guard) to `WheelCircumferenceHistoryChart.kt` (`35/35` targeted PASS across 5 suites, `:app:detekt` `0` findings, Light/Dark/AMOLED & `de` `360 dp` `1.3x` PNGs inspected via `read_file`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10036/`). |

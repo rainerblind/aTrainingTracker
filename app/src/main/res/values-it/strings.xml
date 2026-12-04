@@ -243,6 +243,8 @@
     <string name="sport_type_run">corsa</string>
     <string name="sport_type_MTB">MTB</string>
     <string name="sport_type_bike">bici</string>
+    <string name="sport_type_gravel">Gravel</string>
+    <string name="sport_type_hike">Escursione</string>
     <string name="sport_type_other">altro</string>
 
     <!-- Bike Power Features -->

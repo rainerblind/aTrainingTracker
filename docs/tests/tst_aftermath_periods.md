@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.96  
+**Version**: 1.0.98  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 94
+**Total Tests**: 96
 
 ---
 
@@ -1054,6 +1054,24 @@
 
 ---
 
+### TST-SPT-011: Around the World, Multi-Lap Equator Progress Bar & Progressive Multi-Tier Trophy Levels Tests [Verified]
+- **Target Requirement**: `REQ-SPT-003`, `REQ-SPT-005`, `REQ-SPT-006`
+- **Target Verification Component**: `SportingJourneyProgressiveTierTest.kt`, `SportingJourneyTrophyGalleryUiTest.kt`, `SportingJourneyCardRendererTest.kt`, `SportingJourneyRepositoryTest.kt`, `SportingJourneyLocalizationContractTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`
+- **Verification Evidence**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyProgressiveTierTest.kt::SportingJourneyProgressiveTierTest::testEquatorLapProgress_boundariesAndVeteranMultiLap`, `SportingJourneyProgressiveTierTest.kt::SportingJourneyProgressiveTierTest::testRemainingSingularPlural_podiumsLoopsStartsRacesAndEpics`, `SportingJourneyProgressiveTierTest.kt::SportingJourneyProgressiveTierTest::testEquatorBadgePill_sanitizesNaNAndNegativeInHeroAndShareCard`, `SportingJourneyProgressiveTierTest.kt::SportingJourneyProgressiveTierTest::testWorldDistanceBadge_progressesFromHalfWorldThroughAroundWorldToMoonAndMaxOut`, `SportingJourneyProgressiveTierTest.kt::SportingJourneyProgressiveTierTest::testAllElevenCumulativeBadges_multiTierProgressionZeroCardSprawlAndTier1Preservation`, `SportingJourneyProgressiveTierTest.kt::SportingJourneyProgressiveTierTest::testShareCardRenderer_veteran114PercentEquatorRendersFractionalLap2BarNotClampedAt100`, `SportingJourneyProgressiveTierTest.kt::SportingJourneyProgressiveTierTest::testVeteranHeroAndMultiTierGallery_lightThemeFractionalBarAndDetailTransitions`, `SportingJourneyProgressiveTierTest.kt::SportingJourneyProgressiveTierTest::testVeteranHeroAndMultiTierGallery_darkAndAmoledImperialThemes`, `SportingJourneyProgressiveTierTest.kt::SportingJourneyProgressiveTierTest::testVeteranHeroAndMultiTierGallery_amoledImperialCapturesCleanly`, `SportingJourneyProgressiveTierTest.kt::SportingJourneyProgressiveTierTest::testStressLocalesDeAndPlAt130Percent_multiLapHeroAndMultiTierGalleryZeroOverflow`
+- **Verification Type**: Automated Unit, Robolectric Canvas & Compose UI Verification
+- **Test Description**:
+  1. *Multi-Lap Equator Math & Share Card PNG Parity (`TST-SPT-011.1`, `SportingJourneyProgressiveTierTest.kt`)*:
+  • Verify `SportingJourneyTierCatalog.calculateEquatorLapProgress` across `0%`, negative, `51.2%`, exact `100.0%`, veteran `114.0%` (`1× Equator`, `14%` along Lap `2`), and `275.5%` (`2× Equator`, `76%` along Lap `3`).
+  • Verify pixel-level rendering of `SportingJourneyCardRenderer` (`1080 × 1350`) at `114.0%` Equator confirms fractional `14%` Lap-2 fill (accent at `3%`, progressTrack at `50%`, never clamped solid at `100%`) in Dark Obsidian (`en`) and Clean Light (`de`).
+  2. *Progressive Multi-Tier Trophy Catalog Across All 11 Cumulative Categories (`TST-SPT-011.2`, `SportingJourneyProgressiveTierTest.kt`)*:
+  • Verify `HALF_WAY_WORLD` upgrades dynamically from `Half-Way Around World` (`0.5×`) through `Around the World` (`1×`, DE: `Einmal um die Welt`), `2×/3×/5× Around the World`, to maxed-out `To the Moon` (`384,400 km` / Imperial `mi`, `Max 6/6`).
+  • Verify all 11 cumulative categories evaluate exact milestone tiers, zero card sprawl (`14` unique cards), single-tier preservation on single-workout badges, and backwards-compatible Tier-1 unlock (`DAWN_PATROL >= 1`, `LOCAL_LEGEND >= 5` clusters).
+  3. *Behavioral Compose UI, Themes, Metric/Imperial & Stress-Locale Ergonomics (`TST-SPT-011.3`, `SportingJourneyProgressiveTierTest.kt`)*:
+  • Verify via `createComposeRule()` that `HeroTotalsCard` publishes `ProgressBarRangeInfo` (`0.14f`), unlocked multi-tier cards render `Tier k/N` / `Max N/N` pills + next-tier Canvas progress rings, detail card switches cleanly between next-tier progress and maxed-out mastery, and Light/Dark/AMOLED-Imperial + `de`/`pl` `360.dp @ 1.3x` views render with zero clipping or mid-word wrapping.
+  (ATT-10017)
+
+---
+
 ### TST-WKO-035: Workout Summaries Database Migration & Column Constants Verification [Verified]
 - **Target Requirement**: `REQ-WKO-035`
 - **Target Verification Component**: `WorkoutRpeFeelTest.kt`, `WorkoutSummariesDatabaseTest.kt`
@@ -1798,6 +1816,27 @@
 
 ---
 
+### TST-HRV-057: **HRV Readiness Trend Optional Morning Resting HR (RHR) Overlay, Secondary `bpm` Y-Axis, Persisted Preference & 9-Locale Stress Verification Suite** (`ATT-10042`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-HRV-057` (`REQ-HRV-057.1`–`REQ-HRV-057.4`)
+- **Component**: `HrvReadinessTrendMath.kt`, `HrvReadinessTrendCanvas.kt`, `HrvReadinessTrendCard.kt`, `HrvReadinessTrendChart.kt`, `SettingsDataStore.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`, `MorningHrvHistoryEditDialog.kt`, `values*/strings_hrv.xml`
+- **Jira**: `ATT-10042`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Localization Parity**: `9/9 locales (values*/strings_hrv.xml: hrv_readiness_trend_title_with_rhr, hrv_readiness_toggle_resting_hr, hrv_readiness_rhr_axis_unit)`
+- **Test Description**:
+  1. *RHR Propagation, Posture/Modality Isolation, Integer Nice-Step Axis & `ATT-9909` Geometry Invariance (`HrvReadinessTrendMathTest` 24/24)*:
+     • Verified `HrvReadinessTrendMathTest#testCalculateTrendSeries_propagatesRestingHrBpmWithPostureAndModalityIsolation_TST_HRV_057` (positive `restingHrBpm` propagation, `0`/missing normalization to `null`, ECG vs. Optical-PPI & posture cohort isolation), `HrvReadinessTrendMathTest#testComputeRhrYAxisSpec_uniqueIntegerNiceStepTicksAcrossNarrowWideSingleAndOutlierSpans_TST_HRV_057` (null on empty, single-day, narrow `47..56`, wide `42..88`, Rule 48 IQR clamping on `140 bpm` outlier), and `HrvReadinessTrendMathTest#testRestingHrDayDAlignment_preservesHalfDayTrainingLoadGeometryAndRightPadInvariance_TST_HRV_057` (Day `D` RHR alignment, `D + 0.5` load centering, trailing clearance, synchronized `resolveHrvCanvasRightPadDp`).
+  2. *Persisted Preference & Reactive ViewModel State (`AthleteProfileViewModelHrvTest` 12/12)*:
+     • Verified `AthleteProfileViewModelHrvTest#testHrvPostureAndMetricModeSelection` (default `false`, toggle updates `uiState`/`hrvUiState` and invokes `SettingsDataStore.setHrvTrendShowRestingHr`) and `AthleteProfileViewModelHrvTest#testHrvRestingHrPreference_restoresPersistedStateFromSettingsDataStore_TST_HRV_057` (restores persisted `true` from `hrvTrendShowRestingHrFlow` on startup and writes back on toggle).
+  3. *Behavioral Compose UI Toggle, Dynamic Title, Legend Swatch, Scrub Tooltip, Light/Dark/AMOLED & `360.dp @ 1.3x` Stress-Locale Bitmaps (`HrvReadinessTrendCardUiTest` 8/8, `HrvReadinessTrendCardTest` 2/2, `TranslationParityTest` 12/12)*:
+     • Verified `HrvReadinessTrendCardUiTest#testHrvReadinessTrendCard_restingHrToggleUpdatesTitleLegendAndScrubTooltipInEnDeEs_TST_HRV_057`, `HrvReadinessTrendCardUiTest#testHrvReadinessTrendCard_restingHrStressLocales360dpFontScale1_3EnDePlNoClipping_TST_HRV_057`, and `HrvReadinessTrendCardUiTest#testHrvReadinessTrendCard_rendersRhrPixelsAndCaptures360dpStressLocaleBitmaps_TST_HRV_057` (visible RHR overlay pixels on Light EN/DE/PL, Dark DE, AMOLED DE, RHR OFF vs. ON pixel delta, zero mid-word wrapping, zero clipping); verified `9/9` locale parity in `HrvReadinessTrendCardTest` & `TranslationParityTest` (`12/12`).
+  4. *Static Hygiene, Live `emulator-5554` Verification & `Rule 8.5` Visual Inspection (`58/58` PASS, `:app:detekt` 0 issues, live `emulator-5554`)*:
+     • Verified `58/58` targeted/UI/parity PASS (`0` fail, `0` skip), `:app:detekt` `0` issues, `0` Kotlin compiler warnings on touched files, live `emulator-5554` (`Pixel_8_Android_15`) install + seeded `HrvReadiness.db` + deterministic `uiautomator` toggle `OFF -> ON` + `am force-stop` cold-restart persistence verification (`CRASH_LOG_LEN=0`), and `read_file` visual inspection of all 9 PNGs (6 Robolectric `360.dp @ 1.3x` Light/Dark/AMOLED + 3 live emulator captures) under `docs/engineering/test_evidence/tickets/ATT-10042/screenshots/`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -1897,3 +1936,5 @@
 | `1.0.94` | 2026-12-03 | Lane 3 Author (`ATT-9909`, `--as agent1`) | `ATT-9909` | Updated and verified (`[Verified]`) `TST-PER-041.3` with verbatim `@Tst("TST-PER-041.3")` method citations across `HrvReadinessTrendMathTest` (5 new geometry/hit-testing tests) and `HrvReadinessTrendCardUiTest` (4 new Robolectric Compose UI tests incl. `360.dp @ 1.3x` `de`/`pl` stress locales), `38/38` targeted PASS (`0` Kotlin warnings on touched files), live `emulator-5554` EN/DE Light/Dark + active scrub (`CRASH_LOG_LEN=0`, 4 Rule 8.5 audited PNGs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9909/`. |
 | `1.0.95` | 2026-12-03 | Lane 3 Author (`ATT-9910`, `--as agent1`) | `ATT-9910` | Updated and verified (`[Verified]`) `TST-PER-041.3` with verbatim `@Tst("TST-PER-041.3")` method citations across `HrvReadinessTrendMathTest` (3 new Y-axis nice-step uniqueness & 2-point horizontal plot padding tests) and `HrvReadinessTrendCardUiTest` (new German `360.dp @ 1.0x/1.3x` geometric assertions for dedicated `Trainingsbelastung` row, compact `Sitzend`+`Optisches PPI` cohort `FlowRow`, and passive inline legend), `42/42` targeted PASS, `:app:detekt` `0` findings (`0` Kotlin warnings on touched files), live `emulator-5554` EN/DE Light/Dark + exact Pixel 10 sparse 2-point narrow-span (`CRASH_LOG_LEN=0`, 4 Rule 8.5 audited PNGs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9910/`. |
 | `1.0.96` | 2026-12-03 | Lane 3 Author (`ATT-9978`, `--as agent1`) | `ATT-9978` | Updated and verified (`[Verified]`) `TST-HRV-054` (`.4`–`.6`) with verbatim `@Tst("TST-HRV-054.4".."TST-HRV-054.6")` method citations across `HrvContextTagCodecTest` (`9/9`), `HrvReadinessEntryTest` (`9/9`), `MorningHrvStructuredTagsViewModelTest` (`4/4`), `MorningHrvStructuredTagsUiTest` (`3/3`, incl. `360.dp @ 1.3x` `de`/`pl` stress locales), `MorningHrvHistoryEditDialogTest` (`10/10`), `MorningHrvCheckViewModelTest` (`30/30`), `MorningHrvCheckScreenTest` (`27/27`), `MorningWellnessTrendProjectorTest` (`7/7`), `TranslationParityTest` (`12/12`), `ArchitectureConformanceContractTest` (`14/14`), and `ChipRowWrappingAuditContractTest` (`125/125` PASS, `:app:detekt` `0` findings, `0` Kotlin warnings on touched files), live `emulator-5554` EN/DE Light/Dark verification (`CRASH_LOG_LEN=0`, live carry-over confirmed, 6 Rule 8.5 audited PNGs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9978/`. |
+| `1.0.97` | 2026-12-04 | Lane 2 Author (`ATT-10042`, `--as agent1`) | `ATT-10042` | Added and verified (`[Verified]`) `TST-HRV-057` with verbatim `@Tst("TST-HRV-057")` citations across `HrvReadinessTrendMathTest` (`24/24`), `HrvReadinessTrendCardTest` (`2/2`), `HrvReadinessTrendCardUiTest` (`8/8`, incl. `360.dp @ 1.3x` Light/Dark/AMOLED `en`/`de`/`pl` captures), `AthleteProfileViewModelHrvTest` (`12/12`, incl. `SettingsDataStore` persistence restoration), and `TranslationParityTest` (`12/12`) — `58/58` PASS, `:app:detekt` `0` issues, `0` Kotlin warnings on touched files, live `emulator-5554` toggle + cold-restart persistence (`CRASH_LOG_LEN=0`), 9 Rule 8.5 audited PNGs, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10042/`. |
+| `1.0.98` | 2026-12-04 | Lane 1 Author (`ATT-10017`, `--as agent1`) | `ATT-10017` | Added and verified (`[Verified]`) `TST-SPT-011` (`.1`–`.3`) targeting `REQ-SPT-003`, `REQ-SPT-005`, and `REQ-SPT-006` with verbatim method citations (`SportingJourneyProgressiveTierTest` `8/8`, `SportingJourneyTrophyGalleryUiTest` `5/5`, `SportingJourneyCardRendererTest` `3/3`, `SportingJourneyRepositoryTest` `14/14`, `SportingJourneyCalculatorTest` `26/26`, `SportingJourneyScreenUiTest` `5/5`, `SportingJourneyComponentsTest` `7/7`, `SportingJourneyLocalizationContractTest` `2/2`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `6/6`, plus remaining `SportingJourney*` suites; `121/121` PASS, `:app:detekt` `0` issues, `0` Kotlin warnings on touched files), `12` PNGs audited via `read_file` (`Rule 8.5`, incl. Light/Dark/AMOLED-Imperial, `de`/`pl` `130%` `360.dp`, veteran `114%` Share PNGs, and live `emulator-5554` `CRASH_LOG=<CLEAN>`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10017/`). |

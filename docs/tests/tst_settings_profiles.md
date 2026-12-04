@@ -1,14 +1,14 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.87  
+**Version**: 1.0.90  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Tests**: 129
+**Total Tests**: 130
 
 ---
 
@@ -1947,6 +1947,28 @@
 
 ---
 
+### TST-SET-142: Built-in Gravel & Hike SportType Seeding, Non-Destructive v4 Migration & 9-Locale Parity (`ATT-10052`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement**: `REQ-SET-142`
+- **Type**: Unit, Integration
+- **Component**: `SportTypeDatabaseManager.java`, `res/values*/strings.xml`
+- **Test Description**:
+  1. *Fresh v4 Seeding, Schema Parity & Null-Safe Strava Enum Fallback (`TST-SET-142.1`, `SportTypeRealSqliteMigrationTest`, `SqliteSchemaParityContractTest`, `SportTypeDatabaseManagerStravaTest`)*:
+     • Verify fresh `SportType.db` v4 `onCreate()` seeds 7 built-in defaults (`Other`, `Run`, `Bike`, `Walk`, `MTB`, `Gravel`, `Hike`) with exact `BSportType` (`BIKE`/`RUN`), speed bands (`4.75..8.75 m/s`, `0.1..2.0 m/s`), export names (`GravelRide`/`gravel`/`Biking`/`Cycling`/`Bike` and `Hike`/`hike`/`Walking`/`Hiking`/`Walk`), `is_placeholder = 0`, and `canDelete(6) == true`, `canDelete(7) == true`.
+     • Verify `SqliteSchemaParityContractTest#testSportTypeDbHelper_onCreateAndOnUpgradeParity_TST_DAT_032` and `PRAGMA table_info(SportTypes)` match 100% between fresh v4 `onCreate()` and upgraded `v1 -> v4` / `v3 -> v4` (`Rule 64`).
+     • Verify `SportTypeDatabaseManagerStravaTest` enum-fallback `getBSportTypeFromStravaName` resolves `"GravelRide"` -> `BIKE`, `"Hike"` -> `RUN`, and unknown Strava name -> `UNKNOWN` with zero NPE.
+  2. *Non-Destructive Upgrade, Custom ID Preservation, Unicode Dedup, Placeholder Non-Interference & Inverted Prefs (`TST-SET-142.2`, `SportTypeRealSqliteMigrationTest`, `SportTypeDatabaseUpgradeTest`)*:
+     • Verify `v3 -> v4` with user custom sports occupying `_id = 6` (`Rollerblading`) and `_id = 7` (`Kayaking`) preserves IDs `6` and `7` untouched and inserts `Gravel` and `Hike` via `AUTOINCREMENT` at `_id >= 8`.
+     • Verify `v3 -> v4` Java Unicode-safe deduplication (`COALESCE(is_placeholder, 0) = 0`) across `"gravel"` (`stravaName = "Ride"`), `"Wandern"`, non-ASCII uppercase `"RANDONNÉE"` (fr) / `"WĘDRÓWKA"` (pl), Strava `"GravelRide"` / `"Hike"` on custom-named rows, and `is_placeholder IS NULL` active rows; verify `is_placeholder = 1` placeholder row does NOT suppress active Gravel/Hike seeding; blank/null names do not falsely match; re-running `onUpgrade` inserts `0` rows.
+     • Verify inverted/non-finite speed prefs (`maxRun >= maxMtb`, `maxMtb >= maxBike`, `minWalk >= maxWalk`, `NaN`/negative) fall back via `resolveSpeedBand()` to `[4.75, 8.75]` (Gravel) and `[0.1, 2.0]` (Hike); chained `v1 -> v4` runs atomically; step calls `onUpgrade(db, 1, 3)` / `(2, 3)` skip v4; `onDowngrade(db, 4, 3)` throws `SQLiteException` without data loss.
+  3. *Swimming, Schema Registry, Backup Cycle, Speed Priors & Compose UI (`TST-SET-142.3`, `SportTypeSwimTemplateTest`, `SportTypeViewModelRefreshTest`, `SportTypesTabsScreenComposeTest`, `DatabaseSchemaRegistryParityContractTest`, `BackupMigrationCycleTest`, `SportSpeedPriorsLoaderTest`)*:
+     • Verify fresh DB seeds 7 defaults without `Swimming` (activating `Swimming` yields 8 rows with `swimId > SYSTEM_SPORT_ID_THRESHOLD`), built-in `"GravelRide"` resolves to seeded Gravel `_id = 6L` while custom-sport round-trip with a non-seeded Strava type (`"TrailRun"` / `"EMountainBikeRide"`) preserves `TST-INT-003`, all 3 Robolectric setups stub `sport_type_gravel`/`sport_type_hike`, `DatabaseSchemaRegistry.getMaxSupportedVersion("SportType.db") == 4` and rejects v5, `.attbackup` backup/restore cycle passes, `SportSpeedPriors` bounds stay unchanged, and `SportTypeViewModel`/`SportTypesTabsScreen` display `Gravel` (Bike tab) & `Hike` (Run tab).
+  4. *9-Language Localization Parity & Code Hygiene Contracts (`TST-SET-142.4`, `TranslationParityTest`, `TryWithResourcesCursorAuditTest`, `ArchitectureConformanceContractTest`)*:
+     • Verify 100% 9/9 locale parity for `sport_type_gravel` and `sport_type_hike` with zero emojis, zero cursor leaks, and `SportTypeDatabaseManager.java <= 1,150` LoC.
+- **Verification Evidence**: Verified (`ATT-10052`, Tier-1 targeted `:app:testDebugUnitTest --rerun` `88/88 PASS` across `16` suites, `0` failures, `0` skips, `:app:detekt` PASS, `:app:pmdMain` `0` violations in `SportTypeDatabaseManager.java`, `9/9` locale parity, live `emulator-5554` v3->v4 upgrade `user_version=4` + `CRASH_LOGCAT_CLEAN` + 3 visually inspected PNGs, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10052/`): `SportTypeRealSqliteMigrationTest` (`6/6`: `SportTypeRealSqliteMigrationTest#testFreshV4OnCreate_seedsSevenDefaultsWithGravelAndHikeAndSchemaParity_TST_SET_142_1`, `SportTypeRealSqliteMigrationTest#testUpgradeV3ToV4_preservesCustomIds6And7AndAppendsGravelAndHike_TST_SET_142_2`, `SportTypeRealSqliteMigrationTest#testUpgradeV3ToV4_deduplicatesUnicodeAndStravaAndIgnoresPlaceholdersAndInvertedPrefs_TST_SET_142_2`), `SqliteSchemaParityContractTest` (`6/6`: `SqliteSchemaParityContractTest#testSportTypeDbHelper_onCreateAndOnUpgradeParity_TST_DAT_032`), `SportTypeDatabaseUpgradeTest` (`11/11`: `SportTypeDatabaseUpgradeTest#testResolveSpeedBand_guardsInvertedNegativeAndNonFiniteBounds_TST_SET_142_2`), `SportTypeDatabaseManagerStravaTest` (`5/5`: `SportTypeDatabaseManagerStravaTest#testGetBSportTypeFromStravaName_enumFallbackResolvesGravelHikeAndUnknownSafely_TST_SET_142_1`), `SportTypeSwimTemplateTest` (`7/7`: `SportTypeSwimTemplateTest#testFreshDatabase_seedsSevenBuiltInDefaultsWithoutSwimming`, `SportTypeSwimTemplateTest#testStravaSportTypeMapping_noUploadAndGravelRideRoundTrip_TST_INT_002_TST_INT_003`), `SportTypeViewModelRefreshTest` (`2/2`), `SportTypesTabsScreenComposeTest` (`2/2`), `SportTypesTabsScreenContractTest` (`3/3`), `SportTypeViewModelRetiredTest` (`3/3`), `EditSportTypeDialogContractTest` (`2/2`), `SportSpeedPriorsLoaderTest` (`2/2`), `DatabaseSchemaRegistryParityContractTest` (`2/2`), `BackupMigrationCycleTest` (`6/6`), `TranslationParityTest` (`12/12`), `TryWithResourcesCursorAuditTest` (`5/5`), `ArchitectureConformanceContractTest` (`14/14`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2035,3 +2057,6 @@
 | `1.0.85` | 2026-12-03 | Lane 3 Author (`ATT-10007`, `--as agent1`) | `ATT-10007` | Added `TST-SET-141` (`[Planned]`, `.1`–`.4`, strictly symmetric `REQ-SET-141`) covering dual-HRM & single-H10 multi-column SQLite patching + SQL quoting + idempotency (`WorkoutSamplesHrBackfillTest`), stop-time & deferred `syncPendingWorkout` parity + dual-HRM tail-dropout `shouldBackfill` + `AccumulatedSensors` (`PolarH10OfflineControllerTest`), composite & per-device `"HRV_* (<H10>)"` recomputation + `CSVFileWriter` export parity (`HrvPostWorkoutRecomputerTest`), and LoC/ABI/cursor/system contracts (`N/A - 0 string changes`). |
 | `1.0.86` | 2026-12-03 | Lane 3 Author (`ATT-10007`, `--as agent1`) | `ATT-10007` | Gate 3 (`ATT-10030`) Rev 1 refinement of `TST-SET-141.1`–`.3`: added explicit coverage for `hasMissingPerDeviceOrRrSamples() == false` on absent RR/H10 columns, exact cell counting/no-op skip + `COALESCE(?, col)` + `!hasRrData` RR omission + distinct-`Set<String>` fallback, multi-H10 disambiguation (`2` in `Devices.db` / `1` in table vs `2` in same table + confirmed non-H10 GATT exclusion), and updating existing `PolarH10OfflineControllerTest` mocks while preserving `buildAnchoredSamples()`. |
 | `1.0.87` | 2026-12-03 | Lane 2 Author (`ATT-10007`, `--as agent1`) | `ATT-10007` | Promoted `TST-SET-141` to `[Verified]` with all `6/6` verbatim `TestClass#testMethod` citations (`310/310 PASS` across `28` targeted Polar/Database/HRV/Contract suites incl. `WorkoutSamplesHrBackfillTest` `5/5`, `PolarH10OfflineControllerTest` `29/29`, `HrvPostWorkoutRecomputerTest` `16/16`, `WorkoutPostProcessingCoordinatorTest` `10/10`, `TryWithResourcesCursorAuditTest` `5/5`, `ArchitectureConformanceContractTest` `14/14`, `0` new warnings, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10007/`). |
+| `1.0.88` | 2026-12-04 | Lane 2 Author (`ATT-10052`, `--as agent1`) | `ATT-10052` | Added `TST-SET-142` (`[Planned]`, `.1`–`.4`, strictly symmetric `REQ-SET-142`) covering fresh `SportType.db` v4 seeding (7 defaults) & `onCreate`/`onUpgrade` `PRAGMA table_info` parity (`SportTypeRealSqliteMigrationTest`), non-destructive v3->v4 / v1->v4 migration with custom IDs `6..7` preservation & case-insensitive localized/English/Strava deduplication (`SportTypeDatabaseUpgradeTest`), Swimming/Registry/Backup/SpeedPriors/Compose parity, and 9/9 locale `TranslationParityTest` + cursor/LoC contracts. |
+| `1.0.89` | 2026-12-04 | Lane 2 Author (`ATT-10052`, `--as agent1`) | `ATT-10052` | Gate 3 (`ATT-10063`) Rev 1 refinement of `TST-SET-142.1`–`.3`: added `SqliteSchemaParityContractTest`, `SportTypeDatabaseManagerStravaTest` enum-fallback (`"GravelRide"`/`"Hike"`/unknown zero-NPE), Unicode dedup (`"RANDONNÉE"`/`"WĘDRÓWKA"`), `is_placeholder = 1` non-interference & `IS NULL` handling, inverted/non-finite `resolveSpeedBand()` fallback test, `SportTypeSwimTemplateTest` seeded `"GravelRide"` + non-seeded Strava round-trip (`TST-INT-003`), and 3 Robolectric spy stub updates. |
+| `1.0.90` | 2026-12-04 | Lane 2 Author (`ATT-10052`, `--as agent1`) | `ATT-10052` | Promoted `TST-SET-142` to `[Verified]` with all verbatim `TestClass#testMethod` citations (`88/88 PASS` across 16 targeted suites incl. `SportTypeRealSqliteMigrationTest` `6/6`, `SqliteSchemaParityContractTest` `6/6`, `SportTypeDatabaseUpgradeTest` `11/11`, `SportTypeDatabaseManagerStravaTest` `5/5`, `SportTypeSwimTemplateTest` `7/7`, `SportTypesTabsScreenComposeTest` `2/2`, `BackupMigrationCycleTest` `6/6`, `TranslationParityTest` `12/12`, `TryWithResourcesCursorAuditTest` `5/5`, `ArchitectureConformanceContractTest` `14/14`, `:app:detekt` PASS, `:app:pmdMain` `0` findings in `SportTypeDatabaseManager.java`, live `emulator-5554` v3->v4 upgrade + 3 PNGs inspected via `read_file`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10052/`). |

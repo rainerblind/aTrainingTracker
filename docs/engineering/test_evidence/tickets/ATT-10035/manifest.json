@@ -1,0 +1,19 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "46621ecc698961fcc2328f8546a307143d9a191f",
+  "files": {
+    "evidence_summary.json": "ee42621553944e9fa420b98cc11cc8edf46e748815a16e80c923a4758001e935",
+    "junit_summary.json": "ecf75c4a9c441f1937ae5e3e445751f438d7d08b919eb788a9ddc0a5145ecdd8",
+    "screenshots/ATT-10035_devices.png": "b7d0d2deccc724fac726b78610ee222edf3748cf967fe446d668aa1f350323cb",
+    "screenshots/ATT-10035_equipment.png": "4dce798b2c6442bdf5d39653ec8b1bfe5bf190b373558a1f3e03b651ce5db4c4",
+    "screenshots/ATT-10035_startup.png": "efd5c1e82a3fd6f689717136c0bb55ae247462d77a62bec96a6f6adc04165bf7"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-04T08:44:49.412789+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10035"
+}

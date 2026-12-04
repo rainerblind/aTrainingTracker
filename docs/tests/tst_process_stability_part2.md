@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.110  
+**Version**: 1.0.111  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 121
+**Total Tests**: 122
 
 ---
 
@@ -2102,6 +2102,24 @@
 
 ---
 
+### TST-PRO-144: **Weekly Read-Only Reddit Community & Product-Idea Scan Pillar Suite (`ATT-10061`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-145`
+- **Component**: `tools/jira_util.py`, `tools/verify_requirement_governance.py`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `tools/test_verify_requirement_governance.py`, `docs/engineering/community/README.md`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `docs/management/cm_plan.md`, `docs/management/qa_plan.md`, `docs/management/tooling_and_doc_inventory.md`
+- **Jira**: `ATT-10061`
+- **Test Description**:
+  1. *6-Day Overdue Detection, Timestamp Parsing & Subreddit Configurability (`TST-PRO-144.1`, `tools/test_jira_util.py`)*:
+     • Verify `is_weekly_reddit_scan_overdue()` returns `True` for missing/empty `docs/engineering/community/` (ignoring `README.md`/`template_*.md`), `False` for `< 6` days (`| **Date** | ... |`, `weekly_reddit_YYYY-MM-DD.md`, or current `weekly_reddit_YYYY-KWww.md`), and `True` at `>= 6` days; verify `_resolve_weekly_reddit_subreddits()` includes all 11 default subreddits (`r/cycling`, `r/bicycling`, `r/velo`, `r/running`, `r/triathlon`, `r/strava`, `r/garmin`, `r/Polarfitness`, `r/polar`, `r/AndroidApps`, `r/fossdroid`) and honors `ATT_WEEKLY_REDDIT_SUBREDDITS` / `subreddits=` overrides.
+  2. *Overdue-First Creation, ISO-Week Deduplication, Epic/Tier Placement & 7-Pillar Dispatch (`TST-PRO-144.2`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`)*:
+     • Verify `ensure_weekly_reddit_scan_ticket()` skips Jira queries when `< 6` days (`force=False`), creates a `Verbesserung` ticket under Epic `ATT-2273` (`tier="tier-c"`, `add_to_sprint=False`, `rank_top=True`, `points=2.0`, labels `tier-c`, `weekly-reddit-scan`) with all 11 subreddits, strictly read-only non-goals (NEVER post/comment/upvote/login or auto-create backlog tickets), JSON/RSS + `site:reddit.com` + top-comment methodology, and Section A/B `weekly_reddit_YYYY-KWnn.md` deliverables, deduplicates open or same-ISO-week tickets without calling `create_issue`, and dispatches as `"reddit_scan"` in `ensure_weekly_reviews()`.
+  3. *Canonical Directory Registration & Governance Parity (`TST-PRO-144.3`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `"community"` is permitted in `ALLOWED_ENGINEERING_ENTRIES` (`verify_engineering_directory_structure`) and registered across `cm_plan.md`, `qa_plan.md`, `tooling_and_doc_inventory.md`, and `aspice_governance.md` (`Rule 3.5` / `Rule 8.4`), and verify `verify_requirement_governance.py`, `verify_skills.py`, and `shard_living_docs.py --check-size --strict` exit `0`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2216,3 +2234,4 @@
 | `1.0.108` | 2026-12-01 | Lane 1 Author (`ATT-9939`, `--as agent1`) | `ATT-9939` | Added `[Planned]` `TST-STB-037` (`TST-STB-037.1`–`.5`) covering Stop & Trim anchor survival across `close()`/`onDestroy()`, overlapping stop$\rightarrow$start `TrackerSessionContext` isolation & separated generations, `DiagnosticStage.REHYDRATE` + fail-closed degraded-rehydrate protection, init-failure compensation + `notifyTrackingStarted()` isolation + `WHERE FINISHED = 0` resume filter, and atomic `consumeTrimFeedback()`. |
 | `1.0.109` | 2026-12-01 | Lane 1 Author (`ATT-9939`, `--as agent1`) | `ATT-9939` | Gate 3 (`ATT-9976`) Rev 2 alignment: verified 4-arg `endWorkout` override hook preservation (`TrackerServiceFinalizationTest`, `TrackerServiceResilienceTest`), `mLastRrFlushTimeMs` volatile alias (`TrackerServiceRrOpticalIsolationTest`), `LINE_DISTANCE_m MAX` loop+apex non-overwrite (`PostWorkoutFinalizerTest`), and `VehicleDrivingAlertManagerTest:632-634` update. |
 | `1.0.110` | 2026-12-01 | Lane 1 Author (`ATT-9939`, `--as agent1`) | `ATT-9939` | Promoted `TST-STB-037` (`TST-STB-037.1`–`.5`) to `[Verified]` (`160/160 PASS` across 16 targeted suites incl. 13 `@Tst("TST-STB-037.*")` methods: `testClosePreservesArmedStopAndTrimAnchorForAsyncEndWorkout`, `testOnDestroyWithVehicleDrivingAlertManager_preservesArmedStopTrimAnchorUntilEndWorkout`, `testOverlappingStopAndStart_isolatesTrackerSessionContextEndToEnd`, `testPauseResumeIntents_incrementLifecycleGenerationWithoutAdvancingSessionGenerationOrPruningTrimAnchor`, `testRehydrateStageRecordsRoundTripsAndResolvesSummaryStageUnderTruncation`, `finalizeLiveSession_degradedRehydratePreservesPersistedStreamsAndExtremaAndBlocksLineDistanceOverwrite`, `finalizeLiveSession_degradedRehydrateFailsClosedWhenPersistedReadsNullOrThrow`, `testRehydrateLiveSessionFailure_recordsRehydrateDiagnosticSetsDegradedFlagsAndSuppressesLiveOverwrites`, `testCreateSamplesTableFailure_compensatesOrphanSummaryByDeleteAndResetsWorkoutId`, `testCreateSamplesTableFailure_whenDeleteFails_persistsInitErrorsAndMarksOrphanFinished`, `testNotifyTrackingStartedThrowing_doesNotAbortInitializedWorkout`, `testGetResumedWorkoutState_filtersStrictlyUnfinishedWorkoutsInRealSqlite`, `testConsumeTrimFeedback_isAtomicUnderConcurrentPublishAndConsume`; `:app:pmdMain` `0` new violations; `:app:detekt` `0` unbaselined issues; live `emulator-5554` Start/FGS smoke `0` crashes + `ATT-9939_emulator_smoke.png` inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9939/`). |
+| `1.0.111` | 2026-12-04 | Lane 2 Author (`ATT-10061`, `--as agent1`) | `ATT-10061` | Added `[Verified]` `TST-PRO-144` (`TST-PRO-144.1`–`.3`) covering 6-day overdue detection, configurable 11-subreddit list, ISO-week deduplication, `ATT-2273`/`tier-c`/`rank_top=True` creation, strictly read-only non-goals, 7-pillar `ensure_weekly_reviews()` dispatch, and canonical `docs/engineering/community/` governance parity. |

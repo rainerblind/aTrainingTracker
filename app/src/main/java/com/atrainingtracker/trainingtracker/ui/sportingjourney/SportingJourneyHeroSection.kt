@@ -53,6 +53,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,7 +69,6 @@ import java.util.Locale
 import kotlin.math.roundToLong
 
 private const val METERS_PER_KM = 1000.0
-private const val PERCENT_FULL = 100.0
 private const val HERO_CORNER_RADIUS_DP = 16
 private const val STAT_CORNER_RADIUS_DP = 12
 private const val BADGE_CORNER_RADIUS_DP = 8
@@ -159,46 +161,28 @@ private fun EquatorProgressBar(
     equatorPercentage: Double,
     palette: TTColor.SportingJourneyPalette
 ) {
-    val fraction = (equatorPercentage / PERCENT_FULL).coerceIn(0.0, 1.0).toFloat()
+    val lapProgress = SportingJourneyTierCatalog.calculateEquatorLapProgress(equatorPercentage)
+    val fraction = lapProgress.currentLapFraction
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("sporting_journey_equator_progress"),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = stringResource(R.string.sporting_journey_equator_progress_label),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-                shape = RoundedCornerShape(BADGE_CORNER_RADIUS_DP.dp),
-                color = palette.accentContainer
-            ) {
-                Text(
-                    text = stringResource(R.string.sporting_journey_hero_equator_badge, equatorPercentage),
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.Bold,
-                    color = palette.onAccentContainer,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                )
-            }
-        }
+        EquatorProgressHeaderRow(
+            lapProgress = lapProgress,
+            palette = palette
+        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(PROGRESS_BAR_HEIGHT_DP.dp)
                 .clip(RoundedCornerShape(PROGRESS_BAR_RADIUS_DP.dp))
                 .background(palette.progressTrack)
+                .testTag("sporting_journey_equator_bar")
+                .semantics {
+                    progressBarRangeInfo = ProgressBarRangeInfo(current = fraction, range = 0f..1f)
+                }
         ) {
             if (fraction > 0f) {
                 Box(
@@ -209,6 +193,61 @@ private fun EquatorProgressBar(
                         .background(palette.accent)
                 )
             }
+        }
+        if (lapProgress.isMultiLap) {
+            Text(
+                text = stringResource(
+                    R.string.sporting_journey_equator_next_lap_progress,
+                    lapProgress.currentLapPercent,
+                    lapProgress.nextLapTarget
+                ),
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("sporting_journey_equator_next_lap")
+            )
+        }
+    }
+}
+
+@Composable
+private fun EquatorProgressHeaderRow(
+    lapProgress: EquatorLapProgress,
+    palette: TTColor.SportingJourneyPalette
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (lapProgress.isMultiLap) {
+                stringResource(R.string.sporting_journey_equator_completed_laps, lapProgress.completedLaps)
+            } else {
+                stringResource(R.string.sporting_journey_equator_progress_label)
+            },
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            fontWeight = if (lapProgress.isMultiLap) FontWeight.Bold else FontWeight.Normal,
+            color = if (lapProgress.isMultiLap) palette.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .weight(1f)
+                .testTag("sporting_journey_equator_label")
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Surface(
+            shape = RoundedCornerShape(BADGE_CORNER_RADIUS_DP.dp),
+            color = palette.accentContainer
+        ) {
+            Text(
+                text = stringResource(R.string.sporting_journey_hero_equator_badge, lapProgress.totalPercentage),
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Bold,
+                color = palette.onAccentContainer,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                    .testTag("sporting_journey_equator_badge")
+            )
         }
     }
 }

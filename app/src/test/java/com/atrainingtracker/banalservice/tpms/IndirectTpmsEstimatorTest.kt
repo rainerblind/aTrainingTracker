@@ -609,4 +609,117 @@ class IndirectTpmsEstimatorTest {
         assertTrue("Weighted mean (${est.startCircumferenceMeters}) must be closer to 2.105 than unweighted 2.1025",
             est.startCircumferenceMeters > 2.104)
     }
+
+    // REQ-SEN-041.1 / TST-SEN-041.1: Chronological weighted export, tail drop, double-restore idempotency & 4+4 convergence
+    @Test
+    @Tst("TST-SEN-041.1")
+    fun testExportAndRestorePartialBlocks_preservesWeightsOrderWrapAroundIdempotencyAnd4Plus4Lock_tstSen041_1() {
+        // 1. Ride #1 accumulates 4 completed 250 m blocks with distinct accuracies + 180 m incomplete tail
+        val ride1 = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        repeat(2) { assertNull(ride1.onGatedStepWithAccuracy(250.0, 250.0 / 2.105, 3.0)) }
+        repeat(2) { assertNull(ride1.onGatedStepWithAccuracy(250.0, 250.0 / 2.107, 8.0)) }
+        assertNull(ride1.onGatedStepWithAccuracy(180.0, 180.0 / 2.500, 3.0)) // < 250 m tail must be dropped
+        assertFalse(ride1.isStartLocked)
+        assertEquals(4, ride1.calibrationBlockCount)
+
+        val exported = ride1.exportPartialCalibrationBlocks()
+        assertEquals(4, exported.size)
+        assertEquals(2.105, exported[0].circumferenceMeters, 1e-6)
+        assertEquals(1.0 / 9.0, exported[0].weight, 1e-9)
+        assertEquals(2.107, exported[2].circumferenceMeters, 1e-6)
+        assertEquals(1.0 / 64.0, exported[2].weight, 1e-9)
+
+        // 2. Ride #2 restores once -> idempotent on duplicate restore (no 4+4=8 phantom lock at 0 m)
+        val ride2 = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        assertNull(ride2.restorePartialCalibrationBlocks(exported))
+        assertEquals(4, ride2.calibrationBlockCount)
+        assertEquals("Restoring carry-over must NOT bump current-ride new-block count", 0, ride2.totalCalibrationBlocksCompleted)
+        assertFalse(ride2.isStartLocked)
+
+        assertNull(ride2.restorePartialCalibrationBlocks(exported)) // duplicate restore must be a strict no-op
+        assertEquals("Double-restore must NOT duplicate blocks", 4, ride2.calibrationBlockCount)
+        assertFalse("Double-restore at 0 m must NOT trigger phantom instant lock", ride2.isStartLocked)
+
+        // 3. Ride #2 adds 4 more clean 250 m blocks -> locks cleanly at 8 total blocks
+        repeat(4) { ride2.onGatedStepWithAccuracy(250.0, 250.0 / 2.105, 3.0) }
+        assertTrue("4 carried + 4 new clean blocks must lock startCircumferenceMeters", ride2.isStartLocked)
+        assertEquals(8, ride2.calibrationBlockCount)
+        assertEquals(4, ride2.totalCalibrationBlocksCompleted)
+        assertEquals(2.105, ride2.startCircumferenceMeters, 0.002)
+        assertTrue("Locked estimator must export empty partial blocks", ride2.exportPartialCalibrationBlocks().isEmpty())
+
+        // 4. Even 8 clean carried-over blocks restored at 0 m do NOT lock before a new Ride #2 block arrives
+        val noPhantomLock = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        val eightClean = List(8) { IndirectTpmsEstimator.CalibrationBlock(2.105, 1.0 / 9.0) }
+        assertNull(noPhantomLock.restorePartialCalibrationBlocks(eightClean))
+        assertFalse("Pure carry-over with 0 current-ride blocks must NOT phantom-lock", noPhantomLock.isStartLocked)
+
+        // 5. Async late restore after 1 new Ride #2 block prepends chronologically and locks immediately when combined reaches 8
+        val lateRestore = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        assertNull(lateRestore.onGatedStepWithAccuracy(250.0, 250.0 / 2.105, 3.0))
+        assertNull(lateRestore.restorePartialCalibrationBlocks(eightClean.take(7)))
+        assertTrue("7 carried + 1 already-completed new block must prepend and lock", lateRestore.isStartLocked)
+
+        // 6. Ring wrap-around (> 32 noisy blocks) exports strictly the newest 32 in chronological order
+        val wrapEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        for (i in 0 until 36) {
+            val circ = if (i % 2 == 0) 2.00 else 2.20 // high variance prevents lock
+            wrapEst.onGatedStepWithAccuracy(250.0, 250.0 / circ, 3.0)
+        }
+        assertFalse(wrapEst.isStartLocked)
+        val wrapped = wrapEst.exportPartialCalibrationBlocks()
+        assertEquals(IndirectTpmsEstimator.MAX_CALIBRATION_BLOCKS, wrapped.size)
+        // Index 0 of wrapped corresponds to i = 4 (even -> 2.00), index 31 to i = 35 (odd -> 2.20)
+        assertEquals(2.00, wrapped.first().circumferenceMeters, 1e-6)
+        assertEquals(2.20, wrapped.last().circumferenceMeters, 1e-6)
+    }
+
+    // REQ-SEN-041.1 / TST-SEN-041.1 (Bounce 2/5): evictRestoredCarryOverBlocks removes only carry-over while preserving live blocks & tail
+    @Test
+    @Tst("TST-SEN-041.1")
+    fun testEvictRestoredCarryOverBlocks_preservesLiveBlocksInProgressTailAndAllowsReplacementRestore_tstSen041_1() {
+        val est = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        val bikeABlocks = List(4) { IndirectTpmsEstimator.CalibrationBlock(2.100, 1.0 / 9.0) }
+        assertNull(est.restorePartialCalibrationBlocks(bikeABlocks))
+        // Add 1 genuine live Bike B block + 120 m in-progress tail
+        assertNull(est.onGatedStepWithAccuracy(250.0, 250.0 / 2.240, 3.0))
+        assertNull(est.onGatedStepWithAccuracy(120.0, 120.0 / 2.240, 3.0))
+        assertEquals(5, est.calibrationBlockCount)
+        assertEquals(1, est.totalCalibrationBlocksCompleted)
+
+        // Evict ONLY Bike A carry-over -> live block + 120 m tail + totalCalibrationBlocksCompleted MUST remain intact
+        est.evictRestoredCarryOverBlocks()
+        assertEquals(1, est.calibrationBlockCount)
+        assertEquals(1, est.totalCalibrationBlocksCompleted)
+        assertTrue("CI must reset to NaN when < 2 blocks remain", est.calibrationCiHalfWidthMeters.isNaN())
+        val afterEvict = est.exportPartialCalibrationBlocks()
+        assertEquals(1, afterEvict.size)
+        assertEquals(2.240, afterEvict[0].circumferenceMeters, 1e-6)
+
+        // 130 m more completes the 2nd live block (proving 120 m in-progress tail survived eviction)
+        assertNull(est.onGatedStepWithAccuracy(130.0, 130.0 / 2.240, 3.0))
+        assertEquals(2, est.calibrationBlockCount)
+        assertEquals(2, est.totalCalibrationBlocksCompleted)
+
+        // Subsequent Bike B carry-over restore is unlocked again and prepends chronologically ahead of live blocks
+        val bikeBBlocks = List(2) { IndirectTpmsEstimator.CalibrationBlock(2.242, 1.0 / 16.0) }
+        assertNull(est.restorePartialCalibrationBlocks(bikeBBlocks))
+        val combined = est.exportPartialCalibrationBlocks()
+        assertEquals(4, combined.size)
+        assertEquals(2.242, combined[0].circumferenceMeters, 1e-6)
+        assertEquals(2.242, combined[1].circumferenceMeters, 1e-6)
+        assertEquals(2.240, combined[2].circumferenceMeters, 1e-6)
+        assertEquals(2.240, combined[3].circumferenceMeters, 1e-6)
+
+        // Ring wrap-around overwrites oldest carry-over blocks -> evictRestoredCarryOverBlocks never drops live blocks
+        val wrapEst = IndirectTpmsEstimator(baselineCircumferenceMeters = 0.0)
+        assertNull(wrapEst.restorePartialCalibrationBlocks(List(4) { IndirectTpmsEstimator.CalibrationBlock(2.100, 0.1) }))
+        for (i in 0 until 32) {
+            val circ = if (i % 2 == 0) 2.00 else 2.20
+            wrapEst.onGatedStepWithAccuracy(250.0, 250.0 / circ, 3.0)
+        }
+        assertFalse(wrapEst.isStartLocked)
+        wrapEst.evictRestoredCarryOverBlocks()
+        assertEquals("After 32 live blocks overwrite all 4 carried blocks, 0 live blocks may be evicted", 32, wrapEst.calibrationBlockCount)
+    }
 }

@@ -110,10 +110,13 @@
 
     <!-- Longitudinal HRV Readiness Trend in Periods Screen (ATT-3557 / REQ-PER-033) -->
     <string name="hrv_readiness_trend_title">HRV Readiness Trend</string>
+    <string name="hrv_readiness_trend_title_with_rhr">HRV &amp; Resting HR Trend</string>
     <string name="hrv_readiness_trend_subtitle">Longitudinal 7d Average &amp; 60d SWC Corridor</string>
     <string name="hrv_readiness_metric_ln_rmssd">ln(rMSSD)</string>
     <string name="hrv_readiness_metric_rmssd">rMSSD (ms)</string>
     <string name="hrv_readiness_toggle_training_load">Training Load</string>
+    <string name="hrv_readiness_toggle_resting_hr">Resting HR (bpm)</string>
+    <string name="hrv_readiness_rhr_axis_unit">bpm</string>
     <string name="hrv_readiness_no_entries_posture">No readings recorded for %1$s posture</string>
     <string name="hrv_readiness_swc_baseline_label">60d SWC Baseline</string>
     <string name="hrv_readiness_rolling_avg_label">7d Rolling Average</string>

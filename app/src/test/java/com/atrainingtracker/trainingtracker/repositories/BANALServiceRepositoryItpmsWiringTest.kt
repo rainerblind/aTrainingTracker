@@ -58,6 +58,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -1764,4 +1765,368 @@ class BANALServiceRepositoryItpmsWiringTest {
         assertEquals("PAUSED must preserve completed calibration blocks while breaking in-flight segment", 4, est.calibrationBlockCount)
         assertFalse(est.isStartLocked)
     }
+
+    // REQ-SEN-041.3 / TST-SEN-041.3: Full 2-short-ride carry-over lifecycle, 3-trigger dedup & zero-new-block TTL non-refresh
+    @Test
+    @Tst("TST-SEN-041.3")
+    fun testTwoShortRidesCarryOver_saves4OnRide1RestoresOnceLocksOnRide2PersistsAndClears_tstSen041_3() = runTest(testDispatcher) {
+        val devId = 31L
+        val bikeAId = 13L
+        val t1 = 1_700_000_000_000L
+        val t2 = t1 + 5L * 86_400_000L
+        val t3 = t1 + 6L * 86_400_000L
+        var nowMs = t1
+
+        val carryOverMemory = mutableMapOf<Pair<Long, Long>, Pair<List<com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator.CalibrationBlock>, Long>>()
+        var loadCalls = 0
+        val writtenBaselines = mutableMapOf<Long, Double>()
+        val persistedHistory = mutableListOf<Triple<Long, WheelPosition, Int>>()
+
+        val mockEqRepo = mockk<EquipmentRepository>(relaxed = true)
+        every { mockEqRepo.addCircumferenceHistory(any(), any(), any(), any(), any()) } answers {
+            persistedHistory.add(Triple(firstArg(), thirdArg(), arg(3)))
+            persistedHistory.size.toLong()
+        }
+        every { mockEqRepo.getWheelPosition(bikeAId, devId) } returns WheelPosition.FRONT
+        EquipmentRepository.resetForTesting(mockEqRepo)
+
+        repository.configureItpmsForTesting(
+            loader = { 0.0 },
+            ioDispatcher = testDispatcher,
+            rawReader = { writtenBaselines[it] ?: 0.0 },
+            writer = { id, meters -> writtenBaselines[id] = meters },
+            historyReader = { emptyList() },
+            carryOverReader = { d, e, now ->
+                loadCalls++
+                val entry = carryOverMemory[Pair(d, e)]
+                if (entry != null && (now - entry.second) <= com.atrainingtracker.banalservice.tpms.ItpmsCalibrationCarryOverStore.TTL_MS) {
+                    entry.first
+                } else emptyList()
+            },
+            carryOverWriter = { d, e, blocks, ts -> carryOverMemory[Pair(d, e)] = Pair(blocks, ts) },
+            carryOverPairClearer = { d, e -> carryOverMemory.remove(Pair(d, e)) },
+            carryOverDeviceClearer = { d -> carryOverMemory.keys.removeAll { it.first == d } },
+            clockProvider = { nowMs }
+        )
+        repository.setCachedWheelPosition(devId, WheelPosition.FRONT, bikeAId)
+
+        // Ride #1: 4 completed 250 m blocks -> normal stop fires duplicate clearBreadcrumbs() BEFORE PostWorkoutFinalizer
+        repository.onItpmsTrackingStartedForTesting()
+        advanceUntilIdle()
+        val est1 = repository.perDeviceItpmsEstimators.getOrPut(devId) {
+            com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator(0.0)
+        }
+        repeat(4) { est1.onGatedStep(250.0, 250.0 / 2.110) }
+        assertEquals(4, est1.calibrationBlockCount)
+        assertFalse(est1.isStartLocked)
+
+        repository.clearBreadcrumbs()
+        repository.clearBreadcrumbs() // duplicate READY broadcast must preserve pending partial snapshot
+        val ride1Rows = repository.persistConvergedCircumferences(equipmentId = bikeAId, timestampMs = t1)
+        assertTrue("Ride #1 must write 0 premature history rows", ride1Rows.isEmpty())
+        assertTrue("Ride #1 must write 0 premature baselines", writtenBaselines.isEmpty())
+        val savedAfterRide1 = carryOverMemory[Pair(devId, bikeAId)]
+        assertNotNull("Ride #1 must persist 4 carry-over blocks", savedAfterRide1)
+        assertEquals(4, savedAfterRide1!!.first.size)
+        assertEquals(t1, savedAfterRide1.second)
+
+        // Intermediate zero-new-block ride at t2: restores 4 blocks, adds 0 new blocks -> MUST NOT refresh TTL timestamp t1
+        nowMs = t2
+        repository.onItpmsTrackingStartedForTesting()
+        advanceUntilIdle()
+        assertEquals(4, repository.perDeviceItpmsEstimators[devId]?.calibrationBlockCount)
+        repository.clearBreadcrumbs()
+        repository.persistConvergedCircumferences(equipmentId = bikeAId, timestampMs = t2)
+        assertEquals("Zero-new-block ride must NOT refresh carry-over updatedAtMs", t1, carryOverMemory[Pair(devId, bikeAId)]?.second)
+
+        // Ride #2 at t3: triggers onTrackingStarted + GNSS ticks -> deduped single carry-over load, 4 more blocks -> locks & clears
+        nowMs = t3
+        loadCalls = 0
+        repository.onItpmsTrackingStartedForTesting()
+        advanceUntilIdle()
+        val dev = mockk<com.atrainingtracker.banalservice.devices.MyRemoteDevice>(relaxed = true)
+        every { dev.deviceId } returns devId
+        every { dev.calibrationFactor } returns 2.110
+        // Trigger additional GNSS tick to prove 3-trigger dedup does not double-load carry-over
+        repository.onRawGnssItpmsSample(
+            wheelDevices = listOf(dev),
+            interpolatedWheelDistances = mapOf(devId to 0.0),
+            location = com.google.android.gms.maps.model.LatLng(48.0, 11.0),
+            accuracyMeters = 4.0, bearingDeg = 0.0, speedMps = 8.0, altitudeMeters = 500.0,
+            yawRateRadPerSec = 0.0, timestampMonoMs = 1_000L
+        )
+        advanceUntilIdle()
+        assertEquals("Carry-over loader must execute at most once per device per session", 1, loadCalls)
+        val est2 = repository.perDeviceItpmsEstimators[devId]!!
+        assertEquals(4, est2.calibrationBlockCount)
+        repeat(4) { est2.onGatedStep(250.0, 250.0 / 2.110) }
+        assertTrue("4 carried + 4 new blocks must lock on Ride #2", est2.isStartLocked)
+
+        repository.clearBreadcrumbs()
+        val ride2Rows = repository.persistConvergedCircumferences(equipmentId = bikeAId, timestampMs = t3)
+        assertEquals(1, ride2Rows.size)
+        assertEquals(2110, persistedHistory.single().third)
+        assertEquals(2.110, writtenBaselines[devId]!!, 0.002)
+        assertNull("Carry-over buffer must be cleared after locking on Ride #2", carryOverMemory[Pair(devId, bikeAId)])
+    }
+
+    // REQ-SEN-041.3 & .4 / TST-SEN-041.3 & .4: Aborted-ride exclusion, idle no-op, explicit-reset race & Bike B reset isolation
+    @Test
+    @Tst("TST-SEN-041.4")
+    fun testCarryOver_abortExclusionExplicitResetRaceAndCrossBikeIsolation_tstSen041_3_4() = runTest(testDispatcher) {
+        val devId = 32L
+        val bikeAId = 13L
+        val bikeBId = 20L
+        val carryOverMemory = mutableMapOf<Pair<Long, Long>, List<com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator.CalibrationBlock>>()
+        var loadCalls = 0
+
+        repository.configureItpmsForTesting(
+            loader = { -1.0 }, // simulates explicit baseline reset when refreshed
+            ioDispatcher = testDispatcher,
+            rawReader = { 0.0 },
+            writer = { _, _ -> },
+            historyReader = { emptyList() },
+            carryOverReader = { d, e, _ ->
+                loadCalls++
+                carryOverMemory[Pair(d, e)].orEmpty()
+            },
+            carryOverWriter = { d, e, blocks, _ -> carryOverMemory[Pair(d, e)] = blocks },
+            carryOverPairClearer = { d, e -> carryOverMemory.remove(Pair(d, e)) },
+            carryOverDeviceClearer = { d -> carryOverMemory.keys.removeAll { it.first == d } },
+            clockProvider = { 1_700_000_000_000L }
+        )
+
+        // 1. Aborted / !TrackerService.isRunning() ride -> clearBreadcrumbs + discardPendingItpmsSnapshot must NOT persist blocks
+        repository.setCachedWheelPosition(devId, WheelPosition.REAR, bikeAId)
+        val abortedEst = repository.perDeviceItpmsEstimators.getOrPut(devId) {
+            com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator(0.0)
+        }
+        repeat(4) { abortedEst.onGatedStep(250.0, 250.0 / 2.100) }
+        repository.clearBreadcrumbs()
+        repository.discardPendingItpmsSnapshot()
+        repository.persistConvergedCircumferences(equipmentId = bikeAId, timestampMs = 1_700_000_000_000L)
+        assertTrue("Aborted ride must NOT write carry-over blocks", carryOverMemory.isEmpty())
+
+        // 2. Cross-bike isolation: riding Bike A with 3 live blocks; resetting/deleting Bike B must NOT wipe Bike A live blocks
+        repository.onItpmsTrackingStartedForTesting()
+        advanceUntilIdle()
+        val liveBikeAEst = repository.perDeviceItpmsEstimators.getOrPut(devId) {
+            com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator(0.0)
+        }
+        repeat(3) { liveBikeAEst.onGatedStep(250.0, 250.0 / 2.100) }
+        assertEquals(3, liveBikeAEst.calibrationBlockCount)
+
+        repository.onItpmsEquipmentCarryOverCleared(bikeBId)
+        assertEquals("Resetting/deleting Bike B must NOT wipe live Bike A calibration blocks", 3, liveBikeAEst.calibrationBlockCount)
+
+        // Resetting active Bike A DOES wipe unlocked in-memory calibration blocks
+        repository.onItpmsEquipmentCarryOverCleared(bikeAId)
+        assertEquals("Resetting active Bike A must clear live unlocked calibration blocks", 0, liveBikeAEst.calibrationBlockCount)
+
+        // 3. Explicit baseline reset clears persisted carry-over and resets in-memory estimator
+        carryOverMemory[Pair(devId, bikeAId)] = listOf(com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator.CalibrationBlock(2.100, 0.04))
+        repeat(2) { liveBikeAEst.onGatedStep(250.0, 250.0 / 2.100) }
+        repository.refreshItpmsBaselineForDevice(devId)
+        advanceUntilIdle()
+        assertEquals(0, liveBikeAEst.calibrationBlockCount)
+        assertTrue("Explicit baseline reset must clear persisted carry-over for device", carryOverMemory.isEmpty())
+
+        // 4. In-flight async carry-over load cancelled by concurrent explicit equipment reset must be discarded
+        val staleCarryOver = List(4) { com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator.CalibrationBlock(2.100, 0.04) }
+        carryOverMemory[Pair(devId, bikeAId)] = staleCarryOver
+        loadCalls = 0
+        repository.onItpmsTrackingStartedForTesting() // enqueues async carry-over load on testDispatcher
+        repository.onItpmsEquipmentCarryOverCleared(bikeAId) // bumps explicitEquipmentResetGenerations before IO completes
+        advanceUntilIdle()
+        assertTrue("Queued carry-over loader ran under race test", loadCalls >= 1)
+        assertEquals("Stale in-flight carry-over load must be rejected after explicit equipment reset", 0, liveBikeAEst.calibrationBlockCount)
+
+        // 5. Device unpair/delete clears in-memory estimator & pending carry-over
+        repeat(2) { liveBikeAEst.onGatedStep(250.0, 250.0 / 2.100) }
+        repository.onItpmsDeviceUnpairedOrDeleted(devId)
+        assertNull("Unpaired/deleted device estimator must be removed", repository.perDeviceItpmsEstimators[devId])
+    }
+
+    // REQ-SEN-041.3 / TST-SEN-041.3 (Bounce 1/5): Bike A -> Bike B stale activeEquipmentId recovery, eviction & idle no-op
+    @Test
+    @Tst("TST-SEN-041.3")
+    fun testBikeSwitchStaleActiveEquipment_evictsWrongBikeCarryOverRestoresBikeBAndIdleNoOp_tstSen041_3() =
+        runTest(testDispatcher) {
+            val bikeAOnlyDev = 30L
+            val sharedDev = 31L
+            val bikeBOnlyDev = 32L
+            val bikeAId = 13L
+            val bikeBId = 20L
+            val queriedPairs = mutableListOf<Pair<Long, Long>>()
+            val carryOverMemory = mutableMapOf(
+                Pair(sharedDev, bikeAId) to List(4) {
+                    com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator.CalibrationBlock(2.100, 0.04)
+                },
+                Pair(sharedDev, bikeBId) to List(2) {
+                    com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator.CalibrationBlock(2.240, 0.04)
+                },
+                Pair(bikeBOnlyDev, bikeBId) to List(3) {
+                    com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator.CalibrationBlock(2.245, 0.04)
+                }
+            )
+
+            repository.configureItpmsForTesting(
+                loader = { 0.0 },
+                ioDispatcher = testDispatcher,
+                rawReader = { 0.0 },
+                writer = { _, _ -> },
+                historyReader = { emptyList() },
+                carryOverReader = { d, e, _ ->
+                    queriedPairs.add(Pair(d, e))
+                    carryOverMemory[Pair(d, e)].orEmpty()
+                },
+                carryOverWriter = { d, e, blocks, _ -> carryOverMemory[Pair(d, e)] = blocks },
+                carryOverPairClearer = { d, e -> carryOverMemory.remove(Pair(d, e)) },
+                carryOverDeviceClearer = { d -> carryOverMemory.keys.removeAll { it.first == d } },
+                clockProvider = { 1_700_000_000_000L }
+            )
+
+            // 1. Idle onActiveEquipmentResolved(null) and empty-devices resolvedEqId must be strict no-ops
+            repository.simulateActiveEquipmentResolvedForTesting(null, emptyList())
+            repository.simulateActiveEquipmentResolvedForTesting(bikeAId, emptyList())
+            advanceUntilIdle()
+            assertTrue("Idle/empty-device onActiveEquipmentResolved must not query carry-over", queriedPairs.isEmpty())
+
+            // 2. Prior Ride #1 left stale Bike A activeEquipmentId=13L and disconnected bikeAOnlyDev=30L in estimator map
+            repository.setCachedWheelPosition(bikeAOnlyDev, WheelPosition.FRONT, bikeAId)
+            repository.perDeviceItpmsEstimators[bikeAOnlyDev] =
+                com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator(0.0)
+            repository.clearBreadcrumbs() // leaves activeEquipmentId=13L stale
+
+            // 3. Ride #2 starts on Bike B with active [sharedDev=31L, bikeBOnlyDev=32L] BEFORE refreshWheelPositionsCache finishes
+            repository.simulateActiveEquipmentResolvedForTesting(bikeAId, listOf(sharedDev, bikeBOnlyDev))
+            queriedPairs.clear()
+            repository.onItpmsTrackingStartedForTesting()
+            advanceUntilIdle()
+
+            // Verify disconnected bikeAOnlyDev (30L) was NOT spuriously queried
+            assertFalse("Disconnected prior-ride sensor must not be queried", queriedPairs.any { it.first == bikeAOnlyDev })
+            // Shared sensor momentarily restored stale Bike A blocks (4 blocks @ 2.100m); bikeBOnlyDev queried (32L, 13L) -> empty
+            assertEquals(4, repository.perDeviceItpmsEstimators[sharedDev]?.calibrationBlockCount)
+            assertEquals(0, repository.perDeviceItpmsEstimators[bikeBOnlyDev]?.calibrationBlockCount ?: 0)
+
+            // 4. Async refreshWheelPositionsCache resolves true Bike B (20L) moments later
+            repository.simulateActiveEquipmentResolvedForTesting(bikeBId, listOf(sharedDev, bikeBOnlyDev))
+            advanceUntilIdle()
+
+            // Shared sensor MUST have evicted Bike A's 2.100m blocks and loaded Bike B's 2 blocks @ 2.240m
+            val sharedBlocks = repository.perDeviceItpmsEstimators[sharedDev]!!.exportPartialCalibrationBlocks()
+            assertEquals("Shared sensor must hold Bike B's 2 blocks (Bike A's 4 blocks evicted)", 2, sharedBlocks.size)
+            assertEquals(2.240, sharedBlocks[0].circumferenceMeters, 1e-6)
+
+            // Bike B-only sensor MUST NOT be permanently locked out by earlier (32L, 13L) miss -> restores 3 blocks @ 2.245m
+            val bikeBBlocks = repository.perDeviceItpmsEstimators[bikeBOnlyDev]!!.exportPartialCalibrationBlocks()
+            assertEquals("Bike B-only sensor must restore its 3 Bike B carry-over blocks", 3, bikeBBlocks.size)
+            assertEquals(2.245, bikeBBlocks[0].circumferenceMeters, 1e-6)
+
+            // 5. Resolving activeEquipmentId to null (ambiguous multi-bike) evicts stale carry-over without new loads
+            val callsBeforeNull = queriedPairs.size
+            repository.simulateActiveEquipmentResolvedForTesting(null, listOf(sharedDev))
+            advanceUntilIdle()
+            assertEquals("Null equipment resolution must not issue carry-over loads", callsBeforeNull, queriedPairs.size)
+            assertEquals(0, repository.perDeviceItpmsEstimators[sharedDev]?.calibrationBlockCount)
+        }
+
+    // REQ-SEN-041.3 / TST-SEN-041.3 (Bounce 2/5): Single-bike disconnect, multi-bike secondary drop & late switch preserve live blocks
+    @Test
+    @Tst("TST-SEN-041.3")
+    fun testMidRideDisconnectSecondaryDropAndLateBikeDisambiguation_preservesLiveBlocks_tstSen041_3() =
+        runTest(testDispatcher) {
+            val sharedDev = 31L
+            val bikeBOnlyDev = 32L
+            val bikeAId = 13L
+            val bikeBId = 20L
+            val tNow = 1_700_000_000_000L
+            val carryOverMemory = mutableMapOf(
+                Pair(sharedDev, bikeAId) to List(4) {
+                    com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator.CalibrationBlock(2.100, 0.04)
+                },
+                Pair(sharedDev, bikeBId) to List(2) {
+                    com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator.CalibrationBlock(2.242, 0.04)
+                }
+            )
+            val mockEqRepo = mockk<EquipmentRepository>(relaxed = true)
+            EquipmentRepository.resetForTesting(mockEqRepo)
+
+            repository.configureItpmsForTesting(
+                loader = { 0.0 },
+                ioDispatcher = testDispatcher,
+                rawReader = { 0.0 },
+                writer = { _, _ -> },
+                historyReader = { emptyList() },
+                carryOverReader = { d, e, _ -> carryOverMemory[Pair(d, e)].orEmpty() },
+                carryOverWriter = { d, e, blocks, _ -> carryOverMemory[Pair(d, e)] = blocks },
+                carryOverPairClearer = { d, e -> carryOverMemory.remove(Pair(d, e)) },
+                carryOverDeviceClearer = { d -> carryOverMemory.keys.removeAll { it.first == d } },
+                clockProvider = { tNow }
+            )
+
+            // (a) Single-bike disconnect/sleep before Stop preserves 4 carry-over + 3 live = 7 blocks
+            repository.setCachedWheelPosition(sharedDev, WheelPosition.FRONT, bikeAId)
+            repository.simulateActiveEquipmentResolvedForTesting(bikeAId, listOf(sharedDev))
+            repository.onItpmsTrackingStartedForTesting()
+            advanceUntilIdle()
+            val estSingle = repository.perDeviceItpmsEstimators[sharedDev]!!
+            repeat(3) { estSingle.onGatedStep(250.0, 250.0 / 2.100) }
+            assertEquals(7, estSingle.calibrationBlockCount)
+            assertEquals(3, estSingle.totalCalibrationBlocksCompleted)
+
+            // Sensor sleeps / disconnects -> activeDeviceIds empty, resolvedEqId = null
+            repository.simulateActiveEquipmentResolvedForTesting(null, emptyList())
+            advanceUntilIdle()
+            assertEquals("Mid-ride/pre-stop disconnect must preserve all 7 blocks", 7, estSingle.calibrationBlockCount)
+            assertEquals("Mid-ride/pre-stop disconnect must preserve live block count", 3, estSingle.totalCalibrationBlocksCompleted)
+
+            // Tapping Stop persists all 7 blocks to carry-over
+            repository.clearBreadcrumbs()
+            repository.persistConvergedCircumferences(equipmentId = bikeAId, timestampMs = tNow)
+            assertEquals(7, carryOverMemory[Pair(sharedDev, bikeAId)]?.size)
+
+            // (b) Multi-bike secondary-sensor drop mid-ride preserves carry-over + 2 live blocks
+            repository.setCachedWheelPosition(sharedDev, WheelPosition.FRONT, bikeBId)
+            repository.simulateActiveEquipmentResolvedForTesting(bikeBId, listOf(sharedDev, bikeBOnlyDev))
+            repository.onItpmsTrackingStartedForTesting()
+            advanceUntilIdle()
+            val estMulti = repository.perDeviceItpmsEstimators[sharedDev]!!
+            assertEquals(2, estMulti.calibrationBlockCount)
+            repeat(2) { estMulti.onGatedStep(250.0, 250.0 / 2.242) }
+            assertEquals(4, estMulti.calibrationBlockCount)
+            assertEquals(2, estMulti.totalCalibrationBlocksCompleted)
+
+            // Secondary sensor 32L drops -> only shared sensor 31L remains active -> ambiguous null
+            repository.simulateActiveEquipmentResolvedForTesting(null, listOf(sharedDev))
+            advanceUntilIdle()
+            assertEquals("Secondary-sensor drop mid-ride must preserve 2 carry-over + 2 live blocks", 4, estMulti.calibrationBlockCount)
+            assertEquals(2, estMulti.totalCalibrationBlocksCompleted)
+
+            // (c) Late concrete bike switch (13L -> 20L) after 1 live block evicts Bike A carry-over, preserves live block & prepends Bike B carry-over
+            carryOverMemory[Pair(sharedDev, bikeAId)] = List(4) {
+                com.atrainingtracker.banalservice.tpms.IndirectTpmsEstimator.CalibrationBlock(2.100, 0.04)
+            }
+            repository.clearBreadcrumbs()
+            repository.discardPendingItpmsSnapshot()
+            repository.simulateActiveEquipmentResolvedForTesting(bikeAId, listOf(sharedDev))
+            repository.onItpmsTrackingStartedForTesting()
+            advanceUntilIdle()
+            val estLate = repository.perDeviceItpmsEstimators[sharedDev]!!
+            assertEquals(4, estLate.calibrationBlockCount) // stale Bike A carry-over loaded
+            estLate.onGatedStep(250.0, 250.0 / 2.240) // 1 genuine live Bike B block
+            assertEquals(5, estLate.calibrationBlockCount)
+            assertEquals(1, estLate.totalCalibrationBlocksCompleted)
+
+            // Bike B's second sensor connects -> concrete Bike B (20L) resolves
+            repository.simulateActiveEquipmentResolvedForTesting(bikeBId, listOf(sharedDev, bikeBOnlyDev))
+            advanceUntilIdle()
+            val blocksAfterSwitch = estLate.exportPartialCalibrationBlocks()
+            assertEquals("Must have 2 Bike B carry-over + 1 preserved live block = 3", 3, blocksAfterSwitch.size)
+            assertEquals("Preserved live block count must remain 1", 1, estLate.totalCalibrationBlocksCompleted)
+            assertEquals(2.242, blocksAfterSwitch[0].circumferenceMeters, 1e-6)
+            assertEquals(2.242, blocksAfterSwitch[1].circumferenceMeters, 1e-6)
+            assertEquals(2.240, blocksAfterSwitch[2].circumferenceMeters, 1e-6)
+        }
 }

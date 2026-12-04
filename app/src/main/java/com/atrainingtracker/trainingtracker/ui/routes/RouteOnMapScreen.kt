@@ -65,10 +65,8 @@ import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
 import com.atrainingtracker.trainingtracker.ui.map.MapDetailLayout
 import com.atrainingtracker.trainingtracker.ui.map.MapRoute
 import com.atrainingtracker.trainingtracker.ui.map.MapSegment
-import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.MappablePath
-import com.atrainingtracker.trainingtracker.ui.map.SegmentOverlapMatcher
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
 import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDropdownSourceBlock
@@ -82,10 +80,8 @@ import com.atrainingtracker.trainingtracker.ui.segments.SegmentDetailSheet
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.model.LatLng
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 enum class RouteBreakdownTab {
@@ -94,56 +90,21 @@ enum class RouteBreakdownTab {
 }
 
 /**
- * Computes which unmatched background [MapSegment]s on [RouteOnMapScreen] spatially overlap
- * the displayed [route], visible [climbs], or other non-segment route/track layers beneath them
- * (`REQ-UI-319`, `ATT-10019`).
- */
-internal fun findOverlappingRouteBackgroundSegmentIds(
-    route: MapRoute?,
-    visibleClimbs: List<Climb>,
-    backgroundPaths: List<MappablePath>,
-    matchedSegmentIds: Set<Long>
-): Set<Long> {
-    val candidateSegments = backgroundPaths
-        .filterIsInstance<MapSegment>()
-        .filter { it.stravaId !in matchedSegmentIds }
-    if (candidateSegments.isEmpty()) return emptySet()
-
-    val underlyingPolylines = buildList {
-        route?.latLngs?.takeIf { it.isNotEmpty() }?.let { add(it) }
-        visibleClimbs.forEach { climb -> add(SegmentOverlapMatcher.climbOverlayLatLngs(climb)) }
-        backgroundPaths.forEach { path ->
-            if (path is MapRoute || path is MapTrack) {
-                add(path.latLngs)
-            }
-        }
-    }
-    return SegmentOverlapMatcher.findOverlappingSegmentIds(candidateSegments, underlyingPolylines)
-}
-
-/**
- * Filters and styles background paths on [RouteOnMapScreen] (`REQ-UI-318`, `REQ-UI-319`, `ATT-10019`):
- * unmatched off-route background segments render solid (`isDashed = false`) unless they spatially
- * overlap a displayed underlying path (`stravaId in overlappingSegmentIds`).
+ * Filters background paths on [RouteOnMapScreen] (`REQ-UI-318`, `REQ-UI-319`, `ATT-10019`):
+ * suppresses unmatched [MapSegment]s when the Segments layer is disabled or individually hidden,
+ * while retaining the two-layer X-Ray z-index sandwich (`isDashed = true`) so overlapping
+ * stretches render dashed and bare stretches render uniformly solid at contextual alpha.
  */
 internal fun resolveRouteVisibleBackgroundPaths(
     backgroundPaths: List<MappablePath>,
     isSegmentsLayerEnabled: Boolean,
     hiddenSegmentIds: Set<Long>,
-    matchedSegmentIds: Set<Long>,
-    overlappingSegmentIds: Set<Long>
+    matchedSegmentIds: Set<Long>
 ): List<MappablePath> = backgroundPaths.filter { path ->
     if (path is MapSegment) {
         isSegmentsLayerEnabled && path.stravaId !in hiddenSegmentIds && path.stravaId !in matchedSegmentIds
     } else {
         true
-    }
-}.map { path ->
-    if (path is MapSegment) {
-        val shouldDash = path.stravaId in overlappingSegmentIds
-        if (path.isDashed == shouldDash) path else path.copy(isDashed = shouldDash)
-    } else {
-        path
     }
 }
 
@@ -245,20 +206,6 @@ fun RouteOnMapScreen(
             }
         } else {
             emptyList()
-        }
-    }
-
-    val overlappingBackgroundSegmentIds by produceState<Set<Long>>(
-        initialValue = emptySet(),
-        keys = arrayOf(route, visibleClimbs, backgroundPaths, matchedSegmentIds)
-    ) {
-        value = withContext(Dispatchers.Default) {
-            findOverlappingRouteBackgroundSegmentIds(
-                route = route,
-                visibleClimbs = visibleClimbs,
-                backgroundPaths = backgroundPaths,
-                matchedSegmentIds = matchedSegmentIds
-            )
         }
     }
 
@@ -459,15 +406,14 @@ fun RouteOnMapScreen(
                 }
             }
 
-            // Filter backgroundPaths: suppress MapSegments when SEGMENTS layer is disabled or hidden (REQ-UI-318);
-            // keep off-route background segments solid unless overlapping a visible path (REQ-UI-319 / ATT-10019)
+            // Filter backgroundPaths: suppress MapSegments when SEGMENTS layer is off or hidden (REQ-UI-318);
+            // X-Ray sandwich dashes overlapping stretches and keeps bare stretches solid (REQ-UI-319)
             val isSegmentsLayerEnabled = RouteOverlayLayer.SEGMENTS in enabledOverlayLayers
             val visibleBackgroundPaths = resolveRouteVisibleBackgroundPaths(
                 backgroundPaths = backgroundPaths,
                 isSegmentsLayerEnabled = isSegmentsLayerEnabled,
                 hiddenSegmentIds = hiddenSegmentIds,
-                matchedSegmentIds = matchedSegmentIds,
-                overlappingSegmentIds = overlappingBackgroundSegmentIds
+                matchedSegmentIds = matchedSegmentIds
             )
             if (visibleBackgroundPaths.isNotEmpty()) {
                 contextualPaths(visibleBackgroundPaths, sameSportAlpha = TTAlpha.Medium)

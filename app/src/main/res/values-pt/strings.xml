@@ -243,6 +243,8 @@
     <string name="sport_type_run">correr</string>
     <string name="sport_type_MTB">BTT</string>
     <string name="sport_type_bike">bike</string>
+    <string name="sport_type_gravel">Gravel</string>
+    <string name="sport_type_hike">Trilha</string>
     <string name="sport_type_other">outro</string>
 
     <!-- Bike Power Features -->

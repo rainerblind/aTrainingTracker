@@ -48,38 +48,75 @@ object OfflineMapTileProviderManager {
     private var providerInstance: MapsforgeOfflineTileProvider? = null
 
     @Volatile
+    private var mutedProviderInstance: MapsforgeOfflineTileProvider? = null
+
+    @Volatile
     private var initialScanCompleted: Boolean = false
+
+    @Volatile
+    private var mutedInitialScanCompleted: Boolean = false
 
     @Volatile
     private var lastObservedDarkMode: Boolean = false
 
+    @Volatile
+    private var lastObservedMutedDarkMode: Boolean = false
+
     private val _activeThemeKeyFlow = MutableStateFlow<String?>(null)
     val activeThemeKeyFlow: StateFlow<String?> = _activeThemeKeyFlow.asStateFlow()
+
+    private val _mutedActiveThemeKeyFlow = MutableStateFlow<String?>(null)
+    val mutedActiveThemeKeyFlow: StateFlow<String?> = _mutedActiveThemeKeyFlow.asStateFlow()
 
     private val _installedBoundsFlow = MutableStateFlow<List<OfflineMapBounds>>(emptyList())
     val installedBoundsFlow: StateFlow<List<OfflineMapBounds>> = _installedBoundsFlow.asStateFlow()
 
     /**
-     * Returns the process-wide referentially stable [MapsforgeOfflineTileProvider].
+     * Returns the process-wide referentially stable [MapsforgeOfflineTileProvider] for either
+     * regular outdoor/user-selected maps (`useMutedTheme = false`) or Period/Heatmap muted maps
+     * (`useMutedTheme = true`, `REQ-MAP-073.5`, `ATT-10033`).
      *
      * On first call on Android (`sdkInt > 0`), performs a lightweight directory scan of
      * [OfflineMapStorage] and only initializes `AndroidGraphicFactory` / opens `MultiMapDataStore`
-     * if at least one valid `.map` file is present, immediately applying the resolved cycling/topo,
-     * AMOLED dark, or custom XML render theme (`REQ-MAP-073.2`).
+     * if at least one valid `.map` file is present, immediately applying the resolved render theme.
      */
     fun getOrCreateProvider(
         context: Context?,
         sdkInt: Int = Build.VERSION.SDK_INT,
-        isDark: Boolean = lastObservedDarkMode
+        isDark: Boolean? = null,
+        useMutedTheme: Boolean = false
+    ): MapsforgeOfflineTileProvider {
+        val effectiveDark = resolveSlotDarkMode(isDark, useMutedTheme)
+        return if (useMutedTheme) {
+            getOrCreateMutedProvider(context, sdkInt, effectiveDark)
+        } else {
+            getOrCreateStandardProvider(context, sdkInt, effectiveDark)
+        }
+    }
+
+    private fun resolveSlotDarkMode(isDark: Boolean?, useMutedTheme: Boolean): Boolean =
+        isDark ?: if (useMutedTheme) lastObservedMutedDarkMode else lastObservedDarkMode
+
+    private fun canReuseExistingProvider(
+        existing: MapsforgeOfflineTileProvider?,
+        scanDone: Boolean,
+        context: Context?,
+        sdkInt: Int
+    ): Boolean = existing != null && (scanDone || context == null || sdkInt <= 0)
+
+    private fun getOrCreateStandardProvider(
+        context: Context?,
+        sdkInt: Int,
+        isDark: Boolean
     ): MapsforgeOfflineTileProvider {
         val existing = providerInstance
-        if (existing != null && (initialScanCompleted || context == null || sdkInt <= 0)) {
-            return existing
+        if (canReuseExistingProvider(existing, initialScanCompleted, context, sdkInt)) {
+            return existing!!
         }
 
         return synchronized(this) {
             lastObservedDarkMode = isDark
-            val provider = providerInstance ?: createConfiguredProvider(context, sdkInt).also {
+            val provider = providerInstance ?: createConfiguredProvider(context, sdkInt, isMutedTheme = false).also {
                 providerInstance = it
             }
             if (!initialScanCompleted && context != null && sdkInt > 0) {
@@ -91,7 +128,6 @@ object OfflineMapTileProviderManager {
                     if (OfflineMapGraphicInitializer.isInitialized()) {
                         val resolved = OfflineMapThemeManager.resolveActiveTheme(context, isDark)
                         provider.reload(files, resolved.xmlRenderTheme)
-                        OfflineOsmPreviewTileCache.evictAll()
                         OfflineOsmPreviewTileCache.fenceRevision(provider, provider.revision)
                         _activeThemeKeyFlow.value = resolved.themeKey
                     }
@@ -101,58 +137,116 @@ object OfflineMapTileProviderManager {
         }
     }
 
+    private fun getOrCreateMutedProvider(
+        context: Context?,
+        sdkInt: Int,
+        isDark: Boolean
+    ): MapsforgeOfflineTileProvider {
+        val existing = mutedProviderInstance
+        if (canReuseExistingProvider(existing, mutedInitialScanCompleted, context, sdkInt)) {
+            return existing!!
+        }
+
+        return synchronized(this) {
+            lastObservedMutedDarkMode = isDark
+            val provider = mutedProviderInstance ?: createConfiguredProvider(
+                context = context,
+                sdkInt = sdkInt,
+                isMutedTheme = true
+            ).also { mutedProviderInstance = it }
+            if (!mutedInitialScanCompleted && context != null && sdkInt > 0) {
+                mutedInitialScanCompleted = true
+                val files = OfflineMapStorage.listInstalledMapFiles(context)
+                _installedBoundsFlow.value = parseInstalledBounds(files)
+                if (files.isNotEmpty()) {
+                    ensureGraphicsInitialized(context, sdkInt)
+                    if (OfflineMapGraphicInitializer.isInitialized()) {
+                        val resolved = OfflineMapThemeManager.resolvePeriodMutedTheme(context, isDark)
+                        provider.reload(files, resolved.xmlRenderTheme)
+                        OfflineOsmPreviewTileCache.fenceRevision(provider, provider.revision)
+                        _mutedActiveThemeKeyFlow.value = resolved.themeKey
+                    }
+                }
+            }
+            provider
+        }
+    }
+
     /**
      * Synchronizes the active Mapsforge render theme with the current [isDark] mode and persisted
-     * [OfflineMapPreferences] (`REQ-MAP-073.2`).
+     * [OfflineMapPreferences] (`REQ-MAP-073.2`, `REQ-MAP-073.5`).
      *
      * Fast `O(1)` no-op when the effective theme key has not changed (preserving 1-Hz tracking
-     * cache warmth and referential stability per `REQ-MAP-051`); hot-swaps the `RenderThemeFuture`,
-     * evicts stale PNG tiles, and bumps `revisionFlow` when switching Light <-> Dark or changing
-     * render theme preferences.
+     * cache warmth and referential stability per `REQ-MAP-051`); hot-swaps strictly the target
+     * slot (`standard` vs `muted`) so Period/Heatmap and regular maps never evict or bleed into
+     * each other's tile caches.
      *
      * @return `true` iff a theme hot-swap reload was triggered.
      */
     fun syncRenderTheme(
         context: Context?,
-        isDark: Boolean = lastObservedDarkMode,
-        sdkInt: Int = Build.VERSION.SDK_INT
+        isDark: Boolean? = null,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        useMutedTheme: Boolean = false
     ): Boolean {
-        lastObservedDarkMode = isDark
-        val provider = providerInstance ?: return false
-        val resolved = OfflineMapThemeManager.resolveActiveTheme(context, isDark)
-        if (_activeThemeKeyFlow.value == resolved.themeKey) {
+        val effectiveDark = resolveSlotDarkMode(isDark, useMutedTheme)
+        if (useMutedTheme) {
+            lastObservedMutedDarkMode = effectiveDark
+        } else {
+            lastObservedDarkMode = effectiveDark
+        }
+        val targetFlow = if (useMutedTheme) _mutedActiveThemeKeyFlow else _activeThemeKeyFlow
+        val hasProvider = (if (useMutedTheme) mutedProviderInstance else providerInstance) != null
+        val resolved = if (hasProvider) resolveThemeForSlot(context, effectiveDark, useMutedTheme) else null
+        if (resolved == null || targetFlow.value == resolved.themeKey) {
             return false
         }
-        synchronized(this) {
-            if (_activeThemeKeyFlow.value == resolved.themeKey) {
-                return false
-            }
-            val currentProvider = providerInstance ?: return false
-            if (currentProvider.installedMapCount <= 0 &&
-                OfflineMapStorage.listInstalledMapFiles(context).isEmpty()
-            ) {
-                _activeThemeKeyFlow.value = resolved.themeKey
-                return false
-            }
-            reload(
-                context = context,
-                renderTheme = resolved.xmlRenderTheme,
-                sdkInt = sdkInt,
-                themeKey = resolved.themeKey
-            )
-            return true
+        return synchronized(this) {
+            syncRenderThemeLocked(context, sdkInt, useMutedTheme, resolved, targetFlow)
         }
     }
 
-    /** Returns the last applied render theme cache key (for diagnostics & unit tests). */
-    fun getActiveThemeKey(): String? = _activeThemeKeyFlow.value
+    private fun syncRenderThemeLocked(
+        context: Context?,
+        sdkInt: Int,
+        useMutedTheme: Boolean,
+        resolved: ResolvedOfflineTheme,
+        targetFlow: MutableStateFlow<String?>
+    ): Boolean {
+        val currentProvider = if (useMutedTheme) mutedProviderInstance else providerInstance
+        return if (currentProvider == null || targetFlow.value == resolved.themeKey) {
+            false
+        } else {
+            val files = OfflineMapStorage.listInstalledMapFiles(context)
+            if (currentProvider.installedMapCount <= 0 && files.isEmpty()) {
+                targetFlow.value = resolved.themeKey
+                false
+            } else {
+                reloadSingleSlotLocked(
+                    provider = currentProvider,
+                    context = context,
+                    files = files,
+                    renderTheme = resolved.xmlRenderTheme,
+                    sdkInt = sdkInt,
+                    themeKey = resolved.themeKey,
+                    themeKeyFlow = targetFlow
+                )
+                true
+            }
+        }
+    }
+
+    /** Returns the last applied render theme cache key for the requested slot (for diagnostics & unit tests). */
+    fun getActiveThemeKey(useMutedTheme: Boolean = false): String? =
+        if (useMutedTheme) _mutedActiveThemeKeyFlow.value else _activeThemeKeyFlow.value
 
     /**
-     * Hot-swaps the installed `.map` files and [renderTheme] across all mounted
-     * `ATrainingTrackerMap` surfaces (`ATT-8174`, `ATT-8173`).
+     * Hot-swaps the installed `.map` files and [renderTheme] across mounted offline map surfaces
+     * (`ATT-8174`, `ATT-8173`, `ATT-10033`).
      *
-     * When [renderTheme] is `null`, automatically resolves the athlete's currently active render
-     * theme (Outdoor Cycling & Topo, AMOLED Dark, or Custom XML) for [lastObservedDarkMode].
+     * When [renderTheme] is `null` (catalog add/delete reload), refreshes both the primary provider
+     * (using the athlete's selected preset) and any lazily created muted Period/Heatmap provider
+     * (using [OfflineMapThemeManager.resolvePeriodMutedTheme]).
      *
      * @return Count of valid `.map` files loaded.
      */
@@ -161,44 +255,85 @@ object OfflineMapTileProviderManager {
         renderTheme: XmlRenderTheme? = null,
         sdkInt: Int = Build.VERSION.SDK_INT,
         themeKey: String? = null
-    ): Int {
-        return synchronized(this) {
-            val provider = providerInstance ?: createConfiguredProvider(context, sdkInt).also {
-                providerInstance = it
-            }
-            initialScanCompleted = true
-            val resolved = if (renderTheme == null) {
-                OfflineMapThemeManager.resolveActiveTheme(context, lastObservedDarkMode)
-            } else {
-                null
-            }
-            val effectiveTheme = renderTheme ?: resolved?.xmlRenderTheme ?: MapsforgeThemes.DEFAULT
-            val effectiveKey = themeKey ?: resolved?.themeKey ?: _activeThemeKeyFlow.value
+    ): Int = synchronized(this) {
+        reloadLocked(
+            context = context,
+            renderTheme = renderTheme,
+            sdkInt = sdkInt,
+            themeKey = themeKey,
+            alwaysReloadMuted = renderTheme == null
+        )
+    }
 
-            val files = OfflineMapStorage.listInstalledMapFiles(context)
-            _installedBoundsFlow.value = parseInstalledBounds(files)
-            val reloadFiles = when {
-                files.isEmpty() -> emptyList()
-                sdkInt > 0 -> {
-                    ensureGraphicsInitialized(context, sdkInt)
-                    if (OfflineMapGraphicInitializer.isInitialized()) files else emptyList()
-                }
-                else -> files
-            }
-            val loadedCount = provider.reload(reloadFiles, effectiveTheme)
-            OfflineOsmPreviewTileCache.evictAll()
-            OfflineOsmPreviewTileCache.fenceRevision(provider, provider.revision)
-            OfflineMapTileIndexReader.clearCache()
-            OfflineRouteCoverageChecker.clearCache()
-            _activeThemeKeyFlow.value = effectiveKey
-            loadedCount
+    private fun reloadLocked(
+        context: Context?,
+        renderTheme: XmlRenderTheme?,
+        sdkInt: Int,
+        themeKey: String?,
+        alwaysReloadMuted: Boolean
+    ): Int {
+        val provider = providerInstance ?: createConfiguredProvider(context, sdkInt, isMutedTheme = false).also {
+            providerInstance = it
         }
+        initialScanCompleted = true
+        val resolved = if (renderTheme == null) {
+            OfflineMapThemeManager.resolveActiveTheme(context, lastObservedDarkMode)
+        } else {
+            null
+        }
+        val effectiveTheme = renderTheme ?: resolved?.xmlRenderTheme ?: MapsforgeThemes.DEFAULT
+        val effectiveKey = themeKey ?: resolved?.themeKey ?: _activeThemeKeyFlow.value
+
+        val files = OfflineMapStorage.listInstalledMapFiles(context)
+        val loadedCount = reloadSingleSlotLocked(
+            provider = provider,
+            context = context,
+            files = files,
+            renderTheme = effectiveTheme,
+            sdkInt = sdkInt,
+            themeKey = effectiveKey,
+            themeKeyFlow = _activeThemeKeyFlow
+        )
+        if (alwaysReloadMuted) {
+            reloadMutedSlotIfPresentLocked(context, files, sdkInt)
+        }
+        OfflineOsmPreviewTileCache.evictAll()
+        OfflineOsmPreviewTileCache.fenceRevision(provider, provider.revision)
+        mutedProviderInstance?.let { muted ->
+            OfflineOsmPreviewTileCache.fenceRevision(muted, muted.revision)
+        }
+        OfflineMapTileIndexReader.clearCache()
+        OfflineRouteCoverageChecker.clearCache()
+        return loadedCount
+    }
+
+    private fun reloadMutedSlotIfPresentLocked(
+        context: Context?,
+        files: List<File>,
+        sdkInt: Int
+    ) {
+        val muted = mutedProviderInstance ?: return
+        mutedInitialScanCompleted = true
+        val mutedResolved = OfflineMapThemeManager.resolvePeriodMutedTheme(
+            context,
+            lastObservedMutedDarkMode
+        )
+        reloadSingleSlotLocked(
+            provider = muted,
+            context = context,
+            files = files,
+            renderTheme = mutedResolved.xmlRenderTheme,
+            sdkInt = sdkInt,
+            themeKey = mutedResolved.themeKey,
+            themeKeyFlow = _mutedActiveThemeKeyFlow
+        )
     }
 
     /**
-     * Safely releases all open `MultiMapDataStore` / `MapFile` handles before executing
-     * [fileOperation] (e.g., deleting or atomically replacing a `.map` file on disk) and then
-     * reloads the remaining installed `.map` files cleanly (`REQ-MAP-072.1`).
+     * Safely releases all open `MultiMapDataStore` / `MapFile` handles across both standard and
+     * muted Period/Heatmap providers before executing [fileOperation] (e.g., deleting or atomically
+     * replacing a `.map` file on disk) and then reloads the remaining installed `.map` files
+     * cleanly across BOTH active slots regardless of [renderTheme] (`REQ-MAP-072.1`, `ATT-10033`).
      */
     fun <T> runWithClosedHandles(
         context: Context?,
@@ -212,13 +347,23 @@ object OfflineMapTileProviderManager {
             OfflineMapTileIndexReader.clearCache()
             OfflineRouteCoverageChecker.clearCache()
             providerInstance?.reload(emptyList(), fallbackTheme)
+            mutedProviderInstance?.reload(emptyList(), fallbackTheme)
             try {
                 fileOperation()
             } finally {
                 OfflineMapTileIndexReader.clearCache()
                 OfflineRouteCoverageChecker.clearCache()
                 if (providerInstance != null) {
-                    reload(context, renderTheme, sdkInt)
+                    reloadLocked(
+                        context = context,
+                        renderTheme = renderTheme,
+                        sdkInt = sdkInt,
+                        themeKey = null,
+                        alwaysReloadMuted = true
+                    )
+                } else if (mutedProviderInstance != null) {
+                    val files = OfflineMapStorage.listInstalledMapFiles(context)
+                    reloadMutedSlotIfPresentLocked(context, files, sdkInt)
                 }
             }
         }
@@ -237,14 +382,13 @@ object OfflineMapTileProviderManager {
     ): StateFlow<Long> = getOrCreateProvider(context, sdkInt).revisionFlow
 
     /**
-     * Evicts cached PNG tiles from the shared [MapsforgeOfflineTileProvider] under process memory
-     * pressure without blocking the Android Main Thread (`REQ-STB-027.3`).
+     * Evicts cached PNG tiles from both standard and muted [MapsforgeOfflineTileProvider] instances
+     * under process memory pressure without blocking the Android Main Thread (`REQ-STB-027.3`).
      *
-     * Reads `@Volatile` [providerInstance] directly (never contending on `synchronized(this)` with
+     * Reads `@Volatile` provider slots directly (never contending on `synchronized(this)` with
      * background `reload()` / `OfflineMapDownloadWorker` disk I/O) and delegates to
-     * `provider.trimMemory()`, which evicts `tileCache` immediately and uses non-blocking
-     * `stateLock.writeLock().tryLock()` for idle resource-cache cleanup.
-     * Never creates a provider or touches `AndroidGraphicFactory` when no provider exists.
+     * `provider.trimMemory()`. Never creates a provider or touches `AndroidGraphicFactory` when
+     * no provider exists.
      */
     @Suppress("DEPRECATION")
     fun trimMemory(level: Int): Boolean {
@@ -253,8 +397,11 @@ object OfflineMapTileProviderManager {
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
         if (!shouldTrim) return false
 
-        val provider = providerInstance ?: return false
-        provider.trimMemory()
+        val primary = providerInstance
+        val muted = mutedProviderInstance
+        if (primary == null && muted == null) return false
+        primary?.trimMemory()
+        muted?.trimMemory()
         return true
     }
 
@@ -264,14 +411,54 @@ object OfflineMapTileProviderManager {
     @Suppress("DEPRECATION")
     fun onLowMemory(): Boolean = trimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
 
+    private fun resolveThemeForSlot(
+        context: Context?,
+        isDark: Boolean,
+        useMutedTheme: Boolean
+    ): ResolvedOfflineTheme = if (useMutedTheme) {
+        OfflineMapThemeManager.resolvePeriodMutedTheme(context, isDark)
+    } else {
+        OfflineMapThemeManager.resolveActiveTheme(context, isDark)
+    }
+
+    private fun reloadSingleSlotLocked(
+        provider: MapsforgeOfflineTileProvider,
+        context: Context?,
+        files: List<File>,
+        renderTheme: XmlRenderTheme,
+        sdkInt: Int,
+        themeKey: String?,
+        themeKeyFlow: MutableStateFlow<String?>
+    ): Int {
+        _installedBoundsFlow.value = parseInstalledBounds(files)
+        val reloadFiles = when {
+            files.isEmpty() -> emptyList()
+            sdkInt > 0 -> {
+                ensureGraphicsInitialized(context, sdkInt)
+                if (OfflineMapGraphicInitializer.isInitialized()) files else emptyList()
+            }
+            else -> files
+        }
+        val loadedCount = provider.reload(reloadFiles, renderTheme)
+        OfflineOsmPreviewTileCache.fenceRevision(provider, provider.revision)
+        themeKeyFlow.value = themeKey
+        return loadedCount
+    }
+
     private fun createConfiguredProvider(
         context: Context?,
-        sdkInt: Int
+        sdkInt: Int,
+        isMutedTheme: Boolean
     ): MapsforgeOfflineTileProvider {
-        val config = MapsforgeOfflineTileProvider.resolveTileConfig(context, sdkInt)
+        val config = MapsforgeOfflineTileProvider.resolveTileConfig(
+            context = context,
+            sdkInt = sdkInt,
+            isMutedTheme = isMutedTheme
+        )
         return MapsforgeOfflineTileProvider(
             tileSize = config.tileSize,
-            maxCacheBytes = config.maxCacheBytes
+            maxCacheBytes = config.maxCacheBytes,
+            isMutedTheme = isMutedTheme
         )
     }
 
@@ -294,17 +481,26 @@ object OfflineMapTileProviderManager {
     internal fun resetForTesting(
         customProvider: MapsforgeOfflineTileProvider? = null,
         customBounds: List<OfflineMapBounds> = emptyList(),
-        customThemeKey: String? = null
+        customThemeKey: String? = null,
+        customMutedProvider: MapsforgeOfflineTileProvider? = null,
+        customMutedThemeKey: String? = null
     ) {
         synchronized(this) {
             OfflineOsmPreviewTileCache.evictAll()
             OfflineMapTileIndexReader.clearCache()
             OfflineRouteCoverageChecker.clearCache()
             providerInstance?.close()
+            if (mutedProviderInstance !== providerInstance) {
+                mutedProviderInstance?.close()
+            }
             providerInstance = customProvider
+            mutedProviderInstance = customMutedProvider
             initialScanCompleted = customProvider != null
+            mutedInitialScanCompleted = customMutedProvider != null
             _activeThemeKeyFlow.value = customThemeKey
+            _mutedActiveThemeKeyFlow.value = customMutedThemeKey
             lastObservedDarkMode = false
+            lastObservedMutedDarkMode = false
             _installedBoundsFlow.value = customBounds
         }
     }

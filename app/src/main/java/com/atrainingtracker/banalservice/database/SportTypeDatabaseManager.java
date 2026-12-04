@@ -54,6 +54,12 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
     private static final String TAG = "SportTypeDatabaseManager";
     private static final boolean DEBUG = TrainingApplication.getDebug(true);
 
+    /**
+     * Legacy pre-v4 reserved default sport ID ceiling (IDs 1..5: OTHER, RUN, BIKE, WALK, MTB).
+     * Intentionally kept at {@code 5L} in v4+ because built-in Gravel and Hike rows are inserted
+     * via SQLite AUTOINCREMENT on upgrade so pre-existing user custom sports at IDs 6..7 remain
+     * untouched and eligible for orphan reconciliation ({@code REQ-MIG-044.2}, {@code REQ-SET-142.3}).
+     */
     public static final long SYSTEM_SPORT_ID_THRESHOLD = 5L;
 
     // --- Modern Singleton Pattern ---
@@ -553,7 +559,7 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         // Not found in the database. Use the hardcoded TTSportType mapping as a fallback
         if (result == null) {
             for (TTSportType ttType : TTSportType.values()) {
-                if (ttType.getStravaName().equalsIgnoreCase(stravaName)) {
+                if (ttType.getStravaName() != null && ttType.getStravaName().equalsIgnoreCase(stravaName)) {
                     result = ttType.getBSportType();
                     break;
                 }
@@ -718,6 +724,8 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         RUN(BSportType.RUN, R.string.sport_type_run, "run", "Run", "Running", "Running", "Run"),
         MTB(BSportType.BIKE, R.string.sport_type_MTB, "mtb", "MountainBikeRide", "Biking", "Mountain Biking", "MTB"),
         BIKE(BSportType.BIKE, R.string.sport_type_bike, "bike", "Ride", "Biking", "Cycling", "Bike"),
+        GRAVEL(BSportType.BIKE, R.string.sport_type_gravel, "gravel", "GravelRide", "Biking", "Cycling", "Bike"),
+        HIKE(BSportType.RUN, R.string.sport_type_hike, "hike", "Hike", "Walking", "Hiking", "Walk"),
         SWIM(BSportType.UNKNOWN, R.string.sport_type_swim, "swim", "Swim", "Other", "Swimming", "Swim"),
         OTHER(BSportType.UNKNOWN, R.string.sport_type_other, "", null, "Other", "Other", "Other");
 
@@ -809,7 +817,16 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
 
     public static class SportTypeDbHelper extends SQLiteOpenHelper {
         public static final String DB_NAME = "SportType.db";
-        public static final int DB_VERSION = 3;  // 19.10.2026: Added is_placeholder column and non-destructive migration (ATT-3993)
+        public static final int DB_VERSION = 4;  // 04.12.2026: Added built-in Gravel & Hike default sport types (ATT-10052)
+        private static final double DEFAULT_MIN_WALK_SPEED_MPS = 0.1;
+        private static final double DEFAULT_MAX_WALK_SPEED_MPS = 2.0;
+        private static final double DEFAULT_MAX_RUN_SPEED_MPS = 4.0;
+        private static final double DEFAULT_MAX_MTB_SPEED_MPS = 5.5;
+        private static final double DEFAULT_MAX_BIKE_SPEED_MPS = 12.0;
+        private static final double DEFAULT_MIN_GRAVEL_SPEED_MPS = 4.75;
+        private static final double DEFAULT_MAX_GRAVEL_SPEED_MPS = 8.75;
+        private static final String ENGLISH_GRAVEL_NAME = "Gravel";
+        private static final String ENGLISH_HIKE_NAME = "Hike";
         protected static final String CREATE_TABLE = "create table " + SportType.TABLE + " ("
                 + SportType.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + SportType.UI_NAME + " text, "
@@ -833,101 +850,227 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
             mContext = context;
         }
 
-        // TTSportType:
-        //                            UI Id                      gc       strava   tcx         Runkeeper           TrainingPeaks
-        // WALK( BSportType.UNKNOWN,  R.string.sport_type_walk,  "walk",  "Walk",  "Walking",  "Walking",          "Walk"),
-        // RUN(  BSportType.RUN,      R.string.sport_type_run,   "run",   "Run",   "Running",  "Running",          "Run"),
-        // MTB(  BSportType.BIKE,     R.string.sport_type_MTB,   "mtb",   "Ride",  "Biking",   "Mountain Biking",  "Mountain Bike"),
-        // BIKE( BSportType.BIKE,     R.string.sport_type_bike,  "bike",  "Ride",  "Biking",   "Cycling",          "Bike"),
-        // OTHER(BSportType.UNKNOWN,  R.string.sport_type_other, "",      "",      "Other",    "Other",            "Other");
+        /**
+         * Resolves a validated {@code [min, max]} speed band, falling back to canonical defaults
+         * whenever either bound is non-finite, negative, or inverted ({@code REQ-SET-142.1}).
+         */
+        @androidx.annotation.VisibleForTesting
+        static double[] resolveSpeedBand(double min, double max, double fallbackMin, double fallbackMax) {
+            if (!Double.isFinite(min) || !Double.isFinite(max) || min < 0.0 || min >= max) {
+                return new double[]{fallbackMin, fallbackMax};
+            }
+            return new double[]{min, max};
+        }
 
+        private double resolveMinWalkSpeedMps() {
+            try {
+                return TrainingApplication.getMinWalkSpeed_mps();
+            } catch (Throwable t) {
+                if (DEBUG) Log.w(TAG, "Falling back to default min walk speed", t);
+                return DEFAULT_MIN_WALK_SPEED_MPS;
+            }
+        }
+
+        private double resolveMaxWalkSpeedMps() {
+            try {
+                return TrainingApplication.getMaxWalkSpeed_mps();
+            } catch (Throwable t) {
+                if (DEBUG) Log.w(TAG, "Falling back to default max walk speed", t);
+                return DEFAULT_MAX_WALK_SPEED_MPS;
+            }
+        }
+
+        private double resolveMaxRunSpeedMps() {
+            try {
+                return TrainingApplication.getMaxRunSpeed_mps();
+            } catch (Throwable t) {
+                if (DEBUG) Log.w(TAG, "Falling back to default max run speed", t);
+                return DEFAULT_MAX_RUN_SPEED_MPS;
+            }
+        }
+
+        private double resolveMaxMtbSpeedMps() {
+            try {
+                return TrainingApplication.getMaxMTBSpeed_mps();
+            } catch (Throwable t) {
+                if (DEBUG) Log.w(TAG, "Falling back to default max MTB speed", t);
+                return DEFAULT_MAX_MTB_SPEED_MPS;
+            }
+        }
+
+        private double resolveMaxBikeSpeedMps() {
+            try {
+                return TrainingApplication.getMaxBikeSpeed_mps();
+            } catch (Throwable t) {
+                if (DEBUG) Log.w(TAG, "Falling back to default max bike speed", t);
+                return DEFAULT_MAX_BIKE_SPEED_MPS;
+            }
+        }
+
+        private double[] resolveGravelSpeedBand() {
+            double maxRun = resolveMaxRunSpeedMps();
+            double maxMtb = resolveMaxMtbSpeedMps();
+            double maxBike = resolveMaxBikeSpeedMps();
+            if (!Double.isFinite(maxRun) || !Double.isFinite(maxMtb) || !Double.isFinite(maxBike)
+                    || maxRun < 0.0 || maxRun >= maxMtb || maxMtb >= maxBike) {
+                return new double[]{DEFAULT_MIN_GRAVEL_SPEED_MPS, DEFAULT_MAX_GRAVEL_SPEED_MPS};
+            }
+            double gravelMin = (maxRun + maxMtb) / 2.0;
+            double gravelMax = (maxMtb + maxBike) / 2.0;
+            return resolveSpeedBand(gravelMin, gravelMax, DEFAULT_MIN_GRAVEL_SPEED_MPS, DEFAULT_MAX_GRAVEL_SPEED_MPS);
+        }
+
+        private double[] resolveHikeSpeedBand() {
+            return resolveSpeedBand(
+                    resolveMinWalkSpeedMps(),
+                    resolveMaxWalkSpeedMps(),
+                    DEFAULT_MIN_WALK_SPEED_MPS,
+                    DEFAULT_MAX_WALK_SPEED_MPS
+            );
+        }
+
+        @NonNull
+        private String resolveLocalizedUiName(@NonNull TTSportType type, @NonNull String englishFallback) {
+            if (mContext != null) {
+                try {
+                    String candidate = mContext.getString(type.getUIId());
+                    if (candidate != null && !candidate.trim().isEmpty()) {
+                        return candidate;
+                    }
+                } catch (Throwable t) {
+                    if (DEBUG) Log.w(TAG, "Failed to resolve localized UI name from mContext for " + type, t);
+                }
+            }
+            try {
+                Context appCtx = TrainingApplication.getAppContext();
+                if (appCtx != null) {
+                    String candidate = appCtx.getString(type.getUIId());
+                    if (candidate != null && !candidate.trim().isEmpty()) {
+                        return candidate;
+                    }
+                }
+            } catch (Throwable t) {
+                if (DEBUG) Log.w(TAG, "Failed to resolve localized UI name from TrainingApplication for " + type, t);
+            }
+            return englishFallback;
+        }
+
+        @NonNull
+        private ContentValues buildDefaultSportContentValues(
+                @NonNull TTSportType type,
+                @NonNull String uiName,
+                @NonNull double[] speedBand
+        ) {
+            ContentValues cv = new ContentValues();
+            cv.put(SportType.UI_NAME, uiName);
+            cv.put(SportType.BASE_SPORT_TYPE, type.getBSportType().name());
+            cv.put(SportType.GOLDEN_CHEETAH_NAME, type.getGcName());
+            cv.put(SportType.TCX_NAME, type.getTcxName());
+            cv.put(SportType.STRAVA_NAME, type.getStravaName());
+            cv.put(SportType.RUNKEEPER_NAME, type.getRunkeeperName());
+            cv.put(SportType.TRAINING_PEAKS_NAME, type.getTrainingPeaksName());
+            cv.put(SportType.MIN_AVG_SPEED, speedBand[0]);
+            cv.put(SportType.MAX_AVG_SPEED, speedBand[1]);
+            cv.put(SportType.IS_PLACEHOLDER, 0);
+            return cv;
+        }
+
+        private boolean hasActiveSportType(
+                @NonNull SQLiteDatabase db,
+                @Nullable String localizedName,
+                @Nullable String englishFallback,
+                @Nullable String stravaName
+        ) {
+            String targetLocalized = localizedName != null ? localizedName.trim() : "";
+            String targetEnglish = englishFallback != null ? englishFallback.trim() : "";
+            String targetStrava = stravaName != null ? stravaName.trim() : "";
+
+            try (Cursor cursor = db.query(
+                    SportType.TABLE,
+                    new String[]{SportType.UI_NAME, SportType.STRAVA_NAME},
+                    "COALESCE(" + SportType.IS_PLACEHOLDER + ", 0) = 0",
+                    null, null, null, null
+            )) {
+                if (cursor == null) {
+                    return false;
+                }
+                int uiNameCol = cursor.getColumnIndex(SportType.UI_NAME);
+                int stravaCol = cursor.getColumnIndex(SportType.STRAVA_NAME);
+                while (cursor.moveToNext()) {
+                    if (uiNameCol >= 0) {
+                        String rowUiName = cursor.getString(uiNameCol);
+                        if (rowUiName != null) {
+                            String trimmedUiName = rowUiName.trim();
+                            if (!trimmedUiName.isEmpty()
+                                    && ((!targetLocalized.isEmpty() && trimmedUiName.equalsIgnoreCase(targetLocalized))
+                                    || (!targetEnglish.isEmpty() && trimmedUiName.equalsIgnoreCase(targetEnglish)))) {
+                                return true;
+                            }
+                        }
+                    }
+                    if (stravaCol >= 0 && !targetStrava.isEmpty()) {
+                        String rowStravaName = cursor.getString(stravaCol);
+                        if (rowStravaName != null) {
+                            String trimmedStrava = rowStravaName.trim();
+                            if (!trimmedStrava.isEmpty() && trimmedStrava.equalsIgnoreCase(targetStrava)) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        private void insertDefaultSportIfAbsent(
+                @NonNull SQLiteDatabase db,
+                @NonNull TTSportType type,
+                @NonNull String englishFallback,
+                @NonNull double[] speedBand
+        ) {
+            String uiName = resolveLocalizedUiName(type, englishFallback);
+            if (hasActiveSportType(db, uiName, englishFallback, type.getStravaName())) {
+                return;
+            }
+            ContentValues cv = buildDefaultSportContentValues(type, uiName, speedBand);
+            long insertedId = db.insert(SportType.TABLE, null, cv);
+            if (DEBUG) Log.i(TAG, type.name() + " upgraded/inserted with id=" + insertedId);
+        }
 
         // Called only once, first time the DB is created
         @Override
         public void onCreate(SQLiteDatabase db) {
-
             db.execSQL(CREATE_TABLE);
 
-            ContentValues cv = new ContentValues();
+            double minWalk = resolveMinWalkSpeedMps();
+            double maxWalk = resolveMaxWalkSpeedMps();
+            double maxRun = resolveMaxRunSpeedMps();
+            double maxMtb = resolveMaxMtbSpeedMps();
+            double maxBike = resolveMaxBikeSpeedMps();
 
-            // OTHER(BSportType.UNKNOWN,  R.string.sport_type_other, "",      "",      "Other",    "Other",            "Other");
-            cv.clear();
-            cv.put(SportType.UI_NAME, TTSportType.OTHER.toString());
-            cv.put(SportType.BASE_SPORT_TYPE, TTSportType.OTHER.getBSportType().name());
-            cv.put(SportType.GOLDEN_CHEETAH_NAME, TTSportType.OTHER.getGcName());
-            cv.put(SportType.TCX_NAME, TTSportType.OTHER.getTcxName());
-            cv.put(SportType.STRAVA_NAME, TTSportType.OTHER.getStravaName());
-            cv.put(SportType.RUNKEEPER_NAME, TTSportType.OTHER.getRunkeeperName());
-            cv.put(SportType.TRAINING_PEAKS_NAME, TTSportType.OTHER.getTrainingPeaksName());
-            cv.put(SportType.MIN_AVG_SPEED, 0.0);
-            cv.put(SportType.MAX_AVG_SPEED, TrainingApplication.getMinWalkSpeed_mps());
-            cv.put(SportType.IS_PLACEHOLDER, 0);
-            long id = db.insert(SportType.TABLE, null, cv);
-            if (DEBUG) Log.i(TAG, "other gets id=" + id);
-
-            // RUN(  BSportType.RUN,      R.string.sport_type_run,   "run",   "Run",   "Running",  "Running",          "Run"),
-            cv.clear();
-            cv.put(SportType.UI_NAME, TTSportType.RUN.toString());
-            cv.put(SportType.BASE_SPORT_TYPE, TTSportType.RUN.getBSportType().name());
-            cv.put(SportType.GOLDEN_CHEETAH_NAME, TTSportType.RUN.getGcName());
-            cv.put(SportType.TCX_NAME, TTSportType.RUN.getTcxName());
-            cv.put(SportType.STRAVA_NAME, TTSportType.RUN.getStravaName());
-            cv.put(SportType.RUNKEEPER_NAME, TTSportType.RUN.getRunkeeperName());
-            cv.put(SportType.TRAINING_PEAKS_NAME, TTSportType.RUN.getTrainingPeaksName());
-            cv.put(SportType.MIN_AVG_SPEED, TrainingApplication.getMaxWalkSpeed_mps());
-            cv.put(SportType.MAX_AVG_SPEED, TrainingApplication.getMaxRunSpeed_mps());
-            cv.put(SportType.IS_PLACEHOLDER, 0);
-            id = db.insert(SportType.TABLE, null, cv);
-            if (DEBUG) Log.i(TAG, "run gets id=" + id);
-
-            // BIKE( BSportType.BIKE,     R.string.sport_type_bike,  "bike",  "Ride",  "Biking",   "Cycling",          "Bike"),
-            cv.clear();
-            cv.put(SportType.UI_NAME, TTSportType.BIKE.toString());
-            cv.put(SportType.BASE_SPORT_TYPE, TTSportType.BIKE.getBSportType().name());
-            cv.put(SportType.GOLDEN_CHEETAH_NAME, TTSportType.BIKE.getGcName());
-            cv.put(SportType.TCX_NAME, TTSportType.BIKE.getTcxName());
-            cv.put(SportType.STRAVA_NAME, TTSportType.BIKE.getStravaName());
-            cv.put(SportType.RUNKEEPER_NAME, TTSportType.BIKE.getRunkeeperName());
-            cv.put(SportType.TRAINING_PEAKS_NAME, TTSportType.BIKE.getTrainingPeaksName());
-            cv.put(SportType.MIN_AVG_SPEED, TrainingApplication.getMaxMTBSpeed_mps());
-            cv.put(SportType.MAX_AVG_SPEED, TrainingApplication.getMaxBikeSpeed_mps());
-            cv.put(SportType.IS_PLACEHOLDER, 0);
-            id = db.insert(SportType.TABLE, null, cv);
-            if (DEBUG) Log.i(TAG, "bike gets id=" + id);
-
-            // WALK( BSportType.UNKNOWN,  R.string.sport_type_walk,  "walk",  "Walk",  "Walking",  "Walking",          "Walk"),
-            cv.clear();
-            cv.put(SportType.UI_NAME, TTSportType.WALK.toString());
-            cv.put(SportType.BASE_SPORT_TYPE, TTSportType.WALK.getBSportType().name());
-            cv.put(SportType.GOLDEN_CHEETAH_NAME, TTSportType.WALK.getGcName());
-            cv.put(SportType.TCX_NAME, TTSportType.WALK.getTcxName());
-            cv.put(SportType.STRAVA_NAME, TTSportType.WALK.getStravaName());
-            cv.put(SportType.RUNKEEPER_NAME, TTSportType.WALK.getRunkeeperName());
-            cv.put(SportType.TRAINING_PEAKS_NAME, TTSportType.WALK.getTrainingPeaksName());
-            cv.put(SportType.MIN_AVG_SPEED, TrainingApplication.getMinWalkSpeed_mps());
-            cv.put(SportType.MAX_AVG_SPEED, TrainingApplication.getMaxWalkSpeed_mps());
-            cv.put(SportType.IS_PLACEHOLDER, 0);
-            id = db.insert(SportType.TABLE, null, cv);
-            if (DEBUG) Log.i(TAG, "walk gets id=" + id);
-
-
-            // MTB(  BSportType.BIKE,     R.string.sport_type_MTB,   "mtb",   "Ride",  "Biking",   "Mountain Biking",  "Mountain Bike"),
-            cv.clear();
-            cv.put(SportType.UI_NAME, TTSportType.MTB.toString());
-            cv.put(SportType.BASE_SPORT_TYPE, TTSportType.MTB.getBSportType().name());
-            cv.put(SportType.GOLDEN_CHEETAH_NAME, TTSportType.MTB.getGcName());
-            cv.put(SportType.TCX_NAME, TTSportType.MTB.getTcxName());
-            cv.put(SportType.STRAVA_NAME, TTSportType.MTB.getStravaName());
-            cv.put(SportType.RUNKEEPER_NAME, TTSportType.MTB.getRunkeeperName());
-            cv.put(SportType.TRAINING_PEAKS_NAME, TTSportType.MTB.getTrainingPeaksName());
-            cv.put(SportType.MIN_AVG_SPEED, TrainingApplication.getMaxRunSpeed_mps());
-            cv.put(SportType.MAX_AVG_SPEED, TrainingApplication.getMaxMTBSpeed_mps());
-            cv.put(SportType.IS_PLACEHOLDER, 0);
-            id = db.insert(SportType.TABLE, null, cv);
-            if (DEBUG) Log.i(TAG, "MTB gets id=" + id);
-
+            insertSeedRow(db, TTSportType.OTHER, "other", new double[]{0.0, minWalk});
+            insertSeedRow(db, TTSportType.RUN, "run", new double[]{maxWalk, maxRun});
+            insertSeedRow(db, TTSportType.BIKE, "bike", new double[]{maxMtb, maxBike});
+            insertSeedRow(db, TTSportType.WALK, "walk", new double[]{minWalk, maxWalk});
+            insertSeedRow(db, TTSportType.MTB, "MTB", new double[]{maxRun, maxMtb});
+            insertSeedRow(db, TTSportType.GRAVEL, ENGLISH_GRAVEL_NAME, resolveGravelSpeedBand());
+            insertSeedRow(db, TTSportType.HIKE, ENGLISH_HIKE_NAME, resolveHikeSpeedBand());
 
             if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_TABLE);
+        }
+
+        private void insertSeedRow(
+                @NonNull SQLiteDatabase db,
+                @NonNull TTSportType type,
+                @NonNull String englishFallback,
+                @NonNull double[] speedBand
+        ) {
+            long id = db.insert(SportType.TABLE, null, buildDefaultSportContentValues(
+                    type,
+                    resolveLocalizedUiName(type, englishFallback),
+                    speedBand
+            ));
+            if (DEBUG) Log.i(TAG, type.name() + " gets id=" + id);
         }
 
         //Called whenever newVersion != oldVersion
@@ -949,6 +1092,11 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
                         "(" + SportType.C_ID + "=4 OR " + SportType.UI_NAME + "=? COLLATE NOCASE) AND " + SportType.BASE_SPORT_TYPE + "=?",
                         new String[]{"walk", BSportType.UNKNOWN.name()}
                     );
+                }
+
+                if (oldVersion < 4 && newVersion >= 4) {
+                    insertDefaultSportIfAbsent(db, TTSportType.GRAVEL, ENGLISH_GRAVEL_NAME, resolveGravelSpeedBand());
+                    insertDefaultSportIfAbsent(db, TTSportType.HIKE, ENGLISH_HIKE_NAME, resolveHikeSpeedBand());
                 }
 
                 db.setTransactionSuccessful();

@@ -262,6 +262,7 @@ data class AthleteProfileUiState(
     val selectedHrvPosture: HrvPosture = HrvPosture.SUPINE,
     val selectedHrvMetricMode: HrvTrendMetricMode = HrvTrendMetricMode.LN_RMSSD,
     val showHrvTrainingLoad: Boolean = false,
+    val showHrvRestingHr: Boolean = false,
     val hasHrvReadings: Boolean = false,
     val morningCheckEditConfig: MorningCheckEditConfig = MorningCheckEditConfig(),
     val selectedMmpTimeWindow: MmpTimeWindow = MmpTimeWindow.LAST_42_DAYS,
@@ -356,6 +357,7 @@ data class AthleteHrvTabUiState(
     val selectedHrvPosture: HrvPosture = HrvPosture.SUPINE,
     val selectedHrvMetricMode: HrvTrendMetricMode = HrvTrendMetricMode.LN_RMSSD,
     val showHrvTrainingLoad: Boolean = false,
+    val showHrvRestingHr: Boolean = false,
     val hasHrvReadings: Boolean = false,
     val morningCheckEditConfig: MorningCheckEditConfig = MorningCheckEditConfig()
 )
@@ -436,6 +438,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
     private val _selectedHrvModality = MutableStateFlow<HrvSensorModality?>(null)
     private val _selectedHrvMetricMode = MutableStateFlow(HrvTrendMetricMode.LN_RMSSD)
     private val _showHrvTrainingLoad = MutableStateFlow(false)
+    private val _showHrvRestingHr = MutableStateFlow(false)
     private val hrvLoadMutex = Mutex()
     @Volatile
     private var hasLoadedInitialHrvEntries = false
@@ -629,13 +632,15 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         _selectedHrvPosture,
         _selectedHrvModality,
         _selectedHrvMetricMode,
-        _showHrvTrainingLoad
-    ) { selectedPosture, selectedModality, metricMode, showTrainingLoad ->
+        _showHrvTrainingLoad,
+        _showHrvRestingHr
+    ) { selectedPosture, selectedModality, metricMode, showTrainingLoad, showRestingHr ->
         HrvChartFilterState(
             selectedPosture = selectedPosture,
             selectedModality = selectedModality,
             metricMode = metricMode,
-            showTrainingLoad = showTrainingLoad
+            showTrainingLoad = showTrainingLoad,
+            showRestingHr = showRestingHr
         )
     }
 
@@ -669,6 +674,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
             selectedHrvPosture = postureToUse,
             selectedHrvMetricMode = filter.metricMode,
             showHrvTrainingLoad = filter.showTrainingLoad,
+            showHrvRestingHr = filter.showRestingHr,
             hasHrvReadings = hrvEntries.isNotEmpty(),
             morningCheckEditConfig = editConfig
         )
@@ -682,7 +688,8 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         val selectedPosture: HrvPosture?,
         val selectedModality: HrvSensorModality?,
         val metricMode: HrvTrendMetricMode,
-        val showTrainingLoad: Boolean
+        val showTrainingLoad: Boolean,
+        val showRestingHr: Boolean
     )
 
     /** Tab 4 (Cardio-Power Dynamics) isolated state flow (`REQ-UI-2803.3`). */
@@ -805,6 +812,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
                 selectedHrvPosture = hrv.selectedHrvPosture,
                 selectedHrvMetricMode = hrv.selectedHrvMetricMode,
                 showHrvTrainingLoad = hrv.showHrvTrainingLoad,
+                showHrvRestingHr = hrv.showHrvRestingHr,
                 hasHrvReadings = hrv.hasHrvReadings,
                 morningCheckEditConfig = hrv.morningCheckEditConfig,
                 selectedMmpTimeWindow = mmp.selectedMmpTimeWindow,
@@ -860,6 +868,11 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             settingsDataStore.mmpDensityHeatmapEnabledFlow.collect { enabled ->
                 _showMmpDensityHeatmap.value = enabled
+            }
+        }
+        viewModelScope.launch {
+            settingsDataStore.hrvTrendShowRestingHrFlow.collect { show ->
+                _showHrvRestingHr.value = show
             }
         }
         viewModelScope.launch {
@@ -1058,6 +1071,17 @@ class AthleteProfileViewModel @JvmOverloads constructor(
 
     fun toggleHrvTrainingLoad(show: Boolean) {
         _showHrvTrainingLoad.value = show
+    }
+
+    /**
+     * Toggles the optional Morning Resting HR overlay on `HrvReadinessTrendCard` and persists
+     * the athlete's preference to [SettingsDataStore] (`REQ-HRV-057`).
+     */
+    fun toggleHrvRestingHr(show: Boolean) {
+        _showHrvRestingHr.value = show
+        viewModelScope.launch {
+            settingsDataStore.setHrvTrendShowRestingHr(show)
+        }
     }
 
     fun selectWellnessTimeRange(range: WellnessTimeRange) {

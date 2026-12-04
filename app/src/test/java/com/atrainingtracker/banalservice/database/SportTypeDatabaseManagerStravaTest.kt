@@ -126,6 +126,35 @@ class SportTypeDatabaseManagerStravaTest {
     }
 
     /**
+     * TST-SET-142.1 (REQ-SET-142.1): Enum fallback in getBSportTypeFromStravaName resolves
+     * "GravelRide" -> BIKE, "Hike" -> RUN, and unknown Strava strings -> UNKNOWN without NPE on OTHER.
+     */
+    @Test
+    fun testGetBSportTypeFromStravaName_enumFallbackResolvesGravelHikeAndUnknownSafely_TST_SET_142_1() {
+        val emptyCursor = mockk<Cursor>(relaxed = true)
+        every { emptyCursor.moveToFirst() } returns false
+        every { emptyCursor.close() } returns Unit
+
+        val testManager = object : SportTypeDatabaseManager(mockContext) {
+            override val database: SQLiteDatabase get() = mockDb
+        }
+
+        every {
+            mockDb.query(
+                SportTypeDatabaseManager.SportType.TABLE,
+                arrayOf(SportTypeDatabaseManager.SportType.BASE_SPORT_TYPE),
+                "${SportTypeDatabaseManager.SportType.STRAVA_NAME}=? COLLATE NOCASE",
+                any(),
+                null, null, null
+            )
+        } returns emptyCursor
+
+        assertEquals(BSportType.BIKE, testManager.getBSportTypeFromStravaName("GravelRide"))
+        assertEquals(BSportType.RUN, testManager.getBSportTypeFromStravaName("Hike"))
+        assertEquals(BSportType.UNKNOWN, testManager.getBSportTypeFromStravaName("UnknownUnmappedSport"))
+    }
+
+    /**
      * TST-UNT-006 (REQ-EXP-006): Verifies that SportTypeDatabaseManager persists an explicit
      * null Strava mapping ("No upload") across SQLite updates and fresh instance reloads.
      */

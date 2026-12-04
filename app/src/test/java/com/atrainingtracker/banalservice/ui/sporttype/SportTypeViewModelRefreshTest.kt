@@ -70,6 +70,8 @@ class SportTypeViewModelRefreshTest {
         every { application.getString(R.string.sport_type_bike) } returns "Bike"
         every { application.getString(R.string.sport_type_walk) } returns "Walk"
         every { application.getString(R.string.sport_type_MTB) } returns "MTB"
+        every { application.getString(R.string.sport_type_gravel) } returns "Gravel"
+        every { application.getString(R.string.sport_type_hike) } returns "Hike"
         every { application.getString(R.string.sport_type_swim) } returns "Swimming"
         every { application.getString(R.string.stats_total) } returns "Total"
 
@@ -122,7 +124,9 @@ class SportTypeViewModelRefreshTest {
     fun testEnsureSwimSportTypeExists_immediatelyRefreshesExistingViewModelWithoutRestart_TST_SET_134_2() {
         val viewModel = SportTypeViewModel(application, mockWorkoutRepository)
 
-        awaitCondition { viewModel.sportTypes.value.size == 5 }
+        awaitCondition { viewModel.sportTypes.value.size == 7 }
+        assertTrue("Initial fresh list must include Gravel", viewModel.sportTypes.value.any { it.name == "Gravel" && it.bSportType == BSportType.BIKE })
+        assertTrue("Initial fresh list must include Hike", viewModel.sportTypes.value.any { it.name == "Hike" && it.bSportType == BSportType.RUN })
         assertFalse(
             "Initial fresh list must not include Swimming",
             viewModel.sportTypes.value.any { it.name == "Swimming" }
@@ -134,7 +138,7 @@ class SportTypeViewModelRefreshTest {
         awaitCondition { viewModel.sportTypes.value.any { it.id == swimId && it.name == "Swimming" } }
         val swimItem = viewModel.sportTypes.value.first { it.id == swimId }
         assertEquals(BSportType.UNKNOWN, swimItem.bSportType)
-        assertEquals(6, viewModel.sportTypes.value.size)
+        assertEquals(8, viewModel.sportTypes.value.size)
     }
 
     @Test

@@ -1830,5 +1830,201 @@ class TestRiskTierCustomField10206(unittest.TestCase):
         )
 
 
+class TestWeeklyRedditScanPillar(unittest.TestCase):
+    """ATT-10061 / REQ-PRO-145 / TST-PRO-144: 7th weekly read-only Reddit community & product-idea scan pillar."""
+
+    @tst("TST-PRO-144.1")
+    def test_is_weekly_reddit_scan_overdue_and_subreddit_resolution(self):
+        """TST-PRO-144.1: 6-day overdue threshold, date/KW filename parsing, README ignore & configurable subreddits."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            community_dir = os.path.join(tmpdir, "community")
+            ref_now = datetime(2026, 12, 4, 12, 0, 0)  # 2026-KW49
+
+            # 1. Missing directory -> overdue
+            self.assertTrue(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
+
+            # 2. Only README.md / template_*.md -> still overdue
+            os.makedirs(community_dir, exist_ok=True)
+            with open(os.path.join(community_dir, "README.md"), "w", encoding="utf-8") as f:
+                f.write("# Community Scan\n")
+            with open(os.path.join(community_dir, "template_weekly_reddit.md"), "w", encoding="utf-8") as f:
+                f.write("| **Date** | 2026-12-03 |\n")
+            self.assertTrue(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
+
+            # 3. Fresh report 5 days ago (< 6) -> NOT overdue
+            report_file = os.path.join(community_dir, "weekly_reddit_2026-KW48.md")
+            with open(report_file, "w", encoding="utf-8") as f:
+                f.write("# Weekly Reddit Scan\n| **Date** | 2026-11-29 |\n")
+            self.assertFalse(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
+
+            # 4. Boundary report 6 days ago (>= 6) -> overdue
+            with open(report_file, "w", encoding="utf-8") as f:
+                f.write("# Weekly Reddit Scan\n| **Date** | 2026-11-28 |\n")
+            self.assertTrue(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
+
+            # 5. Filename-only KW fallback (no Date header): KW47 ended 2026-11-22 (12d ago) -> overdue; KW49 ends 2026-12-06 -> fresh
+            os.remove(report_file)
+            kw47_file = os.path.join(community_dir, "weekly_reddit_2026-KW47.md")
+            with open(kw47_file, "w", encoding="utf-8") as f:
+                f.write("# Weekly Reddit Scan KW47\n")
+            self.assertTrue(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
+
+            kw49_file = os.path.join(community_dir, "weekly_reddit_2026-KW49.md")
+            with open(kw49_file, "w", encoding="utf-8") as f:
+                f.write("# Weekly Reddit Scan KW49\n")
+            self.assertFalse(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
+
+            # 6. Filename YYYY-MM-DD fallback
+            os.remove(kw49_file)
+            os.remove(kw47_file)
+            date_file = os.path.join(community_dir, "weekly_reddit_2026-11-29.md")
+            with open(date_file, "w", encoding="utf-8") as f:
+                f.write("# Date filename\n")
+            self.assertFalse(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
+
+        # 7. Subreddit defaults & configuration overrides
+        default_subs = jira_util._resolve_weekly_reddit_subreddits()
+        for expected_sub in (
+            "r/cycling",
+            "r/bicycling",
+            "r/velo",
+            "r/running",
+            "r/triathlon",
+            "r/strava",
+            "r/garmin",
+            "r/Polarfitness",
+            "r/polar",
+            "r/AndroidApps",
+            "r/fossdroid",
+        ):
+            self.assertIn(expected_sub, default_subs)
+
+        custom_subs = jira_util._resolve_weekly_reddit_subreddits(
+            ["/r/Polarfitness/", "r/polar", "R/cycling", "/R/Polarfitness", "garmin", "GARMIN", "/R/"]
+        )
+        self.assertEqual(custom_subs, ["r/Polarfitness", "r/polar", "r/cycling", "r/garmin"])
+
+        with patch.dict(os.environ, {"ATT_WEEKLY_REDDIT_SUBREDDITS": "r/cycling, fossdroid, /r/Polarfitness"}):
+            env_subs = jira_util._resolve_weekly_reddit_subreddits()
+            self.assertEqual(env_subs, ["r/cycling", "r/fossdroid", "r/Polarfitness"])
+
+    @tst("TST-PRO-144.2")
+    @patch("jira_util.create_issue", return_value="ATT-10099")
+    @patch("jira_util.paged_jql_search", return_value=[])
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    def test_ensure_weekly_reddit_scan_ticket_creation_dedup_and_force(self, mock_config, mock_search, mock_create):
+        """TST-PRO-144.2: Overdue-first short-circuit, ATT-2273/tier-c/rank-top creation, read-only runbook, force & ISO-week dedup."""
+        # 1. Fresh (< 6d) -> short-circuits before Jira search
+        with patch("jira_util.is_weekly_reddit_scan_overdue", return_value=False):
+            self.assertIsNone(jira_util.ensure_weekly_reddit_scan_ticket(role="coordinator", force=False))
+            mock_search.assert_not_called()
+            mock_create.assert_not_called()
+
+        # 2. Overdue -> creates Verbesserung under Epic ATT-2273 at rank-top with tier-c & read-only spec
+        with patch("jira_util.is_weekly_reddit_scan_overdue", return_value=True):
+            key1 = jira_util.ensure_weekly_reddit_scan_ticket(role="coordinator")
+            self.assertEqual(key1, "ATT-10099")
+            mock_create.assert_called_once()
+            kw = mock_create.call_args.kwargs
+            self.assertEqual(kw["issuetype_id"], "Verbesserung")
+            self.assertEqual(kw["parent_key"], "ATT-2273")
+            self.assertFalse(kw["add_to_sprint"])
+            self.assertTrue(kw["rank_top"])
+            self.assertEqual(kw["tier"], "tier-c")
+            self.assertIn("tier-c", kw["labels"])
+            self.assertIn("weekly-reddit-scan", kw["labels"])
+            self.assertEqual(kw["points"], 2.0)
+
+            jql_arg = mock_search.call_args.args[0]
+            self.assertIn("parent = ATT-2273", jql_arg)
+            self.assertIn('status != "Erledigt" OR summary ~', jql_arg)
+
+            desc = kw["description"]
+            for required_token in (
+                "r/cycling",
+                "r/bicycling",
+                "r/velo",
+                "r/running",
+                "r/triathlon",
+                "r/strava",
+                "r/garmin",
+                "r/Polarfitness",
+                "r/polar",
+                "r/AndroidApps",
+                "r/fossdroid",
+                "NEVER post, comment, upvote/downvote, log in",
+                "NEVER auto-create product backlog tickets",
+                "new.json",
+                "top.json?t=week",
+                "site:reddit.com",
+                "top comments",
+                "< 7 days",
+                "14 days",
+                "docs/engineering/community/weekly_reddit_",
+                "Section A",
+                "Section B",
+            ):
+                self.assertIn(required_token, desc, f"Missing expected token '{required_token}' in ticket description")
+
+            # 3. Meta/implementation ticket under ATT-2273 (like ATT-10061 itself) MUST NOT block recurring creation
+            mock_create.reset_mock()
+            mock_search.return_value = [
+                {
+                    "key": "ATT-10061",
+                    "fields": {
+                        "summary": "Add weekly read-only Reddit community & product-idea scan pillar to ensure-weekly-reviews",
+                        "issuetype": {"name": "Feature"},
+                        "status": {"name": "Final Review (Human)"},
+                        "labels": ["tier-c"],
+                    },
+                }
+            ]
+            key_not_blocked = jira_util.ensure_weekly_reddit_scan_ticket(role="coordinator")
+            self.assertEqual(key_not_blocked, "ATT-10099")
+            mock_create.assert_called_once()
+
+            # 4. Deduplication: open or same-ISO-week recurring ticket returned without duplicate creation
+            mock_create.reset_mock()
+            mock_search.return_value = [
+                {
+                    "key": "ATT-10099",
+                    "fields": {
+                        "summary": "Weekly Read-Only Reddit Community & Product-Idea Scan (2026-KW49)",
+                        "issuetype": {"name": "Verbesserung"},
+                        "status": {"name": "Zu erledigen"},
+                        "labels": ["weekly-reddit-scan"],
+                    },
+                }
+            ]
+            key2 = jira_util.ensure_weekly_reddit_scan_ticket(role="coordinator")
+            self.assertEqual(key2, "ATT-10099")
+            mock_create.assert_not_called()
+
+            # 4b. Canonical summary match deduplicates even without weekly-reddit-scan label
+            mock_create.reset_mock()
+            mock_search.return_value = [
+                {
+                    "key": "ATT-10100",
+                    "fields": {
+                        "summary": "Weekly Read-Only Reddit Community & Product-Idea Scan (2026-KW49)",
+                        "issuetype": {"name": "Verbesserung"},
+                        "status": {"name": "Zu erledigen"},
+                        "labels": [],
+                    },
+                }
+            ]
+            key2b = jira_util.ensure_weekly_reddit_scan_ticket(role="coordinator")
+            self.assertEqual(key2b, "ATT-10100")
+            mock_create.assert_not_called()
+
+        # 5. force=True bypasses fresh local state and creates when Jira has no open/same-week ticket
+        mock_search.return_value = []
+        mock_create.reset_mock()
+        with patch("jira_util.is_weekly_reddit_scan_overdue", return_value=False):
+            key3 = jira_util.ensure_weekly_reddit_scan_ticket(role="coordinator", force=True)
+            self.assertEqual(key3, "ATT-10099")
+            mock_create.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

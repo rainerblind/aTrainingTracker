@@ -5887,6 +5887,27 @@ class TestATT9516RevertAndDeviationSurfacing(unittest.TestCase):
             self.assertIn("REQ-PRO-091", live_req_ids)
             self.assertIn("REQ-PRO-096", live_req_ids)
 
+    @tst("TST-PRO-144.3")
+    def test_community_directory_registered_in_governance_and_management_docs(self):
+        """TST-PRO-144.3 / REQ-PRO-145 / ATT-10061: ALLOWED_ENGINEERING_ENTRIES permits community and docs register it."""
+        self.assertIn("community", ALLOWED_ENGINEERING_ENTRIES)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            eng_dir = os.path.join(tmpdir, "docs", "engineering")
+            os.makedirs(os.path.join(eng_dir, "community"), exist_ok=True)
+            ok, errs = verify_engineering_directory_structure(eng_dir=eng_dir)
+            self.assertTrue(ok, f"Expected community to pass engineering dir check: {errs}")
+
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        for rel_path, expected_token in (
+            (os.path.join("docs", "management", "cm_plan.md"), "community/"),
+            (os.path.join("docs", "management", "qa_plan.md"), "docs/engineering/community/"),
+            (os.path.join("docs", "management", "tooling_and_doc_inventory.md"), "community"),
+            (os.path.join(".agents", "rules", "aspice_governance.md"), "docs/engineering/community/"),
+        ):
+            with open(os.path.join(repo_root, rel_path), encoding="utf-8") as f:
+                content = f.read()
+            self.assertIn(expected_token, content, f"Missing '{expected_token}' in {rel_path}")
+
 
 if __name__ == "__main__":
     unittest.main()

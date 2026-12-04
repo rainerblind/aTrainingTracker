@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -92,25 +91,32 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 internal const val TROPHY_GRID_COLUMNS = 2
 
 private const val TROPHY_CARD_RADIUS_DP = 12
-private const val TROPHY_CARD_MIN_HEIGHT_DP = 138
-private const val TROPHY_EMBLEM_SIZE_DP = 52
+private const val TROPHY_CARD_MIN_HEIGHT_DP = 148
+private const val TROPHY_EMBLEM_SIZE_DP = 54
+private const val TROPHY_EMBLEM_INNER_PAD_DP = 5
 private const val TROPHY_RING_STROKE_DP = 4
-private const val TROPHY_UNLOCKED_ICON_DP = 24
+private const val TROPHY_UNLOCKED_ICON_DP = 22
 private const val TROPHY_LOCKED_ICON_DP = 22
 private const val TROPHY_CHECK_BADGE_DP = 16
+private const val TROPHY_TIER_PILL_RADIUS_DP = 6
 private const val TROPHY_DETAIL_ICON_BOX_DP = 40
 private const val TROPHY_DETAIL_ICON_DP = 22
-private const val TROPHY_PROGRESS_BAR_HEIGHT_DP = 4
-private const val TROPHY_PROGRESS_BAR_RADIUS_DP = 2
+private const val TROPHY_MAX_ICON_DP = 16
+private const val TROPHY_PROGRESS_BAR_HEIGHT_DP = 5
+private const val TROPHY_PROGRESS_BAR_RADIUS_DP = 3
 private const val FULL_CIRCLE_DEGREES = 360f
 private const val RING_START_ANGLE_DEGREES = -90f
 private const val UNLOCKED_BORDER_ALPHA = 0.45f
 private const val LOCKED_ICON_ALPHA = 0.72f
 private const val DETAIL_DIVIDER_ALPHA = 0.25f
+private const val ACCENT_TRACK_ALPHA = 0.22f
 private const val SELECTED_BORDER_WIDTH_DP = 1.5f
 private const val DEFAULT_BORDER_WIDTH_DP = 1f
 private const val PREVIEW_EVEREST_FRACTION = 0.79f
-private const val PREVIEW_MARATHON_FRACTION = 0.56f
+private const val PREVIEW_WORLD_NEXT_FRACTION = 0.14f
+private const val PREVIEW_WORLD_TIER = 2
+private const val PREVIEW_WORLD_MAX_TIER = 6
+private const val PREVIEW_PIONEER_MAX_TIER = 5
 private const val PREVIEW_SAMPLE_WORKOUT_ID = 42L
 
 /**
@@ -135,8 +141,9 @@ internal fun resolveBadgeIcon(badgeType: SportingBadgeType): ImageVector = when 
 }
 
 /**
- * Spacious 2-column Trophy Gallery with Material 3 unlocked medals, Canvas circular progress rings
- * on locked milestones, and interactive workout drill-down detail card (`REQ-SPT-003`, `REQ-SPT-005`, `ATT-9841`).
+ * Spacious 2-column Trophy Gallery with Material 3 unlocked medals, progressive multi-tier badges
+ * and Canvas progress rings toward next tier/unlock, and interactive workout drill-down detail card
+ * (`REQ-SPT-003`, `REQ-SPT-005`, `ATT-9841`, `ATT-10017`).
  */
 @Composable
 fun AchievementRoomSection(
@@ -301,12 +308,15 @@ private fun TrophyGalleryCard(
                 .fillMaxSize()
                 .padding(horizontal = 8.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)
         ) {
             if (badge.isUnlocked) {
                 UnlockedTrophyEmblem(badge = badge, isSelected = isSelected, palette = palette)
             } else {
                 LockedTrophyProgressRing(badge = badge, palette = palette)
+            }
+            if (badge.isUnlocked && badge.maxTierLevel > 1 && badge.tierBadgeLabel.isNotBlank()) {
+                TrophyTierPill(badge.id, badge.tierBadgeLabel, isSelected, palette)
             }
             Text(
                 text = badge.name,
@@ -323,10 +333,7 @@ private fun TrophyGalleryCard(
             )
             Text(
                 text = captionText,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFeatureSettings = "tnum",
-                    hyphens = Hyphens.Auto
-                ),
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum", hyphens = Hyphens.Auto),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -338,6 +345,34 @@ private fun TrophyGalleryCard(
 }
 
 @Composable
+private fun TrophyTierPill(
+    badgeId: String,
+    label: String,
+    isSelected: Boolean,
+    palette: TTColor.SportingJourneyPalette
+) {
+    val container = if (isSelected) palette.cardSurface else palette.accentContainer
+    val content = if (isSelected) palette.accent else palette.onAccentContainer
+    Surface(
+        shape = RoundedCornerShape(TROPHY_TIER_PILL_RADIUS_DP.dp),
+        color = container
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            color = content,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+                .testTag("trophy_tier_pill_$badgeId")
+        )
+    }
+}
+
+@Composable
 private fun UnlockedTrophyEmblem(
     badge: SportingAchievement,
     isSelected: Boolean,
@@ -345,18 +380,42 @@ private fun UnlockedTrophyEmblem(
 ) {
     val emblemSurface = if (isSelected) palette.cardSurface else palette.accentContainer
     val iconTint = if (isSelected) palette.accent else palette.onAccentContainer
+    val hasNextTierRing = badge.maxTierLevel > 1 && !badge.isMaxTier
+    val nextFraction = badge.nextTierProgressFraction.coerceIn(0f, 1f)
+    val trackColor = if (isSelected) {
+        palette.onAccentContainer.copy(alpha = ACCENT_TRACK_ALPHA)
+    } else {
+        palette.progressTrack
+    }
+    val progressColor = if (isSelected) palette.onAccentContainer else palette.accent
+
+    val boxModifier = Modifier
+        .size(TROPHY_EMBLEM_SIZE_DP.dp)
+        .testTag(if (hasNextTierRing) "trophy_next_tier_ring_${badge.id}" else "trophy_emblem_${badge.id}")
+        .let { mod ->
+            if (hasNextTierRing) {
+                mod.semantics {
+                    progressBarRangeInfo = ProgressBarRangeInfo(current = nextFraction, range = 0f..1f)
+                }
+            } else {
+                mod
+            }
+        }
 
     Box(
-        modifier = Modifier
-            .size(TROPHY_EMBLEM_SIZE_DP.dp)
-            .testTag("trophy_emblem_${badge.id}"),
+        modifier = boxModifier,
         contentAlignment = Alignment.Center
     ) {
+        if (hasNextTierRing) {
+            TrophyNextTierCanvasRing(nextFraction, trackColor, progressColor)
+        }
         Surface(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(if (hasNextTierRing) TROPHY_EMBLEM_INNER_PAD_DP.dp else 0.dp),
             shape = CircleShape,
             color = emblemSurface,
-            border = BorderStroke(SELECTED_BORDER_WIDTH_DP.dp, palette.accent)
+            border = if (hasNextTierRing) null else BorderStroke(SELECTED_BORDER_WIDTH_DP.dp, palette.accent)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -367,18 +426,58 @@ private fun UnlockedTrophyEmblem(
                 )
             }
         }
-        Surface(
-            modifier = Modifier
-                .size(TROPHY_CHECK_BADGE_DP.dp)
-                .align(Alignment.BottomEnd),
-            shape = CircleShape,
-            color = palette.cardSurface
-        ) {
-            Icon(
-                imageVector = Icons.Default.CheckCircle,
-                contentDescription = null,
-                tint = palette.accent,
-                modifier = Modifier.fillMaxSize()
+        UnlockedEmblemCheckBadge(palette = palette, modifier = Modifier.align(Alignment.BottomEnd))
+    }
+}
+
+@Composable
+private fun UnlockedEmblemCheckBadge(
+    palette: TTColor.SportingJourneyPalette,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.size(TROPHY_CHECK_BADGE_DP.dp),
+        shape = CircleShape,
+        color = palette.cardSurface
+    ) {
+        Icon(
+            imageVector = Icons.Default.CheckCircle,
+            contentDescription = null,
+            tint = palette.accent,
+            modifier = Modifier.fillMaxSize()
+        )
+    }
+}
+
+@Composable
+private fun TrophyNextTierCanvasRing(
+    fraction: Float,
+    trackColor: androidx.compose.ui.graphics.Color,
+    progressColor: androidx.compose.ui.graphics.Color
+) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val strokePx = TROPHY_RING_STROKE_DP.dp.toPx()
+        val inset = strokePx / 2f
+        val arcSize = Size(size.width - strokePx, size.height - strokePx)
+        val topLeft = Offset(inset, inset)
+        drawArc(
+            color = trackColor,
+            startAngle = 0f,
+            sweepAngle = FULL_CIRCLE_DEGREES,
+            useCenter = false,
+            topLeft = topLeft,
+            size = arcSize,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+        )
+        if (fraction > 0f) {
+            drawArc(
+                color = progressColor,
+                startAngle = RING_START_ANGLE_DEGREES,
+                sweepAngle = fraction * FULL_CIRCLE_DEGREES,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
         }
     }
@@ -461,8 +560,20 @@ private fun TrophyDetailCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             TrophyDetailHeader(badge = badge, palette = palette, borderColor = borderColor)
-            if (!badge.isUnlocked) {
-                TrophyDetailProgressBar(fraction = badge.progressFraction, palette = palette)
+            when {
+                !badge.isUnlocked -> TrophyDetailProgressBar(
+                    fraction = badge.progressFraction,
+                    palette = palette,
+                    onAccentContainer = false
+                )
+                badge.maxTierLevel > 1 && !badge.isMaxTier -> TrophyDetailNextTierSection(
+                    badge = badge,
+                    palette = palette
+                )
+                badge.maxTierLevel > 1 && badge.isMaxTier -> TrophyDetailMaxTierRow(
+                    badge = badge,
+                    palette = palette
+                )
             }
             if (canDrillDown) {
                 TrophyDetailWorkoutCta(palette = palette)
@@ -518,6 +629,75 @@ private fun TrophyDetailHeader(
 }
 
 @Composable
+private fun TrophyDetailNextTierSection(
+    badge: SportingAchievement,
+    palette: TTColor.SportingJourneyPalette
+) {
+    HorizontalDivider(color = palette.accent.copy(alpha = DETAIL_DIVIDER_ALPHA))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("trophy_detail_next_tier"),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (badge.nextTierTitle.isNotBlank()) {
+            Text(
+                text = stringResource(R.string.sporting_journey_badge_next_tier_label, badge.nextTierTitle),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = palette.onAccentContainer,
+                modifier = Modifier.testTag("trophy_detail_next_tier_title")
+            )
+        }
+        if (badge.nextTierProgressLabel.isNotBlank()) {
+            Text(
+                text = badge.nextTierProgressLabel,
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                color = palette.onAccentContainer,
+                modifier = Modifier.testTag("trophy_detail_next_tier_progress")
+            )
+        }
+        TrophyDetailProgressBar(
+            fraction = badge.nextTierProgressFraction,
+            palette = palette,
+            onAccentContainer = true
+        )
+    }
+}
+
+@Composable
+private fun TrophyDetailMaxTierRow(
+    badge: SportingAchievement,
+    palette: TTColor.SportingJourneyPalette
+) {
+    HorizontalDivider(color = palette.accent.copy(alpha = DETAIL_DIVIDER_ALPHA))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("trophy_detail_max_tier"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.WorkspacePremium,
+            contentDescription = null,
+            tint = palette.accent,
+            modifier = Modifier.size(TROPHY_MAX_ICON_DP.dp)
+        )
+        Text(
+            text = stringResource(
+                R.string.sporting_journey_badge_max_tier_reached,
+                badge.tierLevel,
+                badge.maxTierLevel
+            ),
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Bold,
+            color = palette.onAccentContainer
+        )
+    }
+}
+
+@Composable
 private fun TrophyDetailWorkoutCta(palette: TTColor.SportingJourneyPalette) {
     HorizontalDivider(color = palette.accent.copy(alpha = DETAIL_DIVIDER_ALPHA))
     Row(
@@ -546,15 +726,24 @@ private fun TrophyDetailWorkoutCta(palette: TTColor.SportingJourneyPalette) {
 @Composable
 private fun TrophyDetailProgressBar(
     fraction: Float,
-    palette: TTColor.SportingJourneyPalette
+    palette: TTColor.SportingJourneyPalette,
+    onAccentContainer: Boolean
 ) {
     val clamped = fraction.coerceIn(0f, 1f)
+    val trackColor = if (onAccentContainer) {
+        palette.onAccentContainer.copy(alpha = ACCENT_TRACK_ALPHA)
+    } else {
+        palette.progressTrack
+    }
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(TROPHY_PROGRESS_BAR_HEIGHT_DP.dp)
             .clip(RoundedCornerShape(TROPHY_PROGRESS_BAR_RADIUS_DP.dp))
-            .background(palette.progressTrack)
+            .background(trackColor)
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(current = clamped, range = 0f..1f)
+            }
     ) {
         if (clamped > 0f) {
             Box(
@@ -570,16 +759,36 @@ private fun TrophyDetailProgressBar(
 
 private fun previewTrophySample(): List<SportingAchievement> = listOf(
     SportingAchievement(
-        id = SportingBadgeType.PODIUM_TOP_TEN.id,
+        id = SportingBadgeType.HALF_WAY_WORLD.id,
         emoji = "",
-        name = "Podium / Top 10%",
-        subtitle = "Official Race Result",
+        name = "Around the World",
+        subtitle = "1× Equator",
         isUnlocked = true,
-        storyTitle = "Podium / Top 10% — Unlocked!",
-        storyText = "Earned 2 official podium or top-10% finishes. Best: City Half Marathon (#2 AG).",
+        storyTitle = "Around the World — Unlocked!",
+        storyText = "Covered 45,686 km (1.1× Earth's Equator).",
+        badgeType = SportingBadgeType.HALF_WAY_WORLD,
+        tierLevel = PREVIEW_WORLD_TIER,
+        maxTierLevel = PREVIEW_WORLD_MAX_TIER,
+        tierBadgeLabel = "Tier 2/6",
+        nextTierTitle = "2× Around the World",
+        nextTierProgressFraction = PREVIEW_WORLD_NEXT_FRACTION,
+        nextTierProgressLabel = "14% · 34,465 km to go",
+        isMaxTier = false
+    ),
+    SportingAchievement(
+        id = SportingBadgeType.PIONEER_ATHLETE.id,
+        emoji = "",
+        name = "ANT+ & BLE Pioneer",
+        subtitle = "15+ yr",
+        isUnlocked = true,
+        storyTitle = "Pioneer Athlete — Unlocked!",
+        storyText = "Recorded over 5,600 days of sporting history with aTrainingTracker.",
         workoutId = PREVIEW_SAMPLE_WORKOUT_ID,
-        badgeType = SportingBadgeType.PODIUM_TOP_TEN,
-        progressFraction = 1f
+        badgeType = SportingBadgeType.PIONEER_ATHLETE,
+        tierLevel = PREVIEW_PIONEER_MAX_TIER,
+        maxTierLevel = PREVIEW_PIONEER_MAX_TIER,
+        tierBadgeLabel = "Max 5/5",
+        isMaxTier = true
     ),
     SportingAchievement(
         id = SportingBadgeType.EVEREST_CLUB.id,
@@ -587,35 +796,13 @@ private fun previewTrophySample(): List<SportingAchievement> = listOf(
         name = "Everest Club",
         subtitle = "8,848 m Ascent",
         isUnlocked = false,
-        storyTitle = "Mount Everest Club",
+        storyTitle = "Everest Club",
         storyText = "Progress: 79% · 1,848 m to go. Keep training to unlock!",
         badgeType = SportingBadgeType.EVEREST_CLUB,
         progressFraction = PREVIEW_EVEREST_FRACTION,
-        progressLabel = "79% · 1,848 m to go"
-    ),
-    SportingAchievement(
-        id = SportingBadgeType.EPIC_ADVENTURER.id,
-        emoji = "",
-        name = "Epic Adventurer",
-        subtitle = "Standout Epics",
-        isUnlocked = true,
-        storyTitle = "Epic Adventurer — Unlocked!",
-        storyText = "Completed 3 epic workouts. Standout: Alpine Ridge Loop (32.4 km).",
-        workoutId = PREVIEW_SAMPLE_WORKOUT_ID,
-        badgeType = SportingBadgeType.EPIC_ADVENTURER,
-        progressFraction = 1f
-    ),
-    SportingAchievement(
-        id = SportingBadgeType.MARATHON_FINISHER.id,
-        emoji = "",
-        name = "Marathon Finisher",
-        subtitle = "42.2 km+",
-        isUnlocked = false,
-        storyTitle = "Marathon Finisher",
-        storyText = "Progress: 56% · 18.6 km to go. Keep training to unlock!",
-        badgeType = SportingBadgeType.MARATHON_FINISHER,
-        progressFraction = PREVIEW_MARATHON_FRACTION,
-        progressLabel = "56% · 18.6 km to go"
+        progressLabel = "79% · 1,848 m to go",
+        tierLevel = 0,
+        maxTierLevel = PREVIEW_WORLD_MAX_TIER
     )
 )
 

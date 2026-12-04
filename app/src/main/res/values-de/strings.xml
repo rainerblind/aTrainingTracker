@@ -240,6 +240,8 @@
     <string name="sport_type_run">Laufen</string>
     <string name="sport_type_MTB">MTB</string>
     <string name="sport_type_bike">Radeln</string>
+    <string name="sport_type_gravel">Gravel</string>
+    <string name="sport_type_hike">Wandern</string>
     <string name="sport_type_other">Andere</string>
 
 

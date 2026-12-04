@@ -18,25 +18,19 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking.tracking
 
-import android.os.Build
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.segments.LiveSegment
 import com.atrainingtracker.trainingtracker.segments.LiveSegmentsRepository
-import com.atrainingtracker.trainingtracker.ui.map.IncrementalLiveTrackSegmentOverlapTracker
 import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
 import com.atrainingtracker.trainingtracker.ui.map.MapRoute
 import com.atrainingtracker.trainingtracker.ui.map.MapSegment
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
-import com.atrainingtracker.trainingtracker.ui.map.SegmentDashingCache
-import com.atrainingtracker.trainingtracker.ui.map.SegmentOverlapMatcher
 import com.atrainingtracker.trainingtracker.ui.map.toMapRoute
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewInfo
 import com.google.android.gms.maps.model.LatLng
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,7 +38,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 /**
@@ -71,21 +64,17 @@ internal data class TrackingMapStateSources(
     val routesRepository: RoutesRepository,
     val banalServiceRepository: BANALServiceRepository,
     val startMarkerTitleProvider: () -> String,
-    val currentStateProvider: () -> TrackingMapState,
-    val defaultDispatcher: CoroutineDispatcher? = if (Build.VERSION.SDK_INT == 0) null else Dispatchers.Default
+    val currentStateProvider: () -> TrackingMapState
 )
 
 /**
  * Extracted map-state flow builder for [TrackingViewModel] keeping `TrackingViewModel.kt <= 1,500`
- * LoC (`REQ-STB-028.4`, `REQ-TRK-079.3`, `REQ-MAP-051.1`, `REQ-MAP-052.1`, `REQ-UI-319`, `ATT-9827`).
+ * LoC (`REQ-STB-028.4`, `REQ-TRK-079.3`, `REQ-MAP-051.1`, `REQ-MAP-052.1`, `ATT-9827`).
  */
 internal object TrackingMapStateFlowBuilder {
 
-    private const val MIN_TRACK_POINTS_FOR_OVERLAP = 2
-
     private data class StaticMapLayerData(
         val mapSegments: List<MapSegment>,
-        val routeOverlappingSegmentIds: Set<Long>,
         val activeLiveSegmentIds: Set<Long>,
         val mapRoutes: List<MapRoute>
     )
@@ -148,22 +137,9 @@ internal object TrackingMapStateFlowBuilder {
             routesRepository = sources.routesRepository
         )
         val liveTelemetryFlow = buildLiveTelemetryFlow(sources.banalServiceRepository)
-        val liveTrackOverlapTracker = IncrementalLiveTrackSegmentOverlapTracker()
-        val segmentDashingCache = SegmentDashingCache()
 
-        val pipeline = combine(staticMapLayerFlow, liveTelemetryFlow) { staticLayers, liveTelemetry ->
+        return combine(staticMapLayerFlow, liveTelemetryFlow) { staticLayers, liveTelemetry ->
             val currentTrack = liveTelemetry.currentTrack
-            val liveOverlappingIds = if (currentTrack.size >= MIN_TRACK_POINTS_FOR_OVERLAP) {
-                liveTrackOverlapTracker.updateAndGetOverlappingIds(staticLayers.mapSegments, currentTrack)
-            } else {
-                emptySet()
-            }
-            val dashedIds = if (liveOverlappingIds.isEmpty()) {
-                staticLayers.routeOverlappingSegmentIds
-            } else {
-                staticLayers.routeOverlappingSegmentIds + liveOverlappingIds
-            }
-            val resolvedSegments = segmentDashingCache.resolve(staticLayers.mapSegments, dashedIds)
             val markerList = if (currentTrack.isNotEmpty()) {
                 listOf(
                     LocationMarker(
@@ -183,13 +159,12 @@ internal object TrackingMapStateFlowBuilder {
                 userBearing = liveTelemetry.userBearing,
                 bSportType = liveTelemetry.bSportType,
                 currentTrack = currentTrack,
-                mapSegments = resolvedSegments,
+                mapSegments = staticLayers.mapSegments,
                 mapRoutes = staticLayers.mapRoutes,
                 activeLiveSegmentIds = staticLayers.activeLiveSegmentIds,
                 mapMarkers = markerList
             )
         }
-        return sources.defaultDispatcher?.let { pipeline.flowOn(it) } ?: pipeline
     }
 
     private fun buildStaticMapLayerFlow(
@@ -232,13 +207,8 @@ internal object TrackingMapStateFlowBuilder {
             activeLiveSegmentIdsFlow,
             mapRoutesFlow
         ) { mapSegments, activeIds, mapRoutes ->
-            val routeOverlappingIds = SegmentOverlapMatcher.findOverlappingSegmentIds(
-                segments = mapSegments,
-                underlyingPolylines = mapRoutes.map { it.latLngs }
-            )
             StaticMapLayerData(
                 mapSegments = mapSegments,
-                routeOverlappingSegmentIds = routeOverlappingIds,
                 activeLiveSegmentIds = activeIds,
                 mapRoutes = mapRoutes
             )

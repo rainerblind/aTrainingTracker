@@ -3,9 +3,9 @@
 **Document ID**: `DOC-MGT-INVENTORY`  
 **Document Identifier**: `INV-TOOL-DOC-ATT`  
 **Standard**: ASPICE 4.0 `MAN.3` / `SUP.8` (Process Infrastructure & Documentation Hygiene)  
-**Target Release**: `V5.0.0` | **Version**: 1.0.0  
-**Status**: Approved | **Approver**: Rainer Blind (PO) | **Last Review Date**: 2026-11-21  
-**Governing Ticket**: [ATT-9547](https://rainerblind.atlassian.net/browse/ATT-9547) (Parent Epic [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537))  
+**Target Release**: `V5.0.0` | **Version**: 1.0.2  
+**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Last Review Date**: 2026-12-04  
+**Governing Ticket**: [ATT-9547](https://rainerblind.atlassian.net/browse/ATT-9547), [ATT-10061](https://rainerblind.atlassian.net/browse/ATT-10061) (Parent Epic [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537))  
 
 ---
 
@@ -15,7 +15,7 @@
 
 ---
 
-## 2. Inventory of Non-Test `tools/*.py` Scripts (34 Tools)
+## 2. Inventory of Non-Test `tools/*.py` Scripts (35 Tools)
 
 | Tool (`tools/`) | LoC | Last Touch | Tests | Callers | Category / Owner | Decision | Rationale |
 | :--- | ---: | :---: | :---: | ---: | :--- | :---: | :--- |
@@ -40,6 +40,7 @@
 | `check_static_analysis_baselines.py` | 299 | 2026-11-19 | Y | 1 | Static analysis | **KEEP** | Lint/Detekt ratchet check. |
 | `shard_living_docs.py` | 853 | 2026-11-18 | Y | 2 | Living docs | **KEEP** | Requirement/test shard splitter & index sync. |
 | `verify_skills.py` | 124 | 2026-11-21 | Y* | 1 | Skill contract | **KEEP** | Validates `.agents/skills/` frontmatter & templates. |
+| `archive_schicht_chats.py` | 676 | 2026-12-04 | Y | 1 | Schicht hygiene | **KEEP** | Auto-archives older closed `Schicht` (keeping last 3 visible) & idle Stage 6 chats via `ConversationService` (`ATT-10062`). |
 | `sprint_bisect.py` | 346 | 2026-11-08 | Y | 1 | Diagnostics | **KEEP** | Exponential regression bisection (`regression-bisect`). |
 | `review_tool.py` | 375 | 2026-11-07 | Y | 1 | Human review UX | **KEEP** | Isolated `.reviews/` Emacs inline review staging. |
 | `agent_emulator.py` | 489 | 2026-11-11 | Y | 9 | Product testing | **KEEP** | `emulator-5554` bootstrap & golden DB seeding. |
@@ -63,7 +64,7 @@
 | `docs/engineering/{walkthroughs,plans,analysis,test_specs}` | 5,689 | **FROZEN / CAPPED** | Legacy 4-file docs kept read-only (no retroactive conversion); new `tier-b` uses 1 file (`tickets/`), `tier-c` uses 0 (`ATT-9541`/`9542`). |
 | `docs/engineering/tickets/` | 1 | **KEEP (Lean v2)** | Single concise combined deliverable (~1–2 pages) for `tier-b` tickets (`ATT-9541`). |
 | `docs/engineering/test_evidence/` | 39 | **KEEP (Lean v2)** | Machine-generated per-Schicht & per-ticket SHA-256 evidence bundles (`ATT-9544`). |
-| `docs/engineering/{retros,gates,qa_audits,reviews,aspice_audits,code_reviews,metrics,emulator_sweeps}` | 177 | **KEEP** | Core SUP.1 / PA 4.1–5.2 evidence & weekly PO digest records. |
+| `docs/engineering/{retros,gates,qa_audits,reviews,aspice_audits,code_reviews,metrics,emulator_sweeps,community}` | 178 | **KEEP** | Core SUP.1 / PA 4.1–5.2 evidence, weekly PO digest, & weekly read-only community scan (`ATT-10061`) records. |
 | `docs/{requirements,tests,architecture,system}` | 49 | **KEEP** | Living SWE.1/SWE.2/SWE.4/SYS.2/SYS.3 specifications. |
 | `docs/management/` | 7 | **KEEP** | Governance, risk register, release plan, experiment protocol & this inventory. |
 | `docs/{guide,store_presence,presentations,releases,screenshots,attachments}` | 270 | **KEEP** | User manual, Play Store assets, Höchstmaß/Vorgehensmodell decks, release manifests. |
@@ -75,3 +76,5 @@
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-11-21 | Workflow Architect (`Interactive-PO`) | `ATT-9547` | Initial inventory of all 34 `tools/*.py` scripts and `docs/` categories with PO-approved `KEEP`/`MERGE`/`ARCHIVE` decisions; archived `repair_requirement_shards.py` and `resample_high_density_drawables.py` to `tools/archive/`; established `Rule 8.10` Measured-Problem Gate. |
+| `1.0.1` | 2026-12-04 | Lane 1 Author (`ATT-10062`, `--as agent1`) | `ATT-10062` | Added `tools/archive_schicht_chats.py` (`35` tools total) for best-effort `Schichtwechsel` sidebar hygiene (keeping last 3 `Schicht` chats visible and archiving older idle `Schicht` + Stage 6 review chats via `ConversationService/UpdateConversation`). |
+| `1.0.2` | 2026-12-04 | Lane 2 Author (`ATT-10061`, `--as agent1`) | `ATT-10061` | Registered `docs/engineering/community/` (`weekly_reddit_*.md`) for the 7th `ensure-weekly-reviews` pillar (`REQ-PRO-145`); zero new `tools/*.py` scripts added. |

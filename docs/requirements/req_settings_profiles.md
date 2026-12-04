@@ -1,14 +1,14 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.87  
+**Version**: 1.0.90  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Requirements**: 140
+**Total Requirements**: 141
 
 ---
 
@@ -3431,6 +3431,36 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 
 ---
 
+### REQ-SET-142: Built-in Gravel & Hike Default Sport Types with Non-Destructive SQLite Migration (`ATT-10052`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SET-142`
+- **System Requirement(s)**: `SYSREQ-DEX-005`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `SportTypeDatabaseManager.java`, `res/values*/strings.xml`
+- **Localization Parity**: `9/9 locales` (`sport_type_gravel`, `sport_type_hike` in `values*/strings.xml`)
+- **Rationale**: Outdoor multi-sport athletes routinely distinguish `Gravel` (cycling) and `Hike` (trail/foot) as first-class activities, and upcoming sport-specific Offline OSM render themes rely on these built-in sport types being available out of the box. Seeding `Gravel` and `Hike` on fresh installs and via an atomic, non-destructive, duplicate-safe `SportType.db` v3 -> v4 upgrade provides realistic speed bands, Strava/GC/TCX/FIT export mappings, and 9-language localization without disturbing existing user sport IDs or customizations (`ATT-10052`).
+- **Description**:
+  1. *Built-in `GRAVEL` & `HIKE` Enum Templates, Null-Safe Strava Fallback & Fresh Install Seeding (`REQ-SET-142.1`)*: `SportTypeDatabaseManager` SHALL define `TTSportType.GRAVEL` (`BSportType.BIKE`, `R.string.sport_type_gravel`, `gcName = "gravel"`, `stravaName = "GravelRide"`, `tcxName = "Biking"`, `runkeeperName = "Cycling"`, `trainingPeaksName = "Bike"`) and `TTSportType.HIKE` (`BSportType.RUN`, `R.string.sport_type_hike`, `gcName = "hike"`, `stravaName = "Hike"`, `tcxName = "Walking"`, `runkeeperName = "Hiking"`, `trainingPeaksName = "Walk"`) placed *before* `OTHER` (`stravaName = null`), and SHALL guard `ttType.getStravaName() != null` in `getBSportTypeFromStravaName()` so unknown Strava names never NPE on `OTHER`. `SportTypeDbHelper.DB_VERSION` SHALL increment from `3` to `4` (referenced directly by `DatabaseSchemaRegistry`), and `onCreate()` SHALL seed 7 built-in defaults (`OTHER=1`, `RUN=2`, `BIKE=3`, `WALK=4`, `MTB=5`, `GRAVEL=6`, `HIKE=7`; `is_placeholder = 0`), keeping `TTSportType.SWIM` unseeded on fresh installs (`REQ-SET-107.1`). Speed bounds SHALL route through unified `resolveSpeedBand(min, max, fallbackMin, fallbackMax)` falling back to `[4.75, 8.75] m/s` (Gravel, computed from `[(maxRun + maxMtb) / 2.0, (maxMtb + maxBike) / 2.0]`) or `[0.1, 2.0] m/s` (Hike, `[minWalk, maxWalk]`) whenever `!Double.isFinite(min) || !Double.isFinite(max) || min < 0.0 || min >= max`.
+  2. *Atomic Non-Destructive `onUpgrade` v3 -> v4 & Unicode-Safe Deduplication (`REQ-SET-142.2`)*: Inside its single atomic transaction, `SportTypeDbHelper.onUpgrade(db, oldVersion, newVersion)` SHALL guard the v4 step on `oldVersion < 4 && newVersion >= 4` (running strictly after `oldVersion < 3` `is_placeholder` column addition and `oldVersion < 2` `WALK` update). For each of `GRAVEL` and `HIKE`, `hasActiveSportType(...)` SHALL query active rows via `COALESCE(is_placeholder, 0) = 0` (`try-with-resources`) and compare non-blank trimmed `UIName`/`stravaName` in Java (`equalsIgnoreCase`) against the current locale's localized name, English fallback (`"Gravel"`/`"Hike"`), and `stravaName` (`"GravelRide"`/`"Hike"`), ensuring full Unicode case folding (e.g. `"RANDONNÉE"` vs `"Randonnée"`, `"WĘDRÓWKA"` vs `"Wędrówka"`), NULL-placeholder inclusion, and zero empty-key false matches. Existing matches SHALL be preserved untouched without creating a duplicate; placeholder rows (`is_placeholder = 1`) SHALL NOT suppress seeding; absent defaults SHALL be inserted via SQLite `AUTOINCREMENT` (omitting `_id`) using the same field-builder helper as `onCreate()` (`Rule 64`) and null-safe `TrainingApplication` fallbacks (`Rule 75`), preserving all existing user IDs (including `_id = 6, 7`).
+  3. *Threshold, Protection & Downstream Parity (`REQ-SET-142.3`)*: `SYSTEM_SPORT_ID_THRESHOLD` SHALL remain `5L` so `SportTypeReconciliationHelper.reconcileOrphanSportTypes()` continues reconciling orphaned legacy custom sports at `_id = 6, 7`; `canDelete(id)` SHALL remain `id < 0 || id > 3` so `GRAVEL` and `HIKE` are editable/deletable identically to `WALK` and `MTB`; `onDowngrade()` SHALL strictly throw `SQLiteException` (`REQ-MIG-044.5`); `onCreate()` and upgraded `onUpgrade()` SHALL yield 100% identical table schemas (`SqliteSchemaParityContractTest`); `SportSpeedPriors.fromBands()` defaults and `FitFileWriter` (`Sport.CYCLING` / `Sport.WALKING`) SHALL remain consistent.
+  4. *9-Language Localization Parity & Hygiene (`REQ-SET-142.4`)*: `sport_type_gravel` and `sport_type_hike` SHALL be defined across all 9 locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with zero missing keys, zero emojis, and distinct names from `sport_type_walk`; `SportTypeDatabaseManager.java` SHALL remain `<= 1,150` LoC with `try-with-resources` cursor closure.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Evolves `REQ-MIG-044.1` (`ATT-3993`), `REQ-SET-107.1` (`ATT-7999`), and `REQ-SET-134` (`ATT-8445`) across `SportTypeDatabaseManager.java` and `res/values*/strings.xml`.
+  2. *Historical Origin & Commit Trace*: `0513b0aa` (`ATT-3993` non-destructive v3 `SportType.db` + `SYSTEM_SPORT_ID_THRESHOLD = 5L`), `1b0be3ee` (`ATT-7999` unseeded `SWIM` template), `88783988` (`ATT-8445` reactive `sportTypesChanged`), `4f9d06c4` (`ATT-9694` `SportSpeedPriors`).
+  3. *Root Reason for Existing Formulation*: `ATT-3993` eliminated `DROP TABLE` and kept `SYSTEM_SPORT_ID_THRESHOLD = 5L` to protect custom IDs `>= 6`; `ATT-7999` kept Swimming unseeded (`0.0/0.0`) to avoid walk-speed collisions and UI clutter for non-swimmers.
+  4. *Preservation of Core Invariants*: Non-destructive transactional `onUpgrade`, strict `onDowngrade` `SQLiteException`, `SYSTEM_SPORT_ID_THRESHOLD = 5L`, `canDelete(1..3) == false`, unseeded on-demand `SWIM` (`0.0/0.0`), `SportSpeedPriors` bounds, and `DatabaseSchemaRegistry` direct `DB_VERSION` parity remain 100% preserved.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a fresh app installation with no existing `SportType.db`, *When* `SportTypeDatabaseManager` initializes, *Then* 7 built-in sport types exist (including `Gravel` under `BSportType.BIKE` and `Hike` under `BSportType.RUN` with valid speed bands and Strava/GC/TCX mappings), `Swimming` remains absent, and `DatabaseSchemaRegistry` reports max version `4`.
+• *Given* an existing v1/v2/v3 database containing custom sports at `_id = 6` (e.g. `"gravel"` with `stravaName = "Ride"`, or `"Rollerblading"`) and `_id = 7` (`"Kayaking"`), *When* upgraded to v4, *Then* existing custom rows and IDs are preserved untouched, existing `"gravel"` (or localized/Strava match) is never duplicated, and absent `Gravel`/`Hike` rows are inserted via `AUTOINCREMENT` at `_id >= 8`.
+• *Given* any of the 9 supported app locales, *When* viewing Sport Types or exporting via Strava/GC/TCX/FIT, *Then* `Gravel` and `Hike` display localized names with 100% `TranslationParityTest` pass and valid `Sport.CYCLING` / `Sport.WALKING` mappings.
+
+**Invariants**: Zero `DROP TABLE` or mutation/re-keying of existing rows; `SYSTEM_SPORT_ID_THRESHOLD = 5L` and `canDelete(1..3) == false` preserved; `SWIM` stays unseeded on fresh install; `onCreate`/`onUpgrade` 11-column schema parity; `DatabaseSchemaRegistry` tracks `DB_VERSION = 4`; 9/9 locale parity with zero emojis; `SportTypeDatabaseManager.java <= 1,150` LoC.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3519,3 +3549,6 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 | `1.0.85` | 2026-12-03 | Lane 3 Author (`ATT-10007`, `--as agent1`) | `ATT-10007` | Added `REQ-SET-141` (`[Planned]`, `.1`–`.4`, linked to `SYSREQ-DEX-007`, refining `REQ-SET-105.3`/`.4`) for multi-column gap-only Polar H10 offline backfill (`HR`, `RR_INTERVAL`, existing per-device `"HR (<H10>)"` / `"RR_INTERVAL (<H10>)"` with SQL identifier quoting & `<= 5_000 ms` matching), stop-time & deferred `syncPendingWorkout` parity + dual-HRM tail-dropout gap detection + `AccumulatedSensors` (`HR`, `RR_INTERVAL`), composite + per-device `"HRV_* (<H10>)"` recomputation before `ExportManager` / `CSVFileWriter`, and `WorkoutSamplesHrRrBackfillHelper` extraction (`N/A - 0 string changes`). |
 | `1.0.86` | 2026-12-03 | Lane 3 Author (`ATT-10007`, `--as agent1`) | `ATT-10007` | Gate 3 (`ATT-10030`) Rev 1 refinement of `REQ-SET-141.1`–`.3`: added candidate-`SELECT` missingness-flag projection for exact no-op skipping & cell counting, `COALESCE(?, col)` non-zero guard & `!hasRrData` RR omission, distinct-`Set<String>` unique fallback guard, `@JvmOverloads` `shouldBackfill(..., deviceName)` + zero-gap `false`-on-absent guard, authoritative `Devices.db` non-H10 exclusion, `matchingH10DeviceNames.size == 1` multi-H10 disambiguation, and `SQLiteStatement.use` + `sessionSdnn` preservation. |
 | `1.0.87` | 2026-12-03 | Lane 2 Author (`ATT-10007`, `--as agent1`) | `ATT-10007` | Promoted `REQ-SET-141` to `[Verified]` following Stage 4/5 construction & verification (`WorkoutSamplesHrRrBackfillHelper.kt` `335/350` LoC, `WorkoutSamplesDatabaseManager.java` `1,426/1,450` LoC, `PolarH10OfflineController.kt` `1,021/1,050` LoC, `HrvPostWorkoutRecomputer.kt` `610/620` LoC, `PolarOfflineGattCoordinator.kt` `1,497/1,497` untouched; `310/310 PASS` across 28 targeted Polar/Database/HRV/Contract suites, `0` new warnings, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10007/`). |
+| `1.0.88` | 2026-12-04 | Lane 2 Author (`ATT-10052`, `--as agent1`) | `ATT-10052` | Added `REQ-SET-142` (`[Planned]`, `.1`–`.4`, `SYSREQ-DEX-005`) for built-in `Gravel` (`BSportType.BIKE`, `GravelRide`/`gravel`/`Biking`) and `Hike` (`BSportType.RUN`, `Hike`/`hike`/`Walking`) default sport types on fresh `SportType.db` v4 `onCreate()` (7 defaults, `SWIM` unseeded), atomic non-destructive `onUpgrade` (`oldVersion < 4 && newVersion >= 4`, AUTOINCREMENT preserving custom IDs `6..7`, case-insensitive localized/English/Strava deduplication), `SYSTEM_SPORT_ID_THRESHOLD = 5L` preservation, and 9/9 `values*/strings.xml` localization parity. |
+| `1.0.89` | 2026-12-04 | Lane 2 Author (`ATT-10052`, `--as agent1`) | `ATT-10052` | Gate 3 (`ATT-10063`) Rev 1 refinement of `REQ-SET-142.1`–`.3`: placed `GRAVEL`/`HIKE` before `OTHER` with `ttType.getStravaName() != null` NPE guard in `getBSportTypeFromStravaName()`, replaced ASCII-only SQLite `LOWER()` with `COALESCE(is_placeholder, 0) = 0` + Java Unicode `equalsIgnoreCase` on non-blank trimmed strings (excluding `is_placeholder = 1`), unified `resolveSpeedBand()` inversion/non-finite fallback (`[4.75, 8.75]` / `[0.1, 2.0]`), and linked `SqliteSchemaParityContractTest`. |
+| `1.0.90` | 2026-12-04 | Lane 2 Author (`ATT-10052`, `--as agent1`) | `ATT-10052` | Promoted `REQ-SET-142` to `[Verified]` following Stage 4/5 construction & verification (`SportTypeDatabaseManager.java` `1,118/1,150` LoC, `0` PMD violations, `:app:detekt` PASS, `88/88 PASS` across 16 targeted unit/migration/Compose/contract suites including `SqliteSchemaParityContractTest` `6/6`, `TranslationParityTest` `12/12`, `TryWithResourcesCursorAuditTest` `5/5`, `BackupMigrationCycleTest` `6/6`; live `emulator-5554` v3->v4 upgrade verified `user_version=4`, `CRASH_LOGCAT_CLEAN`, 3 PNGs inspected via `read_file`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10052/`). |

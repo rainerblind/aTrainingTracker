@@ -22,6 +22,7 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.tpms.ItpmsCalibrationCarryOverStore
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager
@@ -234,6 +235,8 @@ open class EquipmentRepository internal constructor(
     open fun deleteEquipment(equipmentId: Long) {
         equipmentDbHelper.deleteEquipment(equipmentId)
         linksHelper.updateLinksForEquipment(equipmentId, emptyList())
+        ItpmsCalibrationCarryOverStore.clearForEquipment(context, equipmentId)
+        BANALServiceRepository.getExistingInstanceOrNull()?.onItpmsEquipmentCarryOverCleared(equipmentId)
     }
 
     open fun getIdFromStravaId(stravaId: String): Long = equipmentDbHelper.getIdFromStravaId(stravaId)

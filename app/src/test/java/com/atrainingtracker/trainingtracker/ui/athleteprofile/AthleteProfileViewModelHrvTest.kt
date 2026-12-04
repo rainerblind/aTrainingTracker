@@ -96,6 +96,8 @@ class AthleteProfileViewModelHrvTest {
         mockkObject(SettingsDataStore.Companion)
         every { SettingsDataStore.getInstance(any()) } returns mockSettingsDataStore
         every { mockSettingsDataStore.hrMaxFlow } returns flowOf<Int?>(null)
+        every { mockSettingsDataStore.hrvTrendShowRestingHrFlow } returns flowOf(false)
+        coEvery { mockSettingsDataStore.setHrvTrendShowRestingHr(any()) } returns Unit
 
         HrvReadinessRepository.resetForTesting(mockHrvRepo)
 
@@ -188,6 +190,47 @@ class AthleteProfileViewModelHrvTest {
         assertEquals(HrvPosture.SEATED, state.selectedHrvPosture)
         assertEquals(HrvTrendMetricMode.RMSSD, state.selectedHrvMetricMode)
         assertTrue(state.showHrvTrainingLoad)
+        assertFalse("showHrvRestingHr must default to false", state.showHrvRestingHr)
+
+        viewModel.toggleHrvRestingHr(true)
+        testScheduler.advanceUntilIdle()
+        assertTrue("showHrvRestingHr must update to true", viewModel.uiState.value.showHrvRestingHr)
+        assertTrue("hrvUiState.showHrvRestingHr must update to true", viewModel.hrvUiState.value.showHrvRestingHr)
+        coVerify(exactly = 1) { mockSettingsDataStore.setHrvTrendShowRestingHr(true) }
+
+        viewModel.toggleHrvRestingHr(false)
+        testScheduler.advanceUntilIdle()
+        assertFalse("showHrvRestingHr must update back to false", viewModel.uiState.value.showHrvRestingHr)
+        coVerify(exactly = 1) { mockSettingsDataStore.setHrvTrendShowRestingHr(false) }
+
+        collectJob.cancel()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-HRV-057")
+    fun testHrvRestingHrPreference_restoresPersistedStateFromSettingsDataStore_TST_HRV_057() = runTest(testDispatcher) {
+        val persistedPref = MutableStateFlow(true)
+        every { mockSettingsDataStore.hrvTrendShowRestingHrFlow } returns persistedPref
+        coEvery { mockSettingsDataStore.setHrvTrendShowRestingHr(any()) } answers {
+            persistedPref.value = firstArg()
+        }
+
+        val viewModel = createViewModel(emptyList())
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        testScheduler.advanceUntilIdle()
+
+        assertTrue(
+            "ViewModel must restore persisted showHrvRestingHr == true on startup",
+            viewModel.uiState.value.showHrvRestingHr
+        )
+        assertTrue(viewModel.hrvUiState.value.showHrvRestingHr)
+
+        viewModel.toggleHrvRestingHr(false)
+        testScheduler.advanceUntilIdle()
+        assertFalse(persistedPref.value)
+        assertFalse(viewModel.uiState.value.showHrvRestingHr)
 
         collectJob.cancel()
     }

@@ -126,7 +126,8 @@ enum class SportingBadgeType(val id: String) {
 }
 
 /**
- * Unlocked or lock-progress achievement trophy (`REQ-SPT-003`, `REQ-SPT-005`, `ATT-9841`).
+ * Unlocked or lock-progress achievement trophy with optional progressive multi-tier levels
+ * (`REQ-SPT-003`, `REQ-SPT-005`, `ATT-9841`, `ATT-10017`).
  */
 data class SportingAchievement(
     val id: String,
@@ -139,7 +140,14 @@ data class SportingAchievement(
     val workoutId: Long? = null,
     val badgeType: SportingBadgeType = SportingBadgeType.fromId(id) ?: SportingBadgeType.PIONEER_ATHLETE,
     val progressFraction: Float = if (isUnlocked) 1f else 0f,
-    val progressLabel: String = ""
+    val progressLabel: String = "",
+    val tierLevel: Int = if (isUnlocked) 1 else 0,
+    val maxTierLevel: Int = 1,
+    val tierBadgeLabel: String = "",
+    val nextTierTitle: String = "",
+    val nextTierProgressFraction: Float = if (isUnlocked) 1f else progressFraction,
+    val nextTierProgressLabel: String = "",
+    val isMaxTier: Boolean = isUnlocked && tierLevel >= maxTierLevel
 )
 
 /**

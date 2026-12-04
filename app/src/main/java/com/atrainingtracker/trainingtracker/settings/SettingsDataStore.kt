@@ -273,6 +273,7 @@ class SettingsDataStore private constructor(
         val KEY_HISTORICAL_POWER_PEAK_BACKFILL_V2 = booleanPreferencesKey("historical_power_peak_backfill_v2")
         // MMP 2D Power-Duration Density Heatmap Toggle (ATT-9819 / REQ-REV-024.3, shared with ATT-9821; default ON)
         val KEY_MMP_DENSITY_HEATMAP_ENABLED = booleanPreferencesKey("mmp_density_heatmap_enabled")
+        val KEY_HRV_TREND_SHOW_RESTING_HR = booleanPreferencesKey("hrv_trend_show_resting_hr")
         // MMP PR Reference Window (ATT-9817 / REQ-DAT-053.4; default ALL_TIME)
         val KEY_MMP_PR_REFERENCE_WINDOW = stringPreferencesKey("mmp_pr_reference_window")
         val KEY_CYCLING_CP_WATTS = intPreferencesKey("cycling_cp_watts")
@@ -1472,18 +1473,19 @@ class SettingsDataStore private constructor(
         }
     }
 
-    /**
-     * Persisted toggle controlling visibility of the 2D MMP Power-Duration Density Heatmap & P50
-     * median curve across Workout Details (`ATT-9819`) and Fitness & Physiology (`ATT-9821`).
-     * Defaults to `true` (ON) (`REQ-REV-024.3`).
-     */
+    /** Persisted 2D MMP Power-Duration Density Heatmap toggle (`REQ-REV-024.3`, default `true`). */
     val mmpDensityHeatmapEnabledFlow: Flow<Boolean> = dataStore.data
         .catch { emit(emptyPreferences()) }
         .map { prefs -> prefs[KEY_MMP_DENSITY_HEATMAP_ENABLED] ?: true }
-
-    /** Persists visibility state for the MMP density heatmap overlay (`REQ-REV-024.3`). */
     suspend fun setMmpDensityHeatmapEnabled(enabled: Boolean) {
         dataStore.edit { prefs -> prefs[KEY_MMP_DENSITY_HEATMAP_ENABLED] = enabled }
+    }
+    /** Persisted Morning Resting HR overlay toggle on HRV Readiness Trend (`REQ-HRV-057`, default `false`). */
+    val hrvTrendShowRestingHrFlow: Flow<Boolean> = dataStore.data
+        .catch { emit(emptyPreferences()) }
+        .map { prefs -> prefs[KEY_HRV_TREND_SHOW_RESTING_HR] ?: false }
+    suspend fun setHrvTrendShowRestingHr(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_HRV_TREND_SHOW_RESTING_HR] = enabled }
     }
     val mmpPrReferenceWindowFlow: Flow<MmpPrReferenceWindow> = dataStore.data
         .catch { emit(emptyPreferences()) }

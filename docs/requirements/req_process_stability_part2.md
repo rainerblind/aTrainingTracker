@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.113  
+**Version**: 1.0.114  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 121
+**Total Requirements**: 122
 
 ---
 
@@ -3864,6 +3864,20 @@
 
 ---
 
+### REQ-PRO-145: Weekly Read-Only Reddit Community & Product-Idea Scan Pillar (`ATT-10061`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-144`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/jira_util.py`, `tools/verify_requirement_governance.py`, `docs/engineering/community/README.md`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `docs/management/cm_plan.md`, `docs/management/qa_plan.md`, `docs/management/tooling_and_doc_inventory.md`
+- **Localization Parity**: N/A - Python tooling & governance docs only
+- **Description**: `tools/jira_util.py` SHALL provide `is_weekly_reddit_scan_overdue(days_threshold=6)` and `ensure_weekly_reddit_scan_ticket(role="coordinator", force=False, subreddits=None)` as the 7th pillar of `ensure_weekly_reviews()`. When `>= 6` days have elapsed since the latest `docs/engineering/community/weekly_reddit_*.md` report (or none exists) and no open or same-ISO-week ticket exists under Epic `ATT-2273`, it SHALL create one deduplicated `Verbesserung` (`tier-c`, `add_to_sprint=False`, `rank_top=True`, `points=2.0`) covering configurable target subreddits (`r/cycling`, `r/bicycling`, `r/velo`, `r/running`, `r/triathlon`, `r/strava`, `r/garmin`, `r/Polarfitness`, `r/polar`, `r/AndroidApps`, `r/fossdroid`), credential-free read-only JSON/RSS + `site:reddit.com` + top-comment scan methodology (`< 7 days` reply candidates / `14 days` ideation, deduplicated against prior reports), hard non-goals (NEVER post/comment/upvote/login or auto-create backlog tickets without PO approval), and structured `docs/engineering/community/weekly_reddit_YYYY-KWnn.md` output (5–8 Section A reply opportunities + 5–7 Section B feature/UX hypotheses). `docs/engineering/community/` SHALL be registered in `ALLOWED_ENGINEERING_ENTRIES`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `>= 6` days since latest `docs/engineering/community/weekly_reddit_*.md` (or none) and no open/same-ISO-week Jira ticket, *When* `ensure_weekly_reviews()` runs, *Then* one deduplicated `tier-c` `Verbesserung` ticket is created under `ATT-2273` (`add_to_sprint=False`, `rank_top=True`) with all 11 subreddits, strictly read-only rules, and Sections A/B report structure; re-running does not duplicate.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3981,3 +3995,4 @@
 | `1.0.111` | 2026-12-01 | Lane 1 Author (`ATT-9939`, `--as agent1`) | `ATT-9939` | Added `[Planned]` `REQ-STB-037` (`REQ-STB-037.1`–`.5`) for Stop & Trim anchor preservation across `close()`/`onDestroy()`, per-session `TrackerSessionContext` + dual session/lifecycle generations, `DiagnosticStage.REHYDRATE` + fail-closed degraded-rehydrate protection, init-failure compensation + `notifyTrackingStarted()` isolation + `WHERE FINISHED = 0` resume filter, and atomic `consumeTrimFeedback()`. |
 | `1.0.112` | 2026-12-01 | Lane 1 Author (`ATT-9939`, `--as agent1`) | `ATT-9939` | Gate 3 (`ATT-9976`) Rev 2 hardening on `REQ-STB-037.2`/`.3`/`.4`: preserved 4-arg `endWorkout` hook via `mFinalizationSessionContext` `ThreadLocal`, retained volatile `mLastRrFlushTimeMs` alias, captured `TrackerSessionContext` across `applyResumedState()`/`START_NORMAL` with off-Main DB sync & session-gated `mWorkoutID` reset, and blocked `LINE_DISTANCE_m MAX` overwrite in both `sensorStats` loop and apex block. |
 | `1.0.113` | 2026-12-01 | Lane 1 Author (`ATT-9939`, `--as agent1`) | `ATT-9939` | Promoted `REQ-STB-037` (`REQ-STB-037.1`–`.5`) to `[Verified]` after Gate 3 (`ATT-9976` PASS), `160/160 PASS` across 16 targeted JVM/Robolectric/contract suites, `:app:pmdMain` `0` new violations, `:app:detekt` `0` unbaselined issues, `TrackerService.java` `3,070 / 3,220` LoC, `TrackerSessionContext.kt` `71 / 95` LoC, `WorkoutRepository.kt` `5,105 / 5,117` LoC, live `emulator-5554` Start/FGS smoke (`isForeground=true foregroundId=1`, `0` crashes, `ATT-9939_emulator_smoke.png` inspected), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9939/`. |
+| `1.0.114` | 2026-12-04 | Lane 2 Author (`ATT-10061`, `--as agent1`) | `ATT-10061` | Added `[Verified]` `REQ-PRO-145` for the 7th `ensure-weekly-reviews` pillar (weekly strictly read-only Reddit community & product-idea scan under Epic `ATT-2273`, `tier-c`, `rank_top=True`, `docs/engineering/community/weekly_reddit_YYYY-KWnn.md`). |

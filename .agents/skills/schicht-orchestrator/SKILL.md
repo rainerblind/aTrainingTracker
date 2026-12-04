@@ -106,13 +106,20 @@ When the Master receives `SCHICHT_CLOSED` (or starts from `IDLE` at `Schichtwech
 1. **Verify Clean Boundary Post-Conditions**:
    * Confirm `git branch --list 'sprint/*'` has no unmerged `sprint/<CLOSING_SCHICHT>` branch remaining and `git rev-parse --short develop` matches the reported SHA (with clean working tree on `develop`).
    * If post-conditions fail (e.g., `sprint/<CLOSING_SCHICHT>` still exists unmerged), do **NOT** spawn the next `Schicht`; send a corrective message back to `<SCHICHT_CONV_ID>` or escalate to the human PO.
-2. **Check Eligible Work Queue (No Empty `Schicht` Conversations)**:
+2. **Best-Effort Auto-Archive Older Closed `Schicht` & Stage 6 Review Chats (`ATT-10062`)**:
+   * Right after `SCHICHT_CLOSED` confirmation, run:
+     ```bash
+     python3 tools/archive_schicht_chats.py --keep-schichten 3
+     ```
+   * Uses `ConversationService/UpdateConversation` (`"annotations": {"archived": true}`) to keep the **3 most recent `Schicht` conversations** visible while archiving older idle `Schicht` chats and older idle Stage 6 Cold Review chats (`DeleteConversation` is never called; `ANTIGRAVITY_CONVERSATION_ID`, non-idle, pinned, starred, and unmatched interactive PO chats are never archived).
+   * Strictly **best-effort**: if `ANTIGRAVITY_LS_ADDRESS`/`ANTIGRAVITY_CSRF_TOKEN` are unset or `ConversationService` returns an error, log the warning and continue Phase C without blocking the next `Schicht` spawn.
+3. **Check Eligible Work Queue (No Empty `Schicht` Conversations)**:
    * Query active carryover WIP and `Vom PO Freigegeben` (ID `447`, excluding `human-execution` tickets).
    * If **both** active WIP and eligible tickets in `447` are empty: set `state = "IDLE"`, log cleanly, and wait until the next `05:00` / `15:00` / `22:00` tick (or human ping).
-3. **Pre-Spawn Neon Model Verification (Anti-Fallback Guard)**:
+4. **Pre-Spawn Neon Model Verification (Anti-Fallback Guard)**:
    * Call `swarm(action="models", all=true)` and confirm `gemini-4-neon-high` is listed and has quota remaining (`> 0%`).
    * If `gemini-4-neon-high` is temporarily unavailable or out of quota, pause/escalate to the PO (or fall back only if explicitly authorized by the PO) rather than silently running on Flash.
-4. **Spawn Fresh Top-Level `Schicht` Coordinator**:
+5. **Spawn Fresh Top-Level `Schicht` Coordinator**:
    ```bash
    agentapi new-conversation \
      --model=gemini-4-neon-high \
@@ -120,7 +127,7 @@ When the Master receives `SCHICHT_CLOSED` (or starts from `IDLE` at `Schichtwech
      -- "<BOOTSTRAP_PROMPT>"
    ```
    * Parse the returned JSON `response.newConversation.conversationId` as `<NEW_CONV_ID>`.
-5. **Post-Spawn Metadata Sanity Check**:
+6. **Post-Spawn Metadata Sanity Check**:
    * Run `agentapi get-conversation-metadata <NEW_CONV_ID>` to confirm:
      * `workspaceUris` contains `file:///home/rainer/AndroidStudioProjects/aTrainingTracker`.
      * `nestingDepth == 0` and `hideFromConversationList == false`.

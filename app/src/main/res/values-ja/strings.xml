@@ -243,6 +243,8 @@
     <string name="sport_type_run">ラン</string>
     <string name="sport_type_MTB">MTB</string>
     <string name="sport_type_bike">バイク</string>
+    <string name="sport_type_gravel">グラベル</string>
+    <string name="sport_type_hike">ハイキング</string>
     <string name="sport_type_other">その他</string>
 
     <!-- Bike Power Features -->

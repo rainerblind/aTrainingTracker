@@ -368,31 +368,23 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
             }
 
             // --- PHASE 5 & 6: Segments, Routes, Climbs & Favorite Locations (REQ-MAP-069.3, REQ-UI-319) ---
-            val allRoutes = routesRepository.allRoutes.value
-            val mapRoutes = allRoutes.map { it.toMapRoute() }
-            val displayedTracks = if (hasValidSampleTrack) fullTracks else _uiState.value.tracks
             val allSegments = segmentsRepository.allSegmentsWithPath.value
-            val rawMapSegments = allSegments.map { segment ->
+            val mapSegments = allSegments.map { segment ->
                 MapSegment(
                     stravaId = segment.summary.stravaId,
                     name = segment.summary.name,
                     path = segment.path,
                     bSportType = segment.summary.bSportType,
+                    minLat = segment.summary.minLat,
+                    minLng = segment.summary.minLng,
+                    maxLat = segment.summary.maxLat,
+                    maxLng = segment.summary.maxLng,
                     showStartAndFinishText = false,
+                    latLngs = segment.latLngs
                 )
             }
-            val underlyingPolylines = buildList {
-                displayedTracks.forEach { add(it.latLngs) }
-                mapRoutes.forEach { add(it.latLngs) }
-            }
-            val overlappingSegmentIds = SegmentOverlapMatcher.findOverlappingSegmentIds(
-                segments = rawMapSegments,
-                underlyingPolylines = underlyingPolylines
-            )
-            val mapSegments = SegmentOverlapMatcher.applySegmentOverlapDashing(
-                segments = rawMapSegments,
-                overlappingIds = overlappingSegmentIds
-            )
+            val allRoutes = routesRepository.allRoutes.value
+            val mapRoutes = allRoutes.map { it.toMapRoute() }
             val storedClimbs = liveClimbsFlow?.value
             val favoriteLocations = knownLocationsFlow?.value
 

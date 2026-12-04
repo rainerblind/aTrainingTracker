@@ -1823,6 +1823,7 @@ class TestJiraCliTooling(unittest.TestCase):
             self.assertEqual(key2, "ATT-9204")
             mock_create.assert_not_called()
 
+    @patch("jira_util.ensure_weekly_reddit_scan_ticket", return_value="ATT-9206")
     @patch("jira_util.ensure_weekly_play_store_beta_ticket", return_value="ATT-9205")
     @patch("jira_util.ensure_weekly_qa_sample_ticket", return_value="ATT-9204")
     @patch("jira_util.ensure_weekly_full_test_suite_ticket", return_value="ATT-9203")
@@ -1830,9 +1831,9 @@ class TestJiraCliTooling(unittest.TestCase):
     @patch("jira_util.ensure_weekly_aspice_audit_ticket", return_value="ATT-9201")
     @patch("jira_util.ensure_weekly_review_ticket", return_value="ATT-9200")
     def test_ensure_weekly_reviews_coordinates_both_pillars(
-        self, mock_review, mock_audit, mock_sweep, mock_suite, mock_qa, mock_beta
+        self, mock_review, mock_audit, mock_sweep, mock_suite, mock_qa, mock_beta, mock_reddit
     ):
-        """TST-PRO-096.3 / TST-PRO-135.4 / TST-PRO-136.2 / TST-PRO-143.1 / ATT-9902 / ATT-9982: ensure_weekly_reviews dispatches all 6 weekly pillars."""
+        """TST-PRO-096.3 / TST-PRO-135.4 / TST-PRO-136.2 / TST-PRO-143.1 / TST-PRO-144.2 / ATT-9902 / ATT-9982 / ATT-10061: ensure_weekly_reviews dispatches all 7 weekly pillars."""
         res = jira_util.ensure_weekly_reviews(role="coordinator", force=True)
         self.assertEqual(
             res,
@@ -1843,6 +1844,7 @@ class TestJiraCliTooling(unittest.TestCase):
                 "full_test_suite": "ATT-9203",
                 "qa_sample": "ATT-9204",
                 "play_store_beta": "ATT-9205",
+                "reddit_scan": "ATT-9206",
             },
         )
         mock_review.assert_called_once_with(role="coordinator", force=True)
@@ -1851,6 +1853,7 @@ class TestJiraCliTooling(unittest.TestCase):
         mock_suite.assert_called_once_with(role="coordinator", force=True)
         mock_qa.assert_called_once_with(role="coordinator", force=True)
         mock_beta.assert_called_once_with(role="coordinator", force=True)
+        mock_reddit.assert_called_once_with(role="coordinator", force=True)
 
     def test_select_greedy_bin_pack_tickets_with_capacity_ceiling(self):
         """TST-PRO-097.1: Multi-lane greedy bin-packing accumulates tickets up to max_sp_per_lane."""

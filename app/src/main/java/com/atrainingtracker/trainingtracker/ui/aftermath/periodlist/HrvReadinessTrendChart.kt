@@ -29,11 +29,13 @@ import androidx.compose.ui.Modifier
 fun HrvReadinessTrendChart(
     series: HrvTrendSeries,
     showTrainingLoad: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showRestingHr: Boolean = false
 ) {
     HrvReadinessTrendCanvas(
         series = series,
         showTrainingLoad = showTrainingLoad,
-        modifier = modifier
+        modifier = modifier,
+        showRestingHr = showRestingHr
     )
 }

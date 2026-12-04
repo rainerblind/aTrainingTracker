@@ -3,9 +3,9 @@
 **Document ID**: `DOC-MGT-CM`  
 **Document Identifier**: `CM-PLAN-ATT`  
 **Standard**: ASPICE 4.0 `SUP.8` (Configuration Management)  
-**Target Release**: `V5.0.0` | **Version**: 1.2.4  
-**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Date**: 2026-12-01  
-**Governing Ticket**: [ATT-6152](https://rainerblind.atlassian.net/browse/ATT-6152), [ATT-6733](https://rainerblind.atlassian.net/browse/ATT-6733), [ATT-8163](https://rainerblind.atlassian.net/browse/ATT-8163), [ATT-8164](https://rainerblind.atlassian.net/browse/ATT-8164), [ATT-9516](https://rainerblind.atlassian.net/browse/ATT-9516), [ATT-9982](https://rainerblind.atlassian.net/browse/ATT-9982) | **Requirement**: `REQ-STP-009`, `REQ-PRO-057`, `REQ-PRO-119`, `REQ-PRO-120`, `REQ-PRO-142`, `REQ-PRO-144`  
+**Target Release**: `V5.0.0` | **Version**: 1.2.5  
+**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Date**: 2026-12-04  
+**Governing Ticket**: [ATT-6152](https://rainerblind.atlassian.net/browse/ATT-6152), [ATT-6733](https://rainerblind.atlassian.net/browse/ATT-6733), [ATT-8163](https://rainerblind.atlassian.net/browse/ATT-8163), [ATT-8164](https://rainerblind.atlassian.net/browse/ATT-8164), [ATT-9516](https://rainerblind.atlassian.net/browse/ATT-9516), [ATT-9982](https://rainerblind.atlassian.net/browse/ATT-9982), [ATT-10061](https://rainerblind.atlassian.net/browse/ATT-10061) | **Requirement**: `REQ-STP-009`, `REQ-PRO-057`, `REQ-PRO-119`, `REQ-PRO-120`, `REQ-PRO-142`, `REQ-PRO-144`, `REQ-PRO-145`  
 
 ---
 
@@ -33,7 +33,7 @@ All work products subject to formal configuration control are classified as Conf
 | **Management & CM Plans** | `docs/management/*.md` (`cm_plan.md`, `qa_plan.md`, `risk_register.md`) | Git (ASPICE SUP.8 CM Plan & Policies) |
 | **Project Release Plan** | `docs/management/release_plan.md` | Git (V5.0.0 milestone scope, 12h cadence, Pixel 10 verification per REQ-PRO-097) |
 | **Living Requirements & Tests** | `docs/requirements/`, `docs/tests/`, `docs/requirements.md`, `docs/tests.md` | Git (9 domain shards, synchronized master indexes) |
-| **Engineering Deliverables** | `docs/engineering/analysis/`, `plans/`, `test_specs/`, `walkthroughs/`, `retros/`, `gates/`, `qa_audits/`, `reviews/` (`po_sessions.jsonl`, `po_digest_*.md`, `po_deviation_*.md`), `code_reviews/`, `aspice_audits/`, `emulator_sweeps/`, `test_evidence/` | Git (Canonical directories per Rule 8.4, `REQ-PRO-059`, `REQ-PRO-061`, `REQ-PRO-062`, `REQ-PRO-100`, `REQ-PRO-135`, `REQ-PRO-142`) |
+| **Engineering Deliverables** | `docs/engineering/analysis/`, `plans/`, `test_specs/`, `walkthroughs/`, `retros/`, `gates/`, `qa_audits/`, `reviews/` (`po_sessions.jsonl`, `po_digest_*.md`, `po_deviation_*.md`), `code_reviews/`, `community/` (`weekly_reddit_*.md`), `aspice_audits/`, `emulator_sweeps/`, `test_evidence/` | Git (Canonical directories per Rule 8.4, `REQ-PRO-059`, `REQ-PRO-061`, `REQ-PRO-062`, `REQ-PRO-100`, `REQ-PRO-135`, `REQ-PRO-142`, `REQ-PRO-145`) |
 | **Release & Baseline Dossiers** | `docs/releases/` (`manifest.md`, `sys_verification_record.md`, `verification_summary.md`, `release_dossier.md`) | Git (SUP.8 baseline manifests & SYS.5/SWE.6 evidence per `REQ-PRO-072`, `REQ-PRO-119`) |
 | **Code Review Coverage Matrix** | `docs/engineering/code_reviews/coverage_matrix.md`, review reports | Git (Weekly Dual-Vendor review evidence per REQ-PRO-095) |
 | **ASPICE Audit Records** | `docs/engineering/aspice_audits/` (`YYYY-MM-DD_dual_vendor_aspice_audit.md`) | Git (Weekly Dual-Vendor ASPICE audits per REQ-PRO-096) |
@@ -144,3 +144,4 @@ Changes must traverse 5 sequential verification gates plus independent Stage 6 C
 | `1.2.2` | 2026-11-20 | Lane A Flash (`ATT-8222`, `--as agent1`) | `ATT-8222` | Registered `docs/engineering/emulator_sweeps/` as a governed CM configuration item for weekly and pre-release Multi-OS & 9-Language emulator UI verification sweeps (`REQ-PRO-135`). |
 | `1.2.3` | 2026-11-30 | Lane 1 Author (`ATT-9516`, `--as agent1`) | `ATT-9516` | Defined `develop` as an unreleased integration baseline vs. `Erledigt`-only `release/*`/`V*` release baselines (`check-release-acceptance`), documented automatic `[Verified]`$\rightarrow$`[Implemented]` REQ/TST revert on PO rejection / major-critical follow-up defects, and formalized weekly PO decision session cadence + `NOT PERFORMED` open deviation surfacing (`REQ-PRO-142`; `Status: Reviewed` pending PO sign-off). |
 | `1.2.4` | 2026-12-01 | Lane 3 Author (`ATT-9982`, `--as agent1`) | `ATT-9982` | Registered immutable annotated `beta/<YYYY-MM-DD>_<SCHICHT_SLUG>` tags (`tools/baseline_manager.py tag`, `REQ-PRO-119.1` alignment) for weekly PO-approved `develop` $\rightarrow$ Play Store Open Testing (`tracks: beta`) drops (`REQ-PRO-144`), strictly distinct from `Erledigt`-only `master` production tags. |
+| `1.2.5` | 2026-12-04 | Lane 2 Author (`ATT-10061`, `--as agent1`) | `ATT-10061` | Registered `docs/engineering/community/` (`weekly_reddit_*.md`) as a canonical `Rule 8.4` configuration item for weekly read-only Reddit community & product-idea scans (`REQ-PRO-145`). |

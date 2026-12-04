@@ -268,8 +268,22 @@ class PeriodAndKnownLocationOfflineOsmPreviewTest {
             density = 2f
         )!!
         val lightPng = syntheticTilePng(isDark = false)
+        val mutedProvider = OfflineMapTileProviderManager.getOrCreateProvider(
+            context = context,
+            sdkInt = 0,
+            isDark = false,
+            useMutedTheme = true
+        )
         expectedViewport.tiles.forEach { t ->
-            OfflineOsmPreviewTileCache.decodeAndPut(provider, provider.revision, false, t.x, t.y, t.zoom, lightPng)
+            OfflineOsmPreviewTileCache.decodeAndPut(
+                mutedProvider,
+                mutedProvider.revision,
+                false,
+                t.x,
+                t.y,
+                t.zoom,
+                lightPng
+            )
         }
 
         composeRule.setContent {
@@ -578,10 +592,20 @@ class PeriodAndKnownLocationOfflineOsmPreviewTest {
             override fun close() = Unit
         }
         val provider = MapsforgeOfflineTileProvider(
+            isMutedTheme = false,
             engineFactory = { files, _, _, _ -> if (files.isNotEmpty()) engine else null },
             resourceCacheClearer = {}
         )
-        OfflineMapTileProviderManager.resetForTesting(provider, listOf(MONACO_BOUNDS))
+        val mutedProvider = MapsforgeOfflineTileProvider(
+            isMutedTheme = true,
+            engineFactory = { files, _, _, _ -> if (files.isNotEmpty()) engine else null },
+            resourceCacheClearer = {}
+        )
+        OfflineMapTileProviderManager.resetForTesting(
+            customProvider = provider,
+            customBounds = listOf(MONACO_BOUNDS),
+            customMutedProvider = mutedProvider
+        )
         OfflineMapTileProviderManager.reload(context)
         return provider
     }

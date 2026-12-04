@@ -63,6 +63,7 @@ import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
+import com.atrainingtracker.banalservice.ui.devices.devicedata.CriticalBatteryDevice
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedViewModel
 import androidx.lifecycle.Lifecycle
@@ -91,12 +92,14 @@ import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodSummary
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutFilterCriteria
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummariesViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 import com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClustersViewModel
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
 import com.atrainingtracker.trainingtracker.ui.navigation.ATrainingTrackerApp
@@ -155,6 +158,8 @@ class MainActivityWithNavigation :
 
         internal val sInRideAlertedSensorIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf())
         internal val sInRideCriticalAlertedSensorIds: MutableSet<Long> = Collections.synchronizedSet(mutableSetOf())
+        internal val sHasPerformedColdLaunchBatteryCheck = AtomicBoolean(false)
+        internal val sBatteryAlertLock = Any()
 
         @VisibleForTesting
         internal var defaultIoDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -213,9 +218,6 @@ class MainActivityWithNavigation :
     internal val mStartTrackingReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             mDrawerController.startTrackingTitleRes = R.string.Tracking
-            if (intent?.action == TrainingApplication.REQUEST_START_TRACKING) {
-                checkSensorBatteryOnStart()
-            }
             startInRideBatteryMonitoring()
         }
     }
@@ -230,16 +232,14 @@ class MainActivityWithNavigation :
         override fun onReceive(context: Context?, intent: Intent?) {
             mDrawerController.startTrackingTitleRes = R.string.Start
             stopInRideBatteryMonitoring()
-            mInRideAlertedSensorIds.clear()
-            mInRideCriticalAlertedSensorIds.clear()
+            clearBatteryAlertDeduplication()
         }
     }
 
     internal val mTrackingStoppedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             stopInRideBatteryMonitoring()
-            mInRideAlertedSensorIds.clear()
-            mInRideCriticalAlertedSensorIds.clear()
+            clearBatteryAlertDeduplication()
             mSelectedFragmentId = R.id.drawer_workouts
             navigateToDrawerItem(mSelectedFragmentId)
             val workoutId = intent?.getLongExtra(TrackerService.WORKOUT_ID, -1L) ?: -1L
@@ -512,6 +512,7 @@ class MainActivityWithNavigation :
             handleIntent(intent)
         }
 
+        checkSensorBatteryOnLaunch()
         observeVehicleDrivingTrimFeedback()
 
         lifecycleScope.launch(ioDispatcher) {
@@ -651,9 +652,7 @@ class MainActivityWithNavigation :
         }
 
         checkUnfinishedWorkout()
-        if (TrainingApplication.isTracking()) {
-            startInRideBatteryMonitoring()
-        }
+        startInRideBatteryMonitoring()
     }
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
@@ -878,6 +877,9 @@ class MainActivityWithNavigation :
                     restoreState = true
                 }
             }
+            if (itemId == R.id.drawer_start_tracking && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                startInRideBatteryMonitoring()
+            }
             return true
         }
 
@@ -1007,28 +1009,10 @@ class MainActivityWithNavigation :
                     SensorBatteryNotificationManager(applicationContext).showLowBatteryNotification(criticalDevices)
 
                     // 2. Emit In-App Material 3 Snackbar Alert
-                    val message = if (criticalDevices.size == 1) {
-                        val dev = criticalDevices[0]
-                        getString(R.string.sensor_battery_snackbar_single, dev.name, dev.batteryPercentage)
-                    } else {
-                        val names = criticalDevices.joinToString(", ") { "${it.name} (${it.batteryPercentage}%)" }
-                        getString(R.string.sensor_battery_snackbar_many, criticalDevices.size, names)
-                    }
-                    val minBattery = criticalDevices.minOf { it.batteryPercentage }
-                    val severity = if (criticalDevices.any { it.batteryPercentage <= CRITICAL_BATTERY_LEVEL }) {
-                        WorkoutNavigationEvents.BatteryAlertSeverity.CRITICAL
-                    } else {
-                        WorkoutNavigationEvents.BatteryAlertSeverity.WARNING
-                    }
-                    WorkoutNavigationEvents.triggerLowBatteryAlert(
-                        WorkoutNavigationEvents.LowBatteryAlert(
-                            message = message,
-                            deviceNames = criticalDevices.map { it.name },
-                            severity = severity,
-                            lowestBatteryPercentage = minBattery
-                        )
-                    )
+                    emitLowBatterySnackbar(criticalDevices)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error checking sensor battery after workout: ${e.message}", e)
             }
@@ -1038,90 +1022,126 @@ class MainActivityWithNavigation :
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
     internal var mInRideBatteryMonitoringJob: Job? = null
 
-    internal fun checkSensorBatteryOnStart() {
-        mInRideAlertedSensorIds.clear()
-        mInRideCriticalAlertedSensorIds.clear()
+    /**
+     * Evaluates persisted low-battery paired sensors once per app process on cold launch
+     * when idle and not recovering an active or interrupted workout (REQ-UI-356, ATT-9938).
+     */
+    internal fun checkSensorBatteryOnLaunch() {
+        if (shouldSkipColdLaunchBatteryCheck() || sHasPerformedColdLaunchBatteryCheck.get()) {
+            return
+        }
         lifecycleScope.launch(ioDispatcher) {
-            try {
-                val devRepo = DeviceDataRepository.getInstance(applicationContext)
-                val allCritical = devRepo.getCriticalBatteryDevices(LOW_BATTERY_WARNING_LEVEL)
-                val criticalDevices = allCritical.filter { devRepo.isPaired(it.deviceId) }
+            evaluateColdLaunchBatteryCheck()
+        }
+    }
 
-                if (criticalDevices.isNotEmpty()) {
-                    criticalDevices.forEach { dev ->
-                        mInRideAlertedSensorIds.add(dev.deviceId)
-                        if (dev.batteryPercentage <= CRITICAL_BATTERY_LEVEL) {
-                            mInRideCriticalAlertedSensorIds.add(dev.deviceId)
-                        }
-                    }
-                    val message = if (criticalDevices.size == 1) {
-                        val dev = criticalDevices[0]
-                        getString(R.string.sensor_battery_snackbar_single, dev.name, dev.batteryPercentage)
-                    } else {
-                        val names = criticalDevices.joinToString(", ") { "${it.name} (${it.batteryPercentage}%)" }
-                        getString(R.string.sensor_battery_snackbar_many, criticalDevices.size, names)
-                    }
-                    val minBattery = criticalDevices.minOf { it.batteryPercentage }
-                    val severity = if (criticalDevices.any { it.batteryPercentage <= CRITICAL_BATTERY_LEVEL }) {
-                        WorkoutNavigationEvents.BatteryAlertSeverity.CRITICAL
-                    } else {
-                        WorkoutNavigationEvents.BatteryAlertSeverity.WARNING
-                    }
-                    WorkoutNavigationEvents.triggerLowBatteryAlert(
-                        WorkoutNavigationEvents.LowBatteryAlert(
-                            message = message,
-                            deviceNames = criticalDevices.map { it.name },
-                            severity = severity,
-                            lowestBatteryPercentage = minBattery
-                        )
-                    )
+    private fun shouldSkipColdLaunchBatteryCheck(): Boolean =
+        TrainingApplication.isTracking() ||
+            mResumingFromInterruptedNotification ||
+            TrainingApplication.isResumeFromCrash()
+
+    private fun evaluateColdLaunchBatteryCheck() {
+        try {
+            if (shouldSkipColdLaunchBatteryCheck() ||
+                WorkoutRepository.getInstance(applicationContext).hasUnfinishedWorkout() ||
+                !sHasPerformedColdLaunchBatteryCheck.compareAndSet(false, true)
+            ) {
+                return
+            }
+            val devRepo = DeviceDataRepository.getInstance(applicationContext)
+            val criticalDevices = devRepo.getCriticalBatteryDevices(LOW_BATTERY_WARNING_LEVEL)
+                .filter { devRepo.isPaired(it.deviceId) }
+            val newlyAlerted = recordAlertedDevices(criticalDevices)
+            emitLowBatterySnackbar(newlyAlerted)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Error checking sensor battery on launch: ${e.message}", e)
+        }
+    }
+
+    private fun recordAlertedDevices(devices: List<CriticalBatteryDevice>): List<CriticalBatteryDevice> {
+        if (devices.isEmpty()) return emptyList()
+        return synchronized(sBatteryAlertLock) {
+            devices.filter { dev ->
+                if (dev.batteryPercentage <= CRITICAL_BATTERY_LEVEL) {
+                    val addedCritical = mInRideCriticalAlertedSensorIds.add(dev.deviceId)
+                    mInRideAlertedSensorIds.add(dev.deviceId)
+                    addedCritical
+                } else {
+                    mInRideAlertedSensorIds.add(dev.deviceId)
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error checking sensor battery on start: ${e.message}", e)
             }
         }
+    }
+
+    private fun clearBatteryAlertDeduplication() {
+        synchronized(sBatteryAlertLock) {
+            mInRideAlertedSensorIds.clear()
+            mInRideCriticalAlertedSensorIds.clear()
+        }
+    }
+
+    private fun emitLowBatterySnackbar(criticalDevices: List<CriticalBatteryDevice>) {
+        if (criticalDevices.isEmpty()) return
+        val message = if (criticalDevices.size == 1) {
+            val dev = criticalDevices[0]
+            getString(R.string.sensor_battery_snackbar_single, dev.name, dev.batteryPercentage)
+        } else {
+            val names = criticalDevices.joinToString(", ") { "${it.name} (${it.batteryPercentage}%)" }
+            getString(R.string.sensor_battery_snackbar_many, criticalDevices.size, names)
+        }
+        val minBattery = criticalDevices.minOf { it.batteryPercentage }
+        val severity = if (criticalDevices.any { it.batteryPercentage <= CRITICAL_BATTERY_LEVEL }) {
+            WorkoutNavigationEvents.BatteryAlertSeverity.CRITICAL
+        } else {
+            WorkoutNavigationEvents.BatteryAlertSeverity.WARNING
+        }
+        WorkoutNavigationEvents.triggerLowBatteryAlert(
+            WorkoutNavigationEvents.LowBatteryAlert(
+                message = message,
+                deviceNames = criticalDevices.map { it.name },
+                severity = severity,
+                lowestBatteryPercentage = minBattery
+            )
+        )
     }
 
     internal fun startInRideBatteryMonitoring() {
         if (mInRideBatteryMonitoringJob?.isActive == true) return
         mInRideBatteryMonitoringJob = lifecycleScope.launch(ioDispatcher) {
             DeviceDataRepository.deviceBatteryUpdates.collect { (deviceId, percentage) ->
-                try {
-                    val devRepo = DeviceDataRepository.getInstance(applicationContext)
-                    if (percentage in 0..LOW_BATTERY_WARNING_LEVEL && devRepo.isPaired(deviceId)) {
-                        if (percentage <= CRITICAL_BATTERY_LEVEL) {
-                            if (mInRideCriticalAlertedSensorIds.add(deviceId)) {
-                                mInRideAlertedSensorIds.add(deviceId)
-                                val deviceName = devRepo.getDeviceName(deviceId) ?: getString(R.string.sensor)
-                                val message = getString(R.string.sensor_battery_snackbar_single, deviceName, percentage)
-                                WorkoutNavigationEvents.triggerLowBatteryAlert(
-                                    WorkoutNavigationEvents.LowBatteryAlert(
-                                        message = message,
-                                        deviceNames = listOf(deviceName),
-                                        severity = WorkoutNavigationEvents.BatteryAlertSeverity.CRITICAL,
-                                        lowestBatteryPercentage = percentage
-                                    )
-                                )
-                            }
-                        } else {
-                            if (mInRideAlertedSensorIds.add(deviceId)) {
-                                val deviceName = devRepo.getDeviceName(deviceId) ?: getString(R.string.sensor)
-                                val message = getString(R.string.sensor_battery_snackbar_single, deviceName, percentage)
-                                WorkoutNavigationEvents.triggerLowBatteryAlert(
-                                    WorkoutNavigationEvents.LowBatteryAlert(
-                                        message = message,
-                                        deviceNames = listOf(deviceName),
-                                        severity = WorkoutNavigationEvents.BatteryAlertSeverity.WARNING,
-                                        lowestBatteryPercentage = percentage
-                                    )
-                                )
-                            }
-                        }
+                processLiveBatteryUpdate(deviceId, percentage)
+            }
+        }
+    }
+
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    internal fun processLiveBatteryUpdate(deviceId: Long, percentage: Int) {
+        try {
+            if (percentage !in 0..LOW_BATTERY_WARNING_LEVEL) return
+            val devRepo = DeviceDataRepository.getInstance(applicationContext)
+            if (!devRepo.isPaired(deviceId)) return
+            val shouldAlert = synchronized(sBatteryAlertLock) {
+                if (percentage <= CRITICAL_BATTERY_LEVEL) {
+                    if (mInRideCriticalAlertedSensorIds.add(deviceId)) {
+                        mInRideAlertedSensorIds.add(deviceId)
+                        true
+                    } else {
+                        false
                     }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error processing in-ride battery update: ${e.message}", e)
+                } else {
+                    mInRideAlertedSensorIds.add(deviceId)
                 }
             }
+            if (shouldAlert) {
+                val deviceName = devRepo.getDeviceName(deviceId) ?: getString(R.string.sensor)
+                emitLowBatterySnackbar(listOf(CriticalBatteryDevice(deviceName, percentage, deviceId)))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Error processing live battery update: ${e.message}", e)
         }
     }
 
@@ -1256,6 +1276,7 @@ class MainActivityWithNavigation :
         TrainingApplication.setResumeFromCrash(false)
         lifecycleScope.launch(ioDispatcher) {
             WorkoutRepository.getInstance(applicationContext).discardOrFinishUnfinishedWorkout()
+            evaluateColdLaunchBatteryCheck()
         }
     }
 
