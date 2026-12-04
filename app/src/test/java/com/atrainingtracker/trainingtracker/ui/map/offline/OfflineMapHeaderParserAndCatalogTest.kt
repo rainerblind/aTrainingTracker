@@ -162,6 +162,213 @@ class OfflineMapHeaderParserAndCatalogTest {
         assertEquals("eu_france_alsace", OfflineMapCatalog.recommendRegionsForLocation(48.583, 7.748).first().id)
         assertEquals("eu_switzerland", OfflineMapCatalog.recommendRegionsForLocation(47.559, 7.589).first().id)
         assertEquals("eu_austria", OfflineMapCatalog.recommendRegionsForLocation(47.503, 9.747).first().id)
+
+        // Sachsen / Czechia Erzgebirge & Sluknov border accuracy (ATT-10040)
+        assertEquals("de_sachsen", OfflineMapCatalog.recommendRegionsForLocation(50.3669, 12.4686).first().id)
+        assertEquals("de_sachsen", OfflineMapCatalog.recommendRegionsForLocation(50.3910, 12.5010).first().id)
+        assertEquals("de_sachsen", OfflineMapCatalog.recommendRegionsForLocation(50.4192, 12.9708).first().id)
+        assertEquals("de_sachsen", OfflineMapCatalog.recommendRegionsForLocation(51.0472, 14.4283).first().id)
+        assertEquals("eu_czech_republic", OfflineMapCatalog.recommendRegionsForLocation(50.3890, 12.5120).first().id)
+        assertEquals("eu_czech_republic", OfflineMapCatalog.recommendRegionsForLocation(50.3739, 12.5031).first().id)
+        assertEquals("eu_czech_republic", OfflineMapCatalog.recommendRegionsForLocation(50.3292, 12.5086).first().id)
+        assertEquals("eu_czech_republic", OfflineMapCatalog.recommendRegionsForLocation(50.4097, 12.9244).first().id)
+        assertEquals("eu_czech_republic", OfflineMapCatalog.recommendRegionsForLocation(51.0038, 14.4528).first().id)
+    }
+
+    @Test
+    fun catalog_borderPolygonsHaveZeroInteriorOverlapAcrossCentralEurope() {
+        val polygonRegions = OfflineMapCatalog.ALL_REGIONS.filter { it.coveragePolygon.size >= 3 }
+        assertTrue(polygonRegions.size >= 8)
+
+        // 1. Validate every individual polygon: bbox containment, positive area, no self-intersection.
+        for (region in polygonRegions) {
+            val poly = region.coveragePolygon
+            assertTrue("Positive area required for ${region.id}", OfflineMapCatalogPolygons.polygonAreaDegSq(poly) > 0.0)
+            for (vertex in poly) {
+                assertTrue(
+                    "Vertex $vertex of ${region.id} must lie within its catalog boundingBox ${region.boundingBox}",
+                    region.boundingBox.contains(vertex.lat, vertex.lon)
+                )
+            }
+            for (i in poly.indices) {
+                val a = poly[i]
+                val b = poly[(i + 1) % poly.size]
+                for (j in i + 2 until poly.size) {
+                    if (i == 0 && j == poly.lastIndex) continue
+                    val c = poly[j]
+                    val d = poly[(j + 1) % poly.size]
+                    assertFalse(
+                        "Self-intersection in ${region.id}: $a->$b crosses $c->$d",
+                        segmentsProperlyIntersect(a, b, c, d)
+                    )
+                }
+            }
+        }
+
+        // 2. Exact pairwise non-crossing & zero-interior-overlap proof across all polygon pairs.
+        for (i in polygonRegions.indices) {
+            for (j in i + 1 until polygonRegions.size) {
+                val regA = polygonRegions[i]
+                val regB = polygonRegions[j]
+                val polyA = regA.coveragePolygon
+                val polyB = regB.coveragePolygon
+
+                for (ea in polyA.indices) {
+                    val a1 = polyA[ea]
+                    val a2 = polyA[(ea + 1) % polyA.size]
+                    for (eb in polyB.indices) {
+                        val b1 = polyB[eb]
+                        val b2 = polyB[(eb + 1) % polyB.size]
+                        assertFalse(
+                            "Crossing edges between ${regA.id} ($a1->$a2) and ${regB.id} ($b1->$b2)",
+                            segmentsProperlyIntersect(a1, a2, b1, b2)
+                        )
+                        assertFalse(
+                            "Non-identical collinear overlap between ${regA.id} ($a1->$a2) and ${regB.id} ($b1->$b2)",
+                            segmentsCollinearPartialOverlap(a1, a2, b1, b2)
+                        )
+                    }
+                }
+
+                assertNoVerticesOrMidpointsStrictlyInside(regA, regB)
+                assertNoVerticesOrMidpointsStrictlyInside(regB, regA)
+            }
+        }
+
+        // 3. Fine-grid interior overlap sweep across Central Europe (0.05-degree step, offset .003).
+        for (latStep in 45503..51803 step 50) {
+            val lat = latStep / 1000.0
+            for (lonStep in 5803..19003 step 50) {
+                val lon = lonStep / 1000.0
+                val strictlyInsideIds = polygonRegions
+                    .filter { region ->
+                        region.containsPoint(lat, lon) &&
+                            !OfflineMapCatalogPolygons.isPointOnBoundary(lat, lon, region.coveragePolygon)
+                    }
+                    .map { it.id }
+                assertTrue(
+                    "Polygons must not overlap strictly in interior at ($lat, $lon), matched=$strictlyInsideIds",
+                    strictlyInsideIds.size <= 1
+                )
+            }
+        }
+    }
+
+    @Test
+    fun catalog_centralEuropeanBorderTownsClassifyOnCorrectSideOfBorders() {
+        val polygonRegions = OfflineMapCatalog.ALL_REGIONS.filter { it.coveragePolygon.size >= 3 }
+        val expectedTowns = listOf(
+            // Sachsen (DE) border towns
+            Triple("Kurort Seiffen (DE/SN)", OfflineRouteGeoPoint(50.6481, 13.4519), "de_sachsen"),
+            Triple("Oybin (DE/SN)", OfflineRouteGeoPoint(50.8425, 14.7428), "de_sachsen"),
+            Triple("Jonsdorf (DE/SN)", OfflineRouteGeoPoint(50.8544, 14.7031), "de_sachsen"),
+            Triple("Reitzenhain (DE/SN)", OfflineRouteGeoPoint(50.5586, 13.2194), "de_sachsen"),
+            Triple("Aschberg (DE/SN)", OfflineRouteGeoPoint(50.3910, 12.5010), "de_sachsen"),
+            Triple("Zittau (DE/SN)", OfflineRouteGeoPoint(50.8961, 14.8072), "de_sachsen"),
+            // Bayern (DE) border towns
+            Triple("Berchtesgaden (DE/BY)", OfflineRouteGeoPoint(47.6309, 13.0019), "de_bayern"),
+            Triple("Bayerisch Eisenstein (DE/BY)", OfflineRouteGeoPoint(49.1200, 13.2000), "de_bayern"),
+            Triple("Neu-Ulm (DE/BY)", OfflineRouteGeoPoint(48.3944, 10.0086), "de_bayern"),
+            Triple("Hof (DE/BY)", OfflineRouteGeoPoint(50.3167, 11.9167), "de_bayern"),
+            Triple("Lindau (DE/BY)", OfflineRouteGeoPoint(47.5461, 9.6843), "de_bayern"),
+            // Baden-Württemberg (DE) border towns
+            Triple("Bad Säckingen (DE/BW)", OfflineRouteGeoPoint(47.5536, 7.9486), "de_baden_wuerttemberg"),
+            Triple("Rheinfelden (DE/BW)", OfflineRouteGeoPoint(47.5611, 7.7917), "de_baden_wuerttemberg"),
+            Triple("Ulm (DE/BW)", OfflineRouteGeoPoint(48.4011, 9.9876), "de_baden_wuerttemberg"),
+            // Czech Republic (CZ) border points
+            Triple("Hranice (CZ)", OfflineRouteGeoPoint(50.3056, 12.1764), "eu_czech_republic"),
+            Triple("Kraslice (CZ)", OfflineRouteGeoPoint(50.3292, 12.5086), "eu_czech_republic"),
+            Triple("Bublava (CZ)", OfflineRouteGeoPoint(50.3739, 12.5031), "eu_czech_republic"),
+            Triple("Železná Ruda (CZ)", OfflineRouteGeoPoint(49.1375, 13.2353), "eu_czech_republic"),
+            // Austria (AT) border towns
+            Triple("Braunau am Inn (AT)", OfflineRouteGeoPoint(48.2583, 13.0350), "eu_austria"),
+            Triple("Schärding (AT)", OfflineRouteGeoPoint(48.4567, 13.4317), "eu_austria"),
+            Triple("Salzburg (AT)", OfflineRouteGeoPoint(47.8095, 13.0550), "eu_austria"),
+            // Switzerland (CH) border towns
+            Triple("Basel (CH)", OfflineRouteGeoPoint(47.5590, 7.5890), "eu_switzerland"),
+            Triple("Rheinfelden (CH)", OfflineRouteGeoPoint(47.5540, 7.7920), "eu_switzerland")
+        )
+
+        for ((label, pt, expectedId) in expectedTowns) {
+            val matchedPolygonIds = polygonRegions
+                .filter { it.containsPoint(pt.lat, pt.lon) }
+                .map { it.id }
+            assertEquals(
+                "$label ($pt) must match strictly [$expectedId], got $matchedPolygonIds",
+                listOf(expectedId),
+                matchedPolygonIds
+            )
+            assertEquals(
+                "$label ($pt) top catalog recommendation must be $expectedId",
+                expectedId,
+                OfflineMapCatalog.recommendRegionsForLocation(pt.lat, pt.lon).first().id
+            )
+        }
+    }
+
+    private fun assertNoVerticesOrMidpointsStrictlyInside(
+        source: OfflineMapRegion,
+        target: OfflineMapRegion
+    ) {
+        val polySrc = source.coveragePolygon
+        val polyDst = target.coveragePolygon
+        for (i in polySrc.indices) {
+            val v = polySrc[i]
+            val vertexStrictlyInside = OfflineMapCatalogPolygons.containsPoint(v.lat, v.lon, polyDst) &&
+                !OfflineMapCatalogPolygons.isPointOnBoundary(v.lat, v.lon, polyDst)
+            assertFalse(
+                "Vertex $v of ${source.id} lies strictly inside ${target.id}",
+                vertexStrictlyInside
+            )
+            val next = polySrc[(i + 1) % polySrc.size]
+            val midLat = (v.lat + next.lat) * 0.5
+            val midLon = (v.lon + next.lon) * 0.5
+            val midStrictlyInside = OfflineMapCatalogPolygons.containsPoint(midLat, midLon, polyDst) &&
+                !OfflineMapCatalogPolygons.isPointOnBoundary(midLat, midLon, polyDst)
+            assertFalse(
+                "Edge midpoint ($midLat, $midLon) of ${source.id} ($v->$next) lies strictly inside ${target.id}",
+                midStrictlyInside
+            )
+        }
+    }
+
+    private fun orientation(a: OfflineRouteGeoPoint, b: OfflineRouteGeoPoint, c: OfflineRouteGeoPoint): Double =
+        (b.lon - a.lon) * (c.lat - a.lat) - (b.lat - a.lat) * (c.lon - a.lon)
+
+    private fun segmentsProperlyIntersect(
+        a: OfflineRouteGeoPoint,
+        b: OfflineRouteGeoPoint,
+        c: OfflineRouteGeoPoint,
+        d: OfflineRouteGeoPoint
+    ): Boolean {
+        val eps = 1e-9
+        val o1 = orientation(a, b, c)
+        val o2 = orientation(a, b, d)
+        val o3 = orientation(c, d, a)
+        val o4 = orientation(c, d, b)
+        val abStraddles = (o1 > eps && o2 < -eps) || (o1 < -eps && o2 > eps)
+        val cdStraddles = (o3 > eps && o4 < -eps) || (o3 < -eps && o4 > eps)
+        return abStraddles && cdStraddles
+    }
+
+    private fun segmentsCollinearPartialOverlap(
+        a: OfflineRouteGeoPoint,
+        b: OfflineRouteGeoPoint,
+        c: OfflineRouteGeoPoint,
+        d: OfflineRouteGeoPoint
+    ): Boolean {
+        if ((a == c && b == d) || (a == d && b == c)) return false
+        val eps = 1e-9
+        if (kotlin.math.abs(orientation(a, b, c)) > eps || kotlin.math.abs(orientation(a, b, d)) > eps) {
+            return false
+        }
+        val useLat = kotlin.math.abs(b.lat - a.lat) >= kotlin.math.abs(b.lon - a.lon)
+        val a0 = if (useLat) a.lat else a.lon
+        val b0 = if (useLat) b.lat else b.lon
+        val c0 = if (useLat) c.lat else c.lon
+        val d0 = if (useLat) d.lat else d.lon
+        val overlap = minOf(maxOf(a0, b0), maxOf(c0, d0)) - maxOf(minOf(a0, b0), minOf(c0, d0))
+        return overlap > 1e-7
     }
 
     @Test
