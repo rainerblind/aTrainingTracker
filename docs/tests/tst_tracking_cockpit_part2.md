@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.176  
+**Version**: 1.0.177  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -980,10 +980,10 @@
   3. *Wheel Circumference History SQLite Schema & Persistence Test (`TST-SEN-030.3`, `WheelCircumferenceHistoryDbTest.kt`)*:
      • Execute `EquipmentDbHelper.onUpgrade(db, 4, 5)`; assert table `WheelCircumferenceHistory` created.
      • Insert post-workout records for `FRONT` and `REAR`; assert query by `equipmentId` returns ordered historical series.
-  4. *Bike Equipment UI Circumference Chart & Baseline Reset Test (`TST-SEN-030.4`, `WheelCircumferenceHistoryChartTest.kt`)*:
-     • Render `WheelCircumferenceHistoryChart` with historical records for Front and Rear.
-     • Verify dual curves render without text clipping (`Rule 84`).
-     • Click "Reifen aufgepumpt" baseline reset; assert repository updates baseline.
+  4. *Bike Equipment UI Circumference Chart, Chronological Axes & Baseline Reset Test (`TST-SEN-030.4`, `WheelCircumferenceHistoryChartTest.kt`, `WheelCircumferenceHistoryChartUiTest.kt`)*:
+     • Verify misaligned Front (days `0, 10, 20, 30`) and Rear (days `0, 15`) series align on the shared `[day 0, day 30]` chronological X-axis (`Rear` day-15 point at horizontal midpoint `0.5f`, verified mathematically and via rendered canvas pixel bands in `testChronologicalXAlignment_misalignedFront4AndRear2_rearDay15AtMidpoint` and `testWheelCircumferenceHistoryChart_misalignedFrontRearChronologicalXAndAxesLightDarkAmoled_att10036`, `ATT-10036`).
+     • Verify unique rounded `mm` Y-axis labels and localized short X-axis date ticks (start/mid/end with narrow-width collapse) render without clipping or overlap across Light, Dark, AMOLED, and German `360 dp` (`1.0x` and `1.3x` font scale) (`testYAxisSpec_cleanUniqueMmTicksBracketRange`, `testXAxisTicks_localizedStartMidEndAndNarrowCollapse`, `testWheelCircumferenceHistoryChart_de360dpFontScale13xZeroClipping_att10036`).
+     • Verify single-timestamp / same-day histories center dots cleanly without `NaN` with a single centered date label, empty-state card & baseline reset button remain preserved (`testSingleTimestampAndSameDay_centeredWithoutNaN`, `testWheelCircumferenceHistoryChart_singleTimestampCenteredAndEmptyState_att10036`), and all PNGs pass `Rule 8.5` 4-point visual inspection.
   5. *9-Language Localization & Format Parity Audit (`TST-SEN-030.5`, `TranslationParityTest.kt`)*:
      • Assert all newly introduced string resources (`itpms_front_wheel_*`, `itpms_rear_wheel_*`, `itpms_circumference_history_*`) exist across all 9 locales.
   6. *Targeted Unit & Regression Suite Execution (`TST-SEN-030.6`)*:
@@ -3306,3 +3306,4 @@
 | `1.0.174` | 2026-12-03 | Lane 3 Author (`ATT-10034`, `--as agent1`) | `ATT-10034` | Added `[Planned]` `TST-SEN-040` (`.1`–`.5`, symmetric with `REQ-SEN-040`) covering anchor-holding segment integration / gyro straight gating / `<= 10 m` accuracy-weighted Student-t CI / Pixel 10 `2026-12-03_060509.csv` async replay, event-driven raw pre-EKF GNSS + `ClockDevice` dual-wheel ingestion & 1-tick wheel interpolation, wheel-capable `BIKE_POWER` inclusion, intersected multi-bike & post-cluster bike resolution, and `BSportType.BIKE` `frameType == 0` chart visibility + LoC/ABI/SWE.3 contracts (`N/A - 0 UI string edits`). |
 | `1.0.175` | 2026-12-03 | Lane 3 Author (`ATT-10034`, `--as agent1`) | `ATT-10034` | Gate 3 (`ATT-10044`) Rev 1 alignment on `[Planned]` `TST-SEN-040.1`–`.5`: added monotonic clock-domain unification + causal 1-tick `pendingGnssFix` + full lifecycle/backward-jump reset assertions, zero cold-instantiation on `READY`/zero-wheel ticks (`getExistingInstanceOrNull()`) + unbound `DeviceManager` wheel-cache refresh + `PAUSED -> breakAllSegments()` + both-listener `onDestroy()` unregistration assertions, zero-SQLite `isItpmsWheelDevice()` + non-empty intersection/`bSportType` fallback + converged-wheel-ID persistence assertions, and exact reliability-weighted `SE_w` algebraic parity assertions. |
 | `1.0.176` | 2026-12-04 | Lane 3 Author (`ATT-10034`, `--as agent1`) | `ATT-10034` | Promoted `TST-SEN-040` (`.1`–`.5`) to `[Verified]` following `344/344` targeted unit, Pixel 10 async replay, lifecycle, Compose UI, and governance contract PASS across `48` test classes, `:app:detekt` `0` issues, `:app:assembleDebug` PASS, live `emulator-5554` Strava `frameType == 0` bike `WheelCircumferenceHistoryChart` verification (`0` crashes, PNG inspected via `read_file`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10034/`. |
+| `1.0.177` | 2026-12-04 | Lane 1 Author (`ATT-10036`, `--as agent1`) | `ATT-10036` | Refined & re-verified `TST-SEN-030.4` (`[Verified]`) for `ATT-10036` (`WheelCircumferenceHistoryChartTest` `7/7`, `WheelCircumferenceHistoryChartUiTest` `5/5`, `EquipmentTabsCircumferenceRefreshUiTest` `3/3`, `EditDeviceWheelCircumferenceTest` `14/14`, `ThemeColorCentralizationAuditTest` `6/6` = `35/35` PASS; `:app:detekt` `0` findings; `Rule 8.5` Light/Dark/AMOLED, `de` `360 dp` `1.0x`/`1.3x`, and single-timestamp/empty PNGs inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10036/`). |
