@@ -128,4 +128,18 @@ class DeviceTypeSensorMappingTest {
             )
         }
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-FIL-075.2")
+    fun testStepLengthAndVerticalRatioMappings_includeRunSpeedAndAttFusedOnly_tstFil075_2() {
+        for (sensor in listOf(SensorType.STEP_LENGTH, SensorType.VERTICAL_RATIO)) {
+            val types = DeviceType.getDeviceTypeList(sensor)
+            assertTrue("$sensor must include RUN_SPEED", types != null && types.contains(DeviceType.RUN_SPEED))
+            assertTrue("$sensor must include ATT_FUSED", types != null && types.contains(DeviceType.ATT_FUSED))
+            assertFalse("$sensor must exclude HRM per TST-EXP-054.1", types != null && types.contains(DeviceType.HRM))
+        }
+        val calories = DeviceType.getDeviceTypeList(SensorType.CALORIES)
+        assertTrue(calories != null && calories.contains(DeviceType.RUN_SPEED))
+        assertFalse("CALORIES must exclude ATT_FUSED", calories != null && calories.contains(DeviceType.ATT_FUSED))
+    }
 }

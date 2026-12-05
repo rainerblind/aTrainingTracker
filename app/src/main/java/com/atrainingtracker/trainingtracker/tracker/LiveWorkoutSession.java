@@ -24,7 +24,9 @@ import androidx.annotation.VisibleForTesting;
 
 import com.atrainingtracker.banalservice.odometry.MovingSpeedHistogram;
 import com.atrainingtracker.banalservice.odometry.MovingSpeedSummary;
+import com.atrainingtracker.banalservice.sensor.RunningDynamicsMath;
 import com.atrainingtracker.banalservice.sensor.SensorType;
+import com.atrainingtracker.trainingtracker.database.LapRunningDynamics;
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries;
 import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils;
 import com.google.android.gms.maps.model.LatLng;
@@ -74,6 +76,9 @@ public class LiveWorkoutSession {
     private volatile boolean altitudeRehydrateDegraded = false;
     private volatile boolean distanceRehydrateDegraded = false;
     private volatile boolean extremaRehydrateDegraded = false;
+
+    private double lapVoSumCm = 0.0, lapGctSumMs = 0.0, lapGctbSumPct = 0.0, lapStepLengthSumM = 0.0, lapVerticalRatioSumPct = 0.0;
+    private int lapVoCount = 0, lapGctCount = 0, lapGctbCount = 0, lapStepLengthCount = 0, lapVerticalRatioCount = 0;
 
     public LiveWorkoutSession(long workoutId, Set<SensorType> sensorsForAverage) {
         this.workoutId = workoutId;
@@ -149,6 +154,59 @@ public class LiveWorkoutSession {
             sensorStats.put(type, stats);
         }
         return stats.addValue(value, position, sensorsForAverage != null && sensorsForAverage.contains(type));
+    }
+
+    /**
+     * Accumulates one validated 1-Hz Running Dynamics sample into the active lap accumulator
+     * ({@code REQ-FIL-075.3}, {@code ATT-10011}).
+     */
+    public synchronized void addLapRunningDynamicsSample(@Nullable SensorType type, double value) {
+        if (type == null || !Double.isFinite(value)) return;
+        switch (type) {
+            case VERTICAL_OSCILLATION -> {
+                if (RunningDynamicsMath.isValidVerticalOscillationCm(value)) { lapVoSumCm += value; lapVoCount++; }
+            }
+            case GROUND_CONTACT_TIME -> {
+                if (RunningDynamicsMath.isValidGroundContactTimeMs(value)) { lapGctSumMs += value; lapGctCount++; }
+            }
+            case GROUND_CONTACT_BALANCE -> {
+                if (RunningDynamicsMath.isValidGroundContactBalancePct(value)) { lapGctbSumPct += value; lapGctbCount++; }
+            }
+            case STEP_LENGTH -> {
+                if (RunningDynamicsMath.isValidStepLengthM(value)) { lapStepLengthSumM += value; lapStepLengthCount++; }
+            }
+            case VERTICAL_RATIO -> {
+                if (RunningDynamicsMath.isValidVerticalRatioPct(value)) { lapVerticalRatioSumPct += value; lapVerticalRatioCount++; }
+            }
+            default -> { /* Non-RD sensor */ }
+        }
+    }
+
+    /**
+     * Atomically snapshots and resets the current lap Running Dynamics accumulator
+     * ({@code REQ-FIL-075.3}, {@code ATT-10011}). Returns {@code null} when no valid RD samples
+     * were observed during the lap.
+     */
+    @Nullable
+    public synchronized LapRunningDynamics consumeLapRunningDynamics() {
+        Double avgVo = (lapVoCount > 0) ? (lapVoSumCm / lapVoCount) : null;
+        Double avgGct = (lapGctCount > 0) ? (lapGctSumMs / lapGctCount) : null;
+        Double avgGctb = (lapGctbCount > 0) ? (lapGctbSumPct / lapGctbCount) : null;
+        Double avgSl = (lapStepLengthCount > 0) ? (lapStepLengthSumM / lapStepLengthCount) : null;
+        Double explicitVr = (lapVerticalRatioCount > 0) ? (lapVerticalRatioSumPct / lapVerticalRatioCount) : null;
+        Double avgVr = RunningDynamicsMath.resolveVerticalRatioPct(explicitVr, avgVo, avgSl);
+        resetLapRunningDynamics();
+        LapRunningDynamics snapshot = new LapRunningDynamics(avgVo, avgGct, avgGctb, avgSl, avgVr);
+        return snapshot.hasAnyValue() ? snapshot : null;
+    }
+
+    /** Clears all per-lap Running Dynamics accumulators (e.g., on retroactive multisport split). */
+    public synchronized void resetLapRunningDynamics() {
+        lapVoSumCm = 0.0; lapVoCount = 0;
+        lapGctSumMs = 0.0; lapGctCount = 0;
+        lapGctbSumPct = 0.0; lapGctbCount = 0;
+        lapStepLengthSumM = 0.0; lapStepLengthCount = 0;
+        lapVerticalRatioSumPct = 0.0; lapVerticalRatioCount = 0;
     }
 
     /**

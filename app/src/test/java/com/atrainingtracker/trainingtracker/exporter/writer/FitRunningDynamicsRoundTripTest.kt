@@ -638,4 +638,79 @@ class FitRunningDynamicsRoundTripTest {
         })
         enc.close()
     }
+
+    @Test
+    @Tst("TST-FIL-075.3")
+    fun testErtsRefreshedLapsExportToFitLapAndSessionMesg_tstFil075_3() = runBlocking {
+        val baseName = "erts_fit_rd_roundtrip"
+        val summariesDb = WorkoutSummariesDatabaseManager.getInstance(app).database
+        val workoutId = summariesDb.insertOrThrow(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            null,
+            ContentValues().apply {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME, baseName)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME, "ERTS FIT RD")
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT, BSportType.RUN.name)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START, "2026-12-04 12:00:00")
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_ACTIVE_s, 16)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_TOTAL_s, 16)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_TOTAL_m, 48.0)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPEED_AVERAGE_mps, 3.0)
+            }
+        )
+        val samplesManager = WorkoutSamplesDatabaseManager.getInstance(app)
+        val table = WorkoutSamplesDatabaseManager.getTableName(baseName)
+        samplesManager.database.execSQL(
+            "CREATE TABLE $table (_id INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT, LATITUDE real, LONGITUDE real, " +
+                "SPEED_mps real, PACE_spm real, DISTANCE_m real, DISTANCE_m_LAP real, BEARING real, ACCURACY real, " +
+                "CADENCE real, VERTICAL_OSCILLATION real, GROUND_CONTACT_TIME real, STEP_LENGTH real, " +
+                "VERTICAL_RATIO real, LAP_NR int, TIME_TOTAL int, TIME_ACTIVE int)"
+        )
+        val degPerM = 1.0 / 111_132.0
+        for (i in 0 until 16) {
+            val lapNr = if (i < 8) 1L else 2L
+            samplesManager.database.insertOrThrow(table, null, ContentValues().apply {
+                put("time", String.format(Locale.US, "2026-12-04 12:00:%02d", i))
+                put("LATITUDE", 48.0 + (i * 3.0) * degPerM)
+                put("LONGITUDE", 9.0)
+                put("SPEED_mps", 3.0)
+                put("DISTANCE_m", i * 3.0)
+                put("DISTANCE_m_LAP", (i % 8) * 3.0)
+                put("BEARING", 0.0)
+                put("ACCURACY", 4.0)
+                put("CADENCE", 90.0)
+                put("VERTICAL_OSCILLATION", if (lapNr == 1L) 8.0 else 8.6)
+                put("GROUND_CONTACT_TIME", if (lapNr == 1L) 242.0 else 234.0)
+                put("STEP_LENGTH", 0.65)
+                put("VERTICAL_RATIO", 12.3)
+                put("LAP_NR", lapNr)
+                put("TIME_TOTAL", i)
+                put("TIME_ACTIVE", i)
+            })
+        }
+        val lapsManager = LapsDatabaseManager.getInstance(app)
+        lapsManager.saveLap(workoutId, 1L, "2026-12-04 12:00:00", 8, 24.0, 3.0, "Lap 1", null)
+        lapsManager.saveLap(workoutId, 2L, "2026-12-04 12:00:08", 8, 24.0, 3.0, "Lap 2", null)
+
+        assertTrue(com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputer.recomputeWorkout(app, workoutId))
+
+        val exportInfo = ExportInfo(baseName, FileFormat.FIT, ExportType.FILE)
+        val writer = FitFileWriter(app)
+        val result = writer.doExport(exportInfo)
+        assertTrue("FIT export must succeed: ${result.answer()}", result.success())
+        val fitFile = File(BaseExporter.getBaseDirFile(app), exportInfo.shortPath)
+        assertTrue(fitFile.exists() && fitFile.length() > 0L)
+
+        val decoded = decodeFit(fitFile)
+        val decodedLaps = decoded.laps
+        val decodedSession = decoded.sessions.single()
+
+        assertEquals(2, decodedLaps.size)
+        assertNotNull("Lap 1 FIT LapMesg must include avgStepLength", decodedLaps[0].avgStepLength)
+        assertNotNull("Lap 1 FIT LapMesg must include avgVerticalRatio", decodedLaps[0].avgVerticalRatio)
+        assertNotNull("Lap 2 FIT LapMesg must include avgStepLength", decodedLaps[1].avgStepLength)
+        assertTrue("Lap 1 FIT avgStepLength (mm) must reflect ERTS ~1000 mm", decodedLaps[0].avgStepLength!! > 850f)
+        assertNotNull("FIT SessionMesg must include avgStepLength", decodedSession.avgStepLength)
+        assertNotNull("FIT SessionMesg must include avgVerticalRatio", decodedSession.avgVerticalRatio)
+    }
 }

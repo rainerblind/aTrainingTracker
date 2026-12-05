@@ -720,11 +720,13 @@ public class TrackerService extends Service {
             final TrackerSessionContext prev = mFinalizationSessionContext.get();
             mFinalizationSessionContext.set(ctx);
             try {
+                final LiveWorkoutSession lapSession = mLiveSession;
                 ctx.getMultisportLapCoordinator().onLapSummaryIntent(intent, mWorkoutID, System.currentTimeMillis(),
                         mTimeActive_s, mTimeTotal_s, mDistanceTotal_m, mIsStopping, getWorkoutRepository(),
                         (nr, t, d, s) -> { saveLap(nr, t, d, s); return kotlin.Unit.INSTANCE; },
                         id -> { mBroadcastTracker.onDiscreteEdge(id); return kotlin.Unit.INSTANCE; },
-                        mTableInitializationFuture, mDbExecutor, mSampleClockSynchronizer, () -> mWorkoutID);
+                        mTableInitializationFuture, mDbExecutor, mSampleClockSynchronizer, () -> mWorkoutID,
+                        () -> lapSession != null ? lapSession.consumeLapRunningDynamics() : null);
             } finally {
                 if (prev != null) mFinalizationSessionContext.set(prev); else mFinalizationSessionContext.remove();
             }
@@ -733,11 +735,13 @@ public class TrackerService extends Service {
     final BroadcastReceiver mMultisportTransitionReceiver = new BroadcastReceiver() {
         public void onReceive(Context context, @NonNull Intent intent) {
             final TrackerSessionContext ctx = mSessionContext;
+            final LiveWorkoutSession transSession = mLiveSession;
             ctx.getMultisportLapCoordinator().onMultisportTransitionIntent(TrackerService.this, intent, mBanalService,
                     () -> mWorkoutID, () -> mBaseFileName, () -> mIsStopping, getWorkoutRepository(),
                     mTableInitializationFuture, mDbExecutor,
                     id -> { mBroadcastTracker.onDiscreteEdge(id); return kotlin.Unit.INSTANCE; },
-                    mSampleClockSynchronizer);
+                    mSampleClockSynchronizer,
+                    () -> { if (transSession != null) transSession.resetLapRunningDynamics(); return kotlin.Unit.INSTANCE; });
             syncRadarLightCyclingState(mBanalService);
         }
     };
@@ -2174,10 +2178,14 @@ public class TrackerService extends Service {
     }
 
     protected void createNewLap(@Nullable BanalFinalizationSnapshot snapshot, long workoutId) {
-        createNewLap(snapshot, workoutId, resolveFinalizationSessionContext());
+        createNewLap(snapshot, workoutId, mLiveSession, resolveFinalizationSessionContext());
     }
 
-    private void createNewLap(@Nullable BanalFinalizationSnapshot snapshot, long workoutId, @NonNull TrackerSessionContext sessionContext) {
+    private void createNewLap(
+            @Nullable BanalFinalizationSnapshot snapshot,
+            long workoutId,
+            @Nullable LiveWorkoutSession liveSession,
+            @NonNull TrackerSessionContext sessionContext) {
         if (DEBUG) Log.i(TAG, "createNewLap for workout " + workoutId);
         int prevLapNr, lapTime_s;
         double lapDistance;
@@ -2207,7 +2215,8 @@ public class TrackerService extends Service {
         try {
             sessionContext.getMultisportLapCoordinator().saveFinalLap(
                     getWorkoutRepository(), workoutId, prevLapNr, lapTime_s, lapDistance, lapSpeed,
-                    (wId, nr, t, d, s) -> { saveLap(wId, nr, t, d, s); return kotlin.Unit.INSTANCE; });
+                    (wId, nr, t, d, s) -> { saveLap(wId, nr, t, d, s); return kotlin.Unit.INSTANCE; },
+                    () -> liveSession != null ? liveSession.consumeLapRunningDynamics() : null);
         } finally {
             if (prev != null) mFinalizationSessionContext.set(prev); else mFinalizationSessionContext.remove();
         }
@@ -2378,7 +2387,7 @@ public class TrackerService extends Service {
         }
 
         try {
-            createNewLap(snapshot, workoutId, sessionContext);
+            createNewLap(snapshot, workoutId, liveSession, sessionContext);
         } catch (Throwable t) {
             Log.e(TAG, "Error in createNewLap during endWorkout", t);
         }
@@ -2689,6 +2698,7 @@ public class TrackerService extends Service {
                 }
 
                 int changed = activeLiveSession.addSample(sensorType, sampleVal, currentPos);
+                activeLiveSession.addLapRunningDynamicsSample(sensorType, sampleVal);
 
                 if (changed != 0 && !suppressExtremaWrites) {
                     LiveWorkoutSession.RunningStats stats = activeLiveSession.getSensorStatsSnapshot(sensorType);

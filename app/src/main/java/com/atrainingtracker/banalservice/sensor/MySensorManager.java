@@ -100,10 +100,11 @@ public class MySensorManager extends MyDevice {
     };
     /**
      * Priority hierarchy for Running Dynamics metrics ({@link SensorType#VERTICAL_OSCILLATION},
-     * {@link SensorType#GROUND_CONTACT_TIME}).
+     * {@link SensorType#GROUND_CONTACT_TIME}, {@link SensorType#GROUND_CONTACT_BALANCE},
+     * {@link SensorType#STEP_LENGTH}, {@link SensorType#VERTICAL_RATIO}).
      * <p>
      * External footpod/RD pods and chest straps (Polar H10 / Garmin HRM-Pro) strictly outrank
-     * smartphone waist/hip-belt estimates ({@code REQ-FIL-067.4}, {@code ATT-9970}).
+     * smartphone waist/hip-belt and virtual estimates ({@code REQ-FIL-067.4}, {@code REQ-FIL-075.2}).
      */
     protected static final DeviceType[] RUNNING_DYNAMICS_PRIORITY
             = new DeviceType[]{
@@ -183,6 +184,9 @@ public class MySensorManager extends MyDevice {
         setPriorityList(SensorType.STRIDES, STRIDES_PRIORITY);
         setPriorityList(SensorType.VERTICAL_OSCILLATION, RUNNING_DYNAMICS_PRIORITY);
         setPriorityList(SensorType.GROUND_CONTACT_TIME, RUNNING_DYNAMICS_PRIORITY);
+        setPriorityList(SensorType.GROUND_CONTACT_BALANCE, RUNNING_DYNAMICS_PRIORITY);
+        setPriorityList(SensorType.STEP_LENGTH, RUNNING_DYNAMICS_PRIORITY);
+        setPriorityList(SensorType.VERTICAL_RATIO, RUNNING_DYNAMICS_PRIORITY);
         setPriorityList(SensorType.ALTITUDE, ALTITUDE_PRIORITY);
         setPriorityList(SensorType.SLOPE, SLOPE_AND_VERTICAL_SPEED_PRIORITY);
         setPriorityList(SensorType.VERTICAL_SPEED, SLOPE_AND_VERTICAL_SPEED_PRIORITY);
@@ -759,6 +763,9 @@ public class MySensorManager extends MyDevice {
                 return STRIDES_PRIORITY;
             case VERTICAL_OSCILLATION:
             case GROUND_CONTACT_TIME:
+            case GROUND_CONTACT_BALANCE:
+            case STEP_LENGTH:
+            case VERTICAL_RATIO:
                 return RUNNING_DYNAMICS_PRIORITY;
             case ALTITUDE:
                 return ALTITUDE_PRIORITY;

@@ -179,6 +179,14 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
         }
     }
 
+    private static void putFiniteDoubleOrNull(@NonNull ContentValues values, @NonNull String column, @Nullable Double value) {
+        if (value != null && !Double.isNaN(value) && !Double.isInfinite(value)) {
+            values.put(column, value);
+        } else {
+            values.putNull(column);
+        }
+    }
+
     private static void putRunningDynamics(@NonNull ContentValues values, @Nullable LapRunningDynamics runningDynamics) {
         if (runningDynamics == null) {
             return;
@@ -572,6 +580,60 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
             db.setTransactionSuccessful();
         } catch (Exception e) {
             Log.e(TAG, "Error synchronizing lap distances/speeds for workoutId=" + workoutId, e);
+            throw e;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    /**
+     * Synchronizes persisted per-lap Running Dynamics averages in {@link Laps#TABLE} (`REQ-FIL-075.3`).
+     * Applies {@code singleLapFallback} strictly when {@code lapCount == 1}; writes all 5 nullable RD
+     * columns via {@link #putFiniteDoubleOrNull} on matched laps; leaves unmatched/non-RD untouched.
+     */
+    public void syncLapRunningDynamics(
+            long workoutId, @NonNull java.util.Map<Long, LapRunningDynamics> lapRdByNr,
+            @Nullable LapRunningDynamics singleLapFallback) {
+        syncLapRunningDynamics(workoutId, lapRdByNr, singleLapFallback, java.util.Collections.emptySet());
+    }
+
+    public void syncLapRunningDynamics(
+            long workoutId, @NonNull java.util.Map<Long, LapRunningDynamics> lapRdByNr,
+            @Nullable LapRunningDynamics singleLapFallback, @NonNull java.util.Set<Long> clearedLapNrs) {
+        boolean hasFallback = singleLapFallback != null && singleLapFallback.hasAnyValue();
+        boolean hasClears = !clearedLapNrs.isEmpty();
+        if (workoutId <= 0L || (lapRdByNr.isEmpty() && !hasFallback && !hasClears)) return;
+        SQLiteDatabase db = getDatabase();
+        db.beginTransaction();
+        try {
+            java.util.List<long[]> lapRows = new java.util.ArrayList<>();
+            try (Cursor cursor = db.query(Laps.TABLE, new String[]{Laps.C_ID, Laps.LAP_NR},
+                    Laps.WORKOUT_ID + " = ?", new String[]{String.valueOf(workoutId)},
+                    null, null, Laps.LAP_NR + " ASC, " + Laps.C_ID + " ASC")) {
+                if (cursor != null) {
+                    int idIdx = cursor.getColumnIndexOrThrow(Laps.C_ID);
+                    int lapNrIdx = cursor.getColumnIndexOrThrow(Laps.LAP_NR);
+                    while (cursor.moveToNext()) lapRows.add(new long[]{cursor.getLong(idIdx), cursor.getLong(lapNrIdx)});
+                }
+            }
+            boolean allowSingleFallback = lapRows.size() == 1 && hasFallback;
+            boolean clearSingleFallback = lapRows.size() == 1 && !hasFallback && hasClears;
+            for (long[] row : lapRows) {
+                LapRunningDynamics rd = lapRdByNr.get(row[1]);
+                if (rd == null && allowSingleFallback) rd = singleLapFallback;
+                boolean shouldClear = rd == null && (clearedLapNrs.contains(row[1]) || clearSingleFallback);
+                if ((rd == null || !rd.hasAnyValue()) && !shouldClear) continue;
+                ContentValues cv = new ContentValues();
+                putFiniteDoubleOrNull(cv, Laps.AVG_VERTICAL_OSCILLATION_cm, rd != null ? rd.getAvgVerticalOscillationCm() : null);
+                putFiniteDoubleOrNull(cv, Laps.AVG_GROUND_CONTACT_TIME_ms, rd != null ? rd.getAvgGroundContactTimeMs() : null);
+                putFiniteDoubleOrNull(cv, Laps.AVG_GROUND_CONTACT_BALANCE_pct, rd != null ? rd.getAvgGroundContactBalancePct() : null);
+                putFiniteDoubleOrNull(cv, Laps.AVG_STEP_LENGTH_m, rd != null ? rd.getAvgStepLengthM() : null);
+                putFiniteDoubleOrNull(cv, Laps.AVG_VERTICAL_RATIO_pct, rd != null ? rd.getAvgVerticalRatioPct() : null);
+                db.update(Laps.TABLE, cv, Laps.C_ID + " = ?", new String[]{String.valueOf(row[0])});
+            }
+            db.setTransactionSuccessful();
+        } catch (Exception e) {
+            Log.e(TAG, "Error synchronizing lap Running Dynamics for workoutId=" + workoutId, e);
             throw e;
         } finally {
             db.endTransaction();

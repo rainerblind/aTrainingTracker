@@ -91,6 +91,8 @@ open class AttFusedDevice @JvmOverloads constructor(
     var mStridesSensor: MyIntegerAccumulatorSensor? = null; protected set
     var mVerticalOscillationSensor: MySensor<Double>? = null; protected set
     var mGroundContactTimeSensor: MySensor<Double>? = null; protected set
+    var mStepLengthSensor: MySensor<Double>? = null; protected set
+    var mVerticalRatioSensor: MySensor<Double>? = null; protected set
 
     private var mVerticalBundle: AttFusedDeviceHardwareHelper.VerticalSensorBundle? = null
     val mVerticalAltitudeSensor: MySensor<Number>? get() = mVerticalBundle?.altitude
@@ -131,6 +133,19 @@ open class AttFusedDevice @JvmOverloads constructor(
             callbacks = AttFusedRunningDynamicsController.SensorCallbacks(
                 getVo = { mVerticalOscillationSensor }, setVo = { mVerticalOscillationSensor = it },
                 getGct = { mGroundContactTimeSensor }, setGct = { mGroundContactTimeSensor = it },
+                addAndRegister = ::addAndRegisterSensor, removeSensor = ::removeSensor,
+                notifyChanged = ::notifySensorsChanged
+            )
+        )
+    )
+    internal val stepLengthController = AttFusedStepLengthController(
+        AttFusedStepLengthController.SensorHostAdapter(
+            device = this,
+            sensorManagerProvider = { mMySensorManager },
+            shutdownCheck = { mIsShuttingDown || !isPositionFusionEnabled },
+            callbacks = AttFusedStepLengthController.SensorCallbacks(
+                getStepLength = { mStepLengthSensor }, setStepLength = { mStepLengthSensor = it },
+                getVerticalRatio = { mVerticalRatioSensor }, setVerticalRatio = { mVerticalRatioSensor = it },
                 addAndRegister = ::addAndRegisterSensor, removeSensor = ::removeSensor,
                 notifyChanged = ::notifySensorsChanged
             )
@@ -197,7 +212,14 @@ open class AttFusedDevice @JvmOverloads constructor(
         } else {
             Double.NaN
         }
-    override fun onDistanceSuppressedByStationaryPin() = horizontalController.clearPendingKinematicDistance()
+    override fun onDistanceSuppressedByStationaryPin() {
+        horizontalController.clearPendingKinematicDistance(); stepLengthController.onStationaryOrSuppressed()
+    }
+
+    @Synchronized
+    override fun setIndoorMode(isIndoorMode: Boolean) {
+        super.setIndoorMode(isIndoorMode); if (isIndoorMode) stepLengthController.onStationaryOrSuppressed()
+    }
 
     @Synchronized
     fun refreshPreferences() {
@@ -224,6 +246,7 @@ open class AttFusedDevice @JvmOverloads constructor(
 
     @Synchronized
     override fun unregisterSensors() {
+        stepLengthController.onStationaryOrSuppressed()
         if (mIsShuttingDown) {
             super.unregisterSensors()
             return
@@ -333,6 +356,7 @@ open class AttFusedDevice @JvmOverloads constructor(
         val mode = horizontalController.currentCarriageMode
         cadenceController.handleSportTypeChanged(mode, timestampMs)
         runningDynamicsController.onCarriageModeChanged(mode)
+        stepLengthController.onSportChanged(cadenceController.resolveActiveBSportType())
         horizontalController.updateObservedSportHint(cadenceController.lastObservedSportHint)
     }
 
@@ -343,6 +367,7 @@ open class AttFusedDevice @JvmOverloads constructor(
         horizontalController.reset()
         cadenceController.reset(clearSensors = true)
         runningDynamicsController.reset(clearSensors = true)
+        stepLengthController.reset(clearSensors = true)
         verticalController.onAccumulatorsReset()
         mDemResolver?.reset()
         if (isPositionFusionEnabled) horizontalController.refreshSportSpeedPriorsAsync()
@@ -366,11 +391,13 @@ open class AttFusedDevice @JvmOverloads constructor(
         }
         cadenceController.unregisterAllSensors()
         runningDynamicsController.unregisterAllSensors()
+        stepLengthController.unregisterAllSensors()
         unregisterVerticalSensors()
         mAllowColdStartPinRelease = false
         horizontalController.reset()
         cadenceController.reset(clearSensors = true)
         runningDynamicsController.reset(clearSensors = true)
+        stepLengthController.reset(clearSensors = true)
         verticalController.reset()
         super.shutDown()
     }
@@ -378,7 +405,10 @@ open class AttFusedDevice @JvmOverloads constructor(
     @Synchronized
     override fun triggerDecayTick() {
         super.triggerDecayTick()
-        if (isPositionFusionEnabled && mSpeed <= SPEED_ZERO_THRESHOLD) horizontalController.onDecayZeroSpeed()
+        if (isPositionFusionEnabled) {
+            stepLengthController.onStationaryOrSuppressed()
+            if (mSpeed <= SPEED_ZERO_THRESHOLD) horizontalController.onDecayZeroSpeed()
+        }
     }
 
     override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
@@ -443,6 +473,13 @@ open class AttFusedDevice @JvmOverloads constructor(
             }
             mAllowColdStartPinRelease = result.allowColdStartPinRelease
             onNewLocation(location)
+            val isStationary = mIsStationaryPinned || mIsIndoorMode || result.shouldPinStationary ||
+                result.carriageMode == PhoneCarriageMode.STATIONARY
+            stepLengthController.onLocationSpeedSample(
+                mSpeed, isStationary, cadenceController.resolveActiveBSportType()
+            )
+        } else {
+            stepLengthController.onStationaryOrSuppressed()
         }
         if (isAltitudeFusionEnabled) {
             result.rawAltitudeM?.let { verticalController.bufferDirectGpsReference(it, result.timestampMs) }
@@ -504,6 +541,7 @@ open class AttFusedDevice @JvmOverloads constructor(
         unregisterSensors()
         cadenceController.unregisterAllSensors()
         runningDynamicsController.reset(clearSensors = true)
+        stepLengthController.reset(clearSensors = true)
         AttFusedDeviceHardwareHelper.deactivateAndUnregister(
             AttFusedDeviceHardwareHelper.HORIZONTAL_SENSOR_TYPES.mapNotNull { getSensor(it) }, mMySensorManager
         ) { removeSensor(it) }
@@ -540,7 +578,12 @@ open class AttFusedDevice @JvmOverloads constructor(
             if (isPositionFusionEnabled) mActivityAndCarriageModeSensor?.newValue(modeCode)
         }
         override fun onMarkActive() = setLastActive()
-        override fun onPublishStationaryZeroSpeed() { if (isPositionFusionEnabled) publishStationaryZeroSpeed() }
+        override fun onPublishStationaryZeroSpeed() {
+            if (isPositionFusionEnabled) {
+                stepLengthController.onStationaryOrSuppressed()
+                publishStationaryZeroSpeed()
+            }
+        }
         override fun onSportHintChanged(timestampMs: Long) = handleSportTypeChanged(timestampMs)
         override fun onCarriageModeChanged(mode: PhoneCarriageMode, sportHint: SportContextHint, timestampMs: Long) {
             if (isPositionFusionEnabled) {

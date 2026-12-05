@@ -123,4 +123,50 @@ class MySensorManagerRunningDynamicsPriorityTest {
         assertEquals(7.8, voProxy.value)
         assertEquals(248.0, gctProxy.value)
     }
+
+    @Test
+    @Tst("TST-FIL-075.2")
+    fun stepLengthVerticalRatioAndBalance_strictlyPrioritizeFootpodAndHrmOverAttFused_tstFil075_2() {
+        val runSpeedDev = stubDevice(DeviceType.RUN_SPEED, "BLE Footpod")
+        val hrmDev = stubDevice(DeviceType.HRM, "Garmin HRM-Pro")
+        val phoneDev = stubDevice(DeviceType.ATT_FUSED, "att_fused")
+
+        for (sensorType in listOf(
+            SensorType.STEP_LENGTH, SensorType.VERTICAL_RATIO, SensorType.GROUND_CONTACT_BALANCE
+        )) {
+            val rankPod = MySensorManager.getPriorityRank(sensorType, DeviceType.RUN_SPEED)
+            val rankHrm = MySensorManager.getPriorityRank(sensorType, DeviceType.HRM)
+            val rankPhone = MySensorManager.getPriorityRank(sensorType, DeviceType.ATT_FUSED)
+            assertTrue("$sensorType: RUN_SPEED ($rankPod) must outrank HRM ($rankHrm)", rankPod < rankHrm)
+            assertTrue("$sensorType: HRM ($rankHrm) must outrank ATT_FUSED ($rankPhone)", rankHrm < rankPhone)
+        }
+
+        val phoneSl = MySensor<Double>(phoneDev, SensorType.STEP_LENGTH).apply { newValue(0.85) }
+        val phoneVr = MySensor<Double>(phoneDev, SensorType.VERTICAL_RATIO).apply { newValue(9.8) }
+        sensorManager.registerSensor(phoneSl)
+        sensorManager.registerSensor(phoneVr)
+
+        val slProxy = sensorManager.getSensor(SensorType.STEP_LENGTH) as ProxySensor<*>
+        val vrProxy = sensorManager.getSensor(SensorType.VERTICAL_RATIO) as ProxySensor<*>
+        assertSame(phoneSl, slProxy.sourceSensor)
+        assertSame(phoneVr, vrProxy.sourceSensor)
+
+        val hrmSl = MySensor<Double>(hrmDev, SensorType.STEP_LENGTH).apply { newValue(1.02) }
+        val hrmVr = MySensor<Double>(hrmDev, SensorType.VERTICAL_RATIO).apply { newValue(8.2) }
+        sensorManager.registerSensor(hrmSl)
+        sensorManager.registerSensor(hrmVr)
+        assertSame(hrmSl, slProxy.sourceSensor)
+        assertSame(hrmVr, vrProxy.sourceSensor)
+
+        val podSl = MySensor<Double>(runSpeedDev, SensorType.STEP_LENGTH).apply { newValue(1.08) }
+        sensorManager.registerSensor(podSl)
+        assertSame(podSl, slProxy.sourceSensor)
+
+        sensorManager.unregisterSensor(podSl)
+        assertSame(hrmSl, slProxy.sourceSensor)
+        sensorManager.unregisterSensor(hrmSl)
+        sensorManager.unregisterSensor(hrmVr)
+        assertSame(phoneSl, slProxy.sourceSensor)
+        assertSame(phoneVr, vrProxy.sourceSensor)
+    }
 }

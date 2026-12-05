@@ -185,8 +185,14 @@ public enum DeviceType {
 
             // only run
             case CALORIES:                                   // TODO: but only for ant+ and when supported
-            case STEP_LENGTH:
                 deviceTypes.add(DeviceType.RUN_SPEED);
+                break;
+
+            // Footpod or lowest-priority ATT_FUSED virtual step length / vertical ratio (REQ-FIL-075.2, TST-EXP-054.1)
+            case STEP_LENGTH:
+            case VERTICAL_RATIO:
+                deviceTypes.add(DeviceType.RUN_SPEED);
+                deviceTypes.add(DeviceType.ATT_FUSED);
                 break;
 
             case STRIDES:

@@ -82,6 +82,8 @@ open class SpeedAndLocationDevice_ATTFused(
     var mStridesSensor: MyIntegerAccumulatorSensor? = null; protected set
     var mVerticalOscillationSensor: MySensor<Double>? = null; protected set
     var mGroundContactTimeSensor: MySensor<Double>? = null; protected set
+    var mStepLengthSensor: MySensor<Double>? = null; protected set
+    var mVerticalRatioSensor: MySensor<Double>? = null; protected set
 
     protected var mLocationManager: LocationManager? = null
     protected var mHardwareSensorManager: SensorManager? = null
@@ -112,6 +114,19 @@ open class SpeedAndLocationDevice_ATTFused(
             callbacks = AttFusedRunningDynamicsController.SensorCallbacks(
                 getVo = { mVerticalOscillationSensor }, setVo = { mVerticalOscillationSensor = it },
                 getGct = { mGroundContactTimeSensor }, setGct = { mGroundContactTimeSensor = it },
+                addAndRegister = ::addAndRegisterSensor, removeSensor = ::removeSensor,
+                notifyChanged = ::notifySensorsChanged
+            )
+        )
+    )
+    internal val stepLengthController = AttFusedStepLengthController(
+        AttFusedStepLengthController.SensorHostAdapter(
+            device = this,
+            sensorManagerProvider = { mMySensorManager },
+            shutdownCheck = { mIsShuttingDown },
+            callbacks = AttFusedStepLengthController.SensorCallbacks(
+                getStepLength = { mStepLengthSensor }, setStepLength = { mStepLengthSensor = it },
+                getVerticalRatio = { mVerticalRatioSensor }, setVerticalRatio = { mVerticalRatioSensor = it },
                 addAndRegister = ::addAndRegisterSensor, removeSensor = ::removeSensor,
                 notifyChanged = ::notifySensorsChanged
             )
@@ -187,7 +202,16 @@ open class SpeedAndLocationDevice_ATTFused(
     override fun recordsRawLocationDirectly(): Boolean = true
     override fun resolveFusedDistanceIncrementMeters(location: Location?, dtMs: Long, rawChordMeters: Double): Double =
         location?.let { horizontalController.consumePendingKinematicDistance(it) } ?: Double.NaN
-    override fun onDistanceSuppressedByStationaryPin() = horizontalController.clearPendingKinematicDistance()
+    override fun onDistanceSuppressedByStationaryPin() {
+        horizontalController.clearPendingKinematicDistance()
+        stepLengthController.onStationaryOrSuppressed()
+    }
+
+    @Synchronized
+    override fun setIndoorMode(isIndoorMode: Boolean) {
+        super.setIndoorMode(isIndoorMode)
+        if (isIndoorMode) stepLengthController.onStationaryOrSuppressed()
+    }
 
     @Synchronized
     fun registerUpdates() {
@@ -226,6 +250,7 @@ open class SpeedAndLocationDevice_ATTFused(
 
     @Synchronized
     override fun unregisterSensors() {
+        stepLengthController.onStationaryOrSuppressed()
         if (mIsShuttingDown) {
             super.unregisterSensors()
             return
@@ -280,7 +305,10 @@ open class SpeedAndLocationDevice_ATTFused(
 
     override fun onLocationChanged(location: Location) {
         val result = horizontalController.processLocation(location) ?: return
-        if (!result.accepted) return
+        if (!result.accepted) {
+            stepLengthController.onStationaryOrSuppressed()
+            return
+        }
         AttFusedDeviceHardwareHelper.applyFusedLocation(location, result)
         if (result.shouldPinStationary) {
             mStationaryAnchor = location
@@ -291,6 +319,11 @@ open class SpeedAndLocationDevice_ATTFused(
         }
         mAllowColdStartPinRelease = result.allowColdStartPinRelease
         onNewLocation(location)
+        val isStationary = mIsStationaryPinned || mIsIndoorMode || result.shouldPinStationary ||
+            result.carriageMode == PhoneCarriageMode.STATIONARY
+        stepLengthController.onLocationSpeedSample(
+            mSpeed, isStationary, cadenceController.resolveActiveBSportType()
+        )
     }
 
     override fun onWheelMeasurement(speedMps: Double, variance: Double, timestampMs: Long) {
@@ -377,6 +410,7 @@ open class SpeedAndLocationDevice_ATTFused(
         val mode = horizontalController.currentCarriageMode
         cadenceController.handleSportTypeChanged(mode, timestampMs)
         runningDynamicsController.onCarriageModeChanged(mode)
+        stepLengthController.onSportChanged(cadenceController.resolveActiveBSportType())
         horizontalController.updateObservedSportHint(cadenceController.lastObservedSportHint)
     }
 
@@ -387,6 +421,7 @@ open class SpeedAndLocationDevice_ATTFused(
         horizontalController.reset()
         cadenceController.reset(clearSensors = true)
         runningDynamicsController.reset(clearSensors = true)
+        stepLengthController.reset(clearSensors = true)
         horizontalController.refreshSportSpeedPriorsAsync()
     }
 
@@ -395,6 +430,7 @@ open class SpeedAndLocationDevice_ATTFused(
         mIsShuttingDown = true
         cadenceController.unregisterAllSensors()
         runningDynamicsController.unregisterAllSensors()
+        stepLengthController.unregisterAllSensors()
         if (mSportChangedReceiverRegistered) {
             LifecycleUtils.safeUnregisterReceiver(mContext, mSportChangedReceiver, TAG)
             mSportChangedReceiverRegistered = false
@@ -413,12 +449,14 @@ open class SpeedAndLocationDevice_ATTFused(
         horizontalController.reset()
         cadenceController.reset(clearSensors = true)
         runningDynamicsController.reset(clearSensors = true)
+        stepLengthController.reset(clearSensors = true)
         super.shutDown()
     }
 
     @Synchronized
     override fun triggerDecayTick() {
         super.triggerDecayTick()
+        stepLengthController.onStationaryOrSuppressed()
         if (mSpeed <= SPEED_ZERO_THRESHOLD) horizontalController.onDecayZeroSpeed()
     }
 
@@ -433,7 +471,10 @@ open class SpeedAndLocationDevice_ATTFused(
         override fun onEmitYawRate(yawRateRadPerSec: Double) { mWorldYawRateSensor?.newValue(yawRateRadPerSec) }
         override fun onEmitCarriageMode(modeCode: Int) { mActivityAndCarriageModeSensor?.newValue(modeCode) }
         override fun onMarkActive() = setLastActive()
-        override fun onPublishStationaryZeroSpeed() = publishStationaryZeroSpeed()
+        override fun onPublishStationaryZeroSpeed() {
+            stepLengthController.onStationaryOrSuppressed()
+            publishStationaryZeroSpeed()
+        }
         override fun onSportHintChanged(timestampMs: Long) = handleSportTypeChanged(timestampMs)
         override fun onCarriageModeChanged(mode: PhoneCarriageMode, sportHint: SportContextHint, timestampMs: Long) {
             cadenceController.onCarriageModeChanged(mode, sportHint, timestampMs)

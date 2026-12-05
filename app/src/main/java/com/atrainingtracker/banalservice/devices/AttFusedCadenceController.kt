@@ -250,7 +250,7 @@ class AttFusedCadenceController(
         false
     }
 
-    private fun resolveActiveBSportType(): BSportType {
+    internal fun resolveActiveBSportType(): BSportType {
         val testHint = explicitSportHintForTest
         if (testHint != null) {
             return when (testHint) {

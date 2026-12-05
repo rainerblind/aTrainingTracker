@@ -30,6 +30,7 @@ import com.atrainingtracker.banalservice.odometry.MultisportTransitionBridge
 import com.atrainingtracker.banalservice.odometry.MultisportTransitionDetector
 import com.atrainingtracker.banalservice.odometry.MultisportTransitionEvent
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.database.LapRunningDynamics
 import com.atrainingtracker.trainingtracker.repositories.MultisportLapTransitionWindow
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import java.time.Instant
@@ -252,16 +253,20 @@ class MultisportLapCoordinator(
         tableInitFuture: CompletableFuture<Void>? = null,
         dbExecutor: Executor? = null,
         sampleClockSynchronizer: SampleClockSynchronizer? = null,
-        workoutIdProvider: () -> Long = { workoutId }
+        workoutIdProvider: () -> Long = { workoutId },
+        lapRunningDynamicsProvider: (() -> LapRunningDynamics?)? = null
     ) {
         val isPause = intent.getBooleanExtra(BANALService.IS_PAUSE, false)
         val lapTime = intent.getIntExtra(BANALService.PREV_LAP_TIME_S, 0)
         val lapDistance = intent.getDoubleExtra(BANALService.PREV_LAP_DISTANCE_m, 0.0)
 
-        // ATT-896 / REQ-TRK-002 / REQ-WKO-044.4: Discard empty split summaries BEFORE mutating anchors/active leg.
+        // ATT-896 / REQ-TRK-002 / REQ-WKO-044.4: Discard empty split summaries BEFORE mutating anchors/RD accumulator.
         if (lapTime <= 0 && lapDistance <= 0.0) {
             return
         }
+
+        // REQ-FIL-075.3: Capture and reset per-lap RD synchronously BEFORE async dbExecutor enqueue.
+        val capturedRd = lapRunningDynamicsProvider?.invoke()?.takeIf { it.hasAnyValue() }
 
         val capture = captureAndAdvanceLapAnchor(
             isPause = isPause,
@@ -282,25 +287,19 @@ class MultisportLapCoordinator(
             val persistTask = Runnable {
                 val effectiveWorkoutId = workoutIdProvider()
                 if (effectiveWorkoutId <= 0L) return@Runnable
-                workoutRepository.saveLap(
-                    effectiveWorkoutId,
-                    prevLapNr,
-                    capture.resolvedStartUtc,
-                    lapTime,
-                    lapDistance,
-                    lapSpeed,
-                    capture.closingName,
-                    null
+                persistLapRow(
+                    workoutRepository, effectiveWorkoutId, prevLapNr, capture.resolvedStartUtc,
+                    lapTime, lapDistance, lapSpeed, capture.closingName, capturedRd
                 )
                 if (!isStopping) {
                     onDiscreteEdge(effectiveWorkoutId)
                 }
             }
             scheduleDbPersistence(tableInitFuture, dbExecutor, sampleClockSynchronizer, "lap summary", persistTask)
-        } else if (capture.hasNamedMetadata) {
-            workoutRepository.saveLap(
-                workoutId, prevLapNr, capture.resolvedStartUtc, lapTime,
-                lapDistance, lapSpeed, capture.closingName, null
+        } else if (capture.hasNamedMetadata || capturedRd != null) {
+            persistLapRow(
+                workoutRepository, workoutId, prevLapNr, capture.resolvedStartUtc,
+                lapTime, lapDistance, lapSpeed, capture.closingName, capturedRd
             )
             if (!isStopping) {
                 onDiscreteEdge(workoutId)
@@ -387,8 +386,8 @@ class MultisportLapCoordinator(
     }
 
     /**
-     * Persists the final active lap at workout stop, applying multisport-anchored UTC `timeStart`
-     * and `name` when present, and clearing active-leg state afterward.
+     * Persists the final active lap at workout stop, applying multisport-anchored UTC `timeStart`,
+     * `name`, and single-consumed [LapRunningDynamics] when present (`REQ-FIL-075.3`).
      */
     fun saveFinalLap(
         workoutRepository: WorkoutRepository,
@@ -398,7 +397,19 @@ class MultisportLapCoordinator(
         lapDistanceM: Double,
         lapSpeedMps: Double,
         saveUnnamedLap: (Long, Long, Int, Double, Double) -> Unit
+    ) = saveFinalLap(workoutRepository, workoutId, lapNr, lapTimeS, lapDistanceM, lapSpeedMps, saveUnnamedLap, null)
+
+    fun saveFinalLap(
+        workoutRepository: WorkoutRepository,
+        workoutId: Long,
+        lapNr: Long,
+        lapTimeS: Int,
+        lapDistanceM: Double,
+        lapSpeedMps: Double,
+        saveUnnamedLap: (Long, Long, Int, Double, Double) -> Unit,
+        lapRunningDynamicsProvider: (() -> LapRunningDynamics?)?
     ) {
+        val capturedRd = lapRunningDynamicsProvider?.invoke()?.takeIf { it.hasAnyValue() }
         val startUtc: String?
         val lapName: String?
         synchronized(this) {
@@ -409,11 +420,38 @@ class MultisportLapCoordinator(
             pendingUnnamedLapStartUtc = null
         }
         if (startUtc != null || lapName != null) {
-            workoutRepository.saveLap(
-                workoutId, lapNr, startUtc, lapTimeS, lapDistanceM, lapSpeedMps, lapName, null
+            persistLapRow(
+                workoutRepository, workoutId, lapNr, startUtc,
+                lapTimeS, lapDistanceM, lapSpeedMps, lapName, capturedRd
+            )
+        } else if (capturedRd != null) {
+            persistLapRow(
+                workoutRepository, workoutId, lapNr, consumeLapStartTimeUtc(lapTimeS),
+                lapTimeS, lapDistanceM, lapSpeedMps, null, capturedRd
             )
         } else {
             saveUnnamedLap(workoutId, lapNr, lapTimeS, lapDistanceM, lapSpeedMps)
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun persistLapRow(
+        workoutRepository: WorkoutRepository,
+        workoutId: Long,
+        lapNr: Long,
+        startUtc: String?,
+        lapTimeS: Int,
+        lapDistanceM: Double,
+        lapSpeedMps: Double,
+        name: String?,
+        runningDynamics: LapRunningDynamics?
+    ) {
+        if (runningDynamics != null && runningDynamics.hasAnyValue()) {
+            workoutRepository.saveLapWithRunningDynamics(
+                workoutId, lapNr, startUtc, lapTimeS, lapDistanceM, lapSpeedMps, name, null, runningDynamics
+            )
+        } else {
+            workoutRepository.saveLap(workoutId, lapNr, startUtc, lapTimeS, lapDistanceM, lapSpeedMps, name, null)
         }
     }
 
@@ -437,15 +475,17 @@ class MultisportLapCoordinator(
         tableInitFuture: CompletableFuture<Void>?,
         dbExecutor: Executor,
         onDiscreteEdge: (Long) -> Unit,
-        sampleClockSynchronizer: SampleClockSynchronizer? = null
+        sampleClockSynchronizer: SampleClockSynchronizer? = null,
+        onResetLapRunningDynamics: (() -> Unit)? = null
     ): RetroactiveLapPlan? {
         val event = MultisportTransitionBridge.fromIntent(intent) ?: return null
         val oldLapNr = readCurrentLapNr(banalService)
         val initialBaseFileName = baseFileNameProvider()
         val plan = planAndCommitAnchorTransition(context, event, oldLapNr, initialBaseFileName)
 
-        // Synchronously advance live accumulators BEFORE enqueueing async DB persistence.
+        // Synchronously advance live accumulators & clear per-lap RD BEFORE enqueueing async DB persistence.
         if (plan.lapAdvanceCount > 0) {
+            onResetLapRunningDynamics?.invoke()
             advanceLapsFn(plan.lapAdvanceCount, plan.newLegTimeLapS, plan.newLegDistanceLapM)
         }
 
