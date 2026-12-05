@@ -155,4 +155,23 @@ class AthleteMmpMathTest {
         assertEquals(355.0, requireNotNull(snappedRight1m.medianWatts), 1e-6)
         assertEquals(7, snappedRight1m.sampleCount)
     }
+
+    @Test
+    fun resolveNextTapDuration_selectsNewDurationAndTogglesOffOnRepeatTap_TST_SET_140_2() {
+        val bounds = MmpXAxisBounds(minDurationSec = 5, maxDurationSec = 1200)
+
+        // Fresh tap selects tapped duration
+        assertEquals(60.0, AthleteMmpMath.resolveNextTapDuration(null, 60.0, bounds)!!, 1e-6)
+
+        // Re-tapping at or very near currently inspected duration toggles off (null)
+        assertNull(AthleteMmpMath.resolveNextTapDuration(60, 60.0, bounds))
+        assertNull(AthleteMmpMath.resolveNextTapDuration(60, 63.0, bounds))
+
+        // Tapping a different duration moves inspection to the new duration
+        assertEquals(300.0, AthleteMmpMath.resolveNextTapDuration(60, 300.0, bounds)!!, 1e-6)
+
+        // Non-positive or non-finite inputs safely return null
+        assertNull(AthleteMmpMath.resolveNextTapDuration(60, 0.0, bounds))
+        assertNull(AthleteMmpMath.resolveNextTapDuration(null, Double.NaN, bounds))
+    }
 }

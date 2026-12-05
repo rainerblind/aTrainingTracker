@@ -69,10 +69,15 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -91,7 +96,6 @@ import com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueries
 import com.atrainingtracker.trainingtracker.database.MmpTimeWindow
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
-import com.atrainingtracker.trainingtracker.ui.map.ChartGestureDisambiguator
 import com.atrainingtracker.trainingtracker.ui.components.drawMmpDensityHeatmap
 import com.atrainingtracker.trainingtracker.ui.components.drawMmpMedianCurve
 import com.atrainingtracker.trainingtracker.ui.components.drawMmpScrubOverlay
@@ -102,6 +106,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.MmpCurveChartMath
 import com.atrainingtracker.trainingtracker.ui.tracking.MmpPlotPoint
 import com.atrainingtracker.trainingtracker.ui.tracking.MmpXAxisBounds
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
@@ -300,6 +305,35 @@ object AthleteMmpMath {
         }
         val interpWatts = bLo.peakWatts + effectiveT * (bHi.peakWatts - bLo.peakWatts)
         return snappedDur to interpWatts
+    }
+
+    internal const val TAP_TOGGLE_LOG_FRACTION_THRESHOLD = 0.04f
+
+    /**
+     * Resolves the next inspected duration after a short tap on [AthleteMmpCurveCanvas] (`REQ-SET-140.2`, `ATT-10037`):
+     * selects [tappedDurationSec], or returns `null` to toggle off the inspection readout when
+     * re-tapping within [TAP_TOGGLE_LOG_FRACTION_THRESHOLD] of the currently inspected duration.
+     */
+    fun resolveNextTapDuration(
+        currentDurationSec: Int?,
+        tappedDurationSec: Double,
+        bounds: MmpXAxisBounds
+    ): Double? {
+        if (!tappedDurationSec.isFinite() || tappedDurationSec <= 0.0) return null
+        val shouldToggleOff = currentDurationSec != null && currentDurationSec > 0 && run {
+            val currentFrac = MmpCurveChartMath.durationToLogFraction(
+                currentDurationSec,
+                bounds.minDurationSec,
+                bounds.maxDurationSec
+            )
+            val tappedFrac = MmpCurveChartMath.durationToLogFraction(
+                tappedDurationSec.roundToInt().coerceAtLeast(1),
+                bounds.minDurationSec,
+                bounds.maxDurationSec
+            )
+            abs(currentFrac - tappedFrac) <= TAP_TOGGLE_LOG_FRACTION_THRESHOLD
+        }
+        return if (shouldToggleOff) null else tappedDurationSec
     }
 }
 
@@ -947,7 +981,7 @@ private fun AthleteMmpCurveCanvas(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val touchSlop = LocalViewConfiguration.current.touchSlop
+    val hapticFeedback = LocalHapticFeedback.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val cpModelColor = TTColor.PmcTsbAmber
     val outlineColor = MaterialTheme.colorScheme.outlineVariant
@@ -1011,60 +1045,36 @@ private fun AthleteMmpCurveCanvas(
 
     val latestBounds by rememberUpdatedState(bounds)
     val latestOnScrub by rememberUpdatedState(onScrubDurationChange)
+    val latestCurrentDurationSec by rememberUpdatedState(scrubReadout?.durationSeconds)
+    val latestHaptic by rememberUpdatedState(hapticFeedback)
 
     val gestureModifier = Modifier.pointerInput(Unit) {
-        val leftPadPx = 40.dp.toPx()
-        val rightPadPx = 16.dp.toPx()
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            val plotWidth = (size.width - leftPadPx - rightPadPx).coerceAtLeast(1f)
-            fun xToDuration(x: Float): Double {
-                val frac = ((x - leftPadPx) / plotWidth).coerceIn(0f, 1f)
-                return MmpCurveChartMath.logFractionToDuration(
-                    fraction = frac,
-                    minSec = latestBounds.minDurationSec,
-                    maxSec = latestBounds.maxDurationSec
+        detectMmpTapAndLongPressScrub(
+            leftPadPx = MMP_CHART_LEFT_PAD_DP.dp.toPx(),
+            rightPadPx = MMP_CHART_RIGHT_PAD_DP.dp.toPx(),
+            boundsProvider = { latestBounds },
+            onTapDuration = { tappedDuration ->
+                latestOnScrub(
+                    AthleteMmpMath.resolveNextTapDuration(
+                        currentDurationSec = latestCurrentDurationSec,
+                        tappedDurationSec = tappedDuration,
+                        bounds = latestBounds
+                    )
                 )
+            },
+            onLongPressScrubStart = { duration ->
+                latestHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                latestOnScrub(duration)
+            },
+            onLongPressScrubMove = { duration ->
+                latestOnScrub(duration)
             }
-
-            var isHorizontalScrub = false
-            var isVerticalScroll = false
-            var movedPastSlop = false
-
-            while (true) {
-                val event = awaitPointerEvent()
-                val pressed = event.changes.filter { it.pressed }
-                if (pressed.isEmpty()) {
-                    if (!movedPastSlop && !isVerticalScroll) {
-                        latestOnScrub(xToDuration(down.position.x))
-                    }
-                    break
-                }
-                if (pressed.size == 1) {
-                    val pointer = pressed[0]
-                    val dx = pointer.position.x - down.position.x
-                    val dy = pointer.position.y - down.position.y
-                    if (!isHorizontalScrub && !isVerticalScroll) {
-                        if (ChartGestureDisambiguator.isDominantVertical(dx, dy, touchSlop)) {
-                            isVerticalScroll = true
-                            movedPastSlop = true
-                        } else if (ChartGestureDisambiguator.isDominantHorizontal(dx, dy, touchSlop)) {
-                            isHorizontalScrub = true
-                            movedPastSlop = true
-                        }
-                    }
-                    if (isHorizontalScrub) {
-                        pointer.consume()
-                        latestOnScrub(xToDuration(pointer.position.x))
-                    }
-                }
-            }
-        }
+        )
     }
 
     Canvas(modifier = modifier.then(gestureModifier)) {
-        val leftPadding = 40.dp.toPx()
-        val rightPadding = 16.dp.toPx()
+        val leftPadding = MMP_CHART_LEFT_PAD_DP.dp.toPx()
+        val rightPadding = MMP_CHART_RIGHT_PAD_DP.dp.toPx()
         val topPadding = 18.dp.toPx()
         val bottomPadding = 22.dp.toPx()
 
@@ -1299,6 +1309,105 @@ private fun AthleteMmpCurveCanvas(
                 medianDotColor = medianLineColor,
                 surfaceColor = surfaceColor
             )
+        }
+    }
+}
+
+private const val MMP_CHART_LEFT_PAD_DP = 40
+private const val MMP_CHART_RIGHT_PAD_DP = 16
+
+private enum class MmpGestureWaitOutcome {
+    TAP,
+    CANCELLED
+}
+
+/**
+ * Non-trapping gesture handler for [AthleteMmpCurveCanvas] hosted inside `AthleteProfileScreen`'s
+ * swipeable `HorizontalPager` (`REQ-SET-140.2`, `ATT-10037`):
+ * - Immediate horizontal or vertical drags past `touchSlop` before `longPressTimeoutMillis` exit
+ *   without consuming pointer events so parent `HorizontalPager` tab sliding and `LazyColumn`
+ *   scrolling operate effortlessly.
+ * - Short taps select or toggle an inspected duration point.
+ * - Holding stationary past `longPressTimeoutMillis` engages continuous horizontal duration
+ *   scrubbing, consuming subsequent drag events until pointer release.
+ */
+private suspend fun PointerInputScope.detectMmpTapAndLongPressScrub(
+    leftPadPx: Float,
+    rightPadPx: Float,
+    boundsProvider: () -> MmpXAxisBounds,
+    onTapDuration: (Double) -> Unit,
+    onLongPressScrubStart: (Double) -> Unit,
+    onLongPressScrubMove: (Double) -> Unit
+) {
+    val touchSlop = viewConfiguration.touchSlop
+    val longPressTimeoutMs = viewConfiguration.longPressTimeoutMillis
+
+    fun xToDuration(x: Float): Double {
+        val plotWidth = (size.width - leftPadPx - rightPadPx).coerceAtLeast(1f)
+        val frac = ((x - leftPadPx) / plotWidth).coerceIn(0f, 1f)
+        val bounds = boundsProvider()
+        return MmpCurveChartMath.logFractionToDuration(
+            fraction = frac,
+            minSec = bounds.minDurationSec,
+            maxSec = bounds.maxDurationSec
+        )
+    }
+
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val waitResult = awaitMmpTapOrLongPress(down, touchSlop, longPressTimeoutMs)
+        when (waitResult) {
+            MmpGestureWaitOutcome.TAP -> onTapDuration(xToDuration(down.position.x))
+            MmpGestureWaitOutcome.CANCELLED -> Unit
+            null -> {
+                onLongPressScrubStart(xToDuration(down.position.x))
+                trackMmpLongPressScrub(down.id) { posX ->
+                    onLongPressScrubMove(xToDuration(posX))
+                }
+            }
+        }
+    }
+}
+
+private suspend fun AwaitPointerEventScope.awaitMmpTapOrLongPress(
+    down: PointerInputChange,
+    touchSlop: Float,
+    longPressTimeoutMs: Long
+): MmpGestureWaitOutcome? = withTimeoutOrNull(longPressTimeoutMs) {
+    var outcome: MmpGestureWaitOutcome? = null
+    while (outcome == null) {
+        val event = awaitPointerEvent()
+        val tracked = event.changes.firstOrNull { it.id == down.id }
+        val pressedCount = event.changes.count { it.pressed }
+        val movedDistance = tracked?.let { (it.position - down.position).getDistance() } ?: Float.MAX_VALUE
+        outcome = when {
+            tracked == null || !tracked.pressed -> {
+                if (tracked != null && !tracked.isConsumed && movedDistance <= touchSlop) {
+                    MmpGestureWaitOutcome.TAP
+                } else {
+                    MmpGestureWaitOutcome.CANCELLED
+                }
+            }
+            pressedCount > 1 || tracked.isConsumed || movedDistance > touchSlop -> MmpGestureWaitOutcome.CANCELLED
+            else -> null
+        }
+    }
+    outcome
+}
+
+private suspend fun AwaitPointerEventScope.trackMmpLongPressScrub(
+    pointerId: PointerId,
+    onMoveX: (Float) -> Unit
+) {
+    var active = true
+    while (active) {
+        val event = awaitPointerEvent()
+        val tracked = event.changes.firstOrNull { it.id == pointerId }
+        if (tracked == null || !tracked.pressed) {
+            active = false
+        } else {
+            tracked.consume()
+            onMoveX(tracked.position.x)
         }
     }
 }
