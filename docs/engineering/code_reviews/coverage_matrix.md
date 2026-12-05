@@ -1,6 +1,6 @@
 # Codebase Audit Coverage Matrix: Weekly Dual-Vendor Code & Architecture Reviews
 
-**Standard**: ASPICE 4.0 `SWE.2`, `SWE.3.BP4`, `SWE.4.BP2`, `SUP.1.BP1/BP3`, `GP 2.1.6`  
+**Standard**: ASPICE 4.0 `SWE.2`, `SWE.3.BP4`, `SWE.4.BP2`, `SUP.1.BP1/BP3`  
 **Governing Ticket**: [ATT-8213](https://rainerblind.atlassian.net/browse/ATT-8213) | **Requirement**: `REQ-PRO-095`  
 **Cadence**: Weekly ("in der Regel wöchentlich", $\le 7$ days)  
 **Dual Vendors**: Current Top Model of Google Gemini + Current Top Model of Anthropic Claude (REQ-PRO-095.1 / ATT-8426)  
@@ -15,8 +15,8 @@
 | `tracker/` | `app/src/main/java/com/atrainingtracker/trainingtracker/tracker/` | 2026-11-30 | `597e2032` | Gemini 4 Neon High | Claude Sonnet 5.5 High | `AUDITED` | - |
 | `banalservice/` | `app/src/main/java/com/atrainingtracker/banalservice/` | 2026-12-05 | `8bc972cf` | Gemini 4 Neon High | Claude Opus 5.5 High | `AUDITED` | - |
 | `database/` | `app/src/main/java/com/atrainingtracker/trainingtracker/database/` | 2026-12-05 | `8ba2a9ab` | Gemini 4 Neon High | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |
-| `repositories/` | `app/src/main/java/com/atrainingtracker/trainingtracker/repositories/` | - | - | - | - | `UNREVIEWED` | `NEXT` |
-| `exporter/` | `app/src/main/java/com/atrainingtracker/trainingtracker/exporter/` | - | - | - | - | `UNREVIEWED` | - |
+| `repositories/` | `app/src/main/java/com/atrainingtracker/trainingtracker/repositories/` | 2026-12-05 | `d09cf20c` | Gemini 4 Neon High | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |
+| `exporter/` | `app/src/main/java/com/atrainingtracker/trainingtracker/exporter/` | - | - | - | - | `UNREVIEWED` | `NEXT` |
 | `cloud/` | `app/src/main/java/com/atrainingtracker/trainingtracker/cloud/` | - | - | - | - | `UNREVIEWED` | - |
 | `onlinecommunities/` | `app/src/main/java/com/atrainingtracker/trainingtracker/onlinecommunities/` | - | - | - | - | `UNREVIEWED` | - |
 | `segments/` | `app/src/main/java/com/atrainingtracker/trainingtracker/segments/` | - | - | - | - | `UNREVIEWED` | - |
