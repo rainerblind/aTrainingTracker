@@ -2026,5 +2026,120 @@ class TestWeeklyRedditScanPillar(unittest.TestCase):
             mock_create.assert_called_once()
 
 
+class TestAtt10095AuditedGeminiOnlyPriorityAndTemplates(unittest.TestCase):
+    """ATT-10095: 3-tier get_next_review_subsystem() priority and quota-verified AUDITED_GEMINI_ONLY templates."""
+
+    @tst("TST-PRO-095.2")
+    def test_get_next_review_subsystem_three_tier_priority_dates_and_ties(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            matrix_file = os.path.join(tmpdir, "coverage_matrix.md")
+
+            # Tier 1: UNREVIEWED takes precedence over AUDITED_GEMINI_ONLY and AUDITED
+            with open(matrix_file, "w", encoding="utf-8") as f:
+                f.write(
+                    "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `tracker/` | `app/tracker/` | 2026-10-01 | a1 | Gemini | Claude | `AUDITED` | - |\n"
+                    "| `banalservice/` | `app/banalservice/` | 2026-11-15 | b1 | Gemini | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |\n"
+                    "| `database/` | `app/database/` | - | - | - | - | `UNREVIEWED` | `NEXT` |\n"
+                    "| `repositories/` | `app/repositories/` | - | - | - | - | `UNREVIEWED` | - |\n"
+                )
+            self.assertEqual(
+                jira_util.get_next_review_subsystem(matrix_path=matrix_file),
+                ("database/", "app/database/", "UNREVIEWED"),
+            )
+
+            # Tier 2: Once zero UNREVIEWED rows remain, oldest AUDITED_GEMINI_ONLY beats older AUDITED
+            with open(matrix_file, "w", encoding="utf-8") as f:
+                f.write(
+                    "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `tracker/` | `app/tracker/` | 2026-09-01 | a1 | Gemini | Claude | `AUDITED` | - |\n"
+                    "| `banalservice/` | `app/banalservice/` | 2026-11-28 | b1 | Gemini | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |\n"
+                    "| `database/` | `app/database/` | 2026-11-12 | c1 | Gemini | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |\n"
+                    "| `repositories/` | `app/repositories/` | 2026-11-12 | d1 | Gemini | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |\n"
+                )
+            # Tie on 2026-11-12 picks first row in matrix order (database/)
+            self.assertEqual(
+                jira_util.get_next_review_subsystem(matrix_path=matrix_file),
+                ("database/", "app/database/", "AUDITED_GEMINI_ONLY"),
+            )
+
+            # Tier 2 with missing/empty/'-' date sorts as oldest (datetime.min)
+            with open(matrix_file, "w", encoding="utf-8") as f:
+                f.write(
+                    "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `tracker/` | `app/tracker/` | 2026-11-10 | a1 | Gemini | SKIPPED | `AUDITED_GEMINI_ONLY` | - |\n"
+                    "| `banalservice/` | `app/banalservice/` |  | b1 | Gemini | SKIPPED | `AUDITED_GEMINI_ONLY` | - |\n"
+                    "| `database/` | `app/database/` | - | c1 | Gemini | SKIPPED | `AUDITED_GEMINI_ONLY` | - |\n"
+                )
+            self.assertEqual(
+                jira_util.get_next_review_subsystem(matrix_path=matrix_file),
+                ("banalservice/", "app/banalservice/", "AUDITED_GEMINI_ONLY"),
+            )
+
+            # Tier 3: Only AUDITED rows -> oldest Last Audited Date (with missing date & tie-break)
+            with open(matrix_file, "w", encoding="utf-8") as f:
+                f.write(
+                    "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `tracker/` | `app/tracker/` | 2026-11-20 | a1 | Gemini | Claude | `AUDITED` | - |\n"
+                    "| `banalservice/` | `app/banalservice/` | 2026-11-05 | b1 | Gemini | Claude | `AUDITED` | - |\n"
+                    "| `database/` | `app/database/` | 2026-11-05 | c1 | Gemini | Claude | `AUDITED` | - |\n"
+                )
+            self.assertEqual(
+                jira_util.get_next_review_subsystem(matrix_path=matrix_file),
+                ("banalservice/", "app/banalservice/", "AUDITED"),
+            )
+
+    @tst("TST-PRO-095.3")
+    @patch("jira_util.create_issue", return_value="ATT-10095-CR")
+    @patch("jira_util.paged_jql_search", return_value=[])
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    def test_weekly_review_template_documents_quota_exhausted_gemini_only_and_non_simulation(
+        self, _mock_cfg, _mock_search, mock_create
+    ):
+        with patch("jira_util.is_weekly_review_overdue", return_value=True), \
+             patch("jira_util.get_next_review_subsystem", return_value=("banalservice/", "app/banalservice/", "AUDITED_GEMINI_ONLY")):
+            key = jira_util.ensure_weekly_review_ticket(role="coordinator")
+        self.assertEqual(key, "ATT-10095-CR")
+        desc = mock_create.call_args.kwargs["description"]
+        for expected in (
+            "Claude Non-Simulation Protocol",
+            "ATT-8426",
+            "ATT-10095",
+            'swarm(action="models", all=true)',
+            "0%",
+            "Claude Model: SKIPPED (claude_quota_exhausted)",
+            "Status: AUDITED_GEMINI_ONLY",
+            "PENDING / EXTERNAL HANDOFF REQUIRED",
+        ):
+            self.assertIn(expected, desc)
+
+    @tst("TST-PRO-096.3")
+    @patch("jira_util.create_issue", return_value="ATT-10095-AS")
+    @patch("jira_util.paged_jql_search", return_value=[])
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    def test_weekly_aspice_audit_template_documents_quota_exhausted_gemini_only_and_non_simulation(
+        self, _mock_cfg, _mock_search, mock_create
+    ):
+        with patch("jira_util.is_weekly_aspice_audit_overdue", return_value=True):
+            key = jira_util.ensure_weekly_aspice_audit_ticket(role="coordinator")
+        self.assertEqual(key, "ATT-10095-AS")
+        desc = mock_create.call_args.kwargs["description"]
+        for expected in (
+            "Claude Non-Simulation Protocol",
+            "ATT-8426",
+            "ATT-10095",
+            'swarm(action="models", all=true)',
+            "0%",
+            "Claude Model: SKIPPED (claude_quota_exhausted)",
+            "Status: AUDITED_GEMINI_ONLY",
+            "PENDING / EXTERNAL HANDOFF REQUIRED",
+        ):
+            self.assertIn(expected, desc)
+
+
 if __name__ == "__main__":
     unittest.main()

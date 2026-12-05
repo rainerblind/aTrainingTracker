@@ -6166,11 +6166,14 @@ def close_retro_ticket(
 
 def get_next_review_subsystem(matrix_path=None, repo_root=None):
     """
-    REQ-PRO-095.2 / REQ-PRO-095.3:
+    REQ-PRO-095.2 / REQ-PRO-095.3 / ATT-10095:
     Parses docs/engineering/code_reviews/coverage_matrix.md and returns
     the next target subsystem to audit: (domain, target_path, status).
-    Selects the first UNREVIEWED subsystem, or if all are AUDITED,
-    the subsystem with the oldest Last Audited Date.
+    3-tier priority order:
+      1. First UNREVIEWED subsystem (so all packages get an initial review pass first),
+      2. Once zero UNREVIEWED rows remain, oldest AUDITED_GEMINI_ONLY row by Last Audited Date
+         (so slices missed by Claude get priority on the next cycle),
+      3. Otherwise oldest AUDITED row by Last Audited Date.
     """
     if repo_root is None:
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -6195,8 +6198,8 @@ def get_next_review_subsystem(matrix_path=None, repo_root=None):
             subsystems.append({
                 "domain": domain.strip("`"),
                 "target_path": target_path.strip("`"),
-                "last_date": last_date.strip("`"),
-                "status": status.strip("`").upper()
+                "last_date": last_date.strip("` "),
+                "status": status.strip("` ").upper()
             })
 
     if not subsystems:
@@ -6207,14 +6210,22 @@ def get_next_review_subsystem(matrix_path=None, repo_root=None):
         if s["status"] == "UNREVIEWED":
             return (s["domain"], s["target_path"], "UNREVIEWED")
 
-    # 2. Otherwise find oldest audited date
     def parse_date(d_str):
         try:
             return datetime.strptime(d_str, "%Y-%m-%d")
         except Exception:
             return datetime.min
 
-    oldest = min(subsystems, key=lambda s: parse_date(s["last_date"]))
+    # 2. Once zero UNREVIEWED rows remain, prioritize oldest AUDITED_GEMINI_ONLY by Last Audited Date
+    gemini_only = [s for s in subsystems if s["status"] == "AUDITED_GEMINI_ONLY"]
+    if gemini_only:
+        oldest_gemini = min(gemini_only, key=lambda s: parse_date(s["last_date"]))
+        return (oldest_gemini["domain"], oldest_gemini["target_path"], oldest_gemini["status"])
+
+    # 3. Otherwise find oldest AUDITED (or remaining) row by Last Audited Date
+    audited = [s for s in subsystems if s["status"] == "AUDITED"]
+    pool = audited if audited else subsystems
+    oldest = min(pool, key=lambda s: parse_date(s["last_date"]))
     return (oldest["domain"], oldest["target_path"], oldest["status"])
 
 
@@ -6297,10 +6308,10 @@ def ensure_weekly_review_ticket(role="coordinator", force=False):
         "   - Defensive error handling and test assertion validity\n"
         "   - Static analysis & Android hygiene: run `./gradlew :app:lintDebug :app:detekt --max-workers=2`, review new findings deliberately, and derive concrete remediation tickets where warranted\n"
         f"   - Scenario-gap diagnostic: run `./gradlew :app:koverXmlReportDebug --max-workers=2` and inspect `{target_domain}` coverage to spot untested real-world edge cases (never write artificial coverage-padding tests)\n"
-        "3. Claude Non-Simulation Protocol (ATT-8426): Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If external Claude API / CLI execution is unavailable, mark Claude evaluation as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
+        "3. Claude Non-Simulation Protocol (ATT-8426, ATT-10095): Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If Anthropic Claude weekly quota is verified at `0%` via `swarm(action=\"models\", all=true)` (ATT-9546 / ATT-10095), Gemini may complete the full review alone and close cleanly by recording `Claude Model: SKIPPED (claude_quota_exhausted)` and `Status: AUDITED_GEMINI_ONLY` in the report and `coverage_matrix.md` (prioritizing this slice on the next cycle once `UNREVIEWED` slices finish). Otherwise, if external Claude API / CLI execution is unavailable without verified `0%` quota exhaustion, mark Claude evaluation as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
         f"4. Reconcile findings into docs/engineering/code_reviews/{datetime.now().strftime('%Y-%m-%d')}_dual_vendor_code_review.md.\n"
         "5. File discovered defects/refactorings as Jira tickets under Epic ATT-232 (or relevant active domain/remediation Epic).\n"
-        f"6. Update {target_domain} status to AUDITED in docs/engineering/code_reviews/coverage_matrix.md once both vendor evaluations complete.\n"
+        f"6. Update {target_domain} status in docs/engineering/code_reviews/coverage_matrix.md to AUDITED once both vendor evaluations complete, or AUDITED_GEMINI_ONLY (with `Claude Model: SKIPPED (claude_quota_exhausted)`) when Claude quota is verified at `0%`.\n"
     )
     new_key = create_issue(
         summary=summary,
@@ -6394,7 +6405,7 @@ def ensure_weekly_aspice_audit_ticket(role="coordinator", force=False):
         f"3. *Weekly Second-Vendor QA Sample (`ATT-9546`, `Rule 3.5`)*: Cross-check `docs/engineering/qa_audits/{qa_sample_target}` (2 sampled tickets + 1 process check audited by Anthropic Claude, or tagged fallback with `quota_probe` & verified `planModel` if quota-exhausted).\n"
         f"4. *Traceability & Retro-Allowlist Verification*: Verify System-to-Software requirements traceability (`SYS.2 <-> SYS.3`), living documentation status parity, and scoped `Rule 2.7` autonomous-close compliance by running `python3 tools/verify_requirement_governance.py --check-retro-allowlist --base-ref <week_start>` (since default `develop..HEAD` is vacuous on a freshly rolled sprint branch; resolve `<week_start>` via `git log -n 1 --format=%H --before={week_start_date} develop`).\n"
         f"5. *Weekly Kover Snapshot Reuse (`REQ-PRO-136`)*: Reuse `docs/engineering/test_evidence/{evidence_target}.md` & `.json` when already produced by the Weekly Full Test Suite pillar instead of re-running Kover unnecessarily; otherwise run `./gradlew :app:koverXmlReportDebug --max-workers=2` + `python3 tools/generate_test_evidence.py --target {evidence_target}`, verifying meaningful scenario coverage without coverage-padding.\n"
-        "6. *Claude Non-Simulation Protocol (`ATT-8426`)*: Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If external Claude execution is unavailable, mark Claude evaluation as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
+        "6. *Claude Non-Simulation Protocol (`ATT-8426`, `ATT-10095`)*: Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If Anthropic Claude weekly quota is verified at `0%` via `swarm(action=\"models\", all=true)` (`ATT-9546` / `ATT-10095`), Gemini may complete the full cross-audit alone and close cleanly by recording `Claude Model: SKIPPED (claude_quota_exhausted)` and `Status: AUDITED_GEMINI_ONLY` in the audit report. Otherwise, if external Claude execution is unavailable without verified `0%` quota exhaustion, mark Claude evaluation as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
         f"7. Reconcile findings & delta into `docs/engineering/aspice_audits/{datetime.now().strftime('%Y-%m-%d')}_dual_vendor_aspice_audit.md`.\n"
         "8. File net-new defects or process non-conformances (deduplicated against open `ATT-9494` / `ATT-9537` / `ATT-232` tickets) as Jira tickets under Epic `ATT-232` (or active ASPICE remediation Epic `ATT-9494` / `ATT-9537`).\n"
     )

@@ -1,7 +1,7 @@
 # aTrainingTracker: Technical Architecture & Coding Standards
 
 **Document ID**: `DOC-STD-CODING`  
-**Version**: 1.0.2  
+**Version**: 1.0.3  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -308,16 +308,16 @@ This document serves as the authoritative living source of truth for software en
     * **Sensors & Protocols Subsystem** (`com.atrainingtracker.banalservice.devices`, `com.atrainingtracker.banalservice.sensor`): $\ge 60\%$ Line, $\ge 50\%$ Branch.
   * Running `./gradlew koverVerifyDebug` executes all unit tests prior to computing coverage and fails fast if any global or subsystem bound is violated.
 
-### 5.12 Mandatory Weekly Dual-Vendor Full-Subsystem Code & Architecture Reviews (REQ-PRO-095 / ATT-8213 / ATT-8426)
+### 5.12 Mandatory Weekly Dual-Vendor Full-Subsystem Code & Architecture Reviews (REQ-PRO-095 / ATT-8213 / ATT-8426 / ATT-10095)
 * **Whole-Codebase Scope Beyond Incremental Diffs**:
   * In-sprint Stage 6 reviews evaluate single-ticket diffs in isolation. To systematically uncover latent architectural debt, concurrency hazards, and resource leaks across the ~200k+ LoC codebase, developers and AI agents **MUST** participate in mandatory weekly ("in der Regel wöchentlich", cadence $\le 7$ days) dual-vendor reviews.
   * Reviews MUST **NOT** be restricted to `git diff <last_sha>..develop`. Every weekly review inspects **full production & test subsystem slices** of the existing codebase alongside recent changes until 100% of packages are reviewed end-to-end, tracked via `docs/engineering/code_reviews/coverage_matrix.md` across all codebase domains (`tracker/`, `banalservice/`, `database/`, `repositories/`, `exporter/`, `cloud/`, `onlinecommunities/`, `segments/`, `climbs/`, `ui/tracking/`, `ui/aftermath/`, `ui/settings/`, `tools/`, `test/`).
 * **Cross-Vendor Independence & Generic Model Policy (Google Gemini + Anthropic Claude)**:
   * Independent blind evaluations by the **current top model of Google Gemini** and the **current top model of Anthropic Claude** probe concurrency/thread safety, resource/cursor/coroutine leaks, architectural boundaries, monolith complexity, defensive error handling, and behavioral test validity. Specific executed model IDs/versions are recorded dynamically in the review artifact and matrix row.
-  * **Claude Non-Simulation Protocol (ATT-8426)**: Under ASPICE Finding K2 (evidence integrity), Antigravity agents running on Google models SHALL NEVER simulate, fabricate, or mock Anthropic Claude evaluations. If authentic external Claude API / CLI execution is unavailable, the review artifact MUST record status strictly as `PENDING / EXTERNAL HANDOFF REQUIRED` until executed via external Claude session.
+  * **Claude Non-Simulation Protocol (`ATT-8426`, `ATT-10095`)**: Under ASPICE Finding K2 (evidence integrity), Antigravity agents running on Google models SHALL NEVER simulate, fabricate, or mock Anthropic Claude evaluations. If Anthropic Claude weekly quota is verified at `0%` via `swarm(action="models", all=true)` (aligned with `ATT-9546`), Gemini completes the full review alone, records `Claude Model: SKIPPED (claude_quota_exhausted)` and `Status: AUDITED_GEMINI_ONLY` in the review artifact and `coverage_matrix.md`, and closes the ticket cleanly without simulating Claude. Otherwise, if authentic external Claude API / CLI execution is unavailable without verified `0%` quota exhaustion, the review artifact MUST record status strictly as `PENDING / EXTERNAL HANDOFF REQUIRED` until executed via external Claude session.
   * Findings are reconciled into `docs/engineering/code_reviews/YYYY-MM-DD_dual_vendor_code_review.md` and filed as backlog tickets under Epic `ATT-232` / `ATT-8138`.
 * **Automated Top-of-Backlog Placement (`ensure-weekly-reviews`)**:
-  * Whenever $\ge 7$ days elapse since the last completed review record, `tools/jira_util.py ensure-weekly-reviews` automatically creates a deduplicated review ticket under `ATT-232` pre-populated with the next target slice from `coverage_matrix.md` and ranks it at the very top of the Product Backlog (`rank-top`).
+  * Whenever $\ge 6$ days elapse (`days_threshold=6` ahead of the 7-day cadence) since the last completed review record, `tools/jira_util.py ensure-weekly-reviews` automatically creates a deduplicated review ticket under `ATT-232` pre-populated with the next target slice from `coverage_matrix.md` via `get_next_review_subsystem()` (3-tier priority: first `UNREVIEWED` $\to$ oldest `AUDITED_GEMINI_ONLY` $\to$ oldest `AUDITED`) and ranks it at the very top of the Product Backlog (`rank-top`).
 
 ### 5.13 Canonical Work-Product Control Headers & Human-Only Approval (ASPICE GP 2.2 / SUP.8 BP2 / REQ-PRO-120)
 * **Mandatory Metadata Block**: Every governed specification, architecture, system, management, and rule document (`docs/management/*.md`, `docs/architecture.md`, `docs/architecture/**/*.md`, `docs/system/*.md`, `docs/requirements.md`, `docs/requirements/*.md`, `docs/tests.md`, `docs/tests/*.md`, `.agents/rules/*.md`, and root governance docs) **MUST** declare:
@@ -339,3 +339,4 @@ This document serves as the authoritative living source of truth for software en
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized work-product control header specification (§5.13) and Change History. |
 | `1.0.1` | 2026-11-18 | AI Agent (`ATT-8198`) | `ATT-8198` | Clarified §5.4 to mandate `createComposeRule()` behavioral UI tests for `@Composable`s and distinguish legitimate excision/ABI reflection from banned reflection-only `*Kt` UI tests (`REQ-PRO-132`). |
 | `1.0.2` | 2026-11-27 | Lane 2 Author (`ATT-9503`, `--as agent1`) | `ATT-9503` | Tightened §5.11 Kover global coverage floors from `40%`/`35%` to `70%` line / `50%` branch (`REQ-PRO-089`) and reset `Status: Reviewed` (`Pending PO Sign-Off`) per §5.13. |
+| `1.0.3` | 2026-12-05 | Lane 1 Author (`ATT-10095`, `--as agent1`) | `ATT-10095` | Updated §5.12 to document the `0%` quota-verified (`swarm(action="models", all=true)`) `Claude Model: SKIPPED (claude_quota_exhausted)` / `Status: AUDITED_GEMINI_ONLY` closure path alongside `PENDING / EXTERNAL HANDOFF REQUIRED` (`ATT-8426` non-simulation preserved) and 3-tier `UNREVIEWED` $\to$ oldest `AUDITED_GEMINI_ONLY` $\to$ oldest `AUDITED` slice priority. |

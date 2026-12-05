@@ -1621,6 +1621,54 @@ class TestJiraCliTooling(unittest.TestCase):
             self.assertEqual(domain2, "repositories/")
             self.assertEqual(status2, "AUDITED")
 
+            # 3. UNREVIEWED beats AUDITED_GEMINI_ONLY and AUDITED
+            content_mixed = (
+                "# Matrix\n\n"
+                "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                "| `tracker/` | `app/tracker/` | 2026-10-01 | aaa | Pro | Sonnet | `AUDITED` | - |\n"
+                "| `banalservice/` | `app/banalservice/` | 2026-11-20 | bbb | Pro | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |\n"
+                "| `database/` | `app/database/` | - | - | - | - | `UNREVIEWED` | `NEXT` |\n"
+            )
+            with open(matrix_file, "w", encoding="utf-8") as f:
+                f.write(content_mixed)
+
+            domain3, path3, status3 = jira_util.get_next_review_subsystem(matrix_path=matrix_file)
+            self.assertEqual(domain3, "database/")
+            self.assertEqual(status3, "UNREVIEWED")
+
+            # 4. Once zero UNREVIEWED rows remain, oldest AUDITED_GEMINI_ONLY beats older AUDITED
+            content_gemini_only = (
+                "# Matrix\n\n"
+                "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                "| `tracker/` | `app/tracker/` | 2026-10-01 | aaa | Pro | Sonnet | `AUDITED` | - |\n"
+                "| `banalservice/` | `app/banalservice/` | 2026-11-25 | bbb | Pro | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |\n"
+                "| `database/` | `app/database/` | 2026-11-15 | ccc | Pro | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |\n"
+            )
+            with open(matrix_file, "w", encoding="utf-8") as f:
+                f.write(content_gemini_only)
+
+            domain4, path4, status4 = jira_util.get_next_review_subsystem(matrix_path=matrix_file)
+            self.assertEqual(domain4, "database/")
+            self.assertEqual(status4, "AUDITED_GEMINI_ONLY")
+
+            # 5. Tie-breaking & missing/empty date handling within AUDITED_GEMINI_ONLY and AUDITED
+            content_ties_and_missing = (
+                "# Matrix\n\n"
+                "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                "| `tracker/` | `app/tracker/` | 2026-11-10 | aaa | Pro | SKIPPED | `AUDITED_GEMINI_ONLY` | - |\n"
+                "| `banalservice/` | `app/banalservice/` | - | bbb | Pro | SKIPPED | `AUDITED_GEMINI_ONLY` | - |\n"
+                "| `database/` | `app/database/` |  | ccc | Pro | SKIPPED | `AUDITED_GEMINI_ONLY` | - |\n"
+            )
+            with open(matrix_file, "w", encoding="utf-8") as f:
+                f.write(content_ties_and_missing)
+
+            domain5, _, status5 = jira_util.get_next_review_subsystem(matrix_path=matrix_file)
+            self.assertEqual(domain5, "banalservice/")
+            self.assertEqual(status5, "AUDITED_GEMINI_ONLY")
+
     def test_is_weekly_review_overdue(self):
         """TST-PRO-095.4 / TST-PRO-136.1 / ATT-8426 / ATT-9567: Decoupled 6-day review currency check (not blocked by UNREVIEWED)."""
         # Traces to: REQ-PRO-095.3, REQ-PRO-095.4, REQ-PRO-136.1, TST-PRO-095.4, TST-PRO-136.1
@@ -1676,6 +1724,10 @@ class TestJiraCliTooling(unittest.TestCase):
             self.assertIn("Current Top Model of Google Gemini + Current Top Model of Anthropic Claude", desc)
             self.assertIn("Claude Non-Simulation Protocol", desc)
             self.assertIn("PENDING / EXTERNAL HANDOFF REQUIRED", desc)
+            self.assertIn('swarm(action="models", all=true)', desc)
+            self.assertIn("0%", desc)
+            self.assertIn("Claude Model: SKIPPED (claude_quota_exhausted)", desc)
+            self.assertIn("Status: AUDITED_GEMINI_ONLY", desc)
             self.assertNotIn("ATT-8138", desc)
 
             # Deduplication test: when overdue and already open
@@ -1742,6 +1794,11 @@ class TestJiraCliTooling(unittest.TestCase):
             self.assertIn("docs/engineering/test_evidence/weekly_", audit_desc)
             self.assertIn("REQ-PRO-136", audit_desc)
             self.assertIn("--check-retro-allowlist --base-ref <week_start>", audit_desc)
+            self.assertIn("PENDING / EXTERNAL HANDOFF REQUIRED", audit_desc)
+            self.assertIn('swarm(action="models", all=true)', audit_desc)
+            self.assertIn("0%", audit_desc)
+            self.assertIn("Claude Model: SKIPPED (claude_quota_exhausted)", audit_desc)
+            self.assertIn("Status: AUDITED_GEMINI_ONLY", audit_desc)
             self.assertNotIn("ATT-8138", audit_desc)
 
             # Deduplication test: when overdue and already open
