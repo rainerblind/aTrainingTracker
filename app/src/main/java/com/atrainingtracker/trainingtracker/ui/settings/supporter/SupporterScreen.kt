@@ -259,6 +259,7 @@ internal fun SupporterScreenBody(
         )
         Spacer(modifier = Modifier.height(8.dp))
 
+        val hasGarageRecommendation = hasActiveGarageMatch(qualifiedLeague, effectiveTier)
         SupporterBasePlan.PLANS.forEach { plan ->
             SupporterPlanCard(
                 plan = plan,
@@ -268,6 +269,7 @@ internal fun SupporterScreenBody(
                 activeBasePlanId = activeBasePlanId,
                 isPreSelected = plan.basePlanId == preSelectedPlanId,
                 isGarageMatch = isGarageMatchForPlan(plan, qualifiedLeague, effectiveTier),
+                suppressDefaultRecommendation = hasGarageRecommendation,
                 resolvedOffer = resolvedOffers[plan.basePlanId],
                 modifier = Modifier.testTag("supporter_plan_card_${plan.basePlanId}"),
                 onSelectPlan = { onSelectPlan(plan) }

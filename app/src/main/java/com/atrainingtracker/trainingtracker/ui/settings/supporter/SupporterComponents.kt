@@ -217,6 +217,15 @@ internal fun getPlanCardHierarchyState(
     }
 }
 
+internal fun hasActiveGarageMatch(
+    qualifiedLeague: GarageLeague,
+    effectiveTier: SupporterTier
+): Boolean = when (qualifiedLeague) {
+    GarageLeague.GOLD -> effectiveTier.rank < SupporterTier.GOLD.rank
+    GarageLeague.DIAMOND -> effectiveTier.rank < SupporterTier.DIAMOND.rank
+    GarageLeague.NONE -> false
+}
+
 internal fun isGarageMatchForPlan(
     plan: SupporterBasePlan,
     qualifiedLeague: GarageLeague,
@@ -225,6 +234,37 @@ internal fun isGarageMatchForPlan(
     GarageLeague.GOLD -> plan.tier == SupporterTier.GOLD && effectiveTier.rank < SupporterTier.GOLD.rank
     GarageLeague.DIAMOND -> plan.tier == SupporterTier.DIAMOND && effectiveTier.rank < SupporterTier.DIAMOND.rank
     GarageLeague.NONE -> false
+}
+
+internal fun shouldShowDefaultRecommendation(
+    plan: SupporterBasePlan,
+    effectiveTier: SupporterTier,
+    suppressDefaultRecommendation: Boolean = false
+): Boolean = !suppressDefaultRecommendation &&
+    plan.isRecommended &&
+    effectiveTier.rank < SupporterTier.SILVER.rank
+
+/**
+ * Semantic container/border highlight tier for [SupporterPlanCard] (REQ-SET-086.4, ATT-10018).
+ */
+internal enum class PlanCardHighlightTier {
+    PRE_SELECTED,
+    CURRENT_TIER,
+    PRIMARY_RECOMMENDATION,
+    NEUTRAL
+}
+
+internal fun resolvePlanCardHighlightTier(
+    state: PlanCardHierarchyState,
+    isPreSelected: Boolean,
+    showRecommendation: Boolean,
+    showGarageMatch: Boolean
+): PlanCardHighlightTier = when {
+    isPreSelected -> PlanCardHighlightTier.PRE_SELECTED
+    state == PlanCardHierarchyState.CURRENT_TIER -> PlanCardHighlightTier.CURRENT_TIER
+    state == PlanCardHierarchyState.UPGRADE_TIER && (showRecommendation || showGarageMatch) ->
+        PlanCardHighlightTier.PRIMARY_RECOMMENDATION
+    else -> PlanCardHighlightTier.NEUTRAL
 }
 
 @Composable
@@ -236,23 +276,34 @@ internal fun SupporterPlanCard(
     activeBasePlanId: String? = null,
     isPreSelected: Boolean = false,
     isGarageMatch: Boolean = false,
+    suppressDefaultRecommendation: Boolean = false,
     resolvedOffer: ResolvedPlanOffer? = null,
     modifier: Modifier = Modifier,
     onSelectPlan: () -> Unit
 ) {
     val state = getPlanCardHierarchyState(plan, effectiveTier, activeBasePlanId)
-    val showRecommendation = plan.isRecommended && effectiveTier.rank < SupporterTier.SILVER.rank
     val showGarageMatch = isGarageMatch && state == PlanCardHierarchyState.UPGRADE_TIER
+    val showRecommendation = shouldShowDefaultRecommendation(
+        plan = plan,
+        effectiveTier = effectiveTier,
+        suppressDefaultRecommendation = suppressDefaultRecommendation || showGarageMatch
+    )
+    val highlightTier = resolvePlanCardHighlightTier(
+        state = state,
+        isPreSelected = isPreSelected,
+        showRecommendation = showRecommendation,
+        showGarageMatch = showGarageMatch
+    )
     val showFreeTrial = resolvedOffer?.hasEligibleFreeTrial == true &&
         plan.isYearly &&
         SupporterOfferSelector.isTrialEligibleUser(effectiveTier, isPioneer)
 
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = supporterPlanCardContainerColor(state, isPreSelected, showRecommendation, showGarageMatch)
+            containerColor = supporterPlanCardContainerColor(highlightTier)
         ),
         shape = RoundedCornerShape(12.dp),
-        border = supporterPlanCardBorder(state, isPreSelected, showRecommendation, showGarageMatch),
+        border = supporterPlanCardBorder(highlightTier),
         modifier = modifier.fillMaxWidth()
     ) {
         val contentAlpha = if (state == PlanCardHierarchyState.LOWER_TIER) 0.85f else 1f
@@ -283,32 +334,22 @@ internal fun SupporterPlanCard(
 
 @Composable
 private fun supporterPlanCardContainerColor(
-    state: PlanCardHierarchyState,
-    isPreSelected: Boolean,
-    showRecommendation: Boolean,
-    showGarageMatch: Boolean
-): Color = when {
-    isPreSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-    state == PlanCardHierarchyState.CURRENT_TIER -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f)
-    state == PlanCardHierarchyState.UPGRADE_TIER && showRecommendation ->
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
-    showGarageMatch -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
-    else -> MaterialTheme.colorScheme.surface
+    highlightTier: PlanCardHighlightTier
+): Color = when (highlightTier) {
+    PlanCardHighlightTier.PRE_SELECTED -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+    PlanCardHighlightTier.CURRENT_TIER -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f)
+    PlanCardHighlightTier.PRIMARY_RECOMMENDATION -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+    PlanCardHighlightTier.NEUTRAL -> MaterialTheme.colorScheme.surface
 }
 
 @Composable
 private fun supporterPlanCardBorder(
-    state: PlanCardHierarchyState,
-    isPreSelected: Boolean,
-    showRecommendation: Boolean,
-    showGarageMatch: Boolean
-): BorderStroke = when {
-    isPreSelected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-    state == PlanCardHierarchyState.CURRENT_TIER -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-    state == PlanCardHierarchyState.UPGRADE_TIER && showRecommendation ->
-        BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
-    showGarageMatch -> BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
-    else -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+    highlightTier: PlanCardHighlightTier
+): BorderStroke = when (highlightTier) {
+    PlanCardHighlightTier.PRE_SELECTED -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+    PlanCardHighlightTier.CURRENT_TIER -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+    PlanCardHighlightTier.PRIMARY_RECOMMENDATION -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+    PlanCardHighlightTier.NEUTRAL -> BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
 }
 
 @Composable
@@ -361,21 +402,16 @@ private fun SupporterPlanHeaderBadges(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (showRecommendation) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primary
-            ) {
-                Text(
-                    text = stringResource(R.string.supporter_recommended_badge),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                )
-            }
+            SupporterPrimaryBadgePill(
+                text = stringResource(R.string.supporter_recommended_badge),
+                tag = "supporter_recommended_badge"
+            )
+        }
+        if (showGarageMatch) {
+            SupporterPrimaryBadgePill(
+                text = stringResource(R.string.supporter_garage_match_badge),
+                tag = "supporter_garage_match_badge"
+            )
         }
         if (showFreeTrial) {
             Surface(
@@ -394,23 +430,29 @@ private fun SupporterPlanHeaderBadges(
                 )
             }
         }
-        if (showGarageMatch) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer
-            ) {
-                Text(
-                    text = stringResource(R.string.supporter_garage_match_badge),
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                )
-            }
-        }
+    }
+}
+
+@Composable
+private fun SupporterPrimaryBadgePill(
+    text: String,
+    tag: String
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.testTag(tag)
+    ) {
+        Text(
+            text = text,
+            color = MaterialTheme.colorScheme.onPrimary,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+        )
     }
 }
 
