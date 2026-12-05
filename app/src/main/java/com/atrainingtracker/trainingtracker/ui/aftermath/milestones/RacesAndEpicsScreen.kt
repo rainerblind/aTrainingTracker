@@ -34,11 +34,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -56,7 +53,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -73,19 +69,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -104,12 +93,12 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkout
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModel
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutViewModelFactory
 import com.atrainingtracker.trainingtracker.ui.components.DeleteConfirmationDialog
+import com.atrainingtracker.trainingtracker.ui.components.core.CollapsingTabHeaderScaffold
 import com.atrainingtracker.trainingtracker.ui.map.MapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.rememberGoogleMapsReadinessState
 import com.atrainingtracker.trainingtracker.ui.map.TrackOnMapAftermathViewModel
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.LayoutConstants
-import com.atrainingtracker.trainingtracker.ui.util.CollapsingAppBarNestedScrollConnection
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
@@ -380,122 +369,84 @@ fun RacesAndEpicsContent(
     val raceHistoryListState = rememberLazyListState()
     val epicsListState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
 
     LaunchedEffect(pagerState.currentPage) {
         onTabSelected(MilestoneTab.entries[pagerState.currentPage])
     }
 
-    val headerContentHeightDp = LayoutConstants.COMPACT_HEADER_CONTENT_HEIGHT
-    val appBarMaxHeightPx = with(density) { headerContentHeightDp.roundToPx() }
-    val connection = remember(appBarMaxHeightPx) {
-        CollapsingAppBarNestedScrollConnection(appBarMaxHeightPx)
-    }
-
-    // Re-expand a collapsed header when switching tabs or Races sub-views so it can never strand on an empty view.
-    LaunchedEffect(pagerState.currentPage, racesSubView) {
-        if (connection.appBarOffset < 0) {
-            connection.onPreScroll(
-                available = Offset(0f, connection.appBarMaxHeight.toFloat()),
-                source = NestedScrollSource.SideEffect
+    // Shared collapsible tab-header scaffold matching WorkoutTabsScreen pixel-for-pixel:
+    // statusBarHeight is included in appBarMaxHeightPx with no pinned opaque status-bar scrim.
+    CollapsingTabHeaderScaffold(
+        modifier = modifier.testTag(MilestoneTestTags.SCREEN),
+        headerContentHeight = LayoutConstants.COMPACT_HEADER_CONTENT_HEIGHT,
+        headerModifier = Modifier.testTag(MilestoneTestTags.COLLAPSING_HEADER),
+        expandHeaderKey = pagerState.currentPage to racesSubView,
+        header = {
+            RacesAndEpicsHeaderContent(
+                selectedTabIndex = pagerState.currentPage,
+                onMenuClick = onMenuClick,
+                onSelectTab = { tab -> scope.launch { pagerState.animateScrollToPage(tab.ordinal) } }
             )
+        },
+        overlay = {
+            // Standard bottom-right Add Race FAB strictly on the Races tab (REQ-REV-026.1, ATT-10028)
+            if (pagerState.currentPage == MilestoneTab.RACES.ordinal && onAddManualRace != null) {
+                FloatingActionButton(
+                    onClick = onAddManualRace,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp)
+                        .navigationBarsPadding()
+                        .testTag(ManualRaceTestTags.ADD_RACE_BUTTON),
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(R.string.race_manual_add_action)
+                    )
+                }
+            }
         }
-    }
-
-    Surface(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag(MilestoneTestTags.SCREEN)
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Pinned opaque status-bar scrim so collapsed scrolling content never collides with system bar icons
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsTopHeight(WindowInsets.statusBars)
-            ) {}
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clipToBounds()
-                    .nestedScroll(connection)
-            ) {
-                HorizontalPager(
-                    state = pagerState,
-                    beyondViewportPageCount = 0,
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.Top
-                ) { pageIndex ->
-                    // Coordinate list/content top inset dynamically with CollapsingAppBarNestedScrollConnection
-                    // (matching WorkoutTabsScreen / WorkoutList) so content moves in 1:1 lockstep with the header.
-                    val visibleHeaderHeightDp = with(density) {
-                        (connection.appBarMaxHeight + connection.appBarOffset).coerceAtLeast(0).toDp()
-                    }
-                    when (MilestoneTab.entries[pageIndex]) {
-                        MilestoneTab.RACES -> RacesTabContent(
-                            races = uiState.raceWorkouts,
-                            raceResults = uiState.raceResults,
-                            stats = uiState.raceStats,
-                            raceOfficialStats = uiState.raceOfficialStats,
-                            workoutPhotos = uiState.workoutPhotos,
-                            listState = racesListState,
-                            historyListState = raceHistoryListState,
-                            headerHeightDp = visibleHeaderHeightDp,
-                            isPlayServiceAvailable = isPlayServiceAvailable,
-                            onWorkoutClick = onWorkoutClick,
-                            onWorkoutClickById = onWorkoutClickById,
-                            onEditStandaloneRace = onEditStandaloneRace,
-                            onDeleteStandaloneRace = onDeleteStandaloneRace,
-                            racesSubView = racesSubView,
-                            onRacesSubViewSelected = onRacesSubViewSelected,
-                            racesHeaderExtensionSlot = racesHeaderExtensionSlot,
-                            racesSubViewContent = racesSubViewContent
-                        )
-                        MilestoneTab.EPICS -> EpicsTabContent(
-                            epics = uiState.epicWorkouts,
-                            stats = uiState.epicStats,
-                            workoutPhotos = uiState.workoutPhotos,
-                            listState = epicsListState,
-                            headerHeightDp = visibleHeaderHeightDp,
-                            isPlayServiceAvailable = isPlayServiceAvailable,
-                            onWorkoutClick = onWorkoutClick
-                        )
-                    }
-                }
-
-                RacesAndEpicsCollapsingHeader(
-                    selectedTabIndex = pagerState.currentPage,
-                    appBarOffsetProvider = { connection.appBarOffset },
-                    onHeaderHeightMeasured = { measuredPx ->
-                        if (measuredPx > 0 && connection.appBarMaxHeight != measuredPx) {
-                            connection.appBarMaxHeight = measuredPx
-                        }
-                    },
-                    onMenuClick = onMenuClick,
-                    onSelectTab = { tab -> scope.launch { pagerState.animateScrollToPage(tab.ordinal) } }
+    ) { headerState ->
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 0,
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.Top
+        ) { pageIndex ->
+            // Coordinate list/content top inset dynamically with CollapsingTabHeaderScaffold
+            // (matching WorkoutTabsScreen / WorkoutList) so content moves in 1:1 lockstep with the header.
+            val visibleHeaderHeightDp = headerState.visibleHeaderHeightDp
+            when (MilestoneTab.entries[pageIndex]) {
+                MilestoneTab.RACES -> RacesTabContent(
+                    races = uiState.raceWorkouts,
+                    raceResults = uiState.raceResults,
+                    stats = uiState.raceStats,
+                    raceOfficialStats = uiState.raceOfficialStats,
+                    workoutPhotos = uiState.workoutPhotos,
+                    listState = racesListState,
+                    historyListState = raceHistoryListState,
+                    headerHeightDp = visibleHeaderHeightDp,
+                    isPlayServiceAvailable = isPlayServiceAvailable,
+                    onWorkoutClick = onWorkoutClick,
+                    onWorkoutClickById = onWorkoutClickById,
+                    onEditStandaloneRace = onEditStandaloneRace,
+                    onDeleteStandaloneRace = onDeleteStandaloneRace,
+                    racesSubView = racesSubView,
+                    onRacesSubViewSelected = onRacesSubViewSelected,
+                    racesHeaderExtensionSlot = racesHeaderExtensionSlot,
+                    racesSubViewContent = racesSubViewContent
                 )
-
-                // Standard bottom-right Add Race FAB strictly on the Races tab (REQ-REV-026.1, ATT-10028)
-                if (pagerState.currentPage == MilestoneTab.RACES.ordinal && onAddManualRace != null) {
-                    FloatingActionButton(
-                        onClick = onAddManualRace,
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(16.dp)
-                            .navigationBarsPadding()
-                            .testTag(ManualRaceTestTags.ADD_RACE_BUTTON),
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = stringResource(R.string.race_manual_add_action)
-                        )
-                    }
-                }
+                MilestoneTab.EPICS -> EpicsTabContent(
+                    epics = uiState.epicWorkouts,
+                    stats = uiState.epicStats,
+                    workoutPhotos = uiState.workoutPhotos,
+                    listState = epicsListState,
+                    headerHeightDp = visibleHeaderHeightDp,
+                    isPlayServiceAvailable = isPlayServiceAvailable,
+                    onWorkoutClick = onWorkoutClick
+                )
             }
         }
     }
@@ -505,55 +456,43 @@ private val RACES_FAB_BOTTOM_CLEARANCE = 88.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RacesAndEpicsCollapsingHeader(
+private fun RacesAndEpicsHeaderContent(
     selectedTabIndex: Int,
-    appBarOffsetProvider: () -> Int,
-    onHeaderHeightMeasured: (Int) -> Unit,
     onMenuClick: (() -> Unit)?,
     onSelectTab: (MilestoneTab) -> Unit
 ) {
-    Surface(
+    Row(
         modifier = Modifier
-            .onSizeChanged { onHeaderHeightMeasured(it.height) }
-            .offset { IntOffset(0, appBarOffsetProvider()) }
-            .testTag(MilestoneTestTags.COLLAPSING_HEADER),
-        color = MaterialTheme.colorScheme.primaryContainer
+            .fillMaxWidth()
+            .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
+            .padding(start = 4.dp, end = 16.dp)
+            .testTag(MilestoneTestTags.HEADER_TITLE_ROW),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
-                    .padding(start = 4.dp, end = 16.dp)
-                    .testTag(MilestoneTestTags.HEADER_TITLE_ROW),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (onMenuClick != null) {
-                    IconButton(onClick = onMenuClick) {
-                        Icon(
-                            imageVector = Icons.Default.Menu,
-                            contentDescription = stringResource(R.string.navigation_drawer_open),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.drawer_races_epics),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 4.dp)
+        if (onMenuClick != null) {
+            IconButton(onClick = onMenuClick) {
+                Icon(
+                    imageVector = Icons.Default.Menu,
+                    contentDescription = stringResource(R.string.navigation_drawer_open),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
-            RacesAndEpicsTabRow(
-                selectedTabIndex = selectedTabIndex,
-                onSelectTab = onSelectTab
-            )
         }
+        Text(
+            text = stringResource(R.string.drawer_races_epics),
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 4.dp)
+        )
     }
+    RacesAndEpicsTabRow(
+        selectedTabIndex = selectedTabIndex,
+        onSelectTab = onSelectTab
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

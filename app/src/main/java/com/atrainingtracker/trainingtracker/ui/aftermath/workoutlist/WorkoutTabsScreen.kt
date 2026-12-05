@@ -18,21 +18,18 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist
 
-import android.util.Log
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.Sort
-import androidx.compose.material.icons.filled.ViewHeadline
-import androidx.compose.material.icons.filled.ViewStream
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,7 +38,6 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,11 +49,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
@@ -68,8 +61,8 @@ import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.ui.aftermath.DeletionProgress
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.components.core.CollapsingTabHeaderScaffold
 import com.atrainingtracker.trainingtracker.ui.theme.LayoutConstants
-import com.atrainingtracker.trainingtracker.ui.util.CollapsingAppBarNestedScrollConnection
 import kotlinx.coroutines.launch
 
 /**
@@ -120,7 +113,6 @@ fun WorkoutTabsScreen(
         stringResource(R.string.workout_summaries_tab_other)
     )
     val scope = rememberCoroutineScope()
-    val density = LocalDensity.current
 
     LaunchedEffect(scrollToTop, sortOrder) {
         if (scrollToTop) {
@@ -152,15 +144,9 @@ fun WorkoutTabsScreen(
         )
     }
 
-    // 1. Calculate the total height of the Header (Status Bar + Content Height + optional active chips)
-    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // Dynamic content height of the collapsible header (excluding status bar, added by CollapsingTabHeaderScaffold)
     val chipsRowHeight = if (filterCriteria.isNotEmpty) 40.dp else 0.dp
-    val appBarMaxHeightPx = with(density) { (statusBarHeight + LayoutConstants.COMPACT_HEADER_CONTENT_HEIGHT + chipsRowHeight).roundToPx() }
-
-    // 2. Initialize the Connection
-    val connection = remember(appBarMaxHeightPx) {
-        CollapsingAppBarNestedScrollConnection(appBarMaxHeightPx)
-    }
+    val headerContentHeight = LayoutConstants.COMPACT_HEADER_CONTENT_HEIGHT + chipsRowHeight
 
     var workoutIdToDelete by remember { mutableLongStateOf(-1L) }
     val workoutToDelete = remember(workoutIdToDelete, workouts) {
@@ -202,154 +188,145 @@ fun WorkoutTabsScreen(
 
     WorkoutDeletionProgressDialog(progress = deletionProgress)
 
-    // This is the root container
-    Surface(
-        modifier = Modifier.fillMaxSize()
-    ) {
-        // 3. The NestedScroll modifier is placed on the parent Box
-        Box(Modifier.nestedScroll(connection)) {
-
-            // THE CONTENT (Full screen)
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = true,
-                verticalAlignment = Alignment.Top
-            ) { pageIndex ->
-                val filteredWorkouts = when (pageIndex) {
-                    1 -> workouts.filter { it.bSportType == BSportType.BIKE }
-                    2 -> workouts.filter { it.bSportType == BSportType.RUN }
-                    3 -> workouts.filter { it.bSportType == BSportType.UNKNOWN }
-                    else -> workouts
+    // Shared collapsible tab-header container (ATT-10029): includes statusBarHeight in appBarMaxHeightPx
+    // with no pinned status-bar scrim, sliding the entire primaryContainer header away transparently on scroll.
+    CollapsingTabHeaderScaffold(
+        headerContentHeight = headerContentHeight,
+        expandHeaderKey = pagerState.currentPage,
+        header = {
+            // --- Heading Row with Sort Button ---
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
+                    .padding(start = 4.dp, end = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (onBackClick != null) {
+                        IconButton(onClick = onBackClick) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.back),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    } else if (onMenuClick != null) {
+                        IconButton(onClick = onMenuClick) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = stringResource(R.string.navigation_drawer_open),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                    Text(
+                        text = stringResource(R.string.tab_workouts),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
                 }
-                val scrollState = when (pageIndex) {
-                    1 -> bikeListState
-                    2 -> runListState
-                    3 -> otherListState
-                    else -> allListState
-                }
 
-                WorkoutList(
-                    scrollState = scrollState,
-                    workouts = filteredWorkouts,
-                    isPlayServiceAvailable = isPlayServiceAvailable,
-                    onExportWorkout = onExportWorkoutTo,
-                    onSaveAsRoute = onSaveAsRoute,
-                    onDeleteRequest = { id -> workoutIdToDelete = id },
-                    onEditWorkout = onEditWorkout,
-                    onMapClick = onMapClick,
-                    onSectionClick = onSectionClick,
-                    onShareMapSnapshot = onShareMapSnapshot,
+                WorkoutListActions(
                     isCompactView = isCompactView,
-                    // Use a Spacer or contentPadding that reacts to the offset
-                    appBarOffsetPx = connection.appBarOffset,
-                    headerHeightPx = appBarMaxHeightPx.toFloat(),
-                    onClusterClick = onClusterClick,
-                    onMarkFinished = onMarkFinished,
-                    workoutCardPreferences = workoutCardPreferences,
-                    workoutSectionsOrder = workoutSectionsOrder
+                    onToggleCompactView = onToggleCompactView,
+                    sortOrder = sortOrder,
+                    onSortOrderChange = onSortOrderChange,
+                    onDeleteOldWorkoutsClicked = { showDeleteOldWorkoutsDialog = true },
+                    onFilterClicked = { showFilterBottomSheet = true },
+                    isFilterActive = filterCriteria.isNotEmpty,
+                    activeFilterCount = filterCriteria.activeFilterCount,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
-
-            // THE HEADER (Layered on top)
-            Surface(
-                modifier = Modifier.offset { IntOffset(0, connection.appBarOffset) },
-                color = MaterialTheme.colorScheme.primaryContainer,
+            PrimaryScrollableTabRow(
+                selectedTabIndex = pagerState.currentPage,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                divider = {}
             ) {
-                Column(modifier = Modifier.statusBarsPadding()) {
-                    // --- Heading Row with Sort Button ---
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
-                            .padding(start = 4.dp, end = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            if (onBackClick != null) {
-                                IconButton(onClick = onBackClick) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = stringResource(R.string.back),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            } else if (onMenuClick != null) {
-                                IconButton(onClick = onMenuClick) {
-                                    Icon(
-                                        imageVector = Icons.Default.Menu,
-                                        contentDescription = stringResource(R.string.navigation_drawer_open),
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-                            Text(
-                                text = stringResource(R.string.tab_workouts),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(start = 4.dp)
-                            )
-                        }
-
-                        WorkoutListActions(
-                            isCompactView = isCompactView,
-                            onToggleCompactView = onToggleCompactView,
-                            sortOrder = sortOrder,
-                            onSortOrderChange = onSortOrderChange,
-                            onDeleteOldWorkoutsClicked = { showDeleteOldWorkoutsDialog = true },
-                            onFilterClicked = { showFilterBottomSheet = true },
-                            isFilterActive = filterCriteria.isNotEmpty,
-                            activeFilterCount = filterCriteria.activeFilterCount,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                    PrimaryScrollableTabRow(
-                        selectedTabIndex = pagerState.currentPage,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        divider = {}
-                    ) {
-                        tabs.forEachIndexed { index, title ->
-                            Tab(
-                                selected = pagerState.currentPage == index,
-                                onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
-                                text = { Text(text = title) }
-                            )
-                        }
-                    }
-
-                    // Active Filter Chips Strip (ATT-128)
-                    if (filterCriteria.isNotEmpty) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            val sportName = remember(filterCriteria.sportTypeId, allWorkouts) {
-                                filterCriteria.sportTypeId?.let { id ->
-                                    allWorkouts.find { it.sportId == id }?.sportName
-                                }
-                            }
-                            val equipName = remember(filterCriteria.equipmentId, allWorkouts) {
-                                filterCriteria.equipmentId?.let { id ->
-                                    allWorkouts.find { it.equipmentId == id }?.equipmentName
-                                }
-                            }
-                            ActiveFilterChipsRow(
-                                criteria = filterCriteria,
-                                onUpdateCriteria = onUpdateFilterCriteria,
-                                onClearAll = onClearAllFilters,
-                                sportName = sportName,
-                                equipmentName = equipName
-                            )
-                        }
-                    }
+                tabs.forEachIndexed { index, title ->
+                    Tab(
+                        selected = pagerState.currentPage == index,
+                        onClick = { scope.launch { pagerState.animateScrollToPage(index) } },
+                        text = { Text(text = title) }
+                    )
                 }
             }
+
+            // Active Filter Chips Strip (ATT-128)
+            if (filterCriteria.isNotEmpty) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    val sportName = remember(filterCriteria.sportTypeId, allWorkouts) {
+                        filterCriteria.sportTypeId?.let { id ->
+                            allWorkouts.find { it.sportId == id }?.sportName
+                        }
+                    }
+                    val equipName = remember(filterCriteria.equipmentId, allWorkouts) {
+                        filterCriteria.equipmentId?.let { id ->
+                            allWorkouts.find { it.equipmentId == id }?.equipmentName
+                        }
+                    }
+                    ActiveFilterChipsRow(
+                        criteria = filterCriteria,
+                        onUpdateCriteria = onUpdateFilterCriteria,
+                        onClearAll = onClearAllFilters,
+                        sportName = sportName,
+                        equipmentName = equipName
+                    )
+                }
+            }
+        }
+    ) { headerState ->
+        // THE CONTENT (Full screen)
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+            userScrollEnabled = true,
+            verticalAlignment = Alignment.Top
+        ) { pageIndex ->
+            val filteredWorkouts = when (pageIndex) {
+                1 -> workouts.filter { it.bSportType == BSportType.BIKE }
+                2 -> workouts.filter { it.bSportType == BSportType.RUN }
+                3 -> workouts.filter { it.bSportType == BSportType.UNKNOWN }
+                else -> workouts
+            }
+            val scrollState = when (pageIndex) {
+                1 -> bikeListState
+                2 -> runListState
+                3 -> otherListState
+                else -> allListState
+            }
+
+            WorkoutList(
+                scrollState = scrollState,
+                workouts = filteredWorkouts,
+                isPlayServiceAvailable = isPlayServiceAvailable,
+                onExportWorkout = onExportWorkoutTo,
+                onSaveAsRoute = onSaveAsRoute,
+                onDeleteRequest = { id -> workoutIdToDelete = id },
+                onEditWorkout = onEditWorkout,
+                onMapClick = onMapClick,
+                onSectionClick = onSectionClick,
+                onShareMapSnapshot = onShareMapSnapshot,
+                isCompactView = isCompactView,
+                // Use a Spacer or contentPadding that reacts to the offset
+                appBarOffsetPx = headerState.appBarOffsetPx,
+                headerHeightPx = headerState.appBarMaxHeightPx.toFloat(),
+                onClusterClick = onClusterClick,
+                onMarkFinished = onMarkFinished,
+                workoutCardPreferences = workoutCardPreferences,
+                workoutSectionsOrder = workoutSectionsOrder
+            )
         }
     }
 }

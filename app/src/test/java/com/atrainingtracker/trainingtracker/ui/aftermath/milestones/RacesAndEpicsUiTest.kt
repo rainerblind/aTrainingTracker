@@ -27,16 +27,21 @@ import android.graphics.Shader
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assert
@@ -66,10 +71,12 @@ import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.components.core.LocalCollapsingHeaderStatusBarInsets
 import com.atrainingtracker.trainingtracker.ui.navigation.AppNavigationDrawer
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -945,6 +952,90 @@ class RacesAndEpicsUiTest {
             initialHeaderBottom,
             restoredHeaderBottom,
             3f
+        )
+    }
+
+    @Test
+    @Tst("TST-REV-026", "TST-REV-026.4")
+    fun racesAndEpics_withStatusBarInsets_scrollsEntireHeaderIncludingStatusBarAwayWithoutPinnedScrim() {
+        val statusBarDp = 48.dp
+        val races = (1L..6L).map { idx ->
+            buildWorkout(
+                id = 900L + idx,
+                name = "Status Bar Parity Race #$idx",
+                race = true,
+                description = "Verifies status-bar height inclusion and transparent scroll-away."
+            )
+        }
+        val uiState = RacesAndEpicsUiState(
+            raceWorkouts = races,
+            raceStats = calculateMilestoneAggregateStats(races)
+        )
+        var primaryContainerColor = Color.Unspecified
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, amoled = false, setWindowColors = false) {
+                primaryContainerColor = MaterialTheme.colorScheme.primaryContainer
+                CompositionLocalProvider(
+                    LocalCollapsingHeaderStatusBarInsets provides WindowInsets(top = statusBarDp)
+                ) {
+                    RacesAndEpicsContent(
+                        uiState = uiState,
+                        isPlayServiceAvailable = false,
+                        onWorkoutClick = {},
+                        onAddManualRace = {},
+                        onMenuClick = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val expectedStatusBarPx = with(composeTestRule.density) { statusBarDp.roundToPx() }
+        val headerExpanded = composeTestRule.onNodeWithTag(MilestoneTestTags.COLLAPSING_HEADER)
+            .fetchSemanticsNode().boundsInRoot
+        val titleExpanded = composeTestRule.onNodeWithTag(MilestoneTestTags.HEADER_TITLE_ROW)
+            .fetchSemanticsNode().boundsInRoot
+
+        assertEquals("Collapsing header starts at screen top (y=0)", 0f, headerExpanded.top, 2f)
+        assertEquals(
+            "Title row is inset cleanly below statusBarHeight inside the collapsing header",
+            expectedStatusBarPx.toFloat(),
+            titleExpanded.top,
+            2f
+        )
+        assertTrue(
+            "Collapsing header height includes statusBarHeight + compact header (${headerExpanded.bottom}px)",
+            headerExpanded.bottom > expectedStatusBarPx + 120f
+        )
+
+        // Expanded Light mode: top status-bar area uses primaryContainer
+        val expandedBmp = composeTestRule.onNodeWithTag(MilestoneTestTags.SCREEN).captureToImage().asAndroidBitmap()
+        val statusBarSampleY = (expectedStatusBarPx / 2).coerceAtLeast(2)
+        assertEquals(
+            "Expanded status-bar strip renders in primaryContainer",
+            primaryContainerColor.toArgb(),
+            expandedBmp.getPixel(expandedBmp.width / 2, statusBarSampleY)
+        )
+
+        // Full upward swipe: entire header (including status bar) scrolls off-screen with zero pinned bar
+        composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_LIST).performTouchInput {
+            swipeUp(startY = bottom * 0.85f, endY = top + 60f, durationMillis = 300)
+        }
+        composeTestRule.waitForIdle()
+
+        val headerCollapsed = composeTestRule.onNodeWithTag(MilestoneTestTags.COLLAPSING_HEADER)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Entire header including status bar must scroll off-screen (bottom=${headerCollapsed.bottom})",
+            headerCollapsed.bottom <= 2f
+        )
+
+        val collapsedBmp = composeTestRule.onNodeWithTag(MilestoneTestTags.SCREEN).captureToImage().asAndroidBitmap()
+        assertNotEquals(
+            "Top status-bar area must NOT stay an opaque pinned primaryContainer bar after scrolling up",
+            primaryContainerColor.toArgb(),
+            collapsedBmp.getPixel(collapsedBmp.width / 2, statusBarSampleY)
         )
     }
 }
