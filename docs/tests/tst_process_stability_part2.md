@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.113  
+**Version**: 1.0.114  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 122
+**Total Tests**: 123
 
 ---
 
@@ -2120,6 +2120,22 @@
 
 ---
 
+### TST-PRO-145: **Weekly PO Decision Session Pillar Suite (`ATT-10137`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-146` (`REQ-PRO-146.1`–`REQ-PRO-146.3`)
+- **Component**: `tools/jira_util.py`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`
+- **Jira**: `ATT-10137`
+- **Test Description**:
+  1. *5-Day Overdue Detection on `po_sessions.jsonl` (`TST-PRO-145.1`, `tools/test_jira_util.py`)*:
+     • Verify `is_weekly_po_session_overdue()` returns `True` for missing/empty/malformed/non-session `po_sessions.jsonl`, `False` at `4` days (`< 5`) for both `APPROVED` and `NOT_PERFORMED` ISO timestamps (`Z`, `+00:00`, `+01:00`, naive), `True` at `>= 5` days, and honors explicit `days_threshold` overrides. Tag `@tst("TST-PRO-145.1")`.
+  2. *Deduplicated Creation, Direct `453` + `human` Routing & 8-Pillar Dispatch (`TST-PRO-145.2`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`)*:
+     • Verify `ensure_weekly_po_session_ticket()` skips Jira queries when `< 5` days (`force=False`), creates a `Verbesserung` under Epic `ATT-232` (`tier="tier-c"`, `add_to_sprint=False`, `rank_top=True`, labels `process`, `weekly-review`, `weekly-po-session`, `human-execution`, `tier-c`, instructions for `po_weekly_session.py generate-digest` and `record-session`), routes it via `route_to_po_action_queue()` into `Bereit für PO Abnahme` (`453`) assigned to `human`, does not auto-invoke `subprocess.run`, ignores implementation meta-tickets like `ATT-10137`, deduplicates open tickets by label or canonical summary, honors `force=True`, and dispatches as `"po_session"` in 8-pillar `ensure_weekly_reviews()`. Tag `@tst("TST-PRO-145.2")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2237,3 +2253,4 @@
 | `1.0.111` | 2026-12-04 | Lane 2 Author (`ATT-10061`, `--as agent1`) | `ATT-10061` | Added `[Verified]` `TST-PRO-144` (`TST-PRO-144.1`–`.3`) covering 6-day overdue detection, configurable 11-subreddit list, ISO-week deduplication, `ATT-2273`/`tier-c`/`rank_top=True` creation, strictly read-only non-goals, 7-pillar `ensure_weekly_reviews()` dispatch, and canonical `docs/engineering/community/` governance parity. |
 | `1.0.112` | 2026-12-05 | Lane 1 Author (`ATT-10095`, `--as agent1`) | `ATT-10095` | Updated `[Verified]` `TST-PRO-095` & `TST-PRO-096` (`tools/test_jira_accounts.py`, `tools/test_jira_util.py`) covering 3-tier `UNREVIEWED` $\to$ oldest `AUDITED_GEMINI_ONLY` $\to$ oldest `AUDITED` matrix selection (including tie-breaking and missing-date handling) and quota-verified (`0%`) `AUDITED_GEMINI_ONLY` weekly review & ASPICE cross-audit ticket description templates. |
 | `1.0.113` | 2026-12-05 | Lane 3 Author (`ATT-10089`, `--as agent1`) | `ATT-10089` | Updated `[Verified]` `TST-PRO-095`, `TST-PRO-096`, `TST-PRO-135.4`, `TST-PRO-136.1`, `TST-PRO-143.1`, and `TST-PRO-144.1/.2` (`tools/test_jira_accounts.py`, `tools/test_jira_util.py`) with 2/3-day Code Review and 4/5-day remaining 6 weekly pillar boundary tests. |
+| `1.0.114` | 2026-12-05 | Lane 1 Author (`ATT-10137`, `--as agent1`) | `ATT-10137` | Added `[Verified]` `TST-PRO-145` (`TST-PRO-145.1`–`.2`, `@tst`-linked in `tools/test_jira_util.py` and `tools/test_jira_accounts.py`) covering 5-day `po_sessions.jsonl` overdue detection (`APPROVED` & `NOT_PERFORMED`), Jira deduplication, `Bereit für PO Abnahme` (`453`) + `human` routing, no auto-digest, and 8-pillar `ensure_weekly_reviews()` dispatch. |

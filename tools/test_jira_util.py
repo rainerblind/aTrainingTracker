@@ -2287,5 +2287,173 @@ class TestAtt10094CoverageMatrixConsolidation(unittest.TestCase):
         self.assertEqual(overlaps, {}, f"Overlapping matrix file coverage: {list(overlaps.items())[:5]}")
 
 
+class TestWeeklyPoSessionPillar(unittest.TestCase):
+    """ATT-10137 / ATT-10089 / REQ-PRO-146 / TST-PRO-145: 8th weekly PO decision session pillar."""
+
+    @tst("TST-PRO-145.1")
+    def test_is_weekly_po_session_overdue(self):
+        """TST-PRO-145.1: 5-day default threshold (ATT-10089 parity), custom threshold, APPROVED & NOT_PERFORMED, missing/empty/malformed files."""
+        from datetime import timezone
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sessions_path = os.path.join(tmpdir, "po_sessions.jsonl")
+            ref_now = datetime(2026, 12, 6, 12, 0, 0, tzinfo=timezone.utc)
+
+            # 1. Missing file -> overdue
+            self.assertTrue(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
+
+            # 2. Empty / whitespace / malformed / non-session status -> overdue
+            with open(sessions_path, "w", encoding="utf-8") as f:
+                f.write("\n   \nnot-json\n")
+                f.write(json.dumps({"iso_week": "2026-KW49", "status": "PENDING", "recorded_at": "2026-12-05T12:00:00Z"}) + "\n")
+                f.write(json.dumps({"iso_week": "2026-KW49", "status": "APPROVED", "recorded_at": "unparseable"}) + "\n")
+            self.assertTrue(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
+
+            # 3. APPROVED 4 days ago (< 5) -> NOT overdue
+            with open(sessions_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW49", "status": "APPROVED", "recorded_at": "2026-12-02T12:00:00+00:00"}) + "\n")
+            self.assertFalse(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
+
+            # 4. APPROVED 5 days ago (>= 5) -> overdue, while days_threshold=6 returns False
+            with open(sessions_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW49", "status": "APPROVED", "recorded_at": "2026-12-01T12:00:00Z"}) + "\n")
+            self.assertTrue(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
+            self.assertFalse(
+                jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, days_threshold=6, now=ref_now)
+            )
+
+            # 5. NOT_PERFORMED 4 days ago (< 5) -> NOT overdue; 5 days ago -> overdue
+            with open(sessions_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW49", "status": "NOT_PERFORMED", "recorded_at": "2026-12-02T13:00:00+01:00"}) + "\n")
+            self.assertFalse(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
+
+            with open(sessions_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW48", "status": "APPROVED", "recorded_at": "2026-11-22T10:19:21+00:00"}) + "\n")
+                f.write(json.dumps({"iso_week": "2026-KW49", "status": "NOT_PERFORMED", "recorded_at": "2026-12-01T12:00:00"}) + "\n")
+            self.assertTrue(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
+
+            # 6. Older APPROVED + newer NOT_PERFORMED (< 5d) uses latest timestamp
+            with open(sessions_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW48", "status": "APPROVED", "recorded_at": "2026-11-22T10:19:21+00:00"}) + "\n")
+                f.write(json.dumps({"iso_week": "2026-KW49", "status": "NOT_PERFORMED", "recorded_at": "2026-12-04T12:00:00+00:00"}) + "\n")
+            self.assertFalse(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
+
+    @tst("TST-PRO-145.2")
+    @patch("jira_util.subprocess.run")
+    @patch("jira_util.move_issues_to_sprint_guarded")
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.add_label")
+    @patch("jira_util.create_issue", return_value="ATT-10199")
+    @patch("jira_util.paged_jql_search", return_value=[])
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    def test_ensure_weekly_po_session_ticket_creation_dedup_and_routing(
+        self,
+        mock_config,
+        mock_search,
+        mock_create,
+        mock_add_label,
+        mock_assign,
+        mock_move_sprint,
+        mock_subproc,
+    ):
+        """TST-PRO-145.2: Overdue-first gate, ATT-232/tier-c creation, route-po-action into 453 + human, dedup, force, and no auto-digest."""
+        # 1. Fresh (< 5d) -> short-circuits before Jira search
+        with patch("jira_util.is_weekly_po_session_overdue", return_value=False):
+            self.assertIsNone(jira_util.ensure_weekly_po_session_ticket(role="coordinator", force=False))
+            mock_search.assert_not_called()
+            mock_create.assert_not_called()
+            mock_move_sprint.assert_not_called()
+
+        # 2. Overdue -> creates Verbesserung under ATT-232 and routes into Bereit für PO Abnahme (453) assigned to human
+        with patch("jira_util.is_weekly_po_session_overdue", return_value=True):
+            key1 = jira_util.ensure_weekly_po_session_ticket(role="coordinator")
+            self.assertEqual(key1, "ATT-10199")
+            mock_create.assert_called_once()
+            kw = mock_create.call_args.kwargs
+            self.assertEqual(kw["issuetype_id"], "Verbesserung")
+            self.assertEqual(kw["parent_key"], "ATT-232")
+            self.assertFalse(kw["add_to_sprint"])
+            self.assertTrue(kw["rank_top"])
+            self.assertEqual(kw["tier"], "tier-c")
+            self.assertRegex(kw["summary"], r"^Weekly PO Decision Session \(\d{4}-KW\d{2}\)$")
+            for expected_lbl in ("process", "weekly-review", "weekly-po-session", "human-execution", "tier-c"):
+                self.assertIn(expected_lbl, kw["labels"])
+            self.assertIn("po_weekly_session.py generate-digest", kw["description"])
+            self.assertIn("record-session", kw["description"])
+
+            jql_arg = mock_search.call_args.args[0]
+            self.assertIn("project = ATT", jql_arg)
+            self.assertIn('status != "Erledigt"', jql_arg)
+            self.assertIn('labels = "weekly-po-session"', jql_arg)
+            self.assertIn('summary ~ "Weekly PO Decision Session"', jql_arg)
+
+            mock_add_label.assert_called_once_with("ATT-10199", ["human-execution"], role="coordinator")
+            mock_assign.assert_called_once_with("ATT-10199", "human", role="coordinator")
+            mock_move_sprint.assert_called_once_with(453, ["ATT-10199"], role="coordinator")
+            mock_subproc.assert_not_called()
+
+            # 3. Implementation ticket mentioning Weekly PO Decision Session without weekly-po-session label MUST NOT block
+            mock_create.reset_mock()
+            mock_add_label.reset_mock()
+            mock_assign.reset_mock()
+            mock_move_sprint.reset_mock()
+            mock_search.return_value = [
+                {
+                    "key": "ATT-10137",
+                    "fields": {
+                        "summary": "Add Weekly PO Decision Session as automated 8th pillar in ensure-weekly-reviews",
+                        "issuetype": {"name": "Verbesserung"},
+                        "status": {"name": "Implementation"},
+                        "labels": ["tier-c"],
+                    },
+                }
+            ]
+            self.assertEqual(jira_util.ensure_weekly_po_session_ticket(role="coordinator"), "ATT-10199")
+            mock_create.assert_called_once()
+            mock_move_sprint.assert_called_once_with(453, ["ATT-10199"], role="coordinator")
+
+            # 4. Open ticket with weekly-po-session label deduplicates without creating or re-routing
+            mock_create.reset_mock()
+            mock_move_sprint.reset_mock()
+            mock_search.return_value = [
+                {
+                    "key": "ATT-10199",
+                    "fields": {
+                        "summary": "Weekly PO Decision Session (2026-KW49)",
+                        "issuetype": {"name": "Verbesserung"},
+                        "status": {"name": "Zu erledigen"},
+                        "labels": ["weekly-po-session", "human-execution"],
+                    },
+                }
+            ]
+            self.assertEqual(jira_util.ensure_weekly_po_session_ticket(role="coordinator"), "ATT-10199")
+            mock_create.assert_not_called()
+            mock_move_sprint.assert_not_called()
+
+            # 4b. Open canonical summary ticket deduplicates even without weekly-po-session label
+            mock_search.return_value = [
+                {
+                    "key": "ATT-10200",
+                    "fields": {
+                        "summary": "Weekly PO Decision Session (2026-KW49)",
+                        "issuetype": {"name": "Verbesserung"},
+                        "status": {"name": "In Arbeit"},
+                        "labels": ["human-execution"],
+                    },
+                }
+            ]
+            self.assertEqual(jira_util.ensure_weekly_po_session_ticket(role="coordinator"), "ATT-10200")
+            mock_create.assert_not_called()
+
+        # 5. force=True bypasses fresh local state when no open Jira ticket exists
+        mock_search.return_value = []
+        mock_create.reset_mock()
+        mock_move_sprint.reset_mock()
+        with patch("jira_util.is_weekly_po_session_overdue", return_value=False):
+            self.assertEqual(jira_util.ensure_weekly_po_session_ticket(role="coordinator", force=True), "ATT-10199")
+            mock_create.assert_called_once()
+            mock_move_sprint.assert_called_once_with(453, ["ATT-10199"], role="coordinator")
+
+
 if __name__ == "__main__":
     unittest.main()

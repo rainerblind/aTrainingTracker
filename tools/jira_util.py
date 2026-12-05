@@ -7183,8 +7183,142 @@ def ensure_weekly_reddit_scan_ticket(role="coordinator", force=False, subreddits
     return new_key
 
 
+_WEEKLY_PO_SESSION_SUMMARY_RE = re.compile(
+    r"^weekly\s+po\s+decision\s+session\b.*\(\d{4}-(?:kw|w)\d{2}\)",
+    re.IGNORECASE,
+)
+
+
+def is_weekly_po_session_overdue(sessions_path=None, days_threshold=5, repo_root=None, now=None):
+    """
+    REQ-PRO-146 / ATT-10137 / ATT-10089:
+    Returns True if docs/engineering/reviews/po_sessions.jsonl is missing, empty, contains no
+    parseable APPROVED/NOT_PERFORMED session timestamp, or days_threshold (default 5) or more
+    days have elapsed since the latest recorded session timestamp.
+    """
+    if repo_root is None:
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if sessions_path is None:
+        sessions_path = os.path.join(repo_root, "docs", "engineering", "reviews", "po_sessions.jsonl")
+
+    if not os.path.isfile(sessions_path):
+        return True
+
+    latest_dt = None
+    try:
+        with open(sessions_path, "r", encoding="utf-8", errors="replace") as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except Exception:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                status = str(row.get("status") or "").strip().upper()
+                if status not in ("APPROVED", "NOT_PERFORMED"):
+                    continue
+                dt_utc = _parse_jira_timestamp_utc(row.get("recorded_at"))
+                if dt_utc is not None and (latest_dt is None or dt_utc > latest_dt):
+                    latest_dt = dt_utc
+    except Exception:
+        return True
+
+    if latest_dt is None:
+        return True
+
+    ref_now = now if now is not None else datetime.now(timezone.utc)
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=timezone.utc)
+    else:
+        ref_now = ref_now.astimezone(timezone.utc)
+
+    elapsed = (ref_now - latest_dt).days
+    return elapsed >= days_threshold
+
+
+def ensure_weekly_po_session_ticket(role="coordinator", force=False):
+    """
+    REQ-PRO-146 / ATT-10137 / ATT-10089:
+    Ensures one deduplicated Weekly PO Decision Session (<YYYY>-KW<ww>) ticket exists in project ATT
+    when overdue (>= 5 days since latest APPROVED/NOT_PERFORMED record in po_sessions.jsonl),
+    under Epic ATT-232, routed directly into 'Bereit für PO Abnahme' (ID 453) and assigned to 'human'.
+    Evaluates local overdue status before querying Jira.
+    """
+    if not force and not is_weekly_po_session_overdue():
+        print("Weekly PO Decision Session is not overdue (< 5 days).")
+        return None
+
+    config = get_config()
+    jql = (
+        'project = ATT AND status != "Erledigt" '
+        'AND (labels = "weekly-po-session" OR summary ~ "Weekly PO Decision Session") '
+        'ORDER BY created DESC'
+    )
+    existing = paged_jql_search(jql, ["summary", "status", "labels", "issuetype"], role=role, config=config)
+    for issue in existing:
+        fields = issue.get("fields", {}) or {}
+        summary = str(fields.get("summary") or "").strip()
+        labels = [str(lbl).lower() for lbl in (fields.get("labels") or [])]
+        issuetype_name = str((fields.get("issuetype") or {}).get("name") or "").strip().lower()
+        is_canonical_recurring_summary = (
+            summary.lower().startswith("weekly po decision session")
+            or bool(_WEEKLY_PO_SESSION_SUMMARY_RE.match(summary))
+        )
+        if "weekly-po-session" in labels or (
+            is_canonical_recurring_summary and issuetype_name not in ("feature", "bug")
+        ):
+            status = fields.get("status", {}).get("name", "Unknown")
+            print(f"Weekly PO Decision Session ticket already open: {issue['key']} — {summary} [{status}]")
+            return issue["key"]
+
+    iso_year, iso_week, _ = datetime.now().isocalendar()
+    week_label = f"{iso_year}-KW{iso_week:02d}"
+    digest_target = f"docs/engineering/reviews/po_digest_{week_label}.md"
+    summary = f"Weekly PO Decision Session ({week_label})"
+    desc = (
+        f"h2. Mandatory Weekly PO Decision Session ({week_label})\n"
+        "*Cadence & Governance*: Weekly 30–60 minute PO decision session & signed baseline checkpoint "
+        "(`ATT-9545`, `ATT-9516`, `Rule 3.1.3`, `Rule 3.5`), routed directly into `Bereit für PO Abnahme` (ID `453`) "
+        "and assigned to `human`.\n\n"
+        "h3. Preparation & Execution Protocol\n"
+        f"1. *Generate Weekly PO Digest*: Run `python3 tools/po_weekly_session.py generate-digest --week {week_label}` "
+        f"to produce `{digest_target}` (new/changed `REQ-*`/`SYSREQ-*`, governed `DOC-*` working-tip deltas, "
+        "release scope diff, 2 random audit samples, open deviations, and weekly method scorecard).\n"
+        "2. *Conduct PO Decision Session (30–60 min)*: Review the digest with the human PO, resolve open scope/risk/release "
+        "decisions, and select the candidate `develop` baseline SHA.\n"
+        "3. *Record Authentic Decision*: Persist the signed `Human-Approved` baseline record in "
+        "`docs/engineering/reviews/po_sessions.jsonl` (with optional `--tag` / `--post-jira` / `--stamp-all`):\n"
+        f"   `python3 tools/po_weekly_session.py record-session --week {week_label} --baseline-sha <SHA> --minutes <N> --tag --post-jira --stamp-all --notes \"<Decisions>\"`\n"
+        "4. *Truthfulness Rule (No Synthetic Approvals)*: If the week closes without a PO session, record an explicit "
+        "truthful deviation instead:\n"
+        f"   `python3 tools/po_weekly_session.py record-session --week {week_label} --not-performed --notes \"<Reason>\"`\n"
+    )
+    new_key = create_issue(
+        summary=summary,
+        description=desc,
+        issuetype_id="Verbesserung",
+        parent_key="ATT-232",
+        role=role,
+        add_to_sprint=False,
+        priority="Medium",
+        labels=["process", "weekly-review", "weekly-po-session", "human-execution", "tier-c"],
+        rank_top=True,
+        points=1.0,
+        tier="tier-c",
+    )
+    route_to_po_action_queue(new_key, role=role)
+    print(
+        f"Created Weekly PO Decision Session ticket {new_key} ({week_label}) "
+        f"and routed to '{PO_REVIEW_QUEUE_NAME}' (ID {PO_REVIEW_QUEUE_SPRINT_ID}) assigned to human."
+    )
+    return new_key
+
+
 def ensure_weekly_reviews(role="coordinator", force=False):
-    """Coordinates all 7 weekly governance, verification, Open Testing & community scan pillars (REQ-PRO-095/096/135/136/144/145)."""
+    """Coordinates all 8 weekly governance, verification, Open Testing, community scan & PO decision session pillars (REQ-PRO-095/096/135/136/144/145/146)."""
     return {
         "code_review": ensure_weekly_review_ticket(role=role, force=force),
         "aspice_audit": ensure_weekly_aspice_audit_ticket(role=role, force=force),
@@ -7193,6 +7327,7 @@ def ensure_weekly_reviews(role="coordinator", force=False):
         "qa_sample": ensure_weekly_qa_sample_ticket(role=role, force=force),
         "play_store_beta": ensure_weekly_play_store_beta_ticket(role=role, force=force),
         "reddit_scan": ensure_weekly_reddit_scan_ticket(role=role, force=force),
+        "po_session": ensure_weekly_po_session_ticket(role=role, force=force),
     }
 
 
@@ -9487,7 +9622,7 @@ USAGE_TEXT = (
     "  ensure-weekly-retro                                   Check/create rolling 'Wochen Review & Retro' ticket under ATT-232\n"
     "  post-weekly-rollup [--sprint <ID|NAME>] [--retro-file <FILE>] [--note <TEXT>]\n"
     "                                                        Idempotently post Schicht Retro insights, proposals & QA findings to rolling Wochen Review & Retro\n"
-    "  ensure-weekly-reviews [--force]                       Check/create mandatory 7-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite, QA Sample, Play Store Beta & Reddit Community Scan tickets\n"
+    "  ensure-weekly-reviews [--force]                       Check/create mandatory 8-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite, QA Sample, Play Store Beta, Reddit Community Scan & PO Decision Session tickets\n"
     "  add-label KEY LABEL[,LABEL2]                          Append label(s) to an issue idempotently\n"
     "  link-issue FROM_KEY TO_KEY [LINK_TYPE]                Create Jira issueLink where FROM_KEY <outward> TO_KEY (e.g. Follow-up, Beifang, Relates, Blocks)\n"
     "  pack-sprint TARGET_SPRINT_ID [--lanes N] [--max-sp-per-lane SP]\n"
