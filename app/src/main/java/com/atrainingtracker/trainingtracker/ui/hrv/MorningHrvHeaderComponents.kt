@@ -55,10 +55,8 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -71,7 +69,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -325,7 +322,7 @@ private fun DurationSegmentedRow(
     SingleChoiceSegmentedButtonRow(
         modifier = Modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .heightIn(min = 36.dp)
     ) {
         val durations = listOf(
             MorningHrvCheckViewModel.DURATION_STANDARD_SEC to stringResource(R.string.morning_hrv_duration_60s),
@@ -338,7 +335,7 @@ private fun DurationSegmentedRow(
                 onClick = { onDurationSelected(durationSec) },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = durations.size),
                 icon = {},
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
             ) {
                 Text(
                     text = label,
@@ -376,7 +373,6 @@ internal fun PinnedLiveHrvBar(
     val isStabilizing = uiState.phase == MorningHrvPhase.STABILIZING
     val isExtending = uiState.phase == MorningHrvPhase.EXTENDING
     val palette = rememberPacingWarningPalette()
-    val progress = computePinnedLiveProgress(uiState)
     val infiniteTransition = rememberInfiniteTransition(label = "PinnedHeartbeatTransition")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = PINNED_PULSE_MIN_SCALE,
@@ -408,32 +404,12 @@ internal fun PinnedLiveHrvBar(
             if (isExtending) {
                 PinnedLiveHrvExtendingActionRow(onCancel = onCancel, onFinishNow = onFinishExtensionNow)
             }
-            LinearProgressIndicator(
-                progress = { progress },
-                color = if (isExtending) palette.accent else ProgressIndicatorDefaults.linearColor,
-                drawStopIndicator = {},
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .testTag("morning_hrv_pinned_progress")
+            UnifiedHrvProgressBar(
+                uiState = uiState,
+                palette = palette,
+                modifier = Modifier.testTag("morning_hrv_pinned_progress")
             )
         }
-    }
-}
-
-private fun computePinnedLiveProgress(uiState: MorningHrvUiState): Float = when (uiState.phase) {
-    MorningHrvPhase.EXTENDING -> {
-        val cap = uiState.maxExtensionSec.coerceAtLeast(1)
-        (uiState.extensionElapsedSec.toFloat() / cap.toFloat()).coerceIn(0f, 1f)
-    }
-    MorningHrvPhase.STABILIZING -> {
-        val total = uiState.stabilizationDurationSec.coerceAtLeast(1)
-        ((total - uiState.remainingSec).toFloat() / total.toFloat()).coerceIn(0f, 1f)
-    }
-    else -> {
-        val total = uiState.durationSec.coerceAtLeast(1)
-        ((total - uiState.remainingSec).toFloat() / total.toFloat()).coerceIn(0f, 1f)
     }
 }
 
@@ -594,7 +570,11 @@ private fun PinnedLiveHrvMetricsRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = if (isExtending) "+${uiState.extensionElapsedSec}s" else "${uiState.remainingSec}s",
+            text = if (isExtending) {
+                "~${uiState.effectiveEstimatedExtensionRemainingSec}s"
+            } else {
+                "${uiState.unifiedRemainingSec}s"
+            },
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.ExtraBold,
             color = if (isExtending) palette.text else MaterialTheme.colorScheme.primary,

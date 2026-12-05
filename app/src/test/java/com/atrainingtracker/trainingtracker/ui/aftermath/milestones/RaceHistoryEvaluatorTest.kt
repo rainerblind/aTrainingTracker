@@ -504,4 +504,94 @@ class RaceHistoryEvaluatorTest {
         assertEquals("#2", rankEval.placementSeries.yAxisTopLabel)
         assertEquals("#18", rankEval.placementSeries.yAxisBottomLabel)
     }
+
+    @Test
+    fun cyclingStandardBuckets_computePrsAndSportAwareInference_whilePreservingLegacyTokens() {
+        val bikeRaces = listOf(
+            RaceResult(
+                id = 101L,
+                bSport = "BIKE",
+                raceDate = "2024-08-18",
+                eventName = "Cyclassics 100 (2024)",
+                distanceCategory = RaceDistanceCategory.CAT_100K,
+                officialDistanceM = 100_000.0,
+                officialTimeMs = 9_900_000L // 2:45:00
+            ),
+            RaceResult(
+                id = 102L,
+                bSport = "BIKE",
+                raceDate = "2025-08-17",
+                eventName = "Cyclassics 100 (2025)",
+                distanceCategory = RaceDistanceCategory.CAT_100K,
+                officialDistanceM = 100_000.0,
+                officialTimeMs = 9_420_000L // 2:37:00 (PR)
+            ),
+            RaceResult(
+                id = 103L,
+                bSport = "BIKE",
+                raceDate = "2025-06-01",
+                eventName = "Regional 40K TT",
+                distanceCategory = null, // inferred from distance for BIKE
+                officialDistanceM = 40_000.0,
+                officialTimeMs = 3_480_000L // 58:00
+            ),
+            RaceResult(
+                id = 104L,
+                bSport = "BIKE",
+                raceDate = "2023-05-14",
+                eventName = "Legacy Bike Half Token",
+                distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+                officialDistanceM = 21_097.5,
+                officialTimeMs = 2_220_000L // 37:00
+            ),
+            RaceResult(
+                id = 105L,
+                bSport = "BIKE",
+                raceDate = "2025-07-10",
+                eventName = "Short Criterium",
+                distanceCategory = null,
+                officialDistanceM = 42_195.0, // must NOT infer running Marathon for BIKE
+                officialTimeMs = 3_720_000L
+            )
+        )
+
+        val eval = RaceHistoryEvaluator.evaluate(
+            raceResults = bikeRaces,
+            workouts = emptyList(),
+            selectedSport = BSportType.BIKE,
+            selectedBucket = RaceDistanceBucket.CAT_100K,
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+
+        assertEquals(BSportType.BIKE, eval.selectedSport)
+        assertEquals(RaceDistanceBucket.CAT_100K, eval.selectedBucket)
+        assertEquals(RacePerformancePlotMode.OFFICIAL_TIME, eval.performanceSeries.plotMode)
+        assertEquals("rr_102", eval.performanceSeries.prEntryKey)
+        assertTrue(eval.availableBuckets.contains(RaceDistanceBucket.CAT_40K_TT))
+        assertTrue(eval.availableBuckets.contains(RaceDistanceBucket.CAT_100K))
+        // Legacy explicit HALF_MARATHON token still deserializes without loss
+        assertTrue(eval.availableBuckets.contains(RaceDistanceBucket.CAT_HALF_MARATHON))
+        // Uncategorized 42.195 km bike race stays CUSTOM rather than inferring running MARATHON
+        assertFalse(eval.availableBuckets.contains(RaceDistanceBucket.CAT_MARATHON))
+        assertTrue(eval.availableBuckets.contains(RaceDistanceBucket.CAT_CUSTOM))
+
+        // Career PRs include standard cycling buckets
+        val pr100k = eval.careerSummary.standardPrs.firstOrNull { it.bucket == RaceDistanceBucket.CAT_100K }
+        assertNotNull(pr100k)
+        assertEquals("2:37:00", pr100k!!.formattedTime)
+        val pr40k = eval.careerSummary.standardPrs.firstOrNull { it.bucket == RaceDistanceBucket.CAT_40K_TT }
+        assertNotNull(pr40k)
+        assertEquals("58:00", pr40k!!.formattedTime)
+
+        // Sport-aware inference check for UNKNOWN (Other) excludes Half Marathon / Marathon
+        assertEquals(
+            RaceDistanceBucket.CAT_CUSTOM,
+            RaceHistoryEvaluator.resolveDistanceBucket(null, 21_097.5, BSportType.UNKNOWN)
+        )
+        assertEquals(
+            RaceDistanceBucket.CAT_10K,
+            RaceHistoryEvaluator.resolveDistanceBucket(null, 10_000.0, BSportType.UNKNOWN)
+        )
+    }
 }

@@ -355,4 +355,60 @@ class RaceHistoryEvaluationUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(RaceHistoryTestTags.SINGLE_RACE_NOTE).assertIsDisplayed()
     }
+
+    @Test
+    fun cyclingStandardPresets_renderCyclingBucketChipsAndCareerPrBadges() {
+        val bikeResults = listOf(
+            RaceResult(
+                id = 201L,
+                bSport = "BIKE",
+                raceDate = "2025-05-01",
+                eventName = "Eschborn-Frankfurt 100",
+                distanceCategory = RaceDistanceCategory.CAT_100K,
+                officialDistanceM = 100_000.0,
+                officialTimeMs = 9_600_000L // 2:40:00
+            ),
+            RaceResult(
+                id = 202L,
+                bSport = "BIKE",
+                raceDate = "2026-05-01",
+                eventName = "Eschborn-Frankfurt 100",
+                distanceCategory = RaceDistanceCategory.CAT_100K,
+                officialDistanceM = 100_000.0,
+                officialTimeMs = 9_180_000L // 2:33:00
+            ),
+            RaceResult(
+                id = 203L,
+                bSport = "BIKE",
+                raceDate = "2026-06-14",
+                eventName = "State 40K TT",
+                distanceCategory = RaceDistanceCategory.CAT_40K_TT,
+                officialDistanceM = 40_000.0,
+                officialTimeMs = 3_420_000L // 57:00
+            )
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RaceHistoryEvaluationContent(
+                    raceResults = bikeResults,
+                    workouts = emptyList(),
+                    onOpenWorkout = {},
+                    unit = MyUnits.METRIC,
+                    locale = Locale.US
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.distanceChip(RaceDistanceCategory.CAT_40K_TT))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.distanceChip(RaceDistanceCategory.CAT_100K))
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.distanceChip(RaceDistanceCategory.CAT_HALF_MARATHON))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.distanceChip(RaceDistanceCategory.CAT_MARATHON))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.CAREER_SUMMARY).assertIsDisplayed()
+    }
 }

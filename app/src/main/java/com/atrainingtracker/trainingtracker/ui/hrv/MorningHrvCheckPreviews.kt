@@ -439,6 +439,26 @@ private fun MorningHrvSleepSummaryPreviewAmoled() {
     }
 }
 
+@Preview(name = "Stabilizing HRV (Pinned Bar + Editable Controls) - Light Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckStabilizingPinnedPreviewLight() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                phase = MorningHrvPhase.STABILIZING,
+                posture = HrvPosture.SUPINE,
+                durationSec = 60,
+                remainingSec = 10,
+                currentHeartRateBpm = 54,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
 @Preview(name = "Extending HRV (Pacing Card) - Light Mode", showBackground = true)
 @Composable
 private fun MorningHrvCheckExtendingPacingPreviewLight() {
@@ -448,6 +468,7 @@ private fun MorningHrvCheckExtendingPacingPreviewLight() {
                 phase = MorningHrvPhase.EXTENDING,
                 durationSec = 60,
                 extensionElapsedSec = 15,
+                estimatedExtensionRemainingSec = 18,
                 currentHeartRateBpm = 53,
                 beatCount = 72,
                 artifactRatePct = 4.6,
@@ -467,6 +488,7 @@ private fun MorningHrvCheckExtendingPinnedPreviewDark() {
                 phase = MorningHrvPhase.EXTENDING,
                 durationSec = 60,
                 extensionElapsedSec = 15,
+                estimatedExtensionRemainingSec = 18,
                 currentHeartRateBpm = 53,
                 beatCount = 72,
                 artifactRatePct = 4.6,
@@ -488,6 +510,7 @@ private fun MorningHrvCheckExtendingPinnedPreviewAmoled() {
                 phase = MorningHrvPhase.EXTENDING,
                 durationSec = 60,
                 extensionElapsedSec = 28,
+                estimatedExtensionRemainingSec = 9,
                 currentHeartRateBpm = 51,
                 beatCount = 86,
                 artifactRatePct = 4.2,

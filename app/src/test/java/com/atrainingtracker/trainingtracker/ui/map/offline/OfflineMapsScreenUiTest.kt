@@ -1285,4 +1285,151 @@ class OfflineMapsScreenUiTest {
         assertFalse(deHikingSubtitle.contains("Höhenlinien", ignoreCase = true))
         composeRule.onNodeWithText(deHikingSubtitle).assertIsDisplayed()
     }
+
+    @Tst("TST-MAP-081.6")
+    @Test
+    fun offlineDemSection_renders1TapDownloadCtaLiveProgressCancelCompleteAndErrorStates() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val monaco = InstalledOfflineMap(
+            fileName = "monaco.map",
+            absolutePath = "/files/maps/monaco.map",
+            displayName = "Monaco",
+            catalogRegionId = "eu_monaco",
+            fileSizeBytes = 354_495L,
+            creationDateMs = 1764028800000L,
+            boundingBox = OfflineMapBounds(43.72, 7.40, 43.76, 7.45)
+        )
+        val tile = InstalledDemTile(
+            "N43E007.hgt",
+            "/dem/N43E007.hgt",
+            HgtDemReader.SRTM1_FILE_SIZE_BYTES,
+            HgtDemReader.HgtResolution.SRTM1,
+            0L
+        )
+        var downloadClicks = 0
+        var cancelClicks = 0
+        var uiState by mutableStateOf(
+            OfflineMapsUiState(
+                installedMaps = listOf(monaco),
+                installedDemTiles = emptyList(),
+                missingDemTileCount = 12,
+                estimatedDemDownloadBytes = 84L * 1024L * 1024L,
+                hillshadingEnabled = true
+            )
+        )
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = uiState,
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {},
+                    onDownloadDemClick = { downloadClicks++ },
+                    onCancelDemDownloadClick = { cancelClicks++ }
+                )
+            }
+        }
+
+        // 1. Installed maps + missing DEM tiles -> prominent 1-tap Download CTA + info line
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("offline_dem_download_button"))
+        composeRule.onNodeWithTag("offline_dem_missing_info").assertIsDisplayed()
+        composeRule.onNodeWithTag("offline_dem_download_button").assertIsDisplayed().performClick()
+        assertEquals(1, downloadClicks)
+
+        // 2. Active RUNNING download -> progress bar, tile counter, and Cancel button
+        composeRule.runOnIdle {
+            uiState = uiState.copy(
+                demDownloadState = OfflineDemDownloadState(
+                    status = OfflineDemDownloadStatus.RUNNING,
+                    completedTiles = 3,
+                    totalTiles = 12,
+                    currentTileId = "N48E009"
+                )
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("offline_dem_download_status")
+            .assertIsDisplayed()
+            .assertTextEquals(ctx.getString(R.string.offline_dem_downloading_progress_format, 3, 12))
+        composeRule.onNodeWithTag("offline_dem_download_progress_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("offline_dem_cancel_download_button").assertIsDisplayed().performClick()
+        assertEquals(1, cancelClicks)
+
+        // 3. Failed state -> surfaces localized error message and allows 1-tap retry
+        composeRule.runOnIdle {
+            uiState = uiState.copy(
+                demDownloadState = OfflineDemDownloadState(
+                    status = OfflineDemDownloadStatus.FAILED,
+                    errorCode = OfflineDemDownloadWorker.ERR_INSUFFICIENT_SPACE
+                )
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("offline_dem_download_error")
+            .assertIsDisplayed()
+            .assertTextEquals(ctx.getString(R.string.offline_maps_status_failed_space))
+        composeRule.onNodeWithTag("offline_dem_download_button").assertIsDisplayed()
+
+        // 4. Complete state -> hides Download button and shows complete confirmation row
+        composeRule.runOnIdle {
+            uiState = uiState.copy(
+                installedDemTiles = listOf(tile),
+                totalDemBytes = tile.fileSizeBytes,
+                missingDemTileCount = 0,
+                demDownloadState = OfflineDemDownloadState(status = OfflineDemDownloadStatus.SUCCEEDED, downloadedTiles = 1)
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("offline_dem_complete_status").assertIsDisplayed()
+        composeRule.onNodeWithTag("offline_dem_download_button").assertDoesNotExist()
+    }
+
+    @Tst("TST-MAP-081.5", "TST-MAP-081.6")
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-xxhdpi")
+    fun offlineDemDownloadCta_rendersSingleLineZeroOverflowAcrossStressLocales() {
+        val baseContext = ApplicationProvider.getApplicationContext<android.content.Context>()
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeRule,
+            baseContext = baseContext,
+            content = { _, _ ->
+                ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+                    OfflineDemSummaryCard(
+                        tiles = emptyList(),
+                        totalDemBytes = 0L,
+                        isImporting = false,
+                        isExpanded = false,
+                        hasInstalledMaps = true,
+                        missingDemTileCount = 12,
+                        estimatedDemDownloadBytes = 84L * 1024L * 1024L,
+                        callbacks = OfflineDemCallbacks({}, {}, {}, {})
+                    )
+                }
+            },
+            verify = { localeTag, localizedContext ->
+                val cardBounds = composeRule.onNodeWithTag("offline_dem_section_card").getUnclippedBoundsInRoot()
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag("offline_dem_download_button"),
+                    label = "$localeTag/demDownloadButton",
+                    expectedText = localizedContext.getString(R.string.offline_dem_action_download),
+                    containerBounds = cardBounds
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag("offline_dem_import_button"),
+                    label = "$localeTag/demImportSecondaryButton",
+                    expectedText = localizedContext.getString(R.string.offline_dem_action_import),
+                    containerBounds = cardBounds
+                )
+            }
+        )
+    }
 }

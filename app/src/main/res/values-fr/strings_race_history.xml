@@ -16,6 +16,10 @@
     <string name="race_history_dist_10k">10 km</string>
     <string name="race_history_dist_half_marathon">Semi-marathon</string>
     <string name="race_history_dist_marathon">Marathon</string>
+    <string name="race_history_dist_40k_tt">40 km CLM</string>
+    <string name="race_history_dist_100k">100 km</string>
+    <string name="race_history_dist_150k">150 km</string>
+    <string name="race_history_dist_200k">200 km</string>
     <string name="race_history_dist_custom">Personnalisée</string>
     <string name="race_history_custom_distance_filter_label">Filtre de distance</string>
     <string name="race_history_custom_distance_all">Toutes</string>

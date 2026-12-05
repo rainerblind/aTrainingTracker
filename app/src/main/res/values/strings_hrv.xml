@@ -76,8 +76,6 @@
     <string name="morning_hrv_no_rr_hint">Heart rate sensor connected, but no beat-to-beat RR/PPI intervals are arriving yet. Wait for optical/ECG lock, check strap contact, or switch to an HRV-capable sensor.</string>
     <string name="morning_hrv_rr_dropout_title">No RR/PPI Intervals Arriving</string>
     <string name="morning_hrv_rr_dropout_hint">Beat-to-beat intervals paused. Hold still, check sensor skin contact, or cancel and wait for a stable HRV signal.</string>
-    <string name="morning_hrv_state_stabilizing">Stabilizing: %1$ds</string>
-    <string name="morning_hrv_state_measuring">Measuring: %1$ds / %2$ds</string>
     <string name="morning_hrv_state_completed">Measurement Completed</string>
     <string name="morning_hrv_result_title">Measurement Result</string>
     <string name="morning_hrv_btn_start">Start Measurement</string>

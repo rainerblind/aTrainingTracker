@@ -159,7 +159,7 @@ fun GeographicFootprintCard(
 ) {
     if (!footprint.hasContent) return
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val spanPill = resolveSpanPillLabel(footprint.geographicSpanKm, isImperial, locale)
 
     Card(

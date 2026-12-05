@@ -230,6 +230,15 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
 
                 suggestedSportTypeName = data.sportName
                 currentBSportType = data.bSportType
+                if (!userEditedRaceResult && _raceResultForm.value.hasPersistedResult) {
+                    _raceResultForm.update {
+                        it.reconcilePresetForSport(
+                            sportType = data.bSportType,
+                            units = raceUnits,
+                            preserveDistanceAsCustom = true
+                        )
+                    }
+                }
 
                 val linkedEquipment = getFilteredLinkedEquipment(data.sportName, data.bSportType)
                 val finalEquipmentName: String?
@@ -359,6 +368,9 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
                 equipmentName = targetEquipmentName,
                 equipmentId = targetEquipmentId
             )
+        }
+        if (newBSportType != previousBSportType) {
+            _raceResultForm.update { it.reconcilePresetForSport(newBSportType, raceUnits) }
         }
 
         suggestedEquipmentName = targetEquipmentName
@@ -562,7 +574,17 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
         viewModelScope.launch {
             val persisted = repository.loadRaceResultForWorkout(workoutId)
             if (persisted != null && !userEditedRaceResult) {
-                _raceResultForm.value = RaceResultFormState.fromRaceResult(persisted, raceUnits)
+                val hydrated = RaceResultFormState.fromRaceResult(persisted, raceUnits)
+                val knownSport = _workoutData.value?.bSportType
+                _raceResultForm.value = if (knownSport != null) {
+                    hydrated.reconcilePresetForSport(
+                        sportType = knownSport,
+                        units = raceUnits,
+                        preserveDistanceAsCustom = true
+                    )
+                } else {
+                    hydrated
+                }
             }
         }
     }

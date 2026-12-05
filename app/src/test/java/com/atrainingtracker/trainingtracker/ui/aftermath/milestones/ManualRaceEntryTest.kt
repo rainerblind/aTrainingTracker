@@ -565,4 +565,52 @@ class ManualRaceEntryTest {
 
         collector.cancel()
     }
+
+    @Test
+    fun selectSport_reconcilesIncompatiblePreset_andLegacyBikeHydrationPreservesDistance() {
+        val runMarathon = ManualRaceFormState(
+            eventNameText = "Spring Classic",
+            raceDate = LocalDate.of(2025, 5, 1),
+            sportType = BSportType.RUN
+        ).selectPreset(RaceDistancePreset.PRESET_MARATHON, MyUnits.METRIC)
+        assertEquals(RaceDistancePreset.PRESET_MARATHON, runMarathon.raceResultForm.distancePreset)
+        assertEquals("42.195", runMarathon.raceResultForm.officialDistanceText)
+
+        // Switching Run -> Bike clears Marathon preset to Custom and clears stale 42.195 distance
+        val switchedToBike = runMarathon.selectSport(BSportType.BIKE, MyUnits.METRIC)
+        assertEquals(BSportType.BIKE, switchedToBike.sportType)
+        assertEquals(RaceDistancePreset.PRESET_CUSTOM, switchedToBike.raceResultForm.distancePreset)
+        assertEquals("", switchedToBike.raceResultForm.officialDistanceText)
+
+        // Selecting Bike 100 km preset persists CAT_100K with exact 100_000.0 m
+        val bike100k = switchedToBike.selectPreset(RaceDistancePreset.PRESET_100K, MyUnits.METRIC)
+        val savedBike = bike100k.toStandaloneRaceResult(MyUnits.METRIC)
+        assertNotNull(savedBike)
+        assertEquals("BIKE", savedBike!!.bSport)
+        assertEquals(RaceDistanceCategory.CAT_100K, savedBike.distanceCategory)
+        assertEquals(100_000.0, savedBike.officialDistanceM!!, 0.001)
+
+        // Switching Bike(100 km) -> Other resets incompatible cycling preset
+        val switchedToOther = bike100k.selectSport(BSportType.UNKNOWN, MyUnits.METRIC)
+        assertEquals(BSportType.UNKNOWN, switchedToOther.sportType)
+        assertEquals(RaceDistancePreset.PRESET_CUSTOM, switchedToOther.raceResultForm.distancePreset)
+        assertEquals("", switchedToOther.raceResultForm.officialDistanceText)
+
+        // Legacy standalone Bike row with HALF_MARATHON hydrates as Custom while preserving 21.098 distance
+        val legacyBikeRow = RaceResult(
+            id = 55L,
+            workoutId = null,
+            bSport = "BIKE",
+            raceDate = "2023-06-18",
+            eventName = "Legacy Short Bike Race",
+            distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+            officialDistanceM = 21_097.5,
+            officialTimeMs = 2_280_000L
+        )
+        val hydratedLegacy = ManualRaceFormState.fromRaceResult(legacyBikeRow, MyUnits.METRIC)
+        assertEquals(BSportType.BIKE, hydratedLegacy.sportType)
+        assertEquals(RaceDistancePreset.PRESET_CUSTOM, hydratedLegacy.raceResultForm.distancePreset)
+        assertEquals("21.098", hydratedLegacy.raceResultForm.officialDistanceText)
+        assertEquals("38:00", hydratedLegacy.raceResultForm.officialTimeText)
+    }
 }

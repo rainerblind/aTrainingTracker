@@ -109,7 +109,7 @@
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
 
     <string name="offline_dem_section_title">Dane wysokości (.hgt DEM)</string>
-    <string name="offline_dem_empty_hint">Zaimportuj pliki .hgt lub .zip SRTM/Sonny 1°×1°, aby korzystać z wysokości ATT Fused offline i natychmiastowych profili tras.</string>
+    <string name="offline_dem_empty_hint">Pobierz kafelki wysokości SRTM1 1°×1° dla cieniowania 3D, wysokości ATT Fused offline i profili wysokości tras.</string>
     <string name="offline_dem_summary_format">%1$d kafelków · %2$s</string>
     <string name="offline_dem_summary_single_format">1 kafelek · %1$s</string>
     <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
@@ -131,7 +131,21 @@
     <string name="offline_map_hillshading_title">Cieniowanie 3D</string>
     <string name="offline_map_hillshading_summary_active">Aktywne na mapach OSM offline</string>
     <string name="offline_map_hillshading_summary_disabled">Wyłączone dla map OSM offline</string>
-    <string name="offline_map_hillshading_summary_no_dem">Wymaga zaimportowanych plików .hgt</string>
-    <string name="offline_map_hillshading_no_dem_short">Brak danych .hgt</string>
+    <string name="offline_map_hillshading_summary_no_dem">Wymaga danych wysokości (pobierz 1 stuknięciem poniżej)</string>
+    <string name="offline_map_hillshading_no_dem_short">Brak danych wysokości</string>
+    <string name="offline_dem_action_download">Pobierz dane wysokości</string>
+    <string name="offline_dem_downloading_progress_format">Pobieranie wysokości… %1$d / %2$d</string>
+    <string name="offline_dem_missing_single_format">Brak 1 kafelka wysokości dla map (~%1$s)</string>
+    <string name="offline_dem_missing_plural_format">Brak %1$d kafelków wysokości dla map (~%2$s)</string>
+    <string name="offline_dem_complete_for_maps">Dane wysokości są kompletne dla map</string>
+    <string name="offline_dem_install_map_first_hint">Pobierz mapę offline poniżej, aby pobrać pasujące kafelki 3D jednym stuknięciem.</string>
+    <string name="offline_dem_status_failed">Nie udało się pobrać danych wysokości</string>
+    <string name="offline_dem_feedback_download_started_single">Rozpoczęto pobieranie 1 kafelka wysokości.</string>
+    <string name="offline_dem_feedback_download_started_plural">Rozpoczęto pobieranie %1$d kafelków wysokości.</string>
+    <string name="offline_dem_feedback_download_complete_single">Pobrano 1 kafelek wysokości.</string>
+    <string name="offline_dem_feedback_download_complete_plural">Pobrano %1$d kafelków wysokości.</string>
+    <string name="offline_dem_feedback_already_complete">Dane wysokości są już kompletne.</string>
+    <string name="offline_dem_notification_downloading_title">Pobieranie danych wysokości</string>
+    <string name="offline_dem_attribution">Dane wysokości: AWS Open Data / Mapzen Terrain Tiles (SRTM1)</string>
     <string name="offline_map_session_style_hint">Tylko na tę sesję</string>
 </resources>

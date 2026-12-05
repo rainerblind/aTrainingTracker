@@ -4,21 +4,21 @@
     "batch_size": 45,
     "batches_executed": 1,
     "batches_total": 1,
-    "details": "13 Android unit tests passed (1 JUnit XML, 1 batch(es)).",
+    "details": "16 Android unit tests passed (2 JUnit XML, 1 batch(es)).",
     "failing_tests": [],
     "passed": true,
-    "ran": 13,
+    "ran": 16,
     "reused_xml_count": 0
   },
   "checks": [
     {
-      "details": "Android: 13 Android unit tests passed (1 JUnit XML, 1 batch(es)). | Python: No Python tests selected.",
+      "details": "Android: 16 Android unit tests passed (2 JUnit XML, 1 batch(es)). | Python: No Python tests selected.",
       "failing_tests": [],
       "name": "dependent_unit_tests",
       "passed": true
     },
     {
-      "details": "Detekt passed (0 findings across 3 modified .kt file(s)).",
+      "details": "Detekt passed (0 findings across 5 modified .kt file(s)).",
       "name": "detekt_diff",
       "passed": true
     },
@@ -33,26 +33,28 @@
       "passed": true
     },
     {
-      "details": "LoC budgets passed (2 file/budget check(s)).",
+      "details": "LoC budgets passed (3 file/budget check(s)).",
       "name": "loc_budgets",
       "passed": true
     },
     {
-      "details": "PASS: Zero Git conflict markers detected (19447 tracked file(s) scanned).",
+      "details": "PASS: Zero Git conflict markers detected (19497 tracked file(s) scanned).",
       "name": "conflict_markers",
       "passed": true
     }
   ],
   "ci_run_url": null,
-  "commit_sha": "8270c6911ec23d3a5d611d4b979dbf4d532cd1db",
+  "commit_sha": "566b15f26c48213c4c5223e243071296243cdb60",
   "detekt_summary": {
-    "details": "Detekt passed (0 findings across 3 modified .kt file(s)).",
+    "details": "Detekt passed (0 findings across 5 modified .kt file(s)).",
     "findings": [],
     "ignored_unmodified_findings": 0,
     "modified_kt_files": [
-      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/MilestoneModels.kt",
       "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/RacesAndEpicsScreen.kt",
-      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/RacesAndEpicsUiTest.kt"
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutTabsScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/core/CollapsingTabHeaderScaffold.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/milestones/RacesAndEpicsUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/components/core/CollapsingTabHeaderScaffoldTest.kt"
     ],
     "passed": true,
     "skipped": false
@@ -67,10 +69,10 @@
     "errors": 0,
     "failures": 0,
     "skipped": 0,
-    "source_xml_count": 1,
-    "suites": 1,
-    "tests": 13,
-    "time_seconds": 17.557
+    "source_xml_count": 2,
+    "suites": 2,
+    "tests": 16,
+    "time_seconds": 23.352
   },
   "junit_xml_files": [],
   "prod_or_test_changed": true,
@@ -83,15 +85,18 @@
   },
   "reuse_junit_xmls": false,
   "risk_tier": "tier-b",
-  "run_started_utc": "2026-12-05T11:54:39.323493+00:00",
+  "run_started_utc": "2026-12-05T19:23:06.947556+00:00",
   "run_tests": true,
   "schema_version": "2.0.0",
   "screenshots": [
-    "screenshots/01_races_before_scroll_de.png",
-    "screenshots/02_races_after_upward_scroll_de.png",
-    "screenshots/03_races_after_downward_return_de.png",
-    "screenshots/04_races_before_scroll_en.png",
-    "screenshots/05_races_after_upward_scroll_en.png"
+    "screenshots/01_workouts_before_scroll_light_de.png",
+    "screenshots/02_workouts_after_upward_scroll_light_de.png",
+    "screenshots/03_races_before_scroll_light_de.png",
+    "screenshots/04_races_after_upward_scroll_light_de.png",
+    "screenshots/05_races_after_downward_return_light_de.png",
+    "screenshots/06_workouts_after_upward_scroll_dark_en.png",
+    "screenshots/07_races_before_scroll_dark_en.png",
+    "screenshots/08_races_after_upward_scroll_dark_en.png"
   ],
   "ticket_key": "ATT-10029",
   "ui_touching": true,

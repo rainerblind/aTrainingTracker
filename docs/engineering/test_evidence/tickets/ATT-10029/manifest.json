@@ -1,21 +1,24 @@
 {
   "ci_run_url": null,
-  "commit_sha": "8270c6911ec23d3a5d611d4b979dbf4d532cd1db",
+  "commit_sha": "566b15f26c48213c4c5223e243071296243cdb60",
   "files": {
-    "evidence_summary.json": "39fa2aa29001c0b3a734c8946c278b13397b4a384fa10701f83b6a1d9f593953",
-    "junit_summary.json": "96b566c4bb71781e855a5aa9daec70ece63520b44d8b54768eaf465e44646ca6",
-    "screenshots/01_races_before_scroll_de.png": "681ed67c4d0e4476a31a805411c7802504475438bb9a30da7f92fa1bc7d55336",
-    "screenshots/02_races_after_upward_scroll_de.png": "ee9c6fd93f337aedda65acc707dcdf60ba08198e778329901e92aac404f85e41",
-    "screenshots/03_races_after_downward_return_de.png": "681ed67c4d0e4476a31a805411c7802504475438bb9a30da7f92fa1bc7d55336",
-    "screenshots/04_races_before_scroll_en.png": "7a8953b456b35a842a188b3f724b2baf2cb459a94a24debb21bdcf938cdbd4d8",
-    "screenshots/05_races_after_upward_scroll_en.png": "8182d964f4b7bd40ba1828482a0b901b35e244a77c1d429d840e15b52dca9a13"
+    "evidence_summary.json": "c311ca129247290ebd5b7321b938c7bc47faa3c17d170fc93a19e25fbc52a463",
+    "junit_summary.json": "fab08437b12f478a7fb42b081ee33a6ae8a954d1f1a001a2a0152faeedf82f9b",
+    "screenshots/01_workouts_before_scroll_light_de.png": "4bb12f76de79822fe21f58a7d94fee4a3fdab0e0b7dd591a3a0cac4348406358",
+    "screenshots/02_workouts_after_upward_scroll_light_de.png": "1933fb83e793f54e6e8d6f71a01e154f108547849e030899e6123c3430eb4ee5",
+    "screenshots/03_races_before_scroll_light_de.png": "1c7014589c6f13923ba511fe45da01a29156ab8619836c4d16b763af1724fdd0",
+    "screenshots/04_races_after_upward_scroll_light_de.png": "8be282e6c3b14ca4addc3ef723815e2a520d62286df2c2ef89f89e0f9111a038",
+    "screenshots/05_races_after_downward_return_light_de.png": "c26a43b6e475ddcb85df234d61525432db1b4b7df0d180f565143c8b9c9cfc13",
+    "screenshots/06_workouts_after_upward_scroll_dark_en.png": "8a0e3601f5cc3145e00aa69e078d0d2e4dca52299464d432a5686d8b825b6027",
+    "screenshots/07_races_before_scroll_dark_en.png": "f2013d9fbcc8fda4738443e86049e519a3c1badfb4218e23f62031e57f9203ef",
+    "screenshots/08_races_after_upward_scroll_dark_en.png": "073994ee05516708b4e1f8a63aace39824a777eb049cbb6462172efd67b8a1a0"
   },
   "generated_by": {
     "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
     "tool": "tools/auto_gate.py",
     "version": "2.0.0"
   },
-  "run_started_utc": "2026-12-05T11:54:39.323493+00:00",
+  "run_started_utc": "2026-12-05T19:23:06.947556+00:00",
   "schema_version": "2.0.0",
   "ticket_key": "ATT-10029"
 }

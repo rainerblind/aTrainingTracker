@@ -41,6 +41,7 @@ import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManager
 import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertStateRepository
 import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertUiState
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -248,34 +249,40 @@ class ControlTrackingViewModel @JvmOverloads constructor(
         observeFinishedWorkoutCountUpdates()
     }
 
-    private fun observeFinishedWorkoutCountUpdates() {
+    private inline fun launchResilient(crossinline block: suspend () -> Unit) {
         viewModelScope.launch {
-            runCatching {
-                workoutRepository.workoutMutationEvents.collect {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Keep observing resilient when repository is torn down in tests
+            }
+        }
+    }
+
+    private fun observeFinishedWorkoutCountUpdates() {
+        launchResilient {
+            workoutRepository.workoutMutationEvents.collect {
+                refreshFinishedWorkoutCount()
+                refreshHasTrackedWorkoutToday()
+            }
+        }
+        launchResilient {
+            hrvReadinessRepository.readinessMutationEvents.collect {
+                refreshMorningCheckStatus()
+            }
+        }
+        launchResilient {
+            var previousMode: TrackingMode? = null
+            trackingMode.asFlow().collect { mode ->
+                if ((previousMode == TrackingMode.TRACKING || previousMode == TrackingMode.PAUSED) &&
+                    (mode == TrackingMode.READY || mode == TrackingMode.IDLE)
+                ) {
                     refreshFinishedWorkoutCount()
                     refreshHasTrackedWorkoutToday()
                 }
-            }
-        }
-        viewModelScope.launch {
-            runCatching {
-                hrvReadinessRepository.readinessMutationEvents.collect {
-                    refreshMorningCheckStatus()
-                }
-            }
-        }
-        viewModelScope.launch {
-            runCatching {
-                var previousMode: TrackingMode? = null
-                trackingMode.asFlow().collect { mode ->
-                    if ((previousMode == TrackingMode.TRACKING || previousMode == TrackingMode.PAUSED) &&
-                        (mode == TrackingMode.READY || mode == TrackingMode.IDLE)
-                    ) {
-                        refreshFinishedWorkoutCount()
-                        refreshHasTrackedWorkoutToday()
-                    }
-                    previousMode = mode
-                }
+                previousMode = mode
             }
         }
     }
@@ -287,6 +294,8 @@ class ControlTrackingViewModel @JvmOverloads constructor(
         viewModelScope.launch(finishedWorkoutCountDispatcher) {
             try {
                 _finishedWorkoutCount.value = workoutRepository.getFinishedWorkoutCount()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 if (DEBUG) runCatching { Log.e(TAG, "Error querying finished workout count", e) }
             }
@@ -311,6 +320,8 @@ class ControlTrackingViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             try {
                 _hasTrackedWorkoutToday.value = workoutRepository.hasWorkoutOnDate(dateProvider())
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 if (DEBUG) runCatching { Log.e(TAG, "Error checking today's workout status", e) }
             } finally {
@@ -331,11 +342,15 @@ class ControlTrackingViewModel @JvmOverloads constructor(
             val today = dateProvider()
             try {
                 _todayMorningCheckCompleted.value = hrvReadinessRepository.hasCompletedMorningCheck(today.toString())
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 if (DEBUG) runCatching { Log.e(TAG, "Error checking morning check status", e) }
             }
             try {
                 _hasTrackedWorkoutToday.value = workoutRepository.hasWorkoutOnDate(today)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 if (DEBUG) runCatching { Log.e(TAG, "Error checking today's workout status", e) }
             }

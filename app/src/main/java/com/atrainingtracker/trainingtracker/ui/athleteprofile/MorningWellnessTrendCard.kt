@@ -296,7 +296,7 @@ private fun MorningWellnessDayReadoutHeader(
     visibility: MorningWellnessVisibilityConfig,
     palette: TTColor.WellnessChartPalette
 ) {
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     Surface(
         modifier = Modifier
             .fillMaxWidth()

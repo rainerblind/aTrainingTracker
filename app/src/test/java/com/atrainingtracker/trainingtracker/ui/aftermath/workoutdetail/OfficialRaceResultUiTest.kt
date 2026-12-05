@@ -362,4 +362,71 @@ class OfficialRaceResultUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag(OfficialRaceResultSummaryTestTags.CARD).assertDoesNotExist()
     }
+
+    @Test
+    fun testOfficialRaceResultFormCard_showsSportSpecificPresetsForBikeAndOther() {
+        var sport by mutableStateOf(BSportType.BIKE)
+        var formState by mutableStateOf(RaceResultFormState())
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    OfficialRaceResultFormCard(
+                        formState = formState,
+                        units = MyUnits.METRIC,
+                        canUseTrackedValues = false,
+                        showValidation = false,
+                        onSelectPreset = { formState = formState.selectPreset(it, MyUnits.METRIC) },
+                        onDistanceChange = { formState = formState.updateCustomDistanceText(it) },
+                        onTimeChange = {},
+                        onPlaceOverallChange = {},
+                        onTotalFinishersChange = {},
+                        onAgeGroupChange = {},
+                        onPlaceAgeGroupChange = {},
+                        onTotalAgeGroupFinishersChange = {},
+                        onPlaceGenderChange = {},
+                        onTotalGenderFinishersChange = {},
+                        onBibNumberChange = {},
+                        onResultsUrlChange = {},
+                        onUseTrackedValues = {},
+                        onClearResult = {},
+                        sportType = sport
+                    )
+                }
+            }
+        }
+
+        // Bike shows cycling presets and hides running-only Half Marathon / Marathon
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_40K_TT))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_100K))
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_150K))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_200K))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_HALF_MARATHON))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_MARATHON))
+            .assertDoesNotExist()
+        assertEquals(RaceDistancePreset.PRESET_100K, formState.distancePreset)
+        assertEquals("100", formState.officialDistanceText)
+
+        // Other shows generic 5K / 10K / Custom only
+        sport = BSportType.UNKNOWN
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_5K))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_10K))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_CUSTOM))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_HALF_MARATHON))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_MARATHON))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_100K))
+            .assertDoesNotExist()
+    }
 }

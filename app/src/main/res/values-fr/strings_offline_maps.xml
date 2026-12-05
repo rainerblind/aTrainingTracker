@@ -109,7 +109,7 @@
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
 
     <string name="offline_dem_section_title">Données d\'altitude (.hgt DEM)</string>
-    <string name="offline_dem_empty_hint">Importez des fichiers .hgt ou .zip SRTM/Sonny 1°×1° pour l\'altitude ATT Fused hors ligne et des profils d\'itinéraire instantanés.</string>
+    <string name="offline_dem_empty_hint">Téléchargez des tuiles d\'altitude SRTM1 1°×1° pour le relief 3D, l\'altitude ATT Fused hors ligne et les profils d\'itinéraire.</string>
     <string name="offline_dem_summary_format">%1$d tuiles · %2$s</string>
     <string name="offline_dem_summary_single_format">1 tuile · %1$s</string>
     <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
@@ -131,7 +131,21 @@
     <string name="offline_map_hillshading_title">Relief 3D</string>
     <string name="offline_map_hillshading_summary_active">Actif sur les cartes OSM hors ligne</string>
     <string name="offline_map_hillshading_summary_disabled">Désactivé pour les cartes OSM hors ligne</string>
-    <string name="offline_map_hillshading_summary_no_dem">Nécessite des tuiles d\'altitude .hgt importées</string>
-    <string name="offline_map_hillshading_no_dem_short">Aucun DEM .hgt</string>
+    <string name="offline_map_hillshading_summary_no_dem">Nécessite des données d\'altitude (téléchargement en 1 toucher)</string>
+    <string name="offline_map_hillshading_no_dem_short">Données d\'altitude absentes</string>
+    <string name="offline_dem_action_download">Télécharger l\'altitude</string>
+    <string name="offline_dem_downloading_progress_format">Téléchargement altitude… %1$d / %2$d</string>
+    <string name="offline_dem_missing_single_format">1 tuile d\'altitude manquante pour vos cartes (~%1$s)</string>
+    <string name="offline_dem_missing_plural_format">%1$d tuiles d\'altitude manquantes pour vos cartes (~%2$s)</string>
+    <string name="offline_dem_complete_for_maps">Données d\'altitude complètes pour vos cartes</string>
+    <string name="offline_dem_install_map_first_hint">Téléchargez une carte hors ligne ci-dessous pour obtenir le relief 3D en 1 toucher.</string>
+    <string name="offline_dem_status_failed">Échec du téléchargement de l\'altitude</string>
+    <string name="offline_dem_feedback_download_started_single">Téléchargement lancé pour 1 tuile d\'altitude.</string>
+    <string name="offline_dem_feedback_download_started_plural">Téléchargement lancé pour %1$d tuiles d\'altitude.</string>
+    <string name="offline_dem_feedback_download_complete_single">1 tuile d\'altitude téléchargée.</string>
+    <string name="offline_dem_feedback_download_complete_plural">%1$d tuiles d\'altitude téléchargées.</string>
+    <string name="offline_dem_feedback_already_complete">Les données d\'altitude sont déjà complètes.</string>
+    <string name="offline_dem_notification_downloading_title">Téléchargement des données d\'altitude</string>
+    <string name="offline_dem_attribution">Données d\'altitude : AWS Open Data / Mapzen Terrain Tiles (SRTM1)</string>
     <string name="offline_map_session_style_hint">Pour cette session uniquement</string>
 </resources>

@@ -45,6 +45,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 private const val EXTENDING_ELAPSED_SEC = 15
+private const val EXTENDING_EST_REMAINING_SEC = 18
 private const val EXTENDING_HR_BPM = 53
 private const val EXTENDING_BEATS = 72
 private const val EXTENDING_ARTIFACT_PCT = 4.6
@@ -79,6 +80,7 @@ class MorningHrvAdaptiveExtensionUiTest {
                         phase = MorningHrvPhase.EXTENDING,
                         durationSec = MorningHrvCheckViewModel.DURATION_STANDARD_SEC,
                         extensionElapsedSec = EXTENDING_ELAPSED_SEC,
+                        estimatedExtensionRemainingSec = EXTENDING_EST_REMAINING_SEC,
                         currentHeartRateBpm = EXTENDING_HR_BPM,
                         beatCount = EXTENDING_BEATS,
                         artifactRatePct = EXTENDING_ARTIFACT_PCT,
@@ -100,7 +102,8 @@ class MorningHrvAdaptiveExtensionUiTest {
         ).assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_extending_timer")
             .assertIsDisplayed()
-            .assertTextContains("+$EXTENDING_ELAPSED_SEC", substring = true)
+            .assertTextContains("~${EXTENDING_EST_REMAINING_SEC}s", substring = true)
+        composeTestRule.onNodeWithTag("morning_hrv_pacing_progress").assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_extending_artifact_rate")
             .assertIsDisplayed()
             .assertTextContains(
@@ -133,6 +136,7 @@ class MorningHrvAdaptiveExtensionUiTest {
                         phase = MorningHrvPhase.EXTENDING,
                         durationSec = MorningHrvCheckViewModel.DURATION_STANDARD_SEC,
                         extensionElapsedSec = EXTENDING_ELAPSED_SEC,
+                        estimatedExtensionRemainingSec = EXTENDING_EST_REMAINING_SEC,
                         currentHeartRateBpm = EXTENDING_HR_BPM,
                         beatCount = EXTENDING_BEATS,
                         artifactRatePct = EXTENDING_ARTIFACT_PCT,
@@ -161,7 +165,7 @@ class MorningHrvAdaptiveExtensionUiTest {
         ).assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_pinned_countdown")
             .assertIsDisplayed()
-            .assertTextContains("+${EXTENDING_ELAPSED_SEC}s", substring = true)
+            .assertTextContains("~${EXTENDING_EST_REMAINING_SEC}s", substring = true)
         composeTestRule.onNodeWithTag("morning_hrv_pinned_hr")
             .assertIsDisplayed()
             .assertTextContains("$EXTENDING_HR_BPM bpm", substring = true)

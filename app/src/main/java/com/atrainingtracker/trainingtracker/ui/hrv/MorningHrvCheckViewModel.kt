@@ -26,7 +26,6 @@ import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.devices.RrBeatListener
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator
 import com.atrainingtracker.banalservice.devices.hrv.FilteredRrBeat
-import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityResult
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
 import com.atrainingtracker.banalservice.devices.hrv.RrArtifactFilter
 import com.atrainingtracker.banalservice.sensor.SensorType
@@ -38,13 +37,10 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessCalculator
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
-import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessResult
-import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.SleepInputMode
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
-import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -75,161 +71,11 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 
 /**
- * Protocol lifecycle phases for guided morning resting HRV acquisition (`REQ-PER-032.1`).
- */
-enum class MorningHrvPhase {
-    READY,
-    STABILIZING,
-    MEASURING,
-    EXTENDING,
-    COMPLETED
-}
-
-/**
- * Three-state live heart-rate & beat-to-beat RR/PPI readiness classification (`REQ-HRV-052.1`).
- */
-enum class MorningHrvSensorReadiness {
-    /** No heart rate sensor connected or transmitting telemetry. */
-    NO_HR_SENSOR,
-
-    /**
-     * An HR sensor is connected (e.g. BPM telemetry or `SensorType.HR` active),
-     * but no recent valid beat-to-beat RR/PPI intervals are arriving yet.
-     */
-    HR_CONNECTED_NO_RR,
-
-    /** Active live beat-to-beat RR/PPI intervals are arriving within the freshness window. */
-    RR_READY
-}
-
-/**
- * UI State container for the morning HRV measurement screen (`REQ-PER-032`, `REQ-HRV-052`).
- */
-data class MorningHrvUiState(
-    val phase: MorningHrvPhase = MorningHrvPhase.READY,
-    val posture: HrvPosture = HrvPosture.SUPINE,
-    val durationSec: Int = 60,
-    val remainingSec: Int = 0,
-    val extensionElapsedSec: Int = 0,
-    val maxExtensionSec: Int = MorningHrvCheckViewModel.MAX_EXTENSION_SEC,
-    val stabilizationDurationSec: Int = 15,
-    val currentHeartRateBpm: Int? = null,
-    val beatCount: Int = 0,
-    val artifactRatePct: Double? = null,
-    val highArtifactWarning: Boolean = false,
-    val signalQualityStatus: HrvSignalQualityStatus = HrvSignalQualityStatus.INSUFFICIENT_DATA,
-    val signalQualityResult: HrvSignalQualityResult? = null,
-    val computedEntry: HrvReadinessEntry? = null,
-    val readinessResult: HrvReadinessResult? = null,
-    val savedEntryId: Long? = null,
-    val savedWellnessEntryId: Long? = null,
-    val isSaved: Boolean = false,
-    val isAutoSaved: Boolean = false,
-    val isWellnessSaved: Boolean = false,
-    val hasUserEditedWellness: Boolean = false,
-    val protocolHintDismissed: Boolean = false,
-    val wellnessAutoSavedNoticeResId: Int? = null,
-    val errorMessageResId: Int? = null,
-    val errorMessage: String? = null,
-    val enableMorningSleepAndWellness: Boolean = false,
-    val showMorningCheckOnStartScreen: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_MORNING_CHECK_ON_START_SCREEN,
-    val enableSleepDurationAndQuality: Boolean = true,
-    val sleepInputMode: SleepInputMode = TuningPreferencesDefaults.DEFAULT_SLEEP_INPUT_MODE,
-    val enableMorningEnergy: Boolean = true,
-    val enableMuscleSoreness: Boolean = false,
-    val enableContextTags: Boolean = false,
-    val sleepBedtimeMinutes: Int = TuningPreferencesDefaults.DEFAULT_LAST_SLEEP_BEDTIME_MIN,
-    val sleepWakeMinutes: Int = TuningPreferencesDefaults.DEFAULT_LAST_SLEEP_WAKE_MIN,
-    val sleepDurationMinutes: Int = SleepScheduleMath.DEFAULT_SLEEP_DURATION_MIN,
-    val sleepQuality1To5: Int = 3,
-    val morningEnergy1To5: Int = 3,
-    val muscleFeel1To5: Int = HrvReadinessEntry.DEFAULT_MUSCLE_FEEL_1_5,
-    val selectedContextTags: Set<String> = emptySet(),
-    val alcoholPortions: Int? = null,
-    val injuredDetails: StructuredHrvTagDetails? = null,
-    val sickDetails: StructuredHrvTagDetails? = null,
-    val isOpticalPpiSession: Boolean = false,
-    val isHrSensorAvailable: Boolean = currentHeartRateBpm != null,
-    val isRrStreamAvailable: Boolean = currentHeartRateBpm != null && isHrSensorAvailable
-) {
-    /**
-     * Effective alcohol portion count (`1..4`, where `4` represents `4+`) when the `Alcohol`
-     * context tag is active, or `null` when `Alcohol` is deselected (`REQ-HRV-054`).
-     */
-    val effectiveAlcoholPortions: Int?
-        get() = if (HrvContextTagCodec.TAG_ALCOHOL in selectedContextTags) {
-            (alcoholPortions ?: HrvContextTagCodec.DEFAULT_ALCOHOL_PORTIONS)
-                .coerceIn(HrvContextTagCodec.MIN_ALCOHOL_PORTIONS, HrvContextTagCodec.MAX_ALCOHOL_PORTIONS)
-        } else {
-            null
-        }
-
-    /**
-     * Effective structured `Injured` metadata when the `Injured` context tag is selected, or
-     * `null` when deselected (`REQ-HRV-054`, `ATT-9978`).
-     */
-    val effectiveInjuredDetails: StructuredHrvTagDetails?
-        get() = if (HrvContextTagCodec.TAG_INJURED in selectedContextTags) {
-            injuredDetails ?: StructuredHrvTagDetails()
-        } else {
-            null
-        }
-
-    /**
-     * Effective structured `Sick` metadata when the `Sick` context tag is selected, or `null`
-     * when deselected (`REQ-HRV-054`, `ATT-9978`).
-     */
-    val effectiveSickDetails: StructuredHrvTagDetails?
-        get() = if (HrvContextTagCodec.TAG_SICK in selectedContextTags) {
-            sickDetails ?: StructuredHrvTagDetails()
-        } else {
-            null
-        }
-    /**
-     * Three-state live HR / RR-PPI sensor readiness classification (`REQ-HRV-052.1`).
-     */
-    val sensorReadiness: MorningHrvSensorReadiness
-        get() = when {
-            isRrStreamAvailable -> MorningHrvSensorReadiness.RR_READY
-            isHrSensorAvailable -> MorningHrvSensorReadiness.HR_CONNECTED_NO_RR
-            else -> MorningHrvSensorReadiness.NO_HR_SENSOR
-        }
-
-    /**
-     * Whether a morning HRV measurement may be started (`REQ-HRV-052.1`, `REQ-HRV-052.2`).
-     * Requires active live beat-to-beat RR/PPI intervals rather than HR BPM alone.
-     */
-    val canStartMeasurement: Boolean
-        get() = (phase == MorningHrvPhase.READY || phase == MorningHrvPhase.COMPLETED) &&
-            sensorReadiness == MorningHrvSensorReadiness.RR_READY
-
-    /**
-     * Whether beat-to-beat RR/PPI intervals have stalled or dropped out during active
-     * stabilization, measurement, or adaptive extension (`REQ-HRV-052.4`).
-     */
-    val isRrSignalLostDuringMeasurement: Boolean
-        get() = (phase == MorningHrvPhase.STABILIZING ||
-            phase == MorningHrvPhase.MEASURING ||
-            phase == MorningHrvPhase.EXTENDING) &&
-            !isRrStreamAvailable
-
-    /**
-     * Whether discarding the completed reading is recommended to protect the 60-day SWC baseline
-     * (`REQ-PER-032.5`, `REQ-TRK-068.3`).
-     */
-    val recommendDiscard: Boolean
-        get() = highArtifactWarning ||
-            signalQualityStatus in MorningHrvCheckViewModel.DISCARD_RECOMMENDED_STATUSES ||
-            (phase == MorningHrvPhase.COMPLETED &&
-                (signalQualityStatus == HrvSignalQualityStatus.INSUFFICIENT_DATA ||
-                    (computedEntry?.rmssdMs ?: 0.0) <= 0.0))
-}
-
-/**
  * ViewModel orchestrating the standardized waking resting HRV measurement protocol (`REQ-PER-032`).
  *
  * Implements strict zero-workout generation (never touches TrackerService or WorkoutSummaries.db),
- * sticky posture preferences, post-hoc centered filtering via [RrArtifactFilter], and SWC readiness persistence.
+ * one-shot auto-start on `RR_READY` in full HRV mode (`ATT-10096`), sticky posture preferences,
+ * post-hoc centered filtering via [RrArtifactFilter], and SWC readiness persistence.
  */
 class MorningHrvCheckViewModel @JvmOverloads constructor(
     application: Application,
@@ -243,11 +89,13 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
 
     private val bufferedBeats = CopyOnWriteArrayList<RrBeatEvent>()
     private val artifactFilter = RrArtifactFilter()
-    private var timerJob: Job? = null
+    private val timerJob = AtomicReference<Job?>(null)
     private val rrStalenessJob = AtomicReference<Job?>(null)
     private val rrBeatGeneration = AtomicLong(0L)
     private val hadActiveHrSensorInRepo = AtomicBoolean(false)
     private val isFinalizingMeasurement = AtomicBoolean(false)
+    private val autoStartConsumed = AtomicBoolean(false)
+    private val isTuningConfigLoaded = AtomicBoolean(false)
     private val persistenceMutex = Mutex()
     private val sleepCoordinator: MorningHrvSleepCoordinator
     private val contextTagCoordinator: MorningHrvContextTagCoordinator
@@ -389,6 +237,8 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                     cutoffHour = config.morningCheckCutoffHour,
                     sleepInputMode = config.sleepInputMode
                 )
+                isTuningConfigLoaded.set(true)
+                tryAutoStartIfEligible()
             }
         }
 
@@ -548,13 +398,24 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                 enableContextTags = enableContextTags
             )
         }
+        isTuningConfigLoaded.set(true)
+    }
+
+    /**
+     * Synchronizes route-level [forceFullHrv] override (`REQ-HRV-045`) and evaluates one-shot
+     * auto-start eligibility (`ATT-10096`).
+     */
+    fun setForceFullHrv(forceFullHrv: Boolean) {
+        _uiState.update { it.copy(forceFullHrv = forceFullHrv) }
+        tryAutoStartIfEligible()
     }
 
     /**
      * Updates the posture preference and persists it in sticky shared preferences (`REQ-PER-032.2`).
+     * Editable throughout `READY` and `STABILIZING`, locking once `MEASURING` starts (`ATT-10096`).
      */
     fun setPosture(posture: HrvPosture) {
-        if (_uiState.value.phase == MorningHrvPhase.READY) {
+        if (isPreMeasurementPhase(_uiState.value.phase)) {
             TrainingApplication.setLastHrvPosture(posture.name)
             _uiState.update { it.copy(posture = posture) }
         }
@@ -562,10 +423,30 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
 
     /**
      * Configures measurement duration (60s standard vs 120s extended) (`REQ-PER-032.1`).
+     * Editable throughout `READY` and `STABILIZING` without resetting stabilization, locking once
+     * `MEASURING` starts (`ATT-10096`).
      */
     fun setDurationSec(durationSec: Int) {
-        if (_uiState.value.phase == MorningHrvPhase.READY) {
+        if (isPreMeasurementPhase(_uiState.value.phase)) {
             _uiState.update { it.copy(durationSec = durationSec) }
+        }
+    }
+
+    private fun isPreMeasurementPhase(phase: MorningHrvPhase): Boolean =
+        phase == MorningHrvPhase.READY || phase == MorningHrvPhase.STABILIZING
+
+    /**
+     * One-shot auto-start into `STABILIZING` upon first `RR_READY` beat in full HRV mode
+     * (`REQ-PER-032.1`, `REQ-HRV-052.1`, `ATT-10096`). Waits for DataStore config hydration
+     * (unless `forceFullHrv == true`) so Pure Wellness Mode never falsely auto-starts on Frame 0.
+     */
+    private fun tryAutoStartIfEligible() {
+        val state = _uiState.value
+        val canEvaluateMode = isTuningConfigLoaded.get() || state.forceFullHrv
+        if (!canEvaluateMode || state.isPureWellnessMode || state.phase != MorningHrvPhase.READY) return
+        if (!state.canStartMeasurement) return
+        if (autoStartConsumed.compareAndSet(false, true)) {
+            startMeasurement()
         }
     }
 
@@ -588,7 +469,8 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             return
         }
 
-        timerJob?.cancel()
+        autoStartConsumed.set(true)
+        timerJob.getAndSet(null)?.cancel()
         bufferedBeats.clear()
         isFinalizingMeasurement.set(false)
         resetRrStalenessWatchdog()
@@ -600,6 +482,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                 remainingSec = it.stabilizationDurationSec,
                 extensionElapsedSec = 0,
                 maxExtensionSec = MAX_EXTENSION_SEC,
+                estimatedExtensionRemainingSec = null,
                 beatCount = 0,
                 artifactRatePct = null,
                 highArtifactWarning = false,
@@ -620,9 +503,11 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         }
 
         syncPolarStreamingLease(MorningHrvPhase.STABILIZING)
-        timerJob = viewModelScope.launch(dispatcher) {
+        val newJob = viewModelScope.launch(dispatcher, start = CoroutineStart.LAZY) {
             extensionCoordinator.runMeasurementProtocol()
         }
+        timerJob.getAndSet(newJob)?.cancel()
+        newJob.start()
     }
 
     /**
@@ -634,17 +519,17 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     fun finishExtensionNow() {
         val state = _uiState.value
         if (state.phase != MorningHrvPhase.EXTENDING || isFinalizingMeasurement.get()) return
-        timerJob?.cancel()
         val actualDurationSec = state.durationSec + state.extensionElapsedSec
-        timerJob = viewModelScope.launch(dispatcher) {
+        val newJob = viewModelScope.launch(dispatcher, start = CoroutineStart.LAZY) {
             completeMeasurement(recordedDurationSec = actualDurationSec)
         }
+        timerJob.getAndSet(newJob)?.cancel()
+        newJob.start()
     }
 
     private fun cleanupAfterExtensionAbort(previousState: MorningHrvUiState) {
         syncPolarStreamingLease(MorningHrvPhase.READY)
-        timerJob?.cancel()
-        timerJob = null
+        timerJob.getAndSet(null)?.cancel()
         bufferedBeats.clear()
         isFinalizingMeasurement.set(false)
         if (wellnessPersistence.hasUnsavedUserWellnessEdits(previousState)) {
@@ -747,8 +632,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     private fun clearMeasurementStateAtomically(
         clearPersistedWellnessIfCombined: Boolean
     ): MorningHrvUiState {
-        timerJob?.cancel()
-        timerJob = null
+        timerJob.getAndSet(null)?.cancel()
         bufferedBeats.clear()
         isFinalizingMeasurement.set(false)
         if (!_uiState.value.isRrStreamAvailable) {
@@ -761,6 +645,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                 phase = MorningHrvPhase.READY,
                 remainingSec = 0,
                 extensionElapsedSec = 0,
+                estimatedExtensionRemainingSec = null,
                 beatCount = 0,
                 artifactRatePct = null,
                 highArtifactWarning = false,
@@ -866,6 +751,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                         isRrStreamAvailable = true
                     )
                 }
+                tryAutoStartIfEligible()
             }
         }
     }
@@ -888,6 +774,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                         phase = MorningHrvPhase.READY,
                         remainingSec = 0,
                         extensionElapsedSec = 0,
+                        estimatedExtensionRemainingSec = null,
                         currentHeartRateBpm = if (it.isHrSensorAvailable) it.currentHeartRateBpm else null,
                         isOpticalPpiSession = if (it.isRrStreamAvailable) it.isOpticalPpiSession else false,
                         errorMessageResId = R.string.morning_hrv_error_no_rr,
@@ -957,6 +844,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                 phase = MorningHrvPhase.COMPLETED,
                 remainingSec = 0,
                 extensionElapsedSec = 0,
+                estimatedExtensionRemainingSec = null,
                 artifactRatePct = analysis.artifactRate,
                 highArtifactWarning = analysis.isHighArtifact,
                 signalQualityStatus = analysis.qualityResult.status,
@@ -1010,6 +898,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
                     phase = MorningHrvPhase.COMPLETED,
                     remainingSec = 0,
                     extensionElapsedSec = 0,
+                    estimatedExtensionRemainingSec = null,
                     artifactRatePct = analysis.artifactRate,
                     highArtifactWarning = analysis.isHighArtifact,
                     signalQualityStatus = analysis.qualityResult.status,
@@ -1155,7 +1044,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     public override fun onCleared() {
         super.onCleared()
         PolarStreamingLifecycleCoordinator.releaseConsumerLease(this)
-        timerJob?.cancel()
+        timerJob.getAndSet(null)?.cancel()
         cancelRrStalenessWatchdog()
         banalServiceRepository.removeRrBeatListener(rrBeatListener)
     }

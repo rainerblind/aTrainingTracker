@@ -531,9 +531,9 @@ class MorningHrvCheckViewModelTest {
     fun testOpticalPpiHighArtifactSession_triggersHighArtifactWarning_TST_HRV_049() = runTest(testDispatcher) {
         val viewModel = newViewModel()
         advanceUntilIdle()
-        viewModel.handleRrBeat(RrBeatEvent(500L, 950.0, 0, ProtocolType.BLE, isOpticalPpi = true))
         viewModel.setStabilizationDurationSec(1)
         viewModel.setDurationSec(2)
+        viewModel.handleRrBeat(RrBeatEvent(500L, 950.0, 0, ProtocolType.BLE, isOpticalPpi = true))
         viewModel.startMeasurement()
         advanceTimeBy(1001L)
 
@@ -636,14 +636,22 @@ class MorningHrvCheckViewModelTest {
         assertFalse(viewModel.uiState.value.isHrSensorAvailable)
         assertFalse(viewModel.uiState.value.canStartMeasurement)
 
-        viewModel.handleRrBeat(RrBeatEvent(2000L, 950.0, 2, ProtocolType.BLE, isOpticalPpi = true))
-        assertTrue(viewModel.uiState.value.isHrSensorAvailable)
-        assertTrue(viewModel.uiState.value.canStartMeasurement)
-        assertTrue(viewModel.uiState.value.isOpticalPpiSession)
-        assertEquals(63, viewModel.uiState.value.currentHeartRateBpm)
-
         viewModel.setStabilizationDurationSec(1)
         viewModel.setDurationSec(2)
+        viewModel.handleRrBeat(RrBeatEvent(2000L, 950.0, 2, ProtocolType.BLE, isOpticalPpi = true))
+        assertTrue(viewModel.uiState.value.isHrSensorAvailable)
+        assertTrue(viewModel.uiState.value.isRrStreamAvailable)
+        assertTrue(viewModel.uiState.value.isOpticalPpiSession)
+        assertEquals(63, viewModel.uiState.value.currentHeartRateBpm)
+        assertEquals(
+            "ATT-10096: First valid optical PPI beat in full HRV mode auto-starts STABILIZING",
+            MorningHrvPhase.STABILIZING,
+            viewModel.uiState.value.phase
+        )
+
+        viewModel.cancelMeasurement()
+        assertEquals(MorningHrvPhase.READY, viewModel.uiState.value.phase)
+        assertTrue(viewModel.uiState.value.canStartMeasurement)
         viewModel.startMeasurement()
         assertEquals(MorningHrvPhase.STABILIZING, viewModel.uiState.value.phase)
         viewModel.cancelMeasurement()

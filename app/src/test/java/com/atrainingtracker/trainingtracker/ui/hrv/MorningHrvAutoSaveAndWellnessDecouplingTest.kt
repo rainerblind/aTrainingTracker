@@ -160,9 +160,9 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
     )
 
     private fun TestScope.runCleanMeasurementToCompletion(viewModel: MorningHrvCheckViewModel) {
-        viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
         viewModel.setStabilizationDurationSec(TEST_STABILIZATION_SEC)
         viewModel.setDurationSec(TEST_DURATION_SEC)
+        viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
         viewModel.startMeasurement()
         advanceTimeBy(1_001L)
         var ts = 1_000L
@@ -244,9 +244,9 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             val viewModel = createViewModel()
             advanceUntilIdle()
             viewModel.setWellnessTogglesForTesting(enableMorningSleepAndWellness = true)
-            viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
             viewModel.setStabilizationDurationSec(TEST_STABILIZATION_SEC)
             viewModel.setDurationSec(TEST_DURATION_SEC)
+            viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
             viewModel.startMeasurement()
             advanceTimeBy(1_001L)
 
@@ -279,9 +279,9 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             val viewModel = createViewModel()
             advanceUntilIdle()
             viewModel.setWellnessTogglesForTesting(enableMorningSleepAndWellness = true)
-            viewModel.handleRrBeat(RrBeatEvent(500L, CONSTANT_SYNTHETIC_RR_MS, 0, ProtocolType.BLE))
             viewModel.setStabilizationDurationSec(TEST_STABILIZATION_SEC)
             viewModel.setDurationSec(TEST_DURATION_SEC)
+            viewModel.handleRrBeat(RrBeatEvent(500L, CONSTANT_SYNTHETIC_RR_MS, 0, ProtocolType.BLE))
             viewModel.startMeasurement()
             advanceTimeBy(1_001L)
 
@@ -483,9 +483,9 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
         }
 
     private fun TestScope.runDropoutMeasurement(viewModel: MorningHrvCheckViewModel, beatCount: Int) {
-        viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
         viewModel.setStabilizationDurationSec(TEST_STABILIZATION_SEC)
         viewModel.setDurationSec(TEST_DURATION_SEC)
+        viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
         viewModel.startMeasurement()
         advanceTimeBy(1_001L)
         var ts = 1_000L
@@ -607,9 +607,9 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
                 viewModel.toastMessageResEvents.collect { toasts.add(it) }
             }
 
-            viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
             viewModel.setStabilizationDurationSec(TEST_STABILIZATION_SEC)
             viewModel.setDurationSec(TEST_DURATION_SEC)
+            viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
             viewModel.startMeasurement()
             advanceTimeBy(1_001L)
 
@@ -666,9 +666,9 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             }
 
             // 1. Cancel without editing wellness -> 0 rows persisted
-            viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
             viewModel.setStabilizationDurationSec(TEST_STABILIZATION_SEC)
             viewModel.setDurationSec(TEST_DURATION_SEC)
+            viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
             viewModel.startMeasurement()
             advanceTimeBy(500L)
             viewModel.cancelMeasurement()
@@ -713,9 +713,9 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             val zeroRrVm = createViewModel()
             advanceUntilIdle()
             enableAllWellnessToggles(zeroRrVm)
-            zeroRrVm.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
             zeroRrVm.setStabilizationDurationSec(TEST_STABILIZATION_SEC)
             zeroRrVm.setDurationSec(TEST_DURATION_SEC)
+            zeroRrVm.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
             zeroRrVm.startMeasurement()
             advanceTimeBy(1_001L)
             zeroRrVm.setMorningEnergy(ENERGY_FIVE)
@@ -738,9 +738,9 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             val artifactVm = createViewModel()
             advanceUntilIdle()
             enableAllWellnessToggles(artifactVm)
-            artifactVm.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
             artifactVm.setStabilizationDurationSec(TEST_STABILIZATION_SEC)
             artifactVm.setDurationSec(TEST_DURATION_SEC)
+            artifactVm.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
             artifactVm.startMeasurement()
             advanceTimeBy(1_001L)
             artifactVm.setSleepQuality(SLEEP_QUALITY_FOUR)
@@ -776,9 +776,9 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             val smoothedVm = createViewModel()
             advanceUntilIdle()
             enableAllWellnessToggles(smoothedVm)
-            smoothedVm.handleRrBeat(RrBeatEvent(500L, CONSTANT_SYNTHETIC_RR_MS, 0, ProtocolType.BLE))
             smoothedVm.setStabilizationDurationSec(TEST_STABILIZATION_SEC)
             smoothedVm.setDurationSec(TEST_DURATION_SEC)
+            smoothedVm.handleRrBeat(RrBeatEvent(500L, CONSTANT_SYNTHETIC_RR_MS, 0, ProtocolType.BLE))
             smoothedVm.startMeasurement()
             advanceTimeBy(1_001L)
             smoothedVm.toggleContextTag("Rest")

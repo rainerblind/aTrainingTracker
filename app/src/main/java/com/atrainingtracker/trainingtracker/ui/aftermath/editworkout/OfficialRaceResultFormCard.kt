@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
@@ -109,370 +110,462 @@ fun OfficialRaceResultFormCard(
     onResultsUrlChange: (String) -> Unit,
     onUseTrackedValues: () -> Unit,
     onClearResult: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    sportType: BSportType = BSportType.RUN
 ) {
     val errors = remember(formState, units) { formState.validate(units) }
+    val availablePresets = remember(sportType) { RaceDistancePreset.presetsForSport(sportType) }
     val unitLabel = RaceResultFormatting.distanceUnitLabel(units)
     val showClearAction = formState.hasAnyInput() || (formState.hasPersistedResult && !formState.pendingDelete)
 
-    val showDistanceError = showValidation && errors.distanceErrorRes != null
-    val showTimeError = showValidation && errors.officialTimeErrorRes != null
-    val showPlaceOverallError = (showValidation || errors.placeOverallErrorRes == R.string.race_result_error_place_exceeds_total) &&
-        errors.placeOverallErrorRes != null
-    val showTotalFinishersError = showValidation && errors.totalFinishersErrorRes != null
-    val showPlaceAgError = (showValidation || errors.placeAgeGroupErrorRes == R.string.race_result_error_place_exceeds_total) &&
-        errors.placeAgeGroupErrorRes != null
-    val showTotalAgError = showValidation && errors.totalAgeGroupFinishersErrorRes != null
-    val showPlaceGenderError = (showValidation || errors.placeGenderErrorRes == R.string.race_result_error_place_exceeds_total) &&
-        errors.placeGenderErrorRes != null
-    val showTotalGenderError = showValidation && errors.totalGenderFinishersErrorRes != null
-    val showUrlError = showValidation && errors.resultsUrlErrorRes != null
-
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag(OfficialRaceResultFormTestTags.CARD),
+        modifier = modifier.fillMaxWidth().testTag(OfficialRaceResultFormTestTags.CARD),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.25f),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.45f))
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header row: Official Race Result + optional explicit Clear action
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.EmojiEvents,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = stringResource(R.string.race_result_section_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (showClearAction) {
-                    TextButton(
-                        onClick = onClearResult,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        modifier = Modifier.testTag(OfficialRaceResultFormTestTags.CLEAR_BUTTON)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = stringResource(R.string.race_result_clear_action),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.error,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            // One-tap pre-fill from tracked workout time & distance
-            if (canUseTrackedValues) {
-                OutlinedButton(
-                    onClick = onUseTrackedValues,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag(OfficialRaceResultFormTestTags.USE_TRACKED_BUTTON),
-                    shape = RoundedCornerShape(8.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.History,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.race_result_use_tracked_action),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            // Distance Category Presets (FlowRow prevents single-char wrapping across all 9 locales)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.race_result_distance_category_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    RaceDistancePreset.entries.forEach { preset ->
-                        val isSelected = formState.distancePreset == preset
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { onSelectPreset(preset) },
-                            label = {
-                                Text(
-                                    text = stringResource(preset.labelRes),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            shape = RoundedCornerShape(8.dp),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer
-                            ),
-                            modifier = Modifier.testTag(OfficialRaceResultFormTestTags.presetChip(preset))
-                        )
-                    }
-                }
-            }
-
-            // Official Distance & Official Time
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = formState.officialDistanceText,
-                    onValueChange = onDistanceChange,
-                    label = {
-                        Text(
-                            text = stringResource(R.string.race_result_official_distance_label, unitLabel),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    singleLine = true,
-                    isError = showDistanceError,
-                    supportingText = supportingError(showDistanceError, errors.distanceErrorRes),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(OfficialRaceResultFormTestTags.DISTANCE_FIELD)
-                )
-                OutlinedTextField(
-                    value = formState.officialTimeText,
-                    onValueChange = onTimeChange,
-                    label = {
-                        Text(
-                            text = stringResource(R.string.race_result_official_time_label),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    placeholder = { Text(stringResource(R.string.race_result_official_time_placeholder)) },
-                    singleLine = true,
-                    isError = showTimeError,
-                    supportingText = supportingError(showTimeError, errors.officialTimeErrorRes),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(OfficialRaceResultFormTestTags.TIME_FIELD)
-                )
-            }
-
+            OfficialRaceResultPrimarySection(
+                formState = formState,
+                availablePresets = availablePresets,
+                unitLabel = unitLabel,
+                errors = errors,
+                showValidation = showValidation,
+                showClearAction = showClearAction,
+                canUseTrackedValues = canUseTrackedValues,
+                onSelectPreset = onSelectPreset,
+                onDistanceChange = onDistanceChange,
+                onTimeChange = onTimeChange,
+                onUseTrackedValues = onUseTrackedValues,
+                onClearResult = onClearResult
+            )
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-            // Placements section
-            Text(
-                text = stringResource(R.string.race_result_placements_header),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            OfficialRaceResultPlacementsSection(
+                formState = formState,
+                errors = errors,
+                showValidation = showValidation,
+                onPlaceOverallChange = onPlaceOverallChange,
+                onTotalFinishersChange = onTotalFinishersChange,
+                onAgeGroupChange = onAgeGroupChange,
+                onPlaceAgeGroupChange = onPlaceAgeGroupChange,
+                onTotalAgeGroupFinishersChange = onTotalAgeGroupFinishersChange,
+                onPlaceGenderChange = onPlaceGenderChange,
+                onTotalGenderFinishersChange = onTotalGenderFinishersChange
             )
-
-            // Overall Place / Total Finishers
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = formState.placeOverallText,
-                    onValueChange = onPlaceOverallChange,
-                    label = {
-                        Text(
-                            text = stringResource(R.string.race_result_overall_place_label),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    singleLine = true,
-                    isError = showPlaceOverallError,
-                    supportingText = supportingError(showPlaceOverallError, errors.placeOverallErrorRes),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(OfficialRaceResultFormTestTags.PLACE_OVERALL_FIELD)
-                )
-                OutlinedTextField(
-                    value = formState.totalFinishersText,
-                    onValueChange = onTotalFinishersChange,
-                    label = {
-                        Text(
-                            text = stringResource(R.string.race_result_overall_total_label),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    singleLine = true,
-                    isError = showTotalFinishersError,
-                    supportingText = supportingError(showTotalFinishersError, errors.totalFinishersErrorRes),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(OfficialRaceResultFormTestTags.TOTAL_FINISHERS_FIELD)
-                )
-            }
-
-            // Age Group Label
-            OutlinedTextField(
-                value = formState.ageGroupText,
-                onValueChange = onAgeGroupChange,
-                label = { Text(stringResource(R.string.race_result_age_group_label)) },
-                placeholder = { Text(stringResource(R.string.race_result_age_group_placeholder)) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(OfficialRaceResultFormTestTags.AGE_GROUP_FIELD)
-            )
-
-            // Age Group Place / Total
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = formState.placeAgeGroupText,
-                    onValueChange = onPlaceAgeGroupChange,
-                    label = {
-                        Text(
-                            text = stringResource(R.string.race_result_ag_place_label),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    singleLine = true,
-                    isError = showPlaceAgError,
-                    supportingText = supportingError(showPlaceAgError, errors.placeAgeGroupErrorRes),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(OfficialRaceResultFormTestTags.PLACE_AG_FIELD)
-                )
-                OutlinedTextField(
-                    value = formState.totalAgeGroupFinishersText,
-                    onValueChange = onTotalAgeGroupFinishersChange,
-                    label = {
-                        Text(
-                            text = stringResource(R.string.race_result_ag_total_label),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    singleLine = true,
-                    isError = showTotalAgError,
-                    supportingText = supportingError(showTotalAgError, errors.totalAgeGroupFinishersErrorRes),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(OfficialRaceResultFormTestTags.TOTAL_AG_FIELD)
-                )
-            }
-
-            // Gender Place / Total
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = formState.placeGenderText,
-                    onValueChange = onPlaceGenderChange,
-                    label = {
-                        Text(
-                            text = stringResource(R.string.race_result_gender_place_label),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    singleLine = true,
-                    isError = showPlaceGenderError,
-                    supportingText = supportingError(showPlaceGenderError, errors.placeGenderErrorRes),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(OfficialRaceResultFormTestTags.PLACE_GENDER_FIELD)
-                )
-                OutlinedTextField(
-                    value = formState.totalGenderFinishersText,
-                    onValueChange = onTotalGenderFinishersChange,
-                    label = {
-                        Text(
-                            text = stringResource(R.string.race_result_gender_total_label),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    singleLine = true,
-                    isError = showTotalGenderError,
-                    supportingText = supportingError(showTotalGenderError, errors.totalGenderFinishersErrorRes),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag(OfficialRaceResultFormTestTags.TOTAL_GENDER_FIELD)
-                )
-            }
-
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
-            // Bib Number & Official Results URL
-            OutlinedTextField(
-                value = formState.bibNumberText,
-                onValueChange = onBibNumberChange,
-                label = { Text(stringResource(R.string.race_result_bib_label)) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(OfficialRaceResultFormTestTags.BIB_FIELD)
-            )
-            OutlinedTextField(
-                value = formState.resultsUrlText,
-                onValueChange = onResultsUrlChange,
-                label = { Text(stringResource(R.string.race_result_url_label)) },
-                placeholder = { Text(stringResource(R.string.race_result_url_placeholder)) },
-                singleLine = true,
-                isError = showUrlError,
-                supportingText = supportingError(showUrlError, errors.resultsUrlErrorRes),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(OfficialRaceResultFormTestTags.RESULTS_URL_FIELD)
+            OfficialRaceResultBibAndUrlSection(
+                formState = formState,
+                errors = errors,
+                showValidation = showValidation,
+                onBibNumberChange = onBibNumberChange,
+                onResultsUrlChange = onResultsUrlChange
             )
         }
     }
 }
+
+@Composable
+private fun OfficialRaceResultPrimarySection(
+    formState: RaceResultFormState,
+    availablePresets: List<RaceDistancePreset>,
+    unitLabel: String,
+    errors: RaceResultValidationErrors,
+    showValidation: Boolean,
+    showClearAction: Boolean,
+    canUseTrackedValues: Boolean,
+    onSelectPreset: (RaceDistancePreset) -> Unit,
+    onDistanceChange: (String) -> Unit,
+    onTimeChange: (String) -> Unit,
+    onUseTrackedValues: () -> Unit,
+    onClearResult: () -> Unit
+) {
+    OfficialRaceResultHeaderRow(
+        showClearAction = showClearAction,
+        onClearResult = onClearResult
+    )
+    if (canUseTrackedValues) {
+        OfficialRaceResultUseTrackedButton(onUseTrackedValues = onUseTrackedValues)
+    }
+    OfficialRaceResultPresetChipsSection(
+        availablePresets = availablePresets,
+        selectedPreset = formState.distancePreset,
+        onSelectPreset = onSelectPreset
+    )
+    OfficialRaceResultDistanceTimeRow(
+        formState = formState,
+        unitLabel = unitLabel,
+        errors = errors,
+        showValidation = showValidation,
+        onDistanceChange = onDistanceChange,
+        onTimeChange = onTimeChange
+    )
+}
+
+@Composable
+private fun OfficialRaceResultHeaderRow(
+    showClearAction: Boolean,
+    onClearResult: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Filled.EmojiEvents,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = stringResource(R.string.race_result_section_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (showClearAction) {
+            TextButton(
+                onClick = onClearResult,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                modifier = Modifier.testTag(OfficialRaceResultFormTestTags.CLEAR_BUTTON)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.DeleteOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.error
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = stringResource(R.string.race_result_clear_action),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfficialRaceResultUseTrackedButton(onUseTrackedValues: () -> Unit) {
+    OutlinedButton(
+        onClick = onUseTrackedValues,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(OfficialRaceResultFormTestTags.USE_TRACKED_BUTTON),
+        shape = RoundedCornerShape(8.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.History,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.race_result_use_tracked_action),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun OfficialRaceResultPresetChipsSection(
+    availablePresets: List<RaceDistancePreset>,
+    selectedPreset: RaceDistancePreset?,
+    onSelectPreset: (RaceDistancePreset) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(R.string.race_result_distance_category_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            availablePresets.forEach { preset ->
+                FilterChip(
+                    selected = selectedPreset == preset,
+                    onClick = { onSelectPreset(preset) },
+                    label = {
+                        Text(
+                            text = stringResource(preset.labelRes),
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer
+                    ),
+                    modifier = Modifier.testTag(OfficialRaceResultFormTestTags.presetChip(preset))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfficialRaceResultDistanceTimeRow(
+    formState: RaceResultFormState,
+    unitLabel: String,
+    errors: RaceResultValidationErrors,
+    showValidation: Boolean,
+    onDistanceChange: (String) -> Unit,
+    onTimeChange: (String) -> Unit
+) {
+    val showDistanceError = showValidation && errors.distanceErrorRes != null
+    val showTimeError = showValidation && errors.officialTimeErrorRes != null
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedTextField(
+            value = formState.officialDistanceText,
+            onValueChange = onDistanceChange,
+            label = {
+                Text(
+                    text = stringResource(R.string.race_result_official_distance_label, unitLabel),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            singleLine = true,
+            isError = showDistanceError,
+            supportingText = supportingError(showDistanceError, errors.distanceErrorRes),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier
+                .weight(1f)
+                .testTag(OfficialRaceResultFormTestTags.DISTANCE_FIELD)
+        )
+        OutlinedTextField(
+            value = formState.officialTimeText,
+            onValueChange = onTimeChange,
+            label = {
+                Text(
+                    text = stringResource(R.string.race_result_official_time_label),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            placeholder = { Text(stringResource(R.string.race_result_official_time_placeholder)) },
+            singleLine = true,
+            isError = showTimeError,
+            supportingText = supportingError(showTimeError, errors.officialTimeErrorRes),
+            modifier = Modifier
+                .weight(1f)
+                .testTag(OfficialRaceResultFormTestTags.TIME_FIELD)
+        )
+    }
+}
+
+@Composable
+private fun OfficialRaceResultPlacementsSection(
+    formState: RaceResultFormState,
+    errors: RaceResultValidationErrors,
+    showValidation: Boolean,
+    onPlaceOverallChange: (String) -> Unit,
+    onTotalFinishersChange: (String) -> Unit,
+    onAgeGroupChange: (String) -> Unit,
+    onPlaceAgeGroupChange: (String) -> Unit,
+    onTotalAgeGroupFinishersChange: (String) -> Unit,
+    onPlaceGenderChange: (String) -> Unit,
+    onTotalGenderFinishersChange: (String) -> Unit
+) {
+    Text(
+        text = stringResource(R.string.race_result_placements_header),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    OfficialRaceResultPlacementPairRow(
+        placeValue = formState.placeOverallText,
+        onPlaceChange = onPlaceOverallChange,
+        placeLabelRes = R.string.race_result_overall_place_label,
+        placeError = shouldShowOfficialPlaceError(showValidation, errors.placeOverallErrorRes),
+        placeErrorRes = errors.placeOverallErrorRes,
+        placeTag = OfficialRaceResultFormTestTags.PLACE_OVERALL_FIELD,
+        totalValue = formState.totalFinishersText,
+        onTotalChange = onTotalFinishersChange,
+        totalLabelRes = R.string.race_result_overall_total_label,
+        totalError = showValidation && errors.totalFinishersErrorRes != null,
+        totalErrorRes = errors.totalFinishersErrorRes,
+        totalTag = OfficialRaceResultFormTestTags.TOTAL_FINISHERS_FIELD
+    )
+    OfficialRaceResultSubgroupPlacementsSection(
+        formState = formState,
+        errors = errors,
+        showValidation = showValidation,
+        onAgeGroupChange = onAgeGroupChange,
+        onPlaceAgeGroupChange = onPlaceAgeGroupChange,
+        onTotalAgeGroupFinishersChange = onTotalAgeGroupFinishersChange,
+        onPlaceGenderChange = onPlaceGenderChange,
+        onTotalGenderFinishersChange = onTotalGenderFinishersChange
+    )
+}
+
+@Composable
+private fun OfficialRaceResultSubgroupPlacementsSection(
+    formState: RaceResultFormState,
+    errors: RaceResultValidationErrors,
+    showValidation: Boolean,
+    onAgeGroupChange: (String) -> Unit,
+    onPlaceAgeGroupChange: (String) -> Unit,
+    onTotalAgeGroupFinishersChange: (String) -> Unit,
+    onPlaceGenderChange: (String) -> Unit,
+    onTotalGenderFinishersChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = formState.ageGroupText,
+        onValueChange = onAgeGroupChange,
+        label = { Text(stringResource(R.string.race_result_age_group_label)) },
+        placeholder = { Text(stringResource(R.string.race_result_age_group_placeholder)) },
+        singleLine = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(OfficialRaceResultFormTestTags.AGE_GROUP_FIELD)
+    )
+    OfficialRaceResultPlacementPairRow(
+        placeValue = formState.placeAgeGroupText,
+        onPlaceChange = onPlaceAgeGroupChange,
+        placeLabelRes = R.string.race_result_ag_place_label,
+        placeError = shouldShowOfficialPlaceError(showValidation, errors.placeAgeGroupErrorRes),
+        placeErrorRes = errors.placeAgeGroupErrorRes,
+        placeTag = OfficialRaceResultFormTestTags.PLACE_AG_FIELD,
+        totalValue = formState.totalAgeGroupFinishersText,
+        onTotalChange = onTotalAgeGroupFinishersChange,
+        totalLabelRes = R.string.race_result_ag_total_label,
+        totalError = showValidation && errors.totalAgeGroupFinishersErrorRes != null,
+        totalErrorRes = errors.totalAgeGroupFinishersErrorRes,
+        totalTag = OfficialRaceResultFormTestTags.TOTAL_AG_FIELD
+    )
+    OfficialRaceResultPlacementPairRow(
+        placeValue = formState.placeGenderText,
+        onPlaceChange = onPlaceGenderChange,
+        placeLabelRes = R.string.race_result_gender_place_label,
+        placeError = shouldShowOfficialPlaceError(showValidation, errors.placeGenderErrorRes),
+        placeErrorRes = errors.placeGenderErrorRes,
+        placeTag = OfficialRaceResultFormTestTags.PLACE_GENDER_FIELD,
+        totalValue = formState.totalGenderFinishersText,
+        onTotalChange = onTotalGenderFinishersChange,
+        totalLabelRes = R.string.race_result_gender_total_label,
+        totalError = showValidation && errors.totalGenderFinishersErrorRes != null,
+        totalErrorRes = errors.totalGenderFinishersErrorRes,
+        totalTag = OfficialRaceResultFormTestTags.TOTAL_GENDER_FIELD
+    )
+}
+
+@Composable
+private fun OfficialRaceResultPlacementPairRow(
+    placeValue: String,
+    onPlaceChange: (String) -> Unit,
+    @StringRes placeLabelRes: Int,
+    placeError: Boolean,
+    @StringRes placeErrorRes: Int?,
+    placeTag: String,
+    totalValue: String,
+    onTotalChange: (String) -> Unit,
+    @StringRes totalLabelRes: Int,
+    totalError: Boolean,
+    @StringRes totalErrorRes: Int?,
+    totalTag: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        OutlinedTextField(
+            value = placeValue,
+            onValueChange = onPlaceChange,
+            label = {
+                Text(
+                    text = stringResource(placeLabelRes),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            singleLine = true,
+            isError = placeError,
+            supportingText = supportingError(placeError, placeErrorRes),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier
+                .weight(1f)
+                .testTag(placeTag)
+        )
+        OutlinedTextField(
+            value = totalValue,
+            onValueChange = onTotalChange,
+            label = {
+                Text(
+                    text = stringResource(totalLabelRes),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            singleLine = true,
+            isError = totalError,
+            supportingText = supportingError(totalError, totalErrorRes),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier
+                .weight(1f)
+                .testTag(totalTag)
+        )
+    }
+}
+
+@Composable
+private fun OfficialRaceResultBibAndUrlSection(
+    formState: RaceResultFormState,
+    errors: RaceResultValidationErrors,
+    showValidation: Boolean,
+    onBibNumberChange: (String) -> Unit,
+    onResultsUrlChange: (String) -> Unit
+) {
+    val showUrlError = showValidation && errors.resultsUrlErrorRes != null
+    OutlinedTextField(
+        value = formState.bibNumberText,
+        onValueChange = onBibNumberChange,
+        label = { Text(stringResource(R.string.race_result_bib_label)) },
+        singleLine = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(OfficialRaceResultFormTestTags.BIB_FIELD)
+    )
+    OutlinedTextField(
+        value = formState.resultsUrlText,
+        onValueChange = onResultsUrlChange,
+        label = { Text(stringResource(R.string.race_result_url_label)) },
+        placeholder = { Text(stringResource(R.string.race_result_url_placeholder)) },
+        singleLine = true,
+        isError = showUrlError,
+        supportingText = supportingError(showUrlError, errors.resultsUrlErrorRes),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(OfficialRaceResultFormTestTags.RESULTS_URL_FIELD)
+    )
+}
+
+private fun shouldShowOfficialPlaceError(showValidation: Boolean, @StringRes errorRes: Int?): Boolean =
+    errorRes != null && (showValidation || errorRes == R.string.race_result_error_place_exceeds_total)
 
 private fun supportingError(
     show: Boolean,

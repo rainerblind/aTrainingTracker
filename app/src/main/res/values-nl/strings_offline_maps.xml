@@ -109,7 +109,7 @@
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
 
     <string name="offline_dem_section_title">Hoogtedata (.hgt DEM)</string>
-    <string name="offline_dem_empty_hint">Importeer 1°×1° SRTM- of Sonny .hgt/.zip-bestanden voor offline ATT Fused-hoogte en directe route-hoogteprofielen.</string>
+    <string name="offline_dem_empty_hint">Download 1°×1° SRTM1-hoogtetegels voor 3D-reliëf, offline ATT Fused-hoogte en route-hoogteprofielen.</string>
     <string name="offline_dem_summary_format">%1$d tegels · %2$s</string>
     <string name="offline_dem_summary_single_format">1 tegel · %1$s</string>
     <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
@@ -131,7 +131,21 @@
     <string name="offline_map_hillshading_title">3D-reliëf</string>
     <string name="offline_map_hillshading_summary_active">Actief op offline OSM-kaarten</string>
     <string name="offline_map_hillshading_summary_disabled">Uitgeschakeld voor offline OSM-kaarten</string>
-    <string name="offline_map_hillshading_summary_no_dem">Vereist geïmporteerde .hgt-hoogtebestanden</string>
-    <string name="offline_map_hillshading_no_dem_short">Geen .hgt DEM</string>
+    <string name="offline_map_hillshading_summary_no_dem">Vereist hoogtedata (download met 1 tik hieronder)</string>
+    <string name="offline_map_hillshading_no_dem_short">Hoogtedata ontbreekt</string>
+    <string name="offline_dem_action_download">Hoogtedata downloaden</string>
+    <string name="offline_dem_downloading_progress_format">Hoogtedata downloaden… %1$d / %2$d</string>
+    <string name="offline_dem_missing_single_format">1 hoogtetegel nodig voor geïnstalleerde kaarten (~%1$s)</string>
+    <string name="offline_dem_missing_plural_format">%1$d hoogtetegels nodig voor geïnstalleerde kaarten (~%2$s)</string>
+    <string name="offline_dem_complete_for_maps">Hoogtedata compleet voor geïnstalleerde kaarten</string>
+    <string name="offline_dem_install_map_first_hint">Download hieronder een offline kaart om bijbehorende 3D-hoogtedata met 1 tik op te halen.</string>
+    <string name="offline_dem_status_failed">Downloaden van hoogtedata mislukt</string>
+    <string name="offline_dem_feedback_download_started_single">Download gestart voor 1 hoogtetegel.</string>
+    <string name="offline_dem_feedback_download_started_plural">Download gestart voor %1$d hoogtetegels.</string>
+    <string name="offline_dem_feedback_download_complete_single">1 hoogtetegel gedownload.</string>
+    <string name="offline_dem_feedback_download_complete_plural">%1$d hoogtetegels gedownload.</string>
+    <string name="offline_dem_feedback_already_complete">Hoogtedata is al volledig.</string>
+    <string name="offline_dem_notification_downloading_title">Hoogtedata downloaden</string>
+    <string name="offline_dem_attribution">Hoogtedata: AWS Open Data / Mapzen Terrain Tiles (SRTM1)</string>
     <string name="offline_map_session_style_hint">Alleen voor deze sessie</string>
 </resources>

@@ -425,12 +425,7 @@ internal object SportingJourneyInsightQueries {
             }
         }
 
-        val orderedPresets = listOf(
-            RaceDistancePreset.PRESET_5K,
-            RaceDistancePreset.PRESET_10K,
-            RaceDistancePreset.PRESET_HALF_MARATHON,
-            RaceDistancePreset.PRESET_MARATHON
-        ).mapNotNull { bestPrByPreset[it] }
+        val orderedPresets = RaceDistancePreset.STANDARD_PRESETS.mapNotNull { bestPrByPreset[it] }
 
         return RaceResultsSnapshot(
             racePrs = orderedPresets,

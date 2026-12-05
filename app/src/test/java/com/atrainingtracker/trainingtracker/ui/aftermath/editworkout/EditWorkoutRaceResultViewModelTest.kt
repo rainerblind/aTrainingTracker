@@ -341,4 +341,52 @@ class EditWorkoutRaceResultViewModelTest {
             )
         }
     }
+
+    @Test
+    fun testSportSwitchFromRunToBike_reconcilesIncompatibleMarathonPreset() = runTest {
+        every { mockSportTypesRepository.sportTypesList } returns listOf(
+            com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo(2L, "Run", BSportType.RUN),
+            com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo(3L, "Road Bike", BSportType.BIKE)
+        )
+        every { mockSportTypesRepository.getBSportType(3L) } returns BSportType.BIKE
+        every { mockSportTypesRepository.getStravaName(3L) } returns "Ride"
+
+        val viewModel = EditWorkoutViewModel(mockApplication, 55L)
+        initialWorkoutLoadedLiveEvent.value = sampleWorkout(id = 55L, isRace = true)
+        advanceUntilIdle()
+
+        viewModel.selectRaceDistancePreset(RaceDistancePreset.PRESET_MARATHON)
+        assertEquals(RaceDistancePreset.PRESET_MARATHON, viewModel.raceResultForm.value.distancePreset)
+        assertEquals("42.195", viewModel.raceResultForm.value.officialDistanceText)
+
+        viewModel.updateSportName("Road Bike")
+        assertEquals(BSportType.BIKE, viewModel.workoutData.value?.bSportType)
+        assertEquals(RaceDistancePreset.PRESET_CUSTOM, viewModel.raceResultForm.value.distancePreset)
+        assertEquals("", viewModel.raceResultForm.value.officialDistanceText)
+    }
+
+    @Test
+    fun testLegacyBikeRaceWithHalfMarathonPreset_hydratesAsCustomPreservingDistance() = runTest {
+        val legacyBikeRace = RaceResult(
+            id = 8L,
+            workoutId = 55L,
+            bSport = "BIKE",
+            distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+            officialDistanceM = 21_097.5,
+            officialTimeMs = 2_400_000L
+        )
+        coEvery { mockWorkoutRepository.loadRaceResultForWorkout(55L) } returns legacyBikeRace
+
+        val viewModel = EditWorkoutViewModel(mockApplication, 55L)
+        initialWorkoutLoadedLiveEvent.value = sampleWorkout(id = 55L, isRace = true).copy(
+            sportId = 3L,
+            sportName = "Road Bike",
+            bSportType = BSportType.BIKE
+        )
+        advanceUntilIdle()
+
+        assertEquals(RaceDistancePreset.PRESET_CUSTOM, viewModel.raceResultForm.value.distancePreset)
+        assertEquals("21.098", viewModel.raceResultForm.value.officialDistanceText)
+        assertEquals("40:00", viewModel.raceResultForm.value.officialTimeText)
+    }
 }

@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -285,7 +286,8 @@ class HrvReadinessTrendCardUiTest {
         var activeLocale by mutableStateOf(Locale.GERMAN)
         composeTestRule.setContent {
             val baseContext = LocalContext.current
-            val localizedContext = Configuration(baseContext.resources.configuration).apply {
+            val baseConfig = LocalConfiguration.current
+            val localizedContext = Configuration(baseConfig).apply {
                 setLocale(activeLocale)
             }.let { baseContext.createConfigurationContext(it) }
             val currentDensity = LocalDensity.current
@@ -346,7 +348,8 @@ class HrvReadinessTrendCardUiTest {
         var fontScale by mutableStateOf(1.0f)
         composeTestRule.setContent {
             val baseContext = LocalContext.current
-            val deContext = Configuration(baseContext.resources.configuration).apply {
+            val baseConfig = LocalConfiguration.current
+            val deContext = Configuration(baseConfig).apply {
                 setLocale(Locale.GERMAN)
             }.let { baseContext.createConfigurationContext(it) }
             val currentDensity = LocalDensity.current
@@ -552,7 +555,8 @@ class HrvReadinessTrendCardUiTest {
         var activeSeries by mutableStateOf(seriesWithRhr)
         composeTestRule.setContent {
             val baseContext = LocalContext.current
-            val localizedContext = Configuration(baseContext.resources.configuration).apply {
+            val baseConfig = LocalConfiguration.current
+            val localizedContext = Configuration(baseConfig).apply {
                 setLocale(activeLocale)
             }.let { baseContext.createConfigurationContext(it) }
             val currentDensity = LocalDensity.current
@@ -644,7 +648,8 @@ class HrvReadinessTrendCardUiTest {
         var showRestingHr by mutableStateOf(true)
         composeTestRule.setContent {
             val baseContext = LocalContext.current
-            val localizedContext = Configuration(baseContext.resources.configuration).apply {
+            val baseConfig = LocalConfiguration.current
+            val localizedContext = Configuration(baseConfig).apply {
                 setLocale(activeLocale)
             }.let { baseContext.createConfigurationContext(it) }
             val currentDensity = LocalDensity.current

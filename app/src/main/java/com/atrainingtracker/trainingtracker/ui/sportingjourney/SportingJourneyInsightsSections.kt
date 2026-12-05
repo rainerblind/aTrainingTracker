@@ -218,7 +218,7 @@ fun GearCompanionCard(
     modifier: Modifier = Modifier
 ) {
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val distanceText = formatJourneyDistance(
         distanceKm = gear.totalDistanceKm,
         decimals = 0,
@@ -286,7 +286,7 @@ fun CommuteImpactCard(
 ) {
     if (!commute.hasContent) return
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val distanceText = formatJourneyDistance(
         distanceKm = commute.totalDistanceKm,
         decimals = 0,
@@ -349,7 +349,7 @@ fun ClimbsConqueredCard(
 ) {
     if (!climbs.hasContent) return
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
 
     Card(
         modifier = modifier
@@ -534,7 +534,7 @@ fun WeatherExtremesCard(
 ) {
     if (!extremes.hasContent) return
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
 
     Card(
         modifier = modifier

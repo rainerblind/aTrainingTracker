@@ -4,21 +4,21 @@
     "batch_size": 45,
     "batches_executed": 1,
     "batches_total": 1,
-    "details": "167 Android unit tests passed (20 JUnit XML, 1 batch(es), 8 reused).",
+    "details": "183 Android unit tests passed (24 JUnit XML, 1 batch(es), 18 reused).",
     "failing_tests": [],
     "passed": true,
-    "ran": 167,
-    "reused_xml_count": 8
+    "ran": 183,
+    "reused_xml_count": 18
   },
   "checks": [
     {
-      "details": "Android: 167 Android unit tests passed (20 JUnit XML, 1 batch(es), 8 reused). | Python: 15 Python tests passed.",
+      "details": "Android: 183 Android unit tests passed (24 JUnit XML, 1 batch(es), 18 reused). | Python: 15 Python tests passed.",
       "failing_tests": [],
       "name": "dependent_unit_tests",
       "passed": true
     },
     {
-      "details": "Detekt passed (0 findings across 13 modified .kt file(s)).",
+      "details": "Detekt passed (0 findings across 12 modified .kt file(s)).",
       "name": "detekt_diff",
       "passed": true
     },
@@ -33,35 +33,34 @@
       "passed": true
     },
     {
-      "details": "LoC budgets passed (9 file/budget check(s)).",
+      "details": "LoC budgets passed (10 file/budget check(s)).",
       "name": "loc_budgets",
       "passed": true
     },
     {
-      "details": "PASS: Zero Git conflict markers detected (19383 tracked file(s) scanned).",
+      "details": "PASS: Zero Git conflict markers detected (19515 tracked file(s) scanned).",
       "name": "conflict_markers",
       "passed": true
     }
   ],
   "ci_run_url": null,
-  "commit_sha": "209a0e3f6d534924adde328f3f07834d43685a50",
+  "commit_sha": "5392fd041b732213913206169406425f4d0dd445",
   "detekt_summary": {
-    "details": "Detekt passed (0 findings across 13 modified .kt file(s)).",
+    "details": "Detekt passed (0 findings across 12 modified .kt file(s)).",
     "findings": [],
     "ignored_unmodified_findings": 0,
     "modified_kt_files": [
-      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/MapsforgeOfflineTileProvider.kt",
-      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineBaseMapHelper.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/elevation/OfflineDemImporter.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/elevation/OfflineDemStorage.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/elevation/OfflineDemTilePlanner.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineDemDownloadWorker.kt",
       "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineDemSection.kt",
-      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineHillshadingConfigFactory.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapDownloadWorker.kt",
       "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapLayerSwitcher.kt",
       "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapPreferences.kt",
-      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapTileProviderManager.kt",
       "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapsScreen.kt",
       "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapsViewModel.kt",
-      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineHillshadingTest.kt",
-      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapLayerSwitcherUiTest.kt",
-      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapThemeManagerTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineDemDownloaderTest.kt",
       "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapsScreenUiTest.kt"
     ],
     "passed": true,
@@ -77,10 +76,10 @@
     "errors": 0,
     "failures": 0,
     "skipped": 0,
-    "source_xml_count": 20,
-    "suites": 20,
-    "tests": 167,
-    "time_seconds": 153.8
+    "source_xml_count": 24,
+    "suites": 24,
+    "tests": 183,
+    "time_seconds": 100.581
   },
   "junit_xml_files": [],
   "prod_or_test_changed": true,
@@ -93,13 +92,13 @@
   },
   "reuse_junit_xmls": true,
   "risk_tier": "tier-b",
-  "run_started_utc": "2026-12-05T02:52:38.933466+00:00",
+  "run_started_utc": "2026-12-05T19:56:09.270456+00:00",
   "run_tests": true,
   "schema_version": "2.0.0",
   "screenshots": [
-    "screenshots/att10047_de_light_offline_dem_hillshading.png",
-    "screenshots/att10047_en_dark_offline_dem_hillshading.png",
-    "screenshots/att10047_en_dark_map_layers_hillshading.png"
+    "screenshots/att10047_de_light_dem_1tap.png",
+    "screenshots/att10047_en_dark_dem_1tap.png",
+    "screenshots/att10047_en_dark_dem_active.png"
   ],
   "ticket_key": "ATT-10047",
   "ui_touching": true,

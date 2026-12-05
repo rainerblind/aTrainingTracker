@@ -76,8 +76,6 @@
     <string name="morning_hrv_no_rr_hint">Capteur FC connecté, mais aucun intervalle RR/PPI battement par battement reçu. Attendez le verrouillage optique/ECG, vérifiez le contact ou utilisez un capteur compatible VRC.</string>
     <string name="morning_hrv_rr_dropout_title">Intervalles RR/PPI absents</string>
     <string name="morning_hrv_rr_dropout_hint">Intervalles battement par battement interrompus. Restez immobile, vérifiez le contact du capteur ou annulez et attendez un signal VRC stable.</string>
-    <string name="morning_hrv_state_stabilizing">Stabilisation : %1$ds</string>
-    <string name="morning_hrv_state_measuring">Mesure : %1$ds / %2$ds</string>
     <string name="morning_hrv_state_completed">Mesure terminée</string>
     <string name="morning_hrv_result_title">Résultat de la mesure</string>
     <string name="morning_hrv_btn_start">Démarrer la mesure</string>

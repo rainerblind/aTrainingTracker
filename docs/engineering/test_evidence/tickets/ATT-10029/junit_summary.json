@@ -1,11 +1,11 @@
 {
-  "commit_sha": "8270c6911ec23d3a5d611d4b979dbf4d532cd1db",
+  "commit_sha": "566b15f26c48213c4c5223e243071296243cdb60",
   "generated_by": {
     "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
     "tool": "tools/auto_gate.py",
     "version": "2.0.0"
   },
-  "run_started_utc": "2026-12-05T11:54:39.323493+00:00",
+  "run_started_utc": "2026-12-05T19:23:06.947556+00:00",
   "schema_version": "2.0.0",
   "suites": [
     {
@@ -14,9 +14,19 @@
       "name": "com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsUiTest",
       "skipped": 0,
       "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsUiTest.xml",
-      "source_xml_sha256": "f3d48587cff4e61eb43b231a5b4e94ee2c97408a75fb5aeb7ea2f2897d55c722",
-      "tests": 13,
-      "time": 17.557
+      "source_xml_sha256": "f0d0c435d35318f401589ee67fa4d7d54da30556de083b25ecbae24503594abe",
+      "tests": 14,
+      "time": 22.047
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.components.core.CollapsingTabHeaderScaffoldTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.components.core.CollapsingTabHeaderScaffoldTest.xml",
+      "source_xml_sha256": "87ec31eab7b67917302e3cf8218e78ece3d7bed2dd8e9225fc5fb1995d257d35",
+      "tests": 2,
+      "time": 1.305
     }
   ],
   "ticket_key": "ATT-10029",
@@ -24,9 +34,9 @@
     "errors": 0,
     "failures": 0,
     "skipped": 0,
-    "source_xml_count": 1,
-    "suites": 1,
-    "tests": 13,
-    "time_seconds": 17.557
+    "source_xml_count": 2,
+    "suites": 2,
+    "tests": 16,
+    "time_seconds": 23.352
   }
 }

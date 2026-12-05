@@ -161,9 +161,9 @@ class MorningHrvAdaptiveExtensionViewModelTest {
         targetSec: Int,
         gapIndices: Set<Int>
     ): Pair<Long, Int> {
-        viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
         viewModel.setStabilizationDurationSec(STABILIZATION_SEC)
         viewModel.setDurationSec(targetSec)
+        viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
         viewModel.startMeasurement()
         advanceTimeBy(ONE_SEC_MS)
         runCurrent()
@@ -223,9 +223,9 @@ class MorningHrvAdaptiveExtensionViewModelTest {
             // Then 1 clean beat per second during EXTENDING:
             // at extSec = 17 -> 75 beats -> 3/75 = 4.00% (still >= 4.0%, stays EXTENDING!)
             // at extSec = 18 (t = 78 s) -> 76 beats -> 3/76 = 3.947% (< 4.0%) -> completes immediately!
-            viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
             viewModel.setStabilizationDurationSec(STABILIZATION_SEC)
             viewModel.setDurationSec(STANDARD_TARGET_SEC)
+            viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
             viewModel.startMeasurement()
             advanceTimeBy(ONE_SEC_MS)
             runCurrent()
@@ -509,9 +509,9 @@ class MorningHrvAdaptiveExtensionViewModelTest {
             val viewModel = createViewModel()
             advanceUntilIdle()
 
-            viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
             viewModel.setStabilizationDurationSec(STABILIZATION_SEC)
             viewModel.setDurationSec(10)
+            viewModel.handleRrBeat(RrBeatEvent(500L, BASE_RR_MS, 0, ProtocolType.BLE))
             viewModel.startMeasurement()
             advanceTimeBy(ONE_SEC_MS)
             runCurrent()

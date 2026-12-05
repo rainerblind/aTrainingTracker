@@ -731,4 +731,90 @@ class ManualRaceEntryUiTest {
         )
         assertTrue(out.exists() && out.length() > 0)
     }
+
+    @Test
+    fun manualRaceEntrySheet_switchesDistancePresetsBySportAndResetsIncompatibleSelection() {
+        var formState by mutableStateOf(
+            ManualRaceFormState(
+                eventNameText = "Cyclassics 100",
+                raceDate = LocalDate.of(2026, 8, 16),
+                sportType = BSportType.RUN
+            )
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Surface {
+                    ManualRaceEntryFormBody(
+                        formState = formState,
+                        units = MyUnits.METRIC,
+                        errors = formState.validate(MyUnits.METRIC),
+                        showValidation = false,
+                        onFormChange = { formState = it },
+                        onOpenDatePicker = {}
+                    )
+                }
+            }
+        }
+
+        // Run shows running presets and hides cycling presets
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_5K))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_HALF_MARATHON))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_MARATHON))
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_100K))
+            .assertDoesNotExist()
+        assertEquals(RaceDistancePreset.PRESET_MARATHON, formState.raceResultForm.distancePreset)
+        assertEquals("42.195", formState.raceResultForm.officialDistanceText)
+
+        // Tap Bike -> Marathon/Half Marathon disappear, cycling presets appear, incompatible Marathon resets to Custom
+        composeTestRule.onNodeWithTag(ManualRaceTestTags.sportSegment(BSportType.BIKE))
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(BSportType.BIKE, formState.sportType)
+        assertEquals(RaceDistancePreset.PRESET_CUSTOM, formState.raceResultForm.distancePreset)
+        assertEquals("", formState.raceResultForm.officialDistanceText)
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_HALF_MARATHON))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_MARATHON))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_40K_TT))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_100K))
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_150K))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_200K))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_CUSTOM))
+            .assertIsDisplayed()
+        assertEquals(RaceDistancePreset.PRESET_100K, formState.raceResultForm.distancePreset)
+        assertEquals("100", formState.raceResultForm.officialDistanceText)
+
+        // Tap Other -> cycling presets disappear, generic 5K / 10K / Custom appear, incompatible 100K resets
+        composeTestRule.onNodeWithTag(ManualRaceTestTags.sportSegment(BSportType.UNKNOWN))
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(BSportType.UNKNOWN, formState.sportType)
+        assertEquals(RaceDistancePreset.PRESET_CUSTOM, formState.raceResultForm.distancePreset)
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_100K))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_HALF_MARATHON))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_MARATHON))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_5K))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_10K))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_CUSTOM))
+            .assertIsDisplayed()
+            .assertIsSelected()
+    }
 }

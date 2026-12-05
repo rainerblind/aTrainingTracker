@@ -609,6 +609,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         scope.launch { teardownIdleReconnectState(markIdleTornDown = true) }
     }
 
+    @SuppressLint("NewApi")
     private fun armBackoffReconnectJobLocked() {
         val mode = TrainingApplication.getTrackingMode()
         val coord = PolarStreamingLifecycleCoordinator

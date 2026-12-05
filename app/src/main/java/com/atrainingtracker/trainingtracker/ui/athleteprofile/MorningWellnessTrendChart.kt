@@ -185,7 +185,7 @@ fun MorningWellnessTrendCanvas(
 
 @Composable
 private fun rememberWellnessCanvasStyle(): WellnessCanvasStyle {
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val isDarkTheme = TTColor.relativeLuminance(MaterialTheme.colorScheme.surface) < DARK_LUMINANCE_THRESHOLD
     return WellnessCanvasStyle(
         palette = TTColor.resolveWellnessPalette(isDarkTheme),

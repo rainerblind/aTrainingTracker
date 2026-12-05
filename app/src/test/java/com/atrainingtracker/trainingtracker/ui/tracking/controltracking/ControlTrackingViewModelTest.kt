@@ -24,6 +24,7 @@ import android.util.Log
 import androidx.arch.core.executor.ArchTaskExecutor
 import androidx.arch.core.executor.TaskExecutor
 import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.ViewModelStore
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
@@ -76,6 +77,8 @@ import org.junit.Test
 class ControlTrackingViewModelTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val viewModelStore = ViewModelStore()
+    private var trackedVmIndex = 0
     private lateinit var application: Application
     private lateinit var mockDeviceDataRepository: DeviceDataRepository
     private lateinit var mockBanalRepo: BANALServiceRepository
@@ -164,12 +167,18 @@ class ControlTrackingViewModelTest {
 
     @After
     fun tearDown() {
+        viewModelStore.clear()
         WorkoutRepository.resetForTesting(null)
         TuningPreferencesDataStore.setInstanceForTesting(null)
         SettingsDataStore.setInstanceForTesting(null)
         Dispatchers.resetMain()
         ArchTaskExecutor.getInstance().setDelegate(null)
         unmockkAll()
+    }
+
+    private fun trackVm(vm: ControlTrackingViewModel): ControlTrackingViewModel {
+        viewModelStore.put("ctvm_${trackedVmIndex++}", vm)
+        return vm
     }
 
     private fun createDevice(
@@ -209,7 +218,7 @@ class ControlTrackingViewModelTest {
         val phoneBattery = createDevice(2L, Protocol.SMARTPHONE, DeviceType.BATTERY, isPaired = true)
         allDevicesFlow.value = listOf(phoneGps, phoneBattery)
 
-        val viewModel = ControlTrackingViewModel(application)
+        val viewModel = trackVm(ControlTrackingViewModel(application))
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.hasPairedRemoteDevices.collect()
         }
@@ -223,7 +232,7 @@ class ControlTrackingViewModelTest {
     @Test
     fun testHasPairedRemoteDevices_whenRealPairedDeviceAdded_emitsTrue() = runTest {
         allDevicesFlow.value = emptyList()
-        val viewModel = ControlTrackingViewModel(application)
+        val viewModel = trackVm(ControlTrackingViewModel(application))
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.hasPairedRemoteDevices.collect()
         }
@@ -253,7 +262,7 @@ class ControlTrackingViewModelTest {
         val unpairedAntSensor = createDevice(21L, Protocol.ANT_PLUS, DeviceType.BIKE_CADENCE, isPaired = false)
         allDevicesFlow.value = listOf(unpairedBleSensor, unpairedAntSensor)
 
-        val viewModel = ControlTrackingViewModel(application)
+        val viewModel = trackVm(ControlTrackingViewModel(application))
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.hasPairedRemoteDevices.collect()
         }
@@ -268,7 +277,7 @@ class ControlTrackingViewModelTest {
     fun testHasPairedRemoteDevices_initialValueSeededFromDatabase() {
         every { mockDevicesDb.hasPairedRemoteDevices() } returns true
 
-        val viewModel = ControlTrackingViewModel(application)
+        val viewModel = trackVm(ControlTrackingViewModel(application))
 
         assertTrue(
             "Expected initialValue of hasPairedRemoteDevices to match synchronous database query result",
@@ -281,7 +290,7 @@ class ControlTrackingViewModelTest {
         every { mockWorkoutSummariesDb.hasUnfinishedWorkout() } returns true
         every { TrainingApplication.isTracking() } returns false
 
-        val viewModel = ControlTrackingViewModel(application)
+        val viewModel = trackVm(ControlTrackingViewModel(application))
         val emittedEvents = mutableListOf<ControlNavigation>()
         val job = launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.navigationEvent.collect { emittedEvents.add(it) }
@@ -302,7 +311,7 @@ class ControlTrackingViewModelTest {
         every { mockWorkoutSummariesDb.hasUnfinishedWorkout() } returns false
         every { TrainingApplication.isTracking() } returns false
 
-        val viewModel = ControlTrackingViewModel(application)
+        val viewModel = trackVm(ControlTrackingViewModel(application))
         val emittedEvents = mutableListOf<ControlNavigation>()
         val job = launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.navigationEvent.collect { emittedEvents.add(it) }
@@ -325,7 +334,7 @@ class ControlTrackingViewModelTest {
         every { mockWorkoutSummariesDb.hasUnfinishedWorkout() } returns true
         every { TrainingApplication.isTracking() } returns true
 
-        val viewModel = ControlTrackingViewModel(application)
+        val viewModel = trackVm(ControlTrackingViewModel(application))
         val emittedEvents = mutableListOf<ControlNavigation>()
         val job = launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.navigationEvent.collect { emittedEvents.add(it) }
@@ -355,7 +364,7 @@ class ControlTrackingViewModelTest {
         )
         allDevicesFlow.value = dbDevices
 
-        val viewModel = ControlTrackingViewModel(application)
+        val viewModel = trackVm(ControlTrackingViewModel(application))
         val emittedDevices = mutableListOf<List<RemoteDeviceUIData>>()
         val job = launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.remoteDevices.collect { emittedDevices.add(it) }
@@ -380,7 +389,7 @@ class ControlTrackingViewModelTest {
      */
     @Test
     fun testNavigationEvent_buffersEventsAcrossStoppedLifecycle() = runTest {
-        val viewModel = ControlTrackingViewModel(application)
+        val viewModel = trackVm(ControlTrackingViewModel(application))
 
         // 1. Emit events while zero collectors are active (STOPPED)
         val dummyDevice = RemoteDeviceUIData(42L, DeviceType.HRM, "Heart Rate", 0)
@@ -432,12 +441,13 @@ class ControlTrackingViewModelTest {
 
         // Time at 08:30 AM (before 11:00 AM cutoff)
         val testTime = java.time.LocalTime.of(8, 30)
-        val viewModel = ControlTrackingViewModel(
-            application = application,
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
             tuningPreferencesDataStore = mockTuning,
             hrvReadinessRepository = mockHrv,
             timeProvider = { testTime }
-        )
+        ))
 
         val values = mutableListOf<Boolean>()
         val job = launch(testDispatcher) {
@@ -502,12 +512,13 @@ class ControlTrackingViewModelTest {
 
         // Time at 11:00 AM (past/at cutoff)
         val testTime = java.time.LocalTime.of(11, 0)
-        val viewModel = ControlTrackingViewModel(
-            application = application,
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
             tuningPreferencesDataStore = mockTuning,
             hrvReadinessRepository = mockHrv,
             timeProvider = { testTime }
-        )
+        ))
 
         val values = mutableListOf<Boolean>()
         val job = launch(testDispatcher) {
@@ -538,12 +549,13 @@ class ControlTrackingViewModelTest {
         )
 
         // At 07:30 AM (before default cutoff 08:00) -> visible
-        val viewModelBefore = ControlTrackingViewModel(
-            application = application,
+        val viewModelBefore = trackVm(
+            ControlTrackingViewModel(
+                application = application,
             tuningPreferencesDataStore = mockTuning,
             hrvReadinessRepository = mockHrv,
             timeProvider = { java.time.LocalTime.of(7, 30) }
-        )
+        ))
 
         val valuesBefore = mutableListOf<Boolean>()
         val jobBefore = launch(testDispatcher) {
@@ -553,12 +565,13 @@ class ControlTrackingViewModelTest {
         jobBefore.cancel()
 
         // At 08:00 AM (at default cutoff 08:00) -> hidden
-        val viewModelAtCutoff = ControlTrackingViewModel(
-            application = application,
+        val viewModelAtCutoff = trackVm(
+            ControlTrackingViewModel(
+                application = application,
             tuningPreferencesDataStore = mockTuning,
             hrvReadinessRepository = mockHrv,
             timeProvider = { java.time.LocalTime.of(8, 0) }
-        )
+        ))
 
         val valuesAtCutoff = mutableListOf<Boolean>()
         val jobAtCutoff = launch(testDispatcher) {
@@ -594,12 +607,13 @@ class ControlTrackingViewModelTest {
 
         // Time at 08:30 AM (before 11:00 AM cutoff)
         val testTime = java.time.LocalTime.of(8, 30)
-        val viewModel = ControlTrackingViewModel(
-            application = application,
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
             tuningPreferencesDataStore = mockTuning,
             hrvReadinessRepository = mockHrv,
             timeProvider = { testTime }
-        )
+        ))
 
         val values = mutableListOf<Boolean>()
         val job = launch(testDispatcher) {
@@ -649,12 +663,13 @@ class ControlTrackingViewModelTest {
         )
 
         val testTime = java.time.LocalTime.of(8, 30)
-        val viewModel = ControlTrackingViewModel(
-            application = application,
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
             tuningPreferencesDataStore = mockTuning,
             hrvReadinessRepository = mockHrv,
             timeProvider = { testTime }
-        )
+        ))
 
         val values = mutableListOf<Boolean>()
         val job = launch(testDispatcher) {
@@ -689,12 +704,13 @@ class ControlTrackingViewModelTest {
             createDeviceUiData(77L, DeviceType.HRM, "Polar Sense 123456")
         )
 
-        val viewModel = ControlTrackingViewModel(
-            application = application,
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
             tuningPreferencesDataStore = mockTuning,
             hrvReadinessRepository = mockHrv,
             timeProvider = { java.time.LocalTime.of(8, 15) }
-        )
+        ))
 
         val values = mutableListOf<Boolean>()
         val job = launch(testDispatcher) {
@@ -724,7 +740,7 @@ class ControlTrackingViewModelTest {
         every { reactiveWorkoutRepo.getFinishedWorkoutCount() } answers { dbCount }
         WorkoutRepository.resetForTesting(reactiveWorkoutRepo)
 
-        val viewModel = ControlTrackingViewModel(application)
+        val viewModel = trackVm(ControlTrackingViewModel(application))
         viewModel.finishedWorkoutCountDispatcher = testDispatcher
         viewModel.refreshFinishedWorkoutCount()
         org.junit.Assert.assertEquals(0, viewModel.finishedWorkoutCount.value)
@@ -765,13 +781,14 @@ class ControlTrackingViewModelTest {
 
         var currentTime = java.time.LocalTime.of(8, 0)
         val currentDate = java.time.LocalDate.of(2026, 11, 27)
-        val viewModel = ControlTrackingViewModel(
-            application = application,
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
             tuningPreferencesDataStore = mockTuning,
             hrvReadinessRepository = mockHrv,
             timeProvider = { currentTime },
             dateProvider = { currentDate }
-        )
+        ))
 
         val values = mutableListOf<Boolean>()
         val job = launch(testDispatcher) {
@@ -815,13 +832,14 @@ class ControlTrackingViewModelTest {
 
         var currentDate = day1
         var currentTime = java.time.LocalTime.of(18, 0)
-        val viewModel = ControlTrackingViewModel(
-            application = application,
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
             tuningPreferencesDataStore = mockTuning,
             hrvReadinessRepository = mockHrv,
             timeProvider = { currentTime },
             dateProvider = { currentDate }
-        )
+        ))
 
         val values = mutableListOf<Boolean>()
         val job = launch(testDispatcher) {
@@ -878,12 +896,14 @@ class ControlTrackingViewModelTest {
 
             var currentTime = java.time.LocalTime.of(8, 59)
             val currentDate = java.time.LocalDate.of(2026, 11, 27)
-            val viewModel = ControlTrackingViewModel(
-                application = application,
-                tuningPreferencesDataStore = mockTuning,
-                hrvReadinessRepository = mockHrv,
-                timeProvider = { currentTime },
-                dateProvider = { currentDate }
+            val viewModel = trackVm(
+                ControlTrackingViewModel(
+                    application = application,
+                    tuningPreferencesDataStore = mockTuning,
+                    hrvReadinessRepository = mockHrv,
+                    timeProvider = { currentTime },
+                    dateProvider = { currentDate }
+                )
             )
 
             val values = mutableListOf<Boolean>()
@@ -936,12 +956,14 @@ class ControlTrackingViewModelTest {
 
             var currentDate = day1
             var currentTime = java.time.LocalTime.of(23, 59)
-            val viewModel = ControlTrackingViewModel(
-                application = application,
-                tuningPreferencesDataStore = mockTuning,
-                hrvReadinessRepository = mockHrv,
-                timeProvider = { currentTime },
-                dateProvider = { currentDate }
+            val viewModel = trackVm(
+                ControlTrackingViewModel(
+                    application = application,
+                    tuningPreferencesDataStore = mockTuning,
+                    hrvReadinessRepository = mockHrv,
+                    timeProvider = { currentTime },
+                    dateProvider = { currentDate }
+                )
             )
 
             val values = mutableListOf<Boolean>()
@@ -1000,13 +1022,14 @@ class ControlTrackingViewModelTest {
         every { mockHrv.readinessMutationEvents } returns readinessEvents
         coEvery { mockHrv.hasCompletedMorningCheck(any()) } answers { completedToday }
 
-        val viewModel = ControlTrackingViewModel(
-            application = application,
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
             tuningPreferencesDataStore = mockTuning,
             hrvReadinessRepository = mockHrv,
             timeProvider = { java.time.LocalTime.of(7, 30) },
             dateProvider = { java.time.LocalDate.of(2026, 11, 28) }
-        )
+        ))
 
         val values = mutableListOf<Boolean>()
         val job = launch(testDispatcher) {
@@ -1065,13 +1088,14 @@ class ControlTrackingViewModelTest {
 
         allDevicesFlow.value = listOf(createDeviceUiData(1L, DeviceType.HRM, "Polar H10"))
 
-        val viewModel = ControlTrackingViewModel(
-            application = application,
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
             tuningPreferencesDataStore = mockTuning,
             hrvReadinessRepository = mockHrv,
             timeProvider = { java.time.LocalTime.of(8, 15) },
             dateProvider = { currentDate }
-        )
+        ))
 
         val values = mutableListOf<Boolean>()
         val job = launch(testDispatcher) {
@@ -1098,13 +1122,14 @@ class ControlTrackingViewModelTest {
 
         // Criterion 2 (cold-start / resume): Workout already exists in DB on init -> hidden
         workoutsByDate[today] = true
-        val coldStartVm = ControlTrackingViewModel(
-            application = application,
+        val coldStartVm = trackVm(
+            ControlTrackingViewModel(
+                application = application,
             tuningPreferencesDataStore = mockTuning,
             hrvReadinessRepository = mockHrv,
             timeProvider = { java.time.LocalTime.of(8, 20) },
             dateProvider = { currentDate }
-        )
+        ))
         val coldValues = mutableListOf<Boolean>()
         val coldJob = launch(testDispatcher) {
             coldStartVm.isMorningHrvCheckVisible.collect { coldValues.add(it) }

@@ -22,15 +22,19 @@ import android.app.Application
 import android.content.Intent
 import androidx.arch.core.executor.ArchTaskExecutor
 import androidx.arch.core.executor.TaskExecutor
+import androidx.lifecycle.ViewModelStore
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -41,6 +45,7 @@ import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -58,6 +63,8 @@ import org.junit.Test
 class ControlTrackingViewModelQuotaTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val viewModelStore = ViewModelStore()
+    private var trackedVmIndex = 0
     private lateinit var application: Application
     private lateinit var mockDeviceDataRepository: DeviceDataRepository
     private lateinit var mockBanalRepo: BANALServiceRepository
@@ -98,6 +105,19 @@ class ControlTrackingViewModelQuotaTest {
         mockkObject(SensorQuotaReconciliationManager.Companion)
         every { SensorQuotaReconciliationManager.getInstance(any()) } returns mockReconciliationManager
 
+        val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+        WorkoutRepository.resetForTesting(mockWorkoutRepo)
+        every { mockWorkoutRepo.hasUnfinishedWorkout() } answers { mockWorkoutSummariesDb.hasUnfinishedWorkout() }
+        every { mockWorkoutRepo.workoutMutationEvents } returns MutableSharedFlow()
+        every { mockWorkoutRepo.getFinishedWorkoutCount() } returns 0
+        coEvery { mockWorkoutRepo.hasWorkoutOnDate(any()) } returns false
+
+        val mockHrvRepo = mockk<HrvReadinessRepository>(relaxed = true)
+        mockkObject(HrvReadinessRepository.Companion)
+        every { HrvReadinessRepository.getInstance(any()) } returns mockHrvRepo
+        every { mockHrvRepo.readinessMutationEvents } returns MutableSharedFlow()
+        coEvery { mockHrvRepo.hasCompletedMorningCheck(any()) } returns false
+
         val mockTuningDataStore = mockk<TuningPreferencesDataStore>(relaxed = true)
         every { mockTuningDataStore.tuningConfigFlow } returns MutableStateFlow(TuningConfig())
         TuningPreferencesDataStore.setInstanceForTesting(mockTuningDataStore)
@@ -120,6 +140,8 @@ class ControlTrackingViewModelQuotaTest {
 
     @After
     fun tearDown() {
+        viewModelStore.clear()
+        WorkoutRepository.resetForTesting(null)
         Dispatchers.resetMain()
         ArchTaskExecutor.getInstance().setDelegate(null)
         unmockkAll()
@@ -128,11 +150,17 @@ class ControlTrackingViewModelQuotaTest {
         SensorQuotaReconciliationManager.setInstanceForTesting(null)
     }
 
+    private fun createViewModel(): ControlTrackingViewModel =
+        ControlTrackingViewModel(application, mockReconciliationManager).also {
+            it.finishedWorkoutCountDispatcher = testDispatcher
+            viewModelStore.put("quota_vm_${trackedVmIndex++}", it)
+        }
+
     @Test
     fun testOnStartTracking_suppressesBroadcast_whenReconciliationTriggered() = runTest {
         every { mockReconciliationManager.checkDowngradeReconciliation() } returns true
 
-        val viewModel = ControlTrackingViewModel(application, mockReconciliationManager)
+        val viewModel = createViewModel()
         viewModel.onStartTracking()
 
         verify(exactly = 0) { application.sendBroadcast(any()) }
@@ -142,7 +170,7 @@ class ControlTrackingViewModelQuotaTest {
     fun testOnStartTracking_sendsBroadcast_whenReconciliationNotRequired() = runTest {
         every { mockReconciliationManager.checkDowngradeReconciliation() } returns false
 
-        val viewModel = ControlTrackingViewModel(application, mockReconciliationManager)
+        val viewModel = createViewModel()
         viewModel.onStartTracking()
 
         val slot = slot<Intent>()
@@ -154,7 +182,7 @@ class ControlTrackingViewModelQuotaTest {
     fun testOnSearchClicked_suppressesSearch_whenReconciliationTriggered() = runTest {
         every { mockReconciliationManager.checkDowngradeReconciliation() } returns true
 
-        val viewModel = ControlTrackingViewModel(application, mockReconciliationManager)
+        val viewModel = createViewModel()
         viewModel.onSearchClicked()
 
         verify(exactly = 0) { mockBanalRepo.startSearchingForPairedDevices() }
@@ -164,7 +192,7 @@ class ControlTrackingViewModelQuotaTest {
     fun testOnSearchClicked_startsSearch_whenReconciliationNotRequired() = runTest {
         every { mockReconciliationManager.checkDowngradeReconciliation() } returns false
 
-        val viewModel = ControlTrackingViewModel(application, mockReconciliationManager)
+        val viewModel = createViewModel()
         viewModel.onSearchClicked()
 
         verify(exactly = 1) { mockBanalRepo.startSearchingForPairedDevices() }

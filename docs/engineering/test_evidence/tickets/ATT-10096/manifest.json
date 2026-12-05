@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "ae80108c8a4ece3891e025d0f18fabc121955534",
+  "files": {
+    "evidence_summary.json": "3b425a694bf04f642a01e2da3c2d696386089f091d37a8fd0e4eb31870d0f5ae",
+    "junit_summary.json": "a2ab15a9f057125a4c1a5581c1a71e359d61f66ea0f3c51ca012d232ef7d6a3f",
+    "screenshots/01_robolectric_stabilizing_pinned_de.png": "9b40edeb4d26366d156b7d65e54742ac88fc674bb71f07e782c04bc11fb901d2",
+    "screenshots/02_robolectric_measuring_and_extending_de.png": "a954e7337ec008ad270da903bf34f706ad236fbcbc5a0fbd0c9e4118e789fbf8",
+    "screenshots/03_emulator_en_top.png": "bc3fc988c14008c6eb7ad84717939de70451d5643ddfad30e42c33e1c36ae4b3",
+    "screenshots/05_emulator_de_top.png": "4c81fd251fd0d62a9019f112f2d833b105a75c856b8961e5998eaf6d40939981"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T17:49:11.183723+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10096"
+}

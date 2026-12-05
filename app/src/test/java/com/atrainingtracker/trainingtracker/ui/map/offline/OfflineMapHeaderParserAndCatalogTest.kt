@@ -259,7 +259,16 @@ class OfflineMapHeaderParserAndCatalogTest {
         val polygonRegions = OfflineMapCatalog.ALL_REGIONS.filter { it.coveragePolygon.size >= 3 }
         val expectedTowns = listOf(
             // Sachsen (DE) border towns
+            Triple("Bad Brambach (DE/SN)", OfflineRouteGeoPoint(50.2244, 12.3131), "de_sachsen"),
+            Triple("Bärendorf (DE/SN)", OfflineRouteGeoPoint(50.1921, 12.2883), "de_sachsen"),
+            Triple("Kapellenberg 759m (DE/SN)", OfflineRouteGeoPoint(50.1881, 12.3005), "de_sachsen"),
+            Triple("Schönberg (DE/SN)", OfflineRouteGeoPoint(50.1829, 12.3061), "de_sachsen"),
+            Triple("Haltepunkt Schönberg (DE/SN)", OfflineRouteGeoPoint(50.1904, 12.3264), "de_sachsen"),
+            Triple("Hirschberg 583m (DE/SN)", OfflineRouteGeoPoint(50.1911, 12.3332), "de_sachsen"),
+            Triple("Erz_50 green climb bend (DE/SN)", OfflineRouteGeoPoint(50.2027, 12.3268), "de_sachsen"),
+            Triple("Deutschneudorf (DE/SN)", OfflineRouteGeoPoint(50.6033, 13.4628), "de_sachsen"),
             Triple("Kurort Seiffen (DE/SN)", OfflineRouteGeoPoint(50.6481, 13.4519), "de_sachsen"),
+            Triple("Seifhennersdorf (DE/SN)", OfflineRouteGeoPoint(50.9333, 14.6167), "de_sachsen"),
             Triple("Oybin (DE/SN)", OfflineRouteGeoPoint(50.8425, 14.7428), "de_sachsen"),
             Triple("Jonsdorf (DE/SN)", OfflineRouteGeoPoint(50.8544, 14.7031), "de_sachsen"),
             Triple("Reitzenhain (DE/SN)", OfflineRouteGeoPoint(50.5586, 13.2194), "de_sachsen"),
@@ -277,9 +286,16 @@ class OfflineMapHeaderParserAndCatalogTest {
             Triple("Ulm (DE/BW)", OfflineRouteGeoPoint(48.4011, 9.9876), "de_baden_wuerttemberg"),
             // Czech Republic (CZ) border points
             Triple("Hranice (CZ)", OfflineRouteGeoPoint(50.3056, 12.1764), "eu_czech_republic"),
+            Triple("Stráž 718 (CZ)", OfflineRouteGeoPoint(50.2287, 12.2725), "eu_czech_republic"),
+            Triple("Elsterquelle (CZ)", OfflineRouteGeoPoint(50.1983, 12.2699), "eu_czech_republic"),
+            Triple("Vojtanov (CZ)", OfflineRouteGeoPoint(50.1683, 12.3175), "eu_czech_republic"),
+            Triple("Šnecký rybník (CZ)", OfflineRouteGeoPoint(50.1976, 12.3589), "eu_czech_republic"),
+            Triple("Plesná (CZ)", OfflineRouteGeoPoint(50.2205, 12.3472), "eu_czech_republic"),
             Triple("Kraslice (CZ)", OfflineRouteGeoPoint(50.3292, 12.5086), "eu_czech_republic"),
             Triple("Bublava (CZ)", OfflineRouteGeoPoint(50.3739, 12.5031), "eu_czech_republic"),
             Triple("Železná Ruda (CZ)", OfflineRouteGeoPoint(49.1375, 13.2353), "eu_czech_republic"),
+            Triple("Rumburk (CZ)", OfflineRouteGeoPoint(50.9522, 14.5542), "eu_czech_republic"),
+            Triple("Varnsdorf (CZ)", OfflineRouteGeoPoint(50.9133, 14.6189), "eu_czech_republic"),
             // Austria (AT) border towns
             Triple("Braunau am Inn (AT)", OfflineRouteGeoPoint(48.2583, 13.0350), "eu_austria"),
             Triple("Schärding (AT)", OfflineRouteGeoPoint(48.4567, 13.4317), "eu_austria"),

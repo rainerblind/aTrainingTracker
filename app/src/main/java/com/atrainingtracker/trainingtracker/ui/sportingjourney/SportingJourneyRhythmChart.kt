@@ -196,7 +196,7 @@ private fun TrainingRhythmCardContent(
     isImperial: Boolean,
     palette: TTColor.SportingJourneyPalette
 ) {
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     var selectedMetric by remember { mutableStateOf(SportingRhythmMetric.DISTANCE) }
     var selectedIndex by remember(series, selectedMetric) { mutableStateOf<Int?>(null) }
 

@@ -75,7 +75,6 @@ import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomShe
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 private const val CARD_ASPECT_RATIO = 0.8f
 private const val PREVIEW_MAX_HEIGHT_DP = 360
@@ -100,7 +99,7 @@ fun SportingJourneyShareSheet(
     isImperial: Boolean = resolveIsImperial()
 ) {
     val context = LocalContext.current
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val scope = rememberCoroutineScope()
     val defaultTheme = if (TTColor.relativeLuminance(MaterialTheme.colorScheme.surface) < SURFACE_DARK_THRESHOLD) {
         PassportCardTheme.DARK_OBSIDIAN

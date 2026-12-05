@@ -58,7 +58,6 @@ import com.atrainingtracker.trainingtracker.database.hrv.ParsedHrvContextTag
 import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.settings.SleepInputMode
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
-import java.util.Locale
 
 /**
  * Shared localized formatter for morning HRV readiness context tags (`REQ-HRV-054`).
@@ -373,7 +372,7 @@ private fun MorningSleepInputBlock(
         val minMin = SleepScheduleMath.SLIDER_MIN_MINUTES
         val maxMin = SleepScheduleMath.SLIDER_MAX_MINUTES
         val clampedDurationMin = sleepDurationMinutes.coerceIn(minMin, maxMin)
-        val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+        val locale = LocalConfiguration.current.locales[0]
         val durationText = SleepScheduleMath.formatDuration(clampedDurationMin, locale)
         Column(
             verticalArrangement = Arrangement.spacedBy(4.dp),

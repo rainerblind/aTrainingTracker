@@ -87,6 +87,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.R
@@ -361,7 +362,8 @@ fun EditWorkoutDialog(
                     onBibNumberChange = { viewModel.updateRaceBibNumber(it) },
                     onResultsUrlChange = { viewModel.updateRaceResultsUrl(it) },
                     onUseTrackedValues = { viewModel.applyTrackedValuesToRaceResult() },
-                    onClearResult = { viewModel.clearRaceResult() }
+                    onClearResult = { viewModel.clearRaceResult() },
+                    sportType = workoutData?.bSportType ?: BSportType.UNKNOWN
                 )
             }
 

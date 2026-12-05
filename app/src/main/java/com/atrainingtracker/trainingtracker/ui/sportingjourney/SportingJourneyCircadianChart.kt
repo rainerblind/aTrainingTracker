@@ -146,7 +146,7 @@ fun CircadianClockDialCard(
     if (!distribution.hasContent) return
 
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     var selectedHour by remember(distribution) { mutableStateOf<Int?>(null) }
 
     val peakHour = distribution.peakHour ?: 0

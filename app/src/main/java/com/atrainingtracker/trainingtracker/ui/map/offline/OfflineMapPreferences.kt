@@ -44,6 +44,8 @@ object OfflineMapPreferences {
     const val KEY_BSPORT_THEME_RUN = "offline_map_render_theme_bsport_run"
     const val KEY_BSPORT_THEME_UNKNOWN = "offline_map_render_theme_bsport_unknown"
     const val KEY_HILLSHADING_ENABLED = "offline_map_hillshading_enabled"
+    const val KEY_DEM_UNAVAILABLE_TILES = "offline_dem_unavailable_tiles"
+    const val MAX_CACHED_UNAVAILABLE_DEM_TILES = 512
     const val DEFAULT_DOWNLOAD_WIFI_ONLY = true
     const val DEFAULT_HILLSHADING_ENABLED = true
 
@@ -52,6 +54,7 @@ object OfflineMapPreferences {
     private val _renderThemeFlow = MutableStateFlow(OfflineMapRenderTheme.DEFAULT)
     private val _bSportRenderThemesFlow = MutableStateFlow(defaultBSportThemesMap())
     private val _hillshadingEnabledFlow = MutableStateFlow(DEFAULT_HILLSHADING_ENABLED)
+    private val _unavailableDemTilesFlow = MutableStateFlow<Set<String>>(emptySet())
 
     /**
      * Returns the canonical Tier-2 Smart Default [OfflineMapRenderTheme] for [bSportType] when no
@@ -261,6 +264,52 @@ object OfflineMapPreferences {
         }
     }
 
+    /** Returns cached HTTP-404 ocean/unavailable Skadi tile IDs (`REQ-MAP-081.6`). */
+    @JvmStatic
+    fun getUnavailableDemTiles(context: Context?): Set<String> {
+        ensureHydrated(context)
+        return _unavailableDemTilesFlow.value
+    }
+
+    /** Records newly discovered HTTP-404 ocean/unavailable Skadi tile IDs (bounded to 512). */
+    @JvmStatic
+    fun addUnavailableDemTiles(context: Context?, tileIds: Set<String>) {
+        if (tileIds.isEmpty()) return
+        synchronized(this) {
+            ensureHydratedLocked(context)
+            val merged = (_unavailableDemTilesFlow.value + tileIds)
+                .sorted()
+                .takeLast(MAX_CACHED_UNAVAILABLE_DEM_TILES)
+                .toSet()
+            safePrefs(context)?.let { prefs ->
+                try {
+                    prefs.edit().putStringSet(KEY_DEM_UNAVAILABLE_TILES, merged).apply()
+                } catch (_: Throwable) {
+                    // Defensive guard for mocked/JVM test contexts
+                }
+            }
+            hydratedFromDisk = true
+            _unavailableDemTilesFlow.value = merged
+        }
+    }
+
+    /** Clears cached HTTP-404 ocean/unavailable Skadi tile IDs (e.g. on full DEM reset). */
+    @JvmStatic
+    fun clearUnavailableDemTiles(context: Context?) {
+        synchronized(this) {
+            ensureHydratedLocked(context)
+            safePrefs(context)?.let { prefs ->
+                try {
+                    prefs.edit().remove(KEY_DEM_UNAVAILABLE_TILES).apply()
+                } catch (_: Throwable) {
+                    // Defensive guard for mocked/JVM test contexts
+                }
+            }
+            hydratedFromDisk = true
+            _unavailableDemTilesFlow.value = emptySet()
+        }
+    }
+
     private fun ensureHydrated(context: Context?) {
         if (hydratedFromDisk || context == null) return
         synchronized(this) {
@@ -296,11 +345,17 @@ object OfflineMapPreferences {
         } catch (_: Throwable) {
             DEFAULT_HILLSHADING_ENABLED
         }
+        val resolvedUnavailableDem = try {
+            prefs.getStringSet(KEY_DEM_UNAVAILABLE_TILES, null)?.toSet().orEmpty()
+        } catch (_: Throwable) {
+            emptySet()
+        }
         _baseSourceFlow.value = resolvedSource
         _wifiOnlyDownloadsFlow.value = resolvedWifiOnly
         _renderThemeFlow.value = resolvedTheme
         _bSportRenderThemesFlow.value = resolvedBSportThemes
         _hillshadingEnabledFlow.value = resolvedHillshading
+        _unavailableDemTilesFlow.value = resolvedUnavailableDem
         hydratedFromDisk = true
     }
 
@@ -343,6 +398,7 @@ object OfflineMapPreferences {
             _renderThemeFlow.value = initialRenderTheme
             _bSportRenderThemesFlow.value = initialBSportThemes
             _hillshadingEnabledFlow.value = initialHillshadingEnabled
+            _unavailableDemTilesFlow.value = emptySet()
         }
     }
 }

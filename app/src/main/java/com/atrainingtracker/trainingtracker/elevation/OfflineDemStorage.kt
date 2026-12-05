@@ -212,6 +212,28 @@ object OfflineDemStorage {
         availableBytesProvider: (File) -> Long = ::getAvailableBytes
     ): DemImportResult = OfflineDemImporter.importZipStream(demDir, inputStream, availableBytesProvider)
 
+    /**
+     * Pure-JVM streaming `.hgt.gz` / raw `.hgt` atomic installer enforcing GZIP magic detection,
+     * hard `SRTM1` byte-length cap (gzip-bomb guard), mid-stream cancellation, free-space headroom,
+     * `fd.sync()`, and atomic `.tmp` -> `.hgt` rename (`REQ-MAP-081.6`, `ATT-10047`).
+     */
+    @JvmStatic
+    fun importGzipOrRawHgtStream(
+        demDir: File,
+        canonicalFileName: String,
+        inputStream: InputStream,
+        availableBytesProvider: (File) -> Long = ::getAvailableBytes,
+        isCancelled: () -> Boolean = { false },
+        notifyStorage: Boolean = true
+    ): DemTileStreamInstallStatus = OfflineDemImporter.importGzipOrRawHgtStream(
+        demDir = demDir,
+        canonicalFileName = canonicalFileName,
+        inputStream = inputStream,
+        availableBytesProvider = availableBytesProvider,
+        isCancelled = isCancelled,
+        notifyStorage = notifyStorage
+    )
+
     /** Containment-checked deletion of a single `.hgt` tile in [context]'s DEM directory. */
     @JvmStatic
     fun deleteTile(context: Context?, fileName: String): Boolean =
