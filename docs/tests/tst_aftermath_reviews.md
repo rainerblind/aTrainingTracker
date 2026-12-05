@@ -1,7 +1,7 @@
 # Living Test Specification: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-TST-REVIEWS`  
-**Version**: 1.0.28  
+**Version**: 1.0.29  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -378,14 +378,13 @@
   4. *Graph Color Preferences, Theme Centralization, Architecture Contracts & Visual/Emulator Verification (`TST-REV-025.4`, `RunningDynamicsTelemetryChartsTest.kt`, `TelemetryGraphColorPreferencesTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `TelemetryGraphColorContrastTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
   • Verify `TelemetryGraphColorPreferences` shared `TelemetryMetricType`/`SensorType` keys, `CYAN`/`CORAL` defaults, and `hasCustomColorOverride` tracking (explicit override, reset, corrupt tokens), `ThemeColorCentralizationAuditTest` (`0` inline hex colors outside `Color.kt`), `ArchitectureConformanceContractTest` (`WorkoutRepository.kt <= 5,117` LoC), `Rule 8.5` Light/Dark/AMOLED/`de`/`pl` `read_file` visual inspection, and live `emulator-5554` Light & Dark verification (`0` crashes/ANRs).
 
-### TST-REV-026: **Manual Historical Race Entry, Standalone CRUD, Same-Day Overlap Linking & Backup Parity Verification Suite** [Implemented] (Reverted: ATT-10029)
+### TST-REV-026: **Manual Historical Race Entry, Standalone CRUD, Same-Day Overlap Linking & Backup Parity Verification Suite** [Verified]
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
 - **Requirement(s)**: `REQ-REV-026` (`REQ-REV-026.1`..`REQ-REV-026.4`)
 - **Component**: `ManualRaceEntryModels.kt`, `ManualRaceEntrySheet.kt`, `SameDayWorkoutOverlapSheet.kt`, `StandaloneRaceCard.kt`, `RacesAndEpicsViewModel.kt`, `RacesAndEpicsScreen.kt`, `RaceHistoryEvaluationView.kt`, `MilestoneModels.kt`, `MilestoneShowcaseComponents.kt`, `RaceResultsSchema.kt`, `RaceResultsStore.kt`, `WorkoutRepository.kt`, `StandaloneRaceImportHelper.kt`, `ImportEngine.kt`, `ManualRaceEntryTest.kt`, `ManualRaceEntryUiTest.kt`, `BackupMigrationCycleTest.kt`, `WorkoutSummariesRaceResultsMigrationTest.kt`, `SqliteSchemaParityContractTest.kt`
 - **Jira**: `ATT-9866` | **Target Release**: `V5.0.0`
-- **Reverted By**: `ATT-10029` (2026-12-03) — Severity-major follow-up bug ATT-10029 filed against accepted ticket ATT-9866
 - **Test Description**:
   1. *Pure-JVM Form Validation, Same-Day Overlap Matching, Chronological Interleaving & Default-Name Replacement (`TST-REV-026.1`, `ManualRaceEntryTest.kt`)*:
   • Verify `ManualRaceFormState` validation (required Event Name, reused `RaceResultFormState` distance/time/placement/URL rules, Metric & Imperial round-trip, Notes preservation) and `RaceResult` construction.
@@ -396,8 +395,8 @@
   • Verify `WorkoutSummaries.db` v35 -> v36 `RaceResults.notes` migration `onCreate`/`onUpgrade` parity and `DatabaseSchemaRegistry` sync.
   3. *`.attbackup` Standalone Round-Trip & Incremental Merge Deduplication (`TST-REV-026.3`, `BackupMigrationCycleTest.kt`)*:
   • Verify full `.attbackup` restore and repeated incremental `ImportEngine.performIncrementalImport` preserve standalone `workout_id IS NULL` rows (including `notes`) with `0` duplicate inserts on repeat merge.
-  4. *Behavioral Robolectric Compose UI, 9-Locale Parity, Multi-Theme / Stress-Locale & Live Emulator Visual Inspection (`TST-REV-026.4`, `ManualRaceEntryUiTest.kt`, `RacesAndEpicsUiTest.kt`, `RaceHistoryEvaluationUiTest.kt`, `TranslationParityTest.kt`)*:
-  • Verify header title row has no `+` button, bottom-right `+` `FloatingActionButton` visibility, bottom-right placement, and Add Race sheet trigger across `Races` (`List`, `History & Trends`, and empty state; hidden on `Epics`), `ManualRaceEntrySheet` (`Run`/`Bike`/`Other` far right, `DatePickerDialog`, validation, save), `SameDayWorkoutOverlapSheet` (`Rule 73` stacked actions), interleaved `StandaloneRaceCard` + `EvaluatedRaceEntryCard` Edit & Delete (`AppDialogActions.DestructiveConfirmButton`), 9-locale parity, Light/Dark/`de`/`pl` `1.3x` stress screenshots, and live `emulator-5554` verification (`0` crashes, `read_file` inspected per `Rule 8.5`).
+  4. *Behavioral Robolectric Compose UI, Header-List Scroll Coordination, 9-Locale Parity, Multi-Theme / Stress-Locale & Live Emulator Visual Inspection (`TST-REV-026.4`, `ManualRaceEntryUiTest.kt`, `RacesAndEpicsUiTest.kt`, `RaceHistoryEvaluationUiTest.kt`, `TranslationParityTest.kt`)*:
+  • Verify header title row has no `+` button, bottom-right `+` `FloatingActionButton` visibility, bottom-right placement, and Add Race sheet trigger across `Races` (`List`, `History & Trends`, and empty state; hidden on `Epics`), 1:1 upward/downward collapsing-header and list scroll coordination across `Races -> List` (populated & short), `Races -> History & Trends`, `Epics`, and tab-switch header re-expansion (`ATT-10029`), `ManualRaceEntrySheet` (`Run`/`Bike`/`Other` far right, `DatePickerDialog`, validation, save), `SameDayWorkoutOverlapSheet` (`Rule 73` stacked actions), interleaved `StandaloneRaceCard` + `EvaluatedRaceEntryCard` Edit & Delete (`AppDialogActions.DestructiveConfirmButton`), 9-locale parity, Light/Dark/`de`/`pl` `1.3x` stress screenshots, and live `emulator-5554` verification (`0` crashes, `read_file` inspected per `Rule 8.5`).
 
 ---
 
@@ -433,3 +432,4 @@
 | `1.0.25` | 2026-12-02 | Lane 1 Author (`ATT-9866`, `--as agent1`) | `ATT-9866` | Added and verified `TST-REV-026` (`TST-REV-026.1`..`TST-REV-026.4`): `ManualRaceEntryTest` (`5/5`), `ManualRaceEntryUiTest` (`7/7` Robolectric Compose), `BackupMigrationCycleTest` (`6/6`), `WorkoutSummariesRaceResultsMigrationTest` (`5/5`), `WorkoutSummariesPauseMigrationTest` (`6/6`), `SqliteSchemaParityContractTest` (`6/6`), `DatabaseSchemaRegistryParityContractTest` (`2/2`), `RaceResultFormStateTest` (`6/6`), `RaceHistoryEvaluatorTest` (`7/7`), `RaceHistoryEvaluationUiTest` (`4/4`), `RacesAndEpicsModelsTest` (`9/9`), `RacesAndEpicsUiTest` (`10/10`), `RacesAndEpicsViewModelTest` (`2/2`), `TranslationParityTest` (`12/12`), `AndroidViewModelReflectionContractTest` (`2/2`), and `ArchitectureConformanceContractTest` (`14/14`) (`103/103 PASS`, `:app:detekt` `0` issues, `0` touched compiler warnings), plus 3 Light/Dark/`de`/`pl` `1.3x` Robolectric PNGs and 4 live `emulator-5554` PNGs verified via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |
 | `1.0.27` | 2026-12-05 | Lane 3 Author (`ATT-10013`, `--as agent1`) | `ATT-10013` | Expanded and verified `TST-REV-025` (`TST-REV-025.3`, `TST-REV-025.4`): `RunningDynamicsTelemetryChartsTest` (`9/9`, adding WCAG `>= 3.0:1` 5-tier contrast + warm amber-orange Band 4 + zone gradient/scrub color + rendered 5-band Light/AMOLED bitmap + custom `MAGENTA` override/reset verification), `TelemetryGraphColorPreferencesTest` (`8/8`, adding `hasCustomColorOverride` test), `TelemetryZoneMathTest` (`22/22`), `ThemeColorCentralizationAuditTest` (`6/6`), and `TelemetryGraphColorContrastTest` (`4/4`) (`49/49 PASS`, `0` new compiler warnings), plus Light/AMOLED Robolectric gallery & live `emulator-5554` Light/Dark screenshots verified via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |
 | `1.0.28` | 2026-12-05 | Lane 1 Author (`ATT-10028`, `--as agent1`) | `ATT-10028` | Updated `TST-REV-026.4` (`[Implemented] (Reverted: ATT-10029)` preserved while `ATT-10029` remains open) and `ManualRaceEntryUiTest`: verified header title row has no `+` button, bottom-right `FloatingActionButton` renders in bottom-right quadrant across `Races -> List`, `Races -> History & Trends`, and empty state and opens `ManualRaceEntrySheet`, and is hidden on `Epics`. |
+| `1.0.29` | 2026-12-05 | Lane 2 Author (`ATT-10029`, `--as agent1`) | `ATT-10029` | Restored `TST-REV-026` to `[Verified]` and expanded `TST-REV-026.4` with 3 touch-drag Compose UI scroll coordination tests in `RacesAndEpicsUiTest` (`13/13`; `52/52` milestones suite PASS, `:app:detekt` `0` unbaselined findings, `0` new compiler warnings) plus 5 live `emulator-5554` `de`/`en` before/after upward-scroll & downward-return PNGs verified via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |

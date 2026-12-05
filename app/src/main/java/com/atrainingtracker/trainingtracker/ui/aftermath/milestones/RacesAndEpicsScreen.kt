@@ -74,7 +74,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -389,6 +392,16 @@ fun RacesAndEpicsContent(
         CollapsingAppBarNestedScrollConnection(appBarMaxHeightPx)
     }
 
+    // Re-expand a collapsed header when switching tabs or Races sub-views so it can never strand on an empty view.
+    LaunchedEffect(pagerState.currentPage, racesSubView) {
+        if (connection.appBarOffset < 0) {
+            connection.onPreScroll(
+                available = Offset(0f, connection.appBarMaxHeight.toFloat()),
+                source = NestedScrollSource.SideEffect
+            )
+        }
+    }
+
     Surface(
         modifier = modifier
             .fillMaxSize()
@@ -416,6 +429,11 @@ fun RacesAndEpicsContent(
                     modifier = Modifier.fillMaxSize(),
                     verticalAlignment = Alignment.Top
                 ) { pageIndex ->
+                    // Coordinate list/content top inset dynamically with CollapsingAppBarNestedScrollConnection
+                    // (matching WorkoutTabsScreen / WorkoutList) so content moves in 1:1 lockstep with the header.
+                    val visibleHeaderHeightDp = with(density) {
+                        (connection.appBarMaxHeight + connection.appBarOffset).coerceAtLeast(0).toDp()
+                    }
                     when (MilestoneTab.entries[pageIndex]) {
                         MilestoneTab.RACES -> RacesTabContent(
                             races = uiState.raceWorkouts,
@@ -425,7 +443,7 @@ fun RacesAndEpicsContent(
                             workoutPhotos = uiState.workoutPhotos,
                             listState = racesListState,
                             historyListState = raceHistoryListState,
-                            headerHeightDp = headerContentHeightDp,
+                            headerHeightDp = visibleHeaderHeightDp,
                             isPlayServiceAvailable = isPlayServiceAvailable,
                             onWorkoutClick = onWorkoutClick,
                             onWorkoutClickById = onWorkoutClickById,
@@ -441,7 +459,7 @@ fun RacesAndEpicsContent(
                             stats = uiState.epicStats,
                             workoutPhotos = uiState.workoutPhotos,
                             listState = epicsListState,
-                            headerHeightDp = headerContentHeightDp,
+                            headerHeightDp = visibleHeaderHeightDp,
                             isPlayServiceAvailable = isPlayServiceAvailable,
                             onWorkoutClick = onWorkoutClick
                         )
@@ -450,7 +468,12 @@ fun RacesAndEpicsContent(
 
                 RacesAndEpicsCollapsingHeader(
                     selectedTabIndex = pagerState.currentPage,
-                    appBarOffset = connection.appBarOffset,
+                    appBarOffsetProvider = { connection.appBarOffset },
+                    onHeaderHeightMeasured = { measuredPx ->
+                        if (measuredPx > 0 && connection.appBarMaxHeight != measuredPx) {
+                            connection.appBarMaxHeight = measuredPx
+                        }
+                    },
                     onMenuClick = onMenuClick,
                     onSelectTab = { tab -> scope.launch { pagerState.animateScrollToPage(tab.ordinal) } }
                 )
@@ -484,12 +507,16 @@ private val RACES_FAB_BOTTOM_CLEARANCE = 88.dp
 @Composable
 private fun RacesAndEpicsCollapsingHeader(
     selectedTabIndex: Int,
-    appBarOffset: Int,
+    appBarOffsetProvider: () -> Int,
+    onHeaderHeightMeasured: (Int) -> Unit,
     onMenuClick: (() -> Unit)?,
     onSelectTab: (MilestoneTab) -> Unit
 ) {
     Surface(
-        modifier = Modifier.offset { IntOffset(0, appBarOffset) },
+        modifier = Modifier
+            .onSizeChanged { onHeaderHeightMeasured(it.height) }
+            .offset { IntOffset(0, appBarOffsetProvider()) }
+            .testTag(MilestoneTestTags.COLLAPSING_HEADER),
         color = MaterialTheme.colorScheme.primaryContainer
     ) {
         Column {
@@ -787,7 +814,9 @@ private fun RacesPopulatedListView(
 ) {
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .testTag(MilestoneTestTags.RACES_LIST),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -864,7 +893,9 @@ fun EpicsTabContent(
 
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .testTag(MilestoneTestTags.EPICS_LIST),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
