@@ -1,14 +1,14 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.93  
+**Version**: 1.0.95  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Tests**: 130
+**Total Tests**: 131
 
 ---
 
@@ -1971,6 +1971,21 @@
 
 ---
 
+### TST-SET-143: Preserve Non-Empty Live `.polar_raw.csv.gz` Sidecar on Polar H10 Offline RR Backfill (`ATT-10008`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-SET-117`
+- **Component**: `PolarRawTelemetryReader.kt`, `PolarRawTelemetryRecorder.kt`, `PolarH10OfflineController.kt`
+- **Jira**: `ATT-10008`
+- **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *O(1) Pure-JVM Sidecar Probe (`TST-SET-143.1`, `PolarRawTelemetryReaderTest`)*: Verify `probeFile()`/`probeStream()` returns `hasValidDataRow = true, isNonEmptyLiveSidecar = true` for Schema v1/v2 `"LIVE"` sidecars (incl. `\r\n`), crash-truncated live `.tmp` streams, and valid-row files with missing/corrupt `# metadata:` (fail-safe live), returns `isNonEmptyLiveSidecar = false` for `"OFFLINE"`, missing, 0-byte, corrupt non-GZIP, and header-only (0 valid rows) files, and short-circuits on the first valid row without consuming large streams.
+  2. *Live Sidecar, Salvageable `.tmp`, Concurrency & Degenerate-File Guards (`TST-SET-143.2`, `PolarRawTelemetryRecorderTest`)*: Verify `@Synchronized recordOfflineExercise()` preserves finalized live `.polar_raw.csv.gz` and crash-truncated salvageable live `.polar_raw.csv.gz.tmp` byte-for-byte untouched (preserving `PolarRawSidecarRecovery.recoverAbandonedTmpToFinal()`), skips when `activeRecorder?.fileBaseName == fileBaseName` while allowing offline writes for a different `fileBaseName`, serializes safely against concurrent `stopActiveSession()`, writes Schema v2 `"OFFLINE"` via isolated `.offline.tmp` (zero orphans) for absent/0-byte/corrupt/header-only/prior-`"OFFLINE"` files, filters `rr <= 0`, and guards blank `fileBaseName`, `RawSensorRetentionPolicy.OFF`, and blank `filesDir.path`.
+  3. *Stop-Time & Deferred Aftermath Backfill Parity (`TST-SET-143.3`, `PolarH10OfflineControllerTest`)*: Preserving `REQ-SET-105`, `REQ-SET-117`, and `REQ-EXP-053` with real temp `filesDir`, verify `stopAndBackfillWorkout()` and `syncPendingWorkout()` both preserve existing live `.polar_raw.csv.gz` byte-for-byte while committing RR intervals to `WorkoutRr.db`, patching `WorkoutSamples.db`, and removing strap flash, and write `"OFFLINE"` `.polar_raw.csv.gz` strictly when no live sidecar exists.
+  4. *Regression & Architecture Contracts (`TST-SET-143.4`)*: Verify `PolarRawTelemetryPrunerTest`, `RawSensorFileExporterTest`, `PolarDualImuBoundedHeapStressTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, and `DetailedDesignParityContractTest` (`Localization Parity: N/A - 0 string changes`).
+- **Verification Evidence**: Verified (`ATT-10008`, Tier-1 targeted `:app:testDebugUnitTest --rerun` `289/289 PASS` across `25` suites, `0` fail, `0` err, `0` skip, `0` new compiler warnings, `N/A - 0 string changes`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10008/`): `PolarRawTelemetryReaderTest` (`9/9`: `PolarRawTelemetryReaderTest#probeFile_classifiesLiveOfflineTruncatedMissingMetadataAndDegenerateFiles_TST_SET_143_1`, `PolarRawTelemetryReaderTest#probeStream_shortCircuitsOnFirstValidRowWithoutReadingFullLargeArchive_TST_SET_143_1`), `PolarRawTelemetryRecorderTest` (`17/17`: `PolarRawTelemetryRecorderTest#recordOfflineExercise_preservesFinalizedLiveSidecarAndSalvageableLiveTmpByteForByte_TST_SET_143_2`, `PolarRawTelemetryRecorderTest#recordOfflineExercise_guardsActiveRecorderConcurrencyAndDegenerateFiles_TST_SET_143_2`), `PolarH10OfflineControllerTest` (`31/31`: `PolarH10OfflineControllerTest#testStopAndBackfill_preservesExistingLiveSidecarByteForByteWhileWritingOfflineWhenAbsent_TST_SET_143_3`, `PolarH10OfflineControllerTest#testSyncPendingWorkout_preservesExistingLiveSidecarAndWritesOfflineWhenAbsent_TST_SET_143_3`), `PolarRawTelemetryPrunerTest` (`6/6`), `PolarDualImuBoundedHeapStressTest` (`1/1`), `RawSensorFileExporterTest` (`6/6`), `WorkoutPostProcessingCoordinatorTest` (`10/10`), `ArchitectureConformanceContractTest` (`14/14`), `InterfaceSignatureDriftContractTest` (`3/3`), `DetailedDesignParityContractTest` (`3/3`), plus 15 sibling `banalservice.devices.bluetooth_le.polar.*` suites (`189/189`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2065,3 +2080,5 @@
 | `1.0.91` | 2026-12-04 | Lane 3 Author (`ATT-6291`, `--as agent1`) | `ATT-6291` | Updated `TST-SET-085` (added `TST-SET-085.6` real-SQLite `WorkoutSummariesDatabaseManagerPioneerTest` covering `2027-01-31 23:59:59`, `2027-02-01 00:00:00`, empty DB, blank `TIME_START`, and `getEarliestWorkoutYear()`) and `TST-SET-086` (`att_suppoerter_sub`, added `TST-SET-086.11` for pure-JVM `SupporterPurchaseProcessorTest`, Robolectric/MockK `SupporterBillingClientTest` ack/sync/proration/restore/offline-safety, `bronze-monthly`/`bronze-yearly` switching, and 9-locale `supporter_billing_*` `SnackbarHost` parity; `[Planned]`). |
 | `1.0.92` | 2026-12-04 | Lane 3 Author (`ATT-6291`, `--as agent1`) | `ATT-6291` | Gate 3 (`ATT-10067`) Rev 1 refinement of `TST-SET-085.6` & `TST-SET-086.11`: added blank-row `getEarliestWorkoutYear()` parity test, cold-start `"supporter_billing_cache"` & untagged paid-tier preservation test, `ITEM_ALREADY_OWNED`/error no-browser-fallback + `pendingLaunchedBasePlanId` cleanup + same-plan guard tests, silent `refreshPurchases()` vs `onPurchasesUpdated`/`PENDING->PURCHASED` event tests, dual `inFlightAckTokens`+`acknowledgedTokens` tests, Debug `hadPlayPurchase` empty-`OK` tests, single-flight dual refresh drain test, lazy `() -> SettingsDataStore` test, and Bronze sibling `"Switch"` + override mismatch guard tests. |
 | `1.0.93` | 2026-12-04 | Lane 3 Author (`ATT-6291`, `--as agent1`) | `ATT-6291` | Promoted `TST-SET-085` and `TST-SET-086` to `[Verified]` with verbatim passing test coverage (`121/121 PASS` across 17 suites: `WorkoutSummariesDatabaseManagerPioneerTest` `3/3` [`emptyDatabase_returnsFalseAndNullEarliestYear`, `cutoffBoundary_includesExactCutoffTimestampAndExcludesPostCutoff`, `blankAndWhitespaceTimestamps_neverGrantPioneerOrPoisonEarliestYear`], `SupporterPurchaseProcessorTest` `6/6`, `SupporterBillingClientTest` `11/11`, `SupporterOfferSelectorTest` `6/6`, `ProFeatureManagerTest` `8/8`, `SensorQuotaReconciliationManagerTest` `10/10`, `SupporterPlanCardHierarchyTest` `8/8`, `SupporterCopyContractTest` `9/9`, `SupporterScreenLayoutUiTest` `5/5`, `SupporterTrialUiTest` `5/5`, `SupporterCardsScreenshotTest` `2/2`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`, plus Garage suites `22/22`; live `emulator-5554` EN & DE top/bottom PNGs visually verified via `read_file`, `CRASH_LOGCAT_COUNT=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-6291/`). |
+| `1.0.94` | 2026-12-04 | Lane 3 Author (`ATT-10008`, `--as agent1`) | `ATT-10008` | Added `TST-SET-143` (`[Planned]`, `.1`–`.4`, linked to preserved `REQ-SET-117` / `REQ-SET-105` / `REQ-EXP-053`) covering O(1) pure-JVM `PolarRawTelemetryReader.probeFile()`, live `.polar_raw.csv.gz` & salvageable `.tmp` preservation + concurrency/degenerate-file guards in `PolarRawTelemetryRecorder.recordOfflineExercise()`, stop-time & deferred `syncPendingWorkout()` parity in `PolarH10OfflineController`, and architecture/ABI contracts (`N/A - 0 string changes`). |
+| `1.0.95` | 2026-12-04 | Lane 3 Author (`ATT-10008`, `--as agent1`) | `ATT-10008` | Promoted `TST-SET-143` to `[Verified]` with all `6/6` verbatim `TestClass#testMethod` citations (`289/289 PASS` across `25` targeted Polar/Exporter/Post-Processing/Contract suites incl. `PolarRawTelemetryReaderTest` `9/9`, `PolarRawTelemetryRecorderTest` `17/17`, `PolarH10OfflineControllerTest` `31/31`, `ArchitectureConformanceContractTest` `14/14`, `InterfaceSignatureDriftContractTest` `3/3`, `DetailedDesignParityContractTest` `3/3`, `0` fail/err/skip, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10008/`). |

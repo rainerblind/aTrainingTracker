@@ -25,6 +25,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.devices.ProtocolType
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.sensor.MySensorManager
+import com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.polar.sdk.api.PolarBleApi
 import com.polar.sdk.api.model.PolarAccelerometerData
 import com.polar.sdk.api.model.PolarDeviceInfo
@@ -33,9 +36,12 @@ import com.polar.sdk.api.model.PolarSensorSetting
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -933,5 +939,192 @@ class PolarRawTelemetryRecorderTest {
         assertEquals("3.2.0", parsedLive.metadata.devices[0].firmwareVersion)
         assertEquals(100, parsedLive.metadata.devices[0].accRateHz)
         live.targetFile.delete()
+    }
+
+    @Tst("TST-SET-143.2")
+    @Test
+    fun recordOfflineExercise_preservesFinalizedLiveSidecarAndSalvageableLiveTmpByteForByte_TST_SET_143_2() {
+        val dir = PolarRawTelemetryRecorder.getRawSensorDir(context)
+        val startMs = 1_764_700_000_000L
+
+        // 1. Finalized non-empty live sidecar must remain byte-for-byte untouched
+        val liveBase = "att10008_live_preserved"
+        val recorder = PolarRawTelemetryRecorder(
+            context = context,
+            fileBaseName = liveBase,
+            sessionStartTimeMs = startMs,
+            metadata = PolarRawMetadata(
+                schemaVersion = 2,
+                sensorModel = "Polar H10 + Polar Verity Sense",
+                streamMode = "LIVE",
+                accRateHz = 200,
+                gyroRateHz = 52
+            ),
+            wallClockMsProvider = { startMs + 500L }
+        )
+        recorder.start()
+        recorder.recordAcc(100_000_000_000L, 12, -45, 980, deviceId = "250FA637")
+        recorder.recordGyro(100_005_000_000L, 0.5f, -1.2f, 0.3f, deviceId = "24825632")
+        recorder.recordHr(startMs * PolarRawTelemetryRecorder.NS_PER_MS, 152, deviceId = "250FA637")
+        recorder.stop()
+
+        val liveFile = PolarRawTelemetryRecorder.getSidecarFile(context, liveBase)
+        assertTrue(liveFile.exists())
+        val originalBytes = liveFile.readBytes()
+
+        val wroteOffline = PolarRawTelemetryRecorder.recordOfflineExercise(
+            context = context,
+            fileBaseName = liveBase,
+            sensorModel = "250FA637",
+            startTimeMs = startMs,
+            hrSamples = listOf(410, 415, 420)
+        )
+        assertFalse("recordOfflineExercise must skip when non-empty live sidecar exists", wroteOffline)
+        assertArrayEquals("Live sidecar must remain byte-for-byte untouched", originalBytes, liveFile.readBytes())
+        val parsedLive = PolarRawTelemetryReader.readFile(liveFile)
+        assertEquals("LIVE", parsedLive.metadata.streamMode)
+        assertEquals(3, parsedLive.rows.size)
+        assertFalse(File(dir, "$liveBase${PolarRawTelemetryRecorder.SIDECAR_EXTENSION}${PolarRawTelemetryRecorder.OFFLINE_TMP_EXTENSION}").exists())
+        liveFile.delete()
+
+        // 2. Crash-truncated salvageable live .tmp must remain untouched and salvageable
+        val tmpBase = "att10008_salvageable_tmp"
+        val tmpFile = File(dir, "$tmpBase${PolarRawTelemetryRecorder.SIDECAR_EXTENSION}${PolarRawTelemetryRecorder.TMP_EXTENSION}")
+        val targetForTmp = PolarRawTelemetryRecorder.getSidecarFile(context, tmpBase)
+        val truncatedLiveBytes = java.io.ByteArrayOutputStream().use { baos ->
+            java.util.zip.GZIPOutputStream(baos, true).use { gzipOut ->
+                java.io.BufferedWriter(java.io.OutputStreamWriter(gzipOut, java.nio.charset.StandardCharsets.UTF_8)).use { w ->
+                    w.write("# metadata: ${PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE", accRateHz = 200).toJsonString()}\n")
+                    w.write("${RawTelemetryRow.CSV_HEADER_V2}\n")
+                    w.write("1000000000,0,ACC,12,-45,980,,,,,,250FA637\n")
+                    w.write("1005000000,5,ACC,14,-40,985,,,,,,250FA637\n")
+                    w.flush()
+                    w.write("1010000000,10,ACC,99")
+                    w.flush()
+                }
+            }
+            baos.toByteArray()
+        }
+        tmpFile.writeBytes(truncatedLiveBytes.copyOfRange(0, truncatedLiveBytes.size - 8))
+        val originalTmpBytes = tmpFile.readBytes()
+
+        val wroteOverTmp = PolarRawTelemetryRecorder.recordOfflineExercise(
+            context = context,
+            fileBaseName = tmpBase,
+            sensorModel = "250FA637",
+            startTimeMs = startMs,
+            hrSamples = listOf(750, 760)
+        )
+        assertFalse("recordOfflineExercise must skip when salvageable live .tmp exists", wroteOverTmp)
+        assertArrayEquals("Salvageable live .tmp must remain byte-for-byte untouched", originalTmpBytes, tmpFile.readBytes())
+        assertFalse("Must not create OFFLINE target file over salvageable live .tmp", targetForTmp.exists())
+        assertTrue("Salvageable live .tmp must still recover cleanly", PolarRawSidecarRecovery.recoverAbandonedTmpToFinal(context, tmpBase))
+        val salvaged = PolarRawTelemetryReader.readFile(targetForTmp)
+        assertEquals("LIVE", salvaged.metadata.streamMode)
+        assertEquals(2, salvaged.rows.size)
+        targetForTmp.delete()
+        tmpFile.delete()
+    }
+
+    @Tst("TST-SET-143.2")
+    @Test
+    fun recordOfflineExercise_guardsActiveRecorderConcurrencyAndDegenerateFiles_TST_SET_143_2() {
+        val dir = PolarRawTelemetryRecorder.getRawSensorDir(context)
+        val startMs = 1_764_700_100_000L
+
+        // 1. Active live recorder for workout A blocks offline write for A, but allows workout B
+        val activeBase = "att10008_active_a"
+        val otherBase = "att10008_other_b"
+        val activeRec = PolarRawTelemetryRecorder.startActiveSession(context, activeBase, startMs, sportId = 1)
+        assertNotNull(activeRec)
+        activeRec!!.recordAcc(100_000_000_000L, 1, 2, 1000, deviceId = "250FA637")
+
+        assertFalse(
+            "Active live recorder must block offline write for same fileBaseName",
+            PolarRawTelemetryRecorder.recordOfflineExercise(context, activeBase, "250FA637", startMs, listOf(800, 810))
+        )
+        assertTrue(
+            "Active live recorder for workout A must NOT block offline write for workout B",
+            PolarRawTelemetryRecorder.recordOfflineExercise(context, otherBase, "250FA637", startMs, listOf(800, 810))
+        )
+        val otherFile = PolarRawTelemetryRecorder.getSidecarFile(context, otherBase)
+        assertEquals("OFFLINE", PolarRawTelemetryReader.readFile(otherFile).metadata.streamMode)
+        otherFile.delete()
+
+        // 2. Concurrent stopActiveSession() + recordOfflineExercise() race preserves live sidecar
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var offlineRaceResult = true
+        val offlineThread = Thread {
+            latch.await()
+            offlineRaceResult = PolarRawTelemetryRecorder.recordOfflineExercise(
+                context, activeBase, "250FA637", startMs, listOf(700, 710, 720)
+            )
+        }
+        offlineThread.start()
+        latch.countDown()
+        PolarRawTelemetryRecorder.stopActiveSession()
+        offlineThread.join(5_000L)
+
+        assertFalse("Concurrent recordOfflineExercise must not overwrite live sidecar", offlineRaceResult)
+        val activeTarget = PolarRawTelemetryRecorder.getSidecarFile(context, activeBase)
+        val activeParsed = PolarRawTelemetryReader.readFile(activeTarget)
+        assertEquals("LIVE", activeParsed.metadata.streamMode)
+        assertEquals(1, activeParsed.rows.size)
+        activeTarget.delete()
+
+        // 3. Degenerate files (0-byte, corrupt non-GZIP, header-only, prior OFFLINE) are replaced cleanly with 0 .offline.tmp orphans
+        val degenerateCases = listOf(
+            "att10008_zero_byte" to { f: File -> f.writeBytes(ByteArray(0)) },
+            "att10008_corrupt" to { f: File -> f.writeBytes("corrupt-bytes".toByteArray(java.nio.charset.StandardCharsets.UTF_8)) },
+            "att10008_header_only" to { f: File ->
+                java.io.FileOutputStream(f).use { fos ->
+                    java.util.zip.GZIPOutputStream(fos).use { gz ->
+                        java.io.BufferedWriter(java.io.OutputStreamWriter(gz, java.nio.charset.StandardCharsets.UTF_8)).use { w ->
+                            w.write("# metadata: ${PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE").toJsonString()}\n")
+                            w.write("${RawTelemetryRow.CSV_HEADER_V2}\n")
+                        }
+                    }
+                }
+            },
+            "att10008_prior_offline" to { _: File ->
+                PolarRawTelemetryRecorder.recordOfflineExercise(context, "att10008_prior_offline", "250FA637", startMs, listOf(900))
+                Unit
+            }
+        )
+        for ((base, setup) in degenerateCases) {
+            val target = PolarRawTelemetryRecorder.getSidecarFile(context, base)
+            setup(target)
+            assertTrue(
+                "Degenerate/offline target $base must allow offline RR write",
+                PolarRawTelemetryRecorder.recordOfflineExercise(context, base, "250FA637", startMs, listOf(-5, 0, 750, 0, 760))
+            )
+            val parsed = PolarRawTelemetryReader.readFile(target)
+            assertEquals("OFFLINE", parsed.metadata.streamMode)
+            assertEquals("Non-positive RR samples must be filtered out", 2, parsed.rows.size)
+            assertEquals(750.0, parsed.rows[0].rrMs!!, 0.01)
+            assertEquals(760.0, parsed.rows[1].rrMs!!, 0.01)
+            assertFalse(File(dir, "$base${PolarRawTelemetryRecorder.SIDECAR_EXTENSION}${PolarRawTelemetryRecorder.OFFLINE_TMP_EXTENSION}").exists())
+            target.delete()
+        }
+
+        // 4. Blank fileBaseName, all non-positive RR, retention OFF, and blank filesDir guards
+        assertFalse(PolarRawTelemetryRecorder.recordOfflineExercise(context, "   ", "250FA637", startMs, listOf(800)))
+        val nonPosBase = "att10008_non_positive"
+        assertFalse(PolarRawTelemetryRecorder.recordOfflineExercise(context, nonPosBase, "250FA637", startMs, listOf(0, -100)))
+        assertFalse(PolarRawTelemetryRecorder.getSidecarFile(context, nonPosBase).exists())
+
+        val mockBlankCtx = mockk<Context>(relaxed = true)
+        every { mockBlankCtx.filesDir } returns File("")
+        assertFalse(PolarRawTelemetryRecorder.recordOfflineExercise(mockBlankCtx, "att10008_blank_dir", "250FA637", startMs, listOf(800)))
+
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        try {
+            every { SettingsDataStoreJavaHelper.getRawSensorRetentionPolicy(any()) } returns RawSensorRetentionPolicy.OFF
+            val offBase = "att10008_policy_off"
+            assertFalse(PolarRawTelemetryRecorder.recordOfflineExercise(context, offBase, "250FA637", startMs, listOf(800)))
+            assertFalse(PolarRawTelemetryRecorder.getSidecarFile(context, offBase).exists())
+        } finally {
+            unmockkStatic(SettingsDataStoreJavaHelper::class)
+        }
     }
 }

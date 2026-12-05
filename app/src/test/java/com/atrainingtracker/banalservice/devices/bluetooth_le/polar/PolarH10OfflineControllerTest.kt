@@ -1063,4 +1063,135 @@ class PolarH10OfflineControllerTest {
         verify(exactly = 1) { mockSummariesDb.clearPolarSyncPending(602L) }
         coVerify(exactly = 1) { mockApi.removeExercise("1C3B2421", testEntry) }
     }
+
+    private fun writeValidLiveSidecar(dir: java.io.File, baseFileName: String): java.io.File {
+        val rawDir = java.io.File(dir, PolarRawTelemetryRecorder.RAW_SENSOR_DIR).apply { mkdirs() }
+        val file = java.io.File(rawDir, "$baseFileName${PolarRawTelemetryRecorder.SIDECAR_EXTENSION}")
+        java.io.FileOutputStream(file).use { fos ->
+            java.util.zip.GZIPOutputStream(fos, true).use { gz ->
+                java.io.BufferedWriter(java.io.OutputStreamWriter(gz, java.nio.charset.StandardCharsets.UTF_8)).use { w ->
+                    val meta = PolarRawMetadata(
+                        schemaVersion = 2,
+                        sensorModel = "Polar H10 + Polar Verity Sense",
+                        streamMode = "LIVE",
+                        accRateHz = 200,
+                        gyroRateHz = 52
+                    )
+                    w.write("# metadata: ${meta.toJsonString()}\n")
+                    w.write("${RawTelemetryRow.CSV_HEADER_V2}\n")
+                    w.write("1000000000,0,ACC,12,-45,980,,,,,,250FA637\n")
+                    w.write("1005000000,5,GYRO,,,,0.5,-1.1,0.2,,,24825632\n")
+                }
+            }
+        }
+        return file
+    }
+
+    @Tst("TST-SET-143.3")
+    @Test
+    fun testStopAndBackfill_preservesExistingLiveSidecarByteForByteWhileWritingOfflineWhenAbsent_TST_SET_143_3() = runBlocking {
+        PolarH10OfflineController.sdkIntOverride = 33
+        PolarH10OfflineController.apiOverride = mockApi
+        val tempDir = java.nio.file.Files.createTempDirectory("att10008_stop_").toFile()
+        try {
+            every { context.applicationContext } returns context
+            every { context.filesDir } returns tempDir
+            every { mockRrRepo.getIntervalsForWorkoutBlocking(any()) } returns emptyList()
+            every { mockSamplesDb.hasMissingHeartRateSamples(any()) } returns true
+            every { mockSamplesDb.patchMissingHrAndRrSamples(any(), any(), any(), any()) } returns
+                WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(2, 2, 2)
+            coEvery { mockApi.connectToDevice("1C3B2421") } just Runs
+            coEvery { mockApi.waitForConnection("1C3B2421") } just Runs
+            coEvery { mockApi.requestRecordingStatus("1C3B2421") } returns PolarH10OfflineExerciseApi.PolarRecordingStatus(false, "", true)
+            every { mockApi.listExercises("1C3B2421") } returns flowOf(testEntry)
+            coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } returns PolarExerciseData(1, listOf(750, 760, 770))
+            coEvery { mockRrRepo.insertIntervals(any()) } returns 3
+            coEvery { mockApi.removeExercise("1C3B2421", testEntry) } just Runs
+            coEvery { mockApi.disconnectFromDevice("1C3B2421") } just Runs
+
+            // AC 1: Existing non-empty live sidecar is preserved byte-for-byte while WorkoutRr.db receives all RR beats
+            val liveBase = "2026-12-02_190618_live"
+            val liveFile = writeValidLiveSidecar(tempDir, liveBase)
+            val originalLiveBytes = liveFile.readBytes()
+
+            PolarH10OfflineController.setArmedForTesting(true)
+            val okLive = PolarH10OfflineController.stopAndBackfillWorkout(context, 701L, liveBase, 1_700_000_000_000L)
+            assertTrue(okLive)
+            assertArrayEquals("Stop backfill must preserve live sidecar byte-for-byte", originalLiveBytes, liveFile.readBytes())
+            val parsedLive = PolarRawTelemetryReader.readFile(liveFile)
+            assertEquals("LIVE", parsedLive.metadata.streamMode)
+            assertEquals(2, parsedLive.rows.size)
+            coVerify(exactly = 1) { mockRrRepo.insertIntervals(match { it.size == 3 && it[0].workoutId == 701L }) }
+            coVerify(exactly = 1) { mockApi.removeExercise("1C3B2421", testEntry) }
+
+            // AC 2: Pure offline workout (no live sidecar) writes OFFLINE sidecar with zero .offline.tmp orphans
+            val offlineBase = "2026-12-02_swim_offline"
+            PolarH10OfflineController.setArmedForTesting(true)
+            val okOffline = PolarH10OfflineController.stopAndBackfillWorkout(context, 702L, offlineBase, 1_700_000_000_000L)
+            assertTrue(okOffline)
+            val offlineFile = PolarRawTelemetryRecorder.getSidecarFile(context, offlineBase)
+            assertTrue("Pure offline backfill must write OFFLINE sidecar", offlineFile.exists())
+            val parsedOffline = PolarRawTelemetryReader.readFile(offlineFile)
+            assertEquals("OFFLINE", parsedOffline.metadata.streamMode)
+            assertEquals(3, parsedOffline.rows.size)
+            val stagingFile = java.io.File(
+                PolarRawTelemetryRecorder.getRawSensorDir(context),
+                "$offlineBase${PolarRawTelemetryRecorder.SIDECAR_EXTENSION}${PolarRawTelemetryRecorder.OFFLINE_TMP_EXTENSION}"
+            )
+            assertFalse("Must leave zero .offline.tmp orphans", stagingFile.exists())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Tst("TST-SET-143.3")
+    @Test
+    fun testSyncPendingWorkout_preservesExistingLiveSidecarAndWritesOfflineWhenAbsent_TST_SET_143_3() = runBlocking {
+        PolarH10OfflineController.sdkIntOverride = 33
+        PolarH10OfflineController.apiOverride = mockApi
+        val tempDir = java.nio.file.Files.createTempDirectory("att10008_pending_").toFile()
+        try {
+            every { context.applicationContext } returns context
+            every { context.filesDir } returns tempDir
+            val startMs = 1_700_000_000_000L
+            every { mockSamplesDb.patchMissingHrAndRrSamples(any(), any(), any(), any()) } returns
+                WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(2, 2, 2)
+            coEvery { mockApi.connectToDevice("1C3B2421") } just Runs
+            coEvery { mockApi.waitForConnection("1C3B2421") } just Runs
+            coEvery { mockApi.requestRecordingStatus("1C3B2421") } returns PolarH10OfflineExerciseApi.PolarRecordingStatus(false, "", true)
+            every { mockApi.listExercises("1C3B2421") } returns flowOf(testEntry)
+            coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } returns PolarExerciseData(1, listOf(780, 790))
+            coEvery { mockRrRepo.insertIntervals(any()) } returns 2
+            coEvery { mockApi.removeExercise("1C3B2421", testEntry) } just Runs
+            coEvery { mockApi.disconnectFromDevice("1C3B2421") } just Runs
+
+            // AC 3: Deferred Aftermath sync preserves existing live sidecar byte-for-byte
+            val liveBase = "2026-12-02_deferred_live"
+            val liveFile = writeValidLiveSidecar(tempDir, liveBase)
+            val originalLiveBytes = liveFile.readBytes()
+            every { mockSummariesDb.getPolarPendingSyncData(703L) } returns
+                WorkoutSummariesDatabaseManager.PolarPendingSyncData("1C3B2421", "ATT_703", startMs, startMs + 5_000L, true)
+            every { mockWorkoutRepo.getBaseFileName(703L) } returns liveBase
+
+            assertTrue(PolarH10OfflineController.syncPendingWorkout(context, 703L))
+            assertArrayEquals("Deferred sync must preserve live sidecar byte-for-byte", originalLiveBytes, liveFile.readBytes())
+            coVerify(exactly = 1) { mockRrRepo.insertIntervals(match { it.size == 2 && it[0].workoutId == 703L }) }
+            verify(exactly = 1) { mockSummariesDb.clearPolarSyncPending(703L) }
+
+            // AC 2 (Deferred parity): Deferred sync with no live sidecar writes OFFLINE sidecar
+            val offlineBase = "2026-12-02_deferred_offline"
+            every { mockSummariesDb.getPolarPendingSyncData(704L) } returns
+                WorkoutSummariesDatabaseManager.PolarPendingSyncData("1C3B2421", "ATT_704", startMs, startMs + 5_000L, true)
+            every { mockWorkoutRepo.getBaseFileName(704L) } returns offlineBase
+
+            assertTrue(PolarH10OfflineController.syncPendingWorkout(context, 704L))
+            val offlineFile = PolarRawTelemetryRecorder.getSidecarFile(context, offlineBase)
+            assertTrue("Deferred pure-offline sync must write OFFLINE sidecar", offlineFile.exists())
+            val parsedOffline = PolarRawTelemetryReader.readFile(offlineFile)
+            assertEquals("OFFLINE", parsedOffline.metadata.streamMode)
+            assertEquals(2, parsedOffline.rows.size)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }
