@@ -55,6 +55,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -238,6 +243,25 @@ fun ATrainingTrackerApp(
     LaunchedEffect(currentRoute) {
         val mappedId = NavRoutes.toDrawerItemId(currentRoute)
         drawerController.selectedItemId = mappedId
+    }
+
+    val polarLifecycleOwner = LocalLifecycleOwner.current
+    val latestPolarRoute by rememberUpdatedState(currentRoute)
+    val polarCoord = PolarStreamingLifecycleCoordinator
+    DisposableEffect(polarLifecycleOwner) {
+        val sync = { on: Boolean ->
+            polarCoord.setLiveSensorUiActive(on && polarCoord.isLiveSensorRoute(latestPolarRoute))
+        }
+        val observer = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_START) sync(true) else if (e == Lifecycle.Event.ON_STOP) sync(false)
+        }
+        polarLifecycleOwner.lifecycle.addObserver(observer)
+        sync(polarLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        onDispose { polarLifecycleOwner.lifecycle.removeObserver(observer); polarCoord.setLiveSensorUiActive(false) }
+    }
+    LaunchedEffect(currentRoute) {
+        val started = polarLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        polarCoord.setLiveSensorUiActive(started && polarCoord.isLiveSensorRoute(currentRoute))
     }
 
     // Authoritative drawer visibility predicate across all animation phases (REQ-UI-162)

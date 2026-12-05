@@ -572,4 +572,70 @@ class HrvRampTestViewModelTest {
         assertEquals(0.82, viewModel.uiState.value.currentDfaA1!!, 0.001)
         assertEquals(1.2, viewModel.uiState.value.currentArtifactRate!!, 0.001)
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-070.2")
+    fun testPolarStreamingLease_scopedStrictlyToActiveRampPhasesAndReleasedOnIdleOrCleared_TST_CON_070_2() =
+        runTest(testDispatcher) {
+            com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.resetForTesting()
+            try {
+                val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
+                every { mockBanalRepo.allFilteredSensorData } returns MutableStateFlow(emptyList())
+                val vm = HrvRampTestViewModel(
+                    application = application,
+                    banalServiceRepository = mockBanalRepo,
+                    dispatcher = testDispatcher
+                )
+                assertFalse(
+                    "CONFIG phase must hold zero consumer lease",
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.hasActiveLiveConsumer()
+                )
+
+                vm.evaluatePreFlightQuality(artifactRate = 1.5, hasRrStream = true, isSmoothed = false)
+                vm.startProtocol(autoStartTimer = false)
+                assertTrue(
+                    "Active ramp phase must hold Polar consumer lease",
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.hasActiveLiveConsumer()
+                )
+
+                vm.transitionToCooldown()
+                assertTrue(
+                    "COOLDOWN phase must retain Polar consumer lease",
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.hasActiveLiveConsumer()
+                )
+
+                vm.finishTest()
+                assertFalse(
+                    "FINISHED phase must release Polar consumer lease",
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.hasActiveLiveConsumer()
+                )
+
+                vm.cancelTest()
+                vm.evaluatePreFlightQuality(artifactRate = 1.5, hasRrStream = true, isSmoothed = false)
+                vm.startProtocol(autoStartTimer = false)
+                assertTrue(
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.hasActiveLiveConsumer()
+                )
+                vm.cancelTest()
+                assertFalse(
+                    "cancelTest() returning to CONFIG must release Polar consumer lease",
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.hasActiveLiveConsumer()
+                )
+
+                vm.startProtocol(autoStartTimer = false)
+                assertTrue(
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.hasActiveLiveConsumer()
+                )
+                HrvRampTestViewModel::class.java
+                    .getDeclaredMethod("onCleared")
+                    .apply { isAccessible = true }
+                    .invoke(vm)
+                assertFalse(
+                    "onCleared() must unconditionally release Polar consumer lease",
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.hasActiveLiveConsumer()
+                )
+            } finally {
+                com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.resetForTesting()
+            }
+        }
 }

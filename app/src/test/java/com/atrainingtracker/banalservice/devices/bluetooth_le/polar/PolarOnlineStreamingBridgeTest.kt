@@ -116,12 +116,14 @@ class PolarOnlineStreamingBridgeTest {
         PolarOfflineGattCoordinator.resetForTesting()
         PolarPmdStreamCoordinator.resetWarningsForTesting()
         PolarSearchPreScanCoordinator.resetScanQuotaForTesting()
+        PolarStreamingLifecycleCoordinator.resetForTesting()
         sensorManager = MySensorManager(context)
     }
 
     @After
     fun tearDown() {
         TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+        PolarStreamingLifecycleCoordinator.resetForTesting()
         PolarSearchPreScanCoordinator.resetScanQuotaForTesting()
         PolarOfflineCapabilityStore.resetForTesting()
         PolarOfflineGattCoordinator.resetForTesting()
@@ -1422,7 +1424,7 @@ class PolarOnlineStreamingBridgeTest {
                 assertFalse("Queue must unblock on timeout", bridge.isSearching)
                 assertNull("Never-connected Polar bridge must schedule 0 reconnect jobs on timeout", bridge.getReconnectJobForTesting())
 
-                // Once connected in session and later lost (MIA), extended backoff applies (1m = 60s default)
+                // Once connected in session and later lost (MIA) during active TRACKING, backoff caps at <= 10s (ATT-10006)
                 val info = PolarDeviceInfo("77889900", "AA:BB:CC:DD:EE:77", -55, "Polar Sense", true)
                 bridge.getSdkCallbackForTesting().deviceConnected(info)
                 assertTrue(bridge.hasConnectedInSession())
@@ -1433,25 +1435,46 @@ class PolarOnlineStreamingBridgeTest {
                 assertEquals(2_000L, bridge.getCurrentReconnectDelayMsForTesting())
                 assertTrue(bridge.getReconnectJobForTesting()?.isActive == true)
 
-                val observedDelays = mutableListOf(2_000L)
-                // Fire 1s backoff -> triggers reconnect attempt -> wait 5s timeout -> advances to 4s -> repeat up to 60s (1m default)
-                val waitSteps = listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L, 32_000L)
-                for (stepMs in waitSteps) {
+                val observedTrackingDelays = mutableListOf(2_000L)
+                val trackingWaitSteps = listOf(1_000L, 2_000L, 4_000L, 8_000L, 10_000L, 10_000L)
+                for (stepMs in trackingWaitSteps) {
                     testScheduler.advanceTimeBy(stepMs + 1L)
                     testScheduler.runCurrent()
                     testScheduler.advanceTimeBy(5_001L)
                     testScheduler.runCurrent()
-                    observedDelays.add(bridge.getCurrentReconnectDelayMsForTesting())
+                    observedTrackingDelays.add(bridge.getCurrentReconnectDelayMsForTesting())
                 }
                 assertEquals(
-                    listOf(2_000L, 4_000L, 8_000L, 16_000L, 32_000L, 60_000L, 60_000L),
-                    observedDelays
+                    listOf(2_000L, 4_000L, 8_000L, 10_000L, 10_000L, 10_000L, 10_000L),
+                    observedTrackingDelays
                 )
 
                 // Reconnect succeeds -> delay resets to 1,000 ms
                 bridge.getSdkCallbackForTesting().deviceConnected(info)
                 assertEquals(1_000L, bridge.getCurrentReconnectDelayMsForTesting())
                 assertNull(bridge.getReconnectJobForTesting())
+
+                // In resting READY with active live consumer, extended SensorReconnectBackoffPolicy (1m = 60s default) applies
+                TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+                PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(true)
+                bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+                val observedRestingDelays = mutableListOf(2_000L)
+                val restingWaitSteps = listOf(1_000L, 2_000L, 4_000L, 8_000L, 16_000L, 32_000L)
+                for (stepMs in restingWaitSteps) {
+                    testScheduler.advanceTimeBy(stepMs + 1L)
+                    testScheduler.runCurrent()
+                    testScheduler.advanceTimeBy(5_001L)
+                    testScheduler.runCurrent()
+                    observedRestingDelays.add(bridge.getCurrentReconnectDelayMsForTesting())
+                }
+                assertEquals(
+                    listOf(2_000L, 4_000L, 8_000L, 16_000L, 32_000L, 60_000L, 60_000L),
+                    observedRestingDelays
+                )
+
+                bridge.getSdkCallbackForTesting().deviceConnected(info)
+                TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+                PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(false)
 
                 // When periodic research disabled mid-workout -> caps at 16,000 ms
                 com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.setPeriodicResearchEnabled(context, false)
@@ -2220,6 +2243,7 @@ class PolarOnlineStreamingBridgeTest {
     // REQ-CON-054.1 / REQ-CON-054.3 / TST-CON-054.1 / TST-CON-054.3
     @Test
     fun testSilentHrWatchdog_resubscribesThenDisconnectsPreservingRegistrationsAndShutDownDisconnectsAllAliases_TST_CON_054_3() = runTest {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
         val mac = "24:AC:AC:24:82:56"
         val polarId = "24825632"
         val hrFlows = mutableListOf<kotlinx.coroutines.flow.MutableSharedFlow<PolarHrData>>()
@@ -2394,6 +2418,7 @@ class PolarOnlineStreamingBridgeTest {
         )
 
         try {
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
             // Establish session then disconnect so verityBridge enters backoff reconnect loop
             verityBridge.startSearching()
             val mux = PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting()
@@ -5452,6 +5477,7 @@ class PolarOnlineStreamingBridgeTest {
             }
 
             // 2) Mid-session scheduleBackoffReconnect() consumes 0 pre-scans and connects directly
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
             PolarSearchPreScanCoordinator.resetScanQuotaForTesting()
             bridge.getSdkCallbackForTesting().deviceConnected(
                 PolarDeviceInfo(verityId, verityMac, -55, "Polar Sense $verityId", true)
@@ -5562,6 +5588,462 @@ class PolarOnlineStreamingBridgeTest {
             )
         } finally {
             bridge2.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-070.1")
+    fun testActiveWorkoutBackoffCap_capsAt10sUnder120sPresetZeroScansAndPreserves8sAttempt4OnWorkoutStart_TST_CON_070_1() = runTest {
+        com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.setPeriodicResearchEnabled(context, true)
+        com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.setPeriodicResearchFinalPeriodSec(context, 120)
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+
+        val db = DevicesDatabaseManager.getInstance(context)
+        val mac = "AA:BB:CC:DD:EE:A1"
+        val polarId = "250FA637"
+        val devId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, mac, "Polar H10 $polarId", "Polar Electro", 90, true)
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val scanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val bridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = devId, macAddress = mac,
+            dispatcher = StandardTestDispatcher(testScheduler), sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }, searchTimeoutMsProvider = { 5_000L }
+        )
+        bridge.getSearchPreScanCoordinatorForTesting().apply {
+            scannerProvider = { scanner }; hasScanPermissionProvider = { true }
+        }
+        val info = PolarDeviceInfo(polarId, mac, -55, "Polar H10 $polarId", true)
+        try {
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            clearMocks(scanner, mockApi, answers = false, recordedCalls = true)
+
+            // Active TRACKING with 120s preset caps strictly at <= 10_000 ms with 0 pre-scans
+            bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+            val armedDelays = mutableListOf(bridge.getArmedReconnectDelayMsForTesting())
+            repeat(6) {
+                val sleepMs = bridge.getArmedReconnectDelayMsForTesting()
+                assertTrue("Active workout backoff must never exceed 10_000 ms (got $sleepMs)", sleepMs <= 10_000L)
+                testScheduler.advanceTimeBy(sleepMs + 1L); testScheduler.runCurrent()
+                testScheduler.advanceTimeBy(5_001L); testScheduler.runCurrent()
+                armedDelays.add(bridge.getArmedReconnectDelayMsForTesting())
+            }
+            assertEquals(listOf(1_000L, 2_000L, 4_000L, 8_000L, 10_000L, 10_000L, 10_000L), armedDelays)
+            verify(exactly = 0) { scanner.startScan(any(), any(), any<ScanCallback>()) }
+
+            // PAUSED also stays capped at <= 10_000 ms
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.PAUSED)
+            testScheduler.advanceTimeBy(10_001L); testScheduler.runCurrent()
+            testScheduler.advanceTimeBy(5_001L); testScheduler.runCurrent()
+            assertEquals(10_000L, bridge.getArmedReconnectDelayMsForTesting())
+
+            // Precision check: READY + live UI sleeping Attempt 4 (8s armed, next=16s) is NOT preempted on READY -> TRACKING
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(true)
+            bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+            for (step in listOf(1_000L, 2_000L, 4_000L)) {
+                testScheduler.advanceTimeBy(step + 1L); testScheduler.runCurrent()
+                testScheduler.advanceTimeBy(5_001L); testScheduler.runCurrent()
+            }
+            assertEquals(8_000L, bridge.getArmedReconnectDelayMsForTesting())
+            assertEquals(16_000L, bridge.getCurrentReconnectDelayMsForTesting())
+            val attempt4Job = bridge.getReconnectJobForTesting()
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+            bridge.getSportChangedReceiverForTesting().onReceive(context, Intent(TrainingApplication.TRACKING_STATE_CHANGED))
+            assertSame("8s Attempt 4 sleeping job must NOT be prematurely cancelled", attempt4Job, bridge.getReconnectJobForTesting())
+            assertEquals(8_000L, bridge.getArmedReconnectDelayMsForTesting())
+
+            // Contrast: READY + live UI sleeping 32s IS clamped & re-armed immediately at 10s on READY -> TRACKING
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            for (step in listOf(8_000L, 16_000L)) {
+                testScheduler.advanceTimeBy(step + 1L); testScheduler.runCurrent()
+                testScheduler.advanceTimeBy(5_001L); testScheduler.runCurrent()
+            }
+            assertEquals(32_000L, bridge.getArmedReconnectDelayMsForTesting())
+            val slowJob = bridge.getReconnectJobForTesting()
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+            bridge.getSportChangedReceiverForTesting().onReceive(context, Intent(TrainingApplication.TRACKING_STATE_CHANGED))
+            assertTrue("32s sleeping job must be cancelled on workout entry", slowJob!!.isCancelled)
+            assertEquals(10_000L, bridge.getArmedReconnectDelayMsForTesting())
+        } finally {
+            bridge.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-070.2")
+    fun testPostWorkoutIdleTeardown_haltingConnectedStrapOffSkinPostYieldAndPostDelayDrop_TST_CON_070_2() = runTest {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val db = DevicesDatabaseManager.getInstance(context)
+        val mac = "AA:BB:CC:DD:EE:A2"
+        val polarId = "24825632"
+        val devId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, mac, "Polar Sense $polarId", "Polar Electro", 90, true)
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        every { mockApi.startHrStreaming(any()) } returns flow { awaitCancellation() }
+        PolarOfflineGattCoordinator.deviceManagerProvider = { null }
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = devId, macAddress = mac,
+            dispatcher = StandardTestDispatcher(testScheduler), sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }, searchTimeoutMsProvider = { 5_000L }
+        )
+        val info = PolarDeviceInfo(polarId, mac, -55, "Polar Sense $polarId", true)
+        try {
+            // 1) Connected strap stays connected across TRACKING -> READY + stop-time PFTP yield, then goes off-skin 45s later
+            bridge.startSearching()
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            assertTrue(bridge.isReceivingData())
+
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(false)
+            bridge.getSportChangedReceiverForTesting().onReceive(context, Intent(TrainingApplication.TRACKING_STATE_CHANGED))
+            testScheduler.runCurrent()
+            assertTrue("Connected strap must remain undisturbed for stop-time offline backfill", bridge.isReceivingData())
+
+            PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+                context = context, macAddress = mac, polarId = polarId,
+                features = setOf(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING),
+                timeoutMs = 30_000L, disconnectOnExit = false
+            ) {
+                assertTrue(bridge.isOfflineGattYielded())
+            }
+            clearMocks(mockApi, answers = false, recordedCalls = true)
+
+            // 45s off-skin disconnect post-workout with !isStreamingDemanded() -> off-main teardown, 0 reconnect loop
+            bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+            assertNull("Post-workout off-skin disconnect must schedule 0 reconnectJob", bridge.getReconnectJobForTesting())
+            verify(exactly = 0) { mockApi.disconnectFromDevice(any()) } // Dispatched off-Main-Thread via scope.launch
+            testScheduler.advanceTimeBy(120_000L); testScheduler.runCurrent()
+            assertFalse(bridge.hasConnectedInSession())
+            assertTrue(bridge.isIdleTornDownAfterSessionForTesting())
+            verify(atLeast = 1) { mockApi.disconnectFromDevice(polarId) }
+            verify(exactly = 0) { mockApi.connectToDevice(any()) }
+
+            // 2) Disconnected strap post-yield resumeAfterOfflineSync() when !isStreamingDemanded() -> 0 reconnect & 0 startSearching
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+            assertNotNull(bridge.getReconnectJobForTesting())
+            PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+                context = context, macAddress = mac, polarId = polarId,
+                features = setOf(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING),
+                timeoutMs = 30_000L, disconnectOnExit = false
+            ) {
+                TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+                PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(false)
+            }
+            clearMocks(mockApi, answers = false, recordedCalls = true)
+            testScheduler.advanceTimeBy(60_000L); testScheduler.runCurrent()
+            assertNull("Post-yield idle resume must schedule 0 reconnectJob", bridge.getReconnectJobForTesting())
+            assertFalse(bridge.isSearching)
+            verify(exactly = 0) { mockApi.connectToDevice(any()) }
+
+            // 3) Live-UI demand drop mid-backoff (START_TRACKING -> WORKOUTS) cancels reconnectJob immediately & tears down off-main
+            PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(true)
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+            val liveJob = bridge.getReconnectJobForTesting()
+            assertNotNull(liveJob)
+            clearMocks(mockApi, answers = false, recordedCalls = true)
+
+            PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(false)
+            assertTrue("Falling demand edge must cancel reconnectJob immediately", liveJob!!.isCancelled)
+            testScheduler.advanceTimeBy(10_000L); testScheduler.runCurrent()
+            assertFalse(bridge.hasConnectedInSession())
+            assertTrue(bridge.isIdleTornDownAfterSessionForTesting())
+            verify(exactly = 0) { mockApi.connectToDevice(any()) }
+            verify(atLeast = 1) { mockApi.disconnectFromDevice(polarId) }
+        } finally {
+            bridge.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-070.2")
+    fun testPostIdleWakeUpRoundTrip_demandRiseAndRun2TriggerSingleBoundedSearch_TST_CON_070_2() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val mac = "AA:BB:CC:DD:EE:A3"
+        val polarId = "250FA638"
+        val devId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, mac, "Polar H10 $polarId", "Polar Electro", 90, true)
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val mockDm = mockk<DeviceManager>(relaxed = true)
+        every { mockDm.isSearchingForNewRemoteDevices() } returns false
+
+        val dmField = BANALService::class.java.getDeclaredField("cDeviceManager").apply { isAccessible = true }
+        val prevDm = dmField.get(null)
+        dmField.set(null, mockDm)
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = devId, macAddress = mac,
+            dispatcher = StandardTestDispatcher(testScheduler), sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }, searchTimeoutMsProvider = { 5_000L }
+        )
+        val info = PolarDeviceInfo(polarId, mac, -55, "Polar H10 $polarId", true)
+        try {
+            // Never-connected bridge idle teardown MUST NOT set idleTornDownAfterSession
+            PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(true)
+            PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(false)
+            testScheduler.runCurrent()
+            assertFalse(bridge.isIdleTornDownAfterSessionForTesting())
+
+            // Previously connected bridge torn down on post-workout disconnect sets idleTornDownAfterSession = true
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+            testScheduler.runCurrent()
+            assertTrue(bridge.isIdleTornDownAfterSessionForTesting())
+
+            // BT off suppresses wake-up without consuming the flag
+            bridge.getSdkCallbackForTesting().blePowerStateChanged(false)
+            PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(true)
+            testScheduler.runCurrent()
+            org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 0) { mockDm.startSearchForPairedDevices() }
+            assertTrue(bridge.isIdleTornDownAfterSessionForTesting())
+
+            // BT back on while ALREADY on live-sensor UI wakes up directly (no artificial false->true toggle needed)
+            bridge.getSdkCallbackForTesting().blePowerStateChanged(true)
+            testScheduler.runCurrent()
+            org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle()
+            verify(exactly = 1) { mockDm.startSearchForPairedDevices() }
+            assertFalse("Wake-up flag must clear after single bounded wake-up", bridge.isIdleTornDownAfterSessionForTesting())
+
+            // Unreachable strap during wake-up exits cleanly with 0 reconnect loop
+            bridge.startSearching()
+            testScheduler.advanceTimeBy(5_001L); testScheduler.runCurrent()
+            assertFalse(bridge.isSearching)
+            assertNull(bridge.getReconnectJobForTesting())
+
+            // Dual-bridge (H10 + Verity Sense) concurrent wake-up coalesces to strictly 1 Main-Looper search call
+            val verityMac = "24:AC:AC:24:82:A9"
+            val verityId = "248256A9"
+            val verityDevId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, verityMac, "Polar Sense $verityId", "Polar Electro", 90, true)
+            val verityBridge = PolarOnlineStreamingBridge(
+                context = context, mySensorManager = sensorManager, deviceId = verityDevId, macAddress = verityMac,
+                dispatcher = StandardTestDispatcher(testScheduler), sdkIntProvider = { 34 },
+                sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }, searchTimeoutMsProvider = { 5_000L }
+            )
+            val verityInfo = PolarDeviceInfo(verityId, verityMac, -55, "Polar Sense $verityId", true)
+            try {
+                TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+                bridge.getSdkCallbackForTesting().deviceConnected(info)
+                verityBridge.getSdkCallbackForTesting().deviceConnected(verityInfo)
+                TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+                PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(false)
+                bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+                verityBridge.getSdkCallbackForTesting().deviceDisconnected(verityInfo)
+                testScheduler.runCurrent()
+                assertTrue(bridge.isIdleTornDownAfterSessionForTesting())
+                assertTrue(verityBridge.isIdleTornDownAfterSessionForTesting())
+
+                // Run #2 (READY -> TRACKING) wakes both bridges concurrently -> coalesced strictly to 1 search call
+                TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+                val intent = Intent(TrainingApplication.TRACKING_STATE_CHANGED)
+                bridge.getSportChangedReceiverForTesting().onReceive(context, intent)
+                verityBridge.getSportChangedReceiverForTesting().onReceive(context, intent)
+                testScheduler.runCurrent()
+                org.robolectric.Shadows.shadowOf(Looper.getMainLooper()).idle()
+                verify(exactly = 2) { mockDm.startSearchForPairedDevices() }
+                assertFalse(bridge.isIdleTornDownAfterSessionForTesting())
+                assertFalse(verityBridge.isIdleTornDownAfterSessionForTesting())
+            } finally {
+                verityBridge.shutDown()
+            }
+        } finally {
+            bridge.shutDown()
+            dmField.set(null, prevDm)
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-070.3")
+    fun testSessionStrides_preservedAcrossBleReconnectsPreActivatedForProxyAndResetStrictlyOnAccumulatorsReset_TST_CON_070_3() {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val db = DevicesDatabaseManager.getInstance(context)
+        val mac = "AA:BB:CC:DD:EE:A4"
+        val polarId = "250FA639"
+        val devId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, mac, "Polar H10 $polarId", "Polar Electro", 95, true)
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        var currentSport = BSportType.RUN
+        val bridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = devId, macAddress = mac,
+            dispatcher = Dispatchers.Unconfined, sdkIntProvider = { 34 },
+            sportTypeProvider = { currentSport }, apiFactory = { _, _ -> mockApi }
+        )
+        val info = PolarDeviceInfo(polarId, mac, -55, "Polar H10 $polarId", true)
+        fun generateRunningAccSamples(startMs: Long, count: Int): PolarAccelerometerData {
+            val samples = (0 until count).map { idx ->
+                val tMs = startMs + idx * 10L
+                val zMg = (1000.0 + 650.0 * sin(2.0 * PI * (170.0 / 60.0) * (tMs / 1000.0))).roundToInt()
+                PolarAccelerometerData.PolarAccelerometerDataSample(tMs * 1_000_000L, 0, 0, zMg)
+            }
+            return PolarAccelerometerData(samples)
+        }
+        try {
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            val stridesSensor = bridge.getSensor(SensorType.STRIDES) as com.atrainingtracker.banalservice.sensor.MyIntegerAccumulatorSensor
+            stridesSensor.resetTo(1_359)
+            assertEquals(1_359, sensorManager.getSensor(SensorType.STRIDES)?.value)
+
+            val proxyObservations = mutableListOf<Any?>()
+            sensorManager.getSensor(SensorType.STRIDES)?.addSensorListener { proxyObservations.add(it) }
+            proxyObservations.clear()
+
+            // 1) Transient BLE disconnect deactivates silently without pushing null or losing 1,359
+            bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+            assertFalse("STRIDES must deactivate on disconnect (REQ-FIL-038.2)", stridesSensor.isActivated)
+            assertNull("Disconnected bridge must detach STRIDES from mSensorMap", bridge.getSensor(SensorType.STRIDES))
+            assertTrue("Disconnect must not push null or 0 to ProxySensor", proxyObservations.isEmpty())
+
+            // 2) Disconnected sportChangedReceiver broadcast MUST NOT re-register mStridesSensor
+            bridge.getSportChangedReceiverForTesting().onReceive(context, Intent(BANALService.SPORT_TYPE_CHANGED_BY_USER_INTENT))
+            assertNull("Disconnected sport broadcast must not re-register STRIDES", bridge.getSensor(SensorType.STRIDES))
+            assertFalse(stridesSensor.isActivated)
+
+            // 3) Reconnect pre-activates preserved mStridesSensor BEFORE addAndRegisterSensor -> ProxySensor immediately sees 1,359
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            val reconnectedSensor = bridge.getSensor(SensorType.STRIDES)
+            assertSame("Reconnect must preserve the same MyIntegerAccumulatorSensor instance", stridesSensor, reconnectedSensor)
+            assertEquals(1_359, reconnectedSensor.value)
+            assertEquals(1_359, sensorManager.getSensor(SensorType.STRIDES)?.value)
+            assertFalse("ProxySensor must never receive 0 or null on reconnect", proxyObservations.any { it == null || it == 0 })
+
+            // 4) First post-reconnect strides increment monotonically 1,359 -> 1,360 -> 1,361+ without dropping stride #1
+            val observedPostReconnect = mutableListOf<Int>()
+            stridesSensor.addSensorListener { v -> (v as? Int)?.let { observedPostReconnect.add(it) } }
+            observedPostReconnect.clear()
+            for (chunkIdx in 0 until 20) {
+                bridge.processAccData(generateRunningAccSamples(chunkIdx * 200L, 20))
+            }
+            assertTrue("Post-reconnect strides must increment immediately to 1,360 (got $observedPostReconnect)", observedPostReconnect.contains(1_360))
+            assertTrue("Post-reconnect strides must continue monotonically (got $observedPostReconnect)", observedPostReconnect.last() > 1_360)
+            val beforePause = stridesSensor.value as Int
+
+            // 5) Pause gating (mRespectPause) ignores strides while PAUSED
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.PAUSED)
+            for (chunkIdx in 20 until 30) {
+                bridge.processAccData(generateRunningAccSamples(chunkIdx * 200L, 20))
+            }
+            assertEquals("Paused strides must not increment", beforePause, stridesSensor.value)
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+
+            // 6) RUN -> BIKE -> RUN preserves cumulative strides
+            currentSport = BSportType.BIKE
+            bridge.syncCadenceSensorRegistration()
+            assertNull(bridge.getSensor(SensorType.STRIDES))
+            currentSport = BSportType.RUN
+            bridge.syncCadenceSensorRegistration()
+            assertEquals(beforePause, bridge.getSensor(SensorType.STRIDES)?.value)
+
+            val resetAccumulatorsMethod = PolarOnlineStreamingBridge::class.java
+                .getDeclaredMethod("onAccumulatorsReset")
+                .apply { isAccessible = true }
+
+            // 7) Explicit accumulator reset while DISCONNECTED resets preserved sensor to 0
+            bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+            resetAccumulatorsMethod.invoke(bridge)
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            assertEquals("Disconnected accumulator reset must zero preserved STRIDES", 0, bridge.getSensor(SensorType.STRIDES)?.value)
+
+            // 8) Explicit accumulator reset while CONNECTED resets sensor to 0
+            stridesSensor.resetTo(42)
+            assertEquals(42, bridge.getSensor(SensorType.STRIDES)?.value)
+            stridesSensor.reset()
+            resetAccumulatorsMethod.invoke(bridge)
+            assertEquals(0, bridge.getSensor(SensorType.STRIDES)?.value)
+        } finally {
+            bridge.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-070.3")
+    fun testVerityModeSwitchAndStridesPreservation_resetsEstimatorCursorWithoutLosingTotal_TST_CON_070_3() {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val db = DevicesDatabaseManager.getInstance(context)
+        val mac = "24:AC:AC:24:82:A5"
+        val polarId = "248256A5"
+        val devId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, mac, "Polar Sense $polarId", "Polar Electro", 90, true)
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val bridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = devId, macAddress = mac,
+            dispatcher = Dispatchers.Unconfined, sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }
+        )
+        val info = PolarDeviceInfo(polarId, mac, -55, "Polar Sense $polarId", true)
+        fun generateVerityGyroSamples(startMs: Long, count: Int): PolarGyroData {
+            val samples = (0 until count).map { idx ->
+                val tMs = startMs + idx * 19L
+                val dps = (120.0 * sin(2.0 * PI * 1.4 * (tMs / 1000.0))).toFloat()
+                PolarGyroData.PolarGyroDataSample(tMs * 1_000_000L, dps, 0f, 0f)
+            }
+            return PolarGyroData(samples)
+        }
+        try {
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            for (c in 0 until 20) bridge.processGyroData(generateVerityGyroSamples(c * 200L, 10))
+            val preDisconnect = (bridge.getSensor(SensorType.STRIDES)?.value as? Int) ?: 0
+            assertTrue("Verity Sense must accumulate > 0 strides before disconnect (got $preDisconnect)", preDisconnect > 0)
+
+            bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            assertEquals(preDisconnect, bridge.getSensor(SensorType.STRIDES)?.value)
+
+            for (c in 0 until 20) bridge.processGyroData(generateVerityGyroSamples(c * 200L, 10))
+            val postReconnect = (bridge.getSensor(SensorType.STRIDES)?.value as? Int) ?: 0
+            assertTrue(
+                "Verity Sense strides must continue increasing monotonically across reconnect ($preDisconnect -> $postReconnect)",
+                postReconnect > preDisconnect
+            )
+        } finally {
+            bridge.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-070.3")
+    fun testConcurrentStridesRegistrationAndUnregistration_synchronizedWithoutOverwriteOrLoss_TST_CON_070_3() {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val db = DevicesDatabaseManager.getInstance(context)
+        val mac = "AA:BB:CC:DD:EE:A9"
+        val polarId = "250FA63A"
+        val devId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, mac, "Polar H10 $polarId", "Polar Electro", 95, true)
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val bridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = devId, macAddress = mac,
+            sdkIntProvider = { 34 }, sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }
+        )
+        try {
+            bridge.syncCadenceSensorRegistration(true)
+            val initialSensor = bridge.getSensor(SensorType.STRIDES) as com.atrainingtracker.banalservice.sensor.MyIntegerAccumulatorSensor
+            initialSensor.resetTo(777)
+
+            val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+            val start = java.util.concurrent.CountDownLatch(1)
+            val done = java.util.concurrent.CountDownLatch(2)
+            Thread {
+                try {
+                    start.await()
+                    repeat(50) { bridge.syncCadenceSensorRegistration(true) }
+                } catch (t: Throwable) { errors.add(t) } finally { done.countDown() }
+            }.start()
+            Thread {
+                try {
+                    start.await()
+                    repeat(50) { bridge.syncCadenceSensorRegistration(false) }
+                } catch (t: Throwable) { errors.add(t) } finally { done.countDown() }
+            }.start()
+            start.countDown()
+            assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("Concurrent registration/unregistration must not throw: $errors", errors.isEmpty())
+
+            bridge.syncCadenceSensorRegistration(true)
+            val finalSensor = bridge.getSensor(SensorType.STRIDES)
+            assertSame("mStridesSensor instance must never be overwritten during concurrent transitions", initialSensor, finalSensor)
+            assertEquals("Preserved session STRIDES total must survive concurrent register/unregister", 777, finalSensor?.value)
+        } finally {
+            bridge.shutDown()
         }
     }
 }

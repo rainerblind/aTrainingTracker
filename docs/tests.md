@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Test Specification & Verification Plan (Master Index)
 
 **Document ID**: `DOC-TST-INDEX`  
-**Version**: 1.0.311  
+**Version**: 1.0.312  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -13,7 +13,7 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | Domain Shard | Scope & Functional Areas | Prefixes | Total | Verified | Implemented | Planned / Open |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
 | [Tracking & Live Sensor Cockpit (Part 1)](tests/tst_tracking_cockpit_part1.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 87 | 87 | 0 | 0 |
-| [Tracking & Live Sensor Cockpit (Part 2)](tests/tst_tracking_cockpit_part2.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 153 | 153 | 0 | 0 |
+| [Tracking & Live Sensor Cockpit (Part 2)](tests/tst_tracking_cockpit_part2.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 154 | 154 | 0 | 0 |
 | [Post-Workout Analytics & Periods](tests/tst_aftermath_periods.md) | Post-workout analytics, period statistics, zone distributions, HRV/workout dynamics, radar analytics. | `HRV`, `PER`, `PERF`, `RAD`, `SPT`, `WKO` | 96 | 93 | 3 | 0 |
 | [Maps, Polylines & Navigation](tests/tst_maps_navigation.md) | Map rendering, polylines, climbs, navigation overlays, GPX track follow-me, radar map overlays. | `CLM`, `GEO`, `MAP`, `NAV`, `RAD` | 82 | 81 | 1 | 0 |
 | [Persistence, Migration & Cloud Export](tests/tst_data_migration_export.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX/radar export. | `DAT`, `EXP`, `EXT`, `MIG`, `RAD` | 152 | 152 | 0 | 0 |
@@ -26,7 +26,7 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | [Jubilee Milestones & App Reviews](tests/tst_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 26 | 25 | 1 | 0 |
 | [Store Presence](tests/tst_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Tests**: 1510 across 13 domain shards.
+**Total Living Tests**: 1511 across 13 domain shards.
 
 ---
 
@@ -153,3 +153,4 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | `1.0.268` | 2026-12-01 | Lane 2 Author (`ATT-9943`, `--as agent1`) | `ATT-9943` | Added and promoted `TST-WKO-044` (`.1`–`.5`) to `[Verified]` in `tst_aftermath_periods.md` (`v1.0.75`) and synchronized master index atop `sprint/2026-11-30_03_Nacht`. |
 | `1.0.272` | 2026-12-01 | Lane 3 Author (`ATT-9952`, `--as agent1`) | `ATT-9952` | Added and verified `TST-HRV-056` (`.1`–`.5`) in `tst_aftermath_periods.md` (`v1.0.80`, `760/760` dependent tests PASS + `:app:detekt` `0` findings + live `emulator-5554` verification + SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9952/`) and synchronized master index (`Total=1474`, `Aftermath=90/86`). |
 | `1.0.280` | 2026-12-02 | Lane 3 Author (`ATT-9990`, `--as agent1`) | `ATT-9990` | Promoted `TST-FIL-068` (`.1`–`.3`) to `[Verified]` in `tst_tracking_cockpit_part2.md` (`v1.0.140`, `159/159` Tier-1 targeted PASS across 10 suites incl. all 16 archived Pixel 10 corpus sessions + `:app:detekt` `0` findings + live `emulator-5554` smoke `0` crashes + SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9990/`) and synchronized master index (`Total=1481`, `Part2=138/138`, `Planned=0`). |
+| `1.0.312` | 2026-12-05 | Lane 3 Author (`ATT-10006`, `--as agent1`) | `ATT-10006` | Added and verified `TST-CON-070` (`tst_tracking_cockpit_part2.md` `v1.0.193`, `Part2=154/154/0/0`, `Total=1511`; `353/353` targeted PASS + live emulator smoke PASS). |

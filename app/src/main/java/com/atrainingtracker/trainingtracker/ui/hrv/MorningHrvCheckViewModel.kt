@@ -24,6 +24,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.devices.RrBeatListener
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator
 import com.atrainingtracker.banalservice.devices.hrv.FilteredRrBeat
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityResult
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
@@ -618,6 +619,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             )
         }
 
+        syncPolarStreamingLease(MorningHrvPhase.STABILIZING)
         timerJob = viewModelScope.launch(dispatcher) {
             extensionCoordinator.runMeasurementProtocol()
         }
@@ -640,6 +642,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
     }
 
     private fun cleanupAfterExtensionAbort(previousState: MorningHrvUiState) {
+        syncPolarStreamingLease(MorningHrvPhase.READY)
         timerJob?.cancel()
         timerJob = null
         bufferedBeats.clear()
@@ -751,6 +754,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         if (!_uiState.value.isRrStreamAvailable) {
             cancelRrStalenessWatchdog()
         }
+        syncPolarStreamingLease(MorningHrvPhase.READY)
         return _uiState.getAndUpdate { current ->
             val deletingCombinedRow = clearPersistedWellnessIfCombined && current.savedEntryId != null
             current.copy(
@@ -911,6 +915,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
             }
         } finally {
             isFinalizingMeasurement.set(false)
+            syncPolarStreamingLease(_uiState.value.phase)
         }
     }
 
@@ -1140,8 +1145,16 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         savedId
     }
 
+    private fun syncPolarStreamingLease(phase: MorningHrvPhase) {
+        val active = phase == MorningHrvPhase.STABILIZING ||
+            phase == MorningHrvPhase.MEASURING ||
+            phase == MorningHrvPhase.EXTENDING
+        PolarStreamingLifecycleCoordinator.setConsumerLeaseActive(this, active)
+    }
+
     public override fun onCleared() {
         super.onCleared()
+        PolarStreamingLifecycleCoordinator.releaseConsumerLease(this)
         timerJob?.cancel()
         cancelRrStalenessWatchdog()
         banalServiceRepository.removeRrBeatListener(rrBeatListener)

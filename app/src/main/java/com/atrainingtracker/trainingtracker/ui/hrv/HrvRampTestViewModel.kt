@@ -27,6 +27,7 @@ import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.devices.RrBeatListener
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityResult
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
 import com.atrainingtracker.banalservice.sensor.SensorType
@@ -394,6 +395,7 @@ class HrvRampTestViewModel @JvmOverloads constructor(
             )
         }
 
+        syncPolarStreamingLease(nextPhase)
         if (autoStartTimer) {
             startTimer()
         }
@@ -505,6 +507,7 @@ class HrvRampTestViewModel @JvmOverloads constructor(
                 isCompleted = completed
             )
         }
+        syncPolarStreamingLease(_uiState.value.phase)
     }
 
     fun transitionToCooldown() {
@@ -518,6 +521,7 @@ class HrvRampTestViewModel @JvmOverloads constructor(
                 stepRemainingSec = it.config.cooldownDurationSec
             )
         }
+        syncPolarStreamingLease(HrvTestPhase.COOLDOWN)
         startTimer()
     }
 
@@ -531,6 +535,7 @@ class HrvRampTestViewModel @JvmOverloads constructor(
                 isCompleted = true
             )
         }
+        syncPolarStreamingLease(HrvTestPhase.FINISHED)
     }
 
     fun cancelTest() {
@@ -542,10 +547,17 @@ class HrvRampTestViewModel @JvmOverloads constructor(
                 earlyCompletionDetected = false
             )
         }
+        syncPolarStreamingLease(HrvTestPhase.CONFIG)
     }
+
+    private fun syncPolarStreamingLease(phase: HrvTestPhase) =
+        PolarStreamingLifecycleCoordinator.setConsumerLeaseActive(
+            this, phase != HrvTestPhase.CONFIG && phase != HrvTestPhase.FINISHED
+        )
 
     override fun onCleared() {
         super.onCleared()
+        PolarStreamingLifecycleCoordinator.releaseConsumerLease(this)
         timerJob?.cancel()
         telemetryJob?.cancel()
         banalServiceRepository.removeRrBeatListener(rrBeatListener)
