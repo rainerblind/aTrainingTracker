@@ -22,7 +22,7 @@
 | `segments/` | `app/src/main/java/com/atrainingtracker/trainingtracker/segments/` | - | - | - | - | `UNREVIEWED` | - |
 | `climbs/` | `app/src/main/java/com/atrainingtracker/trainingtracker/climbs/` | - | - | - | - | `UNREVIEWED` | - |
 | `ui/tracking/` | `app/src/main/java/com/atrainingtracker/trainingtracker/ui/` (cockpit, telemetry) | 2026-12-05 | `6bd2029e` | Gemini 4 Neon High | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |
-| `ui/aftermath/` | `app/src/main/java/com/atrainingtracker/trainingtracker/ui/` (detail, summary, charts) | - | - | - | - | `UNREVIEWED` | - |
+| `ui/aftermath/` | `app/src/main/java/com/atrainingtracker/trainingtracker/ui/` (detail, summary, charts) | 2026-12-05 | `66c9b556` | Gemini 4 Neon High | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |
 | `ui/settings/` | `app/src/main/java/com/atrainingtracker/trainingtracker/ui/` (settings, pairing) | - | - | - | - | `UNREVIEWED` | - |
 | `tools/` | `tools/` | - | - | - | - | `UNREVIEWED` | - |
 | `test/` | `app/src/test/`, `app/src/androidTest/` | - | - | - | - | `UNREVIEWED` | - |
