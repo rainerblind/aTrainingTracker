@@ -142,13 +142,13 @@ class EquipmentViewModelMatrixTest {
         val viewModel = createViewModel()
         testDispatcher.scheduler.advanceUntilIdle()
 
-        // Bike sensors: Stages Power (bike power), HRM (shared), Tempe (shared) -> 3 items ordered by precedence
-        assertEquals(3, viewModel.bikeSensors.value.size)
-        assertEquals(listOf(20L, 10L, 40L), viewModel.bikeSensors.value.map { it.id })
+        // Bike sensors: Stages Power (bike power), Tempe (shared) -> 2 items ordered by precedence (HRM excluded per REQ-UI-2808)
+        assertEquals(2, viewModel.bikeSensors.value.size)
+        assertEquals(listOf(20L, 40L), viewModel.bikeSensors.value.map { it.id })
 
-        // Shoe sensors: Stryd Footpod (run speed), HRM (shared), Tempe (shared) -> 3 items ordered by precedence
-        assertEquals(3, viewModel.shoeSensors.value.size)
-        assertEquals(listOf(30L, 10L, 40L), viewModel.shoeSensors.value.map { it.id })
+        // Shoe sensors: Stryd Footpod (run speed), Tempe (shared) -> 2 items ordered by precedence (HRM excluded per REQ-UI-2808)
+        assertEquals(2, viewModel.shoeSensors.value.size)
+        assertEquals(listOf(30L, 40L), viewModel.shoeSensors.value.map { it.id })
     }
 
     @Test

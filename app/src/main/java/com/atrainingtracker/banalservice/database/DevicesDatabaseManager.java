@@ -944,11 +944,14 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
 
     public static boolean isSharedSensor(@Nullable DeviceType type) {
         if (type == null) return false;
-        return type == DeviceType.HRM || type == DeviceType.ENVIRONMENT;
+        // Heart rate straps are worn on the body rather than mounted on bikes or shoes (REQ-UI-2808).
+        return type == DeviceType.ENVIRONMENT;
     }
 
     /**
-     * Returns a list of sensors filtered by the sport type, including universally shared sensors (REQ-UI-256).
+     * Returns a list of equipment-linkable sensors filtered by the sport type, including
+     * universally shared mounted sensors ({@link DeviceType#ENVIRONMENT}) and excluding built-in
+     * smartphone sensors and body-worn HR monitors (REQ-UI-256, REQ-UI-2808).
      *
      * @param sportType The sport type (Cycling, Running, etc.) to filter relevant sensors.
      * @return A list of SimpleSensorInfo objects.
@@ -956,15 +959,16 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
     public List<SimpleSensorInfo> getSensorsForSportType(BSportType sportType) {
         List<SimpleSensorInfo> sensors = new ArrayList<>();
 
-        // Basic selection: Get ID and Name
-        // We filter by Name to ensure we only show devices the user has actually named/identified
-        String selection = DevicesDbHelper.NAME + " IS NOT NULL AND " + DevicesDbHelper.NAME + " != ''";
+        // Basic selection: Get ID and Name, excluding built-in smartphone devices and body-worn HRM straps
+        String selection = DevicesDbHelper.NAME + " IS NOT NULL AND " + DevicesDbHelper.NAME + " != ''"
+                + " AND COALESCE(" + DevicesDbHelper.PROTOCOL + ", '') != '" + Protocol.SMARTPHONE.name() + "'"
+                + " AND COALESCE(" + DevicesDbHelper.DEVICE_TYPE + ", '') != '" + DeviceType.HRM.name() + "'";
 
         if (sportType == BSportType.BIKE) {
-            selection += " AND (" + DevicesDbHelper.DEVICE_TYPE + " LIKE 'BIKE%' OR " + DevicesDbHelper.DEVICE_TYPE + " = 'HRM' OR " + DevicesDbHelper.DEVICE_TYPE + " = 'ENVIRONMENT')";
+            selection += " AND (" + DevicesDbHelper.DEVICE_TYPE + " LIKE 'BIKE%' OR " + DevicesDbHelper.DEVICE_TYPE + " = 'ENVIRONMENT')";
         }
         else if (sportType == BSportType.RUN) {
-            selection += " AND (" + DevicesDbHelper.DEVICE_TYPE + " LIKE 'RUN%' OR " + DevicesDbHelper.DEVICE_TYPE + " = 'HRM' OR " + DevicesDbHelper.DEVICE_TYPE + " = 'ENVIRONMENT')";
+            selection += " AND (" + DevicesDbHelper.DEVICE_TYPE + " LIKE 'RUN%' OR " + DevicesDbHelper.DEVICE_TYPE + " = 'ENVIRONMENT')";
         }
 
         try (Cursor cursor = getDatabase().query(DevicesDbHelper.DEVICES,

@@ -494,6 +494,13 @@ class EditDeviceViewModel internal constructor(
         newWheelPositions: Map<String, WheelPosition> = _deviceSnapshot.value?.linkedWheelPositions.orEmpty()
     ) {
         updateState { current ->
+            if (!DeviceDataRepository.supportsEquipmentLinking(current.protocol, current.deviceType)) {
+                return@updateState current.copy(
+                    linkedEquipment = emptyList(),
+                    linkedWheelPositions = emptyMap(),
+                    linkedSportTypes = emptyList()
+                )
+            }
             val prunedPositions = if (isWheelSpeedSensor(current.deviceType)) {
                 newEquipment.associateWith { eqName ->
                     newWheelPositions[eqName] ?: current.linkedWheelPositions[eqName] ?: WheelPosition.UNSPECIFIED
@@ -676,13 +683,30 @@ class EditDeviceViewModel internal constructor(
             _postWorkoutErtsPersisted.value = persistedErtsUpdate
         }
 
+        val canLinkEquipment = DeviceDataRepository.supportsEquipmentLinking(
+            finalState.protocol,
+            finalState.deviceType
+        )
+        val hasStaleLinks = finalState.linkedEquipment.isNotEmpty() ||
+            finalState.linkedWheelPositions.isNotEmpty() ||
+            finalState.linkedSportTypes.isNotEmpty()
+        val persistedFinalState = if (canLinkEquipment || !hasStaleLinks) {
+            finalState
+        } else {
+            finalState.copy(
+                linkedEquipment = emptyList(),
+                linkedWheelPositions = emptyMap(),
+                linkedSportTypes = emptyList()
+            )
+        }
+
         viewModelScope.launch {
             if (persistedErtsUpdate != null) {
                 withContext(NonCancellable) {
                     resolveTuningDataStore()?.updatePostWorkoutErtsSmoothingEnabled(persistedErtsUpdate)
                 }
             }
-            devicesRepository.updateDevice(finalState)
+            devicesRepository.updateDevice(persistedFinalState)
             if (isAttFused && (fusedDraft != null || fusedAltDraft != null)) {
                 devicesRepository.refreshDeviceFromDb(id)
             }

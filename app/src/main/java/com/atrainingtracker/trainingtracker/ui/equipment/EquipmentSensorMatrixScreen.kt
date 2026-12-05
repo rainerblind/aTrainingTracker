@@ -69,6 +69,19 @@ internal val SECTION_HEADER_HEIGHT = 36.dp
 @VisibleForTesting
 internal val HEADER_ROW_HEIGHT = 60.dp
 
+private fun filterLinkableMatrixSensors(
+    sensors: List<SimpleSensorInfo>,
+    isBike: Boolean
+): List<SimpleSensorInfo> = sensors.filter { sensor ->
+    val dt = sensor.deviceType ?: return@filter false
+    if (!DeviceDataRepository.supportsEquipmentLinking(null, dt)) return@filter false
+    if (isBike) {
+        DeviceDataRepository.isBikeSensor(dt) || DeviceDataRepository.isSharedSensor(dt)
+    } else {
+        DeviceDataRepository.isRunSensor(dt) || DeviceDataRepository.isSharedSensor(dt)
+    }
+}
+
 private data class WheelDialogTarget(
     val equipment: EquipmentItem,
     val sensor: SimpleSensorInfo,
@@ -129,32 +142,32 @@ fun EquipmentSensorMatrixScreen(
         )
     }
 
-    val effectiveBikeSensors = if (bikeSensors.isNotEmpty()) {
-        bikeSensors
-    } else {
-        EquipmentSensorOrdering.sortSensors(
-            sensors.filter {
-                DeviceDataRepository.isBikeSensor(it.deviceType) || DeviceDataRepository.isSharedSensor(it.deviceType)
-            },
-            BSportType.BIKE
-        )
+    val effectiveBikeSensors = remember(bikeSensors, sensors) {
+        if (bikeSensors.isNotEmpty()) {
+            filterLinkableMatrixSensors(bikeSensors, isBike = true)
+        } else {
+            EquipmentSensorOrdering.sortSensors(
+                filterLinkableMatrixSensors(sensors, isBike = true),
+                BSportType.BIKE
+            )
+        }
     }
 
-    val effectiveShoeSensors = if (shoeSensors.isNotEmpty()) {
-        shoeSensors
-    } else {
-        EquipmentSensorOrdering.sortSensors(
-            sensors.filter {
-                DeviceDataRepository.isRunSensor(it.deviceType) || DeviceDataRepository.isSharedSensor(it.deviceType)
-            },
-            BSportType.RUN
-        )
+    val effectiveShoeSensors = remember(shoeSensors, sensors) {
+        if (shoeSensors.isNotEmpty()) {
+            filterLinkableMatrixSensors(shoeSensors, isBike = false)
+        } else {
+            EquipmentSensorOrdering.sortSensors(
+                filterLinkableMatrixSensors(sensors, isBike = false),
+                BSportType.RUN
+            )
+        }
     }
 
     val density = LocalDensity.current
     val topPadding = with(density) { (headerHeightPx + appBarOffsetPx).toDp() }
 
-    if (effectiveBikeSensors.isEmpty() && effectiveShoeSensors.isEmpty() && sensors.isEmpty()) {
+    if (effectiveBikeSensors.isEmpty() && effectiveShoeSensors.isEmpty()) {
         EmptyStatePlaceholder(
             modifier = modifier.padding(top = topPadding + 16.dp),
             iconRes = R.drawable.ic_equipment_bike,
@@ -647,6 +660,10 @@ fun EquipmentSportSensorMatrix(
         )
     }
 
+    val linkableSensors = remember(sensors, isBike) {
+        filterLinkableMatrixSensors(sensors, isBike = isBike)
+    }
+
     val density = LocalDensity.current
     val topPadding = with(density) { (headerHeightPx + appBarOffsetPx).toDp() }
     val bottomPadding = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
@@ -660,7 +677,7 @@ fun EquipmentSportSensorMatrix(
         return
     }
 
-    if (sensors.isEmpty()) {
+    if (linkableSensors.isEmpty()) {
         EmptyStatePlaceholder(
             modifier = modifier.padding(top = topPadding + 16.dp),
             iconRes = if (isBike) R.drawable.ic_equipment_bike else R.drawable.ic_equipment_shoe,
@@ -688,7 +705,7 @@ fun EquipmentSportSensorMatrix(
             stickyHeader(key = "table_header_${if (isBike) "bikes" else "shoes"}") {
                 MatrixTableHeaderRow(
                     title = stringResource(R.string.Equipment),
-                    sensors = sensors,
+                    sensors = linkableSensors,
                     horizontalScrollState = horizontalScrollState,
                     emptySensorsMessage = emptySensorsMessage,
                     onShowGuidance = if (isBike) { { showGuidanceDialog = true } } else null
@@ -699,7 +716,7 @@ fun EquipmentSportSensorMatrix(
                 MatrixEquipmentRow(
                     item = item,
                     isBike = isBike,
-                    sensors = sensors,
+                    sensors = linkableSensors,
                     horizontalScrollState = horizontalScrollState,
                     onToggleLink = onToggleLink,
                     onRequestWheelPositionDialog = if (isBike) {

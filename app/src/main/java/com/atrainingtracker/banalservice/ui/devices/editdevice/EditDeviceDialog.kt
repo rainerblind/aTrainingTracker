@@ -60,6 +60,7 @@ import com.atrainingtracker.banalservice.devices.radar.RadarLightController
 import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
 import com.atrainingtracker.banalservice.ui.devices.DeviceStatusRow
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.banalservice.ui.devices.devicedata.isWheelSpeedSensor
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
@@ -184,8 +185,10 @@ fun EditDeviceDialog(
                     )
                 }
 
-                // 2. Equipment Linking
-                EquipmentSection(data, viewModel)
+                // 2. Equipment Linking (hidden for built-in Smartphone sensors and body-worn HR straps, REQ-UI-2808)
+                if (DeviceDataRepository.supportsEquipmentLinking(data.protocol, data.deviceType)) {
+                    EquipmentSection(data, viewModel)
+                }
 
                 // 3. Specialized Calibration
                 CalibrationSection(data, wheelCircumferenceHistory, viewModel)
@@ -328,6 +331,9 @@ fun EquipmentSectionContent(
     onEquipmentChanged: (List<String>, Map<String, WheelPosition>) -> Unit,
     initialShowSheet: Boolean = false
 ) {
+    if (!DeviceDataRepository.supportsEquipmentLinking(data.protocol, data.deviceType)) {
+        return
+    }
     var showDialog by remember(initialShowSheet) { mutableStateOf(initialShowSheet) }
     val isWheelSensor = isWheelSpeedSensor(data.deviceType)
 

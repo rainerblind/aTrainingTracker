@@ -24,9 +24,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.tpms.ItpmsCalibrationCarryOverStore
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.banalservice.ui.devices.devicedata.SimpleSensorInfo
 import com.atrainingtracker.banalservice.ui.devices.devicedata.isWheelSpeedSensor
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
@@ -224,75 +226,134 @@ class EquipmentViewModel @JvmOverloads constructor(
     fun loadEquipment() {
         loadJob?.cancel()
         loadJob = viewModelScope.launch(ioDispatcher) {
-            val fetchItems = { sportType: BSportType ->
-                // Use repository to get full data objects
-                val equipmentDataList = effectiveEquipmentRepo.getEquipmentItems(sportType)
-
-                equipmentDataList.map { data ->
-                    // Resolve linked sensors
-                    val linkedDeviceIds = effectiveEquipmentRepo.getDeviceIdsForEquipment(data.id)
-                    val sensorNames = linkedDeviceIds.mapNotNull { deviceId ->
-                        effectiveDeviceRepo.getDeviceName(deviceId)
-                    }.joinToString(", ")
-
-                    // Resolve linked sport types
-                    val linkedSportTypeIds = effectiveEquipmentRepo.getSportTypeIdsForEquipment(data.id)
-                    val sportTypeNames = linkedSportTypeIds.mapNotNull { sportId ->
-                        effectiveSportRepo.getUIName(sportId)
-                    }.joinToString(", ")
-                    Log.i("EquipmentViewModel", "${data.id} ${data.name}: $sportTypeNames")
-
-                    val stats = effectiveWorkoutRepo.getEquipmentStats(data.id)
-                    val wheelPositions = effectiveEquipmentRepo.getDeviceWheelPositionsForEquipment(data.id)
-
-                    // You can now access data.stravaName, data.frameType, etc.
-                    EquipmentItem(
-                        id = data.id,
-                        name = data.name,
-                        linkedDeviceIds = linkedDeviceIds,
-                        linkedDeviceNames = sensorNames,
-                        linkedSportTypeIds = linkedSportTypeIds,
-                        linkedSportTypeNames = sportTypeNames,
-                        frameType = data.frameType,
-                        stravaName = data.stravaName,
-                        stravaId = data.stravaId,
-                        isRetired = data.isRetired,
-                        firstUsed = stats.firstUsage?.substringBefore(" "),
-                        lastUsed = stats.lastUsage?.substringBefore(" "),
-                        statsData = StatsData.fromDatabase(
-                            primaryTitle = data.name,
-                            secondaryTitle = getApplication<Application>().getString(R.string.stats_total),
-                            stats = stats,
-                            equipmentId = data.id
-                        ),
-                        linkedDeviceWheelPositions = wheelPositions,
-                        sportType = data.sportType
-                    )
-                }
-            }
-
-            _bikes.value = fetchItems(BSportType.BIKE)
-            _shoes.value = fetchItems(BSportType.RUN)
+            val cachedDevicesById = buildCachedDeviceMap()
             val remoteSensors = effectiveDeviceRepo.allRemoteSensors
+            val remoteSensorsById = remoteSensors.associateBy { it.id }
+            _bikes.value = fetchEquipmentItems(BSportType.BIKE, cachedDevicesById, remoteSensorsById)
+            _shoes.value = fetchEquipmentItems(BSportType.RUN, cachedDevicesById, remoteSensorsById)
             _allRemoteSensors.value = remoteSensors
-            _bikeSensors.value = EquipmentSensorOrdering.sortSensors(
-                remoteSensors.filter {
-                    DeviceDataRepository.isBikeSensor(it.deviceType) || DeviceDataRepository.isSharedSensor(it.deviceType)
-                },
-                BSportType.BIKE
+            _bikeSensors.value = filterAndSortMatrixSensors(remoteSensors, isBike = true)
+            _shoeSensors.value = filterAndSortMatrixSensors(remoteSensors, isBike = false)
+        }
+    }
+
+    private fun buildCachedDeviceMap(): Map<Long, DeviceUiData> = runCatching {
+        effectiveDeviceRepo.allDevices.value.associateBy { it.id }
+    }.getOrDefault(emptyMap())
+
+    private fun fetchEquipmentItems(
+        sportType: BSportType,
+        cachedDevicesById: Map<Long, DeviceUiData>,
+        remoteSensorsById: Map<Long, SimpleSensorInfo>
+    ): List<EquipmentItem> {
+        val equipmentDataList = effectiveEquipmentRepo.getEquipmentItems(sportType)
+        return equipmentDataList.map { data ->
+            // Resolve linked sensors (ignoring stale links for Smartphone / HRM devices, REQ-UI-2808)
+            val (linkedDeviceIds, wheelPositions) = filterLinkableDevices(
+                deviceIds = effectiveEquipmentRepo.getDeviceIdsForEquipment(data.id),
+                wheelPositions = effectiveEquipmentRepo.getDeviceWheelPositionsForEquipment(data.id),
+                cachedDevicesById = cachedDevicesById,
+                remoteSensorsById = remoteSensorsById
             )
-            _shoeSensors.value = EquipmentSensorOrdering.sortSensors(
-                remoteSensors.filter {
-                    DeviceDataRepository.isRunSensor(it.deviceType) || DeviceDataRepository.isSharedSensor(it.deviceType)
-                },
-                BSportType.RUN
+            val sensorNames = linkedDeviceIds.mapNotNull { deviceId ->
+                effectiveDeviceRepo.getDeviceName(deviceId)
+            }.joinToString(", ")
+
+            val linkedSportTypeIds = effectiveEquipmentRepo.getSportTypeIdsForEquipment(data.id)
+            val sportTypeNames = linkedSportTypeIds.mapNotNull { sportId ->
+                effectiveSportRepo.getUIName(sportId)
+            }.joinToString(", ")
+            Log.i("EquipmentViewModel", "${data.id} ${data.name}: $sportTypeNames")
+
+            val stats = effectiveWorkoutRepo.getEquipmentStats(data.id)
+
+            EquipmentItem(
+                id = data.id,
+                name = data.name,
+                linkedDeviceIds = linkedDeviceIds,
+                linkedDeviceNames = sensorNames,
+                linkedSportTypeIds = linkedSportTypeIds,
+                linkedSportTypeNames = sportTypeNames,
+                frameType = data.frameType,
+                stravaName = data.stravaName,
+                stravaId = data.stravaId,
+                isRetired = data.isRetired,
+                firstUsed = stats.firstUsage?.substringBefore(" "),
+                lastUsed = stats.lastUsage?.substringBefore(" "),
+                statsData = StatsData.fromDatabase(
+                    primaryTitle = data.name,
+                    secondaryTitle = getApplication<Application>().getString(R.string.stats_total),
+                    stats = stats,
+                    equipmentId = data.id
+                ),
+                linkedDeviceWheelPositions = wheelPositions,
+                sportType = data.sportType
             )
         }
+    }
+
+    private fun filterAndSortMatrixSensors(
+        remoteSensors: List<SimpleSensorInfo>,
+        isBike: Boolean
+    ): List<SimpleSensorInfo> {
+        val sport = if (isBike) BSportType.BIKE else BSportType.RUN
+        val filtered = remoteSensors.filter { sensor ->
+            val sportCompatible = if (isBike) {
+                DeviceDataRepository.isBikeSensor(sensor.deviceType)
+            } else {
+                DeviceDataRepository.isRunSensor(sensor.deviceType)
+            } || DeviceDataRepository.isSharedSensor(sensor.deviceType)
+            DeviceDataRepository.supportsEquipmentLinking(null, sensor.deviceType) && sportCompatible
+        }
+        return EquipmentSensorOrdering.sortSensors(filtered, sport)
+    }
+
+    private fun isLinkingDisallowedOnIo(
+        sensorId: Long,
+        cachedDevicesById: Map<Long, DeviceUiData> = buildCachedDeviceMap(),
+        remoteSensorsById: Map<Long, SimpleSensorInfo> = _allRemoteSensors.value.associateBy { it.id }
+    ): Boolean = runCatching {
+        val cached = cachedDevicesById[sensorId]
+        val remoteType = remoteSensorsById[sensorId]?.deviceType
+        when {
+            cached != null -> !DeviceDataRepository.supportsEquipmentLinking(cached.protocol, cached.deviceType)
+            remoteType != null -> !DeviceDataRepository.supportsEquipmentLinking(null, remoteType)
+            else -> {
+                // Cold-start fallback when allDevices/allRemoteSensors are not hydrated yet; runs on ioDispatcher.
+                val protocol = runCatching { effectiveDeviceRepo.getProtocol(sensorId) }
+                    .getOrNull()
+                    ?.takeIf { candidate -> Protocol.entries.any { it === candidate } }
+                val deviceType = runCatching { effectiveDeviceRepo.getDeviceType(sensorId) }
+                    .getOrNull()
+                    ?.takeIf { candidate -> DeviceType.entries.any { it === candidate } }
+                when {
+                    protocol == Protocol.SMARTPHONE -> true
+                    deviceType == null || deviceType == DeviceType.DUMMY -> false
+                    else -> !DeviceDataRepository.supportsEquipmentLinking(protocol, deviceType)
+                }
+            }
+        }
+    }.getOrDefault(false)
+
+    private fun filterLinkableDevices(
+        deviceIds: List<Long>,
+        wheelPositions: Map<Long, WheelPosition> = emptyMap(),
+        cachedDevicesById: Map<Long, DeviceUiData> = buildCachedDeviceMap(),
+        remoteSensorsById: Map<Long, SimpleSensorInfo> = _allRemoteSensors.value.associateBy { it.id }
+    ): Pair<List<Long>, Map<Long, WheelPosition>> {
+        val allowedIds = deviceIds.filterNot {
+            isLinkingDisallowedOnIo(it, cachedDevicesById, remoteSensorsById)
+        }
+        val allowedWheelPositions = wheelPositions.filterKeys {
+            !isLinkingDisallowedOnIo(it, cachedDevicesById, remoteSensorsById)
+        }
+        return allowedIds to allowedWheelPositions
     }
 
     /**
      * Atomically toggles a link between an equipment item and a remote sensor (REQ-UI-256).
      * Updates SQLite LINKS table immediately and reactively refreshes equipment state.
+     * Rejects linking excluded sensors (Smartphone / HRM) while permitting stale unlinks (`isLinked = false`).
      *
      * @param equipmentId ID of the equipment (bike or shoe)
      * @param sensorId ID of the sensor device
@@ -304,6 +365,7 @@ class EquipmentViewModel @JvmOverloads constructor(
         isLinked: Boolean
     ) {
         viewModelScope.launch(ioDispatcher) {
+            if (isLinked && isLinkingDisallowedOnIo(sensorId)) return@launch
             effectiveEquipmentRepo.setDeviceLink(equipmentId, sensorId, isLinked)
             loadEquipment()
         }
@@ -316,6 +378,7 @@ class EquipmentViewModel @JvmOverloads constructor(
         wheelPosition: WheelPosition
     ) {
         viewModelScope.launch(ioDispatcher) {
+            if (isLinked && isLinkingDisallowedOnIo(sensorId)) return@launch
             effectiveEquipmentRepo.setDeviceLink(equipmentId, sensorId, isLinked, wheelPosition)
             loadEquipment()
         }
@@ -331,6 +394,7 @@ class EquipmentViewModel @JvmOverloads constructor(
         swapConflict: Boolean = true
     ) {
         viewModelScope.launch(ioDispatcher) {
+            if (isLinkingDisallowedOnIo(sensorId)) return@launch
             effectiveEquipmentRepo.setWheelSensorLink(equipmentId, sensorId, wheelPosition, swapConflict)
             loadEquipment()
         }
@@ -456,19 +520,23 @@ class EquipmentViewModel @JvmOverloads constructor(
     fun updateEquipment(item: EquipmentItem) {
         viewModelScope.launch(ioDispatcher) {
             // TODO: when the strava frame type is changed, we should also update strava.
+            val (allowedDeviceIds, allowedWheelPositions) = filterLinkableDevices(
+                deviceIds = item.linkedDeviceIds,
+                wheelPositions = item.linkedDeviceWheelPositions
+            )
 
-            if (item.linkedDeviceWheelPositions.isNotEmpty()) {
+            if (allowedWheelPositions.isNotEmpty()) {
                 effectiveEquipmentRepo.updateEquipment(
                     item.id,
                     item.name,
                     item.frameType,
-                    item.linkedDeviceIds,
+                    allowedDeviceIds,
                     item.isRetired,
-                    item.linkedDeviceWheelPositions
+                    allowedWheelPositions
                 )
             } else {
                 effectiveEquipmentRepo.updateEquipment(
-                    item.id, item.name, item.frameType, item.linkedDeviceIds, item.isRetired
+                    item.id, item.name, item.frameType, allowedDeviceIds, item.isRetired
                 )
             }
 
@@ -494,12 +562,16 @@ class EquipmentViewModel @JvmOverloads constructor(
         linkedDeviceWheelPositions: Map<Long, WheelPosition> = emptyMap()
     ) {
         viewModelScope.launch(ioDispatcher) {
+            val (allowedDeviceIds, allowedWheelPositions) = filterLinkableDevices(
+                deviceIds = linkedDeviceIds,
+                wheelPositions = linkedDeviceWheelPositions
+            )
 
             // Add the equipment and get the new ID
-            val newEquipmentId = if (linkedDeviceWheelPositions.isNotEmpty()) {
-                effectiveEquipmentRepo.addEquipment(name, frameType, linkedDeviceIds, linkedDeviceWheelPositions)
+            val newEquipmentId = if (allowedWheelPositions.isNotEmpty()) {
+                effectiveEquipmentRepo.addEquipment(name, frameType, allowedDeviceIds, allowedWheelPositions)
             } else {
-                effectiveEquipmentRepo.addEquipment(name, frameType, linkedDeviceIds)
+                effectiveEquipmentRepo.addEquipment(name, frameType, allowedDeviceIds)
             }
 
             // If the insertion was successful, update the link table

@@ -69,17 +69,30 @@ class RawDeviceDataProvider(
         } else false
 
         val powerFeaturesFlags = devicesDatabaseManager.getBikePowerSensorFlags(id)
-        val linkedEquipment = equipmentDbHelper.getLinkedEquipmentFromDeviceId(id)
-        val availableEquipment = try {
-            equipmentDbHelper.getEquipment(deviceType.sportType)
-        } catch (e: Exception) {
+        val canLinkEquipment = DeviceDataRepository.supportsEquipmentLinking(protocol, deviceType)
+        val linkedEquipment = if (canLinkEquipment) {
+            equipmentDbHelper.getLinkedEquipmentFromDeviceId(id)
+        } else {
+            emptyList()
+        }
+        val availableEquipment = if (canLinkEquipment) {
+            try {
+                equipmentDbHelper.getEquipment(deviceType.sportType)
+            } catch (e: Exception) {
+                emptyList()
+            }
+        } else {
             emptyList()
         }
 
         // Predict linked sport types based on equipment mapping
-        val linkedSportTypes = discoveryManager.getLinkedSportTypeNames(setOf(id)).toList()
+        val linkedSportTypes = if (canLinkEquipment) {
+            discoveryManager.getLinkedSportTypeNames(setOf(id)).toList()
+        } else {
+            emptyList()
+        }
 
-        val (linkedWheelPositions, wheelPositionConflicts) = if (isWheelSpeedSensor(deviceType)) {
+        val (linkedWheelPositions, wheelPositionConflicts) = if (canLinkEquipment && isWheelSpeedSensor(deviceType)) {
             hydrateWheelPositionsAndConflicts(id, linkedEquipment, availableEquipment)
         } else {
             emptyMap<String, WheelPosition>() to emptyMap<String, Map<WheelPosition, String>>()

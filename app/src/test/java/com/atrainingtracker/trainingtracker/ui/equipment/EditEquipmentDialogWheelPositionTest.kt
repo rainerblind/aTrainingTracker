@@ -59,7 +59,7 @@ class EditEquipmentDialogWheelPositionTest {
 
     private lateinit var context: Context
 
-    private val hrmSensor = SimpleSensorInfo(1L, "Garmin HRM", DeviceType.HRM)
+    private val envSensor = SimpleSensorInfo(1L, "Garmin Tempe", DeviceType.ENVIRONMENT)
     private val speedSensorFront = SimpleSensorInfo(2L, "Wahoo Speed", DeviceType.BIKE_SPEED)
     private val speedCadSensorRear = SimpleSensorInfo(3L, "Sigma Speed+Cad", DeviceType.BIKE_SPEED_AND_CADENCE)
     private val powerSensor = SimpleSensorInfo(4L, "Stages Power", DeviceType.BIKE_POWER)
@@ -83,7 +83,7 @@ class EditEquipmentDialogWheelPositionTest {
 
     @Test
     fun testDraftWheelPositionHelpers_conflictHintsSwapAndThirdSensorDemotion_TST_SEN_035_1() {
-        val sensors = listOf(hrmSensor, speedSensorFront, speedCadSensorRear, thirdSpeedSensor)
+        val sensors = listOf(envSensor, speedSensorFront, speedCadSensorRear, thirdSpeedSensor)
 
         // 1. Link sensor 2 -> FRONT
         val (sel1, pos1) = applyDraftWheelPositionSelection(2L, WheelPosition.FRONT, emptySet(), emptyMap())
@@ -114,7 +114,7 @@ class EditEquipmentDialogWheelPositionTest {
 
         // 5. Summary formatting appends wheel positions strictly on bikes for wheel speed sensors
         val bikeSummary = formatSensorSummaryText(
-            allSensors = listOf(hrmSensor, speedSensorFront, speedCadSensorRear),
+            allSensors = listOf(envSensor, speedSensorFront, speedCadSensorRear),
             selectedIds = setOf(1L, 2L, 3L),
             wheelPositions = mapOf(2L to WheelPosition.FRONT, 3L to WheelPosition.REAR),
             isBike = true,
@@ -123,10 +123,10 @@ class EditEquipmentDialogWheelPositionTest {
             unspecifiedLabel = "Unspecified Position",
             emptyLabel = "None"
         )
-        assertEquals("Garmin HRM, Wahoo Speed (Front Wheel), Sigma Speed+Cad (Rear Wheel)", bikeSummary)
+        assertEquals("Garmin Tempe, Wahoo Speed (Front Wheel), Sigma Speed+Cad (Rear Wheel)", bikeSummary)
 
         val shoeSummary = formatSensorSummaryText(
-            allSensors = listOf(hrmSensor, speedSensorFront),
+            allSensors = listOf(envSensor, speedSensorFront),
             selectedIds = setOf(1L, 2L),
             wheelPositions = mapOf(2L to WheelPosition.FRONT),
             isBike = false,
@@ -135,7 +135,7 @@ class EditEquipmentDialogWheelPositionTest {
             unspecifiedLabel = "Unspecified Position",
             emptyLabel = "None"
         )
-        assertEquals("Garmin HRM, Wahoo Speed", shoeSummary)
+        assertEquals("Garmin Tempe, Wahoo Speed", shoeSummary)
     }
 
     @Test
@@ -160,7 +160,7 @@ class EditEquipmentDialogWheelPositionTest {
             ATrainingTrackerTheme(darkTheme = false) {
                 EditEquipmentDialog(
                     item = newBike,
-                    availableSensors = listOf(hrmSensor, speedSensorFront, speedCadSensorRear, powerSensor),
+                    availableSensors = listOf(envSensor, speedSensorFront, speedCadSensorRear, powerSensor),
                     availableSportTypes = emptyList(),
                     onConfirm = { savedItem = it },
                     onDismiss = {}
@@ -215,7 +215,7 @@ class EditEquipmentDialogWheelPositionTest {
             id = 42L,
             name = "Aero Road",
             linkedDeviceIds = listOf(1L, 2L, 3L),
-            linkedDeviceNames = "Garmin HRM, Wahoo Speed, Sigma Speed+Cad",
+            linkedDeviceNames = "Garmin Tempe, Wahoo Speed, Sigma Speed+Cad",
             linkedSportTypeIds = emptyList(),
             linkedSportTypeNames = "",
             frameType = 3,
@@ -235,7 +235,7 @@ class EditEquipmentDialogWheelPositionTest {
             ATrainingTrackerTheme(darkTheme = false) {
                 EditEquipmentDialog(
                     item = existingBike,
-                    availableSensors = listOf(hrmSensor, speedSensorFront, speedCadSensorRear, powerSensor),
+                    availableSensors = listOf(envSensor, speedSensorFront, speedCadSensorRear, powerSensor),
                     availableSportTypes = emptyList(),
                     onConfirm = { savedItem = it },
                     onDismiss = {}
@@ -292,7 +292,7 @@ class EditEquipmentDialogWheelPositionTest {
             ATrainingTrackerTheme(darkTheme = false) {
                 EditEquipmentDialog(
                     item = bike,
-                    availableSensors = listOf(hrmSensor, powerSensor, cadenceSensor, radarSensor),
+                    availableSensors = listOf(envSensor, powerSensor, cadenceSensor, radarSensor),
                     availableSportTypes = emptyList(),
                     onConfirm = { savedBike = it },
                     onDismiss = {}
@@ -343,7 +343,7 @@ class EditEquipmentDialogWheelPositionTest {
             ATrainingTrackerTheme(darkTheme = false) {
                 EditEquipmentDialog(
                     item = stravaBikeFrameZero,
-                    availableSensors = listOf(hrmSensor, speedSensorFront, powerSensor),
+                    availableSensors = listOf(envSensor, speedSensorFront, powerSensor),
                     availableSportTypes = emptyList(),
                     historyRecords = records,
                     onResetBaseline = {},

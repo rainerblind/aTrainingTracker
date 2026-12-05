@@ -1,14 +1,14 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.46  
+**Version**: 1.0.48  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `ui_design_system_part6`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Requirements**: 51
+**Total Requirements**: 52
 
 ---
 
@@ -1902,6 +1902,27 @@
   1. *Original Requirement ID & Target*: Refines `REQ-UI-150` (`ATT-1034`, `AppDialogActions`), `REQ-UI-129` (`ATT-704`, two-step bulk workout deletion), and `REQ-UI-061` (global delete standards).
   2. *Preservation of Core Invariants*: `AppDialogActions.SaveCancel`/`Confirm`/`CancelOnly` signatures, `DeleteConfirmationDialog` 4-arg compatibility, `BottomSheetVisualContractTest` `surface`/`0.dp` tokens, existing `testTag`s, two-step bulk delete input validation, and `SourceTextReadingAuditContractTest` guard ceiling (`<= 22`) remain 100% preserved.
 
+### REQ-UI-2808: Remove Equipment Linking from Built-In Smartphone Devices and Heart Rate Sensors (`ATT-10039`) [Verified]
+- **Tests**: `TST-UI-2808`
+- **Tickets**: `ATT-10039`
+- **System Requirement(s)**: Derived (SW UI/repository policy refining `REQ-UI-256`, `REQ-UI-283`, `REQ-UI-284`, `REQ-SEN-031`)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `DevicesDatabaseManager.java`, `DeviceDataRepository.kt`, `RawDeviceDataProvider.kt`, `EditDeviceDialog.kt`, `EditDeviceViewModel.kt`, `EquipmentSensorMatrixScreen.kt`, `EquipmentViewModel.kt`, `EditEquipmentDialog.kt`
+- **Localization Parity**: `N/A - 0 new or modified UI strings`
+- **Rationale**: Built-in Smartphone sensors (`Protocol.SMARTPHONE`: `ATT Fused`, `Google Location (Fused)`, `Phone GPS (Satellite)`) travel with the athlete across all bikes, shoes, and sports, and Heart Rate monitors (`DeviceType.HRM`) are worn on the athlete's body rather than mounted to a specific bike or shoe. Exposing `Ausrüstung verknüpfen` (`EquipmentSection`) in `EditDeviceDialog` and listing `HRM` / Smartphone devices in `EquipmentSensorMatrixScreen` / `EquipmentSportSensorMatrix` / `EditEquipmentDialog` clutters the UI with invalid equipment assignments.
+- **Description**:
+  1. *Canonical Eligibility Predicate & UI Suppression (`REQ-UI-2808.1`)*: `DeviceDataRepository.supportsEquipmentLinking(protocol, deviceType)` SHALL return `false` for all `Protocol.SMARTPHONE` devices and `DeviceType.HRM` sensors, and `true` for bike-mounted (`BIKE_*`), run-mounted (`RUN_SPEED`, including footpod profiles of multi-profile straps), and universally mounted (`ENVIRONMENT`) sensors. `EditDeviceDialog` SHALL hide `EquipmentSection` (`EquipmentSectionContent`) whenever `supportsEquipmentLinking` returns `false`.
+  2. *Stale-Link Suppression & Write Guards (`REQ-UI-2808.2`)*: `RawDeviceDataProvider` and `EquipmentViewModel.loadEquipment` SHALL ignore any stale legacy equipment links or predicted sport types for excluded devices without crashing, and `EditDeviceViewModel` (`onEquipmentChanged`, `saveChanges`), `DeviceDataRepository.updateDevice`, and `EquipmentViewModel.setSensorLink` / `setWheelSensorLink` SHALL reject staging or persisting new equipment links for excluded devices (while permitting `isLinked = false` stale unlinks).
+  3. *Matrix & Equipment Dialog Exclusion (`REQ-UI-2808.3`)*: `DevicesDatabaseManager.isSharedSensor` SHALL return `true` solely for `DeviceType.ENVIRONMENT` (`false` for `DeviceType.HRM`), `DevicesDatabaseManager.getSensorsForSportType` SHALL exclude `Protocol.SMARTPHONE` and `DeviceType.HRM`, and `EquipmentSensorMatrixScreen`, `EquipmentSportSensorMatrix`, `EquipmentViewModel`, and `EditEquipmentDialog` SHALL omit Smartphone and `HRM` sensors from bike and shoe linking views while preserving `getAllRemoteSensors()`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `ATT Fused`, `Google Location (Fused)`, `Phone GPS (Satellite)` (`Protocol.SMARTPHONE`), or any `DeviceType.HRM` sensor, *When* opening `EditDeviceDialog`, viewing `DeviceItem`, inspecting `EquipmentSensorMatrixScreen` / `EquipmentSportSensorMatrix`, or opening `EditEquipmentDialog`, *Then* equipment linking is absent, stale DB links are ignored without crashing, and link writes are rejected.
+  • *Given* `BIKE_SPEED`, `BIKE_POWER`, `RUN_SPEED` (including a multi-profile strap's footpod row), or `ENVIRONMENT`, *When* opening `EditDeviceDialog` or the Bikes/Shoes matrix tabs, *Then* equipment linking and `WheelPosition` selection remain available.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-256` (`ATT-2126`, `ATT-2382`), `REQ-UI-283` (`ATT-2464`), `REQ-UI-284` (`ATT-2465`), and `REQ-SEN-031` (`ATT-7751`).
+  2. *Preservation of Core Invariants*: `BIKE_*` wheel-position tracking (`REQ-SEN-029`, `REQ-SEN-031`, `REQ-SEN-035`), `RUN_SPEED` shoe linking, `ENVIRONMENT` shared linking, `DevicesDatabaseManager.getAllRemoteSensors()`, `EquipmentSensorOrdering` comparator, and `EquipmentAndSportTypeDiscoveryManager.kt` remain intact.
+
 ---
 
 ## Change History
@@ -1949,3 +1970,5 @@
 | `1.0.44` | 2026-11-28 | Lane 2 Author (`ATT-9809`, `--as agent1`) | `ATT-9809` | Refined `REQ-UI-2807` (`[Verified]`, `.1`–`.3`, `docs/design_guidelines.md` §5.3 `v1.0.5`): switched `AppDialogActions.DestructiveConfirmButton` from a filled red `Button` pill to a borderless red `TextButton` (`ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)`) with muted disabled state across Light, Dark, and AMOLED themes (`23/23` targeted unit/UI/audit tests PASS, 5 Robolectric Light/Dark/AMOLED `en`/`de` + 4 live `emulator-5554` Light/Dark PNGs visually verified via `read_file`, `0` crashes). |
 | `1.0.45` | 2026-12-02 | Lane 1 Author (`ATT-9862`, `--as agent1`) | `ATT-9862` | Aligned `REQ-UI-513.2` (`[Verified]`): inserted `R.id.drawer_offline_maps` (`R.drawable.ic_map`, `R.string.offline_maps_title`) directly below `R.id.drawer_display_settings` in `drawer__settings` (8 release items, 9 debug items; `defaultVisibleCount = 10` unchanged; `165/165 PASS` + 5 live `emulator-5554` Light/Dark `de` screenshots inspected via `read_file`). |
 | `1.0.46` | 2026-12-03 | Lane 3 Author (`ATT-10012`, `--as agent1`) | `ATT-10012` | Aligned `REQ-UI-513.4` (`[Verified]`): updated `resolveFitnessHubTabs(enablePmcModel, enableCardioPowerDynamics, hasMmpBenchmarks)` canonical tab order so conditional *Power Curve (MMP)* (`R.string.fitness_tab_mmp`, when `hasMmpBenchmarks == true`) sits at index `1` directly after *Body & Thresholds*, followed by *PMC*, *HRV & Readiness*, *Wellness*, and *Cardio-Power*. |
+| `1.0.47` | 2026-12-05 | Lane 3 Author (`ATT-10039`, `--as agent1`) | `ATT-10039` | Added `REQ-UI-2808` (`[Implemented]`, `.1`–`.3`, refining `REQ-UI-256`/`283`/`284`/`REQ-SEN-031`): removed equipment linking from built-in Smartphone devices (`Protocol.SMARTPHONE`: `ATT Fused`, `Google Location (Fused)`, `Phone GPS (Satellite)`) and body-worn HR straps (`DeviceType.HRM`) across `EditDeviceDialog`, `EquipmentSensorMatrixScreen`/`EquipmentSportSensorMatrix`, `EditEquipmentDialog`, `RawDeviceDataProvider`, `DeviceDataRepository`, `EditDeviceViewModel`, `EquipmentViewModel`, and `DevicesDatabaseManager` (`0` new strings). |
+| `1.0.48` | 2026-12-05 | Lane 3 Author (`ATT-10039`, `--as agent1`) | `ATT-10039` | Promoted `REQ-UI-2808` to `[Verified]` (`249/249` targeted tests PASS across `46` suites, `:app:detekt` `0` issues, `:app:assembleDebug` PASS, `0` new compiler warnings, 6 live `emulator-5554` PNGs inspected via `read_file` with `CRASH_BUFFER_LEN=0 FATAL_HITS=0`, `docs/engineering/tickets/ATT-10039.md`). |

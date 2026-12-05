@@ -165,7 +165,7 @@ class DevicesDatabaseManagerMigrationV15Test {
         assertEquals("Polar Electro Oy", dbManager.getManufacturerName(deviceId))
         assertEquals("Polar H10 Direct", dbManager.allDevicesForCache.first { it.id == deviceId }.name)
         assertEquals("Polar H10 Direct", dbManager.getCriticalBatteryDevices(20).first { it.deviceId == deviceId }.name)
-        assertEquals("Polar H10 Direct", dbManager.getSensorsForSportType(BSportType.RUN).first { it.id == deviceId }.name)
+        assertTrue(dbManager.getSensorsForSportType(BSportType.RUN).none { it.id == deviceId })
         assertEquals("Polar H10 Direct", dbManager.allRemoteSensors.first { it.id == deviceId }.name)
 
         // RawDeviceDataProvider strips NULs and retains non-null "" fallback on NUL-only columns
@@ -202,6 +202,45 @@ class DevicesDatabaseManagerMigrationV15Test {
             assertEquals("", second.manufacturer)
             assertEquals("", second.deviceName)
         }
+    }
+
+    @Test
+    fun testGetSensorsForSportType_preservesNullProtocolAndNullDeviceTypeRowsWhileExcludingSmartphoneAndHrm() {
+        val dbManager = DevicesDatabaseManager.getInstance(context)
+        val db = dbManager.database
+
+        fun insertRawDevice(name: String, protocol: String?, deviceType: String?, mac: String): Long {
+            val values = ContentValues().apply {
+                put(DevicesDatabaseManager.DevicesDbHelper.NAME, name)
+                if (protocol != null) {
+                    put(DevicesDatabaseManager.DevicesDbHelper.PROTOCOL, protocol)
+                } else {
+                    putNull(DevicesDatabaseManager.DevicesDbHelper.PROTOCOL)
+                }
+                if (deviceType != null) {
+                    put(DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE, deviceType)
+                } else {
+                    putNull(DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE)
+                }
+                put(DevicesDatabaseManager.DevicesDbHelper.BT_ADDRESS, mac)
+                put(DevicesDatabaseManager.DevicesDbHelper.PAIRED, 1)
+            }
+            return db.insert(DevicesDatabaseManager.DevicesDbHelper.DEVICES, null, values)
+        }
+
+        val nullProtocolBikeId = insertRawDevice("Null Protocol Power", null, DeviceType.BIKE_POWER.name, "AA:11:22:33:44:01")
+        val nullTypeBleId = insertRawDevice("Null Type Sensor", Protocol.BLUETOOTH_LE.name, null, "AA:11:22:33:44:02")
+        val smartphoneId = insertRawDevice("ATT Fused", Protocol.SMARTPHONE.name, DeviceType.ATT_FUSED.name, "AA:11:22:33:44:03")
+        val hrmId = insertRawDevice("Polar H10", Protocol.BLUETOOTH_LE.name, DeviceType.HRM.name, "AA:11:22:33:44:04")
+
+        val bikeSensors = dbManager.getSensorsForSportType(BSportType.BIKE)
+        assertTrue("NULL protocol bike sensor must not be dropped by COALESCE filter", bikeSensors.any { it.id == nullProtocolBikeId })
+        assertTrue(bikeSensors.none { it.id == smartphoneId || it.id == hrmId })
+
+        val unknownSportSensors = dbManager.getSensorsForSportType(BSportType.UNKNOWN)
+        assertTrue("NULL deviceType row must not be dropped by COALESCE filter", unknownSportSensors.any { it.id == nullTypeBleId })
+        assertTrue(unknownSportSensors.any { it.id == nullProtocolBikeId })
+        assertTrue(unknownSportSensors.none { it.id == smartphoneId || it.id == hrmId })
     }
 
     private fun insertRow(db: SQLiteDatabase, mac: String, name: String?, mfg: String?): Long {
