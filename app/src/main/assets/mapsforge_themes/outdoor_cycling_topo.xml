@@ -68,22 +68,26 @@
         <line stroke="#8EC6EB" stroke-width="0.7" stroke-linecap="round" />
     </rule>
 
-    <!-- Topographic Contour Lines (Freizeitkarte name + OpenAndroMaps/OSM ele labels) -->
-    <rule e="way" k="contour_ext" v="elevation_minor" zoom-min="14">
-        <line stroke="#D6B892" stroke-width="0.35" />
+    <!-- Subdued Topographic Contour Lines (Freizeitkarte name + OpenAndroMaps/OSM ele labels) -->
+    <rule e="way" k="contour_ext" v="elevation_minor" zoom-min="15">
+        <line stroke="#48A88D6E" stroke-width="0.28" scale="none" />
     </rule>
-    <rule e="way" k="contour_ext" v="elevation_medium" zoom-min="13">
-        <line stroke="#C59B6D" stroke-width="0.55" />
+    <rule e="way" k="contour_ext" v="elevation_medium" zoom-min="14">
+        <line stroke="#669E7F5E" stroke-width="0.42" scale="none" />
     </rule>
-    <rule e="way" k="contour_ext" v="elevation_major" zoom-min="11">
-        <line stroke="#B07E4A" stroke-width="0.9" />
-        <pathText k="ele" font-size="8" font-style="bold" fill="#8C5D2E" stroke="#F6F7F4" stroke-width="1.5" zoom-min="13" />
-        <pathText k="name" font-size="8" font-style="bold" fill="#8C5D2E" stroke="#F6F7F4" stroke-width="1.5" zoom-min="13" />
+    <rule e="way" k="contour_ext" v="elevation_major" zoom-min="12">
+        <line stroke="#8A926D49" stroke-width="0.65" scale="none" />
+        <rule e="way" k="*" v="*" zoom-min="14">
+            <pathText k="ele" font-size="7.5" fill="#A0856444" stroke="#CCF6F7F4" stroke-width="1.2" priority="-20" repeat-gap="280" repeat-start="65" />
+            <pathText k="name" font-size="7.5" fill="#A0856444" stroke="#CCF6F7F4" stroke-width="1.2" priority="-20" repeat-gap="280" repeat-start="65" />
+        </rule>
     </rule>
-    <rule e="way" k="contour" v="elevation" zoom-min="13">
-        <line stroke="#CCA578" stroke-width="0.45" />
-        <pathText k="ele" font-size="8" fill="#8C5D2E" stroke="#F6F7F4" stroke-width="1.5" zoom-min="14" />
-        <pathText k="name" font-size="8" fill="#8C5D2E" stroke="#F6F7F4" stroke-width="1.5" zoom-min="14" />
+    <rule e="way" k="contour" v="elevation" zoom-min="14">
+        <line stroke="#58A28666" stroke-width="0.35" scale="none" />
+        <rule e="way" k="*" v="*" zoom-min="15">
+            <pathText k="ele" font-size="7" fill="#90856444" stroke="#CCF6F7F4" stroke-width="1.2" priority="-20" repeat-gap="280" repeat-start="65" />
+            <pathText k="name" font-size="7" fill="#90856444" stroke="#CCF6F7F4" stroke-width="1.2" priority="-20" repeat-gap="280" repeat-start="65" />
+        </rule>
     </rule>
 
     <!-- Buildings (Subtle & non-intrusive) -->

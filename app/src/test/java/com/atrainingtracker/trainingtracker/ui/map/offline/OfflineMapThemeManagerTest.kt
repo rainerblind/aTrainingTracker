@@ -46,8 +46,11 @@ import org.mapsforge.map.rendertheme.XmlRenderTheme
 import org.mapsforge.map.rendertheme.rule.RenderThemeHandler
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.charset.StandardCharsets
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
 
 /**
  * Robolectric verification suite for all 6 built-in offline Mapsforge v5 render presets (Light &
@@ -383,6 +386,257 @@ class OfflineMapThemeManagerTest {
             val xml = context.assets.open("${OfflineMapThemeManager.ASSETS_THEMES_PREFIX}$mutedAsset")
                 .use { String(it.readBytes(), StandardCharsets.UTF_8) }
             assertFalse("$mutedAsset must remain clutter-free without <hillshading>", xml.contains("<hillshading"))
+        }
+    }
+
+    @Tst("TST-MAP-076.1")
+    @Test
+    fun contourBearingThemes_toneDownContourStrokesAndGateSparseElevationLabels() {
+        data class ContourBudget(
+            val asset: String,
+            val minZoomMinor: Int,
+            val minZoomMedium: Int,
+            val minZoomMajor: Int,
+            val minZoomGeneric: Int,
+            val maxStrokeMinor: Float,
+            val maxStrokeMedium: Float,
+            val maxStrokeMajor: Float,
+            val maxStrokeGeneric: Float,
+            val minLabelZoomMajor: Int,
+            val expectMediumLabels: Boolean,
+            val minRepeatGap: Float,
+            val minRepeatStart: Float
+        )
+
+        val budgets = listOf(
+            ContourBudget(
+                asset = OfflineMapThemeManager.ASSET_OUTDOOR_HIKING_TRAIL,
+                minZoomMinor = 14,
+                minZoomMedium = 13,
+                minZoomMajor = 11,
+                minZoomGeneric = 13,
+                maxStrokeMinor = 0.35f,
+                maxStrokeMedium = 0.5f,
+                maxStrokeMajor = 0.75f,
+                maxStrokeGeneric = 0.4f,
+                minLabelZoomMajor = 13,
+                expectMediumLabels = true,
+                minRepeatGap = 240f,
+                minRepeatStart = 55f
+            ),
+            ContourBudget(
+                asset = OfflineMapThemeManager.ASSET_AMOLED_HIKING_TRAIL_DARK,
+                minZoomMinor = 14,
+                minZoomMedium = 13,
+                minZoomMajor = 11,
+                minZoomGeneric = 13,
+                maxStrokeMinor = 0.35f,
+                maxStrokeMedium = 0.5f,
+                maxStrokeMajor = 0.75f,
+                maxStrokeGeneric = 0.4f,
+                minLabelZoomMajor = 13,
+                expectMediumLabels = true,
+                minRepeatGap = 240f,
+                minRepeatStart = 55f
+            ),
+            ContourBudget(
+                asset = OfflineMapThemeManager.ASSET_OUTDOOR_CYCLING_TOPO,
+                minZoomMinor = 15,
+                minZoomMedium = 14,
+                minZoomMajor = 12,
+                minZoomGeneric = 14,
+                maxStrokeMinor = 0.3f,
+                maxStrokeMedium = 0.45f,
+                maxStrokeMajor = 0.65f,
+                maxStrokeGeneric = 0.35f,
+                minLabelZoomMajor = 14,
+                expectMediumLabels = false,
+                minRepeatGap = 280f,
+                minRepeatStart = 65f
+            ),
+            ContourBudget(
+                asset = OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK,
+                minZoomMinor = 15,
+                minZoomMedium = 14,
+                minZoomMajor = 12,
+                minZoomGeneric = 14,
+                maxStrokeMinor = 0.3f,
+                maxStrokeMedium = 0.45f,
+                maxStrokeMajor = 0.65f,
+                maxStrokeGeneric = 0.35f,
+                minLabelZoomMajor = 14,
+                expectMediumLabels = false,
+                minRepeatGap = 280f,
+                minRepeatStart = 65f
+            )
+        )
+
+        val dbf = DocumentBuilderFactory.newInstance()
+        val argbRegex = Regex("^#([0-9A-Fa-f]{2})[0-9A-Fa-f]{6}$")
+
+        fun directChildElements(parent: Element, tagName: String): List<Element> {
+            val result = mutableListOf<Element>()
+            val nodes = parent.childNodes
+            for (i in 0 until nodes.length) {
+                val node = nodes.item(i)
+                if (node is Element && node.tagName == tagName) {
+                    result.add(node)
+                }
+            }
+            return result
+        }
+
+        fun assertTranslucentColor(asset: String, label: String, color: String, maxAlpha: Int) {
+            val match = argbRegex.matchEntire(color)
+            assertNotNull("$asset $label must use translucent #AARRGGBB color, got '$color'", match)
+            val alpha = match!!.groupValues[1].toInt(16)
+            assertTrue(
+                "$asset $label alpha 0x${alpha.toString(16)} must be muted (<= 0x${maxAlpha.toString(16)})",
+                alpha in 0x30..maxAlpha
+            )
+        }
+
+        fun assertContourLine(
+            asset: String,
+            tier: String,
+            rule: Element,
+            expectedMinZoom: Int,
+            maxStrokeWidth: Float
+        ) {
+            val zoomMin = rule.getAttribute("zoom-min").toIntOrNull()
+            assertNotNull("$asset $tier must specify zoom-min", zoomMin)
+            assertTrue(
+                "$asset $tier zoom-min=$zoomMin must be >= $expectedMinZoom",
+                zoomMin!! >= expectedMinZoom
+            )
+            val lines = directChildElements(rule, "line")
+            assertEquals("$asset $tier must declare exactly one <line>", 1, lines.size)
+            val line = lines.single()
+            assertEquals(
+                "$asset $tier contour <line> must set scale=\"none\" to avoid zoom stroke bloat",
+                "none",
+                line.getAttribute("scale")
+            )
+            val width = line.getAttribute("stroke-width").toFloatOrNull()
+            assertNotNull("$asset $tier must declare numeric stroke-width", width)
+            assertTrue(
+                "$asset $tier stroke-width=$width must be > 0 and <= $maxStrokeWidth",
+                width!! > 0f && width <= maxStrokeWidth
+            )
+            assertTranslucentColor(asset, "$tier stroke", line.getAttribute("stroke"), maxAlpha = 0xA0)
+        }
+
+        fun assertSparseZoomGatedLabels(
+            asset: String,
+            tier: String,
+            rule: Element,
+            minLabelZoom: Int,
+            minRepeatGap: Float,
+            minRepeatStart: Float
+        ) {
+            assertTrue(
+                "$asset $tier must not place un-gated <pathText> directly under contour <rule>",
+                directChildElements(rule, "pathText").isEmpty()
+            )
+            val nestedRules = directChildElements(rule, "rule")
+            assertEquals("$asset $tier must nest elevation labels in a zoom-gated <rule>", 1, nestedRules.size)
+            val labelRule = nestedRules.single()
+            val labelZoom = labelRule.getAttribute("zoom-min").toIntOrNull()
+            assertNotNull("$asset $tier label <rule> must specify zoom-min", labelZoom)
+            assertTrue(
+                "$asset $tier label zoom-min=$labelZoom must be >= $minLabelZoom",
+                labelZoom!! >= minLabelZoom
+            )
+
+            val pathTexts = directChildElements(labelRule, "pathText")
+            val keys = pathTexts.map { it.getAttribute("k") }.toSet()
+            assertEquals(
+                "$asset $tier must preserve dual OAM (ele) + Freizeitkarte (name) contour labels",
+                setOf("ele", "name"),
+                keys
+            )
+            for (pt in pathTexts) {
+                assertTrue(
+                    "$asset $tier <pathText> must not carry invalid zoom-min/zoom-max attributes",
+                    !pt.hasAttribute("zoom-min") && !pt.hasAttribute("zoom-max")
+                )
+                val fontStyle = pt.getAttribute("font-style")
+                assertTrue(
+                    "$asset $tier contour <pathText> must not use bold weight (got '$fontStyle')",
+                    fontStyle.isEmpty() || fontStyle == "normal"
+                )
+                val fontSize = pt.getAttribute("font-size").toFloatOrNull()
+                assertNotNull("$asset $tier <pathText> must specify font-size", fontSize)
+                assertTrue(
+                    "$asset $tier contour font-size=$fontSize must stay subtle (<= 7.5)",
+                    fontSize!! in 6.0f..7.5f
+                )
+                val repeatGap = pt.getAttribute("repeat-gap").toFloatOrNull()
+                assertNotNull("$asset $tier <pathText> must declare repeat-gap", repeatGap)
+                assertTrue(
+                    "$asset $tier repeat-gap=$repeatGap must be >= $minRepeatGap",
+                    repeatGap!! >= minRepeatGap
+                )
+                val repeatStart = pt.getAttribute("repeat-start").toFloatOrNull()
+                assertNotNull("$asset $tier <pathText> must declare repeat-start", repeatStart)
+                assertTrue(
+                    "$asset $tier repeat-start=$repeatStart must be >= $minRepeatStart",
+                    repeatStart!! >= minRepeatStart
+                )
+                val priority = pt.getAttribute("priority").toIntOrNull()
+                assertNotNull("$asset $tier <pathText> must declare negative priority", priority)
+                assertTrue(
+                    "$asset $tier priority=$priority must be < 0 so roads/trails/places win label space",
+                    priority!! < 0
+                )
+                assertTranslucentColor(asset, "$tier label fill", pt.getAttribute("fill"), maxAlpha = 0xB8)
+            }
+        }
+
+        for (budget in budgets) {
+            val bytes = context.assets
+                .open("${OfflineMapThemeManager.ASSETS_THEMES_PREFIX}${budget.asset}")
+                .use { it.readBytes() }
+            val doc = dbf.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
+            val rules = doc.getElementsByTagName("rule")
+            val contourRules = mutableMapOf<String, Element>()
+            for (i in 0 until rules.length) {
+                val el = rules.item(i) as Element
+                val k = el.getAttribute("k")
+                val v = el.getAttribute("v")
+                if (k == "contour_ext" && v in setOf("elevation_minor", "elevation_medium", "elevation_major")) {
+                    contourRules[v] = el
+                } else if (k == "contour" && v == "elevation") {
+                    contourRules["contour=elevation"] = el
+                }
+            }
+
+            assertEquals(
+                "${budget.asset} must define all 4 contour rules",
+                setOf("elevation_minor", "elevation_medium", "elevation_major", "contour=elevation"),
+                contourRules.keys
+            )
+
+            val minor = contourRules.getValue("elevation_minor")
+            val medium = contourRules.getValue("elevation_medium")
+            val major = contourRules.getValue("elevation_major")
+            val generic = contourRules.getValue("contour=elevation")
+
+            assertContourLine(budget.asset, "elevation_minor", minor, budget.minZoomMinor, budget.maxStrokeMinor)
+            assertTrue("${budget.asset} elevation_minor must remain unlabeled", minor.getElementsByTagName("pathText").length == 0)
+
+            assertContourLine(budget.asset, "elevation_medium", medium, budget.minZoomMedium, budget.maxStrokeMedium)
+            if (budget.expectMediumLabels) {
+                assertSparseZoomGatedLabels(budget.asset, "elevation_medium", medium, 16, budget.minRepeatGap, budget.minRepeatStart)
+            } else {
+                assertTrue("${budget.asset} elevation_medium must remain unlabeled", medium.getElementsByTagName("pathText").length == 0)
+            }
+
+            assertContourLine(budget.asset, "elevation_major", major, budget.minZoomMajor, budget.maxStrokeMajor)
+            assertSparseZoomGatedLabels(budget.asset, "elevation_major", major, budget.minLabelZoomMajor, budget.minRepeatGap, budget.minRepeatStart)
+
+            assertContourLine(budget.asset, "contour=elevation", generic, budget.minZoomGeneric, budget.maxStrokeGeneric)
+            assertSparseZoomGatedLabels(budget.asset, "contour=elevation", generic, 15, budget.minRepeatGap, budget.minRepeatStart)
         }
     }
 }
