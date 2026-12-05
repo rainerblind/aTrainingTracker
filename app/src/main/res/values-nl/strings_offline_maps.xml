@@ -27,7 +27,9 @@
     <string name="offline_maps_recommended_section_title">Aanbevolen voor jouw regio</string>
     <string name="offline_maps_recommended_by_locale_hint">Op basis van apparaattaal en regio</string>
     <string name="offline_maps_your_region_badge">Jouw regio</string>
-    <string name="offline_maps_catalog_section_title">Regionale catalogus (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_section_title">Regionale catalogus</string>
+    <string name="offline_maps_catalog_attribution">Kaartgegevens © OpenStreetMap-bijdragers (ODbL) · Hoogtelijnen: Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">Hoogtelijnen</string>
     <string name="offline_maps_catalog_refresh_cd">Catalogus vernieuwen</string>
     <string name="offline_maps_search_placeholder">Zoek land of regio</string>
     <string name="offline_maps_search_clear">Zoekopdracht wissen</string>

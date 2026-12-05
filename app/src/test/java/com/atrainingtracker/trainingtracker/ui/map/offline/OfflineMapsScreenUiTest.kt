@@ -1110,4 +1110,52 @@ class OfflineMapsScreenUiTest {
             }
         )
     }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-xxhdpi")
+    fun offlineMapsScreen_rendersFreizeitkarteContourAttributionAndContourIndicatorInGerman() {
+        val bayern = OfflineMapCatalog.findById("de_bayern")!!
+        val california = OfflineMapCatalog.findById("na_us_california")!!
+        val groups = OfflineMapCatalog.groupRegionsByCountry(
+            catalogRegions = listOf(bayern, california),
+            locale = java.util.Locale.GERMANY,
+            prioritizedCountryIso = "DE"
+        )
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = OfflineMapsUiState(
+                        installedMaps = emptyList(),
+                        recommendedRegions = listOf(bayern),
+                        recommendationSource = OfflineMapRecommendationSource.LOCATION,
+                        prioritizedCountryIso = "DE",
+                        filteredCatalogRegions = listOf(bayern, california),
+                        catalogCountryGroups = groups,
+                        expandedCountryKeys = setOf("iso_DE", "iso_US")
+                    ),
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {}
+                )
+            }
+        }
+
+        // Contour-enabled Bayern displays localized "Höhenlinien" indicator
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("recommended_region_de_bayern"))
+        composeRule.onNodeWithText("Höhenlinien", substring = true).assertIsDisplayed()
+
+        // Catalog header displays CC-BY-3.0 / Freizeitkarte / OpenStreetMap attribution
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("offline_maps_catalog_attribution"))
+        composeRule.onNodeWithTag("offline_maps_catalog_attribution").assertIsDisplayed()
+        composeRule.onNodeWithText("Freizeitkarte (CC-BY-3.0)", substring = true).assertIsDisplayed()
+    }
 }

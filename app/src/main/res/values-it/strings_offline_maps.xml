@@ -27,7 +27,9 @@
     <string name="offline_maps_recommended_section_title">Consigliate per la tua zona</string>
     <string name="offline_maps_recommended_by_locale_hint">In base alla lingua e alla regione del dispositivo</string>
     <string name="offline_maps_your_region_badge">La tua zona</string>
-    <string name="offline_maps_catalog_section_title">Catalogo regionale (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_section_title">Catalogo regionale</string>
+    <string name="offline_maps_catalog_attribution">Dati mappa © Contributori di OpenStreetMap (ODbL) · Curve di livello: Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">Curve di livello</string>
     <string name="offline_maps_catalog_refresh_cd">Aggiorna catalogo</string>
     <string name="offline_maps_search_placeholder">Cerca paese o regione</string>
     <string name="offline_maps_search_clear">Cancella ricerca</string>

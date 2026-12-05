@@ -27,7 +27,9 @@
     <string name="offline_maps_recommended_section_title">Empfohlen für deine Region</string>
     <string name="offline_maps_recommended_by_locale_hint">Basierend auf Gerätesprache &amp; Region</string>
     <string name="offline_maps_your_region_badge">Deine Region</string>
-    <string name="offline_maps_catalog_section_title">Regionaler Katalog (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_section_title">Regionaler Katalog</string>
+    <string name="offline_maps_catalog_attribution">Kartendaten © OpenStreetMap-Mitwirkende (ODbL) · Höhenlinien: Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">Höhenlinien</string>
     <string name="offline_maps_catalog_refresh_cd">Katalog aktualisieren</string>
     <string name="offline_maps_search_placeholder">Land oder Region suchen</string>
     <string name="offline_maps_search_clear">Suche leeren</string>

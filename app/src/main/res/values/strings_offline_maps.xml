@@ -27,7 +27,9 @@
     <string name="offline_maps_recommended_section_title">Recommended for Your Area</string>
     <string name="offline_maps_recommended_by_locale_hint">Based on device language &amp; region</string>
     <string name="offline_maps_your_region_badge">Your region</string>
-    <string name="offline_maps_catalog_section_title">Regional Catalog (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_section_title">Regional Catalog</string>
+    <string name="offline_maps_catalog_attribution">Map data © OpenStreetMap contributors (ODbL) · Contours: Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">Contours</string>
     <string name="offline_maps_catalog_refresh_cd">Refresh catalog</string>
     <string name="offline_maps_search_placeholder">Search country or region</string>
     <string name="offline_maps_search_clear">Clear search</string>

@@ -27,7 +27,9 @@
     <string name="offline_maps_recommended_section_title">現在地周辺のおすすめ</string>
     <string name="offline_maps_recommended_by_locale_hint">端末の言語・地域に基づくおすすめ</string>
     <string name="offline_maps_your_region_badge">現在地周辺</string>
-    <string name="offline_maps_catalog_section_title">地域カタログ (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_section_title">地域カタログ</string>
+    <string name="offline_maps_catalog_attribution">地図データ © OpenStreetMap貢献者 (ODbL) · 等高線: Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">等高線</string>
     <string name="offline_maps_catalog_refresh_cd">カタログを更新</string>
     <string name="offline_maps_search_placeholder">国または地域を検索</string>
     <string name="offline_maps_search_clear">検索をクリア</string>

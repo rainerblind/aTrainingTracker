@@ -401,6 +401,31 @@ class OfflineMapTileIndexReaderTest {
     }
 
     @Test
+    fun mapsforgeV4ContourMapFile_parsesAndMarksContourTilesCoveredWhileEmptyTilesStayUncovered() {
+        val bounds = OfflineMapBounds(42.42, 1.41, 42.66, 1.79)
+        val populatedPt = OfflineRouteGeoPoint(42.51, 1.52)
+        val emptyPt = OfflineRouteGeoPoint(42.63, 1.75)
+
+        val v4ContourFile = SyntheticMapsforgeMapBuilder(
+            bounds = bounds,
+            fileVersion = 4,
+            wayTags = listOf("natural=sea", "contour_ext=elevation_major", "contour_ext=elevation_minor")
+        ).addSubFile(
+            baseZoom = 14,
+            zoomMin = 12,
+            zoomMax = 21,
+            populatedBlocks = mapOf(
+                populatedPt to SyntheticBlockContent(poiCount = 0, wayTagIdGroups = listOf(listOf(1)))
+            )
+        ).writeTo(File(tempFolder.root, "freizeitkarte_and_v4.map"))
+
+        val header = OfflineMapHeaderParser.parse(v4ContourFile)
+        assertEquals(4, header?.fileVersion)
+        assertEquals(true, OfflineMapTileIndexReader.hasTileData(v4ContourFile, populatedPt.lat, populatedPt.lon))
+        assertEquals(false, OfflineMapTileIndexReader.hasTileData(v4ContourFile, emptyPt.lat, emptyPt.lon))
+    }
+
+    @Test
     fun runWithClosedHandles_clearsCoverageCachesEvenWhenProviderNotInitialized() {
         OfflineMapTileProviderManager.resetForTesting(customProvider = null)
         val bw = OfflineMapCatalog.findById("de_baden_wuerttemberg")!!

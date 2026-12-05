@@ -109,14 +109,25 @@ class OfflineMapThemeManagerTest {
             assertTrue("$asset must style cycleways", xml.contains("v=\"cycleway\""))
             assertTrue("$asset must style cycle networks", xml.contains("v=\"icn|ncn|rcn|lcn\""))
             assertTrue("$asset must style tracktype grade1-grade5", xml.contains("grade1") && xml.contains("grade5"))
-            assertTrue("$asset must style contour lines", xml.contains("contour_ext"))
+            assertTrue("$asset must style contour lines", xml.contains("contour_ext") && xml.contains("elevation_major"))
+            assertTrue(
+                "$asset must label contour elevations via both ele (OAM/OSM) and name (Freizeitkarte)",
+                xml.contains("<pathText k=\"ele\"") && xml.contains("<pathText k=\"name\"")
+            )
         }
         for (asset in listOf(OfflineMapThemeManager.ASSET_OUTDOOR_HIKING_TRAIL, OfflineMapThemeManager.ASSET_AMOLED_HIKING_TRAIL_DARK)) {
             val xml = xmlByAsset.getValue(asset)
             assertTrue("$asset must style sac_scale T1-T6", xml.contains("k=\"sac_scale\"") && xml.contains("alpine_hiking"))
             assertTrue("$asset must style mtb:scale", xml.contains("k=\"mtb:scale\""))
             assertTrue("$asset must style mountain huts & springs", xml.contains("alpine_hut") && xml.contains("spring"))
-            assertTrue("$asset must style contour lines", xml.contains("contour_ext"))
+            assertTrue(
+                "$asset must style all contour tiers",
+                xml.contains("elevation_minor") && xml.contains("elevation_medium") && xml.contains("elevation_major")
+            )
+            assertTrue(
+                "$asset must label contour elevations via both ele (OAM/OSM) and name (Freizeitkarte)",
+                xml.contains("<pathText k=\"ele\"") && xml.contains("<pathText k=\"name\"")
+            )
         }
         for (asset in listOf(OfflineMapThemeManager.ASSET_MINIMAL_COURSE_LIGHT, OfflineMapThemeManager.ASSET_MINIMAL_COURSE_AMOLED)) {
             val xml = xmlByAsset.getValue(asset)

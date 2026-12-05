@@ -27,7 +27,9 @@
     <string name="offline_maps_recommended_section_title">Polecane dla Twojej okolicy</string>
     <string name="offline_maps_recommended_by_locale_hint">Na podstawie języka i regionu urządzenia</string>
     <string name="offline_maps_your_region_badge">Twój region</string>
-    <string name="offline_maps_catalog_section_title">Katalog regionalny (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_section_title">Katalog regionalny</string>
+    <string name="offline_maps_catalog_attribution">Dane map © Współtwórcy OpenStreetMap (ODbL) · Warstwice: Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">Warstwice</string>
     <string name="offline_maps_catalog_refresh_cd">Odśwież katalog</string>
     <string name="offline_maps_search_placeholder">Szukaj kraju lub regionu</string>
     <string name="offline_maps_search_clear">Wyczyść wyszukiwanie</string>

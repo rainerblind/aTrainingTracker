@@ -65,7 +65,7 @@
         <line stroke="#8EC6EB" stroke-width="0.7" stroke-linecap="round" />
     </rule>
 
-    <!-- Topographic Contour Lines (Mapsforge / OpenAndroMaps standard tags) -->
+    <!-- Topographic Contour Lines (Freizeitkarte name + OpenAndroMaps/OSM ele labels) -->
     <rule e="way" k="contour_ext" v="elevation_minor" zoom-min="14">
         <line stroke="#D6B892" stroke-width="0.35" />
     </rule>
@@ -75,10 +75,12 @@
     <rule e="way" k="contour_ext" v="elevation_major" zoom-min="11">
         <line stroke="#B07E4A" stroke-width="0.9" />
         <pathText k="ele" font-size="8" font-style="bold" fill="#8C5D2E" stroke="#F6F7F4" stroke-width="1.5" zoom-min="13" />
+        <pathText k="name" font-size="8" font-style="bold" fill="#8C5D2E" stroke="#F6F7F4" stroke-width="1.5" zoom-min="13" />
     </rule>
     <rule e="way" k="contour" v="elevation" zoom-min="13">
         <line stroke="#CCA578" stroke-width="0.45" />
         <pathText k="ele" font-size="8" fill="#8C5D2E" stroke="#F6F7F4" stroke-width="1.5" zoom-min="14" />
+        <pathText k="name" font-size="8" fill="#8C5D2E" stroke="#F6F7F4" stroke-width="1.5" zoom-min="14" />
     </rule>
 
     <!-- Buildings (Subtle & non-intrusive) -->

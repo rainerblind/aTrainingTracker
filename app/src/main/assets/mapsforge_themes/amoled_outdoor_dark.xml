@@ -62,7 +62,7 @@
         <line stroke="#1A426B" stroke-width="0.7" stroke-linecap="round" />
     </rule>
 
-    <!-- Topographic Contour Lines (Subtle warm bronze on dark canvas) -->
+    <!-- Topographic Contour Lines (Subtle warm bronze on dark canvas; Freizeitkarte name + OAM ele) -->
     <rule e="way" k="contour_ext" v="elevation_minor" zoom-min="14">
         <line stroke="#2F261D" stroke-width="0.35" />
     </rule>
@@ -72,10 +72,12 @@
     <rule e="way" k="contour_ext" v="elevation_major" zoom-min="11">
         <line stroke="#5A4633" stroke-width="0.9" />
         <pathText k="ele" font-size="8" font-style="bold" fill="#8C745B" stroke="#000000" stroke-width="1.5" zoom-min="13" />
+        <pathText k="name" font-size="8" font-style="bold" fill="#8C745B" stroke="#000000" stroke-width="1.5" zoom-min="13" />
     </rule>
     <rule e="way" k="contour" v="elevation" zoom-min="13">
         <line stroke="#3F3225" stroke-width="0.45" />
         <pathText k="ele" font-size="8" fill="#8C745B" stroke="#000000" stroke-width="1.5" zoom-min="14" />
+        <pathText k="name" font-size="8" fill="#8C745B" stroke="#000000" stroke-width="1.5" zoom-min="14" />
     </rule>
 
     <!-- Buildings -->

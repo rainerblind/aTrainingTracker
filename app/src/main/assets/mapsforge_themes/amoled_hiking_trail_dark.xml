@@ -55,20 +55,24 @@
         <line stroke="#1E4B78" stroke-width="0.8" stroke-linecap="round" />
     </rule>
 
-    <!-- Topographic Contour Lines (Warm bronze on AMOLED dark canvas) -->
+    <!-- Topographic Contour Lines (Warm bronze on AMOLED dark canvas; Freizeitkarte name + OAM ele) -->
     <rule e="way" k="contour_ext" v="elevation_minor" zoom-min="13">
         <line stroke="#382B20" stroke-width="0.45" />
     </rule>
     <rule e="way" k="contour_ext" v="elevation_medium" zoom-min="12">
         <line stroke="#4F3D2D" stroke-width="0.7" />
+        <pathText k="ele" font-size="8" fill="#A68B6E" stroke="#000000" stroke-width="1.5" zoom-min="15" />
+        <pathText k="name" font-size="8" fill="#A68B6E" stroke="#000000" stroke-width="1.5" zoom-min="15" />
     </rule>
     <rule e="way" k="contour_ext" v="elevation_major" zoom-min="10">
         <line stroke="#6E553D" stroke-width="1.1" />
         <pathText k="ele" font-size="8.5" font-style="bold" fill="#A68B6E" stroke="#000000" stroke-width="1.7" zoom-min="12" />
+        <pathText k="name" font-size="8.5" font-style="bold" fill="#A68B6E" stroke="#000000" stroke-width="1.7" zoom-min="12" />
     </rule>
     <rule e="way" k="contour" v="elevation" zoom-min="12">
         <line stroke="#4B3A2A" stroke-width="0.55" />
         <pathText k="ele" font-size="8" fill="#A68B6E" stroke="#000000" stroke-width="1.5" zoom-min="13" />
+        <pathText k="name" font-size="8" fill="#A68B6E" stroke="#000000" stroke-width="1.5" zoom-min="13" />
     </rule>
 
     <!-- Buildings & Mountain Lifts -->

@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "cefd5996cc86912d87acf7645ff56cdf15ef576f",
+  "files": {
+    "evidence_summary.json": "ce59e0e6f065b84d7d02439f7a6a23d8ee14f15c4c436d9736351fda549796e3",
+    "junit_summary.json": "f654e45e1545da37e39f2f9d481e12be98a1d741b08f666b1596058d98b38a9c",
+    "screenshots/offline_maps_andorra_installed_de.png": "0119917465a09fd204a00d3e1a9654db8489b38040471ca855b927dd171b3199",
+    "screenshots/offline_maps_attribution_de_light.png": "b14bdb7e47a05d71c2eabf042bcc8b26fa2e141f865ed6d13d344126fe2883d4",
+    "screenshots/offline_maps_catalog_de_light.png": "de9c948707e42dda6999e6b7fc5178f3fcf5c302b2a0802065fb119f0cc8521b",
+    "screenshots/offline_maps_catalog_en_dark.png": "c6d1521446832b3a73c996bb834ed758871ebd1fa91ef3b35fce5abae9ae1733"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T00:39:58.068861+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10045"
+}

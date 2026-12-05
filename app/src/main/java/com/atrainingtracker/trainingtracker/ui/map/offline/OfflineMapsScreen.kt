@@ -471,13 +471,23 @@ private fun LazyListScope.catalogHeaderAndFilters(
     onSelectContinent: (OfflineMapContinent?) -> Unit
 ) {
     item(key = "catalog_header") {
-        CatalogSectionHeader(
-            title = stringResource(R.string.offline_maps_catalog_section_title),
-            count = groupCount,
-            isRefreshing = uiState.isRefreshingCatalog,
-            onRefresh = onRefreshCatalog,
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier.padding(top = 12.dp)
-        )
+        ) {
+            CatalogSectionHeader(
+                title = stringResource(R.string.offline_maps_catalog_section_title),
+                count = groupCount,
+                isRefreshing = uiState.isRefreshingCatalog,
+                onRefresh = onRefreshCatalog
+            )
+            Text(
+                text = stringResource(R.string.offline_maps_catalog_attribution),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("offline_maps_catalog_attribution")
+            )
+        }
     }
     item(key = "catalog_search_and_chips") {
         CatalogSearchAndContinentFilters(
