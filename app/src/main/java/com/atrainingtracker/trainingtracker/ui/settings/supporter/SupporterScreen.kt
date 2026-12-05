@@ -56,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -149,22 +150,22 @@ private fun SupporterBillingLifecycleEffects(
     billingOfferProvider: com.atrainingtracker.trainingtracker.monetization.SupporterBillingOfferProvider,
     snackbarHostState: SnackbarHostState
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     LaunchedEffect(billingOfferProvider) {
         billingOfferProvider.refreshOffers()
         billingOfferProvider.refreshPurchases()
     }
-    LaunchedEffect(billingOfferProvider, context) {
+    LaunchedEffect(billingOfferProvider, resources) {
         billingOfferProvider.billingEvents.collect { event ->
             val message = when (event) {
-                is SupporterBillingEvent.PurchaseActivated -> context.getString(
+                is SupporterBillingEvent.PurchaseActivated -> resources.getString(
                     R.string.supporter_billing_purchase_activated,
-                    context.getString(event.tier.titleRes)
+                    resources.getString(event.tier.titleRes)
                 )
                 SupporterBillingEvent.PurchasePending ->
-                    context.getString(R.string.supporter_billing_purchase_pending)
+                    resources.getString(R.string.supporter_billing_purchase_pending)
                 SupporterBillingEvent.PurchaseError ->
-                    context.getString(R.string.supporter_billing_purchase_error)
+                    resources.getString(R.string.supporter_billing_purchase_error)
             }
             snackbarHostState.showSnackbar(message)
         }

@@ -275,7 +275,7 @@ fun HiddenGemsSection(
     isImperial: Boolean = resolveIsImperial()
 ) {
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         HiddenGemsHeader(palette = palette)
@@ -666,7 +666,7 @@ fun AthletePassportShareCard(
     onShareClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val unlockedCount = data.achievements.count { it.isUnlocked }
     Card(
         modifier = modifier

@@ -98,7 +98,7 @@ fun HeroTotalsCard(
     isImperial: Boolean = resolveIsImperial()
 ) {
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val distanceText = formatJourneyDistance(
         distanceKm = totals.totalDistanceKm,
         decimals = 1,
@@ -352,7 +352,7 @@ fun AthleteArchetypeCard(
     isImperial: Boolean = resolveIsImperial()
 ) {
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val visual = resolveArchetypeVisual(archetype.id)
     val evidenceText = formatArchetypeEvidence(archetype, isImperial = isImperial, locale = locale)
 

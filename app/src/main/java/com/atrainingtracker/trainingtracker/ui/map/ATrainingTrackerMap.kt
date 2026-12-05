@@ -219,7 +219,7 @@ fun ATrainingTrackerMap(
     val primaryColor = MaterialTheme.colorScheme.primary
     var isMapLoaded by remember { mutableStateOf(false) }
     val cameraSetup = rememberMapCameraSetup(
-        context, zoomFocus, initialBounds, currentLocationFlow.value,
+        context, zoomFocus, initialBounds, currentLocation,
         userBearing, userSpeed, savedCameraStateProvider
     )
     MapCameraSaveEffect(

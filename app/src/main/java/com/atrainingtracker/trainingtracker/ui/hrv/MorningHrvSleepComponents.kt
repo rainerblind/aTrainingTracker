@@ -109,7 +109,7 @@ fun HrvSleepSummaryRow(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val summary = SleepSummaryFormatter.formatSleepSummary(entry, context, locale) ?: return
 
     Row(
@@ -148,7 +148,7 @@ internal fun SleepBedtimeWakeInputSection(
     modifier: Modifier = Modifier
 ) {
     var activePickerTarget by remember { mutableStateOf<SleepTimePickerTarget?>(null) }
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val durationText = SleepScheduleMath.formatDuration(durationMinutes, locale)
 
     Column(

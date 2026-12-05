@@ -26,16 +26,20 @@ import android.util.Log
 import androidx.arch.core.executor.ArchTaskExecutor
 import androidx.arch.core.executor.TaskExecutor
 import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.ViewModelStore
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.onboarding.permission.resolveNextStartPermissionStep
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -46,6 +50,7 @@ import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -65,6 +70,7 @@ import org.junit.Test
 class ControlTrackingPermissionTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
+    private val viewModelStore = ViewModelStore()
     private lateinit var application: Application
     private lateinit var viewModel: ControlTrackingViewModel
     private lateinit var mockDeviceDataRepository: DeviceDataRepository
@@ -113,6 +119,19 @@ class ControlTrackingPermissionTest {
         every { com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.getInstance(any()) } returns mockSummariesDb
         every { mockSummariesDb.hasUnfinishedWorkout() } returns false
 
+        val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+        WorkoutRepository.resetForTesting(mockWorkoutRepo)
+        every { mockWorkoutRepo.hasUnfinishedWorkout() } answers { mockSummariesDb.hasUnfinishedWorkout() }
+        every { mockWorkoutRepo.workoutMutationEvents } returns MutableSharedFlow()
+        every { mockWorkoutRepo.getFinishedWorkoutCount() } returns 0
+        coEvery { mockWorkoutRepo.hasWorkoutOnDate(any()) } returns false
+
+        val mockHrvRepo = mockk<HrvReadinessRepository>(relaxed = true)
+        mockkObject(HrvReadinessRepository.Companion)
+        every { HrvReadinessRepository.getInstance(any()) } returns mockHrvRepo
+        every { mockHrvRepo.readinessMutationEvents } returns MutableSharedFlow()
+        coEvery { mockHrvRepo.hasCompletedMorningCheck(any()) } returns false
+
         val mockTuningDataStore = mockk<TuningPreferencesDataStore>(relaxed = true)
         every { mockTuningDataStore.tuningConfigFlow } returns MutableStateFlow(TuningConfig())
         TuningPreferencesDataStore.setInstanceForTesting(mockTuningDataStore)
@@ -121,10 +140,14 @@ class ControlTrackingPermissionTest {
         application = mockk(relaxed = true)
         every { application.packageName } returns "com.atrainingtracker"
         viewModel = ControlTrackingViewModel(application)
+        viewModel.finishedWorkoutCountDispatcher = testDispatcher
+        viewModelStore.put("permission_vm", viewModel)
     }
 
     @After
     fun tearDown() {
+        viewModelStore.clear()
+        WorkoutRepository.resetForTesting(null)
         Dispatchers.resetMain()
         ArchTaskExecutor.getInstance().setDelegate(null)
         unmockkAll()

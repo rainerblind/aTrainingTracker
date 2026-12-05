@@ -179,7 +179,7 @@ fun AlpineElevationSilhouetteCard(
     if (elevation == null || !elevation.hasContent) return
 
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val resolvedLandmarks = elevation.landmarks.map { item ->
         val name = resolveLandmarkName(item)
         val formattedAlt = formatJourneyElevation(item.altitudeMeters, isImperial = isImperial, locale = locale)

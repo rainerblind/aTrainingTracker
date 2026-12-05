@@ -88,7 +88,6 @@ import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import java.text.DateFormat
 import java.util.Date
-import java.util.Locale
 
 private const val DARK_SURFACE_LUMINANCE_THRESHOLD = 0.5f
 private const val CARD_CONTAINER_ALPHA = 0.5f
@@ -213,7 +212,7 @@ private fun PauseSummaryKpiCard(
     isDark: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val totalTimeText = remember(stats.totalPausedSec) {
         WorkoutPauseDurationFormatter.formatPillDuration(stats.totalPausedSec)
     }
