@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "b310a8bd79eea81332a1fbf4a7209c78fedcd7ba",
+  "files": {
+    "evidence_summary.json": "5fb06532fe09d5e0ddbe3794c31980891b9e9cb81100910166bfa45332a24a20",
+    "junit_summary.json": "494f622fd25c722b29db4c4dceeac5d6b321234c06e42eba0803949fee240cea",
+    "screenshots/att10122_cycling_light_z15_before_after.png": "44fe0031a9387eb6dfcacf234408973b384c91d78ae7ee620dd57e9ffa1c9596",
+    "screenshots/att10122_hiking_dark_z15_before_after.png": "0c042dd8f1f7a6d834bdf7cf2e734f7a0c4db8d116da8162e6bba5015df01dce",
+    "screenshots/att10122_hiking_light_z15_before_after.png": "3ca200746c14fa14708789cdd97be2e891eabac415501300cb5d817896af3605",
+    "screenshots/att10122_hiking_light_z16_before_after.png": "6a443ad9a64bf3e9962380b05c59e8f44f3727dc0f9e5b4ec696463416ce3669"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T23:22:44.238983+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10122"
+}

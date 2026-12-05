@@ -108,110 +108,132 @@
     </rule>
 
     <!-- ====================================================================== -->
-    <!-- Trails, Forest Tracks & Gravel Surface Hierarchy (tracktype grade1-5)  -->
+    <!-- Trails, Forest Tracks & Gravel Surface Hierarchy (OSM + Freizeitkarte) -->
     <!-- ====================================================================== -->
-    <rule e="way" k="highway" v="track" zoom-min="12">
+    <rule e="way" k="highway" v="track|track_bridge|track_tunnel" zoom-min="12">
         <rule e="way" k="tracktype" v="grade1">
             <!-- Solid paved / asphalt agricultural & forest track -->
-            <line stroke="#8D6E63" stroke-width="1.9" stroke-linecap="round" />
-            <line stroke="#F4EFE6" stroke-width="1.2" stroke-linecap="round" />
+            <line stroke="#8D6E63" stroke-width="2.0" scale="none" stroke-linecap="round" />
+            <line stroke="#F4EFE6" stroke-width="1.2" scale="none" stroke-linecap="round" />
         </rule>
         <rule e="way" k="tracktype" v="grade2">
             <!-- Hard-packed gravel (prime gravel cycling) -->
-            <line stroke="#EDE7DC" stroke-width="1.8" stroke-linecap="butt" />
-            <line stroke="#9E632B" stroke-width="1.25" stroke-dasharray="14,4" stroke-linecap="butt" />
+            <line stroke="#CCEDE7DC" stroke-width="1.8" scale="none" stroke-linecap="butt" />
+            <line stroke="#9E632B" stroke-width="1.15" scale="none" stroke-dasharray="8,3" stroke-linecap="butt" />
         </rule>
         <rule e="way" k="tracktype" v="grade3">
             <!-- Mixed / loose gravel -->
-            <line stroke="#8D5524" stroke-width="1.15" stroke-dasharray="8,4" stroke-linecap="butt" />
+            <line stroke="#8D5524" stroke-width="1.05" scale="none" stroke-dasharray="6,3" stroke-linecap="butt" />
         </rule>
         <rule e="way" k="tracktype" v="grade4">
             <!-- Rough unpaved track -->
-            <line stroke="#795548" stroke-width="1.05" stroke-dasharray="4,4" stroke-linecap="butt" />
+            <line stroke="#795548" stroke-width="0.95" scale="none" stroke-dasharray="4,3" stroke-linecap="butt" />
         </rule>
         <rule e="way" k="tracktype" v="grade5">
             <!-- Grass / faint track -->
-            <line stroke="#6D4C41" stroke-width="0.95" stroke-dasharray="2,4" stroke-linecap="butt" />
+            <line stroke="#6D4C41" stroke-width="0.85" scale="none" stroke-dasharray="2.5,3" stroke-linecap="butt" />
         </rule>
-        <rule e="way" k="tracktype" v="~">
-            <!-- Untyped forest/farm track -->
-            <line stroke="#9E632B" stroke-width="1.05" stroke-dasharray="10,4" stroke-linecap="butt" />
+        <rule e="way" k="tracktype" v="-|grade1|grade2|grade3|grade4|grade5">
+            <!-- Untyped or custom forest/farm track -->
+            <line stroke="#9E632B" stroke-width="1.05" scale="none" stroke-dasharray="6,3" stroke-linecap="butt" />
         </rule>
+    </rule>
+    <rule e="way" k="highway" v="feldweg1|feldweg1_bridge|feldweg1_tunnel" zoom-min="12">
+        <line stroke="#8D6E63" stroke-width="2.0" scale="none" stroke-linecap="round" />
+        <line stroke="#F4EFE6" stroke-width="1.2" scale="none" stroke-linecap="round" />
+    </rule>
+    <rule e="way" k="highway" v="feldweg023|feldweg023_bridge|feldweg023_tunnel|feldweg2|feldweg2_bridge|feldweg2_tunnel|feldweg3|feldweg3_bridge|feldweg3_tunnel" zoom-min="12">
+        <line stroke="#9E632B" stroke-width="1.05" scale="none" stroke-dasharray="6,3" stroke-linecap="butt" />
+    </rule>
+    <rule e="way" k="highway" v="feldweg45|feldweg45_bridge|feldweg45_tunnel|feldweg4|feldweg4_bridge|feldweg4_tunnel|feldweg5|feldweg5_bridge|feldweg5_tunnel" zoom-min="12">
+        <line stroke="#795548" stroke-width="0.95" scale="none" stroke-dasharray="4,3" stroke-linecap="butt" />
     </rule>
 
-    <!-- Singletrails, Paths & Footways -->
-    <rule e="way" k="highway" v="path|footway|bridleway" zoom-min="13">
-        <rule e="way" k="bicycle" v="designated|yes">
-            <line stroke="#1E88E5" stroke-width="1.2" stroke-dasharray="6,3" stroke-linecap="butt" />
+    <!-- Singletrails, Paths, Footways & Freizeitkarte fussweg/reitweg/bergweg1-6 -->
+    <rule e="way" k="highway" v="path|footway|bridleway|fussweg|reitweg|path_bridge|path_tunnel|footway_bridge|footway_tunnel|bridleway_bridge|bridleway_tunnel|fussweg_bridge|fussweg_tunnel|reitweg_bridge|reitweg_tunnel|bergweg1|bergweg1_bridge|bergweg1_tunnel|bergweg2|bergweg2_bridge|bergweg2_tunnel|bergweg3|bergweg3_bridge|bergweg3_tunnel|bergweg4|bergweg4_bridge|bergweg4_tunnel|bergweg5|bergweg5_bridge|bergweg5_tunnel|bergweg6|bergweg6_bridge|bergweg6_tunnel|via_ferrata" zoom-min="12">
+        <rule e="way" k="bicycle" v="designated|yes|bicycle_designated|bicycle_yes">
+            <line stroke="#1E88E5" stroke-width="1.05" scale="none" stroke-dasharray="5,2.5" stroke-linecap="butt" />
         </rule>
-        <rule e="way" k="bicycle" v="~|no|dismount">
-            <line stroke="#6D4C41" stroke-width="0.85" stroke-dasharray="3,3" stroke-linecap="butt" />
+        <rule e="way" k="bicycle" v="-|designated|yes|bicycle_designated|bicycle_yes">
+            <line stroke="#7D4B3A" stroke-width="0.8" scale="none" stroke-dasharray="3.5,2.5" stroke-linecap="butt" />
         </rule>
     </rule>
-    <rule e="way" k="highway" v="steps" zoom-min="15">
-        <line stroke="#6D4C41" stroke-width="1.1" stroke-dasharray="1.5,2.5" stroke-linecap="butt" />
+    <rule e="way" k="highway" v="steps|steps_bridge|steps_tunnel" zoom-min="14">
+        <line stroke="#6D4C41" stroke-width="1.1" scale="none" stroke-dasharray="1.2,2.0" stroke-linecap="butt" />
     </rule>
 
     <!-- ====================================================================== -->
-    <!-- Paved Road Network (Casings + Crisp Cores)                             -->
+    <!-- Paved Road Network (Casings + Crisp Cores; incl. Freizeitkarte tags)   -->
     <!-- ====================================================================== -->
-    <rule e="way" k="highway" v="service|living_street|pedestrian" zoom-min="14">
+    <rule e="way" k="highway" v="service|service_bridge|service_tunnel|service_small|service_small_bridge|service_small_tunnel|living_street|living_street_bridge|living_street_tunnel|pedestrian|pedestrian_bridge|pedestrian_tunnel" zoom-min="14">
         <line stroke="#BDBDBD" stroke-width="1.6" stroke-linecap="round" />
         <line stroke="#FFFFFF" stroke-width="1.0" stroke-linecap="round" />
     </rule>
-    <rule e="way" k="highway" v="residential|unclassified|road" zoom-min="12">
+    <rule e="way" k="highway" v="residential|residential_bridge|residential_tunnel|unclassified|unclassified_bridge|unclassified_tunnel|road" zoom-min="12">
         <line stroke="#A8A8A8" stroke-width="2.1" stroke-linecap="round" />
         <line stroke="#FFFFFF" stroke-width="1.45" stroke-linecap="round" />
         <pathText k="name" font-size="9" fill="#374151" stroke="#FFFFFF" stroke-width="1.8" zoom-min="15" />
     </rule>
-    <rule e="way" k="highway" v="tertiary|tertiary_link" zoom-min="11">
+    <rule e="way" k="highway" v="tertiary|tertiary_link|tertiary_bridge|tertiary_tunnel|tertiary_link_bridge|tertiary_link_tunnel" zoom-min="11">
         <line stroke="#B89B5E" stroke-width="2.6" stroke-linecap="round" />
         <line stroke="#FFF8DC" stroke-width="1.9" stroke-linecap="round" />
         <pathText k="name" font-size="9.5" fill="#374151" stroke="#FFFFFF" stroke-width="1.8" zoom-min="14" />
     </rule>
-    <rule e="way" k="highway" v="secondary|secondary_link" zoom-min="9">
+    <rule e="way" k="highway" v="secondary|secondary_link|secondary_bridge|secondary_tunnel|secondary_link_bridge|secondary_link_tunnel" zoom-min="9">
         <line stroke="#C98A32" stroke-width="3.0" stroke-linecap="round" />
         <line stroke="#FFE699" stroke-width="2.2" stroke-linecap="round" />
         <pathText k="name" font-size="10" font-style="bold" fill="#2E3440" stroke="#FFFFFF" stroke-width="1.8" zoom-min="13" />
     </rule>
-    <rule e="way" k="highway" v="primary|primary_link" zoom-min="8">
+    <rule e="way" k="highway" v="primary|primary_link|primary_bridge|primary_tunnel|primary_link_bridge|primary_link_tunnel" zoom-min="8">
         <line stroke="#C66928" stroke-width="3.4" stroke-linecap="round" />
         <line stroke="#FFCA7A" stroke-width="2.5" stroke-linecap="round" />
         <pathText k="ref" font-size="10" font-style="bold" fill="#4A2508" stroke="#FFFFFF" stroke-width="2.0" zoom-min="11" />
         <pathText k="name" font-size="10" font-style="bold" fill="#2E3440" stroke="#FFFFFF" stroke-width="1.8" zoom-min="13" />
     </rule>
-    <rule e="way" k="highway" v="trunk|trunk_link" zoom-min="7">
+    <rule e="way" k="highway" v="trunk|trunk_link|trunk_bridge|trunk_tunnel|trunk_link_bridge|trunk_link_tunnel" zoom-min="7">
         <line stroke="#B8532A" stroke-width="3.8" stroke-linecap="round" />
         <line stroke="#F7A97C" stroke-width="2.8" stroke-linecap="round" />
         <pathText k="ref" font-size="10" font-style="bold" fill="#5A200A" stroke="#FFFFFF" stroke-width="2.0" zoom-min="10" />
     </rule>
-    <rule e="way" k="highway" v="motorway|motorway_link" zoom-min="6">
+    <rule e="way" k="highway" v="motorway|motorway_link|motorway_bridge|motorway_tunnel|motorway_link_bridge|motorway_link_tunnel" zoom-min="6">
         <line stroke="#A84A24" stroke-width="4.2" stroke-linecap="round" />
         <line stroke="#F2946B" stroke-width="3.1" stroke-linecap="round" />
         <pathText k="ref" font-size="10" font-style="bold" fill="#FFFFFF" stroke="#A84A24" stroke-width="2.2" zoom-min="9" />
     </rule>
 
-    <!-- Unpaved surface hint on unclassified/residential/service roads -->
-    <rule e="way" k="surface" v="unpaved|gravel|compacted|fine_gravel|pebblestone|dirt|earth|ground|sand|grass" zoom-min="13">
-        <rule e="way" k="highway" v="unclassified|residential|service|tertiary">
-            <line stroke="#A06732" stroke-width="0.9" stroke-dasharray="8,5" stroke-linecap="butt" />
+    <!-- Unpaved surface hint on unclassified/residential/service roads (OSM + Freizeitkarte surface_*) -->
+    <rule e="way" k="surface" v="unpaved|gravel|compacted|fine_gravel|pebblestone|dirt|earth|ground|sand|grass|surface_gravel|surface_grass|surface_sand" zoom-min="13">
+        <rule e="way" k="highway" v="unclassified|residential|service|service_small|tertiary">
+            <line stroke="#A06732" stroke-width="0.9" scale="none" stroke-dasharray="6,4" stroke-linecap="butt" />
         </rule>
     </rule>
 
     <!-- ====================================================================== -->
-    <!-- Dedicated Cycleways & Cycle Route Networks (High Contrast Blue)        -->
+    <!-- Dedicated Cycleways & Cycle Route Networks (OSM + Freizeitkarte)       -->
     <!-- ====================================================================== -->
     <rule e="way" k="highway" v="cycleway" zoom-min="11">
         <line stroke="#E3F2FD" stroke-width="2.4" stroke-linecap="round" />
         <line stroke="#1565C0" stroke-width="1.5" stroke-linecap="round" />
         <pathText k="name" font-size="9" font-style="bold" fill="#0D47A1" stroke="#FFFFFF" stroke-width="1.8" zoom-min="15" />
     </rule>
+    <rule e="way" k="highway" v="cycleway_bridge|cycleway_tunnel|radweg|radweg_bridge|radweg_tunnel|radfussweg|radfussweg_bridge|radfussweg_tunnel" zoom-min="11">
+        <line stroke="#E3F2FD" stroke-width="2.4" stroke-linecap="round" />
+        <line stroke="#1565C0" stroke-width="1.5" stroke-linecap="round" />
+        <pathText k="name" font-size="9" font-style="bold" fill="#0D47A1" stroke="#FFFFFF" stroke-width="1.8" zoom-min="15" />
+    </rule>
     <rule e="way" k="network" v="icn|ncn|rcn|lcn" zoom-min="10">
-        <line stroke="#1E88E5" stroke-width="1.5" stroke-dasharray="12,6" stroke-linecap="butt" />
+        <line stroke="#B81E88E5" stroke-width="1.2" scale="none" stroke-dasharray="8,4" stroke-linecap="butt" />
         <pathText k="ref" font-size="9.5" font-style="bold" fill="#0D47A1" stroke="#FFFFFF" stroke-width="2.0" zoom-min="12" />
     </rule>
     <rule e="way" k="route" v="bicycle" zoom-min="11">
-        <line stroke="#1E88E5" stroke-width="1.4" stroke-dasharray="10,6" stroke-linecap="butt" />
+        <line stroke="#A81E88E5" stroke-width="1.15" scale="none" stroke-dasharray="8,4" stroke-linecap="butt" />
+    </rule>
+    <rule e="way" k="highway" v="routebicycle" zoom-min="11">
+        <line stroke="#A81E88E5" stroke-width="1.15" scale="none" stroke-dasharray="8,4" stroke-linecap="butt" />
+        <pathText k="ref" font-size="9.5" font-style="bold" fill="#0D47A1" stroke="#FFFFFF" stroke-width="2.0" zoom-min="12" />
+    </rule>
+    <rule e="way" k="highway" v="routemtb" zoom-min="12">
+        <line stroke="#A86A1B9A" stroke-width="1.05" scale="none" stroke-dasharray="4,4" stroke-linecap="butt" />
     </rule>
 
     <!-- Administrative Boundaries -->
