@@ -1835,7 +1835,7 @@ class TestWeeklyRedditScanPillar(unittest.TestCase):
 
     @tst("TST-PRO-144.1")
     def test_is_weekly_reddit_scan_overdue_and_subreddit_resolution(self):
-        """TST-PRO-144.1: 6-day overdue threshold, date/KW filename parsing, README ignore & configurable subreddits."""
+        """TST-PRO-144.1 / ATT-10089: 5-day overdue threshold, date/KW filename parsing, README ignore & configurable subreddits."""
         with tempfile.TemporaryDirectory() as tmpdir:
             community_dir = os.path.join(tmpdir, "community")
             ref_now = datetime(2026, 12, 4, 12, 0, 0)  # 2026-KW49
@@ -1851,15 +1851,15 @@ class TestWeeklyRedditScanPillar(unittest.TestCase):
                 f.write("| **Date** | 2026-12-03 |\n")
             self.assertTrue(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
 
-            # 3. Fresh report 5 days ago (< 6) -> NOT overdue
-            report_file = os.path.join(community_dir, "weekly_reddit_2026-KW48.md")
+            # 3. Fresh report 4 days ago (< 5) -> NOT overdue
+            report_file = os.path.join(community_dir, "weekly_reddit_2026-KW49.md")
             with open(report_file, "w", encoding="utf-8") as f:
-                f.write("# Weekly Reddit Scan\n| **Date** | 2026-11-29 |\n")
+                f.write("# Weekly Reddit Scan\n| **Date** | 2026-11-30 |\n")
             self.assertFalse(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
 
-            # 4. Boundary report 6 days ago (>= 6) -> overdue
+            # 4. Boundary report 5 days ago (>= 5) -> overdue
             with open(report_file, "w", encoding="utf-8") as f:
-                f.write("# Weekly Reddit Scan\n| **Date** | 2026-11-28 |\n")
+                f.write("# Weekly Reddit Scan\n| **Date** | 2026-11-29 |\n")
             self.assertTrue(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
 
             # 5. Filename-only KW fallback (no Date header): KW47 ended 2026-11-22 (12d ago) -> overdue; KW49 ends 2026-12-06 -> fresh
@@ -1874,13 +1874,18 @@ class TestWeeklyRedditScanPillar(unittest.TestCase):
                 f.write("# Weekly Reddit Scan KW49\n")
             self.assertFalse(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
 
-            # 6. Filename YYYY-MM-DD fallback
+            # 6. Filename YYYY-MM-DD fallback (4 days ago -> NOT overdue; 5 days ago -> overdue)
             os.remove(kw49_file)
             os.remove(kw47_file)
-            date_file = os.path.join(community_dir, "weekly_reddit_2026-11-29.md")
+            date_file = os.path.join(community_dir, "weekly_reddit_2026-11-30.md")
             with open(date_file, "w", encoding="utf-8") as f:
                 f.write("# Date filename\n")
             self.assertFalse(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
+            os.remove(date_file)
+            overdue_date_file = os.path.join(community_dir, "weekly_reddit_2026-11-29.md")
+            with open(overdue_date_file, "w", encoding="utf-8") as f:
+                f.write("# Date filename overdue\n")
+            self.assertTrue(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
 
         # 7. Subreddit defaults & configuration overrides
         default_subs = jira_util._resolve_weekly_reddit_subreddits()
