@@ -128,4 +128,9 @@
     <string name="offline_dem_feedback_import_invalid">Geen geldige SRTM-/Sonny-.hgt-bestanden gevonden.</string>
     <string name="offline_dem_feedback_import_no_space">Onvoldoende vrije opslagruimte om hoogtedata te importeren.</string>
     <string name="offline_dem_feedback_delete_all_success">%1$d hoogtetegels verwijderd.</string>
+    <string name="offline_map_hillshading_title">3D-reliëf</string>
+    <string name="offline_map_hillshading_summary_active">Actief op offline OSM-kaarten</string>
+    <string name="offline_map_hillshading_summary_disabled">Uitgeschakeld voor offline OSM-kaarten</string>
+    <string name="offline_map_hillshading_summary_no_dem">Vereist geïmporteerde .hgt-hoogtebestanden</string>
+    <string name="offline_map_hillshading_no_dem_short">Geen .hgt DEM</string>
 </resources>

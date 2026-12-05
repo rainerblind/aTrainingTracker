@@ -30,6 +30,8 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -1150,12 +1152,79 @@ class OfflineMapsScreenUiTest {
         // Contour-enabled Bayern displays localized "Höhenlinien" indicator
         composeRule.onNodeWithTag("offline_maps_list")
             .performScrollToNode(hasTestTag("recommended_region_de_bayern"))
-        composeRule.onNodeWithText("Höhenlinien", substring = true).assertIsDisplayed()
+        composeRule.onAllNodesWithText("Höhenlinien", substring = true).onFirst().assertIsDisplayed()
 
         // Catalog header displays CC-BY-3.0 / Freizeitkarte / OpenStreetMap attribution
         composeRule.onNodeWithTag("offline_maps_list")
             .performScrollToNode(hasTestTag("offline_maps_catalog_attribution"))
         composeRule.onNodeWithTag("offline_maps_catalog_attribution").assertIsDisplayed()
         composeRule.onNodeWithText("Freizeitkarte (CC-BY-3.0)", substring = true).assertIsDisplayed()
+    }
+
+    @Tst("TST-MAP-081.4")
+    @Test
+    fun offlineDemSection_rendersHillshadingToggleWithDynamicDemSubtitlesAndDispatchesCallback() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val tile = InstalledDemTile(
+            "N48E009.hgt",
+            "/dem/N48E009.hgt",
+            HgtDemReader.SRTM3_FILE_SIZE_BYTES,
+            HgtDemReader.HgtResolution.SRTM3,
+            0L
+        )
+        var uiState by mutableStateOf(
+            OfflineMapsUiState(
+                installedDemTiles = emptyList(),
+                hillshadingEnabled = true
+            )
+        )
+        val toggledValues = mutableListOf<Boolean>()
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = uiState,
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {},
+                    onToggleHillshading = { enabled ->
+                        toggledValues.add(enabled)
+                        uiState = uiState.copy(hillshadingEnabled = enabled)
+                    }
+                )
+            }
+        }
+
+        // 0 DEM tiles -> displays no-DEM requirement hint
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("offline_dem_section_card"))
+        composeRule.onNodeWithTag("offline_dem_hillshading_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("offline_dem_hillshading_subtitle")
+            .assertTextEquals(ctx.getString(R.string.offline_map_hillshading_summary_no_dem))
+
+        // Populate a DEM tile while enabled -> displays Active subtitle
+        composeRule.runOnIdle {
+            uiState = uiState.copy(
+                installedDemTiles = listOf(tile),
+                totalDemBytes = tile.fileSizeBytes
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("offline_dem_hillshading_subtitle")
+            .assertTextEquals(ctx.getString(R.string.offline_map_hillshading_summary_active))
+
+        // Toggle switch OFF -> dispatches callback and switches subtitle to Disabled
+        composeRule.onNodeWithTag("offline_dem_hillshading_switch").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(false), toggledValues)
+        composeRule.onNodeWithTag("offline_dem_hillshading_subtitle")
+            .assertTextEquals(ctx.getString(R.string.offline_map_hillshading_summary_disabled))
     }
 }

@@ -85,6 +85,7 @@ data class OfflineMapsUiState(
     val wifiOnlyDownloads: Boolean = OfflineMapPreferences.DEFAULT_DOWNLOAD_WIFI_ONLY,
     val baseSource: MapBaseSource = MapBaseSource.DEFAULT,
     val renderTheme: OfflineMapRenderTheme = OfflineMapRenderTheme.DEFAULT,
+    val hillshadingEnabled: Boolean = OfflineMapPreferences.DEFAULT_HILLSHADING_ENABLED,
     val pendingDeleteMap: InstalledOfflineMap? = null,
     val feedback: OfflineMapsFeedback? = null
 )
@@ -138,7 +139,8 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         OfflineMapsUiState(
             wifiOnlyDownloads = OfflineMapPreferences.isWifiOnlyDownloads(application),
             baseSource = OfflineMapPreferences.getBaseSource(application),
-            renderTheme = OfflineMapPreferences.getRenderTheme(application)
+            renderTheme = OfflineMapPreferences.getRenderTheme(application),
+            hillshadingEnabled = OfflineMapPreferences.isHillshadingEnabled(application)
         )
     )
     val uiState: StateFlow<OfflineMapsUiState> = _uiState.asStateFlow()
@@ -171,6 +173,11 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             OfflineMapPreferences.observeRenderTheme(app).collect { theme ->
                 _uiState.update { it.copy(renderTheme = theme) }
+            }
+        }
+        viewModelScope.launch {
+            OfflineMapPreferences.observeHillshadingEnabled(app).collect { enabled ->
+                _uiState.update { it.copy(hillshadingEnabled = enabled) }
             }
         }
     }
@@ -553,6 +560,15 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         }
     }
 
+    /** Persists the 3D hillshading toggle and invalidates mounted offline tile caches (`REQ-MAP-081.3`). */
+    fun setHillshadingEnabled(enabled: Boolean) {
+        val app = getApplication<Application>()
+        OfflineMapPreferences.setHillshadingEnabled(app, enabled)
+        viewModelScope.launch(ioDispatcher) {
+            OfflineMapTileProviderManager.syncRenderTheme(app)
+        }
+    }
+
     fun downloadRegion(region: OfflineMapRegion) {
         val app = getApplication<Application>()
         val wifiOnly = _uiState.value.wifiOnlyDownloads
@@ -634,6 +650,9 @@ class OfflineMapsViewModel @JvmOverloads constructor(
                     else -> OfflineMapsFeedback.DemImportInvalid
                 }
                 val updatedTiles = OfflineDemStorage.listInstalledTiles(app)
+                if (result.importedCount > 0) {
+                    OfflineMapTileProviderManager.syncRenderTheme(app)
+                }
                 _uiState.update { state ->
                     state.copy(
                         isImportingDem = false,
@@ -658,6 +677,9 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         val app = getApplication<Application>()
         viewModelScope.launch(ioDispatcher) {
             val deleted = OfflineDemStorage.deleteTile(app, target.fileName)
+            if (deleted) {
+                OfflineMapTileProviderManager.syncRenderTheme(app)
+            }
             val updatedTiles = OfflineDemStorage.listInstalledTiles(app)
             val fb = if (deleted) OfflineMapsFeedback.DemDeleteSucceeded(target.fileName)
             else OfflineMapsFeedback.DemDeleteFailed
@@ -683,6 +705,9 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         val app = getApplication<Application>()
         viewModelScope.launch(ioDispatcher) {
             val count = OfflineDemStorage.deleteAllTiles(app)
+            if (count > 0) {
+                OfflineMapTileProviderManager.syncRenderTheme(app)
+            }
             val updatedTiles = OfflineDemStorage.listInstalledTiles(app)
             val fb = if (count > 0) OfflineMapsFeedback.DemDeleteAllSucceeded(count)
             else OfflineMapsFeedback.DemDeleteFailed

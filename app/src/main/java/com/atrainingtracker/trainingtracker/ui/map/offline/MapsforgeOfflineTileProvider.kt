@@ -31,6 +31,7 @@ import org.mapsforge.core.graphics.TileBitmap
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
 import org.mapsforge.map.datastore.MultiMapDataStore
 import org.mapsforge.map.layer.cache.TileCache
+import org.mapsforge.map.layer.hills.HillsRenderConfig
 import org.mapsforge.map.layer.queue.Job
 import org.mapsforge.map.layer.renderer.DatabaseRenderer
 import org.mapsforge.map.layer.renderer.RendererJob
@@ -143,6 +144,7 @@ internal class MapsforgeVectorTileEngine private constructor(
     private val multiMapDataStore: MultiMapDataStore,
     private val databaseRenderer: DatabaseRenderer,
     private val renderThemeFuture: RenderThemeFuture,
+    private val hillsRenderConfig: HillsRenderConfig?,
     private val displayModel: DisplayModel,
     private val tileSize: Int,
     private val textScale: Float,
@@ -179,6 +181,13 @@ internal class MapsforgeVectorTileEngine private constructor(
     }
 
     override fun close() {
+        if (hillsRenderConfig != null) {
+            try {
+                hillsRenderConfig.interruptAndDestroy()
+            } catch (t: Throwable) {
+                safeLogWarn("Error releasing HillsRenderConfig", t)
+            }
+        }
         try {
             renderThemeFuture.decrementRefCount()
         } catch (t: Throwable) {
@@ -198,15 +207,54 @@ internal class MapsforgeVectorTileEngine private constructor(
          * Opens all valid readable `.map` files into a single [MultiMapDataStore] using
          * [MultiMapDataStore.DataPolicy.RETURN_ALL] for seamless multi-region border stitching.
          * Corrupt or unreadable files are skipped individually without breaking valid siblings.
+         * Optionally wires Mapsforge `0.25.0` [HillsRenderConfig] when [hillshadingConfig] is non-null.
          */
         fun open(
             mapFiles: List<File>,
             renderTheme: XmlRenderTheme,
             tileSize: Int,
-            textScale: Float
+            textScale: Float,
+            hillshadingConfig: OfflineHillshadingConfig? = null
         ): MapsforgeVectorTileEngine? {
-            if (mapFiles.isEmpty()) return null
+            val opened = if (mapFiles.isEmpty()) null else openMultiMapDataStore(mapFiles)
+            return opened?.let { (multiStore, openedCount) ->
+                val displayModel = DisplayModel().apply {
+                    setUserScaleFactor(
+                        MapsforgeOfflineTileProvider.computeNormalizedUserScaleFactor(
+                            tileSize = tileSize,
+                            deviceScaleFactor = DisplayModel.getDeviceScaleFactor()
+                        )
+                    )
+                    setFixedTileSize(tileSize)
+                }
+                val graphicFactory = AndroidGraphicFactory.INSTANCE
+                val themeFuture = RenderThemeFuture(graphicFactory, renderTheme, displayModel)
+                themeFuture.run()
 
+                val hillsRenderConfig = hillshadingConfig?.let {
+                    OfflineHillshadingConfigFactory.createHillsRenderConfig(it, graphicFactory)
+                }
+                val renderer = createDatabaseRendererOrCleanup(
+                    multiStore = multiStore,
+                    graphicFactory = graphicFactory,
+                    hillsRenderConfig = hillsRenderConfig,
+                    themeFuture = themeFuture
+                )
+
+                MapsforgeVectorTileEngine(
+                    multiMapDataStore = multiStore,
+                    databaseRenderer = renderer,
+                    renderThemeFuture = themeFuture,
+                    hillsRenderConfig = hillsRenderConfig,
+                    displayModel = displayModel,
+                    tileSize = tileSize,
+                    textScale = textScale,
+                    loadedMapCount = openedCount
+                )
+            }
+        }
+
+        private fun openMultiMapDataStore(mapFiles: List<File>): Pair<MultiMapDataStore, Int>? {
             val multiStore = MultiMapDataStore(MultiMapDataStore.DataPolicy.RETURN_ALL)
             var openedCount = 0
             for (file in mapFiles) {
@@ -220,52 +268,32 @@ internal class MapsforgeVectorTileEngine private constructor(
                 }
             }
             if (openedCount == 0) {
-                try {
-                    multiStore.close()
-                } catch (_: Throwable) {
-                    // Ignore cleanup error on empty store
-                }
+                runCatching { multiStore.close() }
                 return null
             }
+            return multiStore to openedCount
+        }
 
-            val displayModel = DisplayModel().apply {
-                setUserScaleFactor(
-                    MapsforgeOfflineTileProvider.computeNormalizedUserScaleFactor(
-                        tileSize = tileSize,
-                        deviceScaleFactor = DisplayModel.getDeviceScaleFactor()
-                    )
-                )
-                setFixedTileSize(tileSize)
-            }
-            val graphicFactory = AndroidGraphicFactory.INSTANCE
-            // Gate 3 Watchpoint 2: execute renderThemeFuture.run() synchronously before any executeJob()
-            // awaits .get() so background Google Maps tile fetchers never deadlock.
-            val themeFuture = RenderThemeFuture(graphicFactory, renderTheme, displayModel)
-            themeFuture.run()
-
-            // Gate 3 Watchpoint 1: standalone TileOverlay has no Mapsforge LabelLayer, so render labels
-            // directly onto tiles (renderLabels = true, cacheLabels = false) with a zero-memory no-op
-            // Mapsforge TileCache (avoiding DatabaseRenderer's tileCache.containsKey NPE while keeping
-            // RAM strictly bounded by MapsforgeOfflineTileProvider's dynamic PNG LRU).
-            val renderer = DatabaseRenderer(
+        private fun createDatabaseRendererOrCleanup(
+            multiStore: MultiMapDataStore,
+            graphicFactory: AndroidGraphicFactory,
+            hillsRenderConfig: HillsRenderConfig?,
+            themeFuture: RenderThemeFuture
+        ): DatabaseRenderer = try {
+            DatabaseRenderer(
                 multiStore,
                 graphicFactory,
                 NoOpMapsforgeTileCache,
                 /* labelStore = */ null,
                 /* renderLabels = */ true,
                 /* cacheLabels = */ false,
-                /* hillsRenderConfig = */ null
+                /* hillsRenderConfig = */ hillsRenderConfig
             )
-
-            return MapsforgeVectorTileEngine(
-                multiMapDataStore = multiStore,
-                databaseRenderer = renderer,
-                renderThemeFuture = themeFuture,
-                displayModel = displayModel,
-                tileSize = tileSize,
-                textScale = textScale,
-                loadedMapCount = openedCount
-            )
+        } catch (t: Throwable) {
+            runCatching { hillsRenderConfig?.interruptAndDestroy() }
+            runCatching { themeFuture.decrementRefCount() }
+            runCatching { multiStore.close() }
+            throw t
         }
 
         private fun safeLogWarn(message: String, t: Throwable) {
@@ -299,7 +327,9 @@ class MapsforgeOfflineTileProvider internal constructor(
     val maxCacheBytes: Int = DEFAULT_MAX_CACHE_BYTES,
     val isMutedTheme: Boolean = false,
     private val engineFactory: (List<File>, XmlRenderTheme, Int, Float) -> OfflineVectorTileEngine?,
-    private val resourceCacheClearer: () -> Unit = ::clearAndroidGraphicFactoryResourceCacheSafely
+    private val resourceCacheClearer: () -> Unit = ::clearAndroidGraphicFactoryResourceCacheSafely,
+    private val hillsEngineFactory:
+        ((List<File>, XmlRenderTheme, Int, Float, OfflineHillshadingConfig?) -> OfflineVectorTileEngine?)? = null
 ) : TileProvider, Closeable {
 
     init {
@@ -327,7 +357,10 @@ class MapsforgeOfflineTileProvider internal constructor(
         engineFactory = { files, theme, size, scale ->
             MapsforgeVectorTileEngine.open(files, theme, size, scale)
         },
-        resourceCacheClearer = ::clearAndroidGraphicFactoryResourceCacheSafely
+        resourceCacheClearer = ::clearAndroidGraphicFactoryResourceCacheSafely,
+        hillsEngineFactory = { files, theme, size, scale, hills ->
+            MapsforgeVectorTileEngine.open(files, theme, size, scale, hills)
+        }
     )
 
     private val stateLock = ReentrantReadWriteLock()
@@ -401,7 +434,8 @@ class MapsforgeOfflineTileProvider internal constructor(
      */
     fun reload(
         mapFiles: List<File>,
-        renderTheme: XmlRenderTheme = MapsforgeThemes.DEFAULT
+        renderTheme: XmlRenderTheme = MapsforgeThemes.DEFAULT,
+        hillshadingConfig: OfflineHillshadingConfig? = null
     ): Int {
         return stateLock.write {
             if (closed) return@write 0
@@ -420,7 +454,11 @@ class MapsforgeOfflineTileProvider internal constructor(
             }
 
             val nextEngine = try {
-                engineFactory(mapFiles, renderTheme, tileSize, textScale)
+                if (hillsEngineFactory != null) {
+                    hillsEngineFactory.invoke(mapFiles, renderTheme, tileSize, textScale, hillshadingConfig)
+                } else {
+                    engineFactory(mapFiles, renderTheme, tileSize, textScale)
+                }
             } catch (t: Throwable) {
                 safeLogWarn("Error opening offline tile engine during reload", t)
                 null

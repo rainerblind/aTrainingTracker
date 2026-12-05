@@ -39,11 +39,14 @@ object OfflineMapPreferences {
     const val KEY_MAP_BASE_SOURCE = "map_base_source"
     const val KEY_DOWNLOAD_WIFI_ONLY = "offline_map_download_wifi_only"
     const val KEY_RENDER_THEME = "offline_map_render_theme"
+    const val KEY_HILLSHADING_ENABLED = "offline_map_hillshading_enabled"
     const val DEFAULT_DOWNLOAD_WIFI_ONLY = true
+    const val DEFAULT_HILLSHADING_ENABLED = true
 
     private val _baseSourceFlow = MutableStateFlow(MapBaseSource.DEFAULT)
     private val _wifiOnlyDownloadsFlow = MutableStateFlow(DEFAULT_DOWNLOAD_WIFI_ONLY)
     private val _renderThemeFlow = MutableStateFlow(OfflineMapRenderTheme.DEFAULT)
+    private val _hillshadingEnabledFlow = MutableStateFlow(DEFAULT_HILLSHADING_ENABLED)
 
     @Volatile
     private var hydratedFromDisk = false
@@ -75,6 +78,15 @@ object OfflineMapPreferences {
         return _renderThemeFlow.asStateFlow()
     }
 
+    /**
+     * Returns the reactive [StateFlow] of the Offline OSM 3D hillshading preference
+     * (`REQ-MAP-081.1`, default `true`).
+     */
+    fun observeHillshadingEnabled(context: Context?): StateFlow<Boolean> {
+        ensureHydrated(context)
+        return _hillshadingEnabledFlow.asStateFlow()
+    }
+
     /** Reads the currently persisted [MapBaseSource], defaulting safely to [MapBaseSource.GOOGLE]. */
     @JvmStatic
     fun getBaseSource(context: Context?): MapBaseSource {
@@ -94,6 +106,13 @@ object OfflineMapPreferences {
     fun getRenderTheme(context: Context?): OfflineMapRenderTheme {
         ensureHydrated(context)
         return _renderThemeFlow.value
+    }
+
+    /** Reads the persisted Offline OSM 3D hillshading toggle (`REQ-MAP-081.1`, default `true`). */
+    @JvmStatic
+    fun isHillshadingEnabled(context: Context?): Boolean {
+        ensureHydrated(context)
+        return _hillshadingEnabledFlow.value
     }
 
     /** Persists [source] immediately and notifies all reactive observers. */
@@ -144,6 +163,22 @@ object OfflineMapPreferences {
         }
     }
 
+    /** Persists the Offline OSM 3D hillshading toggle immediately (`REQ-MAP-081.1`). */
+    @JvmStatic
+    fun setHillshadingEnabled(context: Context?, enabled: Boolean) {
+        synchronized(this) {
+            safePrefs(context)?.let { prefs ->
+                try {
+                    prefs.edit().putBoolean(KEY_HILLSHADING_ENABLED, enabled).apply()
+                } catch (_: Throwable) {
+                    // Defensive guard for mocked/JVM test contexts
+                }
+            }
+            hydratedFromDisk = true
+            _hillshadingEnabledFlow.value = enabled
+        }
+    }
+
     private fun ensureHydrated(context: Context?) {
         if (hydratedFromDisk || context == null) return
         synchronized(this) {
@@ -164,9 +199,15 @@ object OfflineMapPreferences {
             } catch (_: Throwable) {
                 OfflineMapRenderTheme.DEFAULT
             }
+            val resolvedHillshading = try {
+                prefs.getBoolean(KEY_HILLSHADING_ENABLED, DEFAULT_HILLSHADING_ENABLED)
+            } catch (_: Throwable) {
+                DEFAULT_HILLSHADING_ENABLED
+            }
             _baseSourceFlow.value = resolvedSource
             _wifiOnlyDownloadsFlow.value = resolvedWifiOnly
             _renderThemeFlow.value = resolvedTheme
+            _hillshadingEnabledFlow.value = resolvedHillshading
             hydratedFromDisk = true
         }
     }
@@ -185,13 +226,15 @@ object OfflineMapPreferences {
     internal fun resetForTesting(
         initialSource: MapBaseSource = MapBaseSource.DEFAULT,
         initialWifiOnly: Boolean = DEFAULT_DOWNLOAD_WIFI_ONLY,
-        initialRenderTheme: OfflineMapRenderTheme = OfflineMapRenderTheme.DEFAULT
+        initialRenderTheme: OfflineMapRenderTheme = OfflineMapRenderTheme.DEFAULT,
+        initialHillshadingEnabled: Boolean = DEFAULT_HILLSHADING_ENABLED
     ) {
         synchronized(this) {
             hydratedFromDisk = false
             _baseSourceFlow.value = initialSource
             _wifiOnlyDownloadsFlow.value = initialWifiOnly
             _renderThemeFlow.value = initialRenderTheme
+            _hillshadingEnabledFlow.value = initialHillshadingEnabled
         }
     }
 }

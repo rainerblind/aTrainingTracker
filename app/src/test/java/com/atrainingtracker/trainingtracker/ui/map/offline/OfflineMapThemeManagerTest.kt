@@ -344,4 +344,45 @@ class OfflineMapThemeManagerTest {
             OfflineMapThemeManager.expectedThemeKey(OfflineMapRenderTheme.ROAD_TOURING, isDark = true)
         )
     }
+
+    @Tst("TST-MAP-081.4")
+    @Test
+    fun bundledThemes_declareCalibratedHillshadingBeforeContoursAndKeepPeriodMutedClutterFree() {
+        val lightAssets = listOf(
+            OfflineMapThemeManager.ASSET_OUTDOOR_CYCLING_TOPO,
+            OfflineMapThemeManager.ASSET_OUTDOOR_HIKING_TRAIL,
+            OfflineMapThemeManager.ASSET_MINIMAL_COURSE_LIGHT
+        )
+        val darkAssets = listOf(
+            OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK,
+            OfflineMapThemeManager.ASSET_AMOLED_HIKING_TRAIL_DARK,
+            OfflineMapThemeManager.ASSET_MINIMAL_COURSE_AMOLED
+        )
+        for (asset in lightAssets) {
+            val xml = context.assets.open("${OfflineMapThemeManager.ASSETS_THEMES_PREFIX}$asset")
+                .use { String(it.readBytes(), StandardCharsets.UTF_8) }
+            val hillIdx = xml.indexOf("<hillshading ")
+            val contourIdx = xml.indexOf("contour_ext")
+            assertTrue("$asset must declare <hillshading>", hillIdx > 0)
+            assertTrue("$asset must layer <hillshading> before contours", hillIdx < contourIdx)
+            assertTrue("$asset must use dark shadow tint on light canvas", xml.contains("color=\"#FF1A1E24\""))
+        }
+        for (asset in darkAssets) {
+            val xml = context.assets.open("${OfflineMapThemeManager.ASSETS_THEMES_PREFIX}$asset")
+                .use { String(it.readBytes(), StandardCharsets.UTF_8) }
+            val hillIdx = xml.indexOf("<hillshading ")
+            val contourIdx = xml.indexOf("contour_ext")
+            assertTrue("$asset must declare <hillshading>", hillIdx > 0)
+            assertTrue("$asset must layer <hillshading> before contours", hillIdx < contourIdx)
+            assertFalse("$asset AMOLED dark theme must not use invisible black hillshading tint", xml.contains("color=\"#FF000000\""))
+        }
+        for (mutedAsset in listOf(
+            OfflineMapThemeManager.ASSET_PERIOD_MUTED_LIGHT,
+            OfflineMapThemeManager.ASSET_PERIOD_MUTED_DARK
+        )) {
+            val xml = context.assets.open("${OfflineMapThemeManager.ASSETS_THEMES_PREFIX}$mutedAsset")
+                .use { String(it.readBytes(), StandardCharsets.UTF_8) }
+            assertFalse("$mutedAsset must remain clutter-free without <hillshading>", xml.contains("<hillshading"))
+        }
+    }
 }

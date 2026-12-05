@@ -297,4 +297,77 @@ class OfflineMapLayerSwitcherUiTest {
             }
         )
     }
+
+    @Tst("TST-MAP-081.4")
+    @Test
+    fun offlineMapBaseSourceSection_showsAndTogglesHillshadingOnlyWhenOfflineOsmAndMapsInstalled() {
+        var baseSource by mutableStateOf(MapBaseSource.GOOGLE)
+        var installedCount by mutableStateOf(0)
+        var hillshading by mutableStateOf(true)
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                OfflineMapBaseSourceSection(
+                    baseSource = baseSource,
+                    onSelectBaseSource = { baseSource = it },
+                    installedMapCount = installedCount,
+                    onOpenOfflineMaps = {},
+                    hillshadingEnabled = hillshading,
+                    hasDemTiles = true,
+                    onToggleHillshading = { hillshading = it }
+                )
+            }
+        }
+
+        // Hidden while Google Maps is selected
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.HILLSHADING_ROW).assertDoesNotExist()
+
+        // Hidden while Offline OSM is selected with 0 installed maps
+        composeRule.runOnIdle { baseSource = MapBaseSource.OFFLINE_OSM }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.HILLSHADING_ROW).assertDoesNotExist()
+
+        // Visible & interactive when Offline OSM is active and >= 1 map is installed
+        composeRule.runOnIdle { installedCount = 1 }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.HILLSHADING_ROW).assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.HILLSHADING_SWITCH)
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(false, hillshading)
+    }
+
+    @Tst("TST-MAP-081.5")
+    @Test
+    fun offlineMapHillshadingSwitcherRow_rendersZeroOverflowAcrossStressLocales() {
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeRule,
+            baseContext = context,
+            content = { _, _ ->
+                ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
+                    OfflineMapBaseSourceSection(
+                        baseSource = MapBaseSource.OFFLINE_OSM,
+                        onSelectBaseSource = {},
+                        installedMapCount = 1,
+                        onOpenOfflineMaps = {},
+                        compact = true,
+                        hillshadingEnabled = true,
+                        hasDemTiles = false,
+                        onToggleHillshading = {}
+                    )
+                }
+            },
+            verify = { localeTag, localizedContext ->
+                val rowBounds = composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.HILLSHADING_ROW)
+                    .getUnclippedBoundsInRoot()
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.HILLSHADING_ROW),
+                    label = "$localeTag/mapLayersHillshadingTitle",
+                    expectedText = localizedContext.getString(R.string.offline_map_hillshading_title),
+                    containerBounds = rowBounds
+                )
+            }
+        )
+    }
 }

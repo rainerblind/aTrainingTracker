@@ -46,6 +46,9 @@
         <area fill="#E2E2E4" />
     </rule>
 
+    <!-- 3D Terrain Hillshading (Expressive alpine relief for hiking & trail running, REQ-MAP-081) -->
+    <hillshading zoom-min="8" zoom-max="17" magnitude="112" color="#FF1A1E24" />
+
     <!-- Water Bodies & Mountain Streams -->
     <rule e="way" k="natural|landuse|waterway" v="water|reservoir|basin|riverbank|dock|lake|pond">
         <area fill="#A6D4F0" stroke="#75B5DF" stroke-width="0.25" />

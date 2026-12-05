@@ -128,4 +128,9 @@
     <string name="offline_dem_feedback_import_invalid">Nenhum ficheiro .hgt SRTM/Sonny válido encontrado.</string>
     <string name="offline_dem_feedback_import_no_space">Espaço livre insuficiente para importar dados de altitude.</string>
     <string name="offline_dem_feedback_delete_all_success">%1$d mosaicos de altitude eliminados.</string>
+    <string name="offline_map_hillshading_title">Relevo 3D</string>
+    <string name="offline_map_hillshading_summary_active">Ativo nos mapas OSM offline</string>
+    <string name="offline_map_hillshading_summary_disabled">Desativado para mapas OSM offline</string>
+    <string name="offline_map_hillshading_summary_no_dem">Requer arquivos de elevação .hgt importados</string>
+    <string name="offline_map_hillshading_no_dem_short">Sem DEM .hgt</string>
 </resources>

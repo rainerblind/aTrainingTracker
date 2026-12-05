@@ -128,4 +128,9 @@
     <string name="offline_dem_feedback_import_invalid">Aucun fichier .hgt SRTM/Sonny valide trouvé.</string>
     <string name="offline_dem_feedback_import_no_space">Espace libre insuffisant pour importer les données d\'altitude.</string>
     <string name="offline_dem_feedback_delete_all_success">%1$d tuiles d\'altitude supprimées.</string>
+    <string name="offline_map_hillshading_title">Relief 3D</string>
+    <string name="offline_map_hillshading_summary_active">Actif sur les cartes OSM hors ligne</string>
+    <string name="offline_map_hillshading_summary_disabled">Désactivé pour les cartes OSM hors ligne</string>
+    <string name="offline_map_hillshading_summary_no_dem">Nécessite des tuiles d\'altitude .hgt importées</string>
+    <string name="offline_map_hillshading_no_dem_short">Aucun DEM .hgt</string>
 </resources>

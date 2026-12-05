@@ -128,4 +128,10 @@
     <string name="offline_dem_feedback_import_invalid">Keine gültigen SRTM-/Sonny-.hgt-Dateien gefunden.</string>
     <string name="offline_dem_feedback_import_no_space">Nicht genügend freier Speicherplatz für Höhendaten.</string>
     <string name="offline_dem_feedback_delete_all_success">%1$d Höhenkacheln gelöscht.</string>
+
+    <string name="offline_map_hillshading_title">3D-Schummerung</string>
+    <string name="offline_map_hillshading_summary_active">Auf Offline-OSM-Karten aktiv</string>
+    <string name="offline_map_hillshading_summary_disabled">Für Offline-OSM-Karten deaktiviert</string>
+    <string name="offline_map_hillshading_summary_no_dem">Benötigt importierte .hgt-Höhendaten</string>
+    <string name="offline_map_hillshading_no_dem_short">Keine .hgt-DEM geladen</string>
 </resources>

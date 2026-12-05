@@ -52,6 +52,9 @@
         <area fill="#DDE8D6" />
     </rule>
 
+    <!-- 3D Terrain Hillshading (Local .hgt DEM via HillsRenderConfig, REQ-MAP-081) -->
+    <hillshading zoom-min="8" zoom-max="17" magnitude="96" color="#FF1A1E24" />
+
     <!-- Water Bodies & Waterways -->
     <rule e="way" k="natural|landuse|waterway" v="water|reservoir|basin|riverbank|dock|lake|pond">
         <area fill="#A8D5F2" stroke="#7EBCE6" stroke-width="0.2" />

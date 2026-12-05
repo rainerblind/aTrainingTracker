@@ -128,4 +128,9 @@
     <string name="offline_dem_feedback_import_invalid">Nie znaleziono prawidłowych plików .hgt SRTM/Sonny.</string>
     <string name="offline_dem_feedback_import_no_space">Za mało wolnego miejsca na import danych wysokości.</string>
     <string name="offline_dem_feedback_delete_all_success">Usunięto %1$d kafelków wysokości.</string>
+    <string name="offline_map_hillshading_title">Cieniowanie 3D</string>
+    <string name="offline_map_hillshading_summary_active">Aktywne na mapach OSM offline</string>
+    <string name="offline_map_hillshading_summary_disabled">Wyłączone dla map OSM offline</string>
+    <string name="offline_map_hillshading_summary_no_dem">Wymaga zaimportowanych plików .hgt</string>
+    <string name="offline_map_hillshading_no_dem_short">Brak danych .hgt</string>
 </resources>

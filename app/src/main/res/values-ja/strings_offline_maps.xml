@@ -128,4 +128,9 @@
     <string name="offline_dem_feedback_import_invalid">有効なSRTM/Sonny .hgtファイルが見つかりませんでした。</string>
     <string name="offline_dem_feedback_import_no_space">標高データをインポートするための空き容量が不足しています。</string>
     <string name="offline_dem_feedback_delete_all_success">標高タイルを%1$d件削除しました。</string>
+    <string name="offline_map_hillshading_title">3D陰影起伏</string>
+    <string name="offline_map_hillshading_summary_active">オフラインOSM地図で有効</string>
+    <string name="offline_map_hillshading_summary_disabled">オフラインOSM地図で無効</string>
+    <string name="offline_map_hillshading_summary_no_dem">インポート済みの.hgt標高タイルが必要です</string>
+    <string name="offline_map_hillshading_no_dem_short">.hgt標高データなし</string>
 </resources>

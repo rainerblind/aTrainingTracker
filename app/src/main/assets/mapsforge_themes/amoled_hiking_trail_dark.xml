@@ -43,6 +43,9 @@
         <area fill="#17191E" />
     </rule>
 
+    <!-- 3D Terrain Hillshading (Calibrated alpine cool slate relief for AMOLED dark canvas, REQ-MAP-081) -->
+    <hillshading zoom-min="8" zoom-max="17" magnitude="68" color="#FF96ACC2" />
+
     <!-- Water Bodies & Streams -->
     <rule e="way" k="natural|landuse|waterway" v="water|reservoir|basin|riverbank|dock|lake|pond">
         <area fill="#0B1A2B" stroke="#183859" stroke-width="0.25" />

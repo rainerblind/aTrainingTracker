@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,12 +70,13 @@ internal data class OfflineDemCallbacks(
     val onImportDemClick: () -> Unit,
     val onToggleTilesExpanded: () -> Unit,
     val onRequestDeleteTile: (InstalledDemTile) -> Unit,
-    val onRequestDeleteAll: () -> Unit
+    val onRequestDeleteAll: () -> Unit,
+    val onToggleHillshading: (Boolean) -> Unit = {}
 )
 
 /**
- * Virtualized LazyColumn section managing local `.hgt` DEM tiles (`REQ-MAP-080.5`, `ATT-10046`):
- * summary, SAF `.hgt`/`.zip` import CTA, collapsible tile list (`> 5` tiles), and red confirm dialogs.
+ * Virtualized LazyColumn section managing local `.hgt` DEM tiles and 3D hillshading toggle
+ * (`REQ-MAP-080.5`, `REQ-MAP-081.4`, `ATT-10046`, `ATT-10047`).
  */
 internal fun LazyListScope.offlineDemSection(uiState: OfflineMapsUiState, callbacks: OfflineDemCallbacks) {
     val tiles = uiState.installedDemTiles
@@ -83,8 +85,13 @@ internal fun LazyListScope.offlineDemSection(uiState: OfflineMapsUiState, callba
     }
     item(key = "dem_summary_card") {
         OfflineDemSummaryCard(
-            tiles, uiState.totalDemBytes, uiState.isImportingDem, uiState.isDemTileListExpanded,
-            callbacks, Modifier.padding(top = 12.dp)
+            tiles = tiles,
+            totalDemBytes = uiState.totalDemBytes,
+            isImporting = uiState.isImportingDem,
+            isExpanded = uiState.isDemTileListExpanded,
+            hillshadingEnabled = uiState.hillshadingEnabled,
+            callbacks = callbacks,
+            modifier = Modifier.padding(top = 12.dp)
         )
     }
     if (tiles.isNotEmpty() && (tiles.size <= DEM_INLINE_TILE_LIMIT || uiState.isDemTileListExpanded)) {
@@ -103,7 +110,8 @@ internal fun OfflineDemSummaryCard(
     isImporting: Boolean,
     isExpanded: Boolean,
     callbacks: OfflineDemCallbacks,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hillshadingEnabled: Boolean = OfflineMapPreferences.DEFAULT_HILLSHADING_ENABLED
 ) {
     OutlinedCard(
         shape = RoundedCornerShape(12.dp),
@@ -111,6 +119,12 @@ internal fun OfflineDemSummaryCard(
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             DemSummaryHeaderRow(tiles.size, totalDemBytes)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DEM_DIVIDER_ALPHA))
+            DemHillshadingToggleRow(
+                hillshadingEnabled = hillshadingEnabled,
+                hasDemTiles = tiles.isNotEmpty(),
+                onToggleHillshading = callbacks.onToggleHillshading
+            )
             if (isImporting) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -172,6 +186,46 @@ private fun DemSummaryHeaderRow(tileCount: Int, totalDemBytes: Long) {
             style = if (tileCount == 0) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
             color = textColor,
             modifier = Modifier.weight(1f).testTag("offline_dem_summary_text")
+        )
+    }
+}
+
+@Composable
+private fun DemHillshadingToggleRow(
+    hillshadingEnabled: Boolean,
+    hasDemTiles: Boolean,
+    onToggleHillshading: (Boolean) -> Unit
+) {
+    val subtitleRes = when {
+        !hasDemTiles -> R.string.offline_map_hillshading_summary_no_dem
+        hillshadingEnabled -> R.string.offline_map_hillshading_summary_active
+        else -> R.string.offline_map_hillshading_summary_disabled
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().testTag("offline_dem_hillshading_row"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.offline_map_hillshading_title),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stringResource(subtitleRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("offline_dem_hillshading_subtitle")
+            )
+        }
+        Switch(
+            checked = hillshadingEnabled,
+            onCheckedChange = onToggleHillshading,
+            modifier = Modifier.testTag("offline_dem_hillshading_switch")
         )
     }
 }

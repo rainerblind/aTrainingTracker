@@ -142,6 +142,7 @@ fun OfflineMapsScreen(
         onRetryLoadCountry = viewModel::retryLoadCountrySubfolder,
         onRefreshCatalog = viewModel::refreshRemoteCatalog,
         onSelectRenderTheme = viewModel::setRenderTheme,
+        onToggleHillshading = viewModel::setHillshadingEnabled,
         onImportDemClick = { demImportLauncher.launch(arrayOf("*/*")) },
         onToggleDemTilesExpanded = viewModel::toggleDemTileListExpanded,
         onRequestDeleteDemTile = viewModel::requestDeleteDemTile,
@@ -207,6 +208,7 @@ internal fun OfflineMapsScreenContent(
     onRetryLoadCountry: (String) -> Unit = {},
     onRefreshCatalog: () -> Unit = {},
     onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit = {},
+    onToggleHillshading: (Boolean) -> Unit = {},
     onImportDemClick: () -> Unit = {},
     onToggleDemTilesExpanded: () -> Unit = {},
     onRequestDeleteDemTile: (InstalledDemTile) -> Unit = {},
@@ -226,9 +228,15 @@ internal fun OfflineMapsScreenContent(
         CatalogListCallbacks(onDownloadRegion, onCancelDownload, onToggleCountryExpanded, onRetryLoadCountry)
     }
     val demCallbacks = remember(
-        onImportDemClick, onToggleDemTilesExpanded, onRequestDeleteDemTile, onRequestDeleteAllDem
+        onImportDemClick, onToggleDemTilesExpanded, onRequestDeleteDemTile, onRequestDeleteAllDem, onToggleHillshading
     ) {
-        OfflineDemCallbacks(onImportDemClick, onToggleDemTilesExpanded, onRequestDeleteDemTile, onRequestDeleteAllDem)
+        OfflineDemCallbacks(
+            onImportDemClick = onImportDemClick,
+            onToggleTilesExpanded = onToggleDemTilesExpanded,
+            onRequestDeleteTile = onRequestDeleteDemTile,
+            onRequestDeleteAll = onRequestDeleteAllDem,
+            onToggleHillshading = onToggleHillshading
+        )
     }
 
     Scaffold(

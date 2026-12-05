@@ -128,4 +128,10 @@
     <string name="offline_dem_feedback_import_invalid">No valid SRTM/Sonny .hgt files found.</string>
     <string name="offline_dem_feedback_import_no_space">Not enough free storage to import elevation data.</string>
     <string name="offline_dem_feedback_delete_all_success">Deleted %1$d elevation tiles.</string>
+
+    <string name="offline_map_hillshading_title">3D Hillshading</string>
+    <string name="offline_map_hillshading_summary_active">Active on Offline OSM maps</string>
+    <string name="offline_map_hillshading_summary_disabled">Disabled for Offline OSM maps</string>
+    <string name="offline_map_hillshading_summary_no_dem">Requires imported .hgt elevation tiles</string>
+    <string name="offline_map_hillshading_no_dem_short">No .hgt DEM imported</string>
 </resources>

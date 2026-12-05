@@ -128,4 +128,9 @@
     <string name="offline_dem_feedback_import_invalid">No se encontraron archivos .hgt SRTM/Sonny válidos.</string>
     <string name="offline_dem_feedback_import_no_space">Espacio libre insuficiente para importar datos de altitud.</string>
     <string name="offline_dem_feedback_delete_all_success">%1$d teselas de altitud eliminadas.</string>
+    <string name="offline_map_hillshading_title">Relieve 3D</string>
+    <string name="offline_map_hillshading_summary_active">Activo en mapas OSM sin conexión</string>
+    <string name="offline_map_hillshading_summary_disabled">Desactivado para mapas OSM sin conexión</string>
+    <string name="offline_map_hillshading_summary_no_dem">Requiere archivos de elevación .hgt importados</string>
+    <string name="offline_map_hillshading_no_dem_short">Sin DEM .hgt</string>
 </resources>
