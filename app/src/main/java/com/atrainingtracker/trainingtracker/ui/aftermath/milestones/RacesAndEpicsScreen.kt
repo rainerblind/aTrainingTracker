@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -450,13 +452,33 @@ fun RacesAndEpicsContent(
                     selectedTabIndex = pagerState.currentPage,
                     appBarOffset = connection.appBarOffset,
                     onMenuClick = onMenuClick,
-                    onAddManualRace = onAddManualRace,
                     onSelectTab = { tab -> scope.launch { pagerState.animateScrollToPage(tab.ordinal) } }
                 )
+
+                // Standard bottom-right Add Race FAB strictly on the Races tab (REQ-REV-026.1, ATT-10028)
+                if (pagerState.currentPage == MilestoneTab.RACES.ordinal && onAddManualRace != null) {
+                    FloatingActionButton(
+                        onClick = onAddManualRace,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(16.dp)
+                            .navigationBarsPadding()
+                            .testTag(ManualRaceTestTags.ADD_RACE_BUTTON),
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = stringResource(R.string.race_manual_add_action)
+                        )
+                    }
+                }
             }
         }
     }
 }
+
+private val RACES_FAB_BOTTOM_CLEARANCE = 88.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -464,10 +486,8 @@ private fun RacesAndEpicsCollapsingHeader(
     selectedTabIndex: Int,
     appBarOffset: Int,
     onMenuClick: (() -> Unit)?,
-    onAddManualRace: (() -> Unit)?,
     onSelectTab: (MilestoneTab) -> Unit
 ) {
-    val addAction = if (selectedTabIndex == MilestoneTab.RACES.ordinal) onAddManualRace else null
     Surface(
         modifier = Modifier.offset { IntOffset(0, appBarOffset) },
         color = MaterialTheme.colorScheme.primaryContainer
@@ -477,7 +497,8 @@ private fun RacesAndEpicsCollapsingHeader(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(LayoutConstants.HEADER_TITLE_ROW_HEIGHT)
-                    .padding(start = 4.dp, end = if (addAction != null) 4.dp else 16.dp),
+                    .padding(start = 4.dp, end = 16.dp)
+                    .testTag(MilestoneTestTags.HEADER_TITLE_ROW),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (onMenuClick != null) {
@@ -499,18 +520,6 @@ private fun RacesAndEpicsCollapsingHeader(
                         .weight(1f)
                         .padding(start = 4.dp)
                 )
-                if (addAction != null) {
-                    IconButton(
-                        onClick = addAction,
-                        modifier = Modifier.testTag(ManualRaceTestTags.ADD_RACE_BUTTON)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = stringResource(R.string.race_manual_add_action),
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                }
             }
             RacesAndEpicsTabRow(
                 selectedTabIndex = selectedTabIndex,
@@ -725,7 +734,7 @@ private fun RacesNonListSubView(
             onDeleteStandaloneRace = onDeleteStandaloneRace,
             listState = historyListState,
             topContentPadding = headerHeightDp + 12.dp,
-            bottomContentPadding = navBarBottom + 24.dp,
+            bottomContentPadding = navBarBottom + RACES_FAB_BOTTOM_CLEARANCE,
             headerExtensionSlot = effectiveHeaderSlot,
             modifier = modifier
         )
@@ -783,7 +792,7 @@ private fun RacesPopulatedListView(
             start = 16.dp,
             end = 16.dp,
             top = headerHeightDp + 12.dp,
-            bottom = navBarBottom + 24.dp
+            bottom = navBarBottom + RACES_FAB_BOTTOM_CLEARANCE
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -935,7 +944,8 @@ private fun PreviewRacesAndEpicsContent() {
             ),
             isPlayServiceAvailable = false,
             onWorkoutClick = {},
-            onMenuClick = {}
+            onMenuClick = {},
+            onAddManualRace = {}
         )
     }
 }
