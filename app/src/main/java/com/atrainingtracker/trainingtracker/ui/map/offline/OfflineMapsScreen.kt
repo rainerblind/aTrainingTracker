@@ -143,6 +143,8 @@ fun OfflineMapsScreen(
         onRefreshCatalog = viewModel::refreshRemoteCatalog,
         onSelectRenderTheme = viewModel::setRenderTheme,
         onToggleHillshading = viewModel::setHillshadingEnabled,
+        onDownloadDemClick = viewModel::downloadMissingDemTiles,
+        onCancelDemDownloadClick = viewModel::cancelDemDownload,
         onImportDemClick = { demImportLauncher.launch(arrayOf("*/*")) },
         onToggleDemTilesExpanded = viewModel::toggleDemTileListExpanded,
         onRequestDeleteDemTile = viewModel::requestDeleteDemTile,
@@ -187,6 +189,22 @@ private fun formatFeedbackMessage(
         resources.getString(R.string.offline_dem_feedback_delete_all_success, feedback.deletedCount)
     OfflineMapsFeedback.DemDeleteFailed ->
         resources.getString(R.string.offline_maps_feedback_delete_failed)
+    is OfflineMapsFeedback.DemDownloadStarted -> if (feedback.tileCount == 1) {
+        resources.getString(R.string.offline_dem_feedback_download_started_single)
+    } else {
+        resources.getString(R.string.offline_dem_feedback_download_started_plural, feedback.tileCount)
+    }
+    is OfflineMapsFeedback.DemDownloadSucceeded -> if (feedback.downloadedCount == 1) {
+        resources.getString(R.string.offline_dem_feedback_download_complete_single)
+    } else {
+        resources.getString(R.string.offline_dem_feedback_download_complete_plural, feedback.downloadedCount)
+    }
+    OfflineMapsFeedback.DemDownloadAlreadyComplete ->
+        resources.getString(R.string.offline_dem_feedback_already_complete)
+    OfflineMapsFeedback.DemDownloadInsufficientSpace ->
+        resources.getString(R.string.offline_maps_status_failed_space)
+    OfflineMapsFeedback.DemDownloadFailed ->
+        resources.getString(R.string.offline_dem_status_failed)
 }
 
 @Composable
@@ -209,6 +227,8 @@ internal fun OfflineMapsScreenContent(
     onRefreshCatalog: () -> Unit = {},
     onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit = {},
     onToggleHillshading: (Boolean) -> Unit = {},
+    onDownloadDemClick: () -> Unit = {},
+    onCancelDemDownloadClick: () -> Unit = {},
     onImportDemClick: () -> Unit = {},
     onToggleDemTilesExpanded: () -> Unit = {},
     onRequestDeleteDemTile: (InstalledDemTile) -> Unit = {},
@@ -228,14 +248,12 @@ internal fun OfflineMapsScreenContent(
         CatalogListCallbacks(onDownloadRegion, onCancelDownload, onToggleCountryExpanded, onRetryLoadCountry)
     }
     val demCallbacks = remember(
-        onImportDemClick, onToggleDemTilesExpanded, onRequestDeleteDemTile, onRequestDeleteAllDem, onToggleHillshading
+        onImportDemClick, onToggleDemTilesExpanded, onRequestDeleteDemTile,
+        onRequestDeleteAllDem, onToggleHillshading, onDownloadDemClick, onCancelDemDownloadClick
     ) {
         OfflineDemCallbacks(
-            onImportDemClick = onImportDemClick,
-            onToggleTilesExpanded = onToggleDemTilesExpanded,
-            onRequestDeleteTile = onRequestDeleteDemTile,
-            onRequestDeleteAll = onRequestDeleteAllDem,
-            onToggleHillshading = onToggleHillshading
+            onImportDemClick, onToggleDemTilesExpanded, onRequestDeleteDemTile,
+            onRequestDeleteAllDem, onToggleHillshading, onDownloadDemClick, onCancelDemDownloadClick
         )
     }
 

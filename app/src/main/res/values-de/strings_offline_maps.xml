@@ -109,7 +109,7 @@
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
 
     <string name="offline_dem_section_title">Höhendaten (.hgt DEM)</string>
-    <string name="offline_dem_empty_hint">Importiere 1°×1°-SRTM- oder Sonny-.hgt-/.zip-Dateien für Offline-ATT-Fused-Höhe und sofortige Routen-Höhenprofile.</string>
+    <string name="offline_dem_empty_hint">Lade 1°×1°-SRTM1-Höhendaten für 3D-Schummerung, Offline-ATT-Fused-Höhe und Routen-Höhenprofile herunter.</string>
     <string name="offline_dem_summary_format">%1$d Kacheln · %2$s</string>
     <string name="offline_dem_summary_single_format">1 Kachel · %1$s</string>
     <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
@@ -132,7 +132,21 @@
     <string name="offline_map_hillshading_title">3D-Schummerung</string>
     <string name="offline_map_hillshading_summary_active">Auf Offline-OSM-Karten aktiv</string>
     <string name="offline_map_hillshading_summary_disabled">Für Offline-OSM-Karten deaktiviert</string>
-    <string name="offline_map_hillshading_summary_no_dem">Benötigt importierte .hgt-Höhendaten</string>
-    <string name="offline_map_hillshading_no_dem_short">Keine .hgt-DEM geladen</string>
+    <string name="offline_map_hillshading_summary_no_dem">Benötigt Höhendaten (1-Tippen-Download unten)</string>
+    <string name="offline_map_hillshading_no_dem_short">Höhendaten fehlen</string>
+    <string name="offline_dem_action_download">Höhendaten laden</string>
+    <string name="offline_dem_downloading_progress_format">Höhendaten werden geladen… %1$d / %2$d</string>
+    <string name="offline_dem_missing_single_format">1 Höhenkachel für installierte Karten fehlt (~%1$s)</string>
+    <string name="offline_dem_missing_plural_format">%1$d Höhenkacheln für installierte Karten fehlen (~%2$s)</string>
+    <string name="offline_dem_complete_for_maps">Höhendaten für installierte Karten vollständig</string>
+    <string name="offline_dem_install_map_first_hint">Lade unten eine Offline-Karte herunter, um passende 3D-Höhendaten mit 1 Tippen zu laden.</string>
+    <string name="offline_dem_status_failed">Höhendaten-Download fehlgeschlagen</string>
+    <string name="offline_dem_feedback_download_started_single">Download für 1 Höhenkachel gestartet.</string>
+    <string name="offline_dem_feedback_download_started_plural">Download für %1$d Höhenkacheln gestartet.</string>
+    <string name="offline_dem_feedback_download_complete_single">1 Höhenkachel heruntergeladen.</string>
+    <string name="offline_dem_feedback_download_complete_plural">%1$d Höhenkacheln heruntergeladen.</string>
+    <string name="offline_dem_feedback_already_complete">Höhendaten sind bereits vollständig.</string>
+    <string name="offline_dem_notification_downloading_title">Höhendaten werden geladen</string>
+    <string name="offline_dem_attribution">Höhendaten: AWS Open Data / Mapzen Terrain Tiles (SRTM1)</string>
     <string name="offline_map_session_style_hint">Nur für diese Sitzung</string>
 </resources>

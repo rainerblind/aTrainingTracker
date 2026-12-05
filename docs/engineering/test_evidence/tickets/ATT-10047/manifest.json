@@ -1,19 +1,19 @@
 {
   "ci_run_url": null,
-  "commit_sha": "209a0e3f6d534924adde328f3f07834d43685a50",
+  "commit_sha": "5392fd041b732213913206169406425f4d0dd445",
   "files": {
-    "evidence_summary.json": "128278337d3a121854d6d502dac14a4d908a9acb963fbb41cebabf78681f111e",
-    "junit_summary.json": "58e9de8384590f31123ce62898da8bb1fc49f3cbc7c800aeb2f11db4ae14030d",
-    "screenshots/att10047_de_light_offline_dem_hillshading.png": "7e69046901ccbd4a8646b8266d3ae6b5312139273ae95ac8bcb3c91571021098",
-    "screenshots/att10047_en_dark_map_layers_hillshading.png": "3cbb7c6cc3c9d3da9099cd88e004a05ef45811210ec73386270e14da7e5cbc4a",
-    "screenshots/att10047_en_dark_offline_dem_hillshading.png": "5d5fc70e88587bcfefd06c9d354415cc97577610422fbd80ef9e8cdbc871bbe2"
+    "evidence_summary.json": "8d52beff9d68e4fc34d3c6118d0b86d77dca987183ca410c650dd735f96ae791",
+    "junit_summary.json": "e7c28025ee7c51a5da291e6204f217d81b9ce13c44abe54c3ad93c9e6df35ca7",
+    "screenshots/att10047_de_light_dem_1tap.png": "7467ec2fc92ddf3816500e407cc199223bdaacd4957575cce0a59e349988fdff",
+    "screenshots/att10047_en_dark_dem_1tap.png": "93312c3c009dd4eac3b7e33a11ca5b3c8334f6e3d9b8250cc22c498f4e88b33b",
+    "screenshots/att10047_en_dark_dem_active.png": "88bd3639c341b739a0fb24afcb702db95d0d1b58204280af5f72639e14c5a88a"
   },
   "generated_by": {
     "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
     "tool": "tools/auto_gate.py",
     "version": "2.0.0"
   },
-  "run_started_utc": "2026-12-05T02:52:38.933466+00:00",
+  "run_started_utc": "2026-12-05T19:56:09.270456+00:00",
   "schema_version": "2.0.0",
   "ticket_key": "ATT-10047"
 }

@@ -109,7 +109,7 @@
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
 
     <string name="offline_dem_section_title">Datos de altitud (.hgt DEM)</string>
-    <string name="offline_dem_empty_hint">Importa archivos .hgt o .zip SRTM/Sonny de 1°×1° para altitud ATT Fused sin conexión y perfiles de ruta instantáneos.</string>
+    <string name="offline_dem_empty_hint">Descarga teselas de altitud SRTM1 de 1°×1° para relieve 3D, altitud ATT Fused sin conexión y perfiles de ruta.</string>
     <string name="offline_dem_summary_format">%1$d teselas · %2$s</string>
     <string name="offline_dem_summary_single_format">1 tesela · %1$s</string>
     <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
@@ -131,7 +131,21 @@
     <string name="offline_map_hillshading_title">Relieve 3D</string>
     <string name="offline_map_hillshading_summary_active">Activo en mapas OSM sin conexión</string>
     <string name="offline_map_hillshading_summary_disabled">Desactivado para mapas OSM sin conexión</string>
-    <string name="offline_map_hillshading_summary_no_dem">Requiere archivos de elevación .hgt importados</string>
-    <string name="offline_map_hillshading_no_dem_short">Sin DEM .hgt</string>
+    <string name="offline_map_hillshading_summary_no_dem">Requiere datos de altitud (descarga en 1 toque abajo)</string>
+    <string name="offline_map_hillshading_no_dem_short">Faltan datos de altitud</string>
+    <string name="offline_dem_action_download">Descargar altitud</string>
+    <string name="offline_dem_downloading_progress_format">Descargando altitud… %1$d / %2$d</string>
+    <string name="offline_dem_missing_single_format">Falta 1 tesela de altitud para tus mapas (~%1$s)</string>
+    <string name="offline_dem_missing_plural_format">Faltan %1$d teselas de altitud para tus mapas (~%2$s)</string>
+    <string name="offline_dem_complete_for_maps">Datos de altitud completos para tus mapas</string>
+    <string name="offline_dem_install_map_first_hint">Descarga un mapa sin conexión abajo para obtener los datos 3D con 1 toque.</string>
+    <string name="offline_dem_status_failed">Error al descargar datos de altitud</string>
+    <string name="offline_dem_feedback_download_started_single">Descarga iniciada para 1 tesela de altitud.</string>
+    <string name="offline_dem_feedback_download_started_plural">Descarga iniciada para %1$d teselas de altitud.</string>
+    <string name="offline_dem_feedback_download_complete_single">Se descargó 1 tesela de altitud.</string>
+    <string name="offline_dem_feedback_download_complete_plural">Se descargaron %1$d teselas de altitud.</string>
+    <string name="offline_dem_feedback_already_complete">Los datos de altitud ya están completos.</string>
+    <string name="offline_dem_notification_downloading_title">Descargando datos de altitud</string>
+    <string name="offline_dem_attribution">Datos de altitud: AWS Open Data / Mapzen Terrain Tiles (SRTM1)</string>
     <string name="offline_map_session_style_hint">Solo para esta sesión</string>
 </resources>

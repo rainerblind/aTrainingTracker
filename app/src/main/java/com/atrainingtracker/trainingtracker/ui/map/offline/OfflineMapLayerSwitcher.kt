@@ -770,6 +770,12 @@ fun OfflineMapDropdownSourceBlock(
         hasDemTiles = hasDemTiles,
         onToggleHillshading = { enabled ->
             OfflineMapPreferences.setHillshadingEnabled(context, enabled)
+            if (enabled && !hasDemTiles && installedMapCount > 0) {
+                OfflineDemDownloadWorker.enqueueForInstalledMapsAsync(
+                    context = context,
+                    wifiOnly = OfflineMapPreferences.isWifiOnlyDownloads(context)
+                )
+            }
         },
         selectedRenderTheme = selectedRenderTheme,
         onSelectRenderTheme = onSelectRenderTheme,

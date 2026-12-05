@@ -27,20 +27,35 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.util.zip.GZIPInputStream
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
+/** Typed outcome for streaming `.hgt` / `.hgt.gz` tile installation (`REQ-MAP-081.6`). */
+enum class DemTileStreamInstallStatus {
+    SUCCESS,
+    INSUFFICIENT_SPACE,
+    CANCELLED,
+    IO_ERROR,
+    OVERSIZED,
+    INVALID
+}
+
 /**
- * Security-hardened SAF `.hgt` & `.hgt.zip` / `.zip` stream importer backing [OfflineDemStorage]
- * (`REQ-MAP-080.2`, `ATT-10046`): enforces Zip-Slip canonical containment, streaming byte caps
- * (`<= 25,934,402` B/entry, `<= 256` tiles, `<= 1 GiB`/archive), free-space headroom (`50 MiB`),
- * exact SRTM3/SRTM1 byte length, and atomic `.tmp` + `fd.sync()` + rename.
+ * Security-hardened SAF `.hgt` & `.hgt.zip` / `.zip` and online `.hgt.gz` stream importer backing
+ * [OfflineDemStorage] (`REQ-MAP-080.2`, `REQ-MAP-081.6`, `ATT-10046`, `ATT-10047`): enforces
+ * Zip-Slip canonical containment, streaming byte caps (`<= 25,934,402` B/entry, `<= 256` tiles,
+ * `<= 1 GiB`/archive), free-space headroom (`50 MiB`), exact SRTM3/SRTM1 byte length, and atomic
+ * `.tmp` + `fd.sync()` + rename.
  */
 @Suppress("TooGenericExceptionCaught")
 internal object OfflineDemImporter {
     private const val COPY_BUFFER_BYTES: Int = 64 * 1024
-    private const val ZIP_MAGIC_MARK_BYTES: Int = 4
+    private const val MAGIC_MARK_BYTES: Int = 4
     private const val ZIP_MAGIC_0: Int = 0x50
     private const val ZIP_MAGIC_1: Int = 0x4B
+    private const val GZIP_MAGIC_0: Int = 0x1F
+    private const val GZIP_MAGIC_1: Int = 0x8B
 
     private class ZipImportState(
         var scannedEntries: Int = 0,
@@ -54,6 +69,8 @@ internal object OfflineDemImporter {
     private sealed interface WriteOutcome {
         data class Success(val bytesWritten: Long) : WriteOutcome
         data object InsufficientSpace : WriteOutcome
+        data object Cancelled : WriteOutcome
+        data object IoError : WriteOutcome
         data object Oversized : WriteOutcome
         data object Invalid : WriteOutcome
     }
@@ -120,7 +137,58 @@ internal object OfflineDemImporter {
                 DemImportResult(1, 0)
             }
             WriteOutcome.InsufficientSpace -> DemImportResult(0, 1, insufficientSpace = true)
-            WriteOutcome.Oversized, WriteOutcome.Invalid -> DemImportResult(0, 1)
+            WriteOutcome.Cancelled, WriteOutcome.IoError, WriteOutcome.Oversized, WriteOutcome.Invalid ->
+                DemImportResult(0, 1)
+        }
+    }
+
+    /**
+     * Streams either a `.hgt.gz` (detected via GZIP magic `0x1F 0x8B`) or raw `.hgt` payload
+     * directly to a bounded `.tmp` file, validates exact `SRTM1`/`SRTM3` length, syncs, and
+     * atomically renames to [canonicalFileName] (`REQ-MAP-081.6`, `ATT-10047`).
+     */
+    fun importGzipOrRawHgtStream(
+        demDir: File,
+        canonicalFileName: String,
+        inputStream: InputStream,
+        availableBytesProvider: (File) -> Long,
+        isCancelled: () -> Boolean,
+        notifyStorage: Boolean
+    ): DemTileStreamInstallStatus {
+        val canonical = OfflineDemStorage.canonicalizeHgtFileName(canonicalFileName)
+        val dirReady = canonical != null && (demDir.exists() || demDir.mkdirs())
+        if (!dirReady) return DemTileStreamInstallStatus.INVALID
+        val outcome = try {
+            val buffered = BufferedInputStream(inputStream, COPY_BUFFER_BYTES)
+            val isGzip = peekMagic(buffered, GZIP_MAGIC_0, GZIP_MAGIC_1)
+            val effectiveStream: InputStream = if (isGzip) GZIPInputStream(buffered) else buffered
+            effectiveStream.use { payloadStream ->
+                writeValidatedTileAtomically(
+                    demDir = demDir,
+                    canonicalName = canonical,
+                    inputStream = payloadStream,
+                    maxBytesAllowed = HgtDemReader.SRTM1_FILE_SIZE_BYTES,
+                    availableBytesProvider = availableBytesProvider,
+                    isCancelled = isCancelled
+                )
+            }
+        } catch (_: ZipException) {
+            if (isCancelled()) WriteOutcome.Cancelled else WriteOutcome.Invalid
+        } catch (_: IOException) {
+            if (isCancelled()) WriteOutcome.Cancelled else WriteOutcome.IoError
+        } catch (_: Throwable) {
+            if (isCancelled()) WriteOutcome.Cancelled else WriteOutcome.Invalid
+        }
+        return when (outcome) {
+            is WriteOutcome.Success -> {
+                if (notifyStorage) OfflineDemStorage.notifyDemStorageChanged()
+                DemTileStreamInstallStatus.SUCCESS
+            }
+            WriteOutcome.InsufficientSpace -> DemTileStreamInstallStatus.INSUFFICIENT_SPACE
+            WriteOutcome.Cancelled -> DemTileStreamInstallStatus.CANCELLED
+            WriteOutcome.IoError -> DemTileStreamInstallStatus.IO_ERROR
+            WriteOutcome.Oversized -> DemTileStreamInstallStatus.OVERSIZED
+            WriteOutcome.Invalid -> DemTileStreamInstallStatus.INVALID
         }
     }
 
@@ -212,11 +280,15 @@ internal object OfflineDemImporter {
                 state.aborted = true
                 state.skipped++
             }
+            WriteOutcome.Cancelled -> {
+                state.aborted = true
+                state.skipped++
+            }
             WriteOutcome.Oversized -> {
                 state.aborted = true
                 state.skipped++
             }
-            WriteOutcome.Invalid -> state.skipped++
+            WriteOutcome.IoError, WriteOutcome.Invalid -> state.skipped++
         }
     }
 
@@ -248,7 +320,8 @@ internal object OfflineDemImporter {
         canonicalName: String,
         inputStream: InputStream,
         maxBytesAllowed: Long,
-        availableBytesProvider: (File) -> Long
+        availableBytesProvider: (File) -> Long,
+        isCancelled: () -> Boolean = { false }
     ): WriteOutcome {
         val targetFile = File(demDir, canonicalName)
         val tmpFile = File(demDir, ".$canonicalName.tmp")
@@ -258,9 +331,10 @@ internal object OfflineDemImporter {
         val hasMinSpace = avail < 0L ||
             avail >= HgtDemReader.SRTM3_FILE_SIZE_BYTES + OfflineDemStorage.MIN_FREE_STORAGE_MARGIN_BYTES
         return when {
+            isCancelled() -> WriteOutcome.Cancelled
             !inside -> WriteOutcome.Invalid
             !hasMinSpace -> WriteOutcome.InsufficientSpace
-            else -> streamAndActivateTile(tmpFile, targetFile, inputStream, maxBytesAllowed, avail)
+            else -> streamAndActivateTile(tmpFile, targetFile, inputStream, maxBytesAllowed, avail, isCancelled)
         }
     }
 
@@ -269,23 +343,33 @@ internal object OfflineDemImporter {
         targetFile: File,
         inputStream: InputStream,
         maxBytesAllowed: Long,
-        avail: Long
+        avail: Long,
+        isCancelled: () -> Boolean
     ): WriteOutcome = try {
-        val streamRes = copyBoundedToTmp(tmpFile, inputStream, maxBytesAllowed, avail)
+        val streamRes = copyBoundedToTmp(tmpFile, inputStream, maxBytesAllowed, avail, isCancelled)
         when {
             streamRes !is WriteOutcome.Success -> streamRes
+            isCancelled() -> WriteOutcome.Cancelled
             HgtDemReader.HgtResolution.fromFileSize(streamRes.bytesWritten) == null -> WriteOutcome.Invalid
             atomicReplaceFile(tmpFile, targetFile) -> streamRes
             else -> WriteOutcome.Invalid
         }
+    } catch (_: ZipException) {
+        if (isCancelled()) WriteOutcome.Cancelled else WriteOutcome.Invalid
     } catch (_: IOException) {
-        WriteOutcome.Invalid
+        if (isCancelled()) WriteOutcome.Cancelled else WriteOutcome.IoError
     } finally {
         if (tmpFile.exists()) tmpFile.delete()
     }
 
     @Throws(IOException::class)
-    private fun copyBoundedToTmp(tmpFile: File, input: InputStream, maxBytes: Long, avail: Long): WriteOutcome {
+    private fun copyBoundedToTmp(
+        tmpFile: File,
+        input: InputStream,
+        maxBytes: Long,
+        avail: Long,
+        isCancelled: () -> Boolean
+    ): WriteOutcome {
         val spaceCap = if (avail >= 0L) avail - OfflineDemStorage.MIN_FREE_STORAGE_MARGIN_BYTES else Long.MAX_VALUE
         var written = 0L
         var failure: WriteOutcome? = null
@@ -294,7 +378,11 @@ internal object OfflineDemImporter {
             var read = input.read(buf)
             while (read >= 0 && failure == null) {
                 written += read.toLong()
-                failure = writeChunkIfWithinCaps(out, buf, read, written, maxBytes, spaceCap)
+                failure = if (isCancelled()) {
+                    WriteOutcome.Cancelled
+                } else {
+                    writeChunkIfWithinCaps(out, buf, read, written, maxBytes, spaceCap)
+                }
                 if (failure == null) read = input.read(buf)
             }
             if (failure == null) {
@@ -344,11 +432,14 @@ internal object OfflineDemImporter {
         false
     }
 
-    private fun peekZipMagic(stream: BufferedInputStream): Boolean {
+    private fun peekZipMagic(stream: BufferedInputStream): Boolean =
+        peekMagic(stream, ZIP_MAGIC_0, ZIP_MAGIC_1)
+
+    private fun peekMagic(stream: BufferedInputStream, byte0: Int, byte1: Int): Boolean {
         if (!stream.markSupported()) return false
-        stream.mark(ZIP_MAGIC_MARK_BYTES)
+        stream.mark(MAGIC_MARK_BYTES)
         return try {
-            stream.read() == ZIP_MAGIC_0 && stream.read() == ZIP_MAGIC_1
+            stream.read() == byte0 && stream.read() == byte1
         } catch (_: IOException) {
             false
         } finally {

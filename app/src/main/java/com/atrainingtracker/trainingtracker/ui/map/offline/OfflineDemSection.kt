@@ -30,17 +30,21 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
@@ -71,15 +75,19 @@ internal data class OfflineDemCallbacks(
     val onToggleTilesExpanded: () -> Unit,
     val onRequestDeleteTile: (InstalledDemTile) -> Unit,
     val onRequestDeleteAll: () -> Unit,
-    val onToggleHillshading: (Boolean) -> Unit = {}
+    val onToggleHillshading: (Boolean) -> Unit = {},
+    val onDownloadDemClick: () -> Unit = {},
+    val onCancelDemDownloadClick: () -> Unit = {}
 )
 
 /**
- * Virtualized LazyColumn section managing local `.hgt` DEM tiles and 3D hillshading toggle
- * (`REQ-MAP-080.5`, `REQ-MAP-081.4`, `ATT-10046`, `ATT-10047`).
+ * Virtualized LazyColumn section managing local `.hgt` DEM tiles, 1-tap online Skadi SRTM1
+ * downloads, and the 3D hillshading toggle (`REQ-MAP-080.5`, `REQ-MAP-081.4`, `REQ-MAP-081.6`,
+ * `ATT-10046`, `ATT-10047`).
  */
 internal fun LazyListScope.offlineDemSection(uiState: OfflineMapsUiState, callbacks: OfflineDemCallbacks) {
     val tiles = uiState.installedDemTiles
+    val busy = uiState.isImportingDem || uiState.demDownloadState.isActive
     item(key = "dem_header") {
         SectionHeader(stringResource(R.string.offline_dem_section_title), tiles.size, Modifier.padding(top = 12.dp))
     }
@@ -90,6 +98,10 @@ internal fun LazyListScope.offlineDemSection(uiState: OfflineMapsUiState, callba
             isImporting = uiState.isImportingDem,
             isExpanded = uiState.isDemTileListExpanded,
             hillshadingEnabled = uiState.hillshadingEnabled,
+            hasInstalledMaps = uiState.installedMaps.isNotEmpty(),
+            missingDemTileCount = uiState.missingDemTileCount,
+            estimatedDemDownloadBytes = uiState.estimatedDemDownloadBytes,
+            demDownloadState = uiState.demDownloadState,
             callbacks = callbacks,
             modifier = Modifier.padding(top = 12.dp)
         )
@@ -97,7 +109,7 @@ internal fun LazyListScope.offlineDemSection(uiState: OfflineMapsUiState, callba
     if (tiles.isNotEmpty() && (tiles.size <= DEM_INLINE_TILE_LIMIT || uiState.isDemTileListExpanded)) {
         items(items = tiles, key = { "dem_tile_${it.fileName}" }) { tile ->
             InstalledDemTileRow(
-                tile, !uiState.isImportingDem, { callbacks.onRequestDeleteTile(tile) }, Modifier.padding(top = 8.dp)
+                tile, !busy, { callbacks.onRequestDeleteTile(tile) }, Modifier.padding(top = 8.dp)
             )
         }
     }
@@ -111,8 +123,13 @@ internal fun OfflineDemSummaryCard(
     isExpanded: Boolean,
     callbacks: OfflineDemCallbacks,
     modifier: Modifier = Modifier,
-    hillshadingEnabled: Boolean = OfflineMapPreferences.DEFAULT_HILLSHADING_ENABLED
+    hillshadingEnabled: Boolean = OfflineMapPreferences.DEFAULT_HILLSHADING_ENABLED,
+    hasInstalledMaps: Boolean = false,
+    missingDemTileCount: Int = 0,
+    estimatedDemDownloadBytes: Long = 0L,
+    demDownloadState: OfflineDemDownloadState = OfflineDemDownloadState()
 ) {
+    val busy = isImporting || demDownloadState.isActive
     OutlinedCard(
         shape = RoundedCornerShape(12.dp),
         modifier = modifier.fillMaxWidth().testTag("offline_dem_section_card")
@@ -123,27 +140,25 @@ internal fun OfflineDemSummaryCard(
             DemHillshadingToggleRow(
                 hillshadingEnabled = hillshadingEnabled,
                 hasDemTiles = tiles.isNotEmpty(),
+                isDownloading = demDownloadState.isActive,
                 onToggleHillshading = callbacks.onToggleHillshading
             )
+            DemOnlineDownloadSection(
+                hasInstalledMaps = hasInstalledMaps,
+                hasInstalledDem = tiles.isNotEmpty(),
+                missingDemTileCount = missingDemTileCount,
+                estimatedDownloadBytes = estimatedDemDownloadBytes,
+                demDownloadState = demDownloadState,
+                isImporting = isImporting,
+                onDownloadClick = callbacks.onDownloadDemClick,
+                onCancelClick = callbacks.onCancelDemDownloadClick
+            )
             if (isImporting) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.testTag("offline_dem_importing_row")
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Text(
-                        text = stringResource(R.string.offline_dem_importing_status),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                DemImportingStatusRow()
             }
             OutlinedButton(
                 onClick = callbacks.onImportDemClick,
-                enabled = !isImporting,
+                enabled = !busy,
                 modifier = Modifier.fillMaxWidth().testTag("offline_dem_import_button")
             ) {
                 Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -157,9 +172,191 @@ internal fun OfflineDemSummaryCard(
             }
             if (tiles.size > 1) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DEM_DIVIDER_ALPHA))
-                DemSecondaryActionsRow(tiles.size, isExpanded, isImporting, callbacks)
+                DemSecondaryActionsRow(tiles.size, isExpanded, busy, callbacks)
             }
+            Text(
+                text = stringResource(R.string.offline_dem_attribution),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("offline_dem_attribution")
+            )
         }
+    }
+}
+
+@Composable
+private fun DemImportingStatusRow() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.testTag("offline_dem_importing_row")
+    ) {
+        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+        Text(
+            text = stringResource(R.string.offline_dem_importing_status),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun DemOnlineDownloadSection(
+    hasInstalledMaps: Boolean,
+    hasInstalledDem: Boolean,
+    missingDemTileCount: Int,
+    estimatedDownloadBytes: Long,
+    demDownloadState: OfflineDemDownloadState,
+    isImporting: Boolean,
+    onDownloadClick: () -> Unit,
+    onCancelClick: () -> Unit
+) {
+    when {
+        demDownloadState.isActive -> DemActiveDownloadProgress(demDownloadState, onCancelClick)
+        hasInstalledMaps && missingDemTileCount > 0 -> DemMissingTilesAction(
+            missingDemTileCount = missingDemTileCount,
+            estimatedDownloadBytes = estimatedDownloadBytes,
+            failedErrorCode = if (demDownloadState.status == OfflineDemDownloadStatus.FAILED) {
+                demDownloadState.errorCode ?: OfflineDemDownloadWorker.ERR_IO_ERROR
+            } else {
+                null
+            },
+            enabled = !isImporting,
+            onDownloadClick = onDownloadClick
+        )
+        hasInstalledMaps && hasInstalledDem -> DemCompleteStatusRow()
+        !hasInstalledMaps -> Text(
+            text = stringResource(R.string.offline_dem_install_map_first_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("offline_dem_no_maps_hint")
+        )
+    }
+}
+
+@Composable
+private fun DemActiveDownloadProgress(
+    demDownloadState: OfflineDemDownloadState,
+    onCancelClick: () -> Unit
+) {
+    val statusText = if (demDownloadState.status == OfflineDemDownloadStatus.RUNNING &&
+        demDownloadState.totalTiles > 0
+    ) {
+        stringResource(
+            R.string.offline_dem_downloading_progress_format,
+            demDownloadState.completedTiles.coerceAtMost(demDownloadState.totalTiles),
+            demDownloadState.totalTiles
+        )
+    } else {
+        stringResource(R.string.offline_maps_status_queued)
+    }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().testTag("offline_dem_download_progress_container")
+    ) {
+        Text(
+            text = statusText,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.testTag("offline_dem_download_status")
+        )
+        if (demDownloadState.status == OfflineDemDownloadStatus.RUNNING && demDownloadState.totalTiles > 0) {
+            LinearProgressIndicator(
+                progress = { demDownloadState.progressFraction },
+                modifier = Modifier.fillMaxWidth().testTag("offline_dem_download_progress_bar")
+            )
+        } else {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().testTag("offline_dem_download_progress_bar")
+            )
+        }
+        OutlinedButton(
+            onClick = onCancelClick,
+            modifier = Modifier.fillMaxWidth().testTag("offline_dem_cancel_download_button")
+        ) {
+            Text(
+                text = stringResource(R.string.offline_maps_action_cancel),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun DemMissingTilesAction(
+    missingDemTileCount: Int,
+    estimatedDownloadBytes: Long,
+    failedErrorCode: String?,
+    enabled: Boolean,
+    onDownloadClick: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        if (failedErrorCode != null) {
+            val errorRes = if (failedErrorCode == OfflineDemDownloadWorker.ERR_INSUFFICIENT_SPACE) {
+                R.string.offline_maps_status_failed_space
+            } else {
+                R.string.offline_dem_status_failed
+            }
+            Text(
+                text = stringResource(errorRes),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("offline_dem_download_error")
+            )
+        }
+        val sizeStr = formatByteSize(estimatedDownloadBytes)
+        val missingInfo = if (missingDemTileCount == 1) {
+            stringResource(R.string.offline_dem_missing_single_format, sizeStr)
+        } else {
+            stringResource(R.string.offline_dem_missing_plural_format, missingDemTileCount, sizeStr)
+        }
+        Text(
+            text = missingInfo,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("offline_dem_missing_info")
+        )
+        Button(
+            onClick = onDownloadClick,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth().testTag("offline_dem_download_button")
+        ) {
+            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.offline_dem_action_download),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun DemCompleteStatusRow() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().testTag("offline_dem_complete_status")
+    ) {
+        Icon(
+            imageVector = Icons.Default.CheckCircleOutline,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = stringResource(R.string.offline_dem_complete_for_maps),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
@@ -194,9 +391,11 @@ private fun DemSummaryHeaderRow(tileCount: Int, totalDemBytes: Long) {
 private fun DemHillshadingToggleRow(
     hillshadingEnabled: Boolean,
     hasDemTiles: Boolean,
+    isDownloading: Boolean,
     onToggleHillshading: (Boolean) -> Unit
 ) {
     val subtitleRes = when {
+        isDownloading -> R.string.offline_dem_notification_downloading_title
         !hasDemTiles -> R.string.offline_map_hillshading_summary_no_dem
         hillshadingEnabled -> R.string.offline_map_hillshading_summary_active
         else -> R.string.offline_map_hillshading_summary_disabled
@@ -234,7 +433,7 @@ private fun DemHillshadingToggleRow(
 private fun DemSecondaryActionsRow(
     tileCount: Int,
     isExpanded: Boolean,
-    isImporting: Boolean,
+    busy: Boolean,
     callbacks: OfflineDemCallbacks
 ) {
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -258,7 +457,7 @@ private fun DemSecondaryActionsRow(
         }
         TextButton(
             onClick = callbacks.onRequestDeleteAll,
-            enabled = !isImporting,
+            enabled = !busy,
             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
             modifier = Modifier.testTag("offline_dem_delete_all_button")
         ) {
@@ -364,8 +563,29 @@ private fun OfflineDemStatesPreview() {
     val cb = OfflineDemCallbacks({}, {}, {}, {})
     ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OfflineDemSummaryCard(emptyList(), 0L, isImporting = false, isExpanded = false, callbacks = cb)
-            OfflineDemSummaryCard(listOf(t1, t2), s1 + s3, isImporting = true, isExpanded = false, callbacks = cb)
+            OfflineDemSummaryCard(
+                tiles = emptyList(),
+                totalDemBytes = 0L,
+                isImporting = false,
+                isExpanded = false,
+                hasInstalledMaps = true,
+                missingDemTileCount = 12,
+                estimatedDemDownloadBytes = 84L * 1024L * 1024L,
+                callbacks = cb
+            )
+            OfflineDemSummaryCard(
+                tiles = listOf(t1, t2),
+                totalDemBytes = s1 + s3,
+                isImporting = false,
+                isExpanded = false,
+                hasInstalledMaps = true,
+                demDownloadState = OfflineDemDownloadState(
+                    status = OfflineDemDownloadStatus.RUNNING,
+                    completedTiles = 3,
+                    totalTiles = 12
+                ),
+                callbacks = cb
+            )
         }
     }
 }

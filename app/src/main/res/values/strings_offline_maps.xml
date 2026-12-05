@@ -109,7 +109,7 @@
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
 
     <string name="offline_dem_section_title">Elevation Data (.hgt DEM)</string>
-    <string name="offline_dem_empty_hint">Import 1°×1° SRTM or Sonny .hgt / .zip files for offline ATT Fused altitude and instant route elevation profiles.</string>
+    <string name="offline_dem_empty_hint">Download 1°×1° SRTM1 elevation tiles for 3D hillshading, offline ATT Fused altitude, and route elevation profiles.</string>
     <string name="offline_dem_summary_format">%1$d tiles · %2$s</string>
     <string name="offline_dem_summary_single_format">1 tile · %1$s</string>
     <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
@@ -132,7 +132,21 @@
     <string name="offline_map_hillshading_title">3D Hillshading</string>
     <string name="offline_map_hillshading_summary_active">Active on Offline OSM maps</string>
     <string name="offline_map_hillshading_summary_disabled">Disabled for Offline OSM maps</string>
-    <string name="offline_map_hillshading_summary_no_dem">Requires imported .hgt elevation tiles</string>
-    <string name="offline_map_hillshading_no_dem_short">No .hgt DEM imported</string>
+    <string name="offline_map_hillshading_summary_no_dem">Requires elevation data (1-tap download below)</string>
+    <string name="offline_map_hillshading_no_dem_short">Elevation data missing</string>
+    <string name="offline_dem_action_download">Download Elevation Data</string>
+    <string name="offline_dem_downloading_progress_format">Downloading elevation data… %1$d / %2$d</string>
+    <string name="offline_dem_missing_single_format">1 elevation tile needed for installed maps (~%1$s)</string>
+    <string name="offline_dem_missing_plural_format">%1$d elevation tiles needed for installed maps (~%2$s)</string>
+    <string name="offline_dem_complete_for_maps">Elevation data complete for installed maps</string>
+    <string name="offline_dem_install_map_first_hint">Download an offline map below to fetch matching 3D elevation tiles in 1 tap.</string>
+    <string name="offline_dem_status_failed">Elevation data download failed</string>
+    <string name="offline_dem_feedback_download_started_single">Queued download for 1 elevation tile.</string>
+    <string name="offline_dem_feedback_download_started_plural">Queued download for %1$d elevation tiles.</string>
+    <string name="offline_dem_feedback_download_complete_single">Downloaded 1 elevation tile.</string>
+    <string name="offline_dem_feedback_download_complete_plural">Downloaded %1$d elevation tiles.</string>
+    <string name="offline_dem_feedback_already_complete">Elevation data is already up to date.</string>
+    <string name="offline_dem_notification_downloading_title">Downloading elevation data</string>
+    <string name="offline_dem_attribution">Elevation data: AWS Open Data / Mapzen Terrain Tiles (SRTM1)</string>
     <string name="offline_map_session_style_hint">This session only</string>
 </resources>

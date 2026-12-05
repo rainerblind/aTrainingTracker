@@ -109,7 +109,7 @@
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
 
     <string name="offline_dem_section_title">Dati altimetrici (.hgt DEM)</string>
-    <string name="offline_dem_empty_hint">Importa file .hgt o .zip SRTM/Sonny 1°×1° per quota ATT Fused offline e profili altimetrici immediati.</string>
+    <string name="offline_dem_empty_hint">Scarica riquadri altimetrici SRTM1 1°×1° per il rilievo 3D, la quota ATT Fused offline e i profili altimetrici dei percorsi.</string>
     <string name="offline_dem_summary_format">%1$d riquadri · %2$s</string>
     <string name="offline_dem_summary_single_format">1 riquadro · %1$s</string>
     <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
@@ -131,7 +131,21 @@
     <string name="offline_map_hillshading_title">Rilievo 3D</string>
     <string name="offline_map_hillshading_summary_active">Attivo sulle mappe OSM offline</string>
     <string name="offline_map_hillshading_summary_disabled">Disattivato per le mappe OSM offline</string>
-    <string name="offline_map_hillshading_summary_no_dem">Richiede file altimetrici .hgt importati</string>
-    <string name="offline_map_hillshading_no_dem_short">Nessun DEM .hgt</string>
+    <string name="offline_map_hillshading_summary_no_dem">Richiede dati altimetrici (download in 1 tocco sotto)</string>
+    <string name="offline_map_hillshading_no_dem_short">Dati altimetrici mancanti</string>
+    <string name="offline_dem_action_download">Scarica dati altitudine</string>
+    <string name="offline_dem_downloading_progress_format">Download altitudine… %1$d / %2$d</string>
+    <string name="offline_dem_missing_single_format">Manca 1 riquadro altitudine per le mappe (~%1$s)</string>
+    <string name="offline_dem_missing_plural_format">Mancano %1$d riquadri altitudine per le mappe (~%2$s)</string>
+    <string name="offline_dem_complete_for_maps">Dati altitudine completi per le mappe installate</string>
+    <string name="offline_dem_install_map_first_hint">Scarica prima una mappa offline sotto per ottenere i dati 3D con 1 tocco.</string>
+    <string name="offline_dem_status_failed">Download dei dati di altitudine non riuscito</string>
+    <string name="offline_dem_feedback_download_started_single">Download avviato per 1 riquadro altitudine.</string>
+    <string name="offline_dem_feedback_download_started_plural">Download avviato per %1$d riquadri altitudine.</string>
+    <string name="offline_dem_feedback_download_complete_single">Scaricato 1 riquadro altitudine.</string>
+    <string name="offline_dem_feedback_download_complete_plural">Scaricati %1$d riquadri altitudine.</string>
+    <string name="offline_dem_feedback_already_complete">I dati di altitudine sono già completi.</string>
+    <string name="offline_dem_notification_downloading_title">Download dati di altitudine</string>
+    <string name="offline_dem_attribution">Dati altitudine: AWS Open Data / Mapzen Terrain Tiles (SRTM1)</string>
     <string name="offline_map_session_style_hint">Solo per questa sessione</string>
 </resources>
