@@ -1,7 +1,7 @@
 # Living Test Specification: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-TST-MAPS`  
-**Version**: 1.0.51  
+**Version**: 1.0.52  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1534,7 +1534,7 @@
   4. *2D GPX & TCX Route Offline `.hgt` Batch Enrichment (`TST-MAP-080.4`, `GpxRouteImporterElevationTest.kt`)*: Verify 100% `.hgt`-covered 2D GPX and 2D TCX routes compute accurate `elevationGain` with `0` HTTP calls, partially covered routes query Open-Meteo strictly for missing point indices, embedded altitudes remain untouched (`REQ-MAP-025`), and uncovered offline fallback stays resilient.
   5. *`OfflineDemSection` Compose UI, 9-Locale Parity & Live Emulator Verification (`TST-MAP-080.5`, `OfflineMapsScreenUiTest.kt`, `OfflineMapRepositoryAndWorkerTest.kt`, `TranslationParityTest.kt`, Governance Contracts)*: Render empty, populated, and importing DEM states via `createComposeRule()`, verify SAF import CTA, single/all delete confirmation with `AppDialogActions.DestructiveConfirmButton`, `ATT-10048` absent `.map`/theme import controls, `de`/`pl` `360.dp @ 1.3x` layout, 9/9 `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `:app:detekt`, and live `emulator-5554` `en` Light & `de` Dark screenshots inspected via `read_file` (`Rule 8.5`).
 
-### TST-MAP-081: **Offline OSM 3D Hillshading (`HillsRenderConfig`, Cache Invalidation, XML Calibration & Dual Toggles) Verification Suite** [Verified]
+### TST-MAP-081: **Offline OSM 3D Hillshading (`HillsRenderConfig`, Cache Invalidation, XML Calibration & Dual Toggles) Verification Suite** [Implemented] (Reverted: PO Rejection)
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -1542,6 +1542,7 @@
 - **Component**: `OfflineHillshadingConfigFactory.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `OfflineMapPreferences.kt`, `OfflineBaseMapHelper.kt`, `OfflineMapLayerSwitcher.kt`, `OfflineDemSection.kt`, `OfflineMapsScreen.kt`, `OfflineMapsViewModel.kt`, `assets/mapsforge_themes/*.xml`, `strings_offline_maps.xml`
 - **Code**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineHillshadingTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapThemeManagerTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapsScreenUiTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapLayerSwitcherUiTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapPreferencesAndStorageTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/localization/TranslationParityTest.kt`
 - **Jira**: `ATT-10047` | **Target Release**: `V5.0.0`
+- **Reverted By**: `PO Rejection` (2026-12-05) — PO rejection / rework transition (Final Review (Human) -> Zu erledigen)
 - **Test Description**:
   1. *Persisted Orthogonal Hillshading Preference (`TST-MAP-081.1`, `OfflineHillshadingTest.kt`, `OfflineMapPreferencesAndStorageTest.kt`)*: Verify `OfflineMapPreferences.KEY_HILLSHADING_ENABLED` defaults to `true`, persists across simulated cold restart, emits via `observeHillshadingEnabled`, and never mutates `WorkoutBaseMapType`.
   2. *`OfflineHillshadingConfigFactory` RAM Gating & `HillsRenderConfig` Lifecycle (`TST-MAP-081.2`, `OfflineHillshadingTest.kt`)*: Verify `resolveConfig()` gates `isHighQuality` & `qualityScale` by low-RAM / `memoryClass`, returns `null` when disabled, missing directory, or zero `.hgt` tiles, and constructs + cleanly destroys real Mapsforge `HillsRenderConfig` (`DemFolderFS` + `AdaptiveClasyHillShading` + `MemoryCachingHgtReaderTileSource`) when valid `.hgt` tiles exist.

@@ -1,7 +1,7 @@
 # Living Requirements: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.49  
+**Version**: 1.0.50  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -3134,13 +3134,14 @@
   • *Given* `OfflineMapsScreen`, *When* inspecting, importing, or deleting `.hgt` tiles across Light/Dark/AMOLED and `de`/`pl` `360.dp @ 1.3x`, *Then* `OfflineDemSection` renders cleanly with red `DestructiveConfirmButton` dialogs, `ATT-10048` retired `.map`/theme buttons stay absent, and 9/9 `TranslationParityTest` passes.
 - **Invariants**: Zero new runtime storage permissions; zero DB schema migrations; flat `dem/N48E009.hgt` layout compatible with Mapsforge `DemFolderFS` (`ATT-10047`); zero persistent open FDs or full-tile heap allocations on 1-Hz loop; `ATT-10048` retired `.map`/theme import buttons remain absent; `SDK_INT == 0` plain-JVM safety; zero inline `Color(0x...)` outside `Color.kt`; all files `<= 1,500` LoC; 9-language localization parity.
 
-### REQ-MAP-081: Offline OSM 3D Hillshading via Mapsforge `HillsRenderConfig` & Toggleable Terrain Shading (`ATT-10047`) [Verified]
+### REQ-MAP-081: Offline OSM 3D Hillshading via Mapsforge `HillsRenderConfig` & Toggleable Terrain Shading (`ATT-10047`) [Implemented] (Reverted: PO Rejection)
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-081`
 - **System Requirement(s)**: `SYSREQ-TRK-004`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
+- **Reverted By**: `PO Rejection` (2026-12-05) — PO rejection / rework transition (Final Review (Human) -> Zu erledigen)
 - **Implementation**: `OfflineHillshadingConfigFactory.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `OfflineMapPreferences.kt`, `OfflineBaseMapHelper.kt`, `OfflineMapLayerSwitcher.kt`, `OfflineDemSection.kt`, `OfflineMapsScreen.kt`, `OfflineMapsViewModel.kt`, `assets/mapsforge_themes/*.xml`, `strings_offline_maps.xml`
 - **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
 - **Rationale**: Athletes riding or hiking in hilly or alpine terrain on Offline OSM maps benefit from immediate 3D topographic relief rendered directly on-device from local `.hgt` DEM tiles (`ATT-10046`) via Mapsforge `0.25.0` `HillsRenderConfig`, with zero cloud cost and crisp readability in both Light and AMOLED Dark modes (`ATT-10047`, Epic `ATT-8171`).
