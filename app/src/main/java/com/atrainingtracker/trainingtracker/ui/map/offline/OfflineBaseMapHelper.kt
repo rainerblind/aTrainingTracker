@@ -227,7 +227,10 @@ fun rememberOfflineBaseMapState(
     isMyLocationEnabled: Boolean = false,
     useMutedStyle: Boolean = false,
     mapTypeOverride: MapType? = null,
-    baseSourceOverride: MapBaseSource? = null
+    baseSourceOverride: MapBaseSource? = null,
+    renderThemeOverride: OfflineMapRenderTheme? = null,
+    isThemePending: Boolean = false,
+    themeReSyncTrigger: Int = 0
 ): OfflineBaseMapState {
     val context = LocalContext.current
     val persistedBaseSource by remember(context) {
@@ -238,7 +241,10 @@ fun rememberOfflineBaseMapState(
         context = context,
         effectiveBaseSource = effectiveBaseSource,
         isDark = isDark,
-        useMutedStyle = useMutedStyle
+        useMutedStyle = useMutedStyle,
+        renderThemeOverride = renderThemeOverride,
+        isThemePending = isThemePending,
+        themeReSyncTrigger = themeReSyncTrigger
     )
 
     val emptyCountFlow = remember { MutableStateFlow(0) }
@@ -285,7 +291,8 @@ private data class ThemeSyncRequest(
     val useMutedStyle: Boolean,
     val renderTheme: OfflineMapRenderTheme,
     val hillshadingEnabled: Boolean = false,
-    val demRevision: Long = 0L
+    val demRevision: Long = 0L,
+    val reSyncTrigger: Int = 0
 )
 
 @Composable
@@ -293,7 +300,10 @@ private fun observeProviderAndSyncTheme(
     context: Context,
     effectiveBaseSource: MapBaseSource,
     isDark: Boolean,
-    useMutedStyle: Boolean
+    useMutedStyle: Boolean,
+    renderThemeOverride: OfflineMapRenderTheme? = null,
+    isThemePending: Boolean = false,
+    themeReSyncTrigger: Int = 0
 ): Pair<MapsforgeOfflineTileProvider?, Boolean> {
     val selectedRenderTheme by remember(context) {
         OfflineMapPreferences.observeRenderTheme(context)
@@ -303,44 +313,43 @@ private fun observeProviderAndSyncTheme(
     }.collectAsStateWithLifecycle()
     val demRevision by OfflineDemStorage.revisionFlow.collectAsStateWithLifecycle()
 
+    val effectiveRenderTheme = if (useMutedStyle) {
+        OfflineMapRenderTheme.MINIMAL_COURSE
+    } else {
+        renderThemeOverride ?: selectedRenderTheme
+    }
+    val pendingColdResolution = isThemePending && !useMutedStyle
     val offlineProvider = remember(context, effectiveBaseSource, useMutedStyle) {
         if (effectiveBaseSource == MapBaseSource.OFFLINE_OSM) {
+            val initTheme = if (useMutedStyle || pendingColdResolution) null else effectiveRenderTheme
             OfflineMapTileProviderManager.getOrCreateProvider(
-                context = context,
-                isDark = isDark,
-                useMutedTheme = useMutedStyle
+                context = context, isDark = isDark, useMutedTheme = useMutedStyle, renderTheme = initTheme
             )
-        } else {
-            null
-        }
+        } else null
     }
     val activeThemeKey by remember(useMutedStyle) {
-        if (useMutedStyle) {
-            OfflineMapTileProviderManager.mutedActiveThemeKeyFlow
-        } else {
-            OfflineMapTileProviderManager.activeThemeKeyFlow
-        }
+        if (useMutedStyle) OfflineMapTileProviderManager.mutedActiveThemeKeyFlow
+        else OfflineMapTileProviderManager.activeThemeKeyFlow
     }.collectAsStateWithLifecycle()
 
-    val effectiveRenderTheme = if (useMutedStyle) OfflineMapRenderTheme.MINIMAL_COURSE else selectedRenderTheme
-    val currentRequest = ThemeSyncRequest(
+    val currentRequest = if (pendingColdResolution) null else ThemeSyncRequest(
         isDark = isDark,
         useMutedStyle = useMutedStyle,
         renderTheme = effectiveRenderTheme,
         hillshadingEnabled = if (useMutedStyle) false else persistedHillshading,
-        demRevision = if (useMutedStyle) 0L else demRevision
+        demRevision = if (useMutedStyle) 0L else demRevision,
+        reSyncTrigger = themeReSyncTrigger
     )
-    val completedSyncRequest = rememberSyncedThemeRequest(context, effectiveBaseSource, currentRequest)
+    val completedSyncRequest = rememberSyncedThemeRequest(context, effectiveBaseSource, useMutedStyle, currentRequest)
     val expectedThemeKey = remember(isDark, useMutedStyle, effectiveRenderTheme) {
-        if (useMutedStyle) {
-            OfflineMapThemeManager.periodMutedThemeKeyFor(isDark)
-        } else {
-            OfflineMapThemeManager.expectedThemeKey(effectiveRenderTheme, isDark)
-        }
+        if (useMutedStyle) OfflineMapThemeManager.periodMutedThemeKeyFor(isDark)
+        else OfflineMapThemeManager.expectedThemeKey(effectiveRenderTheme, isDark)
     }
-    val isThemeReady = effectiveBaseSource != MapBaseSource.OFFLINE_OSM ||
-        activeThemeKey == expectedThemeKey ||
-        completedSyncRequest == currentRequest
+    val isThemeReady = when {
+        effectiveBaseSource != MapBaseSource.OFFLINE_OSM -> true
+        pendingColdResolution -> false
+        else -> activeThemeKey == expectedThemeKey || completedSyncRequest == currentRequest
+    }
     return offlineProvider to isThemeReady
 }
 
@@ -348,19 +357,21 @@ private fun observeProviderAndSyncTheme(
 private fun rememberSyncedThemeRequest(
     context: Context,
     effectiveBaseSource: MapBaseSource,
-    request: ThemeSyncRequest
+    useMutedStyle: Boolean,
+    request: ThemeSyncRequest?
 ): ThemeSyncRequest? {
-    var completedSyncRequest by remember(effectiveBaseSource, request.useMutedStyle) {
+    var completedSyncRequest by remember(effectiveBaseSource, useMutedStyle) {
         mutableStateOf<ThemeSyncRequest?>(null)
     }
     LaunchedEffect(effectiveBaseSource, request) {
-        if (effectiveBaseSource == MapBaseSource.OFFLINE_OSM) {
+        if (effectiveBaseSource == MapBaseSource.OFFLINE_OSM && request != null) {
             completedSyncRequest = null
             withContext(Dispatchers.IO) {
                 OfflineMapTileProviderManager.syncRenderTheme(
                     context = context,
                     isDark = request.isDark,
-                    useMutedTheme = request.useMutedStyle
+                    useMutedTheme = request.useMutedStyle,
+                    renderTheme = if (request.useMutedStyle) null else request.renderTheme
                 )
             }
             completedSyncRequest = request
@@ -439,8 +450,16 @@ private fun resolveTargetCoverageInCompose(
 @Composable
 @GoogleMapComposable
 fun OfflineBaseTileOverlay(state: OfflineBaseMapState) {
-    val provider = state.offlineProvider ?: return
-    if (!state.offlineOsmActive) return
+    val provider = state.offlineProvider
+    if (provider == null || !state.offlineOsmActive) return
+
+    var hasMountedReadyOnce by remember { mutableStateOf(state.isThemeReady) }
+    LaunchedEffect(state.isThemeReady) {
+        if (state.isThemeReady) {
+            hasMountedReadyOnce = true
+        }
+    }
+    if (!hasMountedReadyOnce && !state.isThemeReady) return
 
     val tileOverlayState = rememberTileOverlayState()
     LaunchedEffect(state.providerRevision) {

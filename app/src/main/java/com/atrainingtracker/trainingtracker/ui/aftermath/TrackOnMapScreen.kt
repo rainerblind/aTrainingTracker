@@ -47,6 +47,8 @@ import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.map.*
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDropdownSourceBlock
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberResolvedOfflineRenderTheme
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.firstOrNull
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
@@ -154,6 +156,7 @@ fun TrackOnMapScreen(
         isSmoothedStream = isSmoothedStream, multiSensorOverlays = multiSensorOverlays,
         activityCarriageTimeline = activityCarriageTimeline, workoutMmpSnapshot = workoutMmpSnapshot,
         athleteWeightKg = athleteWeightKg, showMmpDensityHeatmap = p.persistedMmpDensityEnabled,
+        renderThemeOverride = b.sessionRenderThemeOverrideState.value,
         onShowMmpDensityHeatmapChange = cb.onToggleMmpDensityHeatmap,
         defaultMmpReferenceMode = p.defaultMmpReferenceMode, pauses = ps.loadedPauses,
         onExcludedFromPrsChange = onToggleExcludeFromPrs?.let { fn -> { ex -> fn(workoutData.id, ex) } },
@@ -173,18 +176,17 @@ fun TrackOnMapScreen(
         mapOverlay = { WorkoutMapPauseOverlay(ps, initialAutoShareSnapshot, Alignment.BottomCenter) },
         mapTopEndActions = {
             WorkoutMapTopEndActions(canInteractWithMap, initialAutoShareSnapshot, showTechnicalTracks,
-                availableTrackTypes, enabledTrackTypes, onToggleTrackType, ps, ui.openFullscreenMap)
+                availableTrackTypes, enabledTrackTypes, onToggleTrackType, ps, ui.openFullscreenMap,
+                b.resolvedDisplayTheme) { b.sessionRenderThemeOverrideState.value = it }
         },
         onMapClick = buildWorkoutMapClickHandler(canInteractWithMap, ps, ui.openFullscreenMap),
         onSplitLapClick = { ui.openCreateLapSheet(null) }, onMoveBoundaryClick = { ui.openMoveBoundarySheet(it) },
         onCreateLapClick = { d -> ui.openCreateLapSheet(findSplitIndex(ui.activeScrubPath, d)) },
         onLapClick = { ui.selectLapForEditing(it) }, modifier = modifier
     )
-    TrackOnMapModalHost(
-        workoutData, b, onSaveTabsConfig, tracks, availableTrackTypes, enabledTrackTypes, onToggleTrackType,
-        showTechnicalTracks, segments, routes, markers, hrZoneThresholds, powerZoneThresholds,
-        hrZoneDistribution, powerZoneDistribution, showMap
-    )
+    TrackOnMapModalHost(workoutData, b, onSaveTabsConfig, tracks, availableTrackTypes, enabledTrackTypes,
+        onToggleTrackType, showTechnicalTracks, segments, routes, markers, hrZoneThresholds,
+        powerZoneThresholds, hrZoneDistribution, powerZoneDistribution, showMap)
 }
 
 private data class TrackOnMapScreenBundle(
@@ -193,7 +195,9 @@ private data class TrackOnMapScreenBundle(
     val pauseState: PauseLayerUiState,
     val photoState: PhotoLayerUiState,
     val uiState: TrackOnMapUiState,
-    val callbacks: TrackOnMapCallbacks
+    val callbacks: TrackOnMapCallbacks,
+    val sessionRenderThemeOverrideState: MutableState<OfflineMapRenderTheme?>,
+    val resolvedDisplayTheme: OfflineMapRenderTheme?
 )
 
 @Composable
@@ -244,7 +248,15 @@ private fun rememberTrackOnMapScreenBundle(
         context, coroutineScope, prefs.preferenceManager, prefs.settingsDataStore,
         workoutData, prefs.persistedHiddenCharts, onUpdateFtp, onUpdatePowerThresholds, onUpdateHrZones
     )
-    return TrackOnMapScreenBundle(coroutineScope, prefs, pauseState, photoState, uiState, callbacks)
+    val sessionThemeState = rememberSaveable(workoutData.id) { mutableStateOf<OfflineMapRenderTheme?>(null) }
+    val resolvedDisplayTheme = rememberResolvedOfflineRenderTheme(
+        sportTypeId = workoutData.sportId,
+        bSportType = workoutData.bSportType,
+        sessionOverride = sessionThemeState.value
+    )
+    return TrackOnMapScreenBundle(
+        coroutineScope, prefs, pauseState, photoState, uiState, callbacks, sessionThemeState, resolvedDisplayTheme
+    )
 }
 
 private data class TrackOnMapPreferencesState(
@@ -951,7 +963,9 @@ private fun WorkoutMapTopEndActions(
     enabledTrackTypes: Set<TrackType>,
     onToggleTrackType: (TrackType) -> Unit,
     pauseState: PauseLayerUiState,
-    openFullscreenMap: () -> Unit
+    openFullscreenMap: () -> Unit,
+    selectedRenderTheme: OfflineMapRenderTheme? = null,
+    onSelectRenderTheme: ((OfflineMapRenderTheme) -> Unit)? = null
 ) {
     if (canInteractWithMap) {
         WorkoutMapExpandButton(onClick = openFullscreenMap)
@@ -964,7 +978,9 @@ private fun WorkoutMapTopEndActions(
             showTechnicalTracks = showTechnicalTracks,
             hasMappablePauses = pauseState.hasMappablePauses,
             showPauses = pauseState.showPausesLayer,
-            onTogglePauses = pauseState.onTogglePausesLayer
+            onTogglePauses = pauseState.onTogglePausesLayer,
+            selectedRenderTheme = selectedRenderTheme,
+            onSelectRenderTheme = onSelectRenderTheme
         )
     }
 }
@@ -1012,7 +1028,8 @@ private fun TrackOnMapModalHost(
             onToggleTrackType = onToggleTrackType, showTechnicalTracks = showTechnicalTracks,
             segments = segments, routes = routes, markers = markers,
             hrZoneThresholds = hrZoneThresholds, powerZoneThresholds = powerZoneThresholds,
-            hrZoneDistribution = hrZoneDistribution, powerZoneDistribution = powerZoneDistribution
+            hrZoneDistribution = hrZoneDistribution, powerZoneDistribution = powerZoneDistribution,
+            sessionRenderThemeOverride = bundle.sessionRenderThemeOverrideState.value
         )
     }
     photoState.activeSharePhoto?.let { sharePhoto ->
@@ -1045,7 +1062,8 @@ private fun TrackOnMapFullscreenDialogHost(
     hrZoneThresholds: HeartRateZoneThresholds?,
     powerZoneThresholds: PowerZoneThresholds?,
     hrZoneDistribution: ZoneDistributionData?,
-    powerZoneDistribution: ZoneDistributionData?
+    powerZoneDistribution: ZoneDistributionData?,
+    sessionRenderThemeOverride: OfflineMapRenderTheme? = null
 ) {
     val uiState = bundle.uiState
     val pauseState = bundle.pauseState
@@ -1061,6 +1079,8 @@ private fun TrackOnMapFullscreenDialogHost(
                 uiState.dialogStates.fullscreenScrubDistanceState.value
             uiState.dialogStates.showFullscreenMapState.value = false
         },
+        sportTypeId = workoutData.sportId,
+        renderThemeOverride = sessionRenderThemeOverride,
         activeScrubPath = uiState.activeScrubPath,
         selectedDistance = uiState.dialogStates.fullscreenScrubDistanceState.value,
         onSelectedDistanceChange = { uiState.dialogStates.fullscreenScrubDistanceState.value = it },
@@ -1269,7 +1289,9 @@ internal fun TrackLayersMenuButton(
     showTechnicalTracks: Boolean = true,
     hasMappablePauses: Boolean = false,
     showPauses: Boolean = true,
-    onTogglePauses: (() -> Unit)? = null
+    onTogglePauses: (() -> Unit)? = null,
+    selectedRenderTheme: OfflineMapRenderTheme? = null,
+    onSelectRenderTheme: ((OfflineMapRenderTheme) -> Unit)? = null
 ) {
     var showTrackMenu by remember { mutableStateOf(false) }
 
@@ -1288,7 +1310,9 @@ internal fun TrackLayersMenuButton(
         ) {
             OfflineMapDropdownSourceBlock(
                 onDismissMenu = { showTrackMenu = false },
-                showManageShortcut = true
+                showManageShortcut = true,
+                selectedRenderTheme = selectedRenderTheme,
+                onSelectRenderTheme = onSelectRenderTheme
             )
             if (hasMappablePauses && onTogglePauses != null) {
                 HorizontalDivider()

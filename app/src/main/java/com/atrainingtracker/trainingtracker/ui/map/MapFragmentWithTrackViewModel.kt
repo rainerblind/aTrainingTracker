@@ -51,6 +51,7 @@ data class MapFragmentUIState(
     val knownLocations: List<KnownLocationItem> = emptyList(),
     val markers: List<LocationMarker> = emptyList(),
     val currentTrack: List<LatLng> = emptyList(),
+    val activeSportTypeId: Long? = null,
     val bSportType: BSportType = BSportType.UNKNOWN
 )
 
@@ -178,11 +179,20 @@ class MapFragmentWithTrackViewModel @JvmOverloads constructor(
         )
     }
 
+    private val activeSportTypeIdFlow: Flow<Long?> = (
+        try {
+            banalRepository.activeSportTypeId
+        } catch (_: Throwable) {
+            null
+        } ?: flowOf(null)
+    ).onStart { emit(null) }.distinctUntilChanged()
+
     val uiState: StateFlow<MapFragmentUIState> = combine(
+        activeSportTypeIdFlow,
         banalRepository.bSportType,
         banalRepository.currentTrack,
         staticMapLayersFlow
-    ) { bSportType, currentTrack, staticLayers ->
+    ) { activeSportTypeId, bSportType, currentTrack, staticLayers ->
         // Logic for Start Marker
         val markers = if (currentTrack.isNotEmpty()) {
             listOf(
@@ -202,6 +212,7 @@ class MapFragmentWithTrackViewModel @JvmOverloads constructor(
             clusters = staticLayers.clusters,
             climbs = staticLayers.climbs,
             knownLocations = staticLayers.knownLocations,
+            activeSportTypeId = activeSportTypeId,
             bSportType = bSportType,
             currentTrack = currentTrack,
             markers = markers

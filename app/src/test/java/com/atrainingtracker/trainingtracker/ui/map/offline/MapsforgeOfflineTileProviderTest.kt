@@ -681,4 +681,100 @@ class MapsforgeOfflineTileProviderTest {
         provider.close()
         assertFalse("Closed provider must return false", provider.supportsTile(4265, 2991, 13))
     }
+
+    @Test
+    @Tst("TST-MAP-082.4")
+    fun packTileKey_isolatesThemeOrdinalDarkHillshadingAndMutedBitsWithoutCollision() {
+        val seen = HashSet<Long>()
+        val coords = listOf(Triple(0, 0, 0), Triple(4265, 2991, 14), Triple(131071, 131071, 19))
+        for ((x, y, z) in coords) {
+            for (themeOrdinal in 0..5) {
+                for (isDark in listOf(false, true)) {
+                    for (hillshading in listOf(false, true)) {
+                        for (isMuted in listOf(false, true)) {
+                            val key = MapsforgeOfflineTileProvider.packTileKey(
+                                x = x,
+                                y = y,
+                                zoom = z,
+                                isMutedTheme = isMuted,
+                                themeOrdinal = themeOrdinal,
+                                isDark = isDark,
+                                hasHillshading = hillshading
+                            )
+                            assertTrue(
+                                "Collision for z=$z x=$x y=$y theme=$themeOrdinal dark=$isDark hill=$hillshading muted=$isMuted",
+                                seen.add(key)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        assertEquals(coords.size * 6 * 2 * 2 * 2, seen.size)
+    }
+
+    @Test
+    @Tst("TST-MAP-082.4")
+    fun getTile_readsStyleKeyAtomicallyWithActiveEngineUnderStateLock() {
+        val enteredRender = CountDownLatch(1)
+        val releaseRender = CountDownLatch(1)
+        val engineA = object : OfflineVectorTileEngine {
+            override val loadedMapCount: Int = 1
+            override fun supportsTile(x: Int, y: Int, zoom: Int): Boolean = true
+            override fun renderTilePng(x: Int, y: Int, zoom: Int): ByteArray {
+                enteredRender.countDown()
+                releaseRender.await(5, TimeUnit.SECONDS)
+                return byteArrayOf(10, 20, 30, 40)
+            }
+            override fun close() = Unit
+        }
+        val engineB = object : OfflineVectorTileEngine {
+            override val loadedMapCount: Int = 1
+            override fun supportsTile(x: Int, y: Int, zoom: Int): Boolean = true
+            override fun renderTilePng(x: Int, y: Int, zoom: Int): ByteArray = byteArrayOf(99, 98, 97, 96)
+            override fun close() = Unit
+        }
+        var callCount = 0
+        val provider = MapsforgeOfflineTileProvider(
+            engineFactory = { files, _, _, _ ->
+                if (files.isEmpty()) null else if (callCount++ == 0) engineA else engineB
+            },
+            resourceCacheClearer = {}
+        )
+        val pool = Executors.newFixedThreadPool(2)
+        try {
+            provider.reload(
+                mapFiles = listOf(File("monaco.map")),
+                themeOrdinal = OfflineMapRenderTheme.MAPSFORGE_BIKER.ordinal,
+                isDark = false
+            )
+            val firstTileFuture = pool.submit<com.google.android.gms.maps.model.Tile> {
+                provider.getTile(4265, 2991, 14)
+            }
+            assertTrue(enteredRender.await(5, TimeUnit.SECONDS))
+
+            val reloadFuture = pool.submit {
+                provider.reload(
+                    mapFiles = listOf(File("monaco.map")),
+                    themeOrdinal = OfflineMapRenderTheme.HIKING_TRAIL.ordinal,
+                    isDark = true
+                )
+            }
+            // Wait briefly so reload blocks on stateLock.writeLock while getTile holds readLock
+            Thread.sleep(50)
+            releaseRender.countDown()
+
+            val tileA = firstTileFuture.get(5, TimeUnit.SECONDS)
+            reloadFuture.get(5, TimeUnit.SECONDS)
+            assertEquals(10.toByte(), tileA.data?.get(0))
+
+            // Post-reload getTile MUST NOT get stale bytes cached under engineA's style key
+            val tileB = provider.getTile(4265, 2991, 14)
+            assertEquals(99.toByte(), tileB.data?.get(0))
+        } finally {
+            releaseRender.countDown()
+            pool.shutdownNow()
+            provider.close()
+        }
+    }
 }

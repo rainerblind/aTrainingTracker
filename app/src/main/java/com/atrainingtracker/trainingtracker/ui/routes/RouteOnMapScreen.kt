@@ -70,6 +70,8 @@ import com.atrainingtracker.trainingtracker.ui.map.MappablePath
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarker
 import com.atrainingtracker.trainingtracker.ui.map.offline.LocalOpenOfflineMaps
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDropdownSourceBlock
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberResolvedOfflineRenderTheme
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageBanner
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageChip
 import com.atrainingtracker.trainingtracker.ui.map.offline.cancelOfflineMapDownloads
@@ -179,6 +181,14 @@ fun RouteOnMapScreen(
         coverageEnv = coverageEnv
     )
     var coverageBannerDismissed by rememberSaveable(routeCoverageKey) { mutableStateOf(false) }
+    var sessionRenderThemeOverride by rememberSaveable(routeCoverageKey) {
+        mutableStateOf<OfflineMapRenderTheme?>(null)
+    }
+    val resolvedRenderTheme = rememberResolvedOfflineRenderTheme(
+        sportTypeId = null,
+        bSportType = bSportType,
+        sessionOverride = sessionRenderThemeOverride
+    )
 
     val matchedSegments by produceState<List<MatchedRouteSegment>>(
         initialValue = emptyList(),
@@ -219,6 +229,7 @@ fun RouteOnMapScreen(
         climbs = climbs,
         externalScrubDistance = externalScrubDistance,
         onHeaderHeightMeasured = onHeaderHeightMeasured,
+        renderThemeOverride = sessionRenderThemeOverride,
         header = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 routeSummary?.let {
@@ -452,7 +463,9 @@ fun RouteOnMapScreen(
                 ) {
                     OfflineMapDropdownSourceBlock(
                         onDismissMenu = { showLayersMenu = false },
-                        showManageShortcut = true
+                        showManageShortcut = true,
+                        selectedRenderTheme = resolvedRenderTheme,
+                        onSelectRenderTheme = { sessionRenderThemeOverride = it }
                     )
                     if (hasAnyOverlays) {
                         HorizontalDivider()

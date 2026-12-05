@@ -25,12 +25,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.unit.dp
 import com.atrainingtracker.trainingtracker.ui.map.offline.MapBaseSource
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseTileOverlay
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmAttributionOverlay
 import com.atrainingtracker.trainingtracker.ui.map.offline.isOfflineBaseOsmActive
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberResolvedOfflineRenderTheme
 import com.atrainingtracker.trainingtracker.ui.map.offline.resolveOfflineBaseMapProperties
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import androidx.compose.material3.MaterialTheme
@@ -177,6 +178,7 @@ fun ATrainingTrackerMap(
     userBearing: Float = 0f,
     userSpeed: Float = 0f,
     bSportType: BSportType = BSportType.UNKNOWN,
+    sportTypeId: Long? = null,
     currentLocationFlow: StateFlow<LatLng?>,
     boundsFocusTrigger: Long = 0L,
     
@@ -190,6 +192,8 @@ fun ATrainingTrackerMap(
     darkTheme: Boolean? = null,
     mapTypeOverride: MapType? = null,
     baseSourceOverride: MapBaseSource? = null,
+    renderThemeOverride: OfflineMapRenderTheme? = null,
+    themeReSyncTrigger: Int = 0,
 
     // UI & Callbacks
     modifier: Modifier = Modifier,
@@ -206,81 +210,200 @@ fun ATrainingTrackerMap(
 ) {
     val context = LocalContext.current
     val isInspection = LocalInspectionMode.current
-    if (isInspection) {
-        Box(modifier = modifier.background(Color.LightGray), contentAlignment = Alignment.Center) {
-            Text("Map Singleton (Renders on Device)")
-        }
-        return
-    }
-    val mapsReadinessState = rememberGoogleMapsReadinessState()
-    if (mapsReadinessState != MapsReadinessState.READY) {
-        if (mapsReadinessState == MapsReadinessState.WARMING_UP) {
-            GoogleMapsWarmingUpPlaceholder(modifier = modifier)
-        } else {
-            LaunchedEffect(shouldTakeSnapshot) {
-                if (shouldTakeSnapshot) {
-                    onSnapshotError?.invoke()
-                }
-            }
-            GoogleMapsUnavailablePlaceholder(modifier = modifier)
-        }
+    val mapsReadinessState = if (isInspection) null else rememberGoogleMapsReadinessState()
+    if (isInspection || mapsReadinessState != MapsReadinessState.READY) {
+        MapUnavailablePlaceholder(isInspection, mapsReadinessState, shouldTakeSnapshot, onSnapshotError, modifier)
         return
     }
     val currentLocation by currentLocationFlow.collectAsStateWithLifecycle()
     val primaryColor = MaterialTheme.colorScheme.primary
-
-    // 1. Initial State & Controllers (REQ-STB-032 / ATT-9907: restore camera state across teardown)
     var isMapLoaded by remember { mutableStateOf(false) }
+    val cameraSetup = rememberMapCameraSetup(
+        context, zoomFocus, initialBounds, currentLocationFlow.value,
+        userBearing, userSpeed, savedCameraStateProvider
+    )
+    MapCameraSaveEffect(
+        cameraSetup.cameraPositionState, zoomFocus, currentLocation, userBearing, userSpeed, onSaveCameraState
+    )
+    val icons = rememberMapIconBundle(context, primaryColor, bSportType, isMapLoaded)
+    val scope = remember(zoomFocus, primaryColor, context, icons.directionIcons, bSportType) {
+        MapContentScopeImpl(zoomFocus, primaryColor, context, icons.directionIcons, bSportType)
+    }
+    val contentRevision = scope.collect(content)
+    val currentZoom by remember(cameraSetup.cameraPositionState) {
+        derivedStateOf { quantizeMapZoomForLayers(cameraSetup.cameraPositionState.position.zoom) }
+    }
+    MapBoundsController(
+        tracks = scope.tracks, markers = scope.markers.toList(), segments = scope.segments,
+        routes = scope.routes, zoomFocus = zoomFocus, initialBounds = initialBounds,
+        currentLocation = currentLocation, cameraPositionState = cameraSetup.cameraPositionState,
+        isMapLoaded = isMapLoaded, context = context, boundsFocusTrigger = boundsFocusTrigger,
+        initialLocation = cameraSetup.initialLocation, skipInitialAutoFit = cameraSetup.hasRestoredCamera
+    )
+    val isDark = darkTheme ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
+    val resolvedTheme = rememberResolvedOfflineRenderTheme(
+        sportTypeId, bSportType, style.useMutedStyle, renderThemeOverride
+    )
+    val offlineBaseMapState = rememberOfflineBaseMapState(
+        isDark = isDark, checkTargetCoverage = false, useMutedStyle = style.useMutedStyle,
+        mapTypeOverride = mapTypeOverride, baseSourceOverride = baseSourceOverride,
+        renderThemeOverride = resolvedTheme, isThemePending = (resolvedTheme == null && !style.useMutedStyle),
+        themeReSyncTrigger = themeReSyncTrigger
+    )
+    val renderState = MapCanvasRenderState(
+        isDark, style, zoomFocus, initialBounds, cameraSetup.initialCameraPosition,
+        cameraSetup.restoredCameraState, cameraSetup.cameraPositionState, isMapLoaded,
+        { isMapLoaded = true }, currentZoom, contentRevision, scope, icons, currentLocation,
+        userBearing, userSpeed, selectedDistance, activeScrubPath, activeScrubPoint,
+        offlineBaseMapState, shouldTakeSnapshot, onSnapshotReady, onSnapshotError, onMapClick
+    )
+    androidx.compose.runtime.CompositionLocalProvider(LocalMapStyle provides style.copy(isDark = isDark)) {
+        ATrainingTrackerMapCanvas(renderState, contentPadding, modifier)
+    }
+}
+
+private data class MapCameraSetup(
+    val restoredCameraState: SavedMapCameraState?,
+    val hasRestoredCamera: Boolean,
+    val initialLocation: LatLng?,
+    val initialCameraPosition: com.google.android.gms.maps.model.CameraPosition?,
+    val cameraPositionState: com.google.maps.android.compose.CameraPositionState
+)
+
+@Composable
+private fun rememberMapCameraSetup(
+    context: Context,
+    zoomFocus: MapZoomFocus,
+    initialBounds: com.google.android.gms.maps.model.LatLngBounds?,
+    initialCurrentLocation: LatLng?,
+    userBearing: Float,
+    userSpeed: Float,
+    savedCameraStateProvider: (() -> SavedMapCameraState?)?
+): MapCameraSetup {
     val restoredCameraState = remember { savedCameraStateProvider?.invoke() }
     val hasRestoredCamera = restoredCameraState != null &&
         isPersistableCameraPosition(restoredCameraState.cameraPosition)
     val initialLocation = remember(context, restoredCameraState) {
         restoredCameraState?.cameraPosition?.target?.takeIf { hasRestoredCamera }
-            ?: MapInitialLocationResolver.resolveInitialLocation(context, currentLocationFlow.value)
+            ?: MapInitialLocationResolver.resolveInitialLocation(context, initialCurrentLocation)
     }
     val initialCameraPosition = remember(context, initialBounds, restoredCameraState) {
         resolveInitialCameraPosition(
-            zoomFocus = zoomFocus,
-            initialBounds = initialBounds,
-            initialLocation = initialLocation,
-            currentLocation = currentLocationFlow.value,
-            userBearing = userBearing,
-            userSpeed = userSpeed,
-            savedCameraState = restoredCameraState
+            zoomFocus, initialBounds, initialLocation, initialCurrentLocation,
+            userBearing, userSpeed, savedCameraState = restoredCameraState
         )
     }
     val cameraPositionState = rememberCameraPositionState {
-        if (initialCameraPosition != null) {
-            position = initialCameraPosition
+        if (initialCameraPosition != null) position = initialCameraPosition
+    }
+    return MapCameraSetup(
+        restoredCameraState, hasRestoredCamera, initialLocation, initialCameraPosition, cameraPositionState
+    )
+}
+
+private data class MapIconBundle(
+    val locationIcon: BitmapDescriptor?,
+    val directionIcons: Triple<BitmapDescriptor?, BitmapDescriptor?, BitmapDescriptor?>,
+    val scrubIcons: Pair<BitmapDescriptor?, BitmapDescriptor?>
+)
+
+private data class MapCanvasRenderState(
+    val isDark: Boolean,
+    val style: MapStyle,
+    val zoomFocus: MapZoomFocus,
+    val initialBounds: com.google.android.gms.maps.model.LatLngBounds?,
+    val initialCameraPosition: com.google.android.gms.maps.model.CameraPosition?,
+    val restoredCameraState: SavedMapCameraState?,
+    val cameraPositionState: com.google.maps.android.compose.CameraPositionState,
+    val isMapLoaded: Boolean,
+    val onMapLoaded: () -> Unit,
+    val currentZoom: Float,
+    val contentRevision: Long,
+    val scope: MapContentScopeImpl,
+    val icons: MapIconBundle,
+    val currentLocation: LatLng?,
+    val userBearing: Float,
+    val userSpeed: Float,
+    val selectedDistance: Double?,
+    val activeScrubPath: List<PathPoint>?,
+    val activeScrubPoint: PathPoint?,
+    val offlineBaseMapState: com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseMapState,
+    val shouldTakeSnapshot: Boolean,
+    val onSnapshotReady: (Bitmap) -> Unit,
+    val onSnapshotError: (() -> Unit)?,
+    val onMapClick: ((LatLng) -> Unit)?
+)
+
+@Composable
+private fun MapUnavailablePlaceholder(
+    isInspection: Boolean,
+    mapsReadinessState: MapsReadinessState?,
+    shouldTakeSnapshot: Boolean,
+    onSnapshotError: (() -> Unit)?,
+    modifier: Modifier
+) {
+    when {
+        isInspection -> {
+            Box(modifier = modifier.background(Color.LightGray), contentAlignment = Alignment.Center) {
+                Text("Map Singleton (Renders on Device)")
+            }
+        }
+        mapsReadinessState == MapsReadinessState.WARMING_UP -> {
+            GoogleMapsWarmingUpPlaceholder(modifier = modifier)
+        }
+        else -> {
+            LaunchedEffect(shouldTakeSnapshot) {
+                if (shouldTakeSnapshot) onSnapshotError?.invoke()
+            }
+            GoogleMapsUnavailablePlaceholder(modifier = modifier)
         }
     }
-    if (onSaveCameraState != null) {
-        val latestSaveCallback by rememberUpdatedState(onSaveCameraState)
-        val latestZoomFocus by rememberUpdatedState(zoomFocus)
-        val latestLocation by rememberUpdatedState(currentLocation)
-        val latestBearing by rememberUpdatedState(userBearing)
-        val latestSpeed by rememberUpdatedState(userSpeed)
-        DisposableEffect(cameraPositionState) {
-            onDispose {
-                val finalPos = cameraPositionState.position
-                if (isPersistableCameraPosition(finalPos)) {
-                    val isFollowMe = latestZoomFocus == MapZoomFocus.FOLLOW_ME
-                    latestSaveCallback(
-                        SavedMapCameraState(
-                            cameraPosition = finalPos,
-                            lastFollowMeLocation = if (isFollowMe) latestLocation else null,
-                            lastFollowMeBearing = if (isFollowMe) latestBearing else null,
-                            lastFollowMeSpeed = if (isFollowMe) latestSpeed else null
-                        )
+}
+
+@Composable
+private fun MapCameraSaveEffect(
+    cameraPositionState: com.google.maps.android.compose.CameraPositionState,
+    zoomFocus: MapZoomFocus,
+    currentLocation: LatLng?,
+    userBearing: Float,
+    userSpeed: Float,
+    onSaveCameraState: ((SavedMapCameraState) -> Unit)?
+) {
+    if (onSaveCameraState == null) return
+    val latestSaveCallback by rememberUpdatedState(onSaveCameraState)
+    val latestZoomFocus by rememberUpdatedState(zoomFocus)
+    val latestLocation by rememberUpdatedState(currentLocation)
+    val latestBearing by rememberUpdatedState(userBearing)
+    val latestSpeed by rememberUpdatedState(userSpeed)
+    DisposableEffect(cameraPositionState) {
+        onDispose {
+            val finalPos = cameraPositionState.position
+            if (isPersistableCameraPosition(finalPos)) {
+                val isFollowMe = latestZoomFocus == MapZoomFocus.FOLLOW_ME
+                latestSaveCallback(
+                    SavedMapCameraState(
+                        cameraPosition = finalPos,
+                        lastFollowMeLocation = if (isFollowMe) latestLocation else null,
+                        lastFollowMeBearing = if (isFollowMe) latestBearing else null,
+                        lastFollowMeSpeed = if (isFollowMe) latestSpeed else null
                     )
-                }
+                )
             }
         }
     }
+}
 
-    // 2. Icon & Resource Cache
+@Composable
+private fun rememberMapIconBundle(
+    context: Context,
+    primaryColor: Color,
+    bSportType: BSportType,
+    isMapLoaded: Boolean
+): MapIconBundle {
     var locationIcon by remember { mutableStateOf<BitmapDescriptor?>(null) }
-    var directionIcons by remember { mutableStateOf<Triple<BitmapDescriptor?, BitmapDescriptor?, BitmapDescriptor?>>(Triple(null, null, null)) }
+    var directionIcons by remember {
+        mutableStateOf<Triple<BitmapDescriptor?, BitmapDescriptor?, BitmapDescriptor?>>(Triple(null, null, null))
+    }
     var scrubIcons by remember { mutableStateOf<Pair<BitmapDescriptor?, BitmapDescriptor?>>(null to null) }
 
     LaunchedEffect(primaryColor, isMapLoaded) {
@@ -291,188 +414,138 @@ fun ATrainingTrackerMap(
             bitmapDescriptorFromVectorInternal(context, R.drawable.ic_navigation_arrow, 22, primaryColor)
         )
     }
-
     LaunchedEffect(bSportType, isMapLoaded) {
         val iconRes = when (bSportType) {
             BSportType.RUN -> R.drawable.bsport_run
             BSportType.BIKE -> R.drawable.bsport_bike
             else -> R.drawable.ic_cross
         }
-        scrubIcons = vectorToBitmap(context, iconRes, 32, false, primaryColor) to 
-                     vectorToBitmap(context, iconRes, 32, true, primaryColor)
+        scrubIcons = vectorToBitmap(context, iconRes, 32, false, primaryColor) to
+            vectorToBitmap(context, iconRes, 32, true, primaryColor)
     }
+    return MapIconBundle(locationIcon, directionIcons, scrubIcons)
+}
 
-    // 3. Behavioral Controllers
-    // IMPORTANT: Removing zoom and content from remember key to preserve MapContentScopeImpl across 1-Hz live track updates (REQ-MAP-051.3)
-    val scope = remember(zoomFocus, primaryColor, context, directionIcons, bSportType) {
-        MapContentScopeImpl(zoomFocus, primaryColor, context, directionIcons, bSportType)
+@Composable
+private fun rememberBufferedMapViewportBounds(
+    scope: MapContentScopeImpl,
+    currentZoom: Float,
+    isMapLoaded: Boolean,
+    cameraPositionState: com.google.maps.android.compose.CameraPositionState
+): MapViewportBounds? {
+    val hasRadarPassMarkers = scope.markers.any { it.radarPass != null }
+    val hasCullableOverlays = scope.segments.isNotEmpty() ||
+        scope.routes.isNotEmpty() ||
+        scope.climbHighlights.isNotEmpty()
+    val radarZoomBucket = resolveRadarPassZoomBucket(currentZoom)
+    val needsViewportBounds = (hasRadarPassMarkers && radarZoomBucket != null) || hasCullableOverlays
+    val viewportMarginFraction = if (hasCullableOverlays) {
+        OVERLAY_VIEWPORT_MARGIN_FRACTION
+    } else {
+        RADAR_VIEWPORT_MARGIN_FRACTION
     }
-    val contentRevision = scope.collect(content)
-
-    // REQ-STB-027.1: Isolate high-frequency Follow-Me camera animations via derivedStateOf so
-    // constant-zoom pan/bearing frames never trigger ATrainingTrackerMap recompositions.
-    val currentZoom by remember(cameraPositionState) {
-        derivedStateOf { quantizeMapZoomForLayers(cameraPositionState.position.zoom) }
-    }
-    MapBoundsController(
-        tracks = scope.tracks,
-        markers = scope.markers.toList(),
-        segments = scope.segments,
-        routes = scope.routes,
-        zoomFocus = zoomFocus,
-        initialBounds = initialBounds,
-        currentLocation = currentLocation,
-        cameraPositionState = cameraPositionState,
-        isMapLoaded = isMapLoaded,
-        context = context,
-        boundsFocusTrigger = boundsFocusTrigger,
-        initialLocation = initialLocation,
-        skipInitialAutoFit = hasRestoredCamera
-    )
-    
-    // 4. THE MAP
-    val isDark = darkTheme ?: (MaterialTheme.colorScheme.surface.luminance() < 0.5f)
-    val offlineBaseMapState = rememberOfflineBaseMapState(
-        isDark = isDark,
-        checkTargetCoverage = false,
-        useMutedStyle = style.useMutedStyle,
-        mapTypeOverride = mapTypeOverride,
-        baseSourceOverride = baseSourceOverride
-    )
-
-    androidx.compose.runtime.CompositionLocalProvider(LocalMapStyle provides style.copy(isDark = isDark)) {
-        BoxWithConstraints(modifier = modifier) {
-            // REQ-MAP-046 / Rule 33: Unified Viewport Anchor Authority
-            // Forward lookahead is handled directly by followMeController via analytical target projection,
-            // completely decoupling dynamic lookahead padding to eliminate competing layout recentering loops.
-            // REQ-MAP-059.3: Forward static contentPadding (e.g. system navigation bar insets) to GoogleMap.
-            val topPadding = 0.dp
-
-            GoogleMap(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(if (isDark) TTColor.DarkMapCanvas else Color.White),
-                cameraPositionState = cameraPositionState,
-                googleMapOptionsFactory = { createInitialGoogleMapOptions(initialCameraPosition) },
-                mapViewFactory = ::CleanupMapView,
-                contentPadding = contentPadding,
-                onMapClick = { latLng -> onMapClick?.invoke(latLng) },
-                properties = offlineBaseMapState.mapProperties,
-                uiSettings = MapUiSettings(zoomControlsEnabled = false, tiltGesturesEnabled = true),
-                onMapLoaded = { isMapLoaded = true }
-            ) {
-                // REQ-MAP-071.4: On-device Mapsforge vector base tiles strictly beneath all overlays.
-                OfflineBaseTileOverlay(offlineBaseMapState)
-
-                // ATT-440: Instant Zoom Fit. 
-                // We use MapEffect to fit bounds as soon as the map object is available, 
-                // without waiting for all tiles to render (onMapLoaded).
-                // ATT-469: Added shouldTakeSnapshot to keys to trigger callback immediately.
-                MapEffect(initialBounds, isMapLoaded, shouldTakeSnapshot) { map ->
-                    if (zoomFocus == MapZoomFocus.EXPLICIT_BOUNDS && initialBounds != null && !isMapLoaded) {
-                        val padding = (40 * context.resources.displayMetrics.density).toInt()
-                        map.moveCamera(com.google.android.gms.maps.CameraUpdateFactory.newLatLngBounds(initialBounds, padding))
-                    }
-                    
-                    if (shouldTakeSnapshot) {
-                        map.snapshot { bitmap ->
-                            if (bitmap != null) {
-                                onSnapshotReady(bitmap)
-                            } else {
-                                onSnapshotError?.invoke()
-                            }
-                        }
-                    }
-                }
-
-                // Resolve hysteresis-buffered viewport bounds whenever zoomed-in radar pass icons or
-                // global polyline overlays (segments, routes, climbs) are present (REQ-RAD-006 / ATT-8735,
-                // REQ-STB-027.1, REQ-STB-028.2), via derivedStateOf + plain ViewportBoundsHolder so Compose
-                // only recomposes scope.Render when the buffered hysteresis viewport actually shifts.
-                val hasRadarPassMarkers = scope.markers.any { it.radarPass != null }
-                val hasCullableOverlays = scope.segments.isNotEmpty() ||
-                    scope.routes.isNotEmpty() ||
-                    scope.climbHighlights.isNotEmpty()
-                val radarZoomBucket = resolveRadarPassZoomBucket(currentZoom)
-                val needsViewportBounds = (hasRadarPassMarkers && radarZoomBucket != null) || hasCullableOverlays
-                val viewportMarginFraction = if (hasCullableOverlays) {
-                    OVERLAY_VIEWPORT_MARGIN_FRACTION
+    val viewportBoundsHolder = remember { ViewportBoundsHolder() }
+    val visibleBounds by remember(needsViewportBounds, viewportMarginFraction, isMapLoaded, cameraPositionState) {
+        derivedStateOf {
+            if (needsViewportBounds) {
+                val cameraPos = cameraPositionState.position
+                val isMoving = cameraPositionState.isMoving
+                val currentVisible = if (cameraPos.zoom.isFinite() || isMoving) {
+                    runCatching {
+                        cameraPositionState.projection?.visibleRegion?.latLngBounds?.toMapViewportBounds()
+                    }.getOrNull()
                 } else {
-                    RADAR_VIEWPORT_MARGIN_FRACTION
+                    null
                 }
-                val viewportBoundsHolder = remember { ViewportBoundsHolder() }
-                val visibleBounds by remember(
-                    needsViewportBounds,
-                    viewportMarginFraction,
-                    isMapLoaded,
-                    cameraPositionState
-                ) {
-                    derivedStateOf {
-                        if (needsViewportBounds) {
-                            // Read camera state inside derivedStateOf so Compose tracks pan/settle
-                            // without recomposing GoogleMap content on every animation frame.
-                            val cameraPos = cameraPositionState.position
-                            val isMoving = cameraPositionState.isMoving
-                            val currentVisible = if (cameraPos.zoom.isFinite() || isMoving) {
-                                runCatching {
-                                    cameraPositionState.projection?.visibleRegion?.latLngBounds?.toMapViewportBounds()
-                                }.getOrNull()
-                            } else {
-                                null
-                            }
-                            val buffered = resolveBufferedViewportBounds(
-                                previousBuffered = viewportBoundsHolder.bounds,
-                                currentVisible = currentVisible,
-                                marginFraction = viewportMarginFraction
-                            )
-                            viewportBoundsHolder.bounds = buffered
-                            buffered
-                        } else {
-                            viewportBoundsHolder.bounds = null
-                            null
-                        }
-                    }
-                }
-
-                // Render the DSL content with monotonic contentRevision so Compose Strong Skipping
-                // always recomposes dynamic layer toggles and track updates at constant zoom (REQ-UI-2793)
-                scope.Render(currentZoom, contentRevision, visibleBounds)
-
-                // Render Shared Overlays (Scrubber, User Location)
-                val scrubPath = activeScrubPath ?: emptyList()
-                ScrubberController(selectedDistance, scrubPath, cameraPositionState, activeScrubPoint = activeScrubPoint)
-                ScrubMarkerLayer(selectedDistance, scrubPath, scrubIcons.second, scrubIcons.first, activeScrubPoint = activeScrubPoint)
-
-                val filteredBearing = followMeController(
-                    zoomFocus = zoomFocus,
-                    bearing = userBearing,
-                    speed = userSpeed,
-                    currentLocation = currentLocation,
-                    cameraPositionState = cameraPositionState,
-                    viewportHeightDp = maxHeight.value,
-                    restoredCameraState = restoredCameraState
+                val buffered = resolveBufferedViewportBounds(
+                    viewportBoundsHolder.bounds, currentVisible, viewportMarginFraction
                 )
-
-                currentLocation?.let { loc ->
-                    // REQ-STB-027.2: Mutate marker position in place across 1-Hz GPS ticks instead
-                    // of recreating MarkerState (and native Google Maps Marker nodes) every second.
-                    Marker(
-                        state = rememberUpdatedMarkerState(position = loc),
-                        icon = locationIcon,
-                        rotation = if (zoomFocus == MapZoomFocus.FOLLOW_ME) filteredBearing else userBearing,
-                        flat = true,
-                        anchor = Offset(0.5f, 0.5f),
-                        zIndex = style.userLocationZIndex
-                    )
-                }
+                viewportBoundsHolder.bounds = buffered
+                buffered
+            } else {
+                viewportBoundsHolder.bounds = null
+                null
             }
+        }
+    }
+    return visibleBounds
+}
 
-            // REQ-MAP-071.4 / Gate 3 Watchpoint 5: Compact ODbL attribution badge positioned at
-            // BottomEnd respecting contentPadding so it clears both the Google watermark and bottom sheets.
-            OfflineOsmAttributionOverlay(
-                state = offlineBaseMapState,
-                contentPadding = contentPadding
+@OptIn(MapsComposeExperimentalApi::class)
+@Composable
+private fun ATrainingTrackerMapCanvas(
+    state: MapCanvasRenderState,
+    contentPadding: PaddingValues,
+    modifier: Modifier
+) {
+    val context = LocalContext.current
+    BoxWithConstraints(modifier = modifier) {
+        GoogleMap(
+            modifier = Modifier.fillMaxSize().background(if (state.isDark) TTColor.DarkMapCanvas else Color.White),
+            cameraPositionState = state.cameraPositionState,
+            googleMapOptionsFactory = { createInitialGoogleMapOptions(state.initialCameraPosition) },
+            mapViewFactory = ::CleanupMapView,
+            contentPadding = contentPadding,
+            onMapClick = { latLng -> state.onMapClick?.invoke(latLng) },
+            properties = state.offlineBaseMapState.mapProperties,
+            uiSettings = MapUiSettings(zoomControlsEnabled = false, tiltGesturesEnabled = true),
+            onMapLoaded = state.onMapLoaded
+        ) {
+            OfflineBaseTileOverlay(state.offlineBaseMapState)
+            MapSnapshotAndBoundsEffect(context, state)
+            val visibleBounds = rememberBufferedMapViewportBounds(
+                state.scope, state.currentZoom, state.isMapLoaded, state.cameraPositionState
             )
+            state.scope.Render(state.currentZoom, state.contentRevision, visibleBounds)
+            val scrubPath = state.activeScrubPath ?: emptyList()
+            ScrubberController(
+                state.selectedDistance, scrubPath, state.cameraPositionState, activeScrubPoint = state.activeScrubPoint
+            )
+            ScrubMarkerLayer(
+                state.selectedDistance, scrubPath, state.icons.scrubIcons.second,
+                state.icons.scrubIcons.first, activeScrubPoint = state.activeScrubPoint
+            )
+            val filteredBearing = followMeController(
+                zoomFocus = state.zoomFocus, bearing = state.userBearing, speed = state.userSpeed,
+                currentLocation = state.currentLocation, cameraPositionState = state.cameraPositionState,
+                viewportHeightDp = maxHeight.value, restoredCameraState = state.restoredCameraState
+            )
+            state.currentLocation?.let { loc ->
+                Marker(
+                    state = rememberUpdatedMarkerState(position = loc),
+                    icon = state.icons.locationIcon,
+                    rotation = if (state.zoomFocus == MapZoomFocus.FOLLOW_ME) filteredBearing else state.userBearing,
+                    flat = true,
+                    anchor = Offset(0.5f, 0.5f),
+                    zIndex = state.style.userLocationZIndex
+                )
+            }
+        }
+        OfflineOsmAttributionOverlay(state = state.offlineBaseMapState, contentPadding = contentPadding)
+    }
+}
+
+@OptIn(MapsComposeExperimentalApi::class)
+@Composable
+@com.google.maps.android.compose.GoogleMapComposable
+private fun MapSnapshotAndBoundsEffect(
+    context: Context,
+    state: MapCanvasRenderState
+) {
+    MapEffect(state.initialBounds, state.isMapLoaded, state.shouldTakeSnapshot) { map ->
+        if (state.zoomFocus == MapZoomFocus.EXPLICIT_BOUNDS &&
+            state.initialBounds != null &&
+            !state.isMapLoaded
+        ) {
+            val padding = (40 * context.resources.displayMetrics.density).toInt()
+            val update = com.google.android.gms.maps.CameraUpdateFactory
+                .newLatLngBounds(state.initialBounds, padding)
+            map.moveCamera(update)
+        }
+        if (state.shouldTakeSnapshot) {
+            map.snapshot { bitmap ->
+                if (bitmap != null) state.onSnapshotReady(bitmap) else state.onSnapshotError?.invoke()
+            }
         }
     }
 }

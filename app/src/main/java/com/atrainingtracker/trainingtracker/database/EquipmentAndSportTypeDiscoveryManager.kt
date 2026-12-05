@@ -424,6 +424,37 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
         )
     }
 
+    /**
+     * Resolves a specific live `sportTypeId` strictly from active remote sensor -> equipment ->
+     * sport links without falling back to generic `BSportType` defaults (`REQ-MAP-082.3`).
+     *
+     * Uses multi-sensor equipment intersection ([resolveUniqueEquipmentFromDevices]) first so a
+     * shared HRM plus a bike-specific power/cadence sensor uniquely identifies the active bike's
+     * sport (e.g., `MTB` -> `5L`), falling back to a single unique sport across all linked
+     * equipment. Returns `null` when sensors are unlinked or ambiguous across multiple sports so
+     * callers cleanly defer to Tier-2 `BSportType` resolution.
+     */
+    internal fun resolveLiveLinkedSportTypeId(
+        activeDeviceIds: Set<Long>,
+        bSportType: BSportType
+    ): Long? {
+        val resolvedFromUniqueEq = if (activeDeviceIds.isNotEmpty()) {
+            resolveUniqueEquipmentFromDevices(activeDeviceIds, bSportType)?.let { eqId ->
+                sportTypeEquipmentLinkHelper.getSportTypeIdsForEquipment(eqId)
+                    .filter { it > 0L }
+                    .toSet()
+                    .singleOrNull()
+            }
+        } else {
+            null
+        }
+        return when {
+            activeDeviceIds.isEmpty() -> null
+            resolvedFromUniqueEq != null -> resolvedFromUniqueEq
+            else -> getLinkedSportTypeIds(activeDeviceIds).filter { it > 0L }.toSet().singleOrNull()
+        }
+    }
+
     /** Intersects non-empty per-device non-retired equipment sets with `bSportType` fallback (`REQ-SEN-040.4`). */
     private fun resolveUniqueEquipmentFromDevices(deviceIds: Set<Long>, bSportType: BSportType): Long? {
         val perDeviceSets = deviceIds.mapNotNull { deviceId ->

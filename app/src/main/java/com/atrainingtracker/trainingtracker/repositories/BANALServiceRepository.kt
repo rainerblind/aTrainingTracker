@@ -156,6 +156,17 @@ class BANALServiceRepository private constructor(context: Context) {
     private val _bSportType = MutableStateFlow<BSportType>(BSportType.UNKNOWN)
     val bSportType: StateFlow<BSportType> = _bSportType.asStateFlow()
 
+    /**
+     * Live specific `SportType` ID when explicitly selected by the athlete or uniquely inferred via
+     * sensor -> equipment -> sport linkage, or `null` when only `BSportType` (e.g. movement-pattern
+     * inference) or Global fallback applies (`REQ-MAP-082.3`).
+     */
+    private val _activeSportTypeId = MutableStateFlow<Long?>(null)
+    val activeSportTypeId: StateFlow<Long?> = _activeSportTypeId.asStateFlow()
+
+    @Volatile
+    private var lastSportDetectionInput: LiveSportTypeDetectionInput? = null
+
     private val _activeRemoteDevicesIds = MutableStateFlow<List<Long>>(emptyList())
     val activeRemoteDevicesIds: StateFlow<List<Long>> = _activeRemoteDevicesIds.asStateFlow()
 
@@ -358,6 +369,15 @@ class BANALServiceRepository private constructor(context: Context) {
             }
         }
     }
+    // Listens for user sport-type selection broadcasts for immediate live map theme updates (REQ-MAP-082.3)
+    private val sportTypeChangedByUserReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val binder = _serviceBinder.value ?: return
+            _bSportType.value = binder.bSportType
+            refreshActiveSportTypeId(binder, force = true)
+        }
+    }
+
     // Listens for wheel calibration / iTPMS baseline broadcasts (REQ-SEN-034.1)
     private val calibrationFactorChangedReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -418,6 +438,11 @@ class BANALServiceRepository private constructor(context: Context) {
             IntentFilter(BANALService.CALIBRATION_FACTOR_CHANGED)
         )
 
+        registerInternalReceiver(
+            sportTypeChangedByUserReceiver,
+            IntentFilter(BANALService.SPORT_TYPE_CHANGED_BY_USER_INTENT)
+        )
+
         // Initial wheel position cache load off the main thread (ATT-7753 Finding 1 & 2)
         refreshWheelPositionsCache()
 
@@ -425,6 +450,14 @@ class BANALServiceRepository private constructor(context: Context) {
         repositoryScope.launch {
             EquipmentRepository.equipmentLinksChanged.collect {
                 refreshWheelPositionsCache()
+                _serviceBinder.value?.let { refreshActiveSportTypeId(it, force = true) }
+            }
+        }
+
+        // Observe sport-type changes reactively for live map theme resolution (REQ-MAP-082.3)
+        repositoryScope.launch {
+            SportTypesRepository.sportTypesChanged.collect {
+                _serviceBinder.value?.let { refreshActiveSportTypeId(it, force = true) }
             }
         }
 
@@ -614,6 +647,7 @@ class BANALServiceRepository private constructor(context: Context) {
                             refreshWheelPositionsCache()
                             refreshAllItpmsBaselines()
                         }
+                        refreshActiveSportTypeId(binder, force = false)
                         _newlyFoundDevicesIds.value = binder.getIdsOfNewlyFoundDevices()
 
                         val activeSensors = binder.availableSensorTypeSet?.toSet() ?: emptySet()
@@ -732,6 +766,34 @@ class BANALServiceRepository private constructor(context: Context) {
                 }
             }
         }
+    }
+
+    private fun refreshActiveSportTypeId(binder: BANALService.BANALServiceComm, force: Boolean) {
+        val userLocked = runCatching { binder.userSelectedBSportType != null }.getOrDefault(false)
+        val userSportId = if (userLocked) runCatching { binder.sportTypeId }.getOrDefault(-1L) else -1L
+        val activeIds = (runCatching { binder.databaseIdsOfActiveRemoteDevices }.getOrNull() ?: emptyList()).toSet()
+        val currentBSport = runCatching { binder.bSportType }.getOrDefault(BSportType.UNKNOWN)
+        val input = LiveSportTypeDetectionInput(userLocked, userSportId, activeIds, currentBSport)
+        if (!force && input == lastSportDetectionInput) return
+        lastSportDetectionInput = input
+
+        if (userLocked || activeIds.isEmpty()) {
+            _activeSportTypeId.value = LiveSportTypeDetector.resolveLiveSportTypeId(input) { _, _ -> null }
+            return
+        }
+        val job = repositoryScope.launch(Dispatchers.IO) {
+            val resolved = runCatching {
+                val discovery = com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
+                    .getInstance(appContext)
+                LiveSportTypeDetector.resolveLiveSportTypeId(input) { ids, bSport ->
+                    discovery.resolveLiveLinkedSportTypeId(ids, bSport)
+                }
+            }.getOrNull()
+            if (lastSportDetectionInput == input) {
+                _activeSportTypeId.value = resolved
+            }
+        }
+        trackBackgroundIoJob(job)
     }
 
     /** Event-driven single-wheel raw GNSS sample forwarded by [ItpmsLocationBridge] (`REQ-SEN-040.2`). */

@@ -134,4 +134,5 @@
     <string name="offline_map_hillshading_summary_disabled">Für Offline-OSM-Karten deaktiviert</string>
     <string name="offline_map_hillshading_summary_no_dem">Benötigt importierte .hgt-Höhendaten</string>
     <string name="offline_map_hillshading_no_dem_short">Keine .hgt-DEM geladen</string>
+    <string name="offline_map_session_style_hint">Nur für diese Sitzung</string>
 </resources>

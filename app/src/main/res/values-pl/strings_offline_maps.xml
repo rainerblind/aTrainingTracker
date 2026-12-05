@@ -133,4 +133,5 @@
     <string name="offline_map_hillshading_summary_disabled">Wyłączone dla map OSM offline</string>
     <string name="offline_map_hillshading_summary_no_dem">Wymaga zaimportowanych plików .hgt</string>
     <string name="offline_map_hillshading_no_dem_short">Brak danych .hgt</string>
+    <string name="offline_map_session_style_hint">Tylko na tę sesję</string>
 </resources>

@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 
 /**
  * 3-mode gating tuple for [TrackingMapStateFlowBuilder] (`REQ-STB-028.4`, `ATT-9827`):
@@ -81,6 +82,7 @@ internal object TrackingMapStateFlowBuilder {
 
     private data class LiveTelemetryTuple(
         val currentTrack: List<LatLng>,
+        val sportTypeId: Long?,
         val bSportType: BSportType,
         val userSpeed: Float,
         val userBearing: Float
@@ -157,6 +159,7 @@ internal object TrackingMapStateFlowBuilder {
                 zoomFocus = MapZoomFocus.FOLLOW_ME,
                 userSpeed = liveTelemetry.userSpeed,
                 userBearing = liveTelemetry.userBearing,
+                sportTypeId = liveTelemetry.sportTypeId,
                 bSportType = liveTelemetry.bSportType,
                 currentTrack = currentTrack,
                 mapSegments = staticLayers.mapSegments,
@@ -215,18 +218,28 @@ internal object TrackingMapStateFlowBuilder {
         }
     }
 
-    private fun buildLiveTelemetryFlow(banalServiceRepository: BANALServiceRepository): Flow<LiveTelemetryTuple> =
-        combine(
+    private fun buildLiveTelemetryFlow(banalServiceRepository: BANALServiceRepository): Flow<LiveTelemetryTuple> {
+        val activeSportTypeIdFlow: Flow<Long?> = (
+            try {
+                banalServiceRepository.activeSportTypeId
+            } catch (_: Throwable) {
+                null
+            } ?: flowOf(null)
+        ).onStart { emit(null) }.distinctUntilChanged()
+        return combine(
             banalServiceRepository.currentTrack,
+            activeSportTypeIdFlow,
             banalServiceRepository.bSportType,
             banalServiceRepository.currentSpeed,
             banalServiceRepository.currentBearing
-        ) { currentTrack, bSportType, speed, bearing ->
+        ) { currentTrack, sportTypeId, bSportType, speed, bearing ->
             LiveTelemetryTuple(
                 currentTrack = currentTrack,
+                sportTypeId = sportTypeId,
                 bSportType = bSportType,
                 userSpeed = speed?.toFloat() ?: 0f,
                 userBearing = bearing?.toFloat() ?: 0f
             )
         }
+    }
 }

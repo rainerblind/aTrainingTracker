@@ -368,6 +368,9 @@ class MapsforgeOfflineTileProvider internal constructor(
     private val tileCache = ByteBoundedTileLruCache(maxCacheBytes)
 
     private var activeEngine: OfflineVectorTileEngine? = null
+    private var activeThemeOrdinal: Int = 0
+    private var activeIsDark: Boolean = false
+    private var activeHasHillshading: Boolean = false
     private var closed: Boolean = false
     private var generation: Long = 0L
 
@@ -387,12 +390,20 @@ class MapsforgeOfflineTileProvider internal constructor(
         if (!isValidTileCoordinate(x, y, zoom)) {
             return TileProvider.NO_TILE
         }
-        val key = packTileKey(x, y, zoom, isMutedTheme)
 
         return stateLock.read {
             if (closed) return@read TileProvider.NO_TILE
             val engine = activeEngine ?: return@read TileProvider.NO_TILE
             val currentGen = generation
+            val key = packTileKey(
+                x = x,
+                y = y,
+                zoom = zoom,
+                isMutedTheme = isMutedTheme,
+                themeOrdinal = activeThemeOrdinal,
+                isDark = activeIsDark,
+                hasHillshading = activeHasHillshading
+            )
 
             tileCache.get(key)?.let { cachedBytes ->
                 return@read Tile(tileSize, tileSize, cachedBytes)
@@ -435,13 +446,18 @@ class MapsforgeOfflineTileProvider internal constructor(
     fun reload(
         mapFiles: List<File>,
         renderTheme: XmlRenderTheme = MapsforgeThemes.DEFAULT,
-        hillshadingConfig: OfflineHillshadingConfig? = null
+        hillshadingConfig: OfflineHillshadingConfig? = null,
+        themeOrdinal: Int = activeThemeOrdinal,
+        isDark: Boolean = activeIsDark
     ): Int {
         return stateLock.write {
             if (closed) return@write 0
 
             val previous = activeEngine
             activeEngine = null
+            activeThemeOrdinal = themeOrdinal.coerceIn(0, TILE_KEY_THEME_MASK)
+            activeIsDark = isDark
+            activeHasHillshading = hillshadingConfig != null && !isMutedTheme
             generation++
             tileCache.evictAll()
 
@@ -584,6 +600,10 @@ class MapsforgeOfflineTileProvider internal constructor(
         const val HIDPI_MIN_CACHE_BYTES: Int = 24 * 1024 * 1024 // 24 MiB floor for 512x512 HiDPI mode
         const val HIDPI_MAX_CACHE_BYTES: Int = 32 * 1024 * 1024 // 32 MiB ceiling for 512x512 HiDPI mode
 
+        private const val TILE_KEY_HILLSHADING_SHIFT: Int = 62
+        private const val TILE_KEY_DARK_SHIFT: Int = 61
+        private const val TILE_KEY_THEME_SHIFT: Int = 57
+        private const val TILE_KEY_THEME_MASK: Int = 0xF
         private const val TILE_KEY_MUTED_SHIFT: Int = 56
         private const val TILE_KEY_ZOOM_SHIFT: Int = 48
         private const val TILE_KEY_X_SHIFT: Int = 24
@@ -786,15 +806,30 @@ class MapsforgeOfflineTileProvider internal constructor(
         }
 
         /**
-         * Packs validated `(x, y, zoom)` and optional [isMutedTheme] namespace bit into a
-         * collision-free `Long` cache key (zero String allocation per tile lookup; bit 56 isolates
-         * muted Period/Heatmap tiles from standard outdoor tiles, `ATT-10033`).
+         * Packs validated `(x, y, zoom)` and style namespace bits into a collision-free `Long` cache
+         * key (zero String allocation per tile lookup; bit `56` = [isMutedTheme], bits `57..60` =
+         * [themeOrdinal] `0..15`, bit `61` = [isDark], bit `62` = [hasHillshading]; `ATT-10033`,
+         * `REQ-MAP-082.4`).
          */
         @JvmStatic
         @JvmOverloads
-        fun packTileKey(x: Int, y: Int, zoom: Int, isMutedTheme: Boolean = false): Long {
-            val styleBits = if (isMutedTheme) 1L shl TILE_KEY_MUTED_SHIFT else 0L
-            return styleBits or
+        fun packTileKey(
+            x: Int,
+            y: Int,
+            zoom: Int,
+            isMutedTheme: Boolean = false,
+            themeOrdinal: Int = 0,
+            isDark: Boolean = false,
+            hasHillshading: Boolean = false
+        ): Long {
+            val mutedBit = if (isMutedTheme) 1L shl TILE_KEY_MUTED_SHIFT else 0L
+            val themeBits = themeOrdinal.coerceIn(0, TILE_KEY_THEME_MASK).toLong() shl TILE_KEY_THEME_SHIFT
+            val darkBit = if (isDark) 1L shl TILE_KEY_DARK_SHIFT else 0L
+            val hillsBit = if (hasHillshading) 1L shl TILE_KEY_HILLSHADING_SHIFT else 0L
+            return mutedBit or
+                themeBits or
+                darkBit or
+                hillsBit or
                 (zoom.toLong() shl TILE_KEY_ZOOM_SHIFT) or
                 (x.toLong() shl TILE_KEY_X_SHIFT) or
                 y.toLong()

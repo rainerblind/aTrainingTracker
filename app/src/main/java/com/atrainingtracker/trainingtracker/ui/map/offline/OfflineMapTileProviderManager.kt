@@ -63,6 +63,9 @@ object OfflineMapTileProviderManager {
     private var lastObservedMutedDarkMode: Boolean = false
 
     @Volatile
+    private var lastObservedRenderTheme: OfflineMapRenderTheme? = null
+
+    @Volatile
     private var activeHillshadingKey: String? = null
 
     private val _activeThemeKeyFlow = MutableStateFlow<String?>(null)
@@ -87,13 +90,14 @@ object OfflineMapTileProviderManager {
         context: Context?,
         sdkInt: Int = Build.VERSION.SDK_INT,
         isDark: Boolean? = null,
-        useMutedTheme: Boolean = false
+        useMutedTheme: Boolean = false,
+        renderTheme: OfflineMapRenderTheme? = null
     ): MapsforgeOfflineTileProvider {
         val effectiveDark = resolveSlotDarkMode(isDark, useMutedTheme)
         return if (useMutedTheme) {
             getOrCreateMutedProvider(context, sdkInt, effectiveDark)
         } else {
-            getOrCreateStandardProvider(context, sdkInt, effectiveDark)
+            getOrCreateStandardProvider(context, sdkInt, effectiveDark, renderTheme)
         }
     }
 
@@ -110,7 +114,8 @@ object OfflineMapTileProviderManager {
     private fun getOrCreateStandardProvider(
         context: Context?,
         sdkInt: Int,
-        isDark: Boolean
+        isDark: Boolean,
+        renderTheme: OfflineMapRenderTheme? = null
     ): MapsforgeOfflineTileProvider {
         val existing = providerInstance
         if (canReuseExistingProvider(existing, initialScanCompleted, context, sdkInt)) {
@@ -119,6 +124,7 @@ object OfflineMapTileProviderManager {
 
         return synchronized(this) {
             lastObservedDarkMode = isDark
+            if (renderTheme != null) lastObservedRenderTheme = renderTheme
             val provider = providerInstance ?: createConfiguredProvider(context, sdkInt, isMutedTheme = false).also {
                 providerInstance = it
             }
@@ -129,13 +135,21 @@ object OfflineMapTileProviderManager {
                 if (files.isNotEmpty()) {
                     ensureGraphicsInitialized(context, sdkInt)
                     if (OfflineMapGraphicInitializer.isInitialized()) {
-                        val resolved = OfflineMapThemeManager.resolveActiveTheme(context, isDark)
+                        val effectivePreset = renderTheme ?: OfflineMapPreferences.getRenderTheme(context)
+                        lastObservedRenderTheme = effectivePreset
+                        val resolved = OfflineMapThemeManager.resolveTheme(context, effectivePreset, isDark)
                         val hillsConfig = OfflineHillshadingConfigFactory.resolveConfig(
                             context = context,
                             sdkInt = sdkInt,
                             useMutedTheme = false
                         )
-                        provider.reload(files, resolved.xmlRenderTheme, hillsConfig)
+                        provider.reload(
+                            mapFiles = files,
+                            renderTheme = resolved.xmlRenderTheme,
+                            hillshadingConfig = hillsConfig,
+                            themeOrdinal = resolved.effectiveTheme.ordinal,
+                            isDark = isDark
+                        )
                         OfflineOsmPreviewTileCache.fenceRevision(provider, provider.revision)
                         _activeThemeKeyFlow.value = resolved.themeKey
                         activeHillshadingKey = OfflineHillshadingConfigFactory.buildCacheKey(hillsConfig)
@@ -196,17 +210,23 @@ object OfflineMapTileProviderManager {
         context: Context?,
         isDark: Boolean? = null,
         sdkInt: Int = Build.VERSION.SDK_INT,
-        useMutedTheme: Boolean = false
+        useMutedTheme: Boolean = false,
+        renderTheme: OfflineMapRenderTheme? = null
     ): Boolean {
         val effectiveDark = resolveSlotDarkMode(isDark, useMutedTheme)
         if (useMutedTheme) {
             lastObservedMutedDarkMode = effectiveDark
         } else {
             lastObservedDarkMode = effectiveDark
+            lastObservedRenderTheme = renderTheme ?: OfflineMapPreferences.getRenderTheme(context)
         }
         val targetFlow = if (useMutedTheme) _mutedActiveThemeKeyFlow else _activeThemeKeyFlow
         val hasProvider = (if (useMutedTheme) mutedProviderInstance else providerInstance) != null
-        val resolved = if (hasProvider) resolveThemeForSlot(context, effectiveDark, useMutedTheme) else null
+        val resolved = if (hasProvider) {
+            resolveThemeForSlot(context, effectiveDark, useMutedTheme, renderTheme)
+        } else {
+            null
+        }
         val hillsConfig = if (hasProvider && !useMutedTheme) {
             OfflineHillshadingConfigFactory.resolveConfig(context, sdkInt, useMutedTheme = false)
         } else {
@@ -218,41 +238,55 @@ object OfflineMapTileProviderManager {
         if (resolved == null || (themeUnchanged && hillsUnchanged)) {
             return false
         }
+        val params = ThemeSyncParams(
+            useMutedTheme = useMutedTheme,
+            isDark = effectiveDark,
+            resolved = resolved,
+            hillsConfig = hillsConfig,
+            expectedHillsKey = expectedHillsKey
+        )
         return synchronized(this) {
-            syncRenderThemeLocked(context, sdkInt, useMutedTheme, resolved, hillsConfig, expectedHillsKey, targetFlow)
+            syncRenderThemeLocked(context, sdkInt, params, targetFlow)
         }
     }
+
+    private data class ThemeSyncParams(
+        val useMutedTheme: Boolean,
+        val isDark: Boolean,
+        val resolved: ResolvedOfflineTheme,
+        val hillsConfig: OfflineHillshadingConfig?,
+        val expectedHillsKey: String
+    )
 
     private fun syncRenderThemeLocked(
         context: Context?,
         sdkInt: Int,
-        useMutedTheme: Boolean,
-        resolved: ResolvedOfflineTheme,
-        hillsConfig: OfflineHillshadingConfig?,
-        expectedHillsKey: String,
+        params: ThemeSyncParams,
         targetFlow: MutableStateFlow<String?>
     ): Boolean {
-        val currentProvider = if (useMutedTheme) mutedProviderInstance else providerInstance
-        val unchanged = targetFlow.value == resolved.themeKey &&
-            (useMutedTheme || activeHillshadingKey == expectedHillsKey)
+        val currentProvider = if (params.useMutedTheme) mutedProviderInstance else providerInstance
+        val unchanged = targetFlow.value == params.resolved.themeKey &&
+            (params.useMutedTheme || activeHillshadingKey == params.expectedHillsKey)
         return if (currentProvider == null || unchanged) {
             false
         } else {
             val files = OfflineMapStorage.listInstalledMapFiles(context)
             if (currentProvider.installedMapCount <= 0 && files.isEmpty()) {
-                targetFlow.value = resolved.themeKey
-                if (!useMutedTheme) activeHillshadingKey = expectedHillsKey
+                targetFlow.value = params.resolved.themeKey
+                if (!params.useMutedTheme) activeHillshadingKey = params.expectedHillsKey
                 false
             } else {
                 reloadSingleSlotLocked(
                     provider = currentProvider,
                     context = context,
                     files = files,
-                    renderTheme = resolved.xmlRenderTheme,
+                    renderTheme = params.resolved.xmlRenderTheme,
                     sdkInt = sdkInt,
-                    themeKey = resolved.themeKey,
+                    themeKey = params.resolved.themeKey,
                     themeKeyFlow = targetFlow,
-                    hillshadingConfig = hillsConfig
+                    hillshadingConfig = params.hillsConfig,
+                    themeOrdinal = params.resolved.effectiveTheme.ordinal,
+                    isDark = params.isDark
                 )
                 true
             }
@@ -303,7 +337,8 @@ object OfflineMapTileProviderManager {
         }
         initialScanCompleted = true
         val resolved = if (renderTheme == null) {
-            OfflineMapThemeManager.resolveActiveTheme(context, lastObservedDarkMode)
+            val preset = lastObservedRenderTheme ?: OfflineMapPreferences.getRenderTheme(context)
+            OfflineMapThemeManager.resolveTheme(context, preset, lastObservedDarkMode)
         } else {
             null
         }
@@ -324,7 +359,9 @@ object OfflineMapTileProviderManager {
             sdkInt = sdkInt,
             themeKey = effectiveKey,
             themeKeyFlow = _activeThemeKeyFlow,
-            hillshadingConfig = hillsConfig
+            hillshadingConfig = hillsConfig,
+            themeOrdinal = resolved?.effectiveTheme?.ordinal ?: 0,
+            isDark = lastObservedDarkMode
         )
         if (alwaysReloadMuted) {
             reloadMutedSlotIfPresentLocked(context, files, sdkInt)
@@ -446,11 +483,13 @@ object OfflineMapTileProviderManager {
     private fun resolveThemeForSlot(
         context: Context?,
         isDark: Boolean,
-        useMutedTheme: Boolean
+        useMutedTheme: Boolean,
+        renderTheme: OfflineMapRenderTheme? = null
     ): ResolvedOfflineTheme = if (useMutedTheme) {
         OfflineMapThemeManager.resolvePeriodMutedTheme(context, isDark)
     } else {
-        OfflineMapThemeManager.resolveActiveTheme(context, isDark)
+        val preset = renderTheme ?: OfflineMapPreferences.getRenderTheme(context)
+        OfflineMapThemeManager.resolveTheme(context, preset, isDark)
     }
 
     private fun reloadSingleSlotLocked(
@@ -461,7 +500,9 @@ object OfflineMapTileProviderManager {
         sdkInt: Int,
         themeKey: String?,
         themeKeyFlow: MutableStateFlow<String?>,
-        hillshadingConfig: OfflineHillshadingConfig? = null
+        hillshadingConfig: OfflineHillshadingConfig? = null,
+        themeOrdinal: Int = 0,
+        isDark: Boolean = lastObservedDarkMode
     ): Int {
         _installedBoundsFlow.value = parseInstalledBounds(files)
         val reloadFiles = when {
@@ -473,7 +514,13 @@ object OfflineMapTileProviderManager {
             else -> files
         }
         val effectiveHills = if (provider.isMutedTheme) null else hillshadingConfig
-        val loadedCount = provider.reload(reloadFiles, renderTheme, effectiveHills)
+        val loadedCount = provider.reload(
+            mapFiles = reloadFiles,
+            renderTheme = renderTheme,
+            hillshadingConfig = effectiveHills,
+            themeOrdinal = themeOrdinal,
+            isDark = isDark
+        )
         OfflineOsmPreviewTileCache.fenceRevision(provider, provider.revision)
         themeKeyFlow.value = themeKey
         if (!provider.isMutedTheme) {
@@ -539,6 +586,7 @@ object OfflineMapTileProviderManager {
             activeHillshadingKey = if (customThemeKey != null) OfflineHillshadingConfigFactory.KEY_OFF else null
             lastObservedDarkMode = false
             lastObservedMutedDarkMode = false
+            lastObservedRenderTheme = null
             _installedBoundsFlow.value = customBounds
         }
     }
