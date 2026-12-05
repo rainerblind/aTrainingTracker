@@ -1,7 +1,7 @@
 # Living Test Specification: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-TST-REVIEWS`  
-**Version**: 1.0.29  
+**Version**: 1.0.30  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -286,17 +286,17 @@
 - **Verification Method**: Unit, Integration, On-Device Manual
 - **Requirement(s)**: `REQ-REV-020` (`REQ-REV-020.1`..`REQ-REV-020.4`)
 - **Component**: `MilestoneModels.kt`, `RacesAndEpicsViewModel.kt`, `RacesAndEpicsScreen.kt`, `RaceHistoryEvaluator.kt`, `RaceHistoryCharts.kt`, `RaceHistoryEvaluationView.kt`, `RaceHistoryEvaluatorTest.kt`, `RaceHistoryEvaluationUiTest.kt`
-- **Jira**: `ATT-9027` | **Target Release**: `V5.0.0`
+- **Jira**: `ATT-9027`, `ATT-10031` | **Target Release**: `V5.0.0`
 - **Test Description**:
-  1. *Pure-JVM Evaluation, Unit Conversion, Custom Distance & Placement Math (`TST-REV-021.1`, `RaceHistoryEvaluatorTest.kt`)*:
-  • Verify standard `10K` multi-season chronological sorting, `OFFICIAL_TIME` plot mode, athletic faster-is-higher Y-inversion (`PR` at `1.0f`), Career Race Summary totals/podiums/PRs, and `MyUnits.METRIC` vs `MyUnits.IMPERIAL` conversion for Run pace (`min/km` / `min/mile`) and Bike speed (`km/h` / `mile/h`).
+  1. *Pure-JVM Evaluation, Sport-Specific Cycling Buckets, Unit Conversion, Custom Distance & Placement Math (`TST-REV-021.1`, `RaceHistoryEvaluatorTest.kt`)*:
+  • Verify standard `10K` multi-season chronological sorting, cycling standard distance buckets (`40K_TT`, `100K`, `150K`, `200K`) with sport-aware distance inference (`BSportType.BIKE` vs `RUN` vs `UNKNOWN`), sport-aware empty fallback, `OFFICIAL_TIME` plot mode, athletic faster-is-higher Y-inversion (`PR` at `1.0f`), Career Race Summary totals/podiums/PRs (running & cycling), legacy persisted category token compatibility, and `MyUnits.METRIC` vs `MyUnits.IMPERIAL` conversion for Run pace (`min/km` / `min/mile`) and Bike speed (`km/h` / `mile/h`).
   • Verify `Custom` distance switches to `OFFICIAL_PACE`/`OFFICIAL_SPEED`, populates distinct custom-distance filter options (`15 km`, `30 km`), and narrows entries when filtered.
   • Verify Overall & Age-Group percentile calculation, graceful omission of missing/invalid denominators in `PERCENTILE` mode with accurate `omittedMissingDenominatorCount`, full rank plotting in `RANK` mode with per-series IQR bounds, empty/single/outlier/inactive-workout edge cases, canonical `Run`/`Bike`/`Other` sport ordering, and touch hit-testing.
-  2. *Behavioral Robolectric Compose UI Sub-View Switching, Charts & Drill-Down (`TST-REV-021.2`, `RaceHistoryEvaluationUiTest.kt`)*:
-  • Render `RacesAndEpicsContent` verifying interactive `List` <-> `History & Trends` switching, Career Race Summary, Official Time Progression chart, and tapping a linked race entry invokes Workout Detail drill-down.
+  2. *Behavioral Robolectric Compose UI Sub-View Switching, Cycling Distance Chips, Charts & Drill-Down (`TST-REV-021.2`, `RaceHistoryEvaluationUiTest.kt`)*:
+  • Render `RacesAndEpicsContent` verifying interactive `List` <-> `History & Trends` switching, Career Race Summary, Official Time Progression chart, cycling distance chips (`40 km TT`, `100 km`, `150 km`, `200 km`) & Bike Career PRs (`ATT-10031`), and tapping a linked race entry invokes Workout Detail drill-down.
   • Render `RaceHistoryEvaluationContent` verifying `Custom` pace progression + optional distance filter narrowing, `Top %` <-> `Rank #` placement mode toggle & omitted-denominators note, and empty & single-race guidance states.
   3. *Regression, Localization, Theme, Reflection, Architecture & Live Emulator Visual Inspection (`TST-REV-021.3`)*:
-  • Execute `RaceHistoryEvaluatorTest` (`7/7`, including sub-km `200 m`/`400 m` custom distance keys, unified PR tie-breaking, flat-domain `yMid` alignment & single-race distinct Overall+AG Y-axis bounds), `RaceHistoryEvaluationUiTest` (`4/4`), `RacesAndEpicsModelsTest`, `RacesAndEpicsUiTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `AndroidViewModelReflectionContractTest`, and `ArchitectureConformanceContractTest` (`51/51 PASS`, `0` new compiler warnings), plus live `emulator-5554` verification capturing 5 Light & Dark screenshots inspected via `read_file` (`Rule 8.5`, `CRASH_COUNT=0`).
+  • Execute `RaceHistoryEvaluatorTest` (`8/8`, including cycling standard buckets & sport-aware inference), `RaceHistoryEvaluationUiTest` (`5/5`), `TranslationParityTest` (`12/12`, 9-locale cycling strings in `strings_race_history.xml`), plus live `emulator-5554` verification inspecting PNG screenshots via `read_file` (`Rule 8.5`, `CRASH_LOG=<EMPTY>`).
 
 ### TST-REV-022: **Workout Details Telemetry Chart Ordering, Drag-and-Drop Sheet & Persistence Verification Suite** [Verified]
 - **Priority**: Medium
@@ -384,10 +384,10 @@
 - **Verification Method**: Unit, Integration, On-Device Manual
 - **Requirement(s)**: `REQ-REV-026` (`REQ-REV-026.1`..`REQ-REV-026.4`)
 - **Component**: `ManualRaceEntryModels.kt`, `ManualRaceEntrySheet.kt`, `SameDayWorkoutOverlapSheet.kt`, `StandaloneRaceCard.kt`, `RacesAndEpicsViewModel.kt`, `RacesAndEpicsScreen.kt`, `RaceHistoryEvaluationView.kt`, `MilestoneModels.kt`, `MilestoneShowcaseComponents.kt`, `RaceResultsSchema.kt`, `RaceResultsStore.kt`, `WorkoutRepository.kt`, `StandaloneRaceImportHelper.kt`, `ImportEngine.kt`, `ManualRaceEntryTest.kt`, `ManualRaceEntryUiTest.kt`, `BackupMigrationCycleTest.kt`, `WorkoutSummariesRaceResultsMigrationTest.kt`, `SqliteSchemaParityContractTest.kt`
-- **Jira**: `ATT-9866` | **Target Release**: `V5.0.0`
+- **Jira**: `ATT-9866`, `ATT-10028`, `ATT-10029`, `ATT-10031` | **Target Release**: `V5.0.0`
 - **Test Description**:
-  1. *Pure-JVM Form Validation, Same-Day Overlap Matching, Chronological Interleaving & Default-Name Replacement (`TST-REV-026.1`, `ManualRaceEntryTest.kt`)*:
-  • Verify `ManualRaceFormState` validation (required Event Name, reused `RaceResultFormState` distance/time/placement/URL rules, Metric & Imperial round-trip, Notes preservation) and `RaceResult` construction.
+  1. *Pure-JVM Form Validation, Sport-Specific Preset Reconciliation, Same-Day Overlap Matching, Chronological Interleaving & Default-Name Replacement (`TST-REV-026.1`, `ManualRaceEntryTest.kt`)*:
+  • Verify `ManualRaceFormState` validation (required Event Name, reused `RaceResultFormState` distance/time/placement/URL rules, sport-switch incompatible-preset reconciliation in `selectSport`, legacy standalone Bike `fromRaceResult` hydration preserving distance as `PRESET_CUSTOM`, Metric & Imperial round-trip, Notes preservation) and `RaceResult` construction.
   • Verify `findSameDayOverlapCandidates` matches local calendar day, excludes workouts already linked to a `RaceResult`, prioritizes matching `BSportType` then unflagged workouts, and sorts chronologically.
   • Verify `shouldReplaceWorkoutNameWithRaceEvent` replaces blank/fileBaseName/sport-default names while preserving custom athlete-edited names, and `interleaveRaceListItems` chronologically interleaves standalone and linked races.
   2. *ViewModel Standalone CRUD, Overlap Linking vs. Standalone Persistence & DB Migration Parity (`TST-REV-026.2`, `ManualRaceEntryTest.kt`, `RacesAndEpicsViewModelTest.kt`, `WorkoutSummariesRaceResultsMigrationTest.kt`, `SqliteSchemaParityContractTest.kt`)*:
@@ -433,3 +433,4 @@
 | `1.0.27` | 2026-12-05 | Lane 3 Author (`ATT-10013`, `--as agent1`) | `ATT-10013` | Expanded and verified `TST-REV-025` (`TST-REV-025.3`, `TST-REV-025.4`): `RunningDynamicsTelemetryChartsTest` (`9/9`, adding WCAG `>= 3.0:1` 5-tier contrast + warm amber-orange Band 4 + zone gradient/scrub color + rendered 5-band Light/AMOLED bitmap + custom `MAGENTA` override/reset verification), `TelemetryGraphColorPreferencesTest` (`8/8`, adding `hasCustomColorOverride` test), `TelemetryZoneMathTest` (`22/22`), `ThemeColorCentralizationAuditTest` (`6/6`), and `TelemetryGraphColorContrastTest` (`4/4`) (`49/49 PASS`, `0` new compiler warnings), plus Light/AMOLED Robolectric gallery & live `emulator-5554` Light/Dark screenshots verified via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |
 | `1.0.28` | 2026-12-05 | Lane 1 Author (`ATT-10028`, `--as agent1`) | `ATT-10028` | Updated `TST-REV-026.4` (`[Implemented] (Reverted: ATT-10029)` preserved while `ATT-10029` remains open) and `ManualRaceEntryUiTest`: verified header title row has no `+` button, bottom-right `FloatingActionButton` renders in bottom-right quadrant across `Races -> List`, `Races -> History & Trends`, and empty state and opens `ManualRaceEntrySheet`, and is hidden on `Epics`. |
 | `1.0.29` | 2026-12-05 | Lane 2 Author (`ATT-10029`, `--as agent1`) | `ATT-10029` | Restored `TST-REV-026` to `[Verified]` and expanded `TST-REV-026.4` with 3 touch-drag Compose UI scroll coordination tests in `RacesAndEpicsUiTest` (`13/13`; `52/52` milestones suite PASS, `:app:detekt` `0` unbaselined findings, `0` new compiler warnings) plus 5 live `emulator-5554` `de`/`en` before/after upward-scroll & downward-return PNGs verified via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |
+| `1.0.30` | 2026-12-05 | Lane 2 Author (`ATT-10031`, `--as agent1`) | `ATT-10031` | Expanded and verified (`[Verified]`) `TST-REV-021` (`.1`–`.3`) and `TST-REV-026` (`.1`, `.4`) for sport-specific distance presets (`Run`/`Bike`/`Other`), sport-switch preset reconciliation, legacy Bike hydration, and cycling standard buckets (`40K_TT`/`100K`/`150K`/`200K`): `ManualRaceEntryTest` (`7/7`), `ManualRaceEntryUiTest` (`9/9`), `RaceHistoryEvaluatorTest` (`8/8`), `RaceHistoryEvaluationUiTest` (`5/5`), `RaceResultFormStateTest` (`8/8`), `EditWorkoutRaceResultViewModelTest` (`6/6`), `OfficialRaceResultUiTest` (`5/5`), and `TranslationParityTest` (`12/12`) (`60/60` PASS, `0` warnings in touched files), plus 10 live `emulator-5554` `de`/`en` PNGs verified via `read_file` (`Rule 8.5`, `CRASH_LOG=<EMPTY>`, bundle `docs/engineering/test_evidence/tickets/ATT-10031/`). |

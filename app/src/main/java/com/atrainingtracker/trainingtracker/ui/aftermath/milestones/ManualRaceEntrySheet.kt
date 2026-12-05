@@ -184,6 +184,7 @@ internal fun ManualRaceEntryFormBody(
     ) {
         ManualRaceIdentityFields(
             formState = formState,
+            units = units,
             showEventNameError = showValidation && errors.eventNameErrorRes != null,
             eventNameErrorRes = errors.eventNameErrorRes,
             onFormChange = onFormChange,
@@ -217,6 +218,7 @@ internal fun ManualRaceEntryFormBody(
 @Composable
 private fun ManualRaceIdentityFields(
     formState: ManualRaceFormState,
+    units: MyUnits,
     showEventNameError: Boolean,
     @StringRes eventNameErrorRes: Int?,
     onFormChange: (ManualRaceFormState) -> Unit,
@@ -246,7 +248,7 @@ private fun ManualRaceIdentityFields(
     )
     ManualRaceSportSelector(
         selectedSport = formState.sportType,
-        onSelectSport = { sport -> onFormChange(formState.copy(sportType = sport)) }
+        onSelectSport = { sport -> onFormChange(formState.selectSport(sport, units)) }
     )
 }
 
@@ -353,6 +355,7 @@ private fun ManualRaceDistanceAndTimeSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ManualRacePresetChips(
+            sportType = formState.sportType,
             selectedPreset = formState.raceResultForm.distancePreset,
             onSelectPreset = { preset -> onFormChange(formState.selectPreset(preset, units)) }
         )
@@ -369,9 +372,11 @@ private fun ManualRaceDistanceAndTimeSection(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ManualRacePresetChips(
+    sportType: BSportType,
     selectedPreset: RaceDistancePreset?,
     onSelectPreset: (RaceDistancePreset) -> Unit
 ) {
+    val availablePresets = remember(sportType) { RaceDistancePreset.presetsForSport(sportType) }
     Text(
         text = stringResource(R.string.race_result_distance_category_label),
         style = MaterialTheme.typography.labelMedium,
@@ -382,7 +387,7 @@ private fun ManualRacePresetChips(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        RaceDistancePreset.entries.forEach { preset ->
+        availablePresets.forEach { preset ->
             FilterChip(
                 selected = selectedPreset == preset,
                 onClick = { onSelectPreset(preset) },

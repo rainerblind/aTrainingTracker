@@ -142,6 +142,14 @@ data class ManualRaceFormState(
         )
     }
 
+    fun selectSport(sport: BSportType, units: MyUnits): ManualRaceFormState {
+        val canonical = canonicalManualSportType(sport)
+        return copy(
+            sportType = canonical,
+            raceResultForm = raceResultForm.reconcilePresetForSport(canonical, units)
+        )
+    }
+
     fun selectPreset(preset: RaceDistancePreset, units: MyUnits): ManualRaceFormState =
         copy(raceResultForm = raceResultForm.selectPreset(preset, units))
 
@@ -166,14 +174,22 @@ data class ManualRaceFormState(
             result: RaceResult,
             units: MyUnits,
             fallbackDate: LocalDate = LocalDate.now()
-        ): ManualRaceFormState = ManualRaceFormState(
-            editingRaceResultId = result.id,
-            eventNameText = result.eventName.orEmpty(),
-            raceDate = parseManualRaceLocalDate(result.raceDate) ?: fallbackDate,
-            sportType = parseManualRaceSportType(result.bSport),
-            raceResultForm = RaceResultFormState.fromRaceResult(result, units),
-            notesText = result.notes.orEmpty()
-        )
+        ): ManualRaceFormState {
+            val resolvedSport = parseManualRaceSportType(result.bSport)
+            return ManualRaceFormState(
+                editingRaceResultId = result.id,
+                eventNameText = result.eventName.orEmpty(),
+                raceDate = parseManualRaceLocalDate(result.raceDate) ?: fallbackDate,
+                sportType = resolvedSport,
+                raceResultForm = RaceResultFormState.fromRaceResult(result, units)
+                    .reconcilePresetForSport(
+                        sportType = resolvedSport,
+                        units = units,
+                        preserveDistanceAsCustom = true
+                    ),
+                notesText = result.notes.orEmpty()
+            )
+        }
     }
 }
 

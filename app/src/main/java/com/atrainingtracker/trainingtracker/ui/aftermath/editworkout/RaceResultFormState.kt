@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.editworkout
 
 import androidx.annotation.StringRes
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
@@ -28,7 +29,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Distance category presets surfaced in the Official Race Result editor (`REQ-WKO-040.2`, `ATT-9026`).
+ * Sport-specific distance category presets surfaced in the Official Race Result editors
+ * (`REQ-WKO-040.2`, `REQ-REV-026.1`, `ATT-9026`, `ATT-10031`).
  *
  * Each standard preset carries its exact canonical official distance in meters so metric/imperial
  * text display rounding never corrupts persisted official distances in `RaceResults`.
@@ -40,23 +42,43 @@ enum class RaceDistancePreset(
 ) {
     PRESET_5K(
         categoryKey = RaceDistanceCategory.CAT_5K,
-        officialDistanceM = 5_000.0,
+        officialDistanceM = RaceDistanceCategory.DIST_5K_M,
         labelRes = R.string.race_result_preset_5k
     ),
     PRESET_10K(
         categoryKey = RaceDistanceCategory.CAT_10K,
-        officialDistanceM = 10_000.0,
+        officialDistanceM = RaceDistanceCategory.DIST_10K_M,
         labelRes = R.string.race_result_preset_10k
     ),
     PRESET_HALF_MARATHON(
         categoryKey = RaceDistanceCategory.CAT_HALF_MARATHON,
-        officialDistanceM = 21_097.5,
+        officialDistanceM = RaceDistanceCategory.DIST_HALF_MARATHON_M,
         labelRes = R.string.race_result_preset_half_marathon
     ),
     PRESET_MARATHON(
         categoryKey = RaceDistanceCategory.CAT_MARATHON,
-        officialDistanceM = 42_195.0,
+        officialDistanceM = RaceDistanceCategory.DIST_MARATHON_M,
         labelRes = R.string.race_result_preset_marathon
+    ),
+    PRESET_40K_TT(
+        categoryKey = RaceDistanceCategory.CAT_40K_TT,
+        officialDistanceM = RaceDistanceCategory.DIST_40K_M,
+        labelRes = R.string.race_result_preset_40k_tt
+    ),
+    PRESET_100K(
+        categoryKey = RaceDistanceCategory.CAT_100K,
+        officialDistanceM = RaceDistanceCategory.DIST_100K_M,
+        labelRes = R.string.race_result_preset_100k
+    ),
+    PRESET_150K(
+        categoryKey = RaceDistanceCategory.CAT_150K,
+        officialDistanceM = RaceDistanceCategory.DIST_150K_M,
+        labelRes = R.string.race_result_preset_150k
+    ),
+    PRESET_200K(
+        categoryKey = RaceDistanceCategory.CAT_200K,
+        officialDistanceM = RaceDistanceCategory.DIST_200K_M,
+        labelRes = R.string.race_result_preset_200k
     ),
     PRESET_CUSTOM(
         categoryKey = RaceDistanceCategory.CAT_CUSTOM,
@@ -64,10 +86,43 @@ enum class RaceDistancePreset(
         labelRes = R.string.race_result_preset_custom
     );
 
+    fun isSupportedFor(sportType: BSportType): Boolean = this in presetsForSport(sportType)
+
     companion object {
+        val RUN_PRESETS: List<RaceDistancePreset> = listOf(
+            PRESET_5K,
+            PRESET_10K,
+            PRESET_HALF_MARATHON,
+            PRESET_MARATHON,
+            PRESET_CUSTOM
+        )
+
+        val BIKE_PRESETS: List<RaceDistancePreset> = listOf(
+            PRESET_40K_TT,
+            PRESET_100K,
+            PRESET_150K,
+            PRESET_200K,
+            PRESET_CUSTOM
+        )
+
+        val OTHER_PRESETS: List<RaceDistancePreset> = listOf(
+            PRESET_5K,
+            PRESET_10K,
+            PRESET_CUSTOM
+        )
+
+        val STANDARD_PRESETS: List<RaceDistancePreset> = entries.filter { it.officialDistanceM != null }
+
+        fun presetsForSport(sportType: BSportType): List<RaceDistancePreset> = when (sportType) {
+            BSportType.RUN -> RUN_PRESETS
+            BSportType.BIKE -> BIKE_PRESETS
+            BSportType.UNKNOWN, BSportType.CONFLICT -> OTHER_PRESETS
+        }
+
         fun fromCategoryKey(key: String?): RaceDistancePreset? {
             if (key.isNullOrBlank()) return null
-            return entries.firstOrNull { it.categoryKey.equals(key.trim(), ignoreCase = true) }
+            val normalized = key.trim().uppercase(Locale.US).replace(' ', '_')
+            return entries.firstOrNull { it.categoryKey.equals(normalized, ignoreCase = true) }
         }
     }
 }
@@ -413,6 +468,35 @@ data class RaceResultFormState(
         distancePreset = if (newValue.isBlank()) null else RaceDistancePreset.PRESET_CUSTOM,
         officialDistanceText = newValue
     )
+
+    /**
+     * Reconciles [distancePreset] against the active [sportType] (`REQ-WKO-040.2`, `REQ-REV-026.1`,
+     * `ATT-10031`). Compatible presets (including [RaceDistancePreset.PRESET_CUSTOM] and `null`)
+     * remain untouched. Incompatible standard presets (e.g., `Marathon` when switching `Run -> Bike`)
+     * reset to [RaceDistancePreset.PRESET_CUSTOM]; when [preserveDistanceAsCustom] is `true` (e.g.,
+     * hydrating a legacy persisted row) or the user entered custom distance text, [officialDistanceText]
+     * is preserved intact, whereas stale auto-filled preset text is cleared on interactive sport switches.
+     */
+    fun reconcilePresetForSport(
+        sportType: BSportType,
+        units: MyUnits,
+        preserveDistanceAsCustom: Boolean = false
+    ): RaceResultFormState {
+        val current = distancePreset
+        return if (current == null || current.isSupportedFor(sportType)) {
+            this
+        } else {
+            val autoFilledText = current.officialDistanceM?.let {
+                RaceResultFormatting.formatDistanceForInput(it, units)
+            }
+            val shouldClearDistanceText = !preserveDistanceAsCustom &&
+                (officialDistanceText.isBlank() || officialDistanceText == autoFilledText)
+            copy(
+                distancePreset = RaceDistancePreset.PRESET_CUSTOM,
+                officialDistanceText = if (shouldClearDistanceText) "" else officialDistanceText
+            )
+        }
+    }
 
     fun applyTrackedValues(workout: WorkoutData, units: MyUnits): RaceResultFormState {
         val trackedSeconds = workout.totalTimeSec.takeIf { it > 0L } ?: workout.activeTimeSec

@@ -861,6 +861,10 @@ private fun distanceBucketLabelRes(bucket: RaceDistanceBucket): Int = when (buck
     RaceDistanceBucket.CAT_10K -> R.string.race_history_dist_10k
     RaceDistanceBucket.CAT_HALF_MARATHON -> R.string.race_history_dist_half_marathon
     RaceDistanceBucket.CAT_MARATHON -> R.string.race_history_dist_marathon
+    RaceDistanceBucket.CAT_40K_TT -> R.string.race_history_dist_40k_tt
+    RaceDistanceBucket.CAT_100K -> R.string.race_history_dist_100k
+    RaceDistanceBucket.CAT_150K -> R.string.race_history_dist_150k
+    RaceDistanceBucket.CAT_200K -> R.string.race_history_dist_200k
     RaceDistanceBucket.CAT_CUSTOM -> R.string.race_history_dist_custom
 }
 

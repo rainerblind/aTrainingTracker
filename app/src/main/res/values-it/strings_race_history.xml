@@ -16,6 +16,10 @@
     <string name="race_history_dist_10k">10K</string>
     <string name="race_history_dist_half_marathon">Mezza maratona</string>
     <string name="race_history_dist_marathon">Maratona</string>
+    <string name="race_history_dist_40k_tt">40 km Crono</string>
+    <string name="race_history_dist_100k">100 km</string>
+    <string name="race_history_dist_150k">150 km</string>
+    <string name="race_history_dist_200k">200 km</string>
     <string name="race_history_dist_custom">Personalizzata</string>
     <string name="race_history_custom_distance_filter_label">Filtro distanza</string>
     <string name="race_history_custom_distance_all">Tutte</string>

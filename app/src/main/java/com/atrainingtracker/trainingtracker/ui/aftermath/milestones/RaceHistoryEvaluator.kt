@@ -38,27 +38,26 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
- * Official distance buckets supported by Race History Evaluation (`REQ-REV-020.1`, `ATT-9027`).
+ * Official distance buckets supported by Race History Evaluation (`REQ-REV-020.1`, `ATT-9027`, `ATT-10031`).
  */
 enum class RaceDistanceBucket(
     val categoryKey: String,
     val standardDistanceMeters: Double?
 ) {
-    CAT_5K(RaceDistanceCategory.CAT_5K, 5_000.0),
-    CAT_10K(RaceDistanceCategory.CAT_10K, 10_000.0),
-    CAT_HALF_MARATHON(RaceDistanceCategory.CAT_HALF_MARATHON, 21_097.5),
-    CAT_MARATHON(RaceDistanceCategory.CAT_MARATHON, 42_195.0),
+    CAT_5K(RaceDistanceCategory.CAT_5K, RaceDistanceCategory.DIST_5K_M),
+    CAT_10K(RaceDistanceCategory.CAT_10K, RaceDistanceCategory.DIST_10K_M),
+    CAT_HALF_MARATHON(RaceDistanceCategory.CAT_HALF_MARATHON, RaceDistanceCategory.DIST_HALF_MARATHON_M),
+    CAT_MARATHON(RaceDistanceCategory.CAT_MARATHON, RaceDistanceCategory.DIST_MARATHON_M),
+    CAT_40K_TT(RaceDistanceCategory.CAT_40K_TT, RaceDistanceCategory.DIST_40K_M),
+    CAT_100K(RaceDistanceCategory.CAT_100K, RaceDistanceCategory.DIST_100K_M),
+    CAT_150K(RaceDistanceCategory.CAT_150K, RaceDistanceCategory.DIST_150K_M),
+    CAT_200K(RaceDistanceCategory.CAT_200K, RaceDistanceCategory.DIST_200K_M),
     CAT_CUSTOM(RaceDistanceCategory.CAT_CUSTOM, null);
 
     val isStandard: Boolean get() = standardDistanceMeters != null
 
     companion object {
-        val STANDARD_BUCKETS: List<RaceDistanceBucket> = listOf(
-            CAT_5K,
-            CAT_10K,
-            CAT_HALF_MARATHON,
-            CAT_MARATHON
-        )
+        val STANDARD_BUCKETS: List<RaceDistanceBucket> = entries.filter { it.isStandard }
     }
 }
 
@@ -291,7 +290,10 @@ object RaceHistoryEvaluator {
         val resolvedBucket = when {
             selectedBucket != null && selectedBucket in availableBuckets -> selectedBucket
             availableBuckets.isNotEmpty() -> availableBuckets.first()
-            else -> selectedBucket ?: RaceDistanceBucket.CAT_10K
+            selectedBucket != null -> selectedBucket
+            resolvedSport == BSportType.BIKE -> RaceDistanceBucket.CAT_100K
+            resolvedSport == BSportType.RUN -> RaceDistanceBucket.CAT_10K
+            else -> RaceDistanceBucket.CAT_CUSTOM
         }
 
         val bucketEntries = sportEntries.filter { it.distanceBucket == resolvedBucket }
@@ -376,7 +378,7 @@ object RaceHistoryEvaluator {
             }
 
             val sportType = parseSportType(result.bSport, linkedWorkout?.bSportType)
-            val bucket = resolveDistanceBucket(result.distanceCategory, result.officialDistanceM)
+            val bucket = resolveDistanceBucket(result.distanceCategory, result.officialDistanceM, sportType)
             val distanceM = resolveOfficialDistanceMeters(result.officialDistanceM, bucket)
             val timeMs = result.officialTimeMs?.takeIf { it > 0L }
 
@@ -530,9 +532,14 @@ object RaceHistoryEvaluator {
     }
 
     /**
-     * Maps stored `RaceResults.distance_category` (or inferred official meters) to [RaceDistanceBucket].
+     * Maps stored `RaceResults.distance_category` (or sport-aware inferred official meters) to
+     * [RaceDistanceBucket]. Preserves all legacy stored category keys across sports (`ATT-10031`).
      */
-    fun resolveDistanceBucket(rawCategory: String?, officialDistanceM: Double?): RaceDistanceBucket {
+    fun resolveDistanceBucket(
+        rawCategory: String?,
+        officialDistanceM: Double?,
+        sportType: BSportType = BSportType.RUN
+    ): RaceDistanceBucket {
         val normalized = rawCategory?.trim()?.uppercase(Locale.US)?.replace(' ', '_')
         return when (normalized) {
             RaceDistanceCategory.CAT_5K, "5KM" -> RaceDistanceBucket.CAT_5K
@@ -540,8 +547,12 @@ object RaceHistoryEvaluator {
             RaceDistanceCategory.CAT_HALF_MARATHON, "HALF", "HM", "21K", "21.1K" ->
                 RaceDistanceBucket.CAT_HALF_MARATHON
             RaceDistanceCategory.CAT_MARATHON, "42K", "42.2K" -> RaceDistanceBucket.CAT_MARATHON
+            RaceDistanceCategory.CAT_40K_TT, "40K", "40KM", "40KM_TT" -> RaceDistanceBucket.CAT_40K_TT
+            RaceDistanceCategory.CAT_100K, "100KM" -> RaceDistanceBucket.CAT_100K
+            RaceDistanceCategory.CAT_150K, "150KM" -> RaceDistanceBucket.CAT_150K
+            RaceDistanceCategory.CAT_200K, "200KM" -> RaceDistanceBucket.CAT_200K
             RaceDistanceCategory.CAT_CUSTOM -> RaceDistanceBucket.CAT_CUSTOM
-            else -> inferBucketFromDistance(officialDistanceM)
+            else -> inferRaceDistanceBucket(officialDistanceM, sportType)
         }
     }
 
@@ -603,17 +614,6 @@ object RaceHistoryEvaluator {
             sortedValues[n - 1]
         } else {
             (1.0 - f) * sortedValues[i] + f * sortedValues[i + 1]
-        }
-    }
-
-    private fun inferBucketFromDistance(meters: Double?): RaceDistanceBucket {
-        if (meters == null || !meters.isFinite() || meters <= 0.0) return RaceDistanceBucket.CAT_CUSTOM
-        return when {
-            abs(meters - 5_000.0) <= 75.0 -> RaceDistanceBucket.CAT_5K
-            abs(meters - 10_000.0) <= 150.0 -> RaceDistanceBucket.CAT_10K
-            abs(meters - 21_097.5) <= 250.0 -> RaceDistanceBucket.CAT_HALF_MARATHON
-            abs(meters - 42_195.0) <= 350.0 -> RaceDistanceBucket.CAT_MARATHON
-            else -> RaceDistanceBucket.CAT_CUSTOM
         }
     }
 
@@ -1014,4 +1014,53 @@ object RaceHistoryEvaluator {
         } else {
             String.format(locale, "%.0f%%", pct)
         }
+}
+
+private const val INFER_TOLERANCE_5K_M: Double = 75.0
+private const val INFER_TOLERANCE_10K_M: Double = 150.0
+private const val INFER_TOLERANCE_HM_M: Double = 250.0
+private const val INFER_TOLERANCE_MARATHON_M: Double = 350.0
+private const val INFER_TOLERANCE_40K_M: Double = 400.0
+private const val INFER_TOLERANCE_100K_M: Double = 500.0
+private const val INFER_TOLERANCE_150K_M: Double = 750.0
+private const val INFER_TOLERANCE_200K_M: Double = 1_000.0
+
+private fun inferRaceDistanceBucket(
+    meters: Double?,
+    sportType: BSportType = BSportType.RUN
+): RaceDistanceBucket {
+    val validMeters = meters?.takeIf { it.isFinite() && it > 0.0 }
+    return if (validMeters == null) {
+        RaceDistanceBucket.CAT_CUSTOM
+    } else {
+        when (sportType) {
+            BSportType.BIKE -> inferBikeDistanceBucket(validMeters)
+            BSportType.RUN -> inferRunDistanceBucket(validMeters)
+            BSportType.UNKNOWN, BSportType.CONFLICT -> inferGenericDistanceBucket(validMeters)
+        }
+    }
+}
+
+private fun inferBikeDistanceBucket(meters: Double): RaceDistanceBucket = when {
+    abs(meters - RaceDistanceCategory.DIST_40K_M) <= INFER_TOLERANCE_40K_M -> RaceDistanceBucket.CAT_40K_TT
+    abs(meters - RaceDistanceCategory.DIST_100K_M) <= INFER_TOLERANCE_100K_M -> RaceDistanceBucket.CAT_100K
+    abs(meters - RaceDistanceCategory.DIST_150K_M) <= INFER_TOLERANCE_150K_M -> RaceDistanceBucket.CAT_150K
+    abs(meters - RaceDistanceCategory.DIST_200K_M) <= INFER_TOLERANCE_200K_M -> RaceDistanceBucket.CAT_200K
+    else -> RaceDistanceBucket.CAT_CUSTOM
+}
+
+private fun inferRunDistanceBucket(meters: Double): RaceDistanceBucket = when {
+    abs(meters - RaceDistanceCategory.DIST_5K_M) <= INFER_TOLERANCE_5K_M -> RaceDistanceBucket.CAT_5K
+    abs(meters - RaceDistanceCategory.DIST_10K_M) <= INFER_TOLERANCE_10K_M -> RaceDistanceBucket.CAT_10K
+    abs(meters - RaceDistanceCategory.DIST_HALF_MARATHON_M) <= INFER_TOLERANCE_HM_M ->
+        RaceDistanceBucket.CAT_HALF_MARATHON
+    abs(meters - RaceDistanceCategory.DIST_MARATHON_M) <= INFER_TOLERANCE_MARATHON_M ->
+        RaceDistanceBucket.CAT_MARATHON
+    else -> RaceDistanceBucket.CAT_CUSTOM
+}
+
+private fun inferGenericDistanceBucket(meters: Double): RaceDistanceBucket = when {
+    abs(meters - RaceDistanceCategory.DIST_5K_M) <= INFER_TOLERANCE_5K_M -> RaceDistanceBucket.CAT_5K
+    abs(meters - RaceDistanceCategory.DIST_10K_M) <= INFER_TOLERANCE_10K_M -> RaceDistanceBucket.CAT_10K
+    else -> RaceDistanceBucket.CAT_CUSTOM
 }

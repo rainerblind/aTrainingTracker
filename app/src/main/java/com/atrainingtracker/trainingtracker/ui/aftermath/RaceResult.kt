@@ -19,14 +19,27 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath
 
 /**
- * Canonical preset keys persisted in `RaceResults.distance_category` (`REQ-DAT-051.2`, `ATT-9025`).
+ * Canonical preset keys persisted in `RaceResults.distance_category` (`REQ-DAT-051.2`, `ATT-9025`, `ATT-10031`).
  */
 object RaceDistanceCategory {
     const val CAT_5K: String = "5K"
     const val CAT_10K: String = "10K"
     const val CAT_HALF_MARATHON: String = "HALF_MARATHON"
     const val CAT_MARATHON: String = "MARATHON"
+    const val CAT_40K_TT: String = "40K_TT"
+    const val CAT_100K: String = "100K"
+    const val CAT_150K: String = "150K"
+    const val CAT_200K: String = "200K"
     const val CAT_CUSTOM: String = "CUSTOM"
+
+    const val DIST_5K_M: Double = 5_000.0
+    const val DIST_10K_M: Double = 10_000.0
+    const val DIST_HALF_MARATHON_M: Double = 21_097.5
+    const val DIST_MARATHON_M: Double = 42_195.0
+    const val DIST_40K_M: Double = 40_000.0
+    const val DIST_100K_M: Double = 100_000.0
+    const val DIST_150K_M: Double = 150_000.0
+    const val DIST_200K_M: Double = 200_000.0
 }
 
 /**

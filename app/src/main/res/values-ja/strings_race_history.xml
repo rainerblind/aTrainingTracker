@@ -16,6 +16,10 @@
     <string name="race_history_dist_10k">10K</string>
     <string name="race_history_dist_half_marathon">ハーフマラソン</string>
     <string name="race_history_dist_marathon">マラソン</string>
+    <string name="race_history_dist_40k_tt">40 km TT</string>
+    <string name="race_history_dist_100k">100 km</string>
+    <string name="race_history_dist_150k">150 km</string>
+    <string name="race_history_dist_200k">200 km</string>
     <string name="race_history_dist_custom">カスタム</string>
     <string name="race_history_custom_distance_filter_label">距離フィルター</string>
     <string name="race_history_custom_distance_all">すべて</string>

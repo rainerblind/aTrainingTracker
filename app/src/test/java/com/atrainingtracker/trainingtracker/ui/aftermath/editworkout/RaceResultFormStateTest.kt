@@ -271,4 +271,90 @@ class RaceResultFormStateTest {
         assertFalse(cleared.hasAnyInput())
         assertTrue(cleared.pendingDelete)
     }
+
+    @Test
+    fun testSportSpecificPresets_cyclingCanonicalMeters_andSportSwitchReconciliation() {
+        assertEquals(
+            listOf(
+                RaceDistancePreset.PRESET_5K,
+                RaceDistancePreset.PRESET_10K,
+                RaceDistancePreset.PRESET_HALF_MARATHON,
+                RaceDistancePreset.PRESET_MARATHON,
+                RaceDistancePreset.PRESET_CUSTOM
+            ),
+            RaceDistancePreset.presetsForSport(BSportType.RUN)
+        )
+        assertEquals(
+            listOf(
+                RaceDistancePreset.PRESET_40K_TT,
+                RaceDistancePreset.PRESET_100K,
+                RaceDistancePreset.PRESET_150K,
+                RaceDistancePreset.PRESET_200K,
+                RaceDistancePreset.PRESET_CUSTOM
+            ),
+            RaceDistancePreset.presetsForSport(BSportType.BIKE)
+        )
+        assertEquals(
+            listOf(
+                RaceDistancePreset.PRESET_5K,
+                RaceDistancePreset.PRESET_10K,
+                RaceDistancePreset.PRESET_CUSTOM
+            ),
+            RaceDistancePreset.presetsForSport(BSportType.UNKNOWN)
+        )
+        assertFalse(RaceDistancePreset.PRESET_HALF_MARATHON.isSupportedFor(BSportType.BIKE))
+        assertFalse(RaceDistancePreset.PRESET_MARATHON.isSupportedFor(BSportType.BIKE))
+        assertFalse(RaceDistancePreset.PRESET_HALF_MARATHON.isSupportedFor(BSportType.UNKNOWN))
+        assertFalse(RaceDistancePreset.PRESET_MARATHON.isSupportedFor(BSportType.UNKNOWN))
+
+        val bikeWorkout = sampleWorkout().copy(bSportType = BSportType.BIKE, sportName = "Bike")
+        val bikeExpected = mapOf(
+            RaceDistancePreset.PRESET_40K_TT to 40_000.0,
+            RaceDistancePreset.PRESET_100K to 100_000.0,
+            RaceDistancePreset.PRESET_150K to 150_000.0,
+            RaceDistancePreset.PRESET_200K to 200_000.0
+        )
+        for (units in listOf(MyUnits.METRIC, MyUnits.IMPERIAL)) {
+            bikeExpected.forEach { (preset, meters) ->
+                val state = RaceResultFormState().selectPreset(preset, units)
+                val result = state.toRaceResult(bikeWorkout, units)
+                assertNotNull(result)
+                assertEquals(preset.categoryKey, result!!.distanceCategory)
+                assertEquals(meters, result.officialDistanceM!!, 0.0001)
+                assertEquals(preset, RaceDistancePreset.fromCategoryKey(preset.categoryKey))
+            }
+        }
+
+        // Interactive switch Run(Marathon) -> Bike resets to Custom and clears stale 42.195 text
+        val marathonRun = RaceResultFormState().selectPreset(RaceDistancePreset.PRESET_MARATHON, MyUnits.METRIC)
+        assertEquals("42.195", marathonRun.officialDistanceText)
+        val switchedToBike = marathonRun.reconcilePresetForSport(BSportType.BIKE, MyUnits.METRIC)
+        assertEquals(RaceDistancePreset.PRESET_CUSTOM, switchedToBike.distancePreset)
+        assertEquals("", switchedToBike.officialDistanceText)
+
+        // Custom text entered by user is preserved across sport switches
+        val customRun = RaceResultFormState().updateCustomDistanceText("88.5")
+        val customSwitched = customRun.reconcilePresetForSport(BSportType.BIKE, MyUnits.METRIC)
+        assertEquals(RaceDistancePreset.PRESET_CUSTOM, customSwitched.distancePreset)
+        assertEquals("88.5", customSwitched.officialDistanceText)
+
+        // Compatible preset (10K) is preserved when switching Run -> Other
+        val tenKRun = RaceResultFormState().selectPreset(RaceDistancePreset.PRESET_10K, MyUnits.METRIC)
+        val tenKOther = tenKRun.reconcilePresetForSport(BSportType.UNKNOWN, MyUnits.METRIC)
+        assertEquals(RaceDistancePreset.PRESET_10K, tenKOther.distancePreset)
+        assertEquals("10", tenKOther.officialDistanceText)
+
+        // Legacy persisted Bike row with HALF_MARATHON preserves distance text under Custom
+        val legacyBike = RaceResult(
+            id = 77L,
+            workoutId = 200L,
+            bSport = "BIKE",
+            distanceCategory = RaceDistanceCategory.CAT_HALF_MARATHON,
+            officialDistanceM = 21_097.5
+        )
+        val hydratedLegacy = RaceResultFormState.fromRaceResult(legacyBike, MyUnits.METRIC)
+            .reconcilePresetForSport(BSportType.BIKE, MyUnits.METRIC, preserveDistanceAsCustom = true)
+        assertEquals(RaceDistancePreset.PRESET_CUSTOM, hydratedLegacy.distancePreset)
+        assertEquals("21.098", hydratedLegacy.officialDistanceText)
+    }
 }

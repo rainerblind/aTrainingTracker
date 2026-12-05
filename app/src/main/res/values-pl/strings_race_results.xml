@@ -25,6 +25,10 @@
     <string name="race_result_preset_10k">10 km</string>
     <string name="race_result_preset_half_marathon">Półmaraton</string>
     <string name="race_result_preset_marathon">Maraton</string>
+    <string name="race_result_preset_40k_tt">40 km TT</string>
+    <string name="race_result_preset_100k">100 km</string>
+    <string name="race_result_preset_150k">150 km</string>
+    <string name="race_result_preset_200k">200 km</string>
     <string name="race_result_preset_custom">Własny</string>
     <string name="race_result_official_distance_label">Dystans (%1$s)</string>
     <string name="race_result_official_time_label">Oficjalny czas</string>
