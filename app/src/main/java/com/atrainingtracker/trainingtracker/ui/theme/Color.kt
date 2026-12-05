@@ -601,6 +601,10 @@ object TTColor {
     val HrvQualityModerate = Color(0xFFF57F17)
     val HrvHeartRateRed = Color(0xFFD32F2F)
     val HrvSuccessGreen = Color(0xFF2E7D32)
+    val HrvStabilizationLight = Color(0xFF00796B) // Teal 700 — calm stabilization progress segment (ATT-10096)
+    val HrvStabilizationDark = Color(0xFF4DB6AC)  // Teal 300 — stabilization segment on Dark/AMOLED (ATT-10096)
+    val HrvProgressTrackLight = Color(0xFFE2E8F0) // Slate 200 — visible track on Light cards (ATT-10096)
+    val HrvProgressTrackDark = Color(0xFF2C3440)  // Slate 800 — visible track on Dark/AMOLED cards (ATT-10096)
 
     // The Trophy Vault & Sporting Journey Tokens (REQ-SPT-001..004, ATT-7022)
     val VaultGold = Color(0xFFFFD700)

@@ -119,6 +119,9 @@ fun MorningHrvCheckScreen(
         currentView.keepScreenOn = keepAwake
         onDispose { currentView.keepScreenOn = false }
     }
+    LaunchedEffect(viewModel, forceFullHrv) {
+        viewModel.setForceFullHrv(forceFullHrv)
+    }
     LaunchedEffect(viewModel) {
         viewModel.toastMessageResEvents.collect { messageResId ->
             Toast.makeText(context, messageResId, Toast.LENGTH_SHORT).show()
@@ -183,10 +186,7 @@ fun MorningHrvCheckContent(
     modifier: Modifier = Modifier
 ) {
     var showInfoSheet by remember { mutableStateOf(false) }
-    val isPureWellnessMode = !forceFullHrv &&
-        !uiState.showMorningCheckOnStartScreen &&
-        uiState.enableMorningSleepAndWellness &&
-        uiState.phase == MorningHrvPhase.READY
+    val isPureWellnessMode = !forceFullHrv && uiState.isPureWellnessMode
 
     Scaffold(
         topBar = {
@@ -267,6 +267,8 @@ private fun MorningHrvScaffoldBody(
         PinnedActiveMeasurementScaffoldBody(
             uiState = uiState,
             innerPadding = innerPadding,
+            onPostureSelected = onPostureSelected,
+            onDurationSelected = onDurationSelected,
             onCancel = onCancel,
             onFinishExtensionNow = onFinishExtensionNow,
             onSleepDurationChange = onSleepDurationChange,
@@ -388,6 +390,8 @@ private fun ScrollableMorningHrvScaffoldBody(
 private fun PinnedActiveMeasurementScaffoldBody(
     uiState: MorningHrvUiState,
     innerPadding: PaddingValues,
+    onPostureSelected: (HrvPosture) -> Unit,
+    onDurationSelected: (Int) -> Unit,
     onCancel: () -> Unit,
     onFinishExtensionNow: () -> Unit,
     onSleepDurationChange: (Int) -> Unit,
@@ -423,22 +427,12 @@ private fun PinnedActiveMeasurementScaffoldBody(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            val errorText = uiState.errorMessageResId?.let { stringResource(it) } ?: uiState.errorMessage
-            if (errorText != null) {
-                MorningHrvErrorBanner(errorText = errorText)
-            }
-            if (uiState.isOpticalPpiSession) {
-                OpticalPpiGuidanceCard()
-            }
-            if (uiState.isRrSignalLostDuringMeasurement) {
-                PacingSensorGuidanceBanner(
-                    uiState = uiState,
-                    isSensorMissingInReady = false,
-                    isHrConnectedNoRrInReady = false,
-                    palette = palette
-                )
-            }
-            CompletedWarningsAndResult(uiState = uiState)
+            PinnedActiveScrollableBanners(
+                uiState = uiState,
+                palette = palette,
+                onPostureSelected = onPostureSelected,
+                onDurationSelected = onDurationSelected
+            )
             MorningWellnessSection(
                 uiState = uiState,
                 showLeadingDivider = false,
@@ -455,6 +449,40 @@ private fun PinnedActiveMeasurementScaffoldBody(
             )
         }
     }
+}
+
+@Composable
+private fun PinnedActiveScrollableBanners(
+    uiState: MorningHrvUiState,
+    palette: PacingWarningPalette,
+    onPostureSelected: (HrvPosture) -> Unit,
+    onDurationSelected: (Int) -> Unit
+) {
+    val errorText = uiState.errorMessageResId?.let { stringResource(it) } ?: uiState.errorMessage
+    if (errorText != null) {
+        MorningHrvErrorBanner(errorText = errorText)
+    }
+    if (uiState.phase == MorningHrvPhase.STABILIZING) {
+        CollapsiblePostureDurationCard(
+            selectedPosture = uiState.posture,
+            selectedDurationSec = uiState.durationSec,
+            onPostureSelected = onPostureSelected,
+            onDurationSelected = onDurationSelected,
+            modifier = Modifier.testTag("morning_hrv_posture_duration_card")
+        )
+    }
+    if (uiState.isOpticalPpiSession) {
+        OpticalPpiGuidanceCard()
+    }
+    if (uiState.isRrSignalLostDuringMeasurement) {
+        PacingSensorGuidanceBanner(
+            uiState = uiState,
+            isSensorMissingInReady = false,
+            isHrConnectedNoRrInReady = false,
+            palette = palette
+        )
+    }
+    CompletedWarningsAndResult(uiState = uiState)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -586,7 +614,7 @@ private fun FullHrvBody(
             modifier = Modifier.testTag("morning_hrv_protocol_card")
         )
     }
-    if (uiState.phase == MorningHrvPhase.READY) {
+    if (uiState.phase == MorningHrvPhase.READY || uiState.phase == MorningHrvPhase.STABILIZING) {
         CollapsiblePostureDurationCard(
             selectedPosture = uiState.posture,
             selectedDurationSec = uiState.durationSec,
@@ -755,6 +783,7 @@ private fun MeasurementPacingCard(
                 warningText = palette.text,
                 pulseScale = pulseScale
             )
+            PacingActiveProgressBar(uiState = uiState, palette = palette)
             PacingSensorGuidanceBanner(
                 uiState = uiState,
                 isSensorMissingInReady = isSensorMissingInReady,
@@ -766,20 +795,38 @@ private fun MeasurementPacingCard(
 }
 
 @Composable
+private fun PacingActiveProgressBar(
+    uiState: MorningHrvUiState,
+    palette: PacingWarningPalette
+) {
+    val isActiveMeasurement = uiState.phase == MorningHrvPhase.STABILIZING ||
+        uiState.phase == MorningHrvPhase.MEASURING ||
+        uiState.phase == MorningHrvPhase.EXTENDING
+    if (isActiveMeasurement) {
+        UnifiedHrvProgressBar(
+            uiState = uiState,
+            palette = palette,
+            modifier = Modifier.testTag("morning_hrv_pacing_progress")
+        )
+    }
+}
+
+@Composable
 private fun PacingTimerDisplay(
     uiState: MorningHrvUiState,
     palette: PacingWarningPalette
 ) {
     if (uiState.phase == MorningHrvPhase.STABILIZING || uiState.phase == MorningHrvPhase.MEASURING) {
         Text(
-            text = "${uiState.remainingSec}s",
+            text = "${uiState.unifiedRemainingSec}s",
             style = MaterialTheme.typography.displayMedium,
             fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.primary
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.testTag("morning_hrv_pacing_countdown")
         )
     } else if (uiState.phase == MorningHrvPhase.EXTENDING) {
         Text(
-            text = "+${uiState.extensionElapsedSec}s",
+            text = "~${uiState.effectiveEstimatedExtensionRemainingSec}s",
             style = MaterialTheme.typography.displayMedium,
             fontWeight = FontWeight.ExtraBold,
             color = palette.text,
@@ -842,16 +889,12 @@ private fun phaseBadgeStyle(
     MorningHrvPhase.STABILIZING -> Triple(
         MaterialTheme.colorScheme.secondaryContainer,
         MaterialTheme.colorScheme.onSecondaryContainer,
-        stringResource(R.string.morning_hrv_state_stabilizing, uiState.remainingSec)
+        stringResource(R.string.morning_hrv_pinned_phase_stabilizing)
     )
     MorningHrvPhase.MEASURING -> Triple(
         MaterialTheme.colorScheme.primaryContainer,
         MaterialTheme.colorScheme.onPrimaryContainer,
-        stringResource(
-            R.string.morning_hrv_state_measuring,
-            uiState.durationSec - uiState.remainingSec,
-            uiState.durationSec
-        )
+        stringResource(R.string.morning_hrv_pinned_phase_measuring)
     )
     MorningHrvPhase.EXTENDING -> Triple(
         palette.container,

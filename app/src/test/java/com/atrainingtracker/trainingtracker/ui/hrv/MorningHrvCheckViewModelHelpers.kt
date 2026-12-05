@@ -109,17 +109,20 @@ internal suspend fun TestScope.verifyOpticalPpiNonStickyAndIsolatedPersistence(
     advanceUntilIdle()
     seedHistoricalSupineEcgDays(hrvRepository, days = 14)
 
+    viewModel.setPosture(HrvPosture.SUPINE)
+    viewModel.setStabilizationDurationSec(1)
+    viewModel.setDurationSec(2)
+    // First valid optical beat auto-starts STABILIZING; cancel once to verify READY optical->ECG non-stickiness
     viewModel.handleRrBeat(RrBeatEvent(1000L, 950.0, 1, ProtocolType.BLE, isOpticalPpi = true))
     assertTrue(viewModel.uiState.value.isOpticalPpiSession)
+    viewModel.cancelMeasurement()
+    assertEquals(MorningHrvPhase.READY, viewModel.uiState.value.phase)
     viewModel.handleRrBeat(RrBeatEvent(1950L, 940.0, 2, ProtocolType.BLE, isOpticalPpi = false))
     assertFalse(
         "Switching to ECG strap in READY must immediately clear optical mode",
         viewModel.uiState.value.isOpticalPpiSession
     )
 
-    viewModel.setPosture(HrvPosture.SUPINE)
-    viewModel.setStabilizationDurationSec(1)
-    viewModel.setDurationSec(2)
     viewModel.startMeasurement()
     advanceTimeBy(500L)
     viewModel.handleRrBeat(RrBeatEvent(2000L, 950.0, 3, ProtocolType.BLE, isOpticalPpi = true))
@@ -239,15 +242,16 @@ private fun TestScope.verifyRrReconnectAndMidMeasurementDisconnect(
     assertEquals(MorningHrvSensorReadiness.HR_CONNECTED_NO_RR, viewModel.uiState.value.sensorReadiness)
     assertFalse(viewModel.uiState.value.canStartMeasurement)
 
+    viewModel.setStabilizationDurationSec(2)
+    viewModel.setDurationSec(5)
     viewModel.handleRrBeat(RrBeatEvent(1000L, 980.0, 1, ProtocolType.BLE))
     assertTrue(viewModel.uiState.value.isRrStreamAvailable)
     assertEquals(MorningHrvSensorReadiness.RR_READY, viewModel.uiState.value.sensorReadiness)
-    assertTrue(viewModel.uiState.value.canStartMeasurement)
-
-    viewModel.setStabilizationDurationSec(2)
-    viewModel.setDurationSec(5)
-    viewModel.startMeasurement()
-    assertEquals(MorningHrvPhase.STABILIZING, viewModel.uiState.value.phase)
+    assertEquals(
+        "ATT-10096: First valid RR beat auto-starts STABILIZING",
+        MorningHrvPhase.STABILIZING,
+        viewModel.uiState.value.phase
+    )
     assertFalse(viewModel.uiState.value.isRrSignalLostDuringMeasurement)
 
     harness.activeSensors.value = emptySet()
@@ -303,8 +307,13 @@ internal suspend fun TestScope.verifyHrConnectedWithoutRrStalenessAndRecovery(
         )
     )
     assertEquals(MorningHrvSensorReadiness.RR_READY, viewModel.uiState.value.sensorReadiness)
-    assertTrue(viewModel.uiState.value.canStartMeasurement)
+    assertEquals(MorningHrvPhase.STABILIZING, viewModel.uiState.value.phase)
     assertTrue(viewModel.uiState.value.isOpticalPpiSession)
+
+    // Cancel initial auto-start to verify READY-state staleness expiry & recovery without re-auto-starting
+    viewModel.cancelMeasurement()
+    assertEquals(MorningHrvPhase.READY, viewModel.uiState.value.phase)
+    assertTrue(viewModel.uiState.value.canStartMeasurement)
 
     advanceTimeBy(MorningHrvCheckViewModel.RR_STREAM_STALE_TIMEOUT_MS + 1L)
     advanceUntilIdle()
@@ -319,6 +328,7 @@ internal suspend fun TestScope.verifyHrConnectedWithoutRrStalenessAndRecovery(
 
     viewModel.handleRrBeat(RrBeatEvent(8000L, 940.0, 3, ProtocolType.BLE, isOpticalPpi = true))
     assertEquals(MorningHrvSensorReadiness.RR_READY, viewModel.uiState.value.sensorReadiness)
+    assertEquals("Post-cancel RR recovery must NOT auto-start a second time", MorningHrvPhase.READY, viewModel.uiState.value.phase)
     assertTrue(viewModel.uiState.value.canStartMeasurement)
 }
 
@@ -327,9 +337,9 @@ internal fun TestScope.verifyMidMeasurementRrDropoutAndRecovery(
     viewModel: MorningHrvCheckViewModel
 ) {
     advanceUntilIdle()
-    viewModel.handleRrBeat(RrBeatEvent(1000L, 1000.0, 1, ProtocolType.BLE))
     viewModel.setStabilizationDurationSec(8)
     viewModel.setDurationSec(10)
+    viewModel.handleRrBeat(RrBeatEvent(1000L, 1000.0, 1, ProtocolType.BLE))
     viewModel.startMeasurement()
     assertEquals(MorningHrvPhase.STABILIZING, viewModel.uiState.value.phase)
     assertFalse(viewModel.uiState.value.isRrSignalLostDuringMeasurement)
@@ -368,13 +378,13 @@ internal fun TestScope.verifyMidMeasurementDisconnectZeroBeatReset(
     harness: MockBanalSensorHarness
 ) {
     advanceUntilIdle()
+    viewModel.setStabilizationDurationSec(1)
+    viewModel.setDurationSec(2)
     viewModel.handleRrBeat(RrBeatEvent(1000L, 960.0, 1, ProtocolType.BLE, isOpticalPpi = true))
     assertTrue(viewModel.uiState.value.isHrSensorAvailable)
     assertTrue(viewModel.uiState.value.isOpticalPpiSession)
     assertEquals(63, viewModel.uiState.value.currentHeartRateBpm)
 
-    viewModel.setStabilizationDurationSec(1)
-    viewModel.setDurationSec(2)
     viewModel.startMeasurement()
     advanceTimeBy(1001L)
     assertEquals(MorningHrvPhase.MEASURING, viewModel.uiState.value.phase)
@@ -404,6 +414,10 @@ internal fun TestScope.verifyConcurrentRrBeatBurstAndGenerationGuard(
 
     assertEquals(MorningHrvSensorReadiness.RR_READY, viewModel.uiState.value.sensorReadiness)
     assertTrue(viewModel.uiState.value.isRrStreamAvailable)
+    assertEquals(MorningHrvPhase.STABILIZING, viewModel.uiState.value.phase)
+
+    // Cancel initial auto-start to exercise READY-state staleness watchdog & generation guard
+    viewModel.cancelMeasurement()
     assertTrue(viewModel.uiState.value.canStartMeasurement)
 
     advanceTimeBy(MorningHrvCheckViewModel.RR_STREAM_STALE_TIMEOUT_MS - 500L)
@@ -544,10 +558,12 @@ internal fun TestScope.verifyLiveArtifactWarmupPreservesFinalVerdict(
     shortVm: MorningHrvCheckViewModel,
     fullVm: MorningHrvCheckViewModel
 ) {
-    shortVm.handleRrBeat(RrBeatEvent(500L, 1000.0, 0, ProtocolType.BLE))
     shortVm.setStabilizationDurationSec(1)
     shortVm.setDurationSec(2)
-    shortVm.startMeasurement()
+    shortVm.handleRrBeat(RrBeatEvent(500L, 1000.0, 0, ProtocolType.BLE))
+    if (shortVm.uiState.value.phase == MorningHrvPhase.READY) {
+        shortVm.startMeasurement()
+    }
     advanceTimeBy(1001L)
 
     var ts = 1000L
@@ -569,10 +585,12 @@ internal fun TestScope.verifyLiveArtifactWarmupPreservesFinalVerdict(
     assertTrue((shortCompleted.artifactRatePct ?: 0.0) > MorningHrvCheckViewModel.ARTIFACT_THRESHOLD_PCT)
     assertEquals(HrvSignalQualityStatus.INSUFFICIENT_DATA, shortCompleted.signalQualityStatus)
 
-    fullVm.handleRrBeat(RrBeatEvent(500L, 980.0, 0, ProtocolType.BLE))
     fullVm.setStabilizationDurationSec(1)
     fullVm.setDurationSec(2)
-    fullVm.startMeasurement()
+    fullVm.handleRrBeat(RrBeatEvent(500L, 980.0, 0, ProtocolType.BLE))
+    if (fullVm.uiState.value.phase == MorningHrvPhase.READY) {
+        fullVm.startMeasurement()
+    }
     advanceTimeBy(1001L)
 
     val rsaPattern = listOf(960.0, 990.0, 1020.0, 1040.0, 1010.0, 980.0)
@@ -716,9 +734,9 @@ internal suspend fun TestScope.verifyAutoSaveAndInPlaceAlcoholPortionsMerge(
         enableContextTags = true
     )
 
-    viewModel.handleRrBeat(RrBeatEvent(500L, 950.0, 0, ProtocolType.BLE))
     viewModel.setStabilizationDurationSec(1)
     viewModel.setDurationSec(2)
+    viewModel.handleRrBeat(RrBeatEvent(500L, 950.0, 0, ProtocolType.BLE))
     viewModel.startMeasurement()
     advanceTimeBy(1001L)
 

@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.hrv
 
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
+import com.atrainingtracker.banalservice.devices.hrv.FilterResult
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
 import com.atrainingtracker.banalservice.devices.hrv.RrArtifactFilter
 import kotlinx.coroutines.delay
@@ -63,6 +64,7 @@ internal class MorningHrvExtensionCoordinator(
                 phase = MorningHrvPhase.MEASURING,
                 remainingSec = targetSec,
                 extensionElapsedSec = 0,
+                estimatedExtensionRemainingSec = null,
                 beatCount = 0
             )
         }
@@ -83,27 +85,22 @@ internal class MorningHrvExtensionCoordinator(
             null
         }
         if (initialEval != null && initialEval.artifactRatePercent > MorningHrvCheckViewModel.ARTIFACT_THRESHOLD_PCT) {
-            runAdaptiveExtensionLoop(targetSec, initialEval.artifactRatePercent)
+            runAdaptiveExtensionLoop(targetSec, initialEval)
         } else {
             onComplete(targetSec)
         }
     }
 
     /**
-     * Runs the 1-Hz bidirectional artifact re-evaluation loop up to `+60 s`, exiting early once
-     * the rate drops strictly below `4.0%` or aborting immediately on sensor dropout.
+     * Runs the 1-Hz bidirectional artifact re-evaluation loop up to `+60 s`, updating the live
+     * minimum expected remaining extension time (`~Xs`) each second, exiting early once the rate
+     * drops strictly below `4.0%`, or aborting immediately on sensor dropout (`ATT-10004`, `ATT-10096`).
      */
-    private suspend fun runAdaptiveExtensionLoop(targetSec: Int, initialArtifactRatePct: Double) {
-        uiState.update {
-            it.copy(
-                phase = MorningHrvPhase.EXTENDING,
-                remainingSec = 0,
-                extensionElapsedSec = 0,
-                maxExtensionSec = MorningHrvCheckViewModel.MAX_EXTENSION_SEC,
-                artifactRatePct = initialArtifactRatePct,
-                highArtifactWarning = initialArtifactRatePct > MorningHrvCheckViewModel.ARTIFACT_THRESHOLD_PCT
-            )
-        }
+    private suspend fun runAdaptiveExtensionLoop(
+        targetSec: Int,
+        initialEval: FilterResult
+    ) {
+        enterExtendingState(targetSec, initialEval)
 
         var extSec = 0
         var completedDurationSec: Int? = null
@@ -117,23 +114,9 @@ internal class MorningHrvExtensionCoordinator(
             } else if (!stateNow.isRrStreamAvailable) {
                 abortOnSensorDropout(hrSensorStillAvailable = hasActiveHrSensorInRepo())
                 keepExtending = false
-            } else {
-                val ratePct = artifactFilter.filterBidirectionalBeats(bufferedBeats.toList()).artifactRatePercent
-                uiState.update {
-                    if (it.phase != MorningHrvPhase.EXTENDING) {
-                        it
-                    } else {
-                        it.copy(
-                            extensionElapsedSec = extSec,
-                            artifactRatePct = ratePct,
-                            highArtifactWarning = ratePct > MorningHrvCheckViewModel.ARTIFACT_THRESHOLD_PCT
-                        )
-                    }
-                }
-                if (ratePct < MorningHrvCheckViewModel.EXTENSION_TARGET_ARTIFACT_PCT) {
-                    completedDurationSec = targetSec + extSec
-                    keepExtending = false
-                }
+            } else if (evaluateExtensionTick(targetSec, extSec, stateNow.currentHeartRateBpm)) {
+                completedDurationSec = targetSec + extSec
+                keepExtending = false
             }
         }
 
@@ -146,6 +129,54 @@ internal class MorningHrvExtensionCoordinator(
         if (finalDuration != null) {
             onComplete(finalDuration)
         }
+    }
+
+    private fun enterExtendingState(targetSec: Int, initialEval: FilterResult) {
+        val initialEstRemainingSec = computeEstimatedExtensionRemainingSec(
+            beatCount = initialEval.totalCount,
+            artifactCount = initialEval.artifactCount,
+            currentHeartRateBpm = uiState.value.currentHeartRateBpm,
+            elapsedMeasuringSec = targetSec,
+            extensionElapsedSec = 0,
+            maxExtensionSec = MorningHrvCheckViewModel.MAX_EXTENSION_SEC
+        )
+        uiState.update {
+            it.copy(
+                phase = MorningHrvPhase.EXTENDING,
+                remainingSec = 0,
+                extensionElapsedSec = 0,
+                maxExtensionSec = MorningHrvCheckViewModel.MAX_EXTENSION_SEC,
+                estimatedExtensionRemainingSec = initialEstRemainingSec,
+                artifactRatePct = initialEval.artifactRatePercent,
+                highArtifactWarning = initialEval.artifactRatePercent > MorningHrvCheckViewModel.ARTIFACT_THRESHOLD_PCT
+            )
+        }
+    }
+
+    private fun evaluateExtensionTick(targetSec: Int, extSec: Int, currentHeartRateBpm: Int?): Boolean {
+        val eval = artifactFilter.filterBidirectionalBeats(bufferedBeats.toList())
+        val ratePct = eval.artifactRatePercent
+        val estRemainingSec = computeEstimatedExtensionRemainingSec(
+            beatCount = eval.totalCount,
+            artifactCount = eval.artifactCount,
+            currentHeartRateBpm = currentHeartRateBpm,
+            elapsedMeasuringSec = targetSec + extSec,
+            extensionElapsedSec = extSec,
+            maxExtensionSec = MorningHrvCheckViewModel.MAX_EXTENSION_SEC
+        )
+        uiState.update {
+            if (it.phase != MorningHrvPhase.EXTENDING) {
+                it
+            } else {
+                it.copy(
+                    extensionElapsedSec = extSec,
+                    estimatedExtensionRemainingSec = estRemainingSec,
+                    artifactRatePct = ratePct,
+                    highArtifactWarning = ratePct > MorningHrvCheckViewModel.ARTIFACT_THRESHOLD_PCT
+                )
+            }
+        }
+        return ratePct < MorningHrvCheckViewModel.EXTENSION_TARGET_ARTIFACT_PCT
     }
 
     /**
@@ -223,6 +254,7 @@ internal class MorningHrvExtensionCoordinator(
                     phase = MorningHrvPhase.READY,
                     remainingSec = 0,
                     extensionElapsedSec = 0,
+                    estimatedExtensionRemainingSec = null,
                     beatCount = 0,
                     artifactRatePct = null,
                     highArtifactWarning = false,

@@ -76,8 +76,6 @@
     <string name="morning_hrv_no_rr_hint">Hartslagsensor verbonden, maar er komen nog geen RR/PPI-intervallen binnen. Wacht op optische/ECG-lock, controleer het huidcontact of gebruik een HRV-geschikte sensor.</string>
     <string name="morning_hrv_rr_dropout_title">Geen RR/PPI-intervallen</string>
     <string name="morning_hrv_rr_dropout_hint">Hartslagintervallen onderbroken. Blijf stil, controleer het huidcontact of annuleer en wacht op een stabiel HRV-signaal.</string>
-    <string name="morning_hrv_state_stabilizing">Stabiliseren: %1$ds</string>
-    <string name="morning_hrv_state_measuring">Meten: %1$ds / %2$ds</string>
     <string name="morning_hrv_state_completed">Meting voltooid</string>
     <string name="morning_hrv_result_title">Meetresultaat</string>
     <string name="morning_hrv_btn_start">Meting starten</string>

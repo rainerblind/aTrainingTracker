@@ -76,8 +76,6 @@
     <string name="morning_hrv_no_rr_hint">Sensor de FC conectado, mas ainda não há intervalos RR/PPI batimento a batimento. Aguarde a leitura óptica/ECG, verifique o contato ou use um sensor compatível com VFC.</string>
     <string name="morning_hrv_rr_dropout_title">Sem intervalos RR/PPI</string>
     <string name="morning_hrv_rr_dropout_hint">Intervalos batimento a batimento interrompidos. Permaneça imóvel, verifique o contato do sensor ou cancele e aguarde um sinal VFC estável.</string>
-    <string name="morning_hrv_state_stabilizing">Estabilizando: %1$ds</string>
-    <string name="morning_hrv_state_measuring">Medindo: %1$ds / %2$ds</string>
     <string name="morning_hrv_state_completed">Medição concluída</string>
     <string name="morning_hrv_result_title">Resultado da medição</string>
     <string name="morning_hrv_btn_start">Iniciar medição</string>
