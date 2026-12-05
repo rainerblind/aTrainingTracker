@@ -145,6 +145,22 @@ object TelemetryGraphColorPreferences {
     }
 
     /**
+     * Returns `true` when [prefs] contains an explicit, valid user custom color override for
+     * [metricType] rather than relying on the canonical default (`REQ-REV-025.3`, `ATT-10013`).
+     */
+    fun hasCustomColorOverride(prefs: SharedPreferences?, metricType: TelemetryMetricType): Boolean {
+        val raw = prefs?.getString(preferenceKey(metricType), null) ?: return false
+        return TelemetryGraphColor.entries.any { it.name == raw }
+    }
+
+    /**
+     * Returns `true` when default [SharedPreferences] for [context] contain an explicit, valid user
+     * custom color override for [metricType] (`REQ-REV-025.3`, `ATT-10013`).
+     */
+    fun hasCustomColorOverride(context: Context, metricType: TelemetryMetricType): Boolean =
+        hasCustomColorOverride(resolveSharedPreferences(context), metricType)
+
+    /**
      * Reads the effective [TelemetryGraphColor] for [metricType], falling back to its canonical
      * default when unset or corrupted.
      */

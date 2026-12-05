@@ -995,19 +995,21 @@ object TTColor {
         com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.UNKNOWN -> CarriageUnknown
     }
 
-    // Running Dynamics 5-Tier Physiological Form Reference Band Palette (REQ-REV-025, ATT-9969)
+    // Running Dynamics 5-Tier Physiological Form Reference Band Palette (REQ-REV-025, ATT-9969, ATT-10013)
     // Lower VO (< 6.5 cm) & lower GCT (< 210 ms) map to Band 1 (Superior Purple) through Band 5 (High Red).
-    // Calibrated for subtle background bands and high-contrast marginal histograms across Light, Dark & AMOLED.
-    val RunningFormSuperiorLight = Color(0xFF7C3AED)       // Violet 600
-    val RunningFormSuperiorDark = Color(0xFFA78BFA)        // Violet 400
-    val RunningFormGoodLight = Color(0xFF2563EB)           // Royal Blue 600
-    val RunningFormGoodDark = Color(0xFF60A5FA)            // Sky Blue 400
-    val RunningFormAverageLight = Color(0xFF16A34A)        // Emerald 600
-    val RunningFormAverageDark = Color(0xFF4ADE80)         // Emerald 400
-    val RunningFormFairLight = Color(0xFFEA580C)           // Vivid Orange 600
-    val RunningFormFairDark = Color(0xFFFB923C)            // Orange 400
-    val RunningFormHighLight = Color(0xFFDC2626)           // Crimson Red 600
-    val RunningFormHighDark = Color(0xFFF87171)            // Red 400
+    // Calibrated for WCAG 2.1 AA non-text contrast (>= 3.0:1) for zone-colored curves, scrub markers,
+    // marginal histograms, and warm golden amber-orange Band 4 tints across Light, Dark & AMOLED.
+    val RunningFormSuperiorLight = Color(0xFF7C3AED)       // Violet 600 (5.70:1 on Light)
+    val RunningFormSuperiorDark = Color(0xFFA78BFA)        // Violet 400 (6.63:1 Dark / 7.72:1 AMOLED)
+    val RunningFormGoodLight = Color(0xFF2563EB)           // Royal Blue 600 (5.17:1 on Light)
+    val RunningFormGoodDark = Color(0xFF60A5FA)            // Sky Blue 400 (7.10:1 Dark / 8.26:1 AMOLED)
+    val RunningFormAverageLight = Color(0xFF16A34A)        // Emerald 600 (3.30:1 on Light)
+    val RunningFormAverageDark = Color(0xFF4ADE80)         // Emerald 400 (10.36:1 Dark / 12.05:1 AMOLED)
+    val RunningFormFairLight = Color(0xFFD97706)           // Warm Amber 600 (3.19:1 on Light, distinct from Band 5 Red)
+    val RunningFormFairDark = Color(0xFFF59E0B)            // Warm Amber 500 (8.40:1 Dark / 9.78:1 AMOLED)
+    val RunningFormFairBandTintLight = Zone3               // Warm golden amber (#FFA500, Zone3/DFA)
+    val RunningFormHighLight = Color(0xFFDC2626)           // Crimson Red 600 (4.83:1 on Light)
+    val RunningFormHighDark = Color(0xFFF87171)            // Red 400 (6.52:1 Dark / 7.59:1 AMOLED)
 
     private const val RUNNING_FORM_BAND_SUPERIOR = 1
     private const val RUNNING_FORM_BAND_GOOD = 2
@@ -1015,9 +1017,10 @@ object TTColor {
     private const val RUNNING_FORM_BAND_FAIR = 4
 
     /**
-     * Resolves the theme-aware color token for Running Dynamics physiological form band `1..5`
-     * (`1` = Superior / lowest bounce or stance time, `5` = High / elevated bounce or stance time)
-     * across Light, Dark, and AMOLED surfaces (`REQ-REV-025.3`, `ATT-9969`).
+     * Resolves the WCAG 2.1 AA theme-aware stroke, scrub-marker, and histogram color token for
+     * Running Dynamics physiological form band `1..5` (`1` = Superior / lowest bounce or stance
+     * time, `5` = High / elevated bounce or stance time) across Light, Dark, and AMOLED surfaces
+     * (`REQ-REV-025.3`, `ATT-9969`, `ATT-10013`).
      */
     fun runningFormBandColor(bandIndex: Int, isDarkTheme: Boolean): Color = if (isDarkTheme) {
         when (bandIndex) {
@@ -1036,6 +1039,21 @@ object TTColor {
             else -> RunningFormHighLight
         }
     }
+
+    /**
+     * Resolves the subtle background-band tint color for Running Dynamics physiological form band
+     * `1..5` across Light, Dark, and AMOLED surfaces (`REQ-REV-025.3`, `ATT-10013`).
+     *
+     * In Light mode, Band 4 (*Fair*) uses [RunningFormFairBandTintLight] (`#FFA500`, aligned with
+     * [Zone3] / DFA alpha1) so the 10%-alpha band fill reads as warm golden amber-orange rather
+     * than pinkish-red next to Band 5 (*High*).
+     */
+    fun runningFormBandFillColor(bandIndex: Int, isDarkTheme: Boolean): Color =
+        if (!isDarkTheme && bandIndex == RUNNING_FORM_BAND_FAIR) {
+            RunningFormFairBandTintLight
+        } else {
+            runningFormBandColor(bandIndex, isDarkTheme)
+        }
 }
 
 /**

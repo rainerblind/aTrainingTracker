@@ -22,13 +22,19 @@ import android.app.Application
 import android.content.ContentValues
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.os.LocaleList
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -36,7 +42,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -47,6 +55,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.preference.PreferenceManager
@@ -66,6 +75,9 @@ import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.AmoledDarkColorScheme
+import com.atrainingtracker.trainingtracker.ui.theme.DarkColorScheme
+import com.atrainingtracker.trainingtracker.ui.theme.LightColorScheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import com.google.android.gms.maps.model.LatLng
@@ -73,6 +85,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -82,6 +95,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -104,11 +118,13 @@ class RunningDynamicsTelemetryChartsTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        PreferenceManager.getDefaultSharedPreferences(context).edit().clear().commit()
         WorkoutRepository.resetForTesting(null)
     }
 
     @After
     fun tearDown() {
+        PreferenceManager.getDefaultSharedPreferences(context).edit().clear().commit()
         WorkoutRepository.resetForTesting(null)
     }
 
@@ -615,6 +631,278 @@ class RunningDynamicsTelemetryChartsTest {
             trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-9969/screenshots/06_rd_config_sheet_de_360dp_130pct.png"
         )
         assertTrue("Config sheet PNG must be non-empty", outFile.length() > 1_000L)
+    }
+
+    @Test
+    @Tst("TST-REV-025.3")
+    fun fiveTierRunningFormPalette_meetsWcagContrastAndBuildsZoneGradientAndScrubColors() {
+        // Every 5-tier Running Dynamics band stroke color meets >= 3.0:1 WCAG 2.1 AA non-text contrast
+        for (band in 1..5) {
+            val light = TTColor.runningFormBandColor(band, isDarkTheme = false)
+            val dark = TTColor.runningFormBandColor(band, isDarkTheme = true)
+            val lightRatio = TTColor.calculateContrastRatio(light, LightColorScheme.surface)
+            val darkRatio = TTColor.calculateContrastRatio(dark, DarkColorScheme.surface)
+            val amoledRatio = TTColor.calculateContrastRatio(dark, AmoledDarkColorScheme.surface)
+            assertTrue("Band $band light contrast ($lightRatio) must be >= 3.0:1", lightRatio >= 3.0)
+            assertTrue("Band $band dark contrast ($darkRatio) must be >= 3.0:1", darkRatio >= 3.0)
+            assertTrue("Band $band AMOLED contrast ($amoledRatio) must be >= 3.0:1", amoledRatio >= 3.0)
+        }
+
+        // Band 4 Fair uses warm golden amber-orange clearly distinct from Band 5 High Red
+        assertEquals(Color(0xFFD97706), TTColor.RunningFormFairLight)
+        assertEquals(Color(0xFFF59E0B), TTColor.RunningFormFairDark)
+        assertEquals(TTColor.Zone3, TTColor.runningFormBandFillColor(4, isDarkTheme = false))
+        assertTrue(
+            "Band 4 Light green channel must be clearly warmer/amber than Band 5 Red",
+            TTColor.RunningFormFairLight.green - TTColor.RunningFormHighLight.green >= 0.25f
+        )
+
+        // Vertical gradient stops for VO & GCT span Band 5 (top 0f) down to Band 1 (bottom 1f)
+        val voBandsLight = RunningDynamicsChartMath.calculateVerticalOscillationFormBands(MyUnits.METRIC, 5.0, 12.5, isDarkTheme = false)
+        val voStopsLight = TelemetryZoneMath.buildMetricZoneGradientStops(
+            metricType = TelemetryMetricType.VERTICAL_OSCILLATION,
+            zoneBands = voBandsLight,
+            hrThresholds = null,
+            powerThresholds = null,
+            dfaA1ThresholdT1 = 0.75f,
+            dfaA1ThresholdT2 = 0.50f,
+            dataMin = 5.0,
+            dataMax = 12.5,
+            isDarkSurface = false,
+            topAlpha = 1f,
+            bottomAlpha = 1f
+        )
+        assertEquals(10, voStopsLight.size)
+        assertEquals(0f, voStopsLight.first().first, 1e-4f)
+        assertEquals(TTColor.RunningFormHighLight, voStopsLight.first().second)
+        assertEquals(TTColor.RunningFormFairLight, voStopsLight[2].second)
+        assertEquals(TTColor.RunningFormAverageLight, voStopsLight[4].second)
+        assertEquals(TTColor.RunningFormGoodLight, voStopsLight[6].second)
+        assertEquals(TTColor.RunningFormSuperiorLight, voStopsLight.last().second)
+        assertEquals(1f, voStopsLight.last().first, 1e-4f)
+        for (i in 1 until voStopsLight.size) {
+            assertTrue("VO stops must be monotonic at $i", voStopsLight[i].first >= voStopsLight[i - 1].first)
+        }
+
+        val gctBandsDark = RunningDynamicsChartMath.calculateGroundContactTimeFormBands(190.0, 320.0, isDarkTheme = true)
+        val gctStopsDark = TelemetryZoneMath.buildMetricZoneGradientStops(
+            metricType = TelemetryMetricType.GROUND_CONTACT_TIME,
+            zoneBands = gctBandsDark,
+            hrThresholds = null,
+            powerThresholds = null,
+            dfaA1ThresholdT1 = 0.75f,
+            dfaA1ThresholdT2 = 0.50f,
+            dataMin = 190.0,
+            dataMax = 320.0,
+            isDarkSurface = true,
+            topAlpha = 1f,
+            bottomAlpha = 1f
+        )
+        assertEquals(10, gctStopsDark.size)
+        assertEquals(TTColor.RunningFormHighDark, gctStopsDark.first().second)
+        assertEquals(TTColor.RunningFormFairDark, gctStopsDark[2].second)
+        assertEquals(TTColor.RunningFormSuperiorDark, gctStopsDark.last().second)
+
+        // Scrub marker / single-point stroke color resolves all 5 bands for Metric VO, Imperial VO, and GCT
+        assertEquals(
+            TTColor.RunningFormFairLight,
+            TelemetryZoneMath.resolveMetricZoneStrokeColor(
+                TelemetryMetricType.VERTICAL_OSCILLATION, 10.2, null, null, 0.75f, 0.50f, isDarkSurface = false, unit = MyUnits.METRIC
+            )
+        )
+        assertEquals(
+            TTColor.RunningFormFairDark,
+            TelemetryZoneMath.resolveMetricZoneStrokeColor(
+                TelemetryMetricType.VERTICAL_OSCILLATION,
+                10.2 / RunningDynamicsMath.CM_PER_INCH,
+                null,
+                null,
+                0.75f,
+                0.50f,
+                isDarkSurface = true,
+                unit = MyUnits.IMPERIAL
+            )
+        )
+        assertEquals(
+            TTColor.RunningFormHighLight,
+            TelemetryZoneMath.resolveMetricZoneStrokeColor(
+                TelemetryMetricType.GROUND_CONTACT_TIME, 312.0, null, null, 0.75f, 0.50f, isDarkSurface = false
+            )
+        )
+
+        // Explicit custom color override disables zone gradient & scrub zone override cleanly
+        assertTrue(
+            TelemetryZoneMath.buildMetricZoneGradientStops(
+                TelemetryMetricType.VERTICAL_OSCILLATION, voBandsLight, null, null, 0.75f, 0.50f, 5.0, 12.5,
+                isDarkSurface = false, topAlpha = 1f, bottomAlpha = 1f, hasCustomColorOverride = true
+            ).isEmpty()
+        )
+        assertNull(
+            TelemetryZoneMath.resolveMetricZoneStrokeColor(
+                TelemetryMetricType.GROUND_CONTACT_TIME, 285.0, null, null, 0.75f, 0.50f,
+                isDarkSurface = false, hasCustomColorOverride = true
+            )
+        )
+    }
+
+    @Test
+    @Tst("TST-REV-025.3")
+    @Config(sdk = [34], application = Application::class, qualifiers = "w820dp-h1200dp-xxhdpi")
+    fun zoneColoredRunningDynamicsCurves_renderAll5BandsRespectCustomOverrideAndSaveRule85Screenshots() {
+        val fiveTierPath = buildFullFiveTierRunningDynamicsPath()
+        val scrubBand4Distance = 2100.0 // index 7: Band 4 Fair (VO 10.2 cm, GCT 285 ms)
+
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.outlineVariant)
+                    .padding(8.dp)
+                    .testTag("att10013_gallery_root"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false, amoled = false, setWindowColors = false) {
+                    FiveTierRdShowcaseColumn(
+                        title = "Light — 5-Tier Running Form Curves",
+                        tagPrefix = "light",
+                        path = fiveTierPath,
+                        scrubDistance = scrubBand4Distance,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                ATrainingTrackerTheme(darkTheme = true, amoled = true, setWindowColors = false) {
+                    FiveTierRdShowcaseColumn(
+                        title = "AMOLED Dark — 5-Tier Running Form Curves",
+                        tagPrefix = "amoled",
+                        path = fiveTierPath,
+                        scrubDistance = scrubBand4Distance,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+
+        // Verify all 5 RunningForm stroke colors appear in rendered VO & GCT bitmaps (Light & AMOLED)
+        val voLightBmp = composeTestRule.onNodeWithTag("light_vo_5tier").captureToImage().asAndroidBitmap()
+        val gctLightBmp = composeTestRule.onNodeWithTag("light_gct_5tier").captureToImage().asAndroidBitmap()
+        val voAmoledBmp = composeTestRule.onNodeWithTag("amoled_vo_5tier").captureToImage().asAndroidBitmap()
+        val gctAmoledBmp = composeTestRule.onNodeWithTag("amoled_gct_5tier").captureToImage().asAndroidBitmap()
+
+        for (band in 1..5) {
+            val lightColor = TTColor.runningFormBandColor(band, isDarkTheme = false)
+            val darkColor = TTColor.runningFormBandColor(band, isDarkTheme = true)
+            assertTrue("Light VO must render Band $band stroke color", bitmapContainsColorNear(voLightBmp, lightColor, tolerance = 28))
+            assertTrue("Light GCT must render Band $band stroke color", bitmapContainsColorNear(gctLightBmp, lightColor, tolerance = 28))
+            assertTrue("AMOLED VO must render Band $band stroke color", bitmapContainsColorNear(voAmoledBmp, darkColor, tolerance = 28))
+            assertTrue("AMOLED GCT must render Band $band stroke color", bitmapContainsColorNear(gctAmoledBmp, darkColor, tolerance = 28))
+        }
+
+        // Save Rule 8.5 Light + AMOLED side-by-side 5-tier screenshot via GoldenScreenshotOutput
+        val galleryBmp = composeTestRule.onNodeWithTag("att10013_gallery_root").captureToImage().asAndroidBitmap()
+        val galleryFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = galleryBmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10013/screenshots/01_att10013_rd_5tier_curves_light_amoled.png"
+        )
+        assertTrue("Gallery screenshot must be non-empty", galleryFile.length() > 10_000L)
+
+        // Setting explicit custom color override switches VO reactively to monochrome MAGENTA
+        TelemetryGraphColorPreferences.setGraphColor(context, TelemetryMetricType.VERTICAL_OSCILLATION, TelemetryGraphColor.MAGENTA)
+        composeTestRule.waitForIdle()
+        val voCustomLightBmp = composeTestRule.onNodeWithTag("light_vo_5tier").captureToImage().asAndroidBitmap()
+        assertTrue(
+            "Custom MAGENTA override must render MAGENTA stroke on Light VO",
+            bitmapContainsColorNear(voCustomLightBmp, TelemetryGraphColor.MAGENTA.lightColor, tolerance = 20)
+        )
+
+        // Resetting custom color override restores 5-tier zone-colored VO curve immediately
+        TelemetryGraphColorPreferences.resetGraphColor(context, TelemetryMetricType.VERTICAL_OSCILLATION)
+        composeTestRule.waitForIdle()
+        val voRestoredLightBmp = composeTestRule.onNodeWithTag("light_vo_5tier").captureToImage().asAndroidBitmap()
+        assertTrue(
+            "Resetting override must restore Band 4 Amber-Orange stroke on Light VO",
+            bitmapContainsColorNear(voRestoredLightBmp, TTColor.RunningFormFairLight, tolerance = 28)
+        )
+    }
+
+    @Composable
+    private fun FiveTierRdShowcaseColumn(
+        title: String,
+        tagPrefix: String,
+        path: List<PathPoint>,
+        scrubDistance: Double,
+        modifier: Modifier = Modifier
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            modifier = modifier
+        ) {
+            Column(modifier = Modifier.padding(10.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                TelemetryMetricGraph(
+                    pathPoints = path,
+                    metricType = TelemetryMetricType.VERTICAL_OSCILLATION,
+                    currentDistance = scrubDistance,
+                    onDistanceSelected = {},
+                    bSportType = BSportType.RUN,
+                    enableGestures = false,
+                    headerTitle = "Vertical Oscillation: 10.2 cm",
+                    modifier = Modifier.testTag("${tagPrefix}_vo_5tier")
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                TelemetryMetricGraph(
+                    pathPoints = path,
+                    metricType = TelemetryMetricType.GROUND_CONTACT_TIME,
+                    currentDistance = scrubDistance,
+                    onDistanceSelected = {},
+                    bSportType = BSportType.RUN,
+                    enableGestures = false,
+                    headerTitle = "Ground Contact Time: 285 ms",
+                    modifier = Modifier.testTag("${tagPrefix}_gct_5tier")
+                )
+            }
+        }
+    }
+
+    private fun buildFullFiveTierRunningDynamicsPath(): List<PathPoint> {
+        val voSamples = listOf(5.9, 6.2, 6.8, 7.4, 8.2, 9.0, 9.8, 10.2, 10.8, 11.4, 11.6, 10.4, 9.2, 7.6, 6.3)
+        val gctSamples = listOf(198.0, 205.0, 218.0, 232.0, 248.0, 262.0, 276.0, 285.0, 294.0, 308.0, 315.0, 290.0, 258.0, 224.0, 204.0)
+        val origin = LatLng(48.1371, 11.5754)
+        return voSamples.indices.map { idx ->
+            PathPoint(
+                distance = idx * 300.0,
+                latLng = origin,
+                timeSec = idx * 80L,
+                verticalOscillationCm = voSamples[idx],
+                groundContactTimeMs = gctSamples[idx]
+            )
+        }
+    }
+
+    private fun bitmapContainsColorNear(bitmap: Bitmap, target: Color, tolerance: Int = 20): Boolean {
+        val targetArgb = target.toArgb()
+        val tr = android.graphics.Color.red(targetArgb)
+        val tg = android.graphics.Color.green(targetArgb)
+        val tb = android.graphics.Color.blue(targetArgb)
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                val px = bitmap.getPixel(x, y)
+                if (android.graphics.Color.alpha(px) < 180) continue
+                if (abs(android.graphics.Color.red(px) - tr) <= tolerance &&
+                    abs(android.graphics.Color.green(px) - tg) <= tolerance &&
+                    abs(android.graphics.Color.blue(px) - tb) <= tolerance
+                ) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private enum class CaptureVariant(

@@ -273,7 +273,7 @@ object RunningDynamicsChartMath {
                     zoneIndex = bandIndex,
                     minVal = clampedMin,
                     maxVal = clampedMax,
-                    color = TTColor.runningFormBandColor(bandIndex, isDarkTheme),
+                    color = TTColor.runningFormBandFillColor(bandIndex, isDarkTheme),
                     label = ""
                 )
             } else {

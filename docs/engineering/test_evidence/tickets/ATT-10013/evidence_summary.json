@@ -1,0 +1,102 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 4,
+    "batches_total": 4,
+    "details": "869 Android unit tests passed (136 JUnit XML, 4 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 869,
+    "reused_xml_count": 0
+  },
+  "checks": [
+    {
+      "details": "Android: 869 Android unit tests passed (136 JUnit XML, 4 batch(es)). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 8 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Tier C fast lane: zero stage deliverables required.",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (6 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (19406 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "bc1ce44308002cdcf87313c7207a11b4aeaa374e",
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 8 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/settings/TelemetryGraphColorPreferences.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/RunningDynamicsChartMath.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/TelemetryChartCacheHelpers.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/TelemetryMetricGraph.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/TelemetryZoneMath.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/theme/Color.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/settings/TelemetryGraphColorPreferencesTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/RunningDynamicsTelemetryChartsTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 136,
+    "suites": 136,
+    "tests": 869,
+    "time_seconds": 434.387
+  },
+  "junit_xml_files": [],
+  "prod_or_test_changed": true,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 0
+  },
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-c",
+  "run_started_utc": "2026-12-05T05:48:42.375459+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/01_att10013_rd_5tier_curves_light_amoled.png",
+    "screenshots/02_att10013_emulator_live_rd_curves_light.png",
+    "screenshots/03_att10013_emulator_live_rd_curves_dark.png"
+  ],
+  "ticket_key": "ATT-10013",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

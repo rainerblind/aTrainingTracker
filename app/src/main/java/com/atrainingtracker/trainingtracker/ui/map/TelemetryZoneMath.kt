@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.map
 import android.content.Context
 import androidx.compose.ui.graphics.Color
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
@@ -544,11 +545,12 @@ object TelemetryZoneMath {
 
     /**
      * Builds monotonically non-decreasing `[0f, 1f]` hard-stepped vertical gradient color stops
-     * spanning `[dataMin, dataMax]` for non-inverted zoned metrics (`HEART_RATE`, `POWER`) where
-     * `0f` maps to `dataMax` (top) and `1f` maps to `dataMin` (bottom) (`REQ-UI-2798.1` / `ATT-9164`).
+     * spanning `[dataMin, dataMax]` for non-inverted zoned metrics (`HEART_RATE`, `POWER`,
+     * `VERTICAL_OSCILLATION`, `GROUND_CONTACT_TIME`) where `0f` maps to `dataMax` (top) and `1f`
+     * maps to `dataMin` (bottom) (`REQ-UI-2798.1` / `ATT-9164`, `REQ-REV-025.3` / `ATT-10013`).
      *
-     * Uses theme-adaptive WCAG 2.1 AA stroke colors from [TTColor.zoneStrokeColor] so every zone
-     * (`Z1`..`Z7`) remains high-contrast in Light, Dark, and AMOLED themes.
+     * Uses theme-adaptive WCAG 2.1 AA stroke colors resolved by [bandColorResolver] (defaulting to
+     * [TTColor.zoneStrokeColor]) so every band remains high-contrast in Light, Dark, and AMOLED themes.
      */
     fun buildZoneBandsVerticalGradientStops(
         zoneBands: List<TelemetryZoneBand>,
@@ -556,18 +558,24 @@ object TelemetryZoneMath {
         dataMax: Double,
         isDarkSurface: Boolean,
         topAlpha: Float = 1f,
-        bottomAlpha: Float = 1f
+        bottomAlpha: Float = 1f,
+        bandColorResolver: (Int, Boolean) -> Color = TTColor::zoneStrokeColor
     ): List<Pair<Float, Color>> {
-        if (zoneBands.isEmpty() || !dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin) {
-            return emptyList()
+        val hasInvalidBounds = zoneBands.isEmpty() ||
+            !dataMin.isFinite() ||
+            !dataMax.isFinite() ||
+            dataMax <= dataMin
+        val orderedTopToBottom = if (hasInvalidBounds) {
+            emptyList()
+        } else {
+            zoneBands
+                .mapNotNull { band ->
+                    val clampedMin = maxOf(dataMin, band.minVal)
+                    val clampedMax = minOf(dataMax, band.maxVal)
+                    if (clampedMin < clampedMax) band.copy(minVal = clampedMin, maxVal = clampedMax) else null
+                }
+                .sortedByDescending { it.maxVal }
         }
-        val orderedTopToBottom = zoneBands
-            .mapNotNull { band ->
-                val clampedMin = maxOf(dataMin, band.minVal)
-                val clampedMax = minOf(dataMax, band.maxVal)
-                if (clampedMin < clampedMax) band.copy(minVal = clampedMin, maxVal = clampedMax) else null
-            }
-            .sortedByDescending { it.maxVal }
         if (orderedTopToBottom.isEmpty()) return emptyList()
 
         val range = dataMax - dataMin
@@ -577,13 +585,13 @@ object TelemetryZoneMath {
             (topAlpha + (bottomAlpha - topAlpha) * fraction).coerceIn(0f, 1f)
 
         val stops = mutableListOf<Pair<Float, Color>>()
-        var prevColor = TTColor.zoneStrokeColor(orderedTopToBottom.first().zoneIndex, isDarkSurface)
+        var prevColor = bandColorResolver(orderedTopToBottom.first().zoneIndex, isDarkSurface)
         stops.add(0f to prevColor.copy(alpha = alphaAt(0f)))
         var lastStop = 0f
 
         for (i in 1 until orderedTopToBottom.size) {
             val band = orderedTopToBottom[i]
-            val currColor = TTColor.zoneStrokeColor(band.zoneIndex, isDarkSurface)
+            val currColor = bandColorResolver(band.zoneIndex, isDarkSurface)
             val frac = ((dataMax - band.maxVal) / range).toFloat().coerceIn(0f, 1f)
             val upperStop = (frac - eps).coerceIn(lastStop, 1f)
             val lowerStop = (frac + eps).coerceIn(upperStop, 1f)
@@ -599,20 +607,23 @@ object TelemetryZoneMath {
 
     /**
      * Unified dispatcher producing vertical gradient color stops for zone-colored metrics
-     * (`HRV_DFA_A1`, zoned `HEART_RATE`, zoned `POWER`), or an empty list when unzoned (`REQ-UI-2798.1`).
+     * (`HRV_DFA_A1`, zoned `HEART_RATE`, zoned `POWER`, and 5-tier Running Dynamics form-banded
+     * `VERTICAL_OSCILLATION` / `GROUND_CONTACT_TIME` unless [hasCustomColorOverride] is set),
+     * or an empty list when unzoned (`REQ-UI-2798.1`, `REQ-REV-025.3`, `ATT-10013`).
      */
     fun buildMetricZoneGradientStops(
         metricType: TelemetryMetricType,
         zoneBands: List<TelemetryZoneBand>,
-        hrThresholds: HeartRateZoneThresholds?,
-        powerThresholds: PowerZoneThresholds?,
-        dfaA1ThresholdT1: Float,
-        dfaA1ThresholdT2: Float,
+        hrThresholds: HeartRateZoneThresholds? = null,
+        powerThresholds: PowerZoneThresholds? = null,
+        dfaA1ThresholdT1: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1,
+        dfaA1ThresholdT2: Float = TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2,
         dataMin: Double,
         dataMax: Double,
         isDarkSurface: Boolean,
-        topAlpha: Float,
-        bottomAlpha: Float
+        topAlpha: Float = 1f,
+        bottomAlpha: Float = 1f,
+        hasCustomColorOverride: Boolean = false
     ): List<Pair<Float, Color>> = when (metricType) {
         TelemetryMetricType.HRV_DFA_A1 -> buildHrvDfaA1VerticalGradientStops(
             t1 = dfaA1ThresholdT1,
@@ -628,12 +639,25 @@ object TelemetryZoneMath {
         TelemetryMetricType.POWER -> if (powerThresholds != null && isValidPowerThresholds(powerThresholds) && zoneBands.isNotEmpty()) {
             buildZoneBandsVerticalGradientStops(zoneBands, dataMin, dataMax, isDarkSurface, topAlpha, bottomAlpha)
         } else emptyList()
+        TelemetryMetricType.VERTICAL_OSCILLATION,
+        TelemetryMetricType.GROUND_CONTACT_TIME -> if (!hasCustomColorOverride && zoneBands.isNotEmpty()) {
+            buildZoneBandsVerticalGradientStops(
+                zoneBands = zoneBands,
+                dataMin = dataMin,
+                dataMax = dataMax,
+                isDarkSurface = isDarkSurface,
+                topAlpha = topAlpha,
+                bottomAlpha = bottomAlpha,
+                bandColorResolver = TTColor::runningFormBandColor
+            )
+        } else emptyList()
         else -> emptyList()
     }
 
     /**
      * Resolves a single-point or scrub-marker zone stroke color for [metricType] when zone coloring
-     * is active, or `null` to fall back to the metric's standard accent color (`REQ-UI-2798.1`).
+     * is active, or `null` to fall back to the metric's standard accent color
+     * (`REQ-UI-2798.1`, `REQ-REV-025.3`, `ATT-10013`).
      */
     fun resolveMetricZoneStrokeColor(
         metricType: TelemetryMetricType,
@@ -642,7 +666,9 @@ object TelemetryZoneMath {
         powerThresholds: PowerZoneThresholds?,
         dfaA1ThresholdT1: Float,
         dfaA1ThresholdT2: Float,
-        isDarkSurface: Boolean
+        isDarkSurface: Boolean,
+        unit: MyUnits = MyUnits.METRIC,
+        hasCustomColorOverride: Boolean = false
     ): Color? = when (metricType) {
         TelemetryMetricType.HRV_DFA_A1 -> resolveHrvDfaA1ZoneColor(
             alpha1 = value,
@@ -655,6 +681,19 @@ object TelemetryZoneMath {
         TelemetryMetricType.POWER -> powerThresholds?.takeIf(::isValidPowerThresholds)?.let {
             TTColor.zoneStrokeColor(determinePowerZone(value, it), isDarkSurface)
         }
+        TelemetryMetricType.VERTICAL_OSCILLATION -> if (!hasCustomColorOverride) {
+            RunningDynamicsChartMath.resolveVerticalOscillationFormColor(
+                displayValue = value,
+                unit = unit,
+                isDarkTheme = isDarkSurface
+            )
+        } else null
+        TelemetryMetricType.GROUND_CONTACT_TIME -> if (!hasCustomColorOverride) {
+            RunningDynamicsChartMath.resolveGroundContactTimeFormColor(
+                gctMs = value,
+                isDarkTheme = isDarkSurface
+            )
+        } else null
         else -> null
     }
 
