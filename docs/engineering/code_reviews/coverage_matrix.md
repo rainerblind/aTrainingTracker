@@ -21,7 +21,7 @@
 | `onlinecommunities/` | `app/src/main/java/com/atrainingtracker/trainingtracker/onlinecommunities/` | - | - | - | - | `UNREVIEWED` | - |
 | `segments/` | `app/src/main/java/com/atrainingtracker/trainingtracker/segments/` | - | - | - | - | `UNREVIEWED` | - |
 | `climbs/` | `app/src/main/java/com/atrainingtracker/trainingtracker/climbs/` | - | - | - | - | `UNREVIEWED` | - |
-| `ui/tracking/` | `app/src/main/java/com/atrainingtracker/trainingtracker/ui/` (cockpit, telemetry) | - | - | - | - | `UNREVIEWED` | - |
+| `ui/tracking/` | `app/src/main/java/com/atrainingtracker/trainingtracker/ui/` (cockpit, telemetry) | 2026-12-05 | `6bd2029e` | Gemini 4 Neon High | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |
 | `ui/aftermath/` | `app/src/main/java/com/atrainingtracker/trainingtracker/ui/` (detail, summary, charts) | - | - | - | - | `UNREVIEWED` | - |
 | `ui/settings/` | `app/src/main/java/com/atrainingtracker/trainingtracker/ui/` (settings, pairing) | - | - | - | - | `UNREVIEWED` | - |
 | `tools/` | `tools/` | - | - | - | - | `UNREVIEWED` | - |
