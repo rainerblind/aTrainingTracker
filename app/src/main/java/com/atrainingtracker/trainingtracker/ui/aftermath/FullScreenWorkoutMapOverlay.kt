@@ -84,6 +84,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThreshol
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneDistributionData
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMap
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
 import com.atrainingtracker.trainingtracker.ui.map.FullScreenScrubberMetric
 import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
 import com.atrainingtracker.trainingtracker.ui.map.MapContentScope
@@ -146,6 +147,8 @@ fun FullScreenWorkoutMapDialog(
     markers: List<LocationMarker>,
     lapSegment: List<LatLng>,
     onClose: () -> Unit,
+    sportTypeId: Long? = null,
+    renderThemeOverride: OfflineMapRenderTheme? = null,
     activeScrubPath: List<PathPoint>? = null,
     selectedDistance: Double? = null,
     activeScrubPoint: PathPoint? = null,
@@ -196,6 +199,7 @@ fun FullScreenWorkoutMapDialog(
             enabledTrackTypes = enabledTrackTypes, onToggleTrackType = onToggleTrackType,
             showTechnicalTracks = showTechnicalTracks, segments = segments, routes = routes,
             markers = markers, lapSegment = lapSegment, onClose = onClose,
+            sportTypeId = sportTypeId, renderThemeOverride = renderThemeOverride,
             activeScrubPath = activeScrubPath, selectedDistance = selectedDistance,
             activeScrubPoint = activeScrubPoint, onSelectedDistanceChange = onSelectedDistanceChange,
             minAltitudeOverride = minAltitudeOverride, maxAltitudeOverride = maxAltitudeOverride,
@@ -231,6 +235,8 @@ internal fun FullScreenWorkoutMapContent(
     lapSegment: List<LatLng>,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    sportTypeId: Long? = null,
+    renderThemeOverride: OfflineMapRenderTheme? = null,
     activeScrubPath: List<PathPoint>? = null,
     selectedDistance: Double? = null,
     activeScrubPoint: PathPoint? = null,
@@ -283,7 +289,8 @@ internal fun FullScreenWorkoutMapContent(
     ) {
         FullScreenMapCanvasSlot(
             bSportType, resolvedContent, activeScrubPath, scrubState, showPauses, showPhotos,
-            layerState, mapSlot = mapSlot
+            layerState, sportTypeId = sportTypeId, renderThemeOverride = renderThemeOverride,
+            mapSlot = mapSlot
         )
         FullScreenCloseActionButton(onClose = onClose, modifier = Modifier.align(Alignment.TopStart).zIndex(1f))
         if (layerState.hasLayerOptions) {
@@ -592,6 +599,8 @@ private fun FullScreenMapCanvasSlot(
     showPauses: Boolean,
     showPhotos: Boolean,
     layerState: FullScreenLayerUiState,
+    sportTypeId: Long? = null,
+    renderThemeOverride: OfflineMapRenderTheme? = null,
     mapSlot: (@Composable (
         modifier: Modifier,
         baseMapType: WorkoutBaseMapType,
@@ -611,10 +620,12 @@ private fun FullScreenMapCanvasSlot(
         ATrainingTrackerMap(
             zoomFocus = MapZoomFocus.FIT_PRIMARY,
             bSportType = bSportType,
+            sportTypeId = sportTypeId,
             currentLocationFlow = noLocation,
             selectedDistance = scrubState.effectiveSelectedDistance,
             activeScrubPath = activeScrubPath,
             activeScrubPoint = scrubState.resolvedScrubPoint,
+            renderThemeOverride = renderThemeOverride,
             contentPadding = PaddingValues(bottom = scrubState.effectiveMapBottomPadding),
             onMapClick = {
                 if (layerState.selectedPause != null) layerState.setSelectedPause(null)

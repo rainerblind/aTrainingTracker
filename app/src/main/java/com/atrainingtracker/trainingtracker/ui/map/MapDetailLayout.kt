@@ -160,7 +160,9 @@ data class MapDetailDisplayOptions(
     val showTelemetryCharts: Boolean = true,
     val showElevationHistogram: Boolean = false,
     val showFloatingShareButton: Boolean = true,
-    val showActivityCarriageBar: Boolean = false
+    val showActivityCarriageBar: Boolean = false,
+    val sportTypeId: Long? = null,
+    val renderThemeOverride: com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme? = null
 )
 
 /**
@@ -384,7 +386,9 @@ fun MapDetailLayout(
     showActivityCarriageBar: Boolean = false,
     lowerScrollState: ScrollState? = null,
     onLowerScrollViewportPositioned: ((Float) -> Unit)? = null,
-    onScrubDistanceChange: ((Double?) -> Unit)? = null
+    onScrubDistanceChange: ((Double?) -> Unit)? = null,
+    sportTypeId: Long? = workoutData?.sportId,
+    renderThemeOverride: com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme? = null
 ) {
     MapDetailLayout(
         bSportType = bSportType,
@@ -403,25 +407,18 @@ fun MapDetailLayout(
             showZoomControls = showZoomControls,
             showTelemetryCharts = showTelemetryCharts,
             showElevationHistogram = showElevationHistogram,
-            showFloatingShareButton = showFloatingShareButton,
-            showActivityCarriageBar = showActivityCarriageBar
+            showFloatingShareButton = showFloatingShareButton, showActivityCarriageBar = showActivityCarriageBar,
+            sportTypeId = sportTypeId, renderThemeOverride = renderThemeOverride
         ),
         analyticsOptions = MapDetailAnalyticsOptions(
             initialBounds = initialBounds,
-            minAltitudeOverride = minAltitudeOverride,
-            maxAltitudeOverride = maxAltitudeOverride,
-            hrZoneDistribution = hrZoneDistribution,
-            powerZoneDistribution = powerZoneDistribution,
-            hrZoneDisplayMode = hrZoneDisplayMode,
-            powerZoneDisplayMode = powerZoneDisplayMode,
-            climbs = climbs,
-            externalScrubDistance = externalScrubDistance,
-            hrZoneThresholds = hrZoneThresholds,
-            powerZoneThresholds = powerZoneThresholds,
-            workoutData = workoutData,
-            multiSensorOverlays = multiSensorOverlays,
-            hiddenCharts = hiddenCharts,
-            chartOrder = chartOrder,
+            minAltitudeOverride = minAltitudeOverride, maxAltitudeOverride = maxAltitudeOverride,
+            hrZoneDistribution = hrZoneDistribution, powerZoneDistribution = powerZoneDistribution,
+            hrZoneDisplayMode = hrZoneDisplayMode, powerZoneDisplayMode = powerZoneDisplayMode,
+            climbs = climbs, externalScrubDistance = externalScrubDistance,
+            hrZoneThresholds = hrZoneThresholds, powerZoneThresholds = powerZoneThresholds,
+            workoutData = workoutData, multiSensorOverlays = multiSensorOverlays,
+            hiddenCharts = hiddenCharts, chartOrder = chartOrder,
             activityCarriageTimeline = activityCarriageTimeline
         ),
         callbacks = MapDetailInteractionCallbacks(
@@ -735,10 +732,12 @@ fun MapDetailLayout(
                     zoomFocus = zoomFocus,
                     initialBounds = initialBounds,
                     bSportType = bSportType,
+                    sportTypeId = displayOptions.sportTypeId ?: workoutData?.sportId,
                     currentLocationFlow = noLocation,
                     selectedDistance = selectedDistance,
                     activeScrubPath = activeScrubPath,
                     activeScrubPoint = activeScrubPoint,
+                    renderThemeOverride = displayOptions.renderThemeOverride,
                     modifier = Modifier.fillMaxSize(),
                     shouldTakeSnapshot = readyToTakeMapSnapshot,
                     onMapClick = onMapClick,

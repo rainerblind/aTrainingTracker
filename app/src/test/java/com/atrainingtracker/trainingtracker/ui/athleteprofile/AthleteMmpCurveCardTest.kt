@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
@@ -54,6 +55,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.trainingtracker.database.AthleteMetricEntry
@@ -646,5 +649,129 @@ class AthleteMmpCurveCardTest {
 
         assertTrue("German preview PNG must exist", outFile.exists())
         assertTrue("German preview PNG must be non-empty", outFile.length() > 0)
+    }
+
+    @Test
+    fun athleteProfileContent_horizontalSwipeOnMmpCanvasSlidesHorizontalPager_TST_SET_140_2() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                AthleteProfileContent(
+                    uiState = AthleteProfileUiState(
+                        enablePmcModel = true,
+                        enableCardioPowerDynamics = false,
+                        selectedMmpTimeWindow = MmpTimeWindow.LAST_42_DAYS,
+                        selectedMmpBenchmarks = recentBenchmarks,
+                        allTimeMmpBenchmarks = allTimeBenchmarks,
+                        selectedMmpDensityGrid = longitudinalDensityGrid,
+                        showMmpDensityHeatmap = true,
+                        hasMmpBenchmarks = true
+                    ),
+                    onSelectPlotMetric = {},
+                    onSelectTimeRange = {},
+                    onSelectHistoryFilter = {},
+                    onAddEntry = { _, _, _ -> },
+                    onUpdateEntry = { _, _, _, _ -> },
+                    onDeleteEntry = { _, _ -> },
+                    initialTab = 1
+                )
+            }
+        }
+
+        // Start directly on Tab 1: Power Curve (MMP)
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").assertIsSelected()
+        composeTestRule.onNodeWithTag("athlete_mmp_chart_canvas").assertIsDisplayed()
+
+        // Swipe left directly across the MMP chart canvas -> must advance HorizontalPager to PMC (Tab 2) without trapping
+        composeTestRule.onNodeWithTag("athlete_mmp_chart_canvas").performTouchInput {
+            swipeLeft(startX = right - 24f, endX = left + 24f, durationMillis = 150L)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_pmc").assertIsSelected()
+        composeTestRule.onNodeWithTag("athlete_mmp_scrub_readout").assertDoesNotExist()
+
+        // Return to MMP tab, then swipe right directly across the MMP chart canvas -> must return to Body & Thresholds (Tab 0)
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").assertIsSelected()
+
+        composeTestRule.onNodeWithTag("athlete_mmp_chart_canvas").performTouchInput {
+            swipeRight(startX = left + 24f, endX = right - 24f, durationMillis = 150L)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_body").assertIsSelected()
+        composeTestRule.onNodeWithTag("athlete_mmp_scrub_readout").assertDoesNotExist()
+    }
+
+    @Test
+    fun athleteProfileContent_mmpCanvasTapTogglesAndLongPressDragScrubsWithoutPaging_TST_SET_140_2() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                AthleteProfileContent(
+                    uiState = AthleteProfileUiState(
+                        latestWeightEntry = AthleteMetricEntry(1L, 1_790_000_000_000L, AthleteMetricType.WEIGHT_KG, 72.0),
+                        enablePmcModel = true,
+                        enableCardioPowerDynamics = false,
+                        selectedMmpTimeWindow = MmpTimeWindow.LAST_42_DAYS,
+                        selectedMmpBenchmarks = recentBenchmarks,
+                        allTimeMmpBenchmarks = allTimeBenchmarks,
+                        selectedMmpDensityGrid = longitudinalDensityGrid,
+                        showMmpDensityHeatmap = true,
+                        hasMmpBenchmarks = true
+                    ),
+                    onSelectPlotMetric = {},
+                    onSelectTimeRange = {},
+                    onSelectHistoryFilter = {},
+                    onAddEntry = { _, _, _ -> },
+                    onUpdateEntry = { _, _, _, _ -> },
+                    onDeleteEntry = { _, _ -> },
+                    initialTab = 1
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").assertIsSelected()
+
+        // 1. Short tap near right edge (~20m = 282 W) selects inspection readout; tapping same spot toggles it off
+        composeTestRule.onNodeWithTag("athlete_mmp_chart_canvas").performTouchInput {
+            click(Offset(right - 20f, centerY))
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("athlete_mmp_scrub_readout").assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("athlete_mmp_scrub_readout")) and hasText("282 W", substring = true)
+        ).assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("athlete_mmp_chart_canvas").performTouchInput {
+            click(Offset(right - 20f, centerY))
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("athlete_mmp_scrub_readout").assertDoesNotExist()
+
+        // 2. Long-press near left plot edge (5s = 710 W) and drag horizontally to right plot edge (20m = 282 W):
+        // must smoothly scrub duration values while staying anchored on the MMP tab (HorizontalPager MUST NOT slide)
+        composeTestRule.onNodeWithTag("athlete_mmp_chart_canvas").performTouchInput {
+            val startX = left + 52.dp.toPx()
+            val endX = right - 20f
+            down(Offset(startX, centerY))
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 60L)
+            val steps = 8
+            for (step in 1..steps) {
+                val fraction = step.toFloat() / steps.toFloat()
+                val nextX = startX + (endX - startX) * fraction
+                moveTo(Offset(nextX, centerY))
+                advanceEventTime(16L)
+            }
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").assertIsSelected()
+        composeTestRule.onNodeWithTag("athlete_mmp_scrub_readout").assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("athlete_mmp_scrub_readout")) and hasText("282 W", substring = true)
+        ).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasAnyAncestor(hasTestTag("athlete_mmp_scrub_readout")) and hasText("20m", substring = true)
+        ).assertIsDisplayed()
     }
 }

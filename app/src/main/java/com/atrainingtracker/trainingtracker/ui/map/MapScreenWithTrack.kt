@@ -92,6 +92,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -113,6 +114,8 @@ import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.ui.knownlocations.EditKnownLocationDialog
 import com.atrainingtracker.trainingtracker.ui.knownlocations.KnownLocationsUnitConversions
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDropdownSourceBlock
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberResolvedOfflineRenderTheme
 import com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreen
 import com.atrainingtracker.trainingtracker.ui.segments.SegmentOnMapScreen
 import com.google.android.gms.maps.model.LatLng
@@ -240,6 +243,16 @@ internal fun MapScreenWithTrackContent(
     var peekSelection by rememberSaveable(stateSaver = MapPeekSelection.Saver) {
         mutableStateOf(initialPeekSelection)
     }
+    var sessionRenderThemeOverride by rememberSaveable {
+        mutableStateOf<OfflineMapRenderTheme?>(null)
+    }
+    var hadPeekSelection by remember { mutableStateOf(false) }
+    var themeReSyncTrigger by remember { mutableIntStateOf(0) }
+    val resolvedRenderTheme = rememberResolvedOfflineRenderTheme(
+        sportTypeId = uiState.activeSportTypeId,
+        bSportType = uiState.bSportType,
+        sessionOverride = sessionRenderThemeOverride
+    )
     var editingLocation by remember { mutableStateOf<KnownLocationItem?>(null) }
     var previewRadius by remember { mutableStateOf<Int?>(null) }
 
@@ -267,8 +280,13 @@ internal fun MapScreenWithTrackContent(
     // Effect: When a user clicks a new sheet-backed overlay, ensure the sheet is at least "Partially Expanded" (Peeked)
     LaunchedEffect(peekSelection) {
         if (peekSelection?.isSheetBacked == true) {
+            hadPeekSelection = true
             scaffoldState.bottomSheetState.partialExpand()
         } else {
+            if (hadPeekSelection) {
+                themeReSyncTrigger++
+                hadPeekSelection = false
+            }
             scaffoldState.bottomSheetState.hide()
         }
     }
@@ -472,7 +490,10 @@ internal fun MapScreenWithTrackContent(
                     zoomFocus = if (initialBounds != null) MapZoomFocus.EXPLICIT_BOUNDS else MapZoomFocus.LOCAL_SEGMENTS,
                     initialBounds = initialBounds,
                     bSportType = uiState.bSportType,
+                    sportTypeId = uiState.activeSportTypeId,
                     currentLocationFlow = viewModel.currentLocation,
+                    renderThemeOverride = sessionRenderThemeOverride,
+                    themeReSyncTrigger = themeReSyncTrigger,
                     contentPadding = WindowInsets.navigationBars.asPaddingValues(),
                     onMapClick = { peekSelection = null },
                     modifier = Modifier.fillMaxSize()
@@ -576,7 +597,9 @@ internal fun MapScreenWithTrackContent(
                         OfflineMapDropdownSourceBlock(
                             onDismissMenu = { showLayersMenu = false },
                             onOpenOfflineMapsOverride = onOpenOfflineMaps,
-                            showManageShortcut = false
+                            showManageShortcut = false,
+                            selectedRenderTheme = resolvedRenderTheme,
+                            onSelectRenderTheme = { sessionRenderThemeOverride = it }
                         )
                         HorizontalDivider()
                         GeneralMapLayer.entries.forEach { layer ->

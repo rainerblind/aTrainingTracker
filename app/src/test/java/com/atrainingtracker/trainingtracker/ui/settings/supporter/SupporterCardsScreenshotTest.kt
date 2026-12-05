@@ -212,6 +212,7 @@ class SupporterCardsScreenshotTest {
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
+            val hasGarageRecommendation = hasActiveGarageMatch(qualifiedLeague, effectiveTier)
             SupporterBasePlan.PLANS.forEach { plan ->
                 SupporterPlanCard(
                     plan = plan,
@@ -220,6 +221,7 @@ class SupporterCardsScreenshotTest {
                     isPioneer = isPioneer,
                     isPreSelected = false,
                     isGarageMatch = isGarageMatchForPlan(plan, qualifiedLeague, effectiveTier),
+                    suppressDefaultRecommendation = hasGarageRecommendation,
                     resolvedOffer = resolvedOffers[plan.basePlanId],
                     onSelectPlan = {}
                 )

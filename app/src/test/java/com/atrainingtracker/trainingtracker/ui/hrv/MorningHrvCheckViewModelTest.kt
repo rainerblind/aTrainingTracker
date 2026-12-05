@@ -704,6 +704,58 @@ class MorningHrvCheckViewModelTest {
     fun testSaveReading_persistsAlcoholPortionsWithHrvMetrics_TST_HRV_054_2() = runTest(testDispatcher) {
         verifyAutoSaveAndInPlaceAlcoholPortionsMerge(newViewModel(), hrvRepository)
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-070.2")
+    fun testPolarStreamingLease_scopedStrictlyToActiveMeasurementPhasesAndReleasedOnCleared_TST_CON_070_2() =
+        runTest(testDispatcher) {
+            com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.resetForTesting()
+            try {
+                val vm = newViewModel()
+                testDispatcher.scheduler.advanceUntilIdle()
+                // READY phase holds zero consumer lease (prevents saveState = true drawer retention leak)
+                assertFalse(
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.hasActiveLiveConsumer()
+                )
+
+                // Feed an RR beat so sensor readiness reaches RR_READY, then start measurement
+                vm.setStabilizationDurationSec(2)
+                vm.setDurationSec(60)
+                vm.handleRrBeat(RrBeatEvent(1_000L, 900.0, 1, ProtocolType.BLE))
+                testDispatcher.scheduler.runCurrent()
+
+                vm.startMeasurement()
+                assertEquals(MorningHrvPhase.STABILIZING, vm.uiState.value.phase)
+                assertTrue(
+                    "Active Morning HRV measurement must hold Polar consumer lease",
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.hasActiveLiveConsumer()
+                )
+
+                // Cancel returns to READY and immediately releases lease
+                vm.cancelMeasurement()
+                assertEquals(MorningHrvPhase.READY, vm.uiState.value.phase)
+                assertFalse(
+                    "Returning to READY must immediately release Polar consumer lease",
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.hasActiveLiveConsumer()
+                )
+
+                // Restart then clear ViewModel -> onCleared() releases lease unconditionally
+                vm.startMeasurement()
+                assertTrue(
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.hasActiveLiveConsumer()
+                )
+                MorningHrvCheckViewModel::class.java
+                    .getDeclaredMethod("onCleared")
+                    .apply { isAccessible = true }
+                    .invoke(vm)
+                assertFalse(
+                    "onCleared() must unconditionally release Polar consumer lease",
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.hasActiveLiveConsumer()
+                )
+            } finally {
+                com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.resetForTesting()
+            }
+        }
 }
 
 internal data class MockBanalSensorHarness(

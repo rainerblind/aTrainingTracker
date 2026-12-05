@@ -289,6 +289,60 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         return getDouble(id, SportType.MAX_AVG_SPEED);
     }
 
+    /**
+     * Returns the persisted Tier-1 Offline OSM render theme preset name for {@code id}, or
+     * {@code null} when inheriting from {@link BSportType}, when unset, or when {@code id} is
+     * invalid/missing ({@code REQ-MAP-082.1}). Never falls back to row {@code 1} ({@code Other}).
+     */
+    @Nullable
+    public String getOsmRenderTheme(long id) {
+        if (id <= 0L) {
+            return null;
+        }
+        try (Cursor cursor = getDatabase().query(
+                SportType.TABLE,
+                new String[]{SportType.OSM_RENDER_THEME},
+                SportType.C_ID + "=?",
+                new String[]{Long.toString(id)},
+                null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                String raw = cursor.getString(0);
+                if (raw != null && !raw.trim().isEmpty()) {
+                    return raw.trim();
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Updates the Tier-1 Offline OSM render theme preset name for {@code id} ({@code null} clears
+     * the override to inherit from {@link BSportType}) and notifies reactive observers
+     * ({@code REQ-MAP-082.1}).
+     */
+    public boolean updateOsmRenderTheme(long id, @Nullable String osmRenderTheme) {
+        if (id <= 0L) {
+            return false;
+        }
+        ContentValues values = new ContentValues();
+        if (osmRenderTheme == null || osmRenderTheme.trim().isEmpty()) {
+            values.putNull(SportType.OSM_RENDER_THEME);
+        } else {
+            values.put(SportType.OSM_RENDER_THEME, osmRenderTheme.trim());
+        }
+        int updatedRows = getDatabase().update(
+                SportType.TABLE,
+                values,
+                SportType.C_ID + "=?",
+                new String[]{Long.toString(id)}
+        );
+        if (updatedRows > 0) {
+            SportTypesRepository.notifySportTypesChanged();
+            return true;
+        }
+        return false;
+    }
+
     public long getSportTypeIdFromUIName(String UIName) {
         try (Cursor cursor = getDatabase().query(SportType.TABLE,
                 null,
@@ -387,6 +441,30 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
     }
 
     public long updateSportType(long id, String name, BSportType bSportType, Double minSpeed, Double maxSpeed, String stravaName, String tcxName, String gcName) {
+        return updateSportTypeInternal(id, name, bSportType, minSpeed, maxSpeed, stravaName, tcxName, gcName, false, null);
+    }
+
+    /**
+     * Overload of {@link #updateSportType} that also persists an explicit nullable
+     * {@link SportType#OSM_RENDER_THEME} override ({@code null} inherits from {@link BSportType})
+     * ({@code REQ-MAP-082.1}).
+     */
+    public long updateSportType(long id, String name, BSportType bSportType, Double minSpeed, Double maxSpeed, String stravaName, String tcxName, String gcName, @Nullable String osmRenderTheme) {
+        return updateSportTypeInternal(id, name, bSportType, minSpeed, maxSpeed, stravaName, tcxName, gcName, true, osmRenderTheme);
+    }
+
+    private long updateSportTypeInternal(
+            long id,
+            String name,
+            BSportType bSportType,
+            Double minSpeed,
+            Double maxSpeed,
+            String stravaName,
+            String tcxName,
+            String gcName,
+            boolean writeOsmRenderTheme,
+            @Nullable String osmRenderTheme
+    ) {
         if (DEBUG) Log.i(TAG, "updateSportType, id=" + id + ", name=" + name + ", bSportType=" + bSportType + ", minSpeed=" + minSpeed + ", maxSpeed=" + maxSpeed);
 
         SQLiteDatabase db = getDatabase();
@@ -400,6 +478,13 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         values.put(SportTypeDatabaseManager.SportType.TCX_NAME, tcxName);
         values.put(SportTypeDatabaseManager.SportType.GOLDEN_CHEETAH_NAME, gcName);
         values.put(SportTypeDatabaseManager.SportType.IS_PLACEHOLDER, 0);
+        if (writeOsmRenderTheme) {
+            if (osmRenderTheme == null || osmRenderTheme.trim().isEmpty()) {
+                values.putNull(SportType.OSM_RENDER_THEME);
+            } else {
+                values.put(SportType.OSM_RENDER_THEME, osmRenderTheme.trim());
+            }
+        }
 
         long resultId;
         boolean mutated = false;
@@ -800,6 +885,8 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         public static final String MIN_AVG_SPEED = "minSpeed";
         public static final String MAX_AVG_SPEED = "maxSpeed";
         public static final String IS_PLACEHOLDER = "is_placeholder";
+        /** Nullable Tier-1 Offline OSM render theme preset name ({@code NULL} = inherit {@link BSportType}). */
+        public static final String OSM_RENDER_THEME = "osmRenderTheme";
 
         public static final BSportType DEFAULT_BASE_SPORT_TYPE = BSportType.UNKNOWN;
         public static final String DEFAULT_GOLDEN_CHEETAH_NAME = "";
@@ -817,7 +904,10 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
 
     public static class SportTypeDbHelper extends SQLiteOpenHelper {
         public static final String DB_NAME = "SportType.db";
-        public static final int DB_VERSION = 4;  // 04.12.2026: Added built-in Gravel & Hike default sport types (ATT-10052)
+        public static final int DB_VERSION = 5;  // 05.12.2026: Added nullable osmRenderTheme column with smart defaults (ATT-10053)
+        private static final String DEFAULT_OSM_THEME_BIKE = "MAPSFORGE_BIKER";
+        private static final String DEFAULT_OSM_THEME_MTB = "HIKING_TRAIL";
+        private static final String DEFAULT_OSM_THEME_GRAVEL = "CYCLING_GRAVEL";
         private static final double DEFAULT_MIN_WALK_SPEED_MPS = 0.1;
         private static final double DEFAULT_MAX_WALK_SPEED_MPS = 2.0;
         private static final double DEFAULT_MAX_RUN_SPEED_MPS = 4.0;
@@ -827,6 +917,7 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         private static final double DEFAULT_MAX_GRAVEL_SPEED_MPS = 8.75;
         private static final String ENGLISH_GRAVEL_NAME = "Gravel";
         private static final String ENGLISH_HIKE_NAME = "Hike";
+        private static final String ENGLISH_MTB_NAME = "MTB";
         protected static final String CREATE_TABLE = "create table " + SportType.TABLE + " ("
                 + SportType.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + SportType.UI_NAME + " text, "
@@ -838,7 +929,8 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
                 + SportType.TRAINING_PEAKS_NAME + " text, "
                 + SportType.MIN_AVG_SPEED + " real, "
                 + SportType.MAX_AVG_SPEED + " real, "
-                + SportType.IS_PLACEHOLDER + " INTEGER DEFAULT 0)";
+                + SportType.IS_PLACEHOLDER + " INTEGER DEFAULT 0, "
+                + SportType.OSM_RENDER_THEME + " text)";
         private static final String TAG = "SportTypeDbHelper";
         private static final boolean DEBUG = false;
         Context mContext;
@@ -1059,17 +1151,112 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
             if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_TABLE);
         }
 
+        @Nullable
+        private static String defaultOsmRenderThemeFor(@NonNull TTSportType type) {
+            return switch (type) {
+                case BIKE -> DEFAULT_OSM_THEME_BIKE;
+                case MTB -> DEFAULT_OSM_THEME_MTB;
+                case GRAVEL -> DEFAULT_OSM_THEME_GRAVEL;
+                default -> null;
+            };
+        }
+
+        private static boolean equalsTrimIgnoreCase(@Nullable String actual, @Nullable String expected) {
+            if (actual == null || expected == null) {
+                return false;
+            }
+            String a = actual.trim();
+            String e = expected.trim();
+            return !a.isEmpty() && !e.isEmpty() && a.equalsIgnoreCase(e);
+        }
+
+        /**
+         * Idempotently backfills Tier-1 Offline OSM render theme smart defaults for built-in cycling
+         * sports ({@code Bike -> MAPSFORGE_BIKER}, {@code MTB -> HIKING_TRAIL},
+         * {@code Gravel -> CYCLING_GRAVEL}) strictly where {@code osmRenderTheme IS NULL},
+         * {@code COALESCE(is_placeholder, 0) = 0}, and {@code baseSportType = 'BIKE'}
+         * ({@code REQ-MAP-082.1}). Safe across minimal v1 fixtures and non-English locales.
+         */
+        private void backfillDefaultOsmRenderThemes(@NonNull SQLiteDatabase db) {
+            String localizedMtb = resolveLocalizedUiName(TTSportType.MTB, ENGLISH_MTB_NAME);
+            String localizedGravel = resolveLocalizedUiName(TTSportType.GRAVEL, ENGLISH_GRAVEL_NAME);
+
+            List<long[]> updates = new ArrayList<>();
+            List<String> updateThemes = new ArrayList<>();
+            try (Cursor cursor = db.query(
+                    SportType.TABLE,
+                    new String[]{SportType.C_ID, SportType.UI_NAME, SportType.STRAVA_NAME, SportType.GOLDEN_CHEETAH_NAME},
+                    SportType.OSM_RENDER_THEME + " IS NULL AND COALESCE(" + SportType.IS_PLACEHOLDER + ", 0) = 0 AND "
+                            + SportType.BASE_SPORT_TYPE + "=?",
+                    new String[]{BSportType.BIKE.name()},
+                    null, null, null
+            )) {
+                if (cursor != null) {
+                    int idCol = cursor.getColumnIndex(SportType.C_ID);
+                    int uiNameCol = cursor.getColumnIndex(SportType.UI_NAME);
+                    int stravaCol = cursor.getColumnIndex(SportType.STRAVA_NAME);
+                    int gcCol = cursor.getColumnIndex(SportType.GOLDEN_CHEETAH_NAME);
+                    while (cursor.moveToNext()) {
+                        if (idCol < 0) continue;
+                        long rowId = cursor.getLong(idCol);
+                        String uiName = uiNameCol >= 0 ? cursor.getString(uiNameCol) : null;
+                        String stravaName = stravaCol >= 0 ? cursor.getString(stravaCol) : null;
+                        String gcName = gcCol >= 0 ? cursor.getString(gcCol) : null;
+
+                        String theme = null;
+                        if (rowId == 3L) {
+                            theme = DEFAULT_OSM_THEME_BIKE;
+                        } else if (rowId == 5L
+                                || equalsTrimIgnoreCase(stravaName, TTSportType.MTB.getStravaName())
+                                || equalsTrimIgnoreCase(gcName, TTSportType.MTB.getGcName())
+                                || equalsTrimIgnoreCase(uiName, ENGLISH_MTB_NAME)
+                                || equalsTrimIgnoreCase(uiName, localizedMtb)) {
+                            theme = DEFAULT_OSM_THEME_MTB;
+                        } else if (equalsTrimIgnoreCase(stravaName, TTSportType.GRAVEL.getStravaName())
+                                || equalsTrimIgnoreCase(gcName, TTSportType.GRAVEL.getGcName())
+                                || equalsTrimIgnoreCase(uiName, ENGLISH_GRAVEL_NAME)
+                                || equalsTrimIgnoreCase(uiName, localizedGravel)) {
+                            theme = DEFAULT_OSM_THEME_GRAVEL;
+                        }
+
+                        if (theme != null) {
+                            updates.add(new long[]{rowId});
+                            updateThemes.add(theme);
+                        }
+                    }
+                }
+            }
+
+            for (int i = 0; i < updates.size(); i++) {
+                ContentValues cv = new ContentValues();
+                cv.put(SportType.OSM_RENDER_THEME, updateThemes.get(i));
+                db.update(
+                        SportType.TABLE,
+                        cv,
+                        SportType.C_ID + "=? AND " + SportType.OSM_RENDER_THEME + " IS NULL",
+                        new String[]{Long.toString(updates.get(i)[0])}
+                );
+            }
+        }
+
         private void insertSeedRow(
                 @NonNull SQLiteDatabase db,
                 @NonNull TTSportType type,
                 @NonNull String englishFallback,
                 @NonNull double[] speedBand
         ) {
-            long id = db.insert(SportType.TABLE, null, buildDefaultSportContentValues(
+            ContentValues cv = buildDefaultSportContentValues(
                     type,
                     resolveLocalizedUiName(type, englishFallback),
                     speedBand
-            ));
+            );
+            String defaultTheme = defaultOsmRenderThemeFor(type);
+            if (defaultTheme != null) {
+                cv.put(SportType.OSM_RENDER_THEME, defaultTheme);
+            } else {
+                cv.putNull(SportType.OSM_RENDER_THEME);
+            }
+            long id = db.insert(SportType.TABLE, null, cv);
             if (DEBUG) Log.i(TAG, type.name() + " gets id=" + id);
         }
 
@@ -1097,6 +1284,11 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
                 if (oldVersion < 4 && newVersion >= 4) {
                     insertDefaultSportIfAbsent(db, TTSportType.GRAVEL, ENGLISH_GRAVEL_NAME, resolveGravelSpeedBand());
                     insertDefaultSportIfAbsent(db, TTSportType.HIKE, ENGLISH_HIKE_NAME, resolveHikeSpeedBand());
+                }
+
+                if (oldVersion < 5 && newVersion >= 5) {
+                    SqliteSchemaUtils.addColumnIfNotExists(db, SportType.TABLE, SportType.OSM_RENDER_THEME, "text");
+                    backfillDefaultOsmRenderThemes(db);
                 }
 
                 db.setTransactionSuccessful();

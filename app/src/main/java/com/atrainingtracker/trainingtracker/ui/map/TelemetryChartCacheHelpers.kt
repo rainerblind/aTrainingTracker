@@ -314,15 +314,20 @@ internal fun buildCachedTelemetryCurveGeometry(
         if (rawSeg.size == 1) {
             val pt = rawSeg[0]
             if (pt.offset.x in startPaddingPx..plotEndX) {
-                val dotColor = TelemetryZoneMath.resolveMetricZoneStrokeColor(
-                    metricType = metricType,
-                    value = pt.value,
-                    hrThresholds = effectiveHrThresholds,
-                    powerThresholds = effectivePowerThresholds,
-                    dfaA1ThresholdT1 = dfaA1ThresholdT1,
-                    dfaA1ThresholdT2 = dfaA1ThresholdT2,
-                    isDarkSurface = isDarkSurface
-                ) ?: accentColor
+                val dotColor = if (useZoneColoredCurve) {
+                    TelemetryZoneMath.resolveMetricZoneStrokeColor(
+                        metricType = metricType,
+                        value = pt.value,
+                        hrThresholds = effectiveHrThresholds,
+                        powerThresholds = effectivePowerThresholds,
+                        dfaA1ThresholdT1 = dfaA1ThresholdT1,
+                        dfaA1ThresholdT2 = dfaA1ThresholdT2,
+                        isDarkSurface = isDarkSurface,
+                        unit = unit
+                    ) ?: accentColor
+                } else {
+                    accentColor
+                }
                 singleDots.add(CachedTelemetrySingleDot(pt.offset, dotColor))
                 plottedCount++
             }

@@ -71,15 +71,31 @@ class SupporterScreenLayoutUiTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
-    private fun saveScreenshot(bitmap: Bitmap, fileName: String) {
+    private fun saveScreenshot(
+        bitmap: Bitmap,
+        fileName: String,
+        outputDir: String = "app/build/outputs/att9858_screenshots"
+    ) {
         val repoRoot = if (File("..", "app/build.gradle").exists()) File("..") else File(".")
-        val outFile = File(repoRoot, "app/build/outputs/att9858_screenshots/$fileName")
+        val outFile = File(repoRoot, "$outputDir/$fileName")
         outFile.parentFile?.mkdirs()
         FileOutputStream(outFile).use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         assertTrue("Screenshot must exist: ${outFile.absolutePath}", outFile.exists())
         assertTrue("Screenshot must be non-empty: ${outFile.absolutePath}", outFile.length() > 1024L)
+    }
+
+    private fun assertBadgeInsidePlanCard(badgeTag: String, planId: String) {
+        val badgeBounds = composeTestRule.onNodeWithTag(badgeTag).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val cardBounds = composeTestRule.onNodeWithTag("supporter_plan_card_$planId").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Badge '$badgeTag' ($badgeBounds) must sit inside card '$planId' ($cardBounds)",
+            badgeBounds.left >= cardBounds.left &&
+                badgeBounds.right <= cardBounds.right &&
+                badgeBounds.top >= cardBounds.top &&
+                badgeBounds.bottom <= cardBounds.bottom
+        )
     }
 
     private fun sampleTrialOffers(): Map<String, ResolvedPlanOffer> =
@@ -216,6 +232,10 @@ class SupporterScreenLayoutUiTest {
 
         // 3. All 5 SupporterPlanCards conform to Option A inline top-header geometry
         assertAllFivePlanCardsOptionAGeometry(expectedSpineLeft = coreIconBounds.left)
+
+        // 4. Active Gold Fuhrpark match promotes Gold and suppresses Silver's Recommended badge (ATT-10018)
+        composeTestRule.onNodeWithTag("supporter_recommended_badge").assertDoesNotExist()
+        assertBadgeInsidePlanCard(badgeTag = "supporter_garage_match_badge", planId = "gold-yearly")
 
         val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
         saveScreenshot(bmp, "ATT-9858_robo_en_dark_free_trials_360dp.png")
@@ -361,5 +381,134 @@ class SupporterScreenLayoutUiTest {
 
         val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
         saveScreenshot(bmp, "ATT-9858_robo_de_dark_130pct_360dp.png")
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.12")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1550dp-xhdpi")
+    fun supporterScreenBody_deLight_freeWithGoldGarage_promotesGoldAndSuppressesSilverRecommended_TST_SET_086_12() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val recommendedText = context.getString(R.string.supporter_recommended_badge)
+        val garageMatchText = context.getString(R.string.supporter_garage_match_badge)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    SupporterScreenBody(
+                        effectiveTier = SupporterTier.FREE,
+                        isPioneerBanner = false,
+                        isPioneerForTrial = false,
+                        pioneerSinceYear = null,
+                        qualifiedLeague = GarageLeague.GOLD,
+                        resolvedOffers = sampleTrialOffers(),
+                        preSelectedPlanId = null,
+                        onSelectPlan = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("supporter_recommended_badge").assertDoesNotExist()
+        composeTestRule.onNodeWithText(recommendedText).assertDoesNotExist()
+        composeTestRule.onNodeWithText(garageMatchText).assertIsDisplayed()
+        assertBadgeInsidePlanCard(badgeTag = "supporter_garage_match_badge", planId = "gold-yearly")
+
+        val coreIconBounds = composeTestRule.onNodeWithTag("supporter_core_icon").getUnclippedBoundsInRoot()
+        assertAllFivePlanCardsOptionAGeometry(expectedSpineLeft = coreIconBounds.left)
+
+        val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
+        saveScreenshot(bmp, "ATT-10018_robo_de_light_gold_garage_360dp.png", "app/build/outputs/att10018_screenshots")
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.12")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1550dp-xhdpi")
+    fun supporterScreenBody_deDark_freeWithDiamondGarage_promotesDiamondAndSuppressesSilverRecommended_TST_SET_086_12() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val recommendedText = context.getString(R.string.supporter_recommended_badge)
+        val garageMatchText = context.getString(R.string.supporter_garage_match_badge)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    SupporterScreenBody(
+                        effectiveTier = SupporterTier.BRONZE,
+                        isPioneerBanner = false,
+                        isPioneerForTrial = false,
+                        pioneerSinceYear = null,
+                        qualifiedLeague = GarageLeague.DIAMOND,
+                        resolvedOffers = emptyMap(),
+                        preSelectedPlanId = null,
+                        onSelectPlan = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("supporter_recommended_badge").assertDoesNotExist()
+        composeTestRule.onNodeWithText(recommendedText).assertDoesNotExist()
+        composeTestRule.onNodeWithText(garageMatchText).assertIsDisplayed()
+        assertBadgeInsidePlanCard(badgeTag = "supporter_garage_match_badge", planId = "diamond-yearly")
+
+        val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
+        saveScreenshot(bmp, "ATT-10018_robo_de_dark_diamond_garage_360dp.png", "app/build/outputs/att10018_screenshots")
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.12")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h1550dp-xhdpi")
+    fun supporterScreenBody_deLight_freeWithoutGarageMatch_preservesSilverRecommended_TST_SET_086_12() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val recommendedText = context.getString(R.string.supporter_recommended_badge)
+        val garageMatchText = context.getString(R.string.supporter_garage_match_badge)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    SupporterScreenBody(
+                        effectiveTier = SupporterTier.FREE,
+                        isPioneerBanner = false,
+                        isPioneerForTrial = false,
+                        pioneerSinceYear = null,
+                        qualifiedLeague = GarageLeague.NONE,
+                        resolvedOffers = sampleTrialOffers(),
+                        preSelectedPlanId = null,
+                        onSelectPlan = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("supporter_garage_match_badge").assertDoesNotExist()
+        composeTestRule.onNodeWithText(garageMatchText).assertDoesNotExist()
+        composeTestRule.onNodeWithText(recommendedText).assertIsDisplayed()
+        assertBadgeInsidePlanCard(badgeTag = "supporter_recommended_badge", planId = "silver-yearly")
+
+        val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
+        saveScreenshot(bmp, "ATT-10018_robo_de_light_silver_default_360dp.png", "app/build/outputs/att10018_screenshots")
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.12")
+    fun supporterScreenBody_goldWithGoldGarage_suppressesBothRecommendationBadges_TST_SET_086_12() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    SupporterScreenBody(
+                        effectiveTier = SupporterTier.GOLD,
+                        isPioneerBanner = false,
+                        isPioneerForTrial = false,
+                        pioneerSinceYear = null,
+                        qualifiedLeague = GarageLeague.GOLD,
+                        resolvedOffers = emptyMap(),
+                        preSelectedPlanId = null,
+                        onSelectPlan = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("supporter_recommended_badge").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("supporter_garage_match_badge").assertDoesNotExist()
     }
 }

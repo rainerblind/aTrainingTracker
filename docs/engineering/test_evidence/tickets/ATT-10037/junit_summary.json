@@ -1,0 +1,42 @@
+{
+  "commit_sha": "85f39d36ac8f679f5f28660a8ce6cbe9e3893f9d",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T12:02:16.653422+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMmpCurveCardTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMmpCurveCardTest.xml",
+      "source_xml_sha256": "ca423de0a43d302b2f491c9456f9933d9e1d377027b0ba2d54b57fa20e362ffa",
+      "tests": 12,
+      "time": 23.691
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMmpMathTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMmpMathTest.xml",
+      "source_xml_sha256": "73153c1be54bd1e05b11aa7fe24c60eb51b41b0e178d13734e8157390a8366c8",
+      "tests": 6,
+      "time": 0.317
+    }
+  ],
+  "ticket_key": "ATT-10037",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 2,
+    "suites": 2,
+    "tests": 18,
+    "time_seconds": 24.008
+  }
+}

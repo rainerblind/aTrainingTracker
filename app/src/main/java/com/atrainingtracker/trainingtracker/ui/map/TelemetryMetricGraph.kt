@@ -257,6 +257,10 @@ fun TelemetryMetricGraph(
         )
     }
 
+    val hasCustomGraphColorOverride = remember(metricType, graphColorPrefs, graphColorRevision) {
+        TelemetryGraphColorPreferences.hasCustomColorOverride(graphColorPrefs, metricType)
+    }
+
     val isTrackless = remember(pathPoints) {
         ProfileDomainMath.isTracklessWorkout(pathPoints)
     }
@@ -453,23 +457,25 @@ fun TelemetryMetricGraph(
 
     val zoneStrokeStops = remember(
         metricType, zoneBands, effectiveHrThresholds, effectivePowerThresholds,
-        dfaA1ThresholdT1, dfaA1ThresholdT2, dataMin, dataMax, isDarkSurface
+        dfaA1ThresholdT1, dfaA1ThresholdT2, dataMin, dataMax, isDarkSurface, hasCustomGraphColorOverride
     ) {
         TelemetryZoneMath.buildMetricZoneGradientStops(
             metricType, zoneBands, effectiveHrThresholds, effectivePowerThresholds,
             dfaA1ThresholdT1, dfaA1ThresholdT2, dataMin, dataMax, isDarkSurface,
-            topAlpha = 1f, bottomAlpha = 1f
+            topAlpha = 1f, bottomAlpha = 1f,
+            hasCustomColorOverride = hasCustomGraphColorOverride
         )
     }
 
     val zoneFillStops = remember(
         metricType, zoneBands, effectiveHrThresholds, effectivePowerThresholds,
-        dfaA1ThresholdT1, dfaA1ThresholdT2, dataMin, dataMax, isDarkSurface
+        dfaA1ThresholdT1, dfaA1ThresholdT2, dataMin, dataMax, isDarkSurface, hasCustomGraphColorOverride
     ) {
         TelemetryZoneMath.buildMetricZoneGradientStops(
             metricType, zoneBands, effectiveHrThresholds, effectivePowerThresholds,
             dfaA1ThresholdT1, dfaA1ThresholdT2, dataMin, dataMax, isDarkSurface,
-            topAlpha = 0.22f, bottomAlpha = 0.04f
+            topAlpha = 0.22f, bottomAlpha = 0.04f,
+            hasCustomColorOverride = hasCustomGraphColorOverride
         )
     }
 
@@ -626,6 +632,7 @@ fun TelemetryMetricGraph(
         isLandscape,
         currentLocale,
         accentColor,
+        hasCustomGraphColorOverride,
         useZoneColoredCurve,
         zoneBands,
         zoneStrokeStops,
@@ -1193,7 +1200,9 @@ fun TelemetryMetricGraph(
                                     powerThresholds = effectivePowerThresholds,
                                     dfaA1ThresholdT1 = dfaA1ThresholdT1,
                                     dfaA1ThresholdT2 = dfaA1ThresholdT2,
-                                    isDarkSurface = isDarkSurface
+                                    isDarkSurface = isDarkSurface,
+                                    unit = unit,
+                                    hasCustomColorOverride = hasCustomGraphColorOverride
                                 ) ?: accentColor
 
                                 drawCircle(

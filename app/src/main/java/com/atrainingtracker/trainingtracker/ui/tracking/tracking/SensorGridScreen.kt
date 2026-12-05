@@ -143,10 +143,13 @@ import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.settings.TrackingTabZoneDisplaySection
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.atrainingtracker.trainingtracker.ui.map.ATrainingTrackerMap
 import com.atrainingtracker.trainingtracker.ui.map.MapContentScope
 import com.atrainingtracker.trainingtracker.ui.map.SavedMapCameraState
 import com.atrainingtracker.trainingtracker.ui.map.offline.CockpitMapLayersButton
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberResolvedOfflineRenderTheme
 import com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository
 import com.atrainingtracker.trainingtracker.routes.ForkDecisionState
 import com.atrainingtracker.trainingtracker.routes.ForkNavigationRepository
@@ -1322,20 +1325,33 @@ fun TrackingMapContainer(
             }
         }
 
+        var sessionRenderThemeOverride by rememberSaveable {
+            mutableStateOf<OfflineMapRenderTheme?>(null)
+        }
+        val resolvedRenderTheme = rememberResolvedOfflineRenderTheme(
+            sportTypeId = mapState.sportTypeId,
+            bSportType = mapState.bSportType,
+            sessionOverride = sessionRenderThemeOverride
+        )
+
         Box(modifier = modifier) {
             ATrainingTrackerMap(
                 zoomFocus = mapState.zoomFocus,
                 userBearing = mapState.userBearing,
                 userSpeed = mapState.userSpeed,
                 bSportType = mapState.bSportType,
+                sportTypeId = mapState.sportTypeId,
                 currentLocationFlow = currentLocationFlow,
+                renderThemeOverride = sessionRenderThemeOverride,
                 modifier = Modifier.fillMaxSize(),
                 savedCameraStateProvider = savedMapCameraStateProvider,
                 onSaveCameraState = onSaveMapCameraState,
                 content = mapContent
             )
             CockpitMapLayersButton(
-                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)
+                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                selectedRenderTheme = resolvedRenderTheme,
+                onSelectRenderTheme = { sessionRenderThemeOverride = it }
             )
         }
     }

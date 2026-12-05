@@ -112,6 +112,22 @@ class SportTypesRepository private constructor(private val context: Context) :
     }
 
     /**
+     * Resolves persisted Tier-1 Offline OSM render theme preset name for [sportId], or `null`
+     * when inheriting from `BSportType` or missing (`REQ-MAP-082.1`).
+     */
+    fun getOsmRenderTheme(sportId: Long): String? {
+        return sportTypeDatabaseManager.getOsmRenderTheme(sportId)
+    }
+
+    /**
+     * Persists a nullable Tier-1 Offline OSM render theme preset name for [sportId] (`null`
+     * inherits from `BSportType`) and triggers [sportTypesChanged] (`REQ-MAP-082.1`).
+     */
+    fun updateOsmRenderTheme(sportId: Long, osmRenderTheme: String?): Boolean {
+        return sportTypeDatabaseManager.updateOsmRenderTheme(sportId, osmRenderTheme)
+    }
+
+    /**
      * Returns true if an active Swimming sport type is already present in SportType.db (REQ-SET-107.2).
      */
     fun isSwimSportTypeActivated(): Boolean {

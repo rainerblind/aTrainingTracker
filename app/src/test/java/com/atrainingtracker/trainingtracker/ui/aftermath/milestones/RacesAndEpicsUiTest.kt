@@ -31,7 +31,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -46,6 +50,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
@@ -53,6 +61,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
@@ -77,7 +86,7 @@ import java.time.LocalDateTime
 /**
  * Behavioral Robolectric Compose UI tests for the Races & Epics showcase (`REQ-REV-019`, `TST-REV-020`, `ATT-9023`).
  */
-// Linked test specs: TST-REV-020
+// Linked test specs: TST-REV-020, TST-REV-026
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w412dp-h915dp-xhdpi")
@@ -653,5 +662,289 @@ class RacesAndEpicsUiTest {
             trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-9843_races_de_stress.png"
         )
         assertTrue(outFile.exists() && outFile.length() > 0)
+    }
+
+    @Test
+    @Tst("TST-REV-026", "TST-REV-026.4")
+    fun racesList_upwardAndDownwardScroll_movesHeaderAndCardsInLockstepWithoutStuckGap() {
+        val races = (1L..6L).map { idx ->
+            buildWorkout(
+                id = 500L + idx,
+                name = "City Race #$idx",
+                race = true,
+                distanceM = 10_000.0 + idx * 1_000.0,
+                description = "Detailed race recap paragraph #$idx for scroll height verification."
+            )
+        }
+        val uiState = RacesAndEpicsUiState(
+            raceWorkouts = races,
+            raceStats = calculateMilestoneAggregateStats(races)
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RacesAndEpicsContent(
+                    uiState = uiState,
+                    isPlayServiceAvailable = false,
+                    onWorkoutClick = {},
+                    onAddManualRace = {},
+                    onMenuClick = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val initialHeaderBottom = composeTestRule.onNodeWithTag(MilestoneTestTags.COLLAPSING_HEADER)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val initialSwitcherTop = composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_EXTENSION_SLOT)
+            .fetchSemanticsNode().boundsInRoot.top
+        val initialHofTop = composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_HALL_OF_FAME)
+            .fetchSemanticsNode().boundsInRoot.top
+        // interleaveRaceListItems sorts newest-first (506L is first/top card; 501L is last/bottom card)
+        val initialFirstCardTop = composeTestRule.onNodeWithTag(MilestoneTestTags.workoutCard(506L))
+            .fetchSemanticsNode().boundsInRoot.top
+        val initialGap = initialSwitcherTop - initialHeaderBottom
+
+        // 1. Partial upward drag (less than 80dp header height): header collapses AND list moves upward 1:1
+        composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_LIST).performTouchInput {
+            val start = Offset(centerX, centerY)
+            down(start)
+            moveBy(Offset(0f, -80f))
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        val partialHeaderBottom = composeTestRule.onNodeWithTag(MilestoneTestTags.COLLAPSING_HEADER)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val partialSwitcherTop = composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_EXTENSION_SLOT)
+            .fetchSemanticsNode().boundsInRoot.top
+        val partialHofTop = composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_HALL_OF_FAME)
+            .fetchSemanticsNode().boundsInRoot.top
+        val partialFirstCardTop = composeTestRule.onNodeWithTag(MilestoneTestTags.workoutCard(506L))
+            .fetchSemanticsNode().boundsInRoot.top
+
+        val headerDelta = initialHeaderBottom - partialHeaderBottom
+        val switcherDelta = initialSwitcherTop - partialSwitcherTop
+        val hofDelta = initialHofTop - partialHofTop
+        val cardDelta = initialFirstCardTop - partialFirstCardTop
+
+        assertTrue("Header must collapse on partial upward drag (delta=$headerDelta)", headerDelta > 30f)
+        assertEquals("Switcher must move 1:1 with collapsing header (no stuck gap)", headerDelta, switcherDelta, 3f)
+        assertEquals("Hall of Fame card must move 1:1 with collapsing header", headerDelta, hofDelta, 3f)
+        assertEquals("First race card must move 1:1 with collapsing header", headerDelta, cardDelta, 3f)
+        assertEquals(
+            "Gap below header must stay constant during collapse",
+            initialGap,
+            partialSwitcherTop - partialHeaderBottom,
+            3f
+        )
+
+        // 2. Full upward swipe past collapse: header collapses completely and list scrolls smoothly upward
+        composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_LIST).performTouchInput {
+            swipeUp(startY = bottom * 0.8f, endY = top + 120f, durationMillis = 300)
+        }
+        composeTestRule.waitForIdle()
+
+        val collapsedHeaderBottom = composeTestRule.onNodeWithTag(MilestoneTestTags.COLLAPSING_HEADER)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue(
+            "Header must fully collapse beneath top bar (bottom=$collapsedHeaderBottom)",
+            collapsedHeaderBottom <= 2f
+        )
+        // Lower race card is now scrolled into view
+        composeTestRule.onNodeWithTag(MilestoneTestTags.workoutCard(503L)).assertIsDisplayed()
+
+        // 3. Downward swipe (Quick Return): header expands back down smoothly
+        composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_LIST).performTouchInput {
+            swipeDown(startY = top + 200f, endY = bottom * 0.8f, durationMillis = 300)
+        }
+        composeTestRule.waitForIdle()
+
+        val restoredHeaderBottom = composeTestRule.onNodeWithTag(MilestoneTestTags.COLLAPSING_HEADER)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        assertEquals(
+            "Header must restore smoothly on downward swipe",
+            initialHeaderBottom,
+            restoredHeaderBottom,
+            3f
+        )
+    }
+
+    @Test
+    @Tst("TST-REV-026", "TST-REV-026.4")
+    fun racesHistoryAndEpics_upwardScroll_collapsesHeaderAndMovesContentWithoutStuckGap() {
+        val races = (1L..4L).map { idx ->
+            buildWorkout(id = 600L + idx, name = "Half Marathon #$idx", race = true)
+        }
+        val raceResults = (1L..4L).map { idx ->
+            sampleHalfMarathonResult(workoutId = 600L + idx).copy(id = idx)
+        }
+        val epics = (1L..4L).map { idx ->
+            buildWorkout(
+                id = 700L + idx,
+                name = "Alpine Epic #$idx",
+                sportType = BSportType.BIKE,
+                epic = true,
+                distanceM = 135_000.0,
+                ascentM = 3_200L,
+                description = "High mountain epic story #$idx."
+            )
+        }
+        var subView by mutableStateOf(RacesSubView.HISTORY)
+        val uiState = RacesAndEpicsUiState(
+            raceWorkouts = races,
+            epicWorkouts = epics,
+            raceResults = raceResults,
+            raceStats = calculateMilestoneAggregateStats(races),
+            epicStats = calculateMilestoneAggregateStats(epics)
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RacesAndEpicsContent(
+                    uiState = uiState,
+                    isPlayServiceAvailable = false,
+                    racesSubView = subView,
+                    onRacesSubViewSelected = { subView = it },
+                    onWorkoutClick = {},
+                    onAddManualRace = {},
+                    onMenuClick = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. Races -> History & Trends: partial upward drag moves header and switcher/summary in 1:1 lockstep
+        val histHeaderBefore = composeTestRule.onNodeWithTag(MilestoneTestTags.COLLAPSING_HEADER)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val histSwitcherBefore = composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_EXTENSION_SLOT)
+            .fetchSemanticsNode().boundsInRoot.top
+
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.CONTENT).performTouchInput {
+            val start = Offset(centerX, centerY)
+            down(start)
+            moveBy(Offset(0f, -80f))
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        val histHeaderAfter = composeTestRule.onNodeWithTag(MilestoneTestTags.COLLAPSING_HEADER)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val histSwitcherAfter = composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_EXTENSION_SLOT)
+            .fetchSemanticsNode().boundsInRoot.top
+
+        val histHeaderDelta = histHeaderBefore - histHeaderAfter
+        val histSwitcherDelta = histSwitcherBefore - histSwitcherAfter
+        assertTrue("History header must collapse on upward drag (delta=$histHeaderDelta)", histHeaderDelta > 30f)
+        assertEquals(
+            "History content must move 1:1 with collapsing header (no stuck gap)",
+            histHeaderDelta,
+            histSwitcherDelta,
+            3f
+        )
+
+        // 2. Switch to Epics tab: header re-expands cleanly and Epics list scrolls in 1:1 lockstep
+        composeTestRule.onNodeWithTag(MilestoneTestTags.TAB_EPICS).performClick()
+        composeTestRule.waitForIdle()
+
+        val epicsHeaderBefore = composeTestRule.onNodeWithTag(MilestoneTestTags.COLLAPSING_HEADER)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        assertEquals(
+            "Switching tabs must re-expand collapsed header",
+            histHeaderBefore,
+            epicsHeaderBefore,
+            3f
+        )
+
+        val epicsHofBefore = composeTestRule.onNodeWithTag(MilestoneTestTags.EPICS_HALL_OF_FAME)
+            .fetchSemanticsNode().boundsInRoot.top
+
+        composeTestRule.onNodeWithTag(MilestoneTestTags.EPICS_LIST).performTouchInput {
+            val start = Offset(centerX, centerY)
+            down(start)
+            moveBy(Offset(0f, -80f))
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        val epicsHeaderAfter = composeTestRule.onNodeWithTag(MilestoneTestTags.COLLAPSING_HEADER)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val epicsHofAfter = composeTestRule.onNodeWithTag(MilestoneTestTags.EPICS_HALL_OF_FAME)
+            .fetchSemanticsNode().boundsInRoot.top
+
+        val epicsHeaderDelta = epicsHeaderBefore - epicsHeaderAfter
+        val epicsHofDelta = epicsHofBefore - epicsHofAfter
+        assertTrue("Epics header must collapse on upward drag (delta=$epicsHeaderDelta)", epicsHeaderDelta > 30f)
+        assertEquals(
+            "Epics Hall of Fame & cards must move 1:1 with collapsing header",
+            epicsHeaderDelta,
+            epicsHofDelta,
+            3f
+        )
+    }
+
+    @Test
+    @Tst("TST-REV-026", "TST-REV-026.4")
+    fun shortRacesList_andSwipeToEmptyEpics_movesCardWithHeaderAndReExpandsHeader() {
+        val singleRace = buildWorkout(id = 801L, name = "Solo 5K Race", race = true)
+        val uiState = RacesAndEpicsUiState(
+            raceWorkouts = listOf(singleRace),
+            epicWorkouts = emptyList(),
+            raceStats = calculateMilestoneAggregateStats(listOf(singleRace)),
+            epicStats = MilestoneAggregateStats()
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RacesAndEpicsContent(
+                    uiState = uiState,
+                    isPlayServiceAvailable = false,
+                    onWorkoutClick = {},
+                    onAddManualRace = {},
+                    onMenuClick = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val initialHeaderBottom = composeTestRule.onNodeWithTag(MilestoneTestTags.COLLAPSING_HEADER)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val initialCardTop = composeTestRule.onNodeWithTag(MilestoneTestTags.workoutCard(801L))
+            .fetchSemanticsNode().boundsInRoot.top
+
+        // Drag up on short 1-item list: header collapses AND the single card moves up 1:1 (never stuck)
+        composeTestRule.onNodeWithTag(MilestoneTestTags.RACES_LIST).performTouchInput {
+            val start = Offset(centerX, centerY)
+            down(start)
+            moveBy(Offset(0f, -120f))
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        val collapsedHeaderBottom = composeTestRule.onNodeWithTag(MilestoneTestTags.COLLAPSING_HEADER)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        val movedCardTop = composeTestRule.onNodeWithTag(MilestoneTestTags.workoutCard(801L))
+            .fetchSemanticsNode().boundsInRoot.top
+
+        val headerDelta = initialHeaderBottom - collapsedHeaderBottom
+        val cardDelta = initialCardTop - movedCardTop
+        assertTrue("Short list upward drag collapses header (delta=$headerDelta)", headerDelta > 50f)
+        assertEquals("Short list card must move 1:1 with collapsing header", headerDelta, cardDelta, 3f)
+
+        // Swipe horizontally to empty Epics tab: header must re-expand instead of staying stranded collapsed
+        composeTestRule.onNodeWithTag(MilestoneTestTags.SCREEN).performTouchInput {
+            swipeLeft(startX = right * 0.85f, endX = left + 40f, durationMillis = 250)
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag(MilestoneTestTags.EMPTY_EPICS).assertIsDisplayed()
+        val restoredHeaderBottom = composeTestRule.onNodeWithTag(MilestoneTestTags.COLLAPSING_HEADER)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        assertEquals(
+            "Swiping to empty Epics tab must re-expand the collapsing header",
+            initialHeaderBottom,
+            restoredHeaderBottom,
+            3f
+        )
     }
 }

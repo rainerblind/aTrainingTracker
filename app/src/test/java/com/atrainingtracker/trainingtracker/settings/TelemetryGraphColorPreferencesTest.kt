@@ -28,6 +28,8 @@ import com.atrainingtracker.trainingtracker.ui.theme.DarkColorScheme
 import com.atrainingtracker.trainingtracker.ui.theme.LightColorScheme
 import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -225,5 +227,23 @@ class TelemetryGraphColorPreferencesTest {
             TelemetryGraphColor.CORAL,
             TelemetryGraphColorPreferences.getGraphColor(context, TelemetryMetricType.SLOPE)
         )
+    }
+
+    @Test
+    fun hasCustomColorOverride_tracksExplicitOverridesResetAndCorruptTokens() {
+        assertFalse(TelemetryGraphColorPreferences.hasCustomColorOverride(prefs, TelemetryMetricType.VERTICAL_OSCILLATION))
+        assertFalse(TelemetryGraphColorPreferences.hasCustomColorOverride(null as SharedPreferences?, TelemetryMetricType.GROUND_CONTACT_TIME))
+
+        TelemetryGraphColorPreferences.setGraphColor(prefs, TelemetryMetricType.VERTICAL_OSCILLATION, TelemetryGraphColor.MAGENTA)
+        assertTrue(TelemetryGraphColorPreferences.hasCustomColorOverride(prefs, TelemetryMetricType.VERTICAL_OSCILLATION))
+        assertFalse(TelemetryGraphColorPreferences.hasCustomColorOverride(prefs, TelemetryMetricType.GROUND_CONTACT_TIME))
+
+        TelemetryGraphColorPreferences.resetGraphColor(prefs, TelemetryMetricType.VERTICAL_OSCILLATION)
+        assertFalse(TelemetryGraphColorPreferences.hasCustomColorOverride(prefs, TelemetryMetricType.VERTICAL_OSCILLATION))
+
+        prefs.edit()
+            .putString(TelemetryGraphColorPreferences.preferenceKey(TelemetryMetricType.GROUND_CONTACT_TIME), "INVALID_TOKEN")
+            .commit()
+        assertFalse(TelemetryGraphColorPreferences.hasCustomColorOverride(prefs, TelemetryMetricType.GROUND_CONTACT_TIME))
     }
 }

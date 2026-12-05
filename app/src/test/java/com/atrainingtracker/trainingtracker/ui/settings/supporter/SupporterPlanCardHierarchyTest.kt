@@ -100,25 +100,28 @@ class SupporterPlanCardHierarchyTest {
         val silverYearly = SupporterBasePlan.PLANS.first { it.basePlanId == "silver-yearly" }
         assertTrue("Silver yearly must be marked as isRecommended in data model", silverYearly.isRecommended)
 
-        // Recommendation badge is shown strictly when effectiveTier.rank < SILVER.rank (REQ-UI-501.2)
-        fun shouldShowBadge(plan: SupporterBasePlan, effectiveTier: SupporterTier): Boolean {
-            return plan.isRecommended && effectiveTier.rank < SupporterTier.SILVER.rank
-        }
-
-        // Must show for Free, Pioneer, and Bronze athletes
-        assertTrue(shouldShowBadge(silverYearly, SupporterTier.FREE))
-        assertTrue(shouldShowBadge(silverYearly, SupporterTier.PIONEER))
-        assertTrue(shouldShowBadge(silverYearly, SupporterTier.BRONZE))
+        // Recommendation badge is shown strictly when effectiveTier.rank < SILVER.rank and not suppressed (REQ-UI-501.2, REQ-SET-086.4)
+        assertTrue(shouldShowDefaultRecommendation(silverYearly, SupporterTier.FREE))
+        assertTrue(shouldShowDefaultRecommendation(silverYearly, SupporterTier.PIONEER))
+        assertTrue(shouldShowDefaultRecommendation(silverYearly, SupporterTier.BRONZE))
 
         // Must be suppressed for Silver, Gold, and Diamond athletes
-        assertFalse(shouldShowBadge(silverYearly, SupporterTier.SILVER))
-        assertFalse(shouldShowBadge(silverYearly, SupporterTier.GOLD))
-        assertFalse(shouldShowBadge(silverYearly, SupporterTier.DIAMOND))
+        assertFalse(shouldShowDefaultRecommendation(silverYearly, SupporterTier.SILVER))
+        assertFalse(shouldShowDefaultRecommendation(silverYearly, SupporterTier.GOLD))
+        assertFalse(shouldShowDefaultRecommendation(silverYearly, SupporterTier.DIAMOND))
 
-        // Non-recommended plans must never show badge
+        // Must be suppressed when an active Fuhrpark recommendation takes precedence (ATT-10018)
+        assertFalse(shouldShowDefaultRecommendation(silverYearly, SupporterTier.FREE, suppressDefaultRecommendation = true))
+        assertFalse(shouldShowDefaultRecommendation(silverYearly, SupporterTier.PIONEER, suppressDefaultRecommendation = true))
+        assertFalse(shouldShowDefaultRecommendation(silverYearly, SupporterTier.BRONZE, suppressDefaultRecommendation = true))
+
+        // Non-recommended plans must never show default recommendation badge
         SupporterBasePlan.PLANS.filter { !it.isRecommended }.forEach { plan ->
             SupporterTier.values().forEach { tier ->
-                assertFalse("Non-recommended plan ${plan.basePlanId} must not show badge", shouldShowBadge(plan, tier))
+                assertFalse(
+                    "Non-recommended plan ${plan.basePlanId} must not show badge",
+                    shouldShowDefaultRecommendation(plan, tier)
+                )
             }
         }
     }
@@ -233,5 +236,90 @@ class SupporterPlanCardHierarchyTest {
         SupporterBasePlan.PLANS.forEach { plan ->
             assertFalse(isGarageMatchForPlan(plan, GarageLeague.NONE, SupporterTier.FREE))
         }
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.12")
+    fun testMutuallyExclusivePrimaryRecommendationHighlightAcrossAllLeaguesAndTiers() {
+        // Exhaustively verify REQ-SET-086.4 / ATT-10018 across every (GarageLeague, SupporterTier) pair
+        val expectedPrimaryPlanId = mapOf(
+            (GarageLeague.NONE to SupporterTier.FREE) to "silver-yearly",
+            (GarageLeague.NONE to SupporterTier.PIONEER) to "silver-yearly",
+            (GarageLeague.NONE to SupporterTier.BRONZE) to "silver-yearly",
+            (GarageLeague.NONE to SupporterTier.SILVER) to null,
+            (GarageLeague.NONE to SupporterTier.GOLD) to null,
+            (GarageLeague.NONE to SupporterTier.DIAMOND) to null,
+            (GarageLeague.GOLD to SupporterTier.FREE) to "gold-yearly",
+            (GarageLeague.GOLD to SupporterTier.PIONEER) to "gold-yearly",
+            (GarageLeague.GOLD to SupporterTier.BRONZE) to "gold-yearly",
+            (GarageLeague.GOLD to SupporterTier.SILVER) to "gold-yearly",
+            (GarageLeague.GOLD to SupporterTier.GOLD) to null,
+            (GarageLeague.GOLD to SupporterTier.DIAMOND) to null,
+            (GarageLeague.DIAMOND to SupporterTier.FREE) to "diamond-yearly",
+            (GarageLeague.DIAMOND to SupporterTier.PIONEER) to "diamond-yearly",
+            (GarageLeague.DIAMOND to SupporterTier.BRONZE) to "diamond-yearly",
+            (GarageLeague.DIAMOND to SupporterTier.SILVER) to "diamond-yearly",
+            (GarageLeague.DIAMOND to SupporterTier.GOLD) to "diamond-yearly",
+            (GarageLeague.DIAMOND to SupporterTier.DIAMOND) to null
+        )
+
+        GarageLeague.values().forEach { league ->
+            SupporterTier.values().forEach { tier ->
+                val activeGarageMatch = hasActiveGarageMatch(league, tier)
+                val primaryHighlightedPlans = mutableListOf<String>()
+
+                SupporterBasePlan.PLANS.forEach { plan ->
+                    val state = getPlanCardHierarchyState(plan, tier)
+                    val showGarageMatch = isGarageMatchForPlan(plan, league, tier) &&
+                        state == PlanCardHierarchyState.UPGRADE_TIER
+                    val showRecommendation = shouldShowDefaultRecommendation(
+                        plan = plan,
+                        effectiveTier = tier,
+                        suppressDefaultRecommendation = activeGarageMatch || showGarageMatch
+                    )
+                    assertFalse(
+                        "Plan ${plan.basePlanId} must never show both Recommended and Garage Match badges ($league, $tier)",
+                        showRecommendation && showGarageMatch
+                    )
+                    val highlightTier = resolvePlanCardHighlightTier(
+                        state = state,
+                        isPreSelected = false,
+                        showRecommendation = showRecommendation,
+                        showGarageMatch = showGarageMatch
+                    )
+                    if (highlightTier == PlanCardHighlightTier.PRIMARY_RECOMMENDATION) {
+                        primaryHighlightedPlans.add(plan.basePlanId)
+                    }
+                }
+
+                assertTrue(
+                    "At most one plan may have PRIMARY_RECOMMENDATION for ($league, $tier), got $primaryHighlightedPlans",
+                    primaryHighlightedPlans.size <= 1
+                )
+                assertEquals(
+                    "Unexpected primary recommended plan for ($league, $tier)",
+                    expectedPrimaryPlanId[league to tier],
+                    primaryHighlightedPlans.singleOrNull()
+                )
+            }
+        }
+
+        // Verify pre-selection & current-tier priority over PRIMARY_RECOMMENDATION
+        assertEquals(
+            PlanCardHighlightTier.PRE_SELECTED,
+            resolvePlanCardHighlightTier(PlanCardHierarchyState.UPGRADE_TIER, isPreSelected = true, showRecommendation = false, showGarageMatch = true)
+        )
+        assertEquals(
+            PlanCardHighlightTier.CURRENT_TIER,
+            resolvePlanCardHighlightTier(PlanCardHierarchyState.CURRENT_TIER, isPreSelected = false, showRecommendation = false, showGarageMatch = false)
+        )
+        assertEquals(
+            PlanCardHighlightTier.PRIMARY_RECOMMENDATION,
+            resolvePlanCardHighlightTier(PlanCardHierarchyState.UPGRADE_TIER, isPreSelected = false, showRecommendation = false, showGarageMatch = true)
+        )
+        assertEquals(
+            PlanCardHighlightTier.NEUTRAL,
+            resolvePlanCardHighlightTier(PlanCardHierarchyState.UPGRADE_TIER, isPreSelected = false, showRecommendation = false, showGarageMatch = false)
+        )
     }
 }

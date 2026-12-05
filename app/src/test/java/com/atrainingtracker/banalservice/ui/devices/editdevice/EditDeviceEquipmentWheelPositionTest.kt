@@ -218,7 +218,7 @@ class EditDeviceEquipmentWheelPositionTest {
     @Test
     fun testNonWheelSensors_retainSimpleCheckboxUiWithoutWheelPositionDialog() {
         val nonWheelTypes = listOf(
-            DeviceType.HRM,
+            DeviceType.ENVIRONMENT,
             DeviceType.BIKE_POWER,
             DeviceType.BIKE_RADAR,
             DeviceType.BIKE_CADENCE,

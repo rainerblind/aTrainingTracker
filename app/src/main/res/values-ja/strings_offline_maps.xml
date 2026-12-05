@@ -70,9 +70,9 @@
 
     <string name="offline_map_theme_header">オフライン地図スタイル</string>
     <string name="offline_map_theme_cycling_gravel">サイクリング・グラベル</string>
-    <string name="offline_map_theme_cycling_gravel_subtitle">自転車道・未舗装路・等高線</string>
+    <string name="offline_map_theme_cycling_gravel_subtitle">自転車道・未舗装路・地形</string>
     <string name="offline_map_theme_hiking_trail">ハイキング・トレイル</string>
-    <string name="offline_map_theme_hiking_trail_subtitle">登山道・SAC等級・等高線</string>
+    <string name="offline_map_theme_hiking_trail_subtitle">登山道・SAC等級・山頂・山小屋</string>
     <string name="offline_map_theme_minimal_course">ミニマル / コース重視</string>
     <string name="offline_map_theme_minimal_course_subtitle">ルートと案内が見やすい簡易表示</string>
     <string name="offline_map_theme_standard_street">標準ストリート</string>
@@ -133,4 +133,5 @@
     <string name="offline_map_hillshading_summary_disabled">オフラインOSM地図で無効</string>
     <string name="offline_map_hillshading_summary_no_dem">インポート済みの.hgt標高タイルが必要です</string>
     <string name="offline_map_hillshading_no_dem_short">.hgt標高データなし</string>
+    <string name="offline_map_session_style_hint">このセッションのみ</string>
 </resources>

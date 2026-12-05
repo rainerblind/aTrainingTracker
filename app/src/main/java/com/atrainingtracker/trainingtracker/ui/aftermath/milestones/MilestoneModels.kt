@@ -263,8 +263,12 @@ fun resolveMilestoneStoryText(workout: WorkoutData): String? {
  */
 object MilestoneTestTags {
     const val SCREEN = "races_epics_screen"
+    const val COLLAPSING_HEADER = "races_epics_collapsing_header"
+    const val HEADER_TITLE_ROW = "races_epics_header_title_row"
     const val TAB_RACES = "races_epics_tab_races"
     const val TAB_EPICS = "races_epics_tab_epics"
+    const val RACES_LIST = "races_epics_races_list"
+    const val EPICS_LIST = "races_epics_epics_list"
     const val RACES_HALL_OF_FAME = "races_epics_races_hall_of_fame"
     const val RACES_HALL_OF_FAME_OFFICIAL_HIGHLIGHTS = "races_epics_hof_official_highlights"
     const val RACES_HALL_OF_FAME_PODIUMS = "races_epics_hof_podiums"

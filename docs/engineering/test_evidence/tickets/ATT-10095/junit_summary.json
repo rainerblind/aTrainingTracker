@@ -1,0 +1,21 @@
+{
+  "commit_sha": "82d75e7881e39689437e3d8eef6d6beaf67cc620",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T12:13:00.717165+00:00",
+  "schema_version": "2.0.0",
+  "suites": [],
+  "ticket_key": "ATT-10095",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 0,
+    "suites": 0,
+    "tests": 0,
+    "time_seconds": 0.0
+  }
+}

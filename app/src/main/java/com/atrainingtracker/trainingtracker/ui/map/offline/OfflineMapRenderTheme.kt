@@ -46,6 +46,9 @@ enum class OfflineMapRenderTheme {
         /** Canonical default preset following Light/AMOLED Dark automatically. */
         val DEFAULT: OfflineMapRenderTheme = CYCLING_GRAVEL
 
+        /** Persisted token representing explicit inheritance from the parent tier (`REQ-MAP-082.2`). */
+        const val INHERIT_TOKEN: String = "INHERIT"
+
         /** All 6 built-in presets available immediately offline inside the APK. */
         val BUILT_IN_PRESETS: List<OfflineMapRenderTheme> = listOf(
             CYCLING_GRAVEL,
@@ -55,6 +58,22 @@ enum class OfflineMapRenderTheme {
             MAPSFORGE_BIKER,
             ROAD_TOURING
         )
+
+        /**
+         * Defensively resolves a nullable Tier-1 (`SportType`) or Tier-2 (`BSportType`) token into
+         * a concrete built-in [OfflineMapRenderTheme], returning `null` for `null`, blank,
+         * [INHERIT_TOKEN], legacy tokens, or unknown values so the resolver cleanly inherits from
+         * the next tier (`REQ-MAP-082.2`).
+         */
+        @JvmStatic
+        fun safeValueOfOrNull(raw: String?): OfflineMapRenderTheme? {
+            val normalized = raw?.trim()?.uppercase(Locale.ROOT).orEmpty()
+            return if (normalized.isEmpty() || normalized == INHERIT_TOKEN) {
+                null
+            } else {
+                BUILT_IN_PRESETS.firstOrNull { it.name == normalized }
+            }
+        }
 
         /**
          * Defensively resolves a persisted preference token into [OfflineMapRenderTheme].

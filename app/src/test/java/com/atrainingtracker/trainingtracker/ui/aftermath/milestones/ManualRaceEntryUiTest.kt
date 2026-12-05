@@ -39,10 +39,13 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -188,9 +191,10 @@ class ManualRaceEntryUiTest {
     )
 
     @Test
-    fun headerAddRaceButton_visibleInRacesListAndHistory_hiddenInEpics() {
+    fun addRaceFab_bottomRightOnRacesListAndHistory_absentFromHeaderAndEpics() {
         var addClicks = 0
         var subView by mutableStateOf(RacesSubView.LIST)
+        var showManualEntrySheet by mutableStateOf(false)
         val uiState = RacesAndEpicsUiState(
             raceWorkouts = emptyList(),
             epicWorkouts = emptyList(),
@@ -205,29 +209,101 @@ class ManualRaceEntryUiTest {
                     onWorkoutClick = {},
                     racesSubView = subView,
                     onRacesSubViewSelected = { subView = it },
+                    onAddManualRace = {
+                        addClicks++
+                        showManualEntrySheet = true
+                    },
+                    onMenuClick = {}
+                )
+                if (showManualEntrySheet) {
+                    ManualRaceEntrySheet(
+                        formState = ManualRaceFormState(
+                            raceDate = LocalDate.of(2026, 5, 10),
+                            sportType = BSportType.RUN
+                        ),
+                        units = MyUnits.METRIC,
+                        onFormChange = {},
+                        onSave = {},
+                        onDismiss = { showManualEntrySheet = false }
+                    )
+                }
+            }
+        }
+
+        val addDescription = context.getString(R.string.race_manual_add_action)
+        val screenBounds = composeTestRule.onNodeWithTag(MilestoneTestTags.SCREEN)
+            .fetchSemanticsNode().boundsInRoot
+        val headerNode = composeTestRule.onNodeWithTag(MilestoneTestTags.HEADER_TITLE_ROW)
+            .assertIsDisplayed()
+        val headerBounds = headerNode.fetchSemanticsNode().boundsInRoot
+
+        // Heading must NOT contain the '+' Add Race button (ATT-10028)
+        headerNode.assert(!hasAnyDescendant(hasTestTag(ManualRaceTestTags.ADD_RACE_BUTTON)))
+        headerNode.assert(!hasAnyDescendant(hasContentDescription(addDescription)))
+
+        // Bottom-right FAB is visible on Races -> List and opens the Add Race sheet on click
+        val listFabNode = composeTestRule.onNodeWithTag(ManualRaceTestTags.ADD_RACE_BUTTON)
+            .assertIsDisplayed()
+        val listFabBounds = listFabNode.fetchSemanticsNode().boundsInRoot
+        assertTrue("FAB must sit below header", listFabBounds.top > headerBounds.bottom)
+        assertTrue("FAB must be in right half of screen", listFabBounds.left > screenBounds.width / 2f)
+        assertTrue("FAB must be in bottom half of screen", listFabBounds.top > screenBounds.height / 2f)
+
+        listFabNode.performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, addClicks)
+        composeTestRule.onNodeWithTag(ManualRaceTestTags.ENTRY_SHEET).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(ManualRaceTestTags.CANCEL_BUTTON).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(ManualRaceTestTags.ENTRY_SHEET).assertDoesNotExist()
+
+        // Bottom-right FAB remains visible in Races -> History & Trends
+        composeTestRule.onNodeWithTag(RaceHistoryTestTags.SUBVIEW_HISTORY).performClick()
+        composeTestRule.waitForIdle()
+        val historyFabNode = composeTestRule.onNodeWithTag(ManualRaceTestTags.ADD_RACE_BUTTON)
+            .assertIsDisplayed()
+        val historyFabBounds = historyFabNode.fetchSemanticsNode().boundsInRoot
+        assertTrue("History FAB must be in right half", historyFabBounds.left > screenBounds.width / 2f)
+        assertTrue("History FAB must be in bottom half", historyFabBounds.top > screenBounds.height / 2f)
+        historyFabNode.performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(2, addClicks)
+        composeTestRule.onNodeWithTag(ManualRaceTestTags.ENTRY_SHEET).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(ManualRaceTestTags.CANCEL_BUTTON).performClick()
+        composeTestRule.waitForIdle()
+
+        // Hidden on Epic Workouts tab
+        composeTestRule.onNodeWithTag(MilestoneTestTags.TAB_EPICS).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(ManualRaceTestTags.ADD_RACE_BUTTON).assertDoesNotExist()
+    }
+
+    @Test
+    fun addRaceFab_visibleOnEmptyRacesTab_hiddenOnEpicsTab() {
+        var addClicks = 0
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                RacesAndEpicsContent(
+                    uiState = RacesAndEpicsUiState(),
+                    isPlayServiceAvailable = false,
+                    onWorkoutClick = {},
                     onAddManualRace = { addClicks++ },
                     onMenuClick = {}
                 )
             }
         }
 
-        // Visible in Races -> List
+        composeTestRule.onNodeWithTag(MilestoneTestTags.EMPTY_RACES).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.HEADER_TITLE_ROW)
+            .assert(!hasAnyDescendant(hasTestTag(ManualRaceTestTags.ADD_RACE_BUTTON)))
         composeTestRule.onNodeWithTag(ManualRaceTestTags.ADD_RACE_BUTTON)
             .assertIsDisplayed()
             .performClick()
         assertEquals(1, addClicks)
 
-        // Visible in Races -> History & Trends
-        composeTestRule.onNodeWithTag(RaceHistoryTestTags.SUBVIEW_HISTORY).performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag(ManualRaceTestTags.ADD_RACE_BUTTON)
-            .assertIsDisplayed()
-            .performClick()
-        assertEquals(2, addClicks)
-
-        // Hidden on Epic Workouts tab
         composeTestRule.onNodeWithTag(MilestoneTestTags.TAB_EPICS).performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag(MilestoneTestTags.EMPTY_EPICS).assertIsDisplayed()
         composeTestRule.onNodeWithTag(ManualRaceTestTags.ADD_RACE_BUTTON).assertDoesNotExist()
     }
 

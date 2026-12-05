@@ -1,0 +1,23 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "512034f2ce68085721075b812744990ec47e0f48",
+  "files": {
+    "evidence_summary.json": "04505431302ec5185369e03220edb3c139260f8f0b4f0fc25ab98bb9dd16dcfa",
+    "junit_summary.json": "1aeda31a6f2b5345786a071e6893b7f21ee76985270b24148c1be9063e428410",
+    "screenshots/ATT-10018_emu_de_light_bottom.png": "ea8ef9ff1506d99458721636d39877dcc1aff7b85a2f49b088ac795783278dd1",
+    "screenshots/ATT-10018_emu_de_light_top.png": "e86c2f7d35a731c8fc1e6a6af725ab9513338c70232d5909b8fcdd482b168057",
+    "screenshots/ATT-10018_emu_en_dark_bottom.png": "e8ed4104d6734e7902506a1a748c2d60a6c1f48f96cf784ce7afaeba5958b841",
+    "screenshots/ATT-10018_emu_en_dark_top.png": "da643bebd806ca35b562aa6550f829efdf6eaaabb056306ddbf8cfdccba63d65",
+    "screenshots/ATT-10018_robo_de_dark_diamond_garage_360dp.png": "39da17ed0a1bf8a6194b36682a96d2aa7fea8ea52e95f0253ba29354c3c7d761",
+    "screenshots/ATT-10018_robo_de_light_gold_garage_360dp.png": "4219cf3211fa8208e8e88af148cd8dbc772efc5528da332d56fe56060a543874",
+    "screenshots/ATT-10018_robo_de_light_silver_default_360dp.png": "70f99fe31fcb109f1c157cf5ac42c46a2b9d70c1f02e84da4ce63f2fc84b0a32"
+  },
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T06:29:15.745870+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10018"
+}

@@ -1,14 +1,14 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.58  
+**Version**: 1.0.60  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Tests**: 103
+**Total Tests**: 104
 
 ---
 
@@ -2044,6 +2044,21 @@
   3. *App-Wide Static Contract Guardrail & Governance Tests (`TST-UI-2807.3`, `GlobalDeleteContextMenuAuditTest`, `SourceTextReadingAuditContractTest`)*:
      - Scan all Kotlin files under `app/src/main/java/` verifying every destructive confirmation `AlertDialog` uses `AppDialogActions.DestructiveConfirmButton` with `containerColor = MaterialTheme.colorScheme.surface` and `tonalElevation = 0.dp`, with deterministic negative/positive self-tests and `SourceTextReadingAuditContractTest` guard ceiling preserved (`<= 22`).
 
+### TST-UI-2808: **Smartphone Devices & Heart Rate Sensors Equipment-Linking Exclusion Verification Suite (`ATT-10039`)** [Verified]
+- **Requirement(s)**: `REQ-UI-2808`
+- **Component**: `DevicesDatabaseManager.java`, `DeviceDataRepository.kt`, `RawDeviceDataProvider.kt`, `EditDeviceDialog.kt`, `EditDeviceViewModel.kt`, `EquipmentSensorMatrixScreen.kt`, `EquipmentViewModel.kt`, `EditEquipmentDialog.kt`, `EditDeviceEquipmentExclusionUiTest.kt`, `EquipmentSensorMatrixExclusionTest.kt`, `EquipmentSportSensorCompatibilityTest.kt`, `EquipmentViewModelMatrixTest.kt`
+- **Jira**: `ATT-10039`
+- **Test Description**:
+  1. *`EditDeviceDialog` Equipment Section Suppression (`TST-UI-2808.1`, `EditDeviceEquipmentExclusionUiTest`, `EquipmentSportSensorCompatibilityTest`)*:
+     - Verify `DeviceDataRepository.supportsEquipmentLinking(protocol, deviceType)` returns `false` for all `Protocol.SMARTPHONE` types and `DeviceType.HRM` and `true` for `BIKE_*`, `RUN_SPEED`, and `ENVIRONMENT`.
+     - Render `EditDeviceDialog` and `EquipmentSectionContent` via Robolectric `createComposeRule()` asserting `equipment_summary_field` / `equipment_summary_trigger` do not exist for `ATT Fused`, `Google Location (Fused)`, `Phone GPS (Satellite)`, and BLE/ANT+ `HRM` while rendering for `BIKE_SPEED`, `RUN_SPEED` (multi-profile footpod), and `ENVIRONMENT`.
+  2. *Stale-Link Suppression & Write Guards (`TST-UI-2808.2`, `EditDeviceEquipmentExclusionUiTest`, `EquipmentSensorMatrixExclusionTest`)*:
+     - Verify `RawDeviceDataProvider` ignores stale DB links/sport predictions for `Protocol.SMARTPHONE` and `DeviceType.HRM` without crashing (including `DeviceItem` card rendering), while hydrating `RUN_SPEED` footpod links.
+     - Verify `EditDeviceViewModel` and `DeviceDataRepository.updateDevice` refuse to stage or persist equipment links for excluded devices.
+  3. *Matrix, `EditEquipmentDialog` & `EquipmentViewModel` Exclusion (`TST-UI-2808.3`–`.4`, `EquipmentSensorMatrixExclusionTest`, `EquipmentViewModelMatrixTest`, `DevicesDatabaseManagerMigrationV15Test`)*:
+     - Verify `EquipmentSensorMatrixScreen`, `EquipmentSportSensorMatrix`, and `EditEquipmentDialog` omit Smartphone and `HRM` sensors from bike and shoe views while preserving `BIKE_*`, `RUN_SPEED`, and `ENVIRONMENT`, and `EquipmentViewModel` blocks `setSensorLink(..., isLinked = true)` for excluded devices while allowing `isLinked = false` unlinks.
+     - Verify live `emulator-5554` (`com.atrainingtracker.debug`) `EditDeviceDialog` (`ATT Fused`, `Phone GPS`) and `DevicesTabbedScreen` Bikes/Shoes matrices with clean `logcat -b crash -d` and `Rule 8.5` PNG inspection via `read_file`.
+
 ---
 
 ## Change History
@@ -2102,3 +2117,5 @@
 | `1.0.56` | 2026-11-28 | Lane 2 Author (`ATT-9809`, `--as agent1`) | `ATT-9809` | Updated `TST-UI-2807` (`[Verified]`, `.1`–`.3`) for borderless red `TextButton` (`AppDialogActions.DestructiveConfirmButton`): added `< 25%` red-pixel ratio, `0` red perimeter-fill, and `0`-red-pixel disabled-state assertions across Light, Dark, and AMOLED (`en`/`de`) in `DestructiveDialogActionUiTest` (`5/5`), re-verified `GlobalDeleteContextMenuAuditTest` (`6/6`), `AppDialogActionsIntegrityTest` (`4/4`), `DeleteOldWorkouts*` (`4/4`), `DeleteLapConfirmationDialogTest` (`4/4`), and inspected 5 Robolectric + 4 live `emulator-5554` Step 1/Step 2 Light/Dark PNGs via `read_file` (`CRASH_LOGCAT_CLEAN=0`). |
 | `1.0.57` | 2026-12-02 | Lane 1 Author (`ATT-9862`, `--as agent1`) | `ATT-9862` | Aligned `TST-UI-513.1` (`[Verified]`): updated expected `drawer__settings` order to 8 release items (9 debug items) with `drawer_offline_maps` directly below `drawer_display_settings` and verified auto-expansion in `NavigationDrawerStateTest`, `AppNavigationDrawerTest`, `AutoPauseNavigationTest`, and `NavigationDrawerAndDialogContractTest` (`165/165 PASS` + 5 live `emulator-5554` Light/Dark `de` screenshots). |
 | `1.0.58` | 2026-12-03 | Lane 3 Author (`ATT-10012`, `--as agent1`) | `ATT-10012` | Aligned `TST-UI-513.3` (`[Verified]`): updated `resolveFitnessHubTabs` 8-permutation order assertion in `AthleteProfileContractAndLocalizationTest` so `R.string.fitness_tab_mmp` sits at index `1` directly after `R.string.fitness_tab_body`. |
+| `1.0.59` | 2026-12-05 | Lane 3 Author (`ATT-10039`, `--as agent1`) | `ATT-10039` | Added `TST-UI-2808` (`[Implemented]`, `.1`–`.4`) covering `EditDeviceEquipmentExclusionUiTest`, `EquipmentSensorMatrixExclusionTest`, `EquipmentSportSensorCompatibilityTest`, `EquipmentViewModelMatrixTest`, `EditEquipmentDialogWheelPositionTest`, `DevicesDatabaseManagerMigrationV15Test`, and live `emulator-5554` verification. |
+| `1.0.60` | 2026-12-05 | Lane 3 Author (`ATT-10039`, `--as agent1`) | `ATT-10039` | Promoted `TST-UI-2808` to `[Verified]` (`249/249` targeted tests PASS across `46` suites, `:app:detekt` `0` issues, 6 live `emulator-5554` PNGs inspected via `read_file` with `CRASH_BUFFER_LEN=0 FATAL_HITS=0`, `docs/engineering/tickets/ATT-10039.md`). |

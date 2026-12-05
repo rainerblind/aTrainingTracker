@@ -208,6 +208,18 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
 
         @JvmStatic
         fun isSharedSensor(deviceType: DeviceType?): Boolean = DevicesDatabaseManager.isSharedSensor(deviceType)
+
+        /**
+         * Returns true if a device with [protocol] and [deviceType] supports equipment linking
+         * (bikes/shoes). Built-in smartphone sensors ([Protocol.SMARTPHONE]) and body-worn HR
+         * straps ([DeviceType.HRM]) are excluded (`REQ-UI-2808`).
+         */
+        @JvmStatic
+        fun supportsEquipmentLinking(protocol: Protocol?, deviceType: DeviceType?): Boolean =
+            protocol != Protocol.SMARTPHONE &&
+                deviceType != null &&
+                deviceType != DeviceType.HRM &&
+                (isBikeSensor(deviceType) || isRunSensor(deviceType) || isSharedSensor(deviceType))
     }
 
     private val repositoryScope = CoroutineScope(
@@ -501,9 +513,10 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
                 currentList.map { if (it.id == finalState.id) finalState else it }
             }
 
-            // update linked equipment and wheel positions when necessary (REQ-SEN-031.3)
-            val equipmentLinksModified = originalState.linkedEquipment != finalState.linkedEquipment
-            val wheelPositionsModified = isWheelSpeedSensor(finalState.deviceType) &&
+            // update linked equipment and wheel positions when necessary (REQ-SEN-031.3, REQ-UI-2808)
+            val canLinkEquipment = supportsEquipmentLinking(finalState.protocol, finalState.deviceType)
+            val equipmentLinksModified = canLinkEquipment && originalState.linkedEquipment != finalState.linkedEquipment
+            val wheelPositionsModified = canLinkEquipment && isWheelSpeedSensor(finalState.deviceType) &&
                 originalState.linkedWheelPositions != finalState.linkedWheelPositions
 
             if (equipmentLinksModified || wheelPositionsModified) {

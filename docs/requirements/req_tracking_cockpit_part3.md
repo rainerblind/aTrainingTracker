@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.176  
+**Version**: 1.0.177  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -598,7 +598,7 @@
 
 ### REQ-CON-052: Lost/MIA-Only Extended Exponential Sensor Reconnect / Re-Search Backoff & `15s/30s/1m/2m` Search Settings [Verified]
 - **Target Release**: `V5.0.0`
-- **Tests**: `TST-CON-052`
+- **Tests**: `TST-CON-052`, `TST-CON-070`
 - **System Requirement(s)**: `SYSREQ-TRK-002`
 - **Priority**: High
 - **Type**: Functional
@@ -1272,7 +1272,7 @@
 **Invariants**: UTC `'yyyy-MM-dd HH:mm:ss'` matching `FitFileWriter.parseUtcTimestamp()` (never local TZ); `REQ-TRK-002` phantom-lap rejection & pause/resume neutrality; 4-/5-arg `TrackerService.saveLap` & 5-arg `LapsDatabaseManager.saveLap` signatures preserved; `TrackerService.java <= 3,559` LoC; `WorkoutRepository.kt <= 5,117` LoC; `Laps.db` `DB_VERSION = 3` unchanged; `0` new `src/main` reads (`REQ-PRO-049.1`); `Localization Parity: N/A - no UI strings`.
 ### REQ-FIL-038: Sensor Disconnect Filter Reset, Accumulator Preservation & Sparkline Flat-Line Termination (`ATT-8994`) [Verified]
 - **Target Release**: `V5.0.0`
-- **Tests**: `TST-FIL-038`
+- **Tests**: `TST-FIL-038`, `TST-CON-070`
 - **System Requirement(s)**: Derived (SW-only) — Internal sensor deactivation, `ProxySensor` unbinding, and `FilterManager` disconnect teardown lifecycle fix (refining `REQ-TRK-055` and `REQ-FIL-013`)
 - **Priority**: Medium
 - **Type**: Functional
@@ -3453,3 +3453,4 @@
 | `1.0.174` | 2026-12-04 | Lane 3 Author (`ATT-10011`, `--as agent1`) | `ATT-10011` | Added `[Planned]` `REQ-FIL-075` (`.1`–`.4`, linked to `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-DEX-001`, refining `REQ-FIL-067.4`, `REQ-FIL-017.3`, `REQ-FIL-025.4`, `REQ-EXP-054.1`/`.3`) for lowest-priority virtual `STEP_LENGTH` & `VERTICAL_RATIO` on `ATT_FUSED` (`AttFusedStepLengthEstimator` + `AttFusedStepLengthController`, `strides/min * 2.0 = steps/min`, `MySensorManager.RUNNING_DYNAMICS_PRIORITY`), post-workout ERTS `SL`/`VR` recompute (`ErtsRunningDynamicsRecomputer`) with hardware column immunity, and live/post-workout `Laps.db` v4 `LapRunningDynamics` persistence (`AttFusedHorizontalController.kt` & `WorkoutSummariesDatabaseManager.java` untouched; `N/A - 0 string changes`). |
 | `1.0.175` | 2026-12-04 | Lane 3 Author (`ATT-10011`, `--as agent1`) | `ATT-10011` | Gate 3 (`ATT-10070`) Rev 1 hardening on `[Planned]` `REQ-FIL-075.1`/`.3`/`.4`: removed `unregisterSensors()` preservation for location-driven `SL`/`VR` (suppress/unregister on `LocationUnavailable`), wired `onStationaryOrSuppressed()` into `onPublishStationaryZeroSpeed`, `onDistanceSuppressedByStationaryPin`, `setIndoorMode(true)`, and `triggerDecayTick` (`< 1.2 m/s`), mandated post-`onNewLocation` authoritative `(mSpeed, mIsStationaryPinned)` eval & `(value as? Number)?.toDouble()` cadence coercion (`BTLERunSpeedDevice` `Integer`); enforced synchronous post-phantom RD capture before `dbExecutor` enqueue, explicit `liveSession` isolation in `createNewLap`, single-consume `saveFinalLap` (Branch A & B), and multisport transition RD reset; restricted `singleLapFallback` to `lapCount == 1` with `putFiniteDoubleOrNull`, forbade `.ui.*` imports in `ErtsRunningDynamicsRecomputer.kt`, detailed `<= 20`-LoC ERTS delegation (`AVG` `count`), and added `workout_repository.md` to SWE.3 sync. |
 | `1.0.176` | 2026-12-04 | Lane 2 Author (`ATT-10011`, `--as agent1`) | `ATT-10011` | Promoted `REQ-FIL-075` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-10070`) PASS, Stage 4/5 implementation (`AttFusedStepLengthEstimator.kt` `171/180`, `AttFusedStepLengthController.kt` `189/210`, `ErtsRunningDynamicsRecomputer.kt` `280/280` with `PRAGMA table_info` explicit projection avoiding API <= 34 `mPreparedStatementCache` `SELECT *` staleness and stale extrema deletion on `count == 0`, `MySensorManager.java` `818/822`, `DeviceType.java` `316/318`, `AttFusedCadenceController.kt` `268/272`, `AttFusedDevice.kt` `629/630`, `SpeedAndLocationDevice_ATTFused.kt` `503/506`, `LiveWorkoutSession.java` `828/835`, `LapsDatabaseManager.java` `729/745`, `WorkoutRepository.kt` `5,114/5,115`, `MultisportLapCoordinator.kt` `800/810`, `TrackerService.java` `3,130/3,155`, `PostWorkoutFinalizer.kt` `609/618`, `ErtsPostWorkoutRecomputer.kt` `1,492/1,495` LoC; `AttFusedHorizontalController.kt` `846/850` & `WorkoutSummariesDatabaseManager.java` `3,146/3,148` untouched; `Laps.db` `DB_VERSION = 4` unchanged; `0` UI/string edits; `docs/architecture.md` `v1.0.89` & SWE.3 docs synced), Tier-1 targeted `204/204` PASS across `21` suites, `:app:detekt` `0` findings, `:app:pmdMain` PASS, live `emulator-5554` cold-launch smoke (`APP_PID=27045`, `CRASHES=NONE`, PNG inspected via `read_file`), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10011/`, and `docs/engineering/walkthroughs/ATT-10011_walkthrough.md`. |
+| `1.0.177` | 2026-12-05 | Lane 3 Author (`ATT-10006`, `--as agent1`) | `ATT-10006` | Linked regression test spec `TST-CON-070` bidirectionally onto preserved `[Verified]` `REQ-CON-052` and `REQ-FIL-038` (`Bug` per `Rule 8.3`, existing requirements unchanged). |

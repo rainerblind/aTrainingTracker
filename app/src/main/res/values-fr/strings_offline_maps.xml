@@ -72,7 +72,7 @@
     <string name="offline_map_theme_cycling_gravel">Vélo et Gravel</string>
     <string name="offline_map_theme_cycling_gravel_subtitle">Pistes cyclables, gravier et topo</string>
     <string name="offline_map_theme_hiking_trail">Randonnée et Trail</string>
-    <string name="offline_map_theme_hiking_trail_subtitle">Sentiers, pistes SAC et courbes de niveau</string>
+    <string name="offline_map_theme_hiking_trail_subtitle">Sentiers, pistes SAC, sommets et refuges</string>
     <string name="offline_map_theme_minimal_course">Minimal / Focus tracé</string>
     <string name="offline_map_theme_minimal_course_subtitle">Épuré pour mettre en avant l\'itinéraire</string>
     <string name="offline_map_theme_standard_street">Rues standard</string>
@@ -133,4 +133,5 @@
     <string name="offline_map_hillshading_summary_disabled">Désactivé pour les cartes OSM hors ligne</string>
     <string name="offline_map_hillshading_summary_no_dem">Nécessite des tuiles d\'altitude .hgt importées</string>
     <string name="offline_map_hillshading_no_dem_short">Aucun DEM .hgt</string>
+    <string name="offline_map_session_style_hint">Pour cette session uniquement</string>
 </resources>

@@ -26,6 +26,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -1226,5 +1228,61 @@ class OfflineMapsScreenUiTest {
         assertEquals(listOf(false), toggledValues)
         composeRule.onNodeWithTag("offline_dem_hillshading_subtitle")
             .assertTextEquals(ctx.getString(R.string.offline_map_hillshading_summary_disabled))
+    }
+
+    @Tst("TST-MAP-076.3")
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-xxhdpi")
+    fun offlineMapsScreen_styleDropdownRendersDividersSelectedStateAndHonestHikingSubtitleInGerman() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, setWindowColors = false) {
+                OfflineMapsScreenContent(
+                    uiState = OfflineMapsUiState(
+                        installedMaps = emptyList(),
+                        recommendedRegions = emptyList(),
+                        filteredCatalogRegions = emptyList(),
+                        renderTheme = OfflineMapRenderTheme.HIKING_TRAIL
+                    ),
+                    onNavigateBack = {},
+                    onSelectBaseSource = {},
+                    onToggleWifiOnly = {},
+                    onDownloadRegion = {},
+                    onCancelDownload = {},
+                    onRequestDelete = {},
+                    onConfirmDelete = {},
+                    onDismissDelete = {},
+                    onSearchQueryChange = {},
+                    onSelectContinent = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD)
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+
+        // Selected item carries selected semantics; all others are unselected
+        for (preset in OfflineMapRenderTheme.BUILT_IN_PRESETS) {
+            val item = composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(preset))
+                .assertIsDisplayed()
+            if (preset == OfflineMapRenderTheme.HIKING_TRAIL) {
+                item.assertIsSelected()
+            } else {
+                item.assertIsNotSelected()
+            }
+        }
+
+        // 5 dividers separate the 6 style items
+        for (i in 0 until OfflineMapRenderTheme.BUILT_IN_PRESETS.lastIndex) {
+            composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeDivider(i)).assertIsDisplayed()
+        }
+
+        // Honest German Hiking & Trail subtitle (no unconditional "Höhenlinien" claim)
+        val deHikingSubtitle = ctx.getString(R.string.offline_map_theme_hiking_trail_subtitle)
+        assertEquals("Wanderwege, SAC-Pfade, Gipfel & Hütten", deHikingSubtitle)
+        assertFalse(deHikingSubtitle.contains("Höhenlinien", ignoreCase = true))
+        composeRule.onNodeWithText(deHikingSubtitle).assertIsDisplayed()
     }
 }

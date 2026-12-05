@@ -19,6 +19,10 @@
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
 import android.content.res.Configuration
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,8 +39,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -45,6 +52,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -67,6 +75,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -94,7 +104,13 @@ object OfflineMapLayerSwitcherTestTags {
     const val THEME_DROPDOWN = "offline_switcher_theme_dropdown"
     const val THEME_DROPDOWN_FIELD = "offline_switcher_theme_dropdown_field"
     fun themeOption(theme: OfflineMapRenderTheme): String = "offline_switcher_theme_${theme.name}"
+    fun themeDivider(index: Int): String = "offline_switcher_theme_divider_$index"
     const val THEME_AUTO_SUMMARY = "offline_switcher_theme_auto_summary"
+    const val SESSION_THEME_ROW = "offline_switcher_session_theme_row"
+    const val SESSION_THEME_HINT = "offline_switcher_session_theme_hint"
+    fun sessionThemeOption(theme: OfflineMapRenderTheme): String =
+        "offline_switcher_session_theme_${theme.name}"
+    fun sessionThemeDivider(index: Int): String = "offline_switcher_session_theme_divider_$index"
     const val NO_MAPS_PROMPT = "offline_switcher_no_maps_prompt"
     const val NO_MAPS_CTA = "offline_switcher_no_maps_cta"
     const val HILLSHADING_ROW = "offline_switcher_hillshading_row"
@@ -105,6 +121,7 @@ object OfflineMapLayerSwitcherTestTags {
 }
 
 private const val COMPACT_HILLSHADING_SWITCH_SCALE = 0.8f
+private const val THEME_MENU_DIVIDER_ALPHA = 0.4f
 
 /**
  * Reusable orthogonal Base-Map Source (`Google Maps` vs. `Offline OSM`) and zero-maps 1-tap
@@ -127,7 +144,9 @@ fun OfflineMapBaseSourceSection(
     compact: Boolean = false,
     hillshadingEnabled: Boolean = OfflineMapPreferences.DEFAULT_HILLSHADING_ENABLED,
     hasDemTiles: Boolean = false,
-    onToggleHillshading: ((Boolean) -> Unit)? = null
+    onToggleHillshading: ((Boolean) -> Unit)? = null,
+    selectedRenderTheme: OfflineMapRenderTheme? = null,
+    onSelectRenderTheme: ((OfflineMapRenderTheme) -> Unit)? = null
 ) {
     val sectionSpacing = if (compact) 6.dp else 8.dp
     Column(
@@ -179,7 +198,9 @@ fun OfflineMapBaseSourceSection(
                 hillshadingEnabled = hillshadingEnabled,
                 hasDemTiles = hasDemTiles,
                 onToggleHillshading = onToggleHillshading,
-                onOpenOfflineMaps = onOpenOfflineMaps
+                onOpenOfflineMaps = onOpenOfflineMaps,
+                selectedRenderTheme = selectedRenderTheme,
+                onSelectRenderTheme = onSelectRenderTheme
             )
         }
     }
@@ -193,11 +214,19 @@ private fun OfflineMapActiveControls(
     hillshadingEnabled: Boolean,
     hasDemTiles: Boolean,
     onToggleHillshading: ((Boolean) -> Unit)?,
-    onOpenOfflineMaps: (() -> Unit)?
+    onOpenOfflineMaps: (() -> Unit)?,
+    selectedRenderTheme: OfflineMapRenderTheme? = null,
+    onSelectRenderTheme: ((OfflineMapRenderTheme) -> Unit)? = null
 ) {
     if (installedMapCount <= 0) {
         OfflineMapZeroMapsPrompt(onOpenOfflineMaps = onOpenOfflineMaps, compact = compact)
     } else {
+        if (selectedRenderTheme != null && onSelectRenderTheme != null) {
+            OfflineMapSessionStylePicker(
+                selectedRenderTheme = selectedRenderTheme,
+                onSelectRenderTheme = onSelectRenderTheme
+            )
+        }
         if (onToggleHillshading != null) {
             OfflineMapHillshadingRow(
                 hillshadingEnabled = hillshadingEnabled,
@@ -227,6 +256,182 @@ private fun OfflineMapActiveControls(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+    }
+}
+
+/**
+ * Compact collapsible inline 6-preset render style picker for per-map-session overrides
+ * (`REQ-MAP-082.6`). Expands inline inside the host `DropdownMenu` (zero nested `Popup`s) and
+ * never writes to persisted `SportType.db` or `OfflineMapPreferences`.
+ */
+@Composable
+private fun OfflineMapSessionStylePicker(
+    selectedRenderTheme: OfflineMapRenderTheme,
+    onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = THEME_MENU_DIVIDER_ALPHA)
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        OfflineMapSessionStyleHeader(
+            selectedRenderTheme = selectedRenderTheme,
+            expanded = expanded,
+            dividerColor = dividerColor,
+            onToggleExpanded = { expanded = !expanded }
+        )
+        AnimatedVisibility(visible = expanded) {
+            OfflineMapSessionStyleOptionsList(
+                selectedRenderTheme = selectedRenderTheme,
+                dividerColor = dividerColor,
+                onSelectOption = { option ->
+                    expanded = false
+                    onSelectRenderTheme(option)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun OfflineMapSessionStyleHeader(
+    selectedRenderTheme: OfflineMapRenderTheme,
+    expanded: Boolean,
+    dividerColor: androidx.compose.ui.graphics.Color,
+    onToggleExpanded: () -> Unit
+) {
+    Surface(
+        onClick = onToggleExpanded,
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, dividerColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(OfflineMapLayerSwitcherTestTags.SESSION_THEME_ROW)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Palette,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = offlineMapRenderThemeLabel(selectedRenderTheme),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = stringResource(R.string.offline_map_session_style_hint),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag(OfflineMapLayerSwitcherTestTags.SESSION_THEME_HINT)
+                )
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun OfflineMapSessionStyleOptionsList(
+    selectedRenderTheme: OfflineMapRenderTheme,
+    dividerColor: androidx.compose.ui.graphics.Color,
+    onSelectOption: (OfflineMapRenderTheme) -> Unit
+) {
+    val options = OfflineMapRenderTheme.BUILT_IN_PRESETS
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, dividerColor),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, option ->
+                OfflineMapSessionStyleOptionRow(
+                    option = option,
+                    isSelected = option == selectedRenderTheme,
+                    onClick = { onSelectOption(option) }
+                )
+                if (index < options.lastIndex) {
+                    HorizontalDivider(
+                        modifier = Modifier.testTag(
+                            OfflineMapLayerSwitcherTestTags.sessionThemeDivider(index)
+                        ),
+                        color = dividerColor
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineMapSessionStyleOptionRow(
+    option: OfflineMapRenderTheme,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isSelected) {
+                    Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = TTAlpha.Subtle))
+                } else {
+                    Modifier
+                }
+            )
+            .clickable(onClick = onClick)
+            .semantics { selected = isSelected }
+            .testTag(OfflineMapLayerSwitcherTestTags.sessionThemeOption(option))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = offlineMapRenderThemeLabel(option),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (isSelected) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }
@@ -336,10 +541,12 @@ fun OfflineMapThemeSettingsSection(
                 expanded = expanded,
                 onDismissRequest = { expanded = false }
             ) {
-                options.forEach { option ->
+                options.forEachIndexed { index, option ->
                     OfflineMapThemeOptionItem(
                         option = option,
                         isSelected = selectedTheme == option,
+                        showDivider = index < options.lastIndex,
+                        dividerIndex = index,
                         onClick = {
                             expanded = false
                             onSelectTheme(option)
@@ -362,33 +569,23 @@ fun OfflineMapThemeSettingsSection(
 private fun OfflineMapThemeOptionItem(
     option: OfflineMapRenderTheme,
     isSelected: Boolean,
+    showDivider: Boolean,
+    dividerIndex: Int,
     onClick: () -> Unit
 ) {
-    DropdownMenuItem(
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = offlineMapRenderThemeLabel(option),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = offlineMapRenderThemeSubtitle(option),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+    val itemModifier = Modifier
+        .then(
+            if (isSelected) {
+                Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = TTAlpha.Subtle))
+            } else {
+                Modifier
             }
-        },
+        )
+        .semantics { selected = isSelected }
+        .testTag(OfflineMapLayerSwitcherTestTags.themeOption(option))
+
+    DropdownMenuItem(
+        text = { OfflineMapThemeOptionText(option = option, isSelected = isSelected) },
         trailingIcon = if (isSelected) {
             {
                 Icon(
@@ -401,9 +598,45 @@ private fun OfflineMapThemeOptionItem(
         } else {
             null
         },
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         onClick = onClick,
-        modifier = Modifier.testTag(OfflineMapLayerSwitcherTestTags.themeOption(option))
+        modifier = itemModifier
     )
+    if (showDivider) {
+        HorizontalDivider(
+            modifier = Modifier.testTag(OfflineMapLayerSwitcherTestTags.themeDivider(dividerIndex)),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = THEME_MENU_DIVIDER_ALPHA)
+        )
+    }
+}
+
+@Composable
+private fun OfflineMapThemeOptionText(
+    option: OfflineMapRenderTheme,
+    isSelected: Boolean
+) {
+    Column {
+        Text(
+            text = offlineMapRenderThemeLabel(option),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = offlineMapRenderThemeSubtitle(option),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 @Composable
@@ -500,7 +733,9 @@ fun OfflineMapDropdownSourceBlock(
     onDismissMenu: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenOfflineMapsOverride: (() -> Unit)? = null,
-    showManageShortcut: Boolean = true
+    showManageShortcut: Boolean = true,
+    selectedRenderTheme: OfflineMapRenderTheme? = null,
+    onSelectRenderTheme: ((OfflineMapRenderTheme) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val baseSourceFlow = remember(context) { OfflineMapPreferences.observeBaseSource(context) }
@@ -536,6 +771,8 @@ fun OfflineMapDropdownSourceBlock(
         onToggleHillshading = { enabled ->
             OfflineMapPreferences.setHillshadingEnabled(context, enabled)
         },
+        selectedRenderTheme = selectedRenderTheme,
+        onSelectRenderTheme = onSelectRenderTheme,
         modifier = modifier
             .widthIn(min = 248.dp, max = 300.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -545,12 +782,14 @@ fun OfflineMapDropdownSourceBlock(
 /**
  * Compact floating circular `Layers` button for the live Cockpit Map (`TrackingMapContainer` in
  * `SensorGridScreen.kt`), enabling 2-tap Google Maps <-> Offline OSM switching on the handlebar
- * (`REQ-MAP-073.3`).
+ * (`REQ-MAP-073.3`, `REQ-MAP-082.6`).
  */
 @Composable
 fun CockpitMapLayersButton(
     modifier: Modifier = Modifier,
-    onOpenOfflineMapsOverride: (() -> Unit)? = null
+    onOpenOfflineMapsOverride: (() -> Unit)? = null,
+    selectedRenderTheme: OfflineMapRenderTheme? = null,
+    onSelectRenderTheme: ((OfflineMapRenderTheme) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val baseSourceFlow = remember(context) { OfflineMapPreferences.observeBaseSource(context) }
@@ -590,7 +829,9 @@ fun CockpitMapLayersButton(
             OfflineMapDropdownSourceBlock(
                 onDismissMenu = { showMenu = false },
                 onOpenOfflineMapsOverride = onOpenOfflineMapsOverride,
-                showManageShortcut = true
+                showManageShortcut = true,
+                selectedRenderTheme = selectedRenderTheme,
+                onSelectRenderTheme = onSelectRenderTheme
             )
         }
     }

@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.191  
+**Version**: 1.0.193  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 153
+**Total Tests**: 154
 
 ---
 
@@ -3119,6 +3119,36 @@
 
 ---
 
+### TST-CON-070: **Polar BLE Active-Workout `<= 10 s` Reconnect Backoff Cap, Post-Workout Idle Teardown & Monotonic Session `STRIDES` Preservation Suite (`ATT-10006`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement**: `REQ-CON-052`, `REQ-FIL-038`
+- **Component**: `PolarStreamingLifecycleCoordinator.kt`, `PolarOnlineStreamingBridge.kt`, `ATrainingTrackerApp.kt`, `MorningHrvCheckViewModel.kt`, `HrvRampTestViewModel.kt`
+- **Type**: Unit, Integration
+- **Test Methods**:
+  - `PolarStreamingLifecycleCoordinatorTest#testActiveWorkoutBackoffCap_capsTrackingAndPausedAt10sAndPreservesRestingPolicy_TST_CON_070_1`
+  - `PolarStreamingLifecycleCoordinatorTest#testDemandRegistry_routesPhasedLeasesFlickerFreeAndBidirectionalEdges_TST_CON_070_2`
+  - `PolarStreamingLifecycleCoordinatorTest#testPairedDeviceSearchWakeUp_coalescesConcurrentRequestsOntoMainPosterAndSkipsWhenAlreadySearching_TST_CON_070_2`
+  - `PolarOnlineStreamingBridgeTest#testActiveWorkoutBackoffCap_capsAt10sUnder120sPresetZeroScansAndPreserves8sAttempt4OnWorkoutStart_TST_CON_070_1`
+  - `PolarOnlineStreamingBridgeTest#testPostWorkoutIdleTeardown_haltingConnectedStrapOffSkinPostYieldAndPostDelayDrop_TST_CON_070_2`
+  - `PolarOnlineStreamingBridgeTest#testPostIdleWakeUpRoundTrip_demandRiseAndRun2TriggerSingleBoundedSearch_TST_CON_070_2`
+  - `PolarOnlineStreamingBridgeTest#testSessionStrides_preservedAcrossBleReconnectsPreActivatedForProxyAndResetStrictlyOnAccumulatorsReset_TST_CON_070_3`
+  - `PolarOnlineStreamingBridgeTest#testVerityModeSwitchAndStridesPreservation_resetsEstimatorCursorWithoutLosingTotal_TST_CON_070_3`
+  - `PolarOnlineStreamingBridgeTest#testConcurrentStridesRegistrationAndUnregistration_synchronizedWithoutOverwriteOrLoss_TST_CON_070_3`
+  - `MorningHrvCheckViewModelTest#testPolarStreamingLease_scopedStrictlyToActiveMeasurementPhasesAndReleasedOnCleared_TST_CON_070_2`
+  - `HrvRampTestViewModelTest#testPolarStreamingLease_scopedStrictlyToActiveRampPhasesAndReleasedOnIdleOrCleared_TST_CON_070_2`
+- **Test Description**:
+  1. *Active-Workout `<= 10 s` Reconnect Backoff Cap & Zero Scan-Quota Consumption (`TST-CON-070.1` — `PolarStreamingLifecycleCoordinatorTest`, `PolarOnlineStreamingBridgeTest`)*:
+     • Verify active workout (`TrackingMode.TRACKING` / `PAUSED`) caps reconnect backoff at `10_000 ms` (`1s -> 2s -> 4s -> 8s -> 10s -> 10s`) regardless of `15s/30s/1m/2m` presets or disabled (`16s`) setting, consumes `0` `PolarSearchPreScanCoordinator` BLE scans, and on `READY -> TRACKING` clamps pending `> 10 s` sleeping `armedReconnectDelayMs` without preempting an active `8 s` Attempt 4; verify resting `READY` with active live consumer preserves standard `SensorReconnectBackoffPolicy`.
+  2. *Post-Workout Idle Teardown, Flicker-Free Demand, Off-Main Safety & Bounded Wake-Up (`TST-CON-070.2` — `PolarStreamingLifecycleCoordinatorTest`, `PolarOnlineStreamingBridgeTest`, `MorningHrvCheckViewModelTest`, `HrvRampTestViewModelTest`)*:
+     • Verify post-workout (`TRACKING -> READY`) with `!isStreamingDemanded()`: (a) connected strap finishes stop-time PFTP yield cleanly and on off-skin `deviceDisconnected()` clears `hasConnectedInSession`, calls `disconnectFromDevice()`, and schedules `0` `reconnectJob`; (b) disconnected strap post-yield `resumeAfterOfflineSync()` schedules `0` `reconnectJob` and `0` `startSearching()`; (c) post-`delay(delayMs)` demand drop inside `scheduleBackoffReconnect()` aborts without connecting; (d) live-UI drop (`START_TRACKING -> WORKOUTS` / `ON_STOP`) cancels `reconnectJob` immediately and runs `teardownIdleReconnectState()` off-Main-Thread (`super.resetSessionConnectionState()`, `!isSearching`-safe watchdog cancel, outside-lock `stopScan()`).
+     • Verify flicker-free live-to-live transitions (`START_TRACKING <-> SENSORS` emits `0` false drops), bounded wake-up round-trip (idle teardown -> demand rise or `READY -> TRACKING` -> single `startSearchForPairedDevices()`, unreachable exits cleanly with `0` loop), and phase-scoped active-measurement consumer leases in `MorningHrvCheckViewModel` (`STABILIZING|MEASURING|EXTENDING`) & `HrvRampTestViewModel` (`WARMUP|TESTING|EARLY_COMPLETION|COOLDOWN`) releasing on idle/`onCleared()` (no `saveState = true` leak).
+  3. *Monotonic Session-Cumulative `STRIDES` Across BLE Reconnects (`TST-CON-070.3` — `PolarOnlineStreamingBridgeTest`)*:
+     • Verify H10 & Verity Sense accumulate `1,359` strides in `BSportType.RUN`, deactivate silently on BLE disconnect (`isActivated == false`, no `null` emission), pre-activate preserved `mStridesSensor` strictly BEFORE `addAndRegisterSensor()` on reconnect so `ProxySensor`/`FilterManager` immediately receives `1,359` (never `0`/`null`), increment monotonically `1,360 -> 1,361` on first post-reconnect stride, ignore disconnected `sportChangedReceiver` broadcasts, safely reset `lastEstimatorStrides` on mode switch, respect pause gating (`mRespectPause`), preserve total across `RUN -> BIKE -> RUN`, reset to `0` on connected/disconnected `RESET_ACCUMULATORS_INTENT`, and clear on `shutDown()`.
+  4. *Architecture LoC Ceilings, ABI Stability, Regression & SWE.2/SWE.3 Parity (`TST-CON-070.4` — Regression & Governance Contract Suites)*:
+     • Verify 100% pass rate across Polar/BLE/Queue/HRV suites, `PolarStreamingLifecycleCoordinator.kt <= 190` LoC, `PolarOnlineStreamingBridge.kt <= 1,488 / 1,500` LoC, untouched `PolarOfflineGattCoordinator` / `MyBTLEDevice` / `DeviceManager` / `TrackerService`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`, `:app:detekt` (`0` findings), and synced `my_btle_device.md` + `docs/architecture.md` (`Localization Parity: N/A - 0 string edits`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3434,3 +3464,5 @@
 | `1.0.189` | 2026-12-04 | Lane 3 Author (`ATT-10011`, `--as agent1`) | `ATT-10011` | Gate 3 (`ATT-10070`) Rev 1 alignment on `[Planned]` `TST-FIL-075.1`/`.3`/`.4`: added assertions for `LocationUnavailable()` / `unregisterSensors()` non-preservation + lazy GPS-recovery re-registration, `onPublishStationaryZeroSpeed`, `onDistanceSuppressedByStationaryPin`, `setIndoorMode(true)`, `triggerDecayTick` (`< 1.2 m/s`), post-`onNewLocation` authoritative `(mSpeed, mIsStationaryPinned)` eval, and `BTLERunSpeedDevice` `MySensor<Integer>` coercion; added assertions for sync post-phantom capture before `dbExecutor` enqueue, explicit `liveSession` cross-session isolation, single-consume `saveFinalLap` (Branch A & B), multisport transition RD reset, `lapCount == 1` fallback + `putFiniteDoubleOrNull` stale-channel clearing, `AVG` `count` extrema, zero `.ui.*` imports in `ErtsRunningDynamicsRecomputer.kt`, and `workout_repository.md` SWE.3 parity. |
 | `1.0.190` | 2026-12-04 | Lane 2 Author (`ATT-10011`, `--as agent1`) | `ATT-10011` | Promoted `TST-FIL-075` (`.1`–`.4`, symmetric with `REQ-FIL-075`) to `[Verified]` with 16 verbatim `@Tst("TST-FIL-075.*")` method citations (`204/204` Tier-1 targeted PASS across `21` suites: `AttFusedStepLengthEstimatorTest 3/3`, `AttFusedStepLengthControllerTest 3/3`, `MySensorManagerRunningDynamicsPriorityTest 2/2`, `DeviceTypeSensorMappingTest 4/4`, `RunningDynamicsFormattersAndMathTest 5/5`, `AttFusedDeviceTest 15/15`, `SpeedAndLocationDevice_ATTFusedTest 50/50`, `ErtsRunningDynamicsRecomputerTest 6/6`, `ErtsPostWorkoutRecomputerTest 29/29`, `LapsDatabaseManagerTest 11/11`, `LapsDbRunningDynamicsMigrationTest 3/3`, `TrackerServiceLapTest 7/7`, `TrackerServiceMainThreadSqlOffloadTest 5/5`, `MultisportLapCoordinatorTest 14/14`, `PostWorkoutFinalizerTest 13/13`, `PostWorkoutFinalizerItpmsTest 2/2`, `FitRunningDynamicsRoundTripTest 6/6`, `SqliteSchemaParityContractTest 6/6`, `ArchitectureConformanceContractTest 14/14`, `InterfaceSignatureDriftContractTest 3/3`, `DetailedDesignParityContractTest 3/3`; `:app:detekt` `0` findings; `:app:pmdMain` PASS; `emulator-5554` cold-launch smoke `APP_PID=27045`, `CRASHES=NONE`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10011/`). |
 | `1.0.191` | 2026-12-05 | Lane 2 Author (`ATT-10011`, `--as agent1`) | `ATT-10011` | Stage 6 Cold Review Bounce 1/5 heal (rebased onto `sprint/2026-12-04_03_Nacht` `21140302`, 18 verbatim `@Tst("TST-FIL-075.*")` method citations): added `AttFusedStepLengthControllerTest#testHigherPriorityFootpodStepLength_governsDerivedVerticalRatioWithoutShadowing_tstFil075_2` (`readHigherPriorityStepLengthM` via `ProxySensor.sourceSensor` + `DeviceType.canonical() != ATT_FUSED`, `AttFusedStepLengthController.kt` `203/210`), added `ErtsRunningDynamicsRecomputerTest#testErtsSuppression_clearsStalePreErtsLapsDbOnSingleAndMultiLapRuns_tstFil075_3` (explicit `PRAGMA table_info` quoted projection in `preparePlan()` replacing `SELECT *`, 4-arg `LapsDatabaseManager.syncLapRunningDynamics(..., clearedLapNrs)` preserving 3-arg ABI and clearing stale pre-ERTS RD columns on single- and multi-lap ERTS suppression, `ErtsRunningDynamicsRecomputer.kt` `278/280`, `LapsDatabaseManager.java` `738/745`), removed redundant `!!` in `AttFusedStepLengthEstimatorTest.kt` (`0` compiler warnings, `:app:detekt` `0` findings, `:app:pmdMain` PASS, `86/86` Bounce 1 targeted PASS across `11` suites), synced `fusion_ekf.md` (`v1.0.19`) & `persistence_managers.md` (`v1.0.10`), and refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10011/`. |
+| `1.0.192` | 2026-12-05 | Lane 3 Author (`ATT-10006`, `--as agent1`) | `ATT-10006` | Added & verified `TST-CON-070` (`.1`–`.4`, linked to preserved `[Verified]` `REQ-CON-052` & `REQ-FIL-038`) with 11 verbatim `@Tst("TST-CON-070.*")` citations covering active-workout `<= 10 s` backoff cap (`0` scans), off-Main-Thread post-workout idle teardown + Main-Looper-coalesced dual-Polar wake-up + BT-on live-UI wake-up + phase-scoped HRV leases, and `@Volatile mStridesSensor` + `stridesSensorLock` monotonic session `STRIDES` across reconnects (`353/353` targeted PASS, `:app:detekt` `0` findings, live `emulator-5554` smoke `PID=32150` `0` crashes). |
+| `1.0.193` | 2026-12-05 | Lane 3 Author (`ATT-10006`, `--as agent1`) | `ATT-10006` | Stage 6 Bounce 2/5 heal: added explicit `: Unit` return type on `PolarOnlineStreamingBridge.ensureStridesSensorRegistered()` eliminating Kotlin 2.5 future-error warning (`0` warnings, `1,485/1,488` LoC), rebased onto `sprint/2026-12-04_03_Nacht` (`cd22bd0f`), and refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10006/`. |

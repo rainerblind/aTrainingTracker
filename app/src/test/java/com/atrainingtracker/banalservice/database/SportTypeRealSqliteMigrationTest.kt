@@ -29,9 +29,11 @@ import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager.Sport
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager.SportTypeDbHelper
 import com.atrainingtracker.testutil.RealSqliteTestHelper
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -251,7 +253,7 @@ class SportTypeRealSqliteMigrationTest {
             helper.onCreate(freshDb)
             freshDb.version = SportTypeDbHelper.DB_VERSION
 
-            assertEquals(4, SportTypeDbHelper.DB_VERSION)
+            assertEquals(5, SportTypeDbHelper.DB_VERSION)
             assertEquals(7L, RealSqliteTestHelper.getRowCount(freshDb, SportType.TABLE))
             assertTrue(SportTypeDatabaseManager.canDelete(6L))
             assertTrue(SportTypeDatabaseManager.canDelete(7L))
@@ -285,11 +287,11 @@ class SportTypeRealSqliteMigrationTest {
                 assertEquals(0, c.getInt(c.getColumnIndexOrThrow(SportType.IS_PLACEHOLDER)))
             }
 
-            // Verify PRAGMA table_info parity between fresh v4 onCreate and chained v1 -> v4 upgrade
+            // Verify PRAGMA table_info parity between fresh v5 onCreate and chained v1 -> v5 upgrade
             val upgradedDb = checkNotNull(db)
             scaffoldV1Schema(upgradedDb)
-            helper.onUpgrade(upgradedDb, 1, 4)
-            upgradedDb.version = 4
+            helper.onUpgrade(upgradedDb, 1, 5)
+            upgradedDb.version = 5
             assertEquals(
                 RealSqliteTestHelper.getTableColumns(freshDb, SportType.TABLE),
                 RealSqliteTestHelper.getTableColumns(upgradedDb, SportType.TABLE)
@@ -487,5 +489,172 @@ class SportTypeRealSqliteMigrationTest {
             plHelper.close()
             RealSqliteTestHelper.cleanupDatabase(plDb, plDbName)
         }
+    }
+
+    @Test
+    @Tst("TST-MAP-082.1")
+    fun testFreshV5OnCreate_seedsSmartDefaultOsmRenderThemesForBikeMtbGravelAndNullForOthers() {
+        val freshDbName = "test_sport_type_v5_fresh.db"
+        context.deleteDatabase(freshDbName)
+        val freshDb = context.openOrCreateDatabase(freshDbName, Context.MODE_PRIVATE, null)
+        try {
+            helper.onCreate(freshDb)
+            freshDb.version = SportTypeDbHelper.DB_VERSION
+
+            assertEquals(5, SportTypeDbHelper.DB_VERSION)
+            assertTrue(RealSqliteTestHelper.hasColumn(freshDb, SportType.TABLE, SportType.OSM_RENDER_THEME))
+            assertEquals(12, RealSqliteTestHelper.getTableColumns(freshDb, SportType.TABLE).size)
+
+            fun readTheme(id: Long): String? = freshDb.query(
+                SportType.TABLE, arrayOf(SportType.OSM_RENDER_THEME),
+                "${SportType.C_ID} = ?", arrayOf(id.toString()), null, null, null
+            ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
+
+            assertNull("Other (1) must inherit", readTheme(1L))
+            assertNull("Run (2) must inherit", readTheme(2L))
+            assertEquals("MAPSFORGE_BIKER", readTheme(3L))
+            assertNull("Walk (4) must inherit", readTheme(4L))
+            assertEquals("HIKING_TRAIL", readTheme(5L))
+            assertEquals("CYCLING_GRAVEL", readTheme(6L))
+            assertNull("Hike (7) must inherit", readTheme(7L))
+        } finally {
+            RealSqliteTestHelper.cleanupDatabase(freshDb, freshDbName)
+        }
+    }
+
+    @Test
+    @Tst("TST-MAP-082.1")
+    fun testUpgradeV1ToV4AndV4ToV5_schemaOrderingIdempotencyCustomPreservationAndDowngradeGuard() {
+        val database = checkNotNull(db)
+        // Minimal v1 fixture (lacks stravaName/gcName on rows 3 & 5) -> v1->v4 must NOT crash!
+        scaffoldV1Schema(database)
+        helper.onUpgrade(database, 1, 4)
+        database.version = 4
+        assertTrue(!RealSqliteTestHelper.hasColumn(database, SportType.TABLE, SportType.OSM_RENDER_THEME))
+
+        // Add custom BIKE sport & placeholder before v5
+        database.insertOrThrow(SportType.TABLE, null, ContentValues().apply {
+            put(SportType.C_ID, 20L)
+            put(SportType.UI_NAME, "Velomobile")
+            put(SportType.BASE_SPORT_TYPE, BSportType.BIKE.name)
+            put(SportType.IS_PLACEHOLDER, 0)
+        })
+        database.insertOrThrow(SportType.TABLE, null, ContentValues().apply {
+            put(SportType.C_ID, 21L)
+            put(SportType.UI_NAME, "MTB")
+            put(SportType.BASE_SPORT_TYPE, BSportType.BIKE.name)
+            put(SportType.IS_PLACEHOLDER, 1)
+        })
+
+        // Upgrade v4 -> v5
+        helper.onUpgrade(database, 4, 5)
+        database.version = 5
+        assertTrue(RealSqliteTestHelper.hasColumn(database, SportType.TABLE, SportType.OSM_RENDER_THEME))
+
+        fun readTheme(id: Long): String? = database.query(
+            SportType.TABLE, arrayOf(SportType.OSM_RENDER_THEME),
+            "${SportType.C_ID} = ?", arrayOf(id.toString()), null, null, null
+        ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
+
+        assertEquals("Bike (_id=3) backfilled on minimal v1 fixture", "MAPSFORGE_BIKER", readTheme(3L))
+        assertEquals("MTB (_id=5) backfilled on minimal v1 fixture", "HIKING_TRAIL", readTheme(5L))
+        assertEquals("Gravel (seeded at v4) backfilled", "CYCLING_GRAVEL", readTheme(6L))
+        assertNull("Run inherits", readTheme(2L))
+        assertNull("Walk inherits", readTheme(4L))
+        assertNull("Hike inherits", readTheme(7L))
+        assertNull("Custom BIKE sport inherits", readTheme(20L))
+        assertNull("Placeholder row must NOT be backfilled", readTheme(21L))
+
+        // Mutate Bike to ROAD_TOURING and re-run v4->v5 to verify idempotency (must NOT clobber non-null override)
+        database.update(
+            SportType.TABLE,
+            ContentValues().apply { put(SportType.OSM_RENDER_THEME, "ROAD_TOURING") },
+            "${SportType.C_ID} = ?",
+            arrayOf("3")
+        )
+        helper.onUpgrade(database, 4, 5)
+        assertEquals("Non-null user override must survive re-run", "ROAD_TOURING", readTheme(3L))
+
+        // v5 -> v4 downgrade strictly throws SQLiteException
+        try {
+            helper.onDowngrade(database, 5, 4)
+            fail("Expected SQLiteException on v5 -> v4 downgrade")
+        } catch (e: SQLiteException) {
+            assertTrue(e.message?.contains("Downgrade from 5 to 4 is not supported") == true)
+        }
+    }
+
+    @Test
+    @Tst("TST-MAP-082.1")
+    fun testUpgradeV4ToV5_localizedGermanAndJapaneseContextsBackfillDeterministically() {
+        for (tag in listOf("de", "ja")) {
+            val cfg = android.content.res.Configuration(context.resources.configuration).apply {
+                setLocale(java.util.Locale.forLanguageTag(tag))
+            }
+            val localizedContext = context.createConfigurationContext(cfg)
+            val locHelper = SportTypeDbHelper(localizedContext)
+            val locDbName = "test_sport_type_v5_$tag.db"
+            context.deleteDatabase(locDbName)
+            val locDb = context.openOrCreateDatabase(locDbName, Context.MODE_PRIVATE, null)
+            try {
+                // Build v4 DB with localized UI names & standard export metadata
+                scaffoldV1Schema(locDb)
+                locHelper.onUpgrade(locDb, 1, 4)
+                locDb.update(
+                    SportType.TABLE,
+                    ContentValues().apply {
+                        put(SportType.UI_NAME, if (tag == "de") "Radfahren" else "自転車")
+                    },
+                    "${SportType.C_ID} = 3",
+                    null
+                )
+                locDb.update(
+                    SportType.TABLE,
+                    ContentValues().apply {
+                        put(SportType.UI_NAME, if (tag == "de") "Mountainbike" else "マウンテンバイク")
+                        put(SportType.STRAVA_NAME, "MountainBikeRide")
+                        put(SportType.GOLDEN_CHEETAH_NAME, "mtb")
+                    },
+                    "${SportType.C_ID} = 5",
+                    null
+                )
+                locHelper.onUpgrade(locDb, 4, 5)
+
+                fun readTheme(id: Long): String? = locDb.query(
+                    SportType.TABLE, arrayOf(SportType.OSM_RENDER_THEME),
+                    "${SportType.C_ID} = ?", arrayOf(id.toString()), null, null, null
+                ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else null }
+
+                assertEquals("[$tag] Bike (_id=3)", "MAPSFORGE_BIKER", readTheme(3L))
+                assertEquals("[$tag] MTB (_id=5)", "HIKING_TRAIL", readTheme(5L))
+                assertEquals("[$tag] Gravel (_id=6)", "CYCLING_GRAVEL", readTheme(6L))
+                assertNull("[$tag] Run (_id=2)", readTheme(2L))
+                assertNull("[$tag] Hike (_id=7)", readTheme(7L))
+            } finally {
+                locHelper.close()
+                RealSqliteTestHelper.cleanupDatabase(locDb, locDbName)
+            }
+        }
+    }
+
+    @Test
+    @Tst("TST-MAP-082.1")
+    fun testManagerCrud_getOsmRenderThemeMissingIdReturnsNullAndLegacy8ArgUpdatePreservesTheme() {
+        val manager = SportTypeDatabaseManager.getInstance(context)
+        assertNull("Missing/unknown sportId must return null (not row 1)", manager.getOsmRenderTheme(999_999L))
+        assertNull("Non-positive sportId must return null", manager.getOsmRenderTheme(-1L))
+        assertEquals("MAPSFORGE_BIKER", manager.getOsmRenderTheme(3L))
+
+        // Update via updateOsmRenderTheme
+        manager.updateOsmRenderTheme(3L, "ROAD_TOURING")
+        assertEquals("ROAD_TOURING", manager.getOsmRenderTheme(3L))
+
+        // Legacy 8-arg updateSportType MUST preserve existing osmRenderTheme
+        manager.updateSportType(3L, "Road Bike", BSportType.BIKE, 5.0, 12.0, "bike", "Ride", "Biking")
+        assertEquals("8-arg updateSportType must preserve osmRenderTheme", "ROAD_TOURING", manager.getOsmRenderTheme(3L))
+
+        // Clearing to null reverts to inherit
+        manager.updateOsmRenderTheme(3L, null)
+        assertNull(manager.getOsmRenderTheme(3L))
     }
 }
