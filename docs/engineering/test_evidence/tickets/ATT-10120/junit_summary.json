@@ -1,0 +1,42 @@
+{
+  "commit_sha": "1c1a0a9b80d3e718e6d85db594563a3d4b05c7a4",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T20:42:49.029039+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest.xml",
+      "source_xml_sha256": "c7f82fb9b4b405a5349fea9fcf7b8c19d2741d3829b7f138761c60d5ed28aaba",
+      "tests": 17,
+      "time": 1.737
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageCheckerTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageCheckerTest.xml",
+      "source_xml_sha256": "df4f5b7a6649a398c6a26856eea971ce1adbfa60dbf79aa1bacf318b0fee0dec",
+      "tests": 27,
+      "time": 0.227
+    }
+  ],
+  "ticket_key": "ATT-10120",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 2,
+    "suites": 2,
+    "tests": 44,
+    "time_seconds": 1.964
+  }
+}

@@ -1005,4 +1005,99 @@ class OfflineRouteCoverageCheckerTest {
         )
         assertEquals(OfflineRouteCoverageStatus.PARTIALLY_COVERED, catalogResult.status)
     }
+
+    @Test
+    fun att10120_erz50BadBrambachKapellenbergLoopWithSachsenOnly_returnsFullyCovered() {
+        // Reproduces Pixel 10 follow-up (ATT-10120): sachsen.map installed, czech-republic.map missing.
+        // Full 12.92 km German Vogtland loop (Bad Brambach -> Sandteich -> Wanderhütte "Sorglos" ->
+        // Eichelteich -> Bärendorf -> Kapellenberg 759m -> Hahnenpfalz 702m -> green climb west of
+        // Bukový vrch -> Bad Brambach) plus adjacent German Schönberg / Hirschberg landmarks.
+        val sachsenBounds = OfflineMapBounds(50.17, 11.87, 51.68, 15.04)
+        val erz50BadBrambachLoop = listOf(
+            OfflineRouteGeoPoint(50.2215, 12.3130), // Bad Brambach start/finish (DE)
+            OfflineRouteGeoPoint(50.2157, 12.2890), // NW loop above Sandteich (DE)
+            OfflineRouteGeoPoint(50.2057, 12.3039), // Hohendorf / Sandteich (DE)
+            OfflineRouteGeoPoint(50.2030, 12.2880), // Wanderhütte "Sorglos" (DE)
+            OfflineRouteGeoPoint(50.1970, 12.2900), // Eichelteich (DE)
+            OfflineRouteGeoPoint(50.1935, 12.2871), // Bärendorf western trail (DE)
+            OfflineRouteGeoPoint(50.1921, 12.2883), // Bärendorf (DE)
+            OfflineRouteGeoPoint(50.1881, 12.3005), // Kapellenberg 759m (DE)
+            OfflineRouteGeoPoint(50.1829, 12.3061), // Schönberg am Kapellenberg (DE)
+            OfflineRouteGeoPoint(50.1755, 12.3144), // Schönberg-Vojtanov crossing (DE)
+            OfflineRouteGeoPoint(50.1840, 12.3250), // Neuer Tiefer Teich (DE)
+            OfflineRouteGeoPoint(50.1904, 12.3264), // Haltepunkt Schönberg (DE)
+            OfflineRouteGeoPoint(50.1911, 12.3332), // Naturschutzgebiet Hirschberg 583m (DE)
+            OfflineRouteGeoPoint(50.1975, 12.3245), // Green climb south end (DE)
+            OfflineRouteGeoPoint(50.2027, 12.3268), // Green climb eastmost bend west of Bukový vrch (DE)
+            OfflineRouteGeoPoint(50.2062, 12.3243), // Green climb mid-north (DE)
+            OfflineRouteGeoPoint(50.2176, 12.3225)  // Green climb north end SE of Bad Brambach (DE)
+        )
+
+        val sachsenFile = OfflineMapTileIndexReaderTest.SyntheticMapsforgeMapBuilder(
+            bounds = sachsenBounds,
+            fileVersion = 5,
+            wayTags = listOf("highway=track", "landuse=forest")
+        )
+            .addSubFile(
+                baseZoom = 14,
+                zoomMin = 12,
+                zoomMax = 21,
+                populatedBlocks = erz50BadBrambachLoop.associateWith {
+                    OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0)))
+                }
+            )
+            .writeTo(File(tempFolder.root, "sachsen.map"))
+
+        val installedSachsen = OfflineMapRepository.buildInstalledMapModel(sachsenFile)
+        val result = OfflineRouteCoverageChecker.evaluateCoverage(
+            routePoints = erz50BadBrambachLoop,
+            installedMaps = listOf(installedSachsen)
+        )
+
+        assertEquals(OfflineRouteCoverageStatus.FULLY_COVERED, result.status)
+        assertEquals(100, result.coveragePercent)
+        assertEquals(erz50BadBrambachLoop.size, result.coveredPointCount)
+        assertTrue(result.isFullyCovered)
+        assertFalse(result.needsDownload)
+        assertTrue("Must not falsely recommend Czech Republic: ${result.missingRegions}", result.missingRegions.isEmpty())
+    }
+
+    @Test
+    fun att10120_southernVogtlandCzechBorderLandmarks_stillVetoedOnSharedTiles() {
+        val sachsen = installedFromCatalog("de_sachsen")
+        val badBrambachDe = OfflineRouteGeoPoint(50.2244, 12.3131)
+        val czechLandmarks = listOf(
+            "Vojtanov (CZ)" to OfflineRouteGeoPoint(50.1683, 12.3175),
+            "Šnecký rybník (CZ)" to OfflineRouteGeoPoint(50.1976, 12.3589),
+            "Plesná (CZ)" to OfflineRouteGeoPoint(50.2205, 12.3472),
+            "Elsterquelle / Pramen Bílého Halštrova (CZ)" to OfflineRouteGeoPoint(50.1983, 12.2699),
+            "Stráž 718 (CZ)" to OfflineRouteGeoPoint(50.2287, 12.2725),
+            "Varnsdorf (CZ)" to OfflineRouteGeoPoint(50.9133, 14.6189),
+            "Rumburk (CZ)" to OfflineRouteGeoPoint(50.9522, 14.5542)
+        )
+
+        for ((label, czPoint) in czechLandmarks) {
+            val result = OfflineRouteCoverageChecker.evaluateCoverageInternal(
+                routePoints = listOf(badBrambachDe, czPoint),
+                installedMaps = listOf(sachsen),
+                tileCoverageEvaluator = { _, pts -> BooleanArray(pts.size) { true } }
+            )
+            assertEquals("$label must be vetoed as PARTIALLY_COVERED", OfflineRouteCoverageStatus.PARTIALLY_COVERED, result.status)
+            assertEquals("$label must yield 50% coverage", 50, result.coveragePercent)
+            assertEquals("$label must recommend eu_czech_republic", listOf("eu_czech_republic"), result.missingRegions.map { it.id })
+        }
+
+        // Verify Deutschneudorf & Seifhennersdorf (DE) stay FULLY_COVERED with sachsen.map only
+        val extraSaxonBorderTowns = listOf(
+            OfflineRouteGeoPoint(50.6033, 13.4628), // Deutschneudorf (DE)
+            OfflineRouteGeoPoint(50.9333, 14.6167)  // Seifhennersdorf (DE)
+        )
+        val deResult = OfflineRouteCoverageChecker.evaluateCoverageInternal(
+            routePoints = extraSaxonBorderTowns,
+            installedMaps = listOf(sachsen),
+            tileCoverageEvaluator = { _, pts -> BooleanArray(pts.size) { true } }
+        )
+        assertEquals(OfflineRouteCoverageStatus.FULLY_COVERED, deResult.status)
+        assertEquals(100, deResult.coveragePercent)
+    }
 }
