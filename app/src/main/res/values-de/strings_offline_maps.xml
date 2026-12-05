@@ -72,7 +72,7 @@
     <string name="offline_map_theme_cycling_gravel">Rad &amp; Gravel</string>
     <string name="offline_map_theme_cycling_gravel_subtitle">Radwege, Schotter &amp; Topografie</string>
     <string name="offline_map_theme_hiking_trail">Wandern &amp; Trail</string>
-    <string name="offline_map_theme_hiking_trail_subtitle">Wanderwege, SAC-Pfade &amp; Höhenlinien</string>
+    <string name="offline_map_theme_hiking_trail_subtitle">Wanderwege, SAC-Pfade, Gipfel &amp; Hütten</string>
     <string name="offline_map_theme_minimal_course">Minimal / Routenfokus</string>
     <string name="offline_map_theme_minimal_course_subtitle">Wenig Details für Routen &amp; Hinweise</string>
     <string name="offline_map_theme_standard_street">Standard-Straße</string>

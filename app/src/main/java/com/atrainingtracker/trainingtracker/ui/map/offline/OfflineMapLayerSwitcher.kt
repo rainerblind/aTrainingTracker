@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
 import android.content.res.Configuration
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -67,6 +69,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -94,6 +98,7 @@ object OfflineMapLayerSwitcherTestTags {
     const val THEME_DROPDOWN = "offline_switcher_theme_dropdown"
     const val THEME_DROPDOWN_FIELD = "offline_switcher_theme_dropdown_field"
     fun themeOption(theme: OfflineMapRenderTheme): String = "offline_switcher_theme_${theme.name}"
+    fun themeDivider(index: Int): String = "offline_switcher_theme_divider_$index"
     const val THEME_AUTO_SUMMARY = "offline_switcher_theme_auto_summary"
     const val NO_MAPS_PROMPT = "offline_switcher_no_maps_prompt"
     const val NO_MAPS_CTA = "offline_switcher_no_maps_cta"
@@ -105,6 +110,7 @@ object OfflineMapLayerSwitcherTestTags {
 }
 
 private const val COMPACT_HILLSHADING_SWITCH_SCALE = 0.8f
+private const val THEME_MENU_DIVIDER_ALPHA = 0.4f
 
 /**
  * Reusable orthogonal Base-Map Source (`Google Maps` vs. `Offline OSM`) and zero-maps 1-tap
@@ -336,10 +342,12 @@ fun OfflineMapThemeSettingsSection(
                 expanded = expanded,
                 onDismissRequest = { expanded = false }
             ) {
-                options.forEach { option ->
+                options.forEachIndexed { index, option ->
                     OfflineMapThemeOptionItem(
                         option = option,
                         isSelected = selectedTheme == option,
+                        showDivider = index < options.lastIndex,
+                        dividerIndex = index,
                         onClick = {
                             expanded = false
                             onSelectTheme(option)
@@ -362,33 +370,23 @@ fun OfflineMapThemeSettingsSection(
 private fun OfflineMapThemeOptionItem(
     option: OfflineMapRenderTheme,
     isSelected: Boolean,
+    showDivider: Boolean,
+    dividerIndex: Int,
     onClick: () -> Unit
 ) {
-    DropdownMenuItem(
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = offlineMapRenderThemeLabel(option),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = offlineMapRenderThemeSubtitle(option),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+    val itemModifier = Modifier
+        .then(
+            if (isSelected) {
+                Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = TTAlpha.Subtle))
+            } else {
+                Modifier
             }
-        },
+        )
+        .semantics { selected = isSelected }
+        .testTag(OfflineMapLayerSwitcherTestTags.themeOption(option))
+
+    DropdownMenuItem(
+        text = { OfflineMapThemeOptionText(option = option, isSelected = isSelected) },
         trailingIcon = if (isSelected) {
             {
                 Icon(
@@ -401,9 +399,45 @@ private fun OfflineMapThemeOptionItem(
         } else {
             null
         },
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
         onClick = onClick,
-        modifier = Modifier.testTag(OfflineMapLayerSwitcherTestTags.themeOption(option))
+        modifier = itemModifier
     )
+    if (showDivider) {
+        HorizontalDivider(
+            modifier = Modifier.testTag(OfflineMapLayerSwitcherTestTags.themeDivider(dividerIndex)),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = THEME_MENU_DIVIDER_ALPHA)
+        )
+    }
+}
+
+@Composable
+private fun OfflineMapThemeOptionText(
+    option: OfflineMapRenderTheme,
+    isSelected: Boolean
+) {
+    Column {
+        Text(
+            text = offlineMapRenderThemeLabel(option),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = offlineMapRenderThemeSubtitle(option),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 @Composable

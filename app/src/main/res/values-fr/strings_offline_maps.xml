@@ -72,7 +72,7 @@
     <string name="offline_map_theme_cycling_gravel">Vélo et Gravel</string>
     <string name="offline_map_theme_cycling_gravel_subtitle">Pistes cyclables, gravier et topo</string>
     <string name="offline_map_theme_hiking_trail">Randonnée et Trail</string>
-    <string name="offline_map_theme_hiking_trail_subtitle">Sentiers, pistes SAC et courbes de niveau</string>
+    <string name="offline_map_theme_hiking_trail_subtitle">Sentiers, pistes SAC, sommets et refuges</string>
     <string name="offline_map_theme_minimal_course">Minimal / Focus tracé</string>
     <string name="offline_map_theme_minimal_course_subtitle">Épuré pour mettre en avant l\'itinéraire</string>
     <string name="offline_map_theme_standard_street">Rues standard</string>

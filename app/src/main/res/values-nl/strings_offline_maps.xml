@@ -72,7 +72,7 @@
     <string name="offline_map_theme_cycling_gravel">Fietsen &amp; Gravel</string>
     <string name="offline_map_theme_cycling_gravel_subtitle">Fietspaden, gravelpaden &amp; topo</string>
     <string name="offline_map_theme_hiking_trail">Wandelen &amp; Trail</string>
-    <string name="offline_map_theme_hiking_trail_subtitle">Voetpaden, SAC-paden &amp; hoogtelijnen</string>
+    <string name="offline_map_theme_hiking_trail_subtitle">Voetpaden, SAC-paden, toppen &amp; hutten</string>
     <string name="offline_map_theme_minimal_course">Minimaal / Routefocus</string>
     <string name="offline_map_theme_minimal_course_subtitle">Rustige kaart voor routes &amp; aanwijzingen</string>
     <string name="offline_map_theme_standard_street">Standaard straten</string>

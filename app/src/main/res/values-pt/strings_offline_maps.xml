@@ -72,7 +72,7 @@
     <string name="offline_map_theme_cycling_gravel">Ciclismo e Gravel</string>
     <string name="offline_map_theme_cycling_gravel_subtitle">Ciclovias, estradas de cascalho e topo</string>
     <string name="offline_map_theme_hiking_trail">Caminhada e Trail</string>
-    <string name="offline_map_theme_hiking_trail_subtitle">Trilhas, graus SAC e curvas de nível</string>
+    <string name="offline_map_theme_hiking_trail_subtitle">Trilhas, graus SAC, picos e abrigos</string>
     <string name="offline_map_theme_minimal_course">Minimalista / Foco na rota</string>
     <string name="offline_map_theme_minimal_course_subtitle">Menos detalhes para destacar a rota</string>
     <string name="offline_map_theme_standard_street">Ruas padrão</string>

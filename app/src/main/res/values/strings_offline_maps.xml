@@ -72,7 +72,7 @@
     <string name="offline_map_theme_cycling_gravel">Cycling &amp; Gravel</string>
     <string name="offline_map_theme_cycling_gravel_subtitle">Cycleways, gravel tracks &amp; topo</string>
     <string name="offline_map_theme_hiking_trail">Hiking &amp; Trail Running</string>
-    <string name="offline_map_theme_hiking_trail_subtitle">Footpaths, SAC trails &amp; contours</string>
+    <string name="offline_map_theme_hiking_trail_subtitle">Footpaths, SAC trails, peaks &amp; shelters</string>
     <string name="offline_map_theme_minimal_course">Minimal / Course Focus</string>
     <string name="offline_map_theme_minimal_course_subtitle">Low clutter for routes &amp; turn cues</string>
     <string name="offline_map_theme_standard_street">Standard Street</string>

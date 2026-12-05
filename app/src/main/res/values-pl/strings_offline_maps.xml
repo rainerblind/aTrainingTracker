@@ -72,7 +72,7 @@
     <string name="offline_map_theme_cycling_gravel">Rower i Gravel</string>
     <string name="offline_map_theme_cycling_gravel_subtitle">Drogi rowerowe, szutry i topo</string>
     <string name="offline_map_theme_hiking_trail">Pieszo i Trail</string>
-    <string name="offline_map_theme_hiking_trail_subtitle">Szlaki, skala SAC i poziomice</string>
+    <string name="offline_map_theme_hiking_trail_subtitle">Szlaki, skala SAC, szczyty i schroniska</string>
     <string name="offline_map_theme_minimal_course">Minimalny / Trasa</string>
     <string name="offline_map_theme_minimal_course_subtitle">Mniej detali dla tras i wskazówek</string>
     <string name="offline_map_theme_standard_street">Ulice standardowe</string>

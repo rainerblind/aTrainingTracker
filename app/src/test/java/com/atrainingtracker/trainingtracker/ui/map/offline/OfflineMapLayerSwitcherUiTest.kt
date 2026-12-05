@@ -27,10 +27,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
@@ -231,16 +233,48 @@ class OfflineMapLayerSwitcherUiTest {
 
         // Strictly all 6 built-in presets are exposed in the ExposedDropdownMenuBox (no CUSTOM item)
         for (preset in OfflineMapRenderTheme.BUILT_IN_PRESETS) {
-            composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(preset))
+            val node = composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(preset))
                 .assertIsDisplayed()
+            if (preset == OfflineMapRenderTheme.CYCLING_GRAVEL) {
+                node.assertIsSelected()
+            } else {
+                node.assertIsNotSelected()
+            }
         }
         composeRule.onNodeWithTag("offline_switcher_theme_CUSTOM").assertDoesNotExist()
 
-        // Select HIKING_TRAIL from dropdown
+        // 5 horizontal dividers separate the 6 grouped preset items (none trailing after the last item)
+        for (dividerIndex in 0 until OfflineMapRenderTheme.BUILT_IN_PRESETS.lastIndex) {
+            composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeDivider(dividerIndex))
+                .assertIsDisplayed()
+        }
+        composeRule.onNodeWithTag(
+            OfflineMapLayerSwitcherTestTags.themeDivider(OfflineMapRenderTheme.BUILT_IN_PRESETS.lastIndex)
+        ).assertDoesNotExist()
+
+        // Hiking & Trail subtitle accurately describes footpaths, SAC trails, peaks & shelters (not misleading contours)
+        val hikingSubtitle = context.getString(R.string.offline_map_theme_hiking_trail_subtitle)
+        assertTrue(
+            "Hiking subtitle must not unconditionally claim contours for worldwide packs",
+            !hikingSubtitle.contains("contour", ignoreCase = true)
+        )
+        composeRule.onNodeWithText(hikingSubtitle).assertIsDisplayed()
+
+        // Select HIKING_TRAIL from dropdown and confirm selected state updates
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.HIKING_TRAIL))
             .performClick()
         composeRule.waitForIdle()
         assertEquals(OfflineMapRenderTheme.HIKING_TRAIL, selectedTheme)
+
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.HIKING_TRAIL))
+            .assertIsSelected()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.CYCLING_GRAVEL))
+            .assertIsNotSelected()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.HIKING_TRAIL))
+            .performClick()
+        composeRule.waitForIdle()
 
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_AUTO_SUMMARY)
             .performScrollTo()
