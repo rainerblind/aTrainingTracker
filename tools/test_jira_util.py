@@ -2146,5 +2146,146 @@ class TestAtt10095AuditedGeminiOnlyPriorityAndTemplates(unittest.TestCase):
             self.assertIn(expected, desc)
 
 
+class TestAtt10094CoverageMatrixConsolidation(unittest.TestCase):
+    """ATT-10094: Consolidated coverage matrix slices, multi-path parsing, and S-04 full package coverage."""
+
+    @tst("TST-PRO-095.2")
+    def test_parse_consolidated_multi_path_cells(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            matrix_file = os.path.join(tmpdir, "coverage_matrix.md")
+            with open(matrix_file, "w", encoding="utf-8") as f:
+                f.write(
+                    "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `tracker/` | `app/src/main/java/com/atrainingtracker/trainingtracker/tracker/` | 2026-11-30 | `597e2032` | Gemini 4 Neon High | Claude Sonnet 5.5 High | `AUDITED` | - |\n"
+                    "| `exporter, cloud & onlinecommunities` | `app/src/main/java/com/atrainingtracker/trainingtracker/exporter/`, `app/src/main/java/com/atrainingtracker/trainingtracker/cloud/`, `app/src/main/java/com/atrainingtracker/trainingtracker/onlinecommunities/` | - | - | - | - | `UNREVIEWED` | `NEXT` |\n"
+                    "| `segments & climbs` | `app/src/main/java/com/atrainingtracker/trainingtracker/segments/`, `app/src/main/java/com/atrainingtracker/trainingtracker/climbs/` | - | - | - | - | `UNREVIEWED` | - |\n"
+                )
+
+            domain, target_path, status = jira_util.get_next_review_subsystem(matrix_path=matrix_file)
+            self.assertEqual(domain, "exporter, cloud & onlinecommunities")
+            self.assertEqual(status, "UNREVIEWED")
+            self.assertNotIn("`", target_path)
+            self.assertEqual(
+                jira_util.parse_coverage_matrix_paths(target_path),
+                [
+                    "app/src/main/java/com/atrainingtracker/trainingtracker/exporter/",
+                    "app/src/main/java/com/atrainingtracker/trainingtracker/cloud/",
+                    "app/src/main/java/com/atrainingtracker/trainingtracker/onlinecommunities/",
+                ],
+            )
+
+            rows = jira_util.parse_coverage_matrix_rows(matrix_path=matrix_file)
+            self.assertEqual(len(rows), 3)
+            self.assertEqual(
+                rows[2]["target_paths"],
+                [
+                    "app/src/main/java/com/atrainingtracker/trainingtracker/segments/",
+                    "app/src/main/java/com/atrainingtracker/trainingtracker/climbs/",
+                ],
+            )
+
+            with patch("jira_util.is_weekly_review_overdue", return_value=True), \
+                 patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", return_value=[]), \
+                 patch("jira_util.create_issue", return_value="ATT-10099") as mock_create, \
+                 patch("jira_util.get_next_review_subsystem", return_value=(domain, target_path, status)):
+                key = jira_util.ensure_weekly_review_ticket(role="coordinator")
+            self.assertEqual(key, "ATT-10099")
+            self.assertIn(domain, mock_create.call_args.kwargs["summary"])
+            self.assertIn(f"`{domain}` ({target_path})", mock_create.call_args.kwargs["description"])
+
+    @tst("TST-PRO-095.2")
+    def test_live_coverage_matrix_full_package_coverage_and_no_overlaps(self):
+        matrix_path = os.path.join(REPO_ROOT, "docs", "engineering", "code_reviews", "coverage_matrix.md")
+        rows = jira_util.parse_coverage_matrix_rows(matrix_path=matrix_path, repo_root=REPO_ROOT)
+        self.assertGreaterEqual(len(rows), 15)
+
+        next_domain, next_path, next_status = jira_util.get_next_review_subsystem(
+            matrix_path=matrix_path, repo_root=REPO_ROOT
+        )
+        self.assertEqual(next_domain, "exporter, cloud & onlinecommunities")
+        self.assertEqual(next_status, "UNREVIEWED")
+        self.assertNotIn("`", next_path)
+
+        by_domain = {r["domain"]: r for r in rows}
+        for required_domain in (
+            "tracker/",
+            "banalservice/",
+            "database/",
+            "repositories/",
+            "ui/tracking/",
+            "ui/aftermath/",
+            "ui/settings/",
+            "ui/map/",
+            "exporter, cloud & onlinecommunities",
+            "segments & climbs",
+            "tools/",
+            "test/",
+        ):
+            self.assertIn(required_domain, by_domain, f"Missing matrix row: {required_domain}")
+
+        # Preserve historical audit status/date/SHA metadata
+        self.assertEqual(by_domain["tracker/"]["status"], "AUDITED")
+        self.assertEqual(by_domain["tracker/"]["last_date"], "2026-11-30")
+        self.assertEqual(by_domain["tracker/"]["last_sha"], "597e2032")
+        self.assertEqual(by_domain["banalservice/"]["status"], "AUDITED")
+        self.assertEqual(by_domain["banalservice/"]["last_sha"], "8bc972cf")
+        self.assertEqual(by_domain["database/"]["status"], "AUDITED_GEMINI_ONLY")
+        self.assertEqual(by_domain["repositories/"]["status"], "AUDITED_GEMINI_ONLY")
+        self.assertEqual(by_domain["ui/tracking/"]["status"], "AUDITED_GEMINI_ONLY")
+        self.assertEqual(by_domain["ui/aftermath/"]["status"], "AUDITED_GEMINI_ONLY")
+
+        # S-04: Exact non-overlapping ui/ subdirectories
+        self.assertEqual(
+            by_domain["ui/tracking/"]["target_paths"],
+            ["app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/"],
+        )
+        self.assertEqual(
+            by_domain["ui/aftermath/"]["target_paths"],
+            ["app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/"],
+        )
+        self.assertEqual(
+            by_domain["ui/settings/"]["target_paths"],
+            ["app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/"],
+        )
+
+        # Verify every listed path exists and collect 100% of app/src/main/java/com/atrainingtracker files without overlap
+        prod_prefix = "app/src/main/java/com/atrainingtracker/"
+        prod_root = os.path.join(REPO_ROOT, prod_prefix.rstrip("/"))
+        actual_prod_files = set()
+        for dirpath, _, filenames in os.walk(prod_root):
+            for fname in filenames:
+                if fname.endswith((".kt", ".java")):
+                    rel = os.path.relpath(os.path.join(dirpath, fname), REPO_ROOT).replace(os.sep, "/")
+                    actual_prod_files.add(rel)
+
+        file_to_domains = {}
+        for row in rows:
+            self.assertIn(row["status"], {"AUDITED", "AUDITED_GEMINI_ONLY", "UNREVIEWED"})
+            self.assertTrue(row["target_paths"], f"Row {row['domain']} has no parsed target_paths")
+            for rel_path in row["target_paths"]:
+                abs_path = os.path.join(REPO_ROOT, rel_path.rstrip("/"))
+                self.assertTrue(
+                    os.path.exists(abs_path),
+                    f"Matrix path '{rel_path}' in row '{row['domain']}' does not exist on disk",
+                )
+                if not rel_path.startswith(prod_prefix):
+                    continue
+                if os.path.isdir(abs_path):
+                    for dirpath, _, filenames in os.walk(abs_path):
+                        for fname in filenames:
+                            if fname.endswith((".kt", ".java")):
+                                f_rel = os.path.relpath(os.path.join(dirpath, fname), REPO_ROOT).replace(os.sep, "/")
+                                file_to_domains.setdefault(f_rel, []).append(row["domain"])
+                elif rel_path.endswith((".kt", ".java")):
+                    file_to_domains.setdefault(rel_path, []).append(row["domain"])
+
+        uncovered = sorted(actual_prod_files - set(file_to_domains.keys()))
+        overlaps = {f: domains for f, domains in file_to_domains.items() if len(domains) > 1}
+        self.assertEqual(uncovered, [], f"Uncovered production files: {uncovered[:10]}")
+        self.assertEqual(overlaps, {}, f"Overlapping matrix file coverage: {list(overlaps.items())[:5]}")
+
+
 if __name__ == "__main__":
     unittest.main()

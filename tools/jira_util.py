@@ -6164,16 +6164,25 @@ def close_retro_ticket(
     return True
 
 
-def get_next_review_subsystem(matrix_path=None, repo_root=None):
+def parse_coverage_matrix_paths(target_path_cell):
     """
-    REQ-PRO-095.2 / REQ-PRO-095.3 / ATT-10095:
-    Parses docs/engineering/code_reviews/coverage_matrix.md and returns
-    the next target subsystem to audit: (domain, target_path, status).
-    3-tier priority order:
-      1. First UNREVIEWED subsystem (so all packages get an initial review pass first),
-      2. Once zero UNREVIEWED rows remain, oldest AUDITED_GEMINI_ONLY row by Last Audited Date
-         (so slices missed by Claude get priority on the next cycle),
-      3. Otherwise oldest AUDITED row by Last Audited Date.
+    ATT-10094: Parse a coverage_matrix.md Target Path(s) cell into clean repo-relative paths.
+    Supports single backticked paths, comma-separated multi-path cells, and unbackticked CSV paths.
+    """
+    if not target_path_cell:
+        return []
+    backticked = re.findall(r"`([^`]+)`", target_path_cell)
+    if backticked:
+        return [p.strip() for p in backticked if p.strip()]
+    cleaned = re.sub(r"\s*\([^)]*\)", "", target_path_cell)
+    return [p.strip() for p in cleaned.split(",") if p.strip()]
+
+
+def parse_coverage_matrix_rows(matrix_path=None, repo_root=None):
+    """
+    ATT-10094: Parse all subsystem rows from docs/engineering/code_reviews/coverage_matrix.md.
+    Returns a list of dicts with domain, target_path, target_paths, last_date, last_sha,
+    gemini_model, claude_model, status, and next_target.
     """
     if repo_root is None:
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -6181,7 +6190,7 @@ def get_next_review_subsystem(matrix_path=None, repo_root=None):
         matrix_path = os.path.join(repo_root, "docs", "engineering", "code_reviews", "coverage_matrix.md")
 
     if not os.path.isfile(matrix_path):
-        return ("tracker/", "app/src/main/java/com/atrainingtracker/trainingtracker/tracker/", "UNREVIEWED")
+        return []
 
     subsystems = []
     with open(matrix_path, "r", encoding="utf-8") as f:
@@ -6193,14 +6202,36 @@ def get_next_review_subsystem(matrix_path=None, repo_root=None):
             if len(cols) < 7:
                 continue
             domain, target_path, last_date, last_sha, gemini_model, claude_model, status = cols[:7]
+            next_target = cols[7].strip("` ") if len(cols) > 7 else ""
             if domain == "Subsystem Domain":
                 continue
+            clean_target_path = re.sub(r"\s*,\s*", ", ", target_path.replace("`", "").strip())
             subsystems.append({
                 "domain": domain.strip("`"),
-                "target_path": target_path.strip("`"),
+                "target_path": clean_target_path,
+                "target_paths": parse_coverage_matrix_paths(target_path),
                 "last_date": last_date.strip("` "),
-                "status": status.strip("` ").upper()
+                "last_sha": last_sha.strip("` "),
+                "gemini_model": gemini_model.strip("` "),
+                "claude_model": claude_model.strip("` "),
+                "status": status.strip("` ").upper(),
+                "next_target": next_target,
             })
+    return subsystems
+
+
+def get_next_review_subsystem(matrix_path=None, repo_root=None):
+    """
+    REQ-PRO-095.2 / REQ-PRO-095.3 / ATT-10095 / ATT-10094:
+    Parses docs/engineering/code_reviews/coverage_matrix.md and returns
+    the next target subsystem to audit: (domain, target_path, status).
+    3-tier priority order:
+      1. First UNREVIEWED subsystem (so all packages get an initial review pass first),
+      2. Once zero UNREVIEWED rows remain, oldest AUDITED_GEMINI_ONLY row by Last Audited Date
+         (so slices missed by Claude get priority on the next cycle),
+      3. Otherwise oldest AUDITED row by Last Audited Date.
+    """
+    subsystems = parse_coverage_matrix_rows(matrix_path=matrix_path, repo_root=repo_root)
 
     if not subsystems:
         return ("tracker/", "app/src/main/java/com/atrainingtracker/trainingtracker/tracker/", "UNREVIEWED")
