@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.114  
+**Version**: 1.0.115  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2102,19 +2102,19 @@
 
 ---
 
-### TST-PRO-144: **Weekly Read-Only Reddit Community & Product-Idea Scan Pillar Suite (`ATT-10061`)** [Verified]
+### TST-PRO-144: **Weekly Read-Only Reddit Community & Product-Idea Scan Pillar Suite (`ATT-10061`, `ATT-10109`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-145`
 - **Component**: `tools/jira_util.py`, `tools/verify_requirement_governance.py`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `tools/test_verify_requirement_governance.py`, `docs/engineering/community/README.md`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `docs/management/cm_plan.md`, `docs/management/qa_plan.md`, `docs/management/tooling_and_doc_inventory.md`
-- **Jira**: `ATT-10061`
+- **Jira**: `ATT-10061`, `ATT-10109`
 - **Test Description**:
   1. *5-Day Overdue Detection, Timestamp Parsing & Subreddit Configurability (`TST-PRO-144.1`, `tools/test_jira_util.py`, ATT-10089)*:
      • Verify `is_weekly_reddit_scan_overdue()` returns `True` for missing/empty `docs/engineering/community/` (ignoring `README.md`/`template_*.md`), `False` for `< 5` days (`| **Date** | ... |`, `weekly_reddit_YYYY-MM-DD.md`, or current `weekly_reddit_YYYY-KWww.md`), and `True` at `>= 5` days; verify `_resolve_weekly_reddit_subreddits()` includes all 11 default subreddits (`r/cycling`, `r/bicycling`, `r/velo`, `r/running`, `r/triathlon`, `r/strava`, `r/garmin`, `r/Polarfitness`, `r/polar`, `r/AndroidApps`, `r/fossdroid`) and honors `ATT_WEEKLY_REDDIT_SUBREDDITS` / `subreddits=` overrides.
-  2. *Overdue-First Creation, ISO-Week Deduplication, Epic/Tier Placement & 7-Pillar Dispatch (`TST-PRO-144.2`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`)*:
-     • Verify `ensure_weekly_reddit_scan_ticket()` skips Jira queries when `< 5` days (`force=False`), creates a `Verbesserung` ticket under Epic `ATT-2273` (`tier="tier-c"`, `add_to_sprint=False`, `rank_top=True`, `points=2.0`, labels `tier-c`, `weekly-reddit-scan`) with all 11 subreddits, strictly read-only non-goals (NEVER post/comment/upvote/login or auto-create backlog tickets), JSON/RSS + `site:reddit.com` + top-comment methodology, and Section A/B `weekly_reddit_YYYY-KWnn.md` deliverables, deduplicates open or same-ISO-week tickets without calling `create_issue`, and dispatches as `"reddit_scan"` in `ensure_weekly_reviews()`.
+  2. *Overdue-First Creation, ISO-Week Deduplication, Upgraded Section A/B Template & 8-Pillar Dispatch (`TST-PRO-144.2`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, ATT-10109)*:
+     • Verify `ensure_weekly_reddit_scan_ticket()` skips Jira queries when `< 5` days (`force=False`), creates a `Verbesserung` ticket under Epic `ATT-2273` (`tier="tier-c"`, `add_to_sprint=False`, `rank_top=True`, `points=2.0`, labels `tier-c`, `weekly-reddit-scan`) with all 11 subreddits, strictly read-only non-goals (NEVER post/comment/upvote/login or auto-create backlog tickets), JSON/RSS + `site:reddit.com` + top-comment methodology, upgraded Section A (`Subreddit + Title + Date + Direct URL`, `Reddit Discussion / Topic`, `App Solution / Highlight`, `Draft Reply`) and Section B (`Source(s)` with `Subreddit + Title + Date + Direct URL`, mandatory `app/src/main/` Codebase-First Gap Check moving fully implemented items to Section A and splitting partial items into `What Already Exists` vs. `What's Missing`) required in both `weekly_reddit_YYYY-KWnn.md` and the Jira summary comment, deduplicates open or same-ISO-week tickets without calling `create_issue`, and dispatches as `"reddit_scan"` in `ensure_weekly_reviews()`.
   3. *Canonical Directory Registration & Governance Parity (`TST-PRO-144.3`, `tools/test_verify_requirement_governance.py`)*:
      • Verify `"community"` is permitted in `ALLOWED_ENGINEERING_ENTRIES` (`verify_engineering_directory_structure`) and registered across `cm_plan.md`, `qa_plan.md`, `tooling_and_doc_inventory.md`, and `aspice_governance.md` (`Rule 3.5` / `Rule 8.4`), and verify `verify_requirement_governance.py`, `verify_skills.py`, and `shard_living_docs.py --check-size --strict` exit `0`.
 
@@ -2254,3 +2254,4 @@
 | `1.0.112` | 2026-12-05 | Lane 1 Author (`ATT-10095`, `--as agent1`) | `ATT-10095` | Updated `[Verified]` `TST-PRO-095` & `TST-PRO-096` (`tools/test_jira_accounts.py`, `tools/test_jira_util.py`) covering 3-tier `UNREVIEWED` $\to$ oldest `AUDITED_GEMINI_ONLY` $\to$ oldest `AUDITED` matrix selection (including tie-breaking and missing-date handling) and quota-verified (`0%`) `AUDITED_GEMINI_ONLY` weekly review & ASPICE cross-audit ticket description templates. |
 | `1.0.113` | 2026-12-05 | Lane 3 Author (`ATT-10089`, `--as agent1`) | `ATT-10089` | Updated `[Verified]` `TST-PRO-095`, `TST-PRO-096`, `TST-PRO-135.4`, `TST-PRO-136.1`, `TST-PRO-143.1`, and `TST-PRO-144.1/.2` (`tools/test_jira_accounts.py`, `tools/test_jira_util.py`) with 2/3-day Code Review and 4/5-day remaining 6 weekly pillar boundary tests. |
 | `1.0.114` | 2026-12-05 | Lane 1 Author (`ATT-10137`, `--as agent1`) | `ATT-10137` | Added `[Verified]` `TST-PRO-145` (`TST-PRO-145.1`–`.2`, `@tst`-linked in `tools/test_jira_util.py` and `tools/test_jira_accounts.py`) covering 5-day `po_sessions.jsonl` overdue detection (`APPROVED` & `NOT_PERFORMED`), Jira deduplication, `Bereit für PO Abnahme` (`453`) + `human` routing, no auto-digest, and 8-pillar `ensure_weekly_reviews()` dispatch. |
+| `1.0.115` | 2026-12-05 | Lane 1 Author (`ATT-10109`, `--as agent1`) | `ATT-10109` | Updated `[Verified]` `TST-PRO-144.2` (`tools/test_jira_util.py`) for Section A (`Subreddit + Title + Date + Direct URL`, `Reddit Discussion / Topic`, `App Solution / Highlight`, `Draft Reply`), Section B (`Source(s)`), and `app/src/main/` Codebase-First Gap Check (`What Already Exists` vs. `What's Missing`) in both report and Jira summary comment. |

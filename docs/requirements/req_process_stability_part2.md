@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.116  
+**Version**: 1.0.117  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -3862,7 +3862,7 @@
 
 ---
 
-### REQ-PRO-145: Weekly Read-Only Reddit Community & Product-Idea Scan Pillar (`ATT-10061`) [Verified]
+### REQ-PRO-145: Weekly Read-Only Reddit Community & Product-Idea Scan Pillar (`ATT-10061`, `ATT-10109`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-PRO-144`
 - **Priority**: Medium
@@ -3870,9 +3870,9 @@
 - **Verification Method**: Unit / Review
 - **Implementation**: `tools/jira_util.py`, `tools/verify_requirement_governance.py`, `docs/engineering/community/README.md`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `docs/management/cm_plan.md`, `docs/management/qa_plan.md`, `docs/management/tooling_and_doc_inventory.md`
 - **Localization Parity**: N/A - Python tooling & governance docs only
-- **Description**: `tools/jira_util.py` SHALL provide `is_weekly_reddit_scan_overdue(days_threshold=5)` (`ATT-10089`) and `ensure_weekly_reddit_scan_ticket(role="coordinator", force=False, subreddits=None)` as the 7th pillar of `ensure_weekly_reviews()`. When `>= 5` days have elapsed since the latest `docs/engineering/community/weekly_reddit_*.md` report (or none exists) and no open or same-ISO-week ticket exists under Epic `ATT-2273`, it SHALL create one deduplicated `Verbesserung` (`tier-c`, `add_to_sprint=False`, `rank_top=True`, `points=2.0`) covering configurable target subreddits (`r/cycling`, `r/bicycling`, `r/velo`, `r/running`, `r/triathlon`, `r/strava`, `r/garmin`, `r/Polarfitness`, `r/polar`, `r/AndroidApps`, `r/fossdroid`), credential-free read-only JSON/RSS + `site:reddit.com` + top-comment scan methodology (`< 7 days` reply candidates / `14 days` ideation, deduplicated against prior reports), hard non-goals (NEVER post/comment/upvote/login or auto-create backlog tickets without PO approval), and structured `docs/engineering/community/weekly_reddit_YYYY-KWnn.md` output (5–8 Section A reply opportunities + 5–7 Section B feature/UX hypotheses). `docs/engineering/community/` SHALL be registered in `ALLOWED_ENGINEERING_ENTRIES`.
+- **Description**: `tools/jira_util.py` SHALL provide `is_weekly_reddit_scan_overdue(days_threshold=5)` (`ATT-10089`) and `ensure_weekly_reddit_scan_ticket(role="coordinator", force=False, subreddits=None)` as the 7th pillar of `ensure_weekly_reviews()`. When `>= 5` days have elapsed since the latest `docs/engineering/community/weekly_reddit_*.md` report (or none exists) and no open or same-ISO-week ticket exists under Epic `ATT-2273`, it SHALL create one deduplicated `Verbesserung` (`tier-c`, `add_to_sprint=False`, `rank_top=True`, `points=2.0`) covering configurable target subreddits (`r/cycling`, `r/bicycling`, `r/velo`, `r/running`, `r/triathlon`, `r/strava`, `r/garmin`, `r/Polarfitness`, `r/polar`, `r/AndroidApps`, `r/fossdroid`), credential-free read-only JSON/RSS + `site:reddit.com` + top-comment scan methodology (`< 7 days` reply candidates / `14 days` ideation, deduplicated against prior reports), hard non-goals (NEVER post/comment/upvote/login or auto-create backlog tickets without PO approval), and structured `docs/engineering/community/weekly_reddit_YYYY-KWnn.md` + Jira summary comment output (`ATT-10109`): Section A (5–8 threads) requiring per-thread `Subreddit + Title + Date + Direct URL`, `Reddit Discussion / Topic`, `App Solution / Highlight`, and `Draft Reply` in both report and Jira comment; and Section B (5–7 themes) requiring per-idea `Source(s)` (`Subreddit + Title + Date + Direct URL`) in both report and Jira comment plus a mandatory **Codebase-First Gap Check** (`grep`/inspect `app/src/main/` before listing an item, moving fully implemented features to Section A and explicitly splitting partially implemented items into `What Already Exists` vs. `What's Missing`). `docs/engineering/community/` SHALL be registered in `ALLOWED_ENGINEERING_ENTRIES`.
 - **Acceptance Criteria (Given-When-Then)**:
-  • *Given* `>= 5` days since latest `docs/engineering/community/weekly_reddit_*.md` (or none) and no open/same-ISO-week Jira ticket, *When* `ensure_weekly_reviews()` runs, *Then* one deduplicated `tier-c` `Verbesserung` ticket is created under `ATT-2273` (`add_to_sprint=False`, `rank_top=True`) with all 11 subreddits, strictly read-only rules, and Sections A/B report structure; re-running does not duplicate.
+  • *Given* `>= 5` days since latest `docs/engineering/community/weekly_reddit_*.md` (or none) and no open/same-ISO-week Jira ticket, *When* `ensure_weekly_reviews()` runs, *Then* one deduplicated `tier-c` `Verbesserung` ticket is created under `ATT-2273` (`add_to_sprint=False`, `rank_top=True`) requiring all 11 subreddits, strictly read-only rules, Section A (`Subreddit + Title + Date + Direct URL`, `Reddit Discussion / Topic`, `App Solution / Highlight`, `Draft Reply`) and Section B (`Source(s)` + `app/src/main/` codebase-first gap check with `What Already Exists` vs. `What's Missing`) in both report and Jira summary comment; re-running does not duplicate.
 
 ---
 
@@ -3996,3 +3996,4 @@
 | `1.0.114` | 2026-12-04 | Lane 2 Author (`ATT-10061`, `--as agent1`) | `ATT-10061` | Added `[Verified]` `REQ-PRO-145` for the 7th `ensure-weekly-reviews` pillar (weekly strictly read-only Reddit community & product-idea scan under Epic `ATT-2273`, `tier-c`, `rank_top=True`, `docs/engineering/community/weekly_reddit_YYYY-KWnn.md`). |
 | `1.0.115` | 2026-12-05 | Lane 1 Author (`ATT-10095`, `--as agent1`) | `ATT-10095` | Updated `[Verified]` `REQ-PRO-095` & `REQ-PRO-096` to align weekly dual-vendor quota-fallback policy with `ATT-9546` while preserving `ATT-8426` Claude non-simulation (`swarm(action="models", all=true)` `0%` $\to$ `Claude Model: SKIPPED (claude_quota_exhausted)` + `Status: AUDITED_GEMINI_ONLY`, and 3-tier `UNREVIEWED` $\to$ oldest `AUDITED_GEMINI_ONLY` $\to$ oldest `AUDITED` priority in `get_next_review_subsystem()`). |
 | `1.0.116` | 2026-12-05 | Lane 3 Author (`ATT-10089`, `--as agent1`) | `ATT-10089` | Updated `[Verified]` `REQ-PRO-095`, `REQ-PRO-096`, `REQ-PRO-135.4`, `REQ-PRO-136`, `REQ-PRO-144.1`, and `REQ-PRO-145` overdue thresholds from `6` days to `>= 3 days` (`days_threshold=3`) for Dual-Vendor Code Reviews and `>= 5 days` (`days_threshold=5`) for the other 6 weekly pillars. |
+| `1.0.117` | 2026-12-05 | Lane 1 Author (`ATT-10109`, `--as agent1`) | `ATT-10109` | Refined `[Verified]` `REQ-PRO-145` for Section A `Reddit Discussion / Topic` + `App Solution / Highlight` + `Draft Reply`, Section B `Source(s)` (`Subreddit + Title + Date + Direct URL`) in report & Jira summary comment, and mandatory `app/src/main/` Codebase-First Gap Check (`What Already Exists` vs. `What's Missing`). |

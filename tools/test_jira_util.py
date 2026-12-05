@@ -1968,6 +1968,16 @@ class TestWeeklyRedditScanPillar(unittest.TestCase):
                 "docs/engineering/community/weekly_reddit_",
                 "Section A",
                 "Section B",
+                "Subreddit + Title + Date + Direct URL",
+                "Reddit Discussion / Topic",
+                "App Solution / Highlight",
+                "Draft Reply",
+                "Source(s)",
+                "Codebase-First Gap Check",
+                "app/src/main/",
+                "What Already Exists",
+                "What's Missing",
+                "Jira summary comment",
             ):
                 self.assertIn(required_token, desc, f"Missing expected token '{required_token}' in ticket description")
 
