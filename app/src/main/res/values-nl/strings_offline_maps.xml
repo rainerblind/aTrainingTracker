@@ -27,7 +27,9 @@
     <string name="offline_maps_recommended_section_title">Aanbevolen voor jouw regio</string>
     <string name="offline_maps_recommended_by_locale_hint">Op basis van apparaattaal en regio</string>
     <string name="offline_maps_your_region_badge">Jouw regio</string>
-    <string name="offline_maps_catalog_section_title">Regionale catalogus (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_section_title">Regionale catalogus</string>
+    <string name="offline_maps_catalog_attribution">Kaartgegevens © OpenStreetMap-bijdragers (ODbL) · Hoogtelijnen: Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">Hoogtelijnen</string>
     <string name="offline_maps_catalog_refresh_cd">Catalogus vernieuwen</string>
     <string name="offline_maps_search_placeholder">Zoek land of regio</string>
     <string name="offline_maps_search_clear">Zoekopdracht wissen</string>
@@ -105,4 +107,30 @@
     <string name="offline_maps_notification_channel_name">Downloads van offlinekaarten</string>
     <string name="offline_maps_notification_downloading_title">Offlinekaart downloaden</string>
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
+
+    <string name="offline_dem_section_title">Hoogtedata (.hgt DEM)</string>
+    <string name="offline_dem_empty_hint">Importeer 1°×1° SRTM- of Sonny .hgt/.zip-bestanden voor offline ATT Fused-hoogte en directe route-hoogteprofielen.</string>
+    <string name="offline_dem_summary_format">%1$d tegels · %2$s</string>
+    <string name="offline_dem_summary_single_format">1 tegel · %1$s</string>
+    <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
+    <string name="offline_dem_action_import">.hgt / .zip importeren</string>
+    <string name="offline_dem_importing_status">Hoogtedata importeren…</string>
+    <string name="offline_dem_action_delete_all">Alles verwijderen</string>
+    <string name="offline_dem_show_tiles_format">%1$d tegels tonen</string>
+    <string name="offline_dem_hide_tiles">Tegels verbergen</string>
+    <string name="offline_dem_delete_dialog_title">Hoogtetegel verwijderen?</string>
+    <string name="offline_dem_delete_dialog_message">%1$s (%2$s) van apparaatopslag verwijderen?</string>
+    <string name="offline_dem_delete_all_dialog_title">Alle hoogtedata verwijderen?</string>
+    <string name="offline_dem_delete_all_dialog_message">Alle %1$d hoogtetegels (%2$s) van apparaatopslag verwijderen?</string>
+    <string name="offline_dem_feedback_import_success_single">1 hoogtetegel geïmporteerd.</string>
+    <string name="offline_dem_feedback_import_success_plural">%1$d hoogtetegels geïmporteerd.</string>
+    <string name="offline_dem_feedback_import_partial">%1$d tegels geïmporteerd (%2$d overgeslagen).</string>
+    <string name="offline_dem_feedback_import_invalid">Geen geldige SRTM-/Sonny-.hgt-bestanden gevonden.</string>
+    <string name="offline_dem_feedback_import_no_space">Onvoldoende vrije opslagruimte om hoogtedata te importeren.</string>
+    <string name="offline_dem_feedback_delete_all_success">%1$d hoogtetegels verwijderd.</string>
+    <string name="offline_map_hillshading_title">3D-reliëf</string>
+    <string name="offline_map_hillshading_summary_active">Actief op offline OSM-kaarten</string>
+    <string name="offline_map_hillshading_summary_disabled">Uitgeschakeld voor offline OSM-kaarten</string>
+    <string name="offline_map_hillshading_summary_no_dem">Vereist geïmporteerde .hgt-hoogtebestanden</string>
+    <string name="offline_map_hillshading_no_dem_short">Geen .hgt DEM</string>
 </resources>

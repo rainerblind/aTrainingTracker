@@ -570,6 +570,40 @@ class OfflineMapHeaderParserAndCatalogTest {
         assertEquals("Bayern", OfflineMapCatalog.findById("de_bayern")!!.subRegionDisplayName())
     }
 
+    @Test
+    fun catalog_germanyAndEuropeanContourPacksUseTrustedFreizeitkarteHttpsUrlsWhileWorldwideUsesMapsforge() {
+        val germanStates = OfflineMapCatalog.ALL_REGIONS.filter { it.countryIsoCode == "DE" }
+        assertEquals("All 16 German Bundeslaender must be present", 16, germanStates.size)
+        for (state in germanStates) {
+            assertEquals(OfflineMapProvider.FREIZEITKARTE, state.provider)
+            assertTrue("${state.id} must declare contour lines", state.hasContourLines)
+            assertTrue("${state.id} must download .map.zip archive", state.isZipArchive)
+            assertTrue(OfflineMapCatalog.isTrustedFreizeitkarteUrl(state.downloadUrl))
+            assertTrue(OfflineMapCatalog.isTrustedMapsforgeUrl(state.downloadUrl))
+            assertTrue(state.approxExtractedSizeMb >= state.approxSizeMb)
+        }
+
+        val andorra = OfflineMapCatalog.findById("eu_andorra")!!
+        assertEquals(OfflineMapProvider.FREIZEITKARTE, andorra.provider)
+        assertEquals("https://download.freizeitkarte-osm.de/android/latest/freizeitkarte_and.map.zip", andorra.downloadUrl)
+        assertEquals("andorra.map", andorra.fileName)
+
+        // Worldwide non-Europe regions remain on official Mapsforge v5
+        val california = OfflineMapCatalog.findById("na_us_california")!!
+        assertEquals(OfflineMapProvider.MAPSFORGE, california.provider)
+        assertFalse(california.hasContourLines)
+        assertFalse(california.isZipArchive)
+
+        // Strict HTTPS allowlist checks for Freizeitkarte URLs & directory
+        assertTrue(OfflineMapCatalog.isTrustedFreizeitkarteUrl("https://download.freizeitkarte-osm.de/android/latest/freizeitkarte_aut+.map.zip"))
+        assertFalse(OfflineMapCatalog.isTrustedFreizeitkarteUrl("http://download.freizeitkarte-osm.de/android/latest/freizeitkarte_aut+.map.zip"))
+        assertFalse(OfflineMapCatalog.isTrustedFreizeitkarteUrl("https://download.freizeitkarte-osm.de/android/latest/freizeitkarte-v5.zip"))
+        assertFalse(OfflineMapCatalog.isTrustedFreizeitkarteUrl("https://download.freizeitkarte-osm.de/android/latest/../evil.map.zip"))
+        assertFalse(OfflineMapCatalog.isTrustedFreizeitkarteUrl("https://download.freizeitkarte-osm.de/android/latest/freizeitkarte_and.map.zip?x=1"))
+        assertTrue(OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl(OfflineMapCatalog.FREIZEITKARTE_LATEST_BASE_URL))
+        assertFalse(OfflineMapCatalog.isTrustedMapsforgeDirectoryUrl("http://download.freizeitkarte-osm.de/android/latest/"))
+    }
+
     companion object {
         private const val SYNTHETIC_TRAILING_BYTES = 64
 

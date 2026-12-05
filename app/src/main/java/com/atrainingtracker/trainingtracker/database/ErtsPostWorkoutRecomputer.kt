@@ -86,7 +86,9 @@ object ErtsPostWorkoutRecomputer {
         SensorType.VERTICAL_SPEED.name,
         SensorType.ASCENT.name,
         SensorType.DESCENT.name,
-        SensorType.ACTIVITY_AND_CARRIAGE_MODE.name
+        SensorType.ACTIVITY_AND_CARRIAGE_MODE.name,
+        SensorType.STEP_LENGTH.name,
+        SensorType.VERTICAL_RATIO.name
     )
 
     private const val POLYLINE_SIMPLIFY_TOLERANCE_M = 10.0
@@ -215,15 +217,21 @@ object ErtsPostWorkoutRecomputer {
                 return@withContext false
             }
 
-            // 3. Update WorkoutSamples.db in a single atomic transaction (STRICT canonical column invariant)
-            val updated = updateSamplesDatabase(samplesDb, tableName, rawRows, smoothedOdometry, smoothedAltitude)
+            // 3. Prepare post-ERTS RD plan & update WorkoutSamples.db atomically (REQ-FIL-017.3, REQ-FIL-075.3)
+            val pauseMask = BooleanArray(rawRows.size) { i -> isPauseBoundary(rawRows, i) }
+            val rdPlan = ErtsRunningDynamicsRecomputer.preparePlan(
+                samplesDb, tableName, sportType, rawRows, smoothedOdometry, pauseMask
+            )
+            val updated = updateSamplesDatabase(
+                samplesDb, tableName, rawRows, smoothedOdometry, smoothedAltitude, rdPlan
+            )
             if (!updated) {
                 Log.w(TAG, "Failed to update samples table for workout $workoutId")
                 return@withContext false
             }
 
-            // 4. Update WorkoutSummaries.db (streams, polyline, total distance, ascent, extrema)
-            updateWorkoutSummaries(context, workoutId, rawRows, smoothedOdometry, smoothedAltitude)
+            // 4. Update WorkoutSummaries.db (streams, polyline, total distance, ascent, extrema) & Laps.db
+            updateWorkoutSummaries(context, workoutId, rawRows, smoothedOdometry, smoothedAltitude, rdPlan)
 
             Log.i(TAG, "Successfully completed ERTS post-workout recomputation for workout $workoutId ($baseFileName)")
             return@withContext true
@@ -933,7 +941,8 @@ object ErtsPostWorkoutRecomputer {
         tableName: String,
         rawRows: List<RawSampleRow>,
         smoothedOdometry: List<SmoothedOdometryPoint>?,
-        smoothedAltitude: List<SmoothedAltitudeSlopePoint>?
+        smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
+        rdPlan: ErtsRunningDynamicsRecomputer.ErtsRunningDynamicsPlan? = null
     ): Boolean {
         // Query column names of the table to update only existing columns
         val existingColumns = db.query(tableName, null, "1=0", null, null, null, null).use {
@@ -961,6 +970,11 @@ object ErtsPostWorkoutRecomputer {
             existingColumns.contains(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name)
         ) {
             colsToUpdate.add(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name)
+        }
+        if (rdPlan != null) {
+            ErtsRunningDynamicsRecomputer.ensureAndCollectCanonicalColumns(
+                db, tableName, existingColumns, rdPlan, colsToUpdate
+            )
         }
 
         // Enforce strict canonical invariant: every column must be in whitelist and MUST NOT contain " ("
@@ -1002,7 +1016,10 @@ object ErtsPostWorkoutRecomputer {
 
                 var bindIdx = 1
                 for (col in colsToUpdate) {
-                    bindColumnValue(stmt, bindIdx++, col, odom, alt, cumulativeDist, row, lapCumulativeDist)
+                    if (rdPlan == null || !ErtsRunningDynamicsRecomputer.bindRdColumn(stmt, bindIdx, col, rdPlan, i)) {
+                        bindColumnValue(stmt, bindIdx, col, odom, alt, cumulativeDist, row, lapCumulativeDist)
+                    }
+                    bindIdx++
                 }
                 stmt.bindLong(bindIdx, row.rowId)
                 stmt.executeUpdateDelete()
@@ -1086,7 +1103,8 @@ object ErtsPostWorkoutRecomputer {
         workoutId: Long,
         rawRows: List<RawSampleRow>,
         smoothedOdometry: List<SmoothedOdometryPoint>?,
-        smoothedAltitude: List<SmoothedAltitudeSlopePoint>?
+        smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
+        rdPlan: ErtsRunningDynamicsRecomputer.ErtsRunningDynamicsPlan? = null
     ) {
         val summariesDbManager = WorkoutSummariesDatabaseManager.getInstance(context)
         val summariesDb = summariesDbManager.database
@@ -1183,6 +1201,11 @@ object ErtsPostWorkoutRecomputer {
                 workoutId,
                 smoothedLapDistances,
                 totalDistance
+            )
+        }
+        if (rdPlan != null) {
+            ErtsRunningDynamicsRecomputer.updateSummariesAndLaps(
+                context, summariesDbManager, summariesDb, workoutId, rawRows, rdPlan
             )
         }
     }

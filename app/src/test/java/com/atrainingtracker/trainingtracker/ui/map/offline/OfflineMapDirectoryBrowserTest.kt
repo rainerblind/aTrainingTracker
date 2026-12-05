@@ -367,4 +367,43 @@ class OfflineMapDirectoryBrowserTest {
         )
         assertNull("Chunked stream exceeding maxBytes must be rejected without unbounded buffering", oversized)
     }
+
+    @Test
+    fun directoryBrowser_preservesFreizeitkarteContourProviderAndParsesLiveSizes() {
+        // 1. Dynamic Mapsforge europe/germany/ listing must NEVER downgrade Bayern from Freizeitkarte
+        val germanyHtml = """
+            <table>
+            <tr><td><a href="bayern.map">bayern.map</a></td><td>2026-11-01</td><td>625M</td></tr>
+            </table>
+        """.trimIndent()
+        val parsedDe = OfflineMapDirectoryBrowser.parseDirectoryIndexHtml(germanyHtml, "europe/germany/")
+        val regionsDe = OfflineMapDirectoryBrowser.buildRegionsFromDirectory(parsedDe)
+        val bayern = regionsDe.first { it.id == "de_bayern" }
+        assertEquals(OfflineMapProvider.FREIZEITKARTE, bayern.provider)
+        assertTrue(bayern.hasContourLines)
+        assertEquals("https://download.freizeitkarte-osm.de/android/latest/freizeitkarte_bayern.map.zip", bayern.downloadUrl)
+        assertEquals(489, bayern.approxSizeMb)
+
+        // 2. Live Freizeitkarte Apache index updates .map.zip sizes while ignoring theme zips & traversal
+        val fzkHtml = """
+            <table>
+            <tr><td><a href="freizeitkarte-v5.zip">freizeitkarte-v5.zip</a></td><td>2026-09-24</td><td>337K</td></tr>
+            <tr><td><a href="freizeitkarte_bayern.map.zip">freizeitkarte_bayern.map.zip</a></td><td>2026-09-24</td><td>512M</td></tr>
+            <tr><td><a href="freizeitkarte_aut+.map.zip">freizeitkarte_aut+.map.zip</a></td><td>2026-09-24</td><td>1.4G</td></tr>
+            <tr><td><a href="../evil.map.zip">evil</a></td><td>2026-09-24</td><td>10M</td></tr>
+            </table>
+        """.trimIndent()
+        val parsedSizes = OfflineMapDirectoryBrowser.parseFreizeitkarteIndexHtml(fzkHtml)
+        assertEquals(mapOf("freizeitkarte_bayern.map.zip" to 512, "freizeitkarte_aut+.map.zip" to 1434), parsedSizes)
+
+        val cacheFile = File(tempFolder.root, "fzk_sync_cache.json")
+        val snapshot = OfflineMapDirectoryBrowser.syncTopLevelDirectories(
+            context = null,
+            forceRefresh = true,
+            cacheFileOverride = cacheFile,
+            htmlFetcher = { url -> if (url == OfflineMapCatalog.FREIZEITKARTE_LATEST_BASE_URL) fzkHtml else null }
+        )
+        assertEquals(512, snapshot.regions.first { it.id == "de_bayern" }.approxSizeMb)
+        assertEquals(1434, snapshot.regions.first { it.id == "eu_austria" }.approxSizeMb)
+    }
 }

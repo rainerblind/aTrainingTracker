@@ -27,7 +27,9 @@
     <string name="offline_maps_recommended_section_title">Recommandées pour votre zone</string>
     <string name="offline_maps_recommended_by_locale_hint">Selon la langue et la région de l\'appareil</string>
     <string name="offline_maps_your_region_badge">Votre région</string>
-    <string name="offline_maps_catalog_section_title">Catalogue régional (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_section_title">Catalogue régional</string>
+    <string name="offline_maps_catalog_attribution">Données cartographiques © Contributeurs OpenStreetMap (ODbL) · Courbes de niveau : Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">Courbes de niveau</string>
     <string name="offline_maps_catalog_refresh_cd">Actualiser le catalogue</string>
     <string name="offline_maps_search_placeholder">Rechercher un pays ou une région</string>
     <string name="offline_maps_search_clear">Effacer la recherche</string>
@@ -105,4 +107,30 @@
     <string name="offline_maps_notification_channel_name">Téléchargements de cartes hors ligne</string>
     <string name="offline_maps_notification_downloading_title">Téléchargement de carte hors ligne</string>
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
+
+    <string name="offline_dem_section_title">Données d\'altitude (.hgt DEM)</string>
+    <string name="offline_dem_empty_hint">Importez des fichiers .hgt ou .zip SRTM/Sonny 1°×1° pour l\'altitude ATT Fused hors ligne et des profils d\'itinéraire instantanés.</string>
+    <string name="offline_dem_summary_format">%1$d tuiles · %2$s</string>
+    <string name="offline_dem_summary_single_format">1 tuile · %1$s</string>
+    <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
+    <string name="offline_dem_action_import">Importer .hgt / .zip</string>
+    <string name="offline_dem_importing_status">Importation des données d\'altitude…</string>
+    <string name="offline_dem_action_delete_all">Tout supprimer</string>
+    <string name="offline_dem_show_tiles_format">Afficher %1$d tuiles</string>
+    <string name="offline_dem_hide_tiles">Masquer les tuiles</string>
+    <string name="offline_dem_delete_dialog_title">Supprimer la tuile d\'altitude ?</string>
+    <string name="offline_dem_delete_dialog_message">Supprimer %1$s (%2$s) du stockage de l\'appareil ?</string>
+    <string name="offline_dem_delete_all_dialog_title">Supprimer toutes les données d\'altitude ?</string>
+    <string name="offline_dem_delete_all_dialog_message">Supprimer les %1$d tuiles d\'altitude (%2$s) du stockage de l\'appareil ?</string>
+    <string name="offline_dem_feedback_import_success_single">1 tuile d\'altitude importée.</string>
+    <string name="offline_dem_feedback_import_success_plural">%1$d tuiles d\'altitude importées.</string>
+    <string name="offline_dem_feedback_import_partial">%1$d tuiles importées (%2$d ignorées).</string>
+    <string name="offline_dem_feedback_import_invalid">Aucun fichier .hgt SRTM/Sonny valide trouvé.</string>
+    <string name="offline_dem_feedback_import_no_space">Espace libre insuffisant pour importer les données d\'altitude.</string>
+    <string name="offline_dem_feedback_delete_all_success">%1$d tuiles d\'altitude supprimées.</string>
+    <string name="offline_map_hillshading_title">Relief 3D</string>
+    <string name="offline_map_hillshading_summary_active">Actif sur les cartes OSM hors ligne</string>
+    <string name="offline_map_hillshading_summary_disabled">Désactivé pour les cartes OSM hors ligne</string>
+    <string name="offline_map_hillshading_summary_no_dem">Nécessite des tuiles d\'altitude .hgt importées</string>
+    <string name="offline_map_hillshading_no_dem_short">Aucun DEM .hgt</string>
 </resources>

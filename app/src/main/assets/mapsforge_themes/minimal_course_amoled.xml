@@ -24,6 +24,10 @@
     <rule e="way" k="natural|landuse" v="forest|wood" zoom-min="9">
         <area fill="#131A15" />
     </rule>
+
+    <!-- Subtle 3D Terrain Hillshading (Low-clutter AMOLED cockpit context, REQ-MAP-081) -->
+    <hillshading zoom-min="9" zoom-max="17" magnitude="44" color="#FF8A9FB5" />
+
     <rule e="way" k="natural|landuse|waterway" v="water|reservoir|basin|riverbank|dock|lake|pond">
         <area fill="#0A1520" />
     </rule>

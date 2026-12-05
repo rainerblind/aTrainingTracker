@@ -27,7 +27,9 @@
     <string name="offline_maps_recommended_section_title">Recomendados para tu zona</string>
     <string name="offline_maps_recommended_by_locale_hint">Según el idioma y la región del dispositivo</string>
     <string name="offline_maps_your_region_badge">Tu región</string>
-    <string name="offline_maps_catalog_section_title">Catálogo regional (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_section_title">Catálogo regional</string>
+    <string name="offline_maps_catalog_attribution">Datos de mapa © Colaboradores de OpenStreetMap (ODbL) · Curvas de nivel: Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">Curvas de nivel</string>
     <string name="offline_maps_catalog_refresh_cd">Actualizar catálogo</string>
     <string name="offline_maps_search_placeholder">Buscar país o región</string>
     <string name="offline_maps_search_clear">Borrar búsqueda</string>
@@ -105,4 +107,30 @@
     <string name="offline_maps_notification_channel_name">Descargas de mapas sin conexión</string>
     <string name="offline_maps_notification_downloading_title">Descargando mapa sin conexión</string>
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
+
+    <string name="offline_dem_section_title">Datos de altitud (.hgt DEM)</string>
+    <string name="offline_dem_empty_hint">Importa archivos .hgt o .zip SRTM/Sonny de 1°×1° para altitud ATT Fused sin conexión y perfiles de ruta instantáneos.</string>
+    <string name="offline_dem_summary_format">%1$d teselas · %2$s</string>
+    <string name="offline_dem_summary_single_format">1 tesela · %1$s</string>
+    <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
+    <string name="offline_dem_action_import">Importar .hgt / .zip</string>
+    <string name="offline_dem_importing_status">Importando datos de altitud…</string>
+    <string name="offline_dem_action_delete_all">Eliminar todo</string>
+    <string name="offline_dem_show_tiles_format">Mostrar %1$d teselas</string>
+    <string name="offline_dem_hide_tiles">Ocultar teselas</string>
+    <string name="offline_dem_delete_dialog_title">¿Eliminar tesela de altitud?</string>
+    <string name="offline_dem_delete_dialog_message">¿Eliminar %1$s (%2$s) del almacenamiento del dispositivo?</string>
+    <string name="offline_dem_delete_all_dialog_title">¿Eliminar todos los datos de altitud?</string>
+    <string name="offline_dem_delete_all_dialog_message">¿Eliminar las %1$d teselas de altitud (%2$s) del almacenamiento del dispositivo?</string>
+    <string name="offline_dem_feedback_import_success_single">1 tesela de altitud importada.</string>
+    <string name="offline_dem_feedback_import_success_plural">%1$d teselas de altitud importadas.</string>
+    <string name="offline_dem_feedback_import_partial">%1$d teselas importadas (%2$d omitidas).</string>
+    <string name="offline_dem_feedback_import_invalid">No se encontraron archivos .hgt SRTM/Sonny válidos.</string>
+    <string name="offline_dem_feedback_import_no_space">Espacio libre insuficiente para importar datos de altitud.</string>
+    <string name="offline_dem_feedback_delete_all_success">%1$d teselas de altitud eliminadas.</string>
+    <string name="offline_map_hillshading_title">Relieve 3D</string>
+    <string name="offline_map_hillshading_summary_active">Activo en mapas OSM sin conexión</string>
+    <string name="offline_map_hillshading_summary_disabled">Desactivado para mapas OSM sin conexión</string>
+    <string name="offline_map_hillshading_summary_no_dem">Requiere archivos de elevación .hgt importados</string>
+    <string name="offline_map_hillshading_no_dem_short">Sin DEM .hgt</string>
 </resources>

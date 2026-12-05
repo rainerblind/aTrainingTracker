@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.93  
+**Version**: 1.0.94  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2741,7 +2741,7 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 ---
 
 ### REQ-SET-117: Polar Raw Telemetry GZIP Sidecar Persistence & Storage Retention (`ATT-8019`) [Verified]
-- **Tests**: `TST-SET-119`
+- **Tests**: `TST-SET-119`, `TST-SET-143`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit / Integration
@@ -3571,3 +3571,4 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 | `1.0.91` | 2026-12-04 | Lane 3 Author (`ATT-6291`, `--as agent1`) | `ATT-6291` | Updated `REQ-SET-085` (retained `PIONEER_CUTOFF_TIMESTAMP = "2027-01-31 23:59:59"` per PO Decision 2026-12-04, added `TIME_START != ''` SQL guard) and `REQ-SET-086` (`REQ-SET-086.1`/`.6` active Play Console product ID `att_suppoerter_sub`, added `REQ-SET-086.9` for PBL `9.1.0` `PURCHASED && !isSuspended` verification, 3-day deduplicated `acknowledgePurchase`, `plan:<basePlanId>` `obfuscatedProfileId` tagging, `WITH_TIME_PRORATION` `SubscriptionUpdateParams`, `onResume` `refreshPurchases()` restoration with offline safety, and 9-locale `SnackbarHost` billing feedback; `[Planned]`). |
 | `1.0.92` | 2026-12-04 | Lane 3 Author (`ATT-6291`, `--as agent1`) | `ATT-6291` | Gate 3 (`ATT-10067`) Rev 1 refinement of `REQ-SET-085.1`/`.3` & `REQ-SET-086.9`: added `"supporter_billing_cache"` cold-start cache + `lastKnownToken == null || matches` paid-tier preservation, in-app `ITEM_ALREADY_OWNED`/`USER_CANCELED`/error handling without browser fallback + `pendingLaunchedBasePlanId` cleanup + same-plan guard, silent `refreshPurchases()` vs `onPurchasesUpdated`/`PENDING->PURCHASED` events (`extraBufferCapacity=8, DROP_OLDEST`), dual `inFlightAckTokens`+`acknowledgedTokens`, Debug-safe empty-`OK` downgrade (`hadPlayPurchase`), single-flight dual refresh drain, Bronze sibling `"Switch"` with override mismatch guard, lazy `() -> SettingsDataStore`, and `TRIM(TIME_START) != ''` SQL parity on `getEarliestWorkoutYear()`. |
 | `1.0.93` | 2026-12-04 | Lane 3 Author (`ATT-6291`, `--as agent1`) | `ATT-6291` | Promoted `REQ-SET-085` and `REQ-SET-086` to `[Verified]` following Stage 4/5 construction & verification (`SupporterTier.kt` `103/120`, `SupporterPurchaseProcessor.kt` `214/230`, `SupporterBillingClient.kt` `503/540`, `WorkoutSummariesDatabaseManager.java` `3,146/3,146` `0` LoC delta, `SettingsDataStore.kt` `1,495/1,495` untouched; `121/121 PASS` across 17 targeted monetization/database/Supporter/localization/architecture suites, `0` new compiler warnings, live `emulator-5554` EN & DE top/bottom PNGs visually verified via `read_file`, `CRASH_LOGCAT_COUNT=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-6291/`). |
+| `1.0.94` | 2026-12-04 | Lane 3 Author (`ATT-10008`, `--as agent1`) | `ATT-10008` | Linked regression test specification `TST-SET-143` (`[Planned]`) onto existing `[Verified]` `REQ-SET-117` (preserving `REQ-SET-105`, `REQ-SET-117`, and `REQ-EXP-053` unchanged for `Bug` `ATT-10008`: preserving non-empty live `.polar_raw.csv.gz` / salvageable `.tmp` sidecars during Polar H10 offline RR backfill). |

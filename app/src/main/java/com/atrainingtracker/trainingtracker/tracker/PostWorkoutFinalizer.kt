@@ -218,6 +218,15 @@ object PostWorkoutFinalizer {
             }
         }
 
+        // 3b. Reconcile Laps.db v4 Running Dynamics averages from WorkoutSamples.db (REQ-FIL-075.3, ATT-10011)
+        try {
+            if (!baseFileName.isNullOrEmpty()) {
+                repository.syncLapRunningDynamicsFromSamples(workoutId, baseFileName)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "finalizeLiveSession: Could not sync Laps.db Running Dynamics from samples", t)
+        }
+
         // 4. Guess Commute and Trainer (REQ-TRK-030.4)
         try {
             input.guessCommuteAndTrainerCallback(workoutId)

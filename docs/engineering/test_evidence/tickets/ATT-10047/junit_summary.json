@@ -1,0 +1,222 @@
+{
+  "commit_sha": "209a0e3f6d534924adde328f3f07834d43685a50",
+  "generated_by": {
+    "script_sha256": "3134f90bdce95cedd0fb346d644858ee53890c864967b04f3077bc75539359c1",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-05T02:52:38.933466+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest.xml",
+      "source_xml_sha256": "82e20a8414da5f0ed257bd952e4d375608cf00971460593634f4859ae82e1211",
+      "tests": 2,
+      "time": 1.301
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+      "source_xml_sha256": "7e4a122d0f8f7f1c34990d672af932a0a163d72e1c92bb497a93ab026b6e58cc",
+      "tests": 14,
+      "time": 8.615
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml",
+      "source_xml_sha256": "6895eb9820921a3d497b9521fb83fde5b5740e9b75d32753ce087c50d44cd0f3",
+      "tests": 3,
+      "time": 2.399
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml",
+      "source_xml_sha256": "396f657a54d728a9ecbbd2e492d8ef8215b158b480534cdd9658b478ee4ecd33",
+      "tests": 3,
+      "time": 4.091
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.MapMemoryTrimHelperTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.MapMemoryTrimHelperTest.xml",
+      "source_xml_sha256": "06da0bc1c4ac759a204e4832afd3a3cdf360a27affd2a3fed20d8977138a902a",
+      "tests": 3,
+      "time": 18.521
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.PathPreviewMapOfflineInvariantTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.PathPreviewMapOfflineInvariantTest.xml",
+      "source_xml_sha256": "bb1b77d39027579c164f98088202588a3793f17d454a68a4c422cc61556c294c",
+      "tests": 1,
+      "time": 10.797
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.MapsforgeOfflineTileProviderTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.MapsforgeOfflineTileProviderTest.xml",
+      "source_xml_sha256": "4287a8271081c95f58bbbc718b6c4552bcdf25b16bce701b5017f2ba8c827759",
+      "tests": 16,
+      "time": 0.273
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineHillshadingTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineHillshadingTest.xml",
+      "source_xml_sha256": "744794ee0f9796ff5736592bf987318a02bbc72b82d04a3b1bdd5e0407785245",
+      "tests": 3,
+      "time": 0.61
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest.xml",
+      "source_xml_sha256": "1c62fe19cd98c04995aa50d6896488ac5a35ff331bc5a797c86d4081e6b6e9cf",
+      "tests": 8,
+      "time": 1.782
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest.xml",
+      "source_xml_sha256": "b6c35347474b9762347cc3d2eef78b63d28175f6be631f4adacde12a4a1d920a",
+      "tests": 7,
+      "time": 15.803
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPeriodMutedThemeTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPeriodMutedThemeTest.xml",
+      "source_xml_sha256": "51edb5cabf7a9ce6524db5337bc93ec29ec3c159fca9c0f6436152bfb9f7cbe6",
+      "tests": 5,
+      "time": 10.5
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferencesAndStorageTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferencesAndStorageTest.xml",
+      "source_xml_sha256": "2026647db67667cfc4f5f79d6ebde0b1ef7128bf2b25e1af702472f6eebb2222",
+      "tests": 7,
+      "time": 0.651
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest.xml",
+      "source_xml_sha256": "3749c0376e25e49b0e4953d7e964c6bbf6e339559cb4db8c90726fb5a9470976",
+      "tests": 23,
+      "time": 11.132
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest.xml",
+      "source_xml_sha256": "6e2143e45f6409def6780f6cf656b091ec4dad3fe82cc1948dc0152690db2c16",
+      "tests": 5,
+      "time": 1.363
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapTileIndexReaderTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapTileIndexReaderTest.xml",
+      "source_xml_sha256": "dee373fb98b1e05d055794130cae09de214f00e7e40b1e5f73c8b5c7d70fe647",
+      "tests": 11,
+      "time": 0.268
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest.xml",
+      "source_xml_sha256": "c0326d5c52941eb0149d79f92b1ea370c861a9aba2cd319e094914582970a7d6",
+      "tests": 20,
+      "time": 21.161
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvasComposeTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvasComposeTest.xml",
+      "source_xml_sha256": "b12cf1338e1ed55722fd4d52337407fbd538aeed21e1ba0a574e8f0b69ddac9d",
+      "tests": 9,
+      "time": 20.484
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageUiTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineRouteCoverageUiTest.xml",
+      "source_xml_sha256": "a0fbaa7fc052e3ef8f2369b98c168630a097b29c095632a2d4a89f3f922e0a34",
+      "tests": 15,
+      "time": 12.51
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.PeriodAndKnownLocationOfflineOsmPreviewTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.PeriodAndKnownLocationOfflineOsmPreviewTest.xml",
+      "source_xml_sha256": "9e7db1e6521d7e9c8051884b89651c613017a418a22daad66c53f889329d2f34",
+      "tests": 6,
+      "time": 4.801
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.ui.map.offline.SecondaryInteractiveMapsOfflineOsmTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.ui.map.offline.SecondaryInteractiveMapsOfflineOsmTest.xml",
+      "source_xml_sha256": "4962a6eed2f7386f1f185c5bbceb2ee4a7919bf235a163f7c0ce6aa7c8b4387e",
+      "tests": 6,
+      "time": 6.738
+    }
+  ],
+  "ticket_key": "ATT-10047",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 20,
+    "suites": 20,
+    "tests": 167,
+    "time_seconds": 153.8
+  }
+}

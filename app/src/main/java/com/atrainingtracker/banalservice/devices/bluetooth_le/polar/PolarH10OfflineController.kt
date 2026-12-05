@@ -73,6 +73,7 @@ import kotlin.math.roundToInt
  * recomputation, and transactional slot cleanup.
  */
 @Suppress(
+    "LargeClass",
     "LongMethod",
     "CyclomaticComplexMethod",
     "NestedBlockDepth",
@@ -340,6 +341,21 @@ object PolarH10OfflineController {
         }
     }
 
+    private fun recordOfflineSidecarSafely(
+        appContext: Context,
+        baseFileName: String?,
+        targetId: String,
+        anchorMs: Long,
+        hrSamples: List<Int>
+    ) {
+        if (baseFileName.isNullOrBlank()) return
+        try {
+            PolarRawTelemetryRecorder.recordOfflineExercise(appContext, baseFileName, targetId, anchorMs, hrSamples)
+        } catch (e: Exception) {
+            Log.w(TAG, "Error recording raw telemetry sidecar for offline exercise on $targetId: ${e.message}")
+        }
+    }
+
     private fun patchSamplesAndRecordSensors(
         appContext: Context,
         workoutId: Long,
@@ -586,18 +602,8 @@ object PolarH10OfflineController {
                                 val rrRepo = WorkoutRrRepository.getInstance(appContext)
                                 rrRepo.insertIntervals(intervals)
 
-                                // Persist raw telemetry sidecar (REQ-SET-117.1, ATT-8019)
-                                try {
-                                    PolarRawTelemetryRecorder.recordOfflineExercise(
-                                        appContext,
-                                        baseFileName,
-                                        targetId,
-                                        anchorMs,
-                                        hrSamples
-                                    )
-                                } catch (e: Exception) {
-                                    Log.w(TAG, "Error recording raw telemetry sidecar for offline exercise on $targetId: ${e.message}")
-                                }
+                                // Persist raw telemetry sidecar strictly when no non-empty live sidecar exists (REQ-SET-117.1, ATT-10008)
+                                recordOfflineSidecarSafely(appContext, baseFileName, targetId, anchorMs, hrSamples)
 
                                 anyPatched = true
                             }
@@ -816,6 +822,9 @@ object PolarH10OfflineController {
 
                         val rrRepo = WorkoutRrRepository.getInstance(appContext)
                         rrRepo.insertIntervals(intervals)
+
+                        // Persist raw telemetry sidecar strictly when no non-empty live sidecar exists (REQ-SET-117.1, ATT-10008)
+                        recordOfflineSidecarSafely(appContext, baseFileName, targetId, anchorMs, hrSamples)
 
                         PostWorkoutPhysiologyRecomputer.recomputeAfterHrBackfill(appContext, workoutId, baseFileName)
                         HrvPostWorkoutRecomputer.recomputeWorkout(appContext, workoutId)

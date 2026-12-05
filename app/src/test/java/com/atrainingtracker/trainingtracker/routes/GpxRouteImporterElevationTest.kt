@@ -26,6 +26,7 @@ import android.util.Log
 import android.util.Xml
 import com.atrainingtracker.trainingtracker.elevation.ElevationResult
 import com.atrainingtracker.trainingtracker.elevation.ElevationService
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -379,5 +380,118 @@ class GpxRouteImporterElevationTest {
         // Batch 2 points were successfully enriched with 600.0
         assertEquals(600.0, points[100].altitude!!, 0.001)
         assertEquals(600.0, points[149].altitude!!, 0.001)
+    }
+
+    @Tst("TST-MAP-080.4")
+    @Test
+    fun testImportRoute_gpx2dCoveredByLocalHgtEnrichesOfflineWithZeroHttpCalls() = runBlocking {
+        val gpx2d = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <gpx version="1.1">
+              <trk><name>Alpine HGT Offline</name>
+                <trkseg>
+                  <trkpt lat="47.50" lon="11.20"/>
+                  <trkpt lat="47.51" lon="11.21"/>
+                  <trkpt lat="47.52" lon="11.22"/>
+                </trkseg>
+              </trk>
+            </gpx>
+        """.trimIndent()
+        every { mockContentResolver.openInputStream(testUri) } answers {
+            ByteArrayInputStream(gpx2d.toByteArray(Charsets.UTF_8))
+        }
+        val offlineImporter = GpxRouteImporter(
+            context = mockContext,
+            elevationService = mockElevationService,
+            localHgtBatchLookup = { listOf(800.0, 950.0, 1100.0) }
+        )
+
+        val result = offlineImporter.importRouteFromGpx(testUri)
+
+        assertTrue(result.isSuccess)
+        val (summary, points) = result.getOrThrow()
+        coVerify(exactly = 0) { mockElevationService.getBatchElevationsAsync(any()) }
+        assertEquals(listOf(800.0, 950.0, 1100.0), points.map { it.altitude })
+        assertEquals(300.0, summary.elevationGain, 0.001)
+    }
+
+    @Tst("TST-MAP-080.4")
+    @Test
+    fun testImportRoute_tcx2dCoveredByLocalHgtEnrichesOfflineWithZeroHttpCalls() = runBlocking {
+        val tcx2d = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+              <Courses>
+                <Course>
+                  <Name>TCX 2D Pass</Name>
+                  <Track>
+                    <Trackpoint><Position><LatitudeDegrees>47.50</LatitudeDegrees><LongitudeDegrees>11.20</LongitudeDegrees></Position></Trackpoint>
+                    <Trackpoint><Position><LatitudeDegrees>47.51</LatitudeDegrees><LongitudeDegrees>11.21</LongitudeDegrees></Position></Trackpoint>
+                    <Trackpoint><Position><LatitudeDegrees>47.52</LatitudeDegrees><LongitudeDegrees>11.22</LongitudeDegrees></Position></Trackpoint>
+                  </Track>
+                </Course>
+              </Courses>
+            </TrainingCenterDatabase>
+        """.trimIndent()
+        val tcxUri = mockk<Uri>()
+        every { tcxUri.lastPathSegment } returns "pass_2d.tcx"
+        every { tcxUri.toString() } returns "content://test/pass_2d.tcx"
+        every { mockContentResolver.openInputStream(tcxUri) } answers {
+            ByteArrayInputStream(tcx2d.toByteArray(Charsets.UTF_8))
+        }
+        val offlineImporter = GpxRouteImporter(
+            context = mockContext,
+            elevationService = mockElevationService,
+            localHgtBatchLookup = { listOf(500.0, 620.0, 740.0) }
+        )
+
+        val result = offlineImporter.importRouteFromGpx(tcxUri)
+
+        assertTrue(result.isSuccess)
+        val (summary, points) = result.getOrThrow()
+        coVerify(exactly = 0) { mockElevationService.getBatchElevationsAsync(any()) }
+        assertEquals(listOf(500.0, 620.0, 740.0), points.map { it.altitude })
+        assertEquals(240.0, summary.elevationGain, 0.001)
+    }
+
+    @Tst("TST-MAP-080.4")
+    @Test
+    fun testImportRoute_partialLocalHgtQueriesOpenMeteoStrictlyForUncoveredIndices() = runBlocking {
+        val gpx2d = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <gpx version="1.1">
+              <trk><name>Border Crossing</name>
+                <trkseg>
+                  <trkpt lat="47.90" lon="11.20"/>
+                  <trkpt lat="48.10" lon="11.20"/>
+                  <trkpt lat="48.20" lon="11.20"/>
+                  <trkpt lat="47.95" lon="11.20"/>
+                </trkseg>
+              </trk>
+            </gpx>
+        """.trimIndent()
+        every { mockContentResolver.openInputStream(testUri) } answers {
+            ByteArrayInputStream(gpx2d.toByteArray(Charsets.UTF_8))
+        }
+        val requestedCoords = slot<List<LatLng>>()
+        coEvery { mockElevationService.getBatchElevationsAsync(capture(requestedCoords)) } returns
+            ElevationResult.BatchSuccess(listOf(530.0, 560.0))
+
+        val hybridImporter = GpxRouteImporter(
+            context = mockContext,
+            elevationService = mockElevationService,
+            localHgtBatchLookup = { listOf(500.0, null, null, 580.0) }
+        )
+
+        val result = hybridImporter.importRouteFromGpx(testUri)
+
+        assertTrue(result.isSuccess)
+        val (summary, points) = result.getOrThrow()
+        coVerify(exactly = 1) { mockElevationService.getBatchElevationsAsync(any()) }
+        assertEquals(2, requestedCoords.captured.size)
+        assertEquals(48.10, requestedCoords.captured[0].latitude, 1e-6)
+        assertEquals(48.20, requestedCoords.captured[1].latitude, 1e-6)
+        assertEquals(listOf(500.0, 530.0, 560.0, 580.0), points.map { it.altitude })
+        assertEquals(80.0, summary.elevationGain, 0.001)
     }
 }

@@ -489,6 +489,7 @@ class OfflineMapDownloadWorker(
         const val ERR_STORAGE_UNAVAILABLE = "storage_unavailable"
         const val ERR_INSUFFICIENT_SPACE = "insufficient_space"
         const val ERR_HTTP_ERROR = "http_error"
+        const val ERR_INVALID_ARCHIVE = "invalid_archive"
         const val ERR_INVALID_MAP_HEADER = "invalid_map_header"
         const val ERR_TRUNCATED_DOWNLOAD = "truncated_download"
         const val ERR_IO_ERROR = "io_error"
@@ -733,6 +734,7 @@ class OfflineMapDownloadWorker(
             if (rawFileName.isBlank()) return
             val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = false) ?: return
             OfflineMapPartialDownloadStore.deletePartialArtifacts(mapsDir, rawFileName)
+            OfflineMapZipExtractor.deleteExtractTemp(mapsDir, rawFileName)
         }
 
         private fun cancelActiveWorkAndCall(
@@ -1135,14 +1137,19 @@ class OfflineMapDownloadWorker(
                     if (invalidMeta) {
                         OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
                     } else if (meta.totalBytes > 0L && existingLength == meta.totalBytes) {
-                        val completedHeader = OfflineMapHeaderParser.parse(partFile)
-                        if (completedHeader != null) {
-                            val installed = onAtomicInstall(partFile, targetFile)
-                            if (installed && targetFile.isFile) {
-                                metaFile.delete()
-                                onProgress(targetFile.length(), targetFile.length())
-                                return OfflineMapDownloadOutcome.Success(targetFile, completedHeader)
-                            }
+                        val finalized = OfflineMapZipExtractor.finalizeDownloadedPart(
+                            url = url,
+                            files = OfflineMapPartFiles(mapsDir, safeFileName, partFile, metaFile, targetFile),
+                            callbacks = OfflineMapPartCallbacks(
+                                availableBytesProvider = availableBytesProvider,
+                                onProgress = onProgress,
+                                isExplicitlyCancelled = isExplicitlyCancelled,
+                                isStopped = isStopped,
+                                onAtomicInstall = onAtomicInstall
+                            )
+                        )
+                        if (shouldReturnFinalizedOutcome(finalized)) {
+                            return finalized
                         }
                         OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
                     } else {
@@ -1156,9 +1163,14 @@ class OfflineMapDownloadWorker(
 
                 val expectedTotal = existingMeta?.totalBytes?.takeIf { it > 0L } ?: expectedBytes
                 val preRemaining = (expectedTotal - resumeOffset).coerceAtLeast(0L)
+                val isZipDownload = OfflineMapZipExtractor.isZipUrl(url)
                 val preAvailable = availableBytesProvider(mapsDir)
                 if (preAvailable >= 0L && preRemaining > 0L) {
-                    val needed = preRemaining + OfflineMapRepository.MIN_FREE_STORAGE_MARGIN_BYTES
+                    val needed = OfflineMapZipExtractor.computeRequiredStorageBytes(
+                        preRemaining,
+                        expectedTotal,
+                        isZipDownload
+                    )
                     if (preAvailable < needed) {
                         OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
                         return OfflineMapDownloadOutcome.Failure(
@@ -1260,7 +1272,11 @@ class OfflineMapDownloadWorker(
                         val remainingBytes = (totalBytes - startOffset).coerceAtLeast(0L)
                         val postAvailable = availableBytesProvider(mapsDir)
                         if (postAvailable >= 0L && remainingBytes > 0L) {
-                            val needed = remainingBytes + OfflineMapRepository.MIN_FREE_STORAGE_MARGIN_BYTES
+                            val needed = OfflineMapZipExtractor.computeRequiredStorageBytes(
+                                remainingBytes,
+                                totalBytes,
+                                isZipDownload
+                            )
                             if (postAvailable < needed) {
                                 OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
                                 return OfflineMapDownloadOutcome.Failure(
@@ -1342,27 +1358,17 @@ class OfflineMapDownloadWorker(
                         )
                     }
 
-                    val header = OfflineMapHeaderParser.parse(partFile)
-                    if (header == null) {
-                        OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
-                        return OfflineMapDownloadOutcome.Failure(
-                            ERR_INVALID_MAP_HEADER,
-                            "Downloaded file failed Mapsforge binary header validation"
+                    return OfflineMapZipExtractor.finalizeDownloadedPart(
+                        url = url,
+                        files = OfflineMapPartFiles(mapsDir, safeFileName, partFile, metaFile, targetFile),
+                        callbacks = OfflineMapPartCallbacks(
+                            availableBytesProvider = availableBytesProvider,
+                            onProgress = onProgress,
+                            isExplicitlyCancelled = isExplicitlyCancelled,
+                            isStopped = isStopped,
+                            onAtomicInstall = onAtomicInstall
                         )
-                    }
-
-                    val installed = onAtomicInstall(partFile, targetFile)
-                    if (!installed || !targetFile.isFile) {
-                        OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
-                        return OfflineMapDownloadOutcome.Failure(
-                            ERR_IO_ERROR,
-                            "Atomic move from ${partFile.name} to ${targetFile.name} failed"
-                        )
-                    }
-
-                    metaFile.delete()
-                    onProgress(targetFile.length(), targetFile.length())
-                    return OfflineMapDownloadOutcome.Success(targetFile, header)
+                    )
                 } catch (e: HttpRangeNotSatisfiableException) {
                     val sizeMatches = resumeOffset > 0L &&
                         existingMeta != null &&
@@ -1371,14 +1377,19 @@ class OfflineMapDownloadWorker(
                                 (e.unsatisfiableTotalBytes < 0L && existingMeta.totalBytes == resumeOffset)
                             )
                     if (sizeMatches) {
-                        val header = OfflineMapHeaderParser.parse(partFile)
-                        if (header != null) {
-                            val installed = onAtomicInstall(partFile, targetFile)
-                            if (installed && targetFile.isFile) {
-                                metaFile.delete()
-                                onProgress(targetFile.length(), targetFile.length())
-                                return OfflineMapDownloadOutcome.Success(targetFile, header)
-                            }
+                        val finalized = OfflineMapZipExtractor.finalizeDownloadedPart(
+                            url = url,
+                            files = OfflineMapPartFiles(mapsDir, safeFileName, partFile, metaFile, targetFile),
+                            callbacks = OfflineMapPartCallbacks(
+                                availableBytesProvider = availableBytesProvider,
+                                onProgress = onProgress,
+                                isExplicitlyCancelled = isExplicitlyCancelled,
+                                isStopped = isStopped,
+                                onAtomicInstall = onAtomicInstall
+                            )
+                        )
+                        if (shouldReturnFinalizedOutcome(finalized)) {
+                            return finalized
                         }
                     }
                     OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
@@ -1433,6 +1444,13 @@ class OfflineMapDownloadWorker(
 
             OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
             return OfflineMapDownloadOutcome.Failure(ERR_HTTP_ERROR, "Download did not complete after restart")
+        }
+
+        private fun shouldReturnFinalizedOutcome(outcome: OfflineMapDownloadOutcome): Boolean = when (outcome) {
+            is OfflineMapDownloadOutcome.Success,
+            is OfflineMapDownloadOutcome.Cancelled,
+            is OfflineMapDownloadOutcome.Interrupted -> true
+            is OfflineMapDownloadOutcome.Failure -> outcome.errorCode == ERR_INSUFFICIENT_SPACE
         }
     }
 }

@@ -85,7 +85,19 @@ data class OfflineMapCountryGroup(
 }
 
 /**
- * Immutable metadata entry for a downloadable Mapsforge v5 regional `.map` pack (`REQ-MAP-072.2`).
+ * Upstream HTTPS map mirror backing a downloadable regional pack (`REQ-MAP-072.2`, `ATT-10045`).
+ */
+enum class OfflineMapProvider {
+    /** Contour-line-enabled Mapsforge `.map.zip` archives from Freizeitkarte (CC-BY-3.0 / Sonny). */
+    FREIZEITKARTE,
+
+    /** Worldwide Mapsforge v5 `.map` files from `download.mapsforge.org/maps/v5/`. */
+    MAPSFORGE
+}
+
+/**
+ * Immutable metadata entry for a downloadable Mapsforge regional `.map` / `.map.zip` pack
+ * (`REQ-MAP-072.2`, `ATT-10045`).
  */
 data class OfflineMapRegion(
     val id: String,
@@ -98,15 +110,35 @@ data class OfflineMapRegion(
     val boundingBox: OfflineMapBounds,
     val countryIsoCode: String = "",
     val isFullCountryPack: Boolean = false,
-    val coveragePolygon: List<OfflineRouteGeoPoint> = OfflineMapCatalogPolygons.forRegionId(id)
+    val coveragePolygon: List<OfflineRouteGeoPoint> = OfflineMapCatalogPolygons.forRegionId(id),
+    val provider: OfflineMapProvider = OfflineMapProvider.MAPSFORGE,
+    val archiveFileName: String? = null,
+    val approxExtractedSizeMb: Int = approxSizeMb
 ) {
-    /** Canonical HTTPS mirror URL on `download.mapsforge.org/maps/v5/`. */
+    /** Canonical HTTPS mirror URL (Freizeitkarte `.map.zip` or Mapsforge v5 `.map`). */
     val downloadUrl: String
-        get() = "${OfflineMapCatalog.MAPSFORGE_V5_BASE_URL}$relativePath"
+        get() = when (provider) {
+            OfflineMapProvider.FREIZEITKARTE ->
+                "${OfflineMapCatalog.FREIZEITKARTE_LATEST_BASE_URL}${archiveFileName.orEmpty()}"
+            OfflineMapProvider.MAPSFORGE ->
+                "${OfflineMapCatalog.MAPSFORGE_V5_BASE_URL}$relativePath"
+        }
 
-    /** Estimated size in bytes for pre-download disk-space checks. */
+    /** True when this catalog pack includes embedded topographic contour vectors (`contour_ext`). */
+    val hasContourLines: Boolean
+        get() = provider == OfflineMapProvider.FREIZEITKARTE
+
+    /** True when [downloadUrl] delivers a `.zip` archive requiring extraction to [fileName]. */
+    val isZipArchive: Boolean
+        get() = archiveFileName != null || OfflineMapZipExtractor.isZipUrl(downloadUrl)
+
+    /** Estimated download size in bytes for pre-download disk-space checks. */
     val approxSizeBytes: Long
         get() = approxSizeMb.toLong() * 1024L * 1024L
+
+    /** Estimated extracted `.map` size in bytes (used alongside [approxSizeBytes] for `.zip` packs). */
+    val approxExtractedSizeBytes: Long
+        get() = approxExtractedSizeMb.coerceAtLeast(approxSizeMb).toLong() * 1024L * 1024L
 
     /**
      * Returns `true` when ([lat], [lon]) lies inside this region's simplified boundary polygon
@@ -173,15 +205,18 @@ data class OfflineMapRegion(
  */
 object OfflineMapCatalog {
     const val MAPSFORGE_V5_BASE_URL = "https://download.mapsforge.org/maps/v5/"
+    const val FREIZEITKARTE_LATEST_BASE_URL = OfflineMapFreizeitkarteSpecs.LATEST_BASE_URL
 
     private val ALLOWED_PATH_REGEX = Regex("^[a-z0-9/_-]+\\.map$")
     private val ALLOWED_DIR_PATH_REGEX = Regex("^([a-z0-9_-]+/){1,3}$")
 
     /**
      * Authoritative static regional registry retained as offline fallback and WGS84 bounding-box
-     * index for GPS recommendations and pre-ride route coverage checks (`ATT-8172`).
+     * index for GPS recommendations and pre-ride route coverage checks (`ATT-8172`, `ATT-10045`).
+     * German federal states and covered European countries resolve to contour-line-enabled
+     * Freizeitkarte `.map.zip` archives via [OfflineMapFreizeitkarteSpecs.applyContourOverrides].
      */
-    val ALL_REGIONS: List<OfflineMapRegion> = listOf(
+    val ALL_REGIONS: List<OfflineMapRegion> = OfflineMapFreizeitkarteSpecs.applyContourOverrides(listOf(
         // --- Europe: Germany (all 16 Bundeslaender) ---
         OfflineMapRegion(
             id = "de_baden_wuerttemberg",
@@ -361,6 +396,18 @@ object OfflineMapCatalog {
         ),
 
         // --- Europe: DACH & Major European Countries ---
+        OfflineMapRegion(
+            id = "eu_andorra",
+            displayName = "Andorra",
+            continent = OfflineMapContinent.EUROPE,
+            country = "Andorra",
+            relativePath = "europe/andorra.map",
+            fileName = "andorra.map",
+            approxSizeMb = 4,
+            boundingBox = OfflineMapBounds(42.42, 1.41, 42.66, 1.79),
+            countryIsoCode = "AD",
+            isFullCountryPack = true
+        ),
         OfflineMapRegion(
             id = "eu_austria",
             displayName = "Austria",
@@ -940,7 +987,7 @@ object OfflineMapCatalog {
             countryIsoCode = "NZ",
             isFullCountryPack = true
         )
-    )
+    ))
 
     /**
      * Known multi-region country folders published under `https://download.mapsforge.org/maps/v5/`.
@@ -1078,26 +1125,35 @@ object OfflineMapCatalog {
     }
 
     /**
-     * Validates that [url] strictly targets an official HTTPS Mapsforge v5 `.map` mirror without
-     * path traversal, query injection, or plaintext HTTP downgrade (`REQ-MAP-072.2`).
+     * Validates that [url] strictly targets an official trusted HTTPS offline map mirror
+     * (`download.mapsforge.org/maps/v5/` `.map` OR `download.freizeitkarte-osm.de/android/latest/` `.map.zip`)
+     * without path traversal, query injection, or plaintext HTTP downgrade (`REQ-MAP-072.2`, `ATT-10045`).
      */
     @JvmStatic
     fun isTrustedMapsforgeUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
+        if (isTrustedFreizeitkarteUrl(url)) return true
         if (!url.startsWith(MAPSFORGE_V5_BASE_URL)) return false
         val rel = url.removePrefix(MAPSFORGE_V5_BASE_URL)
         if (rel.isBlank() || rel.contains("..") || rel.contains("//")) return false
         return ALLOWED_PATH_REGEX.matches(rel)
     }
 
+    /** Validates an HTTPS contour-enabled Freizeitkarte `.map.zip` archive URL (`ATT-10045`). */
+    @JvmStatic
+    fun isTrustedFreizeitkarteUrl(url: String?): Boolean =
+        OfflineMapFreizeitkarteSpecs.isTrustedArchiveUrl(url)
+
     /**
-     * Validates that [url] strictly targets an official HTTPS Mapsforge v5 directory index
-     * (`https://download.mapsforge.org/maps/v5/` or up to 3 lowercase sub-folder segments) without
-     * path traversal, query injection, or plaintext HTTP downgrade (`REQ-MAP-072.2`).
+     * Validates that [url] strictly targets an official HTTPS catalog directory index
+     * (`https://download.mapsforge.org/maps/v5/` with up to 3 lowercase sub-folder segments, or
+     * `https://download.freizeitkarte-osm.de/android/latest/`) without path traversal, query
+     * injection, or plaintext HTTP downgrade (`REQ-MAP-072.2`, `ATT-10045`).
      */
     @JvmStatic
     fun isTrustedMapsforgeDirectoryUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
+        if (url == FREIZEITKARTE_LATEST_BASE_URL) return true
         if (!url.startsWith(MAPSFORGE_V5_BASE_URL)) return false
         val rel = url.removePrefix(MAPSFORGE_V5_BASE_URL)
         if (rel.isEmpty()) return true

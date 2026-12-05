@@ -506,7 +506,18 @@ class OfflineMapRepositoryAndWorkerTest {
 
         val bayern = OfflineMapCatalog.findById("de_bayern")!!
         val bawu = OfflineMapCatalog.findById("de_baden_wuerttemberg")!!
-        val validPayload = OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader()
+        val validMapBytes = OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(version = 4)
+        val validPayload = if (bawu.isZipArchive) {
+            java.io.ByteArrayOutputStream().apply {
+                java.util.zip.ZipOutputStream(this).use { zos ->
+                    zos.putNextEntry(java.util.zip.ZipEntry("Freizeitkarte_BADEN-WUERTTEMBERG.map"))
+                    zos.write(validMapBytes)
+                    zos.closeEntry()
+                }
+            }.toByteArray()
+        } else {
+            validMapBytes
+        }
 
         assertTrue(OfflineMapDownloadWorker.enqueueDownload(context, bayern, wifiOnly = false))
         assertTrue(OfflineMapDownloadWorker.enqueueDownload(context, bawu, wifiOnly = false))

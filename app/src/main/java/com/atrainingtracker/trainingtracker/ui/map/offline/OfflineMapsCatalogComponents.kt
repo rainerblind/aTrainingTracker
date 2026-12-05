@@ -536,10 +536,14 @@ private fun CatalogRegionRowContent(
                         UserRegionBadge()
                     }
                 }
+                val sizeLabel = stringResource(R.string.offline_maps_region_size_approx, region.approxSizeMb)
+                val subtitleText = if (region.hasContourLines) {
+                    "$subtitleLead · $sizeLabel · ${stringResource(R.string.offline_maps_contours_label)}"
+                } else {
+                    "$subtitleLead · $sizeLabel"
+                }
                 Text(
-                    text = "$subtitleLead · ${
-                        stringResource(R.string.offline_maps_region_size_approx, region.approxSizeMb)
-                    }",
+                    text = subtitleText,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

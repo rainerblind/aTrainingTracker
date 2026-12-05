@@ -46,6 +46,9 @@
         <area fill="#E2E2E4" />
     </rule>
 
+    <!-- 3D Terrain Hillshading (Expressive alpine relief for hiking & trail running, REQ-MAP-081) -->
+    <hillshading zoom-min="8" zoom-max="17" magnitude="112" color="#FF1A1E24" />
+
     <!-- Water Bodies & Mountain Streams -->
     <rule e="way" k="natural|landuse|waterway" v="water|reservoir|basin|riverbank|dock|lake|pond">
         <area fill="#A6D4F0" stroke="#75B5DF" stroke-width="0.25" />
@@ -59,20 +62,24 @@
         <line stroke="#7BBBE5" stroke-width="0.8" stroke-linecap="round" />
     </rule>
 
-    <!-- Prominent Topographic Contour Lines -->
+    <!-- Prominent Topographic Contour Lines (Freizeitkarte name + OpenAndroMaps/OSM ele labels) -->
     <rule e="way" k="contour_ext" v="elevation_minor" zoom-min="13">
         <line stroke="#D2B088" stroke-width="0.45" />
     </rule>
     <rule e="way" k="contour_ext" v="elevation_medium" zoom-min="12">
         <line stroke="#BE8F5D" stroke-width="0.7" />
+        <pathText k="ele" font-size="8" fill="#7D4C1F" stroke="#F8F6F0" stroke-width="1.5" zoom-min="15" />
+        <pathText k="name" font-size="8" fill="#7D4C1F" stroke="#F8F6F0" stroke-width="1.5" zoom-min="15" />
     </rule>
     <rule e="way" k="contour_ext" v="elevation_major" zoom-min="10">
         <line stroke="#A36B36" stroke-width="1.1" />
         <pathText k="ele" font-size="8.5" font-style="bold" fill="#7D4C1F" stroke="#F8F6F0" stroke-width="1.7" zoom-min="12" />
+        <pathText k="name" font-size="8.5" font-style="bold" fill="#7D4C1F" stroke="#F8F6F0" stroke-width="1.7" zoom-min="12" />
     </rule>
     <rule e="way" k="contour" v="elevation" zoom-min="12">
         <line stroke="#C69A6B" stroke-width="0.55" />
         <pathText k="ele" font-size="8" fill="#7D4C1F" stroke="#F8F6F0" stroke-width="1.5" zoom-min="13" />
+        <pathText k="name" font-size="8" fill="#7D4C1F" stroke="#F8F6F0" stroke-width="1.5" zoom-min="13" />
     </rule>
 
     <!-- Subtle Buildings -->

@@ -27,7 +27,9 @@
     <string name="offline_maps_recommended_section_title">Polecane dla Twojej okolicy</string>
     <string name="offline_maps_recommended_by_locale_hint">Na podstawie języka i regionu urządzenia</string>
     <string name="offline_maps_your_region_badge">Twój region</string>
-    <string name="offline_maps_catalog_section_title">Katalog regionalny (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_section_title">Katalog regionalny</string>
+    <string name="offline_maps_catalog_attribution">Dane map © Współtwórcy OpenStreetMap (ODbL) · Warstwice: Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">Warstwice</string>
     <string name="offline_maps_catalog_refresh_cd">Odśwież katalog</string>
     <string name="offline_maps_search_placeholder">Szukaj kraju lub regionu</string>
     <string name="offline_maps_search_clear">Wyczyść wyszukiwanie</string>
@@ -105,4 +107,30 @@
     <string name="offline_maps_notification_channel_name">Pobieranie map offline</string>
     <string name="offline_maps_notification_downloading_title">Pobieranie mapy offline</string>
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
+
+    <string name="offline_dem_section_title">Dane wysokości (.hgt DEM)</string>
+    <string name="offline_dem_empty_hint">Zaimportuj pliki .hgt lub .zip SRTM/Sonny 1°×1°, aby korzystać z wysokości ATT Fused offline i natychmiastowych profili tras.</string>
+    <string name="offline_dem_summary_format">%1$d kafelków · %2$s</string>
+    <string name="offline_dem_summary_single_format">1 kafelek · %1$s</string>
+    <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
+    <string name="offline_dem_action_import">Importuj .hgt / .zip</string>
+    <string name="offline_dem_importing_status">Importowanie danych wysokości…</string>
+    <string name="offline_dem_action_delete_all">Usuń wszystko</string>
+    <string name="offline_dem_show_tiles_format">Pokaż %1$d kafelków</string>
+    <string name="offline_dem_hide_tiles">Ukryj kafelki</string>
+    <string name="offline_dem_delete_dialog_title">Usunąć kafelek wysokości?</string>
+    <string name="offline_dem_delete_dialog_message">Usunąć %1$s (%2$s) z pamięci urządzenia?</string>
+    <string name="offline_dem_delete_all_dialog_title">Usunąć wszystkie dane wysokości?</string>
+    <string name="offline_dem_delete_all_dialog_message">Usunąć wszystkie %1$d kafelków wysokości (%2$s) z pamięci urządzenia?</string>
+    <string name="offline_dem_feedback_import_success_single">Zaimportowano 1 kafelek wysokości.</string>
+    <string name="offline_dem_feedback_import_success_plural">Zaimportowano %1$d kafelków wysokości.</string>
+    <string name="offline_dem_feedback_import_partial">Zaimportowano %1$d kafelków (%2$d pominięto).</string>
+    <string name="offline_dem_feedback_import_invalid">Nie znaleziono prawidłowych plików .hgt SRTM/Sonny.</string>
+    <string name="offline_dem_feedback_import_no_space">Za mało wolnego miejsca na import danych wysokości.</string>
+    <string name="offline_dem_feedback_delete_all_success">Usunięto %1$d kafelków wysokości.</string>
+    <string name="offline_map_hillshading_title">Cieniowanie 3D</string>
+    <string name="offline_map_hillshading_summary_active">Aktywne na mapach OSM offline</string>
+    <string name="offline_map_hillshading_summary_disabled">Wyłączone dla map OSM offline</string>
+    <string name="offline_map_hillshading_summary_no_dem">Wymaga zaimportowanych plików .hgt</string>
+    <string name="offline_map_hillshading_no_dem_short">Brak danych .hgt</string>
 </resources>

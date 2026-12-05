@@ -20,7 +20,9 @@
 
 package com.atrainingtracker.banalservice.devices.bluetooth_le.polar
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -28,9 +30,11 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.BufferedWriter
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.FilterInputStream
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
 import java.util.zip.GZIPOutputStream
@@ -271,5 +275,158 @@ class PolarRawTelemetryReaderTest {
         assertEquals("", session.rows[2].deviceId)
         assertEquals("CLEANID", RawTelemetryRow.sanitizeDeviceId(" CLEAN,ID\"\n\r "))
         assertEquals("CLEAN_ID", RawTelemetryRow.sanitizeDeviceId(" CLEAN_ID,\"\n\r "))
+    }
+
+    @Tst("TST-SET-143.1")
+    @Test
+    fun probeFile_classifiesLiveOfflineTruncatedMissingMetadataAndDegenerateFiles_TST_SET_143_1() {
+        fun writeGzipLines(name: String, lines: List<String>, lineEnding: String = "\n"): File {
+            val file = tempFolder.newFile(name)
+            FileOutputStream(file).use { fos ->
+                GZIPOutputStream(fos, true).use { gzipOut ->
+                    BufferedWriter(OutputStreamWriter(gzipOut, StandardCharsets.UTF_8)).use { w ->
+                        for (line in lines) {
+                            w.write(line)
+                            w.write(lineEnding)
+                        }
+                    }
+                }
+            }
+            return file
+        }
+
+        // 1. Valid v1 & v2 LIVE files (including CRLF line endings)
+        val liveV1 = writeGzipLines(
+            "live_v1.polar_raw.csv.gz",
+            listOf(
+                "# metadata: ${PolarRawMetadata(schemaVersion = 1, streamMode = "LIVE").toJsonString()}",
+                RawTelemetryRow.CSV_HEADER,
+                "1000000000,0,ACC,10,-20,990,,,,,,"
+            ),
+            lineEnding = "\r\n"
+        )
+        val probeV1 = PolarRawTelemetryReader.probeFile(liveV1)
+        assertTrue(probeV1.hasValidDataRow)
+        assertEquals("LIVE", probeV1.streamMode)
+        assertTrue(probeV1.isNonEmptyLiveSidecar)
+
+        val liveV2 = writeGzipLines(
+            "live_v2.polar_raw.csv.gz",
+            listOf(
+                "# metadata: ${PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE").toJsonString()}",
+                RawTelemetryRow.CSV_HEADER_V2,
+                "1000000000,0,ACC,10,-20,990,,,,,,250FA637"
+            )
+        )
+        assertTrue(PolarRawTelemetryReader.probeFile(liveV2).isNonEmptyLiveSidecar)
+
+        // 2. Crash-truncated live .tmp stream (missing 8-byte RFC-1952 trailer + partial trailing row)
+        val fullLiveBytes = ByteArrayOutputStream().use { baos ->
+            GZIPOutputStream(baos, true).use { gzipOut ->
+                BufferedWriter(OutputStreamWriter(gzipOut, StandardCharsets.UTF_8)).use { w ->
+                    w.write("# metadata: ${PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE").toJsonString()}\n")
+                    w.write("${RawTelemetryRow.CSV_HEADER_V2}\n")
+                    w.write("1000000000,0,ACC,10,-20,990,,,,,,250FA637\n")
+                    w.flush()
+                    w.write("1005000000,5,ACC,15,")
+                    w.flush()
+                }
+            }
+            baos.toByteArray()
+        }
+        val truncatedTmp = tempFolder.newFile("truncated.polar_raw.csv.gz.tmp")
+        FileOutputStream(truncatedTmp).use { it.write(fullLiveBytes, 0, fullLiveBytes.size - 8) }
+        val probeTmp = PolarRawTelemetryReader.probeFile(truncatedTmp)
+        assertTrue(probeTmp.hasValidDataRow)
+        assertEquals("LIVE", probeTmp.streamMode)
+        assertTrue(probeTmp.isNonEmptyLiveSidecar)
+
+        // 3. Missing / corrupt metadata with valid row -> fail-safe treated as live
+        val noMeta = writeGzipLines(
+            "no_meta.polar_raw.csv.gz",
+            listOf(
+                "# metadata: {corrupt",
+                RawTelemetryRow.CSV_HEADER_V2,
+                "1000000000,0,HR,,,,,,,142,,250FA637"
+            )
+        )
+        val probeNoMeta = PolarRawTelemetryReader.probeFile(noMeta)
+        assertTrue(probeNoMeta.hasValidDataRow)
+        assertNull(probeNoMeta.streamMode)
+        assertTrue(probeNoMeta.isNonEmptyLiveSidecar)
+
+        // 4. Explicit OFFLINE sidecar -> hasValidDataRow = true, isNonEmptyLiveSidecar = false
+        val offlineFile = writeGzipLines(
+            "offline.polar_raw.csv.gz",
+            listOf(
+                "# metadata: ${PolarRawMetadata(schemaVersion = 2, streamMode = "OFFLINE").toJsonString()}",
+                RawTelemetryRow.CSV_HEADER_V2,
+                "1700000000800000000,800,RR,,,,,,,75,800.0,250FA637"
+            )
+        )
+        val probeOffline = PolarRawTelemetryReader.probeFile(offlineFile)
+        assertTrue(probeOffline.hasValidDataRow)
+        assertEquals("OFFLINE", probeOffline.streamMode)
+        assertFalse(probeOffline.isNonEmptyLiveSidecar)
+
+        // 5. Missing, 0-byte, corrupt non-GZIP, and header-only (0 valid rows) files
+        assertFalse(PolarRawTelemetryReader.probeFile(File(tempFolder.root, "absent.polar_raw.csv.gz")).isNonEmptyLiveSidecar)
+        val emptyFile = tempFolder.newFile("empty_probe.polar_raw.csv.gz")
+        assertFalse(PolarRawTelemetryReader.probeFile(emptyFile).isNonEmptyLiveSidecar)
+        val corruptFile = tempFolder.newFile("corrupt_probe.polar_raw.csv.gz")
+        corruptFile.writeBytes("not a gzip archive".toByteArray(StandardCharsets.UTF_8))
+        assertFalse(PolarRawTelemetryReader.probeFile(corruptFile).isNonEmptyLiveSidecar)
+        val headerOnly = writeGzipLines(
+            "header_only.polar_raw.csv.gz",
+            listOf(
+                "# metadata: ${PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE").toJsonString()}",
+                RawTelemetryRow.CSV_HEADER_V2
+            )
+        )
+        val probeHeaderOnly = PolarRawTelemetryReader.probeFile(headerOnly)
+        assertFalse(probeHeaderOnly.hasValidDataRow)
+        assertEquals("LIVE", probeHeaderOnly.streamMode)
+        assertFalse(probeHeaderOnly.isNonEmptyLiveSidecar)
+    }
+
+    @Tst("TST-SET-143.1")
+    @Test
+    fun probeStream_shortCircuitsOnFirstValidRowWithoutReadingFullLargeArchive_TST_SET_143_1() {
+        val largeGzipBytes = ByteArrayOutputStream().use { baos ->
+            GZIPOutputStream(baos).use { gzipOut ->
+                BufferedWriter(OutputStreamWriter(gzipOut, StandardCharsets.UTF_8)).use { w ->
+                    w.write("# metadata: ${PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE", accRateHz = 200).toJsonString()}\n")
+                    w.write("${RawTelemetryRow.CSV_HEADER_V2}\n")
+                    for (i in 0 until 15_000) {
+                        w.write("${1_000_000_000L + i * 5_000_000L},${i * 5},ACC,${(i * 37) % 1000},${-(i * 19) % 1000},${980 + (i % 41)},,,,,,250FA637\n")
+                    }
+                }
+            }
+            baos.toByteArray()
+        }
+
+        var bytesConsumed = 0
+        val countingStream = object : FilterInputStream(ByteArrayInputStream(largeGzipBytes)) {
+            override fun read(): Int {
+                val r = super.read()
+                if (r >= 0) bytesConsumed++
+                return r
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                val n = super.read(b, off, len)
+                if (n > 0) bytesConsumed += n
+                return n
+            }
+        }
+
+        val probe = PolarRawTelemetryReader.probeStream(countingStream)
+        assertTrue(probe.hasValidDataRow)
+        assertEquals("LIVE", probe.streamMode)
+        assertTrue(probe.isNonEmptyLiveSidecar)
+        assertTrue(
+            "probeStream must short-circuit on first valid row (consumed $bytesConsumed of ${largeGzipBytes.size} bytes)",
+            bytesConsumed < largeGzipBytes.size / 4
+        )
     }
 }

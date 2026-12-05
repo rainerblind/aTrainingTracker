@@ -39,8 +39,23 @@ data class PolarRawSession(
 )
 
 /**
+ * Fast, O(1)-memory streaming probe result for a Polar raw telemetry sidecar (`ATT-10008`,
+ * `REQ-SET-117.1`, `REQ-EXP-053`).
+ *
+ * A sidecar with at least one valid telemetry row is treated fail-safe as live unless its
+ * metadata explicitly declares `streamMode == "OFFLINE"`.
+ */
+data class PolarRawSidecarProbe(
+    val hasValidDataRow: Boolean,
+    val streamMode: String? = null
+) {
+    val isNonEmptyLiveSidecar: Boolean
+        get() = hasValidDataRow && !streamMode.equals("OFFLINE", ignoreCase = true)
+}
+
+/**
  * Pure-JVM deterministic reader and replay parser for Polar raw telemetry GZIP sidecar archives
- * (REQ-SET-117.2, REQ-EXP-046.1).
+ * (REQ-SET-117.2, REQ-EXP-046.1, ATT-10008).
  *
  * Uses small-chunk [GZIPInputStream] reads (matching `PhoneRawTelemetryReader`), gracefully handles
  * truncated GZIP EOF, and strictly discards any non-newline-terminated trailing bytes.
@@ -71,6 +86,52 @@ object PolarRawTelemetryReader {
     }
 
     /**
+     * Probes a `.polar_raw.csv.gz` or truncated `.polar_raw.csv.gz.tmp` file in O(1) memory,
+     * short-circuiting immediately upon finding the first valid [RawTelemetryRow] (`ATT-10008`).
+     */
+    @JvmStatic
+    fun probeFile(file: File): PolarRawSidecarProbe {
+        if (!file.exists() || file.length() == 0L) {
+            return PolarRawSidecarProbe(hasValidDataRow = false)
+        }
+        return try {
+            FileInputStream(file).use { fis ->
+                probeStream(fis)
+            }
+        } catch (_: IOException) {
+            PolarRawSidecarProbe(hasValidDataRow = false)
+        }
+    }
+
+    /**
+     * Probes a GZIP compressed input stream in O(1) memory, stopping on the first valid
+     * [RawTelemetryRow] without allocating a row list (`ATT-10008`).
+     */
+    @JvmStatic
+    fun probeStream(inputStream: InputStream): PolarRawSidecarProbe {
+        var streamMode: String? = null
+        var hasValidRow = false
+        forEachGzipLine(inputStream) { rawLine ->
+            val trimmed = rawLine.trim()
+            var keepReading = true
+            if (trimmed.isNotEmpty()) {
+                when {
+                    trimmed.startsWith(METADATA_PREFIX) -> {
+                        parseMetadataOrNull(trimmed)?.let { streamMode = it.streamMode }
+                    }
+                    trimmed.startsWith(HEADER_PREFIX) -> Unit
+                    RawTelemetryRow.fromCsvLine(trimmed) != null -> {
+                        hasValidRow = true
+                        keepReading = false
+                    }
+                }
+            }
+            keepReading
+        }
+        return PolarRawSidecarProbe(hasValidDataRow = hasValidRow, streamMode = streamMode)
+    }
+
+    /**
      * Reads from a GZIP compressed input stream in small chunks without Android or `org.json`
      * runtime dependencies.
      */
@@ -78,57 +139,30 @@ object PolarRawTelemetryReader {
     fun readStream(inputStream: InputStream): PolarRawSession {
         var metadata = PolarRawMetadata()
         val rows = ArrayList<RawTelemetryRow>()
-
-        try {
-            GZIPInputStream(inputStream, GZIP_READ_BUFFER_BYTES).use { gzipIn ->
-                val chunk = ByteArray(INFLATE_CHUNK_BYTES)
-                val lineBuf = ByteArrayOutputStream(INFLATE_CHUNK_BYTES)
-                var overflowLine = false
-
-                fun processLine(rawLine: String) {
-                    val trimmed = rawLine.trim()
-                    if (trimmed.isEmpty()) return
-                    when {
-                        trimmed.startsWith(METADATA_PREFIX) -> {
-                            parseMetadataOrNull(trimmed)?.let { metadata = it }
-                        }
-                        trimmed.startsWith(HEADER_PREFIX) -> Unit
-                        else -> RawTelemetryRow.fromCsvLine(trimmed)?.let { rows.add(it) }
+        forEachGzipLine(inputStream) { rawLine ->
+            val trimmed = rawLine.trim()
+            if (trimmed.isNotEmpty()) {
+                when {
+                    trimmed.startsWith(METADATA_PREFIX) -> {
+                        parseMetadataOrNull(trimmed)?.let { metadata = it }
                     }
+                    trimmed.startsWith(HEADER_PREFIX) -> Unit
+                    else -> RawTelemetryRow.fromCsvLine(trimmed)?.let { rows.add(it) }
                 }
-
-                while (true) {
-                    val n = try {
-                        gzipIn.read(chunk)
-                    } catch (_: EOFException) {
-                        -1
-                    } catch (_: ZipException) {
-                        -1
-                    } catch (_: IOException) {
-                        -1
-                    }
-                    if (n <= 0) break
-
-                    for (i in 0 until n) {
-                        val b = chunk[i]
-                        if (b == '\n'.code.toByte()) {
-                            if (!overflowLine && lineBuf.size() > 0) {
-                                processLine(lineBuf.toString(StandardCharsets.UTF_8.name()))
-                            }
-                            lineBuf.reset()
-                            overflowLine = false
-                        } else if (b != '\r'.code.toByte() && !overflowLine) {
-                            if (lineBuf.size() < MAX_LINE_BYTES) {
-                                lineBuf.write(b.toInt())
-                            } else {
-                                overflowLine = true
-                            }
-                        }
-                    }
-                }
-                // Intentionally discard non-newline-terminated trailing bytes in lineBuf so
-                // crash-truncated trailing numeric fields never corrupt replayed rows.
             }
+            true
+        }
+        return PolarRawSession(metadata, rows)
+    }
+
+    private class LineAccumulator(
+        val buffer: ByteArrayOutputStream = ByteArrayOutputStream(INFLATE_CHUNK_BYTES),
+        var overflow: Boolean = false
+    )
+
+    private fun forEachGzipLine(inputStream: InputStream, onLine: (String) -> Boolean) {
+        try {
+            GZIPInputStream(inputStream, GZIP_READ_BUFFER_BYTES).use { drainGzipLines(it, onLine) }
         } catch (_: EOFException) {
             // Graceful truncated GZIP header/EOF handling
         } catch (_: ZipException) {
@@ -136,8 +170,55 @@ object PolarRawTelemetryReader {
         } catch (_: IOException) {
             // Graceful IO error handling
         }
+    }
 
-        return PolarRawSession(metadata, rows)
+    private fun drainGzipLines(gzipIn: GZIPInputStream, onLine: (String) -> Boolean) {
+        val chunk = ByteArray(INFLATE_CHUNK_BYTES)
+        val acc = LineAccumulator()
+        var n = readChunkSafely(gzipIn, chunk)
+        while (n > 0 && processChunkBytes(chunk, n, acc, onLine)) {
+            n = readChunkSafely(gzipIn, chunk)
+        }
+    }
+
+    private fun processChunkBytes(
+        chunk: ByteArray,
+        length: Int,
+        acc: LineAccumulator,
+        onLine: (String) -> Boolean
+    ): Boolean {
+        for (i in 0 until length) {
+            val b = chunk[i]
+            if (b == '\n'.code.toByte()) {
+                if (!flushAccumulatedLine(acc, onLine)) return false
+            } else if (b != '\r'.code.toByte() && !acc.overflow) {
+                if (acc.buffer.size() < MAX_LINE_BYTES) acc.buffer.write(b.toInt()) else acc.overflow = true
+            }
+        }
+        return true
+    }
+
+    private fun flushAccumulatedLine(acc: LineAccumulator, onLine: (String) -> Boolean): Boolean {
+        val line = if (!acc.overflow && acc.buffer.size() > 0) {
+            acc.buffer.toString(StandardCharsets.UTF_8.name())
+        } else {
+            null
+        }
+        acc.buffer.reset()
+        acc.overflow = false
+        return line == null || onLine(line)
+    }
+
+    private fun readChunkSafely(gzipIn: GZIPInputStream, chunk: ByteArray): Int {
+        return try {
+            gzipIn.read(chunk)
+        } catch (_: EOFException) {
+            -1
+        } catch (_: ZipException) {
+            -1
+        } catch (_: IOException) {
+            -1
+        }
     }
 
     private fun parseMetadataOrNull(line: String): PolarRawMetadata? {

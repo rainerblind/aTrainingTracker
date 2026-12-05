@@ -27,7 +27,9 @@
     <string name="offline_maps_recommended_section_title">現在地周辺のおすすめ</string>
     <string name="offline_maps_recommended_by_locale_hint">端末の言語・地域に基づくおすすめ</string>
     <string name="offline_maps_your_region_badge">現在地周辺</string>
-    <string name="offline_maps_catalog_section_title">地域カタログ (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_section_title">地域カタログ</string>
+    <string name="offline_maps_catalog_attribution">地図データ © OpenStreetMap貢献者 (ODbL) · 等高線: Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">等高線</string>
     <string name="offline_maps_catalog_refresh_cd">カタログを更新</string>
     <string name="offline_maps_search_placeholder">国または地域を検索</string>
     <string name="offline_maps_search_clear">検索をクリア</string>
@@ -105,4 +107,30 @@
     <string name="offline_maps_notification_channel_name">オフライン地図のダウンロード</string>
     <string name="offline_maps_notification_downloading_title">オフライン地図をダウンロード中</string>
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
+
+    <string name="offline_dem_section_title">標高データ (.hgt DEM)</string>
+    <string name="offline_dem_empty_hint">1°×1°のSRTM/Sonny .hgt・.zipファイルをインポートすると、オフラインATT Fused高度補正と即時ルート標高プロフィールが利用できます。</string>
+    <string name="offline_dem_summary_format">%1$dタイル · %2$s</string>
+    <string name="offline_dem_summary_single_format">1タイル · %1$s</string>
+    <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
+    <string name="offline_dem_action_import">.hgt / .zip をインポート</string>
+    <string name="offline_dem_importing_status">標高データをインポート中…</string>
+    <string name="offline_dem_action_delete_all">すべて削除</string>
+    <string name="offline_dem_show_tiles_format">%1$dタイルを表示</string>
+    <string name="offline_dem_hide_tiles">タイルを隠す</string>
+    <string name="offline_dem_delete_dialog_title">標高タイルを削除しますか？</string>
+    <string name="offline_dem_delete_dialog_message">%1$s（%2$s）を端末ストレージから削除しますか？</string>
+    <string name="offline_dem_delete_all_dialog_title">すべての標高データを削除しますか？</string>
+    <string name="offline_dem_delete_all_dialog_message">全%1$d件の標高タイル（%2$s）を端末ストレージから削除しますか？</string>
+    <string name="offline_dem_feedback_import_success_single">標高タイルを1件インポートしました。</string>
+    <string name="offline_dem_feedback_import_success_plural">標高タイルを%1$d件インポートしました。</string>
+    <string name="offline_dem_feedback_import_partial">%1$d件をインポートしました（%2$d件スキップ）。</string>
+    <string name="offline_dem_feedback_import_invalid">有効なSRTM/Sonny .hgtファイルが見つかりませんでした。</string>
+    <string name="offline_dem_feedback_import_no_space">標高データをインポートするための空き容量が不足しています。</string>
+    <string name="offline_dem_feedback_delete_all_success">標高タイルを%1$d件削除しました。</string>
+    <string name="offline_map_hillshading_title">3D陰影起伏</string>
+    <string name="offline_map_hillshading_summary_active">オフラインOSM地図で有効</string>
+    <string name="offline_map_hillshading_summary_disabled">オフラインOSM地図で無効</string>
+    <string name="offline_map_hillshading_summary_no_dem">インポート済みの.hgt標高タイルが必要です</string>
+    <string name="offline_map_hillshading_no_dem_short">.hgt標高データなし</string>
 </resources>

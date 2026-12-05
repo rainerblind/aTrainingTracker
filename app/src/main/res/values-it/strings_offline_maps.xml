@@ -27,7 +27,9 @@
     <string name="offline_maps_recommended_section_title">Consigliate per la tua zona</string>
     <string name="offline_maps_recommended_by_locale_hint">In base alla lingua e alla regione del dispositivo</string>
     <string name="offline_maps_your_region_badge">La tua zona</string>
-    <string name="offline_maps_catalog_section_title">Catalogo regionale (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_section_title">Catalogo regionale</string>
+    <string name="offline_maps_catalog_attribution">Dati mappa © Contributori di OpenStreetMap (ODbL) · Curve di livello: Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">Curve di livello</string>
     <string name="offline_maps_catalog_refresh_cd">Aggiorna catalogo</string>
     <string name="offline_maps_search_placeholder">Cerca paese o regione</string>
     <string name="offline_maps_search_clear">Cancella ricerca</string>
@@ -105,4 +107,30 @@
     <string name="offline_maps_notification_channel_name">Download mappe offline</string>
     <string name="offline_maps_notification_downloading_title">Download mappa offline</string>
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
+
+    <string name="offline_dem_section_title">Dati altimetrici (.hgt DEM)</string>
+    <string name="offline_dem_empty_hint">Importa file .hgt o .zip SRTM/Sonny 1°×1° per quota ATT Fused offline e profili altimetrici immediati.</string>
+    <string name="offline_dem_summary_format">%1$d riquadri · %2$s</string>
+    <string name="offline_dem_summary_single_format">1 riquadro · %1$s</string>
+    <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
+    <string name="offline_dem_action_import">Importa .hgt / .zip</string>
+    <string name="offline_dem_importing_status">Importazione dati altimetrici…</string>
+    <string name="offline_dem_action_delete_all">Elimina tutto</string>
+    <string name="offline_dem_show_tiles_format">Mostra %1$d riquadri</string>
+    <string name="offline_dem_hide_tiles">Nascondi riquadri</string>
+    <string name="offline_dem_delete_dialog_title">Eliminare riquadro altimetrico?</string>
+    <string name="offline_dem_delete_dialog_message">Rimuovere %1$s (%2$s) dalla memoria del dispositivo?</string>
+    <string name="offline_dem_delete_all_dialog_title">Eliminare tutti i dati altimetrici?</string>
+    <string name="offline_dem_delete_all_dialog_message">Rimuovere tutti i %1$d riquadri altimetrici (%2$s) dalla memoria del dispositivo?</string>
+    <string name="offline_dem_feedback_import_success_single">1 riquadro altimetrico importato.</string>
+    <string name="offline_dem_feedback_import_success_plural">%1$d riquadri altimetrici importati.</string>
+    <string name="offline_dem_feedback_import_partial">%1$d riquadri importati (%2$d ignorati).</string>
+    <string name="offline_dem_feedback_import_invalid">Nessun file .hgt SRTM/Sonny valido trovato.</string>
+    <string name="offline_dem_feedback_import_no_space">Spazio libero insufficiente per importare i dati altimetrici.</string>
+    <string name="offline_dem_feedback_delete_all_success">%1$d riquadri altimetrici eliminati.</string>
+    <string name="offline_map_hillshading_title">Rilievo 3D</string>
+    <string name="offline_map_hillshading_summary_active">Attivo sulle mappe OSM offline</string>
+    <string name="offline_map_hillshading_summary_disabled">Disattivato per le mappe OSM offline</string>
+    <string name="offline_map_hillshading_summary_no_dem">Richiede file altimetrici .hgt importati</string>
+    <string name="offline_map_hillshading_no_dem_short">Nessun DEM .hgt</string>
 </resources>

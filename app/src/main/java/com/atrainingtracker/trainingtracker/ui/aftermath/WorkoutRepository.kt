@@ -1541,6 +1541,27 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         )
     }
 
+    @Suppress("LongParameterList")
+    fun saveLapWithRunningDynamics(
+        workoutId: Long, lapNr: Long, startTime: String?, duration: Int, distance: Double,
+        avgSpeed: Double, name: String?, description: String?,
+        runningDynamics: com.atrainingtracker.trainingtracker.database.LapRunningDynamics?
+    ) {
+        lapsDatabaseManager.saveLap(
+            workoutId, lapNr, startTime, duration, distance, avgSpeed, name, description, runningDynamics
+        )
+        LiveWorkoutCardStateStore.Default.onLapSaved(
+            workoutId, LiveLapSnapshot(
+                workoutId = workoutId, lapNr = lapNr, timeStart = startTime, timeTotalS = duration,
+                distanceTotalM = distance, speedAverageMps = avgSpeed, name = name, description = description
+            )
+        )
+    }
+
+    fun syncLapRunningDynamicsFromSamples(workoutId: Long, baseFileName: String?) =
+        com.atrainingtracker.trainingtracker.database.ErtsRunningDynamicsRecomputer
+            .refreshLapRunningDynamicsFromSamples(context, workoutId, baseFileName)
+
     fun calculateAndSaveExtrema(
         workoutId: Long,
         baseFileName: String,

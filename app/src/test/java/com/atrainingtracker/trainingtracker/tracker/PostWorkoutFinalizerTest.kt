@@ -672,4 +672,16 @@ class PostWorkoutFinalizerTest {
         verify(exactly = 0) { mockRepo.updateExtremaValue(42L, SensorType.POWER, any(), any(), any()) }
         assertTrue(collector.getEntries().any { it.stage == DiagnosticStage.FINALIZE })
     }
+
+    @Test
+    @Tst("TST-FIL-075.3")
+    fun finalizeLiveSession_syncsLapRunningDynamicsFromSamplesFaultIsolated_tstFil075_3() {
+        every { mockRepo.syncLapRunningDynamicsFromSamples(42L, any()) } throws IllegalStateException("Laps DB locked")
+        every { mockRepo.getPowerSpeedHrSamples(any()) } returns PowerSpeedHrSamples(emptyList(), emptyList(), emptyList())
+
+        val result = PostWorkoutFinalizer.finalizeLiveSession(createInput(liveSession = buildLiveSessionWithGps()))
+
+        verify(exactly = 1) { mockRepo.syncLapRunningDynamicsFromSamples(42L, "2026-11-22_test") }
+        assertNotNull("Fault in syncLapRunningDynamicsFromSamples must not abort finalization", result)
+    }
 }

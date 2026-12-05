@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.Terrain
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -51,6 +53,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -69,6 +73,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.elevation.OfflineDemStorage
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 
@@ -92,10 +97,14 @@ object OfflineMapLayerSwitcherTestTags {
     const val THEME_AUTO_SUMMARY = "offline_switcher_theme_auto_summary"
     const val NO_MAPS_PROMPT = "offline_switcher_no_maps_prompt"
     const val NO_MAPS_CTA = "offline_switcher_no_maps_cta"
+    const val HILLSHADING_ROW = "offline_switcher_hillshading_row"
+    const val HILLSHADING_SWITCH = "offline_switcher_hillshading_switch"
     const val MANAGE_OFFLINE_MAPS = "offline_switcher_manage_offline_maps"
     const val COCKPIT_LAYERS_BUTTON = "cockpit_map_layers_button"
     const val COCKPIT_LAYERS_MENU = "cockpit_map_layers_menu"
 }
+
+private const val COMPACT_HILLSHADING_SWITCH_SCALE = 0.8f
 
 /**
  * Reusable orthogonal Base-Map Source (`Google Maps` vs. `Offline OSM`) and zero-maps 1-tap
@@ -115,7 +124,10 @@ fun OfflineMapBaseSourceSection(
     onOpenOfflineMaps: (() -> Unit)?,
     modifier: Modifier = Modifier,
     showManageShortcut: Boolean = true,
-    compact: Boolean = false
+    compact: Boolean = false,
+    hillshadingEnabled: Boolean = OfflineMapPreferences.DEFAULT_HILLSHADING_ENABLED,
+    hasDemTiles: Boolean = false,
+    onToggleHillshading: ((Boolean) -> Unit)? = null
 ) {
     val sectionSpacing = if (compact) 6.dp else 8.dp
     Column(
@@ -160,35 +172,116 @@ fun OfflineMapBaseSourceSection(
         }
 
         if (baseSource == MapBaseSource.OFFLINE_OSM) {
-            if (installedMapCount <= 0) {
-                OfflineMapZeroMapsPrompt(
-                    onOpenOfflineMaps = onOpenOfflineMaps,
-                    compact = compact
+            OfflineMapActiveControls(
+                installedMapCount = installedMapCount,
+                compact = compact,
+                showManageShortcut = showManageShortcut,
+                hillshadingEnabled = hillshadingEnabled,
+                hasDemTiles = hasDemTiles,
+                onToggleHillshading = onToggleHillshading,
+                onOpenOfflineMaps = onOpenOfflineMaps
+            )
+        }
+    }
+}
+
+@Composable
+private fun OfflineMapActiveControls(
+    installedMapCount: Int,
+    compact: Boolean,
+    showManageShortcut: Boolean,
+    hillshadingEnabled: Boolean,
+    hasDemTiles: Boolean,
+    onToggleHillshading: ((Boolean) -> Unit)?,
+    onOpenOfflineMaps: (() -> Unit)?
+) {
+    if (installedMapCount <= 0) {
+        OfflineMapZeroMapsPrompt(onOpenOfflineMaps = onOpenOfflineMaps, compact = compact)
+    } else {
+        if (onToggleHillshading != null) {
+            OfflineMapHillshadingRow(
+                hillshadingEnabled = hillshadingEnabled,
+                hasDemTiles = hasDemTiles,
+                onToggleHillshading = onToggleHillshading
+            )
+        }
+        if (showManageShortcut && onOpenOfflineMaps != null) {
+            OutlinedButton(
+                onClick = onOpenOfflineMaps,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(OfflineMapLayerSwitcherTestTags.MANAGE_OFFLINE_MAPS)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Map,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
                 )
-            } else if (showManageShortcut && onOpenOfflineMaps != null) {
-                OutlinedButton(
-                    onClick = onOpenOfflineMaps,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag(OfflineMapLayerSwitcherTestTags.MANAGE_OFFLINE_MAPS)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Map,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.offline_maps_menu_shortcut),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.offline_maps_menu_shortcut),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun OfflineMapHillshadingRow(
+    hillshadingEnabled: Boolean,
+    hasDemTiles: Boolean,
+    onToggleHillshading: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(OfflineMapLayerSwitcherTestTags.HILLSHADING_ROW),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Terrain,
+            contentDescription = null,
+            tint = if (hillshadingEnabled && hasDemTiles) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.size(18.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.offline_map_hillshading_title),
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!hasDemTiles) {
+                Text(
+                    text = stringResource(R.string.offline_map_hillshading_no_dem_short),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Switch(
+            checked = hillshadingEnabled,
+            onCheckedChange = onToggleHillshading,
+            modifier = Modifier
+                .scale(COMPACT_HILLSHADING_SWITCH_SCALE)
+                .testTag(OfflineMapLayerSwitcherTestTags.HILLSHADING_SWITCH)
+        )
     }
 }
 
@@ -412,8 +505,14 @@ fun OfflineMapDropdownSourceBlock(
     val context = LocalContext.current
     val baseSourceFlow = remember(context) { OfflineMapPreferences.observeBaseSource(context) }
     val baseSource by baseSourceFlow.collectAsStateWithLifecycle()
+    val hillshadingFlow = remember(context) { OfflineMapPreferences.observeHillshadingEnabled(context) }
+    val hillshadingEnabled by hillshadingFlow.collectAsStateWithLifecycle()
+    val demRevision by OfflineDemStorage.revisionFlow.collectAsStateWithLifecycle()
     val installedMapCount = remember(context, baseSource) {
         OfflineMapStorage.listInstalledMapFiles(context).size
+    }
+    val hasDemTiles = remember(context, demRevision) {
+        OfflineDemStorage.listInstalledTiles(context).isNotEmpty()
     }
     val localOpenOfflineMaps = LocalOpenOfflineMaps.current
     val openOfflineMaps = onOpenOfflineMapsOverride ?: localOpenOfflineMaps
@@ -432,6 +531,11 @@ fun OfflineMapDropdownSourceBlock(
         },
         showManageShortcut = showManageShortcut,
         compact = true,
+        hillshadingEnabled = hillshadingEnabled,
+        hasDemTiles = hasDemTiles,
+        onToggleHillshading = { enabled ->
+            OfflineMapPreferences.setHillshadingEnabled(context, enabled)
+        },
         modifier = modifier
             .widthIn(min = 248.dp, max = 300.dp)
             .padding(horizontal = 12.dp, vertical = 8.dp)

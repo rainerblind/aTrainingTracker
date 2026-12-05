@@ -27,7 +27,9 @@
     <string name="offline_maps_recommended_section_title">Recomendados para sua região</string>
     <string name="offline_maps_recommended_by_locale_hint">Com base no idioma e região do dispositivo</string>
     <string name="offline_maps_your_region_badge">Sua região</string>
-    <string name="offline_maps_catalog_section_title">Catálogo regional (Mapsforge v5)</string>
+    <string name="offline_maps_catalog_section_title">Catálogo regional</string>
+    <string name="offline_maps_catalog_attribution">Dados do mapa © Colaboradores do OpenStreetMap (ODbL) · Curvas de nível: Freizeitkarte (CC-BY-3.0) / Sonny</string>
+    <string name="offline_maps_contours_label">Curvas de nível</string>
     <string name="offline_maps_catalog_refresh_cd">Atualizar catálogo</string>
     <string name="offline_maps_search_placeholder">Pesquisar país ou região</string>
     <string name="offline_maps_search_clear">Limpar pesquisa</string>
@@ -105,4 +107,30 @@
     <string name="offline_maps_notification_channel_name">Transferências de mapas offline</string>
     <string name="offline_maps_notification_downloading_title">A transferir mapa offline</string>
     <string name="offline_maps_notification_downloading_progress">%1$s · %2$d%%</string>
+
+    <string name="offline_dem_section_title">Dados de altitude (.hgt DEM)</string>
+    <string name="offline_dem_empty_hint">Importe ficheiros .hgt ou .zip SRTM/Sonny 1°×1° para altitude ATT Fused offline e perfis de rota instantâneos.</string>
+    <string name="offline_dem_summary_format">%1$d mosaicos · %2$s</string>
+    <string name="offline_dem_summary_single_format">1 mosaico · %1$s</string>
+    <string name="offline_dem_tile_meta_format">%1$s · %2$s</string>
+    <string name="offline_dem_action_import">Importar .hgt / .zip</string>
+    <string name="offline_dem_importing_status">A importar dados de altitude…</string>
+    <string name="offline_dem_action_delete_all">Eliminar tudo</string>
+    <string name="offline_dem_show_tiles_format">Mostrar %1$d mosaicos</string>
+    <string name="offline_dem_hide_tiles">Ocultar mosaicos</string>
+    <string name="offline_dem_delete_dialog_title">Eliminar mosaico de altitude?</string>
+    <string name="offline_dem_delete_dialog_message">Remover %1$s (%2$s) do armazenamento do dispositivo?</string>
+    <string name="offline_dem_delete_all_dialog_title">Eliminar todos os dados de altitude?</string>
+    <string name="offline_dem_delete_all_dialog_message">Remover todos os %1$d mosaicos de altitude (%2$s) do armazenamento do dispositivo?</string>
+    <string name="offline_dem_feedback_import_success_single">1 mosaico de altitude importado.</string>
+    <string name="offline_dem_feedback_import_success_plural">%1$d mosaicos de altitude importados.</string>
+    <string name="offline_dem_feedback_import_partial">%1$d mosaicos importados (%2$d ignorados).</string>
+    <string name="offline_dem_feedback_import_invalid">Nenhum ficheiro .hgt SRTM/Sonny válido encontrado.</string>
+    <string name="offline_dem_feedback_import_no_space">Espaço livre insuficiente para importar dados de altitude.</string>
+    <string name="offline_dem_feedback_delete_all_success">%1$d mosaicos de altitude eliminados.</string>
+    <string name="offline_map_hillshading_title">Relevo 3D</string>
+    <string name="offline_map_hillshading_summary_active">Ativo nos mapas OSM offline</string>
+    <string name="offline_map_hillshading_summary_disabled">Desativado para mapas OSM offline</string>
+    <string name="offline_map_hillshading_summary_no_dem">Requer arquivos de elevação .hgt importados</string>
+    <string name="offline_map_hillshading_no_dem_short">Sem DEM .hgt</string>
 </resources>

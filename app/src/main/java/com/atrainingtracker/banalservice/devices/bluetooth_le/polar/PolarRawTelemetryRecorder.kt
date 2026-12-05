@@ -692,6 +692,7 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
         const val RAW_SENSOR_DIR = "raw_sensor"
         const val SIDECAR_EXTENSION = ".polar_raw.csv.gz"
         const val TMP_EXTENSION = ".tmp"
+        const val OFFLINE_TMP_EXTENSION = ".offline.tmp"
 
         @Volatile
         private var activeRecorder: PolarRawTelemetryRecorder? = null
@@ -853,9 +854,12 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
 
         /**
          * Persists an offline exercise sync session directly into a Schema v2 streaming sidecar
-         * (`REQ-SET-117.1`, `REQ-EXP-053.2`).
+         * strictly when no active live recorder, non-empty live `.polar_raw.csv.gz`, or salvageable
+         * live `.polar_raw.csv.gz.tmp` exists for [fileBaseName] (`REQ-SET-117.1`, `REQ-EXP-053.2`,
+         * `ATT-10008`).
          */
         @JvmStatic
+        @Synchronized
         fun recordOfflineExercise(
             context: Context,
             fileBaseName: String,
@@ -863,11 +867,38 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
             startTimeMs: Long,
             hrSamples: List<Int>
         ): Boolean {
-            val policy = SettingsDataStoreJavaHelper.getRawSensorRetentionPolicy(context)
-            if (hrSamples.isEmpty() || policy == RawSensorRetentionPolicy.OFF) {
-                return false
+            val eligible = fileBaseName.isNotBlank() &&
+                hrSamples.any { it > 0 } &&
+                SettingsDataStoreJavaHelper.getRawSensorRetentionPolicy(context) != RawSensorRetentionPolicy.OFF &&
+                !shouldPreserveExistingLiveSidecar(context, fileBaseName)
+            return eligible && writeOfflineExerciseFile(context, fileBaseName, sensorModel, startTimeMs, hrSamples)
+        }
+
+        private fun hasUsableFilesDir(context: Context): Boolean = try {
+            !context.filesDir?.path.isNullOrBlank()
+        } catch (_: Throwable) {
+            false
+        }
+
+        private fun shouldPreserveExistingLiveSidecar(context: Context, fileBaseName: String): Boolean {
+            var preserve = false
+            if (!hasUsableFilesDir(context)) {
+                preserve = true
+            } else if (activeRecorder?.fileBaseName == fileBaseName) {
+                Log.i(TAG, "Active live PolarRawTelemetryRecorder owns $fileBaseName; skipping offline sidecar write")
+                preserve = true
+            } else {
+                val targetFile = getSidecarFile(context, fileBaseName)
+                val liveTempFile = File(getRawSensorDir(context), "$fileBaseName$SIDECAR_EXTENSION$TMP_EXTENSION")
+                if (PolarRawTelemetryReader.probeFile(targetFile).isNonEmptyLiveSidecar) {
+                    Log.i(TAG, "Preserving existing non-empty live raw sidecar $targetFile; skipping offline overwrite")
+                    preserve = true
+                } else if (PolarRawTelemetryReader.probeFile(liveTempFile).isNonEmptyLiveSidecar) {
+                    Log.i(TAG, "Preserving salvageable live raw sidecar temp $liveTempFile; skipping offline overwrite")
+                    preserve = true
+                }
             }
-            return writeOfflineExerciseFile(context, fileBaseName, sensorModel, startTimeMs, hrSamples)
+            return preserve
         }
 
         private fun writeOfflineExerciseFile(
@@ -878,7 +909,7 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
             hrSamples: List<Int>
         ): Boolean {
             val cleanDeviceId = RawTelemetryRow.sanitizeDeviceId(sensorModel)
-            val deviceList = if (cleanDeviceId.isNotEmpty()) {
+            val devices = if (cleanDeviceId.isNotEmpty()) {
                 listOf(PolarRawDeviceMetadata(deviceId = cleanDeviceId, sensorModel = sensorModel))
             } else {
                 emptyList()
@@ -888,50 +919,70 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
                 appVersion = resolveAppVersion(),
                 sensorModel = sensorModel,
                 streamMode = "OFFLINE",
-                devices = deviceList
+                devices = devices
             )
             val targetFile = getSidecarFile(context, fileBaseName)
-            val tempFile = File(getRawSensorDir(context), "$fileBaseName$SIDECAR_EXTENSION$TMP_EXTENSION")
-
+            val stagingFile = File(getRawSensorDir(context), "$fileBaseName$SIDECAR_EXTENSION$OFFLINE_TMP_EXTENSION")
             return try {
-                val fos = FileOutputStream(tempFile)
-                val gzipOut = GZIPOutputStream(fos, true)
-                val writer = BufferedWriter(OutputStreamWriter(gzipOut, StandardCharsets.UTF_8))
-
-                writer.write("# metadata: ${metadata.toJsonString()}")
-                writer.newLine()
-                writer.write(RawTelemetryRow.CSV_HEADER_V2)
-                writer.newLine()
-
-                var cumulativeMs = 0L
-                val lineBuffer = StringBuilder(LINE_BUFFER_CAPACITY)
-                for (rr in hrSamples) {
-                    cumulativeMs += rr
-                    val beatTsMs = startTimeMs + cumulativeMs
-                    val bpm = (MS_PER_MINUTE / rr).toInt().coerceIn(MIN_HEART_RATE_BPM, MAX_HEART_RATE_BPM)
-                    val row = RawTelemetryRow(
-                        sensorTimestampNs = beatTsMs * NS_PER_MS,
-                        elapsedMs = cumulativeMs,
-                        channel = RawTelemetryChannel.RR,
-                        hrBpm = bpm,
-                        rrMs = rr.toDouble(),
-                        deviceId = cleanDeviceId
-                    )
-                    lineBuffer.setLength(0)
-                    row.appendCsvLine(lineBuffer, includeDeviceIdColumn = true)
-                    writer.append(lineBuffer)
-                    writer.newLine()
+                val writtenRows = writeOfflineGzipArchive(stagingFile, metadata, cleanDeviceId, startTimeMs, hrSamples)
+                if (writtenRows == 0) {
+                    false
+                } else {
+                    if (targetFile.exists()) targetFile.delete()
+                    stagingFile.renameTo(targetFile)
                 }
-
-                writer.flush()
-                writer.close()
-                if (targetFile.exists()) targetFile.delete()
-                tempFile.renameTo(targetFile)
             } catch (e: IOException) {
                 Log.w(TAG, "Failed to record offline exercise for $fileBaseName: ${e.message}")
-                if (tempFile.exists()) tempFile.delete()
                 false
+            } finally {
+                if (stagingFile.exists()) stagingFile.delete()
             }
+        }
+
+        private fun writeOfflineGzipArchive(
+            stagingFile: File,
+            metadata: PolarRawMetadata,
+            cleanDeviceId: String,
+            startTimeMs: Long,
+            hrSamples: List<Int>
+        ): Int = FileOutputStream(stagingFile).use { fos ->
+            GZIPOutputStream(fos, true).use { gzipOut ->
+                BufferedWriter(OutputStreamWriter(gzipOut, StandardCharsets.UTF_8)).use { writer ->
+                    writeOfflineRrRows(writer, metadata, cleanDeviceId, startTimeMs, hrSamples)
+                }
+            }
+        }
+
+        private fun writeOfflineRrRows(
+            writer: BufferedWriter,
+            metadata: PolarRawMetadata,
+            cleanDeviceId: String,
+            startTimeMs: Long,
+            hrSamples: List<Int>
+        ): Int {
+            writer.write("# metadata: ${metadata.toJsonString()}\n${RawTelemetryRow.CSV_HEADER_V2}\n")
+            var cumulativeMs = 0L
+            var writtenRows = 0
+            val lineBuffer = StringBuilder(LINE_BUFFER_CAPACITY)
+            for (rr in hrSamples) {
+                if (rr <= 0) continue
+                cumulativeMs += rr
+                val bpm = (MS_PER_MINUTE / rr).toInt().coerceIn(MIN_HEART_RATE_BPM, MAX_HEART_RATE_BPM)
+                val row = RawTelemetryRow(
+                    sensorTimestampNs = (startTimeMs + cumulativeMs) * NS_PER_MS,
+                    elapsedMs = cumulativeMs,
+                    channel = RawTelemetryChannel.RR,
+                    hrBpm = bpm,
+                    rrMs = rr.toDouble(),
+                    deviceId = cleanDeviceId
+                )
+                lineBuffer.setLength(0)
+                row.appendCsvLine(lineBuffer, includeDeviceIdColumn = true)
+                writer.append(lineBuffer).append('\n')
+                writtenRows++
+            }
+            writer.flush()
+            return writtenRows
         }
     }
 }

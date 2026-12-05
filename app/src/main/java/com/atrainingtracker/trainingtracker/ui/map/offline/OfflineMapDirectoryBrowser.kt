@@ -26,6 +26,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -131,7 +132,11 @@ object OfflineMapDirectoryBrowser {
     }
 
     private val directoryCache = ConcurrentHashMap<String, ParsedMapsforgeDirectory>()
+    private val freizeitkarteSizesMb = ConcurrentHashMap<String, Int>()
     private val diskLock = Any()
+
+    @Volatile
+    private var freizeitkarteFetchedAtMs: Long = 0L
 
     @Volatile
     private var diskLoadedForPath: String? = null
@@ -232,6 +237,27 @@ object OfflineMapDirectoryBrowser {
         }
     }
 
+    /**
+     * Parses the Apache `mod_autoindex` HTML listing of `https://download.freizeitkarte-osm.de/android/latest/`
+     * into validated `archiveFileName -> approxSizeMb` entries (`REQ-MAP-072.2`, `ATT-10045`).
+     */
+    @JvmStatic
+    fun parseFreizeitkarteIndexHtml(html: String): Map<String, Int> {
+        val result = LinkedHashMap<String, Int>()
+        for (match in TABLE_ROW_REGEX.findAll(html)) {
+            val href = match.groupValues[1].trim().lowercase(Locale.ROOT)
+            val rawSize = match.groupValues[3].trim().replace("&nbsp;", "").trim()
+            val fullUrl = "${OfflineMapCatalog.FREIZEITKARTE_LATEST_BASE_URL}$href"
+            if (OfflineMapCatalog.isTrustedFreizeitkarteUrl(fullUrl)) {
+                val mb = parseApacheSizeToMb(rawSize)
+                if (mb > 0) {
+                    result[href] = mb
+                }
+            }
+        }
+        return result
+    }
+
     /** Parses Apache `mod_autoindex` size strings (`43M`, `2.4M`, `1.6G`, `433K`) to approximate MB. */
     @JvmStatic
     fun parseApacheSizeToMb(rawSize: String?): Int {
@@ -267,8 +293,7 @@ object OfflineMapDirectoryBrowser {
             val relativePath = "$dir${file.fileName}"
             val staticMatch = OfflineMapCatalog.findByRelativePath(relativePath)
             if (staticMatch != null) {
-                val updatedMb = if (file.approxSizeMb > 0) file.approxSizeMb else staticMatch.approxSizeMb
-                results.add(staticMatch.copy(approxSizeMb = updatedMb))
+                results.add(resolveStaticMatchRegion(staticMatch, file))
                 continue
             }
 
@@ -366,6 +391,49 @@ object OfflineMapDirectoryBrowser {
         return results
     }
 
+    private fun resolveStaticMatchRegion(
+        staticMatch: OfflineMapRegion,
+        file: ParsedMapsforgeFile
+    ): OfflineMapRegion = if (staticMatch.provider == OfflineMapProvider.FREIZEITKARTE) {
+        applyLiveFreizeitkarteSize(staticMatch)
+    } else {
+        val updatedMb = if (file.approxSizeMb > 0) file.approxSizeMb else staticMatch.approxSizeMb
+        staticMatch.copy(approxSizeMb = updatedMb)
+    }
+
+    private fun applyLiveFreizeitkarteSize(region: OfflineMapRegion): OfflineMapRegion {
+        val liveZipMb = if (region.provider == OfflineMapProvider.FREIZEITKARTE) {
+            region.archiveFileName?.let { freizeitkarteSizesMb[it] }
+        } else {
+            null
+        }
+        return if (liveZipMb != null && liveZipMb > 0) region.copy(approxSizeMb = liveZipMb) else region
+    }
+
+    private fun registerDiscoveredSubfolders(
+        normalizedDir: String,
+        segments: List<String>,
+        listing: ParsedMapsforgeDirectory,
+        subfoldersByRelDir: MutableMap<String, OfflineMapCountryFolderDescriptor>
+    ) {
+        if (segments.size != 1) return
+        val continent = mapTopDirToContinent(segments[0]) ?: return
+        for (sub in listing.subdirectories) {
+            val subPath = normalizeRelativeDir("$normalizedDir$sub")
+            if (subPath !in subfoldersByRelDir) {
+                val countrySlug = sub.trimEnd('/')
+                val iso = OfflineMapCatalog.resolveCountryIsoForSlug(countrySlug)
+                val canonical = canonicalCountryNameForSlug(countrySlug, iso)
+                subfoldersByRelDir[subPath] = OfflineMapCountryFolderDescriptor(
+                    relativeDir = subPath,
+                    continent = continent,
+                    canonicalCountry = canonical,
+                    countryIsoCode = iso
+                )
+            }
+        }
+    }
+
     /**
      * Loads any persisted disk cache into memory and returns the current merged catalog snapshot
      * (static fallback + all cached dynamic directories). Safe to call offline or from plain JVM.
@@ -379,7 +447,8 @@ object OfflineMapDirectoryBrowser {
 
         val mergedByRelPath = LinkedHashMap<String, OfflineMapRegion>()
         for (region in OfflineMapCatalog.ALL_REGIONS) {
-            mergedByRelPath[region.relativePath.lowercase(Locale.ROOT)] = region
+            val effectiveRegion = applyLiveFreizeitkarteSize(region)
+            mergedByRelPath[effectiveRegion.relativePath.lowercase(Locale.ROOT)] = effectiveRegion
         }
 
         val subfoldersByRelDir = LinkedHashMap<String, OfflineMapCountryFolderDescriptor>()
@@ -398,27 +467,7 @@ object OfflineMapDirectoryBrowser {
             if (segments.size >= 2 || normalizedDir == "russia/") {
                 loadedSubfolders.add(normalizedDir)
             }
-
-            // Register newly discovered country subfolders under any continent directory
-            if (segments.size == 1) {
-                val continent = mapTopDirToContinent(segments[0])
-                if (continent != null) {
-                    for (sub in listing.subdirectories) {
-                        val subPath = normalizeRelativeDir("$normalizedDir$sub")
-                        if (subPath !in subfoldersByRelDir) {
-                            val countrySlug = sub.trimEnd('/')
-                            val iso = OfflineMapCatalog.resolveCountryIsoForSlug(countrySlug)
-                            val canonical = canonicalCountryNameForSlug(countrySlug, iso)
-                            subfoldersByRelDir[subPath] = OfflineMapCountryFolderDescriptor(
-                                relativeDir = subPath,
-                                continent = continent,
-                                canonicalCountry = canonical,
-                                countryIsoCode = iso
-                            )
-                        }
-                    }
-                }
-            }
+            registerDiscoveredSubfolders(normalizedDir, segments, listing, subfoldersByRelDir)
 
             for (region in buildRegionsFromDirectory(listing)) {
                 mergedByRelPath[region.relativePath.lowercase(Locale.ROOT)] = region
@@ -503,6 +552,10 @@ object OfflineMapDirectoryBrowser {
             }
         }
 
+        if (syncFreizeitkarteIndexIfStale(forceRefresh, cacheTtlMs, nowMs, htmlFetcher)) {
+            fetchedAnyLive = true
+        }
+
         if (fetchedAnyLive) {
             rebuildDynamicRegionIndexes()
             persistDiskCache(context, cacheFileOverride)
@@ -513,6 +566,41 @@ object OfflineMapDirectoryBrowser {
             cacheFileOverride = cacheFileOverride,
             sourceOverride = if (fetchedAnyLive) OfflineMapCatalogSource.LIVE_REMOTE else null
         )
+    }
+
+    private fun syncFreizeitkarteIndexIfStale(
+        forceRefresh: Boolean,
+        cacheTtlMs: Long,
+        nowMs: Long,
+        htmlFetcher: (String) -> String?
+    ): Boolean {
+        val isFresh = !forceRefresh &&
+            freizeitkarteFetchedAtMs > 0L &&
+            (nowMs - freizeitkarteFetchedAtMs) < cacheTtlMs
+        val parsedSizes = if (isFresh) {
+            emptyMap()
+        } else {
+            fetchFreizeitkarteSizes(htmlFetcher)
+        }
+        val updated = parsedSizes.isNotEmpty()
+        if (updated) {
+            freizeitkarteSizesMb.putAll(parsedSizes)
+            freizeitkarteFetchedAtMs = nowMs
+        }
+        return updated
+    }
+
+    private fun fetchFreizeitkarteSizes(htmlFetcher: (String) -> String?): Map<String, Int> {
+        val fkHtml = try {
+            htmlFetcher(OfflineMapCatalog.FREIZEITKARTE_LATEST_BASE_URL)
+        } catch (e: IOException) {
+            Log.w(TAG, "Failed to fetch Freizeitkarte catalog index: ${e.message}")
+            null
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Blocked untrusted Freizeitkarte catalog index: ${e.message}")
+            null
+        }
+        return if (!fkHtml.isNullOrBlank()) parseFreizeitkarteIndexHtml(fkHtml) else emptyMap()
     }
 
     /**
@@ -806,6 +894,8 @@ object OfflineMapDirectoryBrowser {
 
     internal fun resetForTesting() {
         directoryCache.clear()
+        freizeitkarteSizesMb.clear()
+        freizeitkarteFetchedAtMs = 0L
         dynamicRegionsById = emptyMap()
         dynamicRegionsByFileName = emptyMap()
         diskLoadedForPath = null
