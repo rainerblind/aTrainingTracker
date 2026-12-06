@@ -47,7 +47,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -59,6 +58,7 @@ import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.ui.components.radar.resolveLightVisuals as resolveSharedLightVisuals
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -110,6 +110,8 @@ fun RadarLightButton(
     }
 
     val (modeIcon, modeColor) = resolveLightVisuals(lightMode)
+    val disabledContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = TTAlpha.Subtle)
+    val disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = TTAlpha.Disabled)
 
     ElevatedButton(
         onClick = {
@@ -131,8 +133,8 @@ fun RadarLightButton(
         colors = ButtonDefaults.elevatedButtonColors(
             containerColor = TTColor.RadarLightContainer,
             contentColor = modeColor,
-            disabledContainerColor = colorResource(R.color.lap_button_disabled_background),
-            disabledContentColor = colorResource(R.color.lap_button_disabled_text)
+            disabledContainerColor = disabledContainerColor,
+            disabledContentColor = disabledContentColor
         ),
         elevation = ButtonDefaults.elevatedButtonElevation(
             defaultElevation = if (isAvailable) 6.dp else 0.dp,
@@ -145,7 +147,8 @@ fun RadarLightButton(
             modeColor = modeColor,
             lightMode = lightMode,
             isAvailable = isAvailable,
-            isAutoMode = isAutoMode
+            isAutoMode = isAutoMode,
+            disabledContentColor = disabledContentColor
         )
     }
 }
@@ -156,7 +159,8 @@ private fun RadarLightButtonContent(
     modeColor: androidx.compose.ui.graphics.Color,
     lightMode: RadarLightMode,
     isAvailable: Boolean,
-    isAutoMode: Boolean
+    isAutoMode: Boolean,
+    disabledContentColor: Color
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -169,7 +173,7 @@ private fun RadarLightButtonContent(
                 stringResource(lightMode.titleResId)
             ),
             modifier = Modifier.size(if (isAutoMode) 30.dp else 36.dp),
-            tint = if (isAvailable) modeColor else colorResource(R.color.lap_button_disabled_text)
+            tint = if (isAvailable) modeColor else disabledContentColor
         )
 
         if (isAutoMode) {
@@ -183,11 +187,7 @@ private fun RadarLightButtonContent(
                     lineHeight = 11.sp,
                     platformStyle = PlatformTextStyle(includeFontPadding = false)
                 ),
-                color = if (isAvailable) {
-                    TTColor.RadarLightBadgeAuto
-                } else {
-                    colorResource(R.color.lap_button_disabled_text)
-                },
+                color = if (isAvailable) TTColor.RadarLightBadgeAuto else disabledContentColor,
                 modifier = Modifier.testTag("RadarLightButton_AutoBadge")
             )
         }

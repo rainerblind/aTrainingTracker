@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,7 +38,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,9 +49,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 /**
@@ -82,23 +84,44 @@ fun PermissionRationaleSheet(
     onOpenSettings: () -> Unit,
     onDismissRequest: () -> Unit
 ) {
-    ModalBottomSheet(
+    AppModalBottomSheet(
+        title = resolveRationaleTitle(rationaleType),
         onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
         modifier = modifier,
-        containerColor = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface
+        sheetState = sheetState,
+        iconPainter = painterResource(id = resolveRationaleIconRes(rationaleType)),
+        scrollable = true
     ) {
         PermissionRationaleContent(
             rationaleType = rationaleType,
             isPermanentlyDenied = isPermanentlyDenied,
             isCoarseOnly = isCoarseOnly,
             showBluetoothRationaleCard = showBluetoothRationaleCard,
+            includeHeader = false,
+            enableVerticalScroll = false,
+            applyNavigationBarsPadding = false,
             onContinue = onContinue,
             onOpenSettings = onOpenSettings,
             onDismissRequest = onDismissRequest
         )
     }
+}
+
+private fun resolveRationaleIconRes(rationaleType: RationaleType): Int = when (rationaleType) {
+    RationaleType.FOREGROUND -> R.drawable.my_locations
+    RationaleType.NOTIFICATION -> R.drawable.ic_lap_timer
+    RationaleType.BLUETOOTH -> R.drawable.ic_my_paired_devices
+    RationaleType.BACKGROUND_LOCATION -> R.drawable.ic_location
+    RationaleType.BATTERY_OPTIMIZATION -> R.drawable.ic_battery_full
+}
+
+@Composable
+private fun resolveRationaleTitle(rationaleType: RationaleType): String = when (rationaleType) {
+    RationaleType.FOREGROUND -> stringResource(id = R.string.permission_rationale_title)
+    RationaleType.NOTIFICATION -> stringResource(id = R.string.permission_rationale_notification_title)
+    RationaleType.BLUETOOTH -> stringResource(id = R.string.permission_rationale_bluetooth_title)
+    RationaleType.BACKGROUND_LOCATION -> stringResource(id = R.string.background_location_permission_title)
+    RationaleType.BATTERY_OPTIMIZATION -> stringResource(id = R.string.battery_optimization_title)
 }
 
 @Composable
@@ -108,163 +131,168 @@ fun PermissionRationaleContent(
     isPermanentlyDenied: Boolean = false,
     isCoarseOnly: Boolean = false,
     showBluetoothRationaleCard: Boolean = false,
+    includeHeader: Boolean = true,
+    enableVerticalScroll: Boolean = true,
+    applyNavigationBarsPadding: Boolean = true,
     onContinue: () -> Unit,
     onOpenSettings: () -> Unit,
     onDismissRequest: () -> Unit
 ) {
+    val contentModifier = modifier
+        .fillMaxWidth()
+        .then(if (includeHeader) Modifier.padding(horizontal = 24.dp) else Modifier)
+        .then(if (enableVerticalScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+        .then(if (applyNavigationBarsPadding) Modifier.navigationBarsPadding() else Modifier)
+        .padding(bottom = if (includeHeader) 24.dp else 4.dp)
+
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp)
-            .padding(bottom = 32.dp)
-            .verticalScroll(rememberScrollState()),
+        modifier = contentModifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        val headerIconRes = when (rationaleType) {
-            RationaleType.FOREGROUND -> R.drawable.my_locations
-            RationaleType.NOTIFICATION -> R.drawable.ic_lap_timer
-            RationaleType.BLUETOOTH -> R.drawable.ic_my_paired_devices
-            RationaleType.BACKGROUND_LOCATION -> R.drawable.ic_location
-            RationaleType.BATTERY_OPTIMIZATION -> R.drawable.ic_battery_full
-        }
+        if (includeHeader) {
+            Icon(
+                painter = painterResource(id = resolveRationaleIconRes(rationaleType)),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(48.dp)
+            )
 
-        Icon(
-            painter = painterResource(id = headerIconRes),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(48.dp)
-        )
+            Spacer(modifier = Modifier.height(12.dp))
 
-        Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = resolveRationaleTitle(rationaleType),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
 
-        val titleText = when (rationaleType) {
-            RationaleType.FOREGROUND -> stringResource(id = R.string.permission_rationale_title)
-            RationaleType.NOTIFICATION -> stringResource(id = R.string.permission_rationale_notification_title)
-            RationaleType.BLUETOOTH -> stringResource(id = R.string.permission_rationale_bluetooth_title)
-            RationaleType.BACKGROUND_LOCATION -> stringResource(id = R.string.background_location_permission_title)
-            RationaleType.BATTERY_OPTIMIZATION -> stringResource(id = R.string.battery_optimization_title)
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         Text(
-            text = titleText,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        val subtitleText = when (rationaleType) {
-            RationaleType.FOREGROUND -> {
-                if (isPermanentlyDenied) {
-                    stringResource(id = R.string.permission_rationale_settings_explanation)
-                } else if (isCoarseOnly) {
-                    stringResource(id = R.string.permission_rationale_precise_location_explanation)
-                } else {
-                    stringResource(id = R.string.permission_rationale_subtitle)
-                }
-            }
-            RationaleType.NOTIFICATION -> {
-                stringResource(id = R.string.permission_rationale_notification_subtitle)
-            }
-            RationaleType.BLUETOOTH -> {
-                stringResource(id = R.string.permission_rationale_bluetooth_subtitle)
-            }
-            RationaleType.BACKGROUND_LOCATION -> {
-                stringResource(id = R.string.background_location_permission_text)
-            }
-            RationaleType.BATTERY_OPTIMIZATION -> {
-                stringResource(id = R.string.battery_optimization_text)
-            }
-        }
-
-        Text(
-            text = subtitleText,
+            text = resolveRationaleSubtitle(rationaleType, isPermanentlyDenied, isCoarseOnly),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        when (rationaleType) {
-            RationaleType.FOREGROUND -> {
-                // Card 1: GPS & Location (minimal foreground request; Notification & Bluetooth have dedicated steps per REQ-PRI-007 / ATT-9638)
-                RationaleValueItem(
-                    iconRes = R.drawable.ic_location,
-                    title = stringResource(id = R.string.permission_rationale_location_title),
-                    description = stringResource(id = R.string.permission_rationale_location_desc)
-                )
+        RationaleValueCardSection(
+            rationaleType = rationaleType,
+            showBluetoothRationaleCard = showBluetoothRationaleCard
+        )
 
-                if (showBluetoothRationaleCard) {
-                    Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(24.dp))
 
-                    RationaleValueItem(
-                        iconRes = R.drawable.ic_my_paired_devices,
-                        title = stringResource(id = R.string.permission_rationale_bluetooth_title),
-                        description = stringResource(id = R.string.permission_rationale_bluetooth_desc)
-                    )
-                }
-            }
-            RationaleType.NOTIFICATION -> {
-                RationaleValueItem(
-                    iconRes = R.drawable.ic_lap_timer,
-                    title = stringResource(id = R.string.permission_rationale_notification_title),
-                    description = stringResource(id = R.string.permission_rationale_notification_desc)
-                )
-            }
-            RationaleType.BLUETOOTH -> {
+        PermissionRationaleActions(
+            showOpenSettings = isPermanentlyDenied && rationaleType != RationaleType.BATTERY_OPTIMIZATION,
+            onContinue = onContinue,
+            onOpenSettings = onOpenSettings,
+            onDismissRequest = onDismissRequest
+        )
+    }
+}
+
+@Composable
+private fun resolveRationaleSubtitle(
+    rationaleType: RationaleType,
+    isPermanentlyDenied: Boolean,
+    isCoarseOnly: Boolean
+): String = when (rationaleType) {
+    RationaleType.FOREGROUND -> when {
+        isPermanentlyDenied -> stringResource(id = R.string.permission_rationale_settings_explanation)
+        isCoarseOnly -> stringResource(id = R.string.permission_rationale_precise_location_explanation)
+        else -> stringResource(id = R.string.permission_rationale_subtitle)
+    }
+    RationaleType.NOTIFICATION -> stringResource(id = R.string.permission_rationale_notification_subtitle)
+    RationaleType.BLUETOOTH -> stringResource(id = R.string.permission_rationale_bluetooth_subtitle)
+    RationaleType.BACKGROUND_LOCATION -> stringResource(id = R.string.background_location_permission_text)
+    RationaleType.BATTERY_OPTIMIZATION -> stringResource(id = R.string.battery_optimization_text)
+}
+
+@Composable
+private fun RationaleValueCardSection(
+    rationaleType: RationaleType,
+    showBluetoothRationaleCard: Boolean
+) {
+    when (rationaleType) {
+        RationaleType.FOREGROUND -> {
+            RationaleValueItem(
+                iconRes = R.drawable.ic_location,
+                title = stringResource(id = R.string.permission_rationale_location_title),
+                description = stringResource(id = R.string.permission_rationale_location_desc)
+            )
+            if (showBluetoothRationaleCard) {
+                Spacer(modifier = Modifier.height(12.dp))
                 RationaleValueItem(
                     iconRes = R.drawable.ic_my_paired_devices,
                     title = stringResource(id = R.string.permission_rationale_bluetooth_title),
                     description = stringResource(id = R.string.permission_rationale_bluetooth_desc)
                 )
             }
-            RationaleType.BACKGROUND_LOCATION -> {
-                RationaleValueItem(
-                    iconRes = R.drawable.my_locations,
-                    title = stringResource(id = R.string.background_location_permission_title),
-                    description = stringResource(id = R.string.background_location_permission_text)
-                )
-            }
-            RationaleType.BATTERY_OPTIMIZATION -> {
-                RationaleValueItem(
-                    iconRes = R.drawable.ic_battery_full,
-                    title = stringResource(id = R.string.battery_optimization_title),
-                    description = stringResource(id = R.string.battery_optimization_text)
-                )
-            }
+        }
+        RationaleType.NOTIFICATION -> RationaleValueItem(
+            iconRes = R.drawable.ic_lap_timer,
+            title = stringResource(id = R.string.permission_rationale_notification_title),
+            description = stringResource(id = R.string.permission_rationale_notification_desc)
+        )
+        RationaleType.BLUETOOTH -> RationaleValueItem(
+            iconRes = R.drawable.ic_my_paired_devices,
+            title = stringResource(id = R.string.permission_rationale_bluetooth_title),
+            description = stringResource(id = R.string.permission_rationale_bluetooth_desc)
+        )
+        RationaleType.BACKGROUND_LOCATION -> RationaleValueItem(
+            iconRes = R.drawable.my_locations,
+            title = stringResource(id = R.string.background_location_permission_title),
+            description = stringResource(id = R.string.background_location_permission_text)
+        )
+        RationaleType.BATTERY_OPTIMIZATION -> RationaleValueItem(
+            iconRes = R.drawable.ic_battery_full,
+            title = stringResource(id = R.string.battery_optimization_title),
+            description = stringResource(id = R.string.battery_optimization_text)
+        )
+    }
+}
+
+@Composable
+private fun PermissionRationaleActions(
+    showOpenSettings: Boolean,
+    onContinue: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onDismissRequest: () -> Unit
+) {
+    // Stacked full-width buttons prevent wrapping/clipping on long German CTAs (Rule 73, §2.8)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Button(
+            onClick = if (showOpenSettings) onOpenSettings else onContinue,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Text(
+                text = if (showOpenSettings) {
+                    stringResource(id = R.string.permission_rationale_open_settings)
+                } else {
+                    stringResource(id = R.string.permission_rationale_continue)
+                },
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Actions
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
+        TextButton(
+            onClick = onDismissRequest,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            TextButton(
-                onClick = onDismissRequest,
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(text = stringResource(id = R.string.permission_rationale_not_now))
-            }
-
-            val showOpenSettings = isPermanentlyDenied && rationaleType != RationaleType.BATTERY_OPTIMIZATION
-
-            Button(
-                onClick = if (showOpenSettings) onOpenSettings else onContinue,
-                modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(
-                    text = if (showOpenSettings) {
-                        stringResource(id = R.string.permission_rationale_open_settings)
-                    } else {
-                        stringResource(id = R.string.permission_rationale_continue)
-                    }
-                )
-            }
+            Text(
+                text = stringResource(id = R.string.permission_rationale_not_now),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

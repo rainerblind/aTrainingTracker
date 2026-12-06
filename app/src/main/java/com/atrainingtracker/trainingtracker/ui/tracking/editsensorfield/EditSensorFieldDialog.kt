@@ -69,8 +69,10 @@ import com.atrainingtracker.trainingtracker.ui.settings.AthleteWeightDialog
 import com.atrainingtracker.trainingtracker.ui.settings.ZoneDisplayConfigSection
 import com.atrainingtracker.trainingtracker.ui.settings.ZoneProfileTarget
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
+import java.util.Locale
 import com.atrainingtracker.trainingtracker.ui.tracking.DEFAULT_PREVIEW_SPARKLINE_SAMPLES
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorSparklineView
 import com.atrainingtracker.trainingtracker.ui.tracking.getDisplayName
@@ -430,10 +432,10 @@ fun EditSensorFieldDialog(
 
                 Spacer(Modifier.height(8.dp))
 
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     TelemetryGraphColor.PALETTE_COLORS.forEach { paletteColor ->
                         val isDark = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
@@ -443,28 +445,39 @@ fun EditSensorFieldDialog(
 
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
-                                .background(colorVal)
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
-                                    } else {
-                                        Modifier
-                                    }
-                                )
                                 .clickable {
                                     viewModel.onGraphColorChanged(paletteColor.name)
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = paletteColor.name,
-                                    tint = if (colorVal.luminance() > 0.5f) Color.Black else Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(colorVal)
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = paletteColor.name,
+                                        tint = if (colorVal.luminance() > 0.5f) {
+                                            TTColor.SwatchCheckDark
+                                        } else {
+                                            TTColor.SwatchCheckLight
+                                        },
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -575,10 +588,12 @@ fun EditSensorFieldDialog(
                 val coroutineScope = rememberCoroutineScope()
                 var showWeightDialog by remember { mutableStateOf(false) }
                 val isImperial = TrainingApplication.getUnit() == MyUnits.IMPERIAL
+                val weightUnitStr = stringResource(
+                    if (isImperial) R.string.cockpit_weight_unit_lbs else R.string.cockpit_weight_unit_kg
+                )
                 val weightStr = if (athleteWeight > 0f) {
                     val displayWeight = if (isImperial) athleteWeight * SettingsDataStore.LBS_PER_KG else athleteWeight
-                    val unitStr = if (isImperial) "lbs" else "kg"
-                    String.format(java.util.Locale.US, "%.1f %s", displayWeight, unitStr)
+                    String.format(Locale.getDefault(), "%.1f %s", displayWeight, weightUnitStr)
                 } else {
                     stringResource(R.string.athlete_weight_unconfigured)
                 }
@@ -617,8 +632,9 @@ fun EditSensorFieldDialog(
             if (uiState.selectedSensorType == SensorType.INTENSITY_FACTOR || uiState.selectedSensorType == SensorType.TSS) {
                 val dataStore = remember { SettingsDataStore.getInstance(context) }
                 val storedFtp by dataStore.ftpFlow.collectAsState(initial = null)
-                val ftpStr = if (storedFtp != null && storedFtp!! > 0) {
-                    "$storedFtp W"
+                val ftpValue = storedFtp
+                val ftpStr = if (ftpValue != null && ftpValue > 0) {
+                    stringResource(R.string.workout_mmp_watts_format, ftpValue)
                 } else {
                     stringResource(R.string.athlete_weight_unconfigured)
                 }
@@ -636,7 +652,7 @@ fun EditSensorFieldDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "FTP: $ftpStr",
+                            text = stringResource(R.string.cockpit_ftp_baseline_format, ftpStr),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

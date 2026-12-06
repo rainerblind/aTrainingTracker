@@ -304,7 +304,7 @@ private fun FilterTypeSpinner(items: List<String>, selectedItem: String, onItemS
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor()
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             items.forEachIndexed { index, text ->
@@ -320,29 +320,37 @@ private fun FilterTypeSpinner(items: List<String>, selectedItem: String, onItemS
     }
 }
 
+@Composable
+private fun resolveFilterUnitLabel(unitKey: String): String = when (unitKey) {
+    "sec" -> stringResource(R.string.filter_unit_sec)
+    "min" -> stringResource(R.string.filter_unit_min)
+    "samples" -> stringResource(R.string.filter_unit_samples)
+    else -> unitKey
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UnitSpinner(selectedUnit: String, onUnitSelected: (String) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
-    val units = listOf("sec", "min", "samples")
+    val unitKeys = listOf("sec", "min", "samples")
 
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }, modifier = modifier) {
         OutlinedTextField(
-            value = selectedUnit,
+            value = resolveFilterUnitLabel(selectedUnit),
             onValueChange = {},
             readOnly = true,
             label = { Text(stringResource(R.string.filter_unit)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor()
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            units.forEach { unit ->
+            unitKeys.forEach { unitKey ->
                 DropdownMenuItem(
-                    text = { Text(unit) },
+                    text = { Text(resolveFilterUnitLabel(unitKey)) },
                     onClick = {
-                        onUnitSelected(unit)
+                        onUnitSelected(unitKey)
                         expanded = false
                     }
                 )

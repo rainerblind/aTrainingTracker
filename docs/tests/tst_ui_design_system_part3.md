@@ -1,14 +1,14 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.61  
+**Version**: 1.0.63  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Tests**: 105
+**Total Tests**: 106
 
 ---
 
@@ -2072,6 +2072,21 @@
   3. *M3 Dialogs, Crop Outlined Destructive CTA, Centralized Theme Tokens & Visual Evidence (`TST-UI-2809.3`, `AftermathDesignGuidelineComplianceUiTest`, `ThemeColorCentralizationAuditTest`, `GlobalDeleteContextMenuAuditTest`)*:
      - Verify `CropWorkoutScreen` action bar destructive button renders outlined/non-solid styling with single-line labels across `en` and `de` 130% 360dp, `HrvThresholdSummaryCard` confirmation dialogs use canonical `surface` container with `0.dp` tonal elevation, `ThemeColorCentralizationAuditTest` passes with zero raw `Color.White`/`Color.Black` in cited files, and `Rule 8.5` PNG screenshots across Light/Dark/AMOLED and stress locales (`de`/`pl` 130% 360dp) pass visual inspection via `read_file`.
 
+### TST-UI-2810: **`ui/tracking/` Destructive Tab-Delete Guard, Localization, M3 Sheets/Insets, Theme Token Centralization & Touch Target Verification Suite (`ATT-10151`)** [Verified]
+- **Requirement(s)**: `REQ-UI-2810`
+- **Component**: `TrackingTabConfigHeader.kt`, `TrackingTabsViewModel.kt`, `TrackingViewsDatabaseManager.java`, `TrackingTabsScreen.kt`, `SensorGridScreen.kt`, `ConfigureFilterDialog.kt`, `LocationCalibrationBadge.kt`, `AltitudeFormatter.kt`, `EditSensorFieldDialog.kt`, `RadarEdgeOverlay.kt`, `RadarTopDownVehicleMarker.kt`, `RadarStatusBadgePill.kt`, `SensorStatus.kt`, `PermissionRationaleSheet.kt`, `ControlTrackingButton.kt`, `ResearchButton.kt`, `SportTypeSelector.kt`, `SensorSourceDialog.kt`, `PedalPowerBalanceBar.kt`, `BikeBellButton.kt`, `LapButton.kt`, `RadarLightButton.kt`, `BatteryOptimizationWarningBanner.kt`, `SensorFieldView.kt`, `Color.kt`, `TrackingDesignGuidelineComplianceUiTest.kt`
+- **Jira**: `ATT-10151`
+- **Test Description**:
+  1. *Destructive Tab-Delete Confirmation & Last-Tab Guard (`TST-UI-2810.1`, `TrackingDesignGuidelineComplianceUiTest`, `TrackingViewsDatabaseManagerTest`, `GlobalDeleteContextMenuAuditTest`)*:
+     - Verify `TrackingTabConfigHeader` disables Delete when `tabCount == 1`, opens canonical `AppDialogActions.DestructiveConfirmButton` confirmation dialog when `tabCount >= 2`, cancels cleanly without invoking `onDeleteTab`, and invokes `onDeleteTab` only on confirm.
+     - Verify `TrackingViewsDatabaseManager.deleteTabView` blocks deletion when `<= 1` tab remains for an `ActivityType` and deletes cleanly when `>= 2` tabs exist.
+  2. *9-Language Localization, Canonical Formatters & Content Descriptions (`TST-UI-2810.2`, `TrackingDesignGuidelineComplianceUiTest`, `TranslationParityTest`, `StatsAndSensorStatusUiTest`, `RadarTopDownVehicleMarkerTest`)*:
+     - Verify 100% 9-locale parity across all added strings in `strings_cockpit.xml`, `strings_filters.xml`, and `strings_radar.xml` (`TranslationParityTest` green, zero emojis).
+     - Verify `LocationCalibrationBadge` routes through `AltitudeFormatter` (Metric/Imperial & non-finite safety), `ConfigureFilterDialog` renders localized unit labels while emitting canonical `"sec"`/`"min"`/`"samples"`, `SensorStatus` exposes localized Drawer & `SensorType.fullNameId` contentDescriptions, and `EditSensorFieldDialog`/`SensorGridScreen`/`RadarEdgeOverlay` render localized labels.
+  3. *M3 Components, Bottom Sheets, Insets, Theme Tokens, `>= 48.dp` Touch Targets & Visual Evidence (`TST-UI-2810.3`, `TrackingDesignGuidelineComplianceUiTest`, `RadarEdgeOverlayTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`)*:
+     - Verify `EditSectionDividerDialog` (`AppModalBottomSheet` + `AppDialogActions.DestructiveConfirmButton`), `PermissionRationaleSheet` (`AppModalBottomSheet` + stacked single-line German `"Einstellungen öffnen"`), `NonRecordingStatusBanner` overflow safety, and `ElevationProfileScope` `SingleChoiceSegmentedButtonRow`.
+     - Verify `>= 48.dp × 48.dp` bounds via Robolectric `createComposeRule()` across `BatteryOptimizationWarningBanner`, `SensorFieldView`, `RadarStatusBadgePill`, and `EditSensorFieldDialog` swatches, verify `ThemeColorCentralizationAuditTest` & `ArchitectureConformanceContractTest` pass, and inspect `Rule 8.5` PNG screenshots across Light/Dark/AMOLED and `de` 130% 360dp via `read_file`.
+
 ---
 
 ## Change History
@@ -2133,3 +2148,5 @@
 | `1.0.59` | 2026-12-05 | Lane 3 Author (`ATT-10039`, `--as agent1`) | `ATT-10039` | Added `TST-UI-2808` (`[Implemented]`, `.1`–`.4`) covering `EditDeviceEquipmentExclusionUiTest`, `EquipmentSensorMatrixExclusionTest`, `EquipmentSportSensorCompatibilityTest`, `EquipmentViewModelMatrixTest`, `EditEquipmentDialogWheelPositionTest`, `DevicesDatabaseManagerMigrationV15Test`, and live `emulator-5554` verification. |
 | `1.0.60` | 2026-12-05 | Lane 3 Author (`ATT-10039`, `--as agent1`) | `ATT-10039` | Promoted `TST-UI-2808` to `[Verified]` (`249/249` targeted tests PASS across `46` suites, `:app:detekt` `0` issues, 6 live `emulator-5554` PNGs inspected via `read_file` with `CRASH_BUFFER_LEN=0 FATAL_HITS=0`, `docs/engineering/tickets/ATT-10039.md`). |
 | `1.0.61` | 2026-12-06 | Lane 3 Author (`ATT-10156`, `--as agent1`) | `ATT-10156` | Added and verified `TST-UI-2809` (`[Verified]`, `.1`–`.3`) covering `AftermathCanonicalFormattersAndLocalizationTest` (`4/4`), `AftermathDesignGuidelineComplianceUiTest` (`8/8`), `TranslationParityTest` (`12/12`), `ThemeColorCentralizationAuditTest` (`6/6`), `GlobalDeleteContextMenuAuditTest` (`6/6`), and 14 adjacent aftermath/formatter suites (`121/121` PASS across `19` suites, `:app:detekt` `0` issues, 4 `Rule 8.5` Light/Dark/AMOLED & `de` 130% 360dp PNGs inspected via `read_file`). |
+| `1.0.62` | 2026-12-06 | Lane 2 Author (`ATT-10151`, `--as agent1`) | `ATT-10151` | Added and verified `TST-UI-2810` (`[Verified]`, `.1`–`.3`) covering `TrackingDesignGuidelineComplianceUiTest`, `TrackingViewsDatabaseManagerTest`, `StatsAndSensorStatusUiTest`, `RadarEdgeOverlayTest`, `RadarTopDownVehicleMarkerTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `GlobalDeleteContextMenuAuditTest`. |
+| `1.0.63` | 2026-12-06 | Lane 2 Author (`ATT-10151`, `--as agent1`) | `ATT-10151` | Stage 6 Bounce 1/5 heal on `TST-UI-2810`: added `TrackingViewsDatabaseManagerTest` atomic `verifyOrder` & mid-transaction rollback tests (`34/34`) and `TrackingDesignGuidelineComplianceUiTest` behavioral tests for `ElevationProfileScopeConfigControls` (`de` `130%` `360dp`), `EditSensorFieldDialog` `>= 48.dp` swatches + `kg`/`lbs`/`FTP`, and `PermissionRationaleSheet` (`AppModalBottomSheet`) (`11/11`); refreshed `Rule 8.5` evidence bundle to 11 screenshots (`5` Robolectric + `6` live `emulator-5554` `en`/`de`, `0` crashes in `logcat -b crash`). |

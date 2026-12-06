@@ -191,4 +191,6 @@
     <string name="radar_v2_bonding_pair_action_short">Emparelhar</string>
     <string name="radar_v2_bonding_initiated_hint">Emparelhamento Bluetooth iniciado. A telemetria V2 será ativada após emparelhar na próxima ligação.</string>
     <string name="radar_v2_bonding_snackbar_message">Radar em modo V1. Emparelhe via Bluetooth para ativar a telemetria 2D V2.</string>
+    <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
+    <string name="radar_distance_meters_short">%1$dm</string>
 </resources>

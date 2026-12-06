@@ -191,4 +191,6 @@
     <string name="radar_v2_bonding_pair_action_short">Koppelen</string>
     <string name="radar_v2_bonding_initiated_hint">Bluetooth-koppeling gestart. V2-telemetrie wordt na koppeling bij de volgende verbinding geactiveerd.</string>
     <string name="radar_v2_bonding_snackbar_message">Radar werkt in V1-modus. Koppel via Bluetooth om 2D V2-telemetrie te ontgrendelen.</string>
+    <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
+    <string name="radar_distance_meters_short">%1$dm</string>
 </resources>

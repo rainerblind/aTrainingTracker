@@ -98,4 +98,11 @@
     <string name="vehicle_driving_action_stop_only">Stop only</string>
     <string name="vehicle_driving_trim_applied_feedback">Trimmed %1$s (%2$s) of car driving</string>
     <string name="vehicle_driving_trim_fallback_feedback">Workout saved without trimming</string>
+    <!-- Cockpit Tab Delete & Localization Parity (REQ-UI-2810 / ATT-10151) -->
+    <string name="cockpit_loading_tabs">Loading tabs…</string>
+    <string name="delete_tab_dialog_title">Delete tab?</string>
+    <string name="delete_tab_dialog_message">Delete the tab \"%1$s\" and its layout configuration?</string>
+    <string name="cockpit_weight_unit_kg">kg</string>
+    <string name="cockpit_weight_unit_lbs">lbs</string>
+    <string name="cockpit_ftp_baseline_format">FTP: %1$s</string>
 </resources>

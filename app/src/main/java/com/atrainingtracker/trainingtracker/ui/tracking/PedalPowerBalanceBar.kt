@@ -41,7 +41,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -156,7 +155,7 @@ fun PedalPowerBalanceBar(
                         // Center 50/50 anchor divider
                         val dividerWidthPx = 1.5.dp.toPx()
                         drawLine(
-                            color = Color.White.copy(alpha = 0.7f * trackAlpha),
+                            color = TTColor.BalanceGaugeNeedle.copy(alpha = 0.7f * trackAlpha),
                             start = Offset(centerX, 0f),
                             end = Offset(centerX, height),
                             strokeWidth = dividerWidthPx
@@ -190,9 +189,9 @@ fun PedalPowerBalanceBar(
                             style = Stroke(width = 1.dp.toPx())
                         )
 
-                        // Pure White Fill
+                        // High-contrast needle fill
                         drawRoundRect(
-                            color = Color.White,
+                            color = TTColor.BalanceGaugeNeedle,
                             topLeft = Offset(needleLeft, needleTop),
                             size = Size(needleWidthPx, needleHeight),
                             cornerRadius = cornerRadius
@@ -251,7 +250,7 @@ private fun PreviewPedalPowerBalanceBarAmoled() {
     ATrainingTrackerTheme(darkTheme = true, amoled = true) {
         Surface(
             modifier = Modifier.padding(16.dp),
-            color = Color.Black
+            color = MaterialTheme.colorScheme.background
         ) {
             PedalPowerBalanceBar(
                 state = PedalPowerBalanceMath.calculateBalanceState(60)
@@ -266,7 +265,7 @@ private fun PreviewPedalPowerBalanceBarStale() {
     ATrainingTrackerTheme(darkTheme = true, amoled = true) {
         Surface(
             modifier = Modifier.padding(16.dp),
-            color = Color.Black
+            color = MaterialTheme.colorScheme.background
         ) {
             PedalPowerBalanceBar(
                 state = PedalPowerBalanceMath.calculateBalanceState(null)
@@ -274,3 +273,4 @@ private fun PreviewPedalPowerBalanceBarStale() {
         }
     }
 }
+

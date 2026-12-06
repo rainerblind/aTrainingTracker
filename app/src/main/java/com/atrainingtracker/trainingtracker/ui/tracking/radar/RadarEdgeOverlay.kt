@@ -819,7 +819,8 @@ private fun RadarFullScreenVehicleMarker(
 ) {
     val spec = resolveFullScreenVehicleVisualSpec(target.vehicleSizeCategory)
     val vehicleDesc = stringResource(spec.descriptionRes)
-    val distanceMeters = target.rangeMeters.roundToInt()
+    val distanceMeters = if (target.rangeMeters.isFinite()) target.rangeMeters.roundToInt() else 0
+    val distanceLabel = stringResource(R.string.radar_distance_meters_short, distanceMeters)
 
     val normalizedY = RadarOverlayMath.normalizeRadarRange(target.rangeMeters, maxRangeMeters)
     val animatedFractionState = animateFloatAsState(
@@ -872,7 +873,7 @@ private fun RadarFullScreenVehicleMarker(
             .background(TTColor.RadarFullScreenMarkerScrim, capsuleShape)
             .padding(2.dp)
             .semantics(mergeDescendants = true) {
-                contentDescription = "$vehicleDesc, ${distanceMeters}m"
+                contentDescription = "$vehicleDesc, $distanceLabel"
             }
             .testTag("RadarFullScreenMarker_${target.targetId}")
     ) {
@@ -907,7 +908,7 @@ private fun RadarFullScreenVehicleMarker(
                     modifier = Modifier.size(spec.iconSize)
                 )
                 Text(
-                    text = "${distanceMeters}m",
+                    text = distanceLabel,
                     color = contentColor,
                     fontSize = spec.fontSize,
                     fontWeight = FontWeight.ExtraBold,
@@ -1020,6 +1021,10 @@ private fun RadarVerticalRail(
                             VehicleSizeCategory.CAR -> stringResource(R.string.radar_vehicle_size_car)
                             VehicleSizeCategory.UNKNOWN_OR_LIGHT -> null
                         }
+                        val targetDistanceLabel = stringResource(
+                            R.string.radar_distance_meters_short,
+                            if (target.rangeMeters.isFinite()) target.rangeMeters.roundToInt() else 0
+                        )
 
                         Box(
                             modifier = Modifier
@@ -1028,10 +1033,10 @@ private fun RadarVerticalRail(
                                 .size(width = targetWidthDp, height = targetHeightDp)
                                 .clip(targetShape)
                                 .background(dotColor)
-                                .border(1.5.dp, Color.White, targetShape)
+                                .border(1.5.dp, TTColor.RadarRailTargetBorder, targetShape)
                                 .semantics {
                                     if (vehicleDesc != null) {
-                                        contentDescription = "$vehicleDesc, ${target.rangeMeters.roundToInt()}m"
+                                        contentDescription = "$vehicleDesc, $targetDistanceLabel"
                                     }
                                 }
                                 .testTag("RadarRailTarget_${target.targetId}")
@@ -1106,7 +1111,7 @@ private fun PreviewRadarEdgeOverlayApproachingDark() {
 @Composable
 private fun PreviewRadarEdgeOverlayFastThreatAmoled() {
     ATrainingTrackerTheme(darkTheme = true) {
-        Surface(color = Color.Black) {
+        Surface(color = MaterialTheme.colorScheme.background) {
             RadarEdgeOverlay(
                 radarState = RadarState(
                     connectionState = RadarConnectionState.CONNECTED,
@@ -1198,7 +1203,7 @@ private fun PreviewRadarFullScreenOverlayLight() {
 @Composable
 private fun PreviewRadarFullScreenOverlayDark() {
     ATrainingTrackerTheme(darkTheme = true) {
-        Surface(color = Color.Black, modifier = Modifier.width(320.dp).height(420.dp)) {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.width(320.dp).height(420.dp)) {
             RadarEdgeOverlay(
                 radarState = RadarState(
                     connectionState = RadarConnectionState.CONNECTED,
@@ -1380,7 +1385,7 @@ private fun PreviewRadarOverlaySnoozedDark() {
         )
     )
     ATrainingTrackerTheme(darkTheme = true) {
-        Surface(color = Color.Black, modifier = Modifier.width(360.dp).height(480.dp)) {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.width(360.dp).height(480.dp)) {
             RadarEdgeOverlay(
                 radarState = snoozedFastState,
                 edgeSide = RadarEdgeSide.RIGHT,

@@ -719,15 +719,154 @@ class TrackingViewsDatabaseManagerTest {
         val manager = TrackingViewsDatabaseManager.getInstance(mockContext)
         injectMockDatabase(manager, mockDb)
 
+        val viewCursor = mockk<Cursor>(relaxed = true)
+        every { viewCursor.moveToFirst() } returns true
+        every { viewCursor.getString(0) } returns com.atrainingtracker.banalservice.ActivityType.BIKE_POWER.name
+        every { viewCursor.getInt(1) } returns 2
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                arrayOf(
+                    TrackingViewsDatabaseManager.TrackingViewsDbHelper.ACTIVITY_TYPE,
+                    TrackingViewsDatabaseManager.TrackingViewsDbHelper.LAYOUT_NR
+                ),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID}=?",
+                arrayOf("10"),
+                null, null, null
+            )
+        } returns viewCursor
+
+        val countCursor = mockk<Cursor>(relaxed = true)
+        every { countCursor.count } returns 2
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                arrayOf(TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.ACTIVITY_TYPE}=?",
+                arrayOf(com.atrainingtracker.banalservice.ActivityType.BIKE_POWER.name),
+                null, null, null
+            )
+        } returns countCursor
+
         manager.deleteTabView(10L)
 
-        verify(exactly = 1) {
+        verifyOrder {
+            mockDb.beginTransaction()
+            mockDb.delete(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID}=?",
+                arrayOf("10")
+            )
+            mockDb.delete(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.ROWS_TABLE,
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEW_ID}=?",
+                arrayOf("10")
+            )
             mockDb.delete(
                 TrackingViewsDatabaseManager.TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE,
                 "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEW_ID}=?",
                 arrayOf("10")
             )
+            mockDb.execSQL(
+                match { it.contains("SET ${TrackingViewsDatabaseManager.TrackingViewsDbHelper.LAYOUT_NR}") },
+                any()
+            )
+            mockDb.setTransactionSuccessful()
+            mockDb.endTransaction()
         }
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2810.1")
+    fun testDeleteTabView_lastRemainingTab_blockedByGuard() {
+        val manager = TrackingViewsDatabaseManager.getInstance(mockContext)
+        injectMockDatabase(manager, mockDb)
+
+        val viewCursor = mockk<Cursor>(relaxed = true)
+        every { viewCursor.moveToFirst() } returns true
+        every { viewCursor.getString(0) } returns com.atrainingtracker.banalservice.ActivityType.GENERIC_HR.name
+        every { viewCursor.getInt(1) } returns 1
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                arrayOf(
+                    TrackingViewsDatabaseManager.TrackingViewsDbHelper.ACTIVITY_TYPE,
+                    TrackingViewsDatabaseManager.TrackingViewsDbHelper.LAYOUT_NR
+                ),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID}=?",
+                arrayOf("7"),
+                null, null, null
+            )
+        } returns viewCursor
+
+        val countCursor = mockk<Cursor>(relaxed = true)
+        every { countCursor.count } returns 1
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                arrayOf(TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.ACTIVITY_TYPE}=?",
+                arrayOf(com.atrainingtracker.banalservice.ActivityType.GENERIC_HR.name),
+                null, null, null
+            )
+        } returns countCursor
+
+        manager.deleteTabView(7L)
+
+        verify(exactly = 1) { mockDb.beginTransaction() }
+        verify(exactly = 0) { mockDb.setTransactionSuccessful() }
+        verify(exactly = 1) { mockDb.endTransaction() }
+        verify(exactly = 0) { mockDb.delete(any(), any(), any()) }
+        verify(exactly = 0) { mockDb.execSQL(any<String>(), any()) }
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2810.1")
+    fun testDeleteTabView_midTransactionFailure_rollsBackWithoutSettingSuccessful() {
+        val manager = TrackingViewsDatabaseManager.getInstance(mockContext)
+        injectMockDatabase(manager, mockDb)
+
+        val viewCursor = mockk<Cursor>(relaxed = true)
+        every { viewCursor.moveToFirst() } returns true
+        every { viewCursor.getString(0) } returns com.atrainingtracker.banalservice.ActivityType.BIKE_POWER.name
+        every { viewCursor.getInt(1) } returns 1
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                arrayOf(
+                    TrackingViewsDatabaseManager.TrackingViewsDbHelper.ACTIVITY_TYPE,
+                    TrackingViewsDatabaseManager.TrackingViewsDbHelper.LAYOUT_NR
+                ),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID}=?",
+                arrayOf("12"),
+                null, null, null
+            )
+        } returns viewCursor
+
+        val countCursor = mockk<Cursor>(relaxed = true)
+        every { countCursor.count } returns 3
+        every {
+            mockDb.query(
+                TrackingViewsDatabaseManager.TrackingViewsDbHelper.VIEWS_TABLE,
+                arrayOf(TrackingViewsDatabaseManager.TrackingViewsDbHelper.C_ID),
+                "${TrackingViewsDatabaseManager.TrackingViewsDbHelper.ACTIVITY_TYPE}=?",
+                arrayOf(com.atrainingtracker.banalservice.ActivityType.BIKE_POWER.name),
+                null, null, null
+            )
+        } returns countCursor
+
+        every { mockDb.execSQL(any<String>(), any()) } throws android.database.sqlite.SQLiteException("simulated shift failure")
+
+        try {
+            manager.deleteTabView(12L)
+            fail("Expected SQLiteException to propagate after rollback")
+        } catch (_: android.database.sqlite.SQLiteException) {
+            // Expected
+        }
+
+        verify(exactly = 1) { mockDb.beginTransaction() }
+        verify(exactly = 0) { mockDb.setTransactionSuccessful() }
+        verify(exactly = 1) { mockDb.endTransaction() }
     }
 
     @Test

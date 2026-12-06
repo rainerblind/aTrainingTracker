@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -39,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +53,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.os.ConfigurationCompat
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
+import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewInfo
 import com.atrainingtracker.trainingtracker.ui.tracking.resolveTrackingTabTitle
 
@@ -75,6 +79,8 @@ fun TrackingTabConfigHeader(
     val currentLocale = ConfigurationCompat.getLocales(LocalConfiguration.current)[0]
     // Local state for the text field to ensure smooth typing, refreshing on tab or locale switch
     var localName by remember(viewInfo.tabViewId, currentLocale) { mutableStateOf(displayTitle) }
+    var showDeleteConfirmation by remember(viewInfo.tabViewId) { mutableStateOf(false) }
+    val canDeleteTab = tabCount > 1
 
     Surface(
         color = androidx.compose.ui.graphics.Color.Transparent,
@@ -160,11 +166,19 @@ fun TrackingTabConfigHeader(
                     )
                 }
 
-                // Delete in the middle
-                IconButton(onClick = { onDeleteTab(viewInfo.tabViewId) }) {
+                // Delete in the middle (disabled when only 1 tab remains; confirmed before deleting, REQ-UI-2810.1)
+                IconButton(
+                    onClick = { showDeleteConfirmation = true },
+                    enabled = canDeleteTab
+                ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
-                        contentDescription = stringResource(R.string.cd_delete_tab)
+                        contentDescription = stringResource(R.string.cd_delete_tab),
+                        tint = if (canDeleteTab) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = TTAlpha.Disabled)
+                        }
                     )
                 }
 
@@ -191,4 +205,41 @@ fun TrackingTabConfigHeader(
             }
         }
     }
+
+    if (showDeleteConfirmation) {
+        DeleteTrackingTabConfirmationDialog(
+            tabName = localName.ifBlank { displayTitle },
+            onConfirmDelete = {
+                showDeleteConfirmation = false
+                onDeleteTab(viewInfo.tabViewId)
+            },
+            onDismiss = { showDeleteConfirmation = false }
+        )
+    }
+}
+
+@Composable
+private fun DeleteTrackingTabConfirmationDialog(
+    tabName: String,
+    onConfirmDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        title = { Text(text = stringResource(R.string.delete_tab_dialog_title)) },
+        text = { Text(text = stringResource(R.string.delete_tab_dialog_message, tabName)) },
+        confirmButton = {
+            AppDialogActions.DestructiveConfirmButton(
+                onClick = onConfirmDelete,
+                text = stringResource(R.string.delete)
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = stringResource(R.string.Cancel))
+            }
+        }
+    )
 }

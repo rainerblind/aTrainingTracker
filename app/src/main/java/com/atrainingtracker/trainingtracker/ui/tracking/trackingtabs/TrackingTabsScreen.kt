@@ -283,7 +283,7 @@ fun TrackingTabsScreen(
 
     if (trackingViews.isEmpty() && screenMode != ScreenMode.TRACKING) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Loading tabs...")
+            Text(stringResource(R.string.cockpit_loading_tabs))
         }
         return // Stop execution here to prevent Pager from crashing
     }

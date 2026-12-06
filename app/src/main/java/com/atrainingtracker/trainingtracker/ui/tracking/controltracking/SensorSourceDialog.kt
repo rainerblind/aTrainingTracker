@@ -434,7 +434,11 @@ private fun DeviceIdentityBlock(
                         Surface(
                             modifier = Modifier.size(10.dp),
                             shape = androidx.compose.foundation.shape.CircleShape,
-                            color = if (isConnected) TTColor.ConnectionStatusGreen else Color.LightGray,
+                            color = if (isConnected) {
+                                TTColor.ConnectionStatusGreen
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
                             tonalElevation = 2.dp
                         ) {}
                     }

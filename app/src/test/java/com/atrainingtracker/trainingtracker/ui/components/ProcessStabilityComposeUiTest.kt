@@ -343,8 +343,15 @@ class ProcessStabilityComposeUiTest {
             )
         }
 
+        val deleteTabDesc = context.getString(R.string.cd_delete_tab)
         cdDescriptions.forEach { desc ->
             composeTestRule.onNodeWithContentDescription(desc).performClick()
+            if (desc == deleteTabDesc) {
+                // REQ-UI-2810.1: Delete tab requires explicit confirmation via destructive dialog
+                composeTestRule.onNodeWithText(context.getString(R.string.delete))
+                    .assertIsDisplayed()
+                    .performClick()
+            }
         }
         composeTestRule.onNodeWithContentDescription(context.getString(R.string.Done))
             .assertIsDisplayed()

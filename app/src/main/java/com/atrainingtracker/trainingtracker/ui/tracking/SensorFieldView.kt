@@ -28,6 +28,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -521,31 +522,38 @@ fun SensorFieldView(
                     }
                 }
 
-                // Conditionally add the action buttons at the bottom in configuration mode
+                // Conditionally add the action buttons at the bottom in configuration mode.
+                // FlowRow wraps vertically on narrow 3-column XSMALL tiles so both >=48.dp
+                // Move and Delete targets remain unclipped and tappable (REQ-UI-2810.4).
                 if (screenMode == ScreenMode.CONFIGURATION) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
+                    Spacer(modifier = Modifier.height(4.dp))
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End
                     ) {
                         IconButton(
                             onClick = onStartMove,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.SwapHoriz,
                                 contentDescription = stringResource(R.string.cd_move_field),
-                                tint = if (isSelectedForMove) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                modifier = Modifier.size(20.dp),
+                                tint = if (isSelectedForMove) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
                         IconButton(
                             onClick = onDelete,
-                            modifier = Modifier.size(24.dp) // Make the button compact
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = stringResource(R.string.cd_delete_field), // For accessibility
+                                contentDescription = stringResource(R.string.cd_delete_field),
+                                modifier = Modifier.size(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }

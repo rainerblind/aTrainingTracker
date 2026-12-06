@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -221,96 +222,103 @@ private fun FullScreenRadarStatusBadgePill(
         platformStyle = PlatformTextStyle(includeFontPadding = false)
     )
 
+    // Accessible >= 48.dp touch target wrapping the compact stadium visual capsule (REQ-UI-2810.4)
     Box(
         modifier = modifier
-            .shadow(elevation = 4.dp, shape = capsuleShape, clip = false)
-            .clip(capsuleShape)
-            .background(TTColor.RadarFullScreenMarkerScrim, capsuleShape)
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clickable(onClick = onClick)
             .semantics { this.contentDescription = description }
-            .testTag("RadarStatusBadge")
-            .padding(2.dp)
+            .testTag("RadarStatusBadge"),
+        contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .widthIn(min = 36.dp)
-                .heightIn(min = 32.dp)
+                .shadow(elevation = 4.dp, shape = capsuleShape, clip = false)
                 .clip(capsuleShape)
-                .drawBehind {
-                    drawRect(color = badgeColor)
-                }
-                .border(
-                    width = 1.5.dp,
-                    color = TTColor.RadarFullScreenMarkerInnerBorder,
-                    shape = capsuleShape
-                ),
-            contentAlignment = Alignment.Center
+                .background(TTColor.RadarFullScreenMarkerScrim, capsuleShape)
+                .padding(2.dp)
         ) {
-            when {
-                isDisconnectError -> {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_device_not_available),
-                        contentDescription = stringResource(R.string.radar_overlay_disconnected),
-                        modifier = Modifier
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                            .size(18.dp),
-                        tint = badgeTextColor
-                    )
-                }
-                isSnoozedWithThreats -> {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
+            Box(
+                modifier = Modifier
+                    .widthIn(min = 36.dp)
+                    .heightIn(min = 32.dp)
+                    .clip(capsuleShape)
+                    .drawBehind {
+                        drawRect(color = badgeColor)
+                    }
+                    .border(
+                        width = 1.5.dp,
+                        color = TTColor.RadarFullScreenMarkerInnerBorder,
+                        shape = capsuleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    isDisconnectError -> {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_device_not_available),
+                            contentDescription = stringResource(R.string.radar_overlay_disconnected),
+                            modifier = Modifier
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .size(18.dp),
+                            tint = badgeTextColor
+                        )
+                    }
+                    isSnoozedWithThreats -> {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "$targetCount",
+                                color = badgeTextColor,
+                                style = countTextStyle,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.testTag("RadarStatusBadgeCount")
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(14.dp)
+                                    .background(badgeTextColor.copy(alpha = 0.35f))
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_radar_bell_muted),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                    tint = badgeTextColor
+                                )
+                                if (snoozeBadgeText != null) {
+                                    Text(
+                                        text = snoozeBadgeText,
+                                        color = badgeTextColor,
+                                        style = snoozeTextStyle,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.testTag("RadarStatusBadgeSnooze")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    else -> {
                         Text(
                             text = "$targetCount",
                             color = badgeTextColor,
                             style = countTextStyle,
                             maxLines = 1,
                             softWrap = false,
-                            modifier = Modifier.testTag("RadarStatusBadgeCount")
-                        )
-                        Box(
                             modifier = Modifier
-                                .width(1.dp)
-                                .height(14.dp)
-                                .background(badgeTextColor.copy(alpha = 0.35f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .testTag("RadarStatusBadgeCount")
                         )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_radar_bell_muted),
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp),
-                                tint = badgeTextColor
-                            )
-                            if (snoozeBadgeText != null) {
-                                Text(
-                                    text = snoozeBadgeText,
-                                    color = badgeTextColor,
-                                    style = snoozeTextStyle,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.testTag("RadarStatusBadgeSnooze")
-                                )
-                            }
-                        }
                     }
-                }
-                else -> {
-                    Text(
-                        text = "$targetCount",
-                        color = badgeTextColor,
-                        style = countTextStyle,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                            .testTag("RadarStatusBadgeCount")
-                    )
                 }
             }
         }
@@ -332,10 +340,10 @@ private fun EdgeRailRadarStatusBadgePill(
     modifier: Modifier = Modifier
 ) {
     val badgeShape = if (isSnoozedWithThreats) RoundedCornerShape(12.dp) else CircleShape
-    val sizedModifier = when {
-        isDisconnectError -> modifier.size(24.dp)
-        isSnoozedWithThreats -> modifier.widthIn(min = 24.dp).heightIn(min = 38.dp)
-        else -> modifier.widthIn(min = 24.dp).heightIn(min = 24.dp)
+    val visualSizedModifier = when {
+        isDisconnectError -> Modifier.size(24.dp)
+        isSnoozedWithThreats -> Modifier.widthIn(min = 24.dp).heightIn(min = 38.dp)
+        else -> Modifier.widthIn(min = 24.dp).heightIn(min = 24.dp)
     }
     val snoozeTextStyle = TextStyle(
         fontSize = 9.sp,
@@ -352,29 +360,35 @@ private fun EdgeRailRadarStatusBadgePill(
         platformStyle = PlatformTextStyle(includeFontPadding = false)
     )
 
+    // Accessible >= 48.dp touch target wrapping the compact edge-rail visual pill (REQ-UI-2810.4)
     Box(
-        modifier = sizedModifier
-            .clip(badgeShape)
-            .drawBehind {
-                val alpha = if (isFastApproaching) pulseAlphaProvider() else 1.0f
-                drawRect(color = badgeColor.copy(alpha = alpha))
-            }
-            .then(
-                if (isSnoozedWithThreats) {
-                    Modifier.border(
-                        width = 1.dp,
-                        color = TTColor.RadarFullScreenMarkerInnerBorder.copy(alpha = 0.7f),
-                        shape = badgeShape
-                    )
-                } else {
-                    Modifier
-                }
-            )
+        modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
             .clickable(onClick = onClick)
             .semantics { this.contentDescription = description }
             .testTag("RadarStatusBadge"),
         contentAlignment = Alignment.Center
     ) {
+        Box(
+            modifier = visualSizedModifier
+                .clip(badgeShape)
+                .drawBehind {
+                    val alpha = if (isFastApproaching) pulseAlphaProvider() else 1.0f
+                    drawRect(color = badgeColor.copy(alpha = alpha))
+                }
+                .then(
+                    if (isSnoozedWithThreats) {
+                        Modifier.border(
+                            width = 1.dp,
+                            color = TTColor.RadarFullScreenMarkerInnerBorder.copy(alpha = 0.7f),
+                            shape = badgeShape
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
         when {
             isDisconnectError -> {
                 Icon(
@@ -433,6 +447,7 @@ private fun EdgeRailRadarStatusBadgePill(
                         .testTag("RadarStatusBadgeCount")
                 )
             }
+        }
         }
     }
 }

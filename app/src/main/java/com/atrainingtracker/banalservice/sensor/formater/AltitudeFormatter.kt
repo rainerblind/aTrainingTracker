@@ -42,7 +42,7 @@ class AltitudeFormatter : MyFormatter<Number> {
 
     @Suppress("FunctionNaming")
     fun format_with_units(value: Number?): String {
-        if (value == null) {
+        if (value == null || !value.toDouble().isFinite()) {
             return "--"
         }
 

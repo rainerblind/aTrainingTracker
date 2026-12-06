@@ -85,7 +85,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetScaffold
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -95,9 +94,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
+import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.tracking.ElevationProfileScope
+import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import androidx.compose.material3.rememberBottomSheetScaffoldState
 import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
@@ -452,6 +457,7 @@ fun SensorGridScreen(
                                 .fillMaxWidth()
                                 .alpha(gridAlpha)
                                 .verticalScroll(rememberScrollState())
+                                .navigationBarsPadding()
                         )
                     }
 
@@ -809,51 +815,12 @@ fun SensorGridScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (state.showElevationProfile) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                FilterChip(
-                                    selected = state.elevationProfileScope == ElevationProfileScope.FULL_ROUTE,
-                                    onClick = { tabToggleActions.onUpdateElevationProfileScope(ElevationProfileScope.FULL_ROUTE) },
-                                    label = { Text(stringResource(R.string.config_tracking__elevation_profile_scope_full_route), style = MaterialTheme.typography.labelMedium) }
-                                )
-                                FilterChip(
-                                    selected = state.elevationProfileScope == ElevationProfileScope.ROLLING_WINDOW,
-                                    onClick = { tabToggleActions.onUpdateElevationProfileScope(ElevationProfileScope.ROLLING_WINDOW) },
-                                    label = { Text(stringResource(R.string.config_tracking__elevation_profile_scope_rolling_window), style = MaterialTheme.typography.labelMedium) }
-                                )
-                            }
-                            if (state.elevationProfileScope == ElevationProfileScope.ROLLING_WINDOW) {
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    listOf(500 to "500m", 1000 to "1km", 2000 to "2km", 5000 to "5km", 10000 to "10km").forEach { (meters, label) ->
-                                        FilterChip(
-                                            selected = state.elevationProfileLookahead == meters,
-                                            onClick = { tabToggleActions.onUpdateElevationProfileLookahead(meters) },
-                                            label = {
-                                                Text(
-                                                    text = label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        ElevationProfileScopeConfigControls(
+                            elevationProfileScope = state.elevationProfileScope,
+                            elevationProfileLookahead = state.elevationProfileLookahead,
+                            onUpdateScope = { tabToggleActions.onUpdateElevationProfileScope(it) },
+                            onUpdateLookahead = { tabToggleActions.onUpdateElevationProfileLookahead(it) }
+                        )
                     }
                     SpatialCockpitToggleCard(
                         title = stringResource(R.string.config_tracking__showLiveSegments),
@@ -934,11 +901,13 @@ fun SensorGridScreen(
                             .defaultMinSize(minHeight = 48.dp)
                             .heightIn(max = availableHeight * 0.5f)
                             .verticalScroll(rememberScrollState())
+                            .navigationBarsPadding()
                     } else {
                         Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
                             .verticalScroll(rememberScrollState())
+                            .navigationBarsPadding()
                             .weight(1f, fill = false)
                     }).alpha(gridAlpha)
 
@@ -1143,44 +1112,44 @@ fun NonRecordingStatusBanner(
     onAction: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val containerColor = MaterialTheme.colorScheme.primaryContainer
-    val contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-    val actionColor = MaterialTheme.colorScheme.primary
-    val onActionColor = MaterialTheme.colorScheme.onPrimary
-    val borderColor = MaterialTheme.colorScheme.primary
-
+    val colors = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = containerColor,
-        contentColor = contentColor,
-        border = BorderStroke(1.5.dp, borderColor),
+        color = colors.primaryContainer,
+        contentColor = colors.onPrimaryContainer,
+        border = BorderStroke(1.5.dp, colors.primary),
         tonalElevation = 6.dp,
-        modifier = modifier
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+        modifier = modifier.padding(horizontal = 12.dp, vertical = 6.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        FlowRow(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = status.icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(24.dp)
-            )
-            Text(
-                text = stringResource(status.titleRes),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = contentColor
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    status.icon, null, tint = colors.onPrimaryContainer, modifier = Modifier.size(24.dp)
+                )
+                Text(
+                    text = stringResource(status.titleRes),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onPrimaryContainer,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             FilledTonalButton(
                 onClick = onAction,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = actionColor,
-                    contentColor = onActionColor
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary
                 ),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 modifier = Modifier.height(36.dp)
@@ -1188,7 +1157,10 @@ fun NonRecordingStatusBanner(
                 Text(
                     text = stringResource(status.actionRes),
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1586,6 +1558,77 @@ fun CockpitSectionDivider(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ElevationProfileScopeConfigControls(
+    elevationProfileScope: ElevationProfileScope,
+    elevationProfileLookahead: Int,
+    onUpdateScope: (ElevationProfileScope) -> Unit,
+    onUpdateLookahead: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        val options = listOf(
+            ElevationProfileScope.FULL_ROUTE to R.string.config_tracking__elevation_profile_scope_full_route,
+            ElevationProfileScope.ROLLING_WINDOW to R.string.config_tracking__elevation_profile_scope_rolling_window
+        )
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            options.forEachIndexed { index, (scope, labelRes) ->
+                SegmentedButton(
+                    selected = elevationProfileScope == scope,
+                    onClick = { onUpdateScope(scope) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                    icon = {}
+                ) {
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+        if (elevationProfileScope == ElevationProfileScope.ROLLING_WINDOW) {
+            ElevationLookaheadChipsRow(elevationProfileLookahead, onUpdateLookahead)
+        }
+    }
+}
+
+@Composable
+private fun ElevationLookaheadChipsRow(
+    selectedLookaheadMeters: Int,
+    onUpdateLookahead: (Int) -> Unit
+) {
+    val distanceFormatter = LocalMetricFormatter.current.distance
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        listOf(500, 1000, 2000, 5000, 10000).forEach { meters ->
+            val label = distanceFormatter.formatOfficialWithUnits(meters.toDouble())
+            FilterChip(
+                selected = selectedLookaheadMeters == meters,
+                onClick = { onUpdateLookahead(meters) },
+                label = {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditSectionDividerDialog(
     initialTitle: String?,
@@ -1594,6 +1637,48 @@ fun EditSectionDividerDialog(
     onDismiss: () -> Unit
 ) {
     var titleText by remember { mutableStateOf(initialTitle ?: "") }
+
+    AppModalBottomSheet(
+        title = stringResource(R.string.cockpit_section_divider_dialog_title),
+        onDismissRequest = onDismiss,
+        icon = Icons.Default.HorizontalSplit,
+        actions = {
+            AppDialogActions.SaveCancel(
+                onSave = { onConfirm(titleText.ifBlank { null }) },
+                onCancel = onDismiss,
+                saveText = stringResource(android.R.string.ok),
+                cancelText = stringResource(R.string.Cancel)
+            )
+        }
+    ) {
+        OutlinedTextField(
+            value = titleText,
+            onValueChange = { titleText = it },
+            label = { Text(stringResource(R.string.cockpit_section_divider_title_label)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        SectionDividerPresetChips(
+            selectedTitle = titleText,
+            onSelectPreset = { titleText = it }
+        )
+
+        if (onDelete != null) {
+            AppDialogActions.DestructiveConfirmButton(
+                onClick = onDelete,
+                text = stringResource(R.string.cockpit_section_divider_delete),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionDividerPresetChips(
+    selectedTitle: String,
+    onSelectPreset: (String) -> Unit
+) {
     val presetChips = listOf(
         R.string.cockpit_section_divider_chip_power,
         R.string.cockpit_section_divider_chip_heart_rate,
@@ -1603,78 +1688,33 @@ fun EditSectionDividerDialog(
         R.string.cockpit_section_divider_chip_total
     )
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(R.string.cockpit_section_divider_dialog_title),
-                style = MaterialTheme.typography.titleMedium
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = titleText,
-                    onValueChange = { titleText = it },
-                    label = { Text(stringResource(R.string.cockpit_section_divider_title_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Text(
-                    text = "Presets",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                // Wrapping preset chips for fast tap-selection across narrow AlertDialog widths
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    presetChips.forEach { resId ->
-                        val chipLabel = stringResource(resId)
-                        FilterChip(
-                            selected = titleText.equals(chipLabel, ignoreCase = true),
-                            onClick = { titleText = chipLabel },
-                            label = {
-                                Text(
-                                    text = chipLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(titleText.ifBlank { null }) }) {
-                Text(stringResource(android.R.string.ok))
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (onDelete != null) {
-                    TextButton(onClick = onDelete) {
-                        Text(
-                            text = stringResource(R.string.cockpit_section_divider_delete),
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-                TextButton(onClick = onDismiss) {
-                    Text(stringResource(android.R.string.cancel))
-                }
-            }
-        }
+    Text(
+        text = stringResource(R.string.filter_mode_presets),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
+
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        presetChips.forEach { resId ->
+            val chipLabel = stringResource(resId)
+            FilterChip(
+                selected = selectedTitle.equals(chipLabel, ignoreCase = true),
+                onClick = { onSelectPreset(chipLabel) },
+                label = {
+                    Text(
+                        text = chipLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            )
+        }
+    }
 }
 
 @Composable

@@ -98,4 +98,11 @@
     <string name="vehicle_driving_action_stop_only">Só parar</string>
     <string name="vehicle_driving_trim_applied_feedback">Condução removida: %1$s (%2$s)</string>
     <string name="vehicle_driving_trim_fallback_feedback">Treino guardado sem cortar</string>
+    <!-- Cockpit Tab Delete & Localization Parity (REQ-UI-2810 / ATT-10151) -->
+    <string name="cockpit_loading_tabs">Carregando abas…</string>
+    <string name="delete_tab_dialog_title">Excluir aba?</string>
+    <string name="delete_tab_dialog_message">Excluir a aba \"%1$s\" e sua configuração de layout?</string>
+    <string name="cockpit_weight_unit_kg">kg</string>
+    <string name="cockpit_weight_unit_lbs">lbs</string>
+    <string name="cockpit_ftp_baseline_format">FTP: %1$s</string>
 </resources>
