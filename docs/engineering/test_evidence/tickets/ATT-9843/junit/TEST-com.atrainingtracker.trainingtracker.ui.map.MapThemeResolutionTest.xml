@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.map.MapThemeResolutionTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-29T12:28:22.808Z" hostname="rainer-HP-EliteBook-850-G5" time="0.139">
-  <properties/>
-  <testcase name="testResolveMapPropertiesWhenLightPreservesTerrain" classname="com.atrainingtracker.trainingtracker.ui.map.MapThemeResolutionTest" time="0.137"/>
-  <testcase name="testLuminanceThresholdingAccuracy" classname="com.atrainingtracker.trainingtracker.ui.map.MapThemeResolutionTest" time="0.001"/>
-  <testcase name="testResolveMapPropertiesWhenDark" classname="com.atrainingtracker.trainingtracker.ui.map.MapThemeResolutionTest" time="0.001"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

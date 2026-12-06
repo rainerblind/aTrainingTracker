@@ -3,11 +3,7 @@
   "commit_sha": "b3c0ebb9cd16f1954f549a139ce8a998dc5deef0",
   "files": {
     "evidence_summary.json": "1506d5e010052e751a379624c23f72685e0471451f2958faff8e4ff35bad1803",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.GlobalDeleteContextMenuAuditTest.xml": "8c02b52dc1391c8807567f8c90fc40ebf623d229d0ce75d3bdf91a3d9fb91997",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSplitDialogContractTest.xml": "97b89d1be191aad056a4a93ecf171c8b7df0ad63b1ced7c06a558bb5a5434872",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActionsIntegrityTest.xml": "74deeba6ec7d65587474b7fbbe781db4c609d9f24c688da5b33dd8b684d3f5be",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.core.DestructiveDialogActionUiTest.xml": "ce76af2ae2793556ec319eeb549021ef4326312691785a5cef221b4bb33213a1",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.components.core.ModalBottomSheetDialogsIntegrityTest.xml": "c8af1fe8b498b6597eafeb1c3df287391d676434dc72b9100f5c4191e5bf3309",
+    "legacy_junit_summary.json": "7e8c1e8c49315da3d116d80d41382fbe3072094ae912118bedd6fd8585c4d3c9",
     "screenshots/ATT-9809_delete_old_workouts_step2_amoled_de.png": "88a98e0eea13f6318e490af0c81e044cdd9b63225b26a081bbcfda259971223d",
     "screenshots/ATT-9809_delete_old_workouts_step2_light_en.png": "1411dd3571724ad5f75ce44f2c9aaf0ec0f838fae8492f2d45714931d3bdddcd",
     "screenshots/ATT-9809_destructive_actions_light_dark_amoled_de.png": "893866ff670de41d58f84ceb26a4b30fa89fea0b16d6620b8075b2117a00d7e4",

@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-25T16:39:24.166Z" hostname="rainer-HP-EliteBook-850-G5" time="1.653">
-  <properties/>
-  <testcase name="offlineMapsScreen_displaysControlsInstalledMapsDeleteDialogAndActions" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.86"/>
-  <testcase name="offlineMapsScreen_filtersCatalogViaSearchField" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.465"/>
-  <testcase name="navigationSection_rendersOfflineMapsEntryPointAndDispatchesClick" classname="com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest" time="0.328"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

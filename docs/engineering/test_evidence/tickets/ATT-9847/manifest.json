@@ -3,9 +3,7 @@
   "commit_sha": "66e1b347a294f19c9c3bedd06f8a53d590ba478f",
   "files": {
     "evidence_summary.json": "2c9629eaa2cf2aa64c1c658dd5793836b9ccc3b39799d6fb39430f26460a13f1",
-    "junit/TEST-com.atrainingtracker.testing.GoldenScreenshotOutputTest.xml": "d2934f3f5ef7a301b82f0966367e777f1187b9466dc19adad4ef620f71681145",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest.xml": "84af7616e4a66dd2b9eb3649fbd9ef57aff5e302032251cf6ad2420aa4a0dbcd",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvOpticalPpiUiTest.xml": "3b7e863a4b132eb665319d240ac19cc100a65f9379fdc42e17cff9de7ca44618"
+    "legacy_junit_summary.json": "e21f319a9a19e0ca53a7d89e5acc937ae22b40a2619fa5c9dbd6d6e85a83c832"
   },
   "run_started_utc": "2026-11-28T17:34:35.730602+00:00",
   "schema_version": "1.0.0",

@@ -3,18 +3,7 @@
   "commit_sha": "96a8c138133279c421d713803d7bef6d5d7e631c",
   "files": {
     "evidence_summary.json": "77fcd32a1e734808ba97298b1a5cc5c105c734cf5b9d715f3d6bc3044186c9ce",
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "e34fcfdef4e770642f8ddd075068720a93a076f6f1e097bac8bc33ddb41aef21",
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest.xml": "f7525752e857ff73ede530336d4bd7f2797cdf543596bbd0d7cc37ce656e533b",
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.NonFunctionalRequirementsContractTest.xml": "e40bc7a347072bba34474c856ebd36613ab32fb7125d9ab111975e06d16d3dbd",
-    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryHotpathTest.xml": "8eff3b99a771a26d648f054ac6862418931b702b9c5fdab86bcac88a47da2197",
-    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryItpmsWiringTest.xml": "c670c21aa979b500788c9c47016e65d4f1c167cfe724d621a375a9bad6724e0b",
-    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryMemoryTest.xml": "b05335ef17c37c593489f3eab3b989f12293f23dcfb5a8df0cdbd4c55b977514",
-    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryMultiWheelTpmsTest.xml": "b1702f325598dc2b22bfc85fd256f515cc678766f32a002c9e575ea57f3c5e4d",
-    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryPauseIsolationTest.xml": "f3b829b911ca16aa8139fc9e84124972a1c4a50eadd9fc398a409ae21f09edc8",
-    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositorySparklineTest.xml": "17312a0315be4027ffd9c198988ac72e67a502d7230a7528a8c8c01e6725a9f9",
-    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryTest.xml": "2dbe4f633068249b4dff11e2b9432c7ce69429525041a953faa7d43f0fd9332a",
-    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryTrackingModeTest.xml": "3b6316f04fae1547eb1c86f554e1d461df511a04347f8ee472cd6825a5179029",
-    "junit/TEST-com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepositoryTest.xml": "407c48f922dfd48d8c1e4a9f12d5b4711e793f246d606f35d6f9537f1462c470"
+    "legacy_junit_summary.json": "dede923c727717e25dba743158b0921d117175c84764476b00611274d3a658aa"
   },
   "run_started_utc": "2026-11-26T03:20:47.417021+00:00",
   "schema_version": "1.0.0",

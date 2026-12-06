@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryLapDeleteTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-28T13:11:20.629Z" hostname="rainer-HP-EliteBook-850-G5" time="8.008">
-  <properties/>
-  <testcase name="deleteLap rejects deletion when workout has less than 2 laps" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryLapDeleteTest" time="2.63"/>
-  <testcase name="deleteLap rejects invalid boundary lap numbers" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryLapDeleteTest" time="2.731"/>
-  <testcase name="deleteLap successfully merges adjacent laps and persists updated sequence" classname="com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepositoryLapDeleteTest" time="2.646"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

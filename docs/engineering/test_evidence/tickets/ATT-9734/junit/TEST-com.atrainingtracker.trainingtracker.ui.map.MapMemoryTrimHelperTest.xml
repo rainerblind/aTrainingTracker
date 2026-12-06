@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.map.MapMemoryTrimHelperTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-26T18:37:31.162Z" hostname="rainer-HP-EliteBook-850-G5" time="10.855">
-  <properties/>
-  <testcase name="trimMemory_whenNoProviderInitialized_isSafeNoOp" classname="com.atrainingtracker.trainingtracker.ui.map.MapMemoryTrimHelperTest" time="7.668"/>
-  <testcase name="trimMemoryAndOnLowMemory_evictTileAndRadarCachesWhilePreservingLiveEngineIdentity" classname="com.atrainingtracker.trainingtracker.ui.map.MapMemoryTrimHelperTest" time="3.073"/>
-  <testcase name="shouldTrimForLevel_acceptsMemoryPressureAndUiHiddenAndIgnoresRunningModerate" classname="com.atrainingtracker.trainingtracker.ui.map.MapMemoryTrimHelperTest" time="0.113"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

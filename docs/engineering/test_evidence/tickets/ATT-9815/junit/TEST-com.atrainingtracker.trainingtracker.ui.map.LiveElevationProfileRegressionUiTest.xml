@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.map.LiveElevationProfileRegressionUiTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-28T08:26:53.119Z" hostname="rainer-HP-EliteBook-850-G5" time="15.923">
-  <properties/>
-  <testcase name="elevationProfile_tracklessIndoorAndTimeDomainStationaryPausesRenderCurveNotEmptyState" classname="com.atrainingtracker.trainingtracker.ui.map.LiveElevationProfileRegressionUiTest" time="14.1"/>
-  <testcase name="liveKarteElevationProfile_doublePathSanitizedAndClearsFloatingRadarAndBellButtons" classname="com.atrainingtracker.trainingtracker.ui.map.LiveElevationProfileRegressionUiTest" time="1.377"/>
-  <testcase name="liveKarteElevationProfile_rendersLightAndDarkComparisonPreview" classname="com.atrainingtracker.trainingtracker.ui.map.LiveElevationProfileRegressionUiTest" time="0.446"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

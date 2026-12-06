@@ -1578,6 +1578,232 @@ class TestAutoGate(unittest.TestCase):
             disc_fresh = auto_gate.discover_connected_android_test_xmls(repo_root=tmp, base_ref="develop")
             self.assertEqual(disc_fresh["xml_files"], [stale_xml])
 
+    def test_optimize_screenshot_png_downscales_caps_and_falls_back_cleanly(self):
+        """ATT-10129 AC 1: Downscales >720px PNGs, caps <=250KB, warns if uncompressible, and falls back when Pillow is absent."""
+        import builtins
+        import random
+        from PIL import Image
+        import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Create a large >720px (1080x1920) UI-like PNG > 250 KB with gradients & text-like blocks
+            big_png = os.path.join(tmp, "ui_screen.png")
+            img = Image.new("RGBA", (1080, 1920), (245, 247, 250, 255))
+            px = img.load()
+            for y in range(1920):
+                for x in range(1080):
+                    # Rich bands + fine grid pattern so raw uncompressed RGBA PNG > 250 KB
+                    px[x, y] = (
+                        (x * 3 + y) % 256,
+                        (y * 5 + (x // 4)) % 256,
+                        ((x ^ y) * 2) % 256,
+                        255,
+                    )
+            img.save(big_png, format="PNG", compress_level=0)
+            self.assertGreater(os.path.getsize(big_png), auto_gate.SCREENSHOT_MAX_BYTES)
+
+            result = {
+                "ticket_key": "ATT-10129",
+                "risk_tier": "tier-c",
+                "commit_sha": "deadbeef1234",
+                "run_started_utc": "2026-12-06T12:00:00+00:00",
+                "ui_touching": True,
+                "verdict": "PASS",
+                "android_xml_files": [],
+                "android_test_summary": {"passed": True, "ran": 0},
+                "python_test_summary": {"passed": True, "ran": 0},
+                "checks": [],
+            }
+            ok, bundle_rel, msgs = auto_gate.build_evidence_bundle(
+                result, repo_root=tmp, screenshots=[big_png]
+            )
+            self.assertTrue(ok, msgs)
+            out_png = os.path.join(tmp, bundle_rel, "screenshots", "ui_screen.png")
+            self.assertTrue(os.path.isfile(out_png))
+            self.assertLessEqual(os.path.getsize(out_png), auto_gate.SCREENSHOT_MAX_BYTES)
+            with Image.open(out_png) as out_im:
+                self.assertLessEqual(out_im.width, auto_gate.SCREENSHOT_MAX_WIDTH_PX)
+
+            v_ok, v_msgs = vrg.verify_ticket_evidence_bundle("ATT-10129", repo_root=tmp, require_provenance=True)
+            self.assertTrue(v_ok, v_msgs)
+
+            # 2. Uncompressible random noise against tight cap emits warning without failing
+            noise_src = os.path.join(tmp, "noise.png")
+            noise_dst = os.path.join(tmp, "noise_out.png")
+            rng = random.Random(42)
+            noise_img = Image.new("RGB", (800, 800))
+            noise_img.putdata([(rng.randrange(256), rng.randrange(256), rng.randrange(256)) for _ in range(800 * 800)])
+            noise_img.save(noise_src, format="PNG")
+            opt_warn = auto_gate.optimize_screenshot_png(noise_src, noise_dst, max_width=720, max_bytes=1024)
+            self.assertTrue(os.path.isfile(noise_dst))
+            self.assertTrue(any("WARNING:" in w and "cap" in w for w in opt_warn["warnings"]), opt_warn)
+
+            # 3. Graceful copy fallback when Pillow is unavailable
+            orig_import = builtins.__import__
+
+            def fake_import(name, *args, **kwargs):
+                if name == "PIL" or name.startswith("PIL."):
+                    raise ImportError("Simulated missing Pillow")
+                return orig_import(name, *args, **kwargs)
+
+            fb_dst = os.path.join(tmp, "fallback.png")
+            with patch("builtins.__import__", side_effect=fake_import):
+                fb_res = auto_gate.optimize_screenshot_png(big_png, fb_dst)
+            self.assertTrue(fb_res["fallback"])
+            self.assertEqual(os.path.getsize(fb_dst), os.path.getsize(big_png))
+            self.assertTrue(any("Pillow unavailable" in w for w in fb_res["warnings"]), fb_res)
+
+    def test_compact_junit_summary_omits_zero_boilerplate_and_sets_overall_status(self):
+        """ATT-10129 AC 2: Compact junit_summary.json omits zero failure/error/skipped keys and sets explicit overall_status on zero-test bundles."""
+        import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Zero-test doc/audit bundle gets explicit non-null overall_status ('SKIPPED' in junit_summary, 'PASS' in evidence_summary)
+            doc_res = {
+                "ticket_key": "ATT-10129",
+                "risk_tier": "tier-c",
+                "commit_sha": "abcdef123456",
+                "run_started_utc": "2026-12-06T12:10:00+00:00",
+                "ui_touching": False,
+                "run_tests": False,
+                "verdict": "PASS",
+                "android_xml_files": [],
+                "android_test_summary": {"passed": True, "ran": 0},
+                "python_test_summary": {"passed": True, "ran": 0},
+                "checks": [],
+            }
+            ok_doc, rel_doc, msgs_doc = auto_gate.build_evidence_bundle(doc_res, repo_root=tmp)
+            self.assertTrue(ok_doc, msgs_doc)
+            js_doc_path = os.path.join(tmp, rel_doc, "junit_summary.json")
+            with open(js_doc_path, "r", encoding="utf-8") as jf:
+                raw_doc = jf.read()
+            self.assertNotIn("\n", raw_doc)
+            js_doc = json.loads(raw_doc)
+            self.assertEqual(js_doc["overall_status"], "SKIPPED")
+            with open(os.path.join(tmp, rel_doc, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                es_doc = json.load(sf)
+            self.assertEqual(es_doc["overall_status"], "PASS")
+            v_ok_doc, v_msgs_doc = vrg.verify_ticket_evidence_bundle("ATT-10129", repo_root=tmp, require_provenance=True)
+            self.assertTrue(v_ok_doc, v_msgs_doc)
+
+            # 2. Multi-suite passing + failing XML emits single-line compact JSON, omits 0 boilerplate, preserves non-zero counts
+            pass_xml = os.path.join(tmp, "TEST-com.example.PassTest.xml")
+            fail_xml = os.path.join(tmp, "TEST-com.example.FailTest.xml")
+            with open(pass_xml, "w", encoding="utf-8") as xf:
+                xf.write(
+                    '<testsuite name="com.example.PassTest" tests="2" failures="0" errors="0" skipped="0" time="0.12">'
+                    '<testcase classname="com.example.PassTest" name="t1"/>'
+                    '<testcase classname="com.example.PassTest" name="t2"/>'
+                    "</testsuite>"
+                )
+            with open(fail_xml, "w", encoding="utf-8") as xf:
+                xf.write(
+                    '<testsuite name="com.example.FailTest" tests="2" failures="1" errors="0" skipped="1" time="0.34">'
+                    '<testcase classname="com.example.FailTest" name="bad"><failure message="boom"/></testcase>'
+                    '<testcase classname="com.example.FailTest" name="skip"><skipped/></testcase>'
+                    "</testsuite>"
+                )
+            fail_res = {
+                "ticket_key": "ATT-10131",
+                "risk_tier": "tier-b",
+                "commit_sha": "abcdef123456",
+                "run_started_utc": "2026-12-06T12:15:00+00:00",
+                "ui_touching": False,
+                "verdict": "FAIL",
+                "android_xml_files": [pass_xml, fail_xml],
+                "android_test_summary": {"passed": False, "ran": 4},
+                "python_test_summary": {"passed": True, "ran": 0},
+                "checks": [],
+            }
+            ok_fail, rel_fail, msgs_fail = auto_gate.build_evidence_bundle(fail_res, repo_root=tmp)
+            self.assertTrue(ok_fail, msgs_fail)
+            js_fail_path = os.path.join(tmp, rel_fail, "junit_summary.json")
+            with open(js_fail_path, "r", encoding="utf-8") as jf:
+                raw_fail = jf.read()
+            self.assertNotIn("\n", raw_fail)
+            js_fail = json.loads(raw_fail)
+            self.assertEqual(js_fail["overall_status"], "FAIL")
+            by_name = {s["name"]: s for s in js_fail["suites"]}
+            self.assertNotIn("failures", by_name["com.example.PassTest"])
+            self.assertNotIn("errors", by_name["com.example.PassTest"])
+            self.assertNotIn("skipped", by_name["com.example.PassTest"])
+            self.assertEqual(by_name["com.example.FailTest"]["failures"], 1)
+            self.assertEqual(by_name["com.example.FailTest"]["skipped"], 1)
+            self.assertNotIn("errors", by_name["com.example.FailTest"])
+            v_ok_fail, v_msgs_fail = vrg.verify_ticket_evidence_bundle("ATT-10131", repo_root=tmp, require_provenance=True)
+            self.assertTrue(v_ok_fail, v_msgs_fail)
+
+    def test_migrate_legacy_xml_bundles_removes_raw_xmls_and_keeps_hashes_valid(self):
+        """ATT-10129 AC 3: Legacy pre-ATT-9896 raw XMLs are summarized into legacy_junit_summary.json with zero broken manifest hashes."""
+        import hashlib
+        import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bdir = os.path.join(tmp, "docs", "engineering", "test_evidence", "tickets", "ATT-9001")
+            jdir = os.path.join(bdir, "junit")
+            os.makedirs(jdir, exist_ok=True)
+            xml_rel = "junit/TEST-com.example.LegacyOneTest.xml"
+            xml_bytes = (
+                '<testsuite name="com.example.LegacyOneTest" tests="3" failures="0" errors="0" time="0.25">'
+                '<testcase classname="com.example.LegacyOneTest" name="a"/>'
+                '<testcase classname="com.example.LegacyOneTest" name="b"/>'
+                '<testcase classname="com.example.LegacyOneTest" name="c"/>'
+                "</testsuite>"
+            ).encode("utf-8")
+            with open(os.path.join(bdir, xml_rel), "wb") as xf:
+                xf.write(xml_bytes)
+            xml_sha = hashlib.sha256(xml_bytes).hexdigest()
+
+            es = {
+                "schema_version": "1.0.0",
+                "ticket_key": "ATT-9001",
+                "risk_tier": "tier-b",
+                "commit_sha": "deadbeef1234",
+                "run_started_utc": "2026-11-24T10:00:00+00:00",
+                "verdict": "PASS",
+                "ui_touching": False,
+                "junit_xml_files": [xml_rel],
+                "screenshots": [],
+                "android_test_summary": {"passed": True, "ran": 3},
+                "python_test_summary": {"passed": True, "ran": 0},
+                "checks": [],
+            }
+            es_bytes = json.dumps(es, indent=2, sort_keys=True).encode("utf-8")
+            with open(os.path.join(bdir, "evidence_summary.json"), "wb") as sf:
+                sf.write(es_bytes)
+            man = {
+                "schema_version": "1.0.0",
+                "ticket_key": "ATT-9001",
+                "commit_sha": "deadbeef1234",
+                "run_started_utc": "2026-11-24T10:00:00+00:00",
+                "files": {
+                    "evidence_summary.json": hashlib.sha256(es_bytes).hexdigest(),
+                    xml_rel: xml_sha,
+                },
+            }
+            with open(os.path.join(bdir, "manifest.json"), "w", encoding="utf-8") as mf:
+                json.dump(man, mf, indent=2, sort_keys=True)
+
+            mig = auto_gate.migrate_legacy_xml_bundles(repo_root=tmp)
+            self.assertEqual(mig["migrated_tickets"], 1)
+            self.assertEqual(mig["removed_xmls"], 1)
+            self.assertEqual(mig["errors"], [])
+            self.assertFalse(os.path.exists(jdir))
+            ljs_path = os.path.join(bdir, "legacy_junit_summary.json")
+            self.assertTrue(os.path.isfile(ljs_path))
+            with open(ljs_path, "r", encoding="utf-8") as lf:
+                ljs = json.load(lf)
+            self.assertEqual(ljs["overall_status"], "PASS")
+            self.assertEqual(ljs["totals"]["tests"], 3)
+            self.assertEqual(ljs["suites"][0]["source_xml_sha256"], xml_sha)
+            with open(os.path.join(bdir, "manifest.json"), "r", encoding="utf-8") as mf:
+                man_after = json.load(mf)
+            self.assertNotIn(xml_rel, man_after["files"])
+            self.assertIn("legacy_junit_summary.json", man_after["files"])
+
+            v_ok, v_msgs = vrg.verify_ticket_evidence_bundle("ATT-9001", repo_root=tmp, require_provenance=False)
+            self.assertTrue(v_ok, v_msgs)
+
 
 if __name__ == "__main__":
     unittest.main()

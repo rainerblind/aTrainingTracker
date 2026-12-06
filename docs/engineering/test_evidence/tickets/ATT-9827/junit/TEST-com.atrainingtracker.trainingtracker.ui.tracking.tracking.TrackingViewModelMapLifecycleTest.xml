@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelMapLifecycleTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:56:59.383Z" hostname="rainer-HP-EliteBook-850-G5" time="0.279">
-  <properties/>
-  <testcase name="buildMapStateFlow_gatesNonMapAndElevationProfileOnlyModes" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelMapLifecycleTest" time="0.206"/>
-  <testcase name="buildMapStateFlow_populatesSegmentBoundsAndUnsubscribesWhenUiInactive" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingViewModelMapLifecycleTest" time="0.073"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

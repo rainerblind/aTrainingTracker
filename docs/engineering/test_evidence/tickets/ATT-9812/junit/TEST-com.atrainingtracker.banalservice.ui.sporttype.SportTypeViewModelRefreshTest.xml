@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.banalservice.ui.sporttype.SportTypeViewModelRefreshTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-28T13:04:52.947Z" hostname="rainer-HP-EliteBook-850-G5" time="16.649">
-  <properties/>
-  <testcase name="testEnsureSwimSportTypeExists_immediatelyRefreshesExistingViewModelWithoutRestart_TST_SET_134_2" classname="com.atrainingtracker.banalservice.ui.sporttype.SportTypeViewModelRefreshTest" time="15.754"/>
-  <testcase name="testSportTypeViewModel_preservesApplicationReflectionConstructor_TST_SET_134_2" classname="com.atrainingtracker.banalservice.ui.sporttype.SportTypeViewModelRefreshTest" time="0.895"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridStatusTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-29T07:50:28.038Z" hostname="rainer-HP-EliteBook-850-G5" time="0.05">
-  <properties/>
-  <testcase name="TST-TRK-045_1 resolveCockpitStatus contract across screen and tracking modes" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridStatusTest" time="0.05"/>
-  <testcase name="TST-TRK-045_2 resolveGridAlpha contract across screen and tracking modes" classname="com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridStatusTest" time="0.0"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

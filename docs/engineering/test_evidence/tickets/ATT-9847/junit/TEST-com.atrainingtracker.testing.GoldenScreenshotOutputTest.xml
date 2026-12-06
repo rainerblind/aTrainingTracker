@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.testing.GoldenScreenshotOutputTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-28T17:40:49.516Z" hostname="rainer-HP-EliteBook-850-G5" time="0.155">
-  <properties/>
-  <testcase name="resolveOutputFile_defaultsOutsideTrackedWalkthroughDir" classname="com.atrainingtracker.testing.GoldenScreenshotOutputTest" time="0.138"/>
-  <testcase name="resolveOutputFile_usesTrackedWalkthroughDirOnlyWhenOptedIn" classname="com.atrainingtracker.testing.GoldenScreenshotOutputTest" time="0.003"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.database.WorkoutSummariesExcludePrMigrationTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-29T12:05:06.036Z" hostname="rainer-HP-EliteBook-850-G5" time="0.211">
-  <properties/>
-  <testcase name="dbVersionIs34AndRegistryMatches_TST_DAT_053_2" classname="com.atrainingtracker.trainingtracker.database.WorkoutSummariesExcludePrMigrationTest" time="0.055"/>
-  <testcase name="genuinePreV34UpgradeToV34_addsExcludeFromPrsDefaultZeroAndMatchesOnCreate_TST_DAT_053_2" classname="com.atrainingtracker.trainingtracker.database.WorkoutSummariesExcludePrMigrationTest" time="0.075"/>
-  <testcase name="repositoryToggleAndUpdateWorkoutData_persistExcludeFromPrsAndEmitMutation_TST_DAT_053_2_and_3" classname="com.atrainingtracker.trainingtracker.database.WorkoutSummariesExcludePrMigrationTest" time="0.079"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

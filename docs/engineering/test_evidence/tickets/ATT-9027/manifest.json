@@ -3,9 +3,7 @@
   "commit_sha": "054cbd0433aef39ed2ff1733d807c653f4bb9c84",
   "files": {
     "evidence_summary.json": "65c9705a8a37417888408fefc35c0f5bee3298dc0ea354bd9472dae8fdefae4e",
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.AndroidViewModelReflectionContractTest.xml": "f17ac6816d0176a6fb0487e47ca13e847697c3b558617d11ecc0f9adca6f4009",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RaceHistoryEvaluationUiTest.xml": "9b9fdefa389fc41d83160503b2af69908274fab07f9c4dfc920dae6f8ad8e001",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RaceHistoryEvaluatorTest.xml": "f28edccd355bf26d1f4a4f246060c62a2f44159190efeb7fc8478b1d92a65576",
+    "legacy_junit_summary.json": "31956edb2c1ab4512e647b87bef6981c94aab93de837587ccd9777041a7eedbf",
     "screenshots/att9027_history_custom_light.png": "ee8017560a5c9b6ccac801705fca5d4939a4554091b83a509a963db2f7f00769",
     "screenshots/att9027_history_placement_dark.png": "0dc14062be5d61dde6f5bb64f521958c3941633c484ab2211a91ac679c02280d",
     "screenshots/att9027_history_placement_light.png": "4291630e2294c928526ae280230ec10f791a725c4aebdbc2536f5fc8392e3b70",

@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutNewClusterSyncTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:36:17.396Z" hostname="rainer-HP-EliteBook-850-G5" time="7.18">
-  <properties/>
-  <testcase name="editWorkoutClusterDialog_prefillsStrippedHitCountOnCreateNew_TST_SET_061" classname="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutNewClusterSyncTest" time="5.567"/>
-  <testcase name="createNewClusterFromWorkout_updatesSqliteNameAndDecrementsOldCluster_TST_SET_061" classname="com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutNewClusterSyncTest" time="1.613"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

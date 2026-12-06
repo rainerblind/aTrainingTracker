@@ -3,11 +3,7 @@
   "commit_sha": "6ce86ab7e274fd3e721f2f8c7ca105e274cc8466",
   "files": {
     "evidence_summary.json": "f02482ef9d3d1ff717bd823246c19e8f10a70b4b2b97d49e8991f015c43d62ac",
-    "junit/TEST-com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_ATTFusedTest.xml": "13eacfe22e092e1f6daf1dedbdbb0a83bf9e8231c56085897a3653a5a2566a4e",
-    "junit/TEST-com.atrainingtracker.banalservice.odometry.KinematicSportTypeDiscriminatorTest.xml": "bc94280d9ebd511472f0e55c1fcd25f171f03f488a53ea41db8022fdcf48f9ba",
-    "junit/TEST-com.atrainingtracker.banalservice.odometry.MultisportTransitionDetectorTest.xml": "b45b147dc5876492a9ae794237c13af9efd921f34ed9a10f01e515f3bd790429",
-    "junit/TEST-com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest.xml": "bb18c02ce026741c12b35b9a6705a38e60677e50e44350ca0a6f059f3ebdf07f",
-    "junit/TEST-com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest.xml": "231c29ae3409fe676656130522c59a684f5f3e71d100c13cc625fba90fa90a4a",
+    "legacy_junit_summary.json": "9da54560cc405d34e2c0463cdb131637d614c165b46a7e5ff4f3a1bd8508370b",
     "screenshots/ATT-9787_emulator_smoke.png": "2f0c2a73496c5f8e11b2d13414bed24c6fde157c01698c47c763e890e6a402c3"
   },
   "run_started_utc": "2026-11-27T17:58:38.362583+00:00",

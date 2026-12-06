@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.integration.PersistenceSqliteIntegrationTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-30T02:01:44.720Z" hostname="rainer-HP-EliteBook-850-G5" time="1.152">
-  <properties/>
-  <testcase name="testKnownLocationsDbHelper_onUpgradeV1ToV5_preservesExistingData" classname="com.atrainingtracker.trainingtracker.integration.PersistenceSqliteIntegrationTest" time="0.281"/>
-  <testcase name="testKnownLocationsRepository_recordWorkoutStart_persistsToRealSqlite" classname="com.atrainingtracker.trainingtracker.integration.PersistenceSqliteIntegrationTest" time="0.526"/>
-  <testcase name="testSqliteManagers_dynamicSamplesTable_lapsAndWalConcurrency" classname="com.atrainingtracker.trainingtracker.integration.PersistenceSqliteIntegrationTest" time="0.345"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

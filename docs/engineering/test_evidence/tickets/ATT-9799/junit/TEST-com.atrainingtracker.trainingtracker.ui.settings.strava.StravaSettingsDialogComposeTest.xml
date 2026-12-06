@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.settings.strava.StravaSettingsDialogComposeTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-27T09:56:15.998Z" hostname="rainer-HP-EliteBook-850-G5" time="2.569">
-  <properties/>
-  <testcase name="testStravaPhotoDownloadToggle_cancelDoesNotPersistChange" classname="com.atrainingtracker.trainingtracker.ui.settings.strava.StravaSettingsDialogComposeTest" time="1.668"/>
-  <testcase name="testStravaPhotoDownloadToggle_displayedAndPersistedOnSave" classname="com.atrainingtracker.trainingtracker.ui.settings.strava.StravaSettingsDialogComposeTest" time="0.901"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

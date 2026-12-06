@@ -3,11 +3,7 @@
   "commit_sha": "df144ed8c9a0b0c8547e8a5f0ee9f40e699d1289",
   "files": {
     "evidence_summary.json": "f05d1439c6d3179dc72fee0dffac9ddab6c77f56c68a2115f906de57066027c6",
-    "junit/TEST-com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmarkQueriesTest.xml": "01b0115fe848084982570ae7f53f34fa1b6241c5aae93a06477fb7738e23012f",
-    "junit/TEST-com.atrainingtracker.trainingtracker.localization.TranslationParityTest.xml": "d07b76e30ec26e519309141d40c7327fa8f0aad65c6f2d277668f6843bcef595",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMmpCurveCardTest.xml": "8f742d680466ecc3f1956e01405dfdd0ef323295dfe9811c4480b0dd3bc5624e",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMmpMathTest.xml": "822f7c95e76b61961fb2d04730aafa27e29f9a0e30aad84027dbce76eb39657d",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.SingleActivityNavigationTest.xml": "e4778ee652d0ad5719dda2e1277ac9b693df7647ace9ed3f714a0a933d04f7fa",
+    "legacy_junit_summary.json": "2fbcae9a1f578f2dd1e1d002a978eb3eb33ef01fbb2e4dde361f0fc1256ae69f",
     "screenshots/ATT-9721_athlete_mmp_card.png": "9129d81b888eb2b9558a3baf7ef16d0a015215aff1f8e3b666ec96b2e5357b60",
     "screenshots/ATT-9721_athlete_mmp_card_preview.png": "c49d9cd975370a9ef6405996cbe1e4530d41b3b1f6080df458559be7a2811b5d"
   },

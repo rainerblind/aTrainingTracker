@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.components.RouteSelectionButtonTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-29T16:08:32.818Z" hostname="rainer-HP-EliteBook-850-G5" time="0.47">
-  <properties/>
-  <testcase name="testTrackingTabsScreen_passesIsDimmedToRouteSelectionButton" classname="com.atrainingtracker.trainingtracker.ui.components.RouteSelectionButtonTest" time="0.45"/>
-  <testcase name="testRouteSelectionButton_declaresEmptySubtitleResAndWiresInTrackingTabs" classname="com.atrainingtracker.trainingtracker.ui.components.RouteSelectionButtonTest" time="0.008"/>
-  <testcase name="testRouteSelectionButton_declaresIsDimmedParameterAndAlphaModifier" classname="com.atrainingtracker.trainingtracker.ui.components.RouteSelectionButtonTest" time="0.002"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

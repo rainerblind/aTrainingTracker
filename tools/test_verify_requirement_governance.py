@@ -4960,6 +4960,48 @@ class TestEvidenceBundleProvenanceAndExistence(unittest.TestCase):
             self.assertFalse(ok_missing_conn)
             self.assertTrue(any("android_test_junit_summary.json missing" in m for m in msgs_missing_conn), msgs_missing_conn)
 
+    def test_verify_ticket_evidence_bundle_validates_migrated_legacy_and_rejects_null_overall_status(self):
+        """ATT-10129: Validates legacy_junit_summary.json migration and rejects null overall_status or leftover raw XMLs."""
+        import hashlib
+        from tools import auto_gate
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Reject null overall_status in compact junit_summary.json when field is present
+            self._write_compact_bundle(tmp, "ATT-10129", tests_count=0)
+            bdir = os.path.join(tmp, "docs", "engineering", "test_evidence", "tickets", "ATT-10129")
+            js_path = os.path.join(bdir, "junit_summary.json")
+            with open(js_path, "r", encoding="utf-8") as jf:
+                js = json.load(jf)
+            js["overall_status"] = None
+            js_bytes = json.dumps(js, separators=(",", ":"), sort_keys=True).encode("utf-8")
+            with open(js_path, "wb") as jf:
+                jf.write(js_bytes)
+            man_path = os.path.join(bdir, "manifest.json")
+            with open(man_path, "r", encoding="utf-8") as mf:
+                man = json.load(mf)
+            man["files"]["junit_summary.json"] = hashlib.sha256(js_bytes).hexdigest()
+            with open(man_path, "w", encoding="utf-8") as mf:
+                json.dump(man, mf, indent=2, sort_keys=True)
+            ok_null, msgs_null = vrg.verify_ticket_evidence_bundle("ATT-10129", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_null)
+            self.assertTrue(any("overall_status" in m for m in msgs_null), msgs_null)
+
+            # 2. Migrated legacy bundle passes verification and rejects leftover raw XMLs
+            self._write_legacy_bundle(tmp, "ATT-9002", ran_count=2, xml_cases=2)
+            mig = auto_gate.migrate_legacy_xml_bundles(repo_root=tmp)
+            self.assertEqual(mig["migrated_tickets"], 1)
+            ok_mig, msgs_mig = vrg.verify_ticket_evidence_bundle("ATT-9002", repo_root=tmp, require_provenance=False)
+            self.assertTrue(ok_mig, msgs_mig)
+
+            leg_dir = os.path.join(tmp, "docs", "engineering", "test_evidence", "tickets", "ATT-9002")
+            os.makedirs(os.path.join(leg_dir, "junit"), exist_ok=True)
+            with open(os.path.join(leg_dir, "junit", "TEST-Leftover.xml"), "w", encoding="utf-8") as xf:
+                xf.write("<testsuite/>")
+            ok_left, msgs_left = vrg.verify_ticket_evidence_bundle("ATT-9002", repo_root=tmp, require_provenance=False)
+            self.assertFalse(ok_left)
+            self.assertTrue(any("must not contain raw junit/*.xml" in m for m in msgs_left), msgs_left)
+
 
     def test_scenario_85_att_9517_weekly_qa_sample_and_post_cutoff_role_guard(self):
         """ATT-9517: verify_qa_audits validates weekly_qa_*.md provenance and rejects post-2026-11-30 agent2 sprint audits."""

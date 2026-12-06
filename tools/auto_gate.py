@@ -14,6 +14,7 @@ with deterministic machine checks:
 import argparse
 import datetime as dt
 import hashlib
+import io
 import json
 import os
 import re
@@ -26,6 +27,9 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 AUTO_GATE_TOOL_ID = "tools/auto_gate.py"
 AUTO_GATE_TOOL_VERSION = "2.0.0"
 DEFAULT_BATCH_SIZE = 45
+SCREENSHOT_MAX_WIDTH_PX = 720
+SCREENSHOT_MAX_BYTES = 250 * 1024
+SCREENSHOT_FALLBACK_WIDTHS = (540, 480, 360)
 PLACEHOLDER_RE = re.compile(r"\b(TODO|TBD|FIXME|XXX)\b|<TICKET_KEY>")
 MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 UI_PATH_HINTS = ("/ui/", "compose", "res/layout/", "res/drawable/", "Theme.kt", "Screen.kt", "Dialog.kt", "Sheet.kt")
@@ -1800,6 +1804,292 @@ def _sha256_file(path):
     return h.hexdigest()
 
 
+def _compact_junit_suites(suites):
+    """
+    ATT-10129 AC 2: Omit zero-valued per-suite boilerplate ('failures': 0, 'errors': 0, 'skipped': 0)
+    while strictly preserving required fields ('name', 'source_xml', 'source_xml_sha256', 'tests', 'time')
+    and any non-zero failure/error/skipped counts or optional metadata.
+    """
+    compact = []
+    for s in (suites or []):
+        entry = {
+            "name": s.get("name"),
+            "source_xml": s.get("source_xml"),
+            "source_xml_sha256": s.get("source_xml_sha256"),
+            "tests": int(s.get("tests", 0) or 0),
+            "time": s.get("time", 0.0),
+        }
+        for count_key in ("failures", "errors", "skipped"):
+            val = int(s.get(count_key, 0) or 0)
+            if val != 0:
+                entry[count_key] = val
+        if s.get("suite_kind"):
+            entry["suite_kind"] = s["suite_kind"]
+        if s.get("parse_error"):
+            entry["parse_error"] = s["parse_error"]
+        compact.append(entry)
+    return compact
+
+
+def _derive_junit_overall_status(totals, gate_verdict=None):
+    """
+    ATT-10129 AC 2: Derive an explicit non-null overall_status ('PASS', 'FAIL', or 'SKIPPED')
+    for junit_summary.json, including zero-test doc/audit bundles.
+    """
+    t = totals or {}
+    if int(t.get("failures", 0) or 0) > 0 or int(t.get("errors", 0) or 0) > 0:
+        return "FAIL"
+    if str(gate_verdict or "").strip().upper() == "FAIL":
+        return "FAIL"
+    if int(t.get("tests", 0) or 0) > 0:
+        return "PASS"
+    return "SKIPPED"
+
+
+def _encode_png_candidate(img_obj, quantize_colors=None):
+    """Encode a Pillow Image into PNG bytes, optionally palette-quantized with optimize=True."""
+    work = img_obj
+    if quantize_colors is not None:
+        if work.mode in ("RGBA", "LA") or (work.mode == "P" and "transparency" in work.info):
+            work = work.convert("RGBA")
+        elif work.mode != "RGB":
+            work = work.convert("RGB")
+        from PIL import Image
+        quantize_cls = getattr(Image, "Quantize", None)
+        if work.mode == "RGBA":
+            q_method = quantize_cls.FASTOCTREE if quantize_cls is not None else 2
+        else:
+            q_method = quantize_cls.MEDIANCUT if quantize_cls is not None else 0
+        work = work.quantize(colors=quantize_colors, method=q_method)
+    buf = io.BytesIO()
+    work.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
+def optimize_screenshot_png(
+    src_path,
+    dst_path,
+    max_width=SCREENSHOT_MAX_WIDTH_PX,
+    max_bytes=SCREENSHOT_MAX_BYTES,
+):
+    """
+    ATT-10129 AC 1: Copy and optimize/downscale PNG screenshots into ticket evidence bundles.
+    Downscales PNGs wider than max_width (default 720px), applies PNG optimize=True and
+    palette quantization when needed to stay <= max_bytes (default 250 KB), and falls back
+    cleanly to shutil.copy2 when Pillow is unavailable or on non-image/synthetic files.
+    Returns dict with keys: optimized, fallback, bytes, orig_bytes, width, warnings.
+    """
+    dst_dir = os.path.dirname(os.path.abspath(dst_path))
+    if dst_dir:
+        os.makedirs(dst_dir, exist_ok=True)
+    orig_bytes = os.path.getsize(src_path)
+
+    if not src_path.lower().endswith(".png"):
+        shutil.copy2(src_path, dst_path)
+        return {
+            "optimized": False,
+            "fallback": True,
+            "bytes": os.path.getsize(dst_path),
+            "orig_bytes": orig_bytes,
+            "width": None,
+            "warnings": [],
+        }
+
+    try:
+        from PIL import Image
+    except ImportError:
+        shutil.copy2(src_path, dst_path)
+        warnings = []
+        if orig_bytes > max_bytes:
+            warnings.append(
+                f"WARNING: Pillow unavailable; copied {os.path.basename(dst_path)} unoptimized "
+                f"({orig_bytes / 1024:.1f} KB > {max_bytes // 1024} KB cap)."
+            )
+        return {
+            "optimized": False,
+            "fallback": True,
+            "bytes": os.path.getsize(dst_path),
+            "orig_bytes": orig_bytes,
+            "width": None,
+            "warnings": warnings,
+        }
+
+    try:
+        with Image.open(src_path) as im:
+            im.load()
+            orig_w, orig_h = im.size
+            if orig_w <= 0 or orig_h <= 0:
+                raise ValueError("Invalid PNG dimensions")
+
+            resampling_cls = getattr(Image, "Resampling", Image)
+            lanczos = getattr(resampling_cls, "LANCZOS", 1)
+
+            initial_w = min(orig_w, max_width)
+            best_bytes = None
+            best_width = initial_w
+
+            def _try_candidate(width_px, q_colors):
+                nonlocal best_bytes, best_width
+                if width_px < orig_w:
+                    new_h = max(1, round(orig_h * (width_px / orig_w)))
+                    resized = im.resize((width_px, new_h), lanczos)
+                else:
+                    resized = im
+                data = _encode_png_candidate(resized, quantize_colors=q_colors)
+                if best_bytes is None or len(data) < len(best_bytes):
+                    best_bytes = data
+                    best_width = width_px
+                return data
+
+            # 1. Try initial width lossless optimize=True
+            cand = _try_candidate(initial_w, None)
+            if orig_w <= max_width and orig_bytes <= len(cand) and orig_bytes <= max_bytes:
+                shutil.copy2(src_path, dst_path)
+                return {
+                    "optimized": False,
+                    "fallback": False,
+                    "bytes": orig_bytes,
+                    "orig_bytes": orig_bytes,
+                    "width": orig_w,
+                    "warnings": [],
+                }
+
+            chosen = cand if len(cand) <= max_bytes else None
+
+            # 2. Try palette quantization at initial width
+            if chosen is None:
+                cand_q256 = _try_candidate(initial_w, 256)
+                if len(cand_q256) <= max_bytes:
+                    chosen = cand_q256
+
+            # 3. Progressive readable downscale ladder if still > max_bytes
+            if chosen is None:
+                ladder = [w for w in SCREENSHOT_FALLBACK_WIDTHS if w < initial_w]
+                for step_w in ladder:
+                    cand_step = _try_candidate(step_w, 256)
+                    if len(cand_step) <= max_bytes:
+                        chosen = cand_step
+                        break
+                if chosen is None:
+                    floor_w = ladder[-1] if ladder else initial_w
+                    cand_q128 = _try_candidate(floor_w, 128)
+                    if len(cand_q128) <= max_bytes:
+                        chosen = cand_q128
+
+            warnings = []
+            if chosen is None:
+                chosen = best_bytes
+                if len(chosen) > max_bytes:
+                    warnings.append(
+                        f"WARNING: Screenshot {os.path.basename(dst_path)} remains "
+                        f"{len(chosen) / 1024:.1f} KB (> {max_bytes // 1024} KB cap) "
+                        f"after downscaling to {best_width}px width."
+                    )
+
+            with open(dst_path, "wb") as out_f:
+                out_f.write(chosen)
+            return {
+                "optimized": True,
+                "fallback": False,
+                "bytes": len(chosen),
+                "orig_bytes": orig_bytes,
+                "width": best_width,
+                "warnings": warnings,
+            }
+    except Exception:
+        shutil.copy2(src_path, dst_path)
+        return {
+            "optimized": False,
+            "fallback": True,
+            "bytes": os.path.getsize(dst_path),
+            "orig_bytes": orig_bytes,
+            "width": None,
+            "warnings": [],
+        }
+
+
+def migrate_legacy_xml_bundles(repo_root=REPO_ROOT, dry_run=False):
+    """
+    ATT-10129 AC 3: Convert legacy pre-ATT-9896 raw junit/*.xml ticket bundles into
+    compact legacy_junit_summary.json files (preserving every suite's original source_xml_sha256
+    and test counts), remove the raw junit/*.xml files, and update manifest.json hashes cleanly.
+    """
+    tickets_dir = os.path.join(repo_root, "docs", "engineering", "test_evidence", "tickets")
+    if not os.path.isdir(tickets_dir):
+        return {"migrated_tickets": 0, "removed_xmls": 0, "errors": []}
+
+    migrated = 0
+    removed_xmls = 0
+    errors = []
+
+    for ticket_key in sorted(os.listdir(tickets_dir)):
+        bundle_dir = os.path.join(tickets_dir, ticket_key)
+        junit_dir = os.path.join(bundle_dir, "junit")
+        if not os.path.isdir(junit_dir):
+            continue
+        xml_names = sorted(f for f in os.listdir(junit_dir) if f.lower().endswith(".xml"))
+        if not xml_names:
+            continue
+        if os.path.isfile(os.path.join(bundle_dir, "junit_summary.json")):
+            errors.append(f"{ticket_key}: unexpected junit/*.xml alongside compact junit_summary.json")
+            continue
+
+        manifest_path = os.path.join(bundle_dir, "manifest.json")
+        summary_path = os.path.join(bundle_dir, "evidence_summary.json")
+        if not os.path.isfile(manifest_path):
+            errors.append(f"{ticket_key}: missing manifest.json")
+            continue
+
+        with open(manifest_path, "r", encoding="utf-8") as mf:
+            manifest = json.load(mf)
+        es = {}
+        if os.path.isfile(summary_path):
+            with open(summary_path, "r", encoding="utf-8") as sf:
+                es = json.load(sf)
+
+        xml_paths = [os.path.join(junit_dir, fn) for fn in xml_names]
+        junit_data = summarize_junit_xml_files(xml_paths)
+        legacy_summary = {
+            "schema_version": "1.0.0-legacy-archived",
+            "ticket_key": ticket_key,
+            "commit_sha": manifest.get("commit_sha") or es.get("commit_sha"),
+            "run_started_utc": manifest.get("run_started_utc") or es.get("run_started_utc"),
+            "overall_status": _derive_junit_overall_status(
+                junit_data["totals"], gate_verdict=es.get("verdict")
+            ),
+            "totals": junit_data["totals"],
+            "suites": _compact_junit_suites(junit_data["suites"]),
+        }
+
+        if not dry_run:
+            legacy_summary_path = os.path.join(bundle_dir, "legacy_junit_summary.json")
+            with open(legacy_summary_path, "w", encoding="utf-8") as lf:
+                json.dump(legacy_summary, lf, separators=(",", ":"), sort_keys=True)
+            legacy_sha = _sha256_file(legacy_summary_path)
+            legacy_size = os.path.getsize(legacy_summary_path)
+
+            files_map = dict(manifest.get("files") or {})
+            uses_dict_entries = any(isinstance(v, dict) for v in files_map.values())
+            for rel_key in list(files_map.keys()):
+                if rel_key.startswith("junit/") and rel_key.lower().endswith(".xml"):
+                    files_map.pop(rel_key, None)
+            files_map["legacy_junit_summary.json"] = (
+                {"sha256": legacy_sha, "size_bytes": legacy_size} if uses_dict_entries else legacy_sha
+            )
+            manifest["files"] = files_map
+            if "file_count" in manifest:
+                manifest["file_count"] = len(files_map)
+            with open(manifest_path, "w", encoding="utf-8") as mf:
+                json.dump(manifest, mf, indent=2, sort_keys=True)
+
+            shutil.rmtree(junit_dir)
+
+        migrated += 1
+        removed_xmls += len(xml_names)
+
+    return {"migrated_tickets": migrated, "removed_xmls": removed_xmls, "errors": errors}
+
+
 def build_evidence_bundle(
     result,
     repo_root=REPO_ROOT,
@@ -1866,12 +2156,16 @@ def build_evidence_bundle(
     os.makedirs(bundle_dir, exist_ok=True)
 
     copied_shots = []
+    screenshot_warnings = []
     if shot_sources:
         shot_dir = os.path.join(bundle_dir, "screenshots")
         os.makedirs(shot_dir, exist_ok=True)
         for src in shot_sources:
             dst = os.path.join(shot_dir, os.path.basename(src))
-            shutil.copy2(src, dst)
+            shot_res = optimize_screenshot_png(src, dst)
+            for warn_msg in shot_res.get("warnings") or []:
+                screenshot_warnings.append(warn_msg)
+                print(warn_msg, file=sys.stderr)
             copied_shots.append(os.path.relpath(dst, bundle_dir).replace(os.sep, "/"))
 
     # 2. Summarize JUnit XML files into compact junit_summary.json (never copying raw XML blobs)
@@ -1880,6 +2174,7 @@ def build_evidence_bundle(
     connected_xml_files = result.get("connected_xml_files") or []
     android_test_summary_file = None
     connected_junit_totals = None
+    gate_verdict = result.get("verdict")
     if connected_xml_files:
         unit_junit_data = summarize_junit_xml_files(xml_files, suite_kind="testDebugUnitTest")
         conn_junit_data = summarize_junit_xml_files(connected_xml_files, suite_kind="connectedDebugAndroidTest")
@@ -1903,31 +2198,34 @@ def build_evidence_bundle(
             "commit_sha": result.get("commit_sha"),
             "run_started_utc": result.get("run_started_utc"),
             "generated_by": provenance,
+            "overall_status": _derive_junit_overall_status(connected_junit_totals, gate_verdict=gate_verdict),
             "totals": connected_junit_totals,
-            "suites": conn_junit_data["suites"],
+            "suites": _compact_junit_suites(conn_junit_data["suites"]),
         }
         android_test_summary_path = os.path.join(bundle_dir, "android_test_junit_summary.json")
         with open(android_test_summary_path, "w", encoding="utf-8") as af:
-            json.dump(android_test_junit_summary, af, indent=2, sort_keys=True)
+            json.dump(android_test_junit_summary, af, separators=(",", ":"), sort_keys=True)
         android_test_summary_file = "android_test_junit_summary.json"
     else:
         junit_data = summarize_junit_xml_files(xml_files)
 
+    junit_overall_status = _derive_junit_overall_status(junit_data["totals"], gate_verdict=gate_verdict)
     junit_summary = {
         "schema_version": "2.0.0",
         "ticket_key": ticket_key,
         "commit_sha": result.get("commit_sha"),
         "run_started_utc": result.get("run_started_utc"),
         "generated_by": provenance,
+        "overall_status": junit_overall_status,
         "totals": junit_data["totals"],
-        "suites": junit_data["suites"],
+        "suites": _compact_junit_suites(junit_data["suites"]),
     }
     if android_test_summary_file:
         junit_summary["android_test_junit_summary_file"] = android_test_summary_file
         junit_summary["connected_totals"] = connected_junit_totals
     junit_summary_path = os.path.join(bundle_dir, "junit_summary.json")
     with open(junit_summary_path, "w", encoding="utf-8") as f:
-        json.dump(junit_summary, f, indent=2, sort_keys=True)
+        json.dump(junit_summary, f, separators=(",", ":"), sort_keys=True)
 
     # 2b. Emit structured python_junit_summary.json whenever Python tests ran (ATT-10106 / Q49-04)
     py_summary_in = dict(result.get("python_test_summary") or {})
@@ -1985,13 +2283,14 @@ def build_evidence_bundle(
             "commit_sha": result.get("commit_sha"),
             "run_started_utc": result.get("run_started_utc"),
             "generated_by": provenance,
+            "overall_status": _derive_junit_overall_status(python_totals, gate_verdict=gate_verdict),
             "totals": python_totals,
             "suites": py_suites,
             "testcases": py_testcases,
         }
         python_summary_path = os.path.join(bundle_dir, "python_junit_summary.json")
         with open(python_summary_path, "w", encoding="utf-8") as pf:
-            json.dump(python_junit_summary, pf, indent=2, sort_keys=True)
+            json.dump(python_junit_summary, pf, separators=(",", ":"), sort_keys=True)
         python_summary_file = "python_junit_summary.json"
 
     # 3. Write evidence_summary.json bound to commit SHA, run timestamp, and tool provenance
@@ -2000,6 +2299,7 @@ def build_evidence_bundle(
         resolved_ci = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
 
     compact_py_summary = {k: v for k, v in py_summary_in.items() if k not in ("testcases", "suites")}
+    overall_bundle_status = "PASS" if str(gate_verdict or "").strip().upper() == "PASS" else "FAIL"
     summary = {
         "schema_version": "2.0.0",
         "ticket_key": ticket_key,
@@ -2008,7 +2308,8 @@ def build_evidence_bundle(
         "run_started_utc": result.get("run_started_utc"),
         "ci_run_url": resolved_ci,
         "generated_by": provenance,
-        "verdict": result.get("verdict"),
+        "verdict": gate_verdict,
+        "overall_status": overall_bundle_status,
         "ui_touching": bool(result.get("ui_touching")),
         "run_tests": bool(result["run_tests"]) if "run_tests" in result else True,
         "reuse_junit_xmls": bool(result.get("reuse_junit_xmls", False)),
@@ -2066,11 +2367,13 @@ def build_evidence_bundle(
         if android_test_summary_file and connected_junit_totals
         else ""
     )
-    return True, bundle_rel, [
+    out_messages = [
         f"Evidence bundle written to {bundle_rel} "
         f"(junit_summary.json: {junit_data['totals']['suites']} suite(s), {junit_data['totals']['tests']} test(s)"
         f"{conn_note}{py_note}; {len(copied_shots)} screenshot(s), {len(file_hashes)} hashed files)."
     ]
+    out_messages.extend(screenshot_warnings)
+    return True, bundle_rel, out_messages
 
 
 def render_gate_report_markdown(result, bundle_rel_dir=None):

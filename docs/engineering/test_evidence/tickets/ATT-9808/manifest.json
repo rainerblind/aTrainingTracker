@@ -3,10 +3,7 @@
   "commit_sha": "33651ff3b98184499f2b0171efc84be707753ab7",
   "files": {
     "evidence_summary.json": "bba0e2b9100736351791624641dadb060285811f55d53367f1d82a0dced20297",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.navigation.SecondaryTabbedHeadersContractTest.xml": "5ee35ca1f8cd6ff991f7c0a70ae2a2e3be851bcb5c5bbfaf9562dd32114b1e79",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCopyContractTest.xml": "008ee7f2afc87f0386e79b80be09b338121d908e8a0cbce001c65a0ba203fb6b",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterPlanCardHierarchyTest.xml": "5c913783ab35798834eba0afb2d6b191c13dcb10429403ad3ca4e68698b3df56",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterScreenLayoutUiTest.xml": "fb72dba1030b4a473619394402ed6ed15d96369553ca35fc866c78850280ade0",
+    "legacy_junit_summary.json": "c2af294a1ea8b95a4703a2e14b11a5bddee34b3b3cf4e443e4bf63d5048485f4",
     "screenshots/ATT-9808_emu_supporter_de_light_bottom.png": "9da56d773862211488e0bb252253d64e5de2ee04e0f5baffe1bfc12be766a780",
     "screenshots/ATT-9808_emu_supporter_de_light_top.png": "6a47272bad632711e31a1e499f01f34d1e2503d8f796a550cbf9ee289b95bf82",
     "screenshots/ATT-9808_emu_supporter_en_dark_bottom.png": "c92f827e9589d0f829dbbe7ff3858c8bb87372c381c2f3ccac1dbdba58d4a344",

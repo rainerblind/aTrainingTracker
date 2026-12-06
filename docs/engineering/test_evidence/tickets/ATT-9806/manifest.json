@@ -3,10 +3,7 @@
   "commit_sha": "f891215aa0e9460ecb15467ef05f4ebe02d9d79f",
   "files": {
     "evidence_summary.json": "045b0fae98f6b0170166c6144655d31c5726c063a869ad583a064fcf702400d9",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest.xml": "e6092fbc71353141cc909736f6e24c6522cc7c7125d629b63c26885521db3921",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapLayerSwitcherUiTest.xml": "648b18f9050e94ecaf1998d5d0440212107d500ecea187ddd41fe618cfefc63d",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest.xml": "01ce807c34dbd45ba5d7df9ab884f1649c36004f3a396efa83fe2b527926514d",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest.xml": "1c40a031e174b2b82272ab2dd2cc91fa4d44680b0001a45d05e55d8ed094f25e",
+    "legacy_junit_summary.json": "4c862a547567875e568903093a54b84e118fd93ac496e449ba5f7abac9c14009",
     "screenshots/att9806_de_light_collapsed.png": "a1abf7c33c390e1a31590ef485e17517f1a71fe68c807c36212cd8046ead5a1b",
     "screenshots/att9806_de_light_expanded.png": "74279b5b2ae168a1d50c1be2a5cad374d69d62007e522d1a188efb6c9a1a18d3",
     "screenshots/att9806_de_light_niederlande.png": "f3832b2ebf962a5e009735958c66bf5a4c7c8e7a2b6ebb1d2fd96d331eb5853e",

@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.GlobalDeleteContextMenuAuditTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-25T18:04:27.916Z" hostname="rainer-HP-EliteBook-850-G5" time="0.342">
-  <properties/>
-  <testcase name="testAllCardContextMenusAnchorToTopStartWithStandardPadding" classname="com.atrainingtracker.trainingtracker.ui.GlobalDeleteContextMenuAuditTest" time="0.336"/>
-  <testcase name="testDeletableListCardsContainDeleteAction" classname="com.atrainingtracker.trainingtracker.ui.GlobalDeleteContextMenuAuditTest" time="0.004"/>
-  <testcase name="testKnownLocationCardDoesNotContainOverflowButtonOrSecondaryActions" classname="com.atrainingtracker.trainingtracker.ui.GlobalDeleteContextMenuAuditTest" time="0.002"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

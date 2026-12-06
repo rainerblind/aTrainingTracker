@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.build.NonFunctionalRequirementsContractTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-26T03:17:23.229Z" hostname="rainer-HP-EliteBook-850-G5" time="0.12">
-  <properties/>
-  <testcase name="testArchitectureSection49_traceabilityToNfrsAndPro113" classname="com.atrainingtracker.trainingtracker.build.NonFunctionalRequirementsContractTest" time="0.016"/>
-  <testcase name="testGroupB_manualHardwareNfrsEnforceOnDeviceManualHonestyAndProtocolTemplate" classname="com.atrainingtracker.trainingtracker.build.NonFunctionalRequirementsContractTest" time="0.04"/>
-  <testcase name="testGroupA_measurableNfrsHaveRealBenchmarkImplementationsInMeasuredNfrBenchmarkTest" classname="com.atrainingtracker.trainingtracker.build.NonFunctionalRequirementsContractTest" time="0.064"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

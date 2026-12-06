@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.migration.LegacyImportEnginePowerPeakTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-27T06:28:18.774Z" hostname="rainer-HP-EliteBook-850-G5" time="0.569">
-  <properties/>
-  <testcase name="persistParsedWorkout_rejects15000WGlitchAndPersistsPlausibleMmpPeaksAndAccumulatedSensors_TST_DAT_052_3" classname="com.atrainingtracker.trainingtracker.migration.LegacyImportEnginePowerPeakTest" time="0.569"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[Intent = Intent { act=com.trainingtracker.EXPORT_STATUS_CHANGED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository$exportStatusUpdateReceiver$1@515bb019], context=[android.app.ContextImpl@3e979c03], intentFilter=[android.content.IntentFilter@10141fe0]]]
-]]></system-err>
-</testsuite>

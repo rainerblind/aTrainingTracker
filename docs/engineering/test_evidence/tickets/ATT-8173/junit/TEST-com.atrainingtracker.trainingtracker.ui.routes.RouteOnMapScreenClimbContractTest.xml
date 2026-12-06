@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreenClimbContractTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-25T16:39:25.915Z" hostname="rainer-HP-EliteBook-850-G5" time="0.001">
-  <properties/>
-  <testcase name="testRouteOnMapScreen_preservesStartAndEndMarkers" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreenClimbContractTest" time="0.0"/>
-  <testcase name="testRouteOnMapScreen_invokesClimbsWithinMapContent" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreenClimbContractTest" time="0.0"/>
-  <testcase name="testRouteOnMapScreen_doesNotRenderClimbStartAscentMarkers" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteOnMapScreenClimbContractTest" time="0.0"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

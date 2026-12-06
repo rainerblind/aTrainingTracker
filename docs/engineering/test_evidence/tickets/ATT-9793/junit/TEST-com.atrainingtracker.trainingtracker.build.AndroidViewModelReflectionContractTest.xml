@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.build.AndroidViewModelReflectionContractTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-27T22:38:01.356Z" hostname="rainer-HP-EliteBook-850-G5" time="0.915">
-  <properties/>
-  <testcase name="testWorkoutClustersViewModel_exposesPublicSingleArgConstructorAndOverloads" classname="com.atrainingtracker.trainingtracker.build.AndroidViewModelReflectionContractTest" time="0.567"/>
-  <testcase name="testAllDefaultAndroidViewModels_exposePublicSingleArgConstructor" classname="com.atrainingtracker.trainingtracker.build.AndroidViewModelReflectionContractTest" time="0.335"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

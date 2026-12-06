@@ -3,17 +3,7 @@
   "commit_sha": "3c8b038fa5c821b3040973ef5aca7a02cb398e89",
   "files": {
     "evidence_summary.json": "783afd5ac845b6e7222f1451d04dec29099ccd86611318ef8bd266b91cb89fb1",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.ChartHeaderInlineAlignmentUiTest.xml": "f255079c099e04ceebc6f8319360c99814e4f039975174e4c734788f59a8e123",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.ElevationProfileClimbBadgeClippingTest.xml": "f6a07ee0d39f19cdcd91907c1f5d3c2809dc905e99f7a7e1bdd1eedd0073c90d",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.ElevationProfileLayoutTest.xml": "740a7ba475bed0a5195d1e658066a2b682ce52e8b31bdcdecd029671058c6146",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.ElevationProfileOverlayTest.xml": "91d6e757c542a0dce431bdb187ca92fe90387ee049f2ecd7cfa9e61f974439b6",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutOffscreenHeaderUiTest.xml": "cf4f60214d17fdb8a6f6218e1e2d562aef08989c87c40156e84f1af08484796f",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.MapDetailLayoutViewportConsolidationUiTest.xml": "4254b1e8a1016f23896bf67732e5168801379c8a231300b255f7db16510a019b",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryChartOrderAndSheetTest.xml": "6f42175da0c5f0b94f0ebf9a75e4743b93fdd5e18e155173a751e7e2075f3d2b",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryChartStackVisibilityTest.xml": "21ca17e9d5bea91703fdf5f05ac42cfe1bdc6f10a94f0e66ec60fcfab3e68e58",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphLandscapeAlignmentTest.xml": "5eab5b2b400357e28aa59eb84583804653ece7d7641b2356286685fb156e01b0",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphLandscapeContractTest.xml": "069e1e3b2cf6893a8ec75400545ca328ac6f90b274d2579d16e01b73be4f4ee0",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricGraphMultiSourceUiTest.xml": "193761d18cdd6fd36e90e9cf1c37308669d15c05de3c1e9d2d8743e94bdde72d",
+    "legacy_junit_summary.json": "c3495bc59c54e3bfbc17cd6ae3ea2467e3a1510edf146017cc2ab60a3c5b60e6",
     "screenshots/ATT-9714_chart_headers_aligned.png": "8428116997dff1fed752d099146ee7a66a7728d92c3f7f14085e720475638edd",
     "screenshots/ATT-9714_chart_headers_aligned_dark.png": "95738d4920482d79191c8d9117308cedc866f8a3e82a7ef37e7ba8763ba34d1f"
   },

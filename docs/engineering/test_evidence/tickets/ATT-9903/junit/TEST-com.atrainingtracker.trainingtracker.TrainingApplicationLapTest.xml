@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.TrainingApplicationLapTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:06:16.222Z" hostname="rainer-HP-EliteBook-850-G5" time="1.595">
-  <properties/>
-  <testcase name="testPauseTracking_transitionsToPausedWithoutBroadcastingRequestNewLap" classname="com.atrainingtracker.trainingtracker.TrainingApplicationLapTest" time="1.318"/>
-  <testcase name="testResumeFromPaused_transitionsToTrackingWithoutBroadcastingRequestNewLap" classname="com.atrainingtracker.trainingtracker.TrainingApplicationLapTest" time="0.276"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

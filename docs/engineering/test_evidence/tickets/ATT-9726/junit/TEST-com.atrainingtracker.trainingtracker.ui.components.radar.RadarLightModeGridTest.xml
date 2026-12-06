@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.components.radar.RadarLightModeGridTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-26T06:33:30.504Z" hostname="rainer-HP-EliteBook-850-G5" time="1.797">
-  <properties/>
-  <testcase name="testSharedGrid_showActiveModeSubtitleGate_andStvzoBanner" classname="com.atrainingtracker.trainingtracker.ui.components.radar.RadarLightModeGridTest" time="0.232"/>
-  <testcase name="testCaptureUnifiedRadarLightGridLightDarkStvzoPreview_Rule8_5" classname="com.atrainingtracker.trainingtracker.ui.components.radar.RadarLightModeGridTest" time="1.305"/>
-  <testcase name="testSharedGrid_nonStvzoRowMajorOrderAndCallbacks" classname="com.atrainingtracker.trainingtracker.ui.components.radar.RadarLightModeGridTest" time="0.26"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

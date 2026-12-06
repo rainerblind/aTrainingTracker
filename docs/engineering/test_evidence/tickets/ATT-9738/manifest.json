@@ -3,8 +3,7 @@
   "commit_sha": "5f1f1a752cf9a52ff7a6ac27e1065453931f0bd8",
   "files": {
     "evidence_summary.json": "285b058e70f24148ac9ef09f4ce12793d3980bacb57687061a12ee51a879fa0b",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest.xml": "c6cc274dae4e1694519a3b5c8aa432ec3bc98f93856ece0ffd9c338b6e78efd1",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckViewModelTest.xml": "24a89a6f6c31f2b70d27e4814b9e2d2afc2a6372319a06a2c15ea048e4d6de78",
+    "legacy_junit_summary.json": "8968f586a4d48f0202cdf303d38148a95b8acb2151f38e1ab926b2bb1ab54e98",
     "screenshots/ATT-9738_emulator_de_scrolled.png": "c495402ef39b455b3464a85c4df33a8c1bb209b6308804948b9f4e3ebab5a14c",
     "screenshots/ATT-9738_emulator_de_top.png": "e62306f440bbc52eb8d0ae3368261e6510b77d320edd18ec36faa97c6569d8a3",
     "screenshots/ATT-9738_emulator_en_scrolled.png": "0a262cf45b203a6b6a65ddd482818b55e70dee753b850a8e0c50020cdf48c020",

@@ -3,10 +3,7 @@
   "commit_sha": "549c1e0aeb4051c3085dde37ed17f614fda3363b",
   "files": {
     "evidence_summary.json": "db7a909d04f1ae5a16c26d0f4f9d75c5d8a046c08b592c1e007ac3de7d89e31a",
-    "junit/TEST-com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceListViewModelFilterTest.xml": "1e945244a4c55e74bcb4159d5560c377a364d127e0353ac189c4448fd1c8e50f",
-    "junit/TEST-com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceListViewModelPairingTest.xml": "a2b217aa677a99e71f8877ab9d505786fc0123101a69c709808c1107692364b4",
-    "junit/TEST-com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceListViewModelPriorityTest.xml": "03ce926d6d8d2676ee3707974a596a72d2e60f056f1f79d1b9e2ea9e896e7f99",
-    "junit/TEST-com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceListViewModelQuotaTest.xml": "427a6c4a6c5ba951dc0f06baf6c1a02417af027f8df440786c33054f3139074d"
+    "legacy_junit_summary.json": "bcb59458d8351b19a4e2cc3bf0b27f101dc739f62309ce01a3345d2e929c1259"
   },
   "run_started_utc": "2026-11-26T00:29:06.355278+00:00",
   "schema_version": "1.0.0",

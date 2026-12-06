@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldViewTypographyTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-26T06:34:07.371Z" hostname="rainer-HP-EliteBook-850-G5" time="0.104">
-  <properties/>
-  <testcase name="parameterizedInvocation_appliesConfiguredFontFamilyAndWeight" classname="com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldViewTypographyTest" time="0.081"/>
-  <testcase name="defaultInvocation_preservesSemiBoldAndBaseFontFamily" classname="com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldViewTypographyTest" time="0.001"/>
-  <testcase name="domainTypographyConfig_appliesCleanlyAcrossAllFamiliesAndWeights" classname="com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldViewTypographyTest" time="0.022"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>
