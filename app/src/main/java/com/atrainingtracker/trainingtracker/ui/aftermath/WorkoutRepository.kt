@@ -126,7 +126,10 @@ import kotlin.math.roundToInt
 import com.atrainingtracker.trainingtracker.ui.util.SingleLiveEvent
 import com.atrainingtracker.util.LifecycleUtils
 import com.google.android.gms.maps.model.LatLng
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -172,7 +175,11 @@ data class WorkoutStatsSummary(
  * Architectural Role: Data access layer with state management.
  * Threading: Most operations are offloaded to [Dispatchers.IO] using a [SupervisorJob].
  */
-class WorkoutRepository private constructor(private val context: Context) : CoroutineScope, ClusterWorkoutDataPort {
+class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
+    private val context: Context,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
+) : CoroutineScope, ClusterWorkoutDataPort {
 
     init { ClusterWorkoutDataPortRegistry.registerProvider({ ctx -> getInstance(ctx) }, { resetForTesting(null) }) }
 
@@ -230,11 +237,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 prev.job.cancel()
                 runBlocking { withTimeoutOrNull(RESET_JOIN_TIMEOUT_MS) { prev.job.join() } }
             }
-            runCatching {
-                val appCtx = prev.application
-                LifecycleUtils.safeUnregisterLocalReceiver(appCtx, prev.workoutUpdateReceiver, TAG)
-                LifecycleUtils.safeUnregisterReceiver(appCtx, prev.exportStatusUpdateReceiver, TAG)
-            }
+            runCatching { prev.unregisterReceivers() }
         }
 
         internal const val MAX_OVERLAY_POINTS = WorkoutMultiSourceSampleDiscovery.MAX_OVERLAY_POINTS
@@ -299,7 +302,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     }
 
     private val job = SupervisorJob()
-    override val coroutineContext = Dispatchers.Default + job
+    override val coroutineContext = defaultDispatcher + job
 
     // Helper instances, initialized lazily
     @VisibleForTesting
@@ -366,7 +369,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
             excluded
         )
 
-    suspend fun getWorkoutMmpSnapshot(workoutId: Long): WorkoutMmpBenchmarkQueries.Snapshot = withContext(Dispatchers.IO) {
+    suspend fun getWorkoutMmpSnapshot(workoutId: Long): WorkoutMmpBenchmarkQueries.Snapshot = withContext(ioDispatcher) {
         val snapshot = WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(
             summariesManager.database,
             samplesManager.database,
@@ -391,7 +394,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     fun getFinishedWorkoutCount(): Int = summariesManager.finishedWorkoutCount
     /** Returns true if at least one finished workout exists for [localDate] in the local timezone (`REQ-UI-525.3`, `ATT-9798`). */
     suspend fun hasWorkoutOnDate(localDate: java.time.LocalDate): Boolean =
-        withContext(Dispatchers.IO) { summariesManager.hasWorkoutOnDate(localDate) }
+        withContext(ioDispatcher) { summariesManager.hasWorkoutOnDate(localDate) }
     fun getWorkoutTrainingLoadRecords(): List<WorkoutTrainingLoadSample> = summariesManager.workoutTrainingLoadRecords
     fun getCardioPowerDynamicsFitnessTrendSamples(minR2: Double): List<CardioPowerTrendSample> =
         summariesManager.getCardioPowerDynamicsFitnessTrendSamples(minR2)
@@ -1734,7 +1737,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         workoutId: Long,
         poolLengthMeters: Double,
         lengthCount: Int
-    ): Boolean = withContext(Dispatchers.IO) {
+    ): Boolean = withContext(ioDispatcher) {
         val baseFileName = summariesManager.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME)
             ?: return@withContext false
         val activeTimeSec = summariesManager.getLong(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_ACTIVE_s) ?: 0L
@@ -1749,6 +1752,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                     .toInstant()
                     .toEpochMilli()
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 System.currentTimeMillis() - (activeTimeSec * 1000L)
             }
         } else {
@@ -1796,6 +1800,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         try {
             exportManager.invalidateWorkoutExport(baseFileName)
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.w(TAG, "Non-fatal export cache invalidation exception after swim recalculate: ${e.message}")
         }
 
@@ -2085,7 +2090,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * @param fileName The unique file base name associated with the session.
      */
     private fun reloadExportStatusesFor(fileName: String) {
-        launch(Dispatchers.IO) {
+        launch(ioDispatcher) {
             val exportStatuses: MutableList<ExportStatusGroupData> = mutableListOf()
             for (type in orderedExportTypes) {
                 val groupData = exportStatusDataProvider.createGroupData(fileName, type)
@@ -2150,7 +2155,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     suspend fun getWorkoutTrackPoints(
         workoutId: Long,
         trackType: TrackType
-    ): List<PathPoint> = withContext(Dispatchers.IO) {
+    ): List<PathPoint> = withContext(ioDispatcher) {
 
         val points = mutableListOf<PathPoint>()
 
@@ -2221,7 +2226,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      */
     suspend fun loadTracklessWorkoutTelemetry(
         workoutId: Long
-    ): Pair<List<PathPoint>, Map<TelemetryMetricType, List<TelemetrySourceSeries>>> = withContext(Dispatchers.IO) {
+    ): Pair<List<PathPoint>, Map<TelemetryMetricType, List<TelemetrySourceSeries>>> = withContext(ioDispatcher) {
         val points = mutableListOf<PathPoint>()
 
         val baseFileName = summariesManager.getBaseFileName(workoutId)
@@ -2345,7 +2350,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     suspend fun getHeartRateZoneDistribution(
         workoutId: Long,
         bSportType: BSportType?
-    ): ZoneDistributionData? = withContext(Dispatchers.IO) {
+    ): ZoneDistributionData? = withContext(ioDispatcher) {
         val baseFileName = summariesManager.getBaseFileName(workoutId) ?: return@withContext null
         if (!samplesManager.existsTable(baseFileName)) return@withContext null
 
@@ -2420,7 +2425,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      */
     suspend fun getPowerZoneDistribution(
         workoutId: Long
-    ): ZoneDistributionData? = withContext(Dispatchers.IO) {
+    ): ZoneDistributionData? = withContext(ioDispatcher) {
         val baseFileName = summariesManager.getBaseFileName(workoutId) ?: return@withContext null
         if (!samplesManager.existsTable(baseFileName)) return@withContext null
 
@@ -2493,7 +2498,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      */
     suspend fun getGradeZoneDistribution(
         workoutId: Long
-    ): ZoneDistributionData? = withContext(Dispatchers.IO) {
+    ): ZoneDistributionData? = withContext(ioDispatcher) {
         val trackPoints = getWorkoutTrackPoints(workoutId, TrackType.BEST)
         ZoneDistributionCalculator.calculateGradeDistribution(trackPoints)
     }
@@ -2506,7 +2511,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     suspend fun loadWorkoutDetailTelemetry(
         workoutId: Long,
         bSportType: BSportType?
-    ): WorkoutDetailTelemetry = withContext(Dispatchers.IO) {
+    ): WorkoutDetailTelemetry = withContext(ioDispatcher) {
         val baseFileName = summariesManager.getBaseFileName(workoutId)
             ?: return@withContext WorkoutDetailTelemetry(emptyMap(), null, null)
 
@@ -2683,7 +2688,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * @param workoutData The session to generate markers for.
      * @return A list of [LocationMarker] objects ready for map display.
      */
-    suspend fun getWorkoutMarkers(workoutData: WorkoutData): List<LocationMarker> = withContext(Dispatchers.IO) {
+    suspend fun getWorkoutMarkers(workoutData: WorkoutData): List<LocationMarker> = withContext(ioDispatcher) {
         val workoutId = workoutData.id
         val markerList = mutableListOf<LocationMarker>()
 
@@ -2809,7 +2814,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         raceResultsStore.getRaceResultForWorkout(workoutId)
 
     /** Suspend IO helper for ViewModel/UI callers (`REQ-WKO-040.3`, `ATT-9026`). */
-    suspend fun loadRaceResultForWorkout(workoutId: Long): RaceResult? = withContext(Dispatchers.IO) {
+    suspend fun loadRaceResultForWorkout(workoutId: Long): RaceResult? = withContext(ioDispatcher) {
         raceResultsStore.getRaceResultForWorkout(workoutId)
     }
 
@@ -2850,7 +2855,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         date: java.time.LocalDate,
         preferredSport: com.atrainingtracker.banalservice.BSportType,
         zoneId: java.time.ZoneId
-    ): List<WorkoutData> = withContext(Dispatchers.IO) {
+    ): List<WorkoutData> = withContext(ioDispatcher) {
         val workouts = queryFinishedWorkoutsOnLocalDate(date, zoneId)
         val existingResults = raceResultsStore.getAllRaceResults()
         com.atrainingtracker.trainingtracker.ui.aftermath.milestones.findSameDayOverlapCandidates(
@@ -2916,7 +2921,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     suspend fun linkRaceResultToWorkout(
         workout: WorkoutData,
         raceResult: RaceResult
-    ): Long = withContext(Dispatchers.IO) {
+    ): Long = withContext(ioDispatcher) {
         summariesManager.updateWorkoutData(workout)
         val persistedId = upsertRaceResult(raceResult)
         _allWorkouts.update { currentList ->
@@ -2949,7 +2954,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * Lazily computes and persists 1st-order dynamical Power-HR parameters for historical workouts
      * if not already cached in the database (REQ-REV-009 / ATT-3904 / ATT-6722).
      */
-    suspend fun getOrComputeCardioPowerDynamics(workoutId: Long): CardioPowerDynamicsRecord? = withContext(Dispatchers.IO) {
+    suspend fun getOrComputeCardioPowerDynamics(workoutId: Long): CardioPowerDynamicsRecord? = withContext(ioDispatcher) {
         if (ineligibleCardioPowerWorkoutIds.contains(workoutId)) {
             return@withContext null
         }
@@ -3027,6 +3032,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 }
             }
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.w("WorkoutRepository", "Could not query samples for cardio-power lazy backfill: ${e.message}")
             ineligibleCardioPowerWorkoutIds.add(workoutId)
             return@withContext null
@@ -3055,7 +3061,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * @param limit Maximum number of qualifying historical workouts to compute per pass (defaults to 20).
      * @return Number of successfully identified and persisted workout records.
      */
-    suspend fun backfillHistoricalCardioPowerDynamics(limit: Int = 20): Int = withContext(Dispatchers.IO) {
+    suspend fun backfillHistoricalCardioPowerDynamics(limit: Int = 20): Int = withContext(ioDispatcher) {
         val candidates = _allWorkouts.value.filter { workout ->
             workout.cardioPowerDynamics == null &&
                 !ineligibleCardioPowerWorkoutIds.contains(workout.id) &&
@@ -3125,24 +3131,35 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         }
     }
 
+    private fun defaultPrefs(): android.content.SharedPreferences? = runCatchingCancellable {
+        androidx.preference.PreferenceManager.getDefaultSharedPreferences(application)
+    }.getOrNull()
+
+    /** Unregisters broadcast receivers owned by this repository (`REQ-STB-038.4`). */
+    internal fun unregisterReceivers() {
+        LifecycleUtils.safeUnregisterLocalReceiver(application, workoutUpdateReceiver, TAG)
+        LifecycleUtils.safeUnregisterReceiver(application, exportStatusUpdateReceiver, TAG)
+    }
+
     init {
         // --- EVENT REGISTRATION ---
-        // Registers receivers for workout state changes and export status updates.
-        try {
+        // Independently register each receiver so partial failure cannot leak or block startup.
+        runCatching {
             val filter = IntentFilter()
             filter.addAction(TrackerBroadcastContracts.WORKOUT_UPDATED_INTENT)
             filter.addAction(TrackerBroadcastContracts.TRACKING_FINISHED_INTENT)
             LocalBroadcastManager.getInstance(application).registerReceiver(workoutUpdateReceiver, filter)
-
+        }
+        runCatching {
             val exportFilter = IntentFilter(ExportStatusChangedBroadcaster.EXPORT_STATUS_CHANGED_INTENT)
-            ContextCompat.registerReceiver(application, exportStatusUpdateReceiver, exportFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
-
+            ContextCompat.registerReceiver(
+                application, exportStatusUpdateReceiver, exportFilter, ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        }
+        runCatching {
             reconcilePendingCropRecovery()
             triggerHistoricalClimbBackfillIfPending()
-
             if (DEBUG) Log.d(TAG, "WorkoutRepository initialized and receivers registered.")
-        } catch (e: Throwable) {
-            // Defensive guard for non-Robolectric local unit tests where Android IntentFilter/BroadcastManager is unmocked
         }
     }
 
@@ -3152,7 +3169,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      *
      * @return [Job] representing the background recovery task.
      */
-    fun reconcilePendingCropRecovery(): Job = launch(Dispatchers.IO) {
+    fun reconcilePendingCropRecovery(): Job = launch(ioDispatcher) {
             try {
                 val backupFiles = application.cacheDir.listFiles { file ->
                     file.name.startsWith("crop_backup_") && file.name.endsWith(".json")
@@ -3169,10 +3186,12 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                         }
                         file.delete()
                     } catch (ex: Exception) {
+                        ex.rethrowIfCancellation()
                         Log.e(TAG, "reconcilePendingCropRecovery: Failed to verify/recover for ${file.name}. Preserving backup file.", ex)
                     }
                 }
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.e(TAG, "Error in reconcilePendingCropRecovery", e)
             }
         }
@@ -3183,7 +3202,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      *
      * @return [Job] representing the asynchronous background backfill task.
      */
-    fun triggerHistoricalClimbBackfillIfPending(): Job = launch(Dispatchers.IO) {
+    fun triggerHistoricalClimbBackfillIfPending(): Job = launch(ioDispatcher) {
         try {
             val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(application)
             if (!prefs.getBoolean(PREF_CLIMBS_WORKOUT_BACKFILL_V1, false)) {
@@ -3196,6 +3215,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 deduplicateHistoricalClimbs()
             }
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             try {
                 Log.w(TAG, "Error checking/triggering historical climb backfill/cleanup", e)
             } catch (_: Throwable) {
@@ -3214,13 +3234,8 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      *
      * @return Total count of qualifying climb records persisted during this backfill pass (0 if already completed).
      */
-    suspend fun backfillHistoricalClimbs(): Int = withContext(Dispatchers.IO) {
-        val prefs = try {
-            androidx.preference.PreferenceManager.getDefaultSharedPreferences(application)
-        } catch (_: Throwable) {
-            null
-        }
-
+    suspend fun backfillHistoricalClimbs(): Int = withContext(ioDispatcher) {
+        val prefs = defaultPrefs()
         if (prefs?.getBoolean(PREF_CLIMBS_WORKOUT_BACKFILL_V1, false) == true) {
             return@withContext 0
         }
@@ -3251,6 +3266,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 }
             }
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.w(TAG, "Failed to query historical workout candidates for climb backfill", e)
         }
 
@@ -3270,6 +3286,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 val persistedIds = extractAndPersistClimbsWithoutRefresh(workoutId)
                 totalClimbsPersisted += persistedIds.size
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.w(TAG, "Error extracting climbs for historical workout $workoutId", e)
             }
         }
@@ -3280,6 +3297,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 LiveClimbsRepository.getInstance(application).refreshClimbs()
             }
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.w(TAG, "Failed to finalize climbs_workout_backfill_v1 preference", e)
         }
 
@@ -3287,127 +3305,31 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     }
 
     /**
-     * Executes an idempotent one-time cleanup pass for Climbs.db (REQ-CLM-009.3 / ATT-7159).
-     * Purges corrupted workout-extracted climbs (routeId == null) that violate physical plausibility
-     * (avgGradePercent > 25.0%, maxGradePercent > 45.0%, or step jumps > 25.0m) or DEM ground-truth gain.
-     *
-     * Marks [PREF_CLIMBS_WORKOUT_CLEANUP_V2] as true in SharedPreferences and refreshes [LiveClimbsRepository].
-     *
-     * @return Total count of purged corrupted climb records (0 if already completed).
+     * Executes an idempotent one-time cleanup pass for `Climbs.db` (`REQ-CLM-009.3`, `REQ-STB-038.4`)
+     * by delegating to [WorkoutClimbIngestionCoordinator].
      */
-    suspend fun cleanupCorruptedWorkoutClimbs(): Int = withContext(Dispatchers.IO) {
-        val prefs = try {
-            androidx.preference.PreferenceManager.getDefaultSharedPreferences(application)
-        } catch (_: Throwable) {
-            null
-        }
-
-        if (prefs?.getBoolean(PREF_CLIMBS_WORKOUT_CLEANUP_V2, false) == true) {
-            return@withContext 0
-        }
-
-        val climbsDb = ClimbsDatabaseManager.getInstance(application)
-        val allClimbs = climbsDb.getAllClimbs()
-        val elevationCache = ElevationCacheDatabaseManager.getInstance(application)
-        var purgedCount = 0
-
-        for (climb in allClimbs) {
-            if (climb.routeId == null) {
-                var isCorrupted = false
-
-                // 1. Plausibility bounds
-                if (climb.avgGradePercent > 25.0 || climb.maxGradePercent > 45.0) {
-                    isCorrupted = true
-                }
-
-                // 2. Vertical discontinuity step jumps across points
-                if (!isCorrupted && climb.pathPoints.size >= 2) {
-                    for (k in 0 until climb.pathPoints.size - 1) {
-                        val a1 = climb.pathPoints[k].altitude
-                        val a2 = climb.pathPoints[k + 1].altitude
-                        val d1 = climb.pathPoints[k].distance
-                        val d2 = climb.pathPoints[k + 1].distance
-                        val stepDist = d2 - d1
-                        val stepAlt = if (a1 != null && a2 != null) kotlin.math.abs(a2 - a1) else 0.0
-                        if ((stepDist <= 50.0 && stepAlt > 25.0) ||
-                            (stepDist >= 10.0 && (stepAlt / stepDist) * 100.0 > 45.0)
-                        ) {
-                            isCorrupted = true
-                            break
-                        }
-                    }
-                }
-
-                // 3. DEM cross-validation if cached elevations exist
-                if (!isCorrupted) {
-                    val startDem = elevationCache.getElevation(climb.startLat, climb.startLng, toleranceE5 = 20)
-                    val endDem = elevationCache.getElevation(climb.endLat, climb.endLng, toleranceE5 = 20)
-                    if (startDem != null && endDem != null) {
-                        val demGain = endDem.toDouble() - startDem.toDouble()
-                        val demAvgGrade = if (climb.distanceMeters > 0) (demGain / climb.distanceMeters) * 100.0 else 0.0
-                        if (demGain < 15.0 || demAvgGrade < 2.2 || climb.elevationGainMeters > kotlin.math.max(demGain * 1.6 + 18.0, demGain + 35.0)) {
-                            isCorrupted = true
-                        }
-                    }
-                }
-
-                if (isCorrupted) {
-                    climbsDb.deleteClimb(climb.id)
-                    purgedCount++
-                }
-            }
-        }
-
-        try {
-            prefs?.edit()?.putBoolean(PREF_CLIMBS_WORKOUT_CLEANUP_V2, true)?.apply()
-            if (purgedCount > 0) {
-                LiveClimbsRepository.getInstance(application).refreshClimbs()
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to finalize climbs_workout_cleanup_v2 preference", e)
-        }
-
-        purgedCount
-    }
+    suspend fun cleanupCorruptedWorkoutClimbs(): Int =
+        WorkoutClimbIngestionCoordinator.cleanupCorruptedWorkoutClimbs(
+            context = application,
+            prefKey = PREF_CLIMBS_WORKOUT_CLEANUP_V2,
+            ioDispatcher = ioDispatcher
+        )
 
     /**
-     * Executes an idempotent one-time deduplication pass for Climbs.db (REQ-CLM-011.2 / ATT-7311).
-     * Purges redundant duplicate and heavily overlapping climb records resulting from historical backfills.
-     *
-     * Marks [PREF_CLIMBS_WORKOUT_DEDUPLICATION_V3] as true in SharedPreferences and refreshes [LiveClimbsRepository].
-     *
-     * @return Total count of purged duplicate climb records (0 if already completed).
+     * Executes an idempotent one-time deduplication pass for `Climbs.db` (`REQ-CLM-011.2`, `REQ-STB-038.4`)
+     * by delegating to [WorkoutClimbIngestionCoordinator].
      */
-    suspend fun deduplicateHistoricalClimbs(): Int = withContext(Dispatchers.IO) {
-        val prefs = try {
-            androidx.preference.PreferenceManager.getDefaultSharedPreferences(application)
-        } catch (_: Throwable) {
-            null
-        }
-
-        if (prefs?.getBoolean(PREF_CLIMBS_WORKOUT_DEDUPLICATION_V3, false) == true) {
-            return@withContext 0
-        }
-
-        val climbsDb = ClimbsDatabaseManager.getInstance(application)
-        val purgedCount = climbsDb.deduplicateExistingClimbs(thresholdMeters = 100.0f)
-
-        try {
-            prefs?.edit()?.putBoolean(PREF_CLIMBS_WORKOUT_DEDUPLICATION_V3, true)?.apply()
-            if (purgedCount > 0) {
-                LiveClimbsRepository.getInstance(application).refreshClimbs()
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to finalize climbs_workout_deduplication_v3 preference", e)
-        }
-
-        purgedCount
-    }
+    suspend fun deduplicateHistoricalClimbs(): Int =
+        WorkoutClimbIngestionCoordinator.deduplicateHistoricalClimbs(
+            context = application,
+            prefKey = PREF_CLIMBS_WORKOUT_DEDUPLICATION_V3,
+            ioDispatcher = ioDispatcher
+        )
 
     /**
      * Retrieves lightweight ordered sample points for crop visualization and boundary calculation.
      */
-    suspend fun getCropSamplePoints(workoutId: Long): List<com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint> = withContext(Dispatchers.IO) {
+    suspend fun getCropSamplePoints(workoutId: Long): List<com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint> = withContext(ioDispatcher) {
         val baseFileName = summariesManager.getBaseFileName(workoutId) ?: return@withContext emptyList()
         val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
         if (!samplesManager.existsTable(baseFileName)) return@withContext emptyList()
@@ -3433,7 +3355,13 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 val timeActive = if (timeActiveIdx != -1 && !cursor.isNull(timeActiveIdx)) cursor.getLong(timeActiveIdx) else 0L
                 val dist = if (distIdx != -1 && !cursor.isNull(distIdx)) cursor.getDouble(distIdx) else 0.0
                 val latLng = if (latIdx != -1 && lonIdx != -1 && !cursor.isNull(latIdx) && !cursor.isNull(lonIdx)) {
-                    LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx))
+                    val lat = cursor.getDouble(latIdx)
+                    val lon = cursor.getDouble(lonIdx)
+                    if (com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
+                            .isValidRetainedCoordinate(lat, lon)
+                    ) {
+                        LatLng(lat, lon)
+                    } else null
                 } else null
                 val alt = if (altIdx != -1 && !cursor.isNull(altIdx)) cursor.getDouble(altIdx) else null
                 val lapNr = if (lapNrIdx != -1 && !cursor.isNull(lapNrIdx)) cursor.getLong(lapNrIdx) else 1L
@@ -3484,7 +3412,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         startIndex: Int,
         endIndex: Int,
         triggerExport: Boolean = true
-    ): Result<Unit> = withContext(Dispatchers.IO) {
+    ): Result<Unit> = withContext(ioDispatcher) {
         cropMutex.withLock {
             val baseFileName = summariesManager.getBaseFileName(workoutId)
                 ?: return@withContext Result.failure(IllegalArgumentException("Workout not found: $workoutId"))
@@ -3530,8 +3458,12 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
             // 3. Ephemeral snapshot for crash recovery
             val backupFile = java.io.File(application.cacheDir, "crop_backup_${workoutId}_${System.currentTimeMillis()}.json")
             try {
-                backupFile.writeText("{\"workoutId\":$workoutId,\"fileBaseName\":\"$baseFileName\",\"startIndex\":$startIndex,\"endIndex\":$endIndex}")
+                backupFile.writeText(
+                    com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
+                        .serializeCropBackupJson(workoutId, baseFileName, startIndex, endIndex)
+                )
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.w(TAG, "Could not write ephemeral backup file", e)
             }
 
@@ -3696,7 +3628,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 summariesManager.updateCroppedWorkoutSummary(workoutId, summaryValues, extremaUpdates, staleSensorsToClear)
                 retainedStats.cardioPowerDynamics?.let { saveCardioPowerDynamics(workoutId, it) }
                 retainedStats.retainedEndTimestampMs?.let { cutoffMs ->
-                    runCatching {
+                    runCatchingCancellable {
                         WorkoutRrRepository.getInstance(application)
                             .deleteIntervalsAfterTimestamp(workoutId, cutoffMs)
                     }
@@ -3706,7 +3638,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 val retainedEndMs = com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputer
                     .parseTimestampMs(endSample.timeStr) ?: retainedStats.retainedEndTimestampMs
                 if (retainedStartMs != null && retainedEndMs != null && retainedEndMs > retainedStartMs) {
-                    runCatching {
+                    runCatchingCancellable {
                         com.atrainingtracker.trainingtracker.repositories.WorkoutPauseRepository
                             .getInstance(application)
                             .pruneOrClampPausesForCrop(
@@ -3719,29 +3651,31 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 }
 
                 // 7. Cleanup ephemeral backup upon transaction success
-                runCatching { backupFile.delete() }
+                runCatchingCancellable { backupFile.delete() }
 
                 // 8. Refresh climbs, idempotent clusters, cache & UI (never double-bumping hitCount; REQ-WKO-041.3)
-                runCatching { if (retainedLatLngs.isNotEmpty()) extractAndPersistClimbsFromWorkout(workoutId) }
+                runCatchingCancellable {
+                    if (retainedLatLngs.isNotEmpty()) extractAndPersistClimbsFromWorkout(workoutId)
+                }
                 reloadWorkoutData(workoutId)
                 val updatedAfterCrop = allWorkouts.value.find { it.id == workoutId }
                 if (updatedAfterCrop == null || updatedAfterCrop.finished) {
                     _workoutMutationEvents.tryEmit(WorkoutMutationEvent.Finalized(workoutId))
                 }
                 if (retainedLatLngs.isNotEmpty()) {
-                    runCatching { WorkoutClusterRepository.getInstance(application).refreshClustersAsync() }
+                    runCatchingCancellable { WorkoutClusterRepository.getInstance(application).refreshClustersAsync() }
                 }
 
                 // 9. Enqueue fresh export post-commit (strictly gated on triggerExport; REQ-WKO-041.3)
                 if (triggerExport) {
-                    runCatching {
+                    runCatchingCancellable {
                         allWorkouts.value.find { it.id == workoutId }?.let { exportManager.exportWorkout(it) }
                     }.onFailure { Log.e(TAG, "Error triggering post-crop export for workout $workoutId", it) }
                 }
 
                 // 10. Fragmentation check / incremental vacuum within crop's IO + mutex scope (post-commit)
                 val deletedRows = totalRows - expectedRetainedRows
-                if (deletedRows > 0.20 * totalRows) runCatching {
+                if (deletedRows > 0.20 * totalRows) runCatchingCancellable {
                     samplesManager.vacuumIfFragmented(deletedRows, totalRows)
                 }.onFailure { Log.w(TAG, "Post-crop vacuum skipped for workout $workoutId", it) }
 
@@ -3771,7 +3705,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * @param id The primary key of the session to load.
      */
     suspend fun loadWorkout(id: Long) {
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             summariesManager.getWorkoutCursor(id).use { cursor ->
                 if (cursor?.moveToFirst() == true) {
                     val rawWorkout = mapper.fromCursor(cursor)
@@ -3849,7 +3783,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         Log.i(TAG, "loadAllWorkouts: starting optimized progressive streaming load.")
         deletedDuringLoadIds.clear()
         try {
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 val cursor = summariesManager.getCursorForAllWorkouts()
                 val allLoadedWorkouts = mutableListOf<WorkoutData>()
                 
@@ -3869,6 +3803,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                                 val snapshot = mapper.readCursorSnapshot(c)
                                 snapshots.add(snapshot)
                             } catch (e: Exception) {
+                                e.rethrowIfCancellation()
                                 Log.e(TAG, "loadAllWorkouts: error reading row at position ${c.position}, skipping", e)
                             }
                             c.moveToNext()
@@ -3888,6 +3823,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                                     .getInstance(application)
                                     .getExportStatusEntriesForWorkouts(chunkNames)
                             } catch (e: Exception) {
+                                e.rethrowIfCancellation()
                                 try {
                                     Log.w(TAG, "loadAllWorkouts: error batch-loading export status rows: ${e.message}")
                                 } catch (_: Throwable) {
@@ -3912,6 +3848,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                                             val groupData = exportStatusDataProvider.createGroupDataFromEntries(type, preloadedRows)
                                             if (groupData.hasContent) exportStatuses.add(groupData)
                                         } catch (e: Exception) {
+                                            e.rethrowIfCancellation()
                                             Log.w(TAG, "loadAllWorkouts: error creating export status group data for type $type", e)
                                         }
                                     }
@@ -3920,6 +3857,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                                 allLoadedWorkouts.add(workoutData.copy(exportStatuses = exportStatuses))
                                 processedCount++
                             } catch (e: Exception) {
+                                e.rethrowIfCancellation()
                                 Log.e(TAG, "loadAllWorkouts: error mapping snapshot for workout ${snapshot.workoutId}, skipping", e)
                             }
                         }
@@ -4007,7 +3945,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * Clears diagnostic recording errors for a workout both in database and in memory (REQ-TRK-053.1, REQ-TRK-053.3).
      */
     suspend fun clearRecordingErrors(workoutId: Long) {
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             summariesManager.clearRecordingErrors(workoutId)
         }
         updateWorkoutInMemory(workoutId) { it.copy(recordingErrors = null) }
@@ -4020,7 +3958,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     fun markWorkoutFinished(workoutId: Long) {
         LiveWorkoutCardStateStore.Default.clearIfMatches(workoutId)
         launch {
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 runCatching { WorkoutPauseRepository.getInstance(application).closeOpenPausesForWorkout(workoutId) }
                 summariesManager.setWorkoutFinished(workoutId)
             }
@@ -4119,7 +4057,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * updates the in-memory cache so UI updates reactively without reloading.
      */
     suspend fun updateLapDetails(workoutId: Long, lapNr: Long, name: String?, description: String?) {
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             LapsDatabaseManager.getInstance(application).updateLapDetails(workoutId, lapNr, name, description)
         }
         updateWorkoutInMemory(workoutId) { current ->
@@ -4137,7 +4075,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * @param splitSampleIndex The 0-based sample index within the full workout samples list where the split begins.
      * @return Result.success with updated List<LapData>, or Result.failure with descriptive error.
      */
-    suspend fun splitLapAtSample(workoutId: Long, splitSampleIndex: Int): Result<List<LapData>> = withContext(Dispatchers.IO) {
+    suspend fun splitLapAtSample(workoutId: Long, splitSampleIndex: Int): Result<List<LapData>> = withContext(ioDispatcher) {
         try {
             val baseFileName = summariesManager.getBaseFileName(workoutId)
                 ?: return@withContext Result.failure(IllegalStateException("No baseFileName found for workout $workoutId"))
@@ -4190,6 +4128,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                     exportManager.exportWorkout(updatedWorkout)
                 }
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.w(TAG, "Non-fatal export cache refresh exception after split lap: ${e.message}")
             }
 
@@ -4198,6 +4137,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
 
             Result.success(newLaps)
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.e(TAG, "Failed to split lap at sample index $splitSampleIndex for workout $workoutId", e)
             Result.failure(e)
         }
@@ -4215,7 +4155,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         workoutId: Long,
         boundaryLapNr: Long,
         newBoundarySampleIndex: Int
-    ): Result<List<LapData>> = withContext(Dispatchers.IO) {
+    ): Result<List<LapData>> = withContext(ioDispatcher) {
         try {
             val baseFileName = summariesManager.getBaseFileName(workoutId)
                 ?: return@withContext Result.failure(IllegalStateException("No base file name for workout $workoutId"))
@@ -4279,6 +4219,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                     exportManager.exportWorkout(updatedWorkout)
                 }
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.w(TAG, "Non-fatal export cache refresh exception after move lap boundary: ${e.message}")
             }
 
@@ -4287,6 +4228,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
 
             Result.success(newLaps)
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.e(TAG, "Failed to move lap boundary for lap $boundaryLapNr at index $newBoundarySampleIndex for workout $workoutId", e)
             Result.failure(e)
         }
@@ -4303,7 +4245,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * @param removedBoundaryLapNr The 1-based lap number of the first lap in the merged pair (1 <= k < N).
      * @return Result.success with updated List<LapData>, or Result.failure with descriptive error.
      */
-    suspend fun deleteLap(workoutId: Long, removedBoundaryLapNr: Long): Result<List<LapData>> = withContext(Dispatchers.IO) {
+    suspend fun deleteLap(workoutId: Long, removedBoundaryLapNr: Long): Result<List<LapData>> = withContext(ioDispatcher) {
         try {
             val baseFileName = summariesManager.getBaseFileName(workoutId)
                 ?: return@withContext Result.failure(IllegalStateException("No baseFileName found for workout $workoutId"))
@@ -4339,6 +4281,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                     exportManager.exportWorkout(updatedWorkout)
                 }
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.w(TAG, "Non-fatal export cache refresh exception after delete lap: ${e.message}")
             }
 
@@ -4347,6 +4290,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
 
             Result.success(newLaps)
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.e(TAG, "Failed to delete lap boundary at lap $removedBoundaryLapNr for workout $workoutId", e)
             Result.failure(e)
         }
@@ -4380,7 +4324,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         }
 
         // Workout is NOT in the list yet (e.g. background worker finished before UI load)
-        launch(Dispatchers.IO) {
+        launch(ioDispatcher) {
             summariesManager.getWorkoutCursor(workoutId).use { cursor ->
                 if (cursor?.moveToFirst() == true) {
                     val freshWorkout = mapper.fromCursor(cursor)
@@ -4590,7 +4534,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 }
                 if (DEBUG) Log.i(TAG, "reloadWorkoutData: executing pass for workoutId=$workoutId (notifyInitialLoaded=$notifyThisPass)")
 
-                withContext(Dispatchers.IO) {
+                withContext(ioDispatcher) {
                     summariesManager.getWorkoutCursor(workoutId).use { cursor ->
                         if (cursor?.moveToFirst() == true) {
                             // Get the fresh data from the database.
@@ -4677,7 +4621,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * export, bypassing conflated in-memory reload guards so both user-saved metadata and backfilled/
      * smoothed telemetry are guaranteed fresh (`REQ-TRK-091.2`, `ATT-9154`).
      */
-    suspend fun loadFreshWorkoutForExport(workoutId: Long): WorkoutData? = withContext(Dispatchers.IO) {
+    suspend fun loadFreshWorkoutForExport(workoutId: Long): WorkoutData? = withContext(ioDispatcher) {
         summariesManager.getWorkoutCursor(workoutId).use { cursor ->
             if (cursor?.moveToFirst() == true) {
                 mapper.fromCursor(cursor)
@@ -4714,7 +4658,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         val workoutId = userEditedWorkout.id
 
         // Launch a coroutine in the IO dispatcher to perform database operations off the main thread.
-        launch(Dispatchers.IO) {
+        launch(ioDispatcher) {
 
             // 1. Update the Database first (strict happens-before edge for deferred export SQLite reload)
             summariesManager.updateWorkoutData(userEditedWorkout)
@@ -4803,7 +4747,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * Manually triggers a file export for a specific session.
      */
     suspend fun exportWorkoutTo(workoutId: Long, fileFormat: FileFormat) {
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             exportManager.exportWorkoutTo(workoutId, fileFormat)
         }
     }
@@ -4812,7 +4756,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * Dismisses the Polar H10 retry sync banner for a workout, setting polarSyncPending to 0 (REQ-SET-106.4, ATT-7919).
      */
     fun dismissPolarSyncPending(workoutId: Long) {
-        launch(Dispatchers.IO) {
+        launch(ioDispatcher) {
             summariesManager.clearPolarSyncPending(workoutId)
             refreshWorkout(workoutId)
         }
@@ -4830,10 +4774,10 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         if (isListLoading.get()) {
             deletedDuringLoadIds.add(id)
         }
-        launch(Dispatchers.IO) {
+        launch(ioDispatcher) {
             // Resolve authoritative workout metadata *before* deleting it (in-memory first, SQLite fallback).
             val workout = _allWorkouts.value.find { it.id == id }
-                ?: runCatching { getWorkoutDataDirect(id) }.getOrNull()
+                ?: runCatchingCancellable { getWorkoutDataDirect(id) }.getOrNull()
             val workoutName = workout?.headerData?.workoutName ?: "Workout ID: $id"
 
             // --- START PROGRESS ---
@@ -4850,6 +4794,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                     deletionCoordinator.reconcileExternalDelete(id, workout)
                 }
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.e(TAG, "deleteWorkout: exception deleting workoutId=$id", e)
                 success = false
             } finally {
@@ -4872,7 +4817,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * @param daysToKeep Number of days of workout history to preserve.
      */
     suspend fun deleteOldWorkouts(daysToKeep: Int) {
-        withContext(Dispatchers.IO) {
+        withContext(ioDispatcher) {
             val notificationManager = notificationManagerProvider?.invoke(application)
                 ?: WorkoutDeletionNotificationManager(application)
             try {
@@ -4914,7 +4859,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * @param workout The source session data.
      * @return The unique ID of the newly created route.
      */
-    suspend fun saveAsRoute(workout: WorkoutData): Long? = withContext(Dispatchers.IO) {
+    suspend fun saveAsRoute(workout: WorkoutData): Long? = withContext(ioDispatcher) {
         val points = getWorkoutTrackPoints(workout.id, TrackType.BEST)
         if (points.isEmpty()) return@withContext null
 
@@ -4944,7 +4889,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * @param clusterId Target route family (cluster).
      */
     fun assignClusterToWorkout(workoutId: Long, clusterId: Long) {
-        launch(Dispatchers.IO) {
+        launch(ioDispatcher) {
             WorkoutClusterEngine.getInstance(application)
                 .assignClusterToWorkout(application, workoutId, clusterId, forceIdentity = true)
             WorkoutClusterRepository.getInstance(application).refreshClusters()
@@ -4957,7 +4902,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
     /**
      * Unassigns the workout from its cluster, decrementing the cluster's hit count (REQ-SET-059).
      */
-    fun unassignClusterFromWorkout(workoutId: Long): Job = launch(Dispatchers.IO) {
+    fun unassignClusterFromWorkout(workoutId: Long): Job = launch(ioDispatcher) {
         WorkoutClusterEngine.getInstance(application)
             .unassignClusterFromWorkout(application, workoutId)
 
@@ -4975,7 +4920,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         hasCounter: Boolean = true,
         customWorkoutName: String? = null
     ) {
-        launch(Dispatchers.IO) {
+        launch(ioDispatcher) {
             WorkoutClusterEngine.getInstance(application)
                 .createNewClusterFromWorkout(application, workout.toClusterWorkoutSnapshot(), customName, hasCounter, customWorkoutName)
             WorkoutClusterRepository.getInstance(application).refreshClusters()
@@ -4993,7 +4938,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         hasCounter: Boolean = true,
         customWorkoutName: String? = null
     ) {
-        launch(Dispatchers.IO) {
+        launch(ioDispatcher) {
             WorkoutClusterEngine.getInstance(application)
                 .createNewClusterFromWorkout(application, workoutId, customName, hasCounter, customWorkoutName)
             WorkoutClusterRepository.getInstance(application).refreshClusters()
@@ -5010,7 +4955,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
         currentWorkoutId: Long,
         referenceTimestampMs: Long = System.currentTimeMillis(),
         windowDays: Int = 30
-    ): List<HrvSessionThreshold> = withContext(Dispatchers.IO) {
+    ): List<HrvSessionThreshold> = withContext(ioDispatcher) {
         val cutoffMs = referenceTimestampMs - windowDays * 24L * 3600L * 1000L
         val cutoffS = cutoffMs / 1000L
         val refS = referenceTimestampMs / 1000L
@@ -5072,7 +5017,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
      * Evaluates whether a workout's beat-to-beat RR stream exhibited smoothed or quantized sensor artifacts
      * (REQ-TRK-068.4).
      */
-    suspend fun isWorkoutHrvSmoothed(workoutId: Long): Boolean = withContext(Dispatchers.IO) {
+    suspend fun isWorkoutHrvSmoothed(workoutId: Long): Boolean = withContext(ioDispatcher) {
         try {
             val rrRepository = WorkoutRrRepository.getInstance(application)
             val intervals = rrRepository.getIntervalsForWorkout(workoutId)
@@ -5090,6 +5035,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
             quality.status == com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus.SMOOTHED_STREAM ||
                 quality.status == com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus.QUANTIZED_SYNTHETIC
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.w(TAG, "Error evaluating HRV signal quality for workout $workoutId", e)
             false
         }

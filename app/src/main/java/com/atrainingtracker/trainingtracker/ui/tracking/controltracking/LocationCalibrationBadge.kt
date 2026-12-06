@@ -45,10 +45,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
-import com.atrainingtracker.trainingtracker.MyUnits
-import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.LocationCalibrationStatus
-import kotlin.math.roundToInt
+import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 
 /**
  * A lightweight, animated cockpit status badge displaying recognized favorite start locations
@@ -66,19 +64,8 @@ fun LocationCalibrationBadge(
         modifier = modifier
     ) {
         if (status != null) {
-            val isImperial = try {
-                TrainingApplication.getUnit() == MyUnits.IMPERIAL
-            } catch (_: Throwable) {
-                false
-            }
-
-            val formattedAltitude = if (isImperial) {
-                val feet = (status.referenceAltitude / 0.3048).roundToInt()
-                "$feet ft"
-            } else {
-                val meters = status.referenceAltitude.roundToInt()
-                "$meters m"
-            }
+            val altitudeFormatter = LocalMetricFormatter.current.altitude
+            val formattedAltitude = altitudeFormatter.format_with_units(status.referenceAltitude)
 
             val text = if (status.isCalibrated) {
                 stringResource(

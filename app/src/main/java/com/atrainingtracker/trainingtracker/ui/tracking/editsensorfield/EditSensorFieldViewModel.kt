@@ -47,6 +47,7 @@ import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldConfig
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.ViewSize
+import com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingSparklineResolver
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -173,23 +174,7 @@ data class EditDialogUiState(
         get() = TrackingViewsDatabaseManager.TrackingViewsDbHelper.isGraphSupported(selectedSensorType)
 
     val isDynamicZoneSupported: Boolean
-        get() = when (selectedSensorType) {
-            SensorType.HR,
-            SensorType.POWER,
-            SensorType.NORMALIZED_POWER,
-            SensorType.POWER_5S,
-            SensorType.POWER_1M,
-            SensorType.POWER_5M,
-            SensorType.POWER_20M,
-            SensorType.POWER_PEAK_5S,
-            SensorType.POWER_PEAK_1M,
-            SensorType.POWER_PEAK_5M,
-            SensorType.POWER_PEAK_20M,
-            SensorType.POWER_TO_WEIGHT,
-            SensorType.HRV_DFA_A1,
-            SensorType.W_PRIME_BAL -> true
-            else -> false
-        }
+        get() = TrackingSparklineResolver.isDynamicZoneSupported(selectedSensorType)
 
     val activePreset: FilterPreset
         get() = if (isCustomFilterExpanded && resolveFilterPreset(selectedFilterType, filterConstant, movingAverageUnit) != FilterPreset.CUSTOM) {
@@ -432,7 +417,7 @@ class EditSensorFieldViewModel(
                     showBar = showBar,
                     showGraph = showGraph,
                     graphHorizonSeconds = graphHorizonSeconds,
-                    graphColor = initialConfig.graphColor,
+                    graphColor = normalizeGraphColorForSensor(initialConfig.sensorType, initialConfig.graphColor),
                     graphColorScope = GraphColorScope.THIS_TILE,
                     colWeight = initialConfig.colWeight,
                     isMultiFieldRow = isMulti,
@@ -475,7 +460,8 @@ class EditSensorFieldViewModel(
                     showValue = true,
                     showBar = isBarSupported,
                     showGraph = false,
-                    graphHorizonSeconds = 300
+                    graphHorizonSeconds = 300,
+                    graphColor = normalizeGraphColorForSensor(newSensorType, it.graphColor)
                 )
             }
         }
@@ -520,7 +506,17 @@ class EditSensorFieldViewModel(
     }
 
     fun onGraphColorChanged(newColor: String) {
-        _uiState.update { it.copy(graphColor = newColor) }
+        _uiState.update { state ->
+            state.copy(graphColor = normalizeGraphColorForSensor(state.selectedSensorType, newColor))
+        }
+    }
+
+    private fun normalizeGraphColorForSensor(sensorType: SensorType?, graphColor: String): String {
+        return if (graphColor == "DYNAMIC_ZONE" && !TrackingSparklineResolver.isDynamicZoneSupported(sensorType)) {
+            TrackingViewsDatabaseManager.TrackingViewsDbHelper.DEFAULT_GRAPH_COLOR
+        } else {
+            graphColor
+        }
     }
 
     fun onGraphColorScopeChanged(newScope: GraphColorScope) {
@@ -814,10 +810,10 @@ class EditSensorFieldViewModel(
         val graphHorizonSeconds = currentState.graphHorizonSeconds
         val colWeight = currentState.colWeight
 
+        val normalizedGraphColor = normalizeGraphColorForSensor(newSensorType, currentState.graphColor)
         val effectiveTileColor = if (currentState.graphColorScope == GraphColorScope.ALL_METRIC) {
-            val colorToken = currentState.graphColor
             val colorEnum = try {
-                TelemetryGraphColor.valueOf(colorToken)
+                TelemetryGraphColor.valueOf(normalizedGraphColor)
             } catch (_: IllegalArgumentException) {
                 TelemetryGraphColor.THEME_DEFAULT
             }
@@ -825,7 +821,7 @@ class EditSensorFieldViewModel(
             TelemetryGraphColorPreferences.setGraphColor(appContext, newSensorType, colorEnum)
             TrackingViewsDatabaseManager.TrackingViewsDbHelper.DEFAULT_GRAPH_COLOR
         } else {
-            currentState.graphColor
+            normalizedGraphColor
         }
 
         val persistZoneEdits = settingsDataStore != null && hasLocalZoneDisplayEdits

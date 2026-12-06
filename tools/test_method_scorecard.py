@@ -1008,6 +1008,168 @@ class TestMethodScorecard(unittest.TestCase):
             self.assertIn("3/100 remaining", md)
             self.assertIn("`UI`: 2", md)
 
+    @tst("TST-PRO-060.1")
+    def test_c49_08_git_ref_sha_resolution_and_escape_and_population_reconciliations(self):
+        """ATT-10128 / C49-08: Resolve git_ref to exact commit SHA, reconcile field_escape vs accepted_with_bug_escape, and reconcile tier-sum vs completed_tickets."""
+        import subprocess
+
+        expected_head_sha = subprocess.check_output(
+            ["git", "-C", REPO_ROOT, "rev-parse", "HEAD"],
+            text=True,
+        ).strip()
+        self.assertRegex(expected_head_sha, r"^[0-9a-f]{40}$")
+        self.assertEqual(method_scorecard.resolve_git_commit_sha(REPO_ROOT, "HEAD"), expected_head_sha)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # Non-git temp dir falls back gracefully
+            self.assertEqual(method_scorecard.resolve_git_commit_sha(tmp, "HEAD"), "HEAD")
+
+            pm_path = os.path.join(tmp, "process_metrics.jsonl")
+            with open(pm_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({
+                    "sprint_name": "2026-12-01_01_Früh",
+                    "process_version": "aaa-v2",
+                    "throughput": {"completed_tickets": 2, "completed_story_points": 5.0},
+                    "quality_gates": {
+                        "gates": {
+                            "gate_3": {"total_subtasks": 1, "revisions": 0},
+                            "gate_6": {"total_tickets": 2, "revisions": 0, "bounces": 0},
+                        }
+                    },
+                }) + "\n")
+
+            tier_issues = [
+                # 1. In-window Schicht, Erledigt with linked PO-review Bug follow-up ATT-9010
+                {
+                    "key": "ATT-9001",
+                    "fields": {
+                        "summary": "In-window accepted with PO bug followup",
+                        "issuetype": {"name": "Feature", "subtask": False},
+                        "customfield_10206": {"value": "Tier A (High Risk)", "id": "10020"},
+                        "customfield_10020": [{"id": 500, "name": "2026-12-01_01_Früh", "state": "closed"}],
+                        "status": {"name": "Erledigt"},
+                        "customfield_10016": 3.0,
+                        "issuelinks": [
+                            {
+                                "type": {"name": "Follow-up"},
+                                "inwardIssue": {"key": "ATT-9010", "fields": {"issuetype": {"name": "Bug"}}},
+                            }
+                        ],
+                        "comment": {"comments": [{"body": "PO Review (2026-12-02, FixVersion V5.0.0): Filed ATT-9010."}]},
+                    },
+                },
+                # 2. In-window Schicht, Final Review (Human)
+                {
+                    "key": "ATT-9002",
+                    "fields": {
+                        "summary": "In-window awaiting human",
+                        "issuetype": {"name": "Verbesserung", "subtask": False},
+                        "customfield_10206": {"value": "Tier B (Standard)", "id": "10021"},
+                        "customfield_10020": [{"id": 500, "name": "2026-12-01_01_Früh", "state": "closed"}],
+                        "status": {"name": "Final Review (Human)"},
+                        "customfield_10016": 2.0,
+                        "issuelinks": [],
+                        "comment": {"comments": []},
+                    },
+                },
+                # 3. Prior-week Schicht (KW48) updated/accepted by PO during KW49
+                {
+                    "key": "ATT-8900",
+                    "fields": {
+                        "summary": "KW48 ticket accepted in KW49",
+                        "issuetype": {"name": "Bug", "subtask": False},
+                        "customfield_10206": {"value": "Tier B (Standard)", "id": "10021"},
+                        "customfield_10020": [
+                            {"id": 490, "name": "2026-11-28_02_Spät", "state": "closed"},
+                            {"id": 453, "name": "Bereit für PO Abnahme", "state": "future"},
+                        ],
+                        "status": {"name": "Erledigt"},
+                        "customfield_10016": 2.0,
+                        "issuelinks": [],
+                        "comment": {"comments": [{"body": "PO Review (2026-12-01, FixVersion V5.0.0): i.O."}]},
+                    },
+                },
+                # 4. Non-Schicht / direct PO-action item
+                {
+                    "key": "ATT-9050",
+                    "fields": {
+                        "summary": "Direct PO action",
+                        "issuetype": {"name": "Verbesserung", "subtask": False},
+                        "customfield_10206": {"value": "Tier C (Low Risk)", "id": "10022"},
+                        "customfield_10020": [],
+                        "status": {"name": "Erledigt"},
+                        "customfield_10016": 1.0,
+                        "issuelinks": [],
+                        "comment": {"comments": []},
+                    },
+                },
+            ]
+
+            def fake_paged_search(jql, fields, role="coordinator", config=None, max_total=5000):
+                if "process-escape" in jql:
+                    return [{"key": "ATT-9958"}]
+                if "field-escape" in jql:
+                    return []
+                if "Final Review (Human)" in jql:
+                    return tier_issues
+                if "po-review-followup" in jql:
+                    return [{"key": "ATT-9010", "fields": {"issuetype": {"name": "Bug"}}}]
+                return []
+
+            fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n20\t0\tapp/src/main/A.kt\n")
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+                 patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", side_effect=fake_paged_search):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW49",
+                    repo_root=REPO_ROOT,
+                    ref="HEAD",
+                    baseline_path="/nonexistent/b.json",
+                    process_metrics_path=pm_path,
+                    po_sessions_path=os.path.join(tmp, "po.jsonl"),
+                    query_jira=True,
+                )
+
+            # 1. Exact SHA resolution instead of literal "HEAD"
+            self.assertEqual(card["git_ref"], expected_head_sha)
+            self.assertEqual(card["git_ref_requested"], "HEAD")
+
+            # 2. Escapes reconciliation: 0 post-release field escapes vs 1 pre-release PO-review bug follow-up
+            esc = card["escapes"]
+            self.assertEqual(esc["field_escape_bugs_count"], 0)
+            self.assertEqual(esc["po_review_bug_followups_count"], 1)
+            self.assertEqual(esc["po_review_bug_followup_parent_keys"], ["ATT-9001"])
+            self.assertEqual(esc["po_review_bug_followup_bug_keys"], ["ATT-9010"])
+            self.assertEqual(card["po_acceptance_split"]["accepted_with_bug_escape"], 1)
+
+            # 3. Tier-sum (4 tickets / 8.0 SP) vs Schicht throughput (2 tickets / 5.0 SP) reconciliation
+            rec = card["tier_population_reconciliation"]
+            self.assertEqual(rec["jira_tier_updated_tickets"], 4)
+            self.assertEqual(rec["jira_tier_updated_sp"], 8.0)
+            self.assertEqual(rec["throughput_completed_tickets"], 2)
+            self.assertEqual(rec["throughput_completed_sp"], 5.0)
+            self.assertEqual(rec["delta_tickets"], 2)
+            self.assertEqual(rec["delta_sp"], 3.0)
+            self.assertEqual(rec["cohort_breakdown"], {
+                "in_window_schicht": 2,
+                "prior_week_schicht_updated_in_window": 1,
+                "later_schicht_updated_in_window": 0,
+                "non_schicht_or_undated": 1,
+            })
+
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn(expected_head_sha, md)
+            self.assertIn("**Population Reconciliation (Tiers vs. Throughput)**", md)
+            self.assertNotIn("later-week updated=", md)
+            self.assertIn("**Escape Reconciliation**", md)
+            self.assertIn("with_po_bug_followup", md)
+
+            # 4. Non-zero later_schicht_updated_in_window renders cleanly in cohort_note
+            card_with_later = json.loads(json.dumps(card))
+            card_with_later["tier_population_reconciliation"]["cohort_breakdown"]["later_schicht_updated_in_window"] = 3
+            md_later = method_scorecard.render_scorecard_markdown(card_with_later)
+            self.assertIn("later-week updated=3", md_later)
+
 
 if __name__ == "__main__":
     unittest.main()

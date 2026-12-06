@@ -421,8 +421,9 @@ object TTColor {
     val DropboxBlue = Color(0xFF0061FE)
     val ConnectionConnected = Color(0xFF2E7D32)
 
-    // Cockpit Gauges, Controls & Sensor Borders (REQ-UI-381)
+    // Cockpit Gauges, Controls & Sensor Borders (REQ-UI-381, REQ-UI-2810.4)
     val PauseAmber = Color(0xFFF59E0B)
+    val PermissionWarningBadgeContent = Color(0xFFFFFFFF) // High-contrast white icon on PauseAmber badge
     val BikeBellContainer = Color(0xFFFF9800) // Distinct Warm Orange (REQ-UI-421.2, ATT-5283)
     val BikeBellContent = Color(0xFF000000)   // High-Contrast Pure Black on Orange (WCAG AAA > 10:1) (REQ-UI-421.2, ATT-5283)
 
@@ -438,6 +439,9 @@ object TTColor {
     val SensorBorderDark = Color(0xFF383838)
     val SensorBorderLight = Color(0xFFD6D6D6)
     val BalanceGaugeTrack = Color(0xFF1B1B1F)
+    val BalanceGaugeNeedle = Color(0xFFFFFFFF) // Pure high-contrast needle & center anchor on dark gauge track
+    val SwatchCheckDark = Color(0xFF000000)    // Dark check glyph on high-luminance graph color swatches
+    val SwatchCheckLight = Color(0xFFFFFFFF)   // Light check glyph on low-luminance graph color swatches
     val ZoneGaugeTrack = Color(0xFF1B1B1F)
     // Physiological threshold marker tick tokens for ZoneGaugeBar & ZoneThresholdOverviewBar (REQ-SET-137, ATT-9626)
     val ZoneThresholdMarkerHalo = Color(0xE6000000)
@@ -566,6 +570,7 @@ object TTColor {
     val RadarDisconnectedAmber = Color(0xFFE65100)
     val RadarRailTrack = Color(0x33000000)
     val RadarRailTrackBorder = Color(0x22FFFFFF)
+    val RadarRailTargetBorder = Color(0xFFFFFFFF) // Crisp white ring around threat dot on edge rail (REQ-UI-2810.4)
 
     // Full-Screen Radar Vehicle Marker & Lane Guide Tokens (REQ-TRK-089.2, ATT-8733, REQ-TRK-098.2, ATT-8959)
     val RadarFullScreenLaneGuideLight = Color(0x2437474F)

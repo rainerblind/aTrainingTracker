@@ -18,7 +18,6 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking.controltracking
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -44,9 +43,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 
 private data class SportItemSpec(
@@ -61,7 +61,7 @@ private data class SportItemSpec(
  *
  * Renders scalable multi-color vector drawables (`R.drawable.bsport_run`, `R.drawable.bsport_bike`,
  * `R.drawable.bsport_other`) compiled directly from the Xfig 3.2 master geometry (`REQ-UI-375`) with
- * `Color.Unspecified` when selected and dynamic `Color.Gray` desaturation when unselected.
+ * `Color.Unspecified` when selected and theme-aware `onSurfaceVariant` desaturation when unselected.
  */
 @Composable
 fun SportTypeSelector(
@@ -109,17 +109,18 @@ private fun SportItem(
             .clickable(onClick = onClick)
             .padding(4.dp)
     ) {
+        val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium)
         Icon(
             painter = safePainterResource(id = iconRes, fallback = fallbackVector),
             contentDescription = null,
-            tint = if (isSelected) Color.Unspecified else Color.Gray, // selected: No change, unselected: Muted Gray
+            tint = if (isSelected) Color.Unspecified else unselectedColor,
             modifier = Modifier.size(48.dp)
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = stringResource(id = labelRes),
             style = MaterialTheme.typography.labelMedium,
-            color = if (isSelected) MaterialTheme.colorScheme.onSurface else Color.Gray
+            color = if (isSelected) MaterialTheme.colorScheme.onSurface else unselectedColor
         )
     }
 }
@@ -129,7 +130,7 @@ private fun SportItem(
 @Preview(showBackground = true, name = "Sport Selector - Bike Selected")
 @Composable
 private fun PreviewSportTypeSelectorBike() {
-    MaterialTheme {
+    ATrainingTrackerTheme {
         Surface {
             SportTypeSelector(
                 currentSport = BSportType.BIKE,
@@ -142,7 +143,7 @@ private fun PreviewSportTypeSelectorBike() {
 @Preview(showBackground = true, name = "Sport Selector - Run Selected")
 @Composable
 private fun PreviewSportTypeSelectorRun() {
-    MaterialTheme {
+    ATrainingTrackerTheme {
         Surface {
             SportTypeSelector(
                 currentSport = BSportType.RUN,
@@ -155,7 +156,7 @@ private fun PreviewSportTypeSelectorRun() {
 @Preview(showBackground = true, name = "Sport Selector - Other Selected")
 @Composable
 private fun PreviewSportTypeSelectorOther() {
-    MaterialTheme {
+    ATrainingTrackerTheme {
         Surface {
             SportTypeSelector(
                 currentSport = BSportType.UNKNOWN,

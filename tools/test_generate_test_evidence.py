@@ -391,6 +391,7 @@ class TestGenerateTestEvidence(unittest.TestCase):
                         "passed": True,
                         "warmup_iterations": 200,
                         "measured_iterations": 1000,
+                        "verification_mode": "design_constant_and_virtual_clock",
                         "details": "ok",
                     },
                     f,
@@ -402,6 +403,10 @@ class TestGenerateTestEvidence(unittest.TestCase):
             self.assertTrue(merged_res["measured"])
             self.assertEqual(merged_res["measured_count"], 1)
             self.assertEqual(merged_res["measurements"][0]["req_id"], "REQ-NFR-007")
+            self.assertEqual(
+                merged_res["measurements"][0]["verification_mode"],
+                "design_constant_and_virtual_clock",
+            )
 
     def test_generate_test_evidence_ingests_nfr_measurements_and_manual_protocols(self):
         """TST-PRO-113.3: Verify end-to-end evidence generation renders NFR Group A metrics & Group B manual status."""

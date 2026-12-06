@@ -42,7 +42,7 @@ class AltitudeFormatter : MyFormatter<Number> {
 
     @Suppress("FunctionNaming")
     fun format_with_units(value: Number?): String {
-        if (value == null) {
+        if (value == null || !value.toDouble().isFinite()) {
             return "--"
         }
 
@@ -89,8 +89,8 @@ class AltitudeFormatter : MyFormatter<Number> {
         if (!meters.isFinite() || meters <= 0.0) return ""
         return when (unit) {
             MyUnits.IMPERIAL -> {
-                val feet = (meters / BANALService.METER_PER_FOOT).roundToInt()
-                String.format(locale, "%dft", feet)
+                val feet = meters / BANALService.METER_PER_FOOT
+                if (feet.isFinite()) String.format(locale, "%dft", feet.roundToInt()) else ""
             }
             MyUnits.METRIC -> String.format(locale, "%dm", meters.roundToInt())
         }

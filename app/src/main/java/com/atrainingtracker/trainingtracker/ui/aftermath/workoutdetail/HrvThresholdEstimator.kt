@@ -125,7 +125,7 @@ object HrvThresholdEstimator {
             decimatedPoints = emptyList()
         )
 
-        if (points.isEmpty()) return emptyResult
+        if (points.isEmpty() || !dfaA1ThresholdT1.isFinite() || !dfaA1ThresholdT2.isFinite()) return emptyResult
 
         // 1. Fresh Window Selection (REQ-PER-036.1)
         val hasTimestamps = points.size >= 2 && points.any { it.timeSec > 0L }
@@ -133,10 +133,10 @@ object HrvThresholdEstimator {
 
         for (pt in points) {
             val a1 = pt.hrvDfaA1 ?: continue
-            if (a1 < MIN_ALPHA1 || a1 > MAX_ALPHA1) continue
+            if (!a1.isFinite() || a1 < MIN_ALPHA1 || a1 > MAX_ALPHA1) continue
 
             val art = pt.hrvArtifactRate ?: 0.0
-            if (art > MAX_ARTIFACT_RATE) continue
+            if (!art.isFinite() || art < 0.0 || art > MAX_ARTIFACT_RATE) continue
 
             if (hasTimestamps && protocolType == HrvProtocolType.FREE_WORKOUT) {
                 if (pt.timeSec < WARMUP_DURATION_SEC || pt.timeSec > FRESH_WINDOW_MAX_SEC) {
@@ -147,8 +147,8 @@ object HrvThresholdEstimator {
             val intensity = when (mode) {
                 HrvScatterIntensityMode.HEART_RATE -> pt.hr?.takeIf { it > 0 }?.toDouble()
                 HrvScatterIntensityMode.POWER -> pt.power?.takeIf { it > 0 }?.toDouble()
-                HrvScatterIntensityMode.PACE -> pt.speedMps?.takeIf { it >= 0.55 }?.let { 1.0 / it }
-            } ?: continue
+                HrvScatterIntensityMode.PACE -> pt.speedMps?.takeIf { it.isFinite() && it >= 0.55 }?.let { 1.0 / it }
+            }?.takeIf { it.isFinite() } ?: continue
 
             rawFiltered.add(RawPoint(intensity = intensity, alpha1 = a1, artifactRate = art, timeSec = pt.timeSec))
         }
@@ -164,8 +164,11 @@ object HrvThresholdEstimator {
 
         // 3. Decimated Grid Binning (60s bins or 12-sample chunks) (REQ-PER-036.2)
         val decimated = decimatePoints(lagAlignedPoints, hasTimestamps)
+            .filter { it.intensity.isFinite() && it.alpha1.isFinite() && it.artifactRate.isFinite() }
         if (decimated.size < 2) {
-            val meanArt = if (decimated.isNotEmpty()) decimated.map { it.artifactRate }.average() else 0.0
+            val meanArt = if (decimated.isNotEmpty()) {
+                decimated.map { it.artifactRate }.average().takeIf { it.isFinite() } ?: 0.0
+            } else 0.0
             return emptyResult.copy(
                 effectiveSampleSize = decimated.size,
                 meanArtifactRate = meanArt,
@@ -177,6 +180,15 @@ object HrvThresholdEstimator {
         val n = decimated.size.toDouble()
         val meanX = decimated.sumOf { it.intensity } / n
         val meanY = decimated.sumOf { it.alpha1 } / n
+
+        if (!meanX.isFinite() || !meanY.isFinite()) {
+            val meanArt = decimated.map { it.artifactRate }.average().takeIf { it.isFinite() } ?: 0.0
+            return emptyResult.copy(
+                effectiveSampleSize = decimated.size,
+                meanArtifactRate = meanArt,
+                decimatedPoints = decimated
+            )
+        }
 
         var ssXx = 0.0
         var ssYy = 0.0
@@ -190,18 +202,30 @@ object HrvThresholdEstimator {
             ssXy += dx * dy
         }
 
-        if (ssXx < 1e-6) {
-            val meanArt = decimated.map { it.artifactRate }.average()
-            return emptyResult.copy(effectiveSampleSize = decimated.size, meanArtifactRate = meanArt, decimatedPoints = decimated)
+        val meanArtifactRate = decimated.map { it.artifactRate }.average().takeIf { it.isFinite() } ?: 0.0
+        val hasValidVariance = ssXx.isFinite() && ssXx >= 1e-6
+        val hasFiniteSums = ssXy.isFinite() && ssYy.isFinite()
+        if (!hasValidVariance || !hasFiniteSums) {
+            return emptyResult.copy(
+                effectiveSampleSize = decimated.size,
+                meanArtifactRate = meanArtifactRate,
+                decimatedPoints = decimated
+            )
         }
 
         val slope = ssXy / ssXx
         val intercept = meanY - slope * meanX
+        if (!slope.isFinite() || !intercept.isFinite()) {
+            return emptyResult.copy(
+                effectiveSampleSize = decimated.size,
+                meanArtifactRate = meanArtifactRate,
+                decimatedPoints = decimated
+            )
+        }
         val rSquared = if (ssYy > 1e-6) {
-            ((ssXy * ssXy) / (ssXx * ssYy)).coerceIn(0.0, 1.0)
+            ((ssXy * ssXy) / (ssXx * ssYy)).takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.0
         } else 0.0
 
-        val meanArtifactRate = decimated.map { it.artifactRate }.average()
         val effectiveSampleSize = decimated.size
 
         // 5. Slope Direction Check (REQ-PER-036 / Physiological Invariants)
@@ -310,6 +334,7 @@ object HrvThresholdEstimator {
     }
 
     private fun isIntensityPlausible(intensity: Double, mode: HrvScatterIntensityMode): Boolean {
+        if (!intensity.isFinite()) return false
         return when (mode) {
             HrvScatterIntensityMode.PACE -> intensity in 0.05..2.0 // 0.83 min/km to 33.3 min/km
             else -> intensity in 30.0..600.0 // bpm or Watts

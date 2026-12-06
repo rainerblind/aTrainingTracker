@@ -5,7 +5,7 @@ tools/check_static_analysis_baselines.py
 Single-source XML parser and monotonic ratchet for static analysis baselines
 (REQ-PRO-123.2, REQ-PRO-133.4 / SWE.4 BP1/BP3):
 - Counts <ID> entries in app/detekt-baseline.xml
-- Counts <issue> entries in app/lint-baseline.xml (ceiling 216, zero Recycle entries)
+- Counts <issue> entries in app/lint-baseline.xml (ceiling 128, zero Recycle entries)
 - Counts <ID> entries in app/pmd-baseline.xml (legacy Java PMD baseline)
 - Fails (exit 1) if any baseline grows relative to --base-ref or ceiling,
   or if any <issue id="Recycle"> remains in app/lint-baseline.xml,
@@ -23,8 +23,8 @@ from pathlib import Path
 DETEKT_BASELINE_PATH = "app/detekt-baseline.xml"
 LINT_BASELINE_PATH = "app/lint-baseline.xml"
 PMD_BASELINE_PATH = "app/pmd-baseline.xml"
-DEFAULT_DETEKT_CEILING = 9153
-DEFAULT_LINT_CEILING = 216
+DEFAULT_DETEKT_CEILING = 8168
+DEFAULT_LINT_CEILING = 128
 DEFAULT_PMD_CEILING = 62
 DEFAULT_DETEKT_BURN_DOWN_PER_SPRINT = 250
 DEFAULT_LINT_BURN_DOWN_PER_SPRINT = 20

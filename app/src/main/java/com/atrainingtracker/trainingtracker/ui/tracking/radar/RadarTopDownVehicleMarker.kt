@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -149,7 +150,8 @@ internal fun RadarTopDownVehicleMarker(
 ) {
     val spec = resolveTopDownVehicleVisualSpec(target.vehicleSizeCategory)
     val vehicleDesc = stringResource(spec.descriptionRes)
-    val distanceMeters = target.rangeMeters.roundToInt()
+    val distanceMeters = if (target.rangeMeters.isFinite()) target.rangeMeters.roundToInt() else 0
+    val distanceLabel = stringResource(R.string.radar_distance_meters_short, distanceMeters)
 
     val normalizedY = RadarOverlayMath.normalizeRadarRange(target.rangeMeters, maxRangeMeters)
     val animatedFractionState = animateFloatAsState(
@@ -199,7 +201,7 @@ internal fun RadarTopDownVehicleMarker(
                 scaleY = perspectiveScale
             }
             .semantics(mergeDescendants = true) {
-                contentDescription = "$vehicleDesc, ${distanceMeters}m"
+                contentDescription = "$vehicleDesc, $distanceLabel"
             }
             .testTag("RadarFullScreenMarker_${target.targetId}"),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -242,7 +244,7 @@ internal fun RadarTopDownVehicleMarker(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "${distanceMeters}m",
+                    text = distanceLabel,
                     color = contentColor,
                     fontSize = spec.fontSize,
                     fontWeight = FontWeight.ExtraBold,
@@ -688,7 +690,7 @@ private fun PreviewRadarTopDownVehiclesLight() {
 @Composable
 private fun PreviewRadarTopDownVehiclesDark() {
     ATrainingTrackerTheme(darkTheme = true) {
-        Surface(color = Color.Black, modifier = Modifier.width(360.dp).height(480.dp)) {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.width(360.dp).height(480.dp)) {
             RadarEdgeOverlay(
                 radarState = RadarState(
                     connectionState = RadarConnectionState.CONNECTED,

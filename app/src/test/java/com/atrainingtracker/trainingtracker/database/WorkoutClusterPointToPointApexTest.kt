@@ -17,6 +17,7 @@ package com.atrainingtracker.trainingtracker.database
 
 import android.content.Context
 import android.util.Log
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
 import io.mockk.mockk
@@ -204,5 +205,35 @@ class WorkoutClusterPointToPointApexTest {
 
         assertEquals(start, clusterEngine.findApexFromPoints(start, emptyList(), end))
         assertEquals(singlePoint, clusterEngine.findApexFromPoints(start, listOf(singlePoint), end))
+    }
+
+    @Test
+    @Tst("TST-STB-039.2")
+    fun testFindApexFromPoints_ignoresNaNCoordinatesInClosedLoopAndPointToPointModes() {
+        val start = LatLng(48.7000, 9.0000)
+        val loopEnd = LatLng(48.7005, 9.0005) // ~60m -> closed loop
+        val loopApex = LatLng(48.7300, 9.0500)
+        val nanPoint = LatLng(Double.NaN, Double.NaN)
+
+        val closedLoopPoints = listOf(start, nanPoint, LatLng(48.7100, 9.0150), loopApex, loopEnd)
+        assertEquals(
+            "Closed-loop apex must ignore NaN coordinates",
+            loopApex,
+            WorkoutClusterEngine.findApexFromPoints(start, closedLoopPoints, loopEnd)
+        )
+        assertEquals(
+            "Closed-loop legacy overload must ignore NaN coordinates",
+            loopApex,
+            WorkoutClusterEngine.findApexFromPoints(start, closedLoopPoints)
+        )
+
+        val p2pEnd = LatLng(48.7000, 9.1000) // ~7.3 km -> point-to-point
+        val p2pMid = LatLng(48.7000, 9.0500)
+        val p2pPoints = listOf(start, nanPoint, LatLng(48.7000, 9.0250), p2pMid, LatLng(48.7000, 9.0750), p2pEnd)
+        assertEquals(
+            "Point-to-point apex must ignore NaN coordinates",
+            p2pMid,
+            WorkoutClusterEngine.findApexFromPoints(start, p2pPoints, p2pEnd)
+        )
     }
 }

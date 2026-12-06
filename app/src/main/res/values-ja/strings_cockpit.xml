@@ -98,4 +98,11 @@
     <string name="vehicle_driving_action_stop_only">停止のみ</string>
     <string name="vehicle_driving_trim_applied_feedback">運転区間 %1$s（%2$s）をカットしました</string>
     <string name="vehicle_driving_trim_fallback_feedback">カットせずにワークアウトを保存しました</string>
+    <!-- Cockpit Tab Delete & Localization Parity (REQ-UI-2810 / ATT-10151) -->
+    <string name="cockpit_loading_tabs">タブを読み込み中…</string>
+    <string name="delete_tab_dialog_title">タブを削除しますか？</string>
+    <string name="delete_tab_dialog_message">タブ「%1$s」とそのレイアウト設定を削除しますか？</string>
+    <string name="cockpit_weight_unit_kg">kg</string>
+    <string name="cockpit_weight_unit_lbs">lbs</string>
+    <string name="cockpit_ftp_baseline_format">FTP: %1$s</string>
 </resources>

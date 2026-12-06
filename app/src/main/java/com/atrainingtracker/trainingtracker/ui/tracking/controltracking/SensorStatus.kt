@@ -112,7 +112,7 @@ fun SensorStatus(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Menu,
-                        contentDescription = null,
+                        contentDescription = stringResource(R.string.navigation_drawer_open),
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(20.dp)
                     )
@@ -126,7 +126,7 @@ fun SensorStatus(
 
                 Icon(
                     painter = safePainterResource(id = type.iconResId, fallback = Icons.Default.Sensors),
-                    contentDescription = type.name,
+                    contentDescription = type.getFullName(context),
                     modifier = Modifier
                         .padding(horizontal = 4.dp)
                         .size(18.dp)
@@ -174,7 +174,7 @@ fun SensorStatus(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Menu,
-                        contentDescription = null,
+                        contentDescription = stringResource(R.string.navigation_drawer_open),
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(SENSOR_STATUS_ACTION_ICON_SIZE)
                     )
@@ -197,7 +197,7 @@ fun SensorStatus(
 
                         Icon(
                             painter = safePainterResource(id = type.iconResId, fallback = Icons.Default.Sensors),
-                            contentDescription = type.name,
+                            contentDescription = type.getFullName(context),
                             modifier = Modifier
                                 .padding(horizontal = SENSOR_STATUS_ICON_HORIZONTAL_PADDING)
                                 .size(SENSOR_STATUS_ICON_SIZE)

@@ -740,4 +740,81 @@ class WorkoutCropExtremaRecomputerTest {
             assertTrue("BOUND_MAX_LAT must be NULL", c.isNull(2))
         }
     }
+
+    @Test
+    @Tst("TST-STB-039.2")
+    fun testGetCropSamplePoints_filtersNullIslandAndNonFiniteCoordinates_TST_STB_039_2() = runBlocking {
+        val seeded = seedCyclingPlusCarTailWorkout("2025_11_20_180000_null_island_crop_pts")
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(seeded.baseFileName)
+        samplesDb.database.execSQL(
+            "UPDATE $tableName SET ${SensorType.LATITUDE.name} = 0.0, ${SensorType.LONGITUDE.name} = 0.0 WHERE _id = 1"
+        )
+        samplesDb.database.execSQL(
+            "UPDATE $tableName SET ${SensorType.LATITUDE.name} = 1e-6, ${SensorType.LONGITUDE.name} = -1e-6 WHERE _id = 2"
+        )
+        samplesDb.database.execSQL(
+            "UPDATE $tableName SET ${SensorType.LATITUDE.name} = 95.0, ${SensorType.LONGITUDE.name} = 11.5 WHERE _id = 3"
+        )
+
+        val points = workoutRepo.getCropSamplePoints(seeded.workoutId)
+        assertEquals(180, points.size)
+        assertNull("Null-Island (0.0, 0.0) must be filtered to null", points[0].latLng)
+        assertNull("Near-zero Null-Island (1e-6, -1e-6) must be filtered to null", points[1].latLng)
+        assertNull("Out-of-range latitude must be filtered to null", points[2].latLng)
+        assertNotNull("Valid coordinate must be preserved", points[3].latLng)
+        assertEquals(48.1003, points[3].latLng!!.latitude, 1e-5)
+    }
+
+    @Test
+    @Tst("TST-STB-039.2")
+    fun testCropWorkoutPointToPoint_delegatesApexToWorkoutClusterEngineAndEscapesBackupJson_TST_STB_039_2() = runBlocking {
+        // 1. Pure A -> B point-to-point verification (>= 150 m direct distance):
+        //    Bipolar apex must be the midpoint, NOT the end point!
+        val start = LatLng(48.1000, 11.5000)
+        val mid = LatLng(48.1050, 11.5000)
+        val end = LatLng(48.1100, 11.5000)
+        val expectedApex = WorkoutClusterEngine.findApexFromPoints(start, listOf(start, mid, end), end)
+        assertEquals(mid.latitude, expectedApex.latitude, 1e-6)
+
+        val geo = WorkoutCropExtremaRecomputer.computeRetainedGeoExtrema(
+            listOf(LatLng(0.0, 0.0), start, mid, end)
+        )
+        assertEquals("A->B crop apex must match WorkoutClusterEngine.findApexFromPoints (§2.4)", expectedApex, geo.apexLatLng)
+        assertTrue("A->B apex must NOT collapse to end", kotlin.math.abs(geo.apexLatLng!!.latitude - end.latitude) > 1e-3)
+
+        // 2. End-to-end cropWorkout on a point-to-point ride (~1.3 km straight line)
+        val seeded = seedCyclingPlusCarTailWorkout("2025_11_20_180000_ab_route")
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(seeded.baseFileName)
+        val db = samplesDb.database
+        db.beginTransaction()
+        try {
+            for (rowId in 1..120) {
+                val frac = (rowId - 1).toDouble() / 119.0
+                val cv = ContentValues().apply {
+                    put(SensorType.LATITUDE.name, 48.1000 + frac * 0.0120)
+                    put(SensorType.LONGITUDE.name, 11.5000)
+                }
+                db.update(tableName, cv, "_id=?", arrayOf(rowId.toString()))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+
+        val result = workoutRepo.cropWorkout(seeded.workoutId, startIndex = 0, endIndex = 119, triggerExport = false)
+        assertTrue("Point-to-point crop must succeed: ${result.exceptionOrNull()}", result.isSuccess)
+        val persistedApex = readExtremumPosition(seeded.workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
+        assertNotNull(persistedApex)
+        // Midpoint latitude is ~48.1060, NOT end latitude 48.1120!
+        assertEquals(48.1060, persistedApex!!.latitude, 5e-4)
+
+        // 3. JSONObject backup serialization escapes quotes, backslashes & newlines cleanly
+        val specialBase = "ride_\"quote\"\\slash\nnewline"
+        val jsonStr = WorkoutCropExtremaRecomputer.serializeCropBackupJson(42L, specialBase, 3, 99)
+        val parsed = org.json.JSONObject(jsonStr)
+        assertEquals(42L, parsed.getLong("workoutId"))
+        assertEquals(specialBase, parsed.getString("fileBaseName"))
+        assertEquals(3, parsed.getInt("startIndex"))
+        assertEquals(99, parsed.getInt("endIndex"))
+    }
 }

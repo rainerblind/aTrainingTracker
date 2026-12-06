@@ -204,7 +204,7 @@ class EditWorkoutRaceResultViewModelTest {
 
     @Test
     fun testSelect10KPresetAndSave_persistsOfficialRaceResultAtomically() = runTest {
-        val viewModel = EditWorkoutViewModel(mockApplication, 55L)
+        val viewModel = EditWorkoutViewModel(mockApplication, 55L, testDispatcher)
         initialWorkoutLoadedLiveEvent.value = sampleWorkout(id = 55L, isRace = false)
         advanceUntilIdle()
 
@@ -261,7 +261,7 @@ class EditWorkoutRaceResultViewModelTest {
         )
         coEvery { mockWorkoutRepository.loadRaceResultForWorkout(55L) } returns existing
 
-        val viewModel = EditWorkoutViewModel(mockApplication, 55L)
+        val viewModel = EditWorkoutViewModel(mockApplication, 55L, testDispatcher)
         initialWorkoutLoadedLiveEvent.value = sampleWorkout(id = 55L, isRace = true)
         advanceUntilIdle()
 
@@ -299,7 +299,7 @@ class EditWorkoutRaceResultViewModelTest {
         )
         coEvery { mockWorkoutRepository.loadRaceResultForWorkout(55L) } returns existing
 
-        val viewModel = EditWorkoutViewModel(mockApplication, 55L)
+        val viewModel = EditWorkoutViewModel(mockApplication, 55L, testDispatcher)
         initialWorkoutLoadedLiveEvent.value = sampleWorkout(id = 55L, isRace = true)
         advanceUntilIdle()
 
@@ -319,7 +319,7 @@ class EditWorkoutRaceResultViewModelTest {
 
     @Test
     fun testValidationBlocksSaveWhileRaceOn_butDoesNotBlockWhenRaceToggledOff() = runTest {
-        val viewModel = EditWorkoutViewModel(mockApplication, 55L)
+        val viewModel = EditWorkoutViewModel(mockApplication, 55L, testDispatcher)
         initialWorkoutLoadedLiveEvent.value = sampleWorkout(id = 55L, isRace = true)
         advanceUntilIdle()
 
@@ -354,7 +354,7 @@ class EditWorkoutRaceResultViewModelTest {
         every { mockSportTypesRepository.getBSportType(3L) } returns BSportType.BIKE
         every { mockSportTypesRepository.getStravaName(3L) } returns "Ride"
 
-        val viewModel = EditWorkoutViewModel(mockApplication, 55L)
+        val viewModel = EditWorkoutViewModel(mockApplication, 55L, testDispatcher)
         initialWorkoutLoadedLiveEvent.value = sampleWorkout(id = 55L, isRace = true)
         advanceUntilIdle()
 
@@ -363,6 +363,7 @@ class EditWorkoutRaceResultViewModelTest {
         assertEquals("42.195", viewModel.raceResultForm.value.officialDistanceText)
 
         viewModel.updateSportName("Road Bike")
+        advanceUntilIdle()
         assertEquals(BSportType.BIKE, viewModel.workoutData.value?.bSportType)
         assertEquals(RaceDistancePreset.PRESET_CUSTOM, viewModel.raceResultForm.value.distancePreset)
         assertEquals("", viewModel.raceResultForm.value.officialDistanceText)
@@ -380,7 +381,7 @@ class EditWorkoutRaceResultViewModelTest {
         )
         coEvery { mockWorkoutRepository.loadRaceResultForWorkout(55L) } returns legacyBikeRace
 
-        val viewModel = EditWorkoutViewModel(mockApplication, 55L)
+        val viewModel = EditWorkoutViewModel(mockApplication, 55L, testDispatcher)
         initialWorkoutLoadedLiveEvent.value = sampleWorkout(id = 55L, isRace = true).copy(
             sportId = 3L,
             sportName = "Road Bike",
@@ -423,7 +424,7 @@ class EditWorkoutRaceResultViewModelTest {
         )
         coEvery { mockWorkoutRepository.loadRaceResultForWorkout(55L) } returns persistedTri
 
-        val viewModel = EditWorkoutViewModel(mockApplication, 55L)
+        val viewModel = EditWorkoutViewModel(mockApplication, 55L, testDispatcher)
         initialWorkoutLoadedLiveEvent.value = sampleWorkout(id = 55L, isRace = true).copy(
             sportId = 3L,
             sportName = "Road Bike",

@@ -24,77 +24,119 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.domain.crop.CropWorkoutMath
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * ViewModel managing the state and business logic for cropping workout start and end points.
  */
-class CropWorkoutViewModel(
+class CropWorkoutViewModel @JvmOverloads constructor(
     application: Application,
     val workoutId: Long,
-    private val repository: WorkoutRepository = WorkoutRepository.getInstance(application)
+    private val repository: WorkoutRepository = WorkoutRepository.getInstance(application),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(CropWorkoutUiState())
     val uiState: StateFlow<CropWorkoutUiState> = _uiState.asStateFlow()
 
+    private var loadJob: Job? = null
+    private var needsReload: Boolean = false
+
     init {
         loadData()
     }
 
+    /** Marks cached crop state stale on sheet dismiss so reopening reloads fresh samples (REQ-STB-039.1). */
+    fun markStale() {
+        needsReload = true
+        if (!_uiState.value.isCropping) {
+            loadJob?.cancel()
+            loadJob = null
+        }
+    }
+
+    /** Triggers a fresh reload when reopening the sheet after a prior dismiss or crop (REQ-STB-039.1). */
+    fun reloadIfStale() {
+        if (needsReload) {
+            loadData()
+        }
+    }
+
     fun loadData() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessageResId = null) }
-            val workout = repository.allWorkouts.value.find { it.id == workoutId }
-            val points = repository.getCropSamplePoints(workoutId)
-
-            if (points.isEmpty()) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        errorMessageResId = R.string.crop_export_failed_retry,
-                        points = emptyList(),
-                        totalPoints = 0
-                    )
-                }
-                return@launch
-            }
-
-            val total = points.size
-            val startIdx = 0
-            val endIdx = total - 1
-            val origDist = (points.last().distanceTotalM - points.first().distanceTotalM).coerceAtLeast(0.0)
-            val origDur = (points.last().timeTotalS - points.first().timeTotalS).coerceAtLeast(0L)
-            val durSec = origDur.toDouble()
-            val valid = CropWorkoutMath.isCropValid(startIdx, endIdx, total, durSec)
-            val avgSpeed = CropWorkoutMath.calculateAverageSpeed(
-                origDist,
-                (points.last().timeActiveS - points.first().timeActiveS).coerceAtLeast(0L).toInt()
+        if (_uiState.value.isCropping) return
+        loadJob?.cancel()
+        needsReload = false
+        _uiState.update {
+            it.copy(
+                isLoading = true,
+                errorMessageResId = null,
+                points = emptyList(),
+                totalPoints = 0,
+                startIndex = 0,
+                endIndex = 0,
+                isValid = false
             )
-
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    workoutName = workout?.workoutName ?: "",
-                    totalPoints = total,
-                    startIndex = startIdx,
-                    endIndex = endIdx,
-                    originalDistanceM = origDist,
-                    originalDurationS = origDur,
-                    croppedDistanceM = origDist,
-                    croppedDurationS = origDur,
-                    croppedAvgSpeedMps = avgSpeed,
-                    points = points,
-                    isValid = valid
-                )
+        }
+        loadJob = viewModelScope.launch {
+            val workout = repository.allWorkouts.value.find { it.id == workoutId }
+                ?: withContext(ioDispatcher) { repository.getWorkoutDataDirect(workoutId) }
+            val resolvedSportType = workout?.bSportType ?: BSportType.UNKNOWN
+            val points = repository.getCropSamplePoints(workoutId)
+            _uiState.update { current ->
+                buildLoadedUiState(current, workout?.workoutName ?: "", resolvedSportType, points)
             }
         }
+    }
+
+    private fun buildLoadedUiState(
+        current: CropWorkoutUiState,
+        workoutName: String,
+        resolvedSportType: BSportType,
+        points: List<CropSamplePoint>
+    ): CropWorkoutUiState {
+        if (points.isEmpty()) {
+            return current.copy(
+                isLoading = false,
+                workoutName = workoutName,
+                bSportType = resolvedSportType,
+                errorMessageResId = R.string.crop_export_failed_retry,
+                points = emptyList(),
+                totalPoints = 0,
+                startIndex = 0,
+                endIndex = 0,
+                isValid = false
+            )
+        }
+        val total = points.size
+        val origDist = (points.last().distanceTotalM - points.first().distanceTotalM).coerceAtLeast(0.0)
+        val origDur = (points.last().timeTotalS - points.first().timeTotalS).coerceAtLeast(0L)
+        val activeSec = (points.last().timeActiveS - points.first().timeActiveS).coerceAtLeast(0L).toInt()
+        return current.copy(
+            isLoading = false,
+            workoutName = workoutName,
+            bSportType = resolvedSportType,
+            totalPoints = total,
+            startIndex = 0,
+            endIndex = total - 1,
+            originalDistanceM = origDist,
+            originalDurationS = origDur,
+            croppedDistanceM = origDist,
+            croppedDurationS = origDur,
+            croppedAvgSpeedMps = CropWorkoutMath.calculateAverageSpeed(origDist, activeSec),
+            points = points,
+            isValid = CropWorkoutMath.isCropValid(0, total - 1, total, origDur.toDouble())
+        )
     }
 
     fun updateRange(start: Int, end: Int) {
@@ -138,6 +180,7 @@ class CropWorkoutViewModel(
 
             result.fold(
                 onSuccess = {
+                    needsReload = true
                     onSuccess()
                 },
                 onFailure = { error ->
@@ -152,14 +195,15 @@ class CropWorkoutViewModel(
         }
     }
 
-    class Factory(
+    class Factory @JvmOverloads constructor(
         private val application: Application,
         private val workoutId: Long,
-        private val repository: WorkoutRepository = WorkoutRepository.getInstance(application)
+        private val repository: WorkoutRepository = WorkoutRepository.getInstance(application),
+        private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return CropWorkoutViewModel(application, workoutId, repository) as T
+            return CropWorkoutViewModel(application, workoutId, repository, ioDispatcher) as T
         }
     }
 }

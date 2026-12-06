@@ -178,6 +178,29 @@ def parse_git_numstat_output(output):
     }
 
 
+def resolve_git_commit_sha(repo_root, ref):
+    """
+    Resolve a symbolic git ref (e.g. 'HEAD', 'develop') to its exact 40-char commit SHA.
+    Falls back to the input ref when repo_root is not a git repository (ATT-10128 / C49-08).
+    """
+    if not repo_root or not ref:
+        return ref
+    ref_s = str(ref).strip()
+    if re.fullmatch(r"[0-9a-fA-F]{40}", ref_s):
+        return ref_s.lower()
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", repo_root, "rev-parse", "--verify", f"{ref_s}^{{commit}}"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ).strip()
+        if out:
+            return out
+    except Exception:
+        pass
+    return ref
+
+
 def collect_git_metrics(repo_root, ref, start_date, end_date):
     since_arg = f"{start_date.isoformat()}T00:00:00+01:00"
     until_arg = f"{end_date.isoformat()}T23:59:59+01:00"
@@ -465,12 +488,40 @@ def _is_excluded_scorecard_issue(issue):
     return sprint_metrics.is_ceremony_retro_ticket(issue)
 
 
+def _classify_issue_schicht_cohort(issue, start_date, end_date):
+    """
+    Classify a Jira parent issue into its Schicht cohort relative to [start_date, end_date]
+    from customfield_10020 sprint metadata (ignoring undated queue sprints 447/453/454).
+    """
+    fields = (issue or {}).get("fields") or {}
+    sprints = fields.get("customfield_10020") or []
+    dated = []
+    for sp in sprints:
+        if not isinstance(sp, dict):
+            continue
+        m = SPRINT_DATE_RE.match(str(sp.get("name") or "").strip())
+        if m:
+            try:
+                dated.append(dt.date.fromisoformat(m.group(1)))
+            except ValueError:
+                pass
+    if not dated:
+        return "non_schicht_or_undated"
+    if any(start_date <= d <= end_date for d in dated):
+        return "in_window_schicht"
+    latest = max(dated)
+    if latest < start_date:
+        return "prior_week_schicht_updated_in_window"
+    return "later_schicht_updated_in_window"
+
+
 def collect_jira_metrics(start_date, end_date, role="coordinator"):
     """Query Jira for process-escape bugs, field bugs, tier breakdown, Stage 6 provenance, and 3-way PO acceptance split."""
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     if tools_dir not in sys.path:
         sys.path.insert(0, tools_dir)
     import jira_util
+    import sprint_metrics
 
     config = jira_util.get_config()
     end_plus_one = (end_date + dt.timedelta(days=1)).isoformat()
@@ -488,12 +539,22 @@ def collect_jira_metrics(start_date, end_date, role="coordinator"):
     )
     tier_issues = jira_util.paged_jql_search(
         tier_jql,
-        ["summary", "issuetype", "labels", "status", "issuelinks", "comment", jira_util.STORY_POINTS_FIELD, jira_util.RISK_TIER_FIELD_ID],
+        [
+            "summary", "issuetype", "labels", "status", "issuelinks", "comment",
+            "customfield_10020", jira_util.STORY_POINTS_FIELD, jira_util.RISK_TIER_FIELD_ID,
+        ],
         role=role,
         config=config,
     )
     parent_issues = [iss for iss in (tier_issues or []) if not _is_excluded_scorecard_issue(iss)]
     tiers = {t: {"tickets": 0, "story_points": 0.0} for t in ("tier-a", "tier-b", "tier-c", "unclassified")}
+    tier_cohort_breakdown = {
+        "in_window_schicht": 0,
+        "prior_week_schicht_updated_in_window": 0,
+        "later_schicht_updated_in_window": 0,
+        "non_schicht_or_undated": 0,
+    }
+    tier_status_breakdown = {"erledigt": 0, "final_review_human": 0}
     accepted_issues = []
     for issue in parent_issues:
         fields = issue.get("fields") or {}
@@ -502,8 +563,14 @@ def collect_jira_metrics(start_date, end_date, role="coordinator"):
         sp_val = float(sp_raw) if sp_raw is not None else 0.0
         tiers[tier_key]["tickets"] += 1
         tiers[tier_key]["story_points"] = round(tiers[tier_key]["story_points"] + sp_val, 1)
-        if ((fields.get("status") or {}).get("name") or "").strip().lower() == "erledigt":
+        cohort = _classify_issue_schicht_cohort(issue, start_date, end_date)
+        tier_cohort_breakdown[cohort] += 1
+        st_lower = ((fields.get("status") or {}).get("name") or "").strip().lower()
+        if st_lower == "erledigt":
             accepted_issues.append(issue)
+            tier_status_breakdown["erledigt"] += 1
+        else:
+            tier_status_breakdown["final_review_human"] += 1
 
     followup_jql = "project = ATT AND labels = po-review-followup"
     followups = jira_util.paged_jql_search(followup_jql, ["issuetype"], role=role, config=config)
@@ -512,6 +579,7 @@ def collect_jira_metrics(start_date, end_date, role="coordinator"):
         for i in followups
     }
     po_acceptance_split = classify_po_acceptance_buckets(accepted_issues, followup_types)
+    po_bug_details = sprint_metrics.collect_po_review_bug_followup_details(accepted_issues, followup_types)
     stage6_provenance = compute_independent_stage6_metrics(parent_issues)
 
     return {
@@ -519,7 +587,11 @@ def collect_jira_metrics(start_date, end_date, role="coordinator"):
         "process_escape_bug_keys": [i["key"] for i in escapes],
         "field_escape_bugs_count": len(field_bugs),
         "field_escape_bug_keys": [i["key"] for i in field_bugs],
+        "po_review_bug_followup_parent_keys": po_bug_details["parent_keys"],
+        "po_review_bug_followup_bug_keys": po_bug_details["bug_keys"],
         "tiers": tiers,
+        "tier_cohort_breakdown": tier_cohort_breakdown,
+        "tier_status_breakdown": tier_status_breakdown,
         "po_acceptance_split": po_acceptance_split,
         "independent_stage6_rate": stage6_provenance["independent_stage6_rate"],
         "stage_6_provenance": stage6_provenance,
@@ -723,6 +795,8 @@ def compute_scorecard(
     )
     ratchet_summary = summarize_verified_tst_ratchet(repo_root=repo_root, ratchet_path=ratchet_path)
 
+    resolved_git_ref = resolve_git_commit_sha(repo_root, ref)
+
     if query_jira:
         jira_stats = collect_jira_metrics(start_date, end_date, role=role)
     else:
@@ -731,7 +805,11 @@ def compute_scorecard(
             "process_escape_bug_keys": [],
             "field_escape_bugs_count": None,
             "field_escape_bug_keys": [],
+            "po_review_bug_followup_parent_keys": [],
+            "po_review_bug_followup_bug_keys": [],
             "tiers": {t: {"tickets": 0, "story_points": 0.0} for t in ("tier-a", "tier-b", "tier-c", "unclassified")},
+            "tier_cohort_breakdown": None,
+            "tier_status_breakdown": None,
             "independent_stage6_rate": None,
             "stage_6_provenance": None,
         }
@@ -817,12 +895,36 @@ def compute_scorecard(
     if jira_stats.get("stage_6_provenance") is not None:
         stage6_cold_review["provenance"] = jira_stats["stage_6_provenance"]
 
+    po_split = jira_stats.get("po_acceptance_split")
+    tiers = jira_stats["tiers"]
+    tier_total_tickets = sum(int((v or {}).get("tickets", 0) or 0) for v in tiers.values())
+    tier_total_sp = round(sum(float((v or {}).get("story_points", 0.0) or 0.0) for v in tiers.values()), 1)
+    pm_completed_tickets = pm_stats["throughput"]["completed_tickets"]
+    pm_completed_sp = pm_stats["throughput"]["completed_story_points"]
+
+    tier_population_reconciliation = {
+        "throughput_completed_tickets": pm_completed_tickets,
+        "throughput_completed_sp": pm_completed_sp,
+        "jira_tier_updated_tickets": tier_total_tickets,
+        "jira_tier_updated_sp": tier_total_sp,
+        "delta_tickets": tier_total_tickets - pm_completed_tickets,
+        "delta_sp": round(tier_total_sp - pm_completed_sp, 1),
+        "cohort_breakdown": jira_stats.get("tier_cohort_breakdown"),
+        "status_breakdown": jira_stats.get("tier_status_breakdown"),
+        "definition_note": (
+            "throughput.completed_tickets sums closed Schicht records dated in [window_start, window_end]; "
+            "tiers sums Jira parent issues in Final Review (Human)/Erledigt updated in [window_start, window_end] "
+            "(including prior-week tickets PO-accepted/updated in-window and non-Schicht items)."
+        ),
+    }
+
     return {
         "schema_version": "1.0.0",
         "iso_week": week_label,
         "window_start": start_date.isoformat(),
         "window_end": end_date.isoformat(),
-        "git_ref": ref,
+        "git_ref": resolved_git_ref,
+        "git_ref_requested": ref,
         "process_version": process_version,
         "baseline_iso_week": baseline.get("iso_week", "2026-KW47"),
         "recorded_at": dt.datetime.now(dt.timezone.utc).isoformat(),
@@ -837,9 +939,18 @@ def compute_scorecard(
             "process_escape_bug_keys": jira_stats["process_escape_bug_keys"],
             "field_escape_bugs_count": jira_stats["field_escape_bugs_count"],
             "field_escape_bug_keys": jira_stats["field_escape_bug_keys"],
+            "field_escape_definition": "Post-release Bugs carrying label 'field-escape' created within [window_start, window_end]",
+            "po_review_bug_followups_count": (po_split or {}).get("accepted_with_bug_escape"),
+            "po_review_bug_followup_parent_keys": jira_stats.get("po_review_bug_followup_parent_keys", []),
+            "po_review_bug_followup_bug_keys": jira_stats.get("po_review_bug_followup_bug_keys", []),
+            "po_review_bug_followups_definition": (
+                "Pre-release tickets accepted in-window with a linked PO-Abnahme Bug follow-up "
+                "(equals po_acceptance_split.accepted_with_bug_escape; distinct from post-release field_escape_bugs_count)"
+            ),
         },
-        "tiers": jira_stats["tiers"],
-        "po_acceptance_split": jira_stats.get("po_acceptance_split"),
+        "tiers": tiers,
+        "tier_population_reconciliation": tier_population_reconciliation,
+        "po_acceptance_split": po_split,
         "human_po_minutes": po_minutes,
         "po_session_status": po_session_status,
         "open_po_deviations": open_po_deviations,
@@ -877,9 +988,10 @@ def render_scorecard_markdown(card):
         if is_gate3_only
         else "Gates 1–5 revision rate"
     )
+    git_sha_note = f" | Git SHA: `{card['git_ref']}`" if card.get("git_ref") else ""
     lines = [
         f"### Weekly Method Scorecard — {card['iso_week']} (`process_version: {card['process_version']}`)",
-        f"Marker: `{marker}` | Window: `{card['window_start']}` .. `{card['window_end']}` | Baseline: `{card['baseline_iso_week']}`",
+        f"Marker: `{marker}` | Window: `{card['window_start']}` .. `{card['window_end']}` | Baseline: `{card['baseline_iso_week']}`{git_sha_note}",
         "",
         "| Metric | Baseline (`KW47`) | Current | Delta |",
         "| :--- | ---: | ---: | ---: |",
@@ -902,6 +1014,27 @@ def render_scorecard_markdown(card):
             for t, v in card["tiers"].items()
         ),
     ]
+    pop_rec = card.get("tier_population_reconciliation") or {}
+    if pop_rec and (pop_rec.get("jira_tier_updated_tickets", 0) > 0 or pop_rec.get("throughput_completed_tickets", 0) > 0):
+        cohorts = pop_rec.get("cohort_breakdown") or {}
+        cohort_parts = []
+        if cohorts:
+            cohort_parts = [
+                f"in-window Schicht={cohorts.get('in_window_schicht', 0)}",
+                f"prior-week updated={cohorts.get('prior_week_schicht_updated_in_window', 0)}",
+            ]
+            later_cnt = cohorts.get("later_schicht_updated_in_window", 0)
+            if later_cnt:
+                cohort_parts.append(f"later-week updated={later_cnt}")
+            cohort_parts.append(f"non-Schicht/undated={cohorts.get('non_schicht_or_undated', 0)}")
+        cohort_note = f"; cohorts: {', '.join(cohort_parts)}" if cohort_parts else ""
+        lines.append(
+            f"**Population Reconciliation (Tiers vs. Throughput)**: "
+            f"Jira `Final Review (Human)`/`Erledigt` updated in-window = {pop_rec.get('jira_tier_updated_tickets', 0)} "
+            f"({pop_rec.get('jira_tier_updated_sp', 0.0)} SP) vs. Schicht throughput = "
+            f"{pop_rec.get('throughput_completed_tickets', 0)} ({pop_rec.get('throughput_completed_sp', 0.0)} SP) "
+            f"[delta: {pop_rec.get('delta_tickets', 0):+d} tickets / {pop_rec.get('delta_sp', 0.0):+.1f} SP{cohort_note}]"
+        )
     if is_gate3_only:
         g3 = per_gate.get("gate_3") or {}
         lines.append(
@@ -925,8 +1058,15 @@ def render_scorecard_markdown(card):
         lines.append(
             f"**PO Acceptance Split**: `clean`: {po_split['clean_accepted']} | "
             f"`with_refinement`: {po_split['accepted_with_refinement']} | "
-            f"`with_bug_escape`: {po_split['accepted_with_bug_escape']} "
+            f"`with_po_bug_followup` (`accepted_with_bug_escape`, pre-release PO Abnahme): {po_split['accepted_with_bug_escape']} "
             f"(total accepted: {po_split['total_accepted']}{cov_str})"
+        )
+    esc = card.get("escapes") or {}
+    if esc and esc.get("field_escape_bugs_count") is not None:
+        lines.append(
+            f"**Escape Reconciliation**: `process-escape`: {_fmt(esc.get('process_escape_bugs_count'))} | "
+            f"`field-escape` (post-release): {_fmt(esc.get('field_escape_bugs_count'))} | "
+            f"`po_review_bug_followups` (pre-release PO Abnahme): {_fmt(esc.get('po_review_bug_followups_count'))}"
         )
     prov = (card.get("stage_6_cold_review") or {}).get("provenance")
     if prov:

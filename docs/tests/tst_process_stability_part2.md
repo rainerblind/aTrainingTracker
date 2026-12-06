@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.120  
+**Version**: 1.0.127  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 125
+**Total Tests**: 128
 
 ---
 
@@ -2176,10 +2176,76 @@
 
 ---
 
+### TST-STB-038: **Aftermath Off-Main-Thread Queries & Sorting, Filter Race, Swim Rollback, Structured Cancellation & Demand-Driven Period Sharing Suite (`ATT-10154`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-038` (`REQ-STB-038.1`–`REQ-STB-038.5`)
+- **Component**: `CoroutineSafety.kt`, `WorkoutClimbIngestionCoordinator.kt`, `EditWorkoutViewModel.kt`, `WorkoutSummariesViewModel.kt`, `SwimWorkoutAdjustCard.kt`, `WorkoutRepository.kt`, `PeriodsRepository.kt`, `PeriodsViewModel.kt`, `TrackOnMapScreen.kt`, `EditWorkoutThreadingAndCacheTest.kt`, `WorkoutSummariesViewModelFilterTest.kt`, `SwimWorkoutAdjustCardRollbackUiTest.kt`, `CoroutineSafetyAndCancellationTest.kt`, `WorkoutRepositoryConcurrencyTest.kt`, `PeriodsRepositorySyncTest.kt`, `PeriodsViewModelTest.kt`, `PeriodReactiveProjectionTest.kt`, `TcxImportPeriodAndClusterIntegrationTest.kt`
+- **Jira**: `ATT-10154`
+- **Test Description**:
+  1. *Off-Main-Thread `EditWorkoutViewModel` DB/Spatial Execution, Coordinated Snapshots & Cancellable Scoring (`TST-STB-038.1`, `EditWorkoutThreadingAndCacheTest.kt`, `EditWorkoutViewModelTest.kt`, `EditWorkoutEquipmentTest.kt`, `EditWorkoutClusteringTest.kt`)*:
+     • Verify constructor, `loadWorkoutData`, `updateSportName`, `showAllSportTypes`, `applyClusterIdentity`, `getSportName`/`getBSportType`, and debounced `fetchClusterSuggestions` perform zero DB/polyline/cluster-scoring calls on `Dispatchers.Main` (executing strictly on injected `ioDispatcher`), `ensureSnapshotsLoaded()` prevents wiping valid equipment under delayed IO hydration, Compose `mutableStateOf` sport map recomposes cleanly, `collectLatest` cancels superseded scoring, hydrated `showAllBikes`/`showAllShoes` stay synchronous, and equipment snapshots refresh. Tag `@Tst("TST-STB-038.1")`.
+  2. *Off-Main-Thread `WorkoutSummariesViewModel` Sort/Filter, Self-Echo Race Guard & Cancellation (`TST-STB-038.2`, `WorkoutSummariesViewModelFilterTest.kt`)*:
+     • Verify `workouts` and `getFilteredWorkouts` execute filtering/sorting on injected `defaultDispatcher`, sequential writes A $\to$ B drop stale self-echo A and delayed initial restores without overwriting newer edits, empty clear persists via `setWorkoutFilterCriteria`, external clears propagate when idle, and `saveAsRoute()` rethrows `CancellationException`. Tag `@Tst("TST-STB-038.2")`.
+  3. *`SwimWorkoutAdjustCard` Optimistic Rollback Compose UI Verification (`TST-STB-038.3`, `SwimWorkoutAdjustCardRollbackUiTest.kt`)*:
+     • Render `SwimWorkoutAdjustCard` via Robolectric `createComposeRule()`, trigger pool-length and `+1`/`-1` adjustments with `onAdjust` returning `false`, throwing a non-cancellation exception, and throwing `CancellationException`, and verify `selectedPoolLength`/`selectedLengths` revert cleanly (and `CancellationException` rethrows) with `isRecalculating` reset to `false` (plus persistence on `true`). Tag `@Tst("TST-STB-038.3")`.
+  4. *Shared `CoroutineSafety`, `WorkoutRepository` / `TrackOnMapScreen` Cancellation Propagation & Receiver Teardown (`TST-STB-038.4`, `CoroutineSafetyAndCancellationTest.kt`, `WorkoutRepositoryConcurrencyTest.kt`)*:
+     • Verify `runCatchingCancellable` and `rethrowIfCancellation` rethrow `CancellationException` across `WorkoutRepository` (`suspend` + `launch` + `runCatching`) and `TrackOnMapScreen` (`:394`, `:801`, `:830`), verify `WorkoutRepository.resetForTesting()` cleanly unregisters both receivers and `init` tolerates partial registration failure, verify `WorkoutClimbIngestionCoordinator` cleanup/dedup delegation, and verify LoC ceilings (`WorkoutRepository.kt <= 5,115`), `:app:detekt`, & `DetailedDesignParityContractTest`. Tag `@Tst("TST-STB-038.4")`.
+  5. *Demand-Driven `PeriodsRepository` & `PeriodsViewModel` Sharing & Cancellation Safety (`TST-STB-038.5`, `PeriodsRepositorySyncTest.kt`, `PeriodsViewModelTest.kt`, `PeriodReactiveProjectionTest.kt`, `TcxImportPeriodAndClusterIntegrationTest.kt`)*:
+     • Verify `allWorkouts` emissions trigger `0` `buildGroupedPeriods` recomputations when `groupedPeriods` and `filteredGroupedPeriods` have zero active subscribers (including after unsubscribing past timeout), immediate 4-granularity projection upon subscription, and `CancellationException` propagation. Tag `@Tst("TST-STB-038.5")`.
+
+---
+
+### TST-PRO-149: **`auto_gate` `--skip-tests --advance-jira` Closure, Jira Tier Cross-Check, Baseline Ratchet & Lint Ingress Suite (`ATT-10125`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-149` (`REQ-PRO-149.1`–`REQ-PRO-149.4`)
+- **Component**: `tools/auto_gate.py`, `tools/check_static_analysis_baselines.py`, `tools/test_auto_gate.py`, `tools/test_check_static_analysis_baselines.py`, `app/lint-baseline.xml`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`
+- **Jira**: `ATT-10125`
+- **Test Description**:
+  1. *`--skip-tests --advance-jira` Bypass Closure (`TST-PRO-149.1`, `tools/test_auto_gate.py`)*:
+     • Verify `run_automated_gates()` and `auto_gate.main()` set `skip_tests_blocked = True` and `verdict = "FAIL"` when `--skip-tests --advance-jira` is passed without `--write-bundle` for changed prod/test files (including `--reuse-junit-xmls` with Python changes or `0` reused Android XMLs), preventing `advance_jira_after_auto_gate()`, while preserving plain `--skip-tests` dry runs. Tag `@tst("TST-PRO-149.1")`.
+  2. *Jira Risk-Tier Anti-Downgrade Cross-Check (`TST-PRO-149.2`, `tools/test_auto_gate.py`)*:
+     • Verify `auto_gate` rejects `--tier tier-c` (or `--tier tier-b`) when Jira `customfield_10206` or `labels` declares `tier-a`/`tier-b` and `advance_jira=True` (blocking Jira advancement and exiting `1`), permits exact matches and upward escalations, and safely skips network lookup when `.env.jira*` is absent in isolated temp repos. Tag `@tst("TST-PRO-149.2")`.
+  3. *Ratcheted Detekt/Lint Ceilings & Pruned Baseline (`TST-PRO-149.3`, `tools/test_check_static_analysis_baselines.py`, `ReleaseCiAndLintConfigContractTest.kt`)*:
+     • Verify `DEFAULT_DETEKT_CEILING == 8168`, `DEFAULT_LINT_CEILING == 128` matching the pruned `app/lint-baseline.xml` issue count (`216 -> 128`, `0` `Recycle`, `0` `:app:lintDebug` errors), and `ReleaseCiAndLintConfigContractTest` enforces `1..8168` and `0..128`. Tag `@tst("TST-PRO-149.3")`.
+  4. *Android Lint Ingress Gate (`TST-PRO-149.4`, `tools/test_auto_gate.py`, `tools/test_check_static_analysis_baselines.py`)*:
+     • Verify `auto_gate.py` runs `static_analysis_baselines` ratchet automatically when baseline XMLs are present (failing on baseline growth or `Recycle`), `parse_lint_xml()` / `run_lint_check()` fast-skip on non-Android edits and detect errors in modified Android files, and Tier-2 `Schichtwechsel` docs include `:app:lintDebug`. Tag `@tst("TST-PRO-149.4")`.
+
+---
+
+### TST-STB-039: **Aftermath Crop State Freshness, Null-Island/§2.4 Crop Apex Parity, JSON Backup & Numerical NaN/OOM Resilience Suite (`ATT-10153`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-039` (`REQ-STB-039.1`–`REQ-STB-039.5`)
+- **Component**: `CropWorkoutModels.kt`, `CropWorkoutViewModel.kt`, `CropWorkoutScreen.kt`, `WorkoutRepository.kt`, `WorkoutCropExtremaRecomputer.kt`, `WorkoutClusterEngine.kt`, `TelemetryHistogramCalculator.kt`, `HrvThresholdEstimator.kt`, `HrvZoneComparisonMath.kt`, `HrvThresholdSummaryCard.kt`, `CardioPowerDynamicsCard.kt`, `PeriodBarGraph.kt`, `AltitudeFormatter.kt`, `CropWorkoutViewModelTest.kt`, `CropWorkoutScreenUiTest.kt`, `WorkoutCropExtremaRecomputerTest.kt`, `TelemetryHistogramCalculatorTest.kt`, `HrvThresholdEstimatorTest.kt`, `HrvThresholdSummaryCardNonFiniteUiTest.kt`, `CardioPowerDynamicsCardTest.kt`, `PeriodBarGraphTest.kt`, `PeriodBarGraphNonFiniteUiTest.kt`
+- **Jira**: `ATT-10153`
+- **Test Description**:
+  1. *Fresh `CropWorkoutViewModel` Reopen Reload & Actual `BSportType` Preview (`TST-STB-039.1`, `CropWorkoutViewModelTest.kt`, `CropWorkoutScreenUiTest.kt`)*:
+     • Verify reopening `CropWorkoutScreen` (toggle visible -> dismiss after cancel OR after successful crop -> reopen with same `workoutId` & cached VM) triggers `reloadIfStale()`, clears stale `points`/`startIndex`/`endIndex`, reloads fresh post-crop sample points with `0..lastIndex`, preserves active `isCropping` guard, resolves actual `BSportType` (`RUN`/`BIKE`/`UNKNOWN`) onto `CropWorkoutUiState`, and renders `CropWorkoutScreen` via Robolectric `createComposeRule()` passing non-BIKE `BSportType` to `MapTrack`. Tag `@Tst("TST-STB-039.1")`.
+  2. *`getCropSamplePoints` Null-Island Filtering, `§2.4` Bipolar Crop Apex Parity & `JSONObject` Backup (`TST-STB-039.2`, `WorkoutCropExtremaRecomputerTest.kt`)*:
+     • Verify `WorkoutRepository.getCropSamplePoints()` returns `latLng == null` for `(0.0, 0.0)`, near-zero (`1e-6`), `NaN`/`Infinity`, and out-of-range coordinates while keeping valid fixes and row order intact; verify `WorkoutCropExtremaRecomputer.computeRetainedGeoExtrema()` and end-to-end `cropWorkout()` on a point-to-point $A \to B$ workout (`d(start, end) >= 150 m`) persist `LINE_DISTANCE_m` `MAX` apex matching `WorkoutClusterEngine.findApexFromPoints(start, validLatLngs, end)` (midpoint/detour apex, NOT `end`) while closed loops remain unchanged; verify crop backup JSON serialization via `JSONObject` round-trips special characters (`"`, `\`, newlines) cleanly. Tag `@Tst("TST-STB-039.2")`.
+  3. *`TelemetryHistogramCalculator` Non-Finite Rejection & Bounded Bin Allocation (`TST-STB-039.3`, `TelemetryHistogramCalculatorTest.kt`)*:
+     • Verify `calculateGradeHistogram()` ignores `NaN`/`+/-Infinity`/`dt <= 0L` and caps allocated bins at `<= MAX_HISTOGRAM_BINS` (`1_000`) on extreme finite grades (`-1e9`, `+1e9`, `Double.MAX_VALUE`) with zero OOM or `NegativeArraySizeException`; verify `computeLinearMarginalHistogram()` rejects `Double.NaN`/`Infinity` values (zero bin-0 pollution), rejects non-finite bounds, and caps huge `numBins`; verify `calculateHistogram()` bounds bins on `Int.MAX_VALUE` power spikes. Tag `@Tst("TST-STB-039.3")`.
+  4. *`HrvThresholdEstimator`, `HrvZoneComparisonMath` & `HrvThresholdSummaryCard` Non-Finite Safety (`TST-STB-039.4`, `HrvThresholdEstimatorTest.kt`, `HrvThresholdSummaryCardTest.kt`)*:
+     • Verify `HrvThresholdEstimator.estimateThresholds()` filters `NaN`/`Infinity` `hrvDfaA1`, `hrvArtifactRate`, and `speedMps`/`intensity`, never emitting `NaN`/`Infinity` thresholds, slope, intercept, or `rSquared`; verify `HrvZoneComparisonMath` and Robolectric `createComposeRule()` rendering of `HrvThresholdSummaryCard` tolerate injected `NaN`/`Infinity` `intensity`, `rSquared`, and `percentHrMax` with zero `IllegalArgumentException` crashes. Tag `@Tst("TST-STB-039.4")`.
+  5. *`CardioPowerDynamicsCard`, `PeriodBarGraph` & `AltitudeFormatter` Non-Finite Guarding (`TST-STB-039.5`, `CardioPowerDynamicsCardTest.kt`, `PeriodBarGraphTest.kt`)*:
+     • Verify Robolectric `createComposeRule()` rendering of `CardioPowerDynamicsCard` with `NaN`/`+/-Infinity` fields (`hr200Start`, `tauStart`, `hr200End`, `tauEnd`, `deltaHr200`, `deltaTau`, `rmseStart`, `r2Start`, `aerobicSlope*`) never throws and shows safe fallback; verify `PeriodBarGraph` (`formatMetricValue`, `calculateSportSegments`, Compose rendering with `NaN`/`Infinity` `distanceMeters`) and `AltitudeFormatter.formatCompactWithUnits(Double.MAX_VALUE, MyUnits.IMPERIAL)` never crash. Tag `@Tst("TST-STB-039.5")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.124` | 2026-12-06 | Lane 3 Author (`ATT-10125`, `--as agent1`) | `ATT-10125` | Added `[Planned]` `TST-PRO-149` (`TST-PRO-149.1`–`.4`) for `auto_gate` `--skip-tests --advance-jira` closure, `--tier` Jira cross-check, ratcheted Detekt/Lint ceilings, and Android Lint ingress gate (`C49-05` / `C49-09`). |
+| `1.0.125` | 2026-12-06 | Lane 3 Author (`ATT-10125`, `--as agent1`) | `ATT-10125` | Promoted `TST-PRO-149` (`TST-PRO-149.1`–`.4`, `@tst`/`@Tst`-linked) to `[Verified]` (`test_auto_gate.py` `39/39`, `test_check_static_analysis_baselines.py` `8/8`, `ReleaseCiAndLintConfigContractTest` PASS, `:app:lintDebug` `0` errors / `128` baselined, `verify_skills.py` `12/12`, `verify_requirement_governance.py` exit `0`). |
 | `1.0.54` | 2026-11-22 | Lane 1 Author (`ATT-6035`, `--as agent1`) | `ATT-6035` | Added `[Planned]` `TST-PRO-137` (`TST-PRO-137.1`–`.3`) for geodesic golden values, ViewModel & `ui/util` unification, and calculator/accumulator parity. |
 | `1.0.55` | 2026-11-22 | Lane 1 Author (`ATT-6035`, `--as agent1`) | `ATT-6035` | Promoted `TST-PRO-137` (`TST-PRO-137.1`–`.3`) to `[Verified]` (`179/179` targeted tests PASS across 20 suites, `0` warnings, live `emulator-5554` smoke). |
 | `1.0.0` | 2026-11-18 | AI Agent (`ATT-8203`) | `ATT-8203` | Split oversized `tst_process_stability.md` into compliant sub-shard (<= 4,000 lines, `REQ-PRO-093.4`, `REQ-PRO-127.3`, `REQ-PRO-129.4`). |
@@ -2300,3 +2366,8 @@
 | `1.0.118` | 2026-12-06 | Lane 1 Author (`ATT-10106`, `--as agent1`) | `ATT-10106` | Added `[Planned]` `TST-PRO-148` (`TST-PRO-148.1`–`.3`) covering structured `unittest.TestResult` parsing & SHA-256 `python_junit_summary.json` bundles, weekly baseline Python `@tst(...)` correlation, and legacy `[Verified]` TST ratchet burn-down tracking (`Q49-04`/`Q49-05`). |
 | `1.0.119` | 2026-12-06 | Lane 1 Author (`ATT-10106`, `--as agent1`) | `ATT-10106` | Promoted `TST-PRO-148` (`TST-PRO-148.1`–`.3`, `@tst`-linked across `test_auto_gate.py`, `test_generate_test_evidence.py`, `test_verify_requirement_governance.py`, `test_method_scorecard.py`) to `[Verified]` (`64/64` + `139/139` = `203/203` Python tests OK, `32/32` shards `<= 4,000` lines, `check_secrets_hygiene.py` PASS). |
 | `1.0.120` | 2026-12-06 | Lane 2 Author (`ATT-10130`, `--as agent1`) | `ATT-10130` | Promoted `TST-PRO-135` (`TST-PRO-135.1`–`.7`, `@Tst`/`@tst`-linked, `C49-11`) to `[Verified]` after passing `Api26To30PermissionBoundaryMatrixTest` (3/3 PASS) and Python suites (`test_agent_emulator.py`, `test_run_multi_os_emulator_sweep.py`, `test_auto_gate.py`, `test_jira_util.py`, `test_verify_requirement_governance.py`). |
+| `1.0.121` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Added `[Planned]` `TST-STB-038` (`TST-STB-038.1`–`.5`) covering off-main-thread `EditWorkoutViewModel` & `WorkoutSummariesViewModel`, filter-race guard, `SwimWorkoutAdjustCard` rollback Compose UI test, shared `CoroutineSafety` / `WorkoutRepository` / `TrackOnMapScreen` cancellation & receiver teardown, and demand-driven `PeriodsRepository` sharing (`ATT-10090` *G-03*/*G-04*). |
+| `1.0.122` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Gate 3 (`ATT-10164`) Rev 2 hardening of `[Planned]` `TST-STB-038` (`.1`–`.5`): added `ensureSnapshotsLoaded()` / `mutableStateOf` / `collectLatest` tests, `PeriodsViewModelTest` collector & `WhileSubscribed` check, `ArrayDeque` self-echo suppression tests, `WorkoutClimbIngestionCoordinator` delegation & 4 `launch` catch checks, and `SwimWorkoutAdjustCard` `CancellationException` rollback assertion. |
+| `1.0.123` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Promoted `TST-STB-038` (`.1`–`.5`, `@Tst`-linked across `EditWorkoutThreadingAndCacheTest`, `WorkoutSummariesViewModelFilterTest`, `SwimWorkoutAdjustCardRollbackUiTest`, `CoroutineSafetyAndCancellationTest`, `PeriodsRepositorySyncTest`, `PeriodsViewModelTest`) to `[Verified]` (`173/173` PASS across 28 targeted suites, `:app:detekt` `0` unbaselined issues, live `emulator-5554` Aftermath & Periods smoke `0` crashes + `Rule 8.5` PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10154/`). |
+| `1.0.126` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Added `[Planned]` `TST-STB-039` (`TST-STB-039.1`–`.5`) covering `CropWorkoutViewModel`/`CropWorkoutScreen` reopen reload & `BSportType` preview, `getCropSamplePoints` Null-Island filtering, `§2.4` bipolar crop apex parity, `JSONObject` backup round-trip, and bounded non-finite numerical tests across `TelemetryHistogramCalculator`, `HrvThresholdEstimator`, `HrvZoneComparisonMath`, `HrvThresholdSummaryCard`, `CardioPowerDynamicsCard`, `PeriodBarGraph`, and `AltitudeFormatter`. |
+| `1.0.127` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Promoted `TST-STB-039` (`.1`–`.5`, `@Tst`-linked across `CropWorkoutViewModelTest`, `CropWorkoutScreenUiTest`, `WorkoutCropExtremaRecomputerTest`, `TelemetryHistogramCalculatorTest`, `HrvThresholdEstimatorTest`, `HrvThresholdSummaryCardNonFiniteUiTest`, `CardioPowerDynamicsCardTest`, `PeriodBarGraphTest`, `PeriodBarGraphNonFiniteUiTest`) to `[Verified]` (`290/290` PASS across `50` targeted suites, `ArchitectureConformanceContractTest` `14/14`, `DetailedDesignParityContractTest` `3/3`, live `emulator-5554` Aftermath & Periods smoke `0` crashes + `Rule 8.5` PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10153/`). |

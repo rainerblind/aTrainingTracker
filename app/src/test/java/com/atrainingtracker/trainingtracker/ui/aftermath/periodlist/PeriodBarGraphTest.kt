@@ -19,8 +19,10 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.periodlist
 
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.After
 import org.junit.Before
 import org.junit.Assert.assertEquals
@@ -355,5 +357,51 @@ class PeriodBarGraphTest {
         // Non-week period returns original periodDateRange unchanged
         val monthSummary = summary.copy(periodType = PeriodType.MONTH, periodDateRange = "November 2026")
         assertEquals("November 2026", monthSummary.getLocalizedDateRange(Locale.GERMANY))
+    }
+
+    @Test
+    @Tst("TST-STB-039.5")
+    fun testNonFiniteMetricValuesSegmentsAndAltitudeOverflowDoNotCrash_TST_STB_039_5() {
+        for (bad in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+            for (metric in PeriodBarMetric.values()) {
+                assertEquals("", formatMetricValue(bad, metric, PeriodType.DAY, MyUnits.METRIC, Locale.US))
+                assertEquals("", formatMetricValue(bad, metric, PeriodType.DAY, MyUnits.IMPERIAL, Locale.US))
+            }
+        }
+        // AltitudeFormatter imperial division overflow (Double.MAX_VALUE / 0.3048 == Infinity)
+        assertEquals("", AltitudeFormatter().formatCompactWithUnits(Double.MAX_VALUE, MyUnits.IMPERIAL, Locale.US))
+
+        // Infinity total / sport values must never produce NaN SportSegment fractions
+        val infSummary = createSamplePeriod(
+            label = "InfDay",
+            type = PeriodType.DAY,
+            startS = 1792454400L,
+            endS = 1792540800L,
+            durationS = 3600L,
+            distanceM = Double.POSITIVE_INFINITY,
+            ascentM = 100L,
+            sportStats = mapOf(
+                BSportType.BIKE to SportStats(1, 1800L, Double.POSITIVE_INFINITY, 50L, emptyMap(), null),
+                BSportType.RUN to SportStats(1, 1800L, Double.NaN, 50L, emptyMap(), null)
+            )
+        )
+        assertTrue(calculateSportSegments(infSummary, PeriodBarMetric.DISTANCE).isEmpty())
+
+        val partialNanSummary = createSamplePeriod(
+            label = "PartialNaN",
+            type = PeriodType.DAY,
+            startS = 1792454400L,
+            endS = 1792540800L,
+            durationS = 3600L,
+            distanceM = 10_000.0,
+            ascentM = 100L,
+            sportStats = mapOf(
+                BSportType.BIKE to SportStats(1, 1800L, Double.NaN, 50L, emptyMap(), null),
+                BSportType.RUN to SportStats(1, 1800L, 10_000.0, 50L, emptyMap(), null)
+            )
+        )
+        val segments = calculateSportSegments(partialNanSummary, PeriodBarMetric.DISTANCE)
+        assertEquals(1, segments.size)
+        assertTrue(segments.first().fraction.isFinite())
     }
 }

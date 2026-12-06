@@ -30,10 +30,12 @@ import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.segments.LiveSegmentsRepository
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldState
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.ViewSize
+import com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield.EditDialogUiState
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.Assert.assertEquals
@@ -432,5 +434,30 @@ class TrackingViewModelDynamicZoneSparklineTest {
         assertNull(result[1].sparklineZoneThresholds)
         assertEquals(0f, result[1].sparklineYAxisMin!!, 0.001f)
         assertEquals(20f, result[1].sparklineYAxisMax!!, 0.001f)
+    }
+
+    @Test
+    @Tst("TST-TRK-101.4")
+    fun resolveSparklineZoneThresholds_matchesSharedDynamicZonePredicateAcrossAllSensors_tstTrk101_4() {
+        for (sensorType in SensorType.entries) {
+            val supported = TrackingSparklineResolver.isDynamicZoneSupported(sensorType)
+            assertEquals(
+                "EditDialogUiState must match shared predicate for $sensorType",
+                supported,
+                EditDialogUiState(selectedSensorType = sensorType).isDynamicZoneSupported
+            )
+            val resolved = viewModel.resolveSparklineZoneThresholds(
+                sensorType = sensorType,
+                sportType = BSportType.BIKE,
+                graphColor = "DYNAMIC_ZONE",
+                signalQuality = HrvSignalQualityStatus.VALID,
+                totalWPrimeKj = 20.0
+            )
+            assertEquals(
+                "Bike DYNAMIC_ZONE threshold resolution must match shared predicate for $sensorType",
+                supported,
+                resolved != null
+            )
+        }
     }
 }

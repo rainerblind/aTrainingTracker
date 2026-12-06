@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail
 
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
@@ -308,5 +309,34 @@ class HrvThresholdEstimatorTest {
         // For pace (s/m), HRVT1 (aerobic, slower) must have higher s/m than HRVT2 (anaerobic, faster)
         assertTrue("HRVT1 s/m (${result.hrvt1.intensity}) must be greater than HRVT2 s/m (${result.hrvt2.intensity})",
             result.hrvt1.intensity!! > result.hrvt2.intensity!!)
+    }
+
+    @Test
+    @Tst("TST-STB-039.4")
+    fun testEstimateThresholds_filtersNonFiniteAlpha1ArtifactAndSpeedWithoutEmittingNaN_TST_STB_039_4() {
+        val pos = com.google.android.gms.maps.model.LatLng(48.1, 11.5)
+        val poisonedPoints = listOf(
+            PathPoint(distance = 0.0, latLng = pos, altitude = 0.0, timeSec = 600L, hr = 120, speedMps = Double.POSITIVE_INFINITY, hrvDfaA1 = Double.NaN, hrvArtifactRate = 1.0),
+            PathPoint(distance = 10.0, latLng = pos, altitude = 0.0, timeSec = 660L, hr = 140, speedMps = Double.NaN, hrvDfaA1 = 0.85, hrvArtifactRate = Double.NaN),
+            PathPoint(distance = 20.0, latLng = pos, altitude = 0.0, timeSec = 720L, hr = 160, speedMps = 3.0, hrvDfaA1 = Double.POSITIVE_INFINITY, hrvArtifactRate = 0.5),
+            PathPoint(distance = 30.0, latLng = pos, altitude = 0.0, timeSec = 780L, hr = 180, speedMps = Double.POSITIVE_INFINITY, hrvDfaA1 = 0.55, hrvArtifactRate = Double.NEGATIVE_INFINITY)
+        )
+
+        for (mode in HrvScatterIntensityMode.values()) {
+            val res = HrvThresholdEstimator.estimateThresholds(poisonedPoints, mode = mode)
+            assertNull("Poisoned inputs must never emit non-finite HRVT1", res.hrvt1.intensity)
+            assertNull("Poisoned inputs must never emit non-finite HRVT2", res.hrvt2.intensity)
+            assertTrue("meanArtifactRate must be finite", res.meanArtifactRate.isFinite())
+            res.slope?.let { assertTrue("slope must be finite", it.isFinite()) }
+            res.intercept?.let { assertTrue("intercept must be finite", it.isFinite()) }
+            res.rSquared?.let { assertTrue("rSquared must be finite", it.isFinite()) }
+        }
+
+        val nanTargetRes = HrvThresholdEstimator.estimateThresholds(
+            poisonedPoints,
+            dfaA1ThresholdT1 = Double.NaN,
+            dfaA1ThresholdT2 = Double.POSITIVE_INFINITY
+        )
+        assertEquals(ThresholdConfidence.INSUFFICIENT_SPAN, nanTargetRes.overallConfidence)
     }
 }

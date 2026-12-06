@@ -140,7 +140,7 @@ object HrvZoneComparisonMath {
 
         val z2Max = (0.75 * configuredFtp).roundToInt()
 
-        val t1Delta = hrvt1Watts?.let { watts ->
+        val t1Delta = hrvt1Watts?.takeIf { it.isFinite() }?.let { watts ->
             val targetWatts = watts.roundToInt()
             val deltaWatts = targetWatts - z2Max
             val deltaPercent = if (z2Max > 0) ((deltaWatts.toDouble() / z2Max) * 100.0) else 0.0
@@ -152,7 +152,7 @@ object HrvZoneComparisonMath {
             )
         }
 
-        val t2Delta = hrvt2Watts?.let { watts ->
+        val t2Delta = hrvt2Watts?.takeIf { it.isFinite() }?.let { watts ->
             val targetWatts = watts.roundToInt()
             val deltaWatts = targetWatts - configuredFtp
             val deltaPercent = if (configuredFtp > 0) ((deltaWatts.toDouble() / configuredFtp) * 100.0) else 0.0
@@ -192,7 +192,7 @@ object HrvZoneComparisonMath {
         val z2Max = hrZoneThresholds?.z2Max ?: (0.69 * configuredHrMax).roundToInt()
         val z4Max = hrZoneThresholds?.z4Max ?: (0.89 * configuredHrMax).roundToInt()
 
-        val t1Delta = hrvt1Bpm?.let { bpm ->
+        val t1Delta = hrvt1Bpm?.takeIf { it.isFinite() }?.let { bpm ->
             val targetBpm = bpm.roundToInt()
             val deltaBpm = targetBpm - z2Max
             val percentHrMax = (targetBpm.toDouble() / configuredHrMax) * 100.0
@@ -204,7 +204,7 @@ object HrvZoneComparisonMath {
             )
         }
 
-        val t2Delta = hrvt2Bpm?.let { bpm ->
+        val t2Delta = hrvt2Bpm?.takeIf { it.isFinite() }?.let { bpm ->
             val targetBpm = bpm.roundToInt()
             val deltaBpm = targetBpm - z4Max
             val percentHrMax = (targetBpm.toDouble() / configuredHrMax) * 100.0
@@ -419,7 +419,7 @@ object HrvZoneComparisonMath {
         val consensusGate = evaluateConsensusGate(
             currentProtocol = currentProtocol,
             currentConfidence = currentConfidence,
-            currentHrvt2Watts = hrvt2Watts?.roundToInt(),
+            currentHrvt2Watts = hrvt2Watts?.takeIf { it.isFinite() }?.roundToInt(),
             currentTimestampMs = currentTimestampMs,
             recentSessions = recentSessions
         )
@@ -427,8 +427,8 @@ object HrvZoneComparisonMath {
         val hrConsensusGate = evaluateHrConsensusGate(
             currentProtocol = currentProtocol,
             currentConfidence = currentHrConfidence,
-            currentHrvt1Bpm = hrvt1Bpm?.roundToInt(),
-            currentHrvt2Bpm = hrvt2Bpm?.roundToInt(),
+            currentHrvt1Bpm = hrvt1Bpm?.takeIf { it.isFinite() }?.roundToInt(),
+            currentHrvt2Bpm = hrvt2Bpm?.takeIf { it.isFinite() }?.roundToInt(),
             currentTimestampMs = currentTimestampMs,
             recentSessions = recentSessions
         )

@@ -59,4 +59,8 @@
     <string name="filter_max_elevation_format_ft">&lt; %1$s ft</string>
     <string name="filter_elevation_interval_format_ft">%1$s - %2$s ft</string>
 
+    <!-- Filter Unit Labels (REQ-UI-2810 / ATT-10151) -->
+    <string name="filter_unit_sec">seg</string>
+    <string name="filter_unit_min">min</string>
+    <string name="filter_unit_samples">muestras</string>
 </resources>

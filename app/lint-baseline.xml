@@ -1,28 +1,8 @@
 <?xml version='1.0' encoding='utf-8'?>
 <issues format="6" by="lint 8.7.1" type="baseline" client="gradle" dependencies="false" name="AGP (8.7.1)" variant="all" version="8.7.1">
 
-    <issue id="MissingPermission" message="Call requires permission which may be rejected by user: code should explicitly check to see if permission is available (with `checkPermission`) or explicitly handle a potential `SecurityException`" errorLine1="        mLocationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, SAMPLING_TIME, MIN_DISTANCE, this);" errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/java/com/atrainingtracker/banalservice/devices/SpeedAndLocationDevice_GPS.java" line="47" column="9" />
-    </issue>
-
-    <issue id="MissingPermission" message="Call requires permission which may be rejected by user: code should explicitly check to see if permission is available (with `checkPermission`) or explicitly handle a potential `SecurityException`" errorLine1="            mLocationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, SAMPLING_TIME, MIN_DISTANCE, this);" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/java/com/atrainingtracker/banalservice/devices/SpeedAndLocationDevice_GPS.java" line="72" column="13" />
-    </issue>
-
-    <issue id="UnusedAttribute" message="Attribute `usesPermissionFlags` is only used in API level 31 and higher (current min is 26)" errorLine1="        android:usesPermissionFlags=&quot;neverForLocation&quot; android:minSdkVersion=&quot;31&quot; /&gt;" errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/AndroidManifest.xml" line="17" column="9" />
-    </issue>
-
     <issue id="DiscouragedApi" message="Use of `scheduleAtFixedRate` is strongly discouraged because it can lead to unexpected behavior when Android processes become cached (tasks may unexpectedly execute hundreds or thousands of times in quick succession when a process changes from cached to uncached); prefer using `scheduleWithFixedDelay`" errorLine1="        mDistanceCalculatorHandle = mScheduler.scheduleAtFixedRate(distanceCalculator, 0, // initial delay" errorLine2="                                    ^">
         <location file="src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/BTLERunSpeedDevice.java" line="72" column="37" />
-    </issue>
-
-    <issue id="DiscouragedApi" message="Use of `scheduleAtFixedRate` is strongly discouraged because it can lead to unexpected behavior when Android processes become cached (tasks may unexpectedly execute hundreds or thousands of times in quick succession when a process changes from cached to uncached); prefer using `schedule`" errorLine1="            timer.scheduleAtFixedRate(new ClockTimeTask(), 0, 1000);" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/java/com/atrainingtracker/banalservice/devices/ClockDevice.java" line="121" column="13" />
-    </issue>
-
-    <issue id="DiscouragedApi" message="Use of `scheduleAtFixedRate` is strongly discouraged because it can lead to unexpected behavior when Android processes become cached (tasks may unexpectedly execute hundreds or thousands of times in quick succession when a process changes from cached to uncached); prefer using `scheduleWithFixedDelay`" errorLine1="        mTrackerHandle = mScheduler.scheduleAtFixedRate(tracker, 0, // initial delay" errorLine2="                         ^">
-        <location file="src/main/java/com/atrainingtracker/trainingtracker/tracker/TrackerService.java" line="277" column="26" />
     </issue>
 
     <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;files&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;exporting_to_file_failed_for_one&quot;&gt;exporting to SD-card failed for 1/%1$d files&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
@@ -73,93 +53,16 @@
         <location file="src/main/res/values/strings.xml" line="639" column="5" />
     </issue>
 
-    <issue id="PluralsCandidate" message="Formatting %d followed by words (&quot;received&quot;): This should probably be a plural rather than a string" errorLine1="    &lt;string name=&quot;filter_details__moving_average_number&quot;&gt;Show the average value of the last %1$d received values.&lt;/string&gt;" errorLine2="    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="876" column="5" />
-    </issue>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     <issue id="StaticFieldLeak" message="Do not place Android context classes in static fields (static reference to `DeviceManager` which has field `mContext` pointing to `Context`); this is a memory leak" errorLine1="    private static DeviceManager cDeviceManager;" errorLine2="            ~~~~~~">
         <location file="src/main/java/com/atrainingtracker/banalservice/BANALService.java" line="140" column="13" />
-    </issue>
-
-    <issue id="StaticFieldLeak" message="Do not place Android context classes in static fields (static reference to `MySensorManager` which has field `mContext` pointing to `Context`); this is a memory leak" errorLine1="    private static MySensorManager cSensorManager;" errorLine2="            ~~~~~~">
-        <location file="src/main/java/com/atrainingtracker/banalservice/BANALService.java" line="141" column="13" />
     </issue>
 
     <issue id="StaticFieldLeak" message="Do not place Android context classes in static fields (static reference to `FilterManager` which has field `mContext` pointing to `Context`); this is a memory leak" errorLine1="    private static FilterManager cFilterManager;" errorLine2="            ~~~~~~">
         <location file="src/main/java/com/atrainingtracker/banalservice/BANALService.java" line="142" column="13" />
     </issue>
 
-    <issue id="StaticFieldLeak" message="Do not place Android context classes in static fields (static reference to `ExportManager` which has field `mContext` pointing to `Context`); this is a memory leak" errorLine1="    protected static ExportManager cExportManager;" errorLine2="              ~~~~~~">
-        <location file="src/main/java/com/atrainingtracker/trainingtracker/exporter/BaseExporter.java" line="65" column="15" />
-    </issue>
-
-    <issue id="StaticFieldLeak" message="Do not place Android context classes in static fields (static reference to `Builder` which has field `mContext` pointing to `Context`); this is a memory leak" errorLine1="    private static NotificationCompat.Builder mNotificationBuilder;" errorLine2="            ~~~~~~">
-        <location file="src/main/java/com/atrainingtracker/trainingtracker/exporter/BaseExporter.java" line="66" column="13" />
-    </issue>
-
-    <issue id="StaticFieldLeak" message="Do not place Android context classes in static fields (static reference to `NotificationManagerCompat` which has field `mContext` pointing to `Context`); this is a memory leak" errorLine1="    private static NotificationManagerCompat cNotificationManager;" errorLine2="            ~~~~~~">
-        <location file="src/main/java/com/atrainingtracker/trainingtracker/exporter/BaseExporter.java" line="67" column="13" />
-    </issue>
-
-    <issue id="StaticFieldLeak" message="Do not place Android context classes in static fields (static reference to `SensorArrayAdapter` which has field `mContext` pointing to `Context`); this is a memory leak" errorLine1="    protected static SensorArrayAdapter SENSOR_ARRAY_ADAPTER;" errorLine2="              ~~~~~~">
-        <location file="src/main/java/com/atrainingtracker/trainingtracker/smartwatch/pebble/ConfigPebbleViewFragment.java" line="52" column="15" />
-    </issue>
-
     <issue id="StaticFieldLeak" message="Do not place Android context classes in static fields (static reference to `MyRemoteDevice` which has field `mContext` pointing to `Context`); this is a memory leak" errorLine1="    protected static MyRemoteDevice cMyRemoteDeviceCurrentlySearchingFor = null;" errorLine2="              ~~~~~~">
         <location file="src/main/java/com/atrainingtracker/banalservice/devices/DeviceManager.java" line="85" column="15" />
-    </issue>
-
-    <issue id="StaticFieldLeak" message="Do not place Android context classes in static fields (static reference to `PebbleDbHelper` which has field `mContext` pointing to `Context`); this is a memory leak" errorLine1="    private static PebbleDbHelper cPebbleDbHelper;" errorLine2="            ~~~~~~">
-        <location file="src/main/java/com/atrainingtracker/trainingtracker/smartwatch/pebble/PebbleDatabaseManager.java" line="43" column="13" />
-    </issue>
-
-    <issue id="StaticFieldLeak" message="Do not place Android context classes in static fields (static reference to `SegmentsDbHelper` which has field `mContext` pointing to `Context`); this is a memory leak" errorLine1="    private static SegmentsDbHelper cSegmentsDbHelper;" errorLine2="            ~~~~~~">
-        <location file="src/main/java/com/atrainingtracker/trainingtracker/segments/SegmentsDatabaseManager.java" line="35" column="13" />
-    </issue>
-
-    <issue id="StaticFieldLeak" message="Do not place Android context classes in static fields (static reference to `SportTypeDbHelper` which has field `mContext` pointing to `Context`); this is a memory leak" errorLine1="    private static SportTypeDbHelper cSportTypeDbHelper;" errorLine2="            ~~~~~~">
-        <location file="src/main/java/com/atrainingtracker/banalservice/database/SportTypeDatabaseManager.java" line="47" column="13" />
-    </issue>
-
-    <issue id="StaticFieldLeak" message="Do not place Android context classes in static fields (static reference to `WorkoutSamplesDbHelper` which has field `mContext` pointing to `Context`); this is a memory leak" errorLine1="    private static WorkoutSamplesDbHelper cWorkoutSamplesDbHelper;" errorLine2="            ~~~~~~">
-        <location file="src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutSamplesDatabaseManager.java" line="40" column="13" />
-    </issue>
-
-    <issue id="StaticFieldLeak" message="Do not place Android context classes in static fields (static reference to `WorkoutSummariesDbHelper` which has field `mContext` pointing to `Context`); this is a memory leak" errorLine1="    private static WorkoutSummariesDbHelper cWorkoutSummariesDbHelper;" errorLine2="            ~~~~~~">
-        <location file="src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java" line="44" column="13" />
-    </issue>
-
-    <issue id="InefficientWeight" message="Use a `layout_height` of `0dp` instead of `fill_parent` for better performance" errorLine1="            android:layout_height=&quot;fill_parent&quot;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/layout/pebble_config_list_5.xml" line="40" column="13" />
-    </issue>
-
-    <issue id="InefficientWeight" message="Use a `layout_height` of `0dp` instead of `fill_parent` for better performance" errorLine1="        android:layout_height=&quot;fill_parent&quot;" errorLine2="        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/layout/tabbed_config_views.xml" line="30" column="9" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.Basic_Sport_Types_values` appears to be unused" errorLine1="    &lt;string name=&quot;Basic_Sport_Types_values&quot; translatable=&quot;false&quot;&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/arrays.xml" line="45" column="13" />
     </issue>
 
     <issue id="UnusedResources" message="The resource `R.anim.bottom_sheet_slide_in` appears to be unused" errorLine1="&lt;set xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;" errorLine2="^">
@@ -218,30 +121,6 @@
         <location file="src/main/res/values/color.xml" line="80" column="12" />
     </issue>
 
-    <issue id="UnusedResources" message="The resource `R.drawable.connect_with_runkeeper` appears to be unused">
-        <location file="src/main/res/drawable-hdpi/connect_with_runkeeper.png" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.drawable.connect_with_strava` appears to be unused">
-        <location file="src/main/res/drawable-hdpi/connect_with_strava.png" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.drawable.connect_with_training_peaks` appears to be unused">
-        <location file="src/main/res/drawable-hdpi/connect_with_training_peaks.png" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.drawable.connected_with_runkeeper` appears to be unused">
-        <location file="src/main/res/drawable-hdpi/connected_with_runkeeper.png" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.drawable.connected_with_strava` appears to be unused">
-        <location file="src/main/res/drawable-hdpi/connected_with_strava.png" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.drawable.connected_with_training_peaks` appears to be unused">
-        <location file="src/main/res/drawable-hdpi/connected_with_training_peaks.png" />
-    </issue>
-
     <issue id="UnusedResources" message="The resource `R.dimen.keyline_0` appears to be unused" errorLine1="    &lt;dimen name=&quot;keyline_0&quot;&gt;2dp&lt;/dimen&gt;" errorLine2="           ~~~~~~~~~~~~~~~~">
         <location file="src/main/res/values/dimens.xml" line="19" column="12" />
     </issue>
@@ -270,24 +149,8 @@
         <location file="src/main/res/values/dimens.xml" line="27" column="12" />
     </issue>
 
-    <issue id="UnusedResources" message="The resource `R.array.com_google_android_gms_fonts_certs` appears to be unused" errorLine1="    &lt;array name=&quot;com_google_android_gms_fonts_certs&quot;&gt;" errorLine2="           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/font_certs.xml" line="19" column="12" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.array.com_google_android_gms_fonts_certs_dev` appears to be unused" errorLine1="    &lt;string-array name=&quot;com_google_android_gms_fonts_certs_dev&quot; translatable=&quot;false&quot;&gt;" errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/font_certs.xml" line="23" column="19" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.array.com_google_android_gms_fonts_certs_prod` appears to be unused" errorLine1="    &lt;string-array name=&quot;com_google_android_gms_fonts_certs_prod&quot; translatable=&quot;false&quot;&gt;" errorLine2="                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/font_certs.xml" line="28" column="19" />
-    </issue>
-
     <issue id="UnusedResources" message="The resource `R.mipmap.logo_square_runkeeper` appears to be unused">
         <location file="src/main/res/mipmap-hdpi/logo_square_runkeeper.png" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.drawable.logo_square_strava` appears to be unused">
-        <location file="src/main/res/drawable-hdpi/logo_square_strava.png" />
     </issue>
 
     <issue id="UnusedResources" message="The resource `R.style.Animation_MyTheme_BottomSheet_Modal` appears to be unused" errorLine1="    &lt;style name=&quot;Animation.MyTheme.BottomSheet.Modal&quot; parent=&quot;Animation.AppCompat.Dialog&quot;&gt;" errorLine2="           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
@@ -326,24 +189,8 @@
         <location file="src/main/res/values/strings.xml" line="42" column="13" />
     </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.edit_location` appears to be unused" errorLine1="    &lt;string name=&quot;edit_location&quot;&gt;edit location&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="46" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.Edit_Location` appears to be unused" errorLine1="    &lt;string name=&quot;Edit_Location&quot;&gt;Edit Location&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="47" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.Edit_Location_Message` appears to be unused" errorLine1="    &lt;string name=&quot;Edit_Location_Message&quot;&gt;Edit the name and altitude of this location&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="49" column="13" />
-    </issue>
-
     <issue id="UnusedResources" message="The resource `R.string.edit_wheel_circumference` appears to be unused" errorLine1="    &lt;string name=&quot;edit_wheel_circumference&quot;&gt;edit wheel circumference&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location file="src/main/res/values/strings.xml" line="50" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.edit_calibration_factor` appears to be unused" errorLine1="    &lt;string name=&quot;edit_calibration_factor&quot;&gt;edit calibration factor&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="51" column="13" />
     </issue>
 
     <issue id="UnusedResources" message="The resource `R.string.delete_pebble_view` appears to be unused" errorLine1="    &lt;string name=&quot;delete_pebble_view&quot;&gt;delete Pebble view&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
@@ -362,68 +209,20 @@
         <location file="src/main/res/values/strings.xml" line="71" column="13" />
     </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.show_google_maps_licence` appears to be unused" errorLine1="    &lt;string name=&quot;show_google_maps_licence&quot;&gt;Google Maps Legal Info&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="72" column="13" />
-    </issue>
-
     <issue id="UnusedResources" message="The resource `R.string.play_services_not_installed` appears to be unused" errorLine1="    &lt;string name=&quot;play_services_not_installed&quot;&gt;Google Play services is not installed on this device.&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location file="src/main/res/values/strings.xml" line="73" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.Start_Tracking` appears to be unused" errorLine1="    &lt;string name=&quot;Start_Tracking&quot;&gt;Start Tracking&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="75" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.Stop_Tracking` appears to be unused" errorLine1="    &lt;string name=&quot;Stop_Tracking&quot;&gt;Stop Tracking&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="76" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.Pause_Tracking` appears to be unused" errorLine1="    &lt;string name=&quot;Pause_Tracking&quot;&gt;Pause Tracking&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="77" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.Resume_Tracking` appears to be unused" errorLine1="    &lt;string name=&quot;Resume_Tracking&quot;&gt;Resume Tracking&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="78" column="13" />
     </issue>
 
     <issue id="UnusedResources" message="The resource `R.string.File` appears to be unused" errorLine1="    &lt;string name=&quot;File&quot;&gt;File&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~">
         <location file="src/main/res/values/strings.xml" line="83" column="13" />
     </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.TrainingPeaks_login_title` appears to be unused" errorLine1="    &lt;string name=&quot;TrainingPeaks_login_title&quot;&gt;Login to TrainingPeaks&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="93" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.TrainingPeaks_login_message` appears to be unused" errorLine1="    &lt;string name=&quot;TrainingPeaks_login_message&quot;&gt;For uploading to TrainingPeaks, we need your user name and password&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="94" column="13" />
-    </issue>
-
     <issue id="UnusedResources" message="The resource `R.string.next` appears to be unused" errorLine1="    &lt;string name=&quot;next&quot;&gt;next&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~">
         <location file="src/main/res/values/strings.xml" line="97" column="13" />
     </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.text_new` appears to be unused" errorLine1="    &lt;string name=&quot;text_new&quot;&gt;new&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="98" column="13" />
-    </issue>
-
     <issue id="UnusedResources" message="The resource `R.string.prev` appears to be unused" errorLine1="    &lt;string name=&quot;prev&quot;&gt;prev&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~">
         <location file="src/main/res/values/strings.xml" line="99" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.no_user_name` appears to be unused" errorLine1="    &lt;string name=&quot;no_user_name&quot;&gt;no user name&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="106" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.no_password` appears to be unused" errorLine1="    &lt;string name=&quot;no_password&quot;&gt;no password&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="107" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.add_sensor` appears to be unused" errorLine1="    &lt;string name=&quot;add_sensor&quot;&gt;add sensor&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="108" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.now` appears to be unused" errorLine1="    &lt;string name=&quot;now&quot;&gt;now&lt;/string&gt;" errorLine2="            ~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="111" column="13" />
     </issue>
 
     <issue id="UnusedResources" message="The resource `R.string.install_ant_plugin_message` appears to be unused" errorLine1="    &lt;string name=&quot;install_ant_plugin_message&quot;&gt;To use ANT+, you must have the ANT+ Plugin Service installed.&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
@@ -442,10 +241,6 @@
         <location file="src/main/res/values/strings.xml" line="185" column="13" />
     </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.device_type_short_sensor_manager` appears to be unused" errorLine1="    &lt;string name=&quot;device_type_short_sensor_manager&quot;&gt;sensor manager&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="232" column="13" />
-    </issue>
-
     <issue id="UnusedResources" message="The resource `R.string.gps_enabled_on_device` appears to be unused" errorLine1="    &lt;string name=&quot;gps_enabled_on_device&quot;&gt;GPS is enabled on your device&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location file="src/main/res/values/strings.xml" line="236" column="13" />
     </issue>
@@ -456,50 +251,6 @@
 
     <issue id="UnusedResources" message="The resource `R.string.cadence_bike` appears to be unused" errorLine1="    &lt;string name=&quot;cadence_bike&quot;&gt;bike cadence&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~">
         <location file="src/main/res/values/strings.xml" line="254" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.PrefsActivityLabel` appears to be unused" errorLine1="    &lt;string name=&quot;PrefsActivityLabel&quot;&gt;Preferences&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="350" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.UpdateWorkoutActivityLabel` appears to be unused" errorLine1="    &lt;string name=&quot;UpdateWorkoutActivityLabel&quot;&gt;Update Workout&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="351" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.TrackOnMapActivityLabel` appears to be unused" errorLine1="    &lt;string name=&quot;TrackOnMapActivityLabel&quot;&gt;Workout&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="352" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.ExportDetailsActivityLabel` appears to be unused" errorLine1="    &lt;string name=&quot;ExportDetailsActivityLabel&quot;&gt;Export Details&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="353" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.TrackingFragmentConfigListActivityLabel` appears to be unused" errorLine1="    &lt;string name=&quot;TrackingFragmentConfigListActivityLabel&quot;&gt;Edit Tracking Views&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="354" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.PebbleConfigListActivityLabel` appears to be unused" errorLine1="    &lt;string name=&quot;PebbleConfigListActivityLabel&quot;&gt;Edit Pebble Views&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="356" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.AltitudeCorrectionListActivityLabel` appears to be unused" errorLine1="    &lt;string name=&quot;AltitudeCorrectionListActivityLabel&quot;&gt;Altitude Correction&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="358" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.DeviceChoiceActivityLabel` appears to be unused" errorLine1="    &lt;string name=&quot;DeviceChoiceActivityLabel&quot;&gt;Pairing&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="359" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.PairingActivityLabel` appears to be unused" errorLine1="    &lt;string name=&quot;PairingActivityLabel&quot;&gt;Pairing&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="360" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.EditDeviceActivityLabel` appears to be unused" errorLine1="    &lt;string name=&quot;EditDeviceActivityLabel&quot;&gt;Edit Device&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="361" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.LegalInfoLabel` appears to be unused" errorLine1="    &lt;string name=&quot;LegalInfoLabel&quot;&gt;Google Maps Legal Info&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="362" column="13" />
     </issue>
 
     <issue id="UnusedResources" message="The resource `R.string.prefsUserTitle` appears to be unused" errorLine1="    &lt;string name=&quot;prefsUserTitle&quot;&gt;User&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
@@ -562,10 +313,6 @@
         <location file="src/main/res/values/strings.xml" line="448" column="13" />
     </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.updateStravaEquipment` appears to be unused" errorLine1="    &lt;string name=&quot;updateStravaEquipment&quot;&gt;Update Strava Equipment&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="449" column="13" />
-    </issue>
-
     <issue id="UnusedResources" message="The resource `R.string.strava_success_but_must_check` appears to be unused" errorLine1="    &lt;string name=&quot;strava_success_but_must_check&quot;&gt;uploaded to Strava, checking result …&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
         <location file="src/main/res/values/strings.xml" line="455" column="13" />
     </issue>
@@ -584,62 +331,6 @@
 
     <issue id="UnusedResources" message="The resource `R.string.unpairing` appears to be unused" errorLine1="    &lt;string name=&quot;unpairing&quot;&gt;unpairing&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~">
         <location file="src/main/res/values/strings.xml" line="473" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.LocationNameHint` appears to be unused" errorLine1="    &lt;string name=&quot;LocationNameHint&quot;&gt;location name&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="477" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.AltitudeHint` appears to be unused" errorLine1="    &lt;string name=&quot;AltitudeHint&quot;&gt;altitude&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="478" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.correct_altitude_title` appears to be unused" errorLine1="    &lt;string name=&quot;correct_altitude_title&quot;&gt;Correct Altitude&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="480" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.correct_altitude_message` appears to be unused" errorLine1="    &lt;string name=&quot;correct_altitude_message&quot;&gt;Please give the correct altitude and the name of the current location&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="481" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.LocationAltitudeText` appears to be unused" errorLine1="    &lt;string name=&quot;LocationAltitudeText&quot;&gt;123 m&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="486" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.newDevices` appears to be unused" errorLine1="    &lt;string name=&quot;newDevices&quot;&gt;New Devices&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="499" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.deviceTypeText` appears to be unused" errorLine1="    &lt;string name=&quot;deviceTypeText&quot;&gt;device type&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="513" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.editDeviceBikeCadenceDeviceTypeValue` appears to be unused" errorLine1="    &lt;string name=&quot;editDeviceBikeCadenceDeviceTypeValue&quot;&gt;Cadence&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="537" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.editDeviceBikeDeviceTypeValue` appears to be unused" errorLine1="    &lt;string name=&quot;editDeviceBikeDeviceTypeValue&quot;&gt;Bike Speed&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="541" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.editDeviceRunDeviceTypeValue` appears to be unused" errorLine1="    &lt;string name=&quot;editDeviceRunDeviceTypeValue&quot;&gt;Run Speed&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="547" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.editDeviceGenericDeviceTypeValue` appears to be unused" errorLine1="    &lt;string name=&quot;editDeviceGenericDeviceTypeValue&quot;&gt;Generic&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="553" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.SamplingTime` appears to be unused" errorLine1="    &lt;string name=&quot;SamplingTime&quot;&gt;Sampling Time:&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="565" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.SamplingTimeValue` appears to be unused" errorLine1="    &lt;string name=&quot;SamplingTimeValue&quot; translatable=&quot;false&quot;&gt;1&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="566" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.stravaUpload` appears to be unused" errorLine1="    &lt;string name=&quot;stravaUpload&quot;&gt;upload to Strava&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="589" column="13" />
     </issue>
 
     <issue id="UnusedResources" message="The resource `R.string.latLongEquals` appears to be unused" errorLine1="    &lt;string name=&quot;latLongEquals&quot;&gt;lat=%1$f, long=%2$f&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
@@ -698,30 +389,6 @@
         <location file="src/main/res/values/strings.xml" line="707" column="13" />
     </issue>
 
-    <issue id="UnusedResources" message="The resource `R.string.Network` appears to be unused" errorLine1="    &lt;string name=&quot;Network&quot; translatable=&quot;false&quot;&gt;Network&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="709" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.Fused` appears to be unused" errorLine1="    &lt;string name=&quot;Fused&quot; translatable=&quot;false&quot;&gt;Fused&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="710" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.edit_counter` appears to be unused" errorLine1="    &lt;string name=&quot;edit_counter&quot;&gt;edit&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="728" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.edit_counter_format` appears to be unused" errorLine1="    &lt;string name=&quot;edit_counter_format&quot;&gt;Edit %1$s counter.&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="729" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.editWorkoutNameCounters` appears to be unused" errorLine1="    &lt;string name=&quot;editWorkoutNameCounters&quot;&gt;Edit workout name counters.&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="730" column="13" />
-    </issue>
-
-    <issue id="UnusedResources" message="The resource `R.string.segments` appears to be unused" errorLine1="    &lt;string name=&quot;segments&quot;&gt;Segments&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~">
-        <location file="src/main/res/values/strings.xml" line="744" column="13" />
-    </issue>
-
     <issue id="UnusedResources" message="The resource `R.string.smoothing` appears to be unused" errorLine1="    &lt;string name=&quot;smoothing&quot;&gt;Smoothing displayed values&lt;/string&gt;" errorLine2="            ~~~~~~~~~~~~~~~~">
         <location file="src/main/res/values/strings.xml" line="758" column="13" />
     </issue>
@@ -758,21 +425,6 @@
         <location file="src/main/res/values-night/themes.xml" line="21" column="12" />
     </issue>
 
-    <issue id="IconDuplicatesConfig" message="The `logo.png` icon has identical contents in the following configuration folders: drawable-hdpi, drawable">
-        <location file="src/main/res/drawable/logo.png" />
-        <location file="src/main/res/drawable-hdpi/logo.png" />
-    </issue>
-
-    <issue id="IconDuplicatesConfig" message="The `start_logo_map.png` icon has identical contents in the following configuration folders: drawable-xxxhdpi, drawable">
-        <location file="src/main/res/drawable/start_logo_map.png" />
-        <location file="src/main/res/drawable-xxxhdpi/start_logo_map.png" />
-    </issue>
-
-    <issue id="IconDuplicatesConfig" message="The `stop_logo_map.png` icon has identical contents in the following configuration folders: drawable-xxxhdpi, drawable">
-        <location file="src/main/res/drawable/stop_logo_map.png" />
-        <location file="src/main/res/drawable-xxxhdpi/stop_logo_map.png" />
-    </issue>
-
     <issue id="IconLocation" message="Found bitmap drawable `res/drawable/ant_logo.png` in densityless folder">
         <location file="src/main/res/drawable/ant_logo.png" />
     </issue>
@@ -791,10 +443,6 @@
 
     <issue id="IconLocation" message="Found bitmap drawable `res/drawable/icon_configure_views.png` in densityless folder">
         <location file="src/main/res/drawable/icon_configure_views.png" />
-    </issue>
-
-    <issue id="IconLocation" message="Found bitmap drawable `res/drawable/icon_pebble.png` in densityless folder">
-        <location file="src/main/res/drawable/icon_pebble.png" />
     </issue>
 
     <issue id="IconLocation" message="Found bitmap drawable `res/drawable/logo.png` in densityless folder">
@@ -839,30 +487,6 @@
 
     <issue id="IconLocation" message="Found bitmap drawable `res/drawable/stop_logo_map.png` in densityless folder">
         <location file="src/main/res/drawable/stop_logo_map.png" />
-    </issue>
-
-    <issue id="IconDensities" message="Missing the following drawables in `drawable-xxhdpi`: ant_logo.png, bike_cad.png, bike_pwr.png, bike_spd.png, bike_speed_and_cadence.png, hr.png, logo.png, run_spd.png, temp.png">
-        <location file="src/main/res/drawable-xxhdpi" />
-    </issue>
-
-    <issue id="ButtonStyle" message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)" errorLine1="        &lt;Button" errorLine2="         ~~~~~~">
-        <location file="src/main/res/layout/tabbed_config_views.xml" line="55" column="10" />
-    </issue>
-
-    <issue id="ButtonStyle" message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)" errorLine1="        &lt;Button" errorLine2="         ~~~~~~">
-        <location file="src/main/res/layout/tabbed_config_views.xml" line="62" column="10" />
-    </issue>
-
-    <issue id="ButtonStyle" message="Buttons in button bars should be borderless; use `style=&quot;?android:attr/buttonBarButtonStyle&quot;` (and `?android:attr/buttonBarStyle` on the parent)" errorLine1="        &lt;Button" errorLine2="         ~~~~~~">
-        <location file="src/main/res/layout/tabbed_config_views.xml" line="69" column="10" />
-    </issue>
-
-    <issue id="TextFields" message="This text field does not specify an `inputType`" errorLine1="        &lt;EditText" errorLine2="         ~~~~~~~~">
-        <location file="src/main/res/layout/pebble_config_list_5.xml" line="30" column="10" />
-    </issue>
-
-    <issue id="Autofill" message="Missing `autofillHints` attribute" errorLine1="        &lt;EditText" errorLine2="         ~~~~~~~~">
-        <location file="src/main/res/layout/pebble_config_list_5.xml" line="30" column="10" />
     </issue>
 
     <issue id="UnnecessaryRequiredFeature" message="Consider whether this feature (`android.hardware.location.gps`) really is required for the app to function; you can set `android:required=&quot;false&quot;` to indicate that the feature is used but not required" errorLine1="    &lt;uses-feature android:name=&quot;android.hardware.location.gps&quot;" errorLine2="                                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">

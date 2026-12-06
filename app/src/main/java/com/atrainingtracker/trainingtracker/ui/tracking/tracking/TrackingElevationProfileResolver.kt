@@ -32,13 +32,11 @@ object TrackingElevationProfileResolver {
         lookaheadDistanceMeters: Int = 2000,
         lastSegmentIndex: Int? = null
     ): ResolvedElevationProfileData {
-        if (activeNavigatedRoute != null &&
-            activeNavigatedRoute.path.size >= 2 &&
-            activeNavigatedRoute.path.any { it.altitude != 0.0 }
-        ) {
+        if (hasValidRouteElevation(activeNavigatedRoute)) {
+            val route = requireNotNull(activeNavigatedRoute)
             val projection = currentLocation?.let { loc ->
                 PolylineProgressTracker.projectLocation(
-                    path = activeNavigatedRoute.path,
+                    path = route.path,
                     location = loc,
                     lastSegmentIndex = lastSegmentIndex
                 )
@@ -48,8 +46,8 @@ object TrackingElevationProfileResolver {
 
             if (scope == ElevationProfileScope.FULL_ROUTE) {
                 return ResolvedElevationProfileData(
-                    pathPoints = activeNavigatedRoute.path,
-                    climbs = activeNavigatedRoute.climbs,
+                    pathPoints = route.path,
+                    climbs = route.climbs,
                     markerDistance = alongTrackDist,
                     isRouteElevation = true,
                     segmentIndex = segIdx
@@ -63,7 +61,7 @@ object TrackingElevationProfileResolver {
             val dForward = lookaheadDistanceMeters.toDouble().coerceAtLeast(500.0)
             val dBehind = (3.0 / 17.0) * dForward
             val dWindow = dBehind + dForward
-            val dRoute = activeNavigatedRoute.path.last().distance
+            val dRoute = route.path.last().distance
 
             val (wStart, wEnd) = when {
                 dRoute <= dWindow -> 0.0 to dRoute
@@ -72,8 +70,8 @@ object TrackingElevationProfileResolver {
                 else -> (alongTrackDist - dBehind) to (alongTrackDist + dForward)
             }
 
-            val slicedPath = slicePath(activeNavigatedRoute.path, wStart, wEnd)
-            val filteredClimbs = activeNavigatedRoute.climbs.filter { climb ->
+            val slicedPath = slicePath(route.path, wStart, wEnd)
+            val filteredClimbs = route.climbs.filter { climb ->
                 val climbStart = climb.pathPoints.firstOrNull()?.distance ?: 0.0
                 val climbEnd = climb.pathPoints.lastOrNull()?.distance ?: (climbStart + climb.distanceMeters)
                 climbEnd >= wStart && climbStart <= wEnd
@@ -120,11 +118,7 @@ object TrackingElevationProfileResolver {
                 val ratio = if (p2.distance > p1.distance) (startDist - p1.distance) / (p2.distance - p1.distance) else 0.0
                 val lat = p1.latLng.latitude + ratio * (p2.latLng.latitude - p1.latLng.latitude)
                 val lng = p1.latLng.longitude + ratio * (p2.latLng.longitude - p1.latLng.longitude)
-                val alt = if (p1.altitude != null && p2.altitude != null) {
-                    p1.altitude + ratio * (p2.altitude - p1.altitude)
-                } else {
-                    p1.altitude ?: p2.altitude
-                }
+                val alt = interpolateAltitude(p1.altitude, p2.altitude, ratio)
                 val time = p1.timeSec + (ratio * (p2.timeSec - p1.timeSec)).toLong()
                 result.add(PathPoint(distance = startDist, latLng = LatLng(lat, lng), altitude = alt, timeSec = time))
             }
@@ -152,11 +146,7 @@ object TrackingElevationProfileResolver {
                 val ratio = if (p2.distance > p1.distance) (endDist - p1.distance) / (p2.distance - p1.distance) else 0.0
                 val lat = p1.latLng.latitude + ratio * (p2.latLng.latitude - p1.latLng.latitude)
                 val lng = p1.latLng.longitude + ratio * (p2.latLng.longitude - p1.latLng.longitude)
-                val alt = if (p1.altitude != null && p2.altitude != null) {
-                    p1.altitude + ratio * (p2.altitude - p1.altitude)
-                } else {
-                    p1.altitude ?: p2.altitude
-                }
+                val alt = interpolateAltitude(p1.altitude, p2.altitude, ratio)
                 val time = p1.timeSec + (ratio * (p2.timeSec - p1.timeSec)).toLong()
                 result.add(PathPoint(distance = endDist, latLng = LatLng(lat, lng), altitude = alt, timeSec = time))
             }
@@ -169,5 +159,24 @@ object TrackingElevationProfileResolver {
         }
 
         return if (result.size >= 2) result else path
+    }
+
+    private fun hasValidRouteElevation(route: MapRoute?): Boolean =
+        route != null && route.path.size >= 2 && route.path.any { it.altitude.isValidRouteAltitude() }
+
+    private fun Double?.isValidRouteAltitude(): Boolean = this != null && isFinite() && this != 0.0
+
+    /**
+     * Pre-sanitizes endpoint altitudes via `isFinite()` before linear interpolation so neither
+     * branch can leak `NaN` or `±Infinity` into sliced boundary points (`REQ-TRK-101.3`).
+     */
+    private fun interpolateAltitude(alt1: Double?, alt2: Double?, ratio: Double): Double? {
+        val finite1 = alt1?.takeIf { it.isFinite() }
+        val finite2 = alt2?.takeIf { it.isFinite() }
+        return if (finite1 != null && finite2 != null) {
+            finite1 + ratio * (finite2 - finite1)
+        } else {
+            finite1 ?: finite2
+        }
     }
 }

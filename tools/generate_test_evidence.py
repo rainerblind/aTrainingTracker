@@ -580,7 +580,7 @@ def parse_nfr_measurements(
                 passed_count += 1
             else:
                 failed_count += 1
-            cleaned.append({
+            item_dict = {
                 "req_id": entry.get("req_id", ""),
                 "tst_id": entry.get("tst_id", ""),
                 "name": entry.get("name", ""),
@@ -592,7 +592,10 @@ def parse_nfr_measurements(
                 "warmup_iterations": entry.get("warmup_iterations", 0),
                 "measured_iterations": entry.get("measured_iterations", 0),
                 "details": entry.get("details", ""),
-            })
+            }
+            if entry.get("verification_mode"):
+                item_dict["verification_mode"] = entry.get("verification_mode")
+            cleaned.append(item_dict)
 
         return {
             "measured": len(cleaned) > 0,

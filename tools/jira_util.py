@@ -5,7 +5,9 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import math
 import os
+import random
 import re
 import ssl
 import subprocess
@@ -5734,11 +5736,35 @@ def format_weekly_metrics_rollup(metrics, spc=None, retro_key=None):
     retro_ref = f" ({retro_key})" if retro_key else ""
     overall_note = ((spc or {}).get("limits", {}).get("overall_ftpr", {}) or {}).get("status_note")
     overall_note_str = f" [{overall_note}]" if overall_note else ""
+    overall_scope = qg.get("overall_ftpr_scope")
+    if overall_scope == "active_gates_e2e" and qg.get("total_e2e_evaluated") is not None:
+        overall_label = "Active-Gates E2E FTPR"
+        overall_count = qg.get("total_e2e_evaluated", 0)
+        overall_unit = "active gate checks"
+        g3_ftpr = qg.get("gate_3_ftpr_percent")
+        if g3_ftpr is None and isinstance(gates.get("gate_3"), dict):
+            g3_ftpr = gates["gate_3"].get("ftpr_percent")
+        g3_total = (gates.get("gate_3") or {}).get("total_subtasks", qg.get("total_subtasks_evaluated", 0))
+        g3_str = (
+            f" | *Gate 3 FTPR (Tier-A Impl-Plan)*: *{g3_ftpr}%* ({g3_total} sub-tasks)"
+            if g3_ftpr is not None else ""
+        )
+        e2e_str = ""
+    else:
+        overall_label = "Gate 1–5 FTPR"
+        overall_count = qg.get("total_subtasks_evaluated", 0)
+        overall_unit = "sub-tasks"
+        g3_str = ""
+        e2e_str = (
+            f" | *End-to-End (1–6)*: *{qg.get('end_to_end_ftpr_percent')}%*"
+            if "end_to_end_ftpr_percent" in qg else ""
+        )
     lines = [
         f"h3. {marker}{retro_ref}",
         f"* *Throughput*: {tp.get('completed_tickets', 0)}/{tp.get('total_tickets', 0)} tickets ({tp.get('completion_rate_percent', 0)}%) | *Velocity*: {tp.get('completed_story_points', 0)} SP",
-        f"* *Gate 1–5 FTPR*: *{qg.get('overall_ftpr_percent', 0)}%* ({qg.get('total_subtasks_evaluated', 0)} sub-tasks){overall_note_str}"
-        + (f" | *End-to-End (1–6)*: *{qg.get('end_to_end_ftpr_percent')}%*" if "end_to_end_ftpr_percent" in qg else "")
+        f"* *{overall_label}*: *{qg.get('overall_ftpr_percent', 0)}%* ({overall_count} {overall_unit}){overall_note_str}"
+        + g3_str
+        + e2e_str
         + (f" | *Stage 6 FTPR*: *{gate6.get('ftpr_percent')}%*" if gate6 else ""),
     ]
     spc_warnings = (spc or {}).get("warnings") or []
@@ -6433,7 +6459,7 @@ def ensure_weekly_aspice_audit_ticket(role="coordinator", force=False):
         "h3. Audit Scope & Protocol (SUP.1.BP1–BP7)\n"
         "1. *Prior-Audit Delta & Deduplication*: Read the latest prior report in `docs/engineering/aspice_audits/` and query open remediation tickets in Jira (`ATT-9494`, `ATT-9537`, `ATT-232`). Report remediation delta (resolved vs. still open) rather than re-filing already-open findings.\n"
         "2. *Lean AAA v2 Compliance (`ATT-9537`)*: Evaluate independent cross-vendor compliance across ASPICE VDA processes (SWE.1–SWE.6, SUP.1, SUP.8, SUP.9, SUP.10, MAN.3) against `.agents/rules/aspice_governance.md`: verify `tier-a` Gate 3 plan reviews, `tools/auto_gate.py` machine gate tables & SHA-256 evidence bundles (`docs/engineering/test_evidence/tickets/<KEY>/`), Stage 6 Cold Reviews, FTPR/escape integrity, role separation, and `docs/engineering/metrics/method_scorecard.jsonl`. Do NOT flag intentionally retired Gate 1/2/4/5 prose subtasks as non-conformances.\n"
-        f"3. *Weekly Second-Vendor QA Sample (`ATT-9546`, `Rule 3.5`)*: Cross-check `docs/engineering/qa_audits/{qa_sample_target}` (2 sampled tickets + 1 process check audited by Anthropic Claude, or tagged fallback with `quota_probe` & verified `planModel` if quota-exhausted).\n"
+        f"3. *Weekly Second-Vendor QA Sample (`ATT-9546`, `ATT-10186`, `Rule 3.5`)*: Cross-check `docs/engineering/qa_audits/{qa_sample_target}` (stratified >= 5%, min 5 tickets across `tier-a`/`tier-b`/`tier-c` + 1 process check audited by Anthropic Claude, or tagged fallback with `quota_probe` & verified `planModel` if quota-exhausted).\n"
         f"4. *Traceability & Retro-Allowlist Verification*: Verify System-to-Software requirements traceability (`SYS.2 <-> SYS.3`), living documentation status parity, and scoped `Rule 2.7` autonomous-close compliance by running `python3 tools/verify_requirement_governance.py --check-retro-allowlist --base-ref <week_start>` (since default `develop..HEAD` is vacuous on a freshly rolled sprint branch; resolve `<week_start>` via `git log -n 1 --format=%H --before={week_start_date} develop`).\n"
         f"5. *Weekly Kover Snapshot Reuse (`REQ-PRO-136`)*: Reuse `docs/engineering/test_evidence/{evidence_target}.md` & `.json` when already produced by the Weekly Full Test Suite pillar instead of re-running Kover unnecessarily; otherwise run `./gradlew :app:koverXmlReportDebug --max-workers=2` + `python3 tools/generate_test_evidence.py --target {evidence_target}`, verifying meaningful scenario coverage without coverage-padding.\n"
         "6. *Claude Non-Simulation Protocol (`ATT-8426`, `ATT-10095`)*: Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If Anthropic Claude weekly quota is verified at `0%` via `swarm(action=\"models\", all=true)` (`ATT-9546` / `ATT-10095`), Gemini may complete the full cross-audit alone and close cleanly by recording `Claude Model: SKIPPED (claude_quota_exhausted)` and `Status: AUDITED_GEMINI_ONLY` in the audit report. Otherwise, if external Claude execution is unavailable without verified `0%` quota exhaustion, mark Claude evaluation as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
@@ -6813,12 +6839,229 @@ def is_weekly_qa_sample_overdue(qa_dir=None, days_threshold=5, repo_root=None, n
     return elapsed >= days_threshold
 
 
+WEEKLY_QA_STRATA_ORDER = ("tier-a", "tier-b", "tier-c", "unlabeled")
+WEEKLY_QA_SAMPLE_ALGORITHM = "stratified_proportional_min1_per_tier_seeded_v1"
+
+
+def _weekly_qa_ticket_sort_key(ticket):
+    """Deterministic natural Jira key sort tuple so sampling never depends on API pagination order."""
+    key = str((ticket or {}).get("key") or "").strip().upper()
+    m = re.match(r"^([A-Z]+)-(\d+)$", key)
+    if m:
+        return (0, m.group(1), int(m.group(2)), key)
+    return (1, key, 0, key)
+
+
+def _extract_weekly_qa_ticket_tier(ticket):
+    """Resolve canonical risk tier ('tier-a'|'tier-b'|'tier-c'|'unlabeled') from a Jira issue or flat dict."""
+    if not isinstance(ticket, dict):
+        return "unlabeled"
+    for direct_key in ("tier", "risk_tier"):
+        parsed = _parse_risk_tier_token(ticket.get(direct_key))
+        if parsed in VALID_RISK_TIERS:
+            return parsed
+    fields = ticket.get("fields") or {}
+    parsed_cf = _parse_risk_tier_token(fields.get(RISK_TIER_FIELD_ID))
+    if parsed_cf in VALID_RISK_TIERS:
+        return parsed_cf
+    raw_labels = ticket.get("labels") if ticket.get("labels") is not None else fields.get("labels")
+    for lbl in (raw_labels or []):
+        parsed_lbl = _parse_risk_tier_token(lbl)
+        if parsed_lbl in VALID_RISK_TIERS:
+            return parsed_lbl
+    return "unlabeled"
+
+
+def select_stratified_weekly_qa_sample(tickets, seed=None, sample_rate=0.05, min_sample=5, now=None):
+    """
+    ATT-10186 / ATT-9548 / KW49 R-04:
+    Select a deterministic, seeded, stratified weekly QA sample of size
+    min(N, max(min_sample, ceil(sample_rate * N))) across tier-a, tier-b, and tier-c
+    (plus unlabeled if present). Guarantees >= 1 ticket from every non-empty stratum
+    when target_sample_size >= len(non_empty_strata) and allocates remaining slots
+    proportionally via largest remainder.
+    """
+    ref_now = now if now is not None else datetime.now()
+    if seed is None:
+        iso_year, iso_week, _ = ref_now.isocalendar()
+        resolved_seed = int(f"{iso_year}{iso_week:02d}")
+    else:
+        resolved_seed = seed
+
+    strata = {tier: [] for tier in WEEKLY_QA_STRATA_ORDER}
+    for ticket in (tickets or []):
+        tier = _extract_weekly_qa_ticket_tier(ticket)
+        strata[tier].append(ticket)
+    for tier in WEEKLY_QA_STRATA_ORDER:
+        strata[tier].sort(key=_weekly_qa_ticket_sort_key)
+
+    total_n = sum(len(strata[t]) for t in WEEKLY_QA_STRATA_ORDER)
+    min_req = max(0, int(min_sample))
+    rate = float(sample_rate)
+    if total_n == 0:
+        target_size = 0
+    else:
+        target_size = min(total_n, max(min_req, math.ceil(total_n * rate)))
+
+    alloc = {tier: 0 for tier in WEEKLY_QA_STRATA_ORDER}
+    non_empty = [t for t in WEEKLY_QA_STRATA_ORDER if strata[t]]
+
+    if target_size > 0 and non_empty:
+        if target_size <= len(non_empty):
+            ranked = sorted(
+                non_empty,
+                key=lambda t: (-len(strata[t]), WEEKLY_QA_STRATA_ORDER.index(t)),
+            )
+            for t in ranked[:target_size]:
+                alloc[t] = 1
+        else:
+            for t in non_empty:
+                alloc[t] = 1
+            remaining = target_size - sum(alloc.values())
+            if remaining > 0:
+                cap = {t: len(strata[t]) - alloc[t] for t in non_empty}
+                ideal_extra = {
+                    t: max(0.0, (target_size * len(strata[t]) / total_n) - alloc[t])
+                    for t in non_empty
+                }
+                ideal_sum = sum(ideal_extra.values())
+                if ideal_sum > 0:
+                    raw_extra = {t: remaining * (ideal_extra[t] / ideal_sum) for t in non_empty}
+                else:
+                    cap_sum = sum(cap.values())
+                    raw_extra = {
+                        t: (remaining * (cap[t] / cap_sum) if cap_sum > 0 else 0.0)
+                        for t in non_empty
+                    }
+
+                base_add = {t: min(cap[t], math.floor(raw_extra[t])) for t in non_empty}
+                remainder = {t: raw_extra[t] - base_add[t] for t in non_empty}
+                for t in non_empty:
+                    alloc[t] += base_add[t]
+
+                rem_left = target_size - sum(alloc.values())
+                while rem_left > 0:
+                    eligible = [t for t in non_empty if alloc[t] < len(strata[t])]
+                    if not eligible:
+                        break
+                    best_tier = max(
+                        eligible,
+                        key=lambda t: (
+                            remainder[t],
+                            len(strata[t]) - alloc[t],
+                            len(strata[t]),
+                            -WEEKLY_QA_STRATA_ORDER.index(t),
+                        ),
+                    )
+                    alloc[best_tier] += 1
+                    remainder[best_tier] -= 1.0
+                    rem_left -= 1
+
+    rng = random.Random(resolved_seed)
+    selected_items = []
+    for t in WEEKLY_QA_STRATA_ORDER:
+        count = alloc[t]
+        if count <= 0:
+            continue
+        drawn = rng.sample(strata[t], count)
+        drawn.sort(key=_weekly_qa_ticket_sort_key)
+        for item in drawn:
+            fields = (item.get("fields") or {}) if isinstance(item, dict) else {}
+            summary = item.get("summary") if isinstance(item, dict) and item.get("summary") is not None else fields.get("summary", "")
+            selected_items.append(
+                {
+                    "key": str((item or {}).get("key") or ""),
+                    "tier": t,
+                    "summary": str(summary or ""),
+                }
+            )
+
+    reported_tiers = [t for t in WEEKLY_QA_STRATA_ORDER if t != "unlabeled" or strata["unlabeled"]]
+    return {
+        "seed": resolved_seed,
+        "algorithm": WEEKLY_QA_SAMPLE_ALGORITHM,
+        "population_size": total_n,
+        "sample_rate": rate,
+        "min_sample": min_req,
+        "target_sample_size": target_size,
+        "tier_counts": {t: len(strata[t]) for t in reported_tiers},
+        "allocated_counts": {t: alloc[t] for t in reported_tiers},
+        "selected": selected_items,
+        "selected_keys": [entry["key"] for entry in selected_items],
+    }
+
+
+def build_weekly_qa_sample_description(
+    week_label,
+    qa_target,
+    sample_info=None,
+    week_start=None,
+    week_end=None,
+):
+    """Build the Weekly Second-Vendor QA Sample Jira brief with visible stratified >=5% seeded sampling details."""
+    info = sample_info or {}
+    seed = info.get("seed")
+    algorithm = info.get("algorithm") or WEEKLY_QA_SAMPLE_ALGORITHM
+    pop_n = int(info.get("population_size") or 0)
+    target_k = int(info.get("target_sample_size") or 0)
+    tier_counts = info.get("tier_counts") or {}
+    alloc_counts = info.get("allocated_counts") or {}
+    selected = info.get("selected") or []
+
+    tier_summary = ", ".join(f"`{t}`={tier_counts.get(t, 0)}" for t in ("tier-a", "tier-b", "tier-c"))
+    if tier_counts.get("unlabeled", 0) > 0:
+        tier_summary += f", `unlabeled`={tier_counts['unlabeled']}"
+    alloc_summary = ", ".join(f"`{t}`={alloc_counts.get(t, 0)}" for t in ("tier-a", "tier-b", "tier-c"))
+    if alloc_counts.get("unlabeled", 0) > 0:
+        alloc_summary += f", `unlabeled`={alloc_counts['unlabeled']}"
+
+    if pop_n > 0 and selected:
+        picks_lines = "\n".join(
+            f"  ** `{entry['key']}` (`{entry['tier']}`)"
+            + (f" — {entry['summary']}" if entry.get("summary") else "")
+            for entry in selected
+        )
+        sample_block = (
+            f"  * *Population (`N={pop_n}`)*: {tier_summary}\n"
+            f"  * *Sample Size (`max(5, ceil(0.05 * N)) = {target_k}`)*: {alloc_summary}\n"
+            f"  * *Seed & Algorithm*: `seed={seed}`, `algorithm={algorithm}` "
+            "(key-sorted per stratum, >=1 per non-empty tier, largest-remainder proportional allocation, `random.Random(seed).sample`)\n"
+            f"  * *Pre-Selected Stratified Sample*:\n{picks_lines}\n"
+        )
+    else:
+        window_note = f" (`{week_start}` .. `{week_end}`)" if week_start and week_end else ""
+        sample_block = (
+            f"  * *Formula*: `max(5, ceil(0.05 * N))` (>= 5%, minimum 5 tickets across `tier-a`, `tier-b`, `tier-c`, or all `N` if `N < 5`) + **1 process check**.\n"
+            f"  * *Seed & Algorithm*: `seed={seed}`, `algorithm={algorithm}` "
+            "(key-sorted per stratum, >=1 per non-empty tier, largest-remainder proportional allocation, `random.Random(seed).sample`).\n"
+            f"  * *Candidate Pool at Brief Creation*{window_note}: `N=0` completed product tickets matched at generation time; "
+            f"re-run `jira_util.select_stratified_weekly_qa_sample(tickets, seed={seed})` against the final `{week_label}` completed `tier-a`/`tier-b`/`tier-c` pool.\n"
+        )
+
+    return (
+        f"h2. Mandatory Weekly Second-Vendor QA Sample ({week_label})\n"
+        f"*Cadence*: Weekly independent QA sample per ASPICE Governance Rule 3.5 (`ATT-9546`, `ATT-9902`, `ATT-10186`).\n"
+        "*Auditor Vendor*: Anthropic Claude (`claude-sonnet-5-5-high` / `claude-opus-5-5-high`), "
+        "falling back to Google Gemini ONLY if Claude weekly quota is exhausted (with explicit `quota_probe` & deviation tag).\n\n"
+        "h3. Scope & Execution Protocol (SUP.1.BP1 / SUP.1.BP2 / SUP.1.BP4)\n"
+        f"1. *Spawn Independent Second-Vendor Auditor*: Launch Anthropic Claude via `agentapi new-conversation --model=claude-sonnet-5-5-high` "
+        "and record `conv_id` + verified `planModel` from `agentapi get-conversation-metadata <conv_id>` (ATT-8426 / ATT-9902).\n"
+        f"2. *Stratified >=5% Sample Selection (min 5 across `tier-a`/`tier-b`/`tier-c` + 1 process check)* from `{week_label}`:\n"
+        f"{sample_block}"
+        "  * *Plus 1 Process Check*: e.g., `Rule 2.7` allowlist, Stage 6 `[STAGE6-PROVENANCE]` / fallback honesty, `close-retro` rollup routing, or `po_sessions.jsonl`.\n"
+        "3. *Forensic Cross-Check*: Independently verify Jira workflow/changelog, git commits/diffs, `auto_gate.py` SHA-256 bundles (`verify_ticket_evidence_bundle`), JUnit summary/XML totals, and `[STAGE6-PROVENANCE]` tags.\n"
+        f"4. *Archive Report*: Record the seed, algorithm, population & per-tier counts, unedited findings, vendor, model, `conv_id`, `planModel`, and ticket links in `{qa_target}`.\n"
+        "5. *Remediation*: File net-new findings (deduplicated against open `ATT-232` / `ATT-9494` tickets) as prioritized Jira tickets.\n"
+    )
+
+
 def ensure_weekly_qa_sample_ticket(role="coordinator", force=False):
     """
-    ATT-9546 / ATT-9902 / ATT-10089 / Rule 3.5:
+    ATT-9546 / ATT-9902 / ATT-10089 / ATT-10186 / Rule 3.5:
     Ensures one open Weekly Second-Vendor QA Sample ticket exists under Epic ATT-232
     when overdue (>= 5 days since latest docs/engineering/qa_audits/weekly_qa_*.md),
-    ranked at rank-top. Evaluates local overdue status before querying Jira.
+    ranked at rank-top. Evaluates local overdue status before querying Jira, and embeds
+    a reproducible seeded stratified >=5% (min 5 across tier-a/tier-b/tier-c) sample.
     """
     if not force and not is_weekly_qa_sample_overdue():
         print("Weekly Second-Vendor QA Sample is not overdue (< 5 days).")
@@ -6842,22 +7085,39 @@ def ensure_weekly_qa_sample_ticket(role="coordinator", force=False):
             print(f"Weekly Second-Vendor QA Sample ticket already open: {issue['key']} — {summary} [{status}]")
             return issue["key"]
 
-    iso_year, iso_week, _ = datetime.now().isocalendar()
+    now_dt = datetime.now()
+    iso_year, iso_week, _ = now_dt.isocalendar()
     week_label = f"{iso_year}-KW{iso_week:02d}"
+    week_start_dt = datetime.fromisocalendar(iso_year, iso_week, 1)
+    week_start = week_start_dt.strftime("%Y-%m-%d")
+    week_end = (week_start_dt + timedelta(days=7)).strftime("%Y-%m-%d")
+    sample_seed = int(f"{iso_year}{iso_week:02d}")
     qa_target = f"docs/engineering/qa_audits/weekly_qa_{iso_year}_KW{iso_week:02d}.md"
     summary = f"Weekly Second-Vendor QA Sample ({week_label})"
-    desc = (
-        f"h2. Mandatory Weekly Second-Vendor QA Sample ({week_label})\n"
-        f"*Cadence*: Weekly independent QA sample per ASPICE Governance Rule 3.5 (`ATT-9546`, `ATT-9902`).\n"
-        "*Auditor Vendor*: Anthropic Claude (`claude-sonnet-5-5-high` / `claude-opus-5-5-high`), "
-        "falling back to Google Gemini ONLY if Claude weekly quota is exhausted (with explicit `quota_probe` & deviation tag).\n\n"
-        "h3. Scope & Execution Protocol (SUP.1.BP1 / SUP.1.BP2 / SUP.1.BP4)\n"
-        f"1. *Spawn Independent Second-Vendor Auditor*: Launch Anthropic Claude via `agentapi new-conversation --model=claude-sonnet-5-5-high` "
-        "and record `conv_id` + verified `planModel` from `agentapi get-conversation-metadata <conv_id>` (ATT-8426 / ATT-9902).\n"
-        f"2. *Sample Selection*: Randomly select **2 completed tickets** (preferring `tier-a`/`tier-b` mix) + **1 process check** (e.g. `Rule 2.7` allowlist, Stage 6 provenance, or `po_sessions.jsonl`) from `{week_label}`.\n"
-        "3. *Forensic Cross-Check*: Independently verify Jira workflow/changelog, git commits/diffs, `auto_gate.py` SHA-256 bundles (`verify_ticket_evidence_bundle`), JUnit XML test counts, and `[STAGE6-PROVENANCE]` tags.\n"
-        f"4. *Archive Report*: Record the unedited findings, vendor, model, `conv_id`, `planModel`, and ticket links in `{qa_target}`.\n"
-        "5. *Remediation*: File net-new findings (deduplicated against open `ATT-232` / `ATT-9494` tickets) as prioritized Jira tickets.\n"
+
+    candidates = []
+    try:
+        pool_jql = (
+            'project = ATT AND issuetype in (Feature, Verbesserung, Bug) '
+            'AND status in ("Final Review (Human)", "Erledigt") '
+            f'AND updated >= "{week_start}" AND updated < "{week_end}" ORDER BY key ASC'
+        )
+        candidates = paged_jql_search(
+            pool_jql,
+            ["summary", "status", "labels", RISK_TIER_FIELD_ID],
+            role=role,
+            config=config,
+        ) or []
+    except Exception:
+        candidates = []
+
+    sample_info = select_stratified_weekly_qa_sample(candidates, seed=sample_seed, now=now_dt)
+    desc = build_weekly_qa_sample_description(
+        week_label=week_label,
+        qa_target=qa_target,
+        sample_info=sample_info,
+        week_start=week_start,
+        week_end=week_end,
     )
     new_key = create_issue(
         summary=summary,

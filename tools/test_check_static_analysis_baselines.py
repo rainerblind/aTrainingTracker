@@ -16,6 +16,8 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 
+from verify_requirement_governance import tst
+
 from check_static_analysis_baselines import (
     DEFAULT_DETEKT_CEILING,
     DEFAULT_LINT_CEILING,
@@ -78,7 +80,19 @@ class TestCheckStaticAnalysisBaselines(unittest.TestCase):
         self.assertLessEqual(details["detekt_baseline_count"], DEFAULT_DETEKT_CEILING)
         self.assertEqual(details["lint_baseline_count"], DEFAULT_LINT_CEILING)
         self.assertEqual(details["lint_recycle_count"], 0)
-        self.assertLessEqual(DEFAULT_LINT_CEILING, 216)
+        self.assertLessEqual(DEFAULT_DETEKT_CEILING, 8168)
+        self.assertLessEqual(DEFAULT_LINT_CEILING, 128)
+
+    @tst("TST-PRO-149.3")
+    def test_ratcheted_detekt_and_pruned_lint_ceilings_c49_09(self):
+        """TST-PRO-149.3 (ATT-10125 / C49-09): Ratcheted Detekt (8168) and pruned Lint (128) ceilings hold on live repo."""
+        self.assertEqual(DEFAULT_DETEKT_CEILING, 8168)
+        self.assertEqual(DEFAULT_LINT_CEILING, 128)
+        passed, details, messages = check_baseline_ratchet(require_pmd=True)
+        self.assertTrue(passed, messages)
+        self.assertEqual(details["detekt_baseline_count"], 8168)
+        self.assertEqual(details["lint_baseline_count"], 128)
+        self.assertEqual(details["lint_recycle_count"], 0)
 
     def test_ratchet_fails_when_recycle_issue_present(self):
         """TST-PRO-133.4: Any Recycle suppression in app/lint-baseline.xml must fail ratchet."""

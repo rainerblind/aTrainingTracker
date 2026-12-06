@@ -40,18 +40,23 @@ import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class WorkoutSortOrder(@StringRes override val labelResId: Int) : MappableSortOrder {
@@ -61,8 +66,10 @@ enum class WorkoutSortOrder(@StringRes override val labelResId: Int) : MappableS
     TOTAL_ELEVATION_GAIN(R.string.sort_elevation_gain),
 }
 
-class WorkoutSummariesViewModel(application: Application) : 
-    BaseMappableListViewModel<WorkoutData, WorkoutSortOrder>(application, WorkoutSortOrder.DATE) {
+class WorkoutSummariesViewModel @JvmOverloads constructor(
+    application: Application,
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
+) : BaseMappableListViewModel<WorkoutData, WorkoutSortOrder>(application, WorkoutSortOrder.DATE) {
     private val workoutRepo = WorkoutRepository.getInstance(application)
     private val prefManager = MyPreferenceManager.getInstance(application)
     private val knownLocationsRepo = KnownLocationsRepository.getInstance(application)
@@ -87,11 +94,34 @@ class WorkoutSummariesViewModel(application: Application) :
     private val _filterCriteria = MutableStateFlow(WorkoutFilterCriteria())
     val filterCriteria: StateFlow<WorkoutFilterCriteria> = _filterCriteria.asStateFlow()
 
+    private val filterPersistMutex = Mutex()
+    private val unackedFilterWrites = ArrayDeque<WorkoutFilterCriteria>()
+    private var hasReceivedInitialFilter = false
+    private var hasLocalFilterEdit = false
+    private var inFlightFilterWrites = 0
+
     init {
         viewModelScope.launch {
-            prefManager.workoutFilterCriteriaFlow.collect { restored ->
-                _filterCriteria.value = restored
-            }
+            prefManager.workoutFilterCriteriaFlow
+                .distinctUntilChanged()
+                .collect { persisted ->
+                    if (!hasReceivedInitialFilter) {
+                        hasReceivedInitialFilter = true
+                        if (!hasLocalFilterEdit) {
+                            _filterCriteria.value = persisted
+                        }
+                        return@collect
+                    }
+                    val matchedIdx = unackedFilterWrites.indexOfFirst { it == persisted }
+                    if (matchedIdx >= 0) {
+                        repeat(matchedIdx + 1) { unackedFilterWrites.removeFirst() }
+                        return@collect
+                    }
+                    if (inFlightFilterWrites == 0) {
+                        unackedFilterWrites.clear()
+                        _filterCriteria.value = persisted
+                    }
+                }
         }
         val tuningDataStore = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.getInstance(application)
         viewModelScope.launch {
@@ -140,19 +170,28 @@ class WorkoutSummariesViewModel(application: Application) :
     }
 
     fun setFilterCriteria(criteria: WorkoutFilterCriteria) {
+        hasLocalFilterEdit = true
         _filterCriteria.value = criteria
-        if (criteria.isEmpty) {
-            prefManager.clearWorkoutFilterCriteria()
-        } else {
-            viewModelScope.launch {
-                prefManager.setWorkoutFilterCriteria(criteria)
+        if (unackedFilterWrites.lastOrNull() != criteria) {
+            if (unackedFilterWrites.size >= MAX_UNACKED_FILTER_WRITES) {
+                unackedFilterWrites.removeFirst()
+            }
+            unackedFilterWrites.addLast(criteria)
+        }
+        inFlightFilterWrites++
+        viewModelScope.launch {
+            try {
+                filterPersistMutex.withLock {
+                    prefManager.setWorkoutFilterCriteria(criteria)
+                }
+            } finally {
+                inFlightFilterWrites = (inFlightFilterWrites - 1).coerceAtLeast(0)
             }
         }
     }
 
     fun clearFilterCriteria() {
-        _filterCriteria.value = WorkoutFilterCriteria()
-        prefManager.clearWorkoutFilterCriteria()
+        setFilterCriteria(WorkoutFilterCriteria())
     }
 
     fun updateFilterCriteria(transform: (WorkoutFilterCriteria) -> WorkoutFilterCriteria) {
@@ -181,11 +220,12 @@ class WorkoutSummariesViewModel(application: Application) :
                     filtered.sortedByDescending { it.activeTimeSec }
             }
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
+    }.flowOn(defaultDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     // 2. Observe the preference from DataStore
     // We use stateIn to convert the Flow to a StateFlow for the UI
@@ -266,7 +306,7 @@ class WorkoutSummariesViewModel(application: Application) :
 
                 matchesBSport && matchesSportId && matchesEquip && matchesTime && matchesCluster
             }
-        }
+        }.flowOn(defaultDispatcher)
     }
 
     fun onDeleteWorkoutClicked(id: Long) {
@@ -326,6 +366,7 @@ class WorkoutSummariesViewModel(application: Application) :
                 val result = workoutRepo.saveAsRoute(workout)
                 _saveRouteStatus.value = result != null
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 _saveRouteStatus.value = false
             }
         }
@@ -334,5 +375,6 @@ class WorkoutSummariesViewModel(application: Application) :
     companion object {
         const val DEBUG = false
         const val TAG = "WorkoutSummariesViewModel"
+        private const val MAX_UNACKED_FILTER_WRITES = 32
     }
 }

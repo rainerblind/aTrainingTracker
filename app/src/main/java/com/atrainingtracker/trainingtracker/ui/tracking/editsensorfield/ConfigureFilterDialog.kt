@@ -18,11 +18,6 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking.editsensorfield
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,11 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,6 +39,10 @@ import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.util.LocaleNumberParser
+import kotlin.math.abs
+
+private const val EXP_ALPHA_EPSILON = 1e-9
 
 /**
  * Modernized bottom sheet dialog for configuring sensor filter smoothing (REQ-UI-149, REQ-UI-167, TST-UI-119).
@@ -115,6 +113,62 @@ fun ConfigureFilterDialogContent(
         else -> uiState.filterConstant
     }
 
+    var maTextValue by remember { mutableStateOf(uiState.filterConstant.toInt().coerceAtLeast(1).toString()) }
+    var expTextValue by remember { mutableStateOf(uiState.filterConstant.toString()) }
+    var lastEmittedMaConstant by remember { mutableStateOf<Double?>(null) }
+    var lastEmittedExpConstant by remember { mutableStateOf<Double?>(null) }
+
+    // Unconditional resync on filter type or Presets/Custom mode transitions (REQ-TRK-101.2)
+    LaunchedEffect(uiState.selectedFilterType, uiState.isCustomFilterExpanded) {
+        lastEmittedMaConstant = null
+        lastEmittedExpConstant = null
+        when (uiState.selectedFilterType) {
+            FilterType.MOVING_AVERAGE_TIME, FilterType.MOVING_AVERAGE_NUMBER ->
+                maTextValue = uiState.filterConstant.toInt().coerceAtLeast(1).toString()
+            FilterType.EXPONENTIAL_SMOOTHING ->
+                expTextValue = uiState.filterConstant.toString()
+            else -> Unit
+        }
+    }
+
+    // Pure filterConstant sync: suppress self-emits so decimal commas/cursor never snap mid-edit (REQ-TRK-101.2)
+    LaunchedEffect(uiState.filterConstant) {
+        when (uiState.selectedFilterType) {
+            FilterType.MOVING_AVERAGE_TIME, FilterType.MOVING_AVERAGE_NUMBER -> {
+                val fromSelf = lastEmittedMaConstant != null && lastEmittedMaConstant == uiState.filterConstant
+                lastEmittedMaConstant = null
+                if (!fromSelf) {
+                    val expectedInt = uiState.filterConstant.toInt().coerceAtLeast(1)
+                    if (maTextValue.toIntOrNull() != expectedInt) {
+                        maTextValue = expectedInt.toString()
+                    }
+                }
+            }
+            FilterType.EXPONENTIAL_SMOOTHING -> {
+                val fromSelf = lastEmittedExpConstant != null &&
+                    abs(lastEmittedExpConstant!! - uiState.filterConstant) <= EXP_ALPHA_EPSILON
+                lastEmittedExpConstant = null
+                if (!fromSelf) {
+                    val currentParsed = LocaleNumberParser.parseFiniteDoubleOrNull(expTextValue)
+                    if (currentParsed == null || abs(currentParsed - uiState.filterConstant) > EXP_ALPHA_EPSILON) {
+                        expTextValue = uiState.filterConstant.toString()
+                    }
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    val parsedMaInt = maTextValue.toIntOrNull()
+    val isMaValid = parsedMaInt != null && parsedMaInt >= 1
+    val parsedExpAlpha = LocaleNumberParser.parseFiniteDoubleOrNull(expTextValue)
+    val isExpValid = parsedExpAlpha != null && parsedExpAlpha in 0.01..1.0
+    val isCustomInputValid = !uiState.isCustomFilterExpanded || when (finalFilterType) {
+        FilterType.MOVING_AVERAGE_TIME, FilterType.MOVING_AVERAGE_NUMBER -> isMaValid
+        FilterType.EXPONENTIAL_SMOOTHING -> isExpValid
+        else -> true
+    }
+
     AppModalBottomSheet(
         onDismissRequest = onDismissRequest,
         title = stringResource(R.string.filter_configure_smoothing),
@@ -123,7 +177,8 @@ fun ConfigureFilterDialogContent(
             AppDialogActions.SaveCancel(
                 onSave = onSave,
                 onCancel = onDismissRequest,
-                saveText = stringResource(R.string.save)
+                saveText = stringResource(R.string.save),
+                saveEnabled = isCustomInputValid
             )
         }
     ) {
@@ -223,14 +278,23 @@ fun ConfigureFilterDialogContent(
                     FilterType.MOVING_AVERAGE_TIME, FilterType.MOVING_AVERAGE_NUMBER -> {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(
-                                value = uiState.filterConstant.toInt().toString(),
+                                value = maTextValue,
                                 onValueChange = { textValue ->
-                                    val intValue = textValue.filter { it.isDigit() }.toIntOrNull() ?: 1
-                                    onFilterConstantChanged(intValue.toDouble())
+                                    val digitsOnly = textValue.filter { it.isDigit() }
+                                    maTextValue = digitsOnly
+                                    val intValue = digitsOnly.toIntOrNull()
+                                    if (intValue != null && intValue >= 1) {
+                                        lastEmittedMaConstant = intValue.toDouble()
+                                        onFilterConstantChanged(intValue.toDouble())
+                                    }
                                 },
                                 label = { Text(stringResource(R.string.filter_value)) },
+                                isError = !isMaValid,
+                                singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("filter_moving_average_input")
                             )
                             Spacer(Modifier.width(8.dp))
                             UnitSpinner(
@@ -241,21 +305,23 @@ fun ConfigureFilterDialogContent(
                         }
                     }
                     FilterType.EXPONENTIAL_SMOOTHING -> {
-                        var textValue by remember(uiState.filterConstant) {
-                            mutableStateOf(uiState.filterConstant.toString())
-                        }
                         OutlinedTextField(
-                            value = textValue,
+                            value = expTextValue,
                             onValueChange = { newText ->
-                                textValue = newText
-                                val parsedValue = newText.toDoubleOrNull()
-                                if (parsedValue != null && parsedValue > 0.0 && parsedValue <= 1.0) {
+                                expTextValue = newText
+                                val parsedValue = LocaleNumberParser.parseFiniteDoubleOrNull(newText)
+                                if (parsedValue != null && parsedValue in 0.01..1.0) {
+                                    lastEmittedExpConstant = parsedValue
                                     onFilterConstantChanged(parsedValue)
                                 }
                             },
                             label = { Text(stringResource(R.string.filter_value)) },
+                            isError = !isExpValid,
+                            singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("filter_exponential_smoothing_input")
                         )
                     }
                     else -> {}
@@ -304,7 +370,7 @@ private fun FilterTypeSpinner(items: List<String>, selectedItem: String, onItemS
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor()
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             items.forEachIndexed { index, text ->
@@ -320,29 +386,37 @@ private fun FilterTypeSpinner(items: List<String>, selectedItem: String, onItemS
     }
 }
 
+@Composable
+private fun resolveFilterUnitLabel(unitKey: String): String = when (unitKey) {
+    "sec" -> stringResource(R.string.filter_unit_sec)
+    "min" -> stringResource(R.string.filter_unit_min)
+    "samples" -> stringResource(R.string.filter_unit_samples)
+    else -> unitKey
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UnitSpinner(selectedUnit: String, onUnitSelected: (String) -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
-    val units = listOf("sec", "min", "samples")
+    val unitKeys = listOf("sec", "min", "samples")
 
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }, modifier = modifier) {
         OutlinedTextField(
-            value = selectedUnit,
+            value = resolveFilterUnitLabel(selectedUnit),
             onValueChange = {},
             readOnly = true,
             label = { Text(stringResource(R.string.filter_unit)) },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
             modifier = Modifier
                 .fillMaxWidth()
-                .menuAnchor()
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
         )
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            units.forEach { unit ->
+            unitKeys.forEach { unitKey ->
                 DropdownMenuItem(
-                    text = { Text(unit) },
+                    text = { Text(resolveFilterUnitLabel(unitKey)) },
                     onClick = {
-                        onUnitSelected(unit)
+                        onUnitSelected(unitKey)
                         expanded = false
                     }
                 )

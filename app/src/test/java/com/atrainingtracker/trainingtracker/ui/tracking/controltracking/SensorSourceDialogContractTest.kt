@@ -26,11 +26,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
+import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.SimpleSensorData
@@ -39,8 +46,15 @@ import com.atrainingtracker.banalservice.sensor.HrHealthTier
 import com.atrainingtracker.banalservice.sensor.HrModality
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.DeviceTelemetry
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.LocationCalibrationStatus
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import androidx.compose.ui.test.onNodeWithText
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -630,5 +644,196 @@ class SensorSourceDialogContractTest {
         composeTestRule.onNodeWithText("ATT Fused", useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithText("GPS", useUnmergedTree = true).assertExists()
         composeTestRule.onNodeWithText("Google Fused", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    @Tst("TST-TRK-101.1")
+    fun testAltitudeCalibration_survives1HzJitterAndGeofenceFlickerAndParsesCommaDecimal_tstTrk101_1() {
+        val currentAlt = androidx.compose.runtime.mutableStateOf<Double?>(450.0)
+        val matched = androidx.compose.runtime.mutableStateOf<LocationCalibrationStatus?>(null)
+        var calibratedMeters: Double? = null
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                SensorSourceDialog(
+                    sensorType = SensorType.ALTITUDE,
+                    sourceDevice = null,
+                    allTelemetry = emptyList(),
+                    allDevices = emptyList(),
+                    currentAltitude = currentAlt.value,
+                    matchedLocation = matched.value,
+                    onCalibrateAltitude = { meters, _, _ -> calibratedMeters = meters },
+                    onDeviceClick = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        val input = composeTestRule.onNodeWithTag("altitude_calibration_input")
+        val submit = composeTestRule.onNodeWithTag("altitude_calibration_submit")
+        input.assertTextContains("450")
+
+        // User enters European decimal comma "512,5"
+        input.performTextReplacement("512,5")
+        composeTestRule.waitForIdle()
+
+        // 1-Hz barometer/GPS ticks and matchedLocation churn must NOT wipe user edits
+        composeTestRule.runOnUiThread {
+            currentAlt.value = 450.4
+            matched.value = LocationCalibrationStatus(1L, "Home", 448.0, isCalibrated = false)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnUiThread {
+            currentAlt.value = 451.2
+            matched.value = null
+        }
+        composeTestRule.waitForIdle()
+
+        input.assertTextContains("512,5")
+        submit.assertIsEnabled()
+
+        // Invalid non-finite / empty strings disable Calibrate and survive 1-Hz ticks
+        for (invalid in listOf("NaN", "Infinity", "1e309", "")) {
+            if (invalid.isEmpty()) input.performTextClearance() else input.performTextReplacement(invalid)
+            composeTestRule.runOnUiThread { currentAlt.value = 452.9 }
+            composeTestRule.waitForIdle()
+            submit.assertIsNotEnabled()
+        }
+
+        // Re-enter "512,5" and submit -> dispatches exact 512.5 meters
+        input.performTextReplacement("512,5")
+        composeTestRule.waitForIdle()
+        submit.assertIsEnabled()
+        submit.performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(512.5, calibratedMeters!!, 1e-6)
+    }
+
+    @Test
+    @Tst("TST-TRK-101.1")
+    fun testAltitudeCalibration_cleanSeedingHandlesFirstFixNewLocationAndNonNullToNullFlicker_tstTrk101_1() {
+        val currentAlt = androidx.compose.runtime.mutableStateOf<Double?>(null)
+        val matched = androidx.compose.runtime.mutableStateOf<LocationCalibrationStatus?>(null)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                SensorSourceDialog(
+                    sensorType = SensorType.ALTITUDE,
+                    sourceDevice = null,
+                    allTelemetry = emptyList(),
+                    allDevices = emptyList(),
+                    currentAltitude = currentAlt.value,
+                    matchedLocation = matched.value,
+                    onCalibrateAltitude = { _, _, _ -> },
+                    onDeviceClick = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        val input = composeTestRule.onNodeWithTag("altitude_calibration_input")
+        val submit = composeTestRule.onNodeWithTag("altitude_calibration_submit")
+        submit.assertIsNotEnabled()
+
+        // First finite altitude arriving into initially empty field seeds once
+        composeTestRule.runOnUiThread { currentAlt.value = 480.0 }
+        composeTestRule.waitForIdle()
+        input.assertTextContains("480")
+
+        // New non-null matchedLocation while clean seeds its reference altitude
+        composeTestRule.runOnUiThread {
+            matched.value = LocationCalibrationStatus(10L, "Home", 500.0, isCalibrated = true)
+        }
+        composeTestRule.waitForIdle()
+        input.assertTextContains("500")
+
+        // Geofence-edge NonNull -> null flicker while clean must NOT overwrite "500" with currentAlt "480"
+        composeTestRule.runOnUiThread {
+            matched.value = null
+            currentAlt.value = 482.0
+        }
+        composeTestRule.waitForIdle()
+        input.assertTextContains("500")
+
+        // Another new matchedLocation while still clean seeds its new reference altitude
+        composeTestRule.runOnUiThread {
+            matched.value = LocationCalibrationStatus(20L, "Summit", 620.0, isCalibrated = true)
+        }
+        composeTestRule.waitForIdle()
+        input.assertTextContains("620")
+    }
+
+    @Test
+    @Tst("TST-TRK-101.1")
+    fun testAltitudeCalibration_imperialCommaDecimalConvertsFeetToMeters_tstTrk101_1() {
+        mockkStatic(TrainingApplication::class)
+        try {
+            every { TrainingApplication.getUnit() } returns MyUnits.IMPERIAL
+            var calibratedMeters: Double? = null
+
+            composeTestRule.setContent {
+                ATrainingTrackerTheme {
+                    SensorSourceDialog(
+                        sensorType = SensorType.ALTITUDE,
+                        sourceDevice = null,
+                        allTelemetry = emptyList(),
+                        allDevices = emptyList(),
+                        currentAltitude = null,
+                        onCalibrateAltitude = { meters, _, _ -> calibratedMeters = meters },
+                        onDeviceClick = {},
+                        onDismiss = {}
+                    )
+                }
+            }
+
+            composeTestRule.onNodeWithTag("altitude_calibration_input").performTextReplacement("1000,5")
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("altitude_calibration_submit").assertIsEnabled().performClick()
+            composeTestRule.waitForIdle()
+            assertEquals(1000.5 * BANALService.METER_PER_FOOT, calibratedMeters!!, 1e-6)
+        } finally {
+            unmockkStatic(TrainingApplication::class)
+        }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h780dp")
+    @Tst("TST-TRK-101.1")
+    fun testCaptureAltitudeCalibrationGermanCommaScreenshot_tstTrk101_1() {
+        val attFused = createDevice(1L, "ATT Fused", DeviceType.ATT_FUSED)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    SensorSourceDialog(
+                        sensorType = SensorType.ALTITUDE,
+                        sourceDevice = attFused,
+                        allTelemetry = listOf(createTelemetry(1L, SensorType.ALTITUDE)),
+                        allDevices = listOf(attFused),
+                        currentAltitude = 512.0,
+                        onCalibrateAltitude = { _, _, _ -> },
+                        onDeviceClick = {},
+                        onDismiss = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("altitude_calibration_input").performTextReplacement("512,5")
+        composeTestRule.waitForIdle()
+
+        val bmp = composeTestRule.onNodeWithTag("sensor_source_dialog_content")
+            .captureToImage()
+            .asAndroidBitmap()
+        val repoRoot = listOf(File("."), File("..")).firstOrNull { File(it, "docs/engineering").exists() } ?: File(".")
+        val outFile = File(repoRoot, "docs/engineering/walkthroughs/img/ATT-10148_altitude_calibration_de.png")
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("Screenshot must exist", outFile.exists())
+        assertTrue("Screenshot size must be > 0", outFile.length() > 0)
     }
 }

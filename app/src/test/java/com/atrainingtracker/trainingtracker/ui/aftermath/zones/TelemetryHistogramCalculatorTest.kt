@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.zones
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import org.junit.Assert.*
 import org.junit.Test
@@ -596,5 +597,99 @@ class TelemetryHistogramCalculatorTest {
         // Percentage conservation
         val totalPctLinear = linearBins.sumOf { it.percentage.toDouble() }
         assertEquals(100.0, totalPctLinear, 0.1)
+    }
+
+    @Test
+    @Tst("TST-STB-039.3")
+    fun testCalculateGradeHistogram_filtersNonFiniteAndCapsExtremeBins_TST_STB_039_3() {
+        // Pure non-finite or non-positive dt segments return null safely
+        val onlyBad = TelemetryHistogramCalculator.calculateGradeHistogram(
+            listOf(
+                Double.NaN to 10L,
+                Double.POSITIVE_INFINITY to 5L,
+                Double.NEGATIVE_INFINITY to 5L,
+                4.0 to 0L,
+                4.0 to -3L
+            )
+        )
+        assertNull("Non-finite / non-positive-duration grade segments must yield null", onlyBad)
+
+        // Mixed finite + extreme glitch values (-1e9, +1e9, Double.MAX_VALUE) must NEVER OOM or throw
+        val extreme = TelemetryHistogramCalculator.calculateGradeHistogram(
+            listOf(
+                Double.NaN to 5L,
+                Double.POSITIVE_INFINITY to 5L,
+                -1e9 to 10L,
+                0.0 to 20L,
+                1e9 to 10L,
+                Double.MAX_VALUE to 5L
+            )
+        )
+        assertNotNull(extreme)
+        assertTrue("Bins must stay <= MAX_HISTOGRAM_BINS", extreme!!.bins.size <= TelemetryHistogramCalculator.MAX_HISTOGRAM_BINS)
+        assertEquals(45L, extreme.totalActiveTimeSec)
+        assertEquals(45L, extreme.bins.sumOf { it.durationSec })
+    }
+
+    @Test
+    @Tst("TST-STB-039.3")
+    fun testComputeLinearMarginalHistogram_rejectsNaNAndCapsBins_TST_STB_039_3() {
+        // NaN values must NOT slip into bin 0
+        val bins = TelemetryHistogramCalculator.computeLinearMarginalHistogram(
+            values = listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 5.0),
+            timestamps = listOf(0L, 1L, 2L, 3L),
+            dataMin = 0.0,
+            dataMax = 10.0,
+            numBins = 10,
+            color = TTColor.Zone2
+        )
+        assertEquals(10, bins.size)
+        assertEquals("NaN must NEVER pollute bin 0", 0L, bins[0].durationSec)
+        assertEquals("Only the valid finite sample (5.0) must be counted", 1L, bins.sumOf { it.durationSec })
+
+        // Non-finite bounds or overflowed span return emptyList cleanly
+        assertTrue(
+            TelemetryHistogramCalculator.computeLinearMarginalHistogram(
+                values = listOf(1.0),
+                dataMin = Double.NaN,
+                dataMax = 10.0,
+                color = TTColor.Zone1
+            ).isEmpty()
+        )
+        assertTrue(
+            TelemetryHistogramCalculator.computeLinearMarginalHistogram(
+                values = listOf(1.0),
+                dataMin = -Double.MAX_VALUE,
+                dataMax = Double.MAX_VALUE,
+                color = TTColor.Zone1
+            ).isEmpty()
+        )
+
+        // Huge numBins is capped cleanly at MAX_HISTOGRAM_BINS
+        val capped = TelemetryHistogramCalculator.computeLinearMarginalHistogram(
+            values = listOf(5.0),
+            dataMin = 0.0,
+            dataMax = 10.0,
+            numBins = 1_000_000,
+            color = TTColor.Zone3
+        )
+        assertEquals(TelemetryHistogramCalculator.MAX_HISTOGRAM_BINS, capped.size)
+    }
+
+    @Test
+    @Tst("TST-STB-039.3")
+    fun testCalculatePowerHistogram_extremeIntMaxSpikeCapsBinsWithoutOverflow_TST_STB_039_3() {
+        val samples = listOf(
+            ZoneSample(timeActiveSec = 0L, value = 200),
+            ZoneSample(timeActiveSec = 5L, value = 250),
+            ZoneSample(timeActiveSec = 10L, value = Int.MAX_VALUE)
+        )
+        val result = TelemetryHistogramCalculator.calculatePowerHistogram(samples, pwrThresholds)
+        assertNotNull(result)
+        assertTrue(
+            "Power histogram bins must stay <= MAX_HISTOGRAM_BINS on Int.MAX_VALUE spike",
+            result!!.bins.size <= TelemetryHistogramCalculator.MAX_HISTOGRAM_BINS
+        )
+        assertEquals(11L, result.totalActiveTimeSec)
     }
 }

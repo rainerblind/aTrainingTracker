@@ -41,7 +41,6 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.graphics.Color
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -146,7 +145,7 @@ private fun ControlItem(
                 Surface(
                     shape = CircleShape,
                     color = TTColor.PauseAmber,
-                    contentColor = Color.White,
+                    contentColor = TTColor.PermissionWarningBadgeContent,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 4.dp, end = 4.dp)
@@ -154,7 +153,7 @@ private fun ControlItem(
                     Icon(
                         painter = safePainterResource(id = R.drawable.ic_place, fallback = Icons.Default.Place),
                         contentDescription = stringResource(id = R.string.permission_warning_badge_desc),
-                        tint = Color.White,
+                        tint = TTColor.PermissionWarningBadgeContent,
                         modifier = Modifier
                             .size(24.dp)
                             .padding(4.dp)

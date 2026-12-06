@@ -9,6 +9,7 @@ JSONL time-series persistence, and formatting).
 """
 
 import datetime
+import math
 import os
 import shutil
 import sys
@@ -21,6 +22,7 @@ sys.path.insert(0, os.path.abspath(os.path.dirname(__file__)))
 from sprint_metrics import (
     calculate_spc_limits,
     classify_comment_actor_role,
+    evaluate_schicht_timebox,
     extract_text_from_comment_body,
     format_metrics_markdown,
     identify_gate_number,
@@ -1532,6 +1534,210 @@ class TestSprintMetrics(unittest.TestCase):
         self.assertEqual(split_no_map["clean_accepted"], 3)
         self.assertEqual(split_no_map["accepted_with_refinement"], 2)
         self.assertEqual(split_no_map["accepted_with_bug_escape"], 1)
+
+    @tst("TST-PRO-038.1")
+    @tst("TST-PRO-122.3")
+    def test_retired_gates_excluded_from_swiss_cheese_and_gate3_separated_from_overall_ftpr(self):
+        """ATT-10128 / C49-08: Retired null-sample gates emit None escape_rate_p, never duplicate gate_4==gate_5, do not zero out Swiss Cheese, and separate gate_3_ftpr from active-gate overall_ftpr."""
+        from sprint_metrics import recompute_process_metrics_record
+
+        # Reproduce KW49 row 72 (2026-12-05_01_Früh): Gate 3 has 0/2 PASS (0.0%), Gate 6 has 11/14 PASS (78.6%, 4 bounces),
+        # while Gates 1, 2, 4, 5 are retired (0 subtasks).
+        parent_issues = []
+        for idx in range(14):
+            comments = (
+                [{"author": {"displayName": "Agent 2"}, "body": "[ROLE: agent2] Stage 6 Final Review (Agent) BOUNCE (1/5): Fix."}]
+                if idx < 3
+                else [{"author": {"displayName": "Agent 2"}, "body": "[ROLE: agent2] Stage 6 Final Review (Agent) PASS: OK."}]
+            )
+            if idx == 0:
+                comments.append({"author": {"displayName": "Agent 2"}, "body": "[ROLE: agent2] Stage 6 Final Review (Agent) BOUNCE (2/5): Fix 2."})
+            subtasks = []
+            if idx < 2:
+                subtasks = [
+                    {
+                        "fields": {"summary": f"[Impl-Plan] T{idx}", "status": {"name": "Erledigt"}},
+                        "comments": [
+                            {"author": {"displayName": "Agent 2"}, "body": "[ROLE: agent2] GATE_VERDICT: REVISION"},
+                            {"author": {"displayName": "Agent 2"}, "body": "[ROLE: agent2] GATE_VERDICT: PASS"},
+                        ],
+                    }
+                ]
+            parent_issues.append({
+                "key": f"ATT-100{idx:02d}",
+                "fields": {
+                    "summary": f"Ticket {idx}",
+                    "status": {"name": "Final Review (Human)"},
+                    "priority": {"name": "Medium"},
+                    "customfield_10016": 2.0,
+                    "comment": {"comments": comments},
+                    "subtasks": subtasks,
+                },
+            })
+
+        metrics = parse_sprint_gate_metrics(parent_issues, {"id": 510, "name": "2026-12-05_01_Früh"})
+        qg = metrics["quality_gates"]
+        gates = qg["gates"]
+        sc = qg["swiss_cheese"]
+
+        # Retired gates (1, 2, 4, 5) are inactive with None FTPR & None escape_rate_p (no gate_4 == gate_5 duplication)
+        for gk in ("gate_1", "gate_2", "gate_4", "gate_5"):
+            self.assertFalse(gates[gk]["active"])
+            self.assertIsNone(gates[gk]["ftpr_percent"])
+            self.assertIsNone(gates[gk]["escape_rate_p"])
+        self.assertTrue(gates["gate_3"]["active"])
+        self.assertTrue(gates["gate_6"]["active"])
+
+        # Swiss Cheese excludes retired gates and produces non-zero cumulative escape product
+        self.assertIsNone(sc["p1_analysis_escape"])
+        self.assertIsNone(sc["p2_req_test_spec_escape"])
+        self.assertEqual(sc["p3_impl_plan_escape"], 1.0)
+        self.assertIsNone(sc["p4_implementation_escape"])
+        self.assertIsNone(sc["p5_test_verification_escape"])
+        self.assertEqual(sc["p6_final_review_agent_escape"], 0.214)
+        self.assertEqual(sc["active_layers"], ["gate_3", "gate_6"])
+        self.assertEqual(sc["retired_or_inactive_layers"], ["gate_1", "gate_2", "gate_4", "gate_5"])
+        self.assertEqual(sc["theoretical_cumulative_escape_prob"], 0.214)
+
+        # gate_3_ftpr_percent is cleanly separated from overall_ftpr_percent (11/16 = 68.8%)
+        self.assertEqual(qg["gate_3_ftpr_percent"], 0.0)
+        self.assertEqual(qg["gates_1_to_5_ftpr_percent"], 0.0)
+        self.assertEqual(qg["overall_ftpr_percent"], 68.8)
+        self.assertEqual(qg["overall_ftpr_scope"], "active_gates_e2e")
+        self.assertEqual(qg["end_to_end_ftpr_percent"], 68.8)
+
+        # Markdown separates Gate 3 FTPR from Overall Gate FTPR and displays N/A for retired layers
+        md = format_metrics_markdown(metrics)
+        self.assertIn("* *Overall Gate FTPR*: *68.8%* (evaluated across 16 active gate checks)", md)
+        self.assertIn("* *Gate 3 FTPR (Tier-A Impl-Plan)*: *0.0%* (evaluated across 2 sub-tasks)", md)
+        self.assertIn("| Implementation (Gate 4) | 0 | 0 | 0 | *N/A* | N/A |", md)
+        self.assertIn("active layers: gate_3, gate_6", md)
+
+        # SPC uses total_e2e_evaluated (n=16 >= 8) for active_gates_e2e overall_ftpr (not n=2 small_sample)
+        hist = [
+            {
+                "process_version": "aaa-v2",
+                "quality_gates": {
+                    "overall_ftpr_percent": 72.0,
+                    "overall_ftpr_scope": "active_gates_e2e",
+                    "end_to_end_ftpr_percent": 72.0,
+                    "total_subtasks_evaluated": 2,
+                    "total_e2e_evaluated": 16,
+                    "human_acceptance_rate_percent": 100.0,
+                },
+                "throughput": {"total_tickets": 14, "completed_tickets": 14, "completed_story_points": 28.0},
+            }
+        ]
+        spc = calculate_spc_limits(hist, current_metrics=metrics)
+        self.assertFalse(spc["limits"]["overall_ftpr"].get("small_sample", False))
+
+        # recompute_process_metrics_record repairs an old degenerate record identically
+        stale_rec = {
+            "sprint_id": 510,
+            "sprint_name": "2026-12-05_01_Früh",
+            "quality_gates": {
+                "overall_ftpr_percent": 0.0,
+                "end_to_end_ftpr_percent": 68.8,
+                "gates": {
+                    "gate_1": {"total_subtasks": 0, "passed_first_time": 0, "revisions": 0, "escape_rate_p": 0.0},
+                    "gate_2": {"total_subtasks": 0, "passed_first_time": 0, "revisions": 0, "escape_rate_p": 0.0},
+                    "gate_3": {"total_subtasks": 2, "passed_first_time": 0, "revisions": 2, "escape_rate_p": 1.0},
+                    "gate_4": {"total_subtasks": 0, "passed_first_time": 0, "revisions": 0, "escape_rate_p": 0.0952},
+                    "gate_5": {"total_subtasks": 0, "passed_first_time": 0, "revisions": 0, "escape_rate_p": 0.0952},
+                    "gate_6": {"total_tickets": 14, "total_subtasks": 14, "passed_first_time": 11, "revisions": 3, "bounces": 4, "escape_rate_p": 0.214},
+                },
+                "swiss_cheese": {"theoretical_cumulative_escape_prob": 0.0},
+            },
+        }
+        recomputed = recompute_process_metrics_record(stale_rec)
+        self.assertEqual(recomputed["quality_gates"]["overall_ftpr_percent"], 68.8)
+        self.assertEqual(recomputed["quality_gates"]["gate_3_ftpr_percent"], 0.0)
+        self.assertIsNone(recomputed["quality_gates"]["gates"]["gate_4"]["escape_rate_p"])
+        self.assertIsNone(recomputed["quality_gates"]["gates"]["gate_5"]["escape_rate_p"])
+        self.assertEqual(recomputed["quality_gates"]["swiss_cheese"]["theoretical_cumulative_escape_prob"], 0.214)
+
+    def test_man3_bp8_schicht_timebox_overrun_detection_and_rendering(self):
+        """ATT-10127 (G49-02): Auto-detect >30m MAN.3.BP8 Schicht timebox overruns across CET/CEST and render in scorecard."""
+        import io
+        from contextlib import redirect_stdout
+
+        # 1. Exact KW49 audit overrun Schichten (CET = UTC+1)
+        tb_f1 = evaluate_schicht_timebox("2026-11-30_01_Früh", "2026-11-30T14:33:06.856397+00:00")
+        self.assertIsNotNone(tb_f1)
+        self.assertTrue(tb_f1["is_overrun"])
+        self.assertEqual(tb_f1["status"], "DEVIATION")
+        self.assertEqual(tb_f1["overrun_minutes"], 33.1)
+        self.assertEqual(tb_f1["schicht_slot"], "01_Früh")
+
+        tb_s1 = evaluate_schicht_timebox("2026-11-30_02_Spät", "2026-11-30T21:32:51.702216+00:00")
+        self.assertTrue(tb_s1["is_overrun"])
+        self.assertEqual(tb_s1["overrun_minutes"], 32.9)
+
+        tb_f2 = evaluate_schicht_timebox("2026-12-02_01_Früh", "2026-12-02T14:36:13.334152+00:00")
+        self.assertTrue(tb_f2["is_overrun"])
+        self.assertEqual(tb_f2["overrun_minutes"], 36.2)
+
+        # 2. Boundary: exactly +30.0m is WITHIN_TIMEBOX; +30.1m is DEVIATION
+        tb_exact = evaluate_schicht_timebox("2026-12-03_03_Nacht", "2026-12-04T04:30:00+00:00")
+        self.assertFalse(tb_exact["is_overrun"])
+        self.assertEqual(tb_exact["status"], "WITHIN_TIMEBOX")
+        self.assertEqual(tb_exact["overrun_minutes"], 30.0)
+
+        tb_over = evaluate_schicht_timebox("2026-12-03_03_Nacht", "2026-12-04T04:30:06+00:00")
+        self.assertTrue(tb_over["is_overrun"])
+        self.assertEqual(tb_over["overrun_minutes"], 30.1)
+
+        # 3. Summer DST (CEST = UTC+2): 15:00 CEST = 13:00 UTC -> 13:35 UTC = +35.0m
+        tb_cest = evaluate_schicht_timebox("2026-07-15_01_Früh", "2026-07-15T13:35:00+00:00")
+        self.assertTrue(tb_cest["is_overrun"])
+        self.assertEqual(tb_cest["overrun_minutes"], 35.0)
+
+        # 3b. Cross-DST transitions for 03_Nacht (exact elapsed UTC minutes, not naive wall-clock delta)
+        # Spring forward (2026-03-29 02:00 CET -> 03:00 CEST): nominal end 05:00 CEST = 03:00 UTC; 00:30 UTC is -150.0m
+        tb_spring = evaluate_schicht_timebox("2026-03-28_03_Nacht", "2026-03-29T00:30:00+00:00")
+        self.assertFalse(tb_spring["is_overrun"])
+        self.assertEqual(tb_spring["overrun_minutes"], -150.0)
+        # Fall back (2026-10-25 03:00 CEST -> 02:00 CET): nominal end 05:00 CET = 04:00 UTC; 00:30 UTC is -210.0m
+        tb_fall = evaluate_schicht_timebox("2026-10-24_03_Nacht", "2026-10-25T00:30:00+00:00")
+        self.assertFalse(tb_fall["is_overrun"])
+        self.assertEqual(tb_fall["overrun_minutes"], -210.0)
+
+        # 3c. Sub-3s early close normalizes -0.0 to 0.0 (never '-0.0m')
+        tb_zero = evaluate_schicht_timebox("2026-12-06_01_Früh", "2026-12-06T13:59:58+00:00")
+        self.assertFalse(tb_zero["is_overrun"])
+        self.assertEqual(tb_zero["overrun_minutes"], 0.0)
+        self.assertFalse(math.copysign(1.0, tb_zero["overrun_minutes"]) < 0)
+        md_zero = format_metrics_markdown({"sprint_name": "2026-12-06_01_Früh", "schedule_timebox": tb_zero})
+        self.assertNotIn("-0.0m", md_zero)
+        self.assertIn("0.0m", md_zero)
+
+        # 4. Non-Schicht sprint name returns None cleanly
+        self.assertIsNone(evaluate_schicht_timebox("2026-46.1", "2026-11-10T14:00:00+00:00"))
+
+        # 5. End-to-end parse_sprint_gate_metrics -> format_metrics_markdown -> record_sprint_metrics
+        overrun_dt = datetime.datetime(2026, 12, 2, 14, 36, 13, tzinfo=datetime.timezone.utc)
+        m_over = parse_sprint_gate_metrics([], {"id": 502, "name": "2026-12-02_01_Früh"}, now=overrun_dt)
+        self.assertIn("schedule_timebox", m_over)
+        self.assertTrue(m_over["schedule_timebox"]["is_overrun"])
+        md_over = format_metrics_markdown(m_over)
+        self.assertIn("MAN.3.BP8 Schedule Timebox Deviation", md_over)
+        self.assertIn("+36.2m", md_over)
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            record_sprint_metrics(m_over, filepath=self.metrics_file)
+        self.assertIn("MAN.3.BP8 Schedule Timebox Deviation", buf.getvalue())
+        loaded = load_historical_metrics(filepath=self.metrics_file)
+        self.assertEqual(len(loaded), 1)
+        self.assertTrue(loaded[0]["schedule_timebox"]["is_overrun"])
+
+        # 6. Within-timebox Schicht does not trigger deviation alert
+        ok_dt = datetime.datetime(2026, 12, 6, 4, 15, 0, tzinfo=datetime.timezone.utc)
+        m_ok = parse_sprint_gate_metrics([], {"id": 512, "name": "2026-12-05_03_Nacht"}, now=ok_dt)
+        self.assertFalse(m_ok["schedule_timebox"]["is_overrun"])
+        md_ok = format_metrics_markdown(m_ok)
+        self.assertIn("Within timebox", md_ok)
+        self.assertNotIn("Schedule Timebox Deviation", md_ok)
 
 
 if __name__ == "__main__":

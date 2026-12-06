@@ -1,0 +1,142 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 5,
+    "batches_total": 5,
+    "details": "1211 Android unit tests passed (192 JUnit XML, 5 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 1211,
+    "reused_xml_count": 0
+  },
+  "checks": [
+    {
+      "details": "Android: 1211 Android unit tests passed (192 JUnit XML, 5 batch(es)). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 29 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (25 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (11213 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "29eda0cc1851758e92905686d75c7346021c7f16",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 29 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/banalservice/sensor/formater/AltitudeFormatter.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/theme/Color.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/PedalPowerBalanceBar.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/SensorFieldView.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/BatteryOptimizationWarningBanner.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/ControlTrackingButton.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/LocationCalibrationBadge.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/PermissionRationaleSheet.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/ResearchButton.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/SensorSourceDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/SensorStatus.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/SportTypeSelector.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/editsensorfield/ConfigureFilterDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/editsensorfield/EditSensorFieldDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarEdgeOverlay.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarStatusBadgePill.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarTopDownVehicleMarker.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/SensorGridScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/BikeBellButton.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/LapButton.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/RadarLightButton.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabConfigHeader.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabsScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabsViewModel.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/database/TrackingViewsDatabaseManagerTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/components/ProcessStabilityComposeUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/TrackingDesignGuidelineComplianceUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/StatsAndSensorStatusUiTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarEdgeOverlayTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "a5e838cd0fa4ba9ff6c6a297133c32cb5ecd0682b52e0645795d6ba933f46ee2",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 192,
+    "suites": 192,
+    "tests": 1211,
+    "time_seconds": 618.205
+  },
+  "junit_xml_files": [],
+  "overall_status": "PASS",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": null,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 0,
+    "ran": 0,
+    "skipped": 0,
+    "time_seconds": 0.0
+  },
+  "python_totals": null,
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-06T17:53:48.638658+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/att10151_tab_delete_dialog_de_light.png",
+    "screenshots/att10151_divider_sheet_delete_de_light.png",
+    "screenshots/att10151_elev_scope_de_130_360dp.png",
+    "screenshots/att10151_stress_de_130_360dp.png",
+    "screenshots/att10151_cockpit_controls_light_dark_amoled.png",
+    "screenshots/att10151_emu_en_sensor_grid.png",
+    "screenshots/att10151_emu_de_sensor_grid.png",
+    "screenshots/att10151_emu_de_config_header.png",
+    "screenshots/att10151_emu_de_delete_dialog.png",
+    "screenshots/att10151_emu_de_divider_sheet.png",
+    "screenshots/att10151_emu_de_map_elev_scope.png"
+  ],
+  "ticket_key": "ATT-10151",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

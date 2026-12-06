@@ -98,4 +98,11 @@
     <string name="vehicle_driving_action_stop_only">Alleen stop</string>
     <string name="vehicle_driving_trim_applied_feedback">Autorit ingekort: %1$s (%2$s) verwijderd</string>
     <string name="vehicle_driving_trim_fallback_feedback">Training opgeslagen zonder in te korten</string>
+    <!-- Cockpit Tab Delete & Localization Parity (REQ-UI-2810 / ATT-10151) -->
+    <string name="cockpit_loading_tabs">Tabbladen laden…</string>
+    <string name="delete_tab_dialog_title">Tabblad verwijderen?</string>
+    <string name="delete_tab_dialog_message">Tabblad \"%1$s\" en de bijbehorende indeling verwijderen?</string>
+    <string name="cockpit_weight_unit_kg">kg</string>
+    <string name="cockpit_weight_unit_lbs">lbs</string>
+    <string name="cockpit_ftp_baseline_format">FTP: %1$s</string>
 </resources>

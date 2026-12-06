@@ -851,22 +851,59 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
     }
 
     public void deleteTabView(long viewId) {
-
         SQLiteDatabase db = getDatabase();
-        int layoutNr = getLayoutNr(viewId);
+        db.beginTransaction();
+        try {
+            String activityTypeName = null;
+            int layoutNr = -1;
+            try (Cursor viewCursor = db.query(
+                    TrackingViewsDbHelper.VIEWS_TABLE,
+                    new String[]{TrackingViewsDbHelper.ACTIVITY_TYPE, TrackingViewsDbHelper.LAYOUT_NR},
+                    TrackingViewsDbHelper.C_ID + "=?",
+                    new String[]{String.valueOf(viewId)},
+                    null,
+                    null,
+                    null)) {
+                if (viewCursor != null && viewCursor.moveToFirst()) {
+                    activityTypeName = viewCursor.getString(0);
+                    layoutNr = viewCursor.getInt(1);
+                }
+            }
+            if (activityTypeName == null) {
+                return;
+            }
+            // Last-tab guard (REQ-UI-2810.1): never leave an ActivityType with 0 cockpit tabs.
+            try (Cursor countCursor = db.query(
+                    TrackingViewsDbHelper.VIEWS_TABLE,
+                    new String[]{TrackingViewsDbHelper.C_ID},
+                    TrackingViewsDbHelper.ACTIVITY_TYPE + "=?",
+                    new String[]{activityTypeName},
+                    null,
+                    null,
+                    null)) {
+                if (countCursor == null || countCursor.getCount() <= 1) {
+                    Log.w(TAG, "deleteTabView blocked: cannot delete last remaining tab for " + activityTypeName);
+                    return;
+                }
+            }
 
-        // delete from views, rows, and section dividers tables (REQ-UI-411.2)
-        db.delete(TrackingViewsDbHelper.VIEWS_TABLE, TrackingViewsDbHelper.C_ID + "=?", new String[]{viewId + ""});
-        db.delete(TrackingViewsDbHelper.ROWS_TABLE, TrackingViewsDbHelper.VIEW_ID + "=?", new String[]{viewId + ""});
-        db.delete(TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE, TrackingViewsDbHelper.VIEW_ID + "=?", new String[]{viewId + ""});
+            // delete from views, rows, and section dividers tables (REQ-UI-411.2)
+            db.delete(TrackingViewsDbHelper.VIEWS_TABLE, TrackingViewsDbHelper.C_ID + "=?", new String[]{String.valueOf(viewId)});
+            db.delete(TrackingViewsDbHelper.ROWS_TABLE, TrackingViewsDbHelper.VIEW_ID + "=?", new String[]{String.valueOf(viewId)});
+            db.delete(TrackingViewsDbHelper.SECTION_DIVIDERS_TABLE, TrackingViewsDbHelper.VIEW_ID + "=?", new String[]{String.valueOf(viewId)});
 
-        // reduce layoutNr of all views with a larger layoutNr
-        String execsql = "UPDATE " + TrackingViewsDbHelper.VIEWS_TABLE
-                + " set " + TrackingViewsDbHelper.LAYOUT_NR
-                + " = " + TrackingViewsDbHelper.LAYOUT_NR + " - 1 "
-                + " where " + TrackingViewsDbHelper.LAYOUT_NR + " > " + layoutNr;
-        if (DEBUG) Log.i(TAG, "DeleteView viewId=" + viewId + "code: " + execsql);
-        db.execSQL(execsql);
+            // reduce layoutNr of remaining views for the same ActivityType with a larger layoutNr
+            String execsql = "UPDATE " + TrackingViewsDbHelper.VIEWS_TABLE
+                    + " SET " + TrackingViewsDbHelper.LAYOUT_NR
+                    + " = " + TrackingViewsDbHelper.LAYOUT_NR + " - 1"
+                    + " WHERE " + TrackingViewsDbHelper.ACTIVITY_TYPE + "=? AND "
+                    + TrackingViewsDbHelper.LAYOUT_NR + " > ?";
+            if (DEBUG) Log.i(TAG, "DeleteView viewId=" + viewId + " code: " + execsql);
+            db.execSQL(execsql, new Object[]{activityTypeName, layoutNr});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     public void addEmptyTabView(long viewId, boolean addAfterLayout) {

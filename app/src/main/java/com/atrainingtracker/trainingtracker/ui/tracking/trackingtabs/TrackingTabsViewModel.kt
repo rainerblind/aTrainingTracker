@@ -555,6 +555,7 @@ class TrackingTabsViewModel(
     fun onDeleteTab(tabViewId: Long) {
         viewModelScope.launch {
             val currentList = trackingViews.value
+            if (currentList.size <= 1) return@launch
             val indexToDelete = currentList.indexOfFirst { it.tabViewId == tabViewId }
             if (indexToDelete != -1) {
                 trackingViewsRepository.deleteTab(tabViewId)

@@ -58,6 +58,8 @@ import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import android.app.Application
 import android.content.Context
 import android.util.Log
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -391,7 +393,7 @@ private fun rememberPhotoLayerUiState(
         overridePhotos
     ) {
         value = overridePhotos ?: withContext(Dispatchers.IO) {
-            runCatching { repository.getWorkoutPhotos(workoutData.id) }.getOrDefault(emptyList())
+            runCatchingCancellable { repository.getWorkoutPhotos(workoutData.id) }.getOrDefault(emptyList())
         }
     }
     var activeSharePhoto by remember(workoutData.id) { mutableStateOf<WorkoutPhotoEntry?>(null) }
@@ -799,6 +801,7 @@ private suspend fun persistFallbackPowerThresholds(context: Context, newFtp: Int
             )
         }
     } catch (e: Exception) {
+        e.rethrowIfCancellation()
         Log.e("TrackOnMapScreen", "Error updating FTP in fallback", e)
     }
 }
@@ -828,6 +831,7 @@ private suspend fun persistFallbackHrZones(
             zoneType = zoneType, hrMax = hrMax, hrRest = hrRest, method = "HRVT_ANCHORS", cutoffs = cutoffs
         )
     } catch (e: Exception) {
+        e.rethrowIfCancellation()
         Log.e("TrackOnMapScreen", "Error updating HR zones in fallback", e)
     }
 }

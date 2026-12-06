@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.crop
 
 import androidx.compose.runtime.Immutable
+import com.atrainingtracker.banalservice.BSportType
 import com.google.android.gms.maps.model.LatLng
 
 /**
@@ -46,6 +47,7 @@ data class CropWorkoutUiState(
     val isCropping: Boolean = false,
     val errorMessageResId: Int? = null,
     val workoutName: String = "",
+    val bSportType: BSportType = BSportType.UNKNOWN,
     val totalPoints: Int = 0,
     val startIndex: Int = 0,
     val endIndex: Int = 0,

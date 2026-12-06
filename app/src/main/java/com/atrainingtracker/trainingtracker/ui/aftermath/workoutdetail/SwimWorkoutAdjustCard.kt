@@ -56,6 +56,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 data class PoolLengthPreset(
@@ -89,12 +90,27 @@ fun SwimWorkoutAdjustCard(
 
     fun triggerRecalculate(newLengthM: Double, newCount: Int) {
         if (isRecalculating) return
+        val prevPoolLength = selectedPoolLength
+        val prevLengths = selectedLengths
+        val targetLengths = Math.max(1, newCount)
         selectedPoolLength = newLengthM
-        selectedLengths = Math.max(1, newCount)
+        selectedLengths = targetLengths
         isRecalculating = true
         scope.launch {
             try {
-                onAdjust(newLengthM, Math.max(1, newCount))
+                val succeeded = try {
+                    onAdjust(newLengthM, targetLengths)
+                } catch (ce: CancellationException) {
+                    selectedPoolLength = prevPoolLength
+                    selectedLengths = prevLengths
+                    throw ce
+                } catch (_: Exception) {
+                    false
+                }
+                if (!succeeded) {
+                    selectedPoolLength = prevPoolLength
+                    selectedLengths = prevLengths
+                }
             } finally {
                 isRecalculating = false
             }

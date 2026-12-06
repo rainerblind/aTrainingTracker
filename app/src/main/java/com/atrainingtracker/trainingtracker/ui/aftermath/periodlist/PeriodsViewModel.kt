@@ -370,11 +370,12 @@ class PeriodsViewModel @JvmOverloads constructor(
         groups.map { periodList ->
             periodList.mapNotNull { filterPeriodSummary(it, sports) }
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.Eagerly,
-        initialValue = emptyList()
-    )
+    }.flowOn(defaultDispatcher)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+            initialValue = emptyList()
+        )
     
     @Deprecated("Use migrationStatus instead", ReplaceWith("migrationStatus.value?.phases?.lastOrNull()?.progress"))
     val migrationProgress: StateFlow<Float?> = periodsRepo.migrationStatus

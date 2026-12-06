@@ -27,6 +27,7 @@ import io.mockk.*
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.*
 import org.junit.After
@@ -297,6 +298,9 @@ class PeriodsViewModelTest {
         )
 
         val viewModel = createViewModel()
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.filteredGroupedPeriods.collect {}
+        }
         testScheduler.advanceUntilIdle()
 
         // Default [BIKE, RUN]: p1 retained, p2 omitted from Days
@@ -310,6 +314,27 @@ class PeriodsViewModelTest {
 
         val daysWithUnknown = viewModel.filteredGroupedPeriods.value[0]
         assertEquals(2, daysWithUnknown.size)
+        collector.cancel()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-038.5")
+    fun testFilteredGroupedPeriods_isLazyUntilSubscribed_releasesUpstreamAfterTimeout() = runTest {
+        val viewModel = createViewModel()
+        testScheduler.advanceUntilIdle()
+        // Without an active UI collector on filteredGroupedPeriods, upstream groupedPeriods has 0 subscribers
+        assertEquals(0, fakeGroupedPeriods.subscriptionCount.value)
+
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.filteredGroupedPeriods.collect {}
+        }
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, fakeGroupedPeriods.subscriptionCount.value)
+
+        collector.cancel()
+        testScheduler.advanceTimeBy(5_100L)
+        testScheduler.advanceUntilIdle()
+        assertEquals(0, fakeGroupedPeriods.subscriptionCount.value)
     }
 
     /**

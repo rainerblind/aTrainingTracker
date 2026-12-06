@@ -150,8 +150,11 @@ class StatsAndSensorStatusUiTest {
         }
         composeTestRule.waitForIdle()
 
-        // TST-UI-048: Compact sensor icons without text labels in SensorStatus row
-        val hrIconNode = composeTestRule.onNodeWithContentDescription(SensorType.HR.name).assertIsDisplayed()
+        // TST-UI-048 / TST-UI-2810.2: Compact sensor icons with localized fullNameId contentDescription
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val hrIconNode = composeTestRule
+            .onNodeWithContentDescription(SensorType.HR.getFullName(context))
+            .assertIsDisplayed()
         val iconBounds = hrIconNode.getBoundsInRoot()
         assertTrue("Sensor icon height must stay <= 30.dp (compact header)", (iconBounds.bottom - iconBounds.top).value <= 30f)
         composeTestRule.onAllNodesWithText("HRM-Pro").fetchSemanticsNodes().also {
@@ -159,7 +162,6 @@ class StatsAndSensorStatusUiTest {
         }
 
         // TST-UI-049 & TST-UI-050: Tapping icon opens SensorSourceDialog displaying DeviceIdentityBlock + DeviceStatusRow
-        val context = ApplicationProvider.getApplicationContext<Context>()
         val expectedStatus = "90% (${context.getString(R.string.devices_available)})"
         hrIconNode.performClick()
         composeTestRule.waitForIdle()

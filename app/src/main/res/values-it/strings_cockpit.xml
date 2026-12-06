@@ -98,4 +98,11 @@
     <string name="vehicle_driving_action_stop_only">Solo ferma</string>
     <string name="vehicle_driving_trim_applied_feedback">Tratto in auto rimosso: %1$s (%2$s)</string>
     <string name="vehicle_driving_trim_fallback_feedback">Allenamento salvato senza ritaglio</string>
+    <!-- Cockpit Tab Delete & Localization Parity (REQ-UI-2810 / ATT-10151) -->
+    <string name="cockpit_loading_tabs">Caricamento schede…</string>
+    <string name="delete_tab_dialog_title">Eliminare la scheda?</string>
+    <string name="delete_tab_dialog_message">Eliminare la scheda \"%1$s\" e la sua configurazione di layout?</string>
+    <string name="cockpit_weight_unit_kg">kg</string>
+    <string name="cockpit_weight_unit_lbs">lbs</string>
+    <string name="cockpit_ftp_baseline_format">FTP: %1$s</string>
 </resources>

@@ -694,8 +694,8 @@ class RadarEdgeOverlayTest {
                 val railBounds = composeTestRule.onNodeWithTag("RadarVerticalRail", useUnmergedTree = true)
                     .getUnclippedBoundsInRoot()
                 assertEquals(
-                    "Error rail on $side must sit below 8dp+24dp+6dp header (38.dp)",
-                    38f,
+                    "Error rail on $side must sit below 8dp+48dp+6dp accessible badge header (62.dp)",
+                    62f,
                     railBounds.top.value,
                     0.5f
                 )

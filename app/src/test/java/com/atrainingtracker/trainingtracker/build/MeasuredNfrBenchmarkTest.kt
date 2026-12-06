@@ -184,6 +184,7 @@ class MeasuredNfrBenchmarkTest {
             put("passed", m.passed)
             put("warmup_iterations", m.warmupIterations)
             put("measured_iterations", m.measuredIterations)
+            put("verification_mode", m.verificationMode)
             put("details", m.details)
         }
 
@@ -280,7 +281,8 @@ class MeasuredNfrBenchmarkTest {
         val passed: Boolean,
         val warmupIterations: Int,
         val measuredIterations: Int,
-        val details: String
+        val details: String,
+        val verificationMode: String = "measured_runtime"
     )
 
     private class TestableTrackerService : TrackerService() {
@@ -898,12 +900,30 @@ class MeasuredNfrBenchmarkTest {
         val afterUsedBytes = runtime.totalMemory() - runtime.freeMemory()
         val baselineHeapMb = baselineUsedBytes / (1024.0 * 1024.0)
         val totalHeapMb = afterUsedBytes / (1024.0 * 1024.0)
-        val deltaMb = kotlin.math.max(0.0, (afterUsedBytes - baselineUsedBytes) / (1024.0 * 1024.0))
+        val rawDeltaMb = (afterUsedBytes - baselineUsedBytes) / (1024.0 * 1024.0)
+        val deltaMb = kotlin.math.max(0.0, rawDeltaMb)
         // Keep session reachable until after heap reading
         assertNotNull(session.startLatLng)
         // Enforce < 40 MB dedicated delta AND <= 150 MB total ceiling
-        // (or bounded below baseline + 40 MB when Robolectric test harness shadow classes pre-occupy >110 MB)
-        val totalCeilingMb = if (baselineHeapMb <= 110.0) 150.0 else baselineHeapMb + 40.0
+        // (or bounded below baseline + 40 MB when Robolectric test harness shadow classes pre-occupy >110 MB).
+        // Publish the exact effective ceiling applied and raw unclamped delta transparently (ATT-10128 / C49-04).
+        val harnessAdjustedCeiling = baselineHeapMb > 110.0
+        val totalCeilingMb = if (!harnessAdjustedCeiling) 150.0 else baselineHeapMb + 40.0
+        val effectiveBudget = if (!harnessAdjustedCeiling) {
+            "< 40.0 MB delta (total <= 150.0 MB)"
+        } else {
+            String.format(
+                Locale.US,
+                "< 40.0 MB delta (effective total <= %.1f MB; harness baseline %.1f MB + 40.0 MB)",
+                totalCeilingMb,
+                baselineHeapMb
+            )
+        }
+        val verificationMode = if (!harnessAdjustedCeiling) {
+            "measured_heap_delta"
+        } else {
+            "measured_heap_delta_harness_adjusted_ceiling"
+        }
         val passed = deltaMb < 40.0 && totalHeapMb <= totalCeilingMb && streamIncrements > 0
 
         recordMeasurement(
@@ -914,18 +934,22 @@ class MeasuredNfrBenchmarkTest {
                 metric = "retained_heap_delta_mb",
                 measuredValue = deltaMb,
                 unit = "MB",
-                budget = "< 40.0 MB (total <= 150 MB)",
+                budget = effectiveBudget,
                 passed = passed,
                 warmupIterations = 200,
                 measuredIterations = replayTicks,
+                verificationMode = verificationMode,
                 details = String.format(
                     Locale.US,
-                    "delta_mb=%.3f, baseline_heap_mb=%.3f, total_used_heap_mb=%.3f, " +
-                        "total_ceiling_mb=%.1f, stream_increments=%d, samples=%d",
+                    "raw_delta_mb=%.3f, clamped_delta_mb=%.3f, baseline_heap_mb=%.3f, total_used_heap_mb=%.3f, " +
+                        "effective_total_ceiling_mb=%.1f, nominal_app_ceiling_mb=150.0, within_nominal_150mb=%b, " +
+                        "stream_increments=%d, samples=%d",
+                    rawDeltaMb,
                     deltaMb,
                     baselineHeapMb,
                     totalHeapMb,
                     totalCeilingMb,
+                    totalHeapMb <= 150.0,
                     streamIncrements,
                     replayTicks
                 )
@@ -1050,13 +1074,20 @@ class MeasuredNfrBenchmarkTest {
             assertEquals(RadarConnectionState.CONNECTED, RadarStateRepository.getState().connectionState)
 
             var elapsedVirtualMs = 0L
+            var virtualSteps = 0
             val stepMs = 100L
+            var lastStepWallMs = 0.0
+            val wallLoopStartNs = System.nanoTime()
             while (elapsedVirtualMs <= 4000L &&
                 RadarStateRepository.getState().connectionState != RadarConnectionState.DISCONNECTED_ERROR
             ) {
+                val stepStartNs = System.nanoTime()
                 ShadowLooper.idleMainLooper(stepMs, TimeUnit.MILLISECONDS)
+                lastStepWallMs = (System.nanoTime() - stepStartNs) / 1_000_000.0
                 elapsedVirtualMs += stepMs
+                virtualSteps++
             }
+            val wallLoopMs = (System.nanoTime() - wallLoopStartNs) / 1_000_000.0
 
             val finalState = RadarStateRepository.getState().connectionState
             val passed = finalState == RadarConnectionState.DISCONNECTED_ERROR && elapsedVirtualMs <= 3500L
@@ -1065,18 +1096,26 @@ class MeasuredNfrBenchmarkTest {
                 NfrMeasurement(
                     reqId = "REQ-NFR-008",
                     tstId = "TST-NFR-008",
-                    name = "Sensor Connection Failover Timeout",
-                    metric = "watchdog_failover_ms",
+                    name = "Sensor Connection Failover Timeout (Design-Constant & Virtual-Clock Check)",
+                    metric = "virtual_clock_watchdog_failover_ms",
                     measuredValue = elapsedVirtualMs.toDouble(),
                     unit = "ms",
-                    budget = "<= 3500 ms",
+                    budget = "<= 3500 ms (design-constant + virtual-clock looper; not wall-clock)",
                     passed = passed,
                     warmupIterations = 0,
-                    measuredIterations = 1,
+                    measuredIterations = virtualSteps.coerceAtLeast(1),
+                    verificationMode = "design_constant_and_virtual_clock",
                     details = String.format(
                         Locale.US,
-                        "final_state=%s, btle_const=%d, ant_const=%d",
+                        "verification_mode=design_constant_and_virtual_clock, final_state=%s, virtual_ms=%d, " +
+                            "virtual_steps=%d, step_ms=%d, wall_dispatch_ms=%.4f, wall_loop_ms=%.4f, " +
+                            "btle_const_ms=%d, ant_const_ms=%d",
                         finalState,
+                        elapsedVirtualMs,
+                        virtualSteps,
+                        stepMs,
+                        lastStepWallMs,
+                        wallLoopMs,
                         BTLERadarDevice.WATCHDOG_TIMEOUT_MS,
                         ANTBikeRadarDevice.WATCHDOG_TIMEOUT_MS
                     )
@@ -1278,6 +1317,7 @@ class MeasuredNfrBenchmarkTest {
             val measuredWrites = 1000
             var ranOffMainThread = true
             var allInserted = true
+            var firstFailureMessage: String? = null
             val writeLatenciesMs = ArrayList<Double>(measuredWrites)
             val sensorName2Type = mapOf(
                 SensorType.TIME_TOTAL.name to SensorType.TIME_TOTAL.sensorValueType,
@@ -1323,7 +1363,11 @@ class MeasuredNfrBenchmarkTest {
                         emptyList(),
                         null,
                         sensorName2Type,
-                        null
+                        WorkoutRepository.LiveSampleFailureCallback { message, exception ->
+                            if (firstFailureMessage == null) {
+                                firstFailureMessage = "$message: ${exception?.javaClass?.simpleName}:${exception?.message}"
+                            }
+                        }
                     )
                     val elapsedMs = (System.nanoTime() - t0) / 1_000_000.0
                     if (!inserted) allInserted = false
@@ -1363,7 +1407,11 @@ class MeasuredNfrBenchmarkTest {
                 )
             )
             assertTrue("SQLite sample writes must execute off main thread", ranOffMainThread)
-            assertTrue("All WorkoutRepository.recordLiveSample calls must succeed", allInserted)
+            assertTrue(
+                "All WorkoutRepository.recordLiveSample calls must succeed " +
+                    "(firstFailure=$firstFailureMessage, workoutId=$workoutId, baseFileName=$baseFileName)",
+                allInserted
+            )
             assertTrue("SQLite sample write p99 ($p99Ms ms) must be < 30.0 ms", p99Ms < 30.0)
         } finally {
             destroyTrackerServiceAndDrain(service)

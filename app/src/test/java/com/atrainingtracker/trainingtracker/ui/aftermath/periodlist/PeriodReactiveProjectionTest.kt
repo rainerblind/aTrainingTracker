@@ -32,8 +32,10 @@ import com.google.maps.android.PolyUtil
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkAll
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -223,7 +225,8 @@ class PeriodReactiveProjectionTest {
             localeProvider = { activeLocale }
         )
 
-        val grouped = repo.groupedPeriods.value
+        val collectorJob = CoroutineScope(Dispatchers.Unconfined).launch { repo.groupedPeriods.collect {} }
+        val grouped = try { repo.groupedPeriods.value } finally { collectorJob.cancel() }
         assertEquals(4, grouped.size)
         val (days, weeks, months, years) = grouped
 
@@ -318,56 +321,60 @@ class PeriodReactiveProjectionTest {
             zoneProvider = { berlinZone },
             localeProvider = { Locale.US }
         )
+        val collectorJob = CoroutineScope(Dispatchers.Unconfined).launch { repo.groupedPeriods.collect {} }
+        try {
+            // Baseline: 2 workouts -> Week/Month/Year distance = 40,000 m, duration = 5,400 s
+            assertEquals(40_000.0, repo.groupedPeriods.value[1].single().totalDistance, 0.001)
+            assertEquals(40_000.0, repo.groupedPeriods.value[2].single().totalDistance, 0.001)
+            assertEquals(40_000.0, repo.groupedPeriods.value[3].single().totalDistance, 0.001)
 
-        // Baseline: 2 workouts -> Week/Month/Year distance = 40,000 m, duration = 5,400 s
-        assertEquals(40_000.0, repo.groupedPeriods.value[1].single().totalDistance, 0.001)
-        assertEquals(40_000.0, repo.groupedPeriods.value[2].single().totalDistance, 0.001)
-        assertEquals(40_000.0, repo.groupedPeriods.value[3].single().totalDistance, 0.001)
+            // 1. Non-period edit (name/description/clusterId) -> ZERO recomputation (same reference)
+            val beforeNonPeriod = repo.groupedPeriods.value
+            workoutsFlow.value = listOf(
+                original.copy(workoutName = "Renamed Ride", description = "Updated notes", clusterId = 77L),
+                companion
+            )
+            assertSame("Non-period edit must not trigger recomputation", beforeNonPeriod, repo.groupedPeriods.value)
 
-        // 1. Non-period edit (name/description/clusterId) -> ZERO recomputation (same reference)
-        val beforeNonPeriod = repo.groupedPeriods.value
-        workoutsFlow.value = listOf(
-            original.copy(workoutName = "Renamed Ride", description = "Updated notes", clusterId = 77L),
-            companion
-        )
-        assertSame("Non-period edit must not trigger recomputation", beforeNonPeriod, repo.groupedPeriods.value)
+            // 2. Simulate cropWorkout (SAME workout count = 2, reduced distance/duration/ascent)
+            val cropped = original.copy(
+                totalDistance = 21_500.0,
+                activeTimeSec = 2500L,
+                totalTimeSec = 2560L,
+                ascentMeters = 280L
+            )
+            workoutsFlow.value = listOf(cropped, companion)
 
-        // 2. Simulate cropWorkout (SAME workout count = 2, reduced distance/duration/ascent)
-        val cropped = original.copy(
-            totalDistance = 21_500.0,
-            activeTimeSec = 2500L,
-            totalTimeSec = 2560L,
-            ascentMeters = 280L
-        )
-        workoutsFlow.value = listOf(cropped, companion)
+            // Every period level updates IMMEDIATELY despite identical workout count!
+            val croppedDay = repo.groupedPeriods.value[0].first { it.sortKey == "2026-06-15" }
+            val croppedWeek = repo.groupedPeriods.value[1].single()
+            val croppedMonth = repo.groupedPeriods.value[2].single()
+            val croppedYear = repo.groupedPeriods.value[3].single()
 
-        // Every period level updates IMMEDIATELY despite identical workout count!
-        val croppedDay = repo.groupedPeriods.value[0].first { it.sortKey == "2026-06-15" }
-        val croppedWeek = repo.groupedPeriods.value[1].single()
-        val croppedMonth = repo.groupedPeriods.value[2].single()
-        val croppedYear = repo.groupedPeriods.value[3].single()
+            assertEquals(21_500.0, croppedDay.totalDistance, 0.001)
+            assertEquals(2500L, croppedDay.totalDurationSec)
+            assertEquals(280L, croppedDay.sportStats[BSportType.BIKE]?.totalAscentMeters)
+            assertEquals(31_500.0, croppedWeek.totalDistance, 0.001)
+            assertEquals(4300L, croppedWeek.totalDurationSec)
+            assertEquals(31_500.0, croppedMonth.totalDistance, 0.001)
+            assertEquals(31_500.0, croppedYear.totalDistance, 0.001)
 
-        assertEquals(21_500.0, croppedDay.totalDistance, 0.001)
-        assertEquals(2500L, croppedDay.totalDurationSec)
-        assertEquals(280L, croppedDay.sportStats[BSportType.BIKE]?.totalAscentMeters)
-        assertEquals(31_500.0, croppedWeek.totalDistance, 0.001)
-        assertEquals(4300L, croppedWeek.totalDurationSec)
-        assertEquals(31_500.0, croppedMonth.totalDistance, 0.001)
-        assertEquals(31_500.0, croppedYear.totalDistance, 0.001)
+            // 3. Sport-type change (BIKE -> RUN) immediately updates sportStats breakdown
+            val convertedToRun = cropped.copy(bSportType = BSportType.RUN, sportId = 1L, sportName = "Trail")
+            workoutsFlow.value = listOf(convertedToRun, companion)
+            val afterSportChange = repo.groupedPeriods.value[1].single()
+            assertFalse("BIKE must disappear after sport change", afterSportChange.sportStats.containsKey(BSportType.BIKE))
+            assertEquals(2, afterSportChange.sportStats[BSportType.RUN]?.count)
+            assertEquals(31_500.0, afterSportChange.sportStats[BSportType.RUN]?.totalDistanceMeters ?: 0.0, 0.001)
 
-        // 3. Sport-type change (BIKE -> RUN) immediately updates sportStats breakdown
-        val convertedToRun = cropped.copy(bSportType = BSportType.RUN, sportId = 1L, sportName = "Trail")
-        workoutsFlow.value = listOf(convertedToRun, companion)
-        val afterSportChange = repo.groupedPeriods.value[1].single()
-        assertFalse("BIKE must disappear after sport change", afterSportChange.sportStats.containsKey(BSportType.BIKE))
-        assertEquals(2, afterSportChange.sportStats[BSportType.RUN]?.count)
-        assertEquals(31_500.0, afterSportChange.sportStats[BSportType.RUN]?.totalDistanceMeters ?: 0.0, 0.001)
-
-        // 4. Deleting workout 10 immediately removes 2026-06-15 day bucket & updates parent totals
-        workoutsFlow.value = listOf(companion)
-        assertEquals(listOf("2026-06-16"), repo.groupedPeriods.value[0].map { it.sortKey })
-        assertEquals(10_000.0, repo.groupedPeriods.value[1].single().totalDistance, 0.001)
-        assertEquals(10_000.0, repo.groupedPeriods.value[3].single().totalDistance, 0.001)
+            // 4. Deleting workout 10 immediately removes 2026-06-15 day bucket & updates parent totals
+            workoutsFlow.value = listOf(companion)
+            assertEquals(listOf("2026-06-16"), repo.groupedPeriods.value[0].map { it.sortKey })
+            assertEquals(10_000.0, repo.groupedPeriods.value[1].single().totalDistance, 0.001)
+            assertEquals(10_000.0, repo.groupedPeriods.value[3].single().totalDistance, 0.001)
+        } finally {
+            collectorJob.cancel()
+        }
     }
 
     @Test

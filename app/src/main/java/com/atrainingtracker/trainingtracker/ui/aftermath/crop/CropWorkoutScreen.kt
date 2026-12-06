@@ -39,9 +39,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
+import com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
@@ -85,6 +85,14 @@ fun CropWorkoutScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     var showConfirmDialog by remember { mutableStateOf(false) }
+
+    // Reload fresh sample points on every reopen and mark stale on dismiss (REQ-STB-039.1)
+    LaunchedEffect(workoutId, viewModel) {
+        viewModel.reloadIfStale()
+    }
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.markStale() }
+    }
 
     // Intercept back button during active cropping operation
     BackHandler(enabled = uiState.isCropping) {
@@ -190,14 +198,16 @@ fun CropWorkoutScreen(
             // 1. Map preview of cropped segment (REQ-MAP-051.4: Pre-extract once and downsample to <= 500 points)
             val preExtractedPathPoints = remember(uiState.points) {
                 uiState.points.map { pt ->
-                    pt.latLng?.let { ll ->
-                        PathPoint(
-                            distance = pt.distanceTotalM,
-                            latLng = ll,
-                            altitude = pt.altitude ?: 0.0,
-                            timeSec = pt.timeTotalS
-                        )
-                    }
+                    pt.latLng
+                        ?.takeIf(WorkoutCropExtremaRecomputer::isValidRetainedCoordinate)
+                        ?.let { ll ->
+                            PathPoint(
+                                distance = pt.distanceTotalM,
+                                latLng = ll,
+                                altitude = pt.altitude ?: 0.0,
+                                timeSec = pt.timeTotalS
+                            )
+                        }
                 }
             }
 
@@ -215,11 +225,11 @@ fun CropWorkoutScreen(
             }
 
             if (pathPoints.isNotEmpty()) {
-                val mapTrack = remember(pathPoints) {
+                val mapTrack = remember(workoutId, uiState.bSportType, pathPoints) {
                     MapTrack(
                         id = workoutId,
                         type = TrackType.GPS,
-                        bSportType = BSportType.BIKE,
+                        bSportType = uiState.bSportType,
                         path = pathPoints
                     )
                 }
