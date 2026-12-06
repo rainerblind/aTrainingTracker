@@ -3,15 +3,7 @@
   "commit_sha": "2ac9b05fd3685902758b9fbdf938285cba8b333b",
   "files": {
     "evidence_summary.json": "bf1cff6753e249bfdfce03318162f679b5cc458ecf852aa5cf2fee0a8ede0e1c",
-    "junit/TEST-com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_ATTFusedTest.xml": "837c17fd532f51609c558f0f79a4f77ddd6ef9bb633c97065eed5008bc5c6eac",
-    "junit/TEST-com.atrainingtracker.banalservice.odometry.KinematicSportTypeDiscriminatorTest.xml": "3f36179a163c55c83a1a91487ca890aeb561a01898c5c127a754c821dc500f1f",
-    "junit/TEST-com.atrainingtracker.banalservice.odometry.MultisportTransitionDetectorTest.xml": "32bacdb84c382d2ef0aaad4a6f24f6276a25400e73bb9d8fb4ef0b268b4a5c57",
-    "junit/TEST-com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest.xml": "02fbbcdb1b4717b010c33e53940d606d78a338ade52ebdc50dc0cfcf26d3fb2a",
-    "junit/TEST-com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest.xml": "0dacd28e00fa3da032a28acdf3d3e69f1a055694dd33b54a7a5ad7f1d356faf7",
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest.xml": "b439217b4acb93b735c46ad562895b388978524671070a8085d7bdaebc70b131",
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "f1d75dbcd98f2890aee835a7b9a9d55911aaf974a30e8bc5778de8a86cd44626",
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml": "af2977d39dd65072875b20eac4f7235ca3d650e6d9a7c92817507eff31938bc6",
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml": "dc1a3b61de6a53fcd3ab599b8e3767573d2f24952d453d04dbac379c10d139e1"
+    "legacy_junit_summary.json": "e20e09e81bd1ce3a7ceb3d2a46f6ce85ecd6d2588a327461cd55ec0a6c5bb105"
   },
   "run_started_utc": "2026-11-29T12:49:15.882093+00:00",
   "schema_version": "1.0.0",

@@ -684,4 +684,337 @@ class PostWorkoutFinalizerTest {
         verify(exactly = 1) { mockRepo.syncLapRunningDynamicsFromSamples(42L, "2026-11-22_test") }
         assertNotNull("Fault in syncLapRunningDynamicsFromSamples must not abort finalization", result)
     }
+
+    @Test
+    @Tst("TST-WKO-041.6")
+    fun finalizeLiveSession_whenDeferMetadataToPostTrimTrue_skipsStages4To6WhilePersistingStreamsAndExtrema_TST_WKO_041_6() {
+        every { mockRepo.getPowerSpeedHrSamples("2026-11-22_test") } returns PowerSpeedHrSamples(
+            listOf(230.0, 250.0),
+            listOf(7.0, 8.0),
+            listOf(140.0, 145.0)
+        )
+        every { mockRepo.getExtremaPosition(42L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns LatLng(48.105, 11.505)
+
+        var guessInvoked = false
+        val celebration = PostWorkoutFinalizer.finalizeLiveSession(
+            createInput(guessCallback = { guessInvoked = true }).copy(deferMetadataToPostTrim = true)
+        )
+
+        assertNull("Milestone evaluation must be deferred when Stop & Trim is armed", celebration)
+        assertFalse("Stage 4 commute/trainer must be deferred when Stop & Trim is armed", guessInvoked)
+        verify(exactly = 1) { mockRepo.updateMapAndStreams(42L, "encoded_poly", "encoded_stream", "encoded_stream") }
+        verify(exactly = 1) { mockRepo.updateExtremaValue(42L, SensorType.NORMALIZED_POWER, ExtremaType.AVG, 240.0, null) }
+        verify(exactly = 0) { mockDiscoveryManager.resolveIdentity(any<Set<Long>>(), any(), any()) }
+        verify(exactly = 0) {
+            mockClusterEngine.suggestCluster(
+                any(), any(), any(), any(), any(), any<Set<BSportType>>(),
+                any(), any(), any(), any(), any(), any(), any()
+            )
+        }
+        verify(exactly = 0) { mockClusterEngine.assignClusterToWorkout(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { mockRepo.updateWorkoutClusterId(any(), any()) }
+        verify(exactly = 0) { mockRepo.updateWorkoutName(any(), any()) }
+        verify(exactly = 0) { MilestoneAutoNamingManager.evaluateAndApplyMilestone(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    @Tst("TST-WKO-041.6")
+    fun recomputeMetadataAfterTailTrim_usesTrimmedLocationAEndpointsAndDistanceForAutoNaming_TST_WKO_041_6() {
+        val locAStart = LatLng(48.1000, 11.5000)
+        val locAEnd = LatLng(48.1001, 11.5001)
+        val locAApex = LatLng(48.1120, 11.5000)
+        val locALocation = com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager.MyLocation(
+            1L, locAStart.latitude, locAStart.longitude, "Park A", 520.0, 200, 0
+        )
+
+        every { WorkoutAutoNamingHelper.generateWorkoutName(any(), any(), any(), any(), any(), any()) } answers { callOriginal() }
+        every { WorkoutAutoNamingHelper.formatSessionDistance(any(), any(), any()) } answers { callOriginal() }
+        every { WorkoutAutoNamingHelper.getDisplayName(any(), any()) } answers { callOriginal() }
+        every { TrainingApplication.getUnit() } returns com.atrainingtracker.trainingtracker.MyUnits.METRIC
+        every {
+            mockContext.getString(
+                com.atrainingtracker.R.string.workout_name_round_trip_with_distance,
+                *anyVararg()
+            )
+        } answers {
+            val argsArr = args[1] as Array<*>
+            "Round trip from ${argsArr[0]} (${argsArr[1]})"
+        }
+
+        every { mockRepo.getExtremaPosition(71L, SensorType.LATITUDE, ExtremaType.START) } returns locAStart
+        every { mockRepo.getExtremaPosition(71L, SensorType.LATITUDE, ExtremaType.END) } returns locAEnd
+        every { mockRepo.getExtremaPosition(71L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns locAApex
+        every { mockRepo.getExtremaValue(71L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns 1200.0
+        every { mockRepo.getWorkoutDistance(71L) } returns 3200.0
+        every { mockRepo.getWorkoutAvgSpeed(71L) } returns 1.35
+        every { mockRepo.getWorkoutFileBaseName(71L) } returns "2026-12-06_walk"
+        every { mockRepo.getWorkoutName(71L) } returns "2026-12-06_walk"
+        every { mockRepo.getWorkoutMethod(71L) } returns null
+        every { mockRepo.getWorkoutClusterId(71L) } returns -1L
+        every { mockRepo.getWorkoutPolyline(71L) } returns null
+        every { mockRepo.getPowerSpeedHrSamples("2026-12-06_walk") } returns PowerSpeedHrSamples(
+            emptyList(), List(20) { 1.35 }, emptyList()
+        )
+        every { WorkoutClusterEngine.distanceBetween(locAStart, locAEnd) } returns 14f
+        every { mockClusterEngine.distanceBetween(locAStart, locAEnd) } returns 14f
+        every { mockKnownLocationsRepo.getMyLocation(locAStart) } returns locALocation
+        every { mockKnownLocationsRepo.getMyLocation(locAEnd) } returns locALocation
+
+        val walkIdentity = EquipmentAndSportTypeDiscoveryManager.InferredIdentity(
+            sportId = 5L,
+            bSportType = BSportType.UNKNOWN,
+            equipmentId = -1L,
+            stravaSportName = "Walk",
+            uploadToStrava = 1,
+            isHighConfidence = false
+        )
+        every { EquipmentAndSportTypeDiscoveryManager.resolveEffectiveSpeedForIdentity(any(), any(), any()) } answers { callOriginal() }
+        every { mockDiscoveryManager.resolveIdentity(71L, BSportType.UNKNOWN, match { it in 1.2..1.5 }) } returns walkIdentity
+        every { mockDiscoveryManager.getCandidateBSportTypes(BSportType.UNKNOWN, match { it in 1.2..1.5 }) } returns setOf(BSportType.UNKNOWN)
+        every { mockRepo.getWorkoutSportId(71L) } returns 5L
+        val mockClusterRepo = mockk<WorkoutClusterRepository>(relaxed = true)
+
+        PostWorkoutFinalizer.recomputeMetadataAfterTailTrim(
+            context = mockContext,
+            workoutId = 71L,
+            hints = PostWorkoutFinalizer.PostTrimMetadataHints(
+                banalSportType = BSportType.UNKNOWN,
+                userSelectedSportType = null,
+                userSelectedSportTypeId = -1L,
+                deferredFromEndWorkout = true
+            ),
+            repository = mockRepo,
+            knownLocationsRepositoryProvider = { mockKnownLocationsRepo },
+            discoveryManagerProvider = { mockDiscoveryManager },
+            clusterEngineProvider = { mockClusterEngine },
+            clusterRepositoryProvider = { mockClusterRepo }
+        )
+
+        verify(exactly = 1) { mockKnownLocationsRepo.getMyLocation(locAStart) }
+        verify(exactly = 1) { mockKnownLocationsRepo.getMyLocation(locAEnd) }
+        verify(exactly = 1) {
+            mockRepo.updateWorkoutName(71L, match { it.contains("Park A") && (it.contains("3.2 km") || it.contains("3,2 km")) })
+        }
+        verify(exactly = 1) { mockRepo.applyInferredIdentity(71L, walkIdentity) }
+        verify(exactly = 1) { mockRepo.updateExtremaValue(71L, SensorType.LINE_DISTANCE_m, ExtremaType.END, 14.0, locAEnd) }
+        verify(exactly = 1) { mockRepo.setCommuteAndTrainer(71L, false, false) }
+        verify(exactly = 1) { mockClusterRepo.refreshClustersAsync() }
+    }
+
+    @Test
+    @Tst("TST-WKO-041.6")
+    fun recomputeMetadataAfterTailTrim_matchesTrimmedClusterOnceUnassignsStaleAndGuardsCustomName_TST_WKO_041_6() {
+        val start = LatLng(48.6900, 9.0100)
+        val end = LatLng(48.6901, 9.0101)
+        val apex = LatLng(48.6980, 9.0100)
+        val matchedCluster = WorkoutCluster(
+            id = 33L,
+            name = "Parkrunde",
+            probableSportId = 3L,
+            startLat = start.latitude,
+            startLng = start.longitude,
+            endLat = end.latitude,
+            endLng = end.longitude,
+            maxDispLat = apex.latitude,
+            maxDispLng = apex.longitude,
+            refDistance = 3000.0,
+            hitCount = 4,
+            hasCounter = true,
+            bSportType = BSportType.RUN
+        )
+        every {
+            mockContext.getString(com.atrainingtracker.R.string.cluster_autoname_format, *anyVararg())
+        } answers {
+            val a = args[1] as Array<*>
+            "${a[0]} #${a[1]}"
+        }
+        every { mockRepo.getExtremaPosition(81L, SensorType.LATITUDE, ExtremaType.START) } returns start
+        every { mockRepo.getExtremaPosition(81L, SensorType.LATITUDE, ExtremaType.END) } returns end
+        every { mockRepo.getExtremaPosition(81L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns apex
+        every { mockRepo.getExtremaPosition(81L, SensorType.ALTITUDE, ExtremaType.MIN) } returns null
+        every { mockRepo.getExtremaPosition(81L, SensorType.ALTITUDE, ExtremaType.MAX) } returns null
+        every { mockRepo.getExtremaValue(81L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns 900.0
+        every { mockRepo.getWorkoutDistance(81L) } returns 3000.0
+        every { mockRepo.getWorkoutAvgSpeed(81L) } returns 2.8
+        every { mockRepo.getWorkoutFileBaseName(81L) } returns "2026-12-06_run"
+        every { mockRepo.getWorkoutName(81L) } returns "2026-12-06_run"
+        every { mockRepo.getWorkoutMethod(81L) } returns null
+        every { mockRepo.getWorkoutClusterId(81L) } returns -1L
+        every { mockRepo.getWorkoutPolyline(81L) } returns null
+        every { mockRepo.getPowerSpeedHrSamples("2026-12-06_run") } returns PowerSpeedHrSamples(emptyList(), emptyList(), emptyList())
+        every { WorkoutClusterEngine.distanceBetween(start, end) } returns 12f
+
+        val lowConfRunIdentity = EquipmentAndSportTypeDiscoveryManager.InferredIdentity(
+            sportId = 3L,
+            bSportType = BSportType.RUN,
+            equipmentId = -1L,
+            stravaSportName = "Run",
+            uploadToStrava = 1,
+            isHighConfidence = false
+        )
+        every { mockDiscoveryManager.resolveIdentity(81L, BSportType.UNKNOWN, any<Double>()) } returns lowConfRunIdentity
+        every { mockDiscoveryManager.getCandidateBSportTypes(BSportType.UNKNOWN, any<Double>()) } returns setOf(BSportType.RUN)
+        every {
+            mockClusterEngine.suggestCluster(
+                start, end, apex, 3000.0, null, setOf(BSportType.RUN),
+                null, null, null, any(), null, null, null
+            )
+        } returns matchedCluster
+        val mockClusterRepo = mockk<WorkoutClusterRepository>(relaxed = true)
+
+        // (A) Cluster match assigns strictly once with hitCount + 1 = #5 (zero double-increment)
+        PostWorkoutFinalizer.recomputeMetadataAfterTailTrim(
+            context = mockContext,
+            workoutId = 81L,
+            hints = PostWorkoutFinalizer.PostTrimMetadataHints(
+                banalSportType = BSportType.UNKNOWN,
+                deferredFromEndWorkout = true
+            ),
+            repository = mockRepo,
+            knownLocationsRepositoryProvider = { mockKnownLocationsRepo },
+            discoveryManagerProvider = { mockDiscoveryManager },
+            clusterEngineProvider = { mockClusterEngine },
+            clusterRepositoryProvider = { mockClusterRepo }
+        )
+        verify(exactly = 1) {
+            mockClusterEngine.assignClusterToWorkout(mockContext, 81L, 33L, false, "Parkrunde #5")
+        }
+
+        // (B) Stale pre-trim cluster (previousClusterId = 99L) with no post-trim match -> cleanly unassigned
+        every { mockRepo.getWorkoutClusterId(82L) } returns 99L
+        every { mockRepo.getExtremaPosition(82L, SensorType.LATITUDE, ExtremaType.START) } returns start
+        every { mockRepo.getExtremaPosition(82L, SensorType.LATITUDE, ExtremaType.END) } returns end
+        every { mockRepo.getExtremaPosition(82L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns apex
+        every { mockRepo.getWorkoutDistance(82L) } returns 3000.0
+        every { mockRepo.getWorkoutAvgSpeed(82L) } returns 2.8
+        every { mockRepo.getWorkoutFileBaseName(82L) } returns "2026-12-06_stale"
+        every { mockRepo.getWorkoutName(82L) } returns "Old Drive Cluster"
+        every { mockRepo.getWorkoutPolyline(82L) } returns null
+        every { mockDiscoveryManager.resolveIdentity(82L, BSportType.UNKNOWN, any<Double>()) } returns lowConfRunIdentity
+        every {
+            mockClusterEngine.suggestCluster(
+                any(), any(), any(), any(), any(), any<Set<BSportType>>(),
+                any(), any(), any(), any(), any(), any(), any()
+            )
+        } returns null
+        every { WorkoutAutoNamingHelper.generateWorkoutName(any(), any(), any(), any(), any(), any()) } returns null
+
+        PostWorkoutFinalizer.recomputeMetadataAfterTailTrim(
+            context = mockContext,
+            workoutId = 82L,
+            hints = PostWorkoutFinalizer.PostTrimMetadataHints(
+                banalSportType = BSportType.UNKNOWN,
+                deferredFromEndWorkout = false
+            ),
+            repository = mockRepo,
+            knownLocationsRepositoryProvider = { mockKnownLocationsRepo },
+            discoveryManagerProvider = { mockDiscoveryManager },
+            clusterEngineProvider = { mockClusterEngine },
+            clusterRepositoryProvider = { mockClusterRepo }
+        )
+        verify(exactly = 1) { mockClusterEngine.unassignClusterFromWorkout(mockContext, 82L) }
+
+        // (C) User already saved a custom name before trim finished -> never clobbered
+        every { mockRepo.getWorkoutClusterId(83L) } returns -1L
+        every { mockRepo.getExtremaPosition(83L, SensorType.LATITUDE, ExtremaType.START) } returns start
+        every { mockRepo.getExtremaPosition(83L, SensorType.LATITUDE, ExtremaType.END) } returns end
+        every { mockRepo.getExtremaPosition(83L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns apex
+        every { mockRepo.getWorkoutDistance(83L) } returns 3000.0
+        every { mockRepo.getWorkoutAvgSpeed(83L) } returns 1.3
+        every { mockRepo.getWorkoutFileBaseName(83L) } returns "2026-12-06_custom"
+        every { mockRepo.getWorkoutName(83L) } returns "My Custom Dog Walk"
+        every { mockRepo.getWorkoutPolyline(83L) } returns null
+        every { mockDiscoveryManager.resolveIdentity(83L, BSportType.UNKNOWN, any<Double>()) } returns lowConfRunIdentity
+        every { WorkoutAutoNamingHelper.generateWorkoutName(any(), any(), any(), any(), any(), any()) } returns "Auto Park Walk"
+
+        PostWorkoutFinalizer.recomputeMetadataAfterTailTrim(
+            context = mockContext,
+            workoutId = 83L,
+            hints = PostWorkoutFinalizer.PostTrimMetadataHints(
+                banalSportType = BSportType.UNKNOWN,
+                deferredFromEndWorkout = true
+            ),
+            repository = mockRepo,
+            knownLocationsRepositoryProvider = { mockKnownLocationsRepo },
+            discoveryManagerProvider = { mockDiscoveryManager },
+            clusterEngineProvider = { mockClusterEngine },
+            clusterRepositoryProvider = { mockClusterRepo }
+        )
+        verify(exactly = 0) { mockRepo.updateWorkoutName(83L, any()) }
+    }
+
+    @Test
+    @Tst("TST-WKO-041.6")
+    fun recomputeMetadataAfterTailTrim_skipsApplyInferredIdentityWhenUserAlreadyAssignedCluster_TST_WKO_041_6() {
+        val start = LatLng(48.6900, 9.0100)
+        val end = LatLng(48.6901, 9.0101)
+        val apex = LatLng(48.6980, 9.0100)
+        val inferredIdentity = EquipmentAndSportTypeDiscoveryManager.InferredIdentity(
+            sportId = 5L,
+            bSportType = BSportType.UNKNOWN,
+            equipmentId = -1L,
+            stravaSportName = "Walk",
+            uploadToStrava = 1,
+            isHighConfidence = false
+        )
+        val mockClusterRepo = mockk<WorkoutClusterRepository>(relaxed = true)
+
+        // (A) With valid GPS extrema: user already assigned cluster 55 before async trim finished
+        every { mockRepo.getWorkoutClusterId(84L) } returns 55L
+        every { mockRepo.getExtremaPosition(84L, SensorType.LATITUDE, ExtremaType.START) } returns start
+        every { mockRepo.getExtremaPosition(84L, SensorType.LATITUDE, ExtremaType.END) } returns end
+        every { mockRepo.getExtremaPosition(84L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns apex
+        every { mockRepo.getWorkoutDistance(84L) } returns 3200.0
+        every { mockRepo.getWorkoutAvgSpeed(84L) } returns 1.35
+        every { mockRepo.getWorkoutFileBaseName(84L) } returns "2026-12-06_cluster"
+        every { mockRepo.getWorkoutName(84L) } returns "User Cluster #4"
+        every { mockRepo.getWorkoutPolyline(84L) } returns null
+        every { mockDiscoveryManager.resolveIdentity(84L, any(), any<Double>()) } returns inferredIdentity
+        every { WorkoutClusterEngine.distanceBetween(start, end) } returns 12f
+
+        PostWorkoutFinalizer.recomputeMetadataAfterTailTrim(
+            context = mockContext,
+            workoutId = 84L,
+            hints = PostWorkoutFinalizer.PostTrimMetadataHints(
+                banalSportType = BSportType.UNKNOWN,
+                deferredFromEndWorkout = true
+            ),
+            repository = mockRepo,
+            knownLocationsRepositoryProvider = { mockKnownLocationsRepo },
+            discoveryManagerProvider = { mockDiscoveryManager },
+            clusterEngineProvider = { mockClusterEngine },
+            clusterRepositoryProvider = { mockClusterRepo }
+        )
+
+        verify(exactly = 0) { mockRepo.applyInferredIdentity(84L, any()) }
+        verify(exactly = 0) { mockClusterEngine.assignClusterToWorkout(any(), eq(84L), any(), any(), any()) }
+        verify(exactly = 0) { mockClusterEngine.unassignClusterFromWorkout(any(), eq(84L)) }
+
+        // (B) Without GPS extrema: user's manual cluster identity must still never be clobbered
+        every { mockRepo.getWorkoutClusterId(85L) } returns 56L
+        every { mockRepo.getExtremaPosition(85L, SensorType.LATITUDE, ExtremaType.START) } returns null
+        every { mockRepo.getExtremaPosition(85L, SensorType.LATITUDE, ExtremaType.END) } returns null
+        every { mockRepo.getWorkoutDistance(85L) } returns 3200.0
+        every { mockRepo.getWorkoutAvgSpeed(85L) } returns 1.35
+        every { mockRepo.getWorkoutFileBaseName(85L) } returns "2026-12-06_cluster_nogps"
+        every { mockRepo.getWorkoutName(85L) } returns "User Cluster #5"
+        every { mockDiscoveryManager.resolveIdentity(85L, any(), any<Double>()) } returns inferredIdentity
+
+        PostWorkoutFinalizer.recomputeMetadataAfterTailTrim(
+            context = mockContext,
+            workoutId = 85L,
+            hints = PostWorkoutFinalizer.PostTrimMetadataHints(
+                banalSportType = BSportType.UNKNOWN,
+                deferredFromEndWorkout = true
+            ),
+            repository = mockRepo,
+            knownLocationsRepositoryProvider = { mockKnownLocationsRepo },
+            discoveryManagerProvider = { mockDiscoveryManager },
+            clusterEngineProvider = { mockClusterEngine },
+            clusterRepositoryProvider = { mockClusterRepo }
+        )
+
+        verify(exactly = 0) { mockRepo.applyInferredIdentity(85L, any()) }
+        verify(exactly = 0) { mockClusterEngine.unassignClusterFromWorkout(any(), eq(85L)) }
+    }
 }

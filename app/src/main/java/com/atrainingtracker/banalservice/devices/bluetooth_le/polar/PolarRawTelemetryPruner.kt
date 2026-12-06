@@ -22,11 +22,14 @@ package com.atrainingtracker.banalservice.devices.bluetooth_le.polar
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.devices.raw.RawSensorSidecarFiles
 import com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.ParseException
@@ -139,13 +142,30 @@ object PolarRawTelemetryPruner {
         return if (filesDirPath.isNullOrBlank()) null else safeContext
     }
 
+    private val defaultPruningScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var pruningScope: CoroutineScope = defaultPruningScope
+
+    @VisibleForTesting
+    internal fun setPruningScopeForTesting(scope: CoroutineScope) {
+        pruningScope = scope
+    }
+
+    @VisibleForTesting
+    internal fun resetForTesting() {
+        pruningScope.coroutineContext.cancelChildren()
+        defaultPruningScope.coroutineContext.cancelChildren()
+        pruningScope = defaultPruningScope
+    }
+
     /**
-     * Executes retention pruning off the main thread on [Dispatchers.IO].
+     * Executes retention pruning off the main thread on [pruningScope] ([Dispatchers.IO]).
      */
     @JvmStatic
     fun pruneExpiredSidecarsAsync(context: Context) {
         val safeContext = resolveSafeStorageContext(context) ?: return
-        CoroutineScope(Dispatchers.IO).launch {
+        pruningScope.launch {
             try {
                 pruneExpiredSidecars(safeContext)
             } catch (e: SecurityException) {

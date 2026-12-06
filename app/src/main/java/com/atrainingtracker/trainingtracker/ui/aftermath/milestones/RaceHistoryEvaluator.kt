@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
 import androidx.compose.runtime.Immutable
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.PaceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
@@ -274,7 +275,7 @@ object RaceHistoryEvaluator {
         selectedCustomDistanceKey: String? = null,
         placementMode: RacePlacementMode = RacePlacementMode.PERCENTILE,
         unit: MyUnits = MyUnits.METRIC,
-        locale: Locale = Locale.US
+        locale: Locale = Locale.getDefault()
     ): RaceHistoryEvaluation {
         val activeEntries = resolveActiveRaceEntries(raceResults, workouts, unit, locale)
         val availableSports = CANONICAL_SPORT_ORDER.filter { sport -> activeEntries.any { it.sportType == sport } }
@@ -336,7 +337,7 @@ object RaceHistoryEvaluator {
         selectedCustomDistanceKey: String? = null,
         placementMode: RacePlacementMode = RacePlacementMode.PERCENTILE,
         unit: MyUnits = MyUnits.METRIC,
-        locale: Locale = Locale.US
+        locale: Locale = Locale.getDefault()
     ): RaceHistoryEvaluation = evaluate(
         raceResults = raceResults,
         workouts = workouts,
@@ -348,6 +349,14 @@ object RaceHistoryEvaluator {
         locale = locale
     )
 
+    private data class RaceVelocityMetrics(
+        val speedMps: Double?,
+        val paceMinPerUnit: Double?,
+        val speedUserUnit: Double?,
+        val formattedPaceOrSpeed: String,
+        val isPace: Boolean
+    )
+
     /**
      * Resolves active race results (excluding results whose linked workout has `race == false`)
      * into chronologically sorted [EvaluatedRaceEntry] records.
@@ -356,7 +365,7 @@ object RaceHistoryEvaluator {
         raceResults: List<RaceResult>,
         workouts: List<WorkoutData>,
         unit: MyUnits = MyUnits.METRIC,
-        locale: Locale = Locale.US
+        locale: Locale = Locale.getDefault()
     ): List<EvaluatedRaceEntry> {
         val workoutsById = workouts.associateBy { it.id }
         val paceFormatter = PaceFormatter()
@@ -364,110 +373,117 @@ object RaceHistoryEvaluator {
 
         return raceResults.mapIndexedNotNull { index, result ->
             val linkedWorkout = result.workoutId?.let { workoutsById[it] }
-            // Exclude linked results whose workout is no longer flagged as a Race
             if (linkedWorkout != null && !linkedWorkout.race) {
-                return@mapIndexedNotNull null
-            }
-
-            val sportType = parseSportType(result.bSport, linkedWorkout?.bSportType)
-            val bucket = resolveDistanceBucket(result.distanceCategory, result.officialDistanceM, sportType)
-            val distanceM = resolveOfficialDistanceMeters(result.officialDistanceM, bucket)
-            val timeMs = result.officialTimeMs?.takeIf { it > 0L }
-
-            val isPace = sportType == RaceSportType.RUN
-            val unitMeters = if (unit == MyUnits.IMPERIAL) BANALService.METER_PER_MILE else METERS_PER_KM
-
-            val speedMps: Double? = if (distanceM != null && timeMs != null) {
-                val sec = timeMs / MS_PER_SECOND
-                if (sec > 0.0) distanceM / sec else null
-            } else {
                 null
-            }
-
-            val paceMinPerUnit: Double? = if (distanceM != null && timeMs != null && distanceM > 0.0) {
-                (timeMs / MS_PER_MINUTE) / (distanceM / unitMeters)
             } else {
-                null
+                buildActiveRaceEntry(
+                    index = index,
+                    result = result,
+                    linkedWorkout = linkedWorkout,
+                    unit = unit,
+                    locale = locale,
+                    paceFormatter = paceFormatter,
+                    speedFormatter = speedFormatter
+                )
             }
-
-            val speedUserUnit: Double? = if (distanceM != null && timeMs != null && timeMs > 0L) {
-                (distanceM / unitMeters) / (timeMs / MS_PER_HOUR)
-            } else {
-                null
-            }
-
-            val formattedPaceOrSpeed = when {
-                sportType == RaceSportType.TRIATHLON -> ""
-                isPace && paceMinPerUnit != null ->
-                    paceFormatter.formatPaceMinutesWithUnits(paceMinPerUnit, unit)
-                !isPace && speedUserUnit != null ->
-                    speedFormatter.formatUserUnitWithUnits(speedUserUnit, unit, locale)
-                else -> "--"
-            }
-
-            val (epochSec, displayDate, axisDateLabel) = resolveDateInfo(
-                rawRaceDate = result.raceDate,
-                linkedWorkout = linkedWorkout,
-                locale = locale
-            )
-
-            val eventName = result.eventName?.trim().takeUnless { it.isNullOrEmpty() }
-                ?: linkedWorkout?.workoutName?.trim().takeUnless { it.isNullOrEmpty() }
-                ?: displayDate
-
-            val overallPlace = result.placeOverall?.takeIf { it > 0 }
-            val totalFinishers = result.totalFinishers?.takeIf { it > 0 }
-            val overallPct = calculatePercentile(overallPlace, totalFinishers)
-
-            val agPlace = result.placeAgeGroup?.takeIf { it > 0 }
-            val totalAgFinishers = result.totalAgeGroupFinishers?.takeIf { it > 0 }
-            val agPct = calculatePercentile(agPlace, totalAgFinishers)
-
-            val formattedDistance = distanceM?.let { formatOfficialDistance(it, unit, locale) } ?: "--"
-            val customKey = if (bucket == RaceDistanceBucket.CAT_CUSTOM && distanceM != null) {
-                buildCustomDistanceKey(distanceM, unit, locale)
-            } else {
-                null
-            }
-
-            val entryKey = when {
-                result.id > 0L -> "rr_${result.id}"
-                result.workoutId != null -> "w_${result.workoutId}"
-                else -> "idx_$index"
-            }
-
-            EvaluatedRaceEntry(
-                entryKey = entryKey,
-                raceResultId = result.id,
-                workoutId = result.workoutId,
-                sportType = sportType,
-                eventName = eventName,
-                epochSec = epochSec,
-                displayDate = displayDate,
-                axisDateLabel = axisDateLabel,
-                distanceBucket = bucket,
-                officialDistanceM = distanceM,
-                formattedDistance = formattedDistance,
-                customDistanceKey = customKey,
-                officialTimeMs = timeMs,
-                formattedTime = timeMs?.let { formatOfficialTimeMs(it) } ?: "--",
-                officialSpeedMps = speedMps,
-                officialPaceMinPerUnit = paceMinPerUnit,
-                officialSpeedUserUnit = speedUserUnit,
-                formattedPaceOrSpeed = formattedPaceOrSpeed,
-                isPaceMetric = isPace,
-                placeOverall = overallPlace,
-                totalFinishers = totalFinishers,
-                overallPercentilePct = overallPct,
-                ageGroup = result.ageGroup?.trim().takeUnless { it.isNullOrEmpty() },
-                placeAgeGroup = agPlace,
-                totalAgeGroupFinishers = totalAgFinishers,
-                ageGroupPercentilePct = agPct,
-                isOverallPodium = overallPlace != null && overallPlace in 1..PODIUM_MAX_RANK,
-                isAgeGroupPodium = agPlace != null && agPlace in 1..PODIUM_MAX_RANK,
-                triathlonSplits = result.triathlonSplits?.takeIf { it.hasAnySplit() }
-            )
         }.sortedWith(compareBy<EvaluatedRaceEntry> { it.epochSec }.thenBy { it.entryKey })
+    }
+
+    private fun buildActiveRaceEntry(
+        index: Int,
+        result: RaceResult,
+        linkedWorkout: WorkoutData?,
+        unit: MyUnits,
+        locale: Locale,
+        paceFormatter: PaceFormatter,
+        speedFormatter: SpeedFormatter
+    ): EvaluatedRaceEntry {
+        val sportType = parseSportType(result.bSport, linkedWorkout?.bSportType)
+        val bucket = resolveDistanceBucket(result.distanceCategory, result.officialDistanceM, sportType)
+        val distanceM = resolveOfficialDistanceMeters(result.officialDistanceM, bucket)
+        val timeMs = result.officialTimeMs?.takeIf { it > 0L }
+        val velocity = computeRaceVelocityMetrics(
+            sportType, distanceM, timeMs, unit, locale, paceFormatter, speedFormatter
+        )
+        val (epochSec, displayDate, axisDateLabel) = resolveDateInfo(result.raceDate, linkedWorkout, locale)
+        val eventName = result.eventName?.trim().takeUnless { it.isNullOrEmpty() }
+            ?: linkedWorkout?.workoutName?.trim().takeUnless { it.isNullOrEmpty() }
+            ?: displayDate
+        val overallPlace = result.placeOverall?.takeIf { it > 0 }
+        val totalFinishers = result.totalFinishers?.takeIf { it > 0 }
+        val agPlace = result.placeAgeGroup?.takeIf { it > 0 }
+        val totalAgFinishers = result.totalAgeGroupFinishers?.takeIf { it > 0 }
+        val customKey = distanceM?.takeIf { bucket == RaceDistanceBucket.CAT_CUSTOM }
+            ?.let { buildCustomDistanceKey(it, unit, locale) }
+        return EvaluatedRaceEntry(
+            entryKey = resolveRaceEntryKey(result, index),
+            raceResultId = result.id,
+            workoutId = result.workoutId,
+            sportType = sportType,
+            eventName = eventName,
+            epochSec = epochSec,
+            displayDate = displayDate,
+            axisDateLabel = axisDateLabel,
+            distanceBucket = bucket,
+            officialDistanceM = distanceM,
+            formattedDistance = distanceM?.let { formatOfficialDistance(it, unit, locale) } ?: "--",
+            customDistanceKey = customKey,
+            officialTimeMs = timeMs,
+            formattedTime = timeMs?.let { formatOfficialTimeMs(it) } ?: "--",
+            officialSpeedMps = velocity.speedMps,
+            officialPaceMinPerUnit = velocity.paceMinPerUnit,
+            officialSpeedUserUnit = velocity.speedUserUnit,
+            formattedPaceOrSpeed = velocity.formattedPaceOrSpeed,
+            isPaceMetric = velocity.isPace,
+            placeOverall = overallPlace,
+            totalFinishers = totalFinishers,
+            overallPercentilePct = calculatePercentile(overallPlace, totalFinishers),
+            ageGroup = result.ageGroup?.trim().takeUnless { it.isNullOrEmpty() },
+            placeAgeGroup = agPlace,
+            totalAgeGroupFinishers = totalAgFinishers,
+            ageGroupPercentilePct = calculatePercentile(agPlace, totalAgFinishers),
+            isOverallPodium = overallPlace != null && overallPlace in 1..PODIUM_MAX_RANK,
+            isAgeGroupPodium = agPlace != null && agPlace in 1..PODIUM_MAX_RANK,
+            triathlonSplits = result.triathlonSplits?.takeIf { it.hasAnySplit() }
+        )
+    }
+
+    private fun computeRaceVelocityMetrics(
+        sportType: RaceSportType,
+        distanceM: Double?,
+        timeMs: Long?,
+        unit: MyUnits,
+        locale: Locale,
+        paceFormatter: PaceFormatter,
+        speedFormatter: SpeedFormatter
+    ): RaceVelocityMetrics {
+        val isPace = sportType == RaceSportType.RUN
+        val unitMeters = if (unit == MyUnits.IMPERIAL) BANALService.METER_PER_MILE else METERS_PER_KM
+        val validMetrics = distanceM != null && timeMs != null && distanceM > 0.0 && timeMs > 0L
+        val speedMps = if (validMetrics) distanceM / (timeMs / MS_PER_SECOND) else null
+        val paceMinPerUnit = if (validMetrics) {
+            (timeMs / MS_PER_MINUTE) / (distanceM / unitMeters)
+        } else {
+            null
+        }
+        val speedUserUnit = if (validMetrics) {
+            (distanceM / unitMeters) / (timeMs / MS_PER_HOUR)
+        } else {
+            null
+        }
+        val formatted = when {
+            sportType == RaceSportType.TRIATHLON -> ""
+            isPace && paceMinPerUnit != null -> paceFormatter.formatPaceMinutesWithUnits(paceMinPerUnit, unit)
+            !isPace && speedUserUnit != null -> speedFormatter.formatUserUnitWithUnits(speedUserUnit, unit, locale)
+            else -> "--"
+        }
+        return RaceVelocityMetrics(speedMps, paceMinPerUnit, speedUserUnit, formatted, isPace)
+    }
+
+    private fun resolveRaceEntryKey(result: RaceResult, index: Int): String = when {
+        result.id > 0L -> "rr_${result.id}"
+        result.workoutId != null -> "w_${result.workoutId}"
+        else -> "idx_$index"
     }
 
     /**
@@ -497,33 +513,14 @@ object RaceHistoryEvaluator {
     }
 
     /**
-     * Formats an official distance in meters cleanly for the user's [unit] preference.
+     * Formats an official distance in meters cleanly for the user's [unit] preference via
+     * canonical [DistanceFormatter.formatOfficialWithUnits] (`REQ-UI-2809.1`).
      */
-    fun formatOfficialDistance(meters: Double, unit: MyUnits, locale: Locale = Locale.US): String {
-        if (!meters.isFinite() || meters <= 0.0) return "--"
-        return when (unit) {
-            MyUnits.METRIC -> {
-                if (meters < METERS_PER_KM) {
-                    String.format(locale, "%d m", meters.roundToInt().coerceAtLeast(1))
-                } else {
-                    val km = meters / METERS_PER_KM
-                    when {
-                        abs(km - km.roundToInt()) < 0.01 -> String.format(locale, "%d km", km.roundToInt())
-                        abs(km * 10.0 - (km * 10.0).roundToInt()) < 0.05 -> String.format(locale, "%.1f km", km)
-                        else -> String.format(locale, "%.2f km", km)
-                    }
-                }
-            }
-            MyUnits.IMPERIAL -> {
-                val miles = meters / BANALService.METER_PER_MILE
-                when {
-                    miles < 0.5 -> String.format(locale, "%.2f mi", miles)
-                    abs(miles - miles.roundToInt()) < 0.01 -> String.format(locale, "%d mi", miles.roundToInt())
-                    else -> String.format(locale, "%.1f mi", miles)
-                }
-            }
-        }
-    }
+    fun formatOfficialDistance(
+        meters: Double,
+        unit: MyUnits,
+        locale: Locale = Locale.getDefault()
+    ): String = DistanceFormatter().formatOfficialWithUnits(meters = meters, unit = unit, locale = locale)
 
     /**
      * Maps stored `RaceResults.distance_category` (or sport-aware inferred official meters) to

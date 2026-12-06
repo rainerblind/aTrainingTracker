@@ -1,0 +1,17 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "a37160c657262ea806468b37bbbbd84b2ad1f7f3",
+  "files": {
+    "evidence_summary.json": "ba946797a45cd56a123f373403d921b8ad68ea8494420bd66a2c7b9e1ba63539",
+    "junit_summary.json": "c9095f68b16070a3e7b4cd14a439253b5801f65a3ac303d7d20f52fed6cf2d17",
+    "screenshots/ATT-10073_edit_workout_post_trim_refresh.png": "bb10d53c6fdb6bc45e6e3fe6e9375aae73ac5d734b4b8f986f50b0c03eed758f"
+  },
+  "generated_by": {
+    "script_sha256": "380986d19430b0918f5cc83667581d9bd394c376ab0533945be5822870709c63",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-06T06:39:26.801382+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10073"
+}

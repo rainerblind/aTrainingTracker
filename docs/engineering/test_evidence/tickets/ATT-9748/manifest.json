@@ -3,8 +3,7 @@
   "commit_sha": "6e8981ffb950eeffca0ba4e07637d2cb5c9a9022",
   "files": {
     "evidence_summary.json": "c960d4aca68db9d6b0421c0236ba1ccc3d612e3422c3fd7a9c2435efb936ef87",
-    "junit/TEST-com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputerTest.xml": "8631566871a81a1e3a16d4e153cd858247011f1bf9b8e2f8ebc5ea5f4b62adf0",
-    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.TrackerServiceErtsFinalizationTest.xml": "17bb7133948b7d1cb9c3edfd884fc8c79f8c4e76444ac4f724ad3bff7752e641"
+    "legacy_junit_summary.json": "c422f3336ae517215898929d955ed67ca89672c140f41ba735e240f66d834ab1"
   },
   "run_started_utc": "2026-11-27T03:09:09.218558+00:00",
   "schema_version": "1.0.0",

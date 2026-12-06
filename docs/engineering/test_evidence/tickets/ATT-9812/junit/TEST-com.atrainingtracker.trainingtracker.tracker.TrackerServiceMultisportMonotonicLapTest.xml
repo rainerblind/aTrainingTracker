@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.tracker.TrackerServiceMultisportMonotonicLapTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-28T13:08:50.951Z" hostname="rainer-HP-EliteBook-850-G5" time="0.727">
-  <properties/>
-  <testcase name="sampleAndWriteToDbAndEndWorkout_enforcesMonotonicLapNrAndReconcilesOnFinalization_tstTrk096_3" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceMultisportMonotonicLapTest" time="0.727"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[Intent = Intent { act=de.rainerblind.trainingtracker.TrackerService.TRACKING_FINISHED_INTENT pkg=com.atrainingtracker.debug (has extras) }; Matching wrappers: [Wrapper[receiver=[com.atrainingtracker.trainingtracker.TrainingApplication$2@418f9c95], context=[android.app.ContextImpl@252ad4b4], intentFilter=[android.content.IntentFilter@22dfad5a]]]
-]]></system-err>
-</testsuite>

@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.database.WorkoutSummariesCardioPowerTrendTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:31:46.480Z" hostname="rainer-HP-EliteBook-850-G5" time="0.532">
-  <properties/>
-  <testcase name="testQueryFitnessTrendSamples_whenDbClosed_returnsEmptyList" classname="com.atrainingtracker.trainingtracker.database.WorkoutSummariesCardioPowerTrendTest" time="0.175"/>
-  <testcase name="testQueryFitnessTrendSamples_whenEmptyCursor_returnsEmptyList" classname="com.atrainingtracker.trainingtracker.database.WorkoutSummariesCardioPowerTrendTest" time="0.169"/>
-  <testcase name="testQueryFitnessTrendSamples_executesSqlWithR2ThresholdAndParsesRecords" classname="com.atrainingtracker.trainingtracker.database.WorkoutSummariesCardioPowerTrendTest" time="0.187"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

@@ -3,11 +3,7 @@
   "commit_sha": "eb1d30b2f1785b1989a4dd944f499709603e5c48",
   "files": {
     "evidence_summary.json": "43332ca8d5bcc2b9ac5187fdd3236e7b68816c17a507e7e90ad36f930e665005",
-    "junit/TEST-com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_ATTFusedTest.xml": "549caed9d694de41852ed9da711c1c78df55586b6d5d91a91013006b62fe3a0b",
-    "junit/TEST-com.atrainingtracker.banalservice.odometry.KinematicSportTypeDiscriminatorTest.xml": "291b7687038e667235ebba2ab34e023e186d3680bff6551296896088047ca825",
-    "junit/TEST-com.atrainingtracker.banalservice.odometry.MultisportTransitionDetectorTest.xml": "7cee022e61353954bf0567c104dc623df542ac07682a21f47344b9ccbd0548ed",
-    "junit/TEST-com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifierTest.xml": "acadcecf5633821b7125974d840afeede44444474a4185e4e2f38e3ea46138bd",
-    "junit/TEST-com.atrainingtracker.banalservice.replay.OfflineTelemetryReplayHarnessTest.xml": "d2d7a445ff7bf3f0f1adc2b5c69a2e4cdbe98af836f148a62db09fce129e69ff"
+    "legacy_junit_summary.json": "61005d9e54c55783d5f9891549696c8619cc1702d0629d55580ada54bbe98e82"
   },
   "run_started_utc": "2026-11-26T23:01:34.951208+00:00",
   "schema_version": "1.0.0",

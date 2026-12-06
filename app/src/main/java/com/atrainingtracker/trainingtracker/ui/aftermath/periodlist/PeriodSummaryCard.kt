@@ -365,7 +365,10 @@ fun PeriodSummaryCard(
                             .align(Alignment.BottomCenter)
                             .background(
                                 brush = androidx.compose.ui.graphics.Brush.verticalGradient(
-                                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = TTAlpha.Ghost))
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        MaterialTheme.colorScheme.scrim.copy(alpha = TTAlpha.Ghost)
+                                    )
                                 )
                             )
                     )
@@ -805,7 +808,8 @@ private fun PeriodMultiWorkoutMap(
                 }
             }
 
-            Box(modifier = Modifier.fillMaxSize().background(if (isDark) TTColor.DarkMapCanvas else Color.White)) {
+            val mapCanvasColor = if (isDark) TTColor.DarkMapCanvas else TTColor.LightMapCanvas
+            Box(modifier = Modifier.fillMaxSize().background(mapCanvasColor)) {
                 GoogleMap(
                     modifier = Modifier.fillMaxSize(),
                     cameraPositionState = cameraPositionState,
@@ -940,7 +944,7 @@ private fun PreviewEmptyPeriod() {
         workoutIdToSportMap = emptyMap()
     )
 
-    MaterialTheme {
+    ATrainingTrackerTheme {
         PeriodSummaryCard(
             summary = emptySummary,
             isPlayServiceAvailable = false,

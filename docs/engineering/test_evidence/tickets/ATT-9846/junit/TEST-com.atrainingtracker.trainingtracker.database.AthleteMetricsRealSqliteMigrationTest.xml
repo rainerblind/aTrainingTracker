@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.database.AthleteMetricsRealSqliteMigrationTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-28T23:39:27.534Z" hostname="rainer-HP-EliteBook-850-G5" time="0.217">
-  <properties/>
-  <testcase name="testUpgradeV1ToV2CreatesZoneHistoryTableAndPreservesAthleteMetrics" classname="com.atrainingtracker.trainingtracker.database.AthleteMetricsRealSqliteMigrationTest" time="0.099"/>
-  <testcase name="testDatabaseSchemaRegistryMaxSupportedVersionMatchesDbHelperConstant" classname="com.atrainingtracker.trainingtracker.database.AthleteMetricsRealSqliteMigrationTest" time="0.056"/>
-  <testcase name="testSchemaParityBetweenOnCreateAndOnUpgrade" classname="com.atrainingtracker.trainingtracker.database.AthleteMetricsRealSqliteMigrationTest" time="0.061"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

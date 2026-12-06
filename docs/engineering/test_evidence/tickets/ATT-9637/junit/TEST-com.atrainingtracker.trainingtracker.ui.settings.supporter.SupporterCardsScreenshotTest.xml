@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCardsScreenshotTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-27T08:57:06.279Z" hostname="rainer-HP-EliteBook-850-G5" time="5.827">
-  <properties/>
-  <testcase name="testCaptureSupporterCardsComparisonScreenshot_de" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCardsScreenshotTest" time="4.309"/>
-  <testcase name="testCaptureSupporterCardsComparisonScreenshot_en" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterCardsScreenshotTest" time="1.518"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

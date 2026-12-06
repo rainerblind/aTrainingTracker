@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.settings.SettingsDataStoreMmpWindowTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-28T23:47:26.789Z" hostname="rainer-HP-EliteBook-850-G5" time="0.432">
-  <properties/>
-  <testcase name="mmpPrReferenceWindow_defaultsToAllTimeAndPersistsAllWindows_TST_DAT_053_4" classname="com.atrainingtracker.trainingtracker.settings.SettingsDataStoreMmpWindowTest" time="0.386"/>
-  <testcase name="mmpPrReferenceWindow_fromStoredName_defensivelyFallsBackToAllTime" classname="com.atrainingtracker.trainingtracker.settings.SettingsDataStoreMmpWindowTest" time="0.045"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

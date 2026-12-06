@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropWorkoutViewModelTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:58:21.688Z" hostname="rainer-HP-EliteBook-850-G5" time="0.504">
-  <properties/>
-  <testcase name="executeCrop_setsIsCroppingSynchronouslyAndRejectsDuplicateTap" classname="com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropWorkoutViewModelTest" time="0.504"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

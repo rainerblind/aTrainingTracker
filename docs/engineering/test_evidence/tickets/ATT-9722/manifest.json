@@ -3,15 +3,7 @@
   "commit_sha": "e441cc18530cfdfb663c153f8fb38d2b8d565692",
   "files": {
     "evidence_summary.json": "7921ece58899d49dcacb53281b0581de2b8fab189f78ac77fb9a0a68eef4ce8e",
-    "junit/TEST-com.atrainingtracker.architecture.TryWithResourcesCursorAuditTest.xml": "55eac189324f3460273a4ef84533711c32be14390966a0cc57dfa75f64b44dbb",
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "e0604acec8b52704302efa18971f5659cccfae528f86116589ecb90ef02f0d15",
-    "junit/TEST-com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueriesTest.xml": "2e856bad7b124b159c6f595a193c276e583cbc45b8966f908d4a1c09985f42e2",
-    "junit/TEST-com.atrainingtracker.trainingtracker.localization.TranslationParityTest.xml": "cbf9f6978fb2ffdac4ff20237de2402cee6f73cee99549b8796163003e5d5219",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionOrderUiTest.xml": "db49dc1a0ab866328d8376783062009d736c56a5accb1079d36df0ace22a4941",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCardUiTest.xml": "aeb008e63b2840338f6ab0802abd942b5a9d9535734e3b65d8c5338a518b2418",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveModelsTest.xml": "b7e784ec9797ddab4103e1d7ee28413b5a5393ab1622357ad4bd7ab00a0cc575",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.TrackOnMapAftermathViewModelTest.xml": "632fa5eed4ee71a1d5c694b8795155f422edc2a54fcb7a0d3117b83fd6ce5697",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest.xml": "63106f7a6cd442cc3e5099e550191efc86ea2fb68435dc2b798547d767ab933b",
+    "legacy_junit_summary.json": "3fcf4dee8d7db642b4e5f9b2001c6ba1a0f015db57da696cfcf185ef6e18146d",
     "screenshots/ATT-9722_workout_mmp_card.png": "359417d376485c7b369dea29bd56558f3c5ebb439bef4ea41eecc702172f4dbd",
     "screenshots/ATT-9722_workout_mmp_card_preview.png": "ee97e62b9e8e8dd3e5eed33724f820f88453d3b29dac452480c2fb0e1ab7b6eb"
   },

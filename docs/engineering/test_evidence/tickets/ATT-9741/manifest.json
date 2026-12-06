@@ -3,7 +3,7 @@
   "commit_sha": "774e1b25a5456a09e426a2524413172b5298afb7",
   "files": {
     "evidence_summary.json": "34a4e6a1f0766a8f1f6f25ae727ca99511257585aaddb7e4fd45e05152a9c662",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreenTest.xml": "fb0f4713cfc517a0fb22d36b10faf770ed27119c842f4b306f353118af0702d4",
+    "legacy_junit_summary.json": "dc76364de5e6820f1ab79278e2faf1e1abad8bf75983f7303f83a1ca30d8e6d7",
     "screenshots/ATT-9741_de_dark.png": "c9a82212607ca941e8ca1c44decc42da696251ebcd11a6f738f52ee52ed39ce3",
     "screenshots/ATT-9741_de_light.png": "e6e8698a9e756de419955de9fc32a11b891f8e728b8c277258b0d8cf0f6da1d0"
   },

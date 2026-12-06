@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.notifications.SensorBatteryNotificationManagerTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-30T02:14:25.077Z" hostname="rainer-HP-EliteBook-850-G5" time="0.126">
-  <properties/>
-  <testcase name="showLowBatteryNotification_multipleSensors_postsGroupNotification" classname="com.atrainingtracker.trainingtracker.notifications.SensorBatteryNotificationManagerTest" time="0.103"/>
-  <testcase name="showLowBatteryNotification_singleSensor_postsNotificationWithCorrectIdAndContent" classname="com.atrainingtracker.trainingtracker.notifications.SensorBatteryNotificationManagerTest" time="0.013"/>
-  <testcase name="showLowBatteryNotification_emptyList_doesNotPostNotification" classname="com.atrainingtracker.trainingtracker.notifications.SensorBatteryNotificationManagerTest" time="0.009"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

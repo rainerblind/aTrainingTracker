@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.database.WorkoutClusterImportIntegrityTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-29T18:17:17.439Z" hostname="rainer-HP-EliteBook-850-G5" time="9.335">
-  <properties/>
-  <testcase name="testOnWorkoutFinished_UnclusteredWorkout_DoesNotCreateClusterOrAssign" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterImportIntegrityTest" time="5.358"/>
-  <testcase name="testOnWorkoutFinished_ClusteredWorkout_UpdatesExistingClusterWithoutNewCluster" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterImportIntegrityTest" time="2.405"/>
-  <testcase name="testOnWorkoutSportChanged_UnclusteredWorkout_PreservesUnclusteredStatus" classname="com.atrainingtracker.trainingtracker.database.WorkoutClusterImportIntegrityTest" time="1.571"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

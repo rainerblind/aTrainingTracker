@@ -159,8 +159,8 @@ def select_multi_os_avds(
 
     selected: List[str] = []
     seen_hints = set()
-    # Prefer Pixel_5_Android_12, Pixel_8_Android_15, Pixel_7_Android_36 order when present
-    preferred_order = [
+    # Prefer API 26-30 AVDs when installed (minSdk 26) + Pixel_5_Android_12, Pixel_8_Android_15, Pixel_7_Android_36
+    preferred_order = list(agent_emulator.API_26_30_PREFERRED_AVDS) + [
         "Pixel_5_Android_12",
         "Pixel_8_Android_15",
         "Pixel_7_Android_36",
@@ -894,15 +894,23 @@ def write_sweep_report(
     os_results: Sequence[AvdRunResult],
     locale_results: Sequence[LocaleSweepResult],
     develop_head: Optional[str] = None,
+    stress_results: Optional[Sequence[Dict[str, object]]] = None,
+    api26_30_info: Optional[Dict[str, object]] = None,
 ) -> str:
     """Writes structured sweep report to `docs/engineering/emulator_sweeps/YYYY-MM-DD_sweep.md`."""
     os.makedirs(out_dir, exist_ok=True)
     report_path = os.path.join(out_dir, f"{sweep_date}_sweep.md")
-    all_passed = all(r.passed for r in os_results) and all(r.passed for r in locale_results)
+    stress_list = list(stress_results or [])
+    all_passed = (
+        all(r.passed for r in os_results)
+        and all(r.passed for r in locale_results)
+        and all(bool(s.get("passed")) for s in stress_list)
+    )
+    total_states = len(os_results) + len(locale_results) + len(stress_list)
     lines = [
         f"# Multi-OS & 9-Language Emulator UI Verification Sweep ({sweep_date})",
         "",
-        f"**Ticket / Requirement**: `ATT-8222` / `REQ-PRO-135` | **Verdict**: `{'PASS' if all_passed else 'FAIL'}` | **Base SHA**: `{develop_head or 'HEAD'}`",
+        f"**Ticket / Requirement**: `ATT-10130` / `REQ-PRO-135` | **Verdict**: `{'PASS' if all_passed else 'FAIL'}` | **Total Captured States**: `{total_states}` | **Base SHA**: `{develop_head or 'HEAD'}`",
         "",
         "## 1. Multi-OS AVD Matrix (Serial Execution)",
         "",
@@ -930,6 +938,36 @@ def write_sweep_report(
             f"{len(lr.logcat_defects)} | {len(lr.bounds_defects)} | `{shot}` |"
         )
 
+    if stress_list:
+        lines.extend([
+            "",
+            "## 3. Multi-Screen, Scrolled-Card & Dark-Mode Coverage",
+            "",
+            "| Screen ID | Locale | Theme | Scrolled | Verdict | Logcat Defects | Bounds Defects | Screenshot |",
+            "| :--- | :--- | :--- | :---: | :--- | :---: | :---: | :--- |",
+        ])
+        for sr in stress_list:
+            shot = os.path.basename(str(sr.get("screenshot_path") or "")) if sr.get("screenshot_path") else "N/A"
+            theme = "Dark" if sr.get("dark_mode") else "Light"
+            scrolled = "Yes" if sr.get("scrolled") else "No"
+            verdict_s = "PASS" if sr.get("passed") else "FAIL"
+            lines.append(
+                f"| `{sr.get('screen_id')}` | `{sr.get('locale')}` | `{theme}` | {scrolled} | `{verdict_s}` | "
+                f"{len(sr.get('logcat_defects') or [])} | {len(sr.get('bounds_defects') or [])} | `{shot}` |"
+            )
+
+    if api26_30_info:
+        lines.extend([
+            "",
+            "## 4. API 26–30 (`minSdk 26`) Coverage Check",
+            "",
+            f"- **Status**: `{api26_30_info.get('status')}`",
+            f"- **API 26–30 AVDs**: `{api26_30_info.get('api_26_30_avds')}`",
+            f"- **Installed SDK System Images**: `{api26_30_info.get('installed_system_image_apis')}`",
+            f"- **Robolectric Boundary Matrix**: `{api26_30_info.get('robolectric_matrix_test')}` (`SDKs {api26_30_info.get('robolectric_sdks')}`)",
+            f"- **Action**: {api26_30_info.get('recommendation')}",
+        ])
+
     diag_lines: List[str] = []
     for r in os_results:
         if r.error:
@@ -945,8 +983,16 @@ def write_sweep_report(
             diag_lines.append(f"- Locale `{lr.locale}` (`{lr.avd_name}`) logcat: {d}")
         for b in lr.bounds_defects:
             diag_lines.append(f"- Locale `{lr.locale}` (`{lr.avd_name}`) bounds [{b.kind}]: {b.detail}")
+    for sr in stress_list:
+        if sr.get("error"):
+            diag_lines.append(f"- Stress `{sr.get('label')}` (`{sr.get('avd_name')}`): error={sr.get('error')}")
+        for d in (sr.get("logcat_defects") or []):
+            diag_lines.append(f"- Stress `{sr.get('label')}` logcat: {d}")
+        for b in (sr.get("bounds_defects") or []):
+            diag_lines.append(f"- Stress `{sr.get('label')}` bounds [{b.kind}]: {b.detail}")
     if diag_lines:
-        lines.extend(["", "## 3. Failure & Defect Diagnostics", ""] + diag_lines)
+        diag_sec = "5" if (stress_list or api26_30_info) else "3"
+        lines.extend(["", f"## {diag_sec}. Failure & Defect Diagnostics", ""] + diag_lines)
 
     with open(report_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
@@ -967,6 +1013,9 @@ def run_sweep(
     timeout_sec: int = 180,
     min_levels: int = 3,
     allow_fewer_avds: bool = False,
+    include_multi_screen: bool = True,
+    strict_multi_screen: bool = True,
+    pre_test_hygiene: bool = True,
     instrumentation_class: Optional[str] = DEFAULT_INSTRUMENTATION_CLASS,
     runner: Callable = subprocess.run,
     popen_fn: Callable = subprocess.Popen,
@@ -977,7 +1026,7 @@ def run_sweep(
     configure_fn: Callable = agent_emulator.configure_app,
     sleep_fn: Callable = time.sleep,
 ) -> Tuple[bool, str, List[AvdRunResult], List[LocaleSweepResult]]:
-    """Orchestrates serial Multi-OS + 9-Language emulator sweeps with guaranteed cleanup."""
+    """Orchestrates serial Multi-OS + 9-Language + multi-screen/dark-mode sweeps with guaranteed cleanup."""
     repo_root = os.path.dirname(_tools_dir)
     if out_dir is None:
         out_dir = os.path.join(repo_root, "docs", "engineering", "emulator_sweeps")
@@ -985,6 +1034,7 @@ def run_sweep(
 
     emu_bin = emulator_bin or agent_emulator.find_emulator_binary()
     available = avds_fn(emu_bin)
+    api26_30_info = agent_emulator.inspect_api_26_30_coverage(available_avds=available)
     selected_avds = select_multi_os_avds(
         available,
         requested_avds=requested_avds,
@@ -995,6 +1045,7 @@ def run_sweep(
 
     os_results: List[AvdRunResult] = []
     locale_results: List[LocaleSweepResult] = []
+    stress_results: List[Dict[str, object]] = []
 
     for idx, avd in enumerate(selected_avds):
         rotating_locale = ROTATING_OS_LOCALES[idx % len(ROTATING_OS_LOCALES)]
@@ -1018,6 +1069,17 @@ def run_sweep(
                 install_apk(serial, apk_path, adb_bin=adb_bin, runner=runner)
             if test_apk_path:
                 install_apk(serial, test_apk_path, adb_bin=adb_bin, runner=runner)
+            if pre_test_hygiene:
+                agent_emulator.prepare_emulator_pre_test_hygiene(
+                    serial=serial,
+                    package=package,
+                    clear_app_data=bool(apk_path),
+                    dismiss_anr=True,
+                    regrant_permissions=False,
+                    adb_bin=adb_bin,
+                    runner=runner,
+                    sleep_fn=sleep_fn,
+                )
             configure_fn(serial, package=package, adb_bin=adb_bin)
             sdk_int = get_device_sdk_int(serial, adb_bin=adb_bin, runner=runner)
             sleep_fn(resolve_post_boot_settle_seconds(sdk_int))
@@ -1104,6 +1166,36 @@ def run_sweep(
                                 error=str(loc_err),
                             )
                         )
+
+                if include_multi_screen:
+                    def _set_loc_for_stress(s_serial: str, s_pkg: str, s_loc: str) -> None:
+                        set_app_locale(
+                            s_serial,
+                            s_pkg,
+                            s_loc,
+                            adb_bin=adb_bin,
+                            runner=runner,
+                            boot_check_fn=boot_check_fn,
+                            tune_fn=tune_fn,
+                            sleep_fn=sleep_fn,
+                            timeout_sec=timeout_sec,
+                        )
+
+                    stress_results.extend(
+                        agent_emulator.execute_multi_screen_sweep_steps(
+                            serial=serial,
+                            avd_name=avd,
+                            screenshots_dir=screenshots_dir,
+                            package=package,
+                            adb_bin=adb_bin,
+                            runner=runner,
+                            set_locale_fn=_set_loc_for_stress,
+                            bounds_fn=analyze_uiautomator_bounds,
+                            logcat_fn=scan_logcat_defects,
+                            sleep_fn=sleep_fn,
+                            strict_navigation=strict_multi_screen,
+                        )
+                    )
         except Exception as e:
             os_results.append(
                 AvdRunResult(
@@ -1120,11 +1212,19 @@ def run_sweep(
             shutdown_emulator(cleanup_serial, proc=proc, adb_bin=adb_bin, runner=runner)
 
     sweep_date = datetime.now().strftime("%Y-%m-%d")
-    report_path = write_sweep_report(out_dir, sweep_date, os_results, locale_results)
+    report_path = write_sweep_report(
+        out_dir,
+        sweep_date,
+        os_results,
+        locale_results,
+        stress_results=stress_results,
+        api26_30_info=api26_30_info,
+    )
     all_ok = (
         bool(os_results)
         and all(r.passed for r in os_results)
         and all(r.passed for r in locale_results)
+        and all(bool(sr.get("passed")) for sr in stress_results)
     )
     return all_ok, report_path, os_results, locale_results
 
@@ -1143,6 +1243,9 @@ def build_cli_parser() -> argparse.ArgumentParser:
     parser.add_argument("--port", type=int, default=5554, help="Emulator console port (default: 5554)")
     parser.add_argument("--timeout", type=int, default=180, help="Per-AVD boot timeout in seconds")
     parser.add_argument("--allow-fewer-avds", action="store_true", help="Allow fewer than 3 distinct OS AVDs")
+    parser.add_argument("--skip-multi-screen", action="store_true", help="Skip multi-screen/scrolled/dark-mode stress sweep steps")
+    parser.add_argument("--strict-multi-screen", action="store_true", default=True, help="Fail closed if any drawer target label is not found during multi-screen stress sweep (default: True)")
+    parser.add_argument("--no-pre-test-hygiene", action="store_true", help="Skip pre-test emulator ANR/pm-clear hygiene")
     return parser
 
 
@@ -1160,6 +1263,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         port=args.port,
         timeout_sec=args.timeout,
         allow_fewer_avds=args.allow_fewer_avds,
+        include_multi_screen=not args.skip_multi_screen,
+        strict_multi_screen=args.strict_multi_screen,
+        pre_test_hygiene=not args.no_pre_test_hygiene,
     )
     print(f"Emulator sweep report written to {report_path} (OS={len(os_res)}, Locales={len(loc_res)}, PASS={all_ok})")
     for r in os_res:

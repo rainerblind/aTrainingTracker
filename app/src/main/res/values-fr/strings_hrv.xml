@@ -443,4 +443,7 @@
     <string name="morning_hrv_tag_note_label">Note (facultatif)</string>
     <string name="morning_hrv_injured_note_placeholder">ex. genou gauche externe</string>
     <string name="morning_hrv_sick_note_placeholder">ex. légers frissons</string>
+    <string name="hrv_zone_comparison_adjustment_ramp">Correction MRT (-45 s)</string>
+    <string name="hrv_zone_comparison_adjustment_step">État stable par palier</string>
+    <string name="hrv_zone_comparison_adjustment_free">Médiane de consensus</string>
 </resources>

@@ -3,8 +3,7 @@
   "commit_sha": "ef5a61ccf40989bc5942d1836bb45ae30c76729e",
   "files": {
     "evidence_summary.json": "f40f60d0ade94987a29af6ec6c4fdb001bcca7e8992b5234c626c96749e0df2a",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelFilterTest.xml": "e96b6cd8b63f8e643c30c04582db74e4f9c14742b1f8539fb1d92716829b222f",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.routes.RoutesViewModelTest.xml": "fa8b4d5483a526c57922a442b359a950f9d9706a735a1992382c78b483644cd7"
+    "legacy_junit_summary.json": "226f2f1500c67db824b90048dc60024decd8d8f5565ade0240b9f7840804d05f"
   },
   "run_started_utc": "2026-11-26T03:21:45.942512+00:00",
   "schema_version": "1.0.0",

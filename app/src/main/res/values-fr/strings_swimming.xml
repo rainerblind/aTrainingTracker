@@ -17,4 +17,6 @@
     <string name="swim_adjust_pool_length_label">Longueur de bassin</string>
     <string name="swim_adjust_lengths_label">Longueurs</string>
     <string name="swim_adjust_recalculating">Recalcul des métriques de natation…</string>
+    <string name="swim_adjust_lengths_decrease_cd">Diminuer les longueurs</string>
+    <string name="swim_adjust_lengths_increase_cd">Augmenter les longueurs</string>
 </resources>

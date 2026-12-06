@@ -55,6 +55,7 @@ public class ClockDevice extends MyDevice {
     private static final boolean DEBUG = BANALService.getDebug(false);
     private static final long DEEP_SLEEP_SUSPEND_THRESHOLD_MS = 2_000L;
     private static final long IDLE_WALL_REANCHOR_THRESHOLD_S = 2L;
+    private static final long SLOW_LISTENER_WARN_THRESHOLD_MS = 250L;
 
     protected MyIntegerAccumulatorSensor mLapSensor;
     protected MyIntegerAccumulatorSensor mActiveTimeSensor_s;
@@ -317,6 +318,8 @@ public class ClockDevice extends MyDevice {
                 boolean isAutoPaused = TrainingApplication.isAutoPaused();
                 boolean activeAtTick = isTracking && !isPaused && !isAutoPaused;
 
+                // REQ-TRK-099.1: Tick-counted +1 s accumulators prevent dt=0/dt=2 phase skips on awake jitter
+                // (scheduleAtFixedRate fires catch-up ticks; TrackerService holds a WakeLock during active tracking).
                 mTotalTimeSensor_s.increment(1);
                 if (activeAtTick) {
                     mActiveTimeSensor_s.increment(1, false);
@@ -349,10 +352,17 @@ public class ClockDevice extends MyDevice {
                 mLatestClockTickSnapshot = snapshot;
 
                 for (ClockTickListener listener : mClockTickListeners) {
+                    long listenerStartMs = getMonotonicNanoMs();
                     try {
                         listener.onClockTick(snapshot);
                     } catch (Throwable listenerError) {
                         Log.w(TAG, "Error dispatching 1 Hz clock tick to listener; continuing", listenerError);
+                    } finally {
+                        long listenerDurationMs = getMonotonicNanoMs() - listenerStartMs;
+                        if (listenerDurationMs >= SLOW_LISTENER_WARN_THRESHOLD_MS) {
+                            Log.w(TAG, "Slow ClockTickListener (" + listener.getClass().getSimpleName()
+                                    + ") blocked 1 Hz timer thread for " + listenerDurationMs + " ms");
+                        }
                     }
                 }
 
@@ -363,12 +373,6 @@ public class ClockDevice extends MyDevice {
                 }
             } catch (Throwable t) {
                 int errorCount = mClockTimerErrorCount.incrementAndGet();
-                String msg = t.getMessage();
-                if (msg != null && msg.contains("not mocked")) {
-                    // Orphaned timer thread in a local JVM unit test after unmockkAll(); stop timer to prevent cross-test interference
-                    stopTimer();
-                    return;
-                }
                 if (shouldLogClockTimerError(errorCount)) {
                     Log.e(TAG, "Error during 1 Hz clock timer tick; continuing clock timer (error #" + errorCount + ")", t);
                 }

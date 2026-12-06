@@ -23,6 +23,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -131,20 +132,49 @@ object SmartRadarLightEngine : SensorEventListener {
     private var tunnelBrightSinceRealtimeMs: Long = 0L
     private var pendingModeToDispatch: RadarLightMode? = null
 
-    private val handler by lazy { Handler(Looper.getMainLooper()) }
+    private val defaultHandler: Handler? by lazy {
+        if (Build.VERSION.SDK_INT == 0) null else Looper.getMainLooper()?.let(::Handler)
+    }
+
+    @Volatile
+    private var handlerOverride: Handler? = null
+
+    private fun resolveHandler(): Handler? = handlerOverride ?: defaultHandler
+
+    @VisibleForTesting
+    internal fun setHandlerForTesting(handler: Handler?) {
+        handlerOverride = handler
+    }
+
     private val rateLimitFlushRunnable = Runnable {
         flushPendingDispatch()
+    }
+
+    private fun removeRateLimitCallback() {
+        resolveHandler()?.removeCallbacks(rateLimitFlushRunnable)
+    }
+
+    private fun scheduleRateLimitFlush(delayMs: Long): Boolean {
+        val h = resolveHandler()
+        if (h == null) {
+            if (Build.VERSION.SDK_INT != 0) {
+                Log.w(TAG, "Main looper handler unavailable; skipped scheduling rate-limit flush")
+            }
+            return false
+        }
+        h.removeCallbacks(rateLimitFlushRunnable)
+        val posted = h.postDelayed(rateLimitFlushRunnable, delayMs)
+        if (!posted) {
+            Log.w(TAG, "Handler.postDelayed returned false for rate-limit flush (delayMs=$delayMs)")
+        }
+        return posted
     }
 
     private fun cancelPendingRateLimit() {
         synchronized(engineLock) {
             pendingModeToDispatch = null
         }
-        try {
-            handler.removeCallbacks(rateLimitFlushRunnable)
-        } catch (_: Exception) {
-            // Headless test fallback
-        }
+        removeRateLimitCallback()
     }
 
     private fun setAutomationEnabledInternal(enabled: Boolean, evaluate: Boolean) {
@@ -398,17 +428,10 @@ object SmartRadarLightEngine : SensorEventListener {
         }
 
         return if (shouldDispatchNow) {
-            try {
-                handler.removeCallbacks(rateLimitFlushRunnable)
-            } catch (_: Exception) {}
+            removeRateLimitCallback()
             dispatchMode(targetMode, nowMs)
         } else {
-            try {
-                handler.removeCallbacks(rateLimitFlushRunnable)
-                handler.postDelayed(rateLimitFlushRunnable, delayMs)
-            } catch (_: Exception) {
-                // Headless test fallback
-            }
+            scheduleRateLimitFlush(delayMs)
             false
         }
     }
@@ -454,9 +477,7 @@ object SmartRadarLightEngine : SensorEventListener {
             lastDispatchedMode = mode
             pendingModeToDispatch = null
         }
-        try {
-            handler.removeCallbacks(rateLimitFlushRunnable)
-        } catch (_: Exception) {}
+        removeRateLimitCallback()
         Log.i(TAG, "Manual override active: $mode (smart light automation suspended)")
     }
 
@@ -566,12 +587,18 @@ object SmartRadarLightEngine : SensorEventListener {
             }
         }
         if (!committed) {
-            try {
-                sm.unregisterListener(this)
-            } catch (_: Exception) {}
+            unregisterSensorListenerSafely(sm)
             return
         }
         Log.i(TAG, "SmartRadarLightEngine registered sensor listeners (light=${lightSensor != null}, prox=${proximitySensor != null})")
+    }
+
+    private fun unregisterSensorListenerSafely(sm: SensorManager) {
+        try {
+            sm.unregisterListener(this)
+        } catch (e: Exception) {
+            Log.w(TAG, "Error unregistering light/proximity sensor listeners", e)
+        }
     }
 
     /**
@@ -589,11 +616,7 @@ object SmartRadarLightEngine : SensorEventListener {
             isListening = false
             if (wasListening) sm else null
         } ?: return
-        try {
-            smToUnregister.unregisterListener(this)
-        } catch (e: Exception) {
-            Log.w(TAG, "Error unregistering light/proximity sensor listeners", e)
-        }
+        unregisterSensorListenerSafely(smToUnregister)
         Log.i(TAG, "SmartRadarLightEngine unregistered sensor listeners")
     }
 
@@ -607,9 +630,7 @@ object SmartRadarLightEngine : SensorEventListener {
             isWorkoutPaused = true
             pendingModeToDispatch = null
         }
-        try {
-            handler.removeCallbacks(rateLimitFlushRunnable)
-        } catch (_: Exception) {}
+        removeRateLimitCallback()
         stopListening()
     }
 
@@ -630,9 +651,7 @@ object SmartRadarLightEngine : SensorEventListener {
             observationScope = null
             appContext = null
         }
-        try {
-            handler.removeCallbacks(rateLimitFlushRunnable)
-        } catch (_: Exception) {}
+        removeRateLimitCallback()
         stopListening()
         scopeToCancel?.cancel()
     }
@@ -677,8 +696,7 @@ object SmartRadarLightEngine : SensorEventListener {
             tunnelBrightSinceRealtimeMs = 0L
             pendingModeToDispatch = null
         }
-        try {
-            handler.removeCallbacks(rateLimitFlushRunnable)
-        } catch (_: Exception) {}
+        removeRateLimitCallback()
+        handlerOverride = null
     }
 }

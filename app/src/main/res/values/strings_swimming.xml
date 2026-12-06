@@ -17,4 +17,6 @@
     <string name="swim_adjust_pool_length_label">Pool length</string>
     <string name="swim_adjust_lengths_label">Lengths</string>
     <string name="swim_adjust_recalculating">Recalculating swim metrics…</string>
+    <string name="swim_adjust_lengths_decrease_cd">Decrease lengths</string>
+    <string name="swim_adjust_lengths_increase_cd">Increase lengths</string>
 </resources>

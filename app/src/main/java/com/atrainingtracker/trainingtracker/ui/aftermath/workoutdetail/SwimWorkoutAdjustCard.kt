@@ -55,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import kotlinx.coroutines.launch
 
 data class PoolLengthPreset(
@@ -204,7 +205,7 @@ fun SwimWorkoutAdjustCard(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     FilledTonalIconButton(
                         onClick = {
@@ -214,12 +215,12 @@ fun SwimWorkoutAdjustCard(
                         },
                         enabled = selectedLengths > 1 && !isRecalculating,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .testTag("swim_adjust_decrement_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Remove,
-                            contentDescription = "-",
+                            contentDescription = stringResource(R.string.swim_adjust_lengths_decrease_cd),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -242,12 +243,12 @@ fun SwimWorkoutAdjustCard(
                         },
                         enabled = !isRecalculating,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(48.dp)
                             .testTag("swim_adjust_increment_button")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
-                            contentDescription = "+",
+                            contentDescription = stringResource(R.string.swim_adjust_lengths_increase_cd),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -260,7 +261,7 @@ fun SwimWorkoutAdjustCard(
 @Preview(name = "SwimWorkoutAdjustCard - Light", showBackground = true)
 @Composable
 private fun SwimWorkoutAdjustCardPreviewLight() {
-    MaterialTheme {
+    ATrainingTrackerTheme(darkTheme = false) {
         SwimWorkoutAdjustCard(
             workoutId = 1L,
             currentPoolLengthM = 25.0,
@@ -274,7 +275,7 @@ private fun SwimWorkoutAdjustCardPreviewLight() {
 @Preview(name = "SwimWorkoutAdjustCard - Dark", showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
 private fun SwimWorkoutAdjustCardPreviewDark() {
-    MaterialTheme {
+    ATrainingTrackerTheme(darkTheme = true) {
         SwimWorkoutAdjustCard(
             workoutId = 1L,
             currentPoolLengthM = 50.0,

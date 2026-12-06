@@ -18,8 +18,14 @@
 
 package com.atrainingtracker.banalservice.devices.radar
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
@@ -314,5 +320,38 @@ class RadarSnoozeControllerTest {
         // Calling getSnoozeState() or inspecting clock should no longer return 42L
         val restoredTime = RadarSnoozeController.DEFAULT_TIME_PROVIDER()
         assertTrue("Reset must restore live monotonic clock rather than pinned 42L test stub", restoredTime > 1000L)
+    }
+
+    /**
+     * RES-04 (ATT-10131): reset() must cancel pending child coroutines on coroutineScope while
+     * preserving parent SupervisorJob liveness and post-reset snooze usability.
+     */
+    @Test
+    fun testReset_cancelsPendingSnoozeCoroutinesAndPreservesLiveness_res04() {
+        val scheduler = TestCoroutineScheduler()
+        val testDispatcher = StandardTestDispatcher(scheduler)
+        val injectedScope = CoroutineScope(SupervisorJob() + testDispatcher)
+        RadarSnoozeController.setCoroutineScope(injectedScope)
+
+        RadarSnoozeController.snooze(RadarAudioSnoozeMode.SNOOZE_15M)
+        val children = injectedScope.coroutineContext[Job]!!.children.toList()
+        assertEquals("snooze() must launch an expiry coroutine on coroutineScope", 1, children.size)
+        assertTrue("Snooze expiry child job must be active prior to reset()", children.single().isActive)
+
+        RadarSnoozeController.reset()
+        assertTrue("reset() must cancel pending child coroutines on coroutineScope", children.single().isCancelled)
+        assertTrue("Parent SupervisorJob must remain alive after cancelChildren()", injectedScope.isActive)
+
+        // Post-reset liveness: injectedScope accepts new launches and controller stays usable on defaultCoroutineScope
+        var postResetRan = false
+        injectedScope.launch { postResetRan = true }
+        scheduler.advanceUntilIdle()
+        assertTrue("Subsequent launch on injectedScope must succeed after cancelChildren()", postResetRan)
+
+        RadarSnoozeController.setTimeProvider { simulatedTimeMs }
+        RadarSnoozeController.snooze(RadarAudioSnoozeMode.SNOOZE_15M)
+        val postResetState = RadarSnoozeController.getSnoozeState()
+        assertTrue("Controller must remain usable after reset()", postResetState.isSnoozed)
+        assertEquals(RadarAudioSnoozeMode.SNOOZE_15M, postResetState.mode)
     }
 }

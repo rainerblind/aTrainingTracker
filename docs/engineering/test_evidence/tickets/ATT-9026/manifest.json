@@ -1,48 +1,13 @@
 {
-  "schema_version": "1.0.0",
-  "ticket_key": "ATT-9026",
   "commit_sha": "306eef398b4b0bf9fe1951dee9ebd7019e040504",
-  "generated_utc": "2026-11-25T20:40:35.321929+00:00",
   "files": {
     "evidence_summary.json": {
       "sha256": "c30b3ea72afe3f66be9525fd41c7cb3163016a51f1eff60f430941369f1e4ee1",
       "size_bytes": 2797
     },
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": {
-      "sha256": "db04d8e897e7bf8c7067a607f9744670e8cabe26311579f4af8f2c2232093b9d",
-      "size_bytes": 2300
-    },
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml": {
-      "sha256": "e4a0910725e74b9cc8106b67300c104337b388d3b53dbfb564751819476e2a79",
-      "size_bytes": 906
-    },
-    "junit/TEST-com.atrainingtracker.trainingtracker.localization.TranslationParityTest.xml": {
-      "sha256": "605a281afed97c39b351f379f4781b5298d052dd3816be75a82c84ac8d81ab82",
-      "size_bytes": 2246
-    },
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabbedContentTest.xml": {
-      "sha256": "6b04fd761079d67188fa4dc50767d46f5028f6d1414189af3db9d2e4536bc134",
-      "size_bytes": 1765
-    },
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.EditWorkoutRaceResultViewModelTest.xml": {
-      "sha256": "5536933b0d4031dae1daa4ab587da40a94c68d52f92420dcc696cbe0c8e95684",
-      "size_bytes": 1767
-    },
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormStateTest.xml": {
-      "sha256": "dc585360cd6e818850a17078c1b479e77a2e4d8f1931e99df20be14e1c8f2420",
-      "size_bytes": 1559
-    },
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.header.WorkoutHeaderRaceBadgeVisualContractTest.xml": {
-      "sha256": "189609b648932cd4bbb8df781dbdfd52aca679befb1122417c3026f30b4c8401",
-      "size_bytes": 752
-    },
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.OfficialRaceResultUiTest.xml": {
-      "sha256": "1c7625afb99824fb4f0df8222773629b6c21cb6a67512faf48ce6e9fd9ee9c2c",
-      "size_bytes": 36887
-    },
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest.xml": {
-      "sha256": "34fa7b54b7639f4cdd5a939ab79089de7e7f682e41626ce85f943715ede42e2b",
-      "size_bytes": 1199
+    "legacy_junit_summary.json": {
+      "sha256": "e8cde3557337dcd1498cc0f9e5436c37429c13d1e517a7f26a1c21f73d4eccaa",
+      "size_bytes": 3146
     },
     "screenshots/ATT-9026_1_workout_detail_official_result_light.png": {
       "sha256": "86071ef05ae1bba2495f4223ddcb32997fdd2fb7619bc2b24b5dcddcad985639",
@@ -64,5 +29,8 @@
       "sha256": "c53dff67f4c3263c34471f01be53f57baf6faec1cb547cd08594fac4d4a14b2e",
       "size_bytes": 125919
     }
-  }
+  },
+  "generated_utc": "2026-11-25T20:40:35.321929+00:00",
+  "schema_version": "1.0.0",
+  "ticket_key": "ATT-9026"
 }

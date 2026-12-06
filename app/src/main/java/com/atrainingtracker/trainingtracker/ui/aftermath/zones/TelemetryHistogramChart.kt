@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -294,6 +293,7 @@ fun TelemetryHistogramChart(
         }
 
         val outlineVariantColor = MaterialTheme.colorScheme.outlineVariant
+        val selectedBarStrokeColor = MaterialTheme.colorScheme.onSurface
 
         // Discrete Histogram Bars Canvas with Touch/Drag Scrubbing
         Canvas(
@@ -405,7 +405,7 @@ fun TelemetryHistogramChart(
 
                     if (isSelected) {
                         drawRoundRect(
-                            color = Color.White,
+                            color = selectedBarStrokeColor,
                             topLeft = Offset(left - 0.5f, top - 1f),
                             size = Size(barWidthPx + 1f, barHeightPx + 1f),
                             cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),

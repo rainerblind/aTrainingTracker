@@ -2666,6 +2666,178 @@ class TrackerServiceFinalizationTest {
             )
         }
     }
+
+    @Test
+    @Tst("TST-WKO-041.6")
+    fun testEndWorkout_stopAndTrimUsesAuthoritativeBSportTypeIgnoringCarKinematicBike_TST_WKO_041_6() {
+        WorkoutPostProcessingCoordinator.resetForTesting()
+        VehicleDrivingStopTrimCoordinator.resetForTesting()
+        var capturedRequest: WorkoutPostProcessingCoordinator.PostProcessingRequest? = null
+        WorkoutPostProcessingCoordinator.enqueueHookForTesting = { _, req ->
+            capturedRequest = req
+            true
+        }
+
+        mockkStatic(com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController::class)
+        mockkStatic(com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController::class)
+        mockkStatic(com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper::class)
+        every {
+            com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+                .isPostWorkoutErtsSmoothingEnabled(any())
+        } returns false
+        every {
+            com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+                .getRawSensorRetentionPolicy(any())
+        } returns com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy.KEEP_ALL
+        every {
+            com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController.isRecordingArmed()
+        } returns false
+        every {
+            com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController
+                .isRecordingArmed()
+        } returns false
+
+        val mockApp = mockk<Application>(relaxed = true)
+        every { mockApp.applicationContext } returns mockApp
+        every { mockApp.packageName } returns "com.atrainingtracker"
+
+        // Sensorless walk + car drive: kinematic getBSportType() became BIKE, authoritative Tier 1/2 is UNKNOWN
+        val mockBanal = mockk<com.atrainingtracker.banalservice.BANALService.BANALServiceComm>(relaxed = true)
+        every { mockBanal.bSportType } returns BSportType.BIKE
+        every { mockBanal.authoritativeBSportType } returns BSportType.UNKNOWN
+        every { mockBanal.userSelectedBSportType } returns null
+        every { mockBanal.sportTypeId } returns 1L
+        every { mockBanal.databaseIdsOfActiveRemoteDevices } returns emptyList()
+        every { mockBanal.accumulatedSensorTypeSet } returns emptySet()
+
+        val repoMock = mockk<WorkoutRepository>(relaxed = true)
+        WorkoutRepository.resetForTesting(repoMock)
+        val discoveryMock = mockk<EquipmentAndSportTypeDiscoveryManager>(relaxed = true)
+        val clusterEngineMock = mockk<com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine>(relaxed = true)
+        val knownLocMock = mockk<com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository>(relaxed = true)
+        val clusterRepoMock = mockk<com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository>(relaxed = true)
+
+        try {
+            mockkConstructor(Intent::class)
+            every { anyConstructed<Intent>().setPackage(any()) } answers { self as Intent }
+            every { anyConstructed<Intent>().putExtra(any<String>(), any<Long>()) } answers { self as Intent }
+            every { anyConstructed<Intent>().action } returns TrackerService.TRACKING_FINISHED_INTENT
+
+            val snapshot = TrackerService.BanalFinalizationSnapshot.capture(
+                mockBanal, mockApp, 8.5, true, 15200.0, 1800
+            )
+            assertEquals(BSportType.BIKE, snapshot.bSportType)
+            assertEquals(
+                "Authoritative BSportType must exclude car-speed kinematic BIKE inference",
+                BSportType.UNKNOWN,
+                snapshot.authoritativeBSportType
+            )
+
+            val spyingService = object : TestableTrackerService() {
+                override fun getApplicationContext(): Context = mockApp
+                override fun sendBroadcast(intent: Intent?) { /* no-op */ }
+            }
+            spyingService.delegateToRealEndWorkout = true
+            TrackerService::class.java.getDeclaredField("mBanalService").apply { isAccessible = true }
+                .set(spyingService, mockBanal)
+
+            val anchor = com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(
+                timestampMs = 1_765_001_000L,
+                activeTimeS = 1200,
+                totalTimeS = 1220,
+                totalDistanceM = 3200.0
+            )
+            val confirmedAnchor = com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(
+                timestampMs = 1_765_001_045_000L,
+                activeTimeS = 1245,
+                totalTimeS = 1265,
+                totalDistanceM = 4000.0
+            )
+            val event = com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent(
+                preDriveExitAnchor = anchor,
+                confirmedAnchor = confirmedAnchor,
+                detectedSpeedMps = 20.0,
+                triggerReason = com.atrainingtracker.banalservice.odometry.VehicleDrivingTriggerReason
+                    .BIKE_FLAT_OR_UPHILL_MOTORIZED_CRUISE,
+                observedGradePercent = 0.0,
+                hadPriorActiveBikeHardware = false
+            )
+            VehicleDrivingStopTrimCoordinator.onSessionStarted(0)
+            VehicleDrivingStopTrimCoordinator.armIfEligible(event)
+
+            spyingService.endWorkout(snapshot, 10073L, "2026-12-06_walk_car", null)
+
+            val request = requireNotNull(capturedRequest) { "Expected PostProcessingRequest to be enqueued" }
+            assertTrue("Metadata must be deferred for Stop & Trim", request.metadataDeferredToPostTrim)
+            assertEquals(
+                "Enqueued banalSportType must carry untainted authoritative UNKNOWN, not car-tainted BIKE",
+                BSportType.UNKNOWN,
+                request.banalSportType
+            )
+
+            // Post-trim recomputation on trimmed walk speed (1.35 m/s) resolves to Walk with UNKNOWN hint
+            val walkIdentity = EquipmentAndSportTypeDiscoveryManager.InferredIdentity(
+                sportId = 5L,
+                bSportType = BSportType.UNKNOWN,
+                equipmentId = -1L,
+                stravaSportName = "Walk",
+                uploadToStrava = 1,
+                isHighConfidence = false
+            )
+            val startPos = LatLng(48.6900, 9.0100)
+            val endPos = LatLng(48.6901, 9.0101)
+            every { repoMock.getExtremaPosition(10073L, SensorType.LATITUDE, ExtremaType.START) } returns startPos
+            every { repoMock.getExtremaPosition(10073L, SensorType.LATITUDE, ExtremaType.END) } returns endPos
+            every { repoMock.getExtremaPosition(10073L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns endPos
+            every { repoMock.getWorkoutDistance(10073L) } returns 3200.0
+            every { repoMock.getWorkoutAvgSpeed(10073L) } returns 1.35
+            every { repoMock.getWorkoutFileBaseName(10073L) } returns "2026-12-06_walk_car"
+            every { repoMock.getWorkoutName(10073L) } returns "2026-12-06_walk_car"
+            every { repoMock.getWorkoutClusterId(10073L) } returns -1L
+            every { repoMock.getWorkoutPolyline(10073L) } returns null
+            every {
+                repoMock.getPowerSpeedHrSamples("2026-12-06_walk_car")
+            } returns com.atrainingtracker.trainingtracker.ui.aftermath.PowerSpeedHrSamples(
+                emptyList(), List(20) { 1.35 }, emptyList()
+            )
+            every {
+                discoveryMock.resolveIdentity(10073L, BSportType.UNKNOWN, match { it in 1.2..1.5 })
+            } returns walkIdentity
+            every {
+                discoveryMock.getCandidateBSportTypes(BSportType.UNKNOWN, match { it in 1.2..1.5 })
+            } returns setOf(BSportType.UNKNOWN)
+            every {
+                clusterEngineMock.suggestCluster(
+                    any(), any(), any(), any(), any(), any<Set<BSportType>>(),
+                    any(), any(), any(), any(), any(), any(), any()
+                )
+            } returns null
+
+            PostWorkoutFinalizer.recomputeMetadataAfterTailTrim(
+                context = mockApp,
+                workoutId = 10073L,
+                hints = PostWorkoutFinalizer.PostTrimMetadataHints(
+                    banalSportType = request.banalSportType,
+                    userSelectedSportType = request.userSelectedSportType,
+                    userSelectedSportTypeId = request.userSelectedSportTypeId,
+                    deferredFromEndWorkout = request.metadataDeferredToPostTrim
+                ),
+                repository = repoMock,
+                knownLocationsRepositoryProvider = { knownLocMock },
+                discoveryManagerProvider = { discoveryMock },
+                clusterEngineProvider = { clusterEngineMock },
+                clusterRepositoryProvider = { clusterRepoMock }
+            )
+
+            verify(exactly = 1) { discoveryMock.resolveIdentity(10073L, BSportType.UNKNOWN, match { it in 1.2..1.5 }) }
+            verify(exactly = 0) { discoveryMock.resolveIdentity(10073L, BSportType.BIKE, any()) }
+            verify(exactly = 1) { repoMock.applyInferredIdentity(10073L, walkIdentity) }
+        } finally {
+            WorkoutPostProcessingCoordinator.resetForTesting()
+            VehicleDrivingStopTrimCoordinator.resetForTesting()
+            WorkoutRepository.resetForTesting(null)
+        }
+    }
 }
 
 

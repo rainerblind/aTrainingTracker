@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "7115c451adc13ee9273c62cda9e42e1f4b38b9e3",
+  "files": {
+    "evidence_summary.json": "434040c98fab89acc8042f57653d53645b415dc1e27e04596fa2c4f2dcb8c3cf",
+    "junit_summary.json": "6e401d0302960e40be822c2a7233bccad521862f3a26472e010dfbdf5d85589e",
+    "screenshots/att10156_crop_sheet_light.png": "871227342b7ac8ba8142685835928d584d91aae716bb68ddcd7549bae9790efe",
+    "screenshots/att10156_hrv_dialog_de_light.png": "84524b3f09354deb0c5bd5693aff006287035094797f46cd6774143e09bd6129",
+    "screenshots/att10156_stress_de_130_360dp.png": "51422bb223f1bb628ebd71461d745a317e5d28a8e6208bf5f69c0f909e775a37",
+    "screenshots/att10156_swim_touch_targets_light_dark_amoled.png": "de4d982e591acddd8350ff68f7d62aab4ec0d190fa9ee4f640f19cbfe5bfef66"
+  },
+  "generated_by": {
+    "script_sha256": "380986d19430b0918f5cc83667581d9bd394c376ab0533945be5822870709c63",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-06T12:26:53.281944+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10156"
+}

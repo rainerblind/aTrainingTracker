@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsViewModelTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-29T11:51:03.925Z" hostname="rainer-HP-EliteBook-850-G5" time="4.396">
-  <properties/>
-  <testcase name="loadWorkoutsIfNeeded_reloadsPhotosEvenWhenMilestoneIdsUnchanged" classname="com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsViewModelTest" time="4.161"/>
-  <testcase name="transientPhotoLoadFailure_preservesExistingPhotosAndDoesNotPoisonRetry" classname="com.atrainingtracker.trainingtracker.ui.aftermath.milestones.RacesAndEpicsViewModelTest" time="0.234"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

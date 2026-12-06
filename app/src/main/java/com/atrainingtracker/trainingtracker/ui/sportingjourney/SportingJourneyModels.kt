@@ -220,5 +220,7 @@ data class SportingJourneyData(
     val monthlyDistanceKm: List<Double> = emptyList(),
     val visualCharts: SportingVisualChartsData = SportingVisualChartsData(),
     val personalInsights: SportingPersonalInsights = SportingPersonalInsights(),
+    val sensorTelemetry: SportingSensorTelemetry = SportingSensorTelemetry(),
+    val physiologyEvolution: SportingPhysiologyEvolution = SportingPhysiologyEvolution(),
     val isLoading: Boolean = false
 )

@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.tracker.TrackerServiceHeapWatchdogTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-28T10:48:45.726Z" hostname="rainer-HP-EliteBook-850-G5" time="0.252">
-  <properties/>
-  <testcase name="countActiveDevicesSafely_handlesNullThrowingAndValidBanalService" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceHeapWatchdogTest" time="0.241"/>
-  <testcase name="trackerServiceWatchdogHook_logsCsvViaBanalServiceOverloadAndHonorsReleaseNoOp" classname="com.atrainingtracker.trainingtracker.tracker.TrackerServiceHeapWatchdogTest" time="0.01"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

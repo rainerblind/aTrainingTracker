@@ -3,11 +3,7 @@
   "commit_sha": "7cdb6dc4f4236c3dd3554d6954f73be7754bd55c",
   "files": {
     "evidence_summary.json": "577538d4d289697999f0259f8813c5d8a1f62e94faf26c249223631a51f8f19b",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.zones.PhysiologicalThresholdsCardTest.xml": "b9d03767082718da6bc9fb55d50275232c4b602ba9be419f91faa0cbdba32558",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.settings.zones.ZoneThresholdMarkersUiTest.xml": "1b0baa71ed3829c33ce39795b412e1f1cfbe2c81a0d4c13330164d77a39b104d",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldZoneGaugeTest.xml": "74d08a5eb8becca854a049f27bded588efb518c95387391b30adf9362153196b",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeMathTest.xml": "09d57817fb29cafb6575fdc1cba9c33079c8ce2b587614fe0fea077459cfc0f9",
-    "junit/TEST-com.atrainingtracker.trainingtracker.zones.ZonesSettingsPreviewLayoutTest.xml": "bbfc0587ed4b0c6f33d36cb4571fdfec7a830786b80fbcefcf305b98c0321c09",
+    "legacy_junit_summary.json": "8767cdfb5a99910b3fdc924fdc7f41152edf3ab5161e525e28f37adc6eaf0f57",
     "screenshots/de_dark_hr_default.png": "1b5ca2b669f3de643314c1cadf03abee4f927a010e9fe23e93669153ac315a9d",
     "screenshots/de_dark_hr_expanded.png": "7d31f2b0f399fa45ef0db8b19bfcc44e05d37cddd720d4c03b62a1b8d4e79c32",
     "screenshots/de_dark_hr_info_sheet.png": "cd65cbe918c2bc4c50563e8a5fc14abe583496cf7723a0a4ed802caeab7438d1",

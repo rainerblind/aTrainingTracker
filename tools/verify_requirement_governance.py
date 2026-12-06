@@ -709,6 +709,73 @@ def _count_junit_xml_cases(xml_path):
     return sum(len(s.findall("testcase")) for s in suites)
 
 
+VALID_JUNIT_OVERALL_STATUSES = frozenset({"PASS", "FAIL", "SKIPPED"})
+
+
+def _validate_junit_summary_payload(
+    js,
+    label,
+    ticket_key,
+    summary,
+    errors,
+    require_provenance=True,
+    require_overall_status=False,
+):
+    """Validate compact junit_summary.json or archived legacy_junit_summary.json payload."""
+    if not isinstance(js, dict):
+        errors.append(f"{label} must be a JSON object")
+        return None
+    if js.get("ticket_key") != ticket_key:
+        errors.append(f"{label} ticket_key mismatch: expected {ticket_key}, got {js.get('ticket_key')}")
+    if summary and js.get("commit_sha") != summary.get("commit_sha"):
+        errors.append(f"{label} commit_sha does not match evidence_summary.json")
+    if require_provenance:
+        _validate_generated_by_provenance(js.get("generated_by"), label, errors)
+    if require_overall_status or "overall_status" in js:
+        ost = js.get("overall_status")
+        if not isinstance(ost, str) or ost not in VALID_JUNIT_OVERALL_STATUSES:
+            errors.append(
+                f"{label} overall_status must be one of {sorted(VALID_JUNIT_OVERALL_STATUSES)} (got {ost!r})"
+            )
+
+    totals = js.get("totals")
+    suites = js.get("suites")
+    if not isinstance(totals, dict) or not isinstance(suites, list):
+        errors.append(f"{label} missing valid totals/suites")
+        return None
+
+    sum_tests = sum_fail = sum_err = sum_skip = 0
+    for idx, s in enumerate(suites):
+        if not isinstance(s, dict):
+            errors.append(f"{label} suite[{idx}] must be an object")
+            continue
+        if not s.get("name") or not s.get("source_xml"):
+            errors.append(f"{label} suite[{idx}] missing name/source_xml")
+        s_sha = s.get("source_xml_sha256")
+        if not isinstance(s_sha, str) or not _SHA256_HEX_RE.match(s_sha):
+            errors.append(f"{label} suite[{idx}] missing valid source_xml_sha256")
+        try:
+            sum_tests += int(s.get("tests", 0))
+            sum_fail += int(s.get("failures", 0))
+            sum_err += int(s.get("errors", 0))
+            sum_skip += int(s.get("skipped", 0))
+        except (TypeError, ValueError):
+            errors.append(f"{label} suite[{idx}] has non-integer counts")
+
+    if totals.get("suites") != len(suites):
+        errors.append(f"{label} totals.suites ({totals.get('suites')}) != len(suites) ({len(suites)})")
+    for k_name, recomputed in (
+        ("tests", sum_tests),
+        ("failures", sum_fail),
+        ("errors", sum_err),
+        ("skipped", sum_skip),
+    ):
+        if totals.get(k_name) != recomputed:
+            errors.append(f"{label} totals.{k_name} ({totals.get(k_name)}) != suite sum ({recomputed})")
+
+    return sum_tests, len(suites)
+
+
 def verify_ticket_evidence_bundle(ticket_key, repo_root=None, require_provenance=False):
     """
     ATT-9544 / ATT-9896: Verify a per-ticket machine-generated evidence bundle at
@@ -758,7 +825,8 @@ def verify_ticket_evidence_bundle(ticket_key, repo_root=None, require_provenance
             with open(full, "rb") as fh:
                 for chunk in iter(lambda: fh.read(65536), b""):
                     h.update(chunk)
-            if h.hexdigest() != expected_hash:
+            expected_sha = expected_hash.get("sha256") if isinstance(expected_hash, dict) else expected_hash
+            if h.hexdigest() != expected_sha:
                 errors.append(f"SHA-256 mismatch on evidence artifact: {rel}")
 
     summary = None
@@ -819,70 +887,74 @@ def verify_ticket_evidence_bundle(ticket_key, repo_root=None, require_provenance
             try:
                 with open(junit_summary_path, "r", encoding="utf-8") as jf:
                     js = json.load(jf)
-                if not isinstance(js, dict):
-                    errors.append("junit_summary.json must be a JSON object")
-                else:
-                    if js.get("ticket_key") != ticket_key:
+                counts = _validate_junit_summary_payload(
+                    js,
+                    "junit_summary.json",
+                    ticket_key,
+                    summary,
+                    errors,
+                    require_provenance=True,
+                )
+                if counts is not None and summary is not None:
+                    sum_tests, suite_len = counts
+                    and_ran = (summary.get("android_test_summary") or {}).get("ran")
+                    conn_ran = (summary.get("connected_android_test_summary") or {}).get("ran") or 0
+                    if and_ran is not None and (int(and_ran) + int(conn_ran)) != sum_tests:
                         errors.append(
-                            f"junit_summary.json ticket_key mismatch: expected {ticket_key}, got {js.get('ticket_key')}"
+                            f"JUnit total mismatch: evidence_summary android_test_summary.ran ({and_ran}) + connected ({conn_ran}) != junit_summary totals.tests ({sum_tests})"
                         )
-                    if summary and js.get("commit_sha") != summary.get("commit_sha"):
-                        errors.append("junit_summary.json commit_sha does not match evidence_summary.json")
-                    _validate_generated_by_provenance(js.get("generated_by"), "junit_summary.json", errors)
-                    totals = js.get("totals")
-                    suites = js.get("suites")
-                    if not isinstance(totals, dict) or not isinstance(suites, list):
-                        errors.append("junit_summary.json missing valid totals/suites")
-                    else:
-                        sum_tests = sum_fail = sum_err = sum_skip = 0
-                        for idx, s in enumerate(suites):
-                            if not isinstance(s, dict):
-                                errors.append(f"junit_summary.json suite[{idx}] must be an object")
-                                continue
-                            if not s.get("name") or not s.get("source_xml"):
-                                errors.append(f"junit_summary.json suite[{idx}] missing name/source_xml")
-                            s_sha = s.get("source_xml_sha256")
-                            if not isinstance(s_sha, str) or not _SHA256_HEX_RE.match(s_sha):
-                                errors.append(f"junit_summary.json suite[{idx}] missing valid source_xml_sha256")
-                            try:
-                                sum_tests += int(s.get("tests", 0))
-                                sum_fail += int(s.get("failures", 0))
-                                sum_err += int(s.get("errors", 0))
-                                sum_skip += int(s.get("skipped", 0))
-                            except (TypeError, ValueError):
-                                errors.append(f"junit_summary.json suite[{idx}] has non-integer counts")
-                        if totals.get("suites") != len(suites):
-                            errors.append(
-                                f"junit_summary.json totals.suites ({totals.get('suites')}) != len(suites) ({len(suites)})"
-                            )
-                        for k_name, recomputed in (
-                            ("tests", sum_tests),
-                            ("failures", sum_fail),
-                            ("errors", sum_err),
-                            ("skipped", sum_skip),
-                        ):
-                            if totals.get(k_name) != recomputed:
-                                errors.append(
-                                    f"junit_summary.json totals.{k_name} ({totals.get(k_name)}) != suite sum ({recomputed})"
-                                )
-                        if summary is not None:
-                            and_ran = (summary.get("android_test_summary") or {}).get("ran")
-                            if and_ran is not None and int(and_ran) != sum_tests:
-                                errors.append(
-                                    f"JUnit total mismatch: evidence_summary android_test_summary.ran ({and_ran}) != junit_summary totals.tests ({sum_tests})"
-                                )
-                            sum_junit_totals = summary.get("junit_totals")
-                            if isinstance(sum_junit_totals, dict):
-                                if sum_junit_totals.get("tests") != sum_tests or sum_junit_totals.get("suites") != len(suites):
-                                    errors.append("evidence_summary.json junit_totals does not match junit_summary.json")
-                            if "generated_by" in summary and js.get("generated_by") != summary.get("generated_by"):
-                                errors.append("junit_summary.json generated_by does not match evidence_summary.json")
+                    sum_junit_totals = summary.get("junit_totals")
+                    if isinstance(sum_junit_totals, dict):
+                        if sum_junit_totals.get("tests") != sum_tests or sum_junit_totals.get("suites") != suite_len:
+                            errors.append("evidence_summary.json junit_totals does not match junit_summary.json")
+                    if "generated_by" in summary and js.get("generated_by") != summary.get("generated_by"):
+                        errors.append("junit_summary.json generated_by does not match evidence_summary.json")
             except Exception as exc:
                 errors.append(f"Invalid junit_summary.json: {exc}")
     else:
         if enforce_strict_provenance:
             errors.append("Post-cutoff evidence bundle missing compact junit_summary.json (ATT-9896)")
-        if isinstance(summary, dict):
+        legacy_summary_path = os.path.join(bundle_dir, "legacy_junit_summary.json")
+        has_legacy_summary = os.path.isfile(legacy_summary_path) or (
+            isinstance(files, dict) and "legacy_junit_summary.json" in files
+        )
+        if has_legacy_summary:
+            junit_dir = os.path.join(bundle_dir, "junit")
+            has_raw_xmls_on_disk = os.path.isdir(junit_dir) and any(
+                fn.lower().endswith(".xml") for fn in os.listdir(junit_dir)
+            )
+            has_raw_xmls_in_manifest = isinstance(files, dict) and any(
+                rel.startswith("junit/") and rel.lower().endswith(".xml") for rel in files
+            )
+            if has_raw_xmls_on_disk or has_raw_xmls_in_manifest:
+                errors.append("Migrated legacy evidence bundle must not contain raw junit/*.xml blobs (ATT-10129)")
+            if not isinstance(files, dict) or "legacy_junit_summary.json" not in files:
+                errors.append("manifest.json missing legacy_junit_summary.json entry")
+            if not os.path.isfile(legacy_summary_path):
+                errors.append("legacy_junit_summary.json missing")
+            else:
+                try:
+                    with open(legacy_summary_path, "r", encoding="utf-8") as lf:
+                        ljs = json.load(lf)
+                    counts = _validate_junit_summary_payload(
+                        ljs,
+                        "legacy_junit_summary.json",
+                        ticket_key,
+                        summary,
+                        errors,
+                        require_provenance=False,
+                        require_overall_status=True,
+                    )
+                    if counts is not None and isinstance(summary, dict):
+                        sum_tests, _ = counts
+                        and_ran = (summary.get("android_test_summary") or {}).get("ran")
+                        if and_ran is not None and int(and_ran) != sum_tests:
+                            errors.append(
+                                f"Legacy JUnit summary total mismatch: legacy_junit_summary totals.tests ({sum_tests}) != evidence_summary android_test_summary.ran ({and_ran})"
+                            )
+                except Exception as exc:
+                    errors.append(f"Invalid legacy_junit_summary.json: {exc}")
+        elif isinstance(summary, dict):
             xml_rels = summary.get("junit_xml_files") or []
             and_ran = (summary.get("android_test_summary") or {}).get("ran")
             if xml_rels and and_ran is not None:
@@ -902,6 +974,84 @@ def verify_ticket_evidence_bundle(ticket_key, repo_root=None, require_provenance
                 errors.append(
                     f"evidence_summary.json claims android_test_summary.ran={and_ran} with zero JUnit XML files"
                 )
+
+    conn_summary_path = os.path.join(bundle_dir, "android_test_junit_summary.json")
+    has_conn_summary = (
+        os.path.isfile(conn_summary_path)
+        or (isinstance(files, dict) and "android_test_junit_summary.json" in files)
+        or (isinstance(summary, dict) and bool(summary.get("android_test_junit_summary_file")))
+        or (isinstance(summary, dict) and bool(summary.get("connected_android_test_summary")))
+    )
+    if has_conn_summary:
+        if not isinstance(files, dict) or "android_test_junit_summary.json" not in files:
+            errors.append("manifest.json missing android_test_junit_summary.json entry")
+        if not os.path.isfile(conn_summary_path):
+            errors.append("android_test_junit_summary.json missing")
+        else:
+            try:
+                with open(conn_summary_path, "r", encoding="utf-8") as af:
+                    cs = json.load(af)
+                if not isinstance(cs, dict):
+                    errors.append("android_test_junit_summary.json must be a JSON object")
+                else:
+                    if cs.get("ticket_key") != ticket_key:
+                        errors.append(
+                            f"android_test_junit_summary.json ticket_key mismatch: expected {ticket_key}, got {cs.get('ticket_key')}"
+                        )
+                    if summary and cs.get("commit_sha") != summary.get("commit_sha"):
+                        errors.append("android_test_junit_summary.json commit_sha does not match evidence_summary.json")
+                    _validate_generated_by_provenance(cs.get("generated_by"), "android_test_junit_summary.json", errors)
+                    c_totals = cs.get("totals")
+                    c_suites = cs.get("suites")
+                    if not isinstance(c_totals, dict) or not isinstance(c_suites, list):
+                        errors.append("android_test_junit_summary.json missing valid totals/suites")
+                    else:
+                        c_tests = c_fail = c_err = c_skip = 0
+                        for idx, s in enumerate(c_suites):
+                            if not isinstance(s, dict):
+                                errors.append(f"android_test_junit_summary.json suite[{idx}] must be an object")
+                                continue
+                            if not s.get("name") or not s.get("source_xml"):
+                                errors.append(f"android_test_junit_summary.json suite[{idx}] missing name/source_xml")
+                            s_sha = s.get("source_xml_sha256")
+                            if not isinstance(s_sha, str) or not _SHA256_HEX_RE.match(s_sha):
+                                errors.append(f"android_test_junit_summary.json suite[{idx}] missing valid source_xml_sha256")
+                            try:
+                                c_tests += int(s.get("tests", 0))
+                                c_fail += int(s.get("failures", 0))
+                                c_err += int(s.get("errors", 0))
+                                c_skip += int(s.get("skipped", 0))
+                            except (TypeError, ValueError):
+                                errors.append(f"android_test_junit_summary.json suite[{idx}] has non-integer counts")
+                        if c_totals.get("suites") != len(c_suites):
+                            errors.append(
+                                f"android_test_junit_summary.json totals.suites ({c_totals.get('suites')}) != len(suites) ({len(c_suites)})"
+                            )
+                        for k_name, recomputed in (
+                            ("tests", c_tests),
+                            ("failures", c_fail),
+                            ("errors", c_err),
+                            ("skipped", c_skip),
+                        ):
+                            if c_totals.get(k_name) != recomputed:
+                                errors.append(
+                                    f"android_test_junit_summary.json totals.{k_name} ({c_totals.get(k_name)}) != suite sum ({recomputed})"
+                                )
+                        if summary is not None:
+                            c_ran = (summary.get("connected_android_test_summary") or {}).get("ran")
+                            if c_ran is not None and int(c_ran) != c_tests:
+                                errors.append(
+                                    f"Connected JUnit total mismatch: evidence_summary connected_android_test_summary.ran ({c_ran}) != android_test_junit_summary totals.tests ({c_tests})"
+                                )
+                            sum_c_totals = summary.get("connected_junit_totals")
+                            if isinstance(sum_c_totals, dict) and (
+                                sum_c_totals.get("tests") != c_tests or sum_c_totals.get("suites") != len(c_suites)
+                            ):
+                                errors.append("evidence_summary.json connected_junit_totals does not match android_test_junit_summary.json")
+                            if "generated_by" in summary and cs.get("generated_by") != summary.get("generated_by"):
+                                errors.append("android_test_junit_summary.json generated_by does not match evidence_summary.json")
+            except Exception as exc:
+                errors.append(f"Invalid android_test_junit_summary.json: {exc}")
 
     py_summary_path = os.path.join(bundle_dir, "python_junit_summary.json")
     has_python_summary = (
@@ -1068,11 +1218,34 @@ def verify_post_cutoff_ticket_evidence_bundles(
             exempted += 1
             continue
         first_line = (msg.strip().splitlines()[0] if msg.strip() else "").strip()
-        if re.match(
-            r"^(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*(?:ceremony[12]|baseline)\s*\)|Ceremony\s+[12]\s+Risk\s+Review\b)",
-            first_line,
-            re.IGNORECASE,
-        ):
+        is_exempt_chore = bool(
+            re.match(
+                r"^(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*(?:ceremony[12]|baseline)\s*\)|Ceremony\s+[12]\s+Risk\s+Review\b)",
+                first_line,
+                re.IGNORECASE,
+            )
+        )
+        is_metrics_chore = bool(
+            re.match(
+                r"^(?:ATT-\d+\s*:\s*)?chore\s*\(\s*metrics\s*\)(?:\s*:|\s|$)",
+                first_line,
+                re.IGNORECASE,
+            )
+        )
+        if is_metrics_chore:
+            # Exempt chore(metrics) bookkeeping commits only when they do not modify product/tool sources.
+            try:
+                changed_out = subprocess.check_output(
+                    ["git", "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha],
+                    cwd=cwd,
+                    stderr=subprocess.DEVNULL,
+                ).decode("utf-8", errors="replace").splitlines()
+                changed_norm = [_normalize_repo_rel_path(p) for p in changed_out if p.strip()]
+                if any(p.startswith(("app/src/", "tools/")) for p in changed_norm):
+                    is_metrics_chore = False
+            except Exception:
+                is_metrics_chore = False
+        if is_exempt_chore or is_metrics_chore:
             exempted += 1
             continue
         keys = sorted(_extract_commit_ticket_keys(first_line))

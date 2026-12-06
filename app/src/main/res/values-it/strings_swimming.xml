@@ -17,4 +17,6 @@
     <string name="swim_adjust_pool_length_label">Lunghezza vasca</string>
     <string name="swim_adjust_lengths_label">Vasche</string>
     <string name="swim_adjust_recalculating">Ricalcolo metriche nuoto…</string>
+    <string name="swim_adjust_lengths_decrease_cd">Riduci vasche</string>
+    <string name="swim_adjust_lengths_increase_cd">Aumenta vasche</string>
 </resources>

@@ -1075,6 +1075,12 @@ public class BANALService
             return BANALService.this.getBSportType();
         }
 
+        /** Tier 1 (user selection) or Tier 2 (external hardware) sport type only (REQ-FIL-030.2, REQ-WKO-041.6). */
+        @NonNull
+        public BSportType getAuthoritativeBSportType() {
+            return BANALService.this.getAuthoritativeBSportType();
+        }
+
         public void setResolvedBSportType(@NonNull BSportType resolvedSport) {
             BANALService.this.setResolvedBSportType(resolvedSport);
         }

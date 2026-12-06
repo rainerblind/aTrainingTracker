@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryPendingFiltersTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-28T20:43:09.741Z" hostname="rainer-HP-EliteBook-850-G5" time="1.178">
-  <properties/>
-  <testcase name="resetForTesting_clearsQueuedPendingFilters" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryPendingFiltersTest" time="0.196"/>
-  <testcase name="createFilter_buffersBeforeBindAndFlushesAll8MmpFiltersAtomicallyOnConnect" classname="com.atrainingtracker.trainingtracker.repositories.BANALServiceRepositoryPendingFiltersTest" time="0.982"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

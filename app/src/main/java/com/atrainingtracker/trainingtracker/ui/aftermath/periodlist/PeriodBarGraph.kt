@@ -62,20 +62,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
+import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
+import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
-import java.text.DecimalFormatSymbols
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.IsoFields
 import java.util.Locale
-import kotlin.math.roundToInt
 
 /**
  * Supported metrics for [PeriodBarGraph] visualization.
@@ -245,7 +245,9 @@ fun calculateSportSegments(
 }
 
 /**
- * Formats metric values into compact top-bar labels with sub-hour precision (REQ-PER-018.2, REQ-PER-023, REQ-PER-028.3).
+ * Formats metric values into compact top-bar labels with sub-hour precision via canonical
+ * [TimeFormatter], [DistanceFormatter], and [AltitudeFormatter]
+ * (REQ-PER-018.2, REQ-PER-023, REQ-PER-028.3, REQ-UI-2809.1).
  */
 fun formatMetricValue(
     value: Double,
@@ -255,53 +257,10 @@ fun formatMetricValue(
     locale: Locale = Locale.getDefault()
 ): String {
     if (value <= 0.0) return ""
-    val decimalSep = DecimalFormatSymbols.getInstance(locale).decimalSeparator
     return when (metric) {
-        PeriodBarMetric.DURATION -> {
-            val totalSec = value.toLong()
-            when {
-                totalSec < 60 -> "<1m"
-                totalSec < 3600 -> "${totalSec / 60}m"
-                totalSec < 36000 -> {
-                    val hours = totalSec / 3600
-                    val minutes = (totalSec % 3600) / 60
-                    if (minutes < 6) {
-                        "${hours}h"
-                    } else {
-                        val frac = (minutes / 60.0 * 10).roundToInt()
-                        if (frac >= 10) "${hours + 1}h"
-                        else if (frac == 0) "${hours}h"
-                        else "${hours}${decimalSep}${frac}h"
-                    }
-                }
-                else -> "${(totalSec / 3600.0).roundToInt()}h"
-            }
-        }
-        PeriodBarMetric.DISTANCE -> {
-            if (unit == MyUnits.IMPERIAL) {
-                val miles = value / BANALService.METER_PER_MILE
-                when {
-                    miles < 0.1 -> "<0${decimalSep}1mi"
-                    miles < 10.0 -> String.format(locale, "%.1fmi", miles)
-                    else -> "${miles.roundToInt()}mi"
-                }
-            } else {
-                val meters = value
-                when {
-                    meters < 1000.0 -> "${meters.roundToInt()}m"
-                    meters < 10000.0 -> String.format(locale, "%.1fkm", meters / 1000.0)
-                    else -> "${(meters / 1000.0).roundToInt()}km"
-                }
-            }
-        }
-        PeriodBarMetric.ASCENT -> {
-            if (unit == MyUnits.IMPERIAL) {
-                val feet = value / BANALService.METER_PER_FOOT
-                "${feet.roundToInt()}ft"
-            } else {
-                "${value.roundToInt()}m"
-            }
-        }
+        PeriodBarMetric.DURATION -> TimeFormatter().formatCompactDuration(value, locale)
+        PeriodBarMetric.DISTANCE -> DistanceFormatter().formatCompactWithUnits(value, unit, locale)
+        PeriodBarMetric.ASCENT -> AltitudeFormatter().formatCompactWithUnits(value, unit, locale)
     }
 }
 

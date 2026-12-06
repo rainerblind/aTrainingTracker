@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.banalservice.ui.devices.devicelist.SwapOrUpgradeDialogContractTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-27T08:56:42.099Z" hostname="rainer-HP-EliteBook-850-G5" time="0.234">
-  <properties/>
-  <testcase name="testSwapAndKeepSensorsStrings_existAcrossAll9LocalesWithPlaceholderParity" classname="com.atrainingtracker.banalservice.ui.devices.devicelist.SwapOrUpgradeDialogContractTest" time="0.214"/>
-  <testcase name="testSwapAndKeepSensorsStrings_appreciativeWordingGermanAndEnglish" classname="com.atrainingtracker.banalservice.ui.devices.devicelist.SwapOrUpgradeDialogContractTest" time="0.0"/>
-  <testcase name="testSwapOrUpgradeDialog_composableFunctionContract" classname="com.atrainingtracker.banalservice.ui.devices.devicelist.SwapOrUpgradeDialogContractTest" time="0.018"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

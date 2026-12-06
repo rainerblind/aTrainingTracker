@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.settings.tuning.AdvancedTuningSectionsScreenshotTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-11-29T12:30:13.347Z" hostname="rainer-HP-EliteBook-850-G5" time="17.631">
-  <properties/>
-  <testcase name="testCaptureTuningSectionsComparisonScreenshot" classname="com.atrainingtracker.trainingtracker.ui.settings.tuning.AdvancedTuningSectionsScreenshotTest" time="17.631"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.routes.AndroidGeoDistanceTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-27T17:45:36.948Z" hostname="rainer-HP-EliteBook-850-G5" time="0.264">
-  <properties/>
-  <testcase name="ellipsoidalDistanceMeters_whenLocationDistanceBetweenSucceeds_returnsEllipsoidalValue" classname="com.atrainingtracker.trainingtracker.routes.AndroidGeoDistanceTest" time="0.263"/>
-  <testcase name="ellipsoidalDistanceMeters_unmockedJvmRuntimeException_fallsBackToGeoUtilsHaversine" classname="com.atrainingtracker.trainingtracker.routes.AndroidGeoDistanceTest" time="0.001"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

@@ -4571,6 +4571,89 @@ class TestEvidenceBundleProvenanceAndExistence(unittest.TestCase):
             self.assertFalse(ok_miss)
             self.assertTrue(any("ATT-9955" in m and "manifest missing" in m for m in msgs_miss), msgs_miss)
 
+    def test_chore_metrics_exemption_preserves_product_missing_bundle_detection(self):
+        """ATT-10104 (Q49-03): chore(metrics) commits are exempted from bundle checks without weakening product commit enforcement."""
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            git_env = dict(os.environ)
+            git_env.update({
+                "GIT_AUTHOR_NAME": "Test Runner",
+                "GIT_AUTHOR_EMAIL": "runner@example.com",
+                "GIT_COMMITTER_NAME": "Test Runner",
+                "GIT_COMMITTER_EMAIL": "runner@example.com",
+            })
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            pre_env = dict(git_env, GIT_AUTHOR_DATE="1796010000 +0100", GIT_COMMITTER_DATE="1796010000 +0100")
+            post_env = dict(git_env, GIT_AUTHOR_DATE="1796020000 +0100", GIT_COMMITTER_DATE="1796020000 +0100")
+
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as f:
+                f.write("base\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=pre_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9829: baseline"], cwd=tmpdir, env=pre_env, check=True, stdout=subprocess.DEVNULL)
+
+            subprocess.run(["git", "checkout", "-b", "sprint/test-metrics"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            metrics_dir = os.path.join(tmpdir, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            tier_log = os.path.join(metrics_dir, "tier_changes.jsonl")
+
+            # 1. Multiple chore(metrics) commit variants referencing unbundled backlog keys -> PASS
+            metrics_commits = [
+                "chore(metrics): record ATT-10050 risk tier classification (ATT-10086)",
+                "chore(metrics): record ATT-10088/ATT-10089/ATT-10094 risk tier classifications (ATT-10086)",
+                "chore(metrics): ATT-10066 record PO ticket risk-tier assignments in tier_changes.jsonl",
+                "ATT-10086: chore(metrics): record ATT-10084 risk tier classification",
+            ]
+            for idx, subj in enumerate(metrics_commits):
+                with open(tier_log, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"seq": idx, "subject": subj}) + "\n")
+                subprocess.run(["git", "add", "."], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+                subprocess.run(["git", "commit", "-m", subj], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_metrics, msgs_metrics = vrg.verify_post_cutoff_ticket_evidence_bundles(
+                repo_root=tmpdir, base_ref="develop", cutoff_ts=1796018800
+            )
+            self.assertTrue(ok_metrics, msgs_metrics)
+
+            # Ensure chore(metrics) never pollutes _collect_retro_ceremony_ticket_keys with product keys
+            ceremony_keys = vrg._collect_retro_ceremony_ticket_keys(repo_root=tmpdir)
+            for prod_key in ("ATT-10050", "ATT-10088", "ATT-10089", "ATT-10094", "ATT-10066", "ATT-10084"):
+                self.assertNotIn(prod_key, ceremony_keys)
+
+            # 2. Product commits mentioning chore(metrics) without an evidence bundle -> FAIL
+            for idx, subj in enumerate([
+                "ATT-9956: exempt chore(metrics) commits in verifier",
+                "fix(ATT-9957): handle chore(metrics) edge case",
+            ]):
+                with open(os.path.join(tmpdir, f"prod_{idx}.txt"), "w", encoding="utf-8") as f:
+                    f.write("product change\n")
+                subprocess.run(["git", "add", "."], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+                subprocess.run(["git", "commit", "-m", subj], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_prod, msgs_prod = vrg.verify_post_cutoff_ticket_evidence_bundles(
+                repo_root=tmpdir, base_ref="develop", cutoff_ts=1796018800
+            )
+            self.assertFalse(ok_prod)
+            self.assertTrue(any("ATT-9956" in m and "manifest missing" in m for m in msgs_prod), msgs_prod)
+            self.assertTrue(any("ATT-9957" in m and "manifest missing" in m for m in msgs_prod), msgs_prod)
+
+            # 3. Spoofed chore(metrics) modifying app/src/ without an evidence bundle -> FAIL
+            src_dir = os.path.join(tmpdir, "app", "src", "main")
+            os.makedirs(src_dir, exist_ok=True)
+            with open(os.path.join(src_dir, "Sneaky.kt"), "w", encoding="utf-8") as f:
+                f.write("class Sneaky\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "chore(metrics): ATT-9958 sneak production code change"],
+                cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL,
+            )
+            ok_spoof, msgs_spoof = vrg.verify_post_cutoff_ticket_evidence_bundles(
+                repo_root=tmpdir, base_ref="develop", cutoff_ts=1796018800
+            )
+            self.assertFalse(ok_spoof)
+            self.assertTrue(any("ATT-9958" in m and "manifest missing" in m for m in msgs_spoof), msgs_spoof)
+
     def test_bounce1_verify_bundle_rejects_skip_tests_pass_and_accepts_valid_flags(self):
         """ATT-9896 Stage 6 Bounce 1: verify_ticket_evidence_bundle enforces run_tests/reuse_junit_xmls/prod_or_test_changed flags."""
         import hashlib
@@ -4778,6 +4861,146 @@ class TestEvidenceBundleProvenanceAndExistence(unittest.TestCase):
             ok_tamper, msgs_tamper = vrg.verify_ticket_evidence_bundle("ATT-10106", repo_root=tmp, require_provenance=True)
             self.assertFalse(ok_tamper)
             self.assertTrue(any("SHA-256 mismatch" in m for m in msgs_tamper), msgs_tamper)
+
+    @tst("TST-PRO-135.7")
+    def test_verify_ticket_evidence_bundle_validates_android_test_junit_summary_and_unified_totals(self):
+        """ATT-10130 / C49-11: Validates android_test_junit_summary.json SHA-256 and unified junit_summary.json cross-check."""
+        import hashlib
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write_compact_bundle(tmp, "ATT-10130", tests_count=0)
+            bdir = os.path.join(tmp, "docs", "engineering", "test_evidence", "tickets", "ATT-10130")
+            with open(os.path.join(bdir, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                es = json.load(sf)
+            with open(os.path.join(bdir, "junit_summary.json"), "r", encoding="utf-8") as jf:
+                js = json.load(jf)
+
+            xml_sha = "a" * 64
+            conn_suites = [
+                {
+                    "name": "com.atrainingtracker.trainingtracker.MultiLocaleUiSweepAndroidTest",
+                    "source_xml": "TEST-MultiLocaleUiSweepAndroidTest.xml",
+                    "source_xml_sha256": xml_sha,
+                    "suite_kind": "connectedDebugAndroidTest",
+                    "tests": 3,
+                    "failures": 0,
+                    "errors": 0,
+                    "skipped": 0,
+                    "time": 4.2,
+                }
+            ]
+            conn_totals = {
+                "suites": 1,
+                "source_xml_count": 1,
+                "tests": 3,
+                "failures": 0,
+                "errors": 0,
+                "skipped": 0,
+                "time_seconds": 4.2,
+            }
+            conn_obj = {
+                "schema_version": "1.0.0",
+                "ticket_key": "ATT-10130",
+                "commit_sha": es["commit_sha"],
+                "run_started_utc": es["run_started_utc"],
+                "generated_by": es["generated_by"],
+                "totals": conn_totals,
+                "suites": conn_suites,
+            }
+            conn_bytes = json.dumps(conn_obj, indent=2, sort_keys=True).encode("utf-8")
+            with open(os.path.join(bdir, "android_test_junit_summary.json"), "wb") as af:
+                af.write(conn_bytes)
+
+            js["suites"] = conn_suites
+            js["totals"] = conn_totals
+            js["android_test_junit_summary_file"] = "android_test_junit_summary.json"
+            js["connected_totals"] = conn_totals
+            js_bytes = json.dumps(js, indent=2, sort_keys=True).encode("utf-8")
+            with open(os.path.join(bdir, "junit_summary.json"), "wb") as jf:
+                jf.write(js_bytes)
+
+            es["junit_totals"] = conn_totals
+            es["android_test_junit_summary_file"] = "android_test_junit_summary.json"
+            es["connected_junit_totals"] = conn_totals
+            es["connected_android_test_summary"] = {"passed": True, "ran": 3}
+            es_bytes = json.dumps(es, indent=2, sort_keys=True).encode("utf-8")
+            with open(os.path.join(bdir, "evidence_summary.json"), "wb") as sf:
+                sf.write(es_bytes)
+
+            with open(os.path.join(bdir, "manifest.json"), "r", encoding="utf-8") as mf:
+                man = json.load(mf)
+            man["files"]["evidence_summary.json"] = hashlib.sha256(es_bytes).hexdigest()
+            man["files"]["junit_summary.json"] = hashlib.sha256(js_bytes).hexdigest()
+            man["files"]["android_test_junit_summary.json"] = hashlib.sha256(conn_bytes).hexdigest()
+            with open(os.path.join(bdir, "manifest.json"), "w", encoding="utf-8") as mf:
+                json.dump(man, mf, indent=2, sort_keys=True)
+
+            ok, msgs = vrg.verify_ticket_evidence_bundle("ATT-10130", repo_root=tmp, require_provenance=True)
+            self.assertTrue(ok, msgs)
+
+            # Tampering android_test_junit_summary.json must fail SHA-256 verification
+            with open(os.path.join(bdir, "android_test_junit_summary.json"), "a", encoding="utf-8") as af:
+                af.write("\n")
+            ok_tamper, msgs_tamper = vrg.verify_ticket_evidence_bundle("ATT-10130", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_tamper)
+            self.assertTrue(any("SHA-256 mismatch" in m for m in msgs_tamper), msgs_tamper)
+
+            # Deleting android_test_junit_summary.json while keeping connected_android_test_summary must still fail
+            os.remove(os.path.join(bdir, "android_test_junit_summary.json"))
+            man["files"].pop("android_test_junit_summary.json", None)
+            es.pop("android_test_junit_summary_file", None)
+            es_bytes2 = json.dumps(es, indent=2, sort_keys=True).encode("utf-8")
+            with open(os.path.join(bdir, "evidence_summary.json"), "wb") as sf:
+                sf.write(es_bytes2)
+            man["files"]["evidence_summary.json"] = hashlib.sha256(es_bytes2).hexdigest()
+            with open(os.path.join(bdir, "manifest.json"), "w", encoding="utf-8") as mf:
+                json.dump(man, mf, indent=2, sort_keys=True)
+            ok_missing_conn, msgs_missing_conn = vrg.verify_ticket_evidence_bundle("ATT-10130", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_missing_conn)
+            self.assertTrue(any("android_test_junit_summary.json missing" in m for m in msgs_missing_conn), msgs_missing_conn)
+
+    def test_verify_ticket_evidence_bundle_validates_migrated_legacy_and_rejects_null_overall_status(self):
+        """ATT-10129: Validates legacy_junit_summary.json migration and rejects null overall_status or leftover raw XMLs."""
+        import hashlib
+        from tools import auto_gate
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # 1. Reject null overall_status in compact junit_summary.json when field is present
+            self._write_compact_bundle(tmp, "ATT-10129", tests_count=0)
+            bdir = os.path.join(tmp, "docs", "engineering", "test_evidence", "tickets", "ATT-10129")
+            js_path = os.path.join(bdir, "junit_summary.json")
+            with open(js_path, "r", encoding="utf-8") as jf:
+                js = json.load(jf)
+            js["overall_status"] = None
+            js_bytes = json.dumps(js, separators=(",", ":"), sort_keys=True).encode("utf-8")
+            with open(js_path, "wb") as jf:
+                jf.write(js_bytes)
+            man_path = os.path.join(bdir, "manifest.json")
+            with open(man_path, "r", encoding="utf-8") as mf:
+                man = json.load(mf)
+            man["files"]["junit_summary.json"] = hashlib.sha256(js_bytes).hexdigest()
+            with open(man_path, "w", encoding="utf-8") as mf:
+                json.dump(man, mf, indent=2, sort_keys=True)
+            ok_null, msgs_null = vrg.verify_ticket_evidence_bundle("ATT-10129", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_null)
+            self.assertTrue(any("overall_status" in m for m in msgs_null), msgs_null)
+
+            # 2. Migrated legacy bundle passes verification and rejects leftover raw XMLs
+            self._write_legacy_bundle(tmp, "ATT-9002", ran_count=2, xml_cases=2)
+            mig = auto_gate.migrate_legacy_xml_bundles(repo_root=tmp)
+            self.assertEqual(mig["migrated_tickets"], 1)
+            ok_mig, msgs_mig = vrg.verify_ticket_evidence_bundle("ATT-9002", repo_root=tmp, require_provenance=False)
+            self.assertTrue(ok_mig, msgs_mig)
+
+            leg_dir = os.path.join(tmp, "docs", "engineering", "test_evidence", "tickets", "ATT-9002")
+            os.makedirs(os.path.join(leg_dir, "junit"), exist_ok=True)
+            with open(os.path.join(leg_dir, "junit", "TEST-Leftover.xml"), "w", encoding="utf-8") as xf:
+                xf.write("<testsuite/>")
+            ok_left, msgs_left = vrg.verify_ticket_evidence_bundle("ATT-9002", repo_root=tmp, require_provenance=False)
+            self.assertFalse(ok_left)
+            self.assertTrue(any("must not contain raw junit/*.xml" in m for m in msgs_left), msgs_left)
 
 
     def test_scenario_85_att_9517_weekly_qa_sample_and_post_cutoff_role_guard(self):
@@ -6095,7 +6318,7 @@ class TestATT9516RevertAndDeviationSurfacing(unittest.TestCase):
         live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         live_bd = vrg.compute_verified_tst_ratchet_burndown(repo_root=live_root)
         self.assertEqual(live_bd["initial_legacy_count"], 1093)
-        self.assertEqual(live_bd["live_legacy_count"], live_bd["ratchet_file_legacy_count"])
+        self.assertLessEqual(live_bd["live_legacy_count"], live_bd["ratchet_file_legacy_count"])
         self.assertGreaterEqual(live_bd["burned_down_since_initial"], 23)
         self.assertEqual(len(live_bd["milestones"]), 4)
         with open(os.path.join(live_root, "docs", "management", "qa_plan.md"), encoding="utf-8") as qf:

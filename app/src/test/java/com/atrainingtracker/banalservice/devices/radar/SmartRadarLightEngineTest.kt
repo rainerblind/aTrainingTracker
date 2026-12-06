@@ -383,4 +383,36 @@ class SmartRadarLightEngineTest {
         assertFalse(SmartRadarLightEngine.isAutomationEnabled)
         assertFalse(SmartRadarLightEngine.hasPendingDispatch())
     }
+
+    /**
+     * ERR-04 (ATT-10131): Verifies rate-limit flush scheduling logs a warning when Handler.postDelayed
+     * returns false instead of silently swallowing failures.
+     */
+    @Test
+    fun testRateLimitFlush_logsWarningWhenHandlerPostDelayedReturnsFalse_err04() {
+        val mockHandler = mockk<android.os.Handler>(relaxed = true)
+        every { mockHandler.postDelayed(any(), any()) } returns false
+        SmartRadarLightEngine.setHandlerForTesting(mockHandler)
+
+        val approach = RadarThreatState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(RadarTarget(1, 50f, 12f, ThreatLevel.APPROACHING))
+        )
+        SmartRadarLightEngine.onThreatStateChanged(approach, nowMs = 10_000L)
+
+        val fast = RadarThreatState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(RadarTarget(1, 25f, 22f, ThreatLevel.FAST_APPROACHING))
+        )
+        SmartRadarLightEngine.onThreatStateChanged(fast, nowMs = 10_500L)
+
+        verify(atLeast = 1) {
+            Log.w(
+                "SmartRadarLightEngine",
+                match<String> { it.contains("postDelayed returned false") && it.contains("rate-limit flush") }
+            )
+        }
+    }
 }

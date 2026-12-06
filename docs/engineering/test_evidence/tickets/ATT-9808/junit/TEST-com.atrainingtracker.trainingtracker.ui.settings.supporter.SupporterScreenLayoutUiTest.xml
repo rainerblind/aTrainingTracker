@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterScreenLayoutUiTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-28T03:11:44.014Z" hostname="rainer-HP-EliteBook-850-G5" time="16.344">
-  <properties/>
-  <testcase name="supporterScreenBody_deLight_omitsTrophyVaultAndPlacesFreeCoreAbovePlans_TST_SET_086_9" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterScreenLayoutUiTest" time="15.787"/>
-  <testcase name="supporterScreenBody_enDark_omitsTrophyVaultAndPlacesFreeCoreAbovePlans_TST_SET_086_9" classname="com.atrainingtracker.trainingtracker.ui.settings.supporter.SupporterScreenLayoutUiTest" time="0.557"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

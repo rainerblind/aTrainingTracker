@@ -3,10 +3,7 @@
   "commit_sha": "90034a634810c4e7d0340f52d3c72dde931f63c5",
   "files": {
     "evidence_summary.json": "98bd56886a113d9cbe2e749a2d82d73875442584b0747b35bedd2fbf7a4e1ac4",
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest.xml": "7413fdd21a7a0a938cbcd119e3ea5b04872109275be88ff198667de0244cb7b5",
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml": "916243434cae29a6b90a731eb70547d58aee5682f2733ec814c5ecd3d13d3e9a",
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml": "042eaa4d64f9b21122dfc15657c3e296a27636be9cae38c6e6b6c263c11c3b57",
-    "junit/TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml": "ad44a389423ea3d95761d295b2a45f88b65835aad0f98b9c47e4de3b45425813"
+    "legacy_junit_summary.json": "4bd9846c95fe37db1e2a6204bf24bd56a1b706c6bf9003656ebc9e10c0022fc1"
   },
   "run_started_utc": "2026-11-27T20:01:52.279918+00:00",
   "schema_version": "1.0.0",

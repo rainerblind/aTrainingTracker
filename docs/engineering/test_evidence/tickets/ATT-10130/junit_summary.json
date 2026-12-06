@@ -1,0 +1,32 @@
+{
+  "commit_sha": "973ffbe7bcb48aa87221e2ae4eae278bea19a94f",
+  "generated_by": {
+    "script_sha256": "1c1dd2d3e7859ce81360702011aecec1db398cd4ae94b4247ac1ebb4c58a0033",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-06T12:07:28.225131+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.Api26To30PermissionBoundaryMatrixTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.Api26To30PermissionBoundaryMatrixTest.xml",
+      "source_xml_sha256": "45d984da524fc90e818f102317c9ea282420e357d4f28b4380ebae660bc252e3",
+      "tests": 3,
+      "time": 6.383
+    }
+  ],
+  "ticket_key": "ATT-10130",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 1,
+    "suites": 1,
+    "tests": 3,
+    "time_seconds": 6.383
+  }
+}

@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.ui.routes.RouteSegmentsBreakdownContractTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-25T18:04:50.350Z" hostname="rainer-HP-EliteBook-850-G5" time="0.023">
-  <properties/>
-  <testcase name="testRouteSegmentsBreakdownSection_isAccessible" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteSegmentsBreakdownContractTest" time="0.022"/>
-  <testcase name="testRouteOnMapScreen_integratesSegmentsAndTabCoexistence" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteSegmentsBreakdownContractTest" time="0.001"/>
-  <testcase name="testRouteSegmentsBreakdownSection_declaresRequiredParametersAndCard" classname="com.atrainingtracker.trainingtracker.ui.routes.RouteSegmentsBreakdownContractTest" time="0.0"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

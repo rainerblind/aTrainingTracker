@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.zones.ZonesSettingsPreviewLayoutTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-25T15:07:00.017Z" hostname="rainer-HP-EliteBook-850-G5" time="0.074">
-  <properties/>
-  <testcase name="testZonePreviewContainerModifier_enforcesIntrinsicMinHeightAndBounds" classname="com.atrainingtracker.trainingtracker.zones.ZonesSettingsPreviewLayoutTest" time="0.061"/>
-  <testcase name="testZonePreviewFieldState_hasCompleteTelemetryAndGaugeConfiguration" classname="com.atrainingtracker.trainingtracker.zones.ZonesSettingsPreviewLayoutTest" time="0.013"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

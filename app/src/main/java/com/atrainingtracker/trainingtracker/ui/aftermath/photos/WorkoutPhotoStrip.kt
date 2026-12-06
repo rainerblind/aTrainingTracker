@@ -234,7 +234,7 @@ fun WorkoutPhotoStrip(
             if (showAddButton) {
                 IconButton(
                     onClick = onAddTileClick,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.AddPhotoAlternate,

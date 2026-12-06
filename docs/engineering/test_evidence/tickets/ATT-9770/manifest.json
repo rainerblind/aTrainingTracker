@@ -3,14 +3,7 @@
   "commit_sha": "772cf54faff4f2a8526e46ecd66486eb3095198d",
   "files": {
     "evidence_summary.json": "ec528fd2dc84264ce30584f4324d565e2974c58e944e291cc1f5d56f4540e764",
-    "junit/TEST-com.atrainingtracker.trainingtracker.tracker.MergedManifestFgsAuditTest.xml": "e6801e170f4e89b3f3489ebfe980bb9725793761457dc32caaaa8eef4942df67",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapDirectoryBrowserTest.xml": "9aa731a0709d11eaa66cefd425c52767943b726db07984e490a270d3beb9e65e",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapHeaderParserAndCatalogTest.xml": "3a0810c8b519b88545537ad30b3e67ca756d47c901013b4bc83503153160ac24",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPartialDownloadStoreTest.xml": "4f91b0bd89c0b49fe658092bda15a2af35f44ad6ba070d3f295f913abfb68110",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferencesAndStorageTest.xml": "64c20a52476b6320ee82121c23e76b1c3f20b3355afc220454efd57b83db6d07",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRepositoryAndWorkerTest.xml": "097d93c2924ffba4c132d94b22433cf47b4648b7e7905343facf2f995089efad",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeManagerTest.xml": "4e451994ce056ab034c4177e23d7c5b20195e7b33ef6e2ece703597c7b1ed6be",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapsScreenUiTest.xml": "1c2547c1c73366eda98ac4f8fe0299c64a59847f049cf83b0b6ca23b4992b5cb",
+    "legacy_junit_summary.json": "b9216e8e996f5880f382cc5dd448f0453fd285ece80fd2c13bea15f98f990a5f",
     "screenshots/att9770_offline_maps_verify.png": "9ff67e53865fcf33c408378ba24efad21a36667bbbc539576cacec90d530aee3"
   },
   "run_started_utc": "2026-11-27T08:46:29.870818+00:00",

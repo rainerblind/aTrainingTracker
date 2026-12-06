@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.migration.BackupWorkerGoogleDriveTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-11-30T02:03:03.107Z" hostname="rainer-HP-EliteBook-850-G5" time="0.93">
-  <properties/>
-  <testcase name="testDoWork_whenNeitherCloudConnected_createsLocalBackupAndSavesStatus" classname="com.atrainingtracker.trainingtracker.migration.BackupWorkerGoogleDriveTest" time="0.461"/>
-  <testcase name="testDoWork_whenGoogleDriveConnected_triggersUpload" classname="com.atrainingtracker.trainingtracker.migration.BackupWorkerGoogleDriveTest" time="0.468"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

@@ -867,4 +867,232 @@ class EditWorkoutViewModelTest {
         updated = viewModel.workoutData.value!!
         assertFalse("excludeFromPrs must clear to false", updated.excludeFromPrs)
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-WKO-041.6")
+    fun testAsyncPostTrimRefresh_adoptsRefreshedAutoNameSportClusterAndCommuteWhenUntouched_TST_WKO_041_6() {
+        val allWorkoutsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<WorkoutData>>(emptyList())
+        every { mockWorkoutRepository.allWorkouts } returns allWorkoutsFlow
+        every { mockSportTypesRepository.sportTypesList } returns listOf(
+            SimpleSportTypeInfo(1L, "Road Cycling", BSportType.BIKE),
+            SimpleSportTypeInfo(5L, "Walk", BSportType.UNKNOWN)
+        )
+        every { mockSportTypesRepository.getBSportType(5L) } returns BSportType.UNKNOWN
+
+        val preTrim = createTestWorkout(commute = true, trainer = false, race = false).copy(
+            workoutName = "2026-12-06_walk",
+            sportId = 1L,
+            sportName = "Road Cycling",
+            bSportType = BSportType.BIKE,
+            clusterId = -1L,
+            clusterName = null,
+            totalDistance = 15200.0,
+            avgSpeedMps = 8.4
+        )
+        val viewModel = createViewModel(preTrim)
+
+        val postTrim = preTrim.copy(
+            workoutName = "Walk from Park A (3.2 km)",
+            sportId = 5L,
+            sportName = "Walk",
+            bSportType = BSportType.UNKNOWN,
+            stravaSportName = "Walk",
+            clusterId = 12L,
+            clusterName = "Park Loop",
+            commute = false,
+            trainer = false,
+            totalDistance = 3200.0,
+            avgSpeedMps = 1.35
+        )
+        allWorkoutsFlow.value = listOf(postTrim)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val current = viewModel.workoutData.value!!
+        assertEquals("Untouched workoutName must adopt post-trim auto-name", "Walk from Park A (3.2 km)", current.workoutName)
+        assertEquals("Untouched sport must adopt post-trim sport", 5L, current.sportId)
+        assertEquals("Walk", current.sportName)
+        assertEquals(BSportType.UNKNOWN, current.bSportType)
+        assertEquals("Untouched cluster must adopt post-trim cluster", 12L, current.clusterId)
+        assertEquals("Park Loop", current.clusterName)
+        assertFalse("Untouched commute flag must adopt post-trim false", current.commute)
+        assertEquals(3200.0, current.totalDistance, 0.001)
+        assertEquals("Walk", viewModel.suggestedSportTypeName)
+        assertEquals(BSportType.UNKNOWN, viewModel.currentBSportType)
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-WKO-041.6")
+    fun testAsyncPostTrimRefresh_preservesManualUserNameSportClusterAndCommuteEdits_TST_WKO_041_6() {
+        val allWorkoutsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<WorkoutData>>(emptyList())
+        every { mockWorkoutRepository.allWorkouts } returns allWorkoutsFlow
+        every { mockSportTypesRepository.sportTypesList } returns listOf(
+            SimpleSportTypeInfo(1L, "Road Cycling", BSportType.BIKE),
+            SimpleSportTypeInfo(5L, "Walk", BSportType.UNKNOWN),
+            SimpleSportTypeInfo(6L, "Hiking", BSportType.UNKNOWN)
+        )
+        every { mockSportTypesRepository.getBSportType(6L) } returns BSportType.UNKNOWN
+        every { mockSportTypesRepository.getStravaName(6L) } returns "Hike"
+
+        val preTrim = createTestWorkout(commute = false, trainer = false, race = false).copy(
+            workoutName = "2026-12-06_walk",
+            totalDistance = 15200.0
+        )
+        val viewModel = createViewModel(preTrim)
+
+        // User edits workout name, sport, and commute while Stop & Trim runs asynchronously
+        viewModel.updateWorkoutName("Morning Dog Walk")
+        viewModel.updateSportName("Hiking")
+        viewModel.updateIsCommute(true)
+
+        val postTrim = preTrim.copy(
+            workoutName = "Walk from Park A (3.2 km)",
+            sportId = 5L,
+            sportName = "Walk",
+            bSportType = BSportType.UNKNOWN,
+            stravaSportName = "Walk",
+            clusterId = 12L,
+            clusterName = "Park Loop",
+            commute = false,
+            trainer = false,
+            totalDistance = 3200.0,
+            avgSpeedMps = 1.35
+        )
+        allWorkoutsFlow.value = listOf(postTrim)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        val current = viewModel.workoutData.value!!
+        assertEquals("Manual workout name must never be clobbered", "Morning Dog Walk", current.workoutName)
+        assertEquals("Manual sport selection must never be clobbered", 6L, current.sportId)
+        assertEquals("Hiking", current.sportName)
+        assertTrue("Manual commute toggle must never be clobbered", current.commute)
+        assertEquals("Trimmed distance telemetry must still refresh", 3200.0, current.totalDistance, 0.001)
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-WKO-041.6")
+    fun testAsyncPostTrimRefresh_syncsSuggestedEquipmentWhenSportUnchangedAndPreservesManualEdit_TST_WKO_041_6() {
+        val allWorkoutsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<WorkoutData>>(emptyList())
+        every { mockWorkoutRepository.allWorkouts } returns allWorkoutsFlow
+        val gravelBike = com.atrainingtracker.trainingtracker.database.EquipmentDbHelper.EquipmentData(
+            99L, "Gravel Bike", BSportType.BIKE, 3, "Canyon", "gravel"
+        )
+        val roadBike = com.atrainingtracker.trainingtracker.database.EquipmentDbHelper.EquipmentData(
+            100L, "Road Bike", BSportType.BIKE, 3, "Trek", "road"
+        )
+        every { mockEquipmentRepository.equipmentList } returns listOf(gravelBike, roadBike)
+        every { mockDiscoveryManager.getEquipmentNamesForSport("Road Cycling") } returns setOf("Gravel Bike", "Road Bike")
+
+        val preTrim = createTestWorkout().copy(
+            sportId = 1L,
+            sportName = "Road Cycling",
+            bSportType = BSportType.BIKE,
+            equipmentId = -1L,
+            equipmentName = null,
+            totalDistance = 25000.0
+        )
+        val viewModel = createViewModel(preTrim)
+        assertNull("Initial suggestedEquipmentName should be null", viewModel.suggestedEquipmentName)
+
+        // Post-trim resolves hardware equipment while sport stays unchanged ("Road Cycling")
+        val postTrim = preTrim.copy(
+            equipmentId = 99L,
+            equipmentName = "Gravel Bike",
+            totalDistance = 12000.0
+        )
+        allWorkoutsFlow.value = listOf(postTrim)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("Gravel Bike", viewModel.workoutData.value?.equipmentName)
+        assertEquals(
+            "Equipment dropdown must sync suggestedEquipmentName even when sport is unchanged",
+            "Gravel Bike",
+            viewModel.suggestedEquipmentName
+        )
+
+        // User manually changes equipment -> subsequent refresh must preserve user's selection
+        viewModel.updateEquipmentName("Road Bike")
+        assertEquals("Road Bike", viewModel.suggestedEquipmentName)
+        allWorkoutsFlow.value = listOf(postTrim.copy(totalDistance = 11950.0))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals("Road Bike", viewModel.workoutData.value?.equipmentName)
+        assertEquals("Road Bike", viewModel.suggestedEquipmentName)
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-WKO-041.6")
+    fun testAsyncPostTrimRefresh_recomputesClusterSuggestionsWhenGeometryChangesWithSameNameAndSport_TST_WKO_041_6() {
+        val allWorkoutsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<WorkoutData>>(emptyList())
+        every { mockWorkoutRepository.allWorkouts } returns allWorkoutsFlow
+        every { mockDiscoveryManager.getLinkedSportTypeIds(any<Long>()) } returns emptySet()
+        every { mockDiscoveryManager.getCandidateBSportTypes(any(), any()) } returns setOf(BSportType.UNKNOWN)
+
+        val start = com.google.android.gms.maps.model.LatLng(48.6900, 9.0100)
+        val uncutEnd = com.google.android.gms.maps.model.LatLng(48.8000, 9.2000)
+        val trimmedEnd = com.google.android.gms.maps.model.LatLng(48.6901, 9.0101)
+        val trimmedApex = com.google.android.gms.maps.model.LatLng(48.6950, 9.0100)
+        val parkCluster = WorkoutCluster(
+            id = 44L,
+            name = "Park Loop",
+            probableSportId = 5L,
+            startLat = start.latitude,
+            startLng = start.longitude,
+            endLat = trimmedEnd.latitude,
+            endLng = trimmedEnd.longitude,
+            maxDispLat = trimmedApex.latitude,
+            maxDispLng = trimmedApex.longitude,
+            refDistance = 3200.0,
+            hitCount = 3,
+            bSportType = BSportType.UNKNOWN
+        )
+        every {
+            mockClusterEngine.getClusterScores(
+                start = any(), end = eq(uncutEnd), apex = any(), distance = any(),
+                workoutName = any(), candidateSportTypes = any(),
+                minAltPos = any(), maxAltPos = any(), workoutPolyline = any(),
+                minAltValue = any(), maxAltValue = any()
+            )
+        } returns emptyList()
+        every {
+            mockClusterEngine.getClusterScores(
+                start = any(), end = eq(trimmedEnd), apex = eq(trimmedApex), distance = eq(3200.0),
+                workoutName = any(), candidateSportTypes = any(),
+                minAltPos = any(), maxAltPos = any(), workoutPolyline = any(),
+                minAltValue = any(), maxAltValue = any()
+            )
+        } returns listOf(parkCluster to 0.05)
+
+        val preTrim = createTestWorkout().copy(
+            workoutName = "My Custom Walk",
+            sportId = 5L,
+            sportName = "Walk",
+            bSportType = BSportType.UNKNOWN,
+            startLatLng = start,
+            endLatLng = uncutEnd,
+            maxDisplacementLatLng = uncutEnd,
+            totalDistance = 15200.0,
+            mapPolyline = "uncut_poly",
+            avgSpeedMps = 8.4
+        )
+        val viewModel = createViewModel(preTrim)
+        viewModel.updateWorkoutName("My Custom Walk")
+        testDispatcher.scheduler.advanceTimeBy(600L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue("Uncut geometry must produce no cluster suggestions", viewModel.clusterSuggestions.value.isEmpty())
+
+        // Post-trim updates geometry/distance while workoutName & bSportType stay identical
+        val postTrim = preTrim.copy(
+            endLatLng = trimmedEnd,
+            maxDisplacementLatLng = trimmedApex,
+            totalDistance = 3200.0,
+            mapPolyline = "trimmed_poly",
+            avgSpeedMps = 1.35
+        )
+        allWorkoutsFlow.value = listOf(postTrim)
+        testDispatcher.scheduler.advanceTimeBy(600L)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, viewModel.clusterSuggestions.value.size)
+        assertEquals("Park Loop", viewModel.clusterSuggestions.value.first().first.name)
+    }
 }

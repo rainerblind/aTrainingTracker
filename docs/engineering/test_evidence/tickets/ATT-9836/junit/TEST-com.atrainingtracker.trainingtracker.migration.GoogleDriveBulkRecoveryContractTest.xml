@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.trainingtracker.migration.GoogleDriveBulkRecoveryContractTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-29T15:53:37.920Z" hostname="rainer-HP-EliteBook-850-G5" time="1.408">
-  <properties/>
-  <testcase name="testBulkRecoverFromGoogleDrive_whenTokenNull_returnsZeroRecoveryResult" classname="com.atrainingtracker.trainingtracker.migration.GoogleDriveBulkRecoveryContractTest" time="0.484"/>
-  <testcase name="testPreDispatchGoogleDriveEntryDeduplication_filtersDuplicatesAcrossFolders" classname="com.atrainingtracker.trainingtracker.migration.GoogleDriveBulkRecoveryContractTest" time="0.462"/>
-  <testcase name="testTargetExtensions_resolvesCorrectlyPerFormat" classname="com.atrainingtracker.trainingtracker.migration.GoogleDriveBulkRecoveryContractTest" time="0.462"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

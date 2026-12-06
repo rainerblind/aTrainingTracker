@@ -1,0 +1,82 @@
+{
+  "commit_sha": "8add571d4317f690c6ae824780c12724d6630ecf",
+  "generated_by": {
+    "script_sha256": "380986d19430b0918f5cc83667581d9bd394c376ab0533945be5822870709c63",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-06T06:52:14.893469+00:00",
+  "schema_version": "2.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.VehicleDrivingBridgeAndServiceTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.VehicleDrivingBridgeAndServiceTest.xml",
+      "source_xml_sha256": "026f6a02f5467141c5bdb7f9585d56b3c7c8c987d15c485fdc507e04572d963e",
+      "tests": 3,
+      "time": 15.02
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.banalservice.odometry.VehicleDrivingDetectorTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.banalservice.odometry.VehicleDrivingDetectorTest.xml",
+      "source_xml_sha256": "197301f9c57345488bcb8419e63d9dd312725964dfdb5144a6b47e95f65f367f",
+      "tests": 14,
+      "time": 0.234
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest.xml",
+      "source_xml_sha256": "c37d4e0a7411d8dfccaead9f7b7ff5a5bc882697c6e550d7fc8e30905ee61349",
+      "tests": 2,
+      "time": 0.427
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest.xml",
+      "source_xml_sha256": "99a4ac627bedf223ce4a4392a1c9237ada2a32874de0a100dcf75a78163c34fd",
+      "tests": 14,
+      "time": 9.778
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest.xml",
+      "source_xml_sha256": "9975eab0aeb6605fa27679c8a0193dde06a368081fc4417b9005ae2062825679",
+      "tests": 3,
+      "time": 0.746
+    },
+    {
+      "errors": 0,
+      "failures": 0,
+      "name": "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
+      "skipped": 0,
+      "source_xml": "TEST-com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest.xml",
+      "source_xml_sha256": "4fa650301879dd01837d7105a8c7ced6259bceb194c36d03123f822a02b14fbf",
+      "tests": 3,
+      "time": 2.215
+    }
+  ],
+  "ticket_key": "ATT-10075",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 6,
+    "suites": 6,
+    "tests": 39,
+    "time_seconds": 28.42
+  }
+}

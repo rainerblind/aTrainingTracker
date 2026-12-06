@@ -254,7 +254,7 @@ fun PeriodsTabsScreen(
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(0.dp)
                         ) {
                             val canonicalSports = listOf(BSportType.BIKE, BSportType.RUN, BSportType.UNKNOWN)
                             canonicalSports.forEach { sport ->
@@ -266,7 +266,7 @@ fun PeriodsTabsScreen(
                                 }
                                 IconButton(
                                     onClick = { onToggleSportFilter(sport) },
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier.requiredSize(48.dp)
                                 ) {
                                     Icon(
                                         painter = painterResource(id = sport.iconResId),

@@ -1517,12 +1517,15 @@ public class DeviceManager {
         if (DEBUG) Log.d(TAG, "finished createPairedDevices");
     }
 
-    private boolean isFreeTierQuotaRestricted() {
+    @VisibleForTesting
+    boolean isFreeTierQuotaRestricted() {
         try {
             com.atrainingtracker.trainingtracker.monetization.ProFeatureManager proManager =
                     com.atrainingtracker.trainingtracker.monetization.ProFeatureManager.getInstance(mContext);
             return !proManager.isProActive().getValue();
-        } catch (Throwable t) {
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Unable to evaluate ProFeatureManager quota state ("
+                    + e.getClass().getSimpleName() + "): " + e.getMessage());
             return false;
         }
     }

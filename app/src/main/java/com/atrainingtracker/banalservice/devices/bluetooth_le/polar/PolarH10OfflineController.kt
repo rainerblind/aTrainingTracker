@@ -54,6 +54,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -210,6 +211,7 @@ object PolarH10OfflineController {
 
     @VisibleForTesting
     fun resetForTesting() {
+        scope.coroutineContext.cancelChildren()
         synchronized(armedStateLock) {
             isArmed.set(false)
             currentArmedToken = 0L

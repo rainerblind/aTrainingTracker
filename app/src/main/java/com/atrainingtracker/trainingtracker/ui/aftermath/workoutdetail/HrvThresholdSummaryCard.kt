@@ -783,13 +783,15 @@ fun HrvThresholdSummaryCard(
             HrvProtocolType.FREE_WORKOUT -> stringResource(R.string.hrv_threshold_provenance_free)
         }
         val adjustmentStr = when (protocolType) {
-            HrvProtocolType.GUIDED_RAMP -> "MRT (-45 s)"
-            HrvProtocolType.GUIDED_STEP -> "Step Steady-State"
-            HrvProtocolType.FREE_WORKOUT -> "Consensus Median"
+            HrvProtocolType.GUIDED_RAMP -> stringResource(R.string.hrv_zone_comparison_adjustment_ramp)
+            HrvProtocolType.GUIDED_STEP -> stringResource(R.string.hrv_zone_comparison_adjustment_step)
+            HrvProtocolType.FREE_WORKOUT -> stringResource(R.string.hrv_zone_comparison_adjustment_free)
         }
 
         AlertDialog(
             onDismissRequest = { showConfirmDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
             title = {
                 Text(stringResource(R.string.hrv_zone_comparison_dialog_title))
             },
@@ -846,6 +848,8 @@ fun HrvThresholdSummaryCard(
 
         AlertDialog(
             onDismissRequest = { showHrConfirmDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
             title = {
                 Text(stringResource(R.string.hrv_zone_comparison_dialog_hr_title))
             },

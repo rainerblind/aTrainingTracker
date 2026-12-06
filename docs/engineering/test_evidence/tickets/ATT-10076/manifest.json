@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "2ce57bf1f33bc0fd900a4674fdaccd4863b55ab3",
+  "files": {
+    "evidence_summary.json": "9658b50eb6ccb8ce4aa6761e58bf73c734c54ab749db3c75b141eb1f8986894d",
+    "junit_summary.json": "935d6148121c4241ad7e3133c546f9a0e09da41e522bc3edd08aea555068a0d1",
+    "screenshots/01_journey_en_light_360dp.png": "96108ce4ccff2b8a5c0ecb0306a155f4e6f0c070827988f1d5e96ad956ba39bc",
+    "screenshots/01b_journey_en_light_passport_360dp.png": "d0ebd91b0c42d648b8d9e72c10d4597c218093e05883cf921c5e76e37c1d2ada",
+    "screenshots/02_journey_en_dark_360dp.png": "4f4914f3a42595e9e98fe4d561502d79124485b03df4adb823f2e9ba4a63df4f",
+    "screenshots/02b_journey_en_dark_passport_360dp.png": "24bef8f2eddf53b7762c9e48e0478fb9e8eeaf61601faf2c55c5f17f83eb3b0a",
+    "screenshots/03_journey_en_amoled_360dp.png": "aa8d80ad37883d341538a37cda7887e325d21a2d1ecb6bec9247325e1c46593b",
+    "screenshots/04_journey_de_130pct_light_360dp.png": "f80894133e8a3d8389e4a587d34e8d07ce578f258dc1c38fd89047794c2c97c3",
+    "screenshots/04b_journey_de_130pct_passport_360dp.png": "e360eb0e389276984ed96920ce4eab95a6b60c73905a6738aafb7235d42d0a0b",
+    "screenshots/05_journey_pl_130pct_dark_360dp.png": "33fd3dd4ff2b5dffff4e156e6c25c8c0f2ae8040389c393bb486bb033f4b7441",
+    "screenshots/06_share_card_2026_en_dark_1080x1350.png": "e04b915a76d91dea76c55d7a6e877be257ba4b58f8599216365792de44c67d48",
+    "screenshots/07_share_card_2026_de_light_1080x1350.png": "c4ca10e460cef6046a84586a46235efe5e68d6f62821ca5583530cec553f9402",
+    "screenshots/08_share_sheet_en_light_360dp.png": "04642de0260436ee02df9330d7b5d7e586ac550b7cbd7c465ba43731951169ae"
+  },
+  "generated_by": {
+    "script_sha256": "380986d19430b0918f5cc83667581d9bd394c376ab0533945be5822870709c63",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-06T07:30:22.422852+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10076"
+}

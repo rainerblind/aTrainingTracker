@@ -959,4 +959,46 @@ class WorkoutPostProcessingCoordinatorTest {
         assertEquals(anchor, req.trimToAnchor)
         assertTrue("workoutEndMs must be stamped", req.workoutEndMs > 0L)
     }
+
+    @Test
+    @Tst("TST-WKO-041.6")
+    fun testEnqueueFromEndWorkout_forwardsPostTrimMetadataHintsAndDeferralFlag_TST_WKO_041_6() {
+        mockkStatic(PolarH10OfflineController::class)
+        mockkStatic(PolarVeritySenseOfflineController::class)
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        every { PolarVeritySenseOfflineController.isRecordingArmed() } returns false
+        every { SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(any()) } returns false
+
+        var capturedRequest: PostProcessingRequest? = null
+        WorkoutPostProcessingCoordinator.enqueueHookForTesting = { _, req ->
+            capturedRequest = req
+            true
+        }
+        val anchor = com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor(
+            timestampMs = 444_000L,
+            activeTimeS = 600,
+            totalTimeS = 600,
+            totalDistanceM = 3200.0
+        )
+
+        WorkoutPostProcessingCoordinator.enqueueFromEndWorkout(
+            appContext = mockContext,
+            workoutId = 8081L,
+            baseFileName = "2026-12-06_walk",
+            h10Armed = false,
+            trimToAnchor = anchor,
+            banalSportType = com.atrainingtracker.banalservice.BSportType.UNKNOWN,
+            userSelectedSportType = com.atrainingtracker.banalservice.BSportType.RUN,
+            userSelectedSportTypeId = 5L,
+            metadataDeferredToPostTrim = true
+        )
+
+        val req = capturedRequest!!
+        assertEquals(8081L, req.workoutId)
+        assertEquals(anchor, req.trimToAnchor)
+        assertEquals(com.atrainingtracker.banalservice.BSportType.UNKNOWN, req.banalSportType)
+        assertEquals(com.atrainingtracker.banalservice.BSportType.RUN, req.userSelectedSportType)
+        assertEquals(5L, req.userSelectedSportTypeId)
+        assertTrue(req.metadataDeferredToPostTrim)
+    }
 }

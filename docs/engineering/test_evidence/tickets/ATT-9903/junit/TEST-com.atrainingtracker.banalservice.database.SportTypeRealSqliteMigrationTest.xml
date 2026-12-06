@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.atrainingtracker.banalservice.database.SportTypeRealSqliteMigrationTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-11-29T17:58:15.830Z" hostname="rainer-HP-EliteBook-850-G5" time="0.279">
-  <properties/>
-  <testcase name="testUpgradeV1ToV3PreservesCustomSportsAndUpdatesWalk" classname="com.atrainingtracker.banalservice.database.SportTypeRealSqliteMigrationTest" time="0.138"/>
-  <testcase name="testDowngradeThrowsSQLiteExceptionAndDoesNotDropTable" classname="com.atrainingtracker.banalservice.database.SportTypeRealSqliteMigrationTest" time="0.072"/>
-  <testcase name="testUpgradeV2ToV3AddsPlaceholderColumnWithoutModifyingData" classname="com.atrainingtracker.banalservice.database.SportTypeRealSqliteMigrationTest" time="0.069"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

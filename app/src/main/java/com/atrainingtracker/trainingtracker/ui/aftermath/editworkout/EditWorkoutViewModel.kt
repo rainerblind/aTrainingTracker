@@ -111,6 +111,10 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
     var userManuallyChangedWorkoutName: Boolean = false
         internal set
 
+    private var userManuallyChangedEquipment: Boolean = false
+    private var userManuallyChangedCluster: Boolean = false
+    private var userManuallyChangedCommuteOrTrainer: Boolean = false
+    private var userManuallyChangedUploadToStrava: Boolean = false
     private var userClearedRecordingErrors: Boolean = false
     private var userDismissedPolarSyncPending: Boolean = false
     private var userEditedRaceResult: Boolean = false
@@ -124,54 +128,120 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
     val showRaceResultValidation: StateFlow<Boolean> = _showRaceResultValidation.asStateFlow()
 
     companion object {
+        private fun <T> pickValue(adopt: Boolean, freshVal: T, currentVal: T): T =
+            if (adopt) freshVal else currentVal
+
+        private data class MergeAdoptFlags(
+            val name: Boolean,
+            val sport: Boolean,
+            val cluster: Boolean,
+            val commuteTrainer: Boolean,
+            val equipment: Boolean,
+            val uploadToStrava: Boolean
+        )
+
+        @Suppress("LongParameterList")
+        private fun computeAdoptFlags(
+            current: WorkoutData,
+            fresh: WorkoutData,
+            userManuallyChangedWorkoutName: Boolean,
+            userManuallyChangedSport: Boolean,
+            userManuallyChangedEquipment: Boolean,
+            userManuallyChangedCluster: Boolean,
+            userManuallyChangedCommuteOrTrainer: Boolean,
+            userManuallyChangedUploadToStrava: Boolean
+        ): MergeAdoptFlags {
+            val adoptSport = !userManuallyChangedSport && !userManuallyChangedCluster
+            val equipmentEligible = fresh.equipmentId > 0L || (adoptSport && fresh.sportId != current.sportId)
+            return MergeAdoptFlags(
+                name = !userManuallyChangedWorkoutName && !userManuallyChangedCluster && fresh.workoutName.isNotBlank(),
+                sport = adoptSport,
+                cluster = !userManuallyChangedCluster,
+                commuteTrainer = !userManuallyChangedCommuteOrTrainer,
+                equipment = !userManuallyChangedEquipment && equipmentEligible,
+                uploadToStrava = !userManuallyChangedUploadToStrava && adoptSport
+            )
+        }
+
         /**
          * Merges asynchronously refreshed telemetry/derived fields from [fresh] into [current]
-         * while strictly preserving all 20 user-editable metadata fields and any explicit warning
+         * while strictly preserving user-edited metadata fields and any explicit warning
          * clearance or Polar retry banner dismissal performed in the editor
-         * (`REQ-TRK-091.2`, `ATT-9154`, `REQ-SET-127`, `ATT-9174`, `REQ-DAT-050.2`, `ATT-9021`).
+         * (`REQ-TRK-091.2`, `ATT-9154`, `REQ-SET-127`, `ATT-9174`, `REQ-DAT-050.2`, `ATT-9021`,
+         * `REQ-WKO-041.6`, `ATT-10073`).
+         *
+         * Direct callers omitting manual-edit flags default to preserving all 20 metadata fields
+         * from [current]; the live `allWorkouts` collector supplies real edit flags so post-trim
+         * auto-name, sport, cluster, equipment, and commute/trainer refreshes apply when untouched.
          */
+        @Suppress("LongParameterList")
         internal fun mergeTelemetryPreservingUserEdits(
             current: WorkoutData,
             fresh: WorkoutData,
             preserveClearedRecordingErrors: Boolean = false,
-            preserveDismissedPolarSyncPending: Boolean = false
-        ): WorkoutData = fresh.copy(
-            workoutName = current.workoutName,
-            sportId = current.sportId,
-            sportName = current.sportName,
-            bSportType = current.bSportType,
-            stravaSportName = current.stravaSportName,
-            equipmentId = current.equipmentId,
-            equipmentName = current.equipmentName,
-            clusterId = current.clusterId,
-            clusterName = current.clusterName,
-            rpe = current.rpe,
-            feel = current.feel,
-            description = current.description,
-            goal = current.goal,
-            method = current.method,
-            commute = current.commute,
-            trainer = current.trainer,
-            race = current.race,
-            epic = current.epic,
-            excludeFromPrs = current.excludeFromPrs,
-            uploadToStrava = current.uploadToStrava,
-            syncToHealthConnect = current.syncToHealthConnect,
-            recordingErrors = if (preserveClearedRecordingErrors) null else fresh.recordingErrors,
-            polarSyncPending = if (preserveDismissedPolarSyncPending) false else fresh.polarSyncPending
-        )
+            preserveDismissedPolarSyncPending: Boolean = false,
+            userManuallyChangedWorkoutName: Boolean = true,
+            userManuallyChangedSport: Boolean = true,
+            userManuallyChangedEquipment: Boolean = true,
+            userManuallyChangedCluster: Boolean = true,
+            userManuallyChangedCommuteOrTrainer: Boolean = true,
+            userManuallyChangedUploadToStrava: Boolean = true
+        ): WorkoutData {
+            val adopt = computeAdoptFlags(
+                current = current,
+                fresh = fresh,
+                userManuallyChangedWorkoutName = userManuallyChangedWorkoutName,
+                userManuallyChangedSport = userManuallyChangedSport,
+                userManuallyChangedEquipment = userManuallyChangedEquipment,
+                userManuallyChangedCluster = userManuallyChangedCluster,
+                userManuallyChangedCommuteOrTrainer = userManuallyChangedCommuteOrTrainer,
+                userManuallyChangedUploadToStrava = userManuallyChangedUploadToStrava
+            )
+            return fresh.copy(
+                workoutName = pickValue(adopt.name, fresh.workoutName, current.workoutName),
+                sportId = pickValue(adopt.sport, fresh.sportId, current.sportId),
+                sportName = pickValue(adopt.sport, fresh.sportName, current.sportName),
+                bSportType = pickValue(adopt.sport, fresh.bSportType, current.bSportType),
+                stravaSportName = pickValue(adopt.sport, fresh.stravaSportName, current.stravaSportName),
+                equipmentId = pickValue(adopt.equipment, fresh.equipmentId, current.equipmentId),
+                equipmentName = pickValue(adopt.equipment, fresh.equipmentName, current.equipmentName),
+                clusterId = pickValue(adopt.cluster, fresh.clusterId, current.clusterId),
+                clusterName = pickValue(adopt.cluster, fresh.clusterName, current.clusterName),
+                rpe = current.rpe,
+                feel = current.feel,
+                description = current.description,
+                goal = current.goal,
+                method = current.method,
+                commute = pickValue(adopt.commuteTrainer, fresh.commute, current.commute),
+                trainer = pickValue(adopt.commuteTrainer, fresh.trainer, current.trainer),
+                race = current.race,
+                epic = current.epic,
+                excludeFromPrs = current.excludeFromPrs,
+                uploadToStrava = pickValue(adopt.uploadToStrava, fresh.uploadToStrava, current.uploadToStrava),
+                syncToHealthConnect = current.syncToHealthConnect,
+                recordingErrors = pickValue(preserveClearedRecordingErrors, null, fresh.recordingErrors),
+                polarSyncPending = pickValue(preserveDismissedPolarSyncPending, false, fresh.polarSyncPending)
+            )
+        }
     }
 
     init {
         loadWorkoutData()
         loadRaceResultData()
 
-        // Reactive Cluster Suggestions (ATT-447)
+        // Reactive Cluster Suggestions (ATT-447, ATT-10073)
         viewModelScope.launch {
             _workoutData
                 .filterNotNull()
                 .distinctUntilChanged { old, new ->
-                    old.workoutName == new.workoutName && old.bSportType == new.bSportType
+                    old.workoutName == new.workoutName &&
+                        old.bSportType == new.bSportType &&
+                        old.startLatLng == new.startLatLng &&
+                        old.endLatLng == new.endLatLng &&
+                        old.maxDisplacementLatLng == new.maxDisplacementLatLng &&
+                        old.totalDistance == new.totalDistance &&
+                        old.mapPolyline == new.mapPolyline &&
+                        old.avgSpeedMps == new.avgSpeedMps
                 }
                 .debounce(500)
                 .collect { data ->
@@ -279,25 +349,60 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
             }
         }
 
-        // Edit-safe reactive telemetry refresh from background post-processing (REQ-TRK-091.2)
+        // Edit-safe reactive telemetry & post-trim metadata refresh (REQ-TRK-091.2, REQ-WKO-041.6)
         viewModelScope.launch {
             repository.allWorkouts
                 .mapNotNull { list -> list.find { it.id == workoutId } }
                 .distinctUntilChanged()
                 .collect { fresh ->
-                    _workoutData.update { current ->
-                        if (current != null) {
-                            mergeTelemetryPreservingUserEdits(
-                                current = current,
-                                fresh = fresh,
-                                preserveClearedRecordingErrors = userClearedRecordingErrors,
-                                preserveDismissedPolarSyncPending = userDismissedPolarSyncPending
-                            )
-                        } else {
-                            null
-                        }
-                    }
+                    applyAsyncPostProcessingRefresh(fresh)
                 }
+        }
+    }
+
+    private fun applyAsyncPostProcessingRefresh(fresh: WorkoutData) {
+        var previousSportName: String? = null
+        var previousBSportType: BSportType? = null
+        var previousEquipmentName: String? = null
+        var previousAvgSpeed: Double? = null
+        var mergedResult: WorkoutData? = null
+        _workoutData.update { current ->
+            if (current != null) {
+                previousSportName = current.sportName
+                previousBSportType = current.bSportType
+                previousEquipmentName = current.equipmentName
+                previousAvgSpeed = current.avgSpeedMps
+                mergeTelemetryPreservingUserEdits(
+                    current = current,
+                    fresh = fresh,
+                    preserveClearedRecordingErrors = userClearedRecordingErrors,
+                    preserveDismissedPolarSyncPending = userDismissedPolarSyncPending,
+                    userManuallyChangedWorkoutName = userManuallyChangedWorkoutName,
+                    userManuallyChangedSport = userManuallyChangedSport,
+                    userManuallyChangedEquipment = userManuallyChangedEquipment,
+                    userManuallyChangedCluster = userManuallyChangedCluster,
+                    userManuallyChangedCommuteOrTrainer = userManuallyChangedCommuteOrTrainer,
+                    userManuallyChangedUploadToStrava = userManuallyChangedUploadToStrava
+                ).also { mergedResult = it }
+            } else {
+                null
+            }
+        }
+        val updated = mergedResult ?: return
+        val sportChanged = updated.sportName != previousSportName || updated.bSportType != previousBSportType
+        val equipmentChanged = updated.equipmentName != previousEquipmentName
+        val speedChanged = updated.avgSpeedMps != previousAvgSpeed
+        if (sportChanged) {
+            suggestedSportTypeName = updated.sportName
+            currentBSportType = updated.bSportType
+            suggestedEquipmentName = updated.equipmentName
+            updateSuggestedEquipmentNames(updated.sportName)
+        } else if (equipmentChanged) {
+            suggestedEquipmentName = updated.equipmentName
+            updateSuggestedEquipmentNames(updated.sportName)
+        }
+        if ((sportChanged || speedChanged) && !showingAllSportTypes) {
+            updateSuggestedSportTypeNames(updated)
         }
     }
 
@@ -400,10 +505,12 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
             allShoes -> showAllShoes()
             allBikes -> showAllBikes()
             noEquipment -> {
+                userManuallyChangedEquipment = true
                 _workoutData.update { it?.copy(equipmentName = null, equipmentId = -1L) }
                 suggestedEquipmentName = null
             }
             else -> {
+                userManuallyChangedEquipment = true
                 val equipment = equipmentList.find { it.name == newName }
                 val newId = equipment?.id ?: -1L
                 _workoutData.update { it?.copy(equipmentName = if (newId == -1L) null else newName, equipmentId = newId) }
@@ -518,18 +625,21 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
     }
 
     fun updateIsCommute(isChecked: Boolean) {
+        userManuallyChangedCommuteOrTrainer = true
         val isTrainer = if (isChecked) { false } else { workoutData.value?.trainer ?: false }
 
         _workoutData.update { it?.copy(commute = isChecked, trainer = isTrainer) }
     }
 
     fun updateIsTrainer(isChecked: Boolean) {
+        userManuallyChangedCommuteOrTrainer = true
         val isCommute = if (isChecked) { false } else { workoutData.value?.commute ?: false }
 
         _workoutData.update { it?.copy(trainer = isChecked, commute = isCommute) }
     }
 
     fun updateUploadToStrava(isChecked: Boolean) {
+        userManuallyChangedUploadToStrava = true
         _workoutData.update { it?.copy(uploadToStrava = if (isChecked) 1 else 0) }
     }
 
@@ -789,6 +899,7 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
     }
 
     fun applyClusterIdentity(cluster: WorkoutCluster) {
+        userManuallyChangedCluster = true
         userManuallyChangedWorkoutName = false
         val displayCount = cluster.hitCount + 1
         val formattedName = WorkoutClusterEngine.formatClusterWorkoutName(application, cluster.name, displayCount, cluster.hasCounter)
@@ -810,6 +921,7 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
     }
 
     fun unassignCluster() {
+        userManuallyChangedCluster = true
         userManuallyChangedWorkoutName = false
         _workoutData.update { current ->
             val fallbackName = current?.fileBaseName?.takeIf { it.isNotBlank() } ?: current?.sportName ?: current?.workoutName ?: ""
@@ -826,6 +938,7 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
         val trimmedName = customName.trim()
         if (trimmedName.isEmpty()) return
         val current = _workoutData.value
+        userManuallyChangedCluster = true
         userManuallyChangedWorkoutName = false
         val resolvedWorkoutName = WorkoutClusterEngine.formatClusterWorkoutName(application, trimmedName, 1, hasCounter)
 

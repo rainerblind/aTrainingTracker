@@ -3,7 +3,7 @@
   "commit_sha": "a8ac7a236eaece88a82e132d1c5b4f38d7bacaa1",
   "files": {
     "evidence_summary.json": "eaaf4aac1d5ce0b103edf6c09571a263ef48b01320a65a7a47ddd0decbafe58b",
-    "junit/TEST-com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMmpMathTest.xml": "46d94824edc6913c7e6bd8efc40b4565a1df29759677320907e83b4634d0a108"
+    "legacy_junit_summary.json": "f50644408ffeac30385a285349963353d39b2f2604f413fc6f5f779a3d35f9ee"
   },
   "run_started_utc": "2026-11-28T16:00:26.741732+00:00",
   "schema_version": "1.0.0",

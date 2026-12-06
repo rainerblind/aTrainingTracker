@@ -268,7 +268,7 @@ internal fun FullScreenWorkoutMapScrubberPanel(
                             IconButton(
                                 onClick = { onCollapsedChange(true) },
                                 modifier = Modifier
-                                    .size(44.dp)
+                                    .size(48.dp)
                                     .testTag(FullScreenWorkoutScrubberTestTags.COLLAPSE_BUTTON)
                             ) {
                                 Icon(
@@ -326,7 +326,7 @@ internal fun FullScreenWorkoutMapScrubberPanel(
                                             TelemetryMetricType.POWER -> powerZoneDistribution
                                             else -> null
                                         },
-                                        zoneDisplayMode = ZoneCardDisplayMode.FIVE_ZONES,
+                                        zoneDisplayMode = ZoneCardDisplayMode.COLUMNS,
                                         enableCardioPowerDynamics = false,
                                         dfaA1ThresholdT1 = tuningConfig.dfaA1ThresholdT1,
                                         dfaA1ThresholdT2 = tuningConfig.dfaA1ThresholdT2,
@@ -424,13 +424,13 @@ internal fun FullScreenScrubReadoutPill(
             IconButton(
                 onClick = onClear,
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(48.dp)
                     .testTag(FullScreenWorkoutScrubberTestTags.READOUT_CLEAR_BUTTON)
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = stringResource(R.string.workout_map_scrubber_clear_selection),
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

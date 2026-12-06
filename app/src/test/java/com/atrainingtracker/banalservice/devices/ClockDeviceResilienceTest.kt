@@ -436,4 +436,67 @@ class ClockDeviceResilienceTest {
         device.runClockTickForTesting()
         assertEquals("Null-safe unboxing must not record NPE after sensor deactivation", errBefore, device.clockTimerErrorCount)
     }
+
+    /**
+     * ARC-06 (ATT-10131): Verifies that production ClockTimeTask.run() no longer terminates the 1 Hz
+     * timer when an exception message contains "not mocked" — it logs via Log.e and keeps ticking.
+     */
+    @Test
+    fun testClockTimeTask_doesNotStopTimerWhenExceptionMessageContainsNotMocked_arc06() {
+        val device = ClockDevice(mockContext, mockSensorManager, false)
+        clockDevice = device
+
+        val shouldThrow = java.util.concurrent.atomic.AtomicBoolean(true)
+        every { mockContext.sendBroadcast(any()) } answers {
+            if (shouldThrow.get()) {
+                throw IllegalStateException("Simulated runtime message containing not mocked substring")
+            }
+        }
+
+        device.startTimer()
+        assertTrue("Timer must be running prior to simulated error", device.isTimerRunningForTesting)
+
+        device.runClockTickForTesting()
+        assertTrue("Timer must NOT be stopped by 'not mocked' substring in exception message", device.isTimerRunningForTesting)
+        assertTrue("Error counter must increment on caught exception", device.clockTimerErrorCount >= 1)
+        verify(atLeast = 1) { Log.e("ClockDevice", any<String>(), any<Throwable>()) }
+
+        shouldThrow.set(false)
+        val totalBeforeSecondTick = (device.getSensor(SensorType.TIME_TOTAL).value as Number).toInt()
+        device.runClockTickForTesting()
+        val finalTotal = (device.getSensor(SensorType.TIME_TOTAL).value as Number).toInt()
+        assertTrue("Subsequent ticks must keep incrementing TIME_TOTAL", finalTotal >= totalBeforeSecondTick + 1)
+    }
+
+    /**
+     * ERR-07 (ATT-10131): Verifies that a slow ClockTickListener (>= 250 ms) emits a warning log
+     * while preserving REQ-TRK-099.1 strictly monotonic +1 s accumulator increments.
+     */
+    @Test
+    fun testClockTimeTask_logsWarningWhenListenerBlocksBeyondThreshold_err07() {
+        val baseUtcSec = 1_764_184_870L
+        val device = ControllableClockDevice(
+            context = mockContext,
+            sensorManager = mockSensorManager,
+            currentWallMs = baseUtcSec * 1000L,
+            currentElapsedMs = 1_000L,
+            currentNanoMs = 1_000L
+        )
+        clockDevice = device
+
+        device.addClockTickListener {
+            device.currentNanoMs += 300L
+        }
+
+        device.runClockTickForTesting()
+
+        assertEquals(1, (device.getSensor(SensorType.TIME_TOTAL).value as Number).toInt())
+        assertEquals(1, (device.getSensor(SensorType.TIME_ACTIVE).value as Number).toInt())
+        verify(atLeast = 1) {
+            Log.w(
+                "ClockDevice",
+                match<String> { it.contains("Slow ClockTickListener") && it.contains("300 ms") }
+            )
+        }
+    }
 }

@@ -66,6 +66,7 @@ import com.google.android.gms.maps.model.JointType
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.android.gms.maps.model.RoundCap
+import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.GoogleMapComposable
 import com.google.maps.android.compose.MapEffect
@@ -340,7 +341,74 @@ internal fun tryApplyPreviewBounds(applyMove: () -> Unit): Boolean =
         false
     } catch (_: NullPointerException) {
         false
+    } catch (_: IllegalArgumentException) {
+        false
     }
+
+/**
+ * Clamps [requestedPaddingPx] so `2 * padding < min(widthPx, heightPx)`, preventing
+ * `CameraUpdateFactory.newLatLngBounds(bounds, width, height, padding)` overflow errors.
+ */
+internal fun resolveSafeBoundsPaddingPx(
+    widthPx: Int,
+    heightPx: Int,
+    requestedPaddingPx: Int
+): Int {
+    val maxSafePadding = (minOf(widthPx, heightPx) / 2 - 1).coerceAtLeast(0)
+    return requestedPaddingPx.coerceIn(0, maxSafePadding)
+}
+
+/**
+ * Synchronizes a static preview [CameraPositionState] whenever [targetCameraPosition] updates
+ * (including async post-trim bounds shrinks when `zoom > 0f`, `REQ-WKO-041.7`).
+ */
+internal fun syncPreviewCameraPosition(
+    cameraPositionState: CameraPositionState,
+    targetCameraPosition: CameraPosition?
+): Boolean {
+    if (targetCameraPosition == null) return false
+    return tryApplyPreviewBounds {
+        cameraPositionState.position = targetCameraPosition
+    }
+}
+
+/**
+ * Applies [resolvedBounds] to a preview map using explicit pixel dimensions and safe padding,
+ * routing degenerate single-point bounds to [initialCameraPosition] (`REQ-WKO-041.7`).
+ */
+internal fun applyPreviewBoundsToMap(
+    resolvedBounds: LatLngBounds,
+    initialCameraPosition: CameraPosition?,
+    containerSize: IntSize,
+    boundsPaddingPx: Int,
+    moveBounds: (LatLngBounds, Int, Int, Int) -> Unit,
+    moveCamera: (CameraPosition) -> Unit
+): Boolean {
+    val sw = resolvedBounds.southwest
+    val ne = resolvedBounds.northeast
+    val latSpan = abs(ne.latitude - sw.latitude)
+    val lngSpan = if (ne.longitude >= sw.longitude) {
+        ne.longitude - sw.longitude
+    } else {
+        (FULL_WORLD_LONGITUDE_SPAN - sw.longitude) + ne.longitude
+    }
+    val isSinglePoint = latSpan < ZERO_SPAN_EPSILON && abs(lngSpan) < ZERO_SPAN_EPSILON
+    return when {
+        containerSize.width <= 0 || containerSize.height <= 0 -> false
+        isSinglePoint && initialCameraPosition != null ->
+            tryApplyPreviewBounds { moveCamera(initialCameraPosition) }
+        else -> {
+            val safePaddingPx = resolveSafeBoundsPaddingPx(
+                widthPx = containerSize.width,
+                heightPx = containerSize.height,
+                requestedPaddingPx = boundsPaddingPx
+            )
+            tryApplyPreviewBounds {
+                moveBounds(resolvedBounds, containerSize.width, containerSize.height, safePaddingPx)
+            }
+        }
+    }
+}
 
 /**
  * Static Lite-Mode map preview for tracks, routes, workout thumbnails, and multi-polyline cluster
@@ -544,10 +612,8 @@ private fun PathPreviewLiveMap(
     val cameraPositionState = rememberCameraPositionState {
         initialCameraPosition?.let { position = it }
     }
-    LaunchedEffect(initialCameraPosition) {
-        if (initialCameraPosition != null && cameraPositionState.position.zoom == 0f) {
-            cameraPositionState.position = initialCameraPosition
-        }
+    LaunchedEffect(resolvedBounds, initialCameraPosition) {
+        syncPreviewCameraPosition(cameraPositionState, initialCameraPosition)
     }
 
     var isMapLoaded by remember { mutableStateOf(false) }
@@ -581,18 +647,34 @@ private fun PathPreviewLiveMap(
             apexColor = apexColor
         )
 
-        MapEffect(resolvedBounds, containerSize, isMapLoaded, retryCount, boundsPaddingPx) { map ->
+        MapEffect(
+            resolvedBounds,
+            initialCameraPosition,
+            containerSize,
+            isMapLoaded,
+            retryCount,
+            boundsPaddingPx
+        ) { map ->
             if (resolvedBounds != null && containerSize.width > 0 && containerSize.height > 0) {
-                val moved = tryApplyPreviewBounds {
-                    map.moveCamera(
-                        CameraUpdateFactory.newLatLngBounds(resolvedBounds, boundsPaddingPx)
-                    )
-                }
+                val moved = applyPreviewBoundsToMap(
+                    resolvedBounds = resolvedBounds,
+                    initialCameraPosition = initialCameraPosition,
+                    containerSize = containerSize,
+                    boundsPaddingPx = boundsPaddingPx,
+                    moveBounds = { bounds, width, height, padding ->
+                        map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, width, height, padding))
+                    },
+                    moveCamera = { cam ->
+                        map.moveCamera(CameraUpdateFactory.newCameraPosition(cam))
+                    }
+                )
                 if (moved) {
                     retryCount = 0
                 } else if (retryCount < MAX_CAMERA_RETRY_ATTEMPTS) {
                     delay(CAMERA_RETRY_DELAY_MS)
                     retryCount++
+                } else {
+                    syncPreviewCameraPosition(cameraPositionState, initialCameraPosition)
                 }
             }
         }

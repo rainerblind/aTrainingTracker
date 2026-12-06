@@ -23,6 +23,7 @@ import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class AltitudeFormatter : MyFormatter<Number> {
     override fun format(value: Number?): String {
@@ -36,7 +37,6 @@ class AltitudeFormatter : MyFormatter<Number> {
                 val imperialAlt = value.toDouble() / BANALService.METER_PER_FOOT
                 String.format(Locale.getDefault(), "%.0f", imperialAlt)
             }
-            else -> "--"
         }
     }
 
@@ -59,7 +59,6 @@ class AltitudeFormatter : MyFormatter<Number> {
                 val imperialAlt = value.toDouble() / BANALService.METER_PER_FOOT
                 String.format(Locale.getDefault(), "%,.0f %s", imperialAlt, units)
             }
-            else -> "--"
         }
     }
 
@@ -75,7 +74,25 @@ class AltitudeFormatter : MyFormatter<Number> {
                 val imperialAlt = value.toDouble() / BANALService.METER_PER_FOOT
                 String.format(Locale.getDefault(), "%.3f", imperialAlt)
             }
-            else -> "--"
+        }
+    }
+
+    /**
+     * Formats an altitude/ascent value in meters into a compact bar/chart label (`"250m"`, `"820ft"`)
+     * honoring [unit] and [locale] (`REQ-UI-2809.1`).
+     */
+    fun formatCompactWithUnits(
+        meters: Double,
+        unit: MyUnits = TrainingApplication.getUnit(),
+        locale: Locale = Locale.getDefault()
+    ): String {
+        if (!meters.isFinite() || meters <= 0.0) return ""
+        return when (unit) {
+            MyUnits.IMPERIAL -> {
+                val feet = (meters / BANALService.METER_PER_FOOT).roundToInt()
+                String.format(locale, "%dft", feet)
+            }
+            MyUnits.METRIC -> String.format(locale, "%dm", meters.roundToInt())
         }
     }
 }
