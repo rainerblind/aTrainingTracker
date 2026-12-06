@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.9  
+**Version**: 1.0.11  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 5
+**Total Requirements**: 6
 
 ---
 
@@ -126,6 +126,31 @@
 
 ---
 
+### REQ-STB-039: Aftermath Crop State Freshness, Null-Island/§2.4 Crop Apex Parity, JSON Backup Escaping & Numerical NaN/OOM Resilience (`ATT-10153`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-039`
+- **System Requirement(s)**: Derived (SW-only) — Hardens `ui/aftermath/` crop session state, spatial apex parity, and numerical crash/OOM safety without altering external sensors, protocols, or cloud contracts.
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Implementation**: `CropWorkoutModels.kt`, `CropWorkoutViewModel.kt`, `CropWorkoutScreen.kt`, `WorkoutRepository.kt`, `WorkoutCropExtremaRecomputer.kt`, `WorkoutClusterEngine.kt`, `TelemetryHistogramCalculator.kt`, `HrvThresholdEstimator.kt`, `HrvZoneComparisonMath.kt`, `HrvThresholdSummaryCard.kt`, `CardioPowerDynamicsCard.kt`, `PeriodBarGraph.kt`, `AltitudeFormatter.kt`
+- **Localization Parity**: N/A - 0 UI string changes (no `values*/strings*.xml` modifications).
+- **Rationale**: Dual-vendor code review (`ATT-10090`, 2026-KW49, findings *G-01* & *G-02*, cross-ref `ATT-10144`) identified stale `CropWorkoutViewModel` reuse across sheet reopens risking re-crop sample corruption, Null-Island `(0.0, 0.0)` leaks in `getCropSamplePoints`, point-to-point crop apex divergence from `WorkoutClusterEngine.findApexFromPoints` (`§2.4`), unescaped crop backup JSON, hardcoded `BSportType.BIKE` crop previews, and unbounded histogram allocation / unguarded non-finite (`NaN`/`Infinity`) arithmetic and `.roundToInt()` crashes across histograms, HRV estimation/cards, `CardioPowerDynamicsCard`, and `PeriodBarGraph`.
+- **Description**:
+  1. *Fresh `CropWorkoutScreen` Reopen Reload & Actual `BSportType` Preview (`REQ-STB-039.1`, `CropWorkoutModels.kt`, `CropWorkoutViewModel.kt`, `CropWorkoutScreen.kt`)*: `CropWorkoutViewModel` SHALL track `loadJob` and a `needsReload` staleness flag (marked stale on `DisposableEffect.onDispose` and post-crop `Result.success`, never aborting an active `isCropping` transaction). Reopening `CropWorkoutScreen` for the same `workoutId` SHALL invoke `reloadIfStale()` via `LaunchedEffect`, synchronously clearing stale `points`/`startIndex`/`endIndex`/`isValid`/`errorMessageResId` and reloading fresh post-crop sample points with reset bounds (`0..lastIndex`). `CropWorkoutUiState` MUST carry the workout's actual `bSportType: BSportType = BSportType.UNKNOWN` (resolved off-main-thread when absent from `allWorkouts`) and `CropWorkoutScreen` SHALL pass `uiState.bSportType` to `MapTrack` instead of hardcoding `BSportType.BIKE`.
+  2. *`getCropSamplePoints` Null-Island Filtering, `§2.4` Crop Apex Parity & `JSONObject` Backup Serialization (`REQ-STB-039.2`, `WorkoutRepository.kt`, `WorkoutCropExtremaRecomputer.kt`, `WorkoutClusterEngine.kt`)*: `WorkoutRepository.getCropSamplePoints()` SHALL reject `(0.0, 0.0)` Null-Island, non-finite, and out-of-range GPS coordinates via `WorkoutCropExtremaRecomputer.isValidRetainedCoordinate(lat, lon)` (returning `latLng = null` while preserving sample row alignment). `WorkoutClusterEngine.Companion` SHALL expose pure `@JvmOverloads fun findApexFromPoints(start, points, end)` (delegated by the existing instance method), and `WorkoutCropExtremaRecomputer.computeRetainedGeoExtrema()` SHALL delegate apex calculation to `WorkoutClusterEngine.findApexFromPoints(start, validLatLngs, end)` with `WorkoutClusterEngine.distanceBetween(...)` so cropped point-to-point $A \to B$ workouts match live/import bipolar apex (`§2.4`) while preserving closed-loop behavior. `WorkoutRepository.cropWorkout()` SHALL serialize `crop_backup_*.json` via `org.json.JSONObject`.
+  3. *`TelemetryHistogramCalculator` Non-Finite Filtering & Bounded Bin Allocation (`REQ-STB-039.3`, `TelemetryHistogramCalculator.kt`)*: `calculateGradeHistogram()`, `computeLinearMarginalHistogram()`, and `calculateHistogram()` MUST reject non-finite (`NaN`/`Infinity`) inputs/bounds and non-positive durations (`dt <= 0L`), MUST prevent `Double.NaN` from slipping past `<`/`>` comparisons into bin `0`, and MUST bound allocated `LongArray` bin counts to `<= MAX_HISTOGRAM_BINS` (`1_000`) without `Int` overflow, `NegativeArraySizeException`, or `OutOfMemoryError`.
+  4. *`HrvThresholdEstimator`, `HrvZoneComparisonMath` & `HrvThresholdSummaryCard` Non-Finite Resilience (`REQ-STB-039.4`, `HrvThresholdEstimator.kt`, `HrvZoneComparisonMath.kt`, `HrvThresholdSummaryCard.kt`)*: `HrvThresholdEstimator.estimateThresholds()` MUST reject non-finite `hrvDfaA1`, `hrvArtifactRate`, `intensity`, threshold targets, and non-finite intermediate regression scalars (`meanX`, `meanY`, `ssXx`, `slope`, `intercept`, `rSquared`, `isIntensityPlausible`). `HrvZoneComparisonMath` and `HrvThresholdSummaryCard` SHALL guard every `.roundToInt()`/`.toInt()`/`String.format()` call on nullable/non-nullable `Double` fields with `.isFinite()`, falling back safely (`null` / `noEstimateStr`) without throwing `IllegalArgumentException`.
+  5. *`CardioPowerDynamicsCard`, `PeriodBarGraph` & `AltitudeFormatter` Non-Finite Guarding (`REQ-STB-039.5`, `CardioPowerDynamicsCard.kt`, `PeriodBarGraph.kt`, `AltitudeFormatter.kt`)*: `CardioPowerDynamicsCard` SHALL guard all `.roundToInt()` and `String.format()` uses of `hr200Start`, `tauStart`, `rmseStart`, `r2Start`, `aerobicSlopeStart`, `hr200End`, `tauEnd`, `deltaHr200`, `deltaTau`, and `aerobicSlopeEnd` with `.isFinite()` (rendering `"--"` fallback and omitting non-finite fatigued sections). `PeriodBarGraph` (`formatMetricValue`, `calculateSportSegments`, `maxMetricValue`, `heightFraction`) SHALL reject/sanitize non-finite values so Compose `Modifier.fillMaxHeight(...)` and `Modifier.weight(...)` never receive `NaN`/`Infinity`, and `AltitudeFormatter.formatCompactWithUnits` SHALL guard imperial foot-conversion overflow before `.roundToInt()`.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-STB-039` (`.1`–`.5`) preserving `REQ-UI-368`, `REQ-UI-427.4`, `REQ-WKO-041.3`/`.7`, `REQ-SET-097`, `REQ-UI-419/420/446/453`, `REQ-PER-018/036/037`, and `REQ-REV-010`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `CropWorkoutScreen` is dismissed after a crop or cancel and reopened for the same `workoutId`, *When* composition enters, *Then* `CropWorkoutViewModel` reloads fresh sample points from SQLite with reset `0..lastIndex` bounds and passes the workout's actual `BSportType` to `MapTrack`.
+  • *Given* a workout containing `(0.0, 0.0)` Null-Island rows, a point-to-point $A \to B$ path (`>= 150 m`), and a `fileBaseName` containing quotes/backslashes, *When* `getCropSamplePoints()` and `cropWorkout()` execute, *Then* Null-Island rows yield `latLng == null`, persisted `LINE_DISTANCE_m` `MAX` apex matches `WorkoutClusterEngine.findApexFromPoints(start, validLatLngs, end)`, and the recovery backup file is valid `JSONObject` output.
+  • *Given* `NaN`, `+/-Infinity`, or extreme glitch inputs (`1e9`, `Int.MAX_VALUE`) passed to `TelemetryHistogramCalculator`, `HrvThresholdEstimator`, `HrvZoneComparisonMath`, `HrvThresholdSummaryCard`, `CardioPowerDynamicsCard`, `PeriodBarGraph`, or `AltitudeFormatter.formatCompactWithUnits`, *When* computed or rendered, *Then* zero `OutOfMemoryError`, `NegativeArraySizeException`, or `IllegalArgumentException` crashes occur, `NaN` never pollutes bin 0, and histogram bin counts stay `<= 1_000`.
+- **Invariants**: `WorkoutRepository.kt <= 5,117` LoC (`<= 5,050` target); `WorkoutClusterEngine.kt <= 1,635` LoC (`<= 1,605` target, `0` `.ui.*` imports); all non-monolith files `<= 1,500` LoC; `0` UI string changes; existing closed-loop `ATT-10074` tests remain 100% green.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -140,3 +165,5 @@
 | `1.0.5` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Added `[Planned]` `REQ-STB-038` (`REQ-STB-038.1`–`.5`) for `ui/aftermath/` off-main-thread queries/sorting, filter-race & swim-rollback safety, shared `CoroutineSafety` cancellation rethrow, `WorkoutRepository` receiver teardown & injectable dispatchers, and demand-driven `PeriodsRepository` sharing (`ATT-10090` *G-03*/*G-04*). |
 | `1.0.6` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Gate 3 (`ATT-10164`) Rev 2 hardening of `[Planned]` `REQ-STB-038` (`.1`–`.5`): `CompletableDeferred` snapshot coordination, Compose `mutableStateOf` sport map, suspend `fetchClusterSuggestions`, `PeriodsViewModel.filteredGroupedPeriods` `WhileSubscribed(5_000L)`, `setWorkoutFilterCriteria` + `ArrayDeque` self-echo suppression, `WorkoutClimbIngestionCoordinator` delegation for 25-site `WorkoutRepository` LoC reclamation, and `SwimWorkoutAdjustCard` `CancellationException` rollback. |
 | `1.0.7` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Promoted `REQ-STB-038` (`.1`–`.5`) to `[Verified]` after `173/173` targeted unit/Compose/contract tests PASS across 28 suites (`@Tst("TST-STB-038.1"`–`.5")`), `:app:detekt` `0` unbaselined issues, `WorkoutRepository.kt` `5,038/5,117` LoC, live `emulator-5554` Aftermath & Periods smoke (`0` crashes + `Rule 8.5` PNGs), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10154/`. |
+| `1.0.10` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Added `[Planned]` `REQ-STB-039` (`REQ-STB-039.1`–`.5`) for `CropWorkoutViewModel` reopen reload & `BSportType` preview, `getCropSamplePoints` Null-Island filtering, `§2.4` crop apex parity (`WorkoutClusterEngine.findApexFromPoints`), `JSONObject` backup escaping, and bounded non-finite numerical guards across histograms, HRV estimator/comparison/card, `CardioPowerDynamicsCard`, `PeriodBarGraph`, and `AltitudeFormatter` (`ATT-10090` *G-01*/*G-02*). |
+| `1.0.11` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Promoted `REQ-STB-039` (`.1`–`.5`) to `[Verified]` after `290/290` targeted unit/Compose/contract tests PASS across `50` suites (`@Tst("TST-STB-039.1"`–`.5")`), `WorkoutRepository.kt` `5,047/5,117` LoC & `WorkoutClusterEngine.kt` `1,581/1,635` LoC, live `emulator-5554` Aftermath & Periods smoke (`0` crashes + `Rule 8.5` PNGs), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10153/`. |

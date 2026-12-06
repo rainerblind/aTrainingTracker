@@ -159,6 +159,24 @@ class WorkoutClusterEngine private constructor(context: Context) {
                 p2.latitude, p2.longitude
             ).toFloat()
         }
+
+        private const val POINT_TO_POINT_MIN_DISTANCE_M = 150f
+
+        /**
+         * Identifies the coordinate among [points] that defines the route's spatial apex (REQ-SET-063, REQ-SET-097).
+         * Pure companion helper shared across live, import, and crop paths (`§2.4`, `REQ-STB-039.2`).
+         */
+        @JvmOverloads
+        fun findApexFromPoints(start: LatLng, points: List<LatLng>, end: LatLng? = null): LatLng = when {
+            points.isEmpty() -> start
+            points.size == 1 -> points.first()
+            end == null || !(distanceBetween(start, end) >= POINT_TO_POINT_MIN_DISTANCE_M) ->
+                points.maxBy { distanceBetween(start, it).toDouble().takeIf(Double::isFinite) ?: -1.0 }
+            else -> points.maxBy { pt ->
+                (distanceBetween(start, pt).toDouble() * distanceBetween(end, pt).toDouble())
+                    .takeIf(Double::isFinite) ?: -1.0
+            }
+        }
     }
 
     fun distanceBetween(p1: LatLng, p2: LatLng): Float = Companion.distanceBetween(p1, p2)
@@ -320,42 +338,8 @@ class WorkoutClusterEngine private constructor(context: Context) {
      *   d(start, P) + d(P, end) ≡ 2 * d(start, P)), preserving legacy behavior 100%.
      */
     @JvmOverloads
-    fun findApexFromPoints(start: LatLng, points: List<LatLng>, end: LatLng? = null): LatLng {
-        if (points.isEmpty()) return start
-        if (points.size == 1) return points.first()
-
-        val directEndDist = if (end != null) distanceBetween(start, end) else 0f
-        val isPointToPoint = end != null && directEndDist >= 150f
-
-        if (!isPointToPoint) {
-            // Legacy closed loop or unconstrained: maximize distance from start
-            var maxDist = -1.0
-            var apex = points.first()
-            for (pt in points) {
-                val d = distanceBetween(start, pt).toDouble()
-                if (d > maxDist) {
-                    maxDist = d
-                    apex = pt
-                }
-            }
-            return apex
-        }
-
-        // Point-to-point (A -> B) route: evaluate bipolar distance product d(start, P) * d(P, end)
-        var maxBipolarProduct = -1.0
-        var bipolarApex = points.first()
-        for (pt in points) {
-            val dStart = distanceBetween(start, pt).toDouble()
-            val dEnd = distanceBetween(end, pt).toDouble()
-            val product = dStart * dEnd
-            if (product > maxBipolarProduct) {
-                maxBipolarProduct = product
-                bipolarApex = pt
-            }
-        }
-
-        return bipolarApex
-    }
+    fun findApexFromPoints(start: LatLng, points: List<LatLng>, end: LatLng? = null): LatLng =
+        Companion.findApexFromPoints(start, points, end)
 
     fun onWorkoutFinished(context: Context, w: ClusterWorkoutSnapshot) {
         synchronized(clusterLock) {

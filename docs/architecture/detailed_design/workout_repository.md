@@ -1,14 +1,14 @@
 # Detailed Design: WorkoutRepository (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-WKO`  
-**Version**: 1.0.18  
+**Version**: 1.0.19  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
-**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,038 LOC)  
+**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,047 LOC)  
 **Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `LapRunningDynamics`, `ErtsRunningDynamicsRecomputer`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutPauseRepository`, `WorkoutPauseStore`, `WorkoutMmpRepositoryHelper`, `WorkoutMmpBenchmarkQueries`, `MultisportLapSamplesRepositoryHelper`, `WorkoutCropExtremaRecomputer`, `VehicleDrivingTrimMath`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `CoroutineSafety`, `tracker.model` (`TrackerBroadcastContracts`, `ResumedWorkoutState`, `ExtremaUpdate`, `StreamIncrement`, `AltitudeStatsSnapshot`, `PostProcessingExportDeferralBridge`, `LiveWorkoutCardStateStore`)  
 **SWE.2 Alignment**: `docs/architecture.md` §1, §3.3, §4.1, §4.9, §5.1 (`IF-SWE-02`, `IF-SWE-05`, `IF-SWE-06`, `IF-SWE-07`)  
-**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-EXP-054`, `REQ-FIL-075`, `REQ-SET-139`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-WKO-041`, `REQ-WKO-042`, `REQ-WKO-044`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-STB-038`, `REQ-TRK-091`
+**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-EXP-054`, `REQ-FIL-075`, `REQ-SET-139`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-WKO-041`, `REQ-WKO-042`, `REQ-WKO-044`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-STB-038`, `REQ-STB-039`, `REQ-TRK-091`
 
 ---
 
@@ -80,7 +80,7 @@ stateDiagram-v2
 
 ### 4.4 Resource Constraints
 * **Memory & Cache Ceilings (`REQ-PRO-130.1`)**: `_allWorkouts` retains encoded polylines/scalars only (lazy track loading, zero eager `LatLng` lists); multi-source overlays decimated to `MAX_OVERLAY_POINTS = 800`; `recentHrvThresholdsCache` capped via `LruCache(64)` (`HRV_THRESHOLD_CACHE_SIZE = 64`); `_workoutMutationEvents` bounded to `replay = 0`, `extraBufferCapacity = 64`, `BufferOverflow.DROP_OLDEST` (`REQ-DAT-049.3`).
-* **Unit LoC Ceiling**: `WorkoutRepository.kt` bounded at `5,038 / 5,117` LoC (`ArchitectureConformanceContractTest`).
+* **Unit LoC Ceiling**: `WorkoutRepository.kt` bounded at `5,047 / 5,117` LoC (`ArchitectureConformanceContractTest`).
 
 ---
 
@@ -119,3 +119,4 @@ stateDiagram-v2
 | `1.0.16` | 2026-12-01 | Lane 1 Author (`ATT-8191`, `--as agent1`) | `ATT-8191` | Extended `streamSamples()` to read all 5 Running Dynamics columns & preserve `rawLap >= 0` (preventing 0-based imported FIT lap collisions), added 3 new RD sensors to `calculateAndSaveExtrema()`, and added thin `saveLapWithRunningDynamics(..., runningDynamics: LapRunningDynamics?)` keeping the 8-arg `saveLap()` signature untouched (`5,108 / 5,117` LoC, `REQ-EXP-054.3`, `REQ-EXP-054.4`). |
 | `1.0.17` | 2026-12-04 | Lane 3 Author (`ATT-10011`, `--as agent1`) | `ATT-10011` | Added 9-arg `saveLapWithRunningDynamics(workoutId, lapNr, timeStart, lapTime, lapDistance, avgSpeed, name, description, runningDynamics)` (preserving both 8-arg `saveLap()` and 2-arg `saveLapWithRunningDynamics(workoutId, LapData)`) and `syncLapRunningDynamicsFromSamples(workoutId, baseFileName)` delegating to `ErtsRunningDynamicsRecomputer.refreshLapRunningDynamicsFromSamples()` (`5,114 / 5,117` LoC, `REQ-FIL-075.3`). |
 | `1.0.18` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Hardened all coroutine catch/`runCatching` sites via shared `util/CoroutineSafety.kt`, injected `ioDispatcher`/`defaultDispatcher` (replacing 42+ hardcoded `Dispatchers.IO`/`Default` calls), isolated `init` receiver registrations + `unregisterReceivers()`, and delegated `cleanupCorruptedWorkoutClimbs`/`deduplicateHistoricalClimbs` bodies to `WorkoutClimbIngestionCoordinator` (`5,038 / 5,117` LoC, `REQ-STB-038.4`). |
+| `1.0.19` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Hardened `getCropSamplePoints()` with `WorkoutCropExtremaRecomputer.isValidRetainedCoordinate` Null-Island filtering (`§5.9`), delegated `WorkoutCropExtremaRecomputer.computeRetainedGeoExtrema()` apex calculation to pure `WorkoutClusterEngine.Companion.findApexFromPoints()` (`§2.4`), and switched `cropWorkout()` backup persistence to `org.json.JSONObject` via `serializeCropBackupJson()` (`5,047 / 5,117` LoC, `REQ-STB-039.2`). |

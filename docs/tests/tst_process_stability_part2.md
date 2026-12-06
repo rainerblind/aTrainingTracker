@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.125  
+**Version**: 1.0.127  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 127
+**Total Tests**: 128
 
 ---
 
@@ -2218,6 +2218,28 @@
 
 ---
 
+### TST-STB-039: **Aftermath Crop State Freshness, Null-Island/§2.4 Crop Apex Parity, JSON Backup & Numerical NaN/OOM Resilience Suite (`ATT-10153`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-039` (`REQ-STB-039.1`–`REQ-STB-039.5`)
+- **Component**: `CropWorkoutModels.kt`, `CropWorkoutViewModel.kt`, `CropWorkoutScreen.kt`, `WorkoutRepository.kt`, `WorkoutCropExtremaRecomputer.kt`, `WorkoutClusterEngine.kt`, `TelemetryHistogramCalculator.kt`, `HrvThresholdEstimator.kt`, `HrvZoneComparisonMath.kt`, `HrvThresholdSummaryCard.kt`, `CardioPowerDynamicsCard.kt`, `PeriodBarGraph.kt`, `AltitudeFormatter.kt`, `CropWorkoutViewModelTest.kt`, `CropWorkoutScreenUiTest.kt`, `WorkoutCropExtremaRecomputerTest.kt`, `TelemetryHistogramCalculatorTest.kt`, `HrvThresholdEstimatorTest.kt`, `HrvThresholdSummaryCardNonFiniteUiTest.kt`, `CardioPowerDynamicsCardTest.kt`, `PeriodBarGraphTest.kt`, `PeriodBarGraphNonFiniteUiTest.kt`
+- **Jira**: `ATT-10153`
+- **Test Description**:
+  1. *Fresh `CropWorkoutViewModel` Reopen Reload & Actual `BSportType` Preview (`TST-STB-039.1`, `CropWorkoutViewModelTest.kt`, `CropWorkoutScreenUiTest.kt`)*:
+     • Verify reopening `CropWorkoutScreen` (toggle visible -> dismiss after cancel OR after successful crop -> reopen with same `workoutId` & cached VM) triggers `reloadIfStale()`, clears stale `points`/`startIndex`/`endIndex`, reloads fresh post-crop sample points with `0..lastIndex`, preserves active `isCropping` guard, resolves actual `BSportType` (`RUN`/`BIKE`/`UNKNOWN`) onto `CropWorkoutUiState`, and renders `CropWorkoutScreen` via Robolectric `createComposeRule()` passing non-BIKE `BSportType` to `MapTrack`. Tag `@Tst("TST-STB-039.1")`.
+  2. *`getCropSamplePoints` Null-Island Filtering, `§2.4` Bipolar Crop Apex Parity & `JSONObject` Backup (`TST-STB-039.2`, `WorkoutCropExtremaRecomputerTest.kt`)*:
+     • Verify `WorkoutRepository.getCropSamplePoints()` returns `latLng == null` for `(0.0, 0.0)`, near-zero (`1e-6`), `NaN`/`Infinity`, and out-of-range coordinates while keeping valid fixes and row order intact; verify `WorkoutCropExtremaRecomputer.computeRetainedGeoExtrema()` and end-to-end `cropWorkout()` on a point-to-point $A \to B$ workout (`d(start, end) >= 150 m`) persist `LINE_DISTANCE_m` `MAX` apex matching `WorkoutClusterEngine.findApexFromPoints(start, validLatLngs, end)` (midpoint/detour apex, NOT `end`) while closed loops remain unchanged; verify crop backup JSON serialization via `JSONObject` round-trips special characters (`"`, `\`, newlines) cleanly. Tag `@Tst("TST-STB-039.2")`.
+  3. *`TelemetryHistogramCalculator` Non-Finite Rejection & Bounded Bin Allocation (`TST-STB-039.3`, `TelemetryHistogramCalculatorTest.kt`)*:
+     • Verify `calculateGradeHistogram()` ignores `NaN`/`+/-Infinity`/`dt <= 0L` and caps allocated bins at `<= MAX_HISTOGRAM_BINS` (`1_000`) on extreme finite grades (`-1e9`, `+1e9`, `Double.MAX_VALUE`) with zero OOM or `NegativeArraySizeException`; verify `computeLinearMarginalHistogram()` rejects `Double.NaN`/`Infinity` values (zero bin-0 pollution), rejects non-finite bounds, and caps huge `numBins`; verify `calculateHistogram()` bounds bins on `Int.MAX_VALUE` power spikes. Tag `@Tst("TST-STB-039.3")`.
+  4. *`HrvThresholdEstimator`, `HrvZoneComparisonMath` & `HrvThresholdSummaryCard` Non-Finite Safety (`TST-STB-039.4`, `HrvThresholdEstimatorTest.kt`, `HrvThresholdSummaryCardTest.kt`)*:
+     • Verify `HrvThresholdEstimator.estimateThresholds()` filters `NaN`/`Infinity` `hrvDfaA1`, `hrvArtifactRate`, and `speedMps`/`intensity`, never emitting `NaN`/`Infinity` thresholds, slope, intercept, or `rSquared`; verify `HrvZoneComparisonMath` and Robolectric `createComposeRule()` rendering of `HrvThresholdSummaryCard` tolerate injected `NaN`/`Infinity` `intensity`, `rSquared`, and `percentHrMax` with zero `IllegalArgumentException` crashes. Tag `@Tst("TST-STB-039.4")`.
+  5. *`CardioPowerDynamicsCard`, `PeriodBarGraph` & `AltitudeFormatter` Non-Finite Guarding (`TST-STB-039.5`, `CardioPowerDynamicsCardTest.kt`, `PeriodBarGraphTest.kt`)*:
+     • Verify Robolectric `createComposeRule()` rendering of `CardioPowerDynamicsCard` with `NaN`/`+/-Infinity` fields (`hr200Start`, `tauStart`, `hr200End`, `tauEnd`, `deltaHr200`, `deltaTau`, `rmseStart`, `r2Start`, `aerobicSlope*`) never throws and shows safe fallback; verify `PeriodBarGraph` (`formatMetricValue`, `calculateSportSegments`, Compose rendering with `NaN`/`Infinity` `distanceMeters`) and `AltitudeFormatter.formatCompactWithUnits(Double.MAX_VALUE, MyUnits.IMPERIAL)` never crash. Tag `@Tst("TST-STB-039.5")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2347,3 +2369,5 @@
 | `1.0.121` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Added `[Planned]` `TST-STB-038` (`TST-STB-038.1`–`.5`) covering off-main-thread `EditWorkoutViewModel` & `WorkoutSummariesViewModel`, filter-race guard, `SwimWorkoutAdjustCard` rollback Compose UI test, shared `CoroutineSafety` / `WorkoutRepository` / `TrackOnMapScreen` cancellation & receiver teardown, and demand-driven `PeriodsRepository` sharing (`ATT-10090` *G-03*/*G-04*). |
 | `1.0.122` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Gate 3 (`ATT-10164`) Rev 2 hardening of `[Planned]` `TST-STB-038` (`.1`–`.5`): added `ensureSnapshotsLoaded()` / `mutableStateOf` / `collectLatest` tests, `PeriodsViewModelTest` collector & `WhileSubscribed` check, `ArrayDeque` self-echo suppression tests, `WorkoutClimbIngestionCoordinator` delegation & 4 `launch` catch checks, and `SwimWorkoutAdjustCard` `CancellationException` rollback assertion. |
 | `1.0.123` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Promoted `TST-STB-038` (`.1`–`.5`, `@Tst`-linked across `EditWorkoutThreadingAndCacheTest`, `WorkoutSummariesViewModelFilterTest`, `SwimWorkoutAdjustCardRollbackUiTest`, `CoroutineSafetyAndCancellationTest`, `PeriodsRepositorySyncTest`, `PeriodsViewModelTest`) to `[Verified]` (`173/173` PASS across 28 targeted suites, `:app:detekt` `0` unbaselined issues, live `emulator-5554` Aftermath & Periods smoke `0` crashes + `Rule 8.5` PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10154/`). |
+| `1.0.126` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Added `[Planned]` `TST-STB-039` (`TST-STB-039.1`–`.5`) covering `CropWorkoutViewModel`/`CropWorkoutScreen` reopen reload & `BSportType` preview, `getCropSamplePoints` Null-Island filtering, `§2.4` bipolar crop apex parity, `JSONObject` backup round-trip, and bounded non-finite numerical tests across `TelemetryHistogramCalculator`, `HrvThresholdEstimator`, `HrvZoneComparisonMath`, `HrvThresholdSummaryCard`, `CardioPowerDynamicsCard`, `PeriodBarGraph`, and `AltitudeFormatter`. |
+| `1.0.127` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Promoted `TST-STB-039` (`.1`–`.5`, `@Tst`-linked across `CropWorkoutViewModelTest`, `CropWorkoutScreenUiTest`, `WorkoutCropExtremaRecomputerTest`, `TelemetryHistogramCalculatorTest`, `HrvThresholdEstimatorTest`, `HrvThresholdSummaryCardNonFiniteUiTest`, `CardioPowerDynamicsCardTest`, `PeriodBarGraphTest`, `PeriodBarGraphNonFiniteUiTest`) to `[Verified]` (`290/290` PASS across `50` targeted suites, `ArchitectureConformanceContractTest` `14/14`, `DetailedDesignParityContractTest` `3/3`, live `emulator-5554` Aftermath & Periods smoke `0` crashes + `Rule 8.5` PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10153/`). |

@@ -134,90 +134,121 @@ fun CardioPowerDynamicsCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                MetricItem(
-                    iconRes = null,
-                    label = stringResource(R.string.cardio_power_hr200_label),
-                    value = stringResource(R.string.cardio_power_hr200_single_format, record.hr200Start.roundToInt()),
-                    secondaryValue = stringResource(R.string.cardio_power_rmse_format, record.rmseStart),
-                    layout = MetricLayout.VERTICAL,
-                    modifier = Modifier.weight(1f)
-                )
-                MetricItem(
-                    iconRes = null,
-                    label = stringResource(R.string.cardio_power_tau_label),
-                    value = stringResource(R.string.cardio_power_tau_single_format, record.tauStart.roundToInt()),
-                    secondaryValue = stringResource(R.string.cardio_power_r2_format, record.r2Start),
-                    layout = MetricLayout.VERTICAL,
-                    modifier = Modifier.weight(1f)
-                )
-                record.aerobicSlopeStart?.let { slope ->
-                    MetricItem(
-                        iconRes = null,
-                        label = stringResource(R.string.cardio_power_slope_label),
-                        value = stringResource(R.string.cardio_power_slope_format, slope),
-                        layout = MetricLayout.VERTICAL,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+            CardioFreshWindowRow(record = record)
+
+            // Section B: Fatigued (End) Window (if available and finite)
+            val hr200End = record.hr200End?.takeIf { it.isFinite() }
+            val tauEnd = record.tauEnd?.takeIf { it.isFinite() }
+            if (hr200End != null && tauEnd != null) {
+                CardioFatiguedWindowSection(record = record, hr200End = hr200End, tauEnd = tauEnd)
             }
+        }
+    }
+}
 
-            // Section B: Fatigued (End) Window (if available)
-            if (record.hr200End != null && record.tauEnd != null) {
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
-                )
+private fun formatSignedIntDelta(value: Double?): String = value?.takeIf { it.isFinite() }?.let {
+    val rounded = it.roundToInt()
+    if (rounded >= 0) "+$rounded" else "$rounded"
+} ?: "0"
 
-                Text(
-                    text = stringResource(R.string.cardio_power_fatigued_window),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+@Composable
+private fun CardioFreshWindowRow(record: CardioPowerDynamicsRecord) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        val hr200StartText = if (record.hr200Start.isFinite()) {
+            stringResource(R.string.cardio_power_hr200_single_format, record.hr200Start.roundToInt())
+        } else "--"
+        val rmseStartText = if (record.rmseStart.isFinite()) {
+            stringResource(R.string.cardio_power_rmse_format, record.rmseStart)
+        } else "--"
+        MetricItem(
+            iconRes = null,
+            label = stringResource(R.string.cardio_power_hr200_label),
+            value = hr200StartText,
+            secondaryValue = rmseStartText,
+            layout = MetricLayout.VERTICAL,
+            modifier = Modifier.weight(1f)
+        )
+        val tauStartText = if (record.tauStart.isFinite()) {
+            stringResource(R.string.cardio_power_tau_single_format, record.tauStart.roundToInt())
+        } else "--"
+        val r2StartText = if (record.r2Start.isFinite()) {
+            stringResource(R.string.cardio_power_r2_format, record.r2Start)
+        } else "--"
+        MetricItem(
+            iconRes = null,
+            label = stringResource(R.string.cardio_power_tau_label),
+            value = tauStartText,
+            secondaryValue = r2StartText,
+            layout = MetricLayout.VERTICAL,
+            modifier = Modifier.weight(1f)
+        )
+        record.aerobicSlopeStart?.takeIf { it.isFinite() }?.let { slope ->
+            MetricItem(
+                iconRes = null,
+                label = stringResource(R.string.cardio_power_slope_label),
+                value = stringResource(R.string.cardio_power_slope_format, slope),
+                layout = MetricLayout.VERTICAL,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val driftStr = record.deltaHr200?.let {
-                        val d = it.roundToInt()
-                        if (d >= 0) "+$d" else "$d"
-                    } ?: "0"
-                    MetricItem(
-                        iconRes = null,
-                        label = stringResource(R.string.cardio_power_hr200_label),
-                        value = stringResource(R.string.cardio_power_hr200_single_format, record.hr200End.roundToInt()),
-                        secondaryValue = stringResource(R.string.cardio_power_drift_format, driftStr),
-                        layout = MetricLayout.VERTICAL,
-                        modifier = Modifier.weight(1f)
-                    )
-                    val deltaTauStr = record.deltaTau?.let {
-                        val dt = it.roundToInt()
-                        if (dt >= 0) "+$dt" else "$dt"
-                    } ?: "0"
-                    MetricItem(
-                        iconRes = null,
-                        label = stringResource(R.string.cardio_power_tau_label),
-                        value = stringResource(R.string.cardio_power_tau_single_format, record.tauEnd.roundToInt()),
-                        secondaryValue = stringResource(R.string.cardio_power_tau_delta_format, deltaTauStr),
-                        layout = MetricLayout.VERTICAL,
-                        modifier = Modifier.weight(1f)
-                    )
-                    record.aerobicSlopeEnd?.let { slope ->
-                        MetricItem(
-                            iconRes = null,
-                            label = stringResource(R.string.cardio_power_slope_label),
-                            value = stringResource(R.string.cardio_power_slope_format, slope),
-                            layout = MetricLayout.VERTICAL,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
+@Composable
+private fun CardioFatiguedWindowSection(
+    record: CardioPowerDynamicsRecord,
+    hr200End: Double,
+    tauEnd: Double
+) {
+    HorizontalDivider(
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    )
+
+    Text(
+        text = stringResource(R.string.cardio_power_fatigued_window),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        MetricItem(
+            iconRes = null,
+            label = stringResource(R.string.cardio_power_hr200_label),
+            value = stringResource(R.string.cardio_power_hr200_single_format, hr200End.roundToInt()),
+            secondaryValue = stringResource(
+                R.string.cardio_power_drift_format,
+                formatSignedIntDelta(record.deltaHr200)
+            ),
+            layout = MetricLayout.VERTICAL,
+            modifier = Modifier.weight(1f)
+        )
+        MetricItem(
+            iconRes = null,
+            label = stringResource(R.string.cardio_power_tau_label),
+            value = stringResource(R.string.cardio_power_tau_single_format, tauEnd.roundToInt()),
+            secondaryValue = stringResource(
+                R.string.cardio_power_tau_delta_format,
+                formatSignedIntDelta(record.deltaTau)
+            ),
+            layout = MetricLayout.VERTICAL,
+            modifier = Modifier.weight(1f)
+        )
+        record.aerobicSlopeEnd?.takeIf { it.isFinite() }?.let { slope ->
+            MetricItem(
+                iconRes = null,
+                label = stringResource(R.string.cardio_power_slope_label),
+                value = stringResource(R.string.cardio_power_slope_format, slope),
+                layout = MetricLayout.VERTICAL,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }

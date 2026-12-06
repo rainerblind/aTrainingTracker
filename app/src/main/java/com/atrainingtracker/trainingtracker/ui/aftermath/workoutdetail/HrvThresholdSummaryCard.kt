@@ -212,7 +212,7 @@ fun HrvThresholdSummaryCard(
     val noEstimateStr = stringResource(R.string.hrv_threshold_no_estimate)
 
     fun formatIntensity(intensity: Double?): String {
-        if (intensity == null) return noEstimateStr
+        if (intensity == null || !intensity.isFinite()) return noEstimateStr
         return if (effectiveMode == HrvScatterIntensityMode.PACE) {
             paceFormatter.format_with_units(intensity)
         } else {
@@ -222,7 +222,7 @@ fun HrvThresholdSummaryCard(
 
     val hrvt1Formatted = formatIntensity(estimate.hrvt1.intensity)
     val hrvt2Formatted = formatIntensity(estimate.hrvt2.intensity)
-    val r2Formatted = estimate.rSquared?.let { String.format(Locale.US, "%.2f", it) }
+    val r2Formatted = estimate.rSquared?.takeIf { it.isFinite() }?.let { String.format(Locale.US, "%.2f", it) }
         ?: stringResource(R.string.hrv_threshold_no_estimate)
 
     ElevatedCard(
@@ -624,11 +624,13 @@ fun HrvThresholdSummaryCard(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Medium
                                             )
-                                            Text(
-                                                text = "(${stringResource(R.string.hrv_zone_comparison_hrvt1_pct_hrmax, delta.percentHrMax.roundToInt())})",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                            if (delta.percentHrMax.isFinite()) {
+                                                Text(
+                                                    text = "(${stringResource(R.string.hrv_zone_comparison_hrvt1_pct_hrmax, delta.percentHrMax.roundToInt())})",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -648,11 +650,13 @@ fun HrvThresholdSummaryCard(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Medium
                                             )
-                                            Text(
-                                                text = "(${stringResource(R.string.hrv_zone_comparison_hrvt2_pct_hrmax, delta.percentHrMax.roundToInt())})",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                            if (delta.percentHrMax.isFinite()) {
+                                                Text(
+                                                    text = "(${stringResource(R.string.hrv_zone_comparison_hrvt2_pct_hrmax, delta.percentHrMax.roundToInt())})",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -756,8 +760,8 @@ fun HrvThresholdSummaryCard(
                         }
 
                         if (showPowerComparison) {
-                            val pT1 = powerEstimate?.hrvt1?.intensity?.roundToInt()
-                            val pT2 = powerEstimate?.hrvt2?.intensity?.roundToInt()
+                            val pT1 = powerEstimate?.hrvt1?.intensity?.takeIf { it.isFinite() }?.roundToInt()
+                            val pT2 = powerEstimate?.hrvt2?.intensity?.takeIf { it.isFinite() }?.roundToInt()
                             if (onCalibrateMader != null && (pT1 != null || pT2 != null)) {
                                 OutlinedButton(
                                     onClick = { onCalibrateMader(pT1, pT2) },
@@ -809,7 +813,7 @@ fun HrvThresholdSummaryCard(
             confirmButton = {
                 Button(
                     onClick = {
-                        val estimatedLt1Watts = powerEstimate?.hrvt1?.intensity?.roundToInt()
+                        val estimatedLt1Watts = powerEstimate?.hrvt1?.intensity?.takeIf { it.isFinite() }?.roundToInt()
                         if (onUpdatePowerThresholds != null) {
                             onUpdatePowerThresholds.invoke(targetFtp, estimatedLt1Watts)
                         } else {

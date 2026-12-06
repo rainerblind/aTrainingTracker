@@ -3355,7 +3355,13 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
                 val timeActive = if (timeActiveIdx != -1 && !cursor.isNull(timeActiveIdx)) cursor.getLong(timeActiveIdx) else 0L
                 val dist = if (distIdx != -1 && !cursor.isNull(distIdx)) cursor.getDouble(distIdx) else 0.0
                 val latLng = if (latIdx != -1 && lonIdx != -1 && !cursor.isNull(latIdx) && !cursor.isNull(lonIdx)) {
-                    LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx))
+                    val lat = cursor.getDouble(latIdx)
+                    val lon = cursor.getDouble(lonIdx)
+                    if (com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
+                            .isValidRetainedCoordinate(lat, lon)
+                    ) {
+                        LatLng(lat, lon)
+                    } else null
                 } else null
                 val alt = if (altIdx != -1 && !cursor.isNull(altIdx)) cursor.getDouble(altIdx) else null
                 val lapNr = if (lapNrIdx != -1 && !cursor.isNull(lapNrIdx)) cursor.getLong(lapNrIdx) else 1L
@@ -3452,7 +3458,10 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             // 3. Ephemeral snapshot for crash recovery
             val backupFile = java.io.File(application.cacheDir, "crop_backup_${workoutId}_${System.currentTimeMillis()}.json")
             try {
-                backupFile.writeText("{\"workoutId\":$workoutId,\"fileBaseName\":\"$baseFileName\",\"startIndex\":$startIndex,\"endIndex\":$endIndex}")
+                backupFile.writeText(
+                    com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
+                        .serializeCropBackupJson(workoutId, baseFileName, startIndex, endIndex)
+                )
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 Log.w(TAG, "Could not write ephemeral backup file", e)

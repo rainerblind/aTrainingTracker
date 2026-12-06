@@ -26,9 +26,9 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
 import com.atrainingtracker.trainingtracker.database.ExtremaType
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.ExtremaUpdateRecord
-import com.atrainingtracker.trainingtracker.domain.crop.CropWorkoutMath
 import com.atrainingtracker.trainingtracker.physiology.PowerHrDynamicsCalculator
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.physiology.PowerTrainingMetricsResult
@@ -109,16 +109,9 @@ object WorkoutCropExtremaRecomputer {
             ExtremaUpdateRecord(SensorType.LATITUDE, ExtremaType.END, end.latitude, end),
             ExtremaUpdateRecord(SensorType.LONGITUDE, ExtremaType.END, end.longitude, end)
         )
-        var maxDisp = 0.0
-        var apex = start
-        for (pt in validLatLngs) {
-            val dist = CropWorkoutMath.haversineDistanceMeters(start, pt)
-            if (dist > maxDisp) {
-                maxDisp = dist
-                apex = pt
-            }
-        }
-        val endDisp = CropWorkoutMath.haversineDistanceMeters(start, end)
+        val apex = WorkoutClusterEngine.findApexFromPoints(start, validLatLngs, end)
+        val maxDisp = WorkoutClusterEngine.distanceBetween(start, apex).toDouble()
+        val endDisp = WorkoutClusterEngine.distanceBetween(start, end).toDouble()
         records.add(ExtremaUpdateRecord(SensorType.LINE_DISTANCE_m, ExtremaType.MAX, maxDisp, apex))
         records.add(ExtremaUpdateRecord(SensorType.LINE_DISTANCE_m, ExtremaType.END, endDisp, end))
         return RetainedGeoExtrema(
@@ -131,6 +124,13 @@ object WorkoutCropExtremaRecomputer {
             clearedSensors = emptySet()
         )
     }
+
+    /** Serializes ephemeral crop recovery metadata via [org.json.JSONObject] (`REQ-STB-039.2`). */
+    fun serializeCropBackupJson(workoutId: Long, fileBaseName: String, startIndex: Int, endIndex: Int): String =
+        org.json.JSONObject().apply {
+            put("workoutId", workoutId); put("fileBaseName", fileBaseName)
+            put("startIndex", startIndex); put("endIndex", endIndex)
+        }.toString()
 
     /** Derived power/MMP sensors cleared prior to upsert so shortened crops drop disqualified peaks. */
     val STALE_DERIVED_POWER_SENSORS: Set<SensorType> = setOf(
