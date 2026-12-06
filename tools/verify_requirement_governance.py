@@ -1068,11 +1068,34 @@ def verify_post_cutoff_ticket_evidence_bundles(
             exempted += 1
             continue
         first_line = (msg.strip().splitlines()[0] if msg.strip() else "").strip()
-        if re.match(
-            r"^(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*(?:ceremony[12]|baseline)\s*\)|Ceremony\s+[12]\s+Risk\s+Review\b)",
-            first_line,
-            re.IGNORECASE,
-        ):
+        is_exempt_chore = bool(
+            re.match(
+                r"^(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*(?:ceremony[12]|baseline)\s*\)|Ceremony\s+[12]\s+Risk\s+Review\b)",
+                first_line,
+                re.IGNORECASE,
+            )
+        )
+        is_metrics_chore = bool(
+            re.match(
+                r"^(?:ATT-\d+\s*:\s*)?chore\s*\(\s*metrics\s*\)(?:\s*:|\s|$)",
+                first_line,
+                re.IGNORECASE,
+            )
+        )
+        if is_metrics_chore:
+            # Exempt chore(metrics) bookkeeping commits only when they do not modify product/tool sources.
+            try:
+                changed_out = subprocess.check_output(
+                    ["git", "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha],
+                    cwd=cwd,
+                    stderr=subprocess.DEVNULL,
+                ).decode("utf-8", errors="replace").splitlines()
+                changed_norm = [_normalize_repo_rel_path(p) for p in changed_out if p.strip()]
+                if any(p.startswith(("app/src/", "tools/")) for p in changed_norm):
+                    is_metrics_chore = False
+            except Exception:
+                is_metrics_chore = False
+        if is_exempt_chore or is_metrics_chore:
             exempted += 1
             continue
         keys = sorted(_extract_commit_ticket_keys(first_line))

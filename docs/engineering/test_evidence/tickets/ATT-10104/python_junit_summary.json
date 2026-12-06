@@ -1,0 +1,1293 @@
+{
+  "commit_sha": "223440de44f0752063d0d252e8593c394162042d",
+  "generated_by": {
+    "script_sha256": "380986d19430b0918f5cc83667581d9bd394c376ab0533945be5822870709c63",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-06T04:40:57.046046+00:00",
+  "schema_version": "1.0.0",
+  "suites": [
+    {
+      "errors": 0,
+      "failures": 0,
+      "passed": 140,
+      "skipped": 0,
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "tests": 140,
+      "time_seconds": 201.979365
+    }
+  ],
+  "testcases": [
+    {
+      "classname": "test_verify_requirement_governance.TestATT9516RevertAndDeviationSurfacing",
+      "duration_s": 0.001209,
+      "message": "",
+      "name": "test_community_directory_registered_in_governance_and_management_docs",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestATT9516RevertAndDeviationSurfacing.test_community_directory_registered_in_governance_and_management_docs"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestATT9516RevertAndDeviationSurfacing",
+      "duration_s": 0.03348,
+      "message": "",
+      "name": "test_tst_pro_141_2_revert_verified_specs_for_ticket_and_sync_indexes",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestATT9516RevertAndDeviationSurfacing.test_tst_pro_141_2_revert_verified_specs_for_ticket_and_sync_indexes"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestATT9516RevertAndDeviationSurfacing",
+      "duration_s": 0.347447,
+      "message": "",
+      "name": "test_tst_pro_141_2_verifies_key_reverse_link_and_repeated_revert_cleanliness",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestATT9516RevertAndDeviationSurfacing.test_tst_pro_141_2_verifies_key_reverse_link_and_repeated_revert_cleanliness"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestATT9516RevertAndDeviationSurfacing",
+      "duration_s": 0.002288,
+      "message": "",
+      "name": "test_tst_pro_141_3_verify_independent_reviews_surfaces_not_performed_deviations",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestATT9516RevertAndDeviationSurfacing.test_tst_pro_141_3_verify_independent_reviews_surfaces_not_performed_deviations"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestATT9516RevertAndDeviationSurfacing",
+      "duration_s": 9.427326,
+      "message": "",
+      "name": "test_verified_tst_ratchet_burndown_counts_domains_and_milestones",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestATT9516RevertAndDeviationSurfacing.test_verified_tst_ratchet_burndown_counts_domains_and_milestones"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestConflictMarkersAndCommitHygiene",
+      "duration_s": 0.345722,
+      "message": "",
+      "name": "test_tst_pro_121_3_combined_check_flags_execute_all_checks_without_short_circuit",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestConflictMarkersAndCommitHygiene.test_tst_pro_121_3_combined_check_flags_execute_all_checks_without_short_circuit"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestConflictMarkersAndCommitHygiene",
+      "duration_s": 0.157821,
+      "message": "",
+      "name": "test_tst_pro_121_3_commit_hygiene_enforces_att_key_post_cutoff_and_exempts_historical",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestConflictMarkersAndCommitHygiene.test_tst_pro_121_3_commit_hygiene_enforces_att_key_post_cutoff_and_exempts_historical"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestConflictMarkersAndCommitHygiene",
+      "duration_s": 0.035917,
+      "message": "",
+      "name": "test_tst_pro_121_3_conflict_markers_detected_and_clean_repo_passes",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestConflictMarkersAndCommitHygiene.test_tst_pro_121_3_conflict_markers_detected_and_clean_repo_passes"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestConflictMarkersAndCommitHygiene",
+      "duration_s": 0.067916,
+      "message": "",
+      "name": "test_tst_pro_121_3_githooks_scripts_enforce_att_key_and_conflict_markers",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestConflictMarkersAndCommitHygiene.test_tst_pro_121_3_githooks_scripts_enforce_att_key_and_conflict_markers"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestEvidenceBundleProvenanceAndExistence",
+      "duration_s": 0.014041,
+      "message": "",
+      "name": "test_bounce1_verify_bundle_rejects_skip_tests_pass_and_accepts_valid_flags",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestEvidenceBundleProvenanceAndExistence.test_bounce1_verify_bundle_rejects_skip_tests_pass_and_accepts_valid_flags"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestEvidenceBundleProvenanceAndExistence",
+      "duration_s": 0.280128,
+      "message": "",
+      "name": "test_chore_metrics_exemption_preserves_product_missing_bundle_detection",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestEvidenceBundleProvenanceAndExistence.test_chore_metrics_exemption_preserves_product_missing_bundle_detection"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestEvidenceBundleProvenanceAndExistence",
+      "duration_s": 0.252202,
+      "message": "",
+      "name": "test_post_cutoff_ticket_evidence_existence_and_retro_allowlist",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestEvidenceBundleProvenanceAndExistence.test_post_cutoff_ticket_evidence_existence_and_retro_allowlist"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestEvidenceBundleProvenanceAndExistence",
+      "duration_s": 0.034454,
+      "message": "",
+      "name": "test_scenario_84_att_9524_v5_roadmap_burnup_png_retro_allowlisted",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestEvidenceBundleProvenanceAndExistence.test_scenario_84_att_9524_v5_roadmap_burnup_png_retro_allowlisted"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestEvidenceBundleProvenanceAndExistence",
+      "duration_s": 0.008185,
+      "message": "",
+      "name": "test_scenario_85_att_9517_weekly_qa_sample_and_post_cutoff_role_guard",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestEvidenceBundleProvenanceAndExistence.test_scenario_85_att_9517_weekly_qa_sample_and_post_cutoff_role_guard"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestEvidenceBundleProvenanceAndExistence",
+      "duration_s": 0.043999,
+      "message": "",
+      "name": "test_scenario_att_10107_flake_register_retro_allowlisted_and_seeded_schema",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestEvidenceBundleProvenanceAndExistence.test_scenario_att_10107_flake_register_retro_allowlisted_and_seeded_schema"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestEvidenceBundleProvenanceAndExistence",
+      "duration_s": 0.002151,
+      "message": "",
+      "name": "test_scenario_att_10108_rule_2_7_allowlist_exact_parity",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestEvidenceBundleProvenanceAndExistence.test_scenario_att_10108_rule_2_7_allowlist_exact_parity"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestEvidenceBundleProvenanceAndExistence",
+      "duration_s": 0.0194,
+      "message": "",
+      "name": "test_verify_ticket_evidence_bundle_dual_format_provenance_and_cross_check",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestEvidenceBundleProvenanceAndExistence.test_verify_ticket_evidence_bundle_dual_format_provenance_and_cross_check"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestEvidenceBundleProvenanceAndExistence",
+      "duration_s": 0.007507,
+      "message": "",
+      "name": "test_verify_ticket_evidence_bundle_validates_python_junit_summary",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestEvidenceBundleProvenanceAndExistence.test_verify_ticket_evidence_bundle_validates_python_junit_summary"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestGrandfatheredSysreqsRemoved",
+      "duration_s": 0.005861,
+      "message": "",
+      "name": "test_obsolete_grandfathered_sysreqs_rejected_as_dangling",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestGrandfatheredSysreqsRemoved.test_obsolete_grandfathered_sysreqs_rejected_as_dangling"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestGrandfatheredSysreqsRemoved",
+      "duration_s": 0.002353,
+      "message": "",
+      "name": "test_scenario_88_tst_pro_134_5_qa_audit_verifier_zero_and_single_merged",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestGrandfatheredSysreqsRemoved.test_scenario_88_tst_pro_134_5_qa_audit_verifier_zero_and_single_merged"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestGrandfatheredSysreqsRemoved",
+      "duration_s": 0.000745,
+      "message": "",
+      "name": "test_scenario_89_tst_pro_135_3_emulator_sweeps_allowed_in_engineering_layout",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestGrandfatheredSysreqsRemoved.test_scenario_89_tst_pro_135_3_emulator_sweeps_allowed_in_engineering_layout"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestLivingDocDirectoryLayout",
+      "duration_s": 0.001306,
+      "message": "",
+      "name": "test_live_repository_living_doc_layout_clean",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestLivingDocDirectoryLayout.test_live_repository_living_doc_layout_clean"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestLivingDocDirectoryLayout",
+      "duration_s": 0.000851,
+      "message": "",
+      "name": "test_misplaced_non_tst_file_in_tests_fails_closed",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestLivingDocDirectoryLayout.test_misplaced_non_tst_file_in_tests_fails_closed"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestLivingDocDirectoryLayout",
+      "duration_s": 0.000934,
+      "message": "",
+      "name": "test_misplaced_scrum_plan_in_requirements_fails_closed",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestLivingDocDirectoryLayout.test_misplaced_scrum_plan_in_requirements_fails_closed"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestLivingDocDirectoryLayout",
+      "duration_s": 0.0009,
+      "message": "",
+      "name": "test_valid_req_and_tst_shards_pass",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestLivingDocDirectoryLayout.test_valid_req_and_tst_shards_pass"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestMethodLevelTstLinkageAndBaselineBinding",
+      "duration_s": 0.084456,
+      "message": "",
+      "name": "test_bounce1_cli_check_verified_evidence_rejects_missing_and_overlays_partial_xml",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestMethodLevelTstLinkageAndBaselineBinding.test_bounce1_cli_check_verified_evidence_rejects_missing_and_overlays_partial_xml"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestMethodLevelTstLinkageAndBaselineBinding",
+      "duration_s": 0.002103,
+      "message": "",
+      "name": "test_bounce1_fqn_tst_annotation_and_python_doc_lint_contract_exclusion",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestMethodLevelTstLinkageAndBaselineBinding.test_bounce1_fqn_tst_annotation_and_python_doc_lint_contract_exclusion"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestMethodLevelTstLinkageAndBaselineBinding",
+      "duration_s": 15.818689,
+      "message": "",
+      "name": "test_bounce2_live_repo_passes_with_simulated_post_att9515_kw49_gradle_baseline",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestMethodLevelTstLinkageAndBaselineBinding.test_bounce2_live_repo_passes_with_simulated_post_att9515_kw49_gradle_baseline"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestMethodLevelTstLinkageAndBaselineBinding",
+      "duration_s": 0.093863,
+      "message": "",
+      "name": "test_bounce2_post_kw49_new_android_class_passes_while_executed_class_and_same_commit_fail",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestMethodLevelTstLinkageAndBaselineBinding.test_bounce2_post_kw49_new_android_class_passes_while_executed_class_and_same_commit_fail"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestMethodLevelTstLinkageAndBaselineBinding",
+      "duration_s": 0.006449,
+      "message": "",
+      "name": "test_bounce2_python_and_android_test_verified_tsts_pass_in_warm_worktree_with_unrelated_gradle_xml",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestMethodLevelTstLinkageAndBaselineBinding.test_bounce2_python_and_android_test_verified_tsts_pass_in_warm_worktree_with_unrelated_gradle_xml"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestMethodLevelTstLinkageAndBaselineBinding",
+      "duration_s": 0.135764,
+      "message": "",
+      "name": "test_bounce3_post_kw49_new_method_in_existing_class_passes_while_unmodified_and_same_commit_fail",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestMethodLevelTstLinkageAndBaselineBinding.test_bounce3_post_kw49_new_method_in_existing_class_passes_while_unmodified_and_same_commit_fail"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestMethodLevelTstLinkageAndBaselineBinding",
+      "duration_s": 0.001221,
+      "message": "",
+      "name": "test_comment_only_kdoc_linked_specs_and_class_level_tags_strictly_rejected",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestMethodLevelTstLinkageAndBaselineBinding.test_comment_only_kdoc_linked_specs_and_class_level_tags_strictly_rejected"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestMethodLevelTstLinkageAndBaselineBinding",
+      "duration_s": 0.002716,
+      "message": "",
+      "name": "test_correlate_test_results_strictly_per_method_eliminates_class_inflation",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestMethodLevelTstLinkageAndBaselineBinding.test_correlate_test_results_strictly_per_method_eliminates_class_inflation"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestMethodLevelTstLinkageAndBaselineBinding",
+      "duration_s": 0.001098,
+      "message": "",
+      "name": "test_diff_modified_verified_tst_rejects_ratchet_bypass_post_att_9515",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestMethodLevelTstLinkageAndBaselineBinding.test_diff_modified_verified_tst_rejects_ratchet_bypass_post_att_9515"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestMethodLevelTstLinkageAndBaselineBinding",
+      "duration_s": 0.000782,
+      "message": "",
+      "name": "test_doc_lint_contract_tests_allowed_for_pro_but_rejected_for_sw_tsts",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestMethodLevelTstLinkageAndBaselineBinding.test_doc_lint_contract_tests_allowed_for_pro_but_rejected_for_sw_tsts"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestMethodLevelTstLinkageAndBaselineBinding",
+      "duration_s": 0.000721,
+      "message": "",
+      "name": "test_has_verified_test_evidence_requires_passing_baseline_result",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestMethodLevelTstLinkageAndBaselineBinding.test_has_verified_test_evidence_requires_passing_baseline_result"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestMethodLevelTstLinkageAndBaselineBinding",
+      "duration_s": 0.001499,
+      "message": "",
+      "name": "test_kotlin_and_java_tst_annotation_and_method_name_linkage_accepted",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestMethodLevelTstLinkageAndBaselineBinding.test_kotlin_and_java_tst_annotation_and_method_name_linkage_accepted"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestMethodLevelTstLinkageAndBaselineBinding",
+      "duration_s": 0.018506,
+      "message": "",
+      "name": "test_live_measured_nfr_benchmark_has_11_distinct_method_links",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestMethodLevelTstLinkageAndBaselineBinding.test_live_measured_nfr_benchmark_has_11_distinct_method_links"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestMethodLevelTstLinkageAndBaselineBinding",
+      "duration_s": 0.000424,
+      "message": "",
+      "name": "test_python_tst_decorator_and_method_name_linkage_accepted",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestMethodLevelTstLinkageAndBaselineBinding.test_python_tst_decorator_and_method_name_linkage_accepted"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.002278,
+      "message": "",
+      "name": "test_scenario_10_architecture_and_system_specs_grounding",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_10_architecture_and_system_specs_grounding"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 26.62825,
+      "message": "",
+      "name": "test_scenario_11_verify_governance_full_integration",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_11_verify_governance_full_integration"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.002646,
+      "message": "",
+      "name": "test_scenario_12_master_table_preamble_and_shard_count_parity",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_12_master_table_preamble_and_shard_count_parity"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001044,
+      "message": "",
+      "name": "test_scenario_13_canonical_engineering_directory_allows_gates",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_13_canonical_engineering_directory_allows_gates"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001599,
+      "message": "",
+      "name": "test_scenario_14_verify_gate_records_validation",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_14_verify_gate_records_validation"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.005529,
+      "message": "",
+      "name": "test_scenario_15_verify_sprint_metrics_validation",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_15_verify_sprint_metrics_validation"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.005642,
+      "message": "",
+      "name": "test_scenario_16_verify_qa_audits_validation",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_16_verify_qa_audits_validation"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.007926,
+      "message": "",
+      "name": "test_scenario_17_verify_reviews_validation",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_17_verify_reviews_validation"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.013476,
+      "message": "",
+      "name": "test_scenario_18_impact_analysis_section_validation",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_18_impact_analysis_section_validation"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.002885,
+      "message": "",
+      "name": "test_scenario_19_verify_stage1_impact_analysis_file_and_cli",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_19_verify_stage1_impact_analysis_file_and_cli"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001814,
+      "message": "",
+      "name": "test_scenario_1_valid_full_archaeology",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_1_valid_full_archaeology"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.002691,
+      "message": "",
+      "name": "test_scenario_20_duplicate_heading_detection_and_reporting",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_20_duplicate_heading_detection_and_reporting"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.003001,
+      "message": "",
+      "name": "test_scenario_21_legacy_baseline_tolerance_and_new_duplicate_rejection",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_21_legacy_baseline_tolerance_and_new_duplicate_rejection"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001655,
+      "message": "",
+      "name": "test_scenario_22_strict_enforcement_flag",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_22_strict_enforcement_flag"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 1.034233,
+      "message": "",
+      "name": "test_scenario_23_live_repository_unique_ids_parity",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_23_live_repository_unique_ids_parity"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.0011,
+      "message": "",
+      "name": "test_scenario_24_verify_engineering_directory_structure_test_evidence",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_24_verify_engineering_directory_structure_test_evidence"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.090088,
+      "message": "",
+      "name": "test_scenario_25_workflow_yaml_syntax_validity",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_25_workflow_yaml_syntax_validity"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001121,
+      "message": "",
+      "name": "test_scenario_26_dangling_tst_detection_in_requirements",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_26_dangling_tst_detection_in_requirements"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000991,
+      "message": "",
+      "name": "test_scenario_27_dangling_req_detection_in_tests",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_27_dangling_req_detection_in_tests"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.00138,
+      "message": "",
+      "name": "test_scenario_28_legacy_dangling_tolerance_and_new_reference_rejection",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_28_legacy_dangling_tolerance_and_new_reference_rejection"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001032,
+      "message": "",
+      "name": "test_scenario_29_strict_enforce_links_flag",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_29_strict_enforce_links_flag"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000501,
+      "message": "",
+      "name": "test_scenario_2_missing_or_empty_mandatory_field",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_2_missing_or_empty_mandatory_field"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 1.795421,
+      "message": "",
+      "name": "test_scenario_30_repository_dangling_references_baseline_pass",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_30_repository_dangling_references_baseline_pass"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000403,
+      "message": "",
+      "name": "test_scenario_31_coverage_category_1_reqs_without_tst",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_31_coverage_category_1_reqs_without_tst"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000461,
+      "message": "",
+      "name": "test_scenario_32_coverage_category_2_tsts_without_code",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_32_coverage_category_2_tsts_without_code"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000438,
+      "message": "",
+      "name": "test_scenario_33_coverage_category_3_code_tags_without_spec",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_33_coverage_category_3_code_tags_without_spec"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000273,
+      "message": "",
+      "name": "test_scenario_34_coverage_category_4_tsts_not_cited_back",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_34_coverage_category_4_tsts_not_cited_back"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000506,
+      "message": "",
+      "name": "test_scenario_35_coverage_report_formatting_markdown_and_json",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_35_coverage_report_formatting_markdown_and_json"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000419,
+      "message": "",
+      "name": "test_scenario_36_coverage_threshold_ratchets_pass_and_fail",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_36_coverage_threshold_ratchets_pass_and_fail"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 8.031177,
+      "message": "",
+      "name": "test_scenario_37_repository_coverage_integration",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_37_repository_coverage_integration"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.002667,
+      "message": "",
+      "name": "test_scenario_38_master_table_parity_and_sync_4_columns",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_38_master_table_parity_and_sync_4_columns"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000425,
+      "message": "",
+      "name": "test_scenario_39_evidence_status_rule",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_39_evidence_status_rule"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 26.956722,
+      "message": "",
+      "name": "test_scenario_3_net_new_requirement_invariance",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_3_net_new_requirement_invariance"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.002293,
+      "message": "",
+      "name": "test_scenario_40_sysreq_citation_integrity_and_dangling_detection",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_40_sysreq_citation_integrity_and_dangling_detection"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001955,
+      "message": "",
+      "name": "test_scenario_41_sysreq_coverage_by_software_requirements",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_41_sysreq_coverage_by_software_requirements"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 4.6e-05,
+      "message": "",
+      "name": "test_scenario_42_prefix_tailoring_rules_and_swe_derived_classification",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_42_prefix_tailoring_rules_and_swe_derived_classification"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.945763,
+      "message": "",
+      "name": "test_scenario_43_live_repository_sys_traceability_integration",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_43_live_repository_sys_traceability_integration"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000467,
+      "message": "",
+      "name": "test_scenario_44_requirement_attributes_validation",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_44_requirement_attributes_validation"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000862,
+      "message": "",
+      "name": "test_scenario_44_verify_tests_field_format_valid_entries",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_44_verify_tests_field_format_valid_entries"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000637,
+      "message": "",
+      "name": "test_scenario_45_diff_attribute_enforcement_and_legacy_tolerance",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_45_diff_attribute_enforcement_and_legacy_tolerance"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.00078,
+      "message": "",
+      "name": "test_scenario_45_verify_tests_field_format_rejects_corrupted_and_source_files",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_45_verify_tests_field_format_rejects_corrupted_and_source_files"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000176,
+      "message": "",
+      "name": "test_scenario_46_strict_attribute_enforcement_flag",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_46_strict_attribute_enforcement_flag"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.225409,
+      "message": "",
+      "name": "test_scenario_46_verify_tests_field_format_live_repo",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_46_verify_tests_field_format_live_repo"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001229,
+      "message": "",
+      "name": "test_scenario_47_bidirectional_traceability_clean_pass_with_baseline",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_47_bidirectional_traceability_clean_pass_with_baseline"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.100098,
+      "message": "",
+      "name": "test_scenario_47_req_pro_077_living_doc_attribute_presence",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_47_req_pro_077_living_doc_attribute_presence"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001305,
+      "message": "",
+      "name": "test_scenario_48_criterion_1_unbaselined_orphan_rejection",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_48_criterion_1_unbaselined_orphan_rejection"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001206,
+      "message": "",
+      "name": "test_scenario_49_criterion_2_dangling_target_requirement_rejection",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_49_criterion_2_dangling_target_requirement_rejection"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 52.890346,
+      "message": "",
+      "name": "test_scenario_4_diff_hunk_detection_modified_vs_added",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_4_diff_hunk_detection_modified_vs_added"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001628,
+      "message": "",
+      "name": "test_scenario_50_criterion_3_ratchet_monotonicity_and_inflation_rejection",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_50_criterion_3_ratchet_monotonicity_and_inflation_rejection"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001391,
+      "message": "",
+      "name": "test_scenario_51_criterion_3_stale_baseline_rejection_forces_shrink",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_51_criterion_3_stale_baseline_rejection_forces_shrink"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000249,
+      "message": "",
+      "name": "test_scenario_52_verifies_field_syntax_variants_compatibility",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_52_verifies_field_syntax_variants_compatibility"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.342471,
+      "message": "",
+      "name": "test_scenario_53_live_repository_traceability_orphans_governance",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_53_live_repository_traceability_orphans_governance"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001927,
+      "message": "",
+      "name": "test_scenario_54_verify_qa_audits_enforces_auditor_independence",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_54_verify_qa_audits_enforces_auditor_independence"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001308,
+      "message": "",
+      "name": "test_scenario_55_verify_qa_audits_enforces_dynamic_sample_size",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_55_verify_qa_audits_enforces_dynamic_sample_size"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.002587,
+      "message": "",
+      "name": "test_scenario_56_verify_qa_audits_requires_corrective_action_links",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_56_verify_qa_audits_requires_corrective_action_links"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000297,
+      "message": "",
+      "name": "test_scenario_57_req_pro_094_strict_attribute_enforcement_default",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_57_req_pro_094_strict_attribute_enforcement_default"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000817,
+      "message": "",
+      "name": "test_scenario_58_tst_pro_099_1_junit_xml_parsing_and_mapping",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_58_tst_pro_099_1_junit_xml_parsing_and_mapping"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 7.802143,
+      "message": "",
+      "name": "test_scenario_59_tst_pro_099_2_failing_evidence_rejection",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_59_tst_pro_099_2_failing_evidence_rejection"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.373645,
+      "message": "",
+      "name": "test_scenario_5_standard_library_footprint_invariant",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_5_standard_library_footprint_invariant"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001444,
+      "message": "",
+      "name": "test_scenario_60_tst_pro_099_3_unbacked_tst_ratchet_baseline",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_60_tst_pro_099_3_unbacked_tst_ratchet_baseline"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 6.700792,
+      "message": "",
+      "name": "test_scenario_61_tst_pro_099_clean_worktree_safety",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_61_tst_pro_099_clean_worktree_safety"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001643,
+      "message": "",
+      "name": "test_scenario_62_tst_pro_100_verify_test_evidence",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_62_tst_pro_100_verify_test_evidence"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.00418,
+      "message": "",
+      "name": "test_scenario_63_tst_pro_101_1_triage_unbacked_classification_and_csv",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_63_tst_pro_101_1_triage_unbacked_classification_and_csv"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 18.010731,
+      "message": "",
+      "name": "test_scenario_64_tst_pro_101_2_3_4_live_repo_ratchet_zero",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_64_tst_pro_101_2_3_4_live_repo_ratchet_zero"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001715,
+      "message": "",
+      "name": "test_scenario_65_tst_pro_101_5_hoechstmass_mirror_parity",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_65_tst_pro_101_5_hoechstmass_mirror_parity"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001442,
+      "message": "",
+      "name": "test_scenario_66_tst_pro_102_1_sysreq_boundary_no_false_positive",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_66_tst_pro_102_1_sysreq_boundary_no_false_positive"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001522,
+      "message": "",
+      "name": "test_scenario_67_tst_pro_102_2_derived_prefix_exclusion",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_67_tst_pro_102_2_derived_prefix_exclusion"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.96109,
+      "message": "",
+      "name": "test_scenario_68_tst_pro_102_3_bidirectional_sys_coverage_live_repo",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_68_tst_pro_102_3_bidirectional_sys_coverage_live_repo"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001975,
+      "message": "",
+      "name": "test_scenario_69_tst_pro_103_1_system_requirement_attribute_and_derived_parser",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_69_tst_pro_103_1_system_requirement_attribute_and_derived_parser"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000355,
+      "message": "",
+      "name": "test_scenario_6_multiline_markdown_heading_diff",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_6_multiline_markdown_heading_diff"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.834097,
+      "message": "",
+      "name": "test_scenario_70_tst_pro_103_2_live_reverse_sys_trace_100pct",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_70_tst_pro_103_2_live_reverse_sys_trace_100pct"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 4.7e-05,
+      "message": "",
+      "name": "test_scenario_71_tst_pro_103_3_rad_clm_prefix_classification",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_71_tst_pro_103_3_rad_clm_prefix_classification"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.002732,
+      "message": "",
+      "name": "test_scenario_72_tst_pro_104_1_code_to_shard_orphan_detection",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_72_tst_pro_104_1_code_to_shard_orphan_detection"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.00231,
+      "message": "",
+      "name": "test_scenario_73_tst_pro_104_2_shard_header_count_sync_and_validation",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_73_tst_pro_104_2_shard_header_count_sync_and_validation"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001751,
+      "message": "",
+      "name": "test_scenario_74_tst_pro_104_3_req_description_ratchet_and_coverage",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_74_tst_pro_104_3_req_description_ratchet_and_coverage"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 8.955825,
+      "message": "",
+      "name": "test_scenario_75_tst_pro_104_4_live_repo_governance_parity",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_75_tst_pro_104_4_live_repo_governance_parity"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.002409,
+      "message": "",
+      "name": "test_scenario_76_tst_pro_091_12_verifier_rejects_self_referential_corrective_actions",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_76_tst_pro_091_12_verifier_rejects_self_referential_corrective_actions"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.448952,
+      "message": "",
+      "name": "test_scenario_77_tst_pro_117_1_retro_write_allowlist_and_exemptions",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_77_tst_pro_117_1_retro_write_allowlist_and_exemptions"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.001563,
+      "message": "",
+      "name": "test_scenario_78_tst_pro_118_5_verifier_rejects_synthetic_att_ca_links",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_78_tst_pro_118_5_verifier_rejects_synthetic_att_ca_links"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.054111,
+      "message": "",
+      "name": "test_scenario_79_tst_pro_119_4_ceremony2_allowlist_permits_baseline_manifest",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_79_tst_pro_119_4_ceremony2_allowlist_permits_baseline_manifest"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.167371,
+      "message": "",
+      "name": "test_scenario_79b_att_9898_reject_product_edits_under_ceremony_ticket_keys",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_79b_att_9898_reject_product_edits_under_ceremony_ticket_keys"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.06352,
+      "message": "",
+      "name": "test_scenario_7_auto_verify_living_docs_multiline_shards",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_7_auto_verify_living_docs_multiline_shards"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.007798,
+      "message": "",
+      "name": "test_scenario_80_tst_pro_120_1_work_product_header_validation",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_80_tst_pro_120_1_work_product_header_validation"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.190853,
+      "message": "",
+      "name": "test_scenario_81_tst_pro_120_2_human_only_approval_and_version_bump",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_81_tst_pro_120_2_human_only_approval_and_version_bump"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.177889,
+      "message": "",
+      "name": "test_scenario_82_auto_verify_living_docs_and_rollover_sprint_base_ref",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_82_auto_verify_living_docs_and_rollover_sprint_base_ref"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.042232,
+      "message": "",
+      "name": "test_scenario_83_tst_pro_120_ignores_untracked_and_gitignored_drafts",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_83_tst_pro_120_ignores_untracked_and_gitignored_drafts"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.003232,
+      "message": "",
+      "name": "test_scenario_8_composable_islands_detection",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_8_composable_islands_detection"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.002656,
+      "message": "",
+      "name": "test_scenario_9_repository_encapsulation_guard",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_9_repository_encapsulation_guard"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000437,
+      "message": "",
+      "name": "test_scenario_weekly_dual_vendor_aspice_audits_registration",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_weekly_dual_vendor_aspice_audits_registration"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestRequirementGovernance",
+      "duration_s": 0.000388,
+      "message": "",
+      "name": "test_scenario_weekly_dual_vendor_code_reviews_registration",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestRequirementGovernance.test_scenario_weekly_dual_vendor_code_reviews_registration"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestSensorTypeJavadocVerification",
+      "duration_s": 0.010976,
+      "message": "",
+      "name": "test_live_cli_check_sensor_javadocs_passes",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestSensorTypeJavadocVerification.test_live_cli_check_sensor_javadocs_passes"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestSensorTypeJavadocVerification",
+      "duration_s": 0.001359,
+      "message": "",
+      "name": "test_missing_internal_unit_tag_or_mismatch_fails",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestSensorTypeJavadocVerification.test_missing_internal_unit_tag_or_mismatch_fails"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestSensorTypeJavadocVerification",
+      "duration_s": 0.001348,
+      "message": "",
+      "name": "test_missing_javadoc_fails",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestSensorTypeJavadocVerification.test_missing_javadoc_fails"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestSensorTypeJavadocVerification",
+      "duration_s": 0.001266,
+      "message": "",
+      "name": "test_valid_constants_and_doc_parity_pass",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestSensorTypeJavadocVerification.test_valid_constants_and_doc_parity_pass"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestSymmetricTraceabilityAndScannerAudit",
+      "duration_s": 8.993565,
+      "message": "",
+      "name": "test_cli_check_size_and_live_symmetric_coverage",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestSymmetricTraceabilityAndScannerAudit.test_cli_check_size_and_live_symmetric_coverage"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestSymmetricTraceabilityAndScannerAudit",
+      "duration_s": 0.002081,
+      "message": "",
+      "name": "test_extract_test_code_tags_scans_android_test_and_tools_test_py",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestSymmetricTraceabilityAndScannerAudit.test_extract_test_code_tags_scans_android_test_and_tools_test_py"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestSymmetricTraceabilityAndScannerAudit",
+      "duration_s": 0.001337,
+      "message": "",
+      "name": "test_symmetric_edge_parity_rejects_asymmetric_req_to_tst_and_tst_to_req",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestSymmetricTraceabilityAndScannerAudit.test_symmetric_edge_parity_rejects_asymmetric_req_to_tst_and_tst_to_req"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestTwoFieldGovernanceHeaderModel",
+      "duration_s": 0.047393,
+      "message": "",
+      "name": "test_bump_preserves_approved_with_anchored_baseline_and_resets_legacy",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestTwoFieldGovernanceHeaderModel.test_bump_preserves_approved_with_anchored_baseline_and_resets_legacy"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestTwoFieldGovernanceHeaderModel",
+      "duration_s": 0.847921,
+      "message": "",
+      "name": "test_live_repo_backwards_compatible_across_all_governed_docs",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestTwoFieldGovernanceHeaderModel.test_live_repo_backwards_compatible_across_all_governed_docs"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestTwoFieldGovernanceHeaderModel",
+      "duration_s": 0.221278,
+      "message": "",
+      "name": "test_rejects_deleting_working_tip_state_and_activating_zero_minute_session",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestTwoFieldGovernanceHeaderModel.test_rejects_deleting_working_tip_state_and_activating_zero_minute_session"
+    },
+    {
+      "classname": "test_verify_requirement_governance.TestTwoFieldGovernanceHeaderModel",
+      "duration_s": 0.595212,
+      "message": "",
+      "name": "test_valid_anchored_working_tip_edits_and_forgery_rejections",
+      "source_file": "tools/test_verify_requirement_governance.py",
+      "status": "PASS",
+      "test_id": "tools/test_verify_requirement_governance.py::TestTwoFieldGovernanceHeaderModel.test_valid_anchored_working_tip_edits_and_forgery_rejections"
+    }
+  ],
+  "ticket_key": "ATT-10104",
+  "totals": {
+    "errors": 0,
+    "failures": 0,
+    "passed": 140,
+    "skipped": 0,
+    "suites": 1,
+    "tests": 140,
+    "time_seconds": 201.934061
+  }
+}

@@ -4571,6 +4571,89 @@ class TestEvidenceBundleProvenanceAndExistence(unittest.TestCase):
             self.assertFalse(ok_miss)
             self.assertTrue(any("ATT-9955" in m and "manifest missing" in m for m in msgs_miss), msgs_miss)
 
+    def test_chore_metrics_exemption_preserves_product_missing_bundle_detection(self):
+        """ATT-10104 (Q49-03): chore(metrics) commits are exempted from bundle checks without weakening product commit enforcement."""
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            git_env = dict(os.environ)
+            git_env.update({
+                "GIT_AUTHOR_NAME": "Test Runner",
+                "GIT_AUTHOR_EMAIL": "runner@example.com",
+                "GIT_COMMITTER_NAME": "Test Runner",
+                "GIT_COMMITTER_EMAIL": "runner@example.com",
+            })
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            pre_env = dict(git_env, GIT_AUTHOR_DATE="1796010000 +0100", GIT_COMMITTER_DATE="1796010000 +0100")
+            post_env = dict(git_env, GIT_AUTHOR_DATE="1796020000 +0100", GIT_COMMITTER_DATE="1796020000 +0100")
+
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as f:
+                f.write("base\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=pre_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9829: baseline"], cwd=tmpdir, env=pre_env, check=True, stdout=subprocess.DEVNULL)
+
+            subprocess.run(["git", "checkout", "-b", "sprint/test-metrics"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            metrics_dir = os.path.join(tmpdir, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            tier_log = os.path.join(metrics_dir, "tier_changes.jsonl")
+
+            # 1. Multiple chore(metrics) commit variants referencing unbundled backlog keys -> PASS
+            metrics_commits = [
+                "chore(metrics): record ATT-10050 risk tier classification (ATT-10086)",
+                "chore(metrics): record ATT-10088/ATT-10089/ATT-10094 risk tier classifications (ATT-10086)",
+                "chore(metrics): ATT-10066 record PO ticket risk-tier assignments in tier_changes.jsonl",
+                "ATT-10086: chore(metrics): record ATT-10084 risk tier classification",
+            ]
+            for idx, subj in enumerate(metrics_commits):
+                with open(tier_log, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"seq": idx, "subject": subj}) + "\n")
+                subprocess.run(["git", "add", "."], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+                subprocess.run(["git", "commit", "-m", subj], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_metrics, msgs_metrics = vrg.verify_post_cutoff_ticket_evidence_bundles(
+                repo_root=tmpdir, base_ref="develop", cutoff_ts=1796018800
+            )
+            self.assertTrue(ok_metrics, msgs_metrics)
+
+            # Ensure chore(metrics) never pollutes _collect_retro_ceremony_ticket_keys with product keys
+            ceremony_keys = vrg._collect_retro_ceremony_ticket_keys(repo_root=tmpdir)
+            for prod_key in ("ATT-10050", "ATT-10088", "ATT-10089", "ATT-10094", "ATT-10066", "ATT-10084"):
+                self.assertNotIn(prod_key, ceremony_keys)
+
+            # 2. Product commits mentioning chore(metrics) without an evidence bundle -> FAIL
+            for idx, subj in enumerate([
+                "ATT-9956: exempt chore(metrics) commits in verifier",
+                "fix(ATT-9957): handle chore(metrics) edge case",
+            ]):
+                with open(os.path.join(tmpdir, f"prod_{idx}.txt"), "w", encoding="utf-8") as f:
+                    f.write("product change\n")
+                subprocess.run(["git", "add", "."], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+                subprocess.run(["git", "commit", "-m", subj], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_prod, msgs_prod = vrg.verify_post_cutoff_ticket_evidence_bundles(
+                repo_root=tmpdir, base_ref="develop", cutoff_ts=1796018800
+            )
+            self.assertFalse(ok_prod)
+            self.assertTrue(any("ATT-9956" in m and "manifest missing" in m for m in msgs_prod), msgs_prod)
+            self.assertTrue(any("ATT-9957" in m and "manifest missing" in m for m in msgs_prod), msgs_prod)
+
+            # 3. Spoofed chore(metrics) modifying app/src/ without an evidence bundle -> FAIL
+            src_dir = os.path.join(tmpdir, "app", "src", "main")
+            os.makedirs(src_dir, exist_ok=True)
+            with open(os.path.join(src_dir, "Sneaky.kt"), "w", encoding="utf-8") as f:
+                f.write("class Sneaky\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "chore(metrics): ATT-9958 sneak production code change"],
+                cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL,
+            )
+            ok_spoof, msgs_spoof = vrg.verify_post_cutoff_ticket_evidence_bundles(
+                repo_root=tmpdir, base_ref="develop", cutoff_ts=1796018800
+            )
+            self.assertFalse(ok_spoof)
+            self.assertTrue(any("ATT-9958" in m and "manifest missing" in m for m in msgs_spoof), msgs_spoof)
+
     def test_bounce1_verify_bundle_rejects_skip_tests_pass_and_accepts_valid_flags(self):
         """ATT-9896 Stage 6 Bounce 1: verify_ticket_evidence_bundle enforces run_tests/reuse_junit_xmls/prod_or_test_changed flags."""
         import hashlib
