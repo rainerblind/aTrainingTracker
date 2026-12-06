@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.197  
+**Version**: 1.0.200  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 154
+**Total Tests**: 155
 
 ---
 
@@ -3149,6 +3149,43 @@
   4. *Architecture LoC Ceilings, ABI Stability, Regression & SWE.2/SWE.3 Parity (`TST-CON-070.4` — Regression & Governance Contract Suites)*:
      • Verify 100% pass rate across Polar/BLE/Queue/HRV suites, `PolarStreamingLifecycleCoordinator.kt <= 190` LoC, `PolarOnlineStreamingBridge.kt <= 1,488 / 1,500` LoC, untouched `PolarOfflineGattCoordinator` / `MyBTLEDevice` / `DeviceManager` / `TrackerService`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`, `:app:detekt` (`0` findings), and synced `my_btle_device.md` + `docs/architecture.md` (`Localization Parity: N/A - 0 string edits`).
 
+### TST-TRK-101: Live Cockpit Input Resilience, Locale Decimal Parsing, Null-Altitude Route Fallback & Dynamic Zone Capability Parity (`ATT-10148`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement**: `REQ-TRK-101` (`REQ-TRK-101.1`–`REQ-TRK-101.4`)
+- **Component**: `LocaleNumberParser.kt`, `SensorSourceDialog.kt`, `ConfigureFilterDialog.kt`, `TrackingElevationProfileResolver.kt`, `EditSensorFieldViewModel.kt`, `TrackingSparklineResolver.kt`, `SensorSparklineView.kt`
+- **Type**: Unit, UI (Robolectric Compose)
+- **Test Methods**:
+  - `SensorSourceDialogContractTest#testAltitudeCalibration_survives1HzJitterAndGeofenceFlickerAndParsesCommaDecimal_tstTrk101_1`
+  - `SensorSourceDialogContractTest#testAltitudeCalibration_cleanSeedingHandlesFirstFixNewLocationAndNonNullToNullFlicker_tstTrk101_1`
+  - `SensorSourceDialogContractTest#testAltitudeCalibration_imperialCommaDecimalConvertsFeetToMeters_tstTrk101_1`
+  - `SensorSourceDialogContractTest#testCaptureAltitudeCalibrationGermanCommaScreenshot_tstTrk101_1`
+  - `LocaleNumberParserTest#parseFiniteDoubleOrNull_acceptsDotAndCommaDecimalsWithSignAndWhitespace_tstTrk101_2`
+  - `LocaleNumberParserTest#parseFiniteDoubleOrNull_rejectsNonFiniteOverflowSuffixesMultiSeparatorsAndNonAscii_tstTrk101_2`
+  - `ConfigureFilterDialogComposeTest#movingAverageInput_allowsBackspaceToEmptyAndEntering10Without110Bug_tstTrk101_2`
+  - `ConfigureFilterDialogComposeTest#exponentialSmoothingInput_acceptsCommaDecimalIn001To100WithoutSnappingAndRejectsOutOfRange_tstTrk101_2`
+  - `ConfigureFilterDialogComposeTest#modeAndFilterTypeTransitions_resyncUnconditionallyAndKeepPresetsAndNonNumericSaveEnabled_tstTrk101_2`
+  - `ConfigureFilterDialogComposeTest#captureConfigureFilterDialogGermanCommaDecimalScreenshot_tstTrk101_2`
+  - `TrackingElevationProfileResolutionTest#testResolve_whenActiveRouteHasAllNullOrNonFiniteAltitudes_fallsBackToRecordedPath_tstTrk101_3`
+  - `TrackingElevationProfileResolutionTest#testResolve_whenActiveRouteHasValidNegativeAltitude_usesRouteElevation_tstTrk101_3`
+  - `TrackingElevationProfileResolutionTest#testSlicePath_whenEndpointIsNaNOrInfinity_preSanitizesToFiniteFallback_tstTrk101_3`
+  - `EditSensorFieldViewModelTest#testDynamicZoneCapabilityParity_allSensorTypesAgreeAndPowerToWeightExcluded_tstTrk101_4`
+  - `EditSensorFieldViewModelTest#testStaleDynamicZoneToken_normalizedOnLoadSensorSwitchGraphColorAndSave_tstTrk101_4`
+  - `TrackingViewModelDynamicZoneSparklineTest#resolveSparklineZoneThresholds_matchesSharedDynamicZonePredicateAcrossAllSensors_tstTrk101_4`
+- **Test Description**:
+  1. *1-Hz Altitude Input Persistence & Locale Calibration (`TST-TRK-101.1` — `SensorSourceDialogContractTest` / `SensorSourceDialogAltitudeCalibrationTest`)*:
+     • Compose `SensorSourceDialog(sensorType = SensorType.ALTITUDE)` with Robolectric `createComposeRule()`, type `"512,5"` (and separately backspace to `""`), mutate `currentAltitude` across 1-Hz ticks (`450.1 -> 451.4 -> 449.8`) and `matchedLocation` updates, and assert user text is never overwritten.
+     • Verify clean (`!isDirty`) dialog seeds first finite `currentAltitude` arriving into `""` and seeds new non-null `(locationId, referenceAltitude)` updates, while `NonNull -> null` geofence-edge flicker does NOT overwrite `altitudeInput` with `currentAltitude`.
+     • Verify `"512,5"` and `"512.5"` enable Calibrate and pass finite `parsedAltitudeMeters` (`512.5` m or `512.5 * METER_PER_FOOT` in imperial), while `""`, `"NaN"`, `"Infinity"`, and `"1e309"` disable Calibrate and invoke `0` callbacks.
+  2. *Locale Decimal Parser & `ConfigureFilterDialog` Custom Editing (`TST-TRK-101.2` — `LocaleNumberParserTest`, `ConfigureFilterDialogComposeTest`)*:
+     • Unit-test `LocaleNumberParser.parseFiniteDoubleOrNull()` across ASCII `[0-9]` `.`/`,` decimals, leading sign/whitespace, `""`, `"."`, `","`, `"NaN"`, `"Infinity"`, `"-Infinity"`, `"1e309"`, `"0.8d"`, `"0.8f"`, `"1,2,3"`, `"1.2,3"`, and non-ASCII digits.
+     • Compose `ConfigureFilterDialogContent`: verify backspacing Moving Average `"3"` to `""` keeps `""` (never forces `"1"`), disables Save, and typing `"10"` commits `10.0` (never `"110"`); verify Exponential Smoothing aligns strictly to `0.01..1.0` (`"0,25"`, `"0,01"`, `"1,0"` commit without replacing `,` or snapping cursor; `"0,005"`, `"0"`, `"1,5"`, `""`, `"NaN"` mark `isError = true` & disable Save without overwriting text); verify Presets <-> Custom & `FilterType` switches clear `lastEmitted*` and unconditionally resync text; verify Presets and `INSTANTANEOUS`/`AVERAGE`/`MAX_VALUE` always keep Save enabled.
+  3. *Null- & Non-Finite-Altitude Route Fallback & `slicePath()` Endpoint Sanitization (`TST-TRK-101.3` — `TrackingElevationProfileResolutionTest`)*:
+     • Verify `TrackingElevationProfileResolver.resolve()` falls back to sanitized `recordedPathPoints` (`isRouteElevation == false`, `climbs.isEmpty()`) when `activeNavigatedRoute.path` contains all-`null` altitudes, mixed `null`/`0.0`, `Double.NaN`, or `Double.POSITIVE_INFINITY`, while routes with finite non-zero altitudes (including valid negative altitudes like `-20.0`) still resolve route elevation (`isRouteElevation == true`).
+     • Verify `slicePath()` with mixed `NaN` + finite (and `±Infinity` + finite) boundary endpoints pre-sanitizes endpoints via `takeIf { it.isFinite() }` and returns the finite endpoint altitude (never `NaN`/`Infinity`).
+  4. *Shared `DYNAMIC_ZONE` Capability Predicate & Stale Token Normalization (`TST-TRK-101.4` — `EditSensorFieldViewModelTest`, `TrackingViewModelDynamicZoneSparklineTest`)*:
+     • Exhaustively iterate `SensorType.entries` asserting 100% agreement between `TrackingSparklineResolver.isDynamicZoneSupported(type)`, `EditDialogUiState(selectedSensorType = type).isDynamicZoneSupported`, `resolvePreviewSparklineZoneThresholds(type, "DYNAMIC_ZONE") != null`, and `resolveSparklineZoneThresholds` capability for `BIKE`, explicitly asserting `SensorType.POWER_TO_WEIGHT` returns `false` / `null` everywhere.
+     • Verify legacy persisted `POWER_TO_WEIGHT` config with `graphColor = "DYNAMIC_ZONE"` normalizes to `"GLOBAL_DEFAULT"` in `loadInitialState()` (keeping `ALL_METRIC` scope enabled), switching `POWER` (`"DYNAMIC_ZONE"`) -> `POWER_TO_WEIGHT` normalizes to `"GLOBAL_DEFAULT"`, and `onGraphColorChanged("DYNAMIC_ZONE")` / `saveChanges()` never persists `"DYNAMIC_ZONE"` on unsupported sensors.
+
 ---
 
 ## Change History
@@ -3472,3 +3509,6 @@
 | `1.0.195` | 2026-12-06 | Lane 3 Author (`ATT-10075`, `--as agent1`) | `ATT-10075` | Gate 3 (`ATT-10160`) Rev 1 alignment on `[Planned]` `TST-FIL-059.6`/`.5`: added explicit test scenarios for alternating `0.4 / 0.6 m/s` GPS-only slow stroll non-consumption (isolated-blip guard) and `30 s` boarding + `25 s` `4.5–8.0 m/s` parking-lot exit ramp (`Step D` `fallbackExitAnchor` preservation), and updated `VehicleDrivingDetector.kt <= 700 / 1,500` LoC budget. |
 | `1.0.196` | 2026-12-06 | Lane 3 Author (`ATT-10075`, `--as agent1`) | `ATT-10075` | Promoted `TST-FIL-059` (`.1`–`.6`, symmetric with `REQ-FIL-059`) to `[Verified]` with 4 new `@Tst("TST-FIL-059.6")` citations (`50/50` Tier-1 targeted PASS across `8` suites: `VehicleDrivingDetectorTest 11/11`, `VehicleDrivingBridgeAndServiceTest 3/3`, `VehicleDrivingTrimMathTest 5/5`, `VehicleDrivingStopTrimCoordinatorTest 9/9`, `OfflineTelemetryReplayHarnessTest 2/2`, `ArchitectureConformanceContractTest 14/14`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `:app:detekt` `0` findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10075/`). |
 | `1.0.197` | 2026-12-06 | Lane 2 Author (`ATT-10075`, `--as agent1`) | `ATT-10075` | Stage 6 Cold Review (`claude-sonnet-5-5-high`) Bounce 1/5 heal on `TST-FIL-059.6` (rebased onto `sprint/2026-12-06_01_Früh`): added 3 regression `@Tst("TST-FIL-059.6")` methods (`midDriveStopSignBeforeConfirmation_doesNotStealPreDriveExitAnchor_tstFil059_6` covering `RUN` w/ & w/o braking, `UNKNOWN`, & `BIKE` silent-HW; `carParkCreepAfterBoarding_doesNotClearOrPoisonPreDriveExitAnchor_tstFil059_6` covering `RUN`/`UNKNOWN` direct ramp & exit-gate stop; `ringWrappedFallbackReLatchBranch_trimsFullRingWithoutUnderTrimmingMidIdle_tstFil059_6`; 7 `@Tst("TST-FIL-059.6")` methods total, `53/53` Tier-1 targeted/replay/contract PASS across `8` suites incl. `VehicleDrivingDetectorTest 14/14` & `OfflineTelemetryReplayHarnessTest.*tstFil059* 2/2`), extracted `PreDriveAnchorHistory.kt` (`287/1,500` LoC, `VehicleDrivingDetector.kt 597/700` LoC, `0` Detekt findings, `0` new compiler warnings), and refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10075/`. |
+| `1.0.198` | 2026-12-06 | Lane 2 Author (`ATT-10148`, `--as agent1`) | `ATT-10148` | Added `[Planned]` `TST-TRK-101` (`.1`–`.4`, linked to `REQ-TRK-101`) covering Robolectric Compose 1-Hz altitude calibration persistence & comma-decimal parsing, `LocaleNumberParser` + `ConfigureFilterDialog` backspace/no-snap/Save-disablement, null/non-finite route elevation fallback, and exhaustive `SensorType.entries` `DYNAMIC_ZONE` parity (`N/A - 0 string changes`). |
+| `1.0.199` | 2026-12-06 | Lane 2 Author (`ATT-10148`, `--as agent1`) | `ATT-10148` | Gate 3 (`ATT-10187`) Rev 1 hardening on `[Planned]` `TST-TRK-101.1`–`.4`: added legacy `loadInitialState()` + `onGraphColorChanged()`/`saveChanges()` `"DYNAMIC_ZONE"` normalization tests, `EXPONENTIAL_SMOOTHING` `0.01..1.0` (`"0,005"` rejected, mode/type unconditional resync, non-numeric Save-enabled) tests, mixed `NaN`/`Infinity` + finite `slicePath()` endpoint test, clean `NonNull -> null` `matchedLocation` flicker test, and ASCII `[0-9]` parser test. |
+| `1.0.200` | 2026-12-06 | Lane 2 Author (`ATT-10148`, `--as agent1`) | `ATT-10148` | Promoted `TST-TRK-101` (`.1`–`.4`, symmetric with `REQ-TRK-101`) to `[Verified]` with 16 verbatim `@Tst("TST-TRK-101.*")` citations (`168/168` Tier-1 targeted JVM + Robolectric Compose PASS across `18` suites, `:app:detekt` `0` findings, `:app:assembleDebug` PASS, `Rule 8.5` German PNGs + live `emulator-5554` `SensorSourceDialog` verification `APP_PID=21252` `CRASHES=NONE`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10148/`). |

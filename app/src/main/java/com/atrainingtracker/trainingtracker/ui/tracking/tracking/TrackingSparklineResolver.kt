@@ -60,8 +60,32 @@ internal object TrackingSparklineResolver {
     }
 
     /**
+     * Single authoritative predicate determining whether [sensorType] supports multi-color
+     * `"DYNAMIC_ZONE"` sparklines (`REQ-TRK-082.2`, `REQ-TRK-101.4`).
+     *
+     * Excludes [SensorType.POWER_TO_WEIGHT] (`W/kg`), which must never receive raw Watt
+     * `PWR_BIKE` cutoffs.
+     */
+    fun isDynamicZoneSupported(sensorType: SensorType?): Boolean = when (sensorType) {
+        SensorType.HR,
+        SensorType.POWER,
+        SensorType.NORMALIZED_POWER,
+        SensorType.POWER_5S,
+        SensorType.POWER_1M,
+        SensorType.POWER_5M,
+        SensorType.POWER_20M,
+        SensorType.POWER_PEAK_5S,
+        SensorType.POWER_PEAK_1M,
+        SensorType.POWER_PEAK_5M,
+        SensorType.POWER_PEAK_20M,
+        SensorType.HRV_DFA_A1,
+        SensorType.W_PRIME_BAL -> true
+        else -> false
+    }
+
+    /**
      * Resolves immutable [SparklineZoneThresholds] for Dynamic Zone multi-color sparklines
-     * (`REQ-TRK-082.2`, `ATT-7761`, `ATT-9726`).
+     * (`REQ-TRK-082.2`, `REQ-TRK-101.4`, `ATT-7761`, `ATT-9726`).
      */
     fun resolveSparklineZoneThresholds(
         sensorType: SensorType?,
@@ -73,7 +97,7 @@ internal object TrackingSparklineResolver {
         zoneTypeResolver: (SensorType, BSportType) -> SettingsDataStore.ZoneType?,
         zoneCutoffsResolver: (SettingsDataStore.ZoneType) -> List<Int>
     ): SparklineZoneThresholds? {
-        if (graphColor != "DYNAMIC_ZONE" || sensorType == null) {
+        if (graphColor != "DYNAMIC_ZONE" || sensorType == null || !isDynamicZoneSupported(sensorType)) {
             return null
         }
 
@@ -119,7 +143,6 @@ internal object TrackingSparklineResolver {
                     )
                 )
             }
-            SensorType.POWER_TO_WEIGHT -> null
             SensorType.HRV_DFA_A1 -> {
                 if (signalQuality == HrvSignalQualityStatus.SMOOTHED_STREAM ||
                     signalQuality == HrvSignalQualityStatus.QUANTIZED_SYNTHETIC

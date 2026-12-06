@@ -20,12 +20,11 @@ package com.atrainingtracker.trainingtracker.ui.tracking.controltracking
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,11 +61,11 @@ import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.DeviceTelemetry
-import com.atrainingtracker.trainingtracker.ui.components.MetricLayout
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.LocationCalibrationStatus
+import com.atrainingtracker.trainingtracker.util.LocaleNumberParser
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -140,17 +139,34 @@ fun SensorSourceDialog(
         ) {
             var hasPrecedingSection = false
 
-            // 0. Manual Altitude Calibration Section (ATT-4845, ATT-5072 / REQ-TRK-047)
+            // 0. Manual Altitude Calibration Section (ATT-4845, ATT-5072, ATT-10148 / REQ-TRK-047, REQ-TRK-101.1)
             if (sensorType == SensorType.ALTITUDE && onCalibrateAltitude != null) {
-                var altitudeInput by remember(currentAltitude, matchedLocation) {
-                    val initialAltitude = matchedLocation?.referenceAltitude ?: currentAltitude
-                    val initialFormatted = if (initialAltitude != null && java.lang.Double.isFinite(initialAltitude)) {
-                        AltitudeFormatter().format(initialAltitude)
-                    } else ""
-                    mutableStateOf(initialFormatted)
+                var altitudeInput by remember {
+                    mutableStateOf(
+                        formatInitialCalibrationAltitude(matchedLocation?.referenceAltitude, currentAltitude)
+                    )
+                }
+                var isAltitudeDirty by remember { mutableStateOf(false) }
+                var lastSeededLocationKey by remember {
+                    mutableStateOf(matchedLocation?.let { it.locationId to it.referenceAltitude })
+                }
+                LaunchedEffect(matchedLocation?.locationId, matchedLocation?.referenceAltitude, currentAltitude) {
+                    if (!isAltitudeDirty) {
+                        val newLocationKey = matchedLocation?.let { it.locationId to it.referenceAltitude }
+                        if (newLocationKey != null && newLocationKey != lastSeededLocationKey) {
+                            altitudeInput = formatInitialCalibrationAltitude(matchedLocation.referenceAltitude, null)
+                            lastSeededLocationKey = newLocationKey
+                        } else if (altitudeInput.isEmpty() && currentAltitude != null && currentAltitude.isFinite()) {
+                            altitudeInput = formatInitialCalibrationAltitude(null, currentAltitude)
+                        }
+                    }
                 }
                 var locationNameInput by remember { mutableStateOf("") }
                 var saveLocation by remember { mutableStateOf(false) }
+                val isImperial = TrainingApplication.getUnit() == MyUnits.IMPERIAL
+                val parsedAltitudeMeters = LocaleNumberParser.parseFiniteDoubleOrNull(altitudeInput)
+                    ?.let { if (isImperial) it * BANALService.METER_PER_FOOT else it }
+                    ?.takeIf { it.isFinite() }
 
                 Card(
                     colors = CardDefaults.cardColors(
@@ -185,7 +201,10 @@ fun SensorSourceDialog(
 
                         OutlinedTextField(
                             value = altitudeInput,
-                            onValueChange = { altitudeInput = it },
+                            onValueChange = {
+                                altitudeInput = it
+                                isAltitudeDirty = true
+                            },
                             label = { Text(stringResource(id = R.string.altitude_calibration_reference_label)) },
                             trailingIcon = {
                                 if (unit.isNotEmpty()) {
@@ -198,8 +217,10 @@ fun SensorSourceDialog(
                                 }
                             },
                             singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth()
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("altitude_calibration_input")
                         )
 
                         if (matchedLocation == null) {
@@ -233,23 +254,19 @@ fun SensorSourceDialog(
 
                         Button(
                             onClick = {
-                                val entered = altitudeInput.toDoubleOrNull()
-                                if (entered != null) {
-                                    val altitudeMeters = if (TrainingApplication.getUnit() == MyUnits.IMPERIAL) {
-                                        entered * BANALService.METER_PER_FOOT
-                                    } else {
-                                        entered
-                                    }
+                                if (parsedAltitudeMeters != null) {
                                     onCalibrateAltitude(
-                                        altitudeMeters,
+                                        parsedAltitudeMeters,
                                         locationNameInput.takeIf { it.isNotBlank() },
                                         saveLocation && matchedLocation == null
                                     )
                                     onDismiss()
                                 }
                             },
-                            enabled = altitudeInput.toDoubleOrNull() != null,
-                            modifier = Modifier.align(Alignment.End)
+                            enabled = parsedAltitudeMeters != null,
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .testTag("altitude_calibration_submit")
                         ) {
                             Text(stringResource(id = R.string.altitude_calibration_action))
                         }
@@ -468,6 +485,22 @@ private fun DeviceIdentityBlock(
                 textStyle = MaterialTheme.typography.bodySmall
             )
         }
+    }
+}
+
+/**
+ * Formats the initial calibration altitude string from [referenceAltitude] or [currentAltitude]
+ * using canonical [AltitudeFormatter], returning `""` when absent or non-finite (`REQ-TRK-101.1`).
+ */
+internal fun formatInitialCalibrationAltitude(
+    referenceAltitude: Double?,
+    currentAltitude: Double?
+): String {
+    val initialAltitude = referenceAltitude ?: currentAltitude
+    return if (initialAltitude != null && initialAltitude.isFinite()) {
+        AltitudeFormatter().format(initialAltitude)
+    } else {
+        ""
     }
 }
 

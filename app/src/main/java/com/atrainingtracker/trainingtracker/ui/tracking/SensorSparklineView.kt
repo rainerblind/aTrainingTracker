@@ -49,6 +49,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.settings.TelemetryGraphColorPreferences
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingSparklineResolver
 import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 
 /**
@@ -698,7 +699,7 @@ fun resolvePreviewSparklineZoneThresholds(
     sensorType: SensorType?,
     graphColor: String?
 ): SparklineZoneThresholds? {
-    if (graphColor != "DYNAMIC_ZONE" || sensorType == null) {
+    if (graphColor != "DYNAMIC_ZONE" || sensorType == null || !TrackingSparklineResolver.isDynamicZoneSupported(sensorType)) {
         return null
     }
     return when (sensorType) {

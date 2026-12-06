@@ -1,0 +1,128 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 1,
+    "batches_total": 1,
+    "details": "170 Android unit tests passed (20 JUnit XML, 1 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 170,
+    "reused_xml_count": 0
+  },
+  "checks": [
+    {
+      "details": "Jira tier verified: 'tier-a' matches Jira ATT-10148 (customfield_10206).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 170 Android unit tests passed (20 JUnit XML, 1 batch(es)). | Python: No Python tests selected.",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 13 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 62 <ID> entries (limit=62, base=62, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (14 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (11232 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "1f5f0719537e688cb2cf02082541a02608aefc50",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 13 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/SensorSparklineView.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/SensorSourceDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/editsensorfield/ConfigureFilterDialog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/editsensorfield/EditSensorFieldViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/TrackingElevationProfileResolver.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/TrackingSparklineResolver.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/util/LocaleNumberParser.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/TrackingElevationProfileResolutionTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/SensorSourceDialogContractTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/editsensorfield/ConfigureFilterDialogComposeTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/editsensorfield/EditSensorFieldViewModelTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/tracking/TrackingViewModelDynamicZoneSparklineTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/util/LocaleNumberParserTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "generated_by": {
+    "script_sha256": "489c822b8f7e65cacfe67bb5f1a254befbaa438b79b498e2ce8201a73e6af324",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 20,
+    "suites": 20,
+    "tests": 170,
+    "time_seconds": 102.567
+  },
+  "junit_xml_files": [],
+  "overall_status": "PASS",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": null,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 0,
+    "ran": 0,
+    "skipped": 0,
+    "time_seconds": 0.0
+  },
+  "python_totals": null,
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-06T20:03:35.399038+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10148_altitude_calibration_de.png",
+    "screenshots/ATT-10148_configure_filter_de.png",
+    "screenshots/ATT-10148_emulator_live.png"
+  ],
+  "ticket_key": "ATT-10148",
+  "ui_touching": true,
+  "verdict": "PASS"
+}

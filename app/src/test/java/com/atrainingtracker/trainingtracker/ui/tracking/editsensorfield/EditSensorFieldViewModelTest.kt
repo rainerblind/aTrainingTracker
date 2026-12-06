@@ -26,9 +26,12 @@ import com.atrainingtracker.banalservice.filters.FilterData
 import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldConfig
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.ViewSize
+import com.atrainingtracker.trainingtracker.ui.tracking.resolvePreviewSparklineZoneThresholds
+import com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingSparklineResolver
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -905,5 +908,97 @@ class EditSensorFieldViewModelTest {
         viewModel.onSensorTypeChanged(SensorType.HRV_RMSSD)
         testDispatcher.scheduler.advanceUntilIdle()
         assertFalse(viewModel.uiState.value.isDynamicZoneSupported)
+
+        viewModel.onSensorTypeChanged(SensorType.POWER_TO_WEIGHT)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(
+            "POWER_TO_WEIGHT must NOT support DYNAMIC_ZONE (REQ-TRK-101.4)",
+            viewModel.uiState.value.isDynamicZoneSupported
+        )
+    }
+
+    @Test
+    @Tst("TST-TRK-101.4")
+    fun testDynamicZoneCapabilityParity_allSensorTypesAgreeAndPowerToWeightExcluded_tstTrk101_4() {
+        for (sensorType in SensorType.entries) {
+            val resolverSupported = TrackingSparklineResolver.isDynamicZoneSupported(sensorType)
+            val uiSupported = EditDialogUiState(selectedSensorType = sensorType).isDynamicZoneSupported
+            val previewSupported = resolvePreviewSparklineZoneThresholds(sensorType, "DYNAMIC_ZONE") != null
+            assertEquals("EditDialogUiState mismatch for $sensorType", resolverSupported, uiSupported)
+            assertEquals("Preview thresholds mismatch for $sensorType", resolverSupported, previewSupported)
+        }
+        assertFalse(TrackingSparklineResolver.isDynamicZoneSupported(SensorType.POWER_TO_WEIGHT))
+        assertFalse(EditDialogUiState(selectedSensorType = SensorType.POWER_TO_WEIGHT).isDynamicZoneSupported)
+        assertNull(resolvePreviewSparklineZoneThresholds(SensorType.POWER_TO_WEIGHT, "DYNAMIC_ZONE"))
+    }
+
+    @Test
+    @Tst("TST-TRK-101.4")
+    fun testStaleDynamicZoneToken_normalizedOnLoadSensorSwitchGraphColorAndSave_tstTrk101_4() = runTest {
+        // 1. Legacy persisted POWER_TO_WEIGHT tile with DYNAMIC_ZONE normalizes on loadInitialState()
+        val legacyConfig = SensorFieldConfig(
+            sensorFieldId = 77L,
+            rowNr = 0,
+            colNr = 0,
+            sensorType = SensorType.POWER_TO_WEIGHT,
+            sourceDeviceId = -1L,
+            sourceDeviceName = null,
+            viewSize = ViewSize.NORMAL,
+            filterType = FilterType.INSTANTANEOUS,
+            filterConstant = 1.0,
+            showValue = true,
+            showBar = false,
+            showGraph = true,
+            graphHorizonSeconds = 300,
+            graphColor = "DYNAMIC_ZONE"
+        )
+        every { trackingViewsRepo.getSensorFieldConfig(77L) } returns flowOf(legacyConfig)
+
+        val loadedVm = createViewModel(sensorFieldId = 77L)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(loadedVm.uiState.value.isDynamicZoneSupported)
+        assertEquals(
+            "Persisted DYNAMIC_ZONE on POWER_TO_WEIGHT must normalize to GLOBAL_DEFAULT on load",
+            "GLOBAL_DEFAULT",
+            loadedVm.uiState.value.graphColor
+        )
+
+        // 2. Defensive guard in onGraphColorChanged() prevents re-applying DYNAMIC_ZONE to unsupported type
+        loadedVm.onGraphColorChanged("DYNAMIC_ZONE")
+        assertEquals("GLOBAL_DEFAULT", loadedVm.uiState.value.graphColor)
+
+        // 3. saveChanges() never persists DYNAMIC_ZONE for POWER_TO_WEIGHT
+        loadedVm.saveChanges()
+        testDispatcher.scheduler.advanceUntilIdle()
+        coVerify {
+            trackingViewsRepo.updateSensorFieldConfig(
+                sensorFieldId = 77L,
+                newSensorType = SensorType.POWER_TO_WEIGHT,
+                newViewSize = any(),
+                newSourceDeviceId = any(),
+                newSourceDeviceName = any(),
+                newFilterType = any(),
+                newFilterConstant = any(),
+                showValue = any(),
+                showBar = any(),
+                colWeight = any(),
+                showGraph = any(),
+                graphHorizonSeconds = any(),
+                graphColor = "GLOBAL_DEFAULT"
+            )
+        }
+
+        // 4. Switching from supported POWER (DYNAMIC_ZONE) to POWER_TO_WEIGHT normalizes to GLOBAL_DEFAULT
+        val switchVm = createViewModel(sensorFieldId = -1L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        switchVm.onSensorTypeChanged(SensorType.POWER)
+        testDispatcher.scheduler.advanceUntilIdle()
+        switchVm.onGraphColorChanged("DYNAMIC_ZONE")
+        assertEquals("DYNAMIC_ZONE", switchVm.uiState.value.graphColor)
+
+        switchVm.onSensorTypeChanged(SensorType.POWER_TO_WEIGHT)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("GLOBAL_DEFAULT", switchVm.uiState.value.graphColor)
     }
 }
