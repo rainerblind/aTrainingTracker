@@ -527,6 +527,65 @@ def has_po_review_comment(issue):
     return False
 
 
+def _iter_issue_followup_targets(issue, followup_issue_types_by_key=None):
+    """
+    Yield (other_key, normalized_issue_type) for PO-review follow-up links on an accepted issue,
+    recognizing dedicated 'Follow-up' links and legacy 'Relates'+'po-review-followup' while ignoring
+    'Beifang' and 'review-beifang'-only links.
+    """
+    followup_types = followup_issue_types_by_key or {}
+    fields = (issue or {}).get("fields") or {}
+    for lk in (fields.get("issuelinks") or []):
+        link_type_name = str((lk.get("type") or {}).get("name") or "").strip().lower()
+        if link_type_name == "beifang":
+            continue
+        is_explicit_followup_link = link_type_name == "follow-up"
+        if is_explicit_followup_link:
+            # Jira Cloud Follow-up (10038): reviewed issue displays "has follow-up <inwardIssue>".
+            # If only outwardIssue is present, this issue itself is the follow-up pointing to its parent.
+            other = lk.get("inwardIssue") or {}
+        else:
+            other = lk.get("outwardIssue") or lk.get("inwardIssue") or {}
+        other_key = other.get("key")
+        if not other_key:
+            continue
+        other_fields = other.get("fields") or {}
+        other_labels = {str(lbl).strip().lower() for lbl in (other_fields.get("labels") or [])}
+        if "review-beifang" in other_labels and "po-review-followup" not in other_labels:
+            continue
+        if not is_explicit_followup_link and followup_issue_types_by_key is not None and other_key not in followup_types:
+            continue
+        other_type = (
+            followup_types.get(other_key)
+            or (other_fields.get("issuetype") or {}).get("name", "")
+        ).strip().lower()
+        yield other_key, other_type
+
+
+def collect_po_review_bug_followup_details(accepted_issues, followup_issue_types_by_key=None):
+    """
+    Return exact parent ticket keys and linked PO-review Bug follow-up keys for accepted issues
+    counted in po_acceptance_split.accepted_with_bug_escape (ATT-10128 / C49-08 reconciliation).
+    """
+    parent_keys = []
+    bug_keys = []
+    seen_bugs = set()
+    for issue in accepted_issues:
+        has_bug = False
+        for other_key, other_type in _iter_issue_followup_targets(issue, followup_issue_types_by_key):
+            if other_type == "bug":
+                has_bug = True
+                if other_key not in seen_bugs:
+                    seen_bugs.add(other_key)
+                    bug_keys.append(other_key)
+        if has_bug and issue.get("key"):
+            parent_keys.append(issue["key"])
+    return {
+        "parent_keys": parent_keys,
+        "bug_keys": bug_keys,
+    }
+
+
 def classify_po_acceptance_buckets(accepted_issues, followup_issue_types_by_key=None):
     """
     Split PO-accepted ('Erledigt'/terminal) issues into 3 truthful buckets based on linked
@@ -539,7 +598,6 @@ def classify_po_acceptance_buckets(accepted_issues, followup_issue_types_by_key=
       - accepted_with_bug_escape: >= 1 linked Bug follow-up (true PO-caught implementation escape)
       - with_po_comment / po_comment_coverage_percent: accepted tickets with recorded PO review comment
     """
-    followup_types = followup_issue_types_by_key or {}
     total = len(accepted_issues)
     buckets = {
         "total_accepted": total,
@@ -550,36 +608,11 @@ def classify_po_acceptance_buckets(accepted_issues, followup_issue_types_by_key=
         "po_comment_coverage_percent": None,
     }
     for issue in accepted_issues:
-        fields = issue.get("fields") or {}
         if has_po_review_comment(issue):
             buckets["with_po_comment"] += 1
-        links = fields.get("issuelinks") or []
         linked_bug = False
         linked_refinement = False
-        for lk in links:
-            link_type_name = str((lk.get("type") or {}).get("name") or "").strip().lower()
-            if link_type_name == "beifang":
-                continue
-            is_explicit_followup_link = link_type_name == "follow-up"
-            if is_explicit_followup_link:
-                # Jira Cloud Follow-up (10038): reviewed issue displays "has follow-up <inwardIssue>".
-                # If only outwardIssue is present, this issue itself is the follow-up pointing to its parent.
-                other = lk.get("inwardIssue") or {}
-            else:
-                other = lk.get("outwardIssue") or lk.get("inwardIssue") or {}
-            other_key = other.get("key")
-            if not other_key:
-                continue
-            other_fields = other.get("fields") or {}
-            other_labels = {str(lbl).strip().lower() for lbl in (other_fields.get("labels") or [])}
-            if "review-beifang" in other_labels and "po-review-followup" not in other_labels:
-                continue
-            if not is_explicit_followup_link and followup_issue_types_by_key is not None and other_key not in followup_types:
-                continue
-            other_type = (
-                followup_types.get(other_key)
-                or (other_fields.get("issuetype") or {}).get("name", "")
-            ).strip().lower()
+        for _other_key, other_type in _iter_issue_followup_targets(issue, followup_issue_types_by_key):
             if other_type == "bug":
                 linked_bug = True
             elif other_type in ("verbesserung", "improvement", "feature"):
@@ -594,6 +627,181 @@ def classify_po_acceptance_buckets(accepted_issues, followup_issue_types_by_key=
     if total > 0:
         buckets["po_comment_coverage_percent"] = round((buckets["with_po_comment"] / total) * 100.0, 1)
     return buckets
+
+
+def _compute_gate_and_swiss_cheese_metrics(gate_data):
+    """
+    Compute Gate 1-6 FTPRs, active-layer Swiss Cheese escape rates, and cumulative escape
+    product from raw per-gate counts. Retired/null-sample gates (total == 0) emit None for
+    both ftpr_percent and escape_rate_p and are excluded from downstream Stage 6 bounce
+    attribution and the cumulative escape product (ATT-10128 / C49-08).
+    """
+    total_evaluated_subtasks = sum(gate_data[g]["total"] for g in range(1, 6))
+    total_unverified_subtasks = sum(gate_data[g]["unverified"] for g in range(1, 6))
+    total_passed_first_time = sum(gate_data[g]["passed_first_time"] for g in range(1, 6))
+
+    gates_1_to_5_ftpr = (
+        round((total_passed_first_time / total_evaluated_subtasks) * 100.0, 1)
+        if total_evaluated_subtasks > 0 else None
+    )
+
+    total_evaluated_e2e = sum(gate_data[g]["total"] for g in range(1, 7))
+    total_passed_first_time_e2e = sum(gate_data[g]["passed_first_time"] for g in range(1, 7))
+    end_to_end_ftpr = (
+        round((total_passed_first_time_e2e / total_evaluated_e2e) * 100.0, 1)
+        if total_evaluated_e2e > 0 else None
+    )
+
+    tot3 = gate_data[3]["total"]
+    pft3 = gate_data[3]["passed_first_time"]
+    gate_3_ftpr = round((pft3 / tot3) * 100.0, 1) if tot3 > 0 else None
+    gates_1245_active = any(gate_data[g]["total"] > 0 for g in (1, 2, 4, 5))
+
+    tot6 = gate_data[6]["total"]
+    pft6 = gate_data[6]["passed_first_time"]
+    rev6 = gate_data[6]["revisions"]
+    bounces6 = gate_data[6]["bounces"]
+    ftpr6 = round((pft6 / tot6) * 100.0, 1) if tot6 > 0 else None
+    escape_rate6 = round(1.0 - (ftpr6 / 100.0), 4) if ftpr6 is not None else None
+
+    if not gates_1245_active and tot6 > 0:
+        overall_ftpr = end_to_end_ftpr
+        overall_ftpr_scope = "active_gates_e2e"
+    else:
+        overall_ftpr = gates_1_to_5_ftpr
+        overall_ftpr_scope = "gates_1_to_5"
+
+    active_upstream_gates = [g for g in (3, 4, 5) if gate_data[g]["total"] > 0]
+    downstream_escape_ratio = 0.0
+    if bounces6 > 0 and active_upstream_gates:
+        base_pop = max(1.0, float(tot6 if tot6 > 0 else total_evaluated_subtasks))
+        downstream_escape_ratio = min(
+            1.0, round(float(bounces6) / (base_pop * float(len(active_upstream_gates))), 4)
+        )
+        if downstream_escape_ratio <= 0.0:
+            downstream_escape_ratio = 0.05
+
+    gates_summary = {}
+    p_layers = []
+    active_layers = []
+    retired_layers = []
+    for g in range(1, 6):
+        tot = gate_data[g]["total"]
+        pft = gate_data[g]["passed_first_time"]
+        rev = gate_data[g]["revisions"]
+        unver = gate_data[g]["unverified"]
+        is_active = tot > 0
+        if is_active:
+            ftpr = round((pft / tot) * 100.0, 1)
+            escape_rate = round(1.0 - (ftpr / 100.0), 4)
+            if g in (3, 4, 5) and bounces6 > 0:
+                escape_rate = max(escape_rate, downstream_escape_ratio)
+            active_layers.append(f"gate_{g}")
+        else:
+            ftpr = None
+            escape_rate = None
+            retired_layers.append(f"gate_{g}")
+
+        p_layers.append(escape_rate)
+        gates_summary[f"gate_{g}"] = {
+            "name": STAGE_MAP[g]["name"],
+            "active": is_active,
+            "total_subtasks": tot,
+            "passed_first_time": pft,
+            "revisions": rev,
+            "unverified": unver,
+            "ftpr_percent": ftpr,
+            "escape_rate_p": escape_rate,
+        }
+
+    gate6_active = tot6 > 0
+    if gate6_active:
+        active_layers.append("gate_6")
+    else:
+        retired_layers.append("gate_6")
+
+    gates_summary["gate_6"] = {
+        "name": STAGE_MAP[6]["name"],
+        "active": gate6_active,
+        "total_subtasks": tot6,
+        "total_tickets": tot6,
+        "passed_first_time": pft6,
+        "revisions": rev6,
+        "bounces": bounces6,
+        "unverified": gate_data[6]["unverified"],
+        "ftpr_percent": ftpr6,
+        "escape_rate_p": escape_rate6,
+    }
+
+    active_p_layers = [p for p in p_layers if p is not None] + (
+        [escape_rate6] if (gate6_active and escape_rate6 is not None) else []
+    )
+    if not active_p_layers:
+        cumulative_escape_prob = None
+    elif any(p <= 0.0 for p in active_p_layers):
+        cumulative_escape_prob = 0.0
+    else:
+        cumulative_escape_prob = 1.0
+        for p in active_p_layers:
+            cumulative_escape_prob *= p
+        cumulative_escape_prob = float(f"{cumulative_escape_prob:.2e}")
+
+    return {
+        "overall_ftpr": overall_ftpr,
+        "overall_ftpr_scope": overall_ftpr_scope,
+        "gate_3_ftpr": gate_3_ftpr,
+        "gates_1_to_5_ftpr": gates_1_to_5_ftpr,
+        "end_to_end_ftpr": end_to_end_ftpr,
+        "total_evaluated_subtasks": total_evaluated_subtasks,
+        "total_unverified_subtasks": total_unverified_subtasks,
+        "total_evaluated_e2e": total_evaluated_e2e,
+        "gates_summary": gates_summary,
+        "swiss_cheese": {
+            "p1_analysis_escape": p_layers[0],
+            "p2_req_test_spec_escape": p_layers[1],
+            "p3_impl_plan_escape": p_layers[2],
+            "p4_implementation_escape": p_layers[3],
+            "p5_test_verification_escape": p_layers[4],
+            "p6_final_review_agent_escape": escape_rate6,
+            "active_layers": active_layers,
+            "retired_or_inactive_layers": retired_layers,
+            "theoretical_cumulative_escape_prob": cumulative_escape_prob,
+        },
+        "rev6": rev6,
+        "bounces6": bounces6,
+    }
+
+
+def recompute_process_metrics_record(record):
+    """
+    Deterministically recompute derived Gate FTPR and Swiss Cheese fields on an existing
+    process_metrics.jsonl record from its stored raw per-gate counts (ATT-10128 / C49-08).
+    """
+    qg = (record or {}).get("quality_gates") or {}
+    gates = qg.get("gates") or {}
+    gate_data = {}
+    for g in range(1, 7):
+        info = gates.get(f"gate_{g}") or {}
+        gate_data[g] = {
+            "total": int(info.get("total_subtasks", info.get("total_tickets", 0)) or 0),
+            "passed_first_time": int(info.get("passed_first_time", 0) or 0),
+            "revisions": int(info.get("revisions", 0) or 0),
+            "bounces": int(info.get("bounces", 0) or 0),
+            "unverified": int(info.get("unverified", 0) or 0),
+        }
+    computed = _compute_gate_and_swiss_cheese_metrics(gate_data)
+    qg["overall_ftpr_percent"] = computed["overall_ftpr"]
+    qg["overall_ftpr_scope"] = computed["overall_ftpr_scope"]
+    qg["gate_3_ftpr_percent"] = computed["gate_3_ftpr"]
+    qg["gates_1_to_5_ftpr_percent"] = computed["gates_1_to_5_ftpr"]
+    qg["end_to_end_ftpr_percent"] = computed["end_to_end_ftpr"]
+    qg["total_subtasks_evaluated"] = computed["total_evaluated_subtasks"]
+    qg["total_e2e_evaluated"] = computed["total_evaluated_e2e"]
+    qg["total_unverified_subtasks"] = computed["total_unverified_subtasks"]
+    qg["gates"] = computed["gates_summary"]
+    qg["swiss_cheese"] = computed["swiss_cheese"]
+    record["quality_gates"] = qg
+    return record
 
 
 def parse_sprint_gate_metrics(
@@ -794,90 +1002,20 @@ def parse_sprint_gate_metrics(
             else:
                 gate_data[g_num]["revisions"] += 1
 
-    # 2. Compute FTPR and Swiss Cheese Layer Escape Rates (p1..p6)
-    total_evaluated_subtasks = sum(gate_data[g]["total"] for g in range(1, 6))
-    total_unverified_subtasks = sum(gate_data[g]["unverified"] for g in range(1, 6))
-    total_passed_first_time = sum(gate_data[g]["passed_first_time"] for g in range(1, 6))
-
-    overall_ftpr = (
-        round((total_passed_first_time / total_evaluated_subtasks) * 100.0, 1)
-        if total_evaluated_subtasks > 0 else None
-    )
-
-    total_evaluated_e2e = sum(gate_data[g]["total"] for g in range(1, 7))
-    total_passed_first_time_e2e = sum(gate_data[g]["passed_first_time"] for g in range(1, 7))
-    end_to_end_ftpr = (
-        round((total_passed_first_time_e2e / total_evaluated_e2e) * 100.0, 1)
-        if total_evaluated_e2e > 0 else None
-    )
-
-    # Gate 6: Stage 6 ('Final Review (Agent)') Cold Carbon Review
-    tot6 = gate_data[6]["total"]
-    pft6 = gate_data[6]["passed_first_time"]
-    rev6 = gate_data[6]["revisions"]
-    bounces6 = gate_data[6]["bounces"]
-    ftpr6 = round((pft6 / tot6) * 100.0, 1) if tot6 > 0 else None
-    escape_rate6 = round(1.0 - (ftpr6 / 100.0), 4) if ftpr6 is not None else 0.0
-
-    # Downstream defect escape attribution across upstream gates (REQ-PRO-092.4)
-    # Stage 6 bounces represent defects that escaped upstream verification barriers (Gates 3, 4, 5).
-    # Attribute downstream escapes to Gates 3, 4, 5 to ensure p_g reflects downstream defect leakage.
-    downstream_escape_ratio = 0.0
-    if bounces6 > 0:
-        base_pop = max(1.0, float(tot6 if tot6 > 0 else total_evaluated_subtasks))
-        downstream_escape_ratio = min(1.0, round(float(bounces6) / (base_pop * 3.0), 4))
-        if downstream_escape_ratio <= 0.0:
-            downstream_escape_ratio = 0.05
-
-    gates_summary = {}
-    p_layers = []
-    for g in range(1, 6):
-        tot = gate_data[g]["total"]
-        pft = gate_data[g]["passed_first_time"]
-        rev = gate_data[g]["revisions"]
-        unver = gate_data[g]["unverified"]
-        ftpr = round((pft / tot) * 100.0, 1) if tot > 0 else None
-        # Escape rate p_g is the defect escape probability from authoring into rework
-        escape_rate = round(1.0 - (ftpr / 100.0), 4) if ftpr is not None else 0.0
-
-        # REQ-PRO-092.4: If Stage 6 bounces occurred, attribute downstream escape to Gates 3, 4, 5
-        if g in (3, 4, 5) and bounces6 > 0:
-            escape_rate = max(escape_rate, downstream_escape_ratio)
-
-        p_layers.append(escape_rate)
-
-        gates_summary[f"gate_{g}"] = {
-            "name": STAGE_MAP[g]["name"],
-            "total_subtasks": tot,
-            "passed_first_time": pft,
-            "revisions": rev,
-            "unverified": unver,
-            "ftpr_percent": ftpr,
-            "escape_rate_p": escape_rate,
-        }
-
-    gates_summary["gate_6"] = {
-        "name": STAGE_MAP[6]["name"],
-        "total_subtasks": tot6,
-        "total_tickets": tot6,
-        "passed_first_time": pft6,
-        "revisions": rev6,
-        "bounces": bounces6,
-        "unverified": gate_data[6]["unverified"],
-        "ftpr_percent": ftpr6,
-        "escape_rate_p": escape_rate6,
-    }
-
-    # Empirical cumulative escape product across active layers (zero synthetic floor substitution).
-    # If any active layer has 0.0 observed escape rate, the raw product is 0.0 rather than a fabricated nominal constant.
-    active_p_layers = list(p_layers) + ([escape_rate6] if tot6 > 0 else [])
-    if not active_p_layers or any(p <= 0.0 for p in active_p_layers):
-        cumulative_escape_prob = 0.0
-    else:
-        cumulative_escape_prob = 1.0
-        for p in active_p_layers:
-            cumulative_escape_prob *= p
-        cumulative_escape_prob = float(f"{cumulative_escape_prob:.2e}")
+    # 2. Compute FTPR and Swiss Cheese Layer Escape Rates across active layers
+    computed = _compute_gate_and_swiss_cheese_metrics(gate_data)
+    overall_ftpr = computed["overall_ftpr"]
+    overall_ftpr_scope = computed["overall_ftpr_scope"]
+    gate_3_ftpr = computed["gate_3_ftpr"]
+    gates_1_to_5_ftpr = computed["gates_1_to_5_ftpr"]
+    end_to_end_ftpr = computed["end_to_end_ftpr"]
+    total_evaluated_subtasks = computed["total_evaluated_subtasks"]
+    total_unverified_subtasks = computed["total_unverified_subtasks"]
+    total_evaluated_e2e = computed["total_evaluated_e2e"]
+    gates_summary = computed["gates_summary"]
+    swiss_cheese = computed["swiss_cheese"]
+    rev6 = computed["rev6"]
+    bounces6 = computed["bounces6"]
 
     # Truthful Human Acceptance Rate + 3-way follow-up & PO comment coverage breakdown
     human_acceptance_rate = (
@@ -899,7 +1037,7 @@ def parse_sprint_gate_metrics(
     # REQ-PRO-092.5 / REQ-PRO-122.4: Metric Plausibility Warning Thresholds (Gates 1-5 only; never masked by Gate 6)
     plausibility_warnings = []
     total_revisions_gates_1_to_5 = sum(gate_data[g]["revisions"] for g in range(1, 6))
-    if total_evaluated_subtasks >= 20 and overall_ftpr is not None and overall_ftpr >= 100.0 and total_revisions_gates_1_to_5 == 0:
+    if total_evaluated_subtasks >= 20 and gates_1_to_5_ftpr is not None and gates_1_to_5_ftpr >= 100.0 and total_revisions_gates_1_to_5 == 0:
         gate6_note = (
             f" (despite {rev6} Gate 6 revisions and {bounces6} bounces)"
             if (rev6 > 0 or bounces6 > 0) else ""
@@ -936,20 +1074,15 @@ def parse_sprint_gate_metrics(
         },
         "quality_gates": {
             "overall_ftpr_percent": overall_ftpr,
+            "overall_ftpr_scope": overall_ftpr_scope,
+            "gate_3_ftpr_percent": gate_3_ftpr,
+            "gates_1_to_5_ftpr_percent": gates_1_to_5_ftpr,
             "end_to_end_ftpr_percent": end_to_end_ftpr,
             "total_subtasks_evaluated": total_evaluated_subtasks,
             "total_e2e_evaluated": total_evaluated_e2e,
             "total_unverified_subtasks": total_unverified_subtasks,
             "gates": gates_summary,
-            "swiss_cheese": {
-                "p1_analysis_escape": p_layers[0],
-                "p2_req_test_spec_escape": p_layers[1],
-                "p3_impl_plan_escape": p_layers[2],
-                "p4_implementation_escape": p_layers[3],
-                "p5_test_verification_escape": p_layers[4],
-                "p6_final_review_agent_escape": escape_rate6,
-                "theoretical_cumulative_escape_prob": cumulative_escape_prob,
-            },
+            "swiss_cheese": swiss_cheese,
             "human_acceptance_rate_percent": human_acceptance_rate,
             "human_accepted_tickets": human_accepted_tickets,
             "po_acceptance_split": po_acceptance_split,
@@ -1064,7 +1197,11 @@ def calculate_spc_limits(history, current_metrics=None):
         (
             "overall_ftpr",
             lambda m: m.get("quality_gates", {}).get("overall_ftpr_percent"),
-            lambda m: m.get("quality_gates", {}).get("total_subtasks_evaluated"),
+            lambda m: (
+                m.get("quality_gates", {}).get("total_e2e_evaluated")
+                if m.get("quality_gates", {}).get("overall_ftpr_scope") == "active_gates_e2e"
+                else m.get("quality_gates", {}).get("total_subtasks_evaluated")
+            ),
             True,
         ),
         (
@@ -1369,6 +1506,18 @@ def format_metrics_markdown(metrics, spc=None, history=None):
     gates = qg.get("gates", {})
     sc = qg.get("swiss_cheese", {})
 
+    overall_scope = qg.get("overall_ftpr_scope")
+    overall_denom = (
+        qg.get("total_e2e_evaluated")
+        if overall_scope == "active_gates_e2e" and qg.get("total_e2e_evaluated") is not None
+        else qg.get("total_subtasks_evaluated")
+    )
+    overall_unit = "active gate checks" if overall_scope == "active_gates_e2e" else "sub-tasks"
+    g3_ftpr = qg.get("gate_3_ftpr_percent")
+    if g3_ftpr is None and isinstance(gates.get("gate_3"), dict):
+        g3_ftpr = gates["gate_3"].get("ftpr_percent")
+    g3_total = (gates.get("gate_3") or {}).get("total_subtasks", 0)
+
     accepted_suffix = (
         f" ({qg.get('human_accepted_tickets')}/{tp.get('total_tickets')} terminal Erledigt/Done/Closed)"
         if "human_accepted_tickets" in qg else ""
@@ -1378,7 +1527,11 @@ def format_metrics_markdown(metrics, spc=None, history=None):
         "",
         "h3. 1. Throughput & Quality Gate First-Time-Pass-Rates (FTPR)",
         f"* *Ticket Throughput*: {tp.get('completed_tickets')}/{tp.get('total_tickets')} tickets ({tp.get('completion_rate_percent')}%) | *Velocity*: {tp.get('completed_story_points')} SP",
-        f"* *Overall Gate FTPR*: *{_fmt_pct(qg.get('overall_ftpr_percent'))}* (evaluated across {qg.get('total_subtasks_evaluated')} sub-tasks)",
+        f"* *Overall Gate FTPR*: *{_fmt_pct(qg.get('overall_ftpr_percent'))}* (evaluated across {overall_denom} {overall_unit})",
+        *(
+            [f"* *Gate 3 FTPR (Tier-A Impl-Plan)*: *{_fmt_pct(g3_ftpr)}* (evaluated across {g3_total} sub-tasks)"]
+            if g3_ftpr is not None else []
+        ),
         *(
             [f"* *End-to-End Gate FTPR (Gates 1–6)*: *{_fmt_pct(qg.get('end_to_end_ftpr_percent'))}*"]
             if "end_to_end_ftpr_percent" in qg else []
@@ -1405,18 +1558,25 @@ def format_metrics_markdown(metrics, spc=None, history=None):
             continue
         info = info or {}
         ftpr_val = info.get("ftpr_percent")
+        esc_val = info.get("escape_rate_p")
+        esc_str = "N/A" if esc_val is None else str(esc_val)
         lines.append(
             f"| {info.get('name', f'Gate {g}')} | {info.get('total_subtasks', 0)} | "
             f"{info.get('passed_first_time', 0)} | {info.get('revisions', 0)} | "
-            f"*{_fmt_pct(ftpr_val)}* | {info.get('escape_rate_p', 0.0)} |"
+            f"*{_fmt_pct(ftpr_val)}* | {esc_str} |"
         )
 
-    p6_str = f", p6={sc.get('p6_final_review_agent_escape')}" if "p6_final_review_agent_escape" in sc else ""
+    def _fmt_p(val):
+        return "N/A" if val is None else str(val)
+
+    p6_str = f", p6={_fmt_p(sc.get('p6_final_review_agent_escape'))}" if "p6_final_review_agent_escape" in sc else ""
+    active_layers = sc.get("active_layers")
+    active_note = f"; active layers: {', '.join(active_layers)}" if active_layers else ""
     lines.extend([
         "",
         "h3. 2. Empirical Swiss Cheese Multiplicative Defect Reduction (Reason Model)",
-        f"* *Empirical Escape Rates*: p1={sc.get('p1_analysis_escape')}, p2={sc.get('p2_req_test_spec_escape')}, p3={sc.get('p3_impl_plan_escape')}, p4={sc.get('p4_implementation_escape')}, p5={sc.get('p5_test_verification_escape')}{p6_str}",
-        f"* *Empirical Cumulative Escape Product*: P(escaped defect) = {sc.get('theoretical_cumulative_escape_prob')} (empirical, no synthetic floor)",
+        f"* *Empirical Escape Rates*: p1={_fmt_p(sc.get('p1_analysis_escape'))}, p2={_fmt_p(sc.get('p2_req_test_spec_escape'))}, p3={_fmt_p(sc.get('p3_impl_plan_escape'))}, p4={_fmt_p(sc.get('p4_implementation_escape'))}, p5={_fmt_p(sc.get('p5_test_verification_escape'))}{p6_str}",
+        f"* *Empirical Cumulative Escape Product*: P(escaped defect) = {_fmt_p(sc.get('theoretical_cumulative_escape_prob'))} (empirical, no synthetic floor{active_note})",
     ])
 
     pt = metrics.get("problem_trends", {})

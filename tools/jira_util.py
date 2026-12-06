@@ -5734,11 +5734,35 @@ def format_weekly_metrics_rollup(metrics, spc=None, retro_key=None):
     retro_ref = f" ({retro_key})" if retro_key else ""
     overall_note = ((spc or {}).get("limits", {}).get("overall_ftpr", {}) or {}).get("status_note")
     overall_note_str = f" [{overall_note}]" if overall_note else ""
+    overall_scope = qg.get("overall_ftpr_scope")
+    if overall_scope == "active_gates_e2e" and qg.get("total_e2e_evaluated") is not None:
+        overall_label = "Active-Gates E2E FTPR"
+        overall_count = qg.get("total_e2e_evaluated", 0)
+        overall_unit = "active gate checks"
+        g3_ftpr = qg.get("gate_3_ftpr_percent")
+        if g3_ftpr is None and isinstance(gates.get("gate_3"), dict):
+            g3_ftpr = gates["gate_3"].get("ftpr_percent")
+        g3_total = (gates.get("gate_3") or {}).get("total_subtasks", qg.get("total_subtasks_evaluated", 0))
+        g3_str = (
+            f" | *Gate 3 FTPR (Tier-A Impl-Plan)*: *{g3_ftpr}%* ({g3_total} sub-tasks)"
+            if g3_ftpr is not None else ""
+        )
+        e2e_str = ""
+    else:
+        overall_label = "Gate 1–5 FTPR"
+        overall_count = qg.get("total_subtasks_evaluated", 0)
+        overall_unit = "sub-tasks"
+        g3_str = ""
+        e2e_str = (
+            f" | *End-to-End (1–6)*: *{qg.get('end_to_end_ftpr_percent')}%*"
+            if "end_to_end_ftpr_percent" in qg else ""
+        )
     lines = [
         f"h3. {marker}{retro_ref}",
         f"* *Throughput*: {tp.get('completed_tickets', 0)}/{tp.get('total_tickets', 0)} tickets ({tp.get('completion_rate_percent', 0)}%) | *Velocity*: {tp.get('completed_story_points', 0)} SP",
-        f"* *Gate 1–5 FTPR*: *{qg.get('overall_ftpr_percent', 0)}%* ({qg.get('total_subtasks_evaluated', 0)} sub-tasks){overall_note_str}"
-        + (f" | *End-to-End (1–6)*: *{qg.get('end_to_end_ftpr_percent')}%*" if "end_to_end_ftpr_percent" in qg else "")
+        f"* *{overall_label}*: *{qg.get('overall_ftpr_percent', 0)}%* ({overall_count} {overall_unit}){overall_note_str}"
+        + g3_str
+        + e2e_str
         + (f" | *Stage 6 FTPR*: *{gate6.get('ftpr_percent')}%*" if gate6 else ""),
     ]
     spc_warnings = (spc or {}).get("warnings") or []

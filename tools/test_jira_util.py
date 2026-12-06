@@ -131,6 +131,45 @@ class TestWeeklyRetroIsoWeekRouting(unittest.TestCase):
         mock_comment.assert_called_once()
         self.assertEqual(mock_comment.call_args[0][0], "ATT-9999")
 
+    def test_format_weekly_metrics_rollup_separates_active_e2e_and_gate3_for_aaa_v2(self):
+        """ATT-10128 Bounce 1: format_weekly_metrics_rollup honors overall_ftpr_scope == 'active_gates_e2e' while preserving legacy 5-gate formatting."""
+        aaa_v2_metrics = {
+            "sprint_name": "2026-12-06_01_Früh",
+            "throughput": {"completed_tickets": 10, "total_tickets": 14, "completion_rate_percent": 71.4, "completed_story_points": 27.0},
+            "quality_gates": {
+                "overall_ftpr_percent": 68.8,
+                "overall_ftpr_scope": "active_gates_e2e",
+                "total_e2e_evaluated": 16,
+                "gate_3_ftpr_percent": 0.0,
+                "total_subtasks_evaluated": 2,
+                "gates": {
+                    "gate_3": {"ftpr_percent": 0.0, "total_subtasks": 2},
+                    "gate_6": {"ftpr_percent": 60.0, "total_subtasks": 10},
+                },
+            },
+        }
+        rollup_v2 = jira_util.format_weekly_metrics_rollup(aaa_v2_metrics, retro_key="ATT-10161")
+        self.assertIn("*Active-Gates E2E FTPR*: *68.8%* (16 active gate checks)", rollup_v2)
+        self.assertIn("*Gate 3 FTPR (Tier-A Impl-Plan)*: *0.0%* (2 sub-tasks)", rollup_v2)
+        self.assertIn("*Stage 6 FTPR*: *60.0%*", rollup_v2)
+        self.assertNotIn("Gate 1–5 FTPR", rollup_v2)
+
+        legacy_metrics = {
+            "sprint_name": "2026-11-20_01_Früh",
+            "throughput": {"completed_tickets": 8, "total_tickets": 8, "completion_rate_percent": 100.0, "completed_story_points": 20.0},
+            "quality_gates": {
+                "overall_ftpr_percent": 90.0,
+                "overall_ftpr_scope": "gates_1_to_5",
+                "total_subtasks_evaluated": 20,
+                "end_to_end_ftpr_percent": 88.0,
+                "gates": {"gate_6": {"ftpr_percent": 80.0}},
+            },
+        }
+        rollup_legacy = jira_util.format_weekly_metrics_rollup(legacy_metrics)
+        self.assertIn("*Gate 1–5 FTPR*: *90.0%* (20 sub-tasks)", rollup_legacy)
+        self.assertIn("*End-to-End (1–6)*: *88.0%*", rollup_legacy)
+        self.assertIn("*Stage 6 FTPR*: *80.0%*", rollup_legacy)
+
     def _build_retro_issue(self, key="ATT-9898", sprint_name="2026-11-29_03_Nacht"):
         return {
             "key": key,
