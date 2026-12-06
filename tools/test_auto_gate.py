@@ -1312,6 +1312,100 @@ class TestAutoGate(unittest.TestCase):
             summary = method_scorecard.summarize_flake_register(reg_path)
             self.assertEqual(summary["repeat_offenders_count"], 0)
 
+    @tst("TST-PRO-148.1")
+    def test_structured_python_unittest_runner_ignores_error_logs_and_emits_hashed_summary(self):
+        """ATT-10106 / Q49-04: ERROR: logs on stdout/stderr do NOT create bogus failing tests; python_junit_summary.json is emitted and SHA-256 hashed."""
+        import hashlib
+        import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tools_dir = os.path.join(tmp, "tools")
+            os.makedirs(tools_dir, exist_ok=True)
+            test_py = os.path.join(tools_dir, "test_sample_logs.py")
+            with open(test_py, "w", encoding="utf-8") as f:
+                f.write(
+                    "import sys, unittest\n"
+                    "class SampleLogTest(unittest.TestCase):\n"
+                    "    def test_pass_with_error_logs(self):\n"
+                    '        print("ERROR: Cannot do X")\n'
+                    '        print("ERROR: Role missing ATT-9801", file=sys.stderr)\n'
+                    "        self.assertTrue(True)\n"
+                    "    def test_real_failure(self):\n"
+                    '        print("ERROR: Transitioning bogus token", file=sys.stderr)\n'
+                    "        self.assertEqual(1, 2)\n"
+                    "    @unittest.skip('later')\n"
+                    "    def test_skipped_case(self):\n"
+                    "        pass\n"
+                )
+
+            py_res = auto_gate.run_python_tests(["tools/test_sample_logs.py"], repo_root=tmp)
+            self.assertFalse(py_res["passed"])
+            self.assertEqual(py_res["ran"], 3)
+            self.assertEqual(py_res["passed_count"], 1)
+            self.assertEqual(py_res["failures"], 1)
+            self.assertEqual(py_res["skipped"], 1)
+            self.assertEqual(py_res["failing_tests"], ["tools/test_sample_logs.py::SampleLogTest.test_real_failure"])
+            for bogus in ("Cannot", "Role", "Transitioning"):
+                self.assertNotIn(bogus, py_res["failing_tests"])
+
+            by_name = {tc["name"]: tc for tc in py_res["testcases"]}
+            self.assertEqual(by_name["test_pass_with_error_logs"]["status"], "PASS")
+            self.assertEqual(by_name["test_pass_with_error_logs"]["classname"], "test_sample_logs.SampleLogTest")
+            self.assertEqual(by_name["test_real_failure"]["status"], "FAIL")
+            self.assertIn("1 != 2", by_name["test_real_failure"]["message"])
+            self.assertEqual(by_name["test_skipped_case"]["status"], "SKIP")
+            self.assertGreaterEqual(by_name["test_pass_with_error_logs"]["duration_s"], 0.0)
+
+            # Passing suite emits python_junit_summary.json & SHA-256 hash in manifest.json
+            with open(test_py, "w", encoding="utf-8") as f:
+                f.write(
+                    "import sys, unittest\n"
+                    "class SampleLogTest(unittest.TestCase):\n"
+                    "    def test_pass_with_error_logs(self):\n"
+                    '        print("ERROR: benign log", file=sys.stderr)\n'
+                    "        self.assertTrue(True)\n"
+                )
+            with patch("auto_gate.get_head_sha", return_value="1234567890abcdef"):
+                gate_res = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10106",
+                    tier="tier-b",
+                    repo_root=tmp,
+                    changed_files=["tools/test_sample_logs.py"],
+                    run_detekt=False,
+                    write_bundle=True,
+                )
+            # Deliverable lint fails because ATT-10106.md is not in tmp; create minimal deliverable & re-run
+            tdir = os.path.join(tmp, "docs", "engineering", "tickets")
+            os.makedirs(tdir, exist_ok=True)
+            with open(os.path.join(tdir, "ATT-10106.md"), "w", encoding="utf-8") as df:
+                df.write("# ATT-10106\nClean\n")
+            with patch("auto_gate.get_head_sha", return_value="1234567890abcdef"):
+                gate_res = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10106",
+                    tier="tier-b",
+                    repo_root=tmp,
+                    changed_files=["tools/test_sample_logs.py"],
+                    run_detekt=False,
+                    write_bundle=True,
+                )
+            self.assertEqual(gate_res["verdict"], "PASS", gate_res)
+            self.assertNotIn("testcases", gate_res["python_test_summary"])
+            b_ok, bundle_rel, b_msgs = auto_gate.build_evidence_bundle(gate_res, repo_root=tmp)
+            self.assertTrue(b_ok, b_msgs)
+
+            bundle_dir = os.path.join(tmp, bundle_rel)
+            py_json_path = os.path.join(bundle_dir, "python_junit_summary.json")
+            manifest_path = os.path.join(bundle_dir, "manifest.json")
+            self.assertTrue(os.path.isfile(py_json_path))
+            with open(py_json_path, "rb") as pf:
+                py_sha = hashlib.sha256(pf.read()).hexdigest()
+            with open(manifest_path, "r", encoding="utf-8") as mf:
+                manifest = json.load(mf)
+            self.assertEqual(manifest["files"].get("python_junit_summary.json"), py_sha)
+
+            v_ok, v_msgs = vrg.verify_ticket_evidence_bundle("ATT-10106", repo_root=tmp, require_provenance=True)
+            self.assertTrue(v_ok, v_msgs)
+
 
 if __name__ == "__main__":
     unittest.main()

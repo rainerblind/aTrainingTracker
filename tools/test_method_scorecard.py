@@ -968,6 +968,46 @@ class TestMethodScorecard(unittest.TestCase):
             repeat_ids,
         )
 
+    @tst("TST-PRO-148.3")
+    def test_scorecard_surfaces_verified_tst_ratchet_burndown_and_handles_absent_file(self):
+        """ATT-10106 / Q49-05: summarize_verified_tst_ratchet and render_scorecard_markdown surface burn-down progress cleanly."""
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(method_scorecard.summarize_verified_tst_ratchet(repo_root=tmp))
+
+            ratchet_file = os.path.join(tmp, "verified_tst_ratchet_baseline.json")
+            with open(ratchet_file, "w", encoding="utf-8") as f:
+                json.dump({
+                    "metadata": {
+                        "initial_legacy_comment_only_count": 100,
+                        "burn_down_milestones": [{"id": "B1", "target_remaining_max": 80}],
+                    },
+                    "legacy_comment_only": ["TST-UI-001", "TST-UI-002", "TST-PRO-001"],
+                    "doc_lint_only_excluded": ["TST-STP-001"],
+                }, f)
+
+            summary = method_scorecard.summarize_verified_tst_ratchet(repo_root=tmp, ratchet_path=ratchet_file)
+            self.assertIsNotNone(summary)
+            self.assertEqual(summary["initial_legacy_count"], 100)
+            self.assertEqual(summary["live_legacy_count"], 3)
+            self.assertEqual(summary["burned_down_since_initial"], 97)
+            self.assertEqual(summary["doc_lint_only_count"], 1)
+            self.assertEqual(summary["top_domains"][0]["domain"], "UI")
+            self.assertEqual(summary["top_domains"][0]["remaining"], 2)
+
+            fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\tapp/src/main/A.kt\n")
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW49",
+                    repo_root=tmp,
+                    ratchet_path=ratchet_file,
+                    query_jira=False,
+                )
+            self.assertEqual(card["verified_tst_ratchet"]["live_legacy_count"], 3)
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("Legacy `[Verified]` TST Ratchet", md)
+            self.assertIn("3/100 remaining", md)
+            self.assertIn("`UI`: 2", md)
+
 
 if __name__ == "__main__":
     unittest.main()

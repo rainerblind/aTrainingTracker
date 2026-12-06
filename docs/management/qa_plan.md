@@ -3,9 +3,9 @@
 **Document ID**: `DOC-MGT-QA`  
 **Document Identifier**: `QA-PLAN-ATT`  
 **Standard**: ASPICE 4.0 `SUP.1` (Quality Assurance — PAM 4.0 `SUP.1.BP1`–`BP7`)  
-**Target Release**: `V5.0.0` | **Version**: 1.3.3  
-**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Date**: 2026-12-05  
-**Governing Tickets**: [ATT-8212](https://atrainingtracker.atlassian.net/browse/ATT-8212), [ATT-8213](https://atrainingtracker.atlassian.net/browse/ATT-8213), [ATT-8164](https://atrainingtracker.atlassian.net/browse/ATT-8164), [ATT-8169](https://atrainingtracker.atlassian.net/browse/ATT-8169), [ATT-8222](https://atrainingtracker.atlassian.net/browse/ATT-8222), [ATT-9494](https://atrainingtracker.atlassian.net/browse/ATT-9494), [ATT-9517](https://atrainingtracker.atlassian.net/browse/ATT-9517), [ATT-9546](https://atrainingtracker.atlassian.net/browse/ATT-9546), [ATT-9567](https://atrainingtracker.atlassian.net/browse/ATT-9567), [ATT-9743](https://atrainingtracker.atlassian.net/browse/ATT-9743), [ATT-9922](https://atrainingtracker.atlassian.net/browse/ATT-9922), [ATT-10061](https://atrainingtracker.atlassian.net/browse/ATT-10061), [ATT-10089](https://atrainingtracker.atlassian.net/browse/ATT-10089) | **Requirements**: `REQ-PRO-091`, `REQ-PRO-095`, `REQ-PRO-096`, `REQ-PRO-061`, `REQ-PRO-108`, `REQ-PRO-120`, `REQ-PRO-123`, `REQ-PRO-135`, `REQ-PRO-136`, `REQ-PRO-145`, `REQ-TST-005`  
+**Target Release**: `V5.0.0` | **Version**: 1.3.4  
+**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Date**: 2026-12-06  
+**Governing Tickets**: [ATT-8212](https://atrainingtracker.atlassian.net/browse/ATT-8212), [ATT-8213](https://atrainingtracker.atlassian.net/browse/ATT-8213), [ATT-8164](https://atrainingtracker.atlassian.net/browse/ATT-8164), [ATT-8169](https://atrainingtracker.atlassian.net/browse/ATT-8169), [ATT-8222](https://atrainingtracker.atlassian.net/browse/ATT-8222), [ATT-9494](https://atrainingtracker.atlassian.net/browse/ATT-9494), [ATT-9517](https://atrainingtracker.atlassian.net/browse/ATT-9517), [ATT-9546](https://atrainingtracker.atlassian.net/browse/ATT-9546), [ATT-9567](https://atrainingtracker.atlassian.net/browse/ATT-9567), [ATT-9743](https://atrainingtracker.atlassian.net/browse/ATT-9743), [ATT-9922](https://atrainingtracker.atlassian.net/browse/ATT-9922), [ATT-10061](https://atrainingtracker.atlassian.net/browse/ATT-10061), [ATT-10089](https://atrainingtracker.atlassian.net/browse/ATT-10089), [ATT-10106](https://atrainingtracker.atlassian.net/browse/ATT-10106) | **Requirements**: `REQ-PRO-091`, `REQ-PRO-095`, `REQ-PRO-096`, `REQ-PRO-061`, `REQ-PRO-108`, `REQ-PRO-120`, `REQ-PRO-123`, `REQ-PRO-135`, `REQ-PRO-136`, `REQ-PRO-145`, `REQ-PRO-148`, `REQ-TST-005`  
 
 ---
 
@@ -139,6 +139,17 @@ Per `docs/architecture/adr_001_java_core_services_migration.md` (`ADR-001` / `RE
 * **Android Lint (`app/lint-baseline.xml`, starting baseline: `238` `<issue>` entries -> `216`)**: Target reduction of **20 entries/sprint** alongside `app/build.gradle` `Range` suppression burn-down (retaining `MissingTranslation` via `TranslationParityTest` and `DuplicatePlatformClasses`).
 * **PMD (`app/pmd-baseline.xml`, initial baseline: `62` `<ID>` entries)**: Target reduction of **20 entries/sprint** focusing on `CloseResource`, `CompareObjectsWithEquals`, `EmptyCatchBlock`, `PreserveStackTrace`, and dead Java fields/locals.
 
+### 8.4 Legacy `[Verified]` TST Ratchet Burn-Down Plan (`ATT-10106` / `Q49-05` / `REQ-PRO-148.3`)
+* **Baseline & Progress (`tools/verified_tst_ratchet_baseline.json`)**: `ATT-9515` (`2026-11-30`) replaced inflated file/class-level string claims with strict `@Tst` / `@tst` method-level evidence correlation (`21.3%` initially linked), grandfathering **`1,093`** legacy comment-only `[Verified]` TSTs and **`22`** `doc_lint_only_excluded` SW TSTs (`STP`: 11, `UI`: 4, `ARC`: 3, `STR`: 3, `BLD`: 1). By `2026-12-06` (`04deb8fe`), organic ticket work burned down **`23`** legacy entries (`1,093 -> 1,070` remaining across `37` domain prefixes; top domains: `UI`: `408`, `PRO`: `99`, `TRK`: `72`, `SET`: `65`, `CON`: `48`, `FIL`: `48`, `MAP`: `46`, `DAT`: `41`, `MIG`: `30`, `STB`: `29`, `PER`: `27`, `REV`: `22`, `EXP`: `21`, `NAV`: `11`, `SEN`: `10`). Furthermore, `REQ-PRO-148.1`–`.2` enables `generate_test_evidence.py` to ingest Python `@tst` testcases into weekly baselines, unblocking `31` Python-linked `TST-PRO-*` entries from `method_linked_pending_weekly_rerun`.
+* **Tracked Burn-Down Milestones & Domain-Sliced Candidate Remediation Slices** *(tracked in `tools/verified_tst_ratchet_baseline.json` `metadata.burn_down_milestones`, surfaced by `verify_requirement_governance.py --ratchet-burndown` and `tools/method_scorecard.py`; candidate slices below are NOT auto-created as Jira tickets per `Rule 5.1`)*:
+
+| Milestone | Target Release / Date | Domain-Sliced Candidate Remediation Slices | Legacy Count | Target Remaining Ceiling |
+| :--- | :--- | :--- | :---: | :---: |
+| **`B1`** | `V5.0.0-rc1` (`2026-12-13`) | Weekly Python baseline rerun (`31` pending `TST-PRO-*`) + Slice 1a (`PRO`: `99` in `tools/test_*.py`) + Slice 1b (`TOOL`/`ARC`/`BLD`/`TST`: `20`) | `119` | `<= 951` |
+| **`B2`** | `V5.0.0` GA (`2026-12-28`) | Slice 2a (`TRK`/`STB`: `101`) + Slice 2b (`FIL`/`SEN`/`FUSION`/`RAD`/`SIM`: `67`) + Slice 2c (`DAT`/`MIG`/`WKO`/`CLM`: `80`) | `248` | `<= 703` |
+| **`B3`** | `V5.1.0` (`2027-01-31`) | Slice 3a (`SET`/`NAV`: `76`) + Slice 3b (`MAP`/`CON`/`EXP`/`PER`/`REV`: `164`) + Slice 3c (remaining non-UI prefixes: `55`) | `295` | `<= 408` |
+| **`B4`** | `V5.2.0` (`2027-02-28`) | Slice 4a–4d (`UI`: `408` across Compose/View test batches, ~`100`/sprint) + Slice 4e (`doc_lint_only_excluded`: `22` reconciled to behavioral tests or `[Implemented]`) | `430` | `0` |
+
 ---
 
 ## 9. Change History
@@ -157,3 +168,4 @@ Per `docs/architecture/adr_001_java_core_services_migration.md` (`ADR-001` / `RE
 | `1.3.1` | 2026-11-30 | Lane 3 Author (`ATT-9922`, `--as agent1`) | `ATT-9922` | Wired full `./gradlew connectedDebugAndroidTest` execution (Golden E2E workout, lifecycle resilience, deep multi-locale Compose UI/dialogs/landscape) into Pillars 3 & 4 weekly and pre-release cadence via `agent_emulator.py exec --ensure` while keeping daily `Schicht` loops fast (`REQ-TST-005.4`). |
 | `1.3.2` | 2026-12-04 | Lane 2 Author (`ATT-10061`, `--as agent1`) | `ATT-10061` | Registered `docs/engineering/community/` (`weekly_reddit_*.md`) and documented the 7th weekly read-only Reddit community & product-idea scan pillar (`REQ-PRO-145`, Epic `ATT-2273`, non-blocking for production releases) in §6 & §7.2. |
 | `1.3.3` | 2026-12-05 | Lane 3 Author (`ATT-10089`, `--as agent1`) | `ATT-10089` | Lowered §7 / §7.2 overdue triggers from 6 days to `>= 3` days for Dual-Vendor Code Reviews and `>= 5` days for the other 6 weekly pillars. |
+| `1.3.4` | 2026-12-06 | Lane 1 Author (`ATT-10106`, `--as agent1`) | `ATT-10106` | Added §8.4 Legacy `[Verified]` TST Ratchet Burn-Down Plan (`Q49-05`, `REQ-PRO-148.3`) with domain-sliced remediation slices and Milestones `B1`–`B4` (`1,093 -> 1,070 -> 0`). |

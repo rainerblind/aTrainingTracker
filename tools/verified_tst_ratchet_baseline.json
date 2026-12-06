@@ -8,15 +8,295 @@
     "base_commit": "6d1dc0e0",
     "baseline_evidence_source": "weekly_2026_KW48",
     "baseline_evidence_commit": "48a9e5dca00ee8994d334336203ecde5962e826c",
-    "total_tsts": 1461,
-    "total_verified_tsts": 1417,
-    "method_level_linked_count": 302,
-    "method_level_linked_pct": 21.3,
-    "method_level_passing_count": 277,
-    "method_level_pending_baseline_count": 25,
+    "total_tsts": 1517,
+    "total_verified_tsts": 1473,
+    "method_level_linked_count": 381,
+    "method_level_linked_pct": 25.9,
+    "method_level_passing_count": 348,
+    "method_level_pending_baseline_count": 33,
     "doc_lint_only_excluded_count": 22,
-    "legacy_comment_only_count": 1093,
-    "completely_unlinked_count": 0
+    "legacy_comment_only_count": 1070,
+    "completely_unlinked_count": 0,
+    "initial_legacy_comment_only_count": 1093,
+    "current_legacy_comment_only_count": 1070,
+    "ratchet_updated_ticket": "ATT-10106",
+    "ratchet_updated_date": "2026-12-06",
+    "domain_breakdown": {
+      "UI": {
+        "baseline_att9515": 411,
+        "current_remaining": 408,
+        "burned_down": 3
+      },
+      "PRO": {
+        "baseline_att9515": 101,
+        "current_remaining": 99,
+        "burned_down": 2
+      },
+      "TRK": {
+        "baseline_att9515": 76,
+        "current_remaining": 72,
+        "burned_down": 4
+      },
+      "SET": {
+        "baseline_att9515": 70,
+        "current_remaining": 65,
+        "burned_down": 5
+      },
+      "FIL": {
+        "baseline_att9515": 49,
+        "current_remaining": 48,
+        "burned_down": 1
+      },
+      "CON": {
+        "baseline_att9515": 48,
+        "current_remaining": 48,
+        "burned_down": 0
+      },
+      "MAP": {
+        "baseline_att9515": 49,
+        "current_remaining": 46,
+        "burned_down": 3
+      },
+      "DAT": {
+        "baseline_att9515": 41,
+        "current_remaining": 41,
+        "burned_down": 0
+      },
+      "MIG": {
+        "baseline_att9515": 30,
+        "current_remaining": 30,
+        "burned_down": 0
+      },
+      "STB": {
+        "baseline_att9515": 29,
+        "current_remaining": 29,
+        "burned_down": 0
+      },
+      "PER": {
+        "baseline_att9515": 28,
+        "current_remaining": 27,
+        "burned_down": 1
+      },
+      "REV": {
+        "baseline_att9515": 22,
+        "current_remaining": 22,
+        "burned_down": 0
+      },
+      "EXP": {
+        "baseline_att9515": 21,
+        "current_remaining": 21,
+        "burned_down": 0
+      },
+      "NAV": {
+        "baseline_att9515": 11,
+        "current_remaining": 11,
+        "burned_down": 0
+      },
+      "SEN": {
+        "baseline_att9515": 11,
+        "current_remaining": 10,
+        "burned_down": 1
+      },
+      "EXT": {
+        "baseline_att9515": 8,
+        "current_remaining": 8,
+        "burned_down": 0
+      },
+      "INT": {
+        "baseline_att9515": 8,
+        "current_remaining": 8,
+        "burned_down": 0
+      },
+      "STR": {
+        "baseline_att9515": 8,
+        "current_remaining": 8,
+        "burned_down": 0
+      },
+      "UNT": {
+        "baseline_att9515": 8,
+        "current_remaining": 8,
+        "burned_down": 0
+      },
+      "ARC": {
+        "baseline_att9515": 7,
+        "current_remaining": 7,
+        "burned_down": 0
+      },
+      "TOOL": {
+        "baseline_att9515": 7,
+        "current_remaining": 7,
+        "burned_down": 0
+      },
+      "WKO": {
+        "baseline_att9515": 6,
+        "current_remaining": 5,
+        "burned_down": 1
+      },
+      "PERF": {
+        "baseline_att9515": 5,
+        "current_remaining": 5,
+        "burned_down": 0
+      },
+      "PRI": {
+        "baseline_att9515": 5,
+        "current_remaining": 5,
+        "burned_down": 0
+      },
+      "CLM": {
+        "baseline_att9515": 4,
+        "current_remaining": 4,
+        "burned_down": 0
+      },
+      "TST": {
+        "baseline_att9515": 4,
+        "current_remaining": 4,
+        "burned_down": 0
+      },
+      "BUG": {
+        "baseline_att9515": 3,
+        "current_remaining": 3,
+        "burned_down": 0
+      },
+      "FUSION": {
+        "baseline_att9515": 3,
+        "current_remaining": 3,
+        "burned_down": 0
+      },
+      "RAD": {
+        "baseline_att9515": 3,
+        "current_remaining": 3,
+        "burned_down": 0
+      },
+      "SIM": {
+        "baseline_att9515": 3,
+        "current_remaining": 3,
+        "burned_down": 0
+      },
+      "BLD": {
+        "baseline_att9515": 2,
+        "current_remaining": 2,
+        "burned_down": 0
+      },
+      "GEO": {
+        "baseline_att9515": 2,
+        "current_remaining": 2,
+        "burned_down": 0
+      },
+      "LIV": {
+        "baseline_att9515": 2,
+        "current_remaining": 2,
+        "burned_down": 0
+      },
+      "REG": {
+        "baseline_att9515": 2,
+        "current_remaining": 2,
+        "burned_down": 0
+      },
+      "SEC": {
+        "baseline_att9515": 2,
+        "current_remaining": 2,
+        "burned_down": 0
+      },
+      "HRV": {
+        "baseline_att9515": 1,
+        "current_remaining": 1,
+        "burned_down": 0
+      },
+      "LOC": {
+        "baseline_att9515": 1,
+        "current_remaining": 1,
+        "burned_down": 0
+      },
+      "SPT": {
+        "baseline_att9515": 2,
+        "current_remaining": 0,
+        "burned_down": 2
+      }
+    },
+    "burn_down_milestones": [
+      {
+        "id": "B1",
+        "name": "Tooling, Process & Architecture Contracts + Weekly Python Baseline",
+        "target_release": "V5.0.0-rc1",
+        "target_date": "2026-12-13",
+        "domains": [
+          "PRO",
+          "TOOL",
+          "ARC",
+          "BLD",
+          "TST"
+        ],
+        "candidate_slice_count": 119,
+        "target_remaining_max": 951,
+        "notes": "Clear Python TST-PRO-* from pending baseline via generate_test_evidence.py + migrate 99 PRO + 20 TOOL/ARC/BLD/TST legacy entries."
+      },
+      {
+        "id": "B2",
+        "name": "Core Tracking, Sensors, Filters & Persistence Migration",
+        "target_release": "V5.0.0",
+        "target_date": "2026-12-28",
+        "domains": [
+          "TRK",
+          "FIL",
+          "DAT",
+          "MIG",
+          "STB",
+          "SEN",
+          "WKO",
+          "CLM",
+          "FUSION",
+          "RAD",
+          "SIM"
+        ],
+        "candidate_slice_count": 248,
+        "target_remaining_max": 703,
+        "notes": "Migrate high-risk tracking, filter, SQLite/migration, and sensor/simulator domains (>=35% burned down from 1,093)."
+      },
+      {
+        "id": "B3",
+        "name": "Settings, Maps, Export, Sync & Remaining Non-UI Domains",
+        "target_release": "V5.1.0",
+        "target_date": "2027-01-31",
+        "domains": [
+          "SET",
+          "CON",
+          "MAP",
+          "PER",
+          "REV",
+          "EXP",
+          "NAV",
+          "EXT",
+          "INT",
+          "STR",
+          "UNT",
+          "PERF",
+          "PRI",
+          "BUG",
+          "GEO",
+          "LIV",
+          "REG",
+          "SEC",
+          "HRV",
+          "LOC"
+        ],
+        "candidate_slice_count": 295,
+        "target_remaining_max": 408,
+        "notes": "Migrate all non-UI domains leaving strictly UI legacy entries."
+      },
+      {
+        "id": "B4",
+        "name": "UI Suite @Tst Migration & Doc-Lint-Only Reconciliation",
+        "target_release": "V5.2.0",
+        "target_date": "2027-02-28",
+        "domains": [
+          "UI",
+          "STP (doc-lint)"
+        ],
+        "candidate_slice_count": 430,
+        "target_remaining_max": 0,
+        "notes": "Migrate 408 UI legacy entries (~100/sprint) and reconcile 22 doc_lint_only_excluded entries to 0 legacy ratchet entries."
+      }
+    ]
   },
   "doc_lint_only_excluded": [
     "TST-ARC-003",
@@ -185,7 +465,6 @@
     "TST-FIL-014",
     "TST-FIL-015",
     "TST-FIL-016",
-    "TST-FIL-017",
     "TST-FIL-018",
     "TST-FIL-019",
     "TST-FIL-020",
@@ -288,9 +567,6 @@
     "TST-MAP-071",
     "TST-MAP-072",
     "TST-MAP-073",
-    "TST-MAP-074",
-    "TST-MAP-075",
-    "TST-MAP-076",
     "TST-MAP-077",
     "TST-MIG-009",
     "TST-MIG-020",
@@ -353,7 +629,6 @@
     "TST-PER-034",
     "TST-PER-037",
     "TST-PER-039",
-    "TST-PER-041",
     "TST-PER-042",
     "TST-PER-043",
     "TST-PER-047",
@@ -449,8 +724,6 @@
     "TST-PRO-092",
     "TST-PRO-093",
     "TST-PRO-094",
-    "TST-PRO-095",
-    "TST-PRO-096",
     "TST-PRO-097",
     "TST-PRO-098",
     "TST-PRO-110",
@@ -507,7 +780,6 @@
     "TST-SEN-027",
     "TST-SEN-028",
     "TST-SEN-029",
-    "TST-SEN-030",
     "TST-SEN-031",
     "TST-SEN-032",
     "TST-SEN-033",
@@ -545,9 +817,6 @@
     "TST-SET-080",
     "TST-SET-081",
     "TST-SET-082",
-    "TST-SET-083",
-    "TST-SET-084",
-    "TST-SET-085",
     "TST-SET-087",
     "TST-SET-088",
     "TST-SET-089",
@@ -562,7 +831,6 @@
     "TST-SET-104",
     "TST-SET-105",
     "TST-SET-106",
-    "TST-SET-107",
     "TST-SET-108",
     "TST-SET-109",
     "TST-SET-110",
@@ -571,7 +839,6 @@
     "TST-SET-113",
     "TST-SET-114",
     "TST-SET-116",
-    "TST-SET-117",
     "TST-SET-118",
     "TST-SET-119",
     "TST-SET-120",
@@ -585,8 +852,6 @@
     "TST-SIM-001",
     "TST-SIM-002",
     "TST-SIM-003",
-    "TST-SPT-005",
-    "TST-SPT-006",
     "TST-STB-001",
     "TST-STB-002",
     "TST-STB-003",
@@ -662,8 +927,6 @@
     "TST-TRK-047",
     "TST-TRK-048",
     "TST-TRK-049",
-    "TST-TRK-050",
-    "TST-TRK-051",
     "TST-TRK-052",
     "TST-TRK-053",
     "TST-TRK-054",
@@ -671,7 +934,6 @@
     "TST-TRK-056",
     "TST-TRK-057",
     "TST-TRK-058",
-    "TST-TRK-059",
     "TST-TRK-060",
     "TST-TRK-062",
     "TST-TRK-063",
@@ -699,7 +961,6 @@
     "TST-TRK-088",
     "TST-TRK-089",
     "TST-TRK-090",
-    "TST-TRK-091",
     "TST-TRK-092",
     "TST-TRK-094",
     "TST-TRK-096",
@@ -936,7 +1197,6 @@
     "TST-UI-2786",
     "TST-UI-2788",
     "TST-UI-2789",
-    "TST-UI-279",
     "TST-UI-2790",
     "TST-UI-2792",
     "TST-UI-2793",
@@ -985,7 +1245,6 @@
     "TST-UI-313",
     "TST-UI-314",
     "TST-UI-315",
-    "TST-UI-316",
     "TST-UI-317",
     "TST-UI-318",
     "TST-UI-319",
@@ -1102,7 +1361,6 @@
     "TST-UI-501",
     "TST-UI-502",
     "TST-UI-503",
-    "TST-UI-504",
     "TST-UI-505",
     "TST-UI-506",
     "TST-UI-507",
@@ -1134,11 +1392,9 @@
     "TST-WKO-037",
     "TST-WKO-038",
     "TST-WKO-039",
-    "TST-WKO-040",
-    "TST-WKO-041"
+    "TST-WKO-040"
   ],
   "method_linked_pending_weekly_rerun": [
-    "TST-FIL-060",
     "TST-PRO-003",
     "TST-PRO-006",
     "TST-PRO-007",
@@ -1161,7 +1417,6 @@
     "TST-PRO-135",
     "TST-PRO-136",
     "TST-PRO-138",
-    "TST-PRO-139",
-    "TST-STB-033"
+    "TST-PRO-139"
   ]
 }

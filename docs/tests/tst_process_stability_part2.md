@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.117  
+**Version**: 1.0.119  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 124
+**Total Tests**: 125
 
 ---
 
@@ -2154,6 +2154,24 @@
 
 ---
 
+### TST-PRO-148: **Structured Python Evidence, Failure Parser & Ratchet Burn-Down Verification Suite (`ATT-10106`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-148` (`REQ-PRO-148.1`–`REQ-PRO-148.3`)
+- **Component**: `tools/auto_gate.py`, `tools/generate_test_evidence.py`, `tools/verify_requirement_governance.py`, `tools/method_scorecard.py`, `tools/verified_tst_ratchet_baseline.json`, `docs/management/qa_plan.md`, `tools/test_auto_gate.py`, `tools/test_generate_test_evidence.py`, `tools/test_verify_requirement_governance.py`, `tools/test_method_scorecard.py`
+- **Jira**: `ATT-10106`
+- **Test Description**:
+  1. *Structured `unittest.TestResult` Parser & SHA-256 `python_junit_summary.json` Bundle (`TST-PRO-148.1`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `auto_gate.run_python_tests()` ignores `ERROR:` lines printed to stdout/stderr by code-under-test and captures exact `test_id`, `classname`, `name`, `status` (`PASS`/`FAIL`/`ERROR`/`SKIP`), `duration_s`, and `message` from `unittest.TestResult`; verify `build_evidence_bundle()` writes `python_junit_summary.json` and records its SHA-256 hash in `manifest.json`; verify `verify_ticket_evidence_bundle()` validates `python_junit_summary.json` integrity, provenance, and `ran` cross-check while preserving `ATT-10107` flake logging. Tag `@tst("TST-PRO-148.1")`.
+  2. *Weekly Baseline Python `@tst(...)` Correlation (`TST-PRO-148.2`, `tools/test_generate_test_evidence.py`)*:
+     • Verify `generate_test_evidence.py` ingests structured Python testcases (via `--python-results-json`, staged `python_junit_summary.json`, or `weekly_*` runner), correlates Python `@tst(...)` methods into `tst_results` and `passed_methods`, and enables `verify_verified_test_evidence()` to verify Python-linked `[Verified]` TSTs cleanly against C-01 AC 2. Tag `@tst("TST-PRO-148.2")`.
+  3. *Legacy `[Verified]` TST Ratchet Burn-Down Tracking (`TST-PRO-148.3`, `tools/test_verify_requirement_governance.py`, `tools/test_method_scorecard.py`)*:
+     • Verify `compute_verified_tst_ratchet_burndown()` and `--ratchet-burndown` compute accurate per-domain counts and progress against `tools/verified_tst_ratchet_baseline.json` `burn_down_milestones`, verify `method_scorecard.py` surfaces ratchet burn-down progress without breaking schema compatibility, and verify `docs/management/qa_plan.md` documents the domain-sliced burn-down plan. Tag `@tst("TST-PRO-148.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2275,3 +2293,5 @@
 | `1.0.115` | 2026-12-05 | Lane 1 Author (`ATT-10109`, `--as agent1`) | `ATT-10109` | Updated `[Verified]` `TST-PRO-144.2` (`tools/test_jira_util.py`) for Section A (`Subreddit + Title + Date + Direct URL`, `Reddit Discussion / Topic`, `App Solution / Highlight`, `Draft Reply`), Section B (`Source(s)`), and `app/src/main/` Codebase-First Gap Check (`What Already Exists` vs. `What's Missing`) in both report and Jira summary comment. |
 | `1.0.116` | 2026-12-05 | Lane 1 Author (`ATT-10107`, `--as agent1`) | `ATT-10107` | Added `[Planned]` `TST-PRO-147` (`TST-PRO-147.1`–`.3`) covering `auto_gate` same-commit `FAIL->PASS` & overridden-XML flake detection, `method_scorecard.py` repeat-offender surfacing, and `Rule 2.7` allowlisting for `docs/engineering/metrics/flake_register.jsonl`. |
 | `1.0.117` | 2026-12-06 | Lane 1 Author (`ATT-10107`, `--as agent1`) | `ATT-10107` | Promoted `TST-PRO-147` (`TST-PRO-147.1`–`.3`, `@tst`-linked) to `[Verified]` (`test_auto_gate.py`, `test_method_scorecard.py`, `test_verify_requirement_governance.py`: `182/182` OK; `repositories.*`: `118/118` PASS incl. `WorkoutCropExtremaRecomputerTest` `5/5` `@Tst("TST-WKO-041.3")`; `verify_requirement_governance.py` exit `0`). |
+| `1.0.118` | 2026-12-06 | Lane 1 Author (`ATT-10106`, `--as agent1`) | `ATT-10106` | Added `[Planned]` `TST-PRO-148` (`TST-PRO-148.1`–`.3`) covering structured `unittest.TestResult` parsing & SHA-256 `python_junit_summary.json` bundles, weekly baseline Python `@tst(...)` correlation, and legacy `[Verified]` TST ratchet burn-down tracking (`Q49-04`/`Q49-05`). |
+| `1.0.119` | 2026-12-06 | Lane 1 Author (`ATT-10106`, `--as agent1`) | `ATT-10106` | Promoted `TST-PRO-148` (`TST-PRO-148.1`–`.3`, `@tst`-linked across `test_auto_gate.py`, `test_generate_test_evidence.py`, `test_verify_requirement_governance.py`, `test_method_scorecard.py`) to `[Verified]` (`64/64` + `139/139` = `203/203` Python tests OK, `32/32` shards `<= 4,000` lines, `check_secrets_hygiene.py` PASS). |
