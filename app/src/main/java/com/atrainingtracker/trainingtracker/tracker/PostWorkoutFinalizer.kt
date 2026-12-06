@@ -29,6 +29,7 @@ import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.MilestoneAutoNamingManager
 import com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
@@ -59,7 +60,7 @@ object PostWorkoutFinalizer {
      * Stage 5 / Stage 6 `try/catch` blocks so eager setup never triggers SQLite, concurrency,
      * or binder errors outside fault isolation.
      */
-    data class FinalizationInput(
+    data class FinalizationInput @JvmOverloads constructor(
         val context: Context,
         val repository: WorkoutRepository,
         val knownLocationsRepositoryProvider: () -> KnownLocationsRepository,
@@ -78,7 +79,20 @@ object PostWorkoutFinalizer {
         val fallbackSportTypeIdProvider: () -> Long,
         val importantSensorTypes: Set<SensorType>,
         val guessCommuteAndTrainerCallback: (Long) -> Unit,
-        val debugLogging: Boolean = false
+        val debugLogging: Boolean = false,
+        val deferMetadataToPostTrim: Boolean = false
+    )
+
+    /**
+     * Untainted hardware/user sport hints captured in `TrackerService.endWorkout()` so post-trim
+     * identity and cluster recomputation never inherits car-speed-inflated summary sport values
+     * (`REQ-WKO-041.6`, `ATT-10073`).
+     */
+    data class PostTrimMetadataHints @JvmOverloads constructor(
+        val banalSportType: BSportType = BSportType.UNKNOWN,
+        val userSelectedSportType: BSportType? = null,
+        val userSelectedSportTypeId: Long = -1L,
+        val deferredFromEndWorkout: Boolean = false
     )
 
     @JvmStatic
@@ -227,185 +241,55 @@ object PostWorkoutFinalizer {
             Log.w(TAG, "finalizeLiveSession: Could not sync Laps.db Running Dynamics from samples", t)
         }
 
-        // 4. Guess Commute and Trainer (REQ-TRK-030.4)
-        try {
-            input.guessCommuteAndTrainerCallback(workoutId)
-        } catch (t: Throwable) {
-            Log.e(TAG, "finalizeLiveSession: Error in guessCommuteAndTrainer", t)
-            diagnosticCollector.record(DiagnosticStage.FINALIZE, t, "Error in guessCommuteAndTrainer")
-        }
-
         var identity: EquipmentAndSportTypeDiscoveryManager.InferredIdentity? = null
         var celebrationData: MilestoneAutoNamingManager.MilestoneCelebrationData? = null
 
-        // 5. Identity Determination, Route Clustering & Auto-Naming (SCRUM-200, ATT-1398, REQ-TRK-030.4)
-        try {
-            val discoveryManager = EquipmentAndSportTypeDiscoveryManager.getInstance(context)
-            val activeRemoteDeviceIds: Set<Long> = if (snapshot != null && snapshot.activeRemoteDeviceIds.isNotEmpty()) {
-                snapshot.activeRemoteDeviceIds
-            } else if (banalService != null) {
-                HashSet(banalService.databaseIdsOfActiveRemoteDevices)
-            } else {
-                HashSet(input.activeSessionDeviceIdsProvider())
-            }
-            val banalSportType = if (snapshot != null && snapshot.bSportType != BSportType.UNKNOWN) {
-                snapshot.bSportType
-            } else {
-                banalService?.bSportType ?: BSportType.UNKNOWN
+        if (!input.deferMetadataToPostTrim) {
+            // 4. Guess Commute and Trainer (REQ-TRK-030.4)
+            try {
+                input.guessCommuteAndTrainerCallback(workoutId)
+            } catch (t: Throwable) {
+                Log.e(TAG, "finalizeLiveSession: Error in guessCommuteAndTrainer", t)
+                diagnosticCollector.record(DiagnosticStage.FINALIZE, t, "Error in guessCommuteAndTrainer")
             }
 
-            val effectiveMovingSummary = if (snapshot != null && snapshot.movingSpeedSummary != null) {
-                snapshot.movingSpeedSummary
-            } else {
-                liveSession.movingSpeedSummary
-            }
-            val identitySpeed = EquipmentAndSportTypeDiscoveryManager.resolveEffectiveSpeedForIdentity(
-                banalSportType,
-                input.effectiveAvgSpeed,
-                effectiveMovingSummary
-            )
-
-            // Initial arbitration using currently active devices in memory (more reliable than waiting for DB sync)
-            val resolvedIdentity = discoveryManager.resolveIdentity(activeRemoteDeviceIds, banalSportType, identitySpeed)
-            identity = resolvedIdentity
-
-            val startPosRaw = liveSession.startLatLng
-            val endPosRaw = liveSession.lastLatLng
-            val maxDispPos = repository.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
-
-            if (startPosRaw != null && endPosRaw != null && maxDispPos != null) {
-                val engine = WorkoutClusterEngine.getInstance(context)
-
-                // Determine candidate sport types for clustering (ATT-773, REQ-SET-064)
-                val userSelectedSport = if (snapshot != null) {
-                    snapshot.userSelectedSportType
-                } else {
-                    banalService?.userSelectedBSportType
-                }
-                val candidateSports: Set<BSportType> = if (userSelectedSport != null && userSelectedSport != BSportType.UNKNOWN) {
-                    // Tier 1: User Pre-Selection Sovereignty (Option A)
-                    setOf(userSelectedSport)
-                } else if (resolvedIdentity.isHighConfidence) {
-                    // Tier 2: Dedicated Hardware Sensor Sovereignty (REQ-SET-030)
-                    setOf(resolvedIdentity.bSportType)
-                } else {
-                    // Tier 3: Speed-Based Multi-Sport Candidate Set
-                    discoveryManager.getCandidateBSportTypes(banalSportType, identitySpeed)
-                }
-
-                val minAltPos = repository.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MIN)
-                val maxAltPos = repository.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
-                val minAltValue = if (minAltPos != null && maxAltPos != null) {
-                    repository.getExtremaValue(workoutId, SensorType.ALTITUDE, ExtremaType.MIN)
-                } else null
-                val maxAltValue = if (minAltPos != null && maxAltPos != null) {
-                    repository.getExtremaValue(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
-                } else null
-                val workoutPolyline = resolveWorkoutPolyline(liveSession, repository, workoutId)
-                val scoreThreshold = TrainingApplication.getClusterScoreThreshold().toDouble()
-                val suggestion = engine.suggestCluster(
-                    startPosRaw,
-                    endPosRaw,
-                    maxDispPos,
-                    input.effectiveDistanceTotalM,
-                    null,
-                    candidateSports,
-                    minAltPos,
-                    maxAltPos,
-                    null,
-                    scoreThreshold,
-                    workoutPolyline,
-                    minAltValue,
-                    maxAltValue
+            // 5. Identity Determination, Route Clustering & Auto-Naming (SCRUM-200, ATT-1398, REQ-TRK-030.4)
+            try {
+                identity = runLiveIdentityClusteringAndAutoNaming(input)
+            } catch (t: Throwable) {
+                Log.e(TAG, "finalizeLiveSession: Error in identity determination, clustering, or auto-naming", t)
+                diagnosticCollector.record(
+                    DiagnosticStage.FINALIZE,
+                    t,
+                    "Error in identity determination, clustering, or auto-naming"
                 )
-                val workoutMethod = repository.getWorkoutMethod(workoutId)
-                val isGuidedHrvTest = "GUIDED_STEP" == workoutMethod || "GUIDED_RAMP" == workoutMethod
-                if (suggestion != null) {
-                    // If hardware confidence is high, we only take the name from the cluster
-                    if (resolvedIdentity.isHighConfidence) {
-                        if (!isGuidedHrvTest) {
-                            val displayCount = suggestion.hitCount + 1
-                            val autoName = WorkoutClusterEngine.formatClusterWorkoutName(
-                                context,
-                                suggestion.name,
-                                displayCount,
-                                suggestion.hasCounter
-                            )
-                            repository.updateWorkoutName(workoutId, autoName)
-                        }
-                        repository.updateWorkoutClusterId(workoutId, suggestion.id)
+            }
 
-                        // Apply hardware-based identity (Sport, Gear, Strava)
-                        repository.applyInferredIdentity(workoutId, resolvedIdentity)
-                    } else {
-                        // Low hardware confidence -> Workout Cluster wins everything and resolves ambiguous sport type
-                        engine.assignClusterToWorkout(context, workoutId, suggestion.id)
-                    }
+            // 6. Milestone Workout Auto-Naming & First Jubilee Evaluation — fault-isolated from Stage 5 (REQ-WKO-044.3)
+            try {
+                val resolvedIdentity = identity
+                val finalSportId = if (resolvedIdentity != null && resolvedIdentity.sportId > 0) {
+                    resolvedIdentity.sportId
                 } else {
-                    // No cluster match -> use hardware identity
-                    repository.applyInferredIdentity(workoutId, resolvedIdentity)
-
-                    // ATT-1398: Intelligent Workout Auto-Naming based on recognized start/destination Lieblingsorte
-                    if (!isGuidedHrvTest) {
-                        val knownLocationsRepo = input.knownLocationsRepositoryProvider()
-                        val startLoc = knownLocationsRepo.getMyLocation(startPosRaw)
-                        val endLoc = knownLocationsRepo.getMyLocation(endPosRaw)
-                        val endpointDist = engine.distanceBetween(startPosRaw, endPosRaw)
-                        val resolvedSport = if (resolvedIdentity.bSportType != BSportType.UNKNOWN) {
-                            resolvedIdentity.bSportType
-                        } else {
-                            banalSportType
-                        }
-                        val autoName = WorkoutAutoNamingHelper.generateWorkoutName(
-                            context,
-                            resolvedSport,
-                            startLoc,
-                            endLoc,
-                            endpointDist,
-                            input.effectiveDistanceTotalM
-                        )
-                        if (!autoName.isNullOrBlank()) {
-                            repository.updateWorkoutName(workoutId, autoName)
-                        }
-                    }
+                    snapshot?.sportTypeId ?: input.fallbackSportTypeIdProvider()
                 }
-            } else {
-                // No spatial data -> use hardware identity
-                repository.applyInferredIdentity(workoutId, resolvedIdentity)
+                val finalSportType = if (resolvedIdentity != null && resolvedIdentity.bSportType != BSportType.UNKNOWN) {
+                    resolvedIdentity.bSportType
+                } else if (snapshot != null && snapshot.bSportType != BSportType.UNKNOWN) {
+                    snapshot.bSportType
+                } else {
+                    banalService?.bSportType ?: BSportType.UNKNOWN
+                }
+                celebrationData = MilestoneAutoNamingManager.evaluateAndApplyMilestone(
+                    context,
+                    workoutId,
+                    finalSportId,
+                    finalSportType
+                )
+            } catch (t: Throwable) {
+                Log.e(TAG, "finalizeLiveSession: Error evaluating milestone auto-naming", t)
+                diagnosticCollector.record(DiagnosticStage.FINALIZE, t, "Error evaluating milestone auto-naming")
             }
-        } catch (t: Throwable) {
-            Log.e(TAG, "finalizeLiveSession: Error in identity determination, clustering, or auto-naming", t)
-            diagnosticCollector.record(
-                DiagnosticStage.FINALIZE,
-                t,
-                "Error in identity determination, clustering, or auto-naming"
-            )
-        }
-
-        // 6. Milestone Workout Auto-Naming & First Jubilee Evaluation — fault-isolated from Stage 5 (REQ-WKO-044.3)
-        try {
-            val resolvedIdentity = identity
-            val finalSportId = if (resolvedIdentity != null && resolvedIdentity.sportId > 0) {
-                resolvedIdentity.sportId
-            } else {
-                snapshot?.sportTypeId ?: input.fallbackSportTypeIdProvider()
-            }
-            val finalSportType = if (resolvedIdentity != null && resolvedIdentity.bSportType != BSportType.UNKNOWN) {
-                resolvedIdentity.bSportType
-            } else if (snapshot != null && snapshot.bSportType != BSportType.UNKNOWN) {
-                snapshot.bSportType
-            } else {
-                banalService?.bSportType ?: BSportType.UNKNOWN
-            }
-            celebrationData = MilestoneAutoNamingManager.evaluateAndApplyMilestone(
-                context,
-                workoutId,
-                finalSportId,
-                finalSportType
-            )
-        } catch (t: Throwable) {
-            Log.e(TAG, "finalizeLiveSession: Error evaluating milestone auto-naming", t)
-            diagnosticCollector.record(DiagnosticStage.FINALIZE, t, "Error evaluating milestone auto-naming")
         }
 
         // 7a. Persist Converged Wheel Circumferences for Bike Equipment (REQ-SEN-030.3, REQ-SEN-040.4)
@@ -444,13 +328,16 @@ object PostWorkoutFinalizer {
     fun guessCommuteAndTrainer(
         repository: WorkoutRepository,
         workoutId: Long,
-        debugLogging: Boolean = false
+        debugLogging: Boolean = false,
+        overrideEndLineDistance: Double? = null,
+        resetWhenNeither: Boolean = false
     ) {
         if (debugLogging) Log.i(TAG, "guessCommuteAndTrainer")
 
         val distance = repository.getWorkoutDistance(workoutId)
         val maxLineDistance = repository.getExtremaValue(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
-        val endLineDistance = repository.getExtremaValue(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.END)
+        val endLineDistance = overrideEndLineDistance
+            ?: repository.getExtremaValue(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.END)
 
         var commute = false
         var trainer = false
@@ -467,6 +354,250 @@ object PostWorkoutFinalizer {
 
         if (commute xor trainer) {
             repository.setCommuteAndTrainer(workoutId, commute, trainer)
+        } else if (resetWhenNeither) {
+            repository.setCommuteAndTrainer(workoutId, false, false)
+        }
+    }
+
+    /**
+     * Recomputes commute/trainer flags, identity arbitration, route cluster match, Lieblingsorte
+     * auto-naming, and milestone evaluation strictly from persisted (trimmed) workout geometry and
+     * metrics (`REQ-WKO-041.6`, `ATT-10073`).
+     *
+     * Guarded against clobbering a custom name or cluster already saved by the user in
+     * `EditWorkoutScreen` before async post-processing finished, and idempotent against cluster
+     * `hitCount` double-incrementing.
+     */
+    @JvmStatic
+    @JvmOverloads
+    @Suppress("LongParameterList")
+    fun recomputeMetadataAfterTailTrim(
+        context: Context,
+        workoutId: Long,
+        hints: PostTrimMetadataHints = PostTrimMetadataHints(),
+        repository: WorkoutRepository = WorkoutRepository.getInstance(context),
+        knownLocationsRepositoryProvider: () -> KnownLocationsRepository =
+            { KnownLocationsRepository.getInstance(context) },
+        discoveryManagerProvider: () -> EquipmentAndSportTypeDiscoveryManager =
+            { EquipmentAndSportTypeDiscoveryManager.getInstance(context) },
+        clusterEngineProvider: () -> WorkoutClusterEngine =
+            { WorkoutClusterEngine.getInstance(context) },
+        clusterRepositoryProvider: () -> WorkoutClusterRepository =
+            { WorkoutClusterRepository.getInstance(context) }
+    ) {
+        PostTrimMetadataRecomputer.recompute(
+            context = context,
+            workoutId = workoutId,
+            hints = hints,
+            repository = repository,
+            knownLocationsRepositoryProvider = knownLocationsRepositoryProvider,
+            discoveryManagerProvider = discoveryManagerProvider,
+            clusterEngineProvider = clusterEngineProvider,
+            clusterRepositoryProvider = clusterRepositoryProvider
+        )
+    }
+
+    private fun runLiveIdentityClusteringAndAutoNaming(
+        input: FinalizationInput
+    ): EquipmentAndSportTypeDiscoveryManager.InferredIdentity {
+        val context = input.context
+        val repository = input.repository
+        val banalService = input.banalService
+        val snapshot = input.snapshot
+        val workoutId = input.workoutId
+        val liveSession = input.liveSession
+
+        val discoveryManager = EquipmentAndSportTypeDiscoveryManager.getInstance(context)
+        val activeRemoteDeviceIds = resolveLiveActiveDeviceIds(input)
+        val banalSportType = resolveLiveBanalSportType(snapshot, banalService)
+        val effectiveMovingSummary = snapshot?.movingSpeedSummary ?: liveSession.movingSpeedSummary
+        val identitySpeed = EquipmentAndSportTypeDiscoveryManager.resolveEffectiveSpeedForIdentity(
+            banalSportType,
+            input.effectiveAvgSpeed,
+            effectiveMovingSummary
+        )
+        val resolvedIdentity = discoveryManager.resolveIdentity(activeRemoteDeviceIds, banalSportType, identitySpeed)
+        val startPosRaw = liveSession.startLatLng
+        val endPosRaw = liveSession.lastLatLng
+        val maxDispPos = repository.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
+
+        if (startPosRaw != null && endPosRaw != null && maxDispPos != null) {
+            val engine = WorkoutClusterEngine.getInstance(context)
+            val userSelectedSport = snapshot?.userSelectedSportType ?: banalService?.userSelectedBSportType
+            val candidateSports = resolveCandidateSportsForCluster(
+                discoveryManager, userSelectedSport, resolvedIdentity, banalSportType, identitySpeed
+            )
+            val suggestion = queryClusterSuggestion(
+                repository, engine, workoutId, startPosRaw, endPosRaw, maxDispPos,
+                input.effectiveDistanceTotalM, candidateSports,
+                resolveWorkoutPolyline(liveSession, repository, workoutId)
+            )
+            applyLiveClusterOrAutoName(
+                input, engine, resolvedIdentity, banalSportType, suggestion, startPosRaw, endPosRaw
+            )
+        } else {
+            repository.applyInferredIdentity(workoutId, resolvedIdentity)
+        }
+        return resolvedIdentity
+    }
+
+    private fun resolveLiveActiveDeviceIds(input: FinalizationInput): Set<Long> {
+        val snapshot = input.snapshot
+        val banalService = input.banalService
+        return when {
+            snapshot != null && snapshot.activeRemoteDeviceIds.isNotEmpty() -> snapshot.activeRemoteDeviceIds
+            banalService != null -> HashSet(banalService.databaseIdsOfActiveRemoteDevices)
+            else -> HashSet(input.activeSessionDeviceIdsProvider())
+        }
+    }
+
+    private fun resolveLiveBanalSportType(
+        snapshot: TrackerService.BanalFinalizationSnapshot?,
+        banalService: BANALServiceComm?
+    ): BSportType = if (snapshot != null && snapshot.bSportType != BSportType.UNKNOWN) {
+        snapshot.bSportType
+    } else {
+        banalService?.bSportType ?: BSportType.UNKNOWN
+    }
+
+    @Suppress("LongParameterList")
+    private fun applyLiveClusterOrAutoName(
+        input: FinalizationInput,
+        engine: WorkoutClusterEngine,
+        resolvedIdentity: EquipmentAndSportTypeDiscoveryManager.InferredIdentity,
+        banalSportType: BSportType,
+        suggestion: com.atrainingtracker.trainingtracker.database.WorkoutCluster?,
+        startPosRaw: LatLng,
+        endPosRaw: LatLng
+    ) {
+        val context = input.context
+        val repository = input.repository
+        val workoutId = input.workoutId
+        val workoutMethod = repository.getWorkoutMethod(workoutId)
+        val isGuidedHrvTest = "GUIDED_STEP" == workoutMethod || "GUIDED_RAMP" == workoutMethod
+        if (suggestion != null) {
+            applyLiveClusterMatch(context, repository, engine, workoutId, resolvedIdentity, suggestion, isGuidedHrvTest)
+        } else {
+            repository.applyInferredIdentity(workoutId, resolvedIdentity)
+            if (!isGuidedHrvTest) {
+                val resolvedSport = resolvedIdentity.bSportType.takeIf { it != BSportType.UNKNOWN } ?: banalSportType
+                applyLieblingsorteAutoName(
+                    context, repository, engine, input.knownLocationsRepositoryProvider,
+                    workoutId, resolvedSport, startPosRaw, endPosRaw, input.effectiveDistanceTotalM
+                )
+            }
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun applyLiveClusterMatch(
+        context: Context,
+        repository: WorkoutRepository,
+        engine: WorkoutClusterEngine,
+        workoutId: Long,
+        resolvedIdentity: EquipmentAndSportTypeDiscoveryManager.InferredIdentity,
+        suggestion: com.atrainingtracker.trainingtracker.database.WorkoutCluster,
+        isGuidedHrvTest: Boolean
+    ) {
+        if (resolvedIdentity.isHighConfidence) {
+            if (!isGuidedHrvTest) {
+                val autoName = WorkoutClusterEngine.formatClusterWorkoutName(
+                    context, suggestion.name, suggestion.hitCount + 1, suggestion.hasCounter
+                )
+                repository.updateWorkoutName(workoutId, autoName)
+            }
+            repository.updateWorkoutClusterId(workoutId, suggestion.id)
+            repository.applyInferredIdentity(workoutId, resolvedIdentity)
+        } else {
+            engine.assignClusterToWorkout(context, workoutId, suggestion.id)
+        }
+    }
+
+    internal fun resolveCandidateSportsForCluster(
+        discoveryManager: EquipmentAndSportTypeDiscoveryManager,
+        userSelectedSport: BSportType?,
+        resolvedIdentity: EquipmentAndSportTypeDiscoveryManager.InferredIdentity,
+        banalSportType: BSportType,
+        identitySpeed: Double
+    ): Set<BSportType> = if (userSelectedSport != null && userSelectedSport != BSportType.UNKNOWN) {
+        // Tier 1: User Pre-Selection Sovereignty (Option A)
+        setOf(userSelectedSport)
+    } else if (resolvedIdentity.isHighConfidence) {
+        // Tier 2: Dedicated Hardware Sensor Sovereignty (REQ-SET-030)
+        setOf(resolvedIdentity.bSportType)
+    } else {
+        // Tier 3: Speed-Based Multi-Sport Candidate Set
+        discoveryManager.getCandidateBSportTypes(banalSportType, identitySpeed)
+    }
+
+    @Suppress("LongParameterList")
+    internal fun queryClusterSuggestion(
+        repository: WorkoutRepository,
+        engine: WorkoutClusterEngine,
+        workoutId: Long,
+        startPos: LatLng,
+        endPos: LatLng,
+        apexPos: LatLng,
+        distanceM: Double,
+        candidateSports: Set<BSportType>,
+        workoutPolyline: List<LatLng>?
+    ): com.atrainingtracker.trainingtracker.database.WorkoutCluster? {
+        val minAltPos = repository.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MIN)
+        val maxAltPos = repository.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
+        val hasAltPair = minAltPos != null && maxAltPos != null
+        val minAltValue = if (hasAltPair) {
+            repository.getExtremaValue(workoutId, SensorType.ALTITUDE, ExtremaType.MIN)
+        } else {
+            null
+        }
+        val maxAltValue = if (hasAltPair) {
+            repository.getExtremaValue(workoutId, SensorType.ALTITUDE, ExtremaType.MAX)
+        } else {
+            null
+        }
+        return engine.suggestCluster(
+            startPos,
+            endPos,
+            apexPos,
+            distanceM,
+            null,
+            candidateSports,
+            minAltPos,
+            maxAltPos,
+            null,
+            TrainingApplication.getClusterScoreThreshold().toDouble(),
+            workoutPolyline,
+            minAltValue,
+            maxAltValue
+        )
+    }
+
+    @Suppress("LongParameterList")
+    internal fun applyLieblingsorteAutoName(
+        context: Context,
+        repository: WorkoutRepository,
+        engine: WorkoutClusterEngine,
+        knownLocationsRepositoryProvider: () -> KnownLocationsRepository,
+        workoutId: Long,
+        resolvedSport: BSportType,
+        startPos: LatLng,
+        endPos: LatLng,
+        distanceTotalM: Double
+    ) {
+        val knownLocationsRepo = knownLocationsRepositoryProvider()
+        val startLoc = knownLocationsRepo.getMyLocation(startPos)
+        val endLoc = knownLocationsRepo.getMyLocation(endPos)
+        val endpointDist = engine.distanceBetween(startPos, endPos)
+        val autoName = WorkoutAutoNamingHelper.generateWorkoutName(
+            context,
+            resolvedSport,
+            startLoc,
+            endLoc,
+            endpointDist,
+            distanceTotalM
+        )
+        if (!autoName.isNullOrBlank()) {
+            repository.updateWorkoutName(workoutId, autoName)
         }
     }
 

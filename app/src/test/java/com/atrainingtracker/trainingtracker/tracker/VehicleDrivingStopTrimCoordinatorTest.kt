@@ -398,4 +398,99 @@ class VehicleDrivingStopTrimCoordinatorTest {
             pool.shutdownNow()
         }
     }
+
+    @Test
+    @Tst("TST-WKO-041.6")
+    fun testExecuteTailTrim_recomputesPostTrimMetadataOnSuccessAndFallsBackOnFailureWhenDeferred_TST_WKO_041_6() = runTest {
+        val mockRepo = mockk<WorkoutRepository>(relaxed = true)
+        val mockRrRepo = mockk<WorkoutRrRepository>(relaxed = true)
+        val events = mutableListOf<String>()
+        val validSamples = listOf(
+            sample(1L, 0, 0L, 0.0),
+            sample(2L, 1, 60L, 300.0),
+            sample(3L, 2, 180L, 3300.0)
+        )
+        val hints = PostWorkoutFinalizer.PostTrimMetadataHints(
+            banalSportType = com.atrainingtracker.banalservice.BSportType.UNKNOWN,
+            userSelectedSportType = com.atrainingtracker.banalservice.BSportType.RUN,
+            userSelectedSportTypeId = 3L,
+            deferredFromEndWorkout = true
+        )
+
+        // (A) Crop success: recompute runs strictly AFTER cropWorkout & RR deletion
+        coEvery { mockRepo.getCropSamplePoints(101L) } returns validSamples
+        coEvery { mockRepo.cropWorkout(101L, 0, 1, triggerExport = false) } coAnswers {
+            events.add("CROP")
+            Result.success(Unit)
+        }
+        coEvery { mockRrRepo.deleteIntervalsAfterTimestamp(101L, 1_700_000_060_000L) } coAnswers {
+            events.add("RR_DELETE")
+            3
+        }
+        val ok = VehicleDrivingStopTrimCoordinator.executeTailTrim(
+            context = context,
+            workoutId = 101L,
+            anchor = MultisportTelemetryAnchor(1_700_000_060_000L, 60, 60, 300.0),
+            repository = mockRepo,
+            rrRepository = mockRrRepo,
+            metadataHints = hints,
+            metadataRecomputer = { _, id, passedHints, _ ->
+                assertEquals(101L, id)
+                assertEquals(hints, passedHints)
+                events.add("RECOMPUTE_METADATA")
+            }
+        )
+        assertTrue(ok)
+        assertEquals(listOf("CROP", "RR_DELETE", "RECOMPUTE_METADATA"), events)
+        assertTrue(VehicleDrivingAlertStateRepository.consumeTrimFeedback() is VehicleDrivingTrimFeedback.Applied)
+
+        // (B) Ineligible anchor with deferredFromEndWorkout=true -> fallback metadata recompute still runs
+        var fallbackCalls = 0
+        val shortSamples = listOf(
+            sample(1L, 0, 0L, 0.0),
+            sample(2L, 1, 20L, 100.0),
+            sample(3L, 2, 60L, 1100.0)
+        )
+        coEvery { mockRepo.getCropSamplePoints(102L) } returns shortSamples
+        val shortOk = VehicleDrivingStopTrimCoordinator.executeTailTrim(
+            context = context,
+            workoutId = 102L,
+            anchor = MultisportTelemetryAnchor(1_700_000_020_000L, 20, 20, 100.0),
+            repository = mockRepo,
+            rrRepository = mockRrRepo,
+            metadataHints = hints,
+            metadataRecomputer = { _, id, _, _ ->
+                assertEquals(102L, id)
+                fallbackCalls++
+            }
+        )
+        assertFalse(shortOk)
+        assertEquals("Deferred metadata must still be computed on ineligible-anchor fallback", 1, fallbackCalls)
+        assertEquals(
+            VehicleDrivingTrimFeedback.FallbackUnmodified(102L),
+            VehicleDrivingAlertStateRepository.consumeTrimFeedback()
+        )
+
+        // (C) cropWorkout failure with deferredFromEndWorkout=true -> fallback metadata recompute still runs
+        coEvery { mockRepo.getCropSamplePoints(103L) } returns validSamples
+        coEvery { mockRepo.cropWorkout(103L, 0, 1, triggerExport = false) } returns Result.failure(IllegalStateException("Disk full"))
+        val failOk = VehicleDrivingStopTrimCoordinator.executeTailTrim(
+            context = context,
+            workoutId = 103L,
+            anchor = MultisportTelemetryAnchor(1_700_000_060_000L, 60, 60, 300.0),
+            repository = mockRepo,
+            rrRepository = mockRrRepo,
+            metadataHints = hints,
+            metadataRecomputer = { _, id, _, _ ->
+                assertEquals(103L, id)
+                fallbackCalls++
+            }
+        )
+        assertFalse(failOk)
+        assertEquals("Deferred metadata must still be computed on crop-failure fallback", 2, fallbackCalls)
+        assertEquals(
+            VehicleDrivingTrimFeedback.FallbackUnmodified(103L),
+            VehicleDrivingAlertStateRepository.consumeTrimFeedback()
+        )
+    }
 }

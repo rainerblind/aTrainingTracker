@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.tracker
 import android.content.Context
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController
 import com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor
@@ -66,7 +67,11 @@ object WorkoutPostProcessingCoordinator {
         val ertsEnabled: Boolean,
         val workoutEndMs: Long = 0L,
         val trimToAnchor: MultisportTelemetryAnchor? = null,
-        val physiologyRecomputePending: Boolean = false
+        val physiologyRecomputePending: Boolean = false,
+        val banalSportType: BSportType = BSportType.UNKNOWN,
+        val userSelectedSportType: BSportType? = null,
+        val userSelectedSportTypeId: Long = -1L,
+        val metadataDeferredToPostTrim: Boolean = false
     )
 
     /**
@@ -114,7 +119,17 @@ object WorkoutPostProcessingCoordinator {
 
         override suspend fun runCarDriveTailTrim(context: Context, request: PostProcessingRequest): Boolean {
             val anchor = request.trimToAnchor ?: return false
-            return VehicleDrivingStopTrimCoordinator.executeTailTrim(context, request.workoutId, anchor)
+            return VehicleDrivingStopTrimCoordinator.executeTailTrim(
+                context = context,
+                workoutId = request.workoutId,
+                anchor = anchor,
+                metadataHints = PostWorkoutFinalizer.PostTrimMetadataHints(
+                    banalSportType = request.banalSportType,
+                    userSelectedSportType = request.userSelectedSportType,
+                    userSelectedSportTypeId = request.userSelectedSportTypeId,
+                    deferredFromEndWorkout = request.metadataDeferredToPostTrim
+                )
+            )
         }
 
         override suspend fun runPolarVerityBackfill(context: Context, request: PostProcessingRequest): Boolean {
@@ -345,12 +360,17 @@ object WorkoutPostProcessingCoordinator {
     /** Captures armed Polar/ERTS snapshot + trim anchor and enqueues from `endWorkout()` (`REQ-PRO-143.4`). */
     @JvmStatic
     @JvmOverloads
+    @Suppress("LongParameterList")
     fun enqueueFromEndWorkout(
         appContext: Context,
         workoutId: Long,
         baseFileName: String?,
         h10Armed: Boolean,
-        trimToAnchor: MultisportTelemetryAnchor? = null
+        trimToAnchor: MultisportTelemetryAnchor? = null,
+        banalSportType: BSportType = BSportType.UNKNOWN,
+        userSelectedSportType: BSportType? = null,
+        userSelectedSportTypeId: Long = -1L,
+        metadataDeferredToPostTrim: Boolean = false
     ) {
         if (workoutId <= 0L && baseFileName.isNullOrBlank()) return
         val h10StartMs = if (h10Armed) PolarH10OfflineController.getEffectiveAnchorStartTimeMs() else 0L
@@ -362,8 +382,21 @@ object WorkoutPostProcessingCoordinator {
         enqueue(
             appContext,
             PostProcessingRequest(
-                workoutId, baseFileName, h10Armed, h10StartMs, h10Token,
-                verityArmed, verityStartMs, verityToken, ertsEnabled, System.currentTimeMillis(), trimToAnchor
+                workoutId = workoutId,
+                baseFileName = baseFileName,
+                h10Armed = h10Armed,
+                h10StartMs = h10StartMs,
+                h10ArmedToken = h10Token,
+                verityArmed = verityArmed,
+                verityStartMs = verityStartMs,
+                verityArmedToken = verityToken,
+                ertsEnabled = ertsEnabled,
+                workoutEndMs = System.currentTimeMillis(),
+                trimToAnchor = trimToAnchor,
+                banalSportType = banalSportType,
+                userSelectedSportType = userSelectedSportType,
+                userSelectedSportTypeId = userSelectedSportTypeId,
+                metadataDeferredToPostTrim = metadataDeferredToPostTrim
             )
         )
     }

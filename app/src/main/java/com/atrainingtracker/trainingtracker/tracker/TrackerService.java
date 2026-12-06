@@ -510,6 +510,7 @@ public class TrackerService extends Service {
         @NonNull public final Set<SensorType> accumulatedSensorTypes;
         @Nullable public final String accumulatedGCDataString;
         @NonNull public final BSportType bSportType;
+        @NonNull public final BSportType authoritativeBSportType;
         @Nullable public final BSportType userSelectedSportType;
         public final long sportTypeId;
         public final double avgSpeed;
@@ -543,6 +544,18 @@ public class TrackerService extends Service {
                 @Nullable BSportType userSelectedSportType, long sportTypeId,
                 double avgSpeed, boolean avgSpeedCalculable, double totalDistance_m, int timeActive_s,
                 @Nullable MovingSpeedSummary movingSpeedSummary) {
+            this(lapNr, lapTime_s, lapDistance_m, activeRemoteDeviceIds, accumulatedSensorTypes,
+                    accumulatedGCDataString, bSportType, userSelectedSportType, sportTypeId,
+                    avgSpeed, avgSpeedCalculable, totalDistance_m, timeActive_s, movingSpeedSummary, bSportType);
+        }
+
+        public BanalFinalizationSnapshot(int lapNr, int lapTime_s, double lapDistance_m,
+                @Nullable Set<Long> activeRemoteDeviceIds, @Nullable Set<SensorType> accumulatedSensorTypes,
+                @Nullable String accumulatedGCDataString, @Nullable BSportType bSportType,
+                @Nullable BSportType userSelectedSportType, long sportTypeId,
+                double avgSpeed, boolean avgSpeedCalculable, double totalDistance_m, int timeActive_s,
+                @Nullable MovingSpeedSummary movingSpeedSummary,
+                @Nullable BSportType authoritativeBSportType) {
             this.lapNr = lapNr;
             this.lapTime_s = lapTime_s;
             this.lapDistance_m = lapDistance_m;
@@ -554,6 +567,7 @@ public class TrackerService extends Service {
                     : Collections.emptySet();
             this.accumulatedGCDataString = accumulatedGCDataString;
             this.bSportType = bSportType != null ? bSportType : BSportType.UNKNOWN;
+            this.authoritativeBSportType = authoritativeBSportType != null ? authoritativeBSportType : BSportType.UNKNOWN;
             this.userSelectedSportType = userSelectedSportType;
             this.sportTypeId = sportTypeId;
             this.avgSpeed = avgSpeed;
@@ -637,6 +651,15 @@ public class TrackerService extends Service {
             } catch (Throwable ignored) {
             }
 
+            BSportType authoritativeBSport = BSportType.UNKNOWN;
+            try {
+                BSportType auth = banalService.getAuthoritativeBSportType();
+                if (auth != null) {
+                    authoritativeBSport = auth;
+                }
+            } catch (Throwable ignored) {
+            }
+
             BSportType userSelectedSport = null;
             try { userSelectedSport = banalService.getUserSelectedBSportType(); } catch (Throwable ignored) {}
             MovingSpeedSummary movingSummary = null;
@@ -648,7 +671,7 @@ public class TrackerService extends Service {
             return new BanalFinalizationSnapshot(
                     lapNr, lapTime_s, lapDistance_m, deviceIds, accumulatedSensors, gcData,
                     bSport, userSelectedSport, sportTypeId, avgSpeed, avgSpeedCalculable,
-                    totalDistance_m, timeActive_s, movingSummary);
+                    totalDistance_m, timeActive_s, movingSummary, authoritativeBSport);
         }
     }
 
@@ -2476,12 +2499,26 @@ public class TrackerService extends Service {
         }
 
         final boolean h10Armed = PolarH10OfflineController.isRecordingArmed();
+        MultisportTelemetryAnchor trimAnchor = null;
+        try {
+            Integer capturedGeneration = mFinalizationSessionGeneration.get();
+            int effectiveGeneration = capturedGeneration != null
+                    ? capturedGeneration
+                    : (sessionContext.getSessionGeneration() > 0
+                            ? sessionContext.getSessionGeneration() : mSessionGeneration.get());
+            trimAnchor = VehicleDrivingStopTrimCoordinator.consumePendingTrimAnchor(
+                    effectiveGeneration, workoutId);
+        } catch (Throwable t) {
+            Log.e(TAG, "Error consuming pending trim anchor for workout " + workoutId, t);
+        }
+        final boolean deferMetadataToPostTrim = trimAnchor != null;
         MilestoneAutoNamingManager.MilestoneCelebrationData celebrationData = null;
         try {
-            // Finalize Live Session (Auto Name, Commute, Trainer)
+            // Finalize Live Session (Auto Name, Commute, Trainer deferred when Stop & Trim is armed; REQ-WKO-041.6)
             if (liveSession != null) {
                 celebrationData = finalizeLiveSessionWithResult(
-                        snapshot, workoutId, baseFileName, liveSession, h10Armed, sessionContext);
+                        snapshot, workoutId, baseFileName, liveSession, h10Armed,
+                        deferMetadataToPostTrim, sessionContext);
             }
         } catch (Throwable t) {
             Log.e(TAG, "Error finalizing live session during endWorkout", t);
@@ -2502,17 +2539,22 @@ public class TrackerService extends Service {
         }
 
         try {
-            // ATT-9154 (REQ-TRK-091.1), ATT-8124 (REQ-TRK-093), ATT-9837 (REQ-WKO-041.2) & ATT-9944 (REQ-PRO-143.4):
-            // Consume session-bound trim anchor and enqueue post-processing (< 1 s) via WorkoutPostProcessingCoordinator.
-            Integer capturedGeneration = mFinalizationSessionGeneration.get();
-            int effectiveGeneration = capturedGeneration != null
-                    ? capturedGeneration
-                    : (sessionContext.getSessionGeneration() > 0
-                            ? sessionContext.getSessionGeneration() : mSessionGeneration.get());
-            MultisportTelemetryAnchor trimAnchor = VehicleDrivingStopTrimCoordinator.consumePendingTrimAnchor(
-                    effectiveGeneration, workoutId);
+            // ATT-9154 (REQ-TRK-091.1), ATT-8124 (REQ-TRK-093), ATT-9837 (REQ-WKO-041.2), ATT-9944 & ATT-10073 (REQ-WKO-041.6):
+            // Enqueue post-processing (< 1 s) carrying trim anchor and untainted Tier-1/Tier-2 authoritative sport hints.
+            BSportType banalSport = (snapshot != null)
+                    ? snapshot.authoritativeBSportType
+                    : (banalService != null && banalService.getAuthoritativeBSportType() != null
+                            ? banalService.getAuthoritativeBSportType() : BSportType.UNKNOWN);
+            BSportType userSelectedSport = (snapshot != null)
+                    ? snapshot.userSelectedSportType
+                    : (banalService != null ? banalService.getUserSelectedBSportType() : null);
+            long userSelectedSportId = (userSelectedSport != null && snapshot != null && snapshot.sportTypeId > 0L)
+                    ? snapshot.sportTypeId
+                    : (userSelectedSport != null && banalService != null && banalService.getSportTypeId() > 0L
+                            ? banalService.getSportTypeId() : -1L);
             WorkoutPostProcessingCoordinator.enqueueFromEndWorkout(
-                    getSafeContext(), workoutId, baseFileName, h10Armed, trimAnchor);
+                    getSafeContext(), workoutId, baseFileName, h10Armed, trimAnchor,
+                    banalSport, userSelectedSport, userSelectedSportId, deferMetadataToPostTrim);
         } catch (Throwable t) {
             Log.e(TAG, "Error enqueueing async post-workout processing for workout " + workoutId, t);
         } finally {
@@ -3094,11 +3136,11 @@ public class TrackerService extends Service {
 
     @VisibleForTesting
     protected void finalizeLiveSession(@Nullable BanalFinalizationSnapshot snapshot, long workoutId, @Nullable String baseFileName, @Nullable LiveWorkoutSession liveSession, boolean deferHrPhysiologyToPostProcessing) {
-        finalizeLiveSessionWithResult(snapshot, workoutId, baseFileName, liveSession, deferHrPhysiologyToPostProcessing, resolveFinalizationSessionContext());
+        finalizeLiveSessionWithResult(snapshot, workoutId, baseFileName, liveSession, deferHrPhysiologyToPostProcessing, false, resolveFinalizationSessionContext());
     }
 
     @Nullable
-    private MilestoneAutoNamingManager.MilestoneCelebrationData finalizeLiveSessionWithResult(@Nullable BanalFinalizationSnapshot snapshot, long workoutId, @Nullable String baseFileName, @Nullable LiveWorkoutSession liveSession, boolean deferHrPhysiologyToPostProcessing, @NonNull TrackerSessionContext sessionContext) {
+    private MilestoneAutoNamingManager.MilestoneCelebrationData finalizeLiveSessionWithResult(@Nullable BanalFinalizationSnapshot snapshot, long workoutId, @Nullable String baseFileName, @Nullable LiveWorkoutSession liveSession, boolean deferHrPhysiologyToPostProcessing, boolean deferMetadataToPostTrim, @NonNull TrackerSessionContext sessionContext) {
         if (liveSession == null) return null;
         final double effectiveAvgSpeed = (snapshot != null) ? snapshot.avgSpeed : getAverageSpeed();
         final boolean effectiveAvgSpeedCalculable = (snapshot != null) ? snapshot.avgSpeedCalculable : averageSpeedCalculateable();
@@ -3110,7 +3152,7 @@ public class TrackerService extends Service {
                 effectiveAvgSpeed, effectiveAvgSpeedCalculable, effectiveDistanceTotal_m, effectiveTimeActive_s,
                 deferHrPhysiologyToPostProcessing, () -> new HashSet<>(sessionContext.getActiveSessionDeviceIds()),
                 this::getSportTypeId, IMPORTANT_SENSOR_TYPES,
-                wId -> { guessCommuteAndTrainer(wId); return kotlin.Unit.INSTANCE; }, DEBUG);
+                wId -> { guessCommuteAndTrainer(wId); return kotlin.Unit.INSTANCE; }, DEBUG, deferMetadataToPostTrim);
         return PostWorkoutFinalizer.finalizeLiveSession(input);
     }
 

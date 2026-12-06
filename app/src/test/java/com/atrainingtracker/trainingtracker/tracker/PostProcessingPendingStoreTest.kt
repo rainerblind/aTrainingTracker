@@ -395,4 +395,41 @@ class PostProcessingPendingStoreTest {
             PostProcessingPendingStore.loadAll(appContext).none { it.request.workoutId == 911L }
         )
     }
+
+    @Test
+    @Tst("TST-WKO-041.6")
+    fun serializeAndDeserialize_preservesPostTrimSportHintsAndClearTrimAnchorClearsDeferredFlag_TST_WKO_041_6() {
+        val original = PostProcessingPendingStore.PendingRecord(
+            request = sampleRequest(950L, h10Armed = false).copy(
+                banalSportType = com.atrainingtracker.banalservice.BSportType.RUN,
+                userSelectedSportType = com.atrainingtracker.banalservice.BSportType.BIKE,
+                userSelectedSportTypeId = 4L,
+                metadataDeferredToPostTrim = true
+            ),
+            deferredExportPending = false
+        )
+        val json = PostProcessingPendingStore.serialize(original)
+        val restored = PostProcessingPendingStore.deserialize(json)
+        assertNotNull(restored)
+        assertEquals(com.atrainingtracker.banalservice.BSportType.RUN, restored!!.request.banalSportType)
+        assertEquals(com.atrainingtracker.banalservice.BSportType.BIKE, restored.request.userSelectedSportType)
+        assertEquals(4L, restored.request.userSelectedSportTypeId)
+        assertTrue(restored.request.metadataDeferredToPostTrim)
+
+        // Legacy JSON without new fields deserializes cleanly to safe defaults
+        val legacyJson = """{"workoutId":951,"baseFileName":"legacy_951","h10Armed":false,"verityArmed":false,"ertsEnabled":false}"""
+        val legacy = PostProcessingPendingStore.deserialize(legacyJson)
+        assertNotNull(legacy)
+        assertEquals(com.atrainingtracker.banalservice.BSportType.UNKNOWN, legacy!!.request.banalSportType)
+        assertEquals(null, legacy.request.userSelectedSportType)
+        assertEquals(-1L, legacy.request.userSelectedSportTypeId)
+        assertFalse(legacy.request.metadataDeferredToPostTrim)
+
+        // clearTrimAnchor clears both trimToAnchor and metadataDeferredToPostTrim
+        PostProcessingPendingStore.save(appContext, original)
+        PostProcessingPendingStore.clearTrimAnchor(appContext, 950L)
+        val cleared = PostProcessingPendingStore.loadAll(appContext).single { it.request.workoutId == 950L }
+        assertEquals(null, cleared.request.trimToAnchor)
+        assertFalse(cleared.request.metadataDeferredToPostTrim)
+    }
 }

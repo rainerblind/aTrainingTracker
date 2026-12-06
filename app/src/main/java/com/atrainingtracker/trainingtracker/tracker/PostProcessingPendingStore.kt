@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.tracker
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.odometry.MultisportTelemetryAnchor
 import com.atrainingtracker.trainingtracker.tracker.WorkoutPostProcessingCoordinator.PostProcessingRequest
 import org.json.JSONObject
@@ -64,6 +65,10 @@ object PostProcessingPendingStore : PostProcessingPendingStoreContract {
     private const val F_ANCHOR_TOTAL_S = "totalTimeS"
     private const val F_ANCHOR_DIST_M = "totalDistanceM"
     private const val F_PHYS_RECOMPUTE = "physiologyRecomputePending"
+    private const val F_BANAL_SPORT = "banalSportType"
+    private const val F_USER_SPORT = "userSelectedSportType"
+    private const val F_USER_SPORT_ID = "userSelectedSportTypeId"
+    private const val F_META_DEFERRED = "metadataDeferredToPostTrim"
     private const val F_DEFERRED_EXPORT = "deferredExportPending"
     private const val F_SYNC_HC = "syncToHealthConnect"
     private const val F_RECOVERY_ATTEMPTS = "recoveryAttempts"
@@ -93,6 +98,10 @@ object PostProcessingPendingStore : PostProcessingPendingStoreContract {
             put(F_ERTS_ENABLED, req.ertsEnabled)
             put(F_WORKOUT_END_MS, req.workoutEndMs)
             put(F_PHYS_RECOMPUTE, req.physiologyRecomputePending)
+            if (req.banalSportType != BSportType.UNKNOWN) put(F_BANAL_SPORT, req.banalSportType.name)
+            req.userSelectedSportType?.let { put(F_USER_SPORT, it.name) }
+            if (req.userSelectedSportTypeId > 0L) put(F_USER_SPORT_ID, req.userSelectedSportTypeId)
+            if (req.metadataDeferredToPostTrim) put(F_META_DEFERRED, true)
             req.trimToAnchor?.let { a ->
                 put(
                     F_TRIM_ANCHOR,
@@ -125,6 +134,8 @@ object PostProcessingPendingStore : PostProcessingPendingStoreContract {
         val h10 = obj.optBoolean(F_H10_ARMED, false)
         val verity = obj.optBoolean(F_VERITY_ARMED, false)
         val syncHc = if (obj.has(F_SYNC_HC) && !obj.isNull(F_SYNC_HC)) obj.getBoolean(F_SYNC_HC) else null
+        val banalSport = parseBSportTypeOrNull(obj, F_BANAL_SPORT) ?: BSportType.UNKNOWN
+        val userSport = parseBSportTypeOrNull(obj, F_USER_SPORT)
         return PendingRecord(
             request = PostProcessingRequest(
                 workoutId = workoutId,
@@ -138,12 +149,22 @@ object PostProcessingPendingStore : PostProcessingPendingStoreContract {
                 ertsEnabled = obj.optBoolean(F_ERTS_ENABLED, false),
                 workoutEndMs = obj.optLong(F_WORKOUT_END_MS, 0L),
                 trimToAnchor = anchor,
-                physiologyRecomputePending = obj.optBoolean(F_PHYS_RECOMPUTE, false)
+                physiologyRecomputePending = obj.optBoolean(F_PHYS_RECOMPUTE, false),
+                banalSportType = banalSport,
+                userSelectedSportType = userSport,
+                userSelectedSportTypeId = obj.optLong(F_USER_SPORT_ID, -1L),
+                metadataDeferredToPostTrim = obj.optBoolean(F_META_DEFERRED, false)
             ),
             deferredExportPending = obj.optBoolean(F_DEFERRED_EXPORT, false),
             syncToHealthConnect = syncHc,
             recoveryAttempts = obj.optInt(F_RECOVERY_ATTEMPTS, 0).coerceAtLeast(0)
         )
+    }
+
+    private fun parseBSportTypeOrNull(obj: JSONObject, key: String): BSportType? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val raw = obj.optString(key, "")
+        return BSportType.entries.firstOrNull { it.name == raw }
     }
 
     override fun markMinimalPending(context: Context, workoutId: Long, baseFileName: String?) =
@@ -176,7 +197,11 @@ object PostProcessingPendingStore : PostProcessingPendingStoreContract {
         }
 
     override fun clearTrimAnchor(context: Context, workoutId: Long) = updateExisting(context, workoutId) { existing ->
-        existing.request.trimToAnchor?.let { existing.copy(request = existing.request.copy(trimToAnchor = null)) }
+        if (existing.request.trimToAnchor != null || existing.request.metadataDeferredToPostTrim) {
+            existing.copy(request = existing.request.copy(trimToAnchor = null, metadataDeferredToPostTrim = false))
+        } else {
+            null
+        }
     }
 
     override fun incrementRecoveryAttempts(context: Context, workoutId: Long): Int {

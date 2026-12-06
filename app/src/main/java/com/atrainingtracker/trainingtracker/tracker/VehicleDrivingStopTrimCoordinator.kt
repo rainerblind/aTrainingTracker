@@ -172,20 +172,40 @@ object VehicleDrivingStopTrimCoordinator {
 
     /**
      * Executes transactional car-driving tail truncation inside `WorkoutPostProcessingCoordinator`
-     * strictly before HRV/ERTS recomputation and export (`REQ-WKO-041.2`, `REQ-WKO-041.3`).
+     * strictly before HRV/ERTS recomputation and export (`REQ-WKO-041.2`, `REQ-WKO-041.3`,
+     * `REQ-WKO-041.6`, `ATT-10073`).
+     *
+     * On crop success, recomputes workout identity, cluster match, Lieblingsorte auto-naming,
+     * commute/trainer flags, and milestone evaluation strictly on the trimmed workout geometry.
+     * On trim failure or ineligibility, falls back to computing metadata on the unmodified workout
+     * when `endWorkout()` deferred Stages 4–6 (`metadataHints.deferredFromEndWorkout`).
      */
+    @Suppress("LongParameterList")
     suspend fun executeTailTrim(
         context: Context,
         workoutId: Long,
         anchor: MultisportTelemetryAnchor,
         repository: WorkoutRepository = WorkoutRepository.getInstance(context),
-        rrRepository: WorkoutRrRepository = WorkoutRrRepository.getInstance(context)
+        rrRepository: WorkoutRrRepository = WorkoutRrRepository.getInstance(context),
+        metadataHints: PostWorkoutFinalizer.PostTrimMetadataHints = PostWorkoutFinalizer.PostTrimMetadataHints(),
+        metadataRecomputer: (Context, Long, PostWorkoutFinalizer.PostTrimMetadataHints, WorkoutRepository) -> Unit =
+            { ctx, id, hints, repo ->
+                PostWorkoutFinalizer.recomputeMetadataAfterTailTrim(
+                    context = ctx,
+                    workoutId = id,
+                    hints = hints,
+                    repository = repo
+                )
+            }
     ): Boolean {
         return try {
             val samples = repository.getCropSamplePoints(workoutId)
             val endIndex = VehicleDrivingTrimMath.resolveTailTrimEndIndex(samples, anchor)
             if (endIndex == null) {
                 safeWarn("Skipping tail trim for workout $workoutId: anchor ineligible for persisted samples")
+                if (metadataHints.deferredFromEndWorkout) {
+                    recomputeMetadataSafe(context, workoutId, metadataHints, repository, metadataRecomputer)
+                }
                 VehicleDrivingAlertStateRepository.publishTrimFeedback(
                     VehicleDrivingTrimFeedback.FallbackUnmodified(workoutId)
                 )
@@ -201,12 +221,16 @@ object VehicleDrivingStopTrimCoordinator {
             )
             if (cropResult.isSuccess) {
                 deleteTrimmedRrIntervalsSafe(rrRepository, workoutId, anchor.timestampMs)
+                recomputeMetadataSafe(context, workoutId, metadataHints, repository, metadataRecomputer)
                 VehicleDrivingAlertStateRepository.publishTrimFeedback(
                     VehicleDrivingTrimFeedback.Applied(workoutId, tailDurationS, tailDistanceM)
                 )
                 true
             } else {
                 safeWarn("Tail trim failed for workout $workoutId: ${cropResult.exceptionOrNull()?.message}")
+                if (metadataHints.deferredFromEndWorkout) {
+                    recomputeMetadataSafe(context, workoutId, metadataHints, repository, metadataRecomputer)
+                }
                 VehicleDrivingAlertStateRepository.publishTrimFeedback(
                     VehicleDrivingTrimFeedback.FallbackUnmodified(workoutId)
                 )
@@ -216,10 +240,29 @@ object VehicleDrivingStopTrimCoordinator {
             throw ce
         } catch (t: Throwable) {
             safeWarn("Unexpected error during tail trim for workout $workoutId: ${t.message}")
+            if (metadataHints.deferredFromEndWorkout) {
+                recomputeMetadataSafe(context, workoutId, metadataHints, repository, metadataRecomputer)
+            }
             VehicleDrivingAlertStateRepository.publishTrimFeedback(
                 VehicleDrivingTrimFeedback.FallbackUnmodified(workoutId)
             )
             false
+        }
+    }
+
+    private fun recomputeMetadataSafe(
+        context: Context,
+        workoutId: Long,
+        hints: PostWorkoutFinalizer.PostTrimMetadataHints,
+        repository: WorkoutRepository,
+        metadataRecomputer: (Context, Long, PostWorkoutFinalizer.PostTrimMetadataHints, WorkoutRepository) -> Unit
+    ) {
+        try {
+            metadataRecomputer(context, workoutId, hints, repository)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            safeWarn("Failed recomputing post-trim metadata for workout $workoutId: ${t.message}")
         }
     }
 
