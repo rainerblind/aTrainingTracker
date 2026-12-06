@@ -19,6 +19,8 @@
 package com.atrainingtracker.banalservice.odometry
 
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.domain.crop.VehicleDrivingTrimMath
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -399,5 +401,616 @@ class VehicleDrivingDetectorTest {
         assertNull(tick(pauseDet, 42, dist + 24.0, speedMps = 12.0, sport = BSportType.RUN, isTracking = false))
         assertEquals(BSportType.UNKNOWN, pauseDet.currentEstablishedPreDriveSport)
         assertNull(pauseDet.pendingPreDriveExitAnchor)
+    }
+
+    // TST-FIL-059.6: AC-1 slow walking / Christmas market stroll (WALKING_TRANSITION & GPS-only UNKNOWN)
+    // and alternating 0.4 / 0.6 m/s GPS-only slow stroll preserved
+    @Tst("TST-FIL-059.6")
+    @Test
+    fun slowWalkingMarketStrollAndAlternatingGpsOnlyStroll_preservesFinalWalk_tstFil059_6() {
+        // 1. 30-min market walk (RUN + WALKING_TRANSITION) with stall stops & final 10-min 0.7..1.0 m/s stroll
+        val marketDet = VehicleDrivingDetector()
+        var dist = 0.0
+        for (sec in 0..1799) {
+            val isStallStop = sec in 600..659 || sec in 1140..1199
+            val spd = when {
+                isStallStop -> 0.0
+                sec < 600 -> 1.35
+                else -> 0.7 + ((sec % 4) * 0.1)
+            }
+            val mode = if (isStallStop) PhoneCarriageMode.STATIONARY else PhoneCarriageMode.WALKING_TRANSITION
+            assertNull(tick(marketDet, sec, dist, speedMps = spd, sport = BSportType.RUN, mode = mode))
+            dist += spd
+        }
+        val expectedMarketWalkDist = dist - (0.7 + ((1799 % 4) * 0.1))
+        for (sec in 1800..1829) {
+            assertNull(
+                tick(marketDet, sec, dist, speedMps = 0.15, sport = BSportType.RUN, mode = PhoneCarriageMode.STATIONARY)
+            )
+        }
+        val rampSpeeds = doubleArrayOf(1.0, 3.0, 5.5, 7.0)
+        for (idx in rampSpeeds.indices) {
+            val sec = 1830 + idx
+            assertNull(tick(marketDet, sec, dist, speedMps = rampSpeeds[idx], sport = BSportType.RUN))
+            dist += rampSpeeds[idx]
+        }
+        var marketEv: VehicleDrivingEvent? = null
+        for (sec in 1834..1860) {
+            val ev = tick(marketDet, sec, dist, speedMps = 15.0, sport = BSportType.RUN)
+            if (ev != null) marketEv = ev
+            dist += 15.0
+        }
+        assertNotNull("Expected driving confirmation after market stroll", marketEv)
+        assertEquals(1799, marketEv!!.preDriveExitAnchor.activeTimeS)
+        assertEquals(expectedMarketWalkDist, marketEv.preDriveExitAnchor.totalDistanceM, 0.01)
+        assertTrue(VehicleDrivingTrimMath.isAnchorEligibleForLiveTrim(marketEv))
+
+        // 2. Default GPS-only (UNKNOWN sport + UNKNOWN carriage) slow walk -> 30 s boarding -> 15 m/s drive
+        val gpsOnlyDet = VehicleDrivingDetector()
+        dist = 0.0
+        for (sec in 0..1799) {
+            val isStop = sec in 600..659
+            val spd = if (isStop) 0.0 else 0.85
+            assertNull(tick(gpsOnlyDet, sec, dist, speedMps = spd, sport = BSportType.UNKNOWN))
+            dist += spd
+        }
+        for (sec in 1800..1829) {
+            assertNull(tick(gpsOnlyDet, sec, dist, speedMps = 0.1, sport = BSportType.UNKNOWN))
+        }
+        for (idx in rampSpeeds.indices) {
+            val sec = 1830 + idx
+            assertNull(tick(gpsOnlyDet, sec, dist, speedMps = rampSpeeds[idx], sport = BSportType.UNKNOWN))
+            dist += rampSpeeds[idx]
+        }
+        var gpsOnlyEv: VehicleDrivingEvent? = null
+        for (sec in 1834..1865) {
+            val ev = tick(gpsOnlyDet, sec, dist, speedMps = 15.0, sport = BSportType.UNKNOWN)
+            if (ev != null) gpsOnlyEv = ev
+            dist += 15.0
+        }
+        assertNotNull("Expected driving confirmation on GPS-only slow walk", gpsOnlyEv)
+        assertEquals(1799, gpsOnlyEv!!.preDriveExitAnchor.activeTimeS)
+
+        // 3. Alternating 0.4 / 0.6 m/s GPS-only slow stroll must NOT be consumed by isolated-blip bridging
+        val altDet = VehicleDrivingDetector()
+        dist = 0.0
+        for (sec in 0..119) {
+            val spd = if (sec % 2 == 0) 0.4 else 0.6
+            assertNull(tick(altDet, sec, dist, speedMps = spd, sport = BSportType.RUN))
+            dist += spd
+        }
+        for (sec in 120..149) {
+            assertNull(tick(altDet, sec, dist, speedMps = 0.0, sport = BSportType.RUN))
+        }
+        var altEv: VehicleDrivingEvent? = null
+        for (sec in 150..175) {
+            val ev = tick(altDet, sec, dist, speedMps = 15.0, sport = BSportType.RUN)
+            if (ev != null) altEv = ev
+            dist += 15.0
+        }
+        assertNotNull("Expected driving confirmation after alternating 0.4/0.6 m/s stroll", altEv)
+        assertEquals(119, altEv!!.preDriveExitAnchor.activeTimeS)
+    }
+
+    // TST-FIL-059.6: AC-2 2-min unpaused/auto-paused car idle and > 20 s parking-lot exit ramp trimmed
+    @Tst("TST-FIL-059.6")
+    @Test
+    fun idleInCarTwoMinutesAutoPausedAndLongParkingLotRamp_trimsFullIdleAndRamp_tstFil059_6() {
+        // 1. Run -> 120 s unpaused stationary car idle -> 4 s pull-out ramp -> 15 m/s drive
+        val runDet = VehicleDrivingDetector()
+        var dist = 0.0
+        for (sec in 0..119) {
+            assertNull(
+                tick(runDet, sec, dist, speedMps = 3.2, sport = BSportType.RUN,
+                    mode = PhoneCarriageMode.RUN_WAIST_HIP, footstrike = true, gyroRms = 1.2, impactRms = 2.8)
+            )
+            dist += 3.2
+        }
+        for (sec in 120..239) {
+            assertNull(
+                tick(runDet, sec, dist, speedMps = 0.0, sport = BSportType.RUN, mode = PhoneCarriageMode.STATIONARY)
+            )
+        }
+        val pullOut = doubleArrayOf(1.5, 3.5, 6.0, 7.0)
+        for (idx in pullOut.indices) {
+            val sec = 240 + idx
+            assertNull(tick(runDet, sec, dist, speedMps = pullOut[idx], sport = BSportType.RUN))
+            dist += pullOut[idx]
+        }
+        var runEv: VehicleDrivingEvent? = null
+        for (sec in 244..270) {
+            val ev = tick(runDet, sec, dist, speedMps = 15.0, sport = BSportType.RUN)
+            if (ev != null) runEv = ev
+            dist += 15.0
+        }
+        assertNotNull(runEv)
+        assertEquals(119, runEv!!.preDriveExitAnchor.activeTimeS)
+
+        // 2. Bike ride with active HW -> 10 s stationary + 110 s auto-paused idle -> ramp -> 15.3 m/s drive
+        val bikeDet = VehicleDrivingDetector()
+        val activeBikeHw = MultisportHardwareSignals(hasActiveBikeHardware = true, hardwareSportType = BSportType.BIKE)
+        val silentBikeHw = MultisportHardwareSignals(hasActiveBikeHardware = false, hardwareSportType = BSportType.BIKE)
+        dist = 0.0
+        for (sec in 0..119) {
+            assertNull(
+                tick(bikeDet, sec, dist, speedMps = 8.0, sport = BSportType.BIKE,
+                    mode = PhoneCarriageMode.BIKE_HANDLEBAR, hw = activeBikeHw)
+            )
+            dist += 8.0
+        }
+        for (sec in 120..129) {
+            assertNull(
+                tick(bikeDet, sec, dist, speedMps = 0.0, sport = BSportType.BIKE,
+                    mode = PhoneCarriageMode.STATIONARY, hw = silentBikeHw)
+            )
+        }
+        for (sec in 130..239) {
+            assertNull(
+                tick(bikeDet, sec, dist, speedMps = 0.0, sport = BSportType.BIKE,
+                    mode = PhoneCarriageMode.STATIONARY, hw = silentBikeHw, isPaused = true)
+            )
+        }
+        for (idx in pullOut.indices) {
+            val sec = 240 + idx
+            assertNull(tick(bikeDet, sec, dist, speedMps = pullOut[idx], sport = BSportType.BIKE, hw = silentBikeHw))
+            dist += pullOut[idx]
+        }
+        var bikeEv: VehicleDrivingEvent? = null
+        for (sec in 244..275) {
+            val ev = tick(bikeDet, sec, dist, speedMps = 15.3, sport = BSportType.BIKE, hw = silentBikeHw)
+            if (ev != null) bikeEv = ev
+            dist += 15.3
+        }
+        assertNotNull(bikeEv)
+        assertTrue(bikeEv!!.hadPriorActiveBikeHardware)
+        assertEquals(119, bikeEv.preDriveExitAnchor.activeTimeS)
+
+        // 3. 30 s boarding + 25 s parking-lot exit ramp (4.5..8.0 m/s) preserves fallbackExitAnchor (Step D)
+        val lotDet = VehicleDrivingDetector()
+        dist = 0.0
+        for (sec in 0..119) {
+            assertNull(
+                tick(lotDet, sec, dist, speedMps = 0.9, sport = BSportType.UNKNOWN,
+                    mode = PhoneCarriageMode.WALKING_TRANSITION)
+            )
+            dist += 0.9
+        }
+        for (sec in 120..149) {
+            assertNull(
+                tick(lotDet, sec, dist, speedMps = 0.0, sport = BSportType.UNKNOWN, mode = PhoneCarriageMode.STATIONARY)
+            )
+        }
+        for (sec in 150..174) {
+            val rampSpd = 4.5 + ((sec - 150) * 3.5 / 24.0)
+            assertNull(tick(lotDet, sec, dist, speedMps = rampSpd, sport = BSportType.UNKNOWN))
+            dist += rampSpd
+        }
+        var lotEv: VehicleDrivingEvent? = null
+        for (sec in 175..205) {
+            val ev = tick(lotDet, sec, dist, speedMps = 15.0, sport = BSportType.UNKNOWN)
+            if (ev != null) lotEv = ev
+            dist += 15.0
+        }
+        assertNotNull("Expected confirmation after 25 s parking-lot exit ramp", lotEv)
+        assertEquals(119, lotEv!!.preDriveExitAnchor.activeTimeS)
+    }
+
+    // TST-FIL-059.6: AC-3 >300 s ring wraparound, isolated 1-tick GPS glitch, brief crosswalk walk & pause resume reset
+    @Tst("TST-FIL-059.6")
+    @Test
+    fun ringBufferWraparoundBeyond300sAndIsolatedGpsBlip_preservesWalkEndAnchor_tstFil059_6() {
+        // 1. 400 s stationary idle (> 300-slot ring horizon) falls back to walk-end preDriveExitAnchor
+        val wrapDet = VehicleDrivingDetector()
+        var dist = 0.0
+        for (sec in 0..119) {
+            assertNull(
+                tick(wrapDet, sec, dist, speedMps = 0.85, sport = BSportType.RUN,
+                    mode = PhoneCarriageMode.WALKING_TRANSITION)
+            )
+            dist += 0.85
+        }
+        for (sec in 120..519) {
+            assertNull(
+                tick(wrapDet, sec, dist, speedMps = 0.0, sport = BSportType.RUN, mode = PhoneCarriageMode.STATIONARY)
+            )
+        }
+        var wrapEv: VehicleDrivingEvent? = null
+        for (sec in 520..545) {
+            val ev = tick(wrapDet, sec, dist, speedMps = 15.0, sport = BSportType.RUN)
+            if (ev != null) wrapEv = ev
+            dist += 15.0
+        }
+        assertNotNull(wrapEv)
+        assertEquals(119, wrapEv!!.preDriveExitAnchor.activeTimeS)
+
+        // 2. Isolated 1-tick 0.7 m/s GPS glitch inside 120 s car idle is bridged cleanly
+        val blipDet = VehicleDrivingDetector()
+        dist = 0.0
+        for (sec in 0..119) {
+            assertNull(tick(blipDet, sec, dist, speedMps = 0.85, sport = BSportType.RUN))
+            dist += 0.85
+        }
+        for (sec in 120..239) {
+            val spd = if (sec == 180) 0.7 else 0.0
+            assertNull(tick(blipDet, sec, dist, speedMps = spd, sport = BSportType.RUN))
+            dist += spd
+        }
+        var blipEv: VehicleDrivingEvent? = null
+        for (sec in 240..265) {
+            val ev = tick(blipDet, sec, dist, speedMps = 15.0, sport = BSportType.RUN)
+            if (ev != null) blipEv = ev
+            dist += 15.0
+        }
+        assertNotNull(blipEv)
+        assertEquals(119, blipEv!!.preDriveExitAnchor.activeTimeS)
+
+        // 3. Short < 8 s final crosswalk walk before boarding is preserved by backward inflection lookup
+        val crossDet = VehicleDrivingDetector()
+        dist = 0.0
+        for (sec in 0..119) {
+            assertNull(
+                tick(crossDet, sec, dist, speedMps = 0.85, sport = BSportType.RUN,
+                    mode = PhoneCarriageMode.WALKING_TRANSITION)
+            )
+            dist += 0.85
+        }
+        for (sec in 120..124) {
+            assertNull(
+                tick(crossDet, sec, dist, speedMps = 0.0, sport = BSportType.RUN, mode = PhoneCarriageMode.STATIONARY)
+            )
+        }
+        for (sec in 125..129) {
+            assertNull(
+                tick(crossDet, sec, dist, speedMps = 0.85, sport = BSportType.RUN,
+                    mode = PhoneCarriageMode.WALKING_TRANSITION)
+            )
+            dist += 0.85
+        }
+        for (sec in 130..159) {
+            assertNull(
+                tick(crossDet, sec, dist, speedMps = 0.0, sport = BSportType.RUN, mode = PhoneCarriageMode.STATIONARY)
+            )
+        }
+        var crossEv: VehicleDrivingEvent? = null
+        for (sec in 160..185) {
+            val ev = tick(crossDet, sec, dist, speedMps = 15.0, sport = BSportType.RUN)
+            if (ev != null) crossEv = ev
+            dist += 15.0
+        }
+        assertNotNull(crossEv)
+        assertEquals(129, crossEv!!.preDriveExitAnchor.activeTimeS)
+
+        // 4. Pause resets normalSportResumeMs so split 5 s + 5 s walk across a pause does not prematurely clear anchor
+        val pauseResetDet = VehicleDrivingDetector()
+        dist = 0.0
+        for (sec in 0..59) {
+            tick(pauseResetDet, sec, dist, speedMps = 3.0, sport = BSportType.RUN, mode = PhoneCarriageMode.RUN_WAIST_HIP)
+            dist += 3.0
+        }
+        for (sec in 60..69) {
+            tick(pauseResetDet, sec, dist, speedMps = 0.0, sport = BSportType.RUN, mode = PhoneCarriageMode.STATIONARY)
+        }
+        for (sec in 70..74) {
+            tick(pauseResetDet, sec, dist, speedMps = 0.85, sport = BSportType.RUN, mode = PhoneCarriageMode.WALKING_TRANSITION)
+            dist += 0.85
+        }
+        for (sec in 75..84) {
+            tick(pauseResetDet, sec, dist, speedMps = 0.0, sport = BSportType.RUN,
+                mode = PhoneCarriageMode.STATIONARY, isPaused = true)
+        }
+        for (sec in 85..89) {
+            tick(pauseResetDet, sec, dist, speedMps = 0.85, sport = BSportType.RUN, mode = PhoneCarriageMode.WALKING_TRANSITION)
+            dist += 0.85
+        }
+        assertNotNull("Pause must reset normalSportResumeMs", pauseResetDet.pendingPreDriveExitAnchor)
+        assertEquals(59, pauseResetDet.pendingPreDriveExitAnchor!!.activeTimeS)
+    }
+
+    // TST-FIL-059.6: AC-3 cyclist UNKNOWN garage-walk -> ride isolation & immediate start-driving fallback
+    @Tst("TST-FIL-059.6")
+    @Test
+    fun cyclistGarageWalkThenRide_andImmediateAccelerationWithoutStopGap_tstFil059_6() {
+        // 1. UNKNOWN-sport cyclist walking bike 15 s at 0.8 m/s then riding 8.0 m/s (BIKE_HANDLEBAR) -> 0 events
+        val garageDet = VehicleDrivingDetector()
+        var dist = 0.0
+        for (sec in 0..14) {
+            assertNull(
+                tick(garageDet, sec, dist, speedMps = 0.8, sport = BSportType.UNKNOWN,
+                    mode = PhoneCarriageMode.WALKING_TRANSITION)
+            )
+            dist += 0.8
+        }
+        assertEquals(BSportType.UNKNOWN, garageDet.currentEstablishedPreDriveSport)
+        for (sec in 15..60) {
+            assertNull(
+                "Normal 28.8 km/h bike ride after garage walk must NOT false-trigger (sec=$sec)",
+                tick(garageDet, sec, dist, speedMps = 8.0, sport = BSportType.UNKNOWN,
+                    mode = PhoneCarriageMode.BIKE_HANDLEBAR)
+            )
+            dist += 8.0
+        }
+        assertEquals(BSportType.BIKE, garageDet.currentEstablishedPreDriveSport)
+
+        // 2. Tracking starts already driving (no prior sport/stop gap) -> falls back to candidateStartAnchor
+        val directDet = VehicleDrivingDetector()
+        dist = 0.0
+        var directEv: VehicleDrivingEvent? = null
+        for (sec in 0..25) {
+            val ev = tick(directDet, sec, dist, speedMps = 15.3, sport = BSportType.BIKE)
+            if (ev != null) directEv = ev
+            dist += 15.3
+        }
+        assertNotNull(directEv)
+        assertEquals(4, directEv!!.preDriveExitAnchor.activeTimeS)
+        assertFalse(VehicleDrivingTrimMath.isAnchorEligibleForLiveTrim(directEv))
+    }
+
+    // TST-FIL-059.6 (Stage 6 Bounce 1/5 Finding 1): Mid-drive stop sign / traffic light before 18 s confirmation
+    // must NOT steal preDriveExitAnchor from the true pre-boarding walk/run boundary
+    @Tst("TST-FIL-059.6")
+    @Test
+    fun midDriveStopSignBeforeConfirmation_doesNotStealPreDriveExitAnchor_tstFil059_6() {
+        // 1. RUN-mode runner (2.5 m/s x 120 s) -> 30 s STATIONARY -> 0..10 m/s ramp (10 s) -> 10 m/s (10 s)
+        //    -> 6 s stop sign -> 0..15 m/s ramp -> cruise => anchor MUST land at 119 (NOT 169!)
+        val det = VehicleDrivingDetector()
+        var dist = 0.0
+        for (sec in 0..119) {
+            assertNull(
+                tick(det, sec, dist, speedMps = 2.5, sport = BSportType.RUN,
+                    mode = PhoneCarriageMode.RUN_WAIST_HIP, footstrike = true, gyroRms = 1.2, impactRms = 2.6)
+            )
+            dist += 2.5
+        }
+        for (sec in 120..149) {
+            assertNull(tick(det, sec, dist, speedMps = 0.0, sport = BSportType.RUN, mode = PhoneCarriageMode.STATIONARY))
+        }
+        for (sec in 150..159) {
+            val spd = (sec - 149).toDouble() // 1..10 m/s
+            assertNull(tick(det, sec, dist, speedMps = spd, sport = BSportType.RUN))
+            dist += spd
+        }
+        for (sec in 160..169) {
+            assertNull(tick(det, sec, dist, speedMps = 10.0, sport = BSportType.RUN))
+            dist += 10.0
+        }
+        for (sec in 170..175) {
+            assertNull(tick(det, sec, dist, speedMps = 0.0, sport = BSportType.RUN, mode = PhoneCarriageMode.STATIONARY))
+        }
+        val departRamp = doubleArrayOf(2.0, 5.0, 9.0, 12.0, 15.0)
+        var emitted: VehicleDrivingEvent? = null
+        for (idx in departRamp.indices) {
+            val sec = 176 + idx
+            val ev = tick(det, sec, dist, speedMps = departRamp[idx], sport = BSportType.RUN)
+            if (ev != null) emitted = ev
+            dist += departRamp[idx]
+        }
+        for (sec in 181..205) {
+            val ev = tick(det, sec, dist, speedMps = 15.0, sport = BSportType.RUN)
+            if (ev != null) emitted = ev
+            dist += 15.0
+        }
+        assertNotNull("Expected confirmation after stop-sign acceleration", emitted)
+        assertEquals(119, emitted!!.preDriveExitAnchor.activeTimeS)
+
+        // 2. Pure GPS-only (UNKNOWN carriage everywhere) with braking before stop sign still anchors at 119
+        val gpsDet = VehicleDrivingDetector()
+        dist = 0.0
+        for (sec in 0..119) {
+            assertNull(tick(gpsDet, sec, dist, speedMps = 2.5, sport = BSportType.RUN))
+            dist += 2.5
+        }
+        for (sec in 120..149) {
+            assertNull(tick(gpsDet, sec, dist, speedMps = 0.0, sport = BSportType.RUN))
+        }
+        for (sec in 150..159) {
+            val spd = (sec - 149).toDouble()
+            assertNull(tick(gpsDet, sec, dist, speedMps = spd, sport = BSportType.RUN))
+            dist += spd
+        }
+        val brake = doubleArrayOf(7.0, 4.0, 1.0)
+        for (idx in brake.indices) {
+            val sec = 160 + idx
+            assertNull(tick(gpsDet, sec, dist, speedMps = brake[idx], sport = BSportType.RUN))
+            dist += brake[idx]
+        }
+        for (sec in 163..168) {
+            assertNull(tick(gpsDet, sec, dist, speedMps = 0.0, sport = BSportType.RUN))
+        }
+        var gpsEv: VehicleDrivingEvent? = null
+        for (sec in 169..195) {
+            val ev = tick(gpsDet, sec, dist, speedMps = 15.0, sport = BSportType.RUN)
+            if (ev != null) gpsEv = ev
+            dist += 15.0
+        }
+        assertNotNull(gpsEv)
+        assertEquals(119, gpsEv!!.preDriveExitAnchor.activeTimeS)
+
+        // 3. UNKNOWN-sport GPS-only walker -> 30 s boarding -> 10 m/s urban drive (< 12.5 m/s) -> 6 s stop sign -> 15 m/s
+        val unknownDet = VehicleDrivingDetector()
+        dist = 0.0
+        for (sec in 0..119) {
+            assertNull(tick(unknownDet, sec, dist, speedMps = 0.9, sport = BSportType.UNKNOWN))
+            dist += 0.9
+        }
+        for (sec in 120..149) {
+            assertNull(tick(unknownDet, sec, dist, speedMps = 0.0, sport = BSportType.UNKNOWN))
+        }
+        for (sec in 150..159) {
+            val spd = (sec - 149).toDouble()
+            assertNull(tick(unknownDet, sec, dist, speedMps = spd, sport = BSportType.UNKNOWN))
+            dist += spd
+        }
+        for (sec in 160..169) {
+            assertNull(tick(unknownDet, sec, dist, speedMps = 10.0, sport = BSportType.UNKNOWN))
+            dist += 10.0
+        }
+        for (sec in 170..175) {
+            assertNull(tick(unknownDet, sec, dist, speedMps = 0.0, sport = BSportType.UNKNOWN))
+        }
+        var unknownEv: VehicleDrivingEvent? = null
+        for (sec in 176..205) {
+            val ev = tick(unknownDet, sec, dist, speedMps = 15.0, sport = BSportType.UNKNOWN)
+            if (ev != null) unknownEv = ev
+            dist += 15.0
+        }
+        assertNotNull("Expected confirmation for UNKNOWN sport after mid-drive stop sign", unknownEv)
+        assertEquals(119, unknownEv!!.preDriveExitAnchor.activeTimeS)
+
+        // 4. BIKE with active HW -> 30 s boarding (silent HW) -> 10 m/s drive -> 6 s stop sign -> 15.3 m/s
+        val bikeStopDet = VehicleDrivingDetector()
+        val activeBikeHw = MultisportHardwareSignals(hasActiveBikeHardware = true, hardwareSportType = BSportType.BIKE)
+        val silentBikeHw = MultisportHardwareSignals(hasActiveBikeHardware = false, hardwareSportType = BSportType.BIKE)
+        dist = 0.0
+        for (sec in 0..119) {
+            assertNull(
+                tick(bikeStopDet, sec, dist, speedMps = 8.0, sport = BSportType.BIKE,
+                    mode = PhoneCarriageMode.BIKE_HANDLEBAR, hw = activeBikeHw)
+            )
+            dist += 8.0
+        }
+        for (sec in 120..149) {
+            assertNull(
+                tick(bikeStopDet, sec, dist, speedMps = 0.0, sport = BSportType.BIKE,
+                    mode = PhoneCarriageMode.STATIONARY, hw = silentBikeHw)
+            )
+        }
+        for (sec in 150..169) {
+            assertNull(tick(bikeStopDet, sec, dist, speedMps = 10.0, sport = BSportType.BIKE, hw = silentBikeHw))
+            dist += 10.0
+        }
+        for (sec in 170..175) {
+            assertNull(
+                tick(bikeStopDet, sec, dist, speedMps = 0.0, sport = BSportType.BIKE,
+                    mode = PhoneCarriageMode.STATIONARY, hw = silentBikeHw)
+            )
+        }
+        var bikeStopEv: VehicleDrivingEvent? = null
+        for (sec in 176..205) {
+            val ev = tick(bikeStopDet, sec, dist, speedMps = 15.3, sport = BSportType.BIKE, hw = silentBikeHw)
+            if (ev != null) bikeStopEv = ev
+            dist += 15.3
+        }
+        assertNotNull("Expected confirmation for BIKE after mid-drive stop sign", bikeStopEv)
+        assertEquals(119, bikeStopEv!!.preDriveExitAnchor.activeTimeS)
+    }
+
+    // TST-FIL-059.6 (Stage 6 Bounce 1/5 Finding 2): 12 s 1.0 m/s uncorroborated UNKNOWN car-park creep
+    // after 30 s boarding must NOT clear or poison preDriveExitAnchor
+    @Tst("TST-FIL-059.6")
+    @Test
+    fun carParkCreepAfterBoarding_doesNotClearOrPoisonPreDriveExitAnchor_tstFil059_6() {
+        // 1. Corroborated walk (WALKING_TRANSITION) -> 30 s STATIONARY -> 12 s 1.0 m/s UNKNOWN creep -> ramp -> 15 m/s
+        val det = VehicleDrivingDetector()
+        var dist = 0.0
+        for (sec in 0..119) {
+            assertNull(
+                tick(det, sec, dist, speedMps = 0.9, sport = BSportType.RUN, mode = PhoneCarriageMode.WALKING_TRANSITION)
+            )
+            dist += 0.9
+        }
+        for (sec in 120..149) {
+            assertNull(tick(det, sec, dist, speedMps = 0.0, sport = BSportType.RUN, mode = PhoneCarriageMode.STATIONARY))
+        }
+        for (sec in 150..161) {
+            assertNull(tick(det, sec, dist, speedMps = 1.0, sport = BSportType.RUN, mode = PhoneCarriageMode.UNKNOWN))
+            dist += 1.0
+        }
+        val ramp = doubleArrayOf(3.0, 6.0, 9.0, 12.0)
+        for (idx in ramp.indices) {
+            val sec = 162 + idx
+            assertNull(tick(det, sec, dist, speedMps = ramp[idx], sport = BSportType.RUN))
+            dist += ramp[idx]
+        }
+        var emitted: VehicleDrivingEvent? = null
+        for (sec in 166..190) {
+            val ev = tick(det, sec, dist, speedMps = 15.0, sport = BSportType.RUN)
+            if (ev != null) emitted = ev
+            dist += 15.0
+        }
+        assertNotNull(emitted)
+        assertEquals(119, emitted!!.preDriveExitAnchor.activeTimeS)
+
+        // 2. Pure GPS-only (UNKNOWN everywhere): 120 s walk -> 30 s stop -> 12 s 1.0 m/s creep -> ramp -> 15 m/s
+        val gpsDet = VehicleDrivingDetector()
+        dist = 0.0
+        for (sec in 0..119) {
+            assertNull(tick(gpsDet, sec, dist, speedMps = 0.9, sport = BSportType.RUN))
+            dist += 0.9
+        }
+        for (sec in 120..149) {
+            assertNull(tick(gpsDet, sec, dist, speedMps = 0.0, sport = BSportType.RUN))
+        }
+        for (sec in 150..161) {
+            assertNull(tick(gpsDet, sec, dist, speedMps = 1.0, sport = BSportType.RUN))
+            dist += 1.0
+        }
+        for (idx in ramp.indices) {
+            val sec = 162 + idx
+            assertNull(tick(gpsDet, sec, dist, speedMps = ramp[idx], sport = BSportType.RUN))
+            dist += ramp[idx]
+        }
+        var gpsEv: VehicleDrivingEvent? = null
+        for (sec in 166..190) {
+            val ev = tick(gpsDet, sec, dist, speedMps = 15.0, sport = BSportType.RUN)
+            if (ev != null) gpsEv = ev
+            dist += 15.0
+        }
+        assertNotNull(gpsEv)
+        assertEquals(119, gpsEv!!.preDriveExitAnchor.activeTimeS)
+
+        // 3. UNKNOWN sport: 120 s walk -> 30 s boarding -> 12 s 1.0 m/s creep -> 6 s exit-gate stop -> 15 m/s
+        val gateDet = VehicleDrivingDetector()
+        dist = 0.0
+        for (sec in 0..119) {
+            assertNull(tick(gateDet, sec, dist, speedMps = 0.9, sport = BSportType.UNKNOWN))
+            dist += 0.9
+        }
+        for (sec in 120..149) {
+            assertNull(tick(gateDet, sec, dist, speedMps = 0.0, sport = BSportType.UNKNOWN))
+        }
+        for (sec in 150..161) {
+            assertNull(tick(gateDet, sec, dist, speedMps = 1.0, sport = BSportType.UNKNOWN))
+            dist += 1.0
+        }
+        for (sec in 162..167) {
+            assertNull(tick(gateDet, sec, dist, speedMps = 0.0, sport = BSportType.UNKNOWN))
+        }
+        var gateEv: VehicleDrivingEvent? = null
+        for (sec in 168..195) {
+            val ev = tick(gateDet, sec, dist, speedMps = 15.0, sport = BSportType.UNKNOWN)
+            if (ev != null) gateEv = ev
+            dist += 15.0
+        }
+        assertNotNull("Expected confirmation after creep + exit-gate stop", gateEv)
+        assertEquals(119, gateEv!!.preDriveExitAnchor.activeTimeS)
+    }
+
+    // TST-FIL-059.6 (Stage 6 Bounce 1/5 Finding 3c): Ring-wrapped fallback re-latch branch
+    // (startIdx == 0 && fallbackMs > sampleAt(0).ts) trims full ring without under-trimming mid-idle
+    @Tst("TST-FIL-059.6")
+    @Test
+    fun ringWrappedFallbackReLatchBranch_trimsFullRingWithoutUnderTrimmingMidIdle_tstFil059_6() {
+        val det = VehicleDrivingDetector()
+        var dist = 0.0
+        // 0..400 s: paused with UNKNOWN carriage and zero prior sport -> preDriveExitAnchor stays null
+        // until candidateStartAnchor latches at t = 401 s (fallbackMs = 401_000L > sampleAt(0).ts = 120_000L)
+        for (sec in 0..400) {
+            assertNull(
+                tick(det, sec, dist, speedMps = null, sport = BSportType.RUN,
+                    mode = PhoneCarriageMode.UNKNOWN, isPaused = true)
+            )
+        }
+        assertNull(det.pendingPreDriveExitAnchor)
+        var emitted: VehicleDrivingEvent? = null
+        for (sec in 401..425) {
+            val ev = tick(det, sec, dist, speedMps = 15.0, sport = BSportType.RUN)
+            if (ev != null) emitted = ev
+            dist += 15.0
+        }
+        assertNotNull(emitted)
+        assertTrue(
+            "Expected ring-horizon start (<= 125 s), not late fallback (401 s), got ${emitted!!.preDriveExitAnchor.activeTimeS}",
+            emitted.preDriveExitAnchor.activeTimeS <= 125
+        )
     }
 }
