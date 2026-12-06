@@ -2,7 +2,7 @@
 <resources>
     <string name="sporting_journey_title">マイ・スポーツジャーニー</string>
     <string name="sporting_journey_subtitle_all_time">%1$sからのすべてのキロメートルが紡ぐ物語（%2$d日間）</string>
-    <string name="sporting_journey_subtitle_wrapped">%1$dシーズンの振り返り</string>
+    <string name="sporting_journey_subtitle_year">%1$d年のトレーニング振り返り</string>
     <string name="sporting_journey_horizon_all_time">全期間</string>
     <string name="sporting_journey_sport_all">すべて</string>
     <string name="sporting_journey_sport_cycling">サイクリング</string>
@@ -112,7 +112,7 @@
     <string name="sporting_journey_card_theme_light">ライト</string>
     <string name="sporting_journey_share_image_cta">画像を共有</string>
     <string name="sporting_journey_share_text_cta">テキストで共有</string>
-    <string name="sporting_journey_card_year_title">%1$d年 スポーツ記録</string>
+    <string name="sporting_journey_card_year_title">%1$d年 トレーニング振り返り</string>
     <string name="sporting_journey_card_rhythm_title">12か月のリズム</string>
     <string name="sporting_journey_card_circadian_accent">主な開始時間帯</string>
     <string name="sporting_journey_card_trophies_label">獲得トロフィー</string>

@@ -2,7 +2,7 @@
 <resources>
     <string name="sporting_journey_title">A minha jornada desportiva</string>
     <string name="sporting_journey_subtitle_all_time">Cada quilómetro desde %1$s conta uma história (%2$d dias)</string>
-    <string name="sporting_journey_subtitle_wrapped">A tua retrospetiva da época %1$d</string>
+    <string name="sporting_journey_subtitle_year">O teu resumo de treino %1$d</string>
     <string name="sporting_journey_horizon_all_time">Desde o início</string>
     <string name="sporting_journey_sport_all">Todos</string>
     <string name="sporting_journey_sport_cycling">Ciclismo</string>
@@ -112,7 +112,7 @@
     <string name="sporting_journey_card_theme_light">Claro</string>
     <string name="sporting_journey_share_image_cta">Partilhar imagem</string>
     <string name="sporting_journey_share_text_cta">Partilhar como texto</string>
-    <string name="sporting_journey_card_year_title">Ano desportivo %1$d</string>
+    <string name="sporting_journey_card_year_title">Resumo de treino %1$d</string>
     <string name="sporting_journey_card_rhythm_title">Ritmo de 12 meses</string>
     <string name="sporting_journey_card_circadian_accent">Janela principal de partida</string>
     <string name="sporting_journey_card_trophies_label">Troféus desbloqueados</string>

@@ -18,20 +18,24 @@
 
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.Locale
 import java.util.regex.Pattern
 
 /**
- * Localization contract tests for "The Trophy Vault — My Sporting Journey" (REQ-SPT-005.1, REQ-SPT-005.2, TST-SPT-006.1).
+ * Localization contract tests for "My Sporting Journey" (REQ-SPT-005.1, REQ-SPT-005.2, TST-SPT-006.1, TST-SPT-012.2).
  *
  * Verifies:
  * 1. Zero decorative inline Unicode emojis across all 9 supported locales (ATT-5400 / REQ-UI-458.3).
- * 2. Elimination of Strava trademark "Local Legend" and developer jargon "SQLite".
- * 3. 100% key parity across all 9 locale directories.
+ * 2. Elimination of Strava/Garmin/Spotify-mimicking wording & keys ("Local Legend", "Year in Sport",
+ *    "Sportjahr", "Wrapped", "Strava", "Garmin") and developer jargon ("SQLite") across all 9 locales.
+ * 3. 100% key parity across all 9 locale directories, including `sporting_journey_subtitle_year`
+ *    and `sporting_journey_card_year_title`.
  */
 class SportingJourneyLocalizationContractTest {
 
@@ -50,6 +54,15 @@ class SportingJourneyLocalizationContractTest {
     // ATT-5400 regex pattern forbidding decorative emojis in string resources
     private val emojiPattern = Pattern.compile("[\\x{1F300}-\\x{1F64F}\\x{1F680}-\\x{1F6FF}\\x{2600}-\\x{26FF}\\x{2700}-\\x{27BF}]")
 
+    private val forbiddenCompetitorTerms = listOf(
+        "local legend",
+        "year in sport",
+        "sportjahr",
+        "wrapped",
+        "strava",
+        "garmin"
+    )
+
     private fun findResDir(): File {
         val candidates = listOf(
             File("app/src/main/res"),
@@ -59,6 +72,7 @@ class SportingJourneyLocalizationContractTest {
             ?: throw IllegalStateException("Cannot find res directory among candidates: $candidates")
     }
 
+    @Tst("TST-SPT-006", "TST-SPT-012")
     @Test
     fun testAllLocales_zeroEmojisAndZeroJargon() {
         val resDir = findResDir()
@@ -66,6 +80,7 @@ class SportingJourneyLocalizationContractTest {
             val file = File(resDir, "$dirName/strings_sporting_journey.xml")
             assertTrue("File must exist: ${file.path}", file.exists())
             val content = file.readText()
+            val lower = content.lowercase(Locale.ROOT)
 
             // 1. Emoji check (ATT-5400)
             val matcher = emojiPattern.matcher(content)
@@ -78,11 +93,13 @@ class SportingJourneyLocalizationContractTest {
                 foundEmojis.isEmpty()
             )
 
-            // 2. Strava trademark check
-            assertFalse(
-                "Locale '$dirName' must not contain Strava trademark 'Local Legend'",
-                content.contains("Local Legend")
-            )
+            // 2. Strava / Garmin / Spotify competitor wording & key check (ATT-10076)
+            for (forbidden in forbiddenCompetitorTerms) {
+                assertFalse(
+                    "Locale '$dirName' must not contain competitor/legacy wording '$forbidden'",
+                    lower.contains(forbidden)
+                )
+            }
 
             // 3. Raw SQLite developer jargon check
             assertFalse(
@@ -90,14 +107,19 @@ class SportingJourneyLocalizationContractTest {
                 content.contains("SQLite")
             )
 
-            // 4. Prototype phrasing check
-            assertFalse(
-                "Locale '$dirName' must not contain prototype phrase 'Season Wrapped'",
-                content.contains("Season Wrapped")
+            // 4. Authentic aTrainingTracker annual review keys present with %1$d
+            assertTrue(
+                "Locale '$dirName' must define sporting_journey_subtitle_year",
+                content.contains("""name="sporting_journey_subtitle_year"""")
+            )
+            assertTrue(
+                "Locale '$dirName' must define sporting_journey_card_year_title",
+                content.contains("""name="sporting_journey_card_year_title"""")
             )
         }
     }
 
+    @Tst("TST-SPT-006", "TST-SPT-012")
     @Test
     fun testAllLocales_keyParity() {
         val resDir = findResDir()

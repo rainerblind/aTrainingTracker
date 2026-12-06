@@ -531,7 +531,7 @@ private fun resolveJourneySubtitle(uiState: SportingJourneyData): String = when 
     } else {
         stringResource(R.string.sporting_journey_horizon_all_time)
     }
-    is SportingHorizon.Year -> stringResource(R.string.sporting_journey_subtitle_wrapped, h.year)
+    is SportingHorizon.Year -> stringResource(R.string.sporting_journey_subtitle_year, h.year)
 }
 
 internal fun resolveSupporterEmblemRes(tier: SupporterTier): Int? = when (tier) {

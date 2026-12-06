@@ -2,7 +2,7 @@
 <resources>
     <string name="sporting_journey_title">Meine sportliche Reise</string>
     <string name="sporting_journey_subtitle_all_time">Jeder Kilometer seit %1$s erzählt eine Geschichte (%2$d Tage)</string>
-    <string name="sporting_journey_subtitle_wrapped">Dein %1$d Saison-Rückblick</string>
+    <string name="sporting_journey_subtitle_year">Dein Trainingsrückblick %1$d</string>
     <string name="sporting_journey_horizon_all_time">Gesamt</string>
     <string name="sporting_journey_sport_all">Alle</string>
     <string name="sporting_journey_sport_cycling">Radfahren</string>
@@ -112,7 +112,7 @@
     <string name="sporting_journey_card_theme_light">Hell</string>
     <string name="sporting_journey_share_image_cta">Bild teilen</string>
     <string name="sporting_journey_share_text_cta">Als Text teilen</string>
-    <string name="sporting_journey_card_year_title">Sportjahr %1$d</string>
+    <string name="sporting_journey_card_year_title">Trainingsrückblick %1$d</string>
     <string name="sporting_journey_card_rhythm_title">12-Monats-Rhythmus</string>
     <string name="sporting_journey_card_circadian_accent">Bevorzugtes Startfenster</string>
     <string name="sporting_journey_card_trophies_label">Trophäen freigeschaltet</string>

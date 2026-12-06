@@ -2,7 +2,7 @@
 <resources>
     <string name="sporting_journey_title">Il mio viaggio sportivo</string>
     <string name="sporting_journey_subtitle_all_time">Ogni chilometro dal %1$s racconta una storia (%2$d giorni)</string>
-    <string name="sporting_journey_subtitle_wrapped">La tua retrospettiva di stagione %1$d</string>
+    <string name="sporting_journey_subtitle_year">Il tuo riepilogo allenamenti %1$d</string>
     <string name="sporting_journey_horizon_all_time">Sempre</string>
     <string name="sporting_journey_sport_all">Tutti</string>
     <string name="sporting_journey_sport_cycling">Ciclismo</string>
@@ -112,7 +112,7 @@
     <string name="sporting_journey_card_theme_light">Chiaro</string>
     <string name="sporting_journey_share_image_cta">Condividi immagine</string>
     <string name="sporting_journey_share_text_cta">Condividi come testo</string>
-    <string name="sporting_journey_card_year_title">Anno sportivo %1$d</string>
+    <string name="sporting_journey_card_year_title">Riepilogo allenamenti %1$d</string>
     <string name="sporting_journey_card_rhythm_title">Ritmo di 12 mesi</string>
     <string name="sporting_journey_card_circadian_accent">Fascia oraria principale</string>
     <string name="sporting_journey_card_trophies_label">Trofei sbloccati</string>

@@ -673,7 +673,7 @@ fun AthletePassportShareCard(
             .fillMaxWidth()
             .testTag("sporting_journey_passport_card"),
         shape = RoundedCornerShape(PASSPORT_RADIUS_DP.dp),
-        border = BorderStroke(1.dp, TTColor.VaultCardBorder),
+        border = BorderStroke(1.dp, TTColor.JourneyPassportBorder),
         colors = CardDefaults.cardColors(containerColor = TTColor.VaultPassportBgStart)
     ) {
         Column(
@@ -698,8 +698,8 @@ fun AthletePassportShareCard(
                     .testTag("sporting_journey_passport_share_button"),
                 shape = RoundedCornerShape(YEAR_PILL_RADIUS_DP.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = TTColor.VaultAmber,
-                    contentColor = TTColor.VaultPassportBgStart
+                    containerColor = TTColor.JourneyPassportButtonContainer,
+                    contentColor = TTColor.JourneyPassportButtonContent
                 )
             ) {
                 Icon(
@@ -746,7 +746,7 @@ private fun AthletePassportHeader(
             Icon(
                 imageVector = Icons.Default.EmojiEvents,
                 contentDescription = null,
-                tint = TTColor.VaultAmber,
+                tint = TTColor.JourneyPassportAccent,
                 modifier = Modifier.size(28.dp)
             )
         }
@@ -758,7 +758,7 @@ private fun AthletePassportHeader(
                 text = stringResource(R.string.sporting_journey_share_title).uppercase(locale),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = TTColor.VaultAmber
+                color = TTColor.JourneyPassportAccent
             )
             Text(
                 text = stringResource(R.string.sporting_journey_title),

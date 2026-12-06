@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.102  
+**Version**: 1.0.103  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 96
+**Total Tests**: 97
 
 ---
 
@@ -1075,6 +1075,22 @@
 
 ---
 
+### TST-SPT-012: aTrainingTracker Blue Brand Palette, Non-Orange Semantic Contrast & 9-Locale Anti-Competitor Wording Tests [Verified]
+- **Target Requirement**: `REQ-SPT-005`, `REQ-SPT-006`
+- **Target Verification Component**: `SportingJourneyBrandIdentityTest.kt`, `SportingJourneyLocalizationContractTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `TranslationParityTest.kt`
+- **Verification Evidence**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyBrandIdentityTest.kt::SportingJourneyBrandIdentityTest::testSportingJourneyPalette_blueBrandIdentityNonOrangeAndWcagContrastAcrossAllThemes`, `SportingJourneyBrandIdentityTest.kt::SportingJourneyBrandIdentityTest::testShareCardRenderer_rendersBlueIdentityAndTrainingReviewTitleFor2026`, `SportingJourneyBrandIdentityTest.kt::SportingJourneyBrandIdentityTest::testSportingJourneyScreen_lightThemeRendersBlueIdentityAndPassport`, `SportingJourneyBrandIdentityTest.kt::SportingJourneyBrandIdentityTest::testSportingJourneyShareSheet_conciseDarkLightLabelsAndBlueAccent`, `SportingJourneyBrandIdentityTest.kt::SportingJourneyBrandIdentityTest::testSportingJourneyScreen_darkThemeRendersCleanBlueIdentity`, `SportingJourneyBrandIdentityTest.kt::SportingJourneyBrandIdentityTest::testSportingJourneyScreen_amoledThemeRendersCleanBlueIdentity`, `SportingJourneyBrandIdentityTest.kt::SportingJourneyBrandIdentityTest::testStressLocalesDeAndPlAt130Percent_annualTrainingReviewZeroOverflow`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyLocalizationContractTest.kt::SportingJourneyLocalizationContractTest::testAllLocales_zeroEmojisAndZeroJargon`, `SportingJourneyLocalizationContractTest.kt::SportingJourneyLocalizationContractTest::testAllLocales_keyParity`
+- **Verification Type**: Automated Unit, Robolectric Canvas & Compose UI Verification
+- **Test Description**:
+  1. *aTrainingTracker Blue Brand Palette & WCAG Contrast Audit (`TST-SPT-012.1`, `SportingJourneyBrandIdentityTest.kt`)*:
+  • Verify `TTColor.resolveSportingJourneyPalette` across Light, Dark, and AMOLED surfaces resolves blue-dominant `accent` (`b > r`), crisp non-orange `accentContainer`/`onAccentContainer` (`>= 7.0:1` WCAG AAA), `accent` on surface (`>= 4.5:1` WCAG AA), distinct non-orange Violet `powerAccent`, and `>= 4.5:1` contrast across all 4 semantic data-viz accents (`biologicalAccent`, `powerAccent`, `circadianAccent`, `explorerAccent`) plus `JourneyPassport*` tokens.
+  2. *9-Locale Anti-Strava/Garmin/Wrapped Contract (`TST-SPT-012.2`, `SportingJourneyLocalizationContractTest.kt`)*:
+  • Verify all 9 locales of `strings_sporting_journey.xml` contain zero emojis, zero `"Local Legend"`, zero `"Year in Sport"`, zero `"Sportjahr"`, zero `"Wrapped"` (case-insensitive across keys and values), zero `"Strava"`, zero `"Garmin"`, zero `"SQLite"`, and 100% key parity including `sporting_journey_subtitle_year` and `sporting_journey_card_year_title`.
+  3. *Share Card PNG Blue Identity & Multi-Theme / Stress-Locale Compose UI Verification (`TST-SPT-012.3`, `SportingJourneyBrandIdentityTest.kt`)*:
+  • Verify via Robolectric Canvas rendering (`1080 × 1350`) that Dark and Light Share Cards render aTrainingTracker Blue accents (zero orange pixels on Equator fill and peak rhythm bar) and `"2026 Training Review"` / localized annual review headers, and verify via `createComposeRule()` that Light, Dark, AMOLED, and `de`/`pl` `130%` `360.dp` views (including scrolled `AthletePassportShareCard` and `SportingJourneyShareSheet`) render cleanly without clipping or mid-word wrapping.
+  (ATT-10076)
+
+---
+
 ### TST-WKO-035: Workout Summaries Database Migration & Column Constants Verification [Verified]
 - **Target Requirement**: `REQ-WKO-035`
 - **Target Verification Component**: `WorkoutRpeFeelTest.kt`, `WorkoutSummariesDatabaseTest.kt`
@@ -1953,3 +1969,4 @@
 | `1.0.100` | 2026-12-05 | Lane 2 Author (`ATT-10031`, `--as agent1`) | `ATT-10031` | Expanded and verified (`[Verified]`) `TST-WKO-040` (`.1`–`.4`) for sport-specific distance presets (`Run`/`Bike`/`Other`), sport-switch preset reconciliation, and legacy Bike row hydration across `RaceResultFormStateTest` (`8/8`), `EditWorkoutRaceResultViewModelTest` (`6/6`), `OfficialRaceResultUiTest` (`5/5`), and `TranslationParityTest` (`12/12`) (`60/60` targeted PASS across 8 suites, `0` warnings in touched files), plus 10 live `emulator-5554` `de`/`en` PNGs inspected via `read_file` (`CRASH_LOG=<EMPTY>`) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10031/`). |
 | `1.0.101` | 2026-12-06 | Lane 3 Author (`ATT-10072`, `--as agent1`) | `ATT-10072` | Extended and verified (`[Verified]`) `TST-HRV-057` for reclaimed horizontal card/canvas width (`resolveHrvCanvasLeftPadDp`/`resolveHrvCanvasRightPadDp` at `1.0x`/`1.3x`, flush CTA alignment) and subtle Sat–Sun weekend shading (`computeHrvWeekendBands`, `TTColor.resolveChartWeekendBandColor`) across `HrvReadinessTrendMathTest` (`25/25`), `HrvReadinessTrendCardTest` (`2/2`), `HrvReadinessTrendCardUiTest` (`9/9`), and `MorningHrvOpticalPpiUiTest` (`3/3`) — `39/39` PASS (`0` warnings on touched files), 8 `Rule 8.5` audited PNGs (`412.dp @ 1.0x` + `360.dp @ 1.3x` Light/Dark/AMOLED `en`/`de`/`pl`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10072/`. |
 | `1.0.102` | 2026-12-06 | Lane 1 Author (`ATT-10073`, `--as agent1`) | `ATT-10073` | Expanded and verified (`[Verified]`) `TST-WKO-041` (appended `TST-WKO-041.6`) with verbatim `@Tst("TST-WKO-041.6")` method citations across `PostWorkoutFinalizerTest` (`17/17`), `TrackerServiceFinalizationTest` (`42/42`), `VehicleDrivingStopTrimCoordinatorTest` (`10/10`), `PostProcessingPendingStoreTest` (`8/8`), `WorkoutPostProcessingCoordinatorTest` (`11/11`), `EditWorkoutViewModelTest` (`24/24`), `EditWorkoutPostTrimRefreshUiTest` (`1/1`, `Rule 8.5` PNG audited), and `ArchitectureConformanceContractTest` (`14/14`) — `127/127` PASS (`0` fail, `0` skip, `0` warnings on touched files) and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10073/`. |
+| `1.0.103` | 2026-12-06 | Lane 3 Author (`ATT-10076`, `--as agent1`) | `ATT-10076` | Added and verified (`[Verified]`) `TST-SPT-012` (`.1`–`.3`) targeting `REQ-SPT-005` and `REQ-SPT-006` with verbatim method citations across `SportingJourneyBrandIdentityTest` (`7/7`), `SportingJourneyLocalizationContractTest` (`2/2`), `ThemeColorCentralizationAuditTest` (`6/6`), `TranslationParityTest` (`12/12`), and all 15 sibling `SportingJourney*` suites (`131/131` PASS, `0` failed, `0` skipped; `:app:detekt` `0` issues), `11` Rule 8.5 audited PNGs (Light, Dark, AMOLED, `de`/`pl` `130%` `360.dp`, Share Sheet, and Dark/Light `1080 × 1350` Share Card PNGs), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10076/`). |

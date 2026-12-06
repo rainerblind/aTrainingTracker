@@ -127,6 +127,7 @@ private const val FOOTER_TEXT_GAP = 16f
 private const val TEXT_FIT_STEP = 2f
 private const val HALF_DIVISOR = 2f
 private const val ELLIPSIS_SUFFIX = "…"
+private const val RHYTHM_SECONDARY_BAR_ALPHA = 0.48f
 
 /**
  * Visual theme options for the rendered Athlete Passport PNG card (`REQ-SPT-006`, `ATT-9842`).
@@ -150,6 +151,7 @@ private data class CardPalette(
     val onAccentContainer: Int,
     val progressTrack: Int,
     val circadianAccent: Int,
+    val rhythmSecondaryBar: Int,
     val explorerAccent: Int
 )
 
@@ -247,6 +249,7 @@ object SportingJourneyCardRenderer {
                 onAccentContainer = p.onAccentContainer.toArgb(),
                 progressTrack = p.progressTrack.toArgb(),
                 circadianAccent = p.circadianAccent.toArgb(),
+                rhythmSecondaryBar = p.circadianAccent.copy(alpha = RHYTHM_SECONDARY_BAR_ALPHA).toArgb(),
                 explorerAccent = p.explorerAccent.toArgb()
             )
         }
@@ -268,6 +271,7 @@ object SportingJourneyCardRenderer {
                 onAccentContainer = p.onAccentContainer.toArgb(),
                 progressTrack = p.progressTrack.toArgb(),
                 circadianAccent = p.circadianAccent.toArgb(),
+                rhythmSecondaryBar = p.circadianAccent.copy(alpha = RHYTHM_SECONDARY_BAR_ALPHA).toArgb(),
                 explorerAccent = p.explorerAccent.toArgb()
             )
         }
@@ -624,7 +628,7 @@ object SportingJourneyCardRenderer {
             val barColor = when {
                 value <= 0.0 -> palette.progressTrack
                 index == peakIndex -> palette.accent
-                else -> palette.circadianAccent
+                else -> palette.rhythmSecondaryBar
             }
             drawTopRoundedBar(canvas, left, chartBottom - barHeight, left + barWidth, chartBottom, barColor)
             val letter = content.monthLetters.getOrElse(index) { (index + 1).toString() }
@@ -922,7 +926,7 @@ object SportingJourneyCardRenderer {
             is SportingHorizon.Year -> str1(
                 context,
                 R.string.sporting_journey_card_year_title,
-                "%1\$d Year in Sport",
+                "%1\$d Training Review",
                 locale,
                 horizon.year
             )

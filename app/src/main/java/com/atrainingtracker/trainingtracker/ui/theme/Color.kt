@@ -630,48 +630,45 @@ object TTColor {
         }
     }
 
-    // The Trophy Vault & Sporting Journey Tokens (REQ-SPT-001..004, ATT-7022)
-    val VaultGold = Color(0xFFFFD700)
-    val VaultAmber = Color(0xFFF59E0B)
-    val VaultCardBackground = Color(0x1AF59E0B)
-    val VaultCardBorder = Color(0x4DF59E0B)
-    val VaultHeroStart = Color(0x26F59E0B)
-    val VaultHeroEnd = Color(0x05F59E0B)
+    // My Sporting Journey Shared Data-Viz & Athlete Passport Surface Tokens (REQ-SPT-005..008, ATT-10076)
     val VaultBiologicalRed = Color(0xFFF43F5E)
-    val VaultBiologicalRedContainer = Color(0x26F43F5E)
-    val VaultElectricAmber = Color(0xFFF59E0B)
-    val VaultElectricAmberContainer = Color(0x26F59E0B)
     val VaultCircadianSky = Color(0xFF0EA5E9)
-    val VaultCircadianSkyContainer = Color(0x260EA5E9)
     val VaultExplorerEmerald = Color(0xFF10B981)
-    val VaultExplorerEmeraldContainer = Color(0x2610B981)
     val VaultPassportBgStart = Color(0xFF0F172A)
     val VaultPassportBgEnd = Color(0xFF1E293B)
     val VaultPassportOnBg = Color(0xFFFFFFFF)
+    val JourneyPassportAccent = Color(0xFF60A5FA)          // Luminous Cobalt-Sky (7.02:1 AAA on #0F172A)
+    val JourneyPassportBorder = Color(0xFF2B4C7E)          // Crisp Cobalt-Steel border on dark slate
+    val JourneyPassportButtonContainer = LightPrimary      // Signature aTrainingTracker Royal Blue (#1464F4)
+    val JourneyPassportButtonContent = Color(0xFFFFFFFF)   // Pure White on Royal Blue (5.05:1 WCAG AA)
 
-    // Editorial Sporting Journey 2.0 Surface & Accent Palette (REQ-SPT-005, ATT-9835)
-    // Calibrated for crisp Light, Dark, and AMOLED Material 3 contrast (zero muddy alpha washes).
-    private val JourneyLightAccent = Color(0xFFB45309)
-    private val JourneyLightAccentContainer = Color(0xFFFEF3C7)
-    private val JourneyLightOnAccentContainer = Color(0xFF78350F)
+    // Editorial Sporting Journey aTrainingTracker Blue Brand Palette (REQ-SPT-005, REQ-SPT-006, ATT-10076)
+    // Calibrated from LightPrimary (#1464F4) & DarkPrimary (#A6C8FF) for WCAG AA/AAA contrast across
+    // Light, Dark, and AMOLED themes with zero Strava-like orange brand accents and zero muddy alpha washes.
+    private val JourneyLightAccent = LightPrimary                  // #1464F4 (5.05:1 White / 4.83:1 #F8FAFC)
+    private val JourneyLightAccentContainer = Color(0xFFDCEBFF)    // Crisp Ice-Royal Blue container
+    private val JourneyLightOnAccentContainer = Color(0xFF0A2E6E)  // Deep Royal Navy (10.66:1 AAA on #DCEBFF)
     private val JourneyLightHeroSurface = Color(0xFFFFFFFF)
     private val JourneyLightStatSurface = Color(0xFFF8FAFC)
     private val JourneyLightCardSurface = Color(0xFFF8FAFC)
     private val JourneyLightBorder = Color(0xFFE2E8F0)
     private val JourneyLightTrack = Color(0xFFE2E8F0)
-    private val JourneyLightBioRed = Color(0xFFBE123C)
-    private val JourneyLightElectricAmber = Color(0xFFB45309)
-    private val JourneyLightCircadianSky = Color(0xFF0369A1)
-    private val JourneyLightExplorerEmerald = Color(0xFF047857)
+    private val JourneyLightBioRed = Color(0xFFBE123C)             // Crimson-Rose 700 (6.29:1 White)
+    private val JourneyLightPowerViolet = Color(0xFF6D28D9)        // Electric Violet 700 (7.10:1 AAA White, non-orange)
+    private val JourneyLightCircadianSky = Color(0xFF0E7490)       // Deep Cyan-Teal 700 (5.36:1 White)
+    private val JourneyLightExplorerEmerald = Color(0xFF047857)    // Emerald 700 (5.48:1 White)
 
-    private val JourneyDarkAccent = Color(0xFFFBBF24)
-    private val JourneyDarkAccentContainer = Color(0xFF422A00)
-    private val JourneyDarkOnAccentContainer = Color(0xFFFDE68A)
+    private val JourneyDarkAccent = Color(0xFF60A5FA)              // Luminous Cobalt-Sky (6.15:1 Dark / 7.44:1 AMOLED)
+    private val JourneyDarkAccentContainer = Color(0xFF132B54)     // Deep Cobalt Navy container
+    private val JourneyDarkOnAccentContainer = Color(0xFFDBEAFE)   // Crisp Ice-Blue ink (11.47:1 AAA on #132B54)
     private val JourneyDarkHeroSurface = Color(0xFF1E242B)
     private val JourneyDarkStatSurface = Color(0xFF161B22)
     private val JourneyDarkCardSurface = Color(0xFF1B2027)
     private val JourneyDarkBorder = Color(0xFF303843)
     private val JourneyDarkTrack = Color(0xFF2C3440)
+    private val JourneyDarkBioRed = Color(0xFFFB7185)              // Luminous Rose 400 (6.06:1 Dark / 7.33:1 AMOLED)
+    private val JourneyDarkPowerViolet = Color(0xFFA78BFA)         // Luminous Violet 400 (5.75:1 Dark / 6.95:1 AMOLED)
+    private val JourneyDarkCircadianCyan = Color(0xFF22D3EE)       // Crisp Cyan 400 (9.20:1 Dark / 11.10:1 AMOLED)
 
     private val JourneyAmoledHeroSurface = Color(0xFF0E1116)
     private val JourneyAmoledStatSurface = Color(0xFF07090C)
@@ -683,7 +680,7 @@ object TTColor {
     private const val JOURNEY_AMOLED_LUMINANCE_THRESHOLD = 0.002
 
     /**
-     * Theme-aware editorial palette for My Sporting Journey (`REQ-SPT-005`, `ATT-9835`).
+     * Theme-aware aTrainingTracker Blue editorial palette for My Sporting Journey (`REQ-SPT-005`, `ATT-10076`).
      */
     data class SportingJourneyPalette(
         val accent: Color,
@@ -702,7 +699,7 @@ object TTColor {
 
     /**
      * Resolves [SportingJourneyPalette] from [colorScheme] so Light, Dark, and AMOLED themes
-     * render crisp, high-contrast surfaces without muddy translucent washes.
+     * render crisp, high-contrast aTrainingTracker Blue surfaces without muddy translucent washes.
      */
     fun resolveSportingJourneyPalette(colorScheme: ColorScheme): SportingJourneyPalette {
         val isDark = relativeLuminance(colorScheme.surface) < JOURNEY_DARK_LUMINANCE_THRESHOLD
@@ -717,9 +714,9 @@ object TTColor {
                 cardSurface = JourneyAmoledCardSurface,
                 cardBorder = JourneyAmoledBorder,
                 progressTrack = JourneyAmoledTrack,
-                biologicalAccent = VaultBiologicalRed,
-                powerAccent = JourneyDarkAccent,
-                circadianAccent = VaultCircadianSky,
+                biologicalAccent = JourneyDarkBioRed,
+                powerAccent = JourneyDarkPowerViolet,
+                circadianAccent = JourneyDarkCircadianCyan,
                 explorerAccent = VaultExplorerEmerald
             )
             isDark -> SportingJourneyPalette(
@@ -731,9 +728,9 @@ object TTColor {
                 cardSurface = JourneyDarkCardSurface,
                 cardBorder = JourneyDarkBorder,
                 progressTrack = JourneyDarkTrack,
-                biologicalAccent = VaultBiologicalRed,
-                powerAccent = JourneyDarkAccent,
-                circadianAccent = VaultCircadianSky,
+                biologicalAccent = JourneyDarkBioRed,
+                powerAccent = JourneyDarkPowerViolet,
+                circadianAccent = JourneyDarkCircadianCyan,
                 explorerAccent = VaultExplorerEmerald
             )
             else -> SportingJourneyPalette(
@@ -746,7 +743,7 @@ object TTColor {
                 cardBorder = JourneyLightBorder,
                 progressTrack = JourneyLightTrack,
                 biologicalAccent = JourneyLightBioRed,
-                powerAccent = JourneyLightElectricAmber,
+                powerAccent = JourneyLightPowerViolet,
                 circadianAccent = JourneyLightCircadianSky,
                 explorerAccent = JourneyLightExplorerEmerald
             )

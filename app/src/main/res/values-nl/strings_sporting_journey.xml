@@ -2,7 +2,7 @@
 <resources>
     <string name="sporting_journey_title">Mijn sportreis</string>
     <string name="sporting_journey_subtitle_all_time">Elke kilometer sinds %1$s vertelt een verhaal (%2$d dagen)</string>
-    <string name="sporting_journey_subtitle_wrapped">Jouw seizoenretrospectief van %1$d</string>
+    <string name="sporting_journey_subtitle_year">Jouw trainingsoverzicht van %1$d</string>
     <string name="sporting_journey_horizon_all_time">Alles</string>
     <string name="sporting_journey_sport_all">Alle</string>
     <string name="sporting_journey_sport_cycling">Fietsen</string>
@@ -112,7 +112,7 @@
     <string name="sporting_journey_card_theme_light">Licht</string>
     <string name="sporting_journey_share_image_cta">Afbeelding delen</string>
     <string name="sporting_journey_share_text_cta">Als tekst delen</string>
-    <string name="sporting_journey_card_year_title">Sportjaar %1$d</string>
+    <string name="sporting_journey_card_year_title">Trainingsoverzicht %1$d</string>
     <string name="sporting_journey_card_rhythm_title">12-maandenritme</string>
     <string name="sporting_journey_card_circadian_accent">Favoriete starttijd</string>
     <string name="sporting_journey_card_trophies_label">Trofeeën ontgrendeld</string>
