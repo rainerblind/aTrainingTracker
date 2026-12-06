@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.components.EmptyStatePlaceholder
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 /**
  * The scrollable list of period summaries (weeks, months, years) or an empty state placeholder.
@@ -141,7 +141,7 @@ fun PeriodList(
 @Preview(showBackground = true, name = "Empty Period List")
 @Composable
 private fun PeriodListEmptyPreview() {
-    MaterialTheme {
+    ATrainingTrackerTheme {
         PeriodList(
             scrollState = rememberLazyListState(),
             periods = emptyList(),

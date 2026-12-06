@@ -17,4 +17,6 @@
     <string name="swim_adjust_pool_length_label">プール長</string>
     <string name="swim_adjust_lengths_label">ラップ（本数）</string>
     <string name="swim_adjust_recalculating">スイム指標を再計算中…</string>
+    <string name="swim_adjust_lengths_decrease_cd">ラップ数を減らす</string>
+    <string name="swim_adjust_lengths_increase_cd">ラップ数を増やす</string>
 </resources>

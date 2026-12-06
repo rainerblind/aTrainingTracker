@@ -193,7 +193,7 @@ private fun StandaloneRaceActionIcons(
         IconButton(
             onClick = onEdit,
             modifier = Modifier
-                .size(36.dp)
+                .size(48.dp)
                 .testTag(ManualRaceTestTags.standaloneEditButton(raceResultId))
         ) {
             Icon(
@@ -206,7 +206,7 @@ private fun StandaloneRaceActionIcons(
         IconButton(
             onClick = onDelete,
             modifier = Modifier
-                .size(36.dp)
+                .size(48.dp)
                 .testTag(ManualRaceTestTags.standaloneDeleteButton(raceResultId))
         ) {
             Icon(

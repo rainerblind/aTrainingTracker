@@ -796,14 +796,14 @@ private fun MmpScrubReadoutBar(
             IconButton(
                 onClick = onDismiss,
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(48.dp)
                     .testTag(WorkoutMmpCurveTestTags.SCRUB_DISMISS)
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = stringResource(R.string.workout_mmp_scrub_dismiss_cd),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }

@@ -860,7 +860,7 @@ private fun EvaluatedRaceEntryTrailingAction(
                 IconButton(
                     onClick = onEditStandalone,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .testTag(ManualRaceTestTags.historyEditButton(entry.raceResultId))
                 ) {
                     Icon(
@@ -875,7 +875,7 @@ private fun EvaluatedRaceEntryTrailingAction(
                 IconButton(
                     onClick = onDeleteStandalone,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .testTag(ManualRaceTestTags.historyDeleteButton(entry.raceResultId))
                 ) {
                     Icon(

@@ -17,4 +17,6 @@
     <string name="swim_adjust_pool_length_label">Longitud de piscina</string>
     <string name="swim_adjust_lengths_label">Largos</string>
     <string name="swim_adjust_recalculating">Recalculando métricas de natación…</string>
+    <string name="swim_adjust_lengths_decrease_cd">Disminuir largos</string>
+    <string name="swim_adjust_lengths_increase_cd">Aumentar largos</string>
 </resources>

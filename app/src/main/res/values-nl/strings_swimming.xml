@@ -17,4 +17,6 @@
     <string name="swim_adjust_pool_length_label">Badlengte</string>
     <string name="swim_adjust_lengths_label">Banen</string>
     <string name="swim_adjust_recalculating">Zwemstatistieken herberekenen…</string>
+    <string name="swim_adjust_lengths_decrease_cd">Banen verminderen</string>
+    <string name="swim_adjust_lengths_increase_cd">Banen verhogen</string>
 </resources>

@@ -266,14 +266,14 @@ fun RpeFeelEditorControls(
                     IconButton(
                         onClick = { onRpeChange(null) },
                         modifier = Modifier
-                            .size(24.dp)
+                            .size(48.dp)
                             .testTag(WorkoutRpeFeelTestTags.RPE_CLEAR)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Clear,
                             contentDescription = stringResource(R.string.clear),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -355,14 +355,14 @@ fun RpeFeelEditorControls(
                         IconButton(
                             onClick = { onFeelChange(null) },
                             modifier = Modifier
-                                .size(24.dp)
+                                .size(48.dp)
                                 .testTag(WorkoutRpeFeelTestTags.FEEL_CLEAR)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Clear,
                                 contentDescription = stringResource(R.string.clear),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }

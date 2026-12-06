@@ -443,4 +443,7 @@
     <string name="morning_hrv_tag_note_label">Notitie (optioneel)</string>
     <string name="morning_hrv_injured_note_placeholder">bijv. linker buitenknie</string>
     <string name="morning_hrv_sick_note_placeholder">bijv. lichte rillingen</string>
+    <string name="hrv_zone_comparison_adjustment_ramp">MRT-correctie (-45 s)</string>
+    <string name="hrv_zone_comparison_adjustment_step">Stabiele stappentoestand</string>
+    <string name="hrv_zone_comparison_adjustment_free">Consensusmediaan</string>
 </resources>

@@ -256,13 +256,15 @@ fun LapSplitVisualizerCard(
                     text = stringResource(R.string.aftermath_laps_splits_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(modifier = Modifier.weight(1f))
                 if (onMoveBoundaryClick != null && splitData.splits.size >= 2) {
                     IconButton(
                         onClick = { onMoveBoundaryClick(1L) },
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_lap_move_boundary),
@@ -271,12 +273,11 @@ fun LapSplitVisualizerCard(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
                 }
                 if (onSplitLapClick != null) {
                     IconButton(
                         onClick = onSplitLapClick,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_lap_split_scissors),
@@ -285,12 +286,13 @@ fun LapSplitVisualizerCard(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
                 }
                 Text(
                     text = stringResource(R.string.laps_header, splitData.splits.size),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 

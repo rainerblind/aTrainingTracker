@@ -1,14 +1,14 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.60  
+**Version**: 1.0.61  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Tests**: 104
+**Total Tests**: 105
 
 ---
 
@@ -2059,6 +2059,19 @@
      - Verify `EquipmentSensorMatrixScreen`, `EquipmentSportSensorMatrix`, and `EditEquipmentDialog` omit Smartphone and `HRM` sensors from bike and shoe views while preserving `BIKE_*`, `RUN_SPEED`, and `ENVIRONMENT`, and `EquipmentViewModel` blocks `setSensorLink(..., isLinked = true)` for excluded devices while allowing `isLinked = false` unlinks.
      - Verify live `emulator-5554` (`com.atrainingtracker.debug`) `EditDeviceDialog` (`ATT Fused`, `Phone GPS`) and `DevicesTabbedScreen` Bikes/Shoes matrices with clean `logcat -b crash -d` and `Rule 8.5` PNG inspection via `read_file`.
 
+### TST-UI-2809: **`ui/aftermath/` Design Guideline, Localization, Canonical Formatter, Touch Target & Theme Centralization Verification Suite (`ATT-10156`)** [Verified]
+- **Requirement(s)**: `REQ-UI-2809`
+- **Component**: `DistanceFormatter.kt`, `AltitudeFormatter.kt`, `TimeFormatter.kt`, `Color.kt`, `HrvThresholdSummaryCard.kt`, `SwimWorkoutAdjustCard.kt`, `PeriodBarGraph.kt`, `RaceHistoryEvaluator.kt`, `CropWorkoutScreen.kt`, `WorkoutFilterBottomSheet.kt`, `WorkoutRpeFeelSection.kt`, `LapSplitVisualizer.kt`, `WorkoutMmpCurveCard.kt`, `CardioPowerDynamicsCard.kt`, `FullScreenWorkoutMapScrubberPanel.kt`, `WorkoutPhotoStrip.kt`, `RaceHistoryEvaluationView.kt`, `StandaloneRaceCard.kt`, `PeriodsTabsScreen.kt`, `WorkoutTimePhotoPickerSheet.kt`, `InteractivePeriodMap.kt`, `PeriodSummaryCard.kt`, `TelemetryHistogramChart.kt`, `PeriodList.kt`, `AftermathDesignGuidelineComplianceUiTest.kt`
+- **Jira**: `ATT-10156`
+- **Test Description**:
+  1. *9-Language Localization & Canonical Formatter Parity (`TST-UI-2809.1`, `AftermathDesignGuidelineComplianceUiTest`, `TranslationParityTest`, `PeriodBarGraphTest`, `RaceHistoryEvaluatorTest`, `DistanceFormatterTest`, `AltitudeFormatterTest`, `TimeFormatterTest`, `HrvThresholdSummaryCardTest`)*:
+     - Verify `hrv_zone_comparison_adjustment_{ramp,step,free}` and `swim_adjust_lengths_{decrease,increase}_cd` exist and are non-blank across all 9 locales (`TranslationParityTest` green) and render in `HrvThresholdSummaryCard` and `SwimWorkoutAdjustCard`.
+     - Verify `DistanceFormatter.formatCompactWithUnits`, `DistanceFormatter.formatOfficialWithUnits`, `AltitudeFormatter.formatCompactWithUnits`, and `TimeFormatter.formatCompactDuration` plus `PeriodBarGraph.formatMetricValue` and `RaceHistoryEvaluator.formatOfficialDistance` honor `MyUnits.METRIC`/`MyUnits.IMPERIAL` and `Locale.getDefault()` (including `Locale.GERMANY` comma decimal parity).
+  2. *`>= 48.dp` Interactive Touch Target Semantics (`TST-UI-2809.2`, `AftermathDesignGuidelineComplianceUiTest`)*:
+     - Render updated `ui/aftermath/` composables via Robolectric `createComposeRule()` and assert measured node width and height are `>= 48.dp` across all 18 remediated `IconButton`/`FilledTonalIconButton` touch targets without clipping or overlap.
+  3. *M3 Dialogs, Crop Outlined Destructive CTA, Centralized Theme Tokens & Visual Evidence (`TST-UI-2809.3`, `AftermathDesignGuidelineComplianceUiTest`, `ThemeColorCentralizationAuditTest`, `GlobalDeleteContextMenuAuditTest`)*:
+     - Verify `CropWorkoutScreen` action bar destructive button renders outlined/non-solid styling with single-line labels across `en` and `de` 130% 360dp, `HrvThresholdSummaryCard` confirmation dialogs use canonical `surface` container with `0.dp` tonal elevation, `ThemeColorCentralizationAuditTest` passes with zero raw `Color.White`/`Color.Black` in cited files, and `Rule 8.5` PNG screenshots across Light/Dark/AMOLED and stress locales (`de`/`pl` 130% 360dp) pass visual inspection via `read_file`.
+
 ---
 
 ## Change History
@@ -2119,3 +2132,4 @@
 | `1.0.58` | 2026-12-03 | Lane 3 Author (`ATT-10012`, `--as agent1`) | `ATT-10012` | Aligned `TST-UI-513.3` (`[Verified]`): updated `resolveFitnessHubTabs` 8-permutation order assertion in `AthleteProfileContractAndLocalizationTest` so `R.string.fitness_tab_mmp` sits at index `1` directly after `R.string.fitness_tab_body`. |
 | `1.0.59` | 2026-12-05 | Lane 3 Author (`ATT-10039`, `--as agent1`) | `ATT-10039` | Added `TST-UI-2808` (`[Implemented]`, `.1`–`.4`) covering `EditDeviceEquipmentExclusionUiTest`, `EquipmentSensorMatrixExclusionTest`, `EquipmentSportSensorCompatibilityTest`, `EquipmentViewModelMatrixTest`, `EditEquipmentDialogWheelPositionTest`, `DevicesDatabaseManagerMigrationV15Test`, and live `emulator-5554` verification. |
 | `1.0.60` | 2026-12-05 | Lane 3 Author (`ATT-10039`, `--as agent1`) | `ATT-10039` | Promoted `TST-UI-2808` to `[Verified]` (`249/249` targeted tests PASS across `46` suites, `:app:detekt` `0` issues, 6 live `emulator-5554` PNGs inspected via `read_file` with `CRASH_BUFFER_LEN=0 FATAL_HITS=0`, `docs/engineering/tickets/ATT-10039.md`). |
+| `1.0.61` | 2026-12-06 | Lane 3 Author (`ATT-10156`, `--as agent1`) | `ATT-10156` | Added and verified `TST-UI-2809` (`[Verified]`, `.1`–`.3`) covering `AftermathCanonicalFormattersAndLocalizationTest` (`4/4`), `AftermathDesignGuidelineComplianceUiTest` (`8/8`), `TranslationParityTest` (`12/12`), `ThemeColorCentralizationAuditTest` (`6/6`), `GlobalDeleteContextMenuAuditTest` (`6/6`), and 14 adjacent aftermath/formatter suites (`121/121` PASS across `19` suites, `:app:detekt` `0` issues, 4 `Rule 8.5` Light/Dark/AMOLED & `de` 130% 360dp PNGs inspected via `read_file`). |

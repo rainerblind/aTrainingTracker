@@ -21,7 +21,10 @@ package com.atrainingtracker.banalservice.sensor.formater
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import java.text.DecimalFormatSymbols
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 class DistanceFormatter : MyFormatter<Number> {
     override fun format(value: Number?): String {
@@ -38,7 +41,6 @@ class DistanceFormatter : MyFormatter<Number> {
                 val miles = value.toDouble() / BANALService.METER_PER_MILE
                 String.format(Locale.getDefault(), "%.2f", miles)
             }
-            else -> "--"
         }
     }
 
@@ -51,7 +53,6 @@ class DistanceFormatter : MyFormatter<Number> {
         return when (TrainingApplication.getUnit()) {
             MyUnits.METRIC -> formatMetricWithUnits(value)
             MyUnits.IMPERIAL -> formatImperialWithUnits(value)
-            else -> "--"
         }
     }
 
@@ -92,7 +93,76 @@ class DistanceFormatter : MyFormatter<Number> {
                 val miles = value.toDouble() / BANALService.METER_PER_MILE
                 String.format(Locale.getDefault(), "%.3f", miles)
             }
-            else -> "--"
+        }
+    }
+
+    /**
+     * Formats a distance in meters into a compact bar/chart label (`"850m"`, `"8.5km"`, `"42km"`,
+     * `"<0.1mi"`, `"5.3mi"`, `"26mi"`) honoring [unit] and [locale] (`REQ-UI-2809.1`).
+     */
+    fun formatCompactWithUnits(
+        meters: Double,
+        unit: MyUnits = TrainingApplication.getUnit(),
+        locale: Locale = Locale.getDefault()
+    ): String {
+        if (!meters.isFinite() || meters <= 0.0) return ""
+        return when (unit) {
+            MyUnits.IMPERIAL -> {
+                val miles = meters / BANALService.METER_PER_MILE
+                val decimalSep = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+                when {
+                    miles < COMPACT_IMPERIAL_MIN_MILES -> "<0${decimalSep}1mi"
+                    miles < COMPACT_IMPERIAL_TEN_MILES -> String.format(locale, "%.1fmi", miles)
+                    else -> "${miles.roundToInt()}mi"
+                }
+            }
+            MyUnits.METRIC -> when {
+                meters < METERS_PER_KILOMETER -> "${meters.roundToInt()}m"
+                meters < COMPACT_METRIC_TEN_KM -> String.format(locale, "%.1fkm", meters / METERS_PER_KILOMETER)
+                else -> "${(meters / METERS_PER_KILOMETER).roundToInt()}km"
+            }
+        }
+    }
+
+    /**
+     * Formats an official race/event distance in meters with adaptive precision (`"400 m"`,
+     * `"10 km"`, `"21.1 km"`, `"42.20 km"`, `"0.25 mi"`, `"10 mi"`, `"13.1 mi"`) honoring [unit]
+     * and [locale] (`REQ-UI-2809.1`).
+     */
+    fun formatOfficialWithUnits(
+        meters: Double,
+        unit: MyUnits = TrainingApplication.getUnit(),
+        locale: Locale = Locale.getDefault()
+    ): String {
+        if (!meters.isFinite() || meters <= 0.0) return "--"
+        return when (unit) {
+            MyUnits.METRIC -> formatOfficialMetric(meters, locale)
+            MyUnits.IMPERIAL -> formatOfficialImperial(meters, locale)
+        }
+    }
+
+    private fun formatOfficialMetric(meters: Double, locale: Locale): String {
+        if (meters < METERS_PER_KILOMETER) {
+            return String.format(locale, "%d m", meters.roundToInt().coerceAtLeast(1))
+        }
+        val km = meters / METERS_PER_KILOMETER
+        val kmTenths = km * OFFICIAL_TENTH_MULTIPLIER
+        return when {
+            abs(km - km.roundToInt()) < OFFICIAL_WHOLE_TOLERANCE ->
+                String.format(locale, "%d km", km.roundToInt())
+            abs(kmTenths - kmTenths.roundToInt()) < OFFICIAL_TENTH_TOLERANCE ->
+                String.format(locale, "%.1f km", km)
+            else -> String.format(locale, "%.2f km", km)
+        }
+    }
+
+    private fun formatOfficialImperial(meters: Double, locale: Locale): String {
+        val miles = meters / BANALService.METER_PER_MILE
+        return when {
+            miles < OFFICIAL_IMPERIAL_HALF_MILE -> String.format(locale, "%.2f mi", miles)
+            abs(miles - miles.roundToInt()) < OFFICIAL_WHOLE_TOLERANCE ->
+                String.format(locale, "%d mi", miles.roundToInt())
+            else -> String.format(locale, "%.1f mi", miles)
         }
     }
 
@@ -103,5 +173,12 @@ class DistanceFormatter : MyFormatter<Number> {
         private const val DISTANCE_1000_KM = 1_000_000
         private const val IMPERIAL_FEET_THRESHOLD = 1000.0
         private const val IMPERIAL_MILE_THRESHOLD = 1609344.0
+        private const val COMPACT_IMPERIAL_MIN_MILES = 0.1
+        private const val COMPACT_IMPERIAL_TEN_MILES = 10.0
+        private const val COMPACT_METRIC_TEN_KM = 10_000.0
+        private const val OFFICIAL_WHOLE_TOLERANCE = 0.01
+        private const val OFFICIAL_TENTH_TOLERANCE = 0.05
+        private const val OFFICIAL_TENTH_MULTIPLIER = 10.0
+        private const val OFFICIAL_IMPERIAL_HALF_MILE = 0.5
     }
 }

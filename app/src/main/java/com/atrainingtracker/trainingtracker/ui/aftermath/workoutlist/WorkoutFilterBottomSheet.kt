@@ -316,18 +316,24 @@ fun WorkoutFilterBottomSheet(
                 Spacer(modifier = Modifier.height(6.dp))
             }
 
-            // Custom Date Interval (REQ-UI-157)
-            Row(
+            // Custom Date Interval (REQ-UI-157, REQ-UI-2809.2)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 val startLabel = draft.startDateS?.let { dateFormatter.format(Date(it * 1000L)) }
                     ?: stringResource(R.string.filter_date_from)
                 InputChip(
                     selected = draft.startDateS != null,
                     onClick = { showStartDatePicker = true },
-                    label = { Text(startLabel) },
+                    label = {
+                        Text(
+                            text = startLabel,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.DateRange,
@@ -339,16 +345,18 @@ fun WorkoutFilterBottomSheet(
                         {
                             IconButton(
                                 onClick = { draft = draft.copy(startDateS = null) },
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("filter_date_from_clear")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = stringResource(R.string.Cancel)
+                                    contentDescription = stringResource(R.string.Cancel),
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
-                    } else null,
-                    modifier = Modifier.weight(1f)
+                    } else null
                 )
 
                 val endLabel = draft.endDateS?.let { dateFormatter.format(Date(it * 1000L)) }
@@ -356,7 +364,13 @@ fun WorkoutFilterBottomSheet(
                 InputChip(
                     selected = draft.endDateS != null,
                     onClick = { showEndDatePicker = true },
-                    label = { Text(endLabel) },
+                    label = {
+                        Text(
+                            text = endLabel,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.DateRange,
@@ -368,16 +382,18 @@ fun WorkoutFilterBottomSheet(
                         {
                             IconButton(
                                 onClick = { draft = draft.copy(endDateS = null) },
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("filter_date_to_clear")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = stringResource(R.string.Cancel)
+                                    contentDescription = stringResource(R.string.Cancel),
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
-                    } else null,
-                    modifier = Modifier.weight(1f)
+                    } else null
                 )
             }
         }

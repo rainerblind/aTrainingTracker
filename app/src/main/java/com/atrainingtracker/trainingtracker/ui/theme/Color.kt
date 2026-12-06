@@ -336,6 +336,7 @@ object TTColor {
     val ApexPoint = Color(0xFF1565C0)  // Material Blue 800
     val MinAltitude = Color(0xFF1565C0) // Material Blue 800 (same as Apex / Max Line Distance)
     val MaxAltitude = Color(0xFF1565C0) // Material Blue 800 (same as Apex / Max Line Distance)
+    val MapPinIconContent = Color(0xFFFFFFFF) // High-contrast white icon foreground on colored map pins (REQ-UI-2809.3)
 
     // Workout Detail Map Pause Markers & Callout Accents (REQ-WKO-042.4 / ATT-9895)
     val PauseAutoAccentLight = Color(0xFFD84315)    // Deep Orange 800 (>= 5.0:1 on Light)
@@ -363,6 +364,11 @@ object TTColor {
     val PhotoMarkerBadgeBgDark = Color(0xFF64B5F6)
     val PhotoMarkerBadgeTextLight = Color(0xFFFFFFFF)
     val PhotoMarkerBadgeTextDark = Color(0xFF0F172A)
+
+    // Photo Picker Scrim & Selection Badge Overlays over photographic content (REQ-UI-2809.3)
+    val PhotoOverlayBadgeScrim = Color(0x73000000) // 45% alpha scrim for unselected badge over photo
+    val PhotoOverlayTimeScrim = Color(0x99000000)  // 60% alpha scrim for timestamp caption over photo
+    val PhotoOverlayContent = Color(0xFFFFFFFF)    // High-contrast white ink/ring over photo scrims
 
     // Climb Categories (REQ-UI-381)
     val ClimbCategoryHc = Color(0xFF880E4F)
@@ -395,7 +401,8 @@ object TTColor {
         else -> ClimbGradeExtreme
     }
 
-    // Map Canvas & Track Overlays (REQ-UI-381)
+    // Map Canvas & Track Overlays (REQ-UI-381, REQ-UI-2809.3)
+    val LightMapCanvas = Color(0xFFFFFFFF)
     val DarkMapCanvas = Color(0xFF121212)
     val DarkMapTrackCyan = Color(0xFF00E5FF)
 

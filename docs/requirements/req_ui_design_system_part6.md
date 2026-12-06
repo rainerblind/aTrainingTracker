@@ -1,14 +1,14 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.48  
+**Version**: 1.0.49  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `ui_design_system_part6`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Requirements**: 52
+**Total Requirements**: 53
 
 ---
 
@@ -1923,6 +1923,28 @@
   1. *Original Requirement ID & Target*: Refines `REQ-UI-256` (`ATT-2126`, `ATT-2382`), `REQ-UI-283` (`ATT-2464`), `REQ-UI-284` (`ATT-2465`), and `REQ-SEN-031` (`ATT-7751`).
   2. *Preservation of Core Invariants*: `BIKE_*` wheel-position tracking (`REQ-SEN-029`, `REQ-SEN-031`, `REQ-SEN-035`), `RUN_SPEED` shoe linking, `ENVIRONMENT` shared linking, `DevicesDatabaseManager.getAllRemoteSensors()`, `EquipmentSensorOrdering` comparator, and `EquipmentAndSportTypeDiscoveryManager.kt` remain intact.
 
+### REQ-UI-2809: `ui/aftermath/` Design Guideline, 9-Language Localization, Canonical Unit Formatter, >=48dp Touch Target & Theme Centralization Remediation (`ATT-10156`) [Verified]
+- **Tests**: `TST-UI-2809`
+- **Tickets**: `ATT-10156`
+- **System Requirement(s)**: Derived (SW UI design system, accessibility & localization compliance refining `REQ-UI-381`, `REQ-UI-2803`, `REQ-UI-2807`, `REQ-PER-018`, `REQ-PER-037`, `REQ-REV-020`, `REQ-SET-111`, `REQ-UI-368`)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `DistanceFormatter.kt`, `AltitudeFormatter.kt`, `TimeFormatter.kt`, `Color.kt`, `HrvThresholdSummaryCard.kt`, `SwimWorkoutAdjustCard.kt`, `PeriodBarGraph.kt`, `RaceHistoryEvaluator.kt`, `CropWorkoutScreen.kt`, `WorkoutFilterBottomSheet.kt`, `WorkoutRpeFeelSection.kt`, `LapSplitVisualizer.kt`, `WorkoutMmpCurveCard.kt`, `CardioPowerDynamicsCard.kt`, `FullScreenWorkoutMapScrubberPanel.kt`, `WorkoutPhotoStrip.kt`, `RaceHistoryEvaluationView.kt`, `StandaloneRaceCard.kt`, `PeriodsTabsScreen.kt`, `WorkoutTimePhotoPickerSheet.kt`, `InteractivePeriodMap.kt`, `PeriodSummaryCard.kt`, `TelemetryHistogramChart.kt`, `PeriodList.kt`, `strings_hrv.xml` (9 locales), `strings_swimming.xml` (9 locales)
+- **Localization Parity**: `Complete (9/9 locales: EN, DE, ES, FR, IT, JA, NL, PL, PT — hrv_zone_comparison_adjustment_ramp, hrv_zone_comparison_adjustment_step, hrv_zone_comparison_adjustment_free, swim_adjust_lengths_decrease_cd, swim_adjust_lengths_increase_cd)`
+- **Rationale**: Code & Architecture Review `ATT-10090` (finding `G-08`) identified hardcoded English strings and raw `+/-` content descriptions, inline manual unit math/formatting in `PeriodBarGraph` and `RaceHistoryEvaluator`, 18 sub-`48.dp` `IconButton`/`FilledTonalIconButton` touch targets across 11 `ui/aftermath/` files, a solid red-filled Crop sheet CTA without single-line protection, HRV confirmation `AlertDialog`s missing canonical `containerColor`/`tonalElevation`, raw `Color.White`/`Color.Black` literals (including an invisible white highlight stroke on Light Mode histogram cards), and raw `MaterialTheme` wrappers in `@Preview` composables.
+- **Description**:
+  1. *9-Language Localization & Canonical Unit Formatting (`REQ-UI-2809.1`)*: `HrvThresholdSummaryCard` SHALL localize the ramp/step/free adjustment labels (`hrv_zone_comparison_adjustment_*`) and `SwimWorkoutAdjustCard` SHALL localize decrement/increment lap content descriptions (`swim_adjust_lengths_decrease_cd`, `swim_adjust_lengths_increase_cd`) across all 9 locales. `PeriodBarGraph.formatMetricValue` and `RaceHistoryEvaluator.formatOfficialDistance` SHALL delegate all distance, ascent, and compact duration math/formatting to canonical `DistanceFormatter`, `AltitudeFormatter`, and `TimeFormatter` helpers strictly honoring `MyUnits.IMPERIAL`/`METRIC` and `Locale.getDefault()`.
+  2. *Accessible `>= 48.dp` Touch Targets Across `ui/aftermath/` (`REQ-UI-2809.2`)*: All 18 cited `IconButton` / `FilledTonalIconButton` sites across `WorkoutFilterBottomSheet`, `WorkoutRpeFeelSection`, `LapSplitVisualizer`, `WorkoutMmpCurveCard`, `CardioPowerDynamicsCard`, `FullScreenWorkoutMapScrubberPanel`, `WorkoutPhotoStrip`, `SwimWorkoutAdjustCard`, `RaceHistoryEvaluationView`, `StandaloneRaceCard`, and `PeriodsTabsScreen` SHALL provide `>= 48.dp × 48.dp` interactive touch targets while preserving compact visual icon surfaces and zero clipping/wrapping at 130% 360dp.
+  3. *M3 Dialogs, Crop CTA, Theme Token Centralization & Previews (`REQ-UI-2809.3`)*: `CropWorkoutScreen`'s sheet action bar destructive CTA SHALL replace solid red `Button(containerColor = error)` with M3 outlined destructive styling (`OutlinedButton` with `error` content/border) and `maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis`. Both `HrvThresholdSummaryCard` confirmation `AlertDialog`s SHALL declare `containerColor = MaterialTheme.colorScheme.surface` and `tonalElevation = 0.dp`. Raw `Color.White`/`Color.Black` in `WorkoutTimePhotoPickerSheet`, `InteractivePeriodMap`, `PeriodSummaryCard`, and `TelemetryHistogramChart` SHALL be replaced with centralized `TTColor` / `MaterialTheme.colorScheme` tokens, and `@Preview` composables in `SwimWorkoutAdjustCard`, `PeriodList`, and `PeriodSummaryCard` SHALL wrap in `ATrainingTrackerTheme`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* any of the 9 supported locales and either `MyUnits.METRIC` or `MyUnits.IMPERIAL`, *When* formatting period bar metrics, race official distances, HRV confirmation dialogs, or Swim adjust controls, *Then* zero hardcoded English strings or inline unit conversions remain and `TranslationParityTest` passes 100%.
+  • *Given* the 11 `ui/aftermath/` screens rendered at `360.dp` width (including `de`/`pl` at 130% font scale), *When* measuring interactive icon button bounds, *Then* all 18 cited controls measure `>= 48.dp` in both width and height with zero text clipping or mid-word wrapping.
+  • *Given* Light, Dark, and AMOLED themes, *When* inspecting `CropWorkoutScreen`, `HrvThresholdSummaryCard` confirmation dialogs, `WorkoutTimePhotoPickerSheet`, `InteractivePeriodMap`, `PeriodSummaryCard`, `TelemetryHistogramChart`, and updated `@Preview`s, *Then* zero raw `Color.White`/`Color.Black` literals remain, `ThemeColorCentralizationAuditTest` passes, and visual contrast complies with `docs/design_guidelines.md §5.3–§5.4`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-381`, `REQ-UI-2803`, `REQ-UI-2807`, `REQ-PER-018`, `REQ-PER-037`, `REQ-REV-020`, `REQ-SET-111.3`, and `REQ-UI-368`.
+  2. *Preservation of Core Invariants*: Exact `PeriodBarGraph` compact label outputs (`TST-PER-029`, `TST-PER-036`), `RaceHistoryEvaluator` official distance outputs (`TST-REV-021`, `TST-REV-027.3`), `PeriodsTabsScreen` `start = 4.dp` header alignment (`REQ-UI-513`), `CropWorkoutScreen` non-nested scroll safety (`REQ-UI-368`), and `ThemeColorCentralizationAuditTest` zero-hex-outside-`Color.kt` invariants remain 100% preserved.
+
 ---
 
 ## Change History
@@ -1972,3 +1994,4 @@
 | `1.0.46` | 2026-12-03 | Lane 3 Author (`ATT-10012`, `--as agent1`) | `ATT-10012` | Aligned `REQ-UI-513.4` (`[Verified]`): updated `resolveFitnessHubTabs(enablePmcModel, enableCardioPowerDynamics, hasMmpBenchmarks)` canonical tab order so conditional *Power Curve (MMP)* (`R.string.fitness_tab_mmp`, when `hasMmpBenchmarks == true`) sits at index `1` directly after *Body & Thresholds*, followed by *PMC*, *HRV & Readiness*, *Wellness*, and *Cardio-Power*. |
 | `1.0.47` | 2026-12-05 | Lane 3 Author (`ATT-10039`, `--as agent1`) | `ATT-10039` | Added `REQ-UI-2808` (`[Implemented]`, `.1`–`.3`, refining `REQ-UI-256`/`283`/`284`/`REQ-SEN-031`): removed equipment linking from built-in Smartphone devices (`Protocol.SMARTPHONE`: `ATT Fused`, `Google Location (Fused)`, `Phone GPS (Satellite)`) and body-worn HR straps (`DeviceType.HRM`) across `EditDeviceDialog`, `EquipmentSensorMatrixScreen`/`EquipmentSportSensorMatrix`, `EditEquipmentDialog`, `RawDeviceDataProvider`, `DeviceDataRepository`, `EditDeviceViewModel`, `EquipmentViewModel`, and `DevicesDatabaseManager` (`0` new strings). |
 | `1.0.48` | 2026-12-05 | Lane 3 Author (`ATT-10039`, `--as agent1`) | `ATT-10039` | Promoted `REQ-UI-2808` to `[Verified]` (`249/249` targeted tests PASS across `46` suites, `:app:detekt` `0` issues, `:app:assembleDebug` PASS, `0` new compiler warnings, 6 live `emulator-5554` PNGs inspected via `read_file` with `CRASH_BUFFER_LEN=0 FATAL_HITS=0`, `docs/engineering/tickets/ATT-10039.md`). |
+| `1.0.49` | 2026-12-06 | Lane 3 Author (`ATT-10156`, `--as agent1`) | `ATT-10156` | Added and verified `REQ-UI-2809` (`[Verified]`, `.1`–`.3`) for `ui/aftermath/` `ATT-10090` `G-08` remediation: 9-language HRV/Swim localization (`TranslationParityTest` `12/12`), canonical `DistanceFormatter`/`AltitudeFormatter`/`TimeFormatter` routing, 18 `>= 48.dp` touch targets across 11 files, M3 `CropWorkoutScreen` outlined destructive CTA & `HrvThresholdSummaryCard` `surface`/`0.dp` dialogs, `TTColor`/`colorScheme` centralization (`ThemeColorCentralizationAuditTest` `6/6`), `ATrainingTrackerTheme` previews (`121/121` targeted tests PASS across `19` suites, `:app:detekt` `0` issues, `0` warnings on modified production files, 4 `Rule 8.5` PNGs inspected via `read_file`, `docs/engineering/tickets/ATT-10156.md`). |

@@ -444,4 +444,7 @@
     <string name="morning_hrv_tag_note_label">Note (optional)</string>
     <string name="morning_hrv_injured_note_placeholder">e.g. left outer knee</string>
     <string name="morning_hrv_sick_note_placeholder">e.g. mild chills</string>
+    <string name="hrv_zone_comparison_adjustment_ramp">MRT (-45 s)</string>
+    <string name="hrv_zone_comparison_adjustment_step">Step Steady-State</string>
+    <string name="hrv_zone_comparison_adjustment_free">Consensus Median</string>
 </resources>

@@ -18,8 +18,10 @@
 
 package com.atrainingtracker.banalservice.sensor.formater
 
+import java.text.DecimalFormatSymbols
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 class TimeFormatter : MyFormatter<Number> {
     override fun format(value: Number?): String {
@@ -56,9 +58,44 @@ class TimeFormatter : MyFormatter<Number> {
         }
     }
 
+    /**
+     * Formats a duration in seconds into a compact bar/chart label (`"<1m"`, `"45m"`, `"1.5h"`,
+     * `"2h"`, `"12h"`) honoring [locale]'s decimal separator (`REQ-UI-2809.1`).
+     */
+    fun formatCompactDuration(
+        durationSeconds: Double,
+        locale: Locale = Locale.getDefault()
+    ): String {
+        if (!durationSeconds.isFinite() || durationSeconds <= 0.0) return ""
+        val totalSec = durationSeconds.toLong()
+        return when {
+            totalSec < SECONDS_PER_MINUTE -> "<1m"
+            totalSec < SECONDS_PER_HOUR -> "${totalSec / SECONDS_PER_MINUTE}m"
+            totalSec < SECONDS_PER_10_HOURS -> formatSubTenHourCompact(totalSec, locale)
+            else -> "${(totalSec / SECONDS_PER_HOUR_DOUBLE).roundToInt()}h"
+        }
+    }
+
+    private fun formatSubTenHourCompact(totalSec: Long, locale: Locale): String {
+        val hours = totalSec / SECONDS_PER_HOUR
+        val minutes = (totalSec % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE
+        val decimalSep = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+        val frac = (minutes / MINUTES_PER_HOUR_DOUBLE * TENTHS_PER_HOUR).roundToInt()
+        return when {
+            minutes < MIN_FRACTIONAL_MINUTES || frac == 0 -> "${hours}h"
+            frac >= TENTHS_PER_HOUR -> "${hours + 1}h"
+            else -> "${hours}${decimalSep}${frac}h"
+        }
+    }
+
     companion object {
         private const val SECONDS_PER_MINUTE = 60
         private const val SECONDS_PER_HOUR = 3600
+        private const val SECONDS_PER_10_HOURS = 10 * 3600
         private const val SECONDS_PER_100_HOURS = 100 * 3600
+        private const val MIN_FRACTIONAL_MINUTES = 6
+        private const val TENTHS_PER_HOUR = 10
+        private const val MINUTES_PER_HOUR_DOUBLE = 60.0
+        private const val SECONDS_PER_HOUR_DOUBLE = 3600.0
     }
 }
