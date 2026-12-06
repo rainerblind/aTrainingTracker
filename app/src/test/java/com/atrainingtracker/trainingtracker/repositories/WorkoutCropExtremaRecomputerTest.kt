@@ -52,12 +52,14 @@ import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropStorageException
+import com.google.android.gms.maps.model.LatLng
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -527,5 +529,215 @@ class WorkoutCropExtremaRecomputerTest {
         assertEquals(expected + 250L, WorkoutCropExtremaRecomputer.parseUtcMillis("2026-11-29 10:00:05.250"))
         assertEquals(expected, WorkoutCropExtremaRecomputer.parseUtcMillis("2026-11-29T11:00:05+01:00"))
         assertEquals(expected, WorkoutCropExtremaRecomputer.parseUtcMillis("2026-11-29 11:00:05+01:00"))
+    }
+
+    private fun readExtremumPosition(workoutId: Long, sensor: SensorType, type: ExtremaType): LatLng? {
+        summariesDb.database.query(
+            WorkoutSummaries.TABLE_EXTREMA_VALUES,
+            arrayOf(WorkoutSummaries.LATITUDE, WorkoutSummaries.LONGITUDE),
+            "${WorkoutSummaries.WORKOUT_ID}=? AND ${WorkoutSummaries.SENSOR_TYPE}=? AND ${WorkoutSummaries.EXTREMA_TYPE}=?",
+            arrayOf(workoutId.toString(), sensor.name, type.name),
+            null,
+            null,
+            null
+        ).use { c ->
+            if (!c.moveToFirst() || c.isNull(0) || c.isNull(1)) return null
+            return LatLng(c.getDouble(0), c.getDouble(1))
+        }
+    }
+
+    @Test
+    @Tst("TST-WKO-041.7")
+    fun testComputeRetainedGeoExtrema_filtersNullAndNullIslandAndComputesStartEndApex_TST_WKO_041_7() {
+        assertFalse(WorkoutCropExtremaRecomputer.isValidRetainedCoordinate(null))
+        assertFalse(WorkoutCropExtremaRecomputer.isValidRetainedCoordinate(LatLng(0.0, 0.0)))
+        assertFalse(WorkoutCropExtremaRecomputer.isValidRetainedCoordinate(LatLng(1e-6, -1e-6)))
+        assertFalse(WorkoutCropExtremaRecomputer.isValidRetainedCoordinate(LatLng(Double.NaN, 11.5)))
+        assertFalse(WorkoutCropExtremaRecomputer.isValidRetainedCoordinate(LatLng(48.1, Double.POSITIVE_INFINITY)))
+        assertFalse(WorkoutCropExtremaRecomputer.isValidRetainedCoordinate(91.0, 11.5))
+        assertFalse(WorkoutCropExtremaRecomputer.isValidRetainedCoordinate(48.1, 181.0))
+        assertTrue(WorkoutCropExtremaRecomputer.isValidRetainedCoordinate(LatLng(48.1000, 11.5000)))
+
+        val startPt = LatLng(48.1000, 11.5000)
+        val apexPt = LatLng(48.1060, 11.5060)
+        val endPt = LatLng(48.1010, 11.5010)
+        val geo = WorkoutCropExtremaRecomputer.computeRetainedGeoExtrema(
+            listOf(null, LatLng(0.0, 0.0), startPt, apexPt, endPt, LatLng(0.0, 0.0), null)
+        )
+        assertEquals(listOf(startPt, apexPt, endPt), geo.validLatLngs)
+        assertEquals(startPt, geo.startLatLng)
+        assertEquals(endPt, geo.endLatLng)
+        assertEquals(apexPt, geo.apexLatLng)
+        assertTrue("Apex displacement must exceed 500 m", (geo.maxDisplacementMeters ?: 0.0) > 500.0)
+        assertTrue("Valid GPS crop must not clear GPS sensors", geo.clearedSensors.isEmpty())
+        assertEquals(
+            6,
+            geo.extremaRecords.size
+        )
+
+        val emptyGeo = WorkoutCropExtremaRecomputer.computeRetainedGeoExtrema(
+            listOf(null, LatLng(0.0, 0.0), null)
+        )
+        assertTrue(emptyGeo.validLatLngs.isEmpty())
+        assertNull(emptyGeo.startLatLng)
+        assertNull(emptyGeo.endLatLng)
+        assertNull(emptyGeo.apexLatLng)
+        assertEquals(
+            setOf(SensorType.LATITUDE, SensorType.LONGITUDE, SensorType.LINE_DISTANCE_m),
+            emptyGeo.clearedSensors
+        )
+    }
+
+    @Test
+    @Tst("TST-WKO-041.7")
+    fun testCropWorkoutTailTrim_boundaryNullAndNullIslandRecomputeStartEndAndApex_TST_WKO_041_7() = runBlocking {
+        val seeded = seedCyclingPlusCarTailWorkout("2025_11_20_180000_null_boundary")
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(seeded.baseFileName)
+        val db = samplesDb.database
+
+        // Replace retained rows 1..120 (indices 0..119) with:
+        // - rows 1..5 (incl. sample 0): NULL GPS (no initial fix)
+        // - row 6: Null-Island (0.0, 0.0)
+        // - rows 7..116: 1 km out-and-back walk peaking at row 61 (48.1060, 11.5060), ending at row 116 (48.1010, 11.5010)
+        // - rows 117..120 (incl. endIndex=119): NULL GPS
+        // - rows 121..180 (car tail): far away at (48.2000, 11.6500)
+        db.beginTransaction()
+        try {
+            for (rowId in 1..180) {
+                val cv = ContentValues()
+                when {
+                    rowId in 1..5 || rowId in 117..120 -> {
+                        cv.putNull(SensorType.LATITUDE.name)
+                        cv.putNull(SensorType.LONGITUDE.name)
+                    }
+                    rowId == 6 -> {
+                        cv.put(SensorType.LATITUDE.name, 0.0)
+                        cv.put(SensorType.LONGITUDE.name, 0.0)
+                    }
+                    rowId in 7..61 -> {
+                        val frac = (rowId - 7).toDouble() / 54.0
+                        cv.put(SensorType.LATITUDE.name, 48.1000 + frac * 0.0060)
+                        cv.put(SensorType.LONGITUDE.name, 11.5000 + frac * 0.0060)
+                    }
+                    rowId in 62..116 -> {
+                        val frac = (rowId - 61).toDouble() / 55.0
+                        cv.put(SensorType.LATITUDE.name, 48.1060 - frac * 0.0050)
+                        cv.put(SensorType.LONGITUDE.name, 11.5060 - frac * 0.0050)
+                    }
+                    else -> {
+                        val frac = (rowId - 120).toDouble() / 60.0
+                        cv.put(SensorType.LATITUDE.name, 48.1010 + frac * 0.0990)
+                        cv.put(SensorType.LONGITUDE.name, 11.5010 + frac * 0.1490)
+                    }
+                }
+                db.update(tableName, cv, "_id=?", arrayOf(rowId.toString()))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+
+        // Seed stale uncut car-tail START/END/APEX extrema (stranded at 48.2000, 11.6500)
+        val carTailPt = LatLng(48.2000, 11.6500)
+        summariesDb.updateExtremaValue(seeded.workoutId, SensorType.LATITUDE, ExtremaType.START, 48.1500, LatLng(48.1500, 11.6000))
+        summariesDb.updateExtremaValue(seeded.workoutId, SensorType.LONGITUDE, ExtremaType.START, 11.6000, LatLng(48.1500, 11.6000))
+        summariesDb.updateExtremaValue(seeded.workoutId, SensorType.LATITUDE, ExtremaType.END, carTailPt.latitude, carTailPt)
+        summariesDb.updateExtremaValue(seeded.workoutId, SensorType.LONGITUDE, ExtremaType.END, carTailPt.longitude, carTailPt)
+        summariesDb.updateExtremaValue(seeded.workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX, 14_500.0, carTailPt)
+        summariesDb.updateExtremaValue(seeded.workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.END, 14_500.0, carTailPt)
+
+        val result = workoutRepo.cropWorkout(seeded.workoutId, startIndex = 0, endIndex = 119, triggerExport = false)
+        assertTrue("Crop with boundary-null GPS must succeed: ${result.exceptionOrNull()}", result.isSuccess)
+
+        val expectedStart = LatLng(48.1000, 11.5000)
+        val expectedApex = LatLng(48.1060, 11.5060)
+        val expectedEnd = LatLng(48.1010, 11.5010)
+
+        val actualStartPos = readExtremumPosition(seeded.workoutId, SensorType.LATITUDE, ExtremaType.START)
+        val actualEndPos = readExtremumPosition(seeded.workoutId, SensorType.LATITUDE, ExtremaType.END)
+        val actualApexPos = readExtremumPosition(seeded.workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
+        val (actualMaxDisp, _) = readExtremum(seeded.workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
+        val (actualEndDisp, _) = readExtremum(seeded.workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.END)
+
+        assertNotNull("START must be resolved from first valid retained coordinate", actualStartPos)
+        assertEquals(expectedStart.latitude, actualStartPos!!.latitude, 1e-5)
+        assertEquals(expectedStart.longitude, actualStartPos.longitude, 1e-5)
+
+        assertNotNull("END must be resolved from last valid retained coordinate", actualEndPos)
+        assertEquals(expectedEnd.latitude, actualEndPos!!.latitude, 1e-5)
+        assertEquals(expectedEnd.longitude, actualEndPos.longitude, 1e-5)
+
+        assertNotNull("APEX must be recomputed from retained coordinates (never stranded on car tail)", actualApexPos)
+        assertEquals(expectedApex.latitude, actualApexPos!!.latitude, 1e-5)
+        assertEquals(expectedApex.longitude, actualApexPos.longitude, 1e-5)
+        assertTrue("Trimmed MAX displacement must be ~800m, not car-tail 14500m (got $actualMaxDisp)", actualMaxDisp!! in 700.0..950.0)
+        assertTrue("Trimmed END displacement must be ~135m (got $actualEndDisp)", actualEndDisp!! in 100.0..200.0)
+
+        // Bounds in WorkoutSummaries must tightly enclose the 1 km retained walk with zero Null-Island or car-tail pollution
+        summariesDb.database.query(
+            WorkoutSummaries.TABLE,
+            arrayOf(
+                WorkoutSummaries.BOUND_MIN_LAT,
+                WorkoutSummaries.BOUND_MIN_LNG,
+                WorkoutSummaries.BOUND_MAX_LAT,
+                WorkoutSummaries.BOUND_MAX_LNG
+            ),
+            "${WorkoutSummaries.C_ID}=?",
+            arrayOf(seeded.workoutId.toString()),
+            null, null, null
+        ).use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals(48.1000, c.getDouble(0), 1e-5)
+            assertEquals(11.5000, c.getDouble(1), 1e-5)
+            assertEquals(48.1060, c.getDouble(2), 1e-5)
+            assertEquals(11.5060, c.getDouble(3), 1e-5)
+        }
+    }
+
+    @Test
+    @Tst("TST-WKO-041.7")
+    fun testCropWorkoutTailTrim_zeroValidRetainedGpsClearsStaleExtremaBoundsAndPolyline_TST_WKO_041_7() = runBlocking {
+        val seeded = seedCyclingPlusCarTailWorkout("2025_11_20_180000_nogps_retained")
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(seeded.baseFileName)
+        // Retained rows 1..120 have NULL GPS; only trimmed car tail 121..180 had GPS
+        samplesDb.database.execSQL(
+            "UPDATE $tableName SET ${SensorType.LATITUDE.name} = NULL, ${SensorType.LONGITUDE.name} = NULL WHERE _id <= 120"
+        )
+        val carTailPt = LatLng(48.2000, 11.6500)
+        summariesDb.updateExtremaValue(seeded.workoutId, SensorType.LATITUDE, ExtremaType.START, carTailPt.latitude, carTailPt)
+        summariesDb.updateExtremaValue(seeded.workoutId, SensorType.LATITUDE, ExtremaType.END, carTailPt.latitude, carTailPt)
+        summariesDb.updateExtremaValue(seeded.workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX, 9_500.0, carTailPt)
+        summariesDb.database.update(
+            WorkoutSummaries.TABLE,
+            ContentValues().apply {
+                put(WorkoutSummaries.MAP_POLYLINE, "stale_car_polyline")
+                put(WorkoutSummaries.BOUND_MIN_LAT, 48.10)
+                put(WorkoutSummaries.BOUND_MIN_LNG, 11.50)
+                put(WorkoutSummaries.BOUND_MAX_LAT, 48.20)
+                put(WorkoutSummaries.BOUND_MAX_LNG, 11.65)
+            },
+            "${WorkoutSummaries.C_ID}=?",
+            arrayOf(seeded.workoutId.toString())
+        )
+
+        val result = workoutRepo.cropWorkout(seeded.workoutId, startIndex = 0, endIndex = 119, triggerExport = false)
+        assertTrue("Crop with zero retained GPS must succeed: ${result.exceptionOrNull()}", result.isSuccess)
+
+        assertNull("Stale START must be cleared", readExtremumPosition(seeded.workoutId, SensorType.LATITUDE, ExtremaType.START))
+        assertNull("Stale END must be cleared", readExtremumPosition(seeded.workoutId, SensorType.LATITUDE, ExtremaType.END))
+        assertNull("Stale APEX must be cleared", readExtremumPosition(seeded.workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX))
+
+        summariesDb.database.query(
+            WorkoutSummaries.TABLE,
+            arrayOf(WorkoutSummaries.MAP_POLYLINE, WorkoutSummaries.BOUND_MIN_LAT, WorkoutSummaries.BOUND_MAX_LAT),
+            "${WorkoutSummaries.C_ID}=?",
+            arrayOf(seeded.workoutId.toString()),
+            null, null, null
+        ).use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("", c.getString(0))
+            assertTrue("BOUND_MIN_LAT must be NULL", c.isNull(1))
+            assertTrue("BOUND_MAX_LAT must be NULL", c.isNull(2))
+        }
     }
 }

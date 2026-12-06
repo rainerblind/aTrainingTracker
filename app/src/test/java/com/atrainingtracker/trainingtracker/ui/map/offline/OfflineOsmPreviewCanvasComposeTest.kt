@@ -60,6 +60,8 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.routes.RouteWaypoint
 import com.atrainingtracker.trainingtracker.routes.WaypointType
 import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutPathPreviewMap
 import com.atrainingtracker.trainingtracker.ui.map.GoogleMapsAvailabilityGuard
 import com.atrainingtracker.trainingtracker.ui.map.MapMemoryTrimHelper
 import com.atrainingtracker.trainingtracker.ui.map.MapRoute
@@ -70,9 +72,12 @@ import com.atrainingtracker.trainingtracker.ui.map.PreviewPolyline
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import kotlinx.coroutines.Dispatchers
+import java.time.LocalDateTime
+import java.util.Collections
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -715,10 +720,223 @@ class OfflineOsmPreviewCanvasComposeTest {
         assertTrue("Gallery PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 
+    @Test
+    @Tst("TST-WKO-041.7")
+    fun workoutPathPreviewMap_offlineOsmReFramesInPlaceOnAsyncPostTrimShrinkAndCapturesBeforeAfterPng_TST_WKO_041_7() {
+        OfflineMapPreferences.setBaseSource(context, MapBaseSource.OFFLINE_OSM)
+        GoogleMapsAvailabilityGuard.setReadyForTesting(false)
+        val regionalBounds = OfflineMapBounds(43.65, 7.35, 43.85, 7.55)
+        writeSyntheticMapWithBounds(context, "monaco_region.map", regionalBounds)
+
+        val requestedZooms = Collections.synchronizedList(mutableListOf<Int>())
+        val fakeEngine = object : OfflineVectorTileEngine {
+            override val loadedMapCount: Int = 1
+            override fun supportsTile(x: Int, y: Int, zoom: Int): Boolean = true
+            override fun renderTilePng(x: Int, y: Int, zoom: Int): ByteArray {
+                requestedZooms.add(zoom)
+                return syntheticTilePng(isDark = false)
+            }
+            override fun close() = Unit
+        }
+        val provider = MapsforgeOfflineTileProvider(
+            engineFactory = { files, _, _, _ -> if (files.isNotEmpty()) fakeEngine else null },
+            resourceCacheClearer = {}
+        )
+        OfflineMapTileProviderManager.resetForTesting(provider, listOf(regionalBounds))
+        OfflineMapTileProviderManager.reload(context)
+
+        val retainedWalk = listOf(
+            LatLng(43.7320, 7.4160),
+            LatLng(43.7365, 7.4195),
+            LatLng(43.7395, 7.4220),
+            LatLng(43.7360, 7.4205),
+            LatLng(43.7330, 7.4180)
+        )
+        val carTail = listOf(
+            LatLng(43.7550, 7.4500),
+            LatLng(43.7800, 7.4850),
+            LatLng(43.8050, 7.5150)
+        )
+        val uncutPoints = retainedWalk + carTail
+        val uncutPoly = StreamSummaryCalculator.encodePolyline(uncutPoints)!!
+        val trimmedPoly = StreamSummaryCalculator.encodePolyline(retainedWalk)!!
+        val uncutGeo = StreamSummaryCalculator.computeBounds(uncutPoints)!!
+        val trimmedGeo = StreamSummaryCalculator.computeBounds(retainedWalk)!!
+
+        val uncutWorkout = WorkoutData(
+            id = 10074L,
+            finished = true,
+            fileBaseName = "2026_12_06_walk_car",
+            workoutName = "Walk + Car Tail (Uncut)",
+            sportId = 1L,
+            sportName = "Walk",
+            bSportType = BSportType.RUN,
+            startTimeS = 1_765_000_000L,
+            formattedDate = "06.12.2026",
+            formattedTime = "08:30",
+            localDateTime = LocalDateTime.of(2026, 12, 6, 8, 30),
+            equipmentName = null,
+            equipmentId = -1L,
+            commute = false,
+            trainer = false,
+            mapPolyline = uncutPoly,
+            encodedAltitudes = "",
+            encodedDistances = "",
+            uploadToStrava = 0,
+            totalDistance = 10_400.0,
+            maxDisplacement = 10_100.0,
+            activeTimeSec = 1_800L,
+            totalTimeSec = 1_800L,
+            avgSpeedMps = 5.7,
+            ascentMeters = 45L,
+            descentMeters = 40L,
+            minAltitude = 10.0,
+            maxAltitude = 55.0,
+            startLatLng = uncutPoints.first(),
+            endLatLng = uncutPoints.last(),
+            maxDisplacementLatLng = uncutPoints.last(),
+            description = null,
+            goal = null,
+            method = null,
+            stravaSportName = null,
+            minLat = uncutGeo.minLat,
+            minLng = uncutGeo.minLng,
+            maxLat = uncutGeo.maxLat,
+            maxLng = uncutGeo.maxLng
+        )
+        val trimmedWorkout = uncutWorkout.copy(
+            workoutName = "Morning Walk (Trimmed)",
+            mapPolyline = trimmedPoly,
+            totalDistance = 1_150.0,
+            maxDisplacement = 960.0,
+            activeTimeSec = 780L,
+            totalTimeSec = 780L,
+            avgSpeedMps = 1.47,
+            startLatLng = retainedWalk.first(),
+            endLatLng = retainedWalk.last(),
+            maxDisplacementLatLng = retainedWalk[2],
+            minLat = trimmedGeo.minLat,
+            minLng = trimmedGeo.minLng,
+            maxLat = trimmedGeo.maxLat,
+            maxLng = trimmedGeo.maxLng
+        )
+
+        var workoutState by mutableStateOf(uncutWorkout)
+        var labelState by mutableStateOf("Before: Uncut 10.4 km (Car Tail + Stale Apex)")
+
+        composeRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .width(380.dp)
+                        .padding(8.dp)
+                        .testTag("att_10074_live_preview_card")
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(text = labelState, style = MaterialTheme.typography.labelLarge)
+                        WorkoutPathPreviewMap(
+                            workoutData = workoutState,
+                            startTitle = "Start",
+                            endTitle = "Stop",
+                            modifier = Modifier.fillMaxWidth().height(180.dp),
+                            onMapClick = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        // Compute exact expected tile counts (width = (380 - 16)dp = 364dp = 728px @ xhdpi, height = 180dp = 360px)
+        val density = context.resources.displayMetrics.density
+        val widthPx = (364f * density).toInt()
+        val heightPx = (180f * density).toInt()
+        val topPadPx = maxOf(20, (40f * density).toInt().coerceAtMost(heightPx / 3))
+        val expectedUncutTiles = OfflineOsmPreviewProjection.computeViewportForBounds(
+            bounds = LatLngBounds(LatLng(uncutGeo.minLat, uncutGeo.minLng), LatLng(uncutGeo.maxLat, uncutGeo.maxLng)),
+            widthPx = widthPx,
+            heightPx = heightPx,
+            paddingPx = 20,
+            density = density,
+            topPaddingPx = topPadPx
+        )!!.tiles.size
+        val expectedTrimmedTiles = OfflineOsmPreviewProjection.computeViewportForBounds(
+            bounds = LatLngBounds(LatLng(trimmedGeo.minLat, trimmedGeo.minLng), LatLng(trimmedGeo.maxLat, trimmedGeo.maxLng)),
+            widthPx = widthPx,
+            heightPx = heightPx,
+            paddingPx = 20,
+            density = density,
+            topPaddingPx = topPadPx
+        )!!.tiles.size
+
+        // 1. Wait until all Before (Uncut 10 km) tiles finish decoding into cache (zero captureToImage contention)
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            requestedZooms.isNotEmpty() && OfflineOsmPreviewTileCache.entryCount() >= expectedUncutTiles
+        }
+        composeRule.waitForIdle()
+        val uncutMaxZoom = synchronized(requestedZooms) { requestedZooms.max() }
+        val beforeBitmap = composeRule.onNodeWithTag("att_10074_live_preview_card")
+            .captureToImage()
+            .asAndroidBitmap()
+
+        // 2. Async Stop & Trim mutates WorkoutData IN-PLACE (no unmount, no scroll off-screen)
+        requestedZooms.clear()
+        OfflineOsmPreviewTileCache.evictAll()
+        composeRule.runOnIdle {
+            workoutState = trimmedWorkout
+            labelState = "After: Trimmed 1.15 km Walk (In-Place Re-Fit)"
+        }
+        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            requestedZooms.isNotEmpty() && OfflineOsmPreviewTileCache.entryCount() >= expectedTrimmedTiles
+        }
+        composeRule.waitForIdle()
+        val trimmedMaxZoom = synchronized(requestedZooms) { requestedZooms.max() }
+        val afterBitmap = composeRule.onNodeWithTag("att_10074_live_preview_card")
+            .captureToImage()
+            .asAndroidBitmap()
+
+        assertTrue(
+            "Trimmed Offline OSM preview must zoom significantly closer in-place (uncut=$uncutMaxZoom, trimmed=$trimmedMaxZoom)",
+            trimmedMaxZoom >= uncutMaxZoom + 2
+        )
+
+        // Verify pixels actually re-framed between Before and After
+        var diffPixels = 0
+        val w = minOf(beforeBitmap.width, afterBitmap.width)
+        val h = minOf(beforeBitmap.height, afterBitmap.height)
+        for (y in 0 until h step 4) {
+            for (x in 0 until w step 4) {
+                if (beforeBitmap.getPixel(x, y) != afterBitmap.getPixel(x, y)) diffPixels++
+            }
+        }
+        assertTrue("Re-framed After preview must visually differ from uncut Before preview", diffPixels > 100)
+
+        // Stitch Before (top) and After (bottom) into one Rule 8.5 evidence PNG
+        val gap = 16
+        val composite = Bitmap.createBitmap(w, beforeBitmap.height + afterBitmap.height + gap, Bitmap.Config.ARGB_8888)
+        val c = Canvas(composite)
+        c.drawColor(android.graphics.Color.rgb(225, 228, 232))
+        c.drawBitmap(beforeBitmap, 0f, 0f, null)
+        c.drawBitmap(afterBitmap, 0f, (beforeBitmap.height + gap).toFloat(), null)
+
+        val repoRoot = listOf(File(".."), File(".")).first { File(it, "docs/engineering/walkthroughs").exists() }
+        val outFile = File(
+            File(repoRoot, "docs/engineering/walkthroughs/img").apply { mkdirs() },
+            "ATT-10074_post_trim_preview_reframe.png"
+        )
+        FileOutputStream(outFile).use { fos -> composite.compress(Bitmap.CompressFormat.PNG, 100, fos) }
+        assertTrue("Before/After PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
+    }
+
     private companion object {
         val MONACO_BOUNDS = OfflineMapBounds(43.72, 7.40, 43.76, 7.45)
 
         fun writeSyntheticMonacoMap(context: Context) {
+            writeSyntheticMapWithBounds(context, "monaco.map", MONACO_BOUNDS)
+        }
+
+        fun writeSyntheticMapWithBounds(context: Context, fileName: String, bounds: OfflineMapBounds) {
             val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
             val out = ByteArrayOutputStream(64)
             java.io.DataOutputStream(out).use { data ->
@@ -727,12 +945,12 @@ class OfflineOsmPreviewCanvasComposeTest {
                 data.writeInt(5)
                 data.writeLong(60L)
                 data.writeLong(1764028800000L)
-                data.writeInt((MONACO_BOUNDS.minLat * 1_000_000.0).toInt())
-                data.writeInt((MONACO_BOUNDS.minLon * 1_000_000.0).toInt())
-                data.writeInt((MONACO_BOUNDS.maxLat * 1_000_000.0).toInt())
-                data.writeInt((MONACO_BOUNDS.maxLon * 1_000_000.0).toInt())
+                data.writeInt((bounds.minLat * 1_000_000.0).toInt())
+                data.writeInt((bounds.minLon * 1_000_000.0).toInt())
+                data.writeInt((bounds.maxLat * 1_000_000.0).toInt())
+                data.writeInt((bounds.maxLon * 1_000_000.0).toInt())
             }
-            File(mapsDir, "monaco.map").writeBytes(out.toByteArray())
+            File(mapsDir, fileName).writeBytes(out.toByteArray())
         }
 
         fun sampleMonacoTrack(): MapTrack = MapTrack(

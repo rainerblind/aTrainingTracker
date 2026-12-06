@@ -3521,7 +3521,6 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
             val endRowId = endSample.rowId
             val expectedRetainedRows = endIndex - startIndex + 1
             val lapOffset = (startSample.lapNr - 1L).coerceAtLeast(0L).toInt()
-            val newStartLatLng = startSample.latLng
 
             // 2. Pre-commit defensive cache invalidation (strictly gated on triggerExport; REQ-WKO-041.3)
             if (triggerExport) {
@@ -3593,8 +3592,11 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                     )
                 }
 
-                // 5. Streams, Polyline & Extrema (REQ-DAT-047.4)
-                val retainedLatLngs = retainedSamples.mapNotNull { it.latLng }
+                // 5. Streams, Polyline & Extrema (REQ-DAT-047.4, REQ-WKO-041.7)
+                val geoExtrema = com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
+                    .computeRetainedGeoExtrema(retainedSamples.map { it.latLng })
+                val retainedLatLngs = geoExtrema.validLatLngs
+                val newStartLatLng = geoExtrema.startLatLng
                 val newPolyline = StreamSummaryCalculator.encodePolyline(retainedLatLngs)
 
                 val bounds = StreamSummaryCalculator.computeBounds(retainedLatLngs)
@@ -3618,35 +3620,9 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 val ascending = ascentDescent.ascending
                 val descending = ascentDescent.descending
 
-                // Extrema recalculation
+                // Extrema recalculation (START/END/LINE_DISTANCE_m MAX+END from valid retained coordinates)
                 val extremaUpdates = mutableListOf<WorkoutSummariesDatabaseManager.ExtremaUpdateRecord>()
-                if (newStartLatLng != null) {
-                    extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LATITUDE, ExtremaType.START, newStartLatLng.latitude, newStartLatLng))
-                    extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LONGITUDE, ExtremaType.START, newStartLatLng.longitude, newStartLatLng))
-                }
-                val newEndLatLng = endSample.latLng
-                if (newEndLatLng != null) {
-                    extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LATITUDE, ExtremaType.END, newEndLatLng.latitude, newEndLatLng))
-                    extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LONGITUDE, ExtremaType.END, newEndLatLng.longitude, newEndLatLng))
-                }
-
-                // Max Line distance and apex
-                if (newStartLatLng != null) {
-                    var maxDisp = 0.0
-                    var apex = newStartLatLng
-                    for (pt in retainedLatLngs) {
-                        val results = FloatArray(1)
-                        android.location.Location.distanceBetween(
-                            newStartLatLng.latitude, newStartLatLng.longitude,
-                            pt.latitude, pt.longitude, results
-                        )
-                        if (results[0] > maxDisp) {
-                            maxDisp = results[0].toDouble()
-                            apex = pt
-                        }
-                    }
-                    extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.LINE_DISTANCE_m, ExtremaType.MAX, maxDisp, apex))
-                }
+                extremaUpdates.addAll(geoExtrema.extremaRecords)
 
                 // Recompute min/max for altitude
                 val retainedAltitudes = retainedSamples.mapNotNull { it.altitude }
@@ -3654,8 +3630,11 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                     val minAlt = retainedAltitudes.minOrNull() ?: 0.0
                     val maxAlt = retainedAltitudes.maxOrNull() ?: 0.0
                     val avgAlt = retainedAltitudes.average()
+                    val geoRecomputer = com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
                     val minAltPt = retainedSamples.firstOrNull { it.altitude == minAlt }?.latLng
+                        ?.takeIf(geoRecomputer::isValidRetainedCoordinate)
                     val maxAltPt = retainedSamples.firstOrNull { it.altitude == maxAlt }?.latLng
+                        ?.takeIf(geoRecomputer::isValidRetainedCoordinate)
                     extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.ALTITUDE, ExtremaType.MIN, minAlt, minAltPt))
                     extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.ALTITUDE, ExtremaType.MAX, maxAlt, maxAltPt))
                     extremaUpdates.add(WorkoutSummariesDatabaseManager.ExtremaUpdateRecord(SensorType.ALTITUDE, ExtremaType.AVG, avgAlt, null))
@@ -3691,7 +3670,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                     put(WorkoutSummariesDatabaseManager.WorkoutSummaries.DESCENDING, descending)
                     put(WorkoutSummariesDatabaseManager.WorkoutSummaries.LAPS, recalculatedLaps.size)
                     retainedStats.calories?.let { put(WorkoutSummariesDatabaseManager.WorkoutSummaries.CALORIES, it) }
-                    newPolyline?.let { put(WorkoutSummariesDatabaseManager.WorkoutSummaries.MAP_POLYLINE, it) }
+                    put(WorkoutSummariesDatabaseManager.WorkoutSummaries.MAP_POLYLINE, newPolyline ?: "")
                     encodedAltitudes?.let { put(WorkoutSummariesDatabaseManager.WorkoutSummaries.ALTITUDE_STREAM, it) }
                     encodedDistances?.let { put(WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_STREAM, it) }
                     if (minLat != null) {
@@ -3699,6 +3678,11 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                         put(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LNG, minLng)
                         put(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LAT, maxLat)
                         put(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LNG, maxLng)
+                    } else {
+                        putNull(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LAT)
+                        putNull(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LNG)
+                        putNull(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LAT)
+                        putNull(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LNG)
                     }
                 }
 
@@ -3707,7 +3691,8 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 lapsDatabaseManager.replaceCroppedLaps(workoutId, recalculatedLaps)
                 val staleSensorsToClear =
                     com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer.STALE_DERIVED_POWER_SENSORS +
-                        retainedStats.emptyColumnSensors
+                        retainedStats.emptyColumnSensors +
+                        geoExtrema.clearedSensors
                 summariesManager.updateCroppedWorkoutSummary(workoutId, summaryValues, extremaUpdates, staleSensorsToClear)
                 retainedStats.cardioPowerDynamics?.let { saveCardioPowerDynamics(workoutId, it) }
                 retainedStats.retainedEndTimestampMs?.let { cutoffMs ->

@@ -28,6 +28,7 @@ import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.ExtremaUpdateRecord
+import com.atrainingtracker.trainingtracker.domain.crop.CropWorkoutMath
 import com.atrainingtracker.trainingtracker.physiology.PowerHrDynamicsCalculator
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.physiology.PowerTrainingMetricsResult
@@ -36,6 +37,7 @@ import com.google.android.gms.maps.model.LatLng
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.abs
 
 /**
  * Pre-commit retained-sample summary & extrema recomputer for `WorkoutRepository.cropWorkout()`
@@ -45,8 +47,89 @@ import java.util.TimeZone
 object WorkoutCropExtremaRecomputer {
 
     private const val MS_PER_SEC = 1_000L
+    private const val NULL_ISLAND_EPSILON = 1e-5
+    private const val MAX_LATITUDE = 90.0
+    private const val MAX_LONGITUDE = 180.0
     private val UTC_FMT = ThreadLocal.withInitial {
         SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+    }
+
+    /**
+     * Rejects non-finite, out-of-range, and Null-Island `(0.0, 0.0)` coordinates
+     * (`REQ-WKO-041.7`, `docs/coding_standards.md` §5.9).
+     */
+    fun isValidRetainedCoordinate(lat: Double, lng: Double): Boolean =
+        lat.isFinite() &&
+            lng.isFinite() &&
+            lat in -MAX_LATITUDE..MAX_LATITUDE &&
+            lng in -MAX_LONGITUDE..MAX_LONGITUDE &&
+            !(abs(lat) < NULL_ISLAND_EPSILON && abs(lng) < NULL_ISLAND_EPSILON)
+
+    /**
+     * Rejects `null`, non-finite, out-of-range, and Null-Island `(0.0, 0.0)` coordinates
+     * (`REQ-WKO-041.7`, `docs/coding_standards.md` §5.9).
+     */
+    fun isValidRetainedCoordinate(latLng: LatLng?): Boolean =
+        latLng != null && isValidRetainedCoordinate(latLng.latitude, latLng.longitude)
+
+    /** Resolved retained GPS endpoints & extrema records for [WorkoutRepository.cropWorkout]. */
+    data class RetainedGeoExtrema(
+        val validLatLngs: List<LatLng>,
+        val startLatLng: LatLng?,
+        val endLatLng: LatLng?,
+        val apexLatLng: LatLng?,
+        val maxDisplacementMeters: Double?,
+        val extremaRecords: List<ExtremaUpdateRecord>,
+        val clearedSensors: Set<SensorType>
+    )
+
+    /**
+     * Resolves valid retained coordinates, `START`/`END` endpoints, and `LINE_DISTANCE_m` `MAX`/`END`
+     * extrema strictly from [rawLatLngs], ignoring `null`, non-finite, out-of-range, and Null-Island
+     * samples even when sample `0` and/or `endIndex` lack a GPS fix (`REQ-WKO-041.7`).
+     */
+    fun computeRetainedGeoExtrema(rawLatLngs: List<LatLng?>): RetainedGeoExtrema {
+        val validLatLngs = rawLatLngs.mapNotNull { it?.takeIf(::isValidRetainedCoordinate) }
+        val start = validLatLngs.firstOrNull()
+        val end = validLatLngs.lastOrNull()
+        if (start == null || end == null) {
+            return RetainedGeoExtrema(
+                validLatLngs = emptyList(),
+                startLatLng = null,
+                endLatLng = null,
+                apexLatLng = null,
+                maxDisplacementMeters = null,
+                extremaRecords = emptyList(),
+                clearedSensors = setOf(SensorType.LATITUDE, SensorType.LONGITUDE, SensorType.LINE_DISTANCE_m)
+            )
+        }
+        val records = mutableListOf(
+            ExtremaUpdateRecord(SensorType.LATITUDE, ExtremaType.START, start.latitude, start),
+            ExtremaUpdateRecord(SensorType.LONGITUDE, ExtremaType.START, start.longitude, start),
+            ExtremaUpdateRecord(SensorType.LATITUDE, ExtremaType.END, end.latitude, end),
+            ExtremaUpdateRecord(SensorType.LONGITUDE, ExtremaType.END, end.longitude, end)
+        )
+        var maxDisp = 0.0
+        var apex = start
+        for (pt in validLatLngs) {
+            val dist = CropWorkoutMath.haversineDistanceMeters(start, pt)
+            if (dist > maxDisp) {
+                maxDisp = dist
+                apex = pt
+            }
+        }
+        val endDisp = CropWorkoutMath.haversineDistanceMeters(start, end)
+        records.add(ExtremaUpdateRecord(SensorType.LINE_DISTANCE_m, ExtremaType.MAX, maxDisp, apex))
+        records.add(ExtremaUpdateRecord(SensorType.LINE_DISTANCE_m, ExtremaType.END, endDisp, end))
+        return RetainedGeoExtrema(
+            validLatLngs = validLatLngs,
+            startLatLng = start,
+            endLatLng = end,
+            apexLatLng = apex,
+            maxDisplacementMeters = maxDisp,
+            extremaRecords = records,
+            clearedSensors = emptySet()
+        )
     }
 
     /** Derived power/MMP sensors cleared prior to upsert so shortened crops drop disqualified peaks. */
@@ -262,7 +345,10 @@ object WorkoutCropExtremaRecomputer {
         fun dbl(c: Cursor, i: Int): Double? = if (i != -1 && !c.isNull(i)) c.getDouble(i) else null
         fun lng(c: Cursor, i: Int): Long? = if (i != -1 && !c.isNull(i)) c.getLong(i) else null
         fun str(c: Cursor, i: Int): String? = if (i != -1 && !c.isNull(i)) c.getString(i) else null
-        fun latLng(c: Cursor): LatLng? = dbl(c, lat)?.let { la -> dbl(c, lon)?.let { LatLng(la, it) } }
+        fun latLng(c: Cursor): LatLng? =
+            dbl(c, lat)?.let { la ->
+                dbl(c, lon)?.takeIf { lo -> isValidRetainedCoordinate(la, lo) }?.let { LatLng(la, it) }
+            }
 
         companion object {
             fun from(c: Cursor): Cols {

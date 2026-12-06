@@ -36,15 +36,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
+import com.google.maps.android.compose.CameraPositionState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -338,5 +342,107 @@ class PathPreviewMapBoundsTest {
             bitmap.compress(Bitmap.CompressFormat.PNG, PNG_QUALITY, stream)
         }
         assertTrue("Preview PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+    }
+
+    @Test
+    @Tst("TST-WKO-041.7")
+    fun syncPreviewCameraPosition_updatesNonZeroZoomCameraOnPostTrimBoundsShrink_TST_WKO_041_7() {
+        val uncutBounds = LatLngBounds(LatLng(48.1000, 11.5000), LatLng(48.2000, 11.6500))
+        val trimmedBounds = LatLngBounds(LatLng(48.1000, 11.5000), LatLng(48.1060, 11.5060))
+        val uncutCam = estimateInitialCameraPosition(uncutBounds, widthDp = 360f, heightDp = 200f, density = 2f)
+        val trimmedCam = estimateInitialCameraPosition(trimmedBounds, widthDp = 360f, heightDp = 200f, density = 2f)
+
+        assertTrue("Initial uncut camera must have non-zero zoom", uncutCam.zoom > 0f)
+        assertTrue(
+            "Trimmed 1 km camera must zoom significantly closer than 10 km uncut camera",
+            trimmedCam.zoom > uncutCam.zoom + 2.0f
+        )
+
+        val cameraState = CameraPositionState(position = uncutCam)
+        assertEquals(uncutCam, cameraState.position)
+
+        // Previously blocked by `if (cameraPositionState.position.zoom == 0f)`
+        assertTrue(
+            "syncPreviewCameraPosition must apply shrunk bounds even when zoom > 0f",
+            syncPreviewCameraPosition(cameraState, trimmedCam)
+        )
+        assertEquals(trimmedCam, cameraState.position)
+        assertEquals(trimmedCam.target.latitude, cameraState.position.target.latitude, 1e-6)
+        assertEquals(trimmedCam.target.longitude, cameraState.position.target.longitude, 1e-6)
+        assertEquals(trimmedCam.zoom, cameraState.position.zoom, 1e-3f)
+
+        assertFalse(
+            "Null target camera must no-op without mutating existing position",
+            syncPreviewCameraPosition(cameraState, null)
+        )
+        assertEquals(trimmedCam, cameraState.position)
+    }
+
+    @Test
+    @Tst("TST-WKO-041.7")
+    fun applyPreviewBoundsToMap_usesClampedPaddingSinglePointFallbackAndRetrySignal_TST_WKO_041_7() {
+        assertEquals(9, resolveSafeBoundsPaddingPx(widthPx = 30, heightPx = 20, requestedPaddingPx = 20))
+        assertEquals(0, resolveSafeBoundsPaddingPx(widthPx = 2, heightPx = 2, requestedPaddingPx = 20))
+        assertEquals(20, resolveSafeBoundsPaddingPx(widthPx = 720, heightPx = 400, requestedPaddingPx = 20))
+
+        val trimmedBounds = LatLngBounds(LatLng(48.1000, 11.5000), LatLng(48.1060, 11.5060))
+        val trimmedCam = estimateInitialCameraPosition(trimmedBounds, widthDp = 360f, heightDp = 200f, density = 2f)
+        var capturedBounds: LatLngBounds? = null
+        var capturedPadding = -1
+        var fallbackCam: CameraPosition? = null
+
+        val applied = applyPreviewBoundsToMap(
+            resolvedBounds = trimmedBounds,
+            initialCameraPosition = trimmedCam,
+            containerSize = IntSize(720, 400),
+            boundsPaddingPx = 20,
+            moveBounds = { b, _, _, pad ->
+                capturedBounds = b
+                capturedPadding = pad
+            },
+            moveCamera = { fallbackCam = it }
+        )
+        assertTrue(applied)
+        assertEquals(trimmedBounds, capturedBounds)
+        assertEquals(20, capturedPadding)
+        assertNull("Non-degenerate bounds must use newLatLngBounds rather than camera fallback", fallbackCam)
+
+        // Single-point bounds must route to initialCameraPosition (SINGLE_POINT_DEFAULT_ZOOM)
+        val singlePoint = LatLngBounds(LatLng(48.1000, 11.5000), LatLng(48.1000, 11.5000))
+        val singleCam = estimateInitialCameraPosition(singlePoint)
+        var boundsInvokedForSinglePoint = false
+        val appliedSingle = applyPreviewBoundsToMap(
+            resolvedBounds = singlePoint,
+            initialCameraPosition = singleCam,
+            containerSize = IntSize(720, 400),
+            boundsPaddingPx = 20,
+            moveBounds = { _, _, _, _ -> boundsInvokedForSinglePoint = true },
+            moveCamera = { fallbackCam = it }
+        )
+        assertTrue(appliedSingle)
+        assertFalse(boundsInvokedForSinglePoint)
+        assertEquals(singleCam, fallbackCam)
+
+        // Zero container size or transient IllegalStateException returns false for retry
+        assertFalse(
+            applyPreviewBoundsToMap(
+                resolvedBounds = trimmedBounds,
+                initialCameraPosition = trimmedCam,
+                containerSize = IntSize.Zero,
+                boundsPaddingPx = 20,
+                moveBounds = { _, _, _, _ -> },
+                moveCamera = {}
+            )
+        )
+        assertFalse(
+            applyPreviewBoundsToMap(
+                resolvedBounds = trimmedBounds,
+                initialCameraPosition = trimmedCam,
+                containerSize = IntSize(720, 400),
+                boundsPaddingPx = 20,
+                moveBounds = { _, _, _, _ -> throw IllegalStateException("Map not laid out") },
+                moveCamera = {}
+            )
+        )
     }
 }
