@@ -17,6 +17,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -4669,6 +4670,64 @@ class TestEvidenceBundleProvenanceAndExistence(unittest.TestCase):
         self.assertTrue(any("TrackerServiceErtsFinalizationTest" in t for t in test_ids))
         self.assertTrue(any("ElevationSmoothingMathTest.testHighDensityBenchmark_10000Points" in t for t in test_ids))
         self.assertTrue(any("ControlTrackingViewModelTest" in t for t in test_ids))
+
+    def test_scenario_att_10108_rule_2_7_allowlist_exact_parity(self):
+        """ATT-10108 (Q49-07): Rule 2.7 & sprint-planner allowlist prose maintain exact 1:1 parity with RETRO_ALLOWLIST_PATTERNS."""
+        from tools import verify_requirement_governance as vrg
+
+        repo_root = os.path.dirname(os.path.dirname(__file__))
+        with open(os.path.join(repo_root, ".agents", "rules", "aspice_governance.md"), "r", encoding="utf-8") as fh:
+            gov_text = fh.read()
+        with open(os.path.join(repo_root, ".agents", "skills", "sprint-planner", "SKILL.md"), "r", encoding="utf-8") as fh:
+            planner_text = fh.read()
+
+        m_rule = re.search(
+            r"\*\*Rule 2\.7\b.*?writes are \*\*strictly restricted\*\* to evidence and log paths:(.*?)Modifying protected governance/standard/tooling paths \(([^)]+)\)",
+            gov_text,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(m_rule, "Could not locate Rule 2.7 allowlist & protected spans in aspice_governance.md")
+
+        m_planner = re.search(
+            r"\*\*Allowed Evidence & Log Paths ONLY \(`chore\(ceremony2\)`\)\*\*:\s*([^\n]+)",
+            planner_text,
+        )
+        self.assertIsNotNone(m_planner, "Could not locate Allowed Evidence & Log Paths ONLY line in sprint-planner/SKILL.md")
+
+        def _assert_allowlist_bijection(span_text, source_label):
+            documented = [tok for tok in re.findall(r"`([^`]+)`", span_text) if "/" in tok]
+            self.assertEqual(
+                len(documented),
+                len(set(documented)),
+                f"{source_label} contains duplicate allowlist entries: {documented}",
+            )
+            self.assertEqual(
+                len(documented),
+                len(vrg.RETRO_ALLOWLIST_PATTERNS),
+                f"{source_label} count ({len(documented)}) != RETRO_ALLOWLIST_PATTERNS count ({len(vrg.RETRO_ALLOWLIST_PATTERNS)}): {documented}",
+            )
+            matched_indices = set()
+            for glob_entry in documented:
+                sample = glob_entry.replace("*", "SAMPLE")
+                hits = [idx for idx, pat in enumerate(vrg.RETRO_ALLOWLIST_PATTERNS) if pat.match(sample)]
+                self.assertEqual(
+                    len(hits),
+                    1,
+                    f"{source_label} entry '{glob_entry}' (sample '{sample}') expected 1 regex match in RETRO_ALLOWLIST_PATTERNS, got {hits}",
+                )
+                matched_indices.add(hits[0])
+            self.assertEqual(
+                matched_indices,
+                set(range(len(vrg.RETRO_ALLOWLIST_PATTERNS))),
+                f"{source_label} missed RETRO_ALLOWLIST_PATTERNS indices: {set(range(len(vrg.RETRO_ALLOWLIST_PATTERNS))) - matched_indices}",
+            )
+
+        _assert_allowlist_bijection(m_rule.group(1), "aspice_governance.md Rule 2.7")
+        _assert_allowlist_bijection(m_planner.group(1), "sprint-planner/SKILL.md")
+
+        protected_tokens = [tok for tok in re.findall(r"`([^`]+)`", m_rule.group(2)) if "/" in tok]
+        expected_protected = {p + "**" for p in vrg.RETRO_PROTECTED_PREFIXES} | set(vrg.RETRO_PROTECTED_EXACT)
+        self.assertEqual(set(protected_tokens), expected_protected)
 
 
     def test_scenario_85_att_9517_weekly_qa_sample_and_post_cutoff_role_guard(self):
