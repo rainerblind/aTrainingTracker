@@ -1670,7 +1670,7 @@ class TestJiraCliTooling(unittest.TestCase):
             self.assertEqual(status5, "AUDITED_GEMINI_ONLY")
 
     def test_is_weekly_review_overdue(self):
-        """TST-PRO-095.4 / TST-PRO-136.1 / ATT-8426 / ATT-9567: Decoupled 6-day review currency check (not blocked by UNREVIEWED)."""
+        """TST-PRO-095.4 / TST-PRO-136.1 / ATT-8426 / ATT-9567 / ATT-10089: Decoupled 3-day Code Review currency check (not blocked by UNREVIEWED)."""
         # Traces to: REQ-PRO-095.3, REQ-PRO-095.4, REQ-PRO-136.1, TST-PRO-095.4, TST-PRO-136.1
         with tempfile.TemporaryDirectory() as tmpdir:
             reviews_dir = os.path.join(tmpdir, "code_reviews")
@@ -1679,24 +1679,24 @@ class TestJiraCliTooling(unittest.TestCase):
             # 1. No review files -> overdue (True)
             self.assertTrue(jira_util.is_weekly_review_overdue(reviews_dir=reviews_dir))
 
-            # 2. Recent review (5 days ago, < 6d default) -> not overdue (False), even when get_next_review_subsystem has UNREVIEWED slices
-            five_days_ago = (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%d")
-            review_file = os.path.join(reviews_dir, f"{five_days_ago}_dual_vendor_code_review.md")
+            # 2. Recent review (2 days ago, < 3d default) -> not overdue (False), even when get_next_review_subsystem has UNREVIEWED slices
+            two_days_ago = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d")
+            review_file = os.path.join(reviews_dir, f"{two_days_ago}_dual_vendor_code_review.md")
             with open(review_file, "w", encoding="utf-8") as f:
                 f.write("# Review")
 
             with patch("jira_util.get_next_review_subsystem", return_value=("repositories/", "app/repositories/", "UNREVIEWED")):
                 overdue = jira_util.is_weekly_review_overdue(reviews_dir=reviews_dir)
-                self.assertFalse(overdue, "Recent review within 6 days must not be overdue even if slices remain UNREVIEWED")
+                self.assertFalse(overdue, "Recent review within 3 days must not be overdue even if slices remain UNREVIEWED")
 
-            # 3. Boundary review (6 days ago, >= 6d default) -> overdue (True)
+            # 3. Boundary review (3 days ago, >= 3d default) -> overdue (True)
             os.remove(review_file)
-            six_days_ago = (datetime.now() - timedelta(days=6)).strftime("%Y-%m-%d")
-            with open(os.path.join(reviews_dir, f"{six_days_ago}_dual_vendor_code_review.md"), "w", encoding="utf-8") as f:
+            three_days_ago = (datetime.now() - timedelta(days=3)).strftime("%Y-%m-%d")
+            with open(os.path.join(reviews_dir, f"{three_days_ago}_dual_vendor_code_review.md"), "w", encoding="utf-8") as f:
                 f.write("# Review")
 
-            overdue_6 = jira_util.is_weekly_review_overdue(reviews_dir=reviews_dir)
-            self.assertTrue(overdue_6, "Review 6 days or older must be overdue")
+            overdue_3 = jira_util.is_weekly_review_overdue(reviews_dir=reviews_dir)
+            self.assertTrue(overdue_3, "Review 3 days or older must be overdue")
 
             # 4. Non-existent directory -> overdue (True)
             self.assertTrue(jira_util.is_weekly_review_overdue(reviews_dir=os.path.join(tmpdir, "nonexistent")))
@@ -1740,7 +1740,7 @@ class TestJiraCliTooling(unittest.TestCase):
             mock_create.assert_not_called()
 
     def test_is_weekly_aspice_audit_overdue(self):
-        """TST-PRO-096.3 / TST-PRO-136.1: Overdue determination for ASPICE audit at default 6-day threshold."""
+        """TST-PRO-096.3 / TST-PRO-136.1 / ATT-10089: Overdue determination for ASPICE audit at default 5-day threshold."""
         with tempfile.TemporaryDirectory() as tmpdir:
             audits_dir = os.path.join(tmpdir, "aspice_audits")
             os.makedirs(audits_dir, exist_ok=True)
@@ -1748,17 +1748,17 @@ class TestJiraCliTooling(unittest.TestCase):
             # 1. No audit files -> overdue
             self.assertTrue(jira_util.is_weekly_aspice_audit_overdue(audits_dir=audits_dir))
 
-            # 2. Recent audit (5 days ago, < 6d) -> not overdue
-            five_days_ago = (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%d")
-            recent_file = os.path.join(audits_dir, f"{five_days_ago}_dual_vendor_aspice_audit.md")
+            # 2. Recent audit (4 days ago, < 5d) -> not overdue
+            four_days_ago = (datetime.now() - timedelta(days=4)).strftime("%Y-%m-%d")
+            recent_file = os.path.join(audits_dir, f"{four_days_ago}_dual_vendor_aspice_audit.md")
             with open(recent_file, "w", encoding="utf-8") as f:
                 f.write("# Audit")
             self.assertFalse(jira_util.is_weekly_aspice_audit_overdue(audits_dir=audits_dir))
 
-            # 3. Boundary audit (6 days ago, >= 6d) -> overdue
+            # 3. Boundary audit (5 days ago, >= 5d) -> overdue
             os.remove(recent_file)
-            six_days_ago = (datetime.now() - timedelta(days=6)).strftime("%Y-%m-%d")
-            with open(os.path.join(audits_dir, f"{six_days_ago}_dual_vendor_aspice_audit.md"), "w", encoding="utf-8") as f:
+            five_days_ago = (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%d")
+            with open(os.path.join(audits_dir, f"{five_days_ago}_dual_vendor_aspice_audit.md"), "w", encoding="utf-8") as f:
                 f.write("# Audit")
             self.assertTrue(jira_util.is_weekly_aspice_audit_overdue(audits_dir=audits_dir))
 
@@ -1811,7 +1811,7 @@ class TestJiraCliTooling(unittest.TestCase):
             mock_create.assert_not_called()
 
     def test_is_weekly_qa_sample_overdue(self):
-        """ATT-9546 / ATT-9902: Overdue determination for Weekly QA Sample (weekly_qa_YYYY_KWww.md) at 6-day threshold."""
+        """ATT-9546 / ATT-9902 / ATT-10089: Overdue determination for Weekly QA Sample (weekly_qa_YYYY_KWww.md) at 5-day threshold."""
         with tempfile.TemporaryDirectory() as tmpdir:
             qa_dir = os.path.join(tmpdir, "qa_audits")
             os.makedirs(qa_dir, exist_ok=True)
@@ -1822,15 +1822,15 @@ class TestJiraCliTooling(unittest.TestCase):
                 f.write("# Shift QA")
             self.assertTrue(jira_util.is_weekly_qa_sample_overdue(qa_dir=qa_dir, now=ref_now))
 
-            # 2. Recent weekly_qa file with Date 5 days ago (< 6d) -> not overdue
+            # 2. Recent weekly_qa file with Date 4 days ago (< 5d) -> not overdue
             recent_file = os.path.join(qa_dir, "weekly_qa_2026_KW48.md")
             with open(recent_file, "w", encoding="utf-8") as f:
-                f.write("| **Date** | 2026-11-25 |\n")
+                f.write("| **Date** | 2026-11-26 |\n")
             self.assertFalse(jira_util.is_weekly_qa_sample_overdue(qa_dir=qa_dir, now=ref_now))
 
-            # 3. Boundary weekly_qa file with Date 6 days ago (>= 6d) -> overdue
+            # 3. Boundary weekly_qa file with Date 5 days ago (>= 5d) -> overdue
             with open(recent_file, "w", encoding="utf-8") as f:
-                f.write("| **Date** | 2026-11-24 |\n")
+                f.write("| **Date** | 2026-11-25 |\n")
             self.assertTrue(jira_util.is_weekly_qa_sample_overdue(qa_dir=qa_dir, now=ref_now))
 
             # 4. Filename-only fallback (no Date header): KW47 ended 2026-11-22 (8d ago) -> overdue
@@ -1880,6 +1880,7 @@ class TestJiraCliTooling(unittest.TestCase):
             self.assertEqual(key2, "ATT-9204")
             mock_create.assert_not_called()
 
+    @patch("jira_util.ensure_weekly_po_session_ticket", return_value="ATT-9207")
     @patch("jira_util.ensure_weekly_reddit_scan_ticket", return_value="ATT-9206")
     @patch("jira_util.ensure_weekly_play_store_beta_ticket", return_value="ATT-9205")
     @patch("jira_util.ensure_weekly_qa_sample_ticket", return_value="ATT-9204")
@@ -1888,9 +1889,9 @@ class TestJiraCliTooling(unittest.TestCase):
     @patch("jira_util.ensure_weekly_aspice_audit_ticket", return_value="ATT-9201")
     @patch("jira_util.ensure_weekly_review_ticket", return_value="ATT-9200")
     def test_ensure_weekly_reviews_coordinates_both_pillars(
-        self, mock_review, mock_audit, mock_sweep, mock_suite, mock_qa, mock_beta, mock_reddit
+        self, mock_review, mock_audit, mock_sweep, mock_suite, mock_qa, mock_beta, mock_reddit, mock_po_session
     ):
-        """TST-PRO-096.3 / TST-PRO-135.4 / TST-PRO-136.2 / TST-PRO-143.1 / TST-PRO-144.2 / ATT-9902 / ATT-9982 / ATT-10061: ensure_weekly_reviews dispatches all 7 weekly pillars."""
+        """TST-PRO-096.3 / TST-PRO-135.4 / TST-PRO-136.2 / TST-PRO-143.1 / TST-PRO-144.2 / TST-PRO-145.2 / ATT-9902 / ATT-9982 / ATT-10061 / ATT-10137: ensure_weekly_reviews dispatches all 8 weekly pillars."""
         res = jira_util.ensure_weekly_reviews(role="coordinator", force=True)
         self.assertEqual(
             res,
@@ -1902,6 +1903,7 @@ class TestJiraCliTooling(unittest.TestCase):
                 "qa_sample": "ATT-9204",
                 "play_store_beta": "ATT-9205",
                 "reddit_scan": "ATT-9206",
+                "po_session": "ATT-9207",
             },
         )
         mock_review.assert_called_once_with(role="coordinator", force=True)
@@ -1911,6 +1913,7 @@ class TestJiraCliTooling(unittest.TestCase):
         mock_qa.assert_called_once_with(role="coordinator", force=True)
         mock_beta.assert_called_once_with(role="coordinator", force=True)
         mock_reddit.assert_called_once_with(role="coordinator", force=True)
+        mock_po_session.assert_called_once_with(role="coordinator", force=True)
 
     def test_select_greedy_bin_pack_tickets_with_capacity_ceiling(self):
         """TST-PRO-097.1: Multi-lane greedy bin-packing accumulates tickets up to max_sp_per_lane."""
@@ -4412,16 +4415,16 @@ class TestProcessStabilityLegacyTsts(unittest.TestCase):
         self.assertIn("Ceremony 2", sp)
 
     def test_tst_pro_135_4_weekly_emulator_sweep_cadence_and_gate_docs(self):
-        """TST-PRO-135.4 / TST-PRO-136.1 / TST-PRO-136.2: is_weekly_emulator_sweep_overdue (6d), ensure_weekly_emulator_sweep_ticket, and QA/Release gate docs."""
+        """TST-PRO-135.4 / TST-PRO-136.1 / TST-PRO-136.2 / ATT-10089: is_weekly_emulator_sweep_overdue (5d), ensure_weekly_emulator_sweep_ticket, and QA/Release gate docs."""
         with tempfile.TemporaryDirectory() as tmpdir:
             sweeps_dir = os.path.join(tmpdir, "docs", "engineering", "emulator_sweeps")
             # 1. Missing directory -> overdue
             self.assertTrue(jira_util.is_weekly_emulator_sweep_overdue(sweeps_dir=sweeps_dir, repo_root=tmpdir))
 
             os.makedirs(sweeps_dir, exist_ok=True)
-            # 2. Fresh sweep (5 days ago, < 6d default) -> not overdue even if commits exist
-            five_days_ago = (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%d")
-            fresh_file = os.path.join(sweeps_dir, f"{five_days_ago}_sweep.md")
+            # 2. Fresh sweep (4 days ago, < 5d default) -> not overdue even if commits exist
+            four_days_ago = (datetime.now() - timedelta(days=4)).strftime("%Y-%m-%d")
+            fresh_file = os.path.join(sweeps_dir, f"{four_days_ago}_sweep.md")
             with open(fresh_file, "w", encoding="utf-8") as f:
                 f.write("# Fresh Sweep\n")
             self.assertFalse(
@@ -4433,9 +4436,9 @@ class TestProcessStabilityLegacyTsts(unittest.TestCase):
             )
             os.remove(fresh_file)
 
-            # 3. Stale sweep (6 days old, >= 6d default) -> overdue iff new develop commits landed
-            six_days_ago = (datetime.now() - timedelta(days=6)).strftime("%Y-%m-%d")
-            old_file = os.path.join(sweeps_dir, f"{six_days_ago}_sweep.md")
+            # 3. Stale sweep (5 days old, >= 5d default) -> overdue iff new develop commits landed
+            five_days_ago = (datetime.now() - timedelta(days=5)).strftime("%Y-%m-%d")
+            old_file = os.path.join(sweeps_dir, f"{five_days_ago}_sweep.md")
             with open(old_file, "w", encoding="utf-8") as f:
                 f.write("# Stale Sweep\n")
             self.assertTrue(
@@ -4495,7 +4498,7 @@ class TestProcessStabilityLegacyTsts(unittest.TestCase):
         self.assertIn("is_weekly_full_test_suite_overdue()", rel_skill)
 
     def test_tst_pro_136_1_is_weekly_full_test_suite_overdue(self):
-        """TST-PRO-136.1: is_weekly_full_test_suite_overdue handles missing, fresh (<6d), stale (>=6d), ISO KW timestamps, and develop commit gating."""
+        """TST-PRO-136.1 / ATT-10089: is_weekly_full_test_suite_overdue handles missing, fresh (<5d), stale (>=5d), ISO KW timestamps, and develop commit gating."""
         with tempfile.TemporaryDirectory() as tmpdir:
             ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
             # 1. Missing directory -> overdue
@@ -4505,8 +4508,8 @@ class TestProcessStabilityLegacyTsts(unittest.TestCase):
             os.makedirs(ev_dir, exist_ok=True)
             self.assertTrue(jira_util.is_weekly_full_test_suite_overdue(evidence_dir=ev_dir, repo_root=tmpdir))
 
-            # 3. Fresh weekly_YYYY_KWww.md (< 6 days) via embedded UTC Timestamp -> NOT overdue even if commits exist
-            fresh_ts = (datetime.now(timezone.utc) - timedelta(days=5)).isoformat()
+            # 3. Fresh weekly_YYYY_KWww.md (< 5 days) via embedded UTC Timestamp -> NOT overdue even if commits exist
+            fresh_ts = (datetime.now(timezone.utc) - timedelta(days=4)).isoformat()
             fresh_md = os.path.join(ev_dir, "weekly_2026_KW47.md")
             with open(fresh_md, "w", encoding="utf-8") as f:
                 f.write(f"# Test & Coverage Evidence: weekly_2026_KW47\n\n- **Timestamp**: `{fresh_ts}`\n")
@@ -4519,8 +4522,8 @@ class TestProcessStabilityLegacyTsts(unittest.TestCase):
             )
             os.remove(fresh_md)
 
-            # 4. Stale weekly_YYYY_KWww.md (>= 6 days) despite fresh filesystem mtime (git checkout simulation) -> overdue iff new commits
-            stale_ts = (datetime.now(timezone.utc) - timedelta(days=6, hours=1)).isoformat()
+            # 4. Stale weekly_YYYY_KWww.md (>= 5 days) despite fresh filesystem mtime (git checkout simulation) -> overdue iff new commits
+            stale_ts = (datetime.now(timezone.utc) - timedelta(days=5, hours=1)).isoformat()
             stale_md = os.path.join(ev_dir, "weekly_2026_KW46.md")
             with open(stale_md, "w", encoding="utf-8") as f:
                 f.write(f"# Test & Coverage Evidence: weekly_2026_KW46\n\n- **Timestamp**: `{stale_ts}`\n")
@@ -6712,7 +6715,7 @@ class TestATT9517QaIndependenceAndTierStrings(unittest.TestCase):
                 jira_util.is_weekly_play_store_beta_overdue(repo_root=tmpdir, now=datetime(2026, 11, 30, 9, 0))
             )
 
-            # Add substantive commit -> overdue on new ISO week (Monday KW49, only 5 days after Wed KW48) AND >= 6 days
+            # Add substantive commit -> overdue on new ISO week (Monday KW49, only 5 days after Wed KW48) AND >= 5 days
             with open(os.path.join(tmpdir, "README.md"), "a", encoding="utf-8") as f:
                 f.write("feature\n")
             subprocess.check_call(["git", "add", "README.md"], cwd=tmpdir, stdout=subprocess.DEVNULL)
@@ -6725,7 +6728,33 @@ class TestATT9517QaIndependenceAndTierStrings(unittest.TestCase):
             )
             self.assertTrue(
                 jira_util.is_weekly_play_store_beta_overdue(
-                    repo_root=tmpdir, now=ann_info[1] + timedelta(days=6)
+                    repo_root=tmpdir, now=ann_info[1] + timedelta(days=5)
+                )
+            )
+
+            # Same-ISO-week 4/5-day boundary (Monday KW49 tag + substantive commit): 4 days -> False, 5 days -> True
+            mon_tag_env = {**git_env, "GIT_COMMITTER_DATE": "2026-11-30T10:00:00+00:00"}
+            subprocess.check_call(
+                ["git", "tag", "-a", "beta/2026-11-30_01_Frueh", "-m", "monday kw49 beta"],
+                cwd=tmpdir, env=mon_tag_env,
+            )
+            mon_info = jira_util._get_latest_beta_tag_info(repo_root=tmpdir)
+            self.assertEqual(mon_info[0], "beta/2026-11-30_01_Frueh")
+            with open(os.path.join(tmpdir, "README.md"), "a", encoding="utf-8") as f:
+                f.write("midweek feature\n")
+            subprocess.check_call(["git", "add", "README.md"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(
+                ["git", "commit", "-m", "ATT-10089: Midweek substantive commit"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+            self.assertFalse(
+                jira_util.is_weekly_play_store_beta_overdue(
+                    repo_root=tmpdir, now=mon_info[1] + timedelta(days=4)
+                )
+            )
+            self.assertTrue(
+                jira_util.is_weekly_play_store_beta_overdue(
+                    repo_root=tmpdir, now=mon_info[1] + timedelta(days=5)
                 )
             )
 

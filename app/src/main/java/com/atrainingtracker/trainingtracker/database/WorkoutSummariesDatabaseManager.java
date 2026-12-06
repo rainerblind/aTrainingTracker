@@ -2532,7 +2532,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         // public static final int DB_VERSION = 31; // 15.11.2026 Added Polar H10 retry sync pending columns (ATT-7919)
         // public static final int DB_VERSION = 32; // 23.11.2026 Added epic workout flag column (ATT-9021 / REQ-DAT-050.1)
         // public static final int DB_VERSION = 33; // 25.11.2026 Added RaceResults companion table & date index (ATT-9025 / REQ-DAT-051.1)
-        public static final int DB_VERSION = 36; // 02.12.2026 Added RaceResults.notes column (ATT-9866 / REQ-REV-026.1)
+        public static final int DB_VERSION = 37; // 05.12.2026 Added RaceResults triathlon split columns (ATT-10032 / REQ-REV-027.1)
 
         protected static final String CREATE_TABLE = "create table " + WorkoutSummaries.TABLE + " ("
                 + WorkoutSummaries.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -2976,6 +2976,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
             if (oldVersion < 36) {
                 addColumnIfNotExists(db, RaceResultsSchema.TABLE, RaceResultsSchema.NOTES, "TEXT", null);
             }
+            if (oldVersion < 37) RaceResultsSchema.migrateToV37(db);
         }
 
         public void migrateSpatialBounds(SQLiteDatabase db) {

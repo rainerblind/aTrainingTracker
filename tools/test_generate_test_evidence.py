@@ -23,6 +23,7 @@ try:
         parse_nfr_measurements,
         render_markdown_evidence,
     )
+    from tools.verify_requirement_governance import tst
 except ImportError:
     from generate_test_evidence import (  # type: ignore
         CRITICAL_SUBSYSTEMS,
@@ -34,6 +35,7 @@ except ImportError:
         parse_nfr_measurements,
         render_markdown_evidence,
     )
+    from verify_requirement_governance import tst  # type: ignore
 
 
 class TestGenerateTestEvidence(unittest.TestCase):
@@ -889,6 +891,141 @@ class TestGenerateTestEvidence(unittest.TestCase):
             self.assertTrue(ok_1)
             self.assertFalse(ok_3, "Skipped method in archived baseline must not verify TST-NFR-003")
             self.assertFalse(ok_99, "Comment-only TST-NFR-099 must not verify")
+
+    @tst("TST-PRO-148.2")
+    def test_generate_test_evidence_ingests_python_results_json_and_verifies_c01_ac2(self):
+        """ATT-10106 / Q49-04: Python testcases from python_junit_summary.json correlate @tst methods into weekly baselines & satisfy C-01 AC 2."""
+        try:
+            from tools.generate_test_evidence import main as gte_main
+            from tools.verify_requirement_governance import verify_verified_test_evidence
+        except ImportError:
+            from generate_test_evidence import main as gte_main  # type: ignore
+            from verify_requirement_governance import verify_verified_test_evidence  # type: ignore
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            tst_dir = os.path.join(tmp_root, "docs", "tests")
+            tools_dir = os.path.join(tmp_root, "tools")
+            results_dir = os.path.join(tmp_root, "app", "build", "test-results", "testDebugUnitTest")
+            out_dir = os.path.join(tmp_root, "docs", "engineering", "test_evidence")
+            os.makedirs(tst_dir, exist_ok=True)
+            os.makedirs(tools_dir, exist_ok=True)
+            os.makedirs(results_dir, exist_ok=True)
+
+            with open(os.path.join(tst_dir, "tst_pro.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "### TST-PRO-099: Method-Level Gate [Verified]\n- **Requirement(s)**: `REQ-PRO-099`\n\n"
+                    "### TST-PRO-147: Flake Register [Verified]\n- **Requirement(s)**: `REQ-PRO-147`\n"
+                )
+            with open(os.path.join(tools_dir, "test_sample_pro.py"), "w", encoding="utf-8") as f:
+                f.write(
+                    "import unittest\n"
+                    "from verify_requirement_governance import tst\n"
+                    "class SampleProTest(unittest.TestCase):\n"
+                    '    @tst("TST-PRO-099")\n'
+                    "    def test_gate_method(self):\n"
+                    "        pass\n"
+                    '    @tst("TST-PRO-147")\n'
+                    "    def test_flake_method(self):\n"
+                    "        pass\n"
+                )
+            with open(os.path.join(results_dir, "TEST-com.example.AndroidDummyTest.xml"), "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.AndroidDummyTest" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                    '<testcase classname="com.example.AndroidDummyTest" name="testAndroid" time="0.1"/></testsuite>'
+                )
+
+            py_json = os.path.join(tmp_root, "python_junit_summary.json")
+            with open(py_json, "w", encoding="utf-8") as f:
+                json.dump({
+                    "schema_version": "1.0.0",
+                    "totals": {"suites": 1, "tests": 2, "passed": 2, "failures": 0, "errors": 0, "skipped": 0, "time_seconds": 0.05},
+                    "testcases": [
+                        {
+                            "test_id": "tools/test_sample_pro.py::SampleProTest.test_gate_method",
+                            "source_file": "tools/test_sample_pro.py",
+                            "classname": "test_sample_pro.SampleProTest",
+                            "name": "test_gate_method",
+                            "status": "PASS",
+                            "duration_s": 0.02,
+                            "message": "",
+                        },
+                        {
+                            "test_id": "tools/test_sample_pro.py::SampleProTest.test_flake_method",
+                            "source_file": "tools/test_sample_pro.py",
+                            "classname": "test_sample_pro.SampleProTest",
+                            "name": "test_flake_method",
+                            "status": "PASS",
+                            "duration_s": 0.03,
+                            "message": "",
+                        },
+                    ],
+                }, f)
+
+            rc = gte_main([
+                "--target", "weekly_2026_KW50",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--python-results-json", py_json,
+                "--out-dir", out_dir,
+                "--commit", "abcd12345678",
+                "--no-kover",
+                "--min-tests", "1",
+            ])
+            self.assertEqual(rc, 0)
+
+            json_path = os.path.join(out_dir, "weekly_2026_KW50.json")
+            with open(json_path, "r", encoding="utf-8") as f:
+                payload = json.load(f)
+            self.assertEqual(payload["unit_tests"]["total"], 3)
+            self.assertEqual(payload["python_tests"]["total"], 2)
+            self.assertEqual(payload["tst_results"]["TST-PRO-099"]["status"], "PASS")
+            self.assertEqual(payload["tst_results"]["TST-PRO-147"]["status"], "PASS")
+            self.assertIn("test_gate_method", payload["passed_methods"]["test_sample_pro.SampleProTest"])
+
+            # Verify C-01 AC 2 passes with 2 passing in baseline & 0 pending
+            ok, diag = verify_verified_test_evidence(
+                repo_root=tmp_root,
+                baseline_json_path=json_path,
+                diff_text="",
+            )
+            self.assertTrue(ok, diag)
+            self.assertTrue(any("2 passing in baseline, 0 pending baseline rerun" in d for d in diag), diag)
+
+            # Negative: if test_flake_method was omitted from Python results while SampleProTest ran, C-01 AC 2 catches it
+            with open(py_json, "w", encoding="utf-8") as f:
+                json.dump({
+                    "schema_version": "1.0.0",
+                    "totals": {"suites": 1, "tests": 1, "passed": 1, "failures": 0, "errors": 0, "skipped": 0, "time_seconds": 0.02},
+                    "testcases": [
+                        {
+                            "test_id": "tools/test_sample_pro.py::SampleProTest.test_gate_method",
+                            "source_file": "tools/test_sample_pro.py",
+                            "classname": "test_sample_pro.SampleProTest",
+                            "name": "test_gate_method",
+                            "status": "PASS",
+                            "duration_s": 0.02,
+                            "message": "",
+                        },
+                    ],
+                }, f)
+            _, json_path_partial, _ = generate_test_evidence(
+                target_id="weekly_2026_KW50_partial",
+                target_type="generic",
+                repo_root=tmp_root,
+                results_dir=results_dir,
+                python_results_json_path=py_json,
+                out_dir=out_dir,
+                commit_sha="abcd12345678",
+                skip_kover=True,
+                min_tests=1,
+            )
+            ok_part, diag_part = verify_verified_test_evidence(
+                repo_root=tmp_root,
+                baseline_json_path=json_path_partial,
+                diff_text="",
+            )
+            self.assertFalse(ok_part)
+            self.assertTrue(any("TST-PRO-147" in d and "0 passing baseline testcases" in d for d in diag_part), diag_part)
 
 
 if __name__ == "__main__":

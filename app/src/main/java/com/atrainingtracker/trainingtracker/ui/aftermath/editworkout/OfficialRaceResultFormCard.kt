@@ -20,6 +20,11 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.editworkout
 
 import android.content.res.Configuration
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -61,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 /**
@@ -90,6 +96,7 @@ object OfficialRaceResultFormTestTags {
  * Expandable Official Race Result editor card rendered inside [EditWorkoutScreen] whenever the
  * `Race` classification tag is enabled (`REQ-WKO-040.1`, `REQ-WKO-040.2`, `ATT-9026`).
  */
+@Suppress("LongParameterList")
 @Composable
 fun OfficialRaceResultFormCard(
     formState: RaceResultFormState,
@@ -111,10 +118,14 @@ fun OfficialRaceResultFormCard(
     onUseTrackedValues: () -> Unit,
     onClearResult: () -> Unit,
     modifier: Modifier = Modifier,
-    sportType: BSportType = BSportType.RUN
+    sportType: BSportType = BSportType.RUN,
+    onSelectRaceSport: ((RaceSportType) -> Unit)? = null,
+    onTriathlonSplitsChange: ((TriathlonSplitsFormState) -> Unit)? = null,
+    onApplySumSplitsToOfficialTime: (() -> Unit)? = null
 ) {
-    val errors = remember(formState, units) { formState.validate(units) }
-    val availablePresets = remember(sportType) { RaceDistancePreset.presetsForSport(sportType) }
+    val effectiveSport = formState.resolveEffectiveSport(sportType)
+    val errors = remember(formState, units, effectiveSport) { formState.validate(units, effectiveSport) }
+    val availablePresets = remember(effectiveSport) { RaceDistancePreset.presetsForSport(effectiveSport) }
     val unitLabel = RaceResultFormatting.distanceUnitLabel(units)
     val showClearAction = formState.hasAnyInput() || (formState.hasPersistedResult && !formState.pendingDelete)
 
@@ -129,53 +140,94 @@ fun OfficialRaceResultFormCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OfficialRaceResultPrimarySection(
-                formState = formState,
-                availablePresets = availablePresets,
-                unitLabel = unitLabel,
-                errors = errors,
-                showValidation = showValidation,
-                showClearAction = showClearAction,
-                canUseTrackedValues = canUseTrackedValues,
-                onSelectPreset = onSelectPreset,
-                onDistanceChange = onDistanceChange,
-                onTimeChange = onTimeChange,
-                onUseTrackedValues = onUseTrackedValues,
-                onClearResult = onClearResult
+                formState, effectiveSport, availablePresets, unitLabel, errors,
+                showValidation, showClearAction, canUseTrackedValues, onSelectRaceSport,
+                onSelectPreset, onDistanceChange, onTimeChange, onUseTrackedValues, onClearResult
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-            OfficialRaceResultPlacementsSection(
-                formState = formState,
-                errors = errors,
-                showValidation = showValidation,
-                onPlaceOverallChange = onPlaceOverallChange,
-                onTotalFinishersChange = onTotalFinishersChange,
-                onAgeGroupChange = onAgeGroupChange,
-                onPlaceAgeGroupChange = onPlaceAgeGroupChange,
-                onTotalAgeGroupFinishersChange = onTotalAgeGroupFinishersChange,
-                onPlaceGenderChange = onPlaceGenderChange,
-                onTotalGenderFinishersChange = onTotalGenderFinishersChange
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-            OfficialRaceResultBibAndUrlSection(
-                formState = formState,
-                errors = errors,
-                showValidation = showValidation,
-                onBibNumberChange = onBibNumberChange,
-                onResultsUrlChange = onResultsUrlChange
+            OfficialRaceResultSecondarySections(
+                effectiveSport, formState, units, errors, showValidation,
+                onTriathlonSplitsChange, onApplySumSplitsToOfficialTime,
+                onPlaceOverallChange, onTotalFinishersChange, onAgeGroupChange,
+                onPlaceAgeGroupChange, onTotalAgeGroupFinishersChange,
+                onPlaceGenderChange, onTotalGenderFinishersChange, onBibNumberChange, onResultsUrlChange
             )
         }
     }
 }
 
+@Suppress("LongParameterList")
+@Composable
+private fun OfficialRaceResultSecondarySections(
+    effectiveSport: RaceSportType,
+    formState: RaceResultFormState,
+    units: MyUnits,
+    errors: RaceResultValidationErrors,
+    showValidation: Boolean,
+    onTriathlonSplitsChange: ((TriathlonSplitsFormState) -> Unit)?,
+    onApplySumSplitsToOfficialTime: (() -> Unit)?,
+    onPlaceOverallChange: (String) -> Unit,
+    onTotalFinishersChange: (String) -> Unit,
+    onAgeGroupChange: (String) -> Unit,
+    onPlaceAgeGroupChange: (String) -> Unit,
+    onTotalAgeGroupFinishersChange: (String) -> Unit,
+    onPlaceGenderChange: (String) -> Unit,
+    onTotalGenderFinishersChange: (String) -> Unit,
+    onBibNumberChange: (String) -> Unit,
+    onResultsUrlChange: (String) -> Unit
+) {
+    OfficialRaceResultTriathlonSplitsSlot(
+        effectiveSport == RaceSportType.TRIATHLON, formState, units, errors,
+        showValidation, onTriathlonSplitsChange, onApplySumSplitsToOfficialTime
+    )
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+    OfficialRaceResultPlacementsSection(
+        formState, errors, showValidation, onPlaceOverallChange, onTotalFinishersChange,
+        onAgeGroupChange, onPlaceAgeGroupChange, onTotalAgeGroupFinishersChange,
+        onPlaceGenderChange, onTotalGenderFinishersChange
+    )
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+    OfficialRaceResultBibAndUrlSection(formState, errors, showValidation, onBibNumberChange, onResultsUrlChange)
+}
+
+@Composable
+private fun OfficialRaceResultTriathlonSplitsSlot(
+    visible: Boolean,
+    formState: RaceResultFormState,
+    units: MyUnits,
+    errors: RaceResultValidationErrors,
+    showValidation: Boolean,
+    onTriathlonSplitsChange: ((TriathlonSplitsFormState) -> Unit)?,
+    onApplySumSplitsToOfficialTime: (() -> Unit)?
+) {
+    if (onTriathlonSplitsChange == null) return
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut()
+    ) {
+        TriathlonSplitsEditorSection(
+            splitsForm = formState.triathlonSplits,
+            units = units,
+            errors = errors.triathlonSplitErrors,
+            showValidation = showValidation,
+            onSplitsChange = onTriathlonSplitsChange,
+            onApplySumToOfficialTime = onApplySumSplitsToOfficialTime ?: {}
+        )
+    }
+}
+
+@Suppress("LongParameterList")
 @Composable
 private fun OfficialRaceResultPrimarySection(
     formState: RaceResultFormState,
+    effectiveSport: RaceSportType,
     availablePresets: List<RaceDistancePreset>,
     unitLabel: String,
     errors: RaceResultValidationErrors,
     showValidation: Boolean,
     showClearAction: Boolean,
     canUseTrackedValues: Boolean,
+    onSelectRaceSport: ((RaceSportType) -> Unit)?,
     onSelectPreset: (RaceDistancePreset) -> Unit,
     onDistanceChange: (String) -> Unit,
     onTimeChange: (String) -> Unit,
@@ -188,6 +240,12 @@ private fun OfficialRaceResultPrimarySection(
     )
     if (canUseTrackedValues) {
         OfficialRaceResultUseTrackedButton(onUseTrackedValues = onUseTrackedValues)
+    }
+    if (onSelectRaceSport != null) {
+        RaceSportChipRow(
+            selectedSport = effectiveSport,
+            onSelectSport = onSelectRaceSport
+        )
     }
     OfficialRaceResultPresetChipsSection(
         availablePresets = availablePresets,

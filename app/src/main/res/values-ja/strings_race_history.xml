@@ -67,4 +67,9 @@
     <string name="race_overlap_question">%1$s のこれらのワークアウトのいずれかがこのレースですか？</string>
     <string name="race_overlap_link_action">レースとして紐付ける</string>
     <string name="race_overlap_save_standalone_action">いいえ、ワークアウトなしで個別に保存</string>
+    <string name="race_history_sport_triathlon">トライアスロン</string>
+    <string name="race_history_dist_tri_sprint">スプリント</string>
+    <string name="race_history_dist_tri_olympic">オリンピック</string>
+    <string name="race_history_dist_tri_middle">ミドル (70.3)</string>
+    <string name="race_history_dist_tri_full">ロング</string>
 </resources>

@@ -20,8 +20,11 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
 
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
+import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -183,13 +186,13 @@ class RaceHistoryEvaluatorTest {
             listOf(run10k, bike40k), emptyList(), MyUnits.IMPERIAL, Locale.US
         )
 
-        val metricRun = metricEntries.first { it.sportType == BSportType.RUN }
-        val imperialRun = imperialEntries.first { it.sportType == BSportType.RUN }
+        val metricRun = metricEntries.first { it.sportType == RaceSportType.RUN }
+        val imperialRun = imperialEntries.first { it.sportType == RaceSportType.RUN }
         assertEquals("4:00 min/km", metricRun.formattedPaceOrSpeed)
         assertEquals("6:26 min/mile", imperialRun.formattedPaceOrSpeed)
 
-        val metricBike = metricEntries.first { it.sportType == BSportType.BIKE }
-        val imperialBike = imperialEntries.first { it.sportType == BSportType.BIKE }
+        val metricBike = metricEntries.first { it.sportType == RaceSportType.BIKE }
+        val imperialBike = imperialEntries.first { it.sportType == RaceSportType.BIKE }
         assertEquals("40.0 km/h", metricBike.formattedPaceOrSpeed)
         assertEquals("24.9 mile/h", imperialBike.formattedPaceOrSpeed)
     }
@@ -349,8 +352,8 @@ class RaceHistoryEvaluatorTest {
         )
         val activeEval = RaceHistoryEvaluator.evaluate(mixedResults, listOf(activeWorkout, inactiveWorkout))
         assertEquals(3, activeEval.allActiveEntries.size)
-        // Canonical sport order: RUN, BIKE, UNKNOWN (Other strictly far right!)
-        assertEquals(listOf(BSportType.RUN, BSportType.BIKE, BSportType.UNKNOWN), activeEval.availableSports)
+        // Canonical sport order: RUN, BIKE, OTHER (Other strictly far right!)
+        assertEquals(listOf(RaceSportType.RUN, RaceSportType.BIKE, RaceSportType.OTHER), activeEval.availableSports)
 
         // 3. Single race centered at (0.5f, 0.5f)
         assertTrue(activeEval.performanceSeries.isSinglePoint)
@@ -564,7 +567,7 @@ class RaceHistoryEvaluatorTest {
             locale = Locale.US
         )
 
-        assertEquals(BSportType.BIKE, eval.selectedSport)
+        assertEquals(RaceSportType.BIKE, eval.selectedSport)
         assertEquals(RaceDistanceBucket.CAT_100K, eval.selectedBucket)
         assertEquals(RacePerformancePlotMode.OFFICIAL_TIME, eval.performanceSeries.plotMode)
         assertEquals("rr_102", eval.performanceSeries.prEntryKey)
@@ -593,5 +596,141 @@ class RaceHistoryEvaluatorTest {
             RaceDistanceBucket.CAT_10K,
             RaceHistoryEvaluator.resolveDistanceBucket(null, 10_000.0, BSportType.UNKNOWN)
         )
+    }
+
+    @Tst("TST-REV-027.3")
+    @Test
+    fun triathlonBuckets_officialTimePlotModeCustomPrAndOmittedCombinedPace_tstRev027_3() {
+        val olympicSplits = TriathlonSplits(
+            swimTimeMs = 1_560_000L,
+            swimDistanceM = 1_500.0,
+            t1TimeMs = 120_000L,
+            bikeTimeMs = 3_900_000L,
+            bikeDistanceM = 40_000.0,
+            t2TimeMs = 95_000L,
+            runTimeMs = 2_425_000L,
+            runDistanceM = 10_000.0
+        )
+        val mixedSportResults = listOf(
+            RaceResult(id = 1L, bSport = "RUN", raceDate = "2025-04-01", distanceCategory = RaceDistanceCategory.CAT_10K, officialDistanceM = 10_000.0, officialTimeMs = 2_400_000L),
+            RaceResult(id = 2L, bSport = "BIKE", raceDate = "2025-05-01", distanceCategory = RaceDistanceCategory.CAT_100K, officialDistanceM = 100_000.0, officialTimeMs = 9_600_000L),
+            RaceResult(id = 3L, bSport = "UNKNOWN", raceDate = "2025-06-01", distanceCategory = RaceDistanceCategory.CAT_5K, officialDistanceM = 5_000.0, officialTimeMs = 1_500_000L),
+            RaceResult(
+                id = 4L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2025-07-10",
+                eventName = "Hamburg Olympic 2025",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_OLYMPIC,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_OLYMPIC_TOTAL_M,
+                officialTimeMs = 8_400_000L
+            ),
+            RaceResult(
+                id = 5L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2026-07-12",
+                eventName = "Hamburg Olympic 2026",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_OLYMPIC,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_OLYMPIC_TOTAL_M,
+                officialTimeMs = 8_100_000L,
+                triathlonSplits = olympicSplits
+            ),
+            RaceResult(
+                id = 6L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2026-06-01",
+                eventName = "Inferred Sprint Tri",
+                distanceCategory = null,
+                officialDistanceM = 25_750.0,
+                officialTimeMs = 4_200_000L
+            ),
+            RaceResult(
+                id = 7L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2024-08-01",
+                eventName = "Custom 60K Tri Early",
+                distanceCategory = RaceDistanceCategory.CAT_CUSTOM,
+                officialDistanceM = 60_000.0,
+                officialTimeMs = 10_200_000L // 2:50:00
+            ),
+            RaceResult(
+                id = 8L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2025-08-01",
+                eventName = "Custom 60K Tri Fast",
+                distanceCategory = RaceDistanceCategory.CAT_CUSTOM,
+                officialDistanceM = 60_000.0,
+                officialTimeMs = 9_600_000L // 2:40:00 (PR when 60 km distance-scoped)
+            ),
+            RaceResult(
+                id = 9L,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2026-08-01",
+                eventName = "Custom 80K Tri",
+                distanceCategory = RaceDistanceCategory.CAT_CUSTOM,
+                officialDistanceM = 80_000.0,
+                officialTimeMs = 12_600_000L // 3:30:00
+            )
+        )
+
+        // 1. Canonical sport order places TRIATHLON before OTHER (Other strictly far right)
+        val triEval = RaceHistoryEvaluator.evaluate(
+            raceResults = mixedSportResults,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.TRIATHLON,
+            selectedBucket = RaceDistanceBucket.CAT_TRI_OLYMPIC,
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+        assertEquals(
+            listOf(RaceSportType.RUN, RaceSportType.BIKE, RaceSportType.TRIATHLON, RaceSportType.OTHER),
+            triEval.availableSports
+        )
+        assertEquals(RaceSportType.TRIATHLON, triEval.selectedSport)
+        assertEquals(RacePerformancePlotMode.OFFICIAL_TIME, triEval.performanceSeries.plotMode)
+        assertEquals("rr_5", triEval.performanceSeries.prEntryKey)
+        assertTrue(triEval.availableBuckets.contains(RaceDistanceBucket.CAT_TRI_SPRINT))
+        assertTrue(triEval.availableBuckets.contains(RaceDistanceBucket.CAT_TRI_OLYMPIC))
+        assertTrue(triEval.availableBuckets.contains(RaceDistanceBucket.CAT_CUSTOM))
+
+        // Combined pace/speed is omitted ("") for Triathlon, and splits pass through
+        val olympic2026 = triEval.filteredEntries.single { it.entryKey == "rr_5" }
+        assertEquals("", olympic2026.formattedPaceOrSpeed)
+        assertEquals(olympicSplits, olympic2026.triathlonSplits)
+
+        // Career PRs include standard Triathlon buckets
+        val prOlympic = triEval.careerSummary.standardPrs.firstOrNull { it.bucket == RaceDistanceBucket.CAT_TRI_OLYMPIC }
+        assertNotNull(prOlympic)
+        assertEquals("2:15:00", prOlympic!!.formattedTime)
+        val prSprint = triEval.careerSummary.standardPrs.firstOrNull { it.bucket == RaceDistanceBucket.CAT_TRI_SPRINT }
+        assertNotNull(prSprint)
+        assertEquals("1:10:00", prSprint!!.formattedTime)
+
+        // 2. Gate 3 Guardrail #2: Custom Triathlon forces OFFICIAL_TIME plot mode; mixed distances have null PR,
+        //    while distance-scoped Custom Triathlon ranks PR by fastest officialTimeMs
+        val customMixed = RaceHistoryEvaluator.evaluate(
+            raceResults = mixedSportResults,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.TRIATHLON,
+            selectedBucket = RaceDistanceBucket.CAT_CUSTOM,
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+        assertEquals(RacePerformancePlotMode.OFFICIAL_TIME, customMixed.performanceSeries.plotMode)
+        assertEquals(3, customMixed.performanceSeries.points.size)
+        assertNull("Mixed unscoped Custom Triathlon distances must not falsely highlight a single PR", customMixed.performanceSeries.prEntryKey)
+
+        val customScoped60k = RaceHistoryEvaluator.evaluate(
+            raceResults = mixedSportResults,
+            workouts = emptyList(),
+            selectedSport = RaceSportType.TRIATHLON,
+            selectedBucket = RaceDistanceBucket.CAT_CUSTOM,
+            selectedCustomDistanceKey = "60 km",
+            unit = MyUnits.METRIC,
+            locale = Locale.US
+        )
+        assertEquals(RacePerformancePlotMode.OFFICIAL_TIME, customScoped60k.performanceSeries.plotMode)
+        assertEquals(2, customScoped60k.performanceSeries.points.size)
+        assertEquals("rr_8", customScoped60k.performanceSeries.prEntryKey)
+        assertTrue(customScoped60k.performanceSeries.points.last().isPr)
     }
 }

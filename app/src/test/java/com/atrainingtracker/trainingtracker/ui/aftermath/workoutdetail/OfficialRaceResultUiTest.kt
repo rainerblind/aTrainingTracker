@@ -40,8 +40,11 @@ import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.WorkoutDetailPreferences
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
+import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionAvailability
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionType
@@ -51,6 +54,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.OfficialRac
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.OfficialRaceResultFormTestTags
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormState
+import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.TriathlonSplitsTestTags
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMode
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.After
@@ -428,5 +432,75 @@ class OfficialRaceResultUiTest {
             .assertDoesNotExist()
         composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_100K))
             .assertDoesNotExist()
+    }
+
+    @Tst("TST-REV-027.3")
+    @Test
+    fun testOfficialRaceResultSummaryCard_linkedTriathlonSuppressesCombinedSpeedAndShowsSplitsStrip() {
+        val linkedTriOnBike = RaceResult(
+            id = 55L,
+            workoutId = 42L,
+            bSport = RaceSportType.TRIATHLON.storageKey,
+            distanceCategory = RaceDistanceCategory.CAT_TRI_OLYMPIC,
+            officialDistanceM = RaceDistanceCategory.DIST_TRI_OLYMPIC_TOTAL_M,
+            officialTimeMs = 8_140_000L,
+            triathlonSplits = TriathlonSplits(
+                swimTimeMs = 1_560_000L,
+                swimDistanceM = 1_500.0,
+                t1TimeMs = 125_000L,
+                bikeTimeMs = 3_900_000L,
+                bikeDistanceM = 40_000.0,
+                t2TimeMs = 95_000L,
+                runTimeMs = 2_460_000L,
+                runDistanceM = 10_000.0
+            )
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                OfficialRaceResultSummaryCard(
+                    raceResult = linkedTriOnBike,
+                    bSportType = BSportType.BIKE // underlying workout is BIKE, raceResult overrides to TRIATHLON
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(OfficialRaceResultSummaryTestTags.CARD).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(OfficialRaceResultSummaryTestTags.OFFICIAL_TIME)
+            .assertIsDisplayed()
+            .assertTextContains("2:15:40")
+        // Gate 3 Guardrail #3: combined pace/speed must be suppressed for linked Triathlons
+        composeTestRule.onNodeWithTag(OfficialRaceResultSummaryTestTags.OFFICIAL_PACE_OR_SPEED)
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.DISPLAY_STRIP).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.displayPill("swim")).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.displayPill("t1")).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.displayPill("bike")).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.displayPill("t2")).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.displayPill("run")).assertIsDisplayed()
+    }
+
+    @Tst("TST-REV-027.3")
+    @Test
+    fun testOfficialRaceResultSummaryCard_splitOnlyLinkedTriathlonIsDisplayable() {
+        val splitOnlyTri = RaceResult(
+            id = 56L,
+            workoutId = 42L,
+            bSport = RaceSportType.TRIATHLON.storageKey,
+            triathlonSplits = TriathlonSplits(swimTimeMs = 900_000L)
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                OfficialRaceResultSummaryCard(
+                    raceResult = splitOnlyTri,
+                    bSportType = BSportType.BIKE
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag(OfficialRaceResultSummaryTestTags.CARD).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.DISPLAY_STRIP).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(TriathlonSplitsTestTags.displayPill("swim")).assertIsDisplayed()
     }
 }

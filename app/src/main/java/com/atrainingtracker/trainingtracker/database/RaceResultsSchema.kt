@@ -18,11 +18,13 @@
 
 package com.atrainingtracker.trainingtracker.database
 
+import android.database.sqlite.SQLiteDatabase
 import android.provider.BaseColumns
+import com.atrainingtracker.database.SqliteSchemaUtils
 
 /**
  * Schema constants and idempotent DDL for the normalized `RaceResults` companion table
- * in `WorkoutSummaries.db` (DB Version 33, `REQ-DAT-051.1`, `ATT-9025`).
+ * in `WorkoutSummaries.db` (DB Version 37, `REQ-DAT-051.1`, `REQ-REV-027.1`, `ATT-9025`, `ATT-10032`).
  *
  * Kept free of any `.ui.*` imports to uphold `ArchitectureConformanceContractTest` database
  * layering boundaries while keeping `WorkoutSummariesDatabaseManager` below its LoC ceiling.
@@ -49,6 +51,14 @@ object RaceResultsSchema {
     const val BIB_NUMBER: String = "bib_number"
     const val RESULTS_URL: String = "results_url"
     const val NOTES: String = "notes"
+    const val SWIM_TIME_MS: String = "swim_time_ms"
+    const val SWIM_DISTANCE_M: String = "swim_distance_m"
+    const val T1_TIME_MS: String = "t1_time_ms"
+    const val BIKE_TIME_MS: String = "bike_time_ms"
+    const val BIKE_DISTANCE_M: String = "bike_distance_m"
+    const val T2_TIME_MS: String = "t2_time_ms"
+    const val RUN_TIME_MS: String = "run_time_ms"
+    const val RUN_DISTANCE_M: String = "run_distance_m"
 
     const val INDEX_RACE_DATE: String = "idx_race_results_date"
 
@@ -72,8 +82,32 @@ object RaceResultsSchema {
             "$TOTAL_GENDER_FINISHERS INTEGER, " +
             "$BIB_NUMBER TEXT, " +
             "$RESULTS_URL TEXT, " +
-            "$NOTES TEXT)"
+            "$NOTES TEXT, " +
+            "$SWIM_TIME_MS INTEGER, " +
+            "$SWIM_DISTANCE_M REAL, " +
+            "$T1_TIME_MS INTEGER, " +
+            "$BIKE_TIME_MS INTEGER, " +
+            "$BIKE_DISTANCE_M REAL, " +
+            "$T2_TIME_MS INTEGER, " +
+            "$RUN_TIME_MS INTEGER, " +
+            "$RUN_DISTANCE_M REAL)"
 
     const val CREATE_INDEX_RACE_DATE_SQL: String =
         "CREATE INDEX IF NOT EXISTS $INDEX_RACE_DATE ON $TABLE ($RACE_DATE)"
+
+    /**
+     * Idempotent v36 -> v37 schema migration adding the 8 nullable triathlon split columns
+     * symmetrically with [CREATE_TABLE_SQL] (`Rule 64`, `REQ-REV-027.1`, `ATT-10032`).
+     */
+    @JvmStatic
+    fun migrateToV37(db: SQLiteDatabase) {
+        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, SWIM_TIME_MS, "INTEGER", null)
+        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, SWIM_DISTANCE_M, "REAL", null)
+        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, T1_TIME_MS, "INTEGER", null)
+        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, BIKE_TIME_MS, "INTEGER", null)
+        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, BIKE_DISTANCE_M, "REAL", null)
+        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, T2_TIME_MS, "INTEGER", null)
+        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, RUN_TIME_MS, "INTEGER", null)
+        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, RUN_DISTANCE_M, "REAL", null)
+    }
 }

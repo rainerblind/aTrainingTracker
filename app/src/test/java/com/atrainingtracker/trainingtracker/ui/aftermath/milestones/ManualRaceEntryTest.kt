@@ -22,12 +22,16 @@ import android.app.Application
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
+import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormState
+import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.TriathlonSplitsFormState
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -150,7 +154,7 @@ class ManualRaceEntryTest {
         val blankName = ManualRaceFormState(
             eventNameText = "   ",
             raceDate = LocalDate.of(2019, 4, 7),
-            sportType = BSportType.RUN,
+            sportType = RaceSportType.RUN,
             raceResultForm = RaceResultFormState(
                 officialTimeText = "bad-time",
                 placeOverallText = "120",
@@ -169,7 +173,7 @@ class ManualRaceEntryTest {
         val valid = ManualRaceFormState(
             eventNameText = "  Berlin Half Marathon 2019 ",
             raceDate = LocalDate.of(2019, 4, 7),
-            sportType = BSportType.RUN,
+            sportType = RaceSportType.RUN,
             raceResultForm = RaceResultFormState()
                 .selectPreset(RaceDistancePreset.PRESET_HALF_MARATHON, MyUnits.METRIC)
                 .copy(
@@ -202,7 +206,7 @@ class ManualRaceEntryTest {
         assertEquals(44L, hydrated.editingRaceResultId)
         assertEquals("Berlin Half Marathon 2019", hydrated.eventNameText)
         assertEquals(LocalDate.of(2019, 4, 7), hydrated.raceDate)
-        assertEquals(BSportType.RUN, hydrated.sportType)
+        assertEquals(RaceSportType.RUN, hydrated.sportType)
         assertEquals("Negative split through Tiergarten.", hydrated.notesText)
     }
 
@@ -390,7 +394,7 @@ class ManualRaceEntryTest {
         val draft2019 = ManualRaceFormState(
             eventNameText = "Historic 10K 2019",
             raceDate = LocalDate.of(2019, 4, 7),
-            sportType = BSportType.RUN,
+            sportType = RaceSportType.RUN,
             raceResultForm = RaceResultFormState()
                 .selectPreset(RaceDistancePreset.PRESET_10K, MyUnits.METRIC)
                 .copy(officialTimeText = "41:30"),
@@ -419,7 +423,7 @@ class ManualRaceEntryTest {
         val draftOverlap = ManualRaceFormState(
             eventNameText = "City Spring 10K",
             raceDate = LocalDate.of(2026, 5, 10),
-            sportType = BSportType.RUN,
+            sportType = RaceSportType.RUN,
             raceResultForm = RaceResultFormState()
                 .selectPreset(RaceDistancePreset.PRESET_10K, MyUnits.METRIC)
                 .copy(officialTimeText = "39:55"),
@@ -508,7 +512,7 @@ class ManualRaceEntryTest {
         val draftNoOverlap = ManualRaceFormState(
             eventNameText = "Double Tap 10K",
             raceDate = LocalDate.of(2019, 4, 7),
-            sportType = BSportType.RUN,
+            sportType = RaceSportType.RUN,
             raceResultForm = RaceResultFormState().selectPreset(RaceDistancePreset.PRESET_10K, MyUnits.METRIC)
         )
         viewModel.openAddManualRace()
@@ -571,14 +575,14 @@ class ManualRaceEntryTest {
         val runMarathon = ManualRaceFormState(
             eventNameText = "Spring Classic",
             raceDate = LocalDate.of(2025, 5, 1),
-            sportType = BSportType.RUN
+            sportType = RaceSportType.RUN
         ).selectPreset(RaceDistancePreset.PRESET_MARATHON, MyUnits.METRIC)
         assertEquals(RaceDistancePreset.PRESET_MARATHON, runMarathon.raceResultForm.distancePreset)
         assertEquals("42.195", runMarathon.raceResultForm.officialDistanceText)
 
         // Switching Run -> Bike clears Marathon preset to Custom and clears stale 42.195 distance
-        val switchedToBike = runMarathon.selectSport(BSportType.BIKE, MyUnits.METRIC)
-        assertEquals(BSportType.BIKE, switchedToBike.sportType)
+        val switchedToBike = runMarathon.selectSport(RaceSportType.BIKE, MyUnits.METRIC)
+        assertEquals(RaceSportType.BIKE, switchedToBike.sportType)
         assertEquals(RaceDistancePreset.PRESET_CUSTOM, switchedToBike.raceResultForm.distancePreset)
         assertEquals("", switchedToBike.raceResultForm.officialDistanceText)
 
@@ -591,8 +595,8 @@ class ManualRaceEntryTest {
         assertEquals(100_000.0, savedBike.officialDistanceM!!, 0.001)
 
         // Switching Bike(100 km) -> Other resets incompatible cycling preset
-        val switchedToOther = bike100k.selectSport(BSportType.UNKNOWN, MyUnits.METRIC)
-        assertEquals(BSportType.UNKNOWN, switchedToOther.sportType)
+        val switchedToOther = bike100k.selectSport(RaceSportType.OTHER, MyUnits.METRIC)
+        assertEquals(RaceSportType.OTHER, switchedToOther.sportType)
         assertEquals(RaceDistancePreset.PRESET_CUSTOM, switchedToOther.raceResultForm.distancePreset)
         assertEquals("", switchedToOther.raceResultForm.officialDistanceText)
 
@@ -608,9 +612,62 @@ class ManualRaceEntryTest {
             officialTimeMs = 2_280_000L
         )
         val hydratedLegacy = ManualRaceFormState.fromRaceResult(legacyBikeRow, MyUnits.METRIC)
-        assertEquals(BSportType.BIKE, hydratedLegacy.sportType)
+        assertEquals(RaceSportType.BIKE, hydratedLegacy.sportType)
         assertEquals(RaceDistancePreset.PRESET_CUSTOM, hydratedLegacy.raceResultForm.distancePreset)
         assertEquals("21.098", hydratedLegacy.raceResultForm.officialDistanceText)
         assertEquals("38:00", hydratedLegacy.raceResultForm.officialTimeText)
+    }
+
+    @Tst("TST-REV-027.2")
+    @Test
+    fun triathlonManualEntry_presetsSplitsValidationAndLinkedSavePreservesTriathlon_tstRev027_2() {
+        val triDraft = ManualRaceFormState(
+            eventNameText = "Kraichgau 70.3",
+            raceDate = LocalDate.of(2026, 6, 7),
+            sportType = RaceSportType.TRIATHLON
+        )
+            .selectPreset(RaceDistancePreset.PRESET_TRI_MIDDLE_70_3, MyUnits.METRIC)
+            .updateTriathlonSplits(
+                TriathlonSplitsFormState(
+                    swimTimeText = "34:00",
+                    swimDistanceText = "1900",
+                    t1TimeText = "03:10",
+                    bikeTimeText = "2:35:00",
+                    bikeDistanceText = "90",
+                    t2TimeText = "02:20",
+                    runTimeText = "1:38:30",
+                    runDistanceText = "21.1"
+                )
+            )
+            .applySummedSplitsToOfficialTime()
+
+        assertFalse(triDraft.validate(MyUnits.METRIC).hasErrors)
+        assertEquals("4:53:00", triDraft.raceResultForm.officialTimeText)
+
+        val standalone = triDraft.toStandaloneRaceResult(MyUnits.METRIC)
+        assertNotNull(standalone)
+        assertEquals(RaceSportType.TRIATHLON.storageKey, standalone!!.bSport)
+        assertEquals(RaceDistanceCategory.CAT_TRI_MIDDLE_70_3, standalone.distanceCategory)
+        assertEquals(113_000.0, standalone.officialDistanceM!!, 0.01)
+        assertEquals(17_580_000L, standalone.officialTimeMs)
+        val splits = standalone.triathlonSplits!!
+        assertEquals(1_900.0, splits.swimDistanceM!!, 0.01)
+        assertEquals(90_000.0, splits.bikeDistanceM!!, 0.01)
+        assertEquals(21_100.0, splits.runDistanceM!!, 0.01)
+
+        // Linking a Triathlon entry to a same-day BIKE workout preserves bSport="TRIATHLON" and splits
+        val sameDayBike = buildWorkout(id = 91L, name = "Cycling", sportType = BSportType.BIKE)
+        val linked = triDraft.toLinkedRaceResult(sameDayBike, MyUnits.METRIC)
+        assertNotNull(linked)
+        assertEquals(91L, linked!!.workoutId)
+        assertEquals(RaceSportType.TRIATHLON.storageKey, linked.bSport)
+        assertEquals(standalone.triathlonSplits, linked.triathlonSplits)
+
+        // Hydrating standalone Triathlon preserves sport, preset, and all splits
+        val hydrated = ManualRaceFormState.fromRaceResult(standalone.copy(id = 77L), MyUnits.METRIC)
+        assertEquals(RaceSportType.TRIATHLON, hydrated.sportType)
+        assertEquals(RaceDistancePreset.PRESET_TRI_MIDDLE_70_3, hydrated.raceResultForm.distancePreset)
+        assertEquals("34:00", hydrated.raceResultForm.triathlonSplits.swimTimeText)
+        assertEquals("1900", hydrated.raceResultForm.triathlonSplits.swimDistanceText)
     }
 }

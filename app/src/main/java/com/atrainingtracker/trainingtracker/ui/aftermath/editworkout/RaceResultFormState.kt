@@ -24,21 +24,27 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Sport-specific distance category presets surfaced in the Official Race Result editors
- * (`REQ-WKO-040.2`, `REQ-REV-026.1`, `ATT-9026`, `ATT-10031`).
+ * (`REQ-WKO-040.2`, `REQ-REV-026.1`, `REQ-REV-027.2`, `ATT-9026`, `ATT-10031`, `ATT-10032`).
  *
- * Each standard preset carries its exact canonical official distance in meters so metric/imperial
- * text display rounding never corrupts persisted official distances in `RaceResults`.
+ * Each standard preset carries its exact canonical official distance in meters (plus standard leg
+ * distances for Triathlon presets) so metric/imperial display rounding never corrupts persisted
+ * SI meters in `RaceResults`.
  */
 enum class RaceDistancePreset(
     val categoryKey: String,
     val officialDistanceM: Double?,
-    @param:StringRes val labelRes: Int
+    @param:StringRes val labelRes: Int,
+    val swimDistanceM: Double? = null,
+    val bikeDistanceM: Double? = null,
+    val runDistanceM: Double? = null
 ) {
     PRESET_5K(
         categoryKey = RaceDistanceCategory.CAT_5K,
@@ -80,13 +86,50 @@ enum class RaceDistancePreset(
         officialDistanceM = RaceDistanceCategory.DIST_200K_M,
         labelRes = R.string.race_result_preset_200k
     ),
+    PRESET_TRI_SPRINT(
+        categoryKey = RaceDistanceCategory.CAT_TRI_SPRINT,
+        officialDistanceM = RaceDistanceCategory.DIST_TRI_SPRINT_TOTAL_M,
+        labelRes = R.string.race_result_preset_tri_sprint,
+        swimDistanceM = RaceDistanceCategory.DIST_TRI_SPRINT_SWIM_M,
+        bikeDistanceM = RaceDistanceCategory.DIST_TRI_SPRINT_BIKE_M,
+        runDistanceM = RaceDistanceCategory.DIST_TRI_SPRINT_RUN_M
+    ),
+    PRESET_TRI_OLYMPIC(
+        categoryKey = RaceDistanceCategory.CAT_TRI_OLYMPIC,
+        officialDistanceM = RaceDistanceCategory.DIST_TRI_OLYMPIC_TOTAL_M,
+        labelRes = R.string.race_result_preset_tri_olympic,
+        swimDistanceM = RaceDistanceCategory.DIST_TRI_OLYMPIC_SWIM_M,
+        bikeDistanceM = RaceDistanceCategory.DIST_TRI_OLYMPIC_BIKE_M,
+        runDistanceM = RaceDistanceCategory.DIST_TRI_OLYMPIC_RUN_M
+    ),
+    PRESET_TRI_MIDDLE_70_3(
+        categoryKey = RaceDistanceCategory.CAT_TRI_MIDDLE_70_3,
+        officialDistanceM = RaceDistanceCategory.DIST_TRI_MIDDLE_TOTAL_M,
+        labelRes = R.string.race_result_preset_tri_middle,
+        swimDistanceM = RaceDistanceCategory.DIST_TRI_MIDDLE_SWIM_M,
+        bikeDistanceM = RaceDistanceCategory.DIST_TRI_MIDDLE_BIKE_M,
+        runDistanceM = RaceDistanceCategory.DIST_TRI_MIDDLE_RUN_M
+    ),
+    PRESET_TRI_FULL(
+        categoryKey = RaceDistanceCategory.CAT_TRI_FULL,
+        officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+        labelRes = R.string.race_result_preset_tri_full,
+        swimDistanceM = RaceDistanceCategory.DIST_TRI_FULL_SWIM_M,
+        bikeDistanceM = RaceDistanceCategory.DIST_TRI_FULL_BIKE_M,
+        runDistanceM = RaceDistanceCategory.DIST_TRI_FULL_RUN_M
+    ),
     PRESET_CUSTOM(
         categoryKey = RaceDistanceCategory.CAT_CUSTOM,
         officialDistanceM = null,
         labelRes = R.string.race_result_preset_custom
     );
 
-    fun isSupportedFor(sportType: BSportType): Boolean = this in presetsForSport(sportType)
+    val isTriathlonPreset: Boolean get() = swimDistanceM != null
+
+    fun isSupportedFor(sportType: RaceSportType): Boolean = this in presetsForSport(sportType)
+
+    fun isSupportedFor(sportType: BSportType): Boolean =
+        isSupportedFor(RaceSportType.fromBSportType(sportType))
 
     companion object {
         val RUN_PRESETS: List<RaceDistancePreset> = listOf(
@@ -105,6 +148,14 @@ enum class RaceDistancePreset(
             PRESET_CUSTOM
         )
 
+        val TRIATHLON_PRESETS: List<RaceDistancePreset> = listOf(
+            PRESET_TRI_SPRINT,
+            PRESET_TRI_OLYMPIC,
+            PRESET_TRI_MIDDLE_70_3,
+            PRESET_TRI_FULL,
+            PRESET_CUSTOM
+        )
+
         val OTHER_PRESETS: List<RaceDistancePreset> = listOf(
             PRESET_5K,
             PRESET_10K,
@@ -113,11 +164,15 @@ enum class RaceDistancePreset(
 
         val STANDARD_PRESETS: List<RaceDistancePreset> = entries.filter { it.officialDistanceM != null }
 
-        fun presetsForSport(sportType: BSportType): List<RaceDistancePreset> = when (sportType) {
-            BSportType.RUN -> RUN_PRESETS
-            BSportType.BIKE -> BIKE_PRESETS
-            BSportType.UNKNOWN, BSportType.CONFLICT -> OTHER_PRESETS
+        fun presetsForSport(sportType: RaceSportType): List<RaceDistancePreset> = when (sportType) {
+            RaceSportType.RUN -> RUN_PRESETS
+            RaceSportType.BIKE -> BIKE_PRESETS
+            RaceSportType.TRIATHLON -> TRIATHLON_PRESETS
+            RaceSportType.OTHER -> OTHER_PRESETS
         }
+
+        fun presetsForSport(sportType: BSportType): List<RaceDistancePreset> =
+            presetsForSport(RaceSportType.fromBSportType(sportType))
 
         fun fromCategoryKey(key: String?): RaceDistancePreset? {
             if (key.isNullOrBlank()) return null
@@ -133,11 +188,15 @@ enum class RaceDistancePreset(
 object RaceResultFormatting {
     const val METERS_PER_KM: Double = 1_000.0
     const val METERS_PER_MILE: Double = 1_609.344
+    const val METERS_PER_YARD: Double = 0.9144
     private val RACE_DATE_FORMATTER: DateTimeFormatter =
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
 
     fun distanceUnitLabel(units: MyUnits): String =
         if (units == MyUnits.IMPERIAL) "mi" else "km"
+
+    fun swimDistanceUnitLabel(units: MyUnits): String =
+        if (units == MyUnits.IMPERIAL) "yd" else "m"
 
     fun formatRaceDate(workout: WorkoutData): String =
         workout.localDateTime.format(RACE_DATE_FORMATTER)
@@ -243,6 +302,31 @@ object RaceResultFormatting {
         return value * multiplier
     }
 
+    private const val SWIM_INT_ROUNDING_TOLERANCE = 0.05
+
+    /**
+     * Converts swim meters to a clean human-editable value in `m` (Metric) or `yd` (Imperial).
+     */
+    fun formatSwimDistanceForInput(distanceM: Double, units: MyUnits): String {
+        if (!distanceM.isFinite() || distanceM <= 0.0) return ""
+        val converted = if (units == MyUnits.IMPERIAL) distanceM / METERS_PER_YARD else distanceM
+        val rounded = converted.roundToInt()
+        return if (kotlin.math.abs(converted - rounded) < SWIM_INT_ROUNDING_TOLERANCE) {
+            rounded.coerceAtLeast(1).toString()
+        } else {
+            String.format(Locale.US, "%.1f", converted).trimEnd('0').trimEnd('.')
+        }
+    }
+
+    /**
+     * Parses a user-entered swim distance (`m` in Metric, `yd` in Imperial) into SI meters.
+     */
+    fun parseSwimDistanceInputToMeters(input: String, units: MyUnits): Double? {
+        val value = input.trim().replace(',', '.').toDoubleOrNull()
+        val multiplier = if (units == MyUnits.IMPERIAL) METERS_PER_YARD else 1.0
+        return value?.takeIf { it.isFinite() && it > 0.0 }?.times(multiplier)
+    }
+
     /**
      * Formats the Top-X% placement percentile (`14 / 320` -> `"4.4"`), returning `null` if inputs
      * are incomplete or out of range.
@@ -272,7 +356,7 @@ object RaceResultFormatting {
 }
 
 /**
- * Per-field validation errors for the Official Race Result editor (`REQ-WKO-040.2`, `ATT-9026`).
+ * Per-field validation errors for the Official Race Result editor (`REQ-WKO-040.2`, `REQ-REV-027.2`).
  */
 data class RaceResultValidationErrors(
     @param:StringRes val distanceErrorRes: Int? = null,
@@ -283,7 +367,8 @@ data class RaceResultValidationErrors(
     @param:StringRes val totalAgeGroupFinishersErrorRes: Int? = null,
     @param:StringRes val placeGenderErrorRes: Int? = null,
     @param:StringRes val totalGenderFinishersErrorRes: Int? = null,
-    @param:StringRes val resultsUrlErrorRes: Int? = null
+    @param:StringRes val resultsUrlErrorRes: Int? = null,
+    val triathlonSplitErrors: TriathlonSplitsValidationErrors = TriathlonSplitsValidationErrors()
 ) {
     val hasErrors: Boolean
         get() = distanceErrorRes != null ||
@@ -294,7 +379,8 @@ data class RaceResultValidationErrors(
             totalAgeGroupFinishersErrorRes != null ||
             placeGenderErrorRes != null ||
             totalGenderFinishersErrorRes != null ||
-            resultsUrlErrorRes != null
+            resultsUrlErrorRes != null ||
+            triathlonSplitErrors.hasErrors
 }
 
 /**
@@ -312,12 +398,13 @@ data class RaceResultMetadata(
 
 /**
  * Immutable Compose form state for the expandable Official Race Result editor in `EditWorkoutScreen`
- * (`REQ-WKO-040.1`, `REQ-WKO-040.2`, `ATT-9026`).
+ * and `ManualRaceEntrySheet` (`REQ-WKO-040.1`, `REQ-WKO-040.2`, `REQ-REV-027.2`).
  */
 data class RaceResultFormState(
     val persistedResultId: Long = -1L,
     val hasPersistedResult: Boolean = false,
     val pendingDelete: Boolean = false,
+    val raceSportOverride: RaceSportType? = null,
     val distancePreset: RaceDistancePreset? = null,
     val officialDistanceText: String = "",
     val officialTimeText: String = "",
@@ -330,24 +417,35 @@ data class RaceResultFormState(
     val totalGenderFinishersText: String = "",
     val bibNumberText: String = "",
     val resultsUrlText: String = "",
-    val persistedNotes: String? = null
+    val persistedNotes: String? = null,
+    val triathlonSplits: TriathlonSplitsFormState = TriathlonSplitsFormState()
 ) {
-    fun hasAnyInput(): Boolean =
-        distancePreset != null ||
-            officialDistanceText.isNotBlank() ||
-            officialTimeText.isNotBlank() ||
-            placeOverallText.isNotBlank() ||
-            totalFinishersText.isNotBlank() ||
-            ageGroupText.isNotBlank() ||
-            placeAgeGroupText.isNotBlank() ||
-            totalAgeGroupFinishersText.isNotBlank() ||
-            placeGenderText.isNotBlank() ||
-            totalGenderFinishersText.isNotBlank() ||
-            bibNumberText.isNotBlank() ||
-            resultsUrlText.isNotBlank() ||
-            !persistedNotes.isNullOrBlank()
+    fun resolveEffectiveSport(fallbackBSport: BSportType): RaceSportType =
+        raceSportOverride ?: RaceSportType.fromBSportType(fallbackBSport)
 
-    fun validate(units: MyUnits): RaceResultValidationErrors {
+    fun hasAnyInput(): Boolean =
+        raceSportOverride == RaceSportType.TRIATHLON ||
+            distancePreset != null ||
+            !persistedNotes.isNullOrBlank() ||
+            triathlonSplits.hasAnyInput() ||
+            listOf(
+                officialDistanceText,
+                officialTimeText,
+                placeOverallText,
+                totalFinishersText,
+                ageGroupText,
+                placeAgeGroupText,
+                totalAgeGroupFinishersText,
+                placeGenderText,
+                totalGenderFinishersText,
+                bibNumberText,
+                resultsUrlText
+            ).any { it.isNotBlank() }
+
+    fun validate(
+        units: MyUnits,
+        effectiveSport: RaceSportType? = raceSportOverride
+    ): RaceResultValidationErrors {
         val distanceErr = if (distancePreset?.officialDistanceM == null && officialDistanceText.isNotBlank()) {
             if (RaceResultFormatting.parseDistanceInputToMeters(officialDistanceText, units) == null) {
                 R.string.race_result_error_invalid_distance
@@ -374,6 +472,12 @@ data class RaceResultFormState(
             null
         }
 
+        val splitErrors = if (effectiveSport == RaceSportType.TRIATHLON) {
+            triathlonSplits.validate(units)
+        } else {
+            TriathlonSplitsValidationErrors()
+        }
+
         return RaceResultValidationErrors(
             distanceErrorRes = distanceErr,
             officialTimeErrorRes = timeErr,
@@ -383,7 +487,8 @@ data class RaceResultFormState(
             totalAgeGroupFinishersErrorRes = totalAgErr,
             placeGenderErrorRes = placeGenderErr,
             totalGenderFinishersErrorRes = totalGenderErr,
-            resultsUrlErrorRes = urlErr
+            resultsUrlErrorRes = urlErr,
+            triathlonSplitErrors = splitErrors
         )
     }
 
@@ -393,30 +498,33 @@ data class RaceResultFormState(
      */
     fun toRaceResult(workout: WorkoutData, units: MyUnits): RaceResult? {
         if (!hasAnyInput()) return null
+        val effectiveSport = resolveEffectiveSport(workout.bSportType)
         return toRaceResultWithMetadata(
             metadata = RaceResultMetadata(
                 id = persistedResultId,
                 workoutId = workout.id,
-                bSport = workout.bSportType.name,
+                bSport = effectiveSport.storageKey,
                 sportId = workout.sportId,
                 raceDate = RaceResultFormatting.formatRaceDate(workout),
                 eventName = workout.workoutName.trim().takeIf { it.isNotEmpty() },
                 notes = persistedNotes
             ),
-            units = units
+            units = units,
+            effectiveSport = effectiveSport
         )
     }
 
     /**
      * Builds a validated [RaceResult] for standalone historical race entry or same-day workout
-     * linking (`REQ-REV-026.1`, `ATT-9866`), reusing identical distance, time, placement, and URL
-     * parsing/validation as [EditWorkoutScreen]. Returns `null` if validation fails.
+     * linking (`REQ-REV-026.1`, `REQ-REV-027.2`), reusing identical distance, time, placement,
+     * split, and URL parsing/validation as [EditWorkoutScreen]. Returns `null` if validation fails.
      */
     fun toRaceResultWithMetadata(
         metadata: RaceResultMetadata,
-        units: MyUnits
+        units: MyUnits,
+        effectiveSport: RaceSportType = RaceSportType.fromStorageKey(metadata.bSport)
     ): RaceResult? {
-        if (validate(units).hasErrors) return null
+        if (validate(units, effectiveSport).hasErrors) return null
 
         val resolvedDistanceM: Double? = distancePreset?.officialDistanceM
             ?: RaceResultFormatting.parseDistanceInputToMeters(officialDistanceText, units)
@@ -425,6 +533,12 @@ data class RaceResultFormState(
             distancePreset != null -> distancePreset.categoryKey
             resolvedDistanceM != null -> RaceDistanceCategory.CAT_CUSTOM
             else -> null
+        }
+
+        val persistedSplits = if (effectiveSport == RaceSportType.TRIATHLON) {
+            triathlonSplits.toTriathlonSplits(units, distancePreset)
+        } else {
+            null
         }
 
         return RaceResult(
@@ -446,9 +560,16 @@ data class RaceResultFormState(
             totalGenderFinishers = parsePositiveInt(totalGenderFinishersText),
             bibNumber = bibNumberText.trim().takeIf { it.isNotEmpty() },
             resultsUrl = resultsUrlText.trim().takeIf { it.isNotEmpty() },
-            notes = metadata.notes?.trim()?.takeIf { it.isNotEmpty() }
+            notes = metadata.notes?.trim()?.takeIf { it.isNotEmpty() },
+            triathlonSplits = persistedSplits
         )
     }
+
+    fun selectRaceSport(sport: RaceSportType, units: MyUnits): RaceResultFormState =
+        copy(
+            pendingDelete = false,
+            raceSportOverride = sport
+        ).reconcilePresetForSport(sport, units)
 
     fun selectPreset(preset: RaceDistancePreset, units: MyUnits): RaceResultFormState {
         val nextDistanceText = if (preset.officialDistanceM != null) {
@@ -459,7 +580,8 @@ data class RaceResultFormState(
         return copy(
             pendingDelete = false,
             distancePreset = preset,
-            officialDistanceText = nextDistanceText
+            officialDistanceText = nextDistanceText,
+            triathlonSplits = triathlonSplits.applyTriathlonPresetDistances(preset, units)
         )
     }
 
@@ -469,16 +591,27 @@ data class RaceResultFormState(
         officialDistanceText = newValue
     )
 
+    fun updateTriathlonSplits(updated: TriathlonSplitsFormState): RaceResultFormState = copy(
+        pendingDelete = false,
+        triathlonSplits = updated
+    )
+
+    /** Populates [officialTimeText] from the sum of valid Swim/T1/Bike/T2/Run split times. */
+    fun applySummedSplitTimesToOfficialTime(): RaceResultFormState {
+        val sumMs = triathlonSplits.sumValidSplitTimesMs() ?: return this
+        return copy(
+            pendingDelete = false,
+            officialTimeText = RaceResultFormatting.formatOfficialTime(sumMs)
+        )
+    }
+
     /**
      * Reconciles [distancePreset] against the active [sportType] (`REQ-WKO-040.2`, `REQ-REV-026.1`,
-     * `ATT-10031`). Compatible presets (including [RaceDistancePreset.PRESET_CUSTOM] and `null`)
-     * remain untouched. Incompatible standard presets (e.g., `Marathon` when switching `Run -> Bike`)
-     * reset to [RaceDistancePreset.PRESET_CUSTOM]; when [preserveDistanceAsCustom] is `true` (e.g.,
-     * hydrating a legacy persisted row) or the user entered custom distance text, [officialDistanceText]
-     * is preserved intact, whereas stale auto-filled preset text is cleared on interactive sport switches.
+     * `REQ-REV-027.2`). Compatible presets remain untouched; incompatible standard presets reset
+     * to [RaceDistancePreset.PRESET_CUSTOM].
      */
     fun reconcilePresetForSport(
-        sportType: BSportType,
+        sportType: RaceSportType,
         units: MyUnits,
         preserveDistanceAsCustom: Boolean = false
     ): RaceResultFormState {
@@ -497,6 +630,16 @@ data class RaceResultFormState(
             )
         }
     }
+
+    fun reconcilePresetForSport(
+        sportType: BSportType,
+        units: MyUnits,
+        preserveDistanceAsCustom: Boolean = false
+    ): RaceResultFormState = reconcilePresetForSport(
+        sportType = RaceSportType.fromBSportType(sportType),
+        units = units,
+        preserveDistanceAsCustom = preserveDistanceAsCustom
+    )
 
     fun applyTrackedValues(workout: WorkoutData, units: MyUnits): RaceResultFormState {
         val trackedSeconds = workout.totalTimeSec.takeIf { it > 0L } ?: workout.activeTimeSec
@@ -535,10 +678,16 @@ data class RaceResultFormState(
                     null
                 }
             val effectiveDistanceM = result.officialDistanceM ?: preset?.officialDistanceM
+            val persistedTriathlonOverride = if (result.isTriathlon() || result.hasAnyTriathlonSplit()) {
+                RaceSportType.TRIATHLON
+            } else {
+                null
+            }
             return RaceResultFormState(
                 persistedResultId = result.id,
                 hasPersistedResult = true,
                 pendingDelete = false,
+                raceSportOverride = persistedTriathlonOverride,
                 distancePreset = preset,
                 officialDistanceText = effectiveDistanceM?.let {
                     RaceResultFormatting.formatDistanceForInput(it, units)
@@ -555,7 +704,8 @@ data class RaceResultFormState(
                 totalGenderFinishersText = result.totalGenderFinishers?.toString() ?: "",
                 bibNumberText = result.bibNumber ?: "",
                 resultsUrlText = result.resultsUrl ?: "",
-                persistedNotes = result.notes?.trim()?.takeIf { it.isNotEmpty() }
+                persistedNotes = result.notes?.trim()?.takeIf { it.isNotEmpty() },
+                triathlonSplits = TriathlonSplitsFormState.fromTriathlonSplits(result.triathlonSplits, units)
             )
         }
 

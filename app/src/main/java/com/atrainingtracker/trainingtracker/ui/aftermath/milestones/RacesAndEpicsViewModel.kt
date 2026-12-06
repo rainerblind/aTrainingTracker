@@ -192,7 +192,7 @@ class RacesAndEpicsViewModel @JvmOverloads constructor(
             }
 
             val candidates = runIoCatching {
-                workoutRepo.findSameDayRaceCandidates(form.raceDate, form.sportType)
+                workoutRepo.findSameDayRaceCandidates(form.raceDate, form.sportType.toPreferredBSportType())
             } ?: emptyList()
 
             if (candidates.isNotEmpty()) {

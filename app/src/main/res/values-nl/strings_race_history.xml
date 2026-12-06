@@ -67,4 +67,9 @@
     <string name="race_overlap_question">Was een van deze trainingen op %1$s de wedstrijd?</string>
     <string name="race_overlap_link_action">Koppelen als wedstrijd</string>
     <string name="race_overlap_save_standalone_action">Nee, apart zonder training opslaan</string>
+    <string name="race_history_sport_triathlon">Triatlon</string>
+    <string name="race_history_dist_tri_sprint">Sprint</string>
+    <string name="race_history_dist_tri_olympic">Olympisch</string>
+    <string name="race_history_dist_tri_middle">Halve (70.3)</string>
+    <string name="race_history_dist_tri_full">Hele afstand</string>
 </resources>

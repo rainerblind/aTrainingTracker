@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.112  
+**Version**: 1.0.119  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 122
+**Total Tests**: 125
 
 ---
 
@@ -798,12 +798,12 @@
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Component**: `tools/jira_util.py`, `tools/test_jira_accounts.py`, `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`, `docs/engineering/code_reviews/`
-- **Jira**: `ATT-8213`, `ATT-10095`
+- **Jira**: `ATT-8213`, `ATT-10089`, `ATT-10095`
 - **Test Description**:
   1. *Canonical Directory Registration Test (`tools/test_verify_requirement_governance.py`)*: Assert `code_reviews` is recognized in `ALLOWED_ENGINEERING_ENTRIES` and `verify_canonical_engineering_entries()` passes with `docs/engineering/code_reviews/` present.
   2. *Subsystem Coverage Matrix Parsing & 3-Tier Slice Selection Test (`tools/test_jira_accounts.py`, `tools/test_jira_util.py`, [Verified] ATT-8426, ATT-10095)*: Assert `get_next_review_subsystem()` parses `coverage_matrix.md` with extended package mapping (`repositories/`, `cloud/`, `onlinecommunities/`, `segments/`, `climbs/`) and enforces strict 3-tier priority: `UNREVIEWED` first $\to$ oldest `AUDITED_GEMINI_ONLY` by `Last Audited Date` once zero `UNREVIEWED` rows remain $\to$ oldest `AUDITED` by `Last Audited Date` (including date sorting, tie-breaking, and empty/missing date handling).
-  3. *Weekly Review Ticket Creation & Deduplication Test (`tools/test_jira_accounts.py`, `tools/test_jira_util.py`, [Verified] ATT-8426, ATT-9567, ATT-10095)*: Mock Jira API and verify `ensure_weekly_review_ticket()` checks `is_weekly_review_overdue()` first (skipping Jira queries when `< 6` days), creates a ticket with generic "current top model" specification, `PENDING / EXTERNAL HANDOFF REQUIRED` fallback when non-quota unavailable, and `swarm(action="models", all=true)` `0%` $\to$ `Claude Model: SKIPPED (claude_quota_exhausted)` + `Status: AUDITED_GEMINI_ONLY` closure path, `add_to_sprint=False`, and `rank_top=True` under `ATT-232` when overdue, and skips creation when an active review ticket already exists.
-  4. *6-Day Cadence & Decoupled Release Gate Test (`tools/test_jira_accounts.py`, [Verified] ATT-8426, ATT-9567)*: In `test_is_weekly_review_overdue`, verify that `is_weekly_review_overdue()` (default `days_threshold=6`) returns `False` at 5 days even when other subsystems remain `UNREVIEWED` (preventing release gating deadlock) and `True` at 6+ days.
+  3. *Weekly Review Ticket Creation & Deduplication Test (`tools/test_jira_accounts.py`, `tools/test_jira_util.py`, [Verified] ATT-8426, ATT-9567, ATT-10089, ATT-10095)*: Mock Jira API and verify `ensure_weekly_review_ticket()` checks `is_weekly_review_overdue()` first (skipping Jira queries when `< 3` days), creates a ticket with generic "current top model" specification, `PENDING / EXTERNAL HANDOFF REQUIRED` fallback when non-quota unavailable, and `swarm(action="models", all=true)` `0%` $\to$ `Claude Model: SKIPPED (claude_quota_exhausted)` + `Status: AUDITED_GEMINI_ONLY` closure path, `add_to_sprint=False`, and `rank_top=True` under `ATT-232` when overdue, and skips creation when an active review ticket already exists.
+  4. *3-Day Cadence & Decoupled Release Gate Test (`tools/test_jira_accounts.py`, [Verified] ATT-8426, ATT-9567, ATT-10089)*: In `test_is_weekly_review_overdue`, verify that `is_weekly_review_overdue()` (default `days_threshold=3`) returns `False` at 2 days even when other subsystems remain `UNREVIEWED` (preventing release gating deadlock) and `True` at 3+ days.
   5. *Governance Documentation, Model Mandate & Claude Non-Simulation Protocol Review (`[Verified] ATT-8426`, `ATT-10095`)*: Verify generic model formulation, strict Claude non-simulation handoff protocol, and `ATT-9546`-aligned `0%` quota-verified `AUDITED_GEMINI_ONLY` closure across `docs/coding_standards.md`, `release_plan.md`, `coverage_matrix.md`, `aspice_governance.md` (`Rule 3.5`), and `template_dual_vendor_code_review.md`.
   6. *Living Documentation Master Parity*: Run `python3 tools/verify_requirement_governance.py` confirming 100% parity across `docs/requirements.md` and `docs/tests.md`.
 
@@ -816,10 +816,10 @@
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Component**: `docs/management/qa_plan.md`, `tools/jira_util.py`, `tools/test_jira_accounts.py`, `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`, `docs/engineering/aspice_audits/`
-- **Jira**: `ATT-8212`, `ATT-9517`, `ATT-10095`
+- **Jira**: `ATT-8212`, `ATT-9517`, `ATT-10089`, `ATT-10095`
 - **Test Description**:
   1. *Canonical Directory Registration Test (`tools/test_verify_requirement_governance.py`)*: Assert `aspice_audits` is recognized in `ALLOWED_ENGINEERING_ENTRIES` and `verify_canonical_engineering_entries()` passes with `docs/engineering/aspice_audits/` present.
-  2. *ASPICE Audit Currency & Overdue Check Test (`tools/test_jira_accounts.py`, ATT-9567)*: Assert `is_weekly_aspice_audit_overdue()` correctly evaluates elapsed days at default `days_threshold=6` (`5` days fresh vs. `6` days overdue) against records in `docs/engineering/aspice_audits/`.
+  2. *ASPICE Audit Currency & Overdue Check Test (`tools/test_jira_accounts.py`, ATT-9567, ATT-10089)*: Assert `is_weekly_aspice_audit_overdue()` correctly evaluates elapsed days at default `days_threshold=5` (`4` days fresh vs. `5` days overdue) against records in `docs/engineering/aspice_audits/`.
   3. *Weekly ASPICE Audit Ticket Creation & Deduplication Test (`tools/test_jira_accounts.py`, `tools/test_jira_util.py`, ATT-9567, ATT-10095)*: Mock Jira API and verify `ensure_weekly_aspice_audit_ticket()` evaluates overdue first, creates a ticket with `add_to_sprint=False` and `rank_top=True` under `ATT-232` when overdue documenting both strict Claude non-simulation (`PENDING / EXTERNAL HANDOFF REQUIRED`) and quota-verified (`swarm(action="models", all=true)` `0%`) `AUDITED_GEMINI_ONLY` closure (`Claude Model: SKIPPED (claude_quota_exhausted)`), and skips creation when an active ticket already exists.
   4. *SUP.1.BP1–BP7 PAM 4.0 QA Plan Governance & Weekly QA Sample Verifier (`tools/test_jira_accounts.py`, `tools/test_verify_requirement_governance.py`, ATT-9517)*: Verify `docs/management/qa_plan.md` & `docs/engineering/aspice_audits/README.md` cite `SUP.1.BP1`–`BP7` without erroneous `GP 2.1.6` QA-independence citations, document `--as qa qa-audit` & Pillar 5 Weekly QA Sample, and verify `verify_qa_audits()` validates `weekly_qa_*.md` provenance (`test_scenario_85`).
   5. *Living Documentation Parity*: Run `python3 tools/verify_requirement_governance.py` confirming 100% parity across `docs/requirements.md` and `docs/tests.md`.
@@ -1604,8 +1604,8 @@
      • *Given* physical serial `66020DLCR002FL`, failing `adb install`, failing `am instrument` (`returncode != 0`, `FAILURES!!!`, `INSTRUMENTATION_FAILED`, or missing `OK (`), launcher/empty `uiautomator` XML (`nexuslauncher` / `launcher3` / `""`), failed PNG `screencap`, synthetic `logcat` errors, and clipped/overlapping XML bounds, *When* offline helpers/probes execute, *Then* physical serial raises `RuntimeError`, failed install/instrument/launcher/empty-XML/missing-PNG fail closed (`passed == False` / raises `RuntimeError`), and defect parsers flag every crash and layout defect cleanly. Tag with `TST-PRO-135.2`.
   3. *Governance Directory Allow-List & CM Registration (`TST-PRO-135.3`, `tools/test_verify_requirement_governance.py`)*:
      • *Given* `"emulator_sweeps"` under `docs/engineering/` and `docs/management/cm_plan.md`, *When* `verify_engineering_directory_structure()` runs, *Then* `emulator_sweeps` passes without error. Tag with `TST-PRO-135.3`.
-  4. *Weekly Cadence, 4-Pillar `ensure_weekly_reviews()`, QA Plan & Release Gate (`TST-PRO-135.4`, `tools/test_jira_accounts.py`, ATT-9567)*:
-     • *Given* offline mocked Jira API responses, `docs/engineering/emulator_sweeps/` fixtures (`empty`, `>= 6 days` with `develop` commits vs fresh `5 days < 6d`), and updated `test_ensure_weekly_reviews_coordinates_both_pillars` (mocking all 4 pillars), *When* `is_weekly_emulator_sweep_overdue()`, `ensure_weekly_emulator_sweep_ticket()`, and `ensure_weekly_reviews()` execute, *Then* overdue sweeps check local overdue first and create deduplicated `rank_top=True` tickets under `ATT-232`, and `qa_plan.md` + `release-manager/SKILL.md` currency gate checks pass (`Localization Parity: N/A - no UI strings`). Tag with `TST-PRO-135.4`.
+  4. *Weekly Cadence, 4-Pillar `ensure_weekly_reviews()`, QA Plan & Release Gate (`TST-PRO-135.4`, `tools/test_jira_accounts.py`, ATT-9567, ATT-10089)*:
+     • *Given* offline mocked Jira API responses, `docs/engineering/emulator_sweeps/` fixtures (`empty`, `>= 5 days` with `develop` commits vs fresh `4 days < 5d`), and updated `test_ensure_weekly_reviews_coordinates_both_pillars` (mocking all 7 pillars), *When* `is_weekly_emulator_sweep_overdue()`, `ensure_weekly_emulator_sweep_ticket()`, and `ensure_weekly_reviews()` execute, *Then* overdue sweeps check local overdue first and create deduplicated `rank_top=True` tickets under `ATT-232`, and `qa_plan.md` + `release-manager/SKILL.md` currency gate checks pass (`Localization Parity: N/A - no UI strings`). Tag with `TST-PRO-135.4`.
   5. *Instrumented Click-Through & Local `emulator-5554` Smoke Execution (`TST-PRO-135.5`, `app/src/androidTest/` & `tools/run_multi_os_emulator_sweep.py`)*:
      • *Given* `MultiLocaleUiSweepAndroidTest.kt` and a booted local `emulator-5554` AVD (`REQ-TST-004`, never physical `66020DLCR002FL`), *When* `./gradlew :app:assembleDebug :app:assembleDebugAndroidTest` and a targeted smoke run of `run_multi_os_emulator_sweep.py` with `--apk` and `--test-apk` execute against `emulator-5554` (explicitly scrolling scrollable screens such as `MorningHrvCheckScreen`, `Settings`, `EditEquipmentDialog`, etc. when inspecting `de`/`pl`/`es`/`fr`/`pt` per `ATT-9743`), *Then* `am instrument` passes with `OK (`, `uiautomator dump` confirms target app package UI (not launcher), and captured PNG screenshots render active App UI including below-the-fold chip/button rows without mid-word orphan breaks. Tag with `TST-PRO-135.5`.
 
@@ -1700,16 +1700,16 @@
 
 ---
 
-### TST-PRO-136: **Weekly Full Test Suite 4th Pillar & Unified 6-Day Cadence Verification Suite (`ATT-9567`)** [Verified]
+### TST-PRO-136: **Weekly Full Test Suite 4th Pillar & Tiered Weekly Cadence Verification Suite (`ATT-9567`, `ATT-10089`)** [Verified]
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-136` (`REQ-PRO-136.1`–`REQ-PRO-136.3`)
 - **Component**: `tools/jira_util.py`, `tools/test_jira_accounts.py`, `.agents/skills/release-manager/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/rules/aspice_governance.md`, `docs/management/qa_plan.md`
-- **Jira**: `ATT-9567`
+- **Jira**: `ATT-9567`, `ATT-10089`
 - **Test Description**:
-  1. *6-Day Threshold & Weekly Full Test Suite Overdue Parsing (`TST-PRO-136.1`, `tools/test_jira_accounts.py`: `test_tst_pro_136_1_is_weekly_full_test_suite_overdue`, `test_is_weekly_review_overdue`, `test_is_weekly_aspice_audit_overdue`, `test_tst_pro_135_4_weekly_emulator_sweep_cadence_and_gate_docs`)*:
-     • *Given* isolated temporary `docs/engineering/` fixtures for missing/empty dirs, fresh `5`-day artifacts (`weekly_YYYY_KWww.md` with embedded ISO `Timestamp`, `weekly_YYYY-MM-DD.md`, review/audit/sweep files), and stale `6+`-day artifacts (`weekly_YYYY_KWww.{md,json}` with stale UTC ISO timestamp despite fresh filesystem mtime), *When* all 4 `is_weekly_*_overdue()` functions run with default `days_threshold=6`, *Then* day-5 artifacts return `False` and day-6+ artifacts return `True` (gated by `has_new_commits_fn` for emulator sweep and full test suite). Tag with `TST-PRO-136.1`.
+  1. *3-Day Code Review & 5-Day Pillar Threshold Overdue Parsing (`TST-PRO-136.1`, `tools/test_jira_accounts.py`: `test_tst_pro_136_1_is_weekly_full_test_suite_overdue`, `test_is_weekly_review_overdue`, `test_is_weekly_aspice_audit_overdue`, `test_is_weekly_qa_sample_overdue`, `test_tst_pro_135_4_weekly_emulator_sweep_cadence_and_gate_docs`)*:
+     • *Given* isolated temporary `docs/engineering/` fixtures for missing/empty dirs, fresh `2`-day Code Review and `4`-day artifacts (`weekly_YYYY_KWww.md` with embedded ISO `Timestamp`, `weekly_YYYY-MM-DD.md`, audit/sweep/QA files), and stale `3+`-day Code Review and `5+`-day artifacts (`weekly_YYYY_KWww.{md,json}` with stale UTC ISO timestamp despite fresh filesystem mtime), *When* `is_weekly_review_overdue()` runs with default `days_threshold=3` and the remaining overdue checks run with default `days_threshold=5`, *Then* day-2 Code Review and day-4 pillar artifacts return `False` while day-3+ Code Review and day-5+ pillar artifacts return `True` (gated by `has_new_commits_fn` for emulator sweep and full test suite). Tag with `TST-PRO-136.1`.
   2. *Overdue-First Jira Deduplication, 4th Pillar Ticket Creation & 4-Pillar Coordination (`TST-PRO-136.2`, `tools/test_jira_accounts.py`: `test_tst_pro_136_2_ensure_weekly_full_test_suite_ticket_overdue_first_and_dedup`, `test_ensure_weekly_reviews_coordinates_both_pillars`)*:
      • *Given* mocked `get_config`, `paged_jql_search`, and `create_issue`, *When* any of the 4 `ensure_weekly_*_ticket()` helpers is called while not overdue, *Then* `paged_jql_search` and `create_issue` are NOT called and `None` is returned; *When* `ensure_weekly_full_test_suite_ticket()` is overdue with no open ticket, *Then* it creates a `Verbesserung` under `ATT-232` (`add_to_sprint=False`, `rank_top=True`, `points=3.0`, `priority="High"`, labels `["process", "verification", "weekly-test-suite", "weekly-review", "tier-c"]`, canonical KW checklist); *When* an open `weekly-test-suite` ticket exists, *Then* it returns the open key without duplicating; and `ensure_weekly_reviews()` returns all 4 pillar keys (`code_review`, `aspice_audit`, `emulator_sweep`, `full_test_suite`). Tag with `TST-PRO-136.2`.
   3. *Governance, Release Gate & QA Plan Synchronization (`TST-PRO-136.3`, `tools/verify_requirement_governance.py`, `tools/verify_skills.py`)*:
@@ -2070,7 +2070,7 @@
 - **Jira**: `ATT-9982`
 - **Test Description**:
   1. *Weekly Play Store Open Testing Backlog Pillar Suite (`TST-PRO-143.1`, `tools/test_jira_accounts.py`)*:
-     • Verify `_get_latest_beta_tag_info()` (`%(creatordate:unix)` on annotated & lightweight tags) and `is_weekly_play_store_beta_overdue()` across missing `beta/*` tags, same-week recent tag (`False`), new-ISO-week + substantive commits (`True`), new-ISO-week + only `chore(beta): bump versionCode` (`False`), and `>= 6` days + substantive commits (`True`); verify `ensure_weekly_play_store_beta_ticket()` overdue-first short-circuit, open-ticket AND already-closed same-ISO-week deduplication (`(status != "Erledigt" OR summary ~ "<week_label>")`), `add_to_sprint=False`, `parent="ATT-232"`, explicit `tier="tier-a"` + `labels`, `rank_top=True`, and runbook instructions; verify `ensure_weekly_reviews()` dispatches all 6 pillars including `"play_store_beta"`.
+     • Verify `_get_latest_beta_tag_info()` (`%(creatordate:unix)` on annotated & lightweight tags) and `is_weekly_play_store_beta_overdue()` across missing `beta/*` tags, same-week recent tag (`False` at `+2d` and `+4d`), new-ISO-week + substantive commits (`True`), new-ISO-week + only `chore(beta): bump versionCode` (`False`), and same-ISO-week `>= 5` days + substantive commits (`True`); verify `ensure_weekly_play_store_beta_ticket()` overdue-first short-circuit, open-ticket AND already-closed same-ISO-week deduplication (`(status != "Erledigt" OR summary ~ "<week_label>")`), `add_to_sprint=False`, `parent="ATT-232"`, explicit `tier="tier-a"` + `labels`, `rank_top=True`, and runbook instructions; verify `ensure_weekly_reviews()` dispatches all 6+ pillars including `"play_store_beta"`.
   2. *Gradle `-PbetaVersionName` Override & `baseline_manager.py` Beta Helper Suite (`TST-PRO-143.2`, `tools/test_baseline_manager.py`, `ManifestAndBuildConfigContractTest.kt`)*:
      • Verify `beta-release-plan` (date `versionName`, `next_version_code`, ASCII `SCHICHT_SLUG`, Play Store `releaseName`, substantive no-new-commits skip ignoring pure `chore(beta|baseline): bump versionCode` vs `--force`, upfront tag collision refusal), `bump-version-code` (monotonic update preserving literal `versionName = "5.0.0-dev"`), and `generate-beta-notes` (filtering ceremony/bump commits, strict `<= 500` char cap with overflow count, maintenance fallback, `whatsnew-en-US` only); verify `app/build.gradle` `-PbetaVersionName` regex validation and untouched `buildTypes.release`.
   3. *Automated Open Testing Workflow & Failure-Safe Push Contract Suite (`TST-PRO-143.3`, `ReleaseCiAndLintConfigContractTest.kt`, `tools/check_secrets_hygiene.py`)*:
@@ -2102,21 +2102,73 @@
 
 ---
 
-### TST-PRO-144: **Weekly Read-Only Reddit Community & Product-Idea Scan Pillar Suite (`ATT-10061`)** [Verified]
+### TST-PRO-144: **Weekly Read-Only Reddit Community & Product-Idea Scan Pillar Suite (`ATT-10061`, `ATT-10109`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-145`
 - **Component**: `tools/jira_util.py`, `tools/verify_requirement_governance.py`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `tools/test_verify_requirement_governance.py`, `docs/engineering/community/README.md`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `docs/management/cm_plan.md`, `docs/management/qa_plan.md`, `docs/management/tooling_and_doc_inventory.md`
-- **Jira**: `ATT-10061`
+- **Jira**: `ATT-10061`, `ATT-10109`
 - **Test Description**:
-  1. *6-Day Overdue Detection, Timestamp Parsing & Subreddit Configurability (`TST-PRO-144.1`, `tools/test_jira_util.py`)*:
-     • Verify `is_weekly_reddit_scan_overdue()` returns `True` for missing/empty `docs/engineering/community/` (ignoring `README.md`/`template_*.md`), `False` for `< 6` days (`| **Date** | ... |`, `weekly_reddit_YYYY-MM-DD.md`, or current `weekly_reddit_YYYY-KWww.md`), and `True` at `>= 6` days; verify `_resolve_weekly_reddit_subreddits()` includes all 11 default subreddits (`r/cycling`, `r/bicycling`, `r/velo`, `r/running`, `r/triathlon`, `r/strava`, `r/garmin`, `r/Polarfitness`, `r/polar`, `r/AndroidApps`, `r/fossdroid`) and honors `ATT_WEEKLY_REDDIT_SUBREDDITS` / `subreddits=` overrides.
-  2. *Overdue-First Creation, ISO-Week Deduplication, Epic/Tier Placement & 7-Pillar Dispatch (`TST-PRO-144.2`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`)*:
-     • Verify `ensure_weekly_reddit_scan_ticket()` skips Jira queries when `< 6` days (`force=False`), creates a `Verbesserung` ticket under Epic `ATT-2273` (`tier="tier-c"`, `add_to_sprint=False`, `rank_top=True`, `points=2.0`, labels `tier-c`, `weekly-reddit-scan`) with all 11 subreddits, strictly read-only non-goals (NEVER post/comment/upvote/login or auto-create backlog tickets), JSON/RSS + `site:reddit.com` + top-comment methodology, and Section A/B `weekly_reddit_YYYY-KWnn.md` deliverables, deduplicates open or same-ISO-week tickets without calling `create_issue`, and dispatches as `"reddit_scan"` in `ensure_weekly_reviews()`.
+  1. *5-Day Overdue Detection, Timestamp Parsing & Subreddit Configurability (`TST-PRO-144.1`, `tools/test_jira_util.py`, ATT-10089)*:
+     • Verify `is_weekly_reddit_scan_overdue()` returns `True` for missing/empty `docs/engineering/community/` (ignoring `README.md`/`template_*.md`), `False` for `< 5` days (`| **Date** | ... |`, `weekly_reddit_YYYY-MM-DD.md`, or current `weekly_reddit_YYYY-KWww.md`), and `True` at `>= 5` days; verify `_resolve_weekly_reddit_subreddits()` includes all 11 default subreddits (`r/cycling`, `r/bicycling`, `r/velo`, `r/running`, `r/triathlon`, `r/strava`, `r/garmin`, `r/Polarfitness`, `r/polar`, `r/AndroidApps`, `r/fossdroid`) and honors `ATT_WEEKLY_REDDIT_SUBREDDITS` / `subreddits=` overrides.
+  2. *Overdue-First Creation, ISO-Week Deduplication, Upgraded Section A/B Template & 8-Pillar Dispatch (`TST-PRO-144.2`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, ATT-10109)*:
+     • Verify `ensure_weekly_reddit_scan_ticket()` skips Jira queries when `< 5` days (`force=False`), creates a `Verbesserung` ticket under Epic `ATT-2273` (`tier="tier-c"`, `add_to_sprint=False`, `rank_top=True`, `points=2.0`, labels `tier-c`, `weekly-reddit-scan`) with all 11 subreddits, strictly read-only non-goals (NEVER post/comment/upvote/login or auto-create backlog tickets), JSON/RSS + `site:reddit.com` + top-comment methodology, upgraded Section A (`Subreddit + Title + Date + Direct URL`, `Reddit Discussion / Topic`, `App Solution / Highlight`, `Draft Reply`) and Section B (`Source(s)` with `Subreddit + Title + Date + Direct URL`, mandatory `app/src/main/` Codebase-First Gap Check moving fully implemented items to Section A and splitting partial items into `What Already Exists` vs. `What's Missing`) required in both `weekly_reddit_YYYY-KWnn.md` and the Jira summary comment, deduplicates open or same-ISO-week tickets without calling `create_issue`, and dispatches as `"reddit_scan"` in `ensure_weekly_reviews()`.
   3. *Canonical Directory Registration & Governance Parity (`TST-PRO-144.3`, `tools/test_verify_requirement_governance.py`)*:
      • Verify `"community"` is permitted in `ALLOWED_ENGINEERING_ENTRIES` (`verify_engineering_directory_structure`) and registered across `cm_plan.md`, `qa_plan.md`, `tooling_and_doc_inventory.md`, and `aspice_governance.md` (`Rule 3.5` / `Rule 8.4`), and verify `verify_requirement_governance.py`, `verify_skills.py`, and `shard_living_docs.py --check-size --strict` exit `0`.
+
+---
+
+### TST-PRO-145: **Weekly PO Decision Session Pillar Suite (`ATT-10137`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-146` (`REQ-PRO-146.1`–`REQ-PRO-146.3`)
+- **Component**: `tools/jira_util.py`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`
+- **Jira**: `ATT-10137`
+- **Test Description**:
+  1. *5-Day Overdue Detection on `po_sessions.jsonl` (`TST-PRO-145.1`, `tools/test_jira_util.py`)*:
+     • Verify `is_weekly_po_session_overdue()` returns `True` for missing/empty/malformed/non-session `po_sessions.jsonl`, `False` at `4` days (`< 5`) for both `APPROVED` and `NOT_PERFORMED` ISO timestamps (`Z`, `+00:00`, `+01:00`, naive), `True` at `>= 5` days, and honors explicit `days_threshold` overrides. Tag `@tst("TST-PRO-145.1")`.
+  2. *Deduplicated Creation, Direct `453` + `human` Routing & 8-Pillar Dispatch (`TST-PRO-145.2`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`)*:
+     • Verify `ensure_weekly_po_session_ticket()` skips Jira queries when `< 5` days (`force=False`), creates a `Verbesserung` under Epic `ATT-232` (`tier="tier-c"`, `add_to_sprint=False`, `rank_top=True`, labels `process`, `weekly-review`, `weekly-po-session`, `human-execution`, `tier-c`, instructions for `po_weekly_session.py generate-digest` and `record-session`), routes it via `route_to_po_action_queue()` into `Bereit für PO Abnahme` (`453`) assigned to `human`, does not auto-invoke `subprocess.run`, ignores implementation meta-tickets like `ATT-10137`, deduplicates open tickets by label or canonical summary, honors `force=True`, and dispatches as `"po_session"` in 8-pillar `ensure_weekly_reviews()`. Tag `@tst("TST-PRO-145.2")`.
+
+---
+
+### TST-PRO-147: **Flake Register Detection, JSONL Persistence & Repeat-Offender Scorecard Suite (`ATT-10107`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-147` (`REQ-PRO-147.1`–`REQ-PRO-147.3`)
+- **Component**: `tools/auto_gate.py`, `tools/method_scorecard.py`, `tools/verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_method_scorecard.py`, `tools/test_verify_requirement_governance.py`, `docs/engineering/metrics/flake_register.jsonl`, `.agents/rules/aspice_governance.md`
+- **Jira**: `ATT-10107`
+- **Test Description**:
+  1. *Same-Commit `FAIL->PASS` & Overridden Failing XML Detection (`TST-PRO-147.1`, `tools/test_auto_gate.py`)*:
+     • Verify `auto_gate.py` records `FAIL` runs in `app/build/auto_gate_runs.jsonl`, detects same-commit `FAIL->PASS` transitions for both Android and Python tests (and prior-run failing JUnit XMLs overridden on rerun), appends schema-valid deduplicated JSONL rows to `docs/engineering/metrics/flake_register.jsonl` without failing `PASS`, suppresses duplicate entries on repeated `PASS`, and surfaces a visible notice in markdown output. Tag `@tst("TST-PRO-147.1")`.
+  2. *Scorecard Repeat-Offender Surfacing (`TST-PRO-147.2`, `tools/test_method_scorecard.py`)*:
+     • Verify `summarize_flake_register()`, `compute_scorecard()`, and `render_scorecard_markdown()` aggregate weekly/total flake counts and surface repeat offenders (`>= 2` entries) sorted deterministically while preserving compatibility when `flake_register.jsonl` is absent. Tag `@tst("TST-PRO-147.2")`.
+  3. *Rule 2.7 Allowlist & Seeded Register Schema (`TST-PRO-147.3`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `RETRO_ALLOWLIST_PATTERNS` permits `docs/engineering/metrics/flake_register.jsonl` during autonomous Ceremony 2 closes and verify the live seeded `flake_register.jsonl` parses cleanly with all Q49-06 and `ATT-10050` S-02 entries. Tag `@tst("TST-PRO-147.3")`.
+
+---
+
+### TST-PRO-148: **Structured Python Evidence, Failure Parser & Ratchet Burn-Down Verification Suite (`ATT-10106`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-148` (`REQ-PRO-148.1`–`REQ-PRO-148.3`)
+- **Component**: `tools/auto_gate.py`, `tools/generate_test_evidence.py`, `tools/verify_requirement_governance.py`, `tools/method_scorecard.py`, `tools/verified_tst_ratchet_baseline.json`, `docs/management/qa_plan.md`, `tools/test_auto_gate.py`, `tools/test_generate_test_evidence.py`, `tools/test_verify_requirement_governance.py`, `tools/test_method_scorecard.py`
+- **Jira**: `ATT-10106`
+- **Test Description**:
+  1. *Structured `unittest.TestResult` Parser & SHA-256 `python_junit_summary.json` Bundle (`TST-PRO-148.1`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `auto_gate.run_python_tests()` ignores `ERROR:` lines printed to stdout/stderr by code-under-test and captures exact `test_id`, `classname`, `name`, `status` (`PASS`/`FAIL`/`ERROR`/`SKIP`), `duration_s`, and `message` from `unittest.TestResult`; verify `build_evidence_bundle()` writes `python_junit_summary.json` and records its SHA-256 hash in `manifest.json`; verify `verify_ticket_evidence_bundle()` validates `python_junit_summary.json` integrity, provenance, and `ran` cross-check while preserving `ATT-10107` flake logging. Tag `@tst("TST-PRO-148.1")`.
+  2. *Weekly Baseline Python `@tst(...)` Correlation (`TST-PRO-148.2`, `tools/test_generate_test_evidence.py`)*:
+     • Verify `generate_test_evidence.py` ingests structured Python testcases (via `--python-results-json`, staged `python_junit_summary.json`, or `weekly_*` runner), correlates Python `@tst(...)` methods into `tst_results` and `passed_methods`, and enables `verify_verified_test_evidence()` to verify Python-linked `[Verified]` TSTs cleanly against C-01 AC 2. Tag `@tst("TST-PRO-148.2")`.
+  3. *Legacy `[Verified]` TST Ratchet Burn-Down Tracking (`TST-PRO-148.3`, `tools/test_verify_requirement_governance.py`, `tools/test_method_scorecard.py`)*:
+     • Verify `compute_verified_tst_ratchet_burndown()` and `--ratchet-burndown` compute accurate per-domain counts and progress against `tools/verified_tst_ratchet_baseline.json` `burn_down_milestones`, verify `method_scorecard.py` surfaces ratchet burn-down progress without breaking schema compatibility, and verify `docs/management/qa_plan.md` documents the domain-sliced burn-down plan. Tag `@tst("TST-PRO-148.3")`.
 
 ---
 
@@ -2236,3 +2288,10 @@
 | `1.0.110` | 2026-12-01 | Lane 1 Author (`ATT-9939`, `--as agent1`) | `ATT-9939` | Promoted `TST-STB-037` (`TST-STB-037.1`–`.5`) to `[Verified]` (`160/160 PASS` across 16 targeted suites incl. 13 `@Tst("TST-STB-037.*")` methods: `testClosePreservesArmedStopAndTrimAnchorForAsyncEndWorkout`, `testOnDestroyWithVehicleDrivingAlertManager_preservesArmedStopTrimAnchorUntilEndWorkout`, `testOverlappingStopAndStart_isolatesTrackerSessionContextEndToEnd`, `testPauseResumeIntents_incrementLifecycleGenerationWithoutAdvancingSessionGenerationOrPruningTrimAnchor`, `testRehydrateStageRecordsRoundTripsAndResolvesSummaryStageUnderTruncation`, `finalizeLiveSession_degradedRehydratePreservesPersistedStreamsAndExtremaAndBlocksLineDistanceOverwrite`, `finalizeLiveSession_degradedRehydrateFailsClosedWhenPersistedReadsNullOrThrow`, `testRehydrateLiveSessionFailure_recordsRehydrateDiagnosticSetsDegradedFlagsAndSuppressesLiveOverwrites`, `testCreateSamplesTableFailure_compensatesOrphanSummaryByDeleteAndResetsWorkoutId`, `testCreateSamplesTableFailure_whenDeleteFails_persistsInitErrorsAndMarksOrphanFinished`, `testNotifyTrackingStartedThrowing_doesNotAbortInitializedWorkout`, `testGetResumedWorkoutState_filtersStrictlyUnfinishedWorkoutsInRealSqlite`, `testConsumeTrimFeedback_isAtomicUnderConcurrentPublishAndConsume`; `:app:pmdMain` `0` new violations; `:app:detekt` `0` unbaselined issues; live `emulator-5554` Start/FGS smoke `0` crashes + `ATT-9939_emulator_smoke.png` inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-9939/`). |
 | `1.0.111` | 2026-12-04 | Lane 2 Author (`ATT-10061`, `--as agent1`) | `ATT-10061` | Added `[Verified]` `TST-PRO-144` (`TST-PRO-144.1`–`.3`) covering 6-day overdue detection, configurable 11-subreddit list, ISO-week deduplication, `ATT-2273`/`tier-c`/`rank_top=True` creation, strictly read-only non-goals, 7-pillar `ensure_weekly_reviews()` dispatch, and canonical `docs/engineering/community/` governance parity. |
 | `1.0.112` | 2026-12-05 | Lane 1 Author (`ATT-10095`, `--as agent1`) | `ATT-10095` | Updated `[Verified]` `TST-PRO-095` & `TST-PRO-096` (`tools/test_jira_accounts.py`, `tools/test_jira_util.py`) covering 3-tier `UNREVIEWED` $\to$ oldest `AUDITED_GEMINI_ONLY` $\to$ oldest `AUDITED` matrix selection (including tie-breaking and missing-date handling) and quota-verified (`0%`) `AUDITED_GEMINI_ONLY` weekly review & ASPICE cross-audit ticket description templates. |
+| `1.0.113` | 2026-12-05 | Lane 3 Author (`ATT-10089`, `--as agent1`) | `ATT-10089` | Updated `[Verified]` `TST-PRO-095`, `TST-PRO-096`, `TST-PRO-135.4`, `TST-PRO-136.1`, `TST-PRO-143.1`, and `TST-PRO-144.1/.2` (`tools/test_jira_accounts.py`, `tools/test_jira_util.py`) with 2/3-day Code Review and 4/5-day remaining 6 weekly pillar boundary tests. |
+| `1.0.114` | 2026-12-05 | Lane 1 Author (`ATT-10137`, `--as agent1`) | `ATT-10137` | Added `[Verified]` `TST-PRO-145` (`TST-PRO-145.1`–`.2`, `@tst`-linked in `tools/test_jira_util.py` and `tools/test_jira_accounts.py`) covering 5-day `po_sessions.jsonl` overdue detection (`APPROVED` & `NOT_PERFORMED`), Jira deduplication, `Bereit für PO Abnahme` (`453`) + `human` routing, no auto-digest, and 8-pillar `ensure_weekly_reviews()` dispatch. |
+| `1.0.115` | 2026-12-05 | Lane 1 Author (`ATT-10109`, `--as agent1`) | `ATT-10109` | Updated `[Verified]` `TST-PRO-144.2` (`tools/test_jira_util.py`) for Section A (`Subreddit + Title + Date + Direct URL`, `Reddit Discussion / Topic`, `App Solution / Highlight`, `Draft Reply`), Section B (`Source(s)`), and `app/src/main/` Codebase-First Gap Check (`What Already Exists` vs. `What's Missing`) in both report and Jira summary comment. |
+| `1.0.116` | 2026-12-05 | Lane 1 Author (`ATT-10107`, `--as agent1`) | `ATT-10107` | Added `[Planned]` `TST-PRO-147` (`TST-PRO-147.1`–`.3`) covering `auto_gate` same-commit `FAIL->PASS` & overridden-XML flake detection, `method_scorecard.py` repeat-offender surfacing, and `Rule 2.7` allowlisting for `docs/engineering/metrics/flake_register.jsonl`. |
+| `1.0.117` | 2026-12-06 | Lane 1 Author (`ATT-10107`, `--as agent1`) | `ATT-10107` | Promoted `TST-PRO-147` (`TST-PRO-147.1`–`.3`, `@tst`-linked) to `[Verified]` (`test_auto_gate.py`, `test_method_scorecard.py`, `test_verify_requirement_governance.py`: `182/182` OK; `repositories.*`: `118/118` PASS incl. `WorkoutCropExtremaRecomputerTest` `5/5` `@Tst("TST-WKO-041.3")`; `verify_requirement_governance.py` exit `0`). |
+| `1.0.118` | 2026-12-06 | Lane 1 Author (`ATT-10106`, `--as agent1`) | `ATT-10106` | Added `[Planned]` `TST-PRO-148` (`TST-PRO-148.1`–`.3`) covering structured `unittest.TestResult` parsing & SHA-256 `python_junit_summary.json` bundles, weekly baseline Python `@tst(...)` correlation, and legacy `[Verified]` TST ratchet burn-down tracking (`Q49-04`/`Q49-05`). |
+| `1.0.119` | 2026-12-06 | Lane 1 Author (`ATT-10106`, `--as agent1`) | `ATT-10106` | Promoted `TST-PRO-148` (`TST-PRO-148.1`–`.3`, `@tst`-linked across `test_auto_gate.py`, `test_generate_test_evidence.py`, `test_verify_requirement_governance.py`, `test_method_scorecard.py`) to `[Verified]` (`64/64` + `139/139` = `203/203` Python tests OK, `32/32` shards `<= 4,000` lines, `check_secrets_hygiene.py` PASS). |

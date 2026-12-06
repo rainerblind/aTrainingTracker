@@ -40,14 +40,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mapsforge.core.graphics.Bitmap
+import org.mapsforge.core.graphics.Curve
+import org.mapsforge.core.graphics.Display
+import org.mapsforge.core.graphics.Paint
+import org.mapsforge.core.graphics.Position
+import org.mapsforge.core.graphics.SymbolOrientation
+import org.mapsforge.core.graphics.TextOrientation
+import org.mapsforge.core.model.Point
+import org.mapsforge.core.model.Rectangle
+import org.mapsforge.core.model.Tag
+import org.mapsforge.core.model.Tile
 import org.mapsforge.map.android.graphics.AndroidGraphicFactory
+import org.mapsforge.map.datastore.MultiMapDataStore
+import org.mapsforge.map.datastore.PointOfInterest
+import org.mapsforge.map.layer.renderer.PolylineContainer
+import org.mapsforge.map.layer.renderer.RendererJob
 import org.mapsforge.map.model.DisplayModel
+import org.mapsforge.map.rendertheme.RenderCallback
+import org.mapsforge.map.rendertheme.RenderContext
 import org.mapsforge.map.rendertheme.XmlRenderTheme
+import org.mapsforge.map.rendertheme.rule.RenderThemeFuture
 import org.mapsforge.map.rendertheme.rule.RenderThemeHandler
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.charset.StandardCharsets
+import javax.xml.parsers.DocumentBuilderFactory
+import org.w3c.dom.Element
 
 /**
  * Robolectric verification suite for all 6 built-in offline Mapsforge v5 render presets (Light &
@@ -384,5 +405,511 @@ class OfflineMapThemeManagerTest {
                 .use { String(it.readBytes(), StandardCharsets.UTF_8) }
             assertFalse("$mutedAsset must remain clutter-free without <hillshading>", xml.contains("<hillshading"))
         }
+    }
+
+    @Tst("TST-MAP-076.1")
+    @Test
+    fun contourBearingThemes_toneDownContourStrokesAndGateSparseElevationLabels() {
+        data class ContourBudget(
+            val asset: String,
+            val minZoomMinor: Int,
+            val minZoomMedium: Int,
+            val minZoomMajor: Int,
+            val minZoomGeneric: Int,
+            val maxStrokeMinor: Float,
+            val maxStrokeMedium: Float,
+            val maxStrokeMajor: Float,
+            val maxStrokeGeneric: Float,
+            val minLabelZoomMajor: Int,
+            val expectMediumLabels: Boolean,
+            val minRepeatGap: Float,
+            val minRepeatStart: Float
+        )
+
+        val budgets = listOf(
+            ContourBudget(
+                asset = OfflineMapThemeManager.ASSET_OUTDOOR_HIKING_TRAIL,
+                minZoomMinor = 14,
+                minZoomMedium = 13,
+                minZoomMajor = 11,
+                minZoomGeneric = 13,
+                maxStrokeMinor = 0.35f,
+                maxStrokeMedium = 0.5f,
+                maxStrokeMajor = 0.75f,
+                maxStrokeGeneric = 0.4f,
+                minLabelZoomMajor = 13,
+                expectMediumLabels = true,
+                minRepeatGap = 240f,
+                minRepeatStart = 55f
+            ),
+            ContourBudget(
+                asset = OfflineMapThemeManager.ASSET_AMOLED_HIKING_TRAIL_DARK,
+                minZoomMinor = 14,
+                minZoomMedium = 13,
+                minZoomMajor = 11,
+                minZoomGeneric = 13,
+                maxStrokeMinor = 0.35f,
+                maxStrokeMedium = 0.5f,
+                maxStrokeMajor = 0.75f,
+                maxStrokeGeneric = 0.4f,
+                minLabelZoomMajor = 13,
+                expectMediumLabels = true,
+                minRepeatGap = 240f,
+                minRepeatStart = 55f
+            ),
+            ContourBudget(
+                asset = OfflineMapThemeManager.ASSET_OUTDOOR_CYCLING_TOPO,
+                minZoomMinor = 15,
+                minZoomMedium = 14,
+                minZoomMajor = 12,
+                minZoomGeneric = 14,
+                maxStrokeMinor = 0.3f,
+                maxStrokeMedium = 0.45f,
+                maxStrokeMajor = 0.65f,
+                maxStrokeGeneric = 0.35f,
+                minLabelZoomMajor = 14,
+                expectMediumLabels = false,
+                minRepeatGap = 280f,
+                minRepeatStart = 65f
+            ),
+            ContourBudget(
+                asset = OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK,
+                minZoomMinor = 15,
+                minZoomMedium = 14,
+                minZoomMajor = 12,
+                minZoomGeneric = 14,
+                maxStrokeMinor = 0.3f,
+                maxStrokeMedium = 0.45f,
+                maxStrokeMajor = 0.65f,
+                maxStrokeGeneric = 0.35f,
+                minLabelZoomMajor = 14,
+                expectMediumLabels = false,
+                minRepeatGap = 280f,
+                minRepeatStart = 65f
+            )
+        )
+
+        val dbf = DocumentBuilderFactory.newInstance()
+        val argbRegex = Regex("^#([0-9A-Fa-f]{2})[0-9A-Fa-f]{6}$")
+
+        fun directChildElements(parent: Element, tagName: String): List<Element> {
+            val result = mutableListOf<Element>()
+            val nodes = parent.childNodes
+            for (i in 0 until nodes.length) {
+                val node = nodes.item(i)
+                if (node is Element && node.tagName == tagName) {
+                    result.add(node)
+                }
+            }
+            return result
+        }
+
+        fun assertTranslucentColor(asset: String, label: String, color: String, maxAlpha: Int) {
+            val match = argbRegex.matchEntire(color)
+            assertNotNull("$asset $label must use translucent #AARRGGBB color, got '$color'", match)
+            val alpha = match!!.groupValues[1].toInt(16)
+            assertTrue(
+                "$asset $label alpha 0x${alpha.toString(16)} must be muted (<= 0x${maxAlpha.toString(16)})",
+                alpha in 0x30..maxAlpha
+            )
+        }
+
+        fun assertContourLine(
+            asset: String,
+            tier: String,
+            rule: Element,
+            expectedMinZoom: Int,
+            maxStrokeWidth: Float
+        ) {
+            val zoomMin = rule.getAttribute("zoom-min").toIntOrNull()
+            assertNotNull("$asset $tier must specify zoom-min", zoomMin)
+            assertTrue(
+                "$asset $tier zoom-min=$zoomMin must be >= $expectedMinZoom",
+                zoomMin!! >= expectedMinZoom
+            )
+            val lines = directChildElements(rule, "line")
+            assertEquals("$asset $tier must declare exactly one <line>", 1, lines.size)
+            val line = lines.single()
+            assertEquals(
+                "$asset $tier contour <line> must set scale=\"none\" to avoid zoom stroke bloat",
+                "none",
+                line.getAttribute("scale")
+            )
+            val width = line.getAttribute("stroke-width").toFloatOrNull()
+            assertNotNull("$asset $tier must declare numeric stroke-width", width)
+            assertTrue(
+                "$asset $tier stroke-width=$width must be > 0 and <= $maxStrokeWidth",
+                width!! > 0f && width <= maxStrokeWidth
+            )
+            assertTranslucentColor(asset, "$tier stroke", line.getAttribute("stroke"), maxAlpha = 0xA0)
+        }
+
+        fun assertSparseZoomGatedLabels(
+            asset: String,
+            tier: String,
+            rule: Element,
+            minLabelZoom: Int,
+            minRepeatGap: Float,
+            minRepeatStart: Float
+        ) {
+            assertTrue(
+                "$asset $tier must not place un-gated <pathText> directly under contour <rule>",
+                directChildElements(rule, "pathText").isEmpty()
+            )
+            val nestedRules = directChildElements(rule, "rule")
+            assertEquals("$asset $tier must nest elevation labels in a zoom-gated <rule>", 1, nestedRules.size)
+            val labelRule = nestedRules.single()
+            val labelZoom = labelRule.getAttribute("zoom-min").toIntOrNull()
+            assertNotNull("$asset $tier label <rule> must specify zoom-min", labelZoom)
+            assertTrue(
+                "$asset $tier label zoom-min=$labelZoom must be >= $minLabelZoom",
+                labelZoom!! >= minLabelZoom
+            )
+
+            val pathTexts = directChildElements(labelRule, "pathText")
+            val keys = pathTexts.map { it.getAttribute("k") }.toSet()
+            assertEquals(
+                "$asset $tier must preserve dual OAM (ele) + Freizeitkarte (name) contour labels",
+                setOf("ele", "name"),
+                keys
+            )
+            for (pt in pathTexts) {
+                assertTrue(
+                    "$asset $tier <pathText> must not carry invalid zoom-min/zoom-max attributes",
+                    !pt.hasAttribute("zoom-min") && !pt.hasAttribute("zoom-max")
+                )
+                val fontStyle = pt.getAttribute("font-style")
+                assertTrue(
+                    "$asset $tier contour <pathText> must not use bold weight (got '$fontStyle')",
+                    fontStyle.isEmpty() || fontStyle == "normal"
+                )
+                val fontSize = pt.getAttribute("font-size").toFloatOrNull()
+                assertNotNull("$asset $tier <pathText> must specify font-size", fontSize)
+                assertTrue(
+                    "$asset $tier contour font-size=$fontSize must stay subtle (<= 7.5)",
+                    fontSize!! in 6.0f..7.5f
+                )
+                val repeatGap = pt.getAttribute("repeat-gap").toFloatOrNull()
+                assertNotNull("$asset $tier <pathText> must declare repeat-gap", repeatGap)
+                assertTrue(
+                    "$asset $tier repeat-gap=$repeatGap must be >= $minRepeatGap",
+                    repeatGap!! >= minRepeatGap
+                )
+                val repeatStart = pt.getAttribute("repeat-start").toFloatOrNull()
+                assertNotNull("$asset $tier <pathText> must declare repeat-start", repeatStart)
+                assertTrue(
+                    "$asset $tier repeat-start=$repeatStart must be >= $minRepeatStart",
+                    repeatStart!! >= minRepeatStart
+                )
+                val priority = pt.getAttribute("priority").toIntOrNull()
+                assertNotNull("$asset $tier <pathText> must declare negative priority", priority)
+                assertTrue(
+                    "$asset $tier priority=$priority must be < 0 so roads/trails/places win label space",
+                    priority!! < 0
+                )
+                assertTranslucentColor(asset, "$tier label fill", pt.getAttribute("fill"), maxAlpha = 0xB8)
+            }
+        }
+
+        for (budget in budgets) {
+            val bytes = context.assets
+                .open("${OfflineMapThemeManager.ASSETS_THEMES_PREFIX}${budget.asset}")
+                .use { it.readBytes() }
+            val doc = dbf.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
+            val rules = doc.getElementsByTagName("rule")
+            val contourRules = mutableMapOf<String, Element>()
+            for (i in 0 until rules.length) {
+                val el = rules.item(i) as Element
+                val k = el.getAttribute("k")
+                val v = el.getAttribute("v")
+                if (k == "contour_ext" && v in setOf("elevation_minor", "elevation_medium", "elevation_major")) {
+                    contourRules[v] = el
+                } else if (k == "contour" && v == "elevation") {
+                    contourRules["contour=elevation"] = el
+                }
+            }
+
+            assertEquals(
+                "${budget.asset} must define all 4 contour rules",
+                setOf("elevation_minor", "elevation_medium", "elevation_major", "contour=elevation"),
+                contourRules.keys
+            )
+
+            val minor = contourRules.getValue("elevation_minor")
+            val medium = contourRules.getValue("elevation_medium")
+            val major = contourRules.getValue("elevation_major")
+            val generic = contourRules.getValue("contour=elevation")
+
+            assertContourLine(budget.asset, "elevation_minor", minor, budget.minZoomMinor, budget.maxStrokeMinor)
+            assertTrue("${budget.asset} elevation_minor must remain unlabeled", minor.getElementsByTagName("pathText").length == 0)
+
+            assertContourLine(budget.asset, "elevation_medium", medium, budget.minZoomMedium, budget.maxStrokeMedium)
+            if (budget.expectMediumLabels) {
+                assertSparseZoomGatedLabels(budget.asset, "elevation_medium", medium, 16, budget.minRepeatGap, budget.minRepeatStart)
+            } else {
+                assertTrue("${budget.asset} elevation_medium must remain unlabeled", medium.getElementsByTagName("pathText").length == 0)
+            }
+
+            assertContourLine(budget.asset, "elevation_major", major, budget.minZoomMajor, budget.maxStrokeMajor)
+            assertSparseZoomGatedLabels(budget.asset, "elevation_major", major, budget.minLabelZoomMajor, budget.minRepeatGap, budget.minRepeatStart)
+
+            assertContourLine(budget.asset, "contour=elevation", generic, budget.minZoomGeneric, budget.maxStrokeGeneric)
+            assertSparseZoomGatedLabels(budget.asset, "contour=elevation", generic, 15, budget.minRepeatGap, budget.minRepeatStart)
+        }
+    }
+
+    @Tst("TST-MAP-076.1")
+    @Test
+    fun trailAndTrackThemes_coverFreizeitkarteAndOsmTagsWithCrispNonBloatingDashes() {
+        val dbf = DocumentBuilderFactory.newInstance()
+        val allBundledThemes = listOf(
+            OfflineMapThemeManager.ASSET_OUTDOOR_HIKING_TRAIL,
+            OfflineMapThemeManager.ASSET_AMOLED_HIKING_TRAIL_DARK,
+            OfflineMapThemeManager.ASSET_OUTDOOR_CYCLING_TOPO,
+            OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK,
+            OfflineMapThemeManager.ASSET_MINIMAL_COURSE_LIGHT,
+            OfflineMapThemeManager.ASSET_MINIMAL_COURSE_AMOLED
+        )
+        val trailWayValues = setOf(
+            "track", "feldweg1", "feldweg023", "feldweg45",
+            "path", "footway", "bridleway", "fussweg", "reitweg",
+            "bergweg1", "bergweg2", "bergweg3", "bergweg4", "bergweg5", "bergweg6",
+            "via_ferrata", "steps", "radweg", "radfussweg"
+        )
+        val hikingThemes = setOf(
+            OfflineMapThemeManager.ASSET_OUTDOOR_HIKING_TRAIL,
+            OfflineMapThemeManager.ASSET_AMOLED_HIKING_TRAIL_DARK
+        )
+        val cyclingThemes = setOf(
+            OfflineMapThemeManager.ASSET_OUTDOOR_CYCLING_TOPO,
+            OfflineMapThemeManager.ASSET_AMOLED_OUTDOOR_DARK
+        )
+
+        fun collectRuleValueTokens(doc: org.w3c.dom.Document, key: String): Set<String> {
+            val tokens = mutableSetOf<String>()
+            val rules = doc.getElementsByTagName("rule")
+            for (i in 0 until rules.length) {
+                val el = rules.item(i) as Element
+                val keys = el.getAttribute("k").split("|")
+                if (key in keys) {
+                    tokens.addAll(el.getAttribute("v").split("|"))
+                }
+            }
+            return tokens
+        }
+
+        fun hasExclusiveFallbackRule(doc: org.w3c.dom.Document, key: String): Boolean {
+            val rules = doc.getElementsByTagName("rule")
+            for (i in 0 until rules.length) {
+                val el = rules.item(i) as Element
+                if (el.getAttribute("k") == key && el.getAttribute("v").startsWith("-|")) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        for (asset in allBundledThemes) {
+            val bytes = context.assets
+                .open("${OfflineMapThemeManager.ASSETS_THEMES_PREFIX}$asset")
+                .use { it.readBytes() }
+            val doc = dbf.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
+            val highwayTokens = collectRuleValueTokens(doc, "highway")
+
+            // 1. Every bundled theme must cover both OSM and Freizeitkarte track/path/trail/cycleway tags
+            for (required in listOf(
+                "track", "feldweg1", "feldweg023", "feldweg45",
+                "path", "footway", "bridleway", "fussweg", "reitweg",
+                "bergweg1", "bergweg2", "bergweg3", "bergweg4", "bergweg5", "bergweg6",
+                "via_ferrata", "cycleway", "radweg", "radfussweg", "service_small"
+            )) {
+                assertTrue(
+                    "$asset must match highway=$required for OSM/Freizeitkarte parity",
+                    required in highwayTokens
+                )
+            }
+
+            // 2. Hiking and Cycling themes must use exclusive-negation catch-all fallbacks so untyped or
+            // unexpected tracktype / sac_scale / bicycle values never drop tracks or paths
+            if (asset in hikingThemes) {
+                assertTrue("$asset must declare tracktype exclusive fallback (-|...)", hasExclusiveFallbackRule(doc, "tracktype"))
+                assertTrue("$asset must declare sac_scale exclusive fallback (-|...)", hasExclusiveFallbackRule(doc, "sac_scale"))
+                assertTrue("$asset must style Freizeitkarte highway=routehiking", "routehiking" in highwayTokens)
+                val mtbTokens = collectRuleValueTokens(doc, "mtb:scale")
+                assertTrue("$asset must match Freizeitkarte mtb:scale=mtbs_0..mtbs_5", "mtbs_0" in mtbTokens && "mtbs_5" in mtbTokens)
+            }
+            if (asset in cyclingThemes) {
+                assertTrue("$asset must declare tracktype exclusive fallback (-|...)", hasExclusiveFallbackRule(doc, "tracktype"))
+                assertTrue("$asset must declare bicycle exclusive fallback (-|...)", hasExclusiveFallbackRule(doc, "bicycle"))
+                assertTrue("$asset must style Freizeitkarte highway=routebicycle", "routebicycle" in highwayTokens)
+                val bicycleTokens = collectRuleValueTokens(doc, "bicycle")
+                assertTrue(
+                    "$asset must match Freizeitkarte bicycle_designated/bicycle_yes",
+                    "bicycle_designated" in bicycleTokens && "bicycle_yes" in bicycleTokens
+                )
+            }
+
+            // 3. Every dashed trail/track/route <line> must declare scale="none", restrained width <= 1.25,
+            // and proportional dash length (preventing thick square blocks at z15-z18)
+            val lines = doc.getElementsByTagName("line")
+            var checkedDashedTrailLines = 0
+            for (i in 0 until lines.length) {
+                val line = lines.item(i) as Element
+                val dashArray = line.getAttribute("stroke-dasharray")
+                if (dashArray.isBlank()) continue
+                var parent = line.parentNode
+                var isTrailOrRouteRule = false
+                var isStepsRule = false
+                while (parent is Element && parent.tagName == "rule") {
+                    val k = parent.getAttribute("k")
+                    val vTokens = parent.getAttribute("v").split("|").toSet()
+                    if (k == "highway" && (vTokens.any { it in trailWayValues } || "routehiking" in vTokens || "routebicycle" in vTokens || "routemtb" in vTokens)) {
+                        isTrailOrRouteRule = true
+                        if ("steps" in vTokens) isStepsRule = true
+                    }
+                    if (k in setOf("tracktype", "sac_scale", "mtb:scale", "network", "route", "surface")) {
+                        isTrailOrRouteRule = true
+                    }
+                    parent = parent.parentNode
+                }
+                if (!isTrailOrRouteRule) continue
+                checkedDashedTrailLines++
+
+                assertEquals(
+                    "$asset dashed trail line (dasharray=$dashArray) must set scale=\"none\" to prevent zoom bloat",
+                    "none",
+                    line.getAttribute("scale")
+                )
+                val strokeWidth = line.getAttribute("stroke-width").toFloatOrNull()
+                assertNotNull("$asset dashed trail line must declare numeric stroke-width", strokeWidth)
+                assertTrue(
+                    "$asset dashed trail stroke-width=$strokeWidth must stay refined (<= 1.25)",
+                    strokeWidth!! in 0.7f..1.25f
+                )
+                if (!isStepsRule) {
+                    val firstDash = dashArray.split(",").first().trim().toFloatOrNull()
+                    assertNotNull("$asset dashed trail dasharray must start with a numeric dash length", firstDash)
+                    assertTrue(
+                        "$asset dashed trail dash ($firstDash) must be >= 1.5x stroke-width ($strokeWidth) to stay sleek, not blocky",
+                        firstDash!! >= strokeWidth * 1.5f
+                    )
+                }
+            }
+            assertTrue("$asset must validate dashed trail lines", checkedDashedTrailLines >= 2)
+        }
+    }
+
+    @Tst("TST-MAP-076.1")
+    @Test
+    fun mapsforgeRenderTheme_matchesFreizeitkarteAndOsmTrailsWithBoundedStrokeWidthAtHighZoom() {
+        val app = context.applicationContext as Application
+        AndroidGraphicFactory.createInstance(app)
+
+        val tile16 = Tile(33045, 24189, 16.toByte(), 256)
+        val dummyCoords = arrayOf(Point(10.0, 10.0), Point(200.0, 200.0))
+        val emptyStore = MultiMapDataStore(MultiMapDataStore.DataPolicy.RETURN_ALL)
+        val displayModel = DisplayModel().apply {
+            setUserScaleFactor(1.0f)
+            setFixedTileSize(256)
+        }
+
+        val commonCases = listOf(
+            "Freizeitkarte feldweg1" to listOf(Tag("highway", "feldweg1")),
+            "Freizeitkarte feldweg023" to listOf(Tag("highway", "feldweg023")),
+            "Freizeitkarte feldweg023_bridge" to listOf(Tag("highway", "feldweg023_bridge")),
+            "Freizeitkarte feldweg45" to listOf(Tag("highway", "feldweg45")),
+            "Freizeitkarte fussweg" to listOf(Tag("highway", "fussweg")),
+            "Freizeitkarte reitweg" to listOf(Tag("highway", "reitweg")),
+            "Freizeitkarte bergweg1" to listOf(Tag("highway", "bergweg1")),
+            "Freizeitkarte bergweg4" to listOf(Tag("highway", "bergweg4")),
+            "Freizeitkarte bergweg6" to listOf(Tag("highway", "bergweg6")),
+            "Freizeitkarte via_ferrata" to listOf(Tag("highway", "via_ferrata")),
+            "Freizeitkarte radweg" to listOf(Tag("highway", "radweg")),
+            "Freizeitkarte radfussweg" to listOf(Tag("highway", "radfussweg")),
+            "OSM untyped track" to listOf(Tag("highway", "track")),
+            "OSM unexpected tracktype" to listOf(Tag("highway", "track"), Tag("tracktype", "custom_grade")),
+            "OSM plain path" to listOf(Tag("highway", "path")),
+            "OSM path with bicycle=bicycle_permissive" to listOf(Tag("highway", "path"), Tag("bicycle", "bicycle_permissive")),
+            "OSM path with bicycle=permissive" to listOf(Tag("highway", "path"), Tag("bicycle", "permissive")),
+            "OSM path with unexpected sac_scale" to listOf(Tag("highway", "path"), Tag("sac_scale", "custom_t0"))
+        )
+
+        val presetsToAudit = listOf(
+            OfflineMapRenderTheme.HIKING_TRAIL to false,
+            OfflineMapRenderTheme.HIKING_TRAIL to true,
+            OfflineMapRenderTheme.CYCLING_GRAVEL to false,
+            OfflineMapRenderTheme.CYCLING_GRAVEL to true,
+            OfflineMapRenderTheme.MINIMAL_COURSE to false,
+            OfflineMapRenderTheme.MINIMAL_COURSE to true
+        )
+
+        val scale = displayModel.scaleFactor
+        for ((preset, isDark) in presetsToAudit) {
+            val resolved = OfflineMapThemeManager.resolveTheme(context, preset, isDark)
+            val themeFuture = RenderThemeFuture(AndroidGraphicFactory.INSTANCE, resolved.xmlRenderTheme, displayModel)
+            themeFuture.run()
+            val job = RendererJob(tile16, emptyStore, themeFuture, displayModel, 1.0f, false, false)
+            val renderContext = RenderContext(job, AndroidGraphicFactory.INSTANCE)
+
+            try {
+                val cases = buildList {
+                    addAll(commonCases)
+                    if (preset == OfflineMapRenderTheme.HIKING_TRAIL) {
+                        add("Freizeitkarte routehiking" to listOf(Tag("highway", "routehiking")))
+                        add("Freizeitkarte mtbs_2" to listOf(Tag("highway", "path"), Tag("mtb:scale", "mtbs_2")))
+                    }
+                    if (preset == OfflineMapRenderTheme.CYCLING_GRAVEL) {
+                        add("Freizeitkarte routebicycle" to listOf(Tag("highway", "routebicycle")))
+                        add("Freizeitkarte routemtb" to listOf(Tag("highway", "routemtb")))
+                    }
+                }
+
+                for ((label, tags) in cases) {
+                    val emittedStrokeWidths = mutableListOf<Float>()
+                    val callback = object : RenderCallback {
+                        override fun renderArea(rc: RenderContext, fill: Paint?, stroke: Paint?, level: Int, way: PolylineContainer) = Unit
+                        override fun renderAreaCaption(rc: RenderContext, display: Display, priority: Int, caption: String, horizontalOffset: Float, verticalOffset: Float, fill: Paint, stroke: Paint, position: Position, maxTextWidth: Int, way: PolylineContainer) = Unit
+                        override fun renderAreaSymbol(rc: RenderContext, display: Display, priority: Int, symbol: Bitmap, way: PolylineContainer) = Unit
+                        override fun renderPointOfInterestCaption(rc: RenderContext, display: Display, priority: Int, caption: String, horizontalOffset: Float, verticalOffset: Float, fill: Paint, stroke: Paint, position: Position, maxTextWidth: Int, poi: PointOfInterest) = Unit
+                        override fun renderPointOfInterestCircle(rc: RenderContext, radius: Float, fill: Paint?, stroke: Paint?, level: Int, poi: PointOfInterest) = Unit
+                        override fun renderPointOfInterestSymbol(rc: RenderContext, display: Display, priority: Int, boundary: Rectangle, symbol: Bitmap, poi: PointOfInterest) = Unit
+                        override fun renderWay(rc: RenderContext, stroke: Paint, dy: Float, curveStyle: Curve, level: Int, way: PolylineContainer) {
+                            emittedStrokeWidths.add(stroke.strokeWidth)
+                        }
+                        override fun renderWaySymbol(rc: RenderContext, display: Display, priority: Int, symbol: Bitmap, dy: Float, boundary: Rectangle, repeat: Boolean, repeatGap: Float, repeatStart: Float, symbolOrientation: SymbolOrientation, way: PolylineContainer) = Unit
+                        override fun renderWayText(rc: RenderContext, display: Display, priority: Int, text: String, dy: Float, fill: Paint, stroke: Paint, repeat: Boolean, repeatGap: Float, repeatStart: Float, textOrientation: TextOrientation, way: PolylineContainer) = Unit
+                    }
+
+                    val polyline = PolylineContainer(dummyCoords, tile16, tile16, tags)
+                    renderContext.renderTheme.matchLinearWay(callback, renderContext, polyline)
+
+                    assertTrue(
+                        "$preset (isDark=$isDark) MUST render $label ($tags) at z16 without dropping it",
+                        emittedStrokeWidths.isNotEmpty()
+                    )
+
+                    // Solid paved tracks (feldweg1) and cycleways (radweg/radfussweg in Cycling/Minimal) may use casing/road scaling;
+                    // all dashed trails & forest tracks must stay strictly bounded at z16 (no 5.06x zoom-stroke bloat!)
+                    val isSolidCasedOrCycleway = label.contains("feldweg1") ||
+                        (preset != OfflineMapRenderTheme.HIKING_TRAIL && (label.contains("radweg") || label.contains("radfussweg")))
+                    if (!isSolidCasedOrCycleway) {
+                        val maxAllowedPx = 2.1f * scale // includes optional 1.9 halo on SAC bergweg1-6/via_ferrata
+                        val coreWidthPx = emittedStrokeWidths.last()
+                        assertTrue(
+                            "$preset (isDark=$isDark) $label z16 core strokeWidth=${coreWidthPx}px must stay refined (<= ${1.3f * scale}px, no zoom bloat)",
+                            coreWidthPx <= 1.3f * scale
+                        )
+                        assertTrue(
+                            "$preset (isDark=$isDark) $label z16 max strokeWidth=${emittedStrokeWidths.max()}px must be <= ${maxAllowedPx}px",
+                            emittedStrokeWidths.max() <= maxAllowedPx
+                        )
+                    }
+                }
+            } finally {
+                renderContext.destroy()
+                themeFuture.decrementRefCount()
+            }
+        }
+        emptyStore.close()
     }
 }

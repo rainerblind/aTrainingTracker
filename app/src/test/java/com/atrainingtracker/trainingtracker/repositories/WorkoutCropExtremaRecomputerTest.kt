@@ -26,7 +26,10 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository
+import com.atrainingtracker.trainingtracker.database.AthleteMetricsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManager
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
@@ -44,6 +47,9 @@ import com.atrainingtracker.trainingtracker.exporter.ExportStatus
 import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropStorageException
 import io.mockk.mockk
@@ -94,7 +100,15 @@ class WorkoutCropExtremaRecomputerTest {
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
         setTrainingAppStaticField("cAppContext", app)
-        setTrainingAppStaticField("cSharedPreferences", PreferenceManager.getDefaultSharedPreferences(app))
+        val prefs = PreferenceManager.getDefaultSharedPreferences(app)
+        setTrainingAppStaticField("cSharedPreferences", prefs)
+        // Mark one-time historical climb backfills complete so WorkoutRepository.init does not
+        // spawn background Dispatchers.IO SQLite queries concurrently with test seeding/teardown.
+        prefs.edit()
+            .putBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1, true)
+            .putBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_CLEANUP_V2, true)
+            .putBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_DEDUPLICATION_V3, true)
+            .commit()
         ShadowStatFs.reset()
         ShadowStatFs.registerStats(app.filesDir.path, 200_000, 200_000, 200_000)
         resetSingletons()
@@ -124,8 +138,15 @@ class WorkoutCropExtremaRecomputerTest {
         WorkoutClusterEngine.resetForTesting(null)
         WorkoutClusterDatabaseManager.resetForTesting(null)
         WorkoutPauseRepository.setInstanceForTesting(null)
+        LiveClimbsRepository.resetForTesting(null)
         ClimbsDatabaseManager.resetForTesting(null)
+        ElevationCacheDatabaseManager.resetForTesting(null)
+        BANALServiceRepository.resetForTesting(null)
+        RoutesRepository.resetForTesting(null)
         SportTypeDatabaseManager.resetForTesting(null)
+        AthleteMetricsDatabaseManager.resetForTesting(null)
+        SettingsDataStore.setInstanceForTesting(null)
+        TuningPreferencesDataStore.setInstanceForTesting(null)
         WorkoutRrRepository.resetForTesting(null)
         WorkoutRrDatabaseManager.resetForTesting(null)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
@@ -310,6 +331,7 @@ class WorkoutCropExtremaRecomputerTest {
     }
 
     @Test
+    @Tst("TST-WKO-041.3")
     fun testCropWorkoutTailTrim_recomputesAllExtremaCaloriesLapsRrAndSkipsExport_tstWko041_3() = runBlocking {
         val seeded = seedCyclingPlusCarTailWorkout("2025_11_20_180000_tail")
 
@@ -412,6 +434,7 @@ class WorkoutCropExtremaRecomputerTest {
     }
 
     @Test
+    @Tst("TST-WKO-041.3")
     fun testCropWorkoutHeadTrim_lapOffsetReindexesWithoutMergingLaps_tstWko041_3() = runBlocking {
         val seeded = seedCyclingPlusCarTailWorkout("2025_11_20_180000_head")
 
@@ -435,6 +458,7 @@ class WorkoutCropExtremaRecomputerTest {
     }
 
     @Test
+    @Tst("TST-WKO-041.3")
     fun testCropWorkout_insufficientStorageReturnsCropStorageExceptionAndPreservesDb_tstWko041_3() = runBlocking {
         val seeded = seedCyclingPlusCarTailWorkout("2025_11_20_180000_lowdisk")
         ShadowStatFs.registerStats(app.filesDir.path, 1, 1, 1)
@@ -461,6 +485,7 @@ class WorkoutCropExtremaRecomputerTest {
     }
 
     @Test
+    @Tst("TST-WKO-041.3")
     fun testCropWorkoutTailTrim_deletesExtremaForSensorsWithZeroRetainedSamples_tstWko041_3() = runBlocking {
         val seeded = seedCyclingPlusCarTailWorkout("2025_11_20_180000_tailonly")
         val tableName = WorkoutSamplesDatabaseManager.getTableName(seeded.baseFileName)

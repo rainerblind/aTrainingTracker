@@ -65,6 +65,7 @@ import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.OfficialRaceResultFormTestTags
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
@@ -219,7 +220,7 @@ class ManualRaceEntryUiTest {
                     ManualRaceEntrySheet(
                         formState = ManualRaceFormState(
                             raceDate = LocalDate.of(2026, 5, 10),
-                            sportType = BSportType.RUN
+                            sportType = RaceSportType.RUN
                         ),
                         units = MyUnits.METRIC,
                         onFormChange = {},
@@ -312,7 +313,7 @@ class ManualRaceEntryUiTest {
         var form by mutableStateOf(
             ManualRaceFormState(
                 raceDate = LocalDate.of(2019, 4, 7),
-                sportType = BSportType.RUN
+                sportType = RaceSportType.RUN
             )
         )
         var showValidation by mutableStateOf(false)
@@ -349,18 +350,24 @@ class ManualRaceEntryUiTest {
             }
         }
 
-        // Canonical sport order: Run, Bike, Other (Other far right)
-        val runBounds = composeTestRule.onNodeWithTag(ManualRaceTestTags.sportSegment(BSportType.RUN))
+        // Canonical sport order: Run, Bike, Triathlon, Other (Other strictly last / far right)
+        val runBounds = composeTestRule.onNodeWithTag(ManualRaceTestTags.sportSegment(RaceSportType.RUN))
             .assertIsSelected()
             .fetchSemanticsNode().boundsInRoot
-        val bikeBounds = composeTestRule.onNodeWithTag(ManualRaceTestTags.sportSegment(BSportType.BIKE))
+        val bikeBounds = composeTestRule.onNodeWithTag(ManualRaceTestTags.sportSegment(RaceSportType.BIKE))
             .assertIsNotSelected()
             .fetchSemanticsNode().boundsInRoot
-        val otherBounds = composeTestRule.onNodeWithTag(ManualRaceTestTags.sportSegment(BSportType.UNKNOWN))
+        val triBounds = composeTestRule.onNodeWithTag(ManualRaceTestTags.sportSegment(RaceSportType.TRIATHLON))
             .assertIsNotSelected()
             .fetchSemanticsNode().boundsInRoot
-        assertTrue("Run must precede Bike", runBounds.left < bikeBounds.left)
-        assertTrue("Other must be strictly on the far right", bikeBounds.left < otherBounds.left)
+        val otherBounds = composeTestRule.onNodeWithTag(ManualRaceTestTags.sportSegment(RaceSportType.OTHER))
+            .assertIsNotSelected()
+            .fetchSemanticsNode().boundsInRoot
+        fun precedesInReadingOrder(a: androidx.compose.ui.geometry.Rect, b: androidx.compose.ui.geometry.Rect): Boolean =
+            a.top < b.top - 4f || (kotlin.math.abs(a.top - b.top) <= 4f && a.left < b.left)
+        assertTrue("Run must precede Bike", precedesInReadingOrder(runBounds, bikeBounds))
+        assertTrue("Bike must precede Triathlon", precedesInReadingOrder(bikeBounds, triBounds))
+        assertTrue("Other must be strictly last", precedesInReadingOrder(triBounds, otherBounds))
 
         // Blank event name blocks Save and surfaces required error
         composeTestRule.onNodeWithTag(ManualRaceTestTags.SAVE_BUTTON).performClick()
@@ -406,7 +413,7 @@ class ManualRaceEntryUiTest {
             draft = ManualRaceFormState(
                 eventNameText = "City Spring 10K",
                 raceDate = LocalDate.of(2026, 5, 10),
-                sportType = BSportType.RUN
+                sportType = RaceSportType.RUN
             ),
             candidates = listOf(runCandidate, bikeCandidate)
         )
@@ -519,7 +526,7 @@ class ManualRaceEntryUiTest {
         val form = ManualRaceFormState(
             eventNameText = "Berlin Half Marathon 2019",
             raceDate = LocalDate.of(2019, 4, 7),
-            sportType = BSportType.RUN,
+            sportType = RaceSportType.RUN,
             raceResultForm = RaceResultFormState(
                 distancePreset = RaceDistancePreset.PRESET_HALF_MARATHON,
                 officialDistanceText = "21.098",
@@ -594,7 +601,7 @@ class ManualRaceEntryUiTest {
             draft = ManualRaceFormState(
                 eventNameText = "Stuttgarter Stadtlauf 10 km",
                 raceDate = LocalDate.of(2026, 5, 10),
-                sportType = BSportType.RUN
+                sportType = RaceSportType.RUN
             ),
             candidates = listOf(runCandidate, bikeCandidate)
         )
@@ -659,14 +666,14 @@ class ManualRaceEntryUiTest {
             draft = ManualRaceFormState(
                 eventNameText = "Półmaraton Warszawski 2019",
                 raceDate = LocalDate.of(2019, 3, 31),
-                sportType = BSportType.RUN
+                sportType = RaceSportType.RUN
             ),
             candidates = listOf(runCandidate)
         )
         val form = ManualRaceFormState(
             eventNameText = "Półmaraton Warszawski 2019",
             raceDate = LocalDate.of(2019, 3, 31),
-            sportType = BSportType.RUN,
+            sportType = RaceSportType.RUN,
             raceResultForm = RaceResultFormState(
                 distancePreset = RaceDistancePreset.PRESET_HALF_MARATHON,
                 officialDistanceText = "21.098",
@@ -738,7 +745,7 @@ class ManualRaceEntryUiTest {
             ManualRaceFormState(
                 eventNameText = "Cyclassics 100",
                 raceDate = LocalDate.of(2026, 8, 16),
-                sportType = BSportType.RUN
+                sportType = RaceSportType.RUN
             )
         )
 
@@ -775,7 +782,7 @@ class ManualRaceEntryUiTest {
             .performClick()
         composeTestRule.waitForIdle()
 
-        assertEquals(BSportType.BIKE, formState.sportType)
+        assertEquals(RaceSportType.BIKE, formState.sportType)
         assertEquals(RaceDistancePreset.PRESET_CUSTOM, formState.raceResultForm.distancePreset)
         assertEquals("", formState.raceResultForm.officialDistanceText)
         composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_HALF_MARATHON))
@@ -801,7 +808,7 @@ class ManualRaceEntryUiTest {
             .performClick()
         composeTestRule.waitForIdle()
 
-        assertEquals(BSportType.UNKNOWN, formState.sportType)
+        assertEquals(RaceSportType.OTHER, formState.sportType)
         assertEquals(RaceDistancePreset.PRESET_CUSTOM, formState.raceResultForm.distancePreset)
         composeTestRule.onNodeWithTag(OfficialRaceResultFormTestTags.presetChip(RaceDistancePreset.PRESET_100K))
             .assertDoesNotExist()

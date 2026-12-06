@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ aTrainingTracker (ANT+ BTLE)
+  ~ Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+  ~
+  ~ This program is free software: you can redistribute it and/or modify
+  ~ it under the terms of the GNU General Public License as published by
+  ~ the Free Software Foundation, either version 3 of the License, or
+  ~ (at your option) any later version.
+  ~
+  ~ This program is distributed in the hope that it will be useful,
+  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
+  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+  ~ GNU General Public License for more details.
+  ~
+  ~ You should have received a copy of the GNU General Public License
+  ~ along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0
+  -->
+<!-- ATT-10032 / REQ-REV-027.3: Triathlon multi-discipline sport icon (Swim wave + Bike wheel + Runner) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="192"
+    android:viewportHeight="192">
+    <!-- Top-left: Swim wave & swimmer head (Teal/Cyan) -->
+    <path
+        android:fillColor="#00897B"
+        android:pathData="M 60,34 A 11,11 0 1,0 82,34 A 11,11 0 1,0 60,34 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M 24,62 Q 44,44 64,62 T 104,62"
+        android:strokeColor="#00897B"
+        android:strokeWidth="12"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M 24,84 Q 44,68 64,84 T 104,84"
+        android:strokeColor="#00897B"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Bottom-left: Cycling wheel & crank hub (Amber/Red-Orange matching bsport family) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M 30,138 A 28,28 0 1,0 86,138 A 28,28 0 1,0 30,138 Z"
+        android:strokeColor="#E65100"
+        android:strokeWidth="11" />
+    <path
+        android:fillColor="#E65100"
+        android:pathData="M 52,138 A 6,6 0 1,0 64,138 A 6,6 0 1,0 52,138 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M 58,138 L 76,112 L 100,112"
+        android:strokeColor="#E65100"
+        android:strokeWidth="10"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Right: Stylized Runner matching bsport_run blue -->
+    <path
+        android:fillColor="#1565C0"
+        android:pathData="M 136,52 A 11,11 0 1,0 158,52 A 11,11 0 1,0 136,52 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M 142,74 L 136,112 L 166,124 L 146,162"
+        android:strokeColor="#1565C0"
+        android:strokeWidth="14"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M 136,112 L 114,144 L 96,162"
+        android:strokeColor="#1565C0"
+        android:strokeWidth="14"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M 118,86 L 142,76 L 166,94"
+        android:strokeColor="#1565C0"
+        android:strokeWidth="11"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

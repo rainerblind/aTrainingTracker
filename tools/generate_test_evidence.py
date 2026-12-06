@@ -28,6 +28,105 @@ import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Tuple
 
 DEFAULT_MIN_TIER2_TESTS = 100
+DEFAULT_PYTHON_SUMMARY_REL_PATHS = (
+    os.path.join("app", "build", "test-results", "python", "python_junit_summary.json"),
+    os.path.join("app", "build", "reports", "python", "python_junit_summary.json"),
+)
+
+
+def _load_sibling_auto_gate():
+    """Loads sibling tools/auto_gate.py without colliding with unrelated cached sys.modules entries."""
+    import importlib.util
+    sibling_path = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "auto_gate.py"))
+    cached = sys.modules.get("auto_gate")
+    if cached is not None and os.path.abspath(getattr(cached, "__file__", "") or "") == sibling_path:
+        return cached
+    try:
+        from tools import auto_gate as _pkg_ag
+        if os.path.abspath(getattr(_pkg_ag, "__file__", "") or "") == sibling_path:
+            return _pkg_ag
+    except ImportError:
+        pass
+    spec = importlib.util.spec_from_file_location("_att_sibling_auto_gate", sibling_path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def discover_python_test_files(repo_root: str) -> List[str]:
+    """Returns sorted repo-relative paths for tools/test_*.py suites."""
+    tools_dir = os.path.join(repo_root, "tools")
+    if not os.path.isdir(tools_dir):
+        return []
+    found = []
+    for fname in sorted(os.listdir(tools_dir)):
+        if fname.startswith("test_") and fname.endswith(".py") and os.path.isfile(os.path.join(tools_dir, fname)):
+            found.append(os.path.join("tools", fname).replace(os.sep, "/"))
+    return found
+
+
+def _normalize_python_testcases(raw_cases: List[Dict[str, Any]], source_label: str) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Converts structured Python testcases (from python_junit_summary.json or run_python_tests) into verify_requirement_governance format."""
+    normalized: List[Dict[str, Any]] = []
+    summary = {"total": 0, "passed": 0, "failures": 0, "errors": 0, "skipped": 0, "time": 0.0, "source": source_label}
+    for tc in raw_cases or []:
+        if not isinstance(tc, dict):
+            continue
+        raw_status = str(tc.get("status", "PASS")).strip().upper()
+        if raw_status == "SKIP":
+            status = "SKIPPED"
+        elif raw_status in ("PASS", "FAIL", "ERROR", "SKIPPED"):
+            status = raw_status
+        else:
+            status = "ERROR"
+        dur = float(tc.get("duration_s", tc.get("time", 0.0)) or 0.0)
+        cls_name = str(tc.get("classname") or "").strip()
+        m_name = str(tc.get("name") or "").strip()
+        src = str(tc.get("source_file") or tc.get("source") or source_label).strip()
+        msg = str(tc.get("message") or "")
+        normalized.append({
+            "source": src,
+            "classname": cls_name,
+            "name": m_name,
+            "time": dur,
+            "status": status,
+            "message": msg,
+            "tst_ids": [],
+        })
+        summary["total"] += 1
+        summary["time"] += dur
+        if status == "PASS":
+            summary["passed"] += 1
+        elif status == "FAIL":
+            summary["failures"] += 1
+        elif status == "ERROR":
+            summary["errors"] += 1
+        elif status == "SKIPPED":
+            summary["skipped"] += 1
+    summary["time"] = round(summary["time"], 6)
+    return normalized, summary
+
+
+def parse_python_results_json(json_paths: List[str]) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Parses one or more python_junit_summary.json files into normalized testcases and summary totals."""
+    all_raw: List[Dict[str, Any]] = []
+    sources: List[str] = []
+    for jp in json_paths or []:
+        if not jp or not os.path.isfile(jp):
+            continue
+        with open(jp, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, list):
+            all_raw.extend(data)
+            sources.append(jp)
+        elif isinstance(data, dict):
+            tcs = data.get("testcases")
+            if isinstance(tcs, list):
+                all_raw.extend(tcs)
+                sources.append(jp)
+    return _normalize_python_testcases(all_raw, ", ".join(sources) if sources else "python_junit_summary.json")
 
 try:
     from tools.verify_requirement_governance import (
@@ -528,6 +627,7 @@ def render_markdown_evidence(
     coverage_summary: Dict[str, Any],
     nfr_summary: Optional[Dict[str, Any]] = None,
     rebaseline_summary: Optional[Dict[str, Any]] = None,
+    python_summary: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Renders structured Markdown test evidence deliverable (REQ-PRO-100.1)."""
     failures = test_summary.get("failures", 0)
@@ -556,11 +656,20 @@ def render_markdown_evidence(
         f"- **Errors**: {errors:,}",
         f"- **Skipped**: {skipped:,}",
         f"- **Execution Duration**: {time_sec:.2f}s",
+    ]
+    if python_summary and int(python_summary.get("total", 0) or 0) > 0:
+        md.append(
+            f"- **Python Tooling Tests Included**: {int(python_summary.get('passed', 0)):,}/"
+            f"{int(python_summary.get('total', 0)):,} passed "
+            f"({int(python_summary.get('failures', 0))} fail, {int(python_summary.get('errors', 0))} err, "
+            f"{int(python_summary.get('skipped', 0))} skipped)"
+        )
+    md.extend([
         "",
         "---",
         "",
         "## 2. Code Coverage Metrics (Kover)",
-    ]
+    ])
 
     if coverage_summary.get("measured", False):
         glob = coverage_summary.get("global", {})
@@ -834,6 +943,9 @@ def generate_test_evidence(
     allow_failure: bool = False,
     preserve_batches: bool = True,
     fresh_batches: bool = False,
+    python_results_json_path: Optional[str] = None,
+    python_results_json_paths: Optional[List[str]] = None,
+    run_python_tests: Optional[bool] = None,
 ) -> Tuple[str, str, Dict[str, Any]]:
     """
     Main test evidence generator function (REQ-PRO-100 / ATT-9497 / ATT-9900).
@@ -888,6 +1000,55 @@ def generate_test_evidence(
                 archive_path=archive_path,
                 repo_root=root,
             )
+
+        # 1b. Ingest structured Python unittest results (ATT-10106 / Q49-04)
+        explicit_py_paths: List[str] = []
+        if python_results_json_path:
+            explicit_py_paths.append(python_results_json_path)
+        if python_results_json_paths:
+            for jp in python_results_json_paths:
+                if jp and jp not in explicit_py_paths:
+                    explicit_py_paths.append(jp)
+        discovered_py_paths: List[str] = []
+        if not explicit_py_paths:
+            for rel_p in DEFAULT_PYTHON_SUMMARY_REL_PATHS:
+                cand_p = os.path.join(root, rel_p)
+                if os.path.isfile(cand_p):
+                    discovered_py_paths.append(cand_p)
+            if results_dir and os.path.isdir(results_dir):
+                res_py = os.path.join(results_dir, "python_junit_summary.json")
+                if os.path.isfile(res_py) and res_py not in discovered_py_paths:
+                    discovered_py_paths.append(res_py)
+
+        py_json_sources = explicit_py_paths or discovered_py_paths
+        python_cases: List[Dict[str, Any]] = []
+        python_summary: Optional[Dict[str, Any]] = None
+        if py_json_sources:
+            python_cases, python_summary = parse_python_results_json(py_json_sources)
+        elif run_python_tests is True or (
+            run_python_tests is None and (str(target_id).startswith("weekly_") or target_type == "release")
+        ):
+            py_files = discover_python_test_files(root)
+            if py_files:
+                ag_mod = _load_sibling_auto_gate()
+                if ag_mod is not None and hasattr(ag_mod, "run_python_tests"):
+                    py_run = ag_mod.run_python_tests(py_files, repo_root=root)
+                    python_cases, python_summary = _normalize_python_testcases(
+                        py_run.get("testcases") or [],
+                        "tools/test_*.py",
+                    )
+
+        if python_cases:
+            parsed_junit.setdefault("testcases", []).extend(python_cases)
+            base_sum = parsed_junit.setdefault("summary", {
+                "total": 0, "passed": 0, "failures": 0, "errors": 0, "skipped": 0, "time": 0.0
+            })
+            base_sum["total"] = int(base_sum.get("total", 0) or 0) + int(python_summary["total"])
+            base_sum["passed"] = int(base_sum.get("passed", 0) or 0) + int(python_summary["passed"])
+            base_sum["failures"] = int(base_sum.get("failures", 0) or 0) + int(python_summary["failures"])
+            base_sum["errors"] = int(base_sum.get("errors", 0) or 0) + int(python_summary["errors"])
+            base_sum["skipped"] = int(base_sum.get("skipped", 0) or 0) + int(python_summary["skipped"])
+            base_sum["time"] = round(float(base_sum.get("time", 0.0) or 0.0) + float(python_summary["time"]), 6)
 
         # Correlate strictly at method level (@Tst/@tst/method name) excluding doc-lint for SW TSTs (ATT-9515)
         method_links = (
@@ -1045,6 +1206,8 @@ def generate_test_evidence(
         "skipped_methods": skipped_methods_by_class,
         "nfr_verification": nfr_summary,
     }
+    if python_summary is not None and int(python_summary.get("total", 0) or 0) > 0:
+        payload["python_tests"] = python_summary
     if rebaseline_summary is not None:
         payload["method_level_rebaseline"] = rebaseline_summary
 
@@ -1067,6 +1230,7 @@ def generate_test_evidence(
         coverage_summary=coverage_summary,
         nfr_summary=nfr_summary,
         rebaseline_summary=rebaseline_summary,
+        python_summary=python_summary,
     )
     with open(md_path, "w", encoding="utf-8") as f:
         f.write(md_content)
@@ -1192,6 +1356,25 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Explicit deviation flag allowing archival when test failures or errors > 0 (ATT-9497).",
     )
+    parser.add_argument(
+        "--python-results-json",
+        action="append",
+        default=None,
+        help="Path to structured Python python_junit_summary.json artifact to ingest (repeatable, ATT-10106).",
+    )
+    parser.add_argument(
+        "--run-python-tests",
+        dest="run_python_tests",
+        action="store_true",
+        default=None,
+        help="Execute tools/test_*.py via structured runner and include in evidence (auto-enabled on weekly_*/release when JSON absent).",
+    )
+    parser.add_argument(
+        "--no-run-python-tests",
+        dest="run_python_tests",
+        action="store_false",
+        help="Skip automatic tools/test_*.py execution even on weekly_*/release targets.",
+    )
     return parser.parse_args(argv)
 
 
@@ -1256,6 +1439,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             allow_failure=args.allow_failure,
             preserve_batches=not args.no_preserve_batches,
             fresh_batches=args.fresh_batches,
+            python_results_json_paths=args.python_results_json,
+            run_python_tests=args.run_python_tests,
         )
     except ValueError as err:
         print(f"Error: {err}", file=sys.stderr)

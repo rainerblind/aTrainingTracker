@@ -606,6 +606,30 @@ object TTColor {
     val HrvProgressTrackLight = Color(0xFFE2E8F0) // Slate 200 — visible track on Light cards (ATT-10096)
     val HrvProgressTrackDark = Color(0xFF2C3440)  // Slate 800 — visible track on Dark/AMOLED cards (ATT-10096)
 
+    // Longitudinal Chart Weekend Shading Tokens (REQ-HRV-057, ATT-10072)
+    // Neutral cool-slate vertical weekend bands calibrated for Light (#FFFFFF), Dark (#0E0E10),
+    // and AMOLED (#000000) surfaces so Sat–Sun columns read effortlessly behind SWC & curves.
+    val ChartWeekendBandLight = Color(0xFF64748B) // Slate 500 base
+    val ChartWeekendBandDark = Color(0xFF94A3B8)  // Slate 400 base
+
+    private const val WEEKEND_BAND_ALPHA_LIGHT = 0.08f
+    private const val WEEKEND_BAND_ALPHA_DARK = 0.10f
+    private const val WEEKEND_BAND_ALPHA_AMOLED = 0.12f
+
+    /**
+     * Resolves the subtle theme-aware weekend background band fill color for longitudinal
+     * time-series charts across Light, Dark, and AMOLED surfaces (`REQ-HRV-057`, `ATT-10072`).
+     */
+    fun resolveChartWeekendBandColor(colorScheme: ColorScheme): Color {
+        val isDark = relativeLuminance(colorScheme.surface) < JOURNEY_DARK_LUMINANCE_THRESHOLD
+        val isAmoled = isDark && relativeLuminance(colorScheme.background) < JOURNEY_AMOLED_LUMINANCE_THRESHOLD
+        return when {
+            isAmoled -> ChartWeekendBandDark.copy(alpha = WEEKEND_BAND_ALPHA_AMOLED)
+            isDark -> ChartWeekendBandDark.copy(alpha = WEEKEND_BAND_ALPHA_DARK)
+            else -> ChartWeekendBandLight.copy(alpha = WEEKEND_BAND_ALPHA_LIGHT)
+        }
+    }
+
     // The Trophy Vault & Sporting Journey Tokens (REQ-SPT-001..004, ATT-7022)
     val VaultGold = Color(0xFFFFD700)
     val VaultAmber = Color(0xFFF59E0B)

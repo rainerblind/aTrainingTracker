@@ -20,6 +20,11 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.milestones
 
 import android.content.res.Configuration
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,9 +53,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,13 +73,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.OfficialRaceResultFormTestTags
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormState
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormatting
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultValidationErrors
+import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceSportChipRow
+import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.TriathlonSplitsEditorSection
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -198,6 +202,20 @@ internal fun ManualRaceEntryFormBody(
             showValidation = showValidation,
             onFormChange = onFormChange
         )
+        AnimatedVisibility(
+            visible = formState.sportType == RaceSportType.TRIATHLON,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            TriathlonSplitsEditorSection(
+                splitsForm = formState.raceResultForm.triathlonSplits,
+                units = units,
+                errors = errors.resultErrors.triathlonSplitErrors,
+                showValidation = showValidation,
+                onSplitsChange = { updated -> onFormChange(formState.updateTriathlonSplits(updated)) },
+                onApplySumToOfficialTime = { onFormChange(formState.applySummedSplitsToOfficialTime()) }
+            )
+        }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
         ManualRacePlacementsSection(
             resultForm = formState.raceResultForm,
@@ -301,48 +319,18 @@ private fun ManualRaceDateField(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ManualRaceSportSelector(
-    selectedSport: BSportType,
-    onSelectSport: (BSportType) -> Unit
+    selectedSport: RaceSportType,
+    onSelectSport: (RaceSportType) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = stringResource(R.string.race_manual_sport_type_label),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
-        )
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag(ManualRaceTestTags.SPORT_SELECTOR)
-        ) {
-            val sports = ManualRaceFormState.CANONICAL_SPORTS
-            val normalized = ManualRaceFormState.canonicalManualSportType(selectedSport)
-            sports.forEachIndexed { index, sport ->
-                SegmentedButton(
-                    selected = normalized == sport,
-                    onClick = { onSelectSport(sport) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = sports.size),
-                    icon = {},
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    modifier = Modifier.testTag(ManualRaceTestTags.sportSegment(sport))
-                ) {
-                    Text(
-                        text = stringResource(manualRaceSportLabelRes(sport)),
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-    }
+    RaceSportChipRow(
+        selectedSport = selectedSport,
+        onSelectSport = onSelectSport,
+        labelRes = R.string.race_manual_sport_type_label,
+        rowTestTag = ManualRaceTestTags.SPORT_SELECTOR,
+        chipTagPrefix = "manual_race_sport"
+    )
 }
 
 @Composable
@@ -372,7 +360,7 @@ private fun ManualRaceDistanceAndTimeSection(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ManualRacePresetChips(
-    sportType: BSportType,
+    sportType: RaceSportType,
     selectedPreset: RaceDistancePreset?,
     onSelectPreset: (RaceDistancePreset) -> Unit
 ) {
@@ -741,11 +729,7 @@ private fun ManualRaceDatePickerDialog(
 }
 
 @StringRes
-internal fun manualRaceSportLabelRes(sport: BSportType): Int = when (sport) {
-    BSportType.RUN -> R.string.race_history_sport_run
-    BSportType.BIKE -> R.string.race_history_sport_bike
-    BSportType.UNKNOWN, BSportType.CONFLICT -> R.string.race_history_sport_other
-}
+internal fun manualRaceSportLabelRes(sport: RaceSportType): Int = sport.labelRes
 
 private fun manualFieldSupportingError(
     show: Boolean,
@@ -763,7 +747,7 @@ private fun PreviewManualRaceEntrySheet() {
     val sample = ManualRaceFormState(
         eventNameText = "Berlin Half Marathon 2019",
         raceDate = LocalDate.parse("2019-04-07"),
-        sportType = BSportType.RUN,
+        sportType = RaceSportType.RUN,
         raceResultForm = RaceResultFormState(
             distancePreset = RaceDistancePreset.PRESET_HALF_MARATHON,
             officialDistanceText = "21.098",

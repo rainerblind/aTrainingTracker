@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import io.mockk.*
 import org.junit.After
 import org.junit.Assert.*
@@ -134,5 +135,48 @@ class LifecycleUtilsTest {
         val nullContext: Context? = null
         assertNull(nullContext.safeStartService(mockIntent))
         assertFalse(nullContext.safeUnregisterReceiver(mockReceiver))
+    }
+
+    @Test
+    fun testSafeUnregisterLocalReceiver_nullInputs_returnsFalse() {
+        assertFalse(LifecycleUtils.safeUnregisterLocalReceiver(null, mockReceiver))
+        assertFalse(LifecycleUtils.safeUnregisterLocalReceiver(mockContext, null))
+        assertFalse(LifecycleUtils.safeUnregisterLocalReceiver(null, null))
+    }
+
+    @Test
+    fun testSafeUnregisterLocalReceiver_success_returnsTrue() {
+        mockkStatic(LocalBroadcastManager::class)
+        try {
+            val mockLbm = mockk<LocalBroadcastManager>()
+            every { LocalBroadcastManager.getInstance(mockContext) } returns mockLbm
+            every { mockLbm.unregisterReceiver(mockReceiver) } just Runs
+
+            assertTrue(LifecycleUtils.safeUnregisterLocalReceiver(mockContext, mockReceiver, "TestTag"))
+            verify(exactly = 1) { mockLbm.unregisterReceiver(mockReceiver) }
+        } finally {
+            unmockkStatic(LocalBroadcastManager::class)
+        }
+    }
+
+    @Test
+    fun testSafeUnregisterLocalReceiver_exception_returnsFalseAndLogsWarning() {
+        mockkStatic(LocalBroadcastManager::class)
+        try {
+            val mockLbm = mockk<LocalBroadcastManager>()
+            every { LocalBroadcastManager.getInstance(mockContext) } returns mockLbm
+            every { mockLbm.unregisterReceiver(mockReceiver) } throws IllegalStateException("LBM error")
+
+            assertFalse(LifecycleUtils.safeUnregisterLocalReceiver(mockContext, mockReceiver, "TestTag"))
+            verify {
+                Log.w(
+                    "TestTag",
+                    match<String> { it.contains("LocalBroadcastReceiver unregistration failed") },
+                    any()
+                )
+            }
+        } finally {
+            unmockkStatic(LocalBroadcastManager::class)
+        }
     }
 }

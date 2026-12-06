@@ -46,38 +46,38 @@
         <line stroke="#D4D8DE" stroke-width="0.6" stroke-dasharray="5,5" stroke-linecap="butt" />
     </rule>
 
-    <!-- Monochrome Road, Track & Path Skeleton -->
-    <rule e="way" k="highway" v="track" zoom-min="12">
-        <line stroke="#B8BEC8" stroke-width="1.0" stroke-dasharray="8,4" stroke-linecap="butt" />
+    <!-- Monochrome Road, Track & Path Skeleton (OSM + Freizeitkarte) -->
+    <rule e="way" k="highway" v="track|track_bridge|track_tunnel|feldweg1|feldweg1_bridge|feldweg1_tunnel|feldweg023|feldweg023_bridge|feldweg023_tunnel|feldweg45|feldweg45_bridge|feldweg45_tunnel" zoom-min="12">
+        <line stroke="#B8BEC8" stroke-width="0.95" scale="none" stroke-dasharray="6,3" stroke-linecap="butt" />
     </rule>
-    <rule e="way" k="highway" v="path|footway|bridleway" zoom-min="13">
-        <line stroke="#C2C7D0" stroke-width="0.85" stroke-dasharray="4,3" stroke-linecap="butt" />
+    <rule e="way" k="highway" v="path|footway|bridleway|fussweg|reitweg|path_bridge|path_tunnel|footway_bridge|footway_tunnel|bridleway_bridge|bridleway_tunnel|fussweg_bridge|fussweg_tunnel|reitweg_bridge|reitweg_tunnel|bergweg1|bergweg1_bridge|bergweg1_tunnel|bergweg2|bergweg2_bridge|bergweg2_tunnel|bergweg3|bergweg3_bridge|bergweg3_tunnel|bergweg4|bergweg4_bridge|bergweg4_tunnel|bergweg5|bergweg5_bridge|bergweg5_tunnel|bergweg6|bergweg6_bridge|bergweg6_tunnel|via_ferrata" zoom-min="12">
+        <line stroke="#C2C7D0" stroke-width="0.8" scale="none" stroke-dasharray="3.5,2.5" stroke-linecap="butt" />
     </rule>
-    <rule e="way" k="highway" v="cycleway" zoom-min="11">
+    <rule e="way" k="highway" v="cycleway|cycleway_bridge|cycleway_tunnel|radweg|radweg_bridge|radweg_tunnel|radfussweg|radfussweg_bridge|radfussweg_tunnel" zoom-min="11">
         <line stroke="#9AA5B4" stroke-width="1.4" stroke-linecap="round" />
     </rule>
-    <rule e="way" k="highway" v="service|living_street|pedestrian" zoom-min="14">
+    <rule e="way" k="highway" v="service|service_bridge|service_tunnel|service_small|service_small_bridge|service_small_tunnel|living_street|living_street_bridge|living_street_tunnel|pedestrian|pedestrian_bridge|pedestrian_tunnel" zoom-min="14">
         <line stroke="#D5D9E0" stroke-width="1.4" stroke-linecap="round" />
         <line stroke="#FFFFFF" stroke-width="0.9" stroke-linecap="round" />
     </rule>
-    <rule e="way" k="highway" v="residential|unclassified|road" zoom-min="12">
+    <rule e="way" k="highway" v="residential|residential_bridge|residential_tunnel|unclassified|unclassified_bridge|unclassified_tunnel|road" zoom-min="12">
         <line stroke="#C8CDD6" stroke-width="2.0" stroke-linecap="round" />
         <line stroke="#FFFFFF" stroke-width="1.4" stroke-linecap="round" />
     </rule>
-    <rule e="way" k="highway" v="tertiary|tertiary_link" zoom-min="11">
+    <rule e="way" k="highway" v="tertiary|tertiary_link|tertiary_bridge|tertiary_tunnel|tertiary_link_bridge|tertiary_link_tunnel" zoom-min="11">
         <line stroke="#B4BCC8" stroke-width="2.4" stroke-linecap="round" />
         <line stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" />
     </rule>
-    <rule e="way" k="highway" v="secondary|secondary_link" zoom-min="9">
+    <rule e="way" k="highway" v="secondary|secondary_link|secondary_bridge|secondary_tunnel|secondary_link_bridge|secondary_link_tunnel" zoom-min="9">
         <line stroke="#A2ACB9" stroke-width="2.8" stroke-linecap="round" />
         <line stroke="#F4F6F8" stroke-width="2.1" stroke-linecap="round" />
     </rule>
-    <rule e="way" k="highway" v="primary|primary_link" zoom-min="8">
+    <rule e="way" k="highway" v="primary|primary_link|primary_bridge|primary_tunnel|primary_link_bridge|primary_link_tunnel" zoom-min="8">
         <line stroke="#8E99A8" stroke-width="3.2" stroke-linecap="round" />
         <line stroke="#EDF0F4" stroke-width="2.4" stroke-linecap="round" />
         <pathText k="ref" font-size="9" font-style="bold" fill="#5B6574" stroke="#FFFFFF" stroke-width="1.8" zoom-min="12" />
     </rule>
-    <rule e="way" k="highway" v="trunk|trunk_link|motorway|motorway_link" zoom-min="6">
+    <rule e="way" k="highway" v="trunk|trunk_link|trunk_bridge|trunk_tunnel|trunk_link_bridge|trunk_link_tunnel|motorway|motorway_link|motorway_bridge|motorway_tunnel|motorway_link_bridge|motorway_link_tunnel" zoom-min="6">
         <line stroke="#7D8898" stroke-width="3.6" stroke-linecap="round" />
         <line stroke="#E4E8EE" stroke-width="2.7" stroke-linecap="round" />
     </rule>

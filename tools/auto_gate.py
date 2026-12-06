@@ -31,6 +31,8 @@ MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 UI_PATH_HINTS = ("/ui/", "compose", "res/layout/", "res/drawable/", "Theme.kt", "Screen.kt", "Dialog.kt", "Sheet.kt")
 DETEKT_SOURCE_PREFIXES = ("app/src/main/", "app/src/test/", "app/src/androidTest/")
 DETEKT_XML_REL_PATH = os.path.join("app", "build", "reports", "detekt", "detekt.xml")
+FLAKE_REGISTER_REL_PATH = os.path.join("docs", "engineering", "metrics", "flake_register.jsonl")
+GATE_RUN_HISTORY_REL_PATH = os.path.join("app", "build", "auto_gate_runs.jsonl")
 
 
 def get_tool_provenance():
@@ -455,27 +457,267 @@ def _run_cmd(cmd, cwd, timeout=900):
     return proc.returncode, proc.stdout, proc.stderr
 
 
+_PYTHON_UNITTEST_JSON_RUNNER = r'''
+import importlib.util
+import json
+import os
+import sys
+import time
+import unittest
+
+json_out_path = sys.argv[1]
+test_file = sys.argv[2]
+cwd = os.getcwd()
+for p in (cwd, os.path.join(cwd, "tools")):
+    if os.path.isdir(p) and p not in sys.path:
+        sys.path.insert(0, p)
+
+norm_tf = test_file.replace("\\", "/").lstrip("./")
+mod_stem = os.path.splitext(os.path.basename(norm_tf))[0]
+
+def _load_suite(tf):
+    loader = unittest.TestLoader()
+    abs_tf = os.path.abspath(tf)
+    rel = os.path.relpath(abs_tf, cwd)
+    if not rel.startswith("..") and rel.endswith(".py"):
+        dotted = os.path.splitext(rel)[0].replace(os.sep, ".")
+        if all(part.isidentifier() for part in dotted.split(".")):
+            try:
+                return loader.loadTestsFromName(dotted)
+            except Exception:
+                pass
+    spec = importlib.util.spec_from_file_location(mod_stem, abs_tf)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load Python test module from {tf}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_stem] = mod
+    spec.loader.exec_module(mod)
+    return loader.loadTestsFromModule(mod)
+
+def _describe_test(test):
+    method_name = getattr(test, "_testMethodName", None)
+    if method_name:
+        cls_only = test.__class__.__name__
+        classname = f"{mod_stem}.{cls_only}"
+        test_id = f"{norm_tf}::{cls_only}.{method_name}"
+        return test_id, classname, method_name
+    raw_id = test.id() if hasattr(test, "id") else str(test)
+    return f"{norm_tf}::{raw_id}", mod_stem, str(raw_id)
+
+def _fmt_err(result_obj, test, err):
+    try:
+        txt = result_obj._exc_info_to_string(err, test).strip()
+        if len(txt) > 2000:
+            return txt[-2000:]
+        return txt
+    except Exception:
+        return repr(err)
+
+class _StructuredJsonTestResult(unittest.TestResult):
+    def __init__(self):
+        super().__init__()
+        self._start_times = {}
+        self._recorded_keys = set()
+        self._subtest_failures = {}
+        self.records = []
+
+    def startTest(self, test):
+        super().startTest(test)
+        self._start_times[id(test)] = time.monotonic()
+
+    def _elapsed(self, test):
+        t0 = self._start_times.pop(id(test), None)
+        return round(max(0.0, time.monotonic() - t0), 6) if t0 is not None else 0.0
+
+    def _record(self, test, status, message=""):
+        test_id, classname, name = _describe_test(test)
+        key = (test_id, status)
+        if key in self._recorded_keys:
+            return
+        self._recorded_keys.add(key)
+        self.records.append({
+            "test_id": test_id,
+            "source_file": norm_tf,
+            "classname": classname,
+            "name": name,
+            "status": status,
+            "duration_s": self._elapsed(test),
+            "message": message,
+        })
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self._record(test, "PASS", "")
+
+    def addFailure(self, test, err):
+        super().addFailure(test, err)
+        self._record(test, "FAIL", _fmt_err(self, test, err))
+
+    def addError(self, test, err):
+        super().addError(test, err)
+        self._record(test, "ERROR", _fmt_err(self, test, err))
+
+    def addSkip(self, test, reason):
+        super().addSkip(test, reason)
+        self._record(test, "SKIP", str(reason or ""))
+
+    def addExpectedFailure(self, test, err):
+        super().addExpectedFailure(test, err)
+        self._record(test, "PASS", f"expected failure: {_fmt_err(self, test, err)}")
+
+    def addUnexpectedSuccess(self, test):
+        super().addUnexpectedSuccess(test)
+        self._record(test, "FAIL", "Unexpected success")
+
+    def addSubTest(self, test, subtest, err):
+        super().addSubTest(test, subtest, err)
+        if err is not None:
+            st_kind = "FAIL" if issubclass(err[0], test.failureException) else "ERROR"
+            self._subtest_failures.setdefault(id(test), []).append((st_kind, _fmt_err(self, subtest, err)))
+
+    def stopTest(self, test):
+        sub_fails = self._subtest_failures.pop(id(test), None)
+        if sub_fails:
+            test_id, classname, name = _describe_test(test)
+            already = any(r["test_id"] == test_id for r in self.records)
+            if not already:
+                status = "ERROR" if any(k == "ERROR" for k, _ in sub_fails) else "FAIL"
+                msg = "\n---\n".join(m for _, m in sub_fails)
+                if len(msg) > 2000:
+                    msg = msg[-2000:]
+                self._record(test, status, msg)
+        super().stopTest(test)
+
+res = _StructuredJsonTestResult()
+suite_t0 = time.monotonic()
+load_err = None
+try:
+    suite = _load_suite(test_file)
+    suite.run(res)
+except Exception as exc:
+    import traceback
+    load_err = traceback.format_exc()
+    res.records.append({
+        "test_id": f"{norm_tf}::module_load",
+        "source_file": norm_tf,
+        "classname": mod_stem,
+        "name": "module_load",
+        "status": "ERROR",
+        "duration_s": round(max(0.0, time.monotonic() - suite_t0), 6),
+        "message": load_err[-2000:],
+    })
+finally:
+    total_s = round(max(0.0, time.monotonic() - suite_t0), 6)
+    payload = {
+        "source_file": norm_tf,
+        "tests": len(res.records),
+        "passed": sum(1 for r in res.records if r["status"] == "PASS"),
+        "failures": sum(1 for r in res.records if r["status"] == "FAIL"),
+        "errors": sum(1 for r in res.records if r["status"] == "ERROR"),
+        "skipped": sum(1 for r in res.records if r["status"] == "SKIP"),
+        "time_seconds": total_s,
+        "testcases": res.records,
+    }
+    os.makedirs(os.path.dirname(os.path.abspath(json_out_path)), exist_ok=True)
+    with open(json_out_path, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, indent=2, sort_keys=True)
+
+ok = (load_err is None) and res.wasSuccessful() and payload["failures"] == 0 and payload["errors"] == 0
+sys.exit(0 if ok else 1)
+'''
+
+
 def run_python_tests(test_files, repo_root=REPO_ROOT):
-    """Run selected Python unit test files and capture structured pass/fail with failing test names."""
+    """
+    Run selected Python unit test files via a structured unittest.TestResult JSON runner (ATT-10106 / Q49-04).
+    Never greps raw stdout/stderr for 'ERROR:' so error logs emitted by code-under-test cannot produce bogus failures.
+    """
     if not test_files:
-        return {"passed": True, "ran": 0, "failing_tests": [], "details": "No Python tests selected."}
+        return {
+            "passed": True,
+            "ran": 0,
+            "passed_count": 0,
+            "failures": 0,
+            "errors": 0,
+            "skipped": 0,
+            "time_seconds": 0.0,
+            "failing_tests": [],
+            "testcases": [],
+            "suites": [],
+            "details": "No Python tests selected.",
+        }
+    import tempfile
+
     failing = []
-    ran = 0
-    for tf in test_files:
-        rc, out, err = _run_cmd([sys.executable, "-m", "unittest", "-v", tf], cwd=repo_root, timeout=300)
-        combined = out + "\n" + err
-        m = re.search(r"Ran (\d+) test", combined)
-        if m:
-            ran += int(m.group(1))
-        if rc != 0:
-            for fm in re.finditer(r"^(?:FAIL|ERROR):\s+([^\s]+)", combined, re.MULTILINE):
-                failing.append(fm.group(1))
-            if not failing:
-                failing.append(tf)
+    all_testcases = []
+    suites = []
+    ran = passed_count = failure_count = error_count = skipped_count = 0
+    total_time = 0.0
+
+    with tempfile.TemporaryDirectory(prefix="att_py_unittest_") as tmp_dir:
+        for idx, tf in enumerate(test_files):
+            norm_tf = _normalize_repo_rel_path(tf, repo_root=repo_root) or tf
+            json_out_path = os.path.join(tmp_dir, f"py_result_{idx}.json")
+            rc, out, err = _run_cmd(
+                [sys.executable, "-c", _PYTHON_UNITTEST_JSON_RUNNER, json_out_path, norm_tf],
+                cwd=repo_root,
+                timeout=300,
+            )
+            if os.path.isfile(json_out_path):
+                with open(json_out_path, "r", encoding="utf-8") as fh:
+                    file_data = json.load(fh)
+                tcs = list(file_data.get("testcases") or [])
+                all_testcases.extend(tcs)
+                f_tests = int(file_data.get("tests", len(tcs)) or 0)
+                f_pass = int(file_data.get("passed", 0) or 0)
+                f_fail = int(file_data.get("failures", 0) or 0)
+                f_err = int(file_data.get("errors", 0) or 0)
+                f_skip = int(file_data.get("skipped", 0) or 0)
+                f_time = float(file_data.get("time_seconds", 0.0) or 0.0)
+                suites.append({
+                    "source_file": file_data.get("source_file") or norm_tf,
+                    "tests": f_tests,
+                    "passed": f_pass,
+                    "failures": f_fail,
+                    "errors": f_err,
+                    "skipped": f_skip,
+                    "time_seconds": round(f_time, 6),
+                })
+                ran += f_tests
+                passed_count += f_pass
+                failure_count += f_fail
+                error_count += f_err
+                skipped_count += f_skip
+                total_time += f_time
+
+                file_failing = [tc["test_id"] for tc in tcs if tc.get("status") in ("FAIL", "ERROR") and tc.get("test_id")]
+                failing.extend(file_failing)
+                if rc != 0 and not file_failing:
+                    failing.append(f"{norm_tf} (exit rc={rc})")
+                    error_count += 1
+            else:
+                if rc != 0:
+                    failing.append(f"{norm_tf} (runner failed without structured JSON, rc={rc})")
+                    error_count += 1
+                else:
+                    combined = (out or "") + "\n" + (err or "")
+                    m = re.search(r"Ran (\d+) test", combined)
+                    if m:
+                        n = int(m.group(1))
+                        ran += n
+                        passed_count += n
+
     return {
         "passed": len(failing) == 0,
         "ran": ran,
+        "passed_count": passed_count,
+        "failures": failure_count,
+        "errors": error_count,
+        "skipped": skipped_count,
+        "time_seconds": round(total_time, 6),
         "failing_tests": failing,
+        "testcases": all_testcases,
+        "suites": suites,
         "details": f"{ran} Python tests passed." if not failing else f"Failed: {', '.join(failing)}",
     }
 
@@ -582,6 +824,254 @@ def _find_reusable_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=N
     return reusable, missing_or_stale, failing_xmls
 
 
+def _get_head_commit_timestamp(repo_root=REPO_ROOT):
+    """Return HEAD commit unix timestamp (float) if inside a valid git repo, else None."""
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", repo_root, "log", "-1", "--format=%ct", "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        return float(out) if out else None
+    except Exception:
+        return None
+
+
+def _inspect_prior_failing_xmls(test_classes, repo_root=REPO_ROOT, changed_files=None):
+    """
+    Detect prior-run failing JUnit XMLs in app/build/test-results/testDebugUnitTest/
+    before batch clearing overwrites them, bounded by source/commit mtime to avoid stale
+    false positives from older commits.
+    """
+    if not test_classes:
+        return []
+    xml_dir = os.path.join(repo_root, "app", "build", "test-results", "testDebugUnitTest")
+    if not os.path.isdir(xml_dir):
+        return []
+    min_mtime = _max_changed_source_mtime(changed_files, repo_root=repo_root)
+    commit_ts = _get_head_commit_timestamp(repo_root=repo_root)
+    cutoffs = [t for t in (min_mtime, commit_ts) if t is not None]
+    cutoff_mtime = max(cutoffs) if cutoffs else None
+
+    found = []
+    for tc in test_classes:
+        cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
+        if not os.path.isfile(cand):
+            continue
+        try:
+            xml_mtime = os.path.getmtime(cand)
+        except OSError:
+            continue
+        if cutoff_mtime is not None and xml_mtime < cutoff_mtime:
+            continue
+        parsed = parse_junit_xml_files([cand])
+        if parsed["failures"] > 0 or parsed["errors"] > 0:
+            fail_ts = dt.datetime.fromtimestamp(xml_mtime, tz=dt.timezone.utc).isoformat()
+            for test_id in parsed["failing_tests"]:
+                found.append({
+                    "test_id": test_id,
+                    "domain": "android",
+                    "failed_at_utc": fail_ts,
+                    "detection_mode": "overridden_failing_xml",
+                })
+    return found
+
+
+def _iso_week_from_utc(iso_ts):
+    try:
+        parsed = dt.datetime.fromisoformat(str(iso_ts).replace("Z", "+00:00"))
+        iso = parsed.date().isocalendar()
+        return f"{iso.year}-KW{iso.week:02d}"
+    except Exception:
+        iso = dt.date.today().isocalendar()
+        return f"{iso.year}-KW{iso.week:02d}"
+
+
+def _split_test_id(test_id, domain="android"):
+    raw = str(test_id or "").strip()
+    if "::" in raw:
+        cls, method = raw.split("::", 1)
+        return cls, method
+    if domain == "android" and "." in raw:
+        cls, method = raw.rsplit(".", 1)
+        return cls, method
+    return raw, None
+
+
+def _load_prior_same_commit_failures(ticket_key, commit_sha, repo_root=REPO_ROOT):
+    """
+    Read gitignored app/build/auto_gate_runs.jsonl for unconsumed FAIL runs on the same
+    (ticket_key, commit_sha) since the latest PASS on that same (ticket_key, commit_sha).
+    """
+    if not ticket_key or not commit_sha or commit_sha == "UNKNOWN":
+        return []
+    hist_path = os.path.join(repo_root, GATE_RUN_HISTORY_REL_PATH)
+    if not os.path.isfile(hist_path):
+        return []
+    pending = []
+    with open(hist_path, "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            s = line.strip()
+            if not s:
+                continue
+            try:
+                rec = json.loads(s)
+            except json.JSONDecodeError:
+                continue
+            if rec.get("ticket_key") != ticket_key or rec.get("commit_sha") != commit_sha:
+                continue
+            if rec.get("verdict") == "PASS":
+                pending = []
+            elif rec.get("verdict") == "FAIL":
+                pending.append(rec)
+    return pending
+
+
+def _record_gate_run_history(result, repo_root=REPO_ROOT):
+    """Append compact gate run outcome to gitignored app/build/auto_gate_runs.jsonl."""
+    commit_sha = result.get("commit_sha")
+    if not commit_sha or commit_sha == "UNKNOWN":
+        return
+    hist_path = os.path.join(repo_root, GATE_RUN_HISTORY_REL_PATH)
+    os.makedirs(os.path.dirname(hist_path), exist_ok=True)
+    and_summary = result.get("android_test_summary") or {}
+    py_summary = result.get("python_test_summary") or {}
+    entry = {
+        "ticket_key": result.get("ticket_key"),
+        "commit_sha": commit_sha,
+        "run_started_utc": result.get("run_started_utc"),
+        "verdict": result.get("verdict"),
+        "failing_tests": list(result.get("failing_tests") or []),
+        "android_failing_tests": list(and_summary.get("failing_tests") or []),
+        "python_failing_tests": list(py_summary.get("failing_tests") or []),
+    }
+    with open(hist_path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry, sort_keys=True) + "\n")
+
+
+def append_flake_register_entries(entries, repo_root=REPO_ROOT):
+    """
+    Idempotently append flake entries to docs/engineering/metrics/flake_register.jsonl,
+    deduplicating by (ticket_key, commit_sha, test_id, failed_at_utc).
+    Returns newly appended entries.
+    """
+    if not entries:
+        return []
+    reg_path = os.path.join(repo_root, FLAKE_REGISTER_REL_PATH)
+    os.makedirs(os.path.dirname(reg_path), exist_ok=True)
+    seen = set()
+    if os.path.isfile(reg_path):
+        with open(reg_path, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    rec = json.loads(s)
+                    seen.add((
+                        rec.get("ticket_key"),
+                        rec.get("commit_sha"),
+                        rec.get("test_id"),
+                        rec.get("failed_at_utc"),
+                    ))
+                except json.JSONDecodeError:
+                    continue
+    appended = []
+    with open(reg_path, "a", encoding="utf-8") as fh:
+        for item in entries:
+            key = (
+                item.get("ticket_key"),
+                item.get("commit_sha"),
+                item.get("test_id"),
+                item.get("failed_at_utc"),
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            fh.write(json.dumps(item, sort_keys=True) + "\n")
+            appended.append(item)
+    return appended
+
+
+def record_same_commit_flakes_if_passed(result, prior_failing_xml_tests=None, repo_root=REPO_ROOT):
+    """
+    Detect same-commit FAIL->PASS transitions (from prior FAIL runs on the same
+    (ticket_key, commit_sha) or prior failing XMLs overridden on rerun), append them
+    to flake_register.jsonl without failing PASS, and record the run outcome.
+    """
+    if not result.get("run_tests") or result.get("skip_tests_blocked"):
+        return []
+    if result.get("verdict") != "PASS":
+        _record_gate_run_history(result, repo_root=repo_root)
+        return []
+
+    ticket_key = result.get("ticket_key")
+    commit_sha = result.get("commit_sha") or "UNKNOWN"
+    passed_at = result.get("run_started_utc") or dt.datetime.now(dt.timezone.utc).isoformat()
+    iso_week = _iso_week_from_utc(passed_at)
+
+    candidates = []
+    prior_run_tests = set()
+    for fail_rec in _load_prior_same_commit_failures(ticket_key, commit_sha, repo_root=repo_root):
+        fail_ts = fail_rec.get("run_started_utc") or passed_at
+        and_fails = list(fail_rec.get("android_failing_tests") or [])
+        py_fails = list(fail_rec.get("python_failing_tests") or [])
+        if not and_fails and not py_fails:
+            for tid in (fail_rec.get("failing_tests") or []):
+                dom = "python" if ("::" in tid or tid.startswith("test_") or tid.endswith(".py")) else "android"
+                (py_fails if dom == "python" else and_fails).append(tid)
+        for tid in and_fails:
+            candidates.append(("android", tid, fail_ts, "prior_gate_run"))
+            prior_run_tests.add(("android", tid))
+        for tid in py_fails:
+            candidates.append(("python", tid, fail_ts, "prior_gate_run"))
+            prior_run_tests.add(("python", tid))
+
+    for xml_item in (prior_failing_xml_tests or []):
+        tid = xml_item.get("test_id")
+        dom = xml_item.get("domain", "android")
+        if tid and (dom, tid) not in prior_run_tests:
+            candidates.append((
+                dom,
+                tid,
+                xml_item.get("failed_at_utc") or passed_at,
+                xml_item.get("detection_mode", "overridden_failing_xml"),
+            ))
+
+    entries = []
+    dedup_batch = set()
+    for domain, test_id, fail_ts, mode in candidates:
+        if str(test_id).startswith(("BLOCKED:", "Selected ")):
+            continue
+        batch_key = (domain, test_id, fail_ts)
+        if batch_key in dedup_batch:
+            continue
+        dedup_batch.add(batch_key)
+        test_class, test_method = _split_test_id(test_id, domain=domain)
+        transition = "XML_FAIL_OVERRIDDEN->PASS" if mode == "overridden_failing_xml" else "SAME_COMMIT_FAIL->PASS"
+        entries.append({
+            "schema_version": "1.0.0",
+            "ticket_key": ticket_key,
+            "commit_sha": commit_sha,
+            "domain": domain,
+            "test_id": test_id,
+            "test_class": test_class,
+            "test_method": test_method,
+            "tst_id": None,
+            "transition": transition,
+            "detection_mode": mode,
+            "failed_at_utc": fail_ts,
+            "passed_at_utc": passed_at,
+            "iso_week": iso_week,
+            "root_cause_status": "open",
+            "notes": f"Detected automatically by auto_gate.py ({mode}) on {ticket_key} @ {commit_sha[:12]}.",
+        })
+
+    appended = append_flake_register_entries(entries, repo_root=repo_root)
+    _record_gate_run_history(result, repo_root=repo_root)
+    return appended
+
+
 def collect_reused_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=None):
     """
     Collect and verify existing fresh JUnit XMLs for --skip-tests --reuse-junit-xmls.
@@ -657,6 +1147,9 @@ def run_android_tests(
 
     xml_dir = os.path.join(repo_root, "app", "build", "test-results", "testDebugUnitTest")
     stage_root = os.path.join(repo_root, "app", "build", "test-results", "auto_gate_batches")
+    prior_failing_xml_tests = _inspect_prior_failing_xmls(
+        test_classes, repo_root=repo_root, changed_files=changed_files
+    )
 
     reused_sources = {}
     pending_tests = list(test_classes)
@@ -734,6 +1227,7 @@ def run_android_tests(
         "batches_total": len(batches),
         "batch_size": batch_size,
         "reused_xml_count": reused_count,
+        "prior_failing_xml_tests": prior_failing_xml_tests,
         "details": details,
     }
 
@@ -1089,7 +1583,8 @@ def run_automated_gates(
         })
 
     overall_pass = all(c["passed"] for c in checks)
-    return {
+    compact_py_res = {k: v for k, v in py_res.items() if k not in ("testcases", "suites")}
+    result = {
         "schema_version": "2.0.0",
         "ticket_key": ticket_key,
         "risk_tier": tier,
@@ -1105,14 +1600,23 @@ def run_automated_gates(
         "changed_files_count": len(files),
         "selected_tests": selected,
         "android_xml_files": and_res.get("xml_files", []),
-        "python_test_summary": py_res,
-        "android_test_summary": {k: v for k, v in and_res.items() if k != "xml_files"},
+        "python_testcases": list(py_res.get("testcases") or []),
+        "python_suites": list(py_res.get("suites") or []),
+        "python_test_summary": compact_py_res,
+        "android_test_summary": {k: v for k, v in and_res.items() if k not in ("xml_files", "prior_failing_xml_tests")},
         "detekt_summary": detekt_res,
         "detekt_findings": detekt_res.get("findings", []),
         "checks": checks,
         "verdict": "PASS" if overall_pass else "FAIL",
         "failing_tests": all_failing,
+        "flake_events": [],
     }
+    result["flake_events"] = record_same_commit_flakes_if_passed(
+        result,
+        prior_failing_xml_tests=and_res.get("prior_failing_xml_tests"),
+        repo_root=repo_root,
+    )
+    return result
 
 
 def _sha256_file(path):
@@ -1214,11 +1718,77 @@ def build_evidence_bundle(
     with open(junit_summary_path, "w", encoding="utf-8") as f:
         json.dump(junit_summary, f, indent=2, sort_keys=True)
 
+    # 2b. Emit structured python_junit_summary.json whenever Python tests ran (ATT-10106 / Q49-04)
+    py_summary_in = dict(result.get("python_test_summary") or {})
+    py_testcases = list(result.get("python_testcases") or py_summary_in.get("testcases") or [])
+    py_suites = list(result.get("python_suites") or py_summary_in.get("suites") or [])
+    py_ran = int(py_summary_in.get("ran") or 0)
+    python_summary_file = None
+    python_totals = None
+    if py_testcases or py_ran > 0:
+        if py_testcases:
+            p_passed = sum(1 for tc in py_testcases if tc.get("status") == "PASS")
+            p_fail = sum(1 for tc in py_testcases if tc.get("status") == "FAIL")
+            p_err = sum(1 for tc in py_testcases if tc.get("status") == "ERROR")
+            p_skip = sum(1 for tc in py_testcases if tc.get("status") == "SKIP")
+            p_time = round(sum(float(tc.get("duration_s", 0.0) or 0.0) for tc in py_testcases), 6)
+            if not py_suites:
+                by_src = {}
+                for tc in py_testcases:
+                    src = tc.get("source_file") or tc.get("classname") or "python"
+                    sb = by_src.setdefault(src, {"source_file": src, "tests": 0, "passed": 0, "failures": 0, "errors": 0, "skipped": 0, "time_seconds": 0.0})
+                    sb["tests"] += 1
+                    st = tc.get("status")
+                    if st == "PASS":
+                        sb["passed"] += 1
+                    elif st == "FAIL":
+                        sb["failures"] += 1
+                    elif st == "ERROR":
+                        sb["errors"] += 1
+                    elif st == "SKIP":
+                        sb["skipped"] += 1
+                    sb["time_seconds"] = round(sb["time_seconds"] + float(tc.get("duration_s", 0.0) or 0.0), 6)
+                py_suites = [by_src[k] for k in sorted(by_src.keys())]
+            python_totals = {
+                "suites": len(py_suites),
+                "tests": len(py_testcases),
+                "passed": p_passed,
+                "failures": p_fail,
+                "errors": p_err,
+                "skipped": p_skip,
+                "time_seconds": p_time,
+            }
+        else:
+            python_totals = {
+                "suites": len(py_suites),
+                "tests": py_ran,
+                "passed": int(py_summary_in.get("passed_count", py_ran if py_summary_in.get("passed") else 0) or 0),
+                "failures": int(py_summary_in.get("failures", 0) or 0),
+                "errors": int(py_summary_in.get("errors", 0) or 0),
+                "skipped": int(py_summary_in.get("skipped", 0) or 0),
+                "time_seconds": float(py_summary_in.get("time_seconds", 0.0) or 0.0),
+            }
+        python_junit_summary = {
+            "schema_version": "1.0.0",
+            "ticket_key": ticket_key,
+            "commit_sha": result.get("commit_sha"),
+            "run_started_utc": result.get("run_started_utc"),
+            "generated_by": provenance,
+            "totals": python_totals,
+            "suites": py_suites,
+            "testcases": py_testcases,
+        }
+        python_summary_path = os.path.join(bundle_dir, "python_junit_summary.json")
+        with open(python_summary_path, "w", encoding="utf-8") as pf:
+            json.dump(python_junit_summary, pf, indent=2, sort_keys=True)
+        python_summary_file = "python_junit_summary.json"
+
     # 3. Write evidence_summary.json bound to commit SHA, run timestamp, and tool provenance
     resolved_ci = ci_run_url
     if not resolved_ci and os.environ.get("GITHUB_SERVER_URL") and os.environ.get("GITHUB_REPOSITORY") and os.environ.get("GITHUB_RUN_ID"):
         resolved_ci = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
 
+    compact_py_summary = {k: v for k, v in py_summary_in.items() if k not in ("testcases", "suites")}
     summary = {
         "schema_version": "2.0.0",
         "ticket_key": ticket_key,
@@ -1237,9 +1807,11 @@ def build_evidence_bundle(
         "junit_xml_files": [],
         "junit_summary_file": "junit_summary.json",
         "junit_totals": junit_data["totals"],
+        "python_junit_summary_file": python_summary_file,
+        "python_totals": python_totals,
         "screenshots": copied_shots,
         "android_test_summary": result.get("android_test_summary"),
-        "python_test_summary": result.get("python_test_summary"),
+        "python_test_summary": compact_py_summary,
         "detekt_summary": result.get("detekt_summary"),
         "checks": result.get("checks"),
     }
@@ -1270,10 +1842,15 @@ def build_evidence_bundle(
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2, sort_keys=True)
 
+    py_note = (
+        f"; python_junit_summary.json: {python_totals['suites']} suite(s), {python_totals['tests']} test(s)"
+        if python_summary_file and python_totals
+        else ""
+    )
     return True, bundle_rel, [
         f"Evidence bundle written to {bundle_rel} "
-        f"(junit_summary.json: {junit_data['totals']['suites']} suite(s), {junit_data['totals']['tests']} test(s); "
-        f"{len(copied_shots)} screenshot(s), {len(file_hashes)} hashed files)."
+        f"(junit_summary.json: {junit_data['totals']['suites']} suite(s), {junit_data['totals']['tests']} test(s)"
+        f"{py_note}; {len(copied_shots)} screenshot(s), {len(file_hashes)} hashed files)."
     ]
 
 
@@ -1298,6 +1875,12 @@ def render_gate_report_markdown(result, bundle_rel_dir=None):
         lines.append("**Detekt Violation(s)**:")
         for finding in result["detekt_findings"]:
             lines.append(f"- `{finding}`")
+    if result.get("flake_events"):
+        lines.append("")
+        flake_ids = ", ".join(f"`{ev['test_id']}` ({ev['transition']})" for ev in result["flake_events"])
+        lines.append(
+            f"**Flake Notice (non-blocking, logged to `{FLAKE_REGISTER_REL_PATH}`)**: {flake_ids}"
+        )
     if bundle_rel_dir:
         lines.append(f"**Evidence Bundle**: `{bundle_rel_dir}`")
     return "\n".join(lines)
@@ -1382,6 +1965,13 @@ def main(argv=None):
     if args.advance_jira and not result.get("skip_tests_blocked"):
         advance_jira_after_auto_gate(result, bundle_rel_dir=bundle_rel, role=args.role)
 
+    if result.get("flake_events"):
+        flake_names = ", ".join(ev["test_id"] for ev in result["flake_events"])
+        print(
+            f"FLAKE_NOTICE: Logged {len(result['flake_events'])} same-commit FAIL->PASS flake(s) "
+            f"to {FLAKE_REGISTER_REL_PATH}: {flake_names}",
+            file=sys.stderr,
+        )
     if args.json:
         print(json.dumps(result, indent=2, sort_keys=True))
     else:

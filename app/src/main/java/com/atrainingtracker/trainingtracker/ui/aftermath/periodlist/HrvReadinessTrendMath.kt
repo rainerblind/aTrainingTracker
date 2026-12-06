@@ -23,6 +23,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessCalculator
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.Locale
 import kotlin.math.abs
@@ -150,6 +151,65 @@ data class HrvTrendYAxisTick(
     val value: Double,
     val label: String
 )
+
+/**
+ * Pixel-clamped Saturday–Sunday weekend background shading span aligned to [HrvTrendXAxisGeometry]
+ * (`REQ-HRV-057`, `ATT-10072`).
+ *
+ * @property startEpochDay Epoch day of Saturday (`00:00`) beginning the weekend.
+ * @property endEpochDay Epoch day of Monday (`00:00`, i.e., `startEpochDay + 2`) ending the weekend.
+ * @property leftX Left canvas X coordinate clamped strictly within `[plotLeft, plotRight]`.
+ * @property rightX Right canvas X coordinate clamped strictly within `[plotLeft, plotRight]`.
+ */
+data class HrvWeekendBand(
+    val startEpochDay: Long,
+    val endEpochDay: Long,
+    val leftX: Float,
+    val rightX: Float
+)
+
+private const val DAYS_PER_WEEK = 7L
+private const val WEEKEND_SPAN_DAYS = 2L
+
+/**
+ * Computes all Saturday–Sunday (`[Sat, Mon)`) weekend shading bands overlapping the chart's
+ * active domain `(domainMinEpoch, domainMaxEpoch)`, mapped via [HrvTrendXAxisGeometry.epochToX]
+ * and clamped strictly to `[plotLeft, plotRight]` (`REQ-HRV-057`, `ATT-10072`).
+ */
+internal fun computeHrvWeekendBands(geometry: HrvTrendXAxisGeometry): List<HrvWeekendBand> {
+    if (geometry.plotWidth <= 0f || geometry.innerWidth <= 0f || geometry.domainMaxEpoch <= geometry.domainMinEpoch) {
+        return emptyList()
+    }
+    val domainStartDay = floor(geometry.domainMinEpoch).toLong()
+    val startDow = LocalDate.ofEpochDay(domainStartDay).dayOfWeek
+    val firstSaturday = if (startDow == DayOfWeek.SUNDAY) {
+        domainStartDay - 1L
+    } else {
+        domainStartDay + (DayOfWeek.SATURDAY.value - startDow.value).toLong()
+    }
+
+    val bands = mutableListOf<HrvWeekendBand>()
+    var saturday = firstSaturday
+    while (saturday.toDouble() < geometry.domainMaxEpoch) {
+        val monday = saturday + WEEKEND_SPAN_DAYS
+        if (monday.toDouble() > geometry.domainMinEpoch) {
+            val leftX = geometry.epochToX(saturday.toDouble()).coerceIn(geometry.plotLeft, geometry.plotRight)
+            val rightX = geometry.epochToX(monday.toDouble()).coerceIn(geometry.plotLeft, geometry.plotRight)
+            if (rightX > leftX) {
+                bands.add(
+                    HrvWeekendBand(
+                        startEpochDay = saturday,
+                        endEpochDay = monday,
+                        leftX = leftX,
+                        rightX = rightX
+                    )
+                )
+            }
+        }
+        saturday += DAYS_PER_WEEK
+    }
+    return bands
+}
 
 /**
  * Nice-step Y-axis specification enclosing `[series.yMin, series.yMax]` with strictly unique

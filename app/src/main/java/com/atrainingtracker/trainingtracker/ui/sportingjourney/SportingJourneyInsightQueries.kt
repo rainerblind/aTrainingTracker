@@ -336,10 +336,10 @@ internal object SportingJourneyInsightQueries {
         when (filter.sportFilter) {
             SportingSportFilter.ALL -> Unit
             SportingSportFilter.CYCLING -> whereParts.add(
-                "COALESCE(w.${schema.sportCol}, r.${RaceResultsSchema.B_SPORT}) = 'BIKE'"
+                "COALESCE(NULLIF(TRIM(r.${RaceResultsSchema.B_SPORT}), ''), w.${schema.sportCol}) = 'BIKE'"
             )
             SportingSportFilter.RUNNING -> whereParts.add(
-                "COALESCE(w.${schema.sportCol}, r.${RaceResultsSchema.B_SPORT}) = 'RUN'"
+                "COALESCE(NULLIF(TRIM(r.${RaceResultsSchema.B_SPORT}), ''), w.${schema.sportCol}) = 'RUN'"
             )
         }
         if (filter.horizon is SportingHorizon.Year) {

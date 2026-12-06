@@ -21,8 +21,11 @@ package com.atrainingtracker.trainingtracker.ui.aftermath.editworkout
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
+import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -356,5 +359,111 @@ class RaceResultFormStateTest {
             .reconcilePresetForSport(BSportType.BIKE, MyUnits.METRIC, preserveDistanceAsCustom = true)
         assertEquals(RaceDistancePreset.PRESET_CUSTOM, hydratedLegacy.distancePreset)
         assertEquals("21.098", hydratedLegacy.officialDistanceText)
+    }
+
+    @Tst("TST-REV-027.2")
+    @Test
+    fun testTriathlonPresetsSplitsValidationSumHelperAndPresencePredicates_tstRev027_2() {
+        assertEquals(
+            listOf(
+                RaceDistancePreset.PRESET_TRI_SPRINT,
+                RaceDistancePreset.PRESET_TRI_OLYMPIC,
+                RaceDistancePreset.PRESET_TRI_MIDDLE_70_3,
+                RaceDistancePreset.PRESET_TRI_FULL,
+                RaceDistancePreset.PRESET_CUSTOM
+            ),
+            RaceDistancePreset.presetsForSport(RaceSportType.TRIATHLON)
+        )
+
+        val bikeWorkout = sampleWorkout().copy(bSportType = BSportType.BIKE, sportName = "Road Bike")
+        val triExpected = mapOf(
+            RaceDistancePreset.PRESET_TRI_SPRINT to 25_750.0,
+            RaceDistancePreset.PRESET_TRI_OLYMPIC to 51_500.0,
+            RaceDistancePreset.PRESET_TRI_MIDDLE_70_3 to 113_000.0,
+            RaceDistancePreset.PRESET_TRI_FULL to 226_000.0
+        )
+        for (units in listOf(MyUnits.METRIC, MyUnits.IMPERIAL)) {
+            triExpected.forEach { (preset, meters) ->
+                val state = RaceResultFormState(raceSportOverride = RaceSportType.TRIATHLON)
+                    .selectPreset(preset, units)
+                val result = state.toRaceResult(bikeWorkout, units)
+                assertNotNull("Triathlon preset $preset in ${units.name} must produce RaceResult", result)
+                assertEquals(RaceSportType.TRIATHLON.storageKey, result!!.bSport)
+                assertEquals(preset.categoryKey, result.distanceCategory)
+                assertEquals(meters, result.officialDistanceM!!, 0.001)
+                assertFalse(state.validate(units, RaceSportType.TRIATHLON).hasErrors)
+            }
+        }
+
+        // Swim distance conversion: Metric m & Imperial yd -> SI meters
+        assertEquals("1500", RaceResultFormatting.formatSwimDistanceForInput(1_500.0, MyUnits.METRIC))
+        assertEquals(1_500.0, RaceResultFormatting.parseSwimDistanceInputToMeters("1500", MyUnits.METRIC)!!, 0.01)
+        val yd1640Meters = RaceResultFormatting.parseSwimDistanceInputToMeters("1640", MyUnits.IMPERIAL)!!
+        assertEquals(1_640.0 * RaceResultFormatting.METERS_PER_YARD, yd1640Meters, 0.01)
+
+        // Partial splits, sum-splits helper, and split-only/TRIATHLON-only hasAnyInput() (Gate 3 Guardrail #3)
+        val triOnly = RaceResultFormState(raceSportOverride = RaceSportType.TRIATHLON)
+        assertTrue("Explicit TRIATHLON raceSportOverride must satisfy hasAnyInput()", triOnly.hasAnyInput())
+
+        val splitOnly = RaceResultFormState(
+            triathlonSplits = TriathlonSplitsFormState(
+                swimTimeText = "26:30",
+                swimDistanceText = "1500",
+                t1TimeText = "02:15",
+                bikeTimeText = "1:05:00",
+                bikeDistanceText = "40",
+                t2TimeText = "01:45",
+                runTimeText = "42:30",
+                runDistanceText = "10"
+            )
+        )
+        assertTrue("Split-only form state must satisfy hasAnyInput()", splitOnly.hasAnyInput())
+        val summed = splitOnly.copy(raceSportOverride = RaceSportType.TRIATHLON)
+            .applySummedSplitTimesToOfficialTime()
+        // 26:30 + 2:15 + 1:05:00 + 1:45 + 42:30 = 2:18:00 = 8_280_000 ms
+        assertEquals("2:18:00", summed.officialTimeText)
+
+        val savedLinkedTri = summed.toRaceResult(bikeWorkout, MyUnits.METRIC)
+        assertNotNull(savedLinkedTri)
+        assertEquals(RaceSportType.TRIATHLON.storageKey, savedLinkedTri!!.bSport)
+        assertEquals(8_280_000L, savedLinkedTri.officialTimeMs)
+        assertEquals(
+            TriathlonSplits(
+                swimTimeMs = 1_590_000L,
+                swimDistanceM = 1_500.0,
+                t1TimeMs = 135_000L,
+                bikeTimeMs = 3_900_000L,
+                bikeDistanceM = 40_000.0,
+                t2TimeMs = 105_000L,
+                runTimeMs = 2_550_000L,
+                runDistanceM = 10_000.0
+            ),
+            savedLinkedTri.triathlonSplits
+        )
+
+        // Non-triathlon sport omits splits cleanly
+        val savedAsBike = splitOnly.copy(raceSportOverride = null).toRaceResult(bikeWorkout, MyUnits.METRIC)
+        assertNull("Non-triathlon sport must omit triathlonSplits", savedAsBike?.triathlonSplits)
+
+        // Invalid split time & negative distance fail validation
+        val invalidSplits = RaceResultFormState(
+            raceSportOverride = RaceSportType.TRIATHLON,
+            triathlonSplits = TriathlonSplitsFormState(
+                swimTimeText = "26:99",
+                swimDistanceText = "-100",
+                t1TimeText = "bad",
+                bikeDistanceText = "0",
+                runTimeText = "0:00"
+            )
+        )
+        val splitErrors = invalidSplits.validate(MyUnits.METRIC, RaceSportType.TRIATHLON)
+        assertTrue(splitErrors.hasErrors)
+        assertTrue(splitErrors.triathlonSplitErrors.hasErrors)
+        assertEquals(R.string.race_result_error_invalid_time, splitErrors.triathlonSplitErrors.swimTimeErrorRes)
+        assertEquals(R.string.race_result_error_invalid_distance, splitErrors.triathlonSplitErrors.swimDistanceErrorRes)
+        assertEquals(R.string.race_result_error_invalid_time, splitErrors.triathlonSplitErrors.t1TimeErrorRes)
+        assertEquals(R.string.race_result_error_invalid_distance, splitErrors.triathlonSplitErrors.bikeDistanceErrorRes)
+        assertEquals(R.string.race_result_error_invalid_time, splitErrors.triathlonSplitErrors.runTimeErrorRes)
+        assertNull(invalidSplits.toRaceResult(bikeWorkout, MyUnits.METRIC))
     }
 }

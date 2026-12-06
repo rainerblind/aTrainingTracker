@@ -231,9 +231,10 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
                 suggestedSportTypeName = data.sportName
                 currentBSportType = data.bSportType
                 if (!userEditedRaceResult && _raceResultForm.value.hasPersistedResult) {
-                    _raceResultForm.update {
-                        it.reconcilePresetForSport(
-                            sportType = data.bSportType,
+                    _raceResultForm.update { form ->
+                        val effectiveSport = form.resolveEffectiveSport(data.bSportType)
+                        form.reconcilePresetForSport(
+                            sportType = effectiveSport,
                             units = raceUnits,
                             preserveDistanceAsCustom = true
                         )
@@ -309,6 +310,16 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
         updateWorkoutName(newName)
     }
 
+    private fun reconcileRaceFormAfterWorkoutSportChange(newBSportType: BSportType) {
+        _raceResultForm.update { form ->
+            if (form.raceSportOverride == com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType.TRIATHLON) {
+                form
+            } else {
+                form.copy(raceSportOverride = null).reconcilePresetForSport(newBSportType, raceUnits)
+            }
+        }
+    }
+
     /**
      * Smart handler for sport changes. Automatically updates bSportType and equipment suggestions.
      */
@@ -370,7 +381,7 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
             )
         }
         if (newBSportType != previousBSportType) {
-            _raceResultForm.update { it.reconcilePresetForSport(newBSportType, raceUnits) }
+            reconcileRaceFormAfterWorkoutSportChange(newBSportType)
         }
 
         suggestedEquipmentName = targetEquipmentName
@@ -576,9 +587,16 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
             if (persisted != null && !userEditedRaceResult) {
                 val hydrated = RaceResultFormState.fromRaceResult(persisted, raceUnits)
                 val knownSport = _workoutData.value?.bSportType
-                _raceResultForm.value = if (knownSport != null) {
+                val effectiveSport = if (hydrated.raceSportOverride != null) {
+                    hydrated.raceSportOverride
+                } else {
+                    knownSport?.let {
+                        com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType.fromBSportType(it)
+                    }
+                }
+                _raceResultForm.value = if (effectiveSport != null) {
                     hydrated.reconcilePresetForSport(
-                        sportType = knownSport,
+                        sportType = effectiveSport,
                         units = raceUnits,
                         preserveDistanceAsCustom = true
                     )
@@ -587,6 +605,21 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
                 }
             }
         }
+    }
+
+    fun selectRaceSportType(sport: com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType) {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.selectRaceSport(sport, raceUnits) }
+    }
+
+    fun updateRaceTriathlonSplits(splits: TriathlonSplitsFormState) {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.updateTriathlonSplits(splits) }
+    }
+
+    fun applySummedTriathlonSplitsToOfficialTime() {
+        userEditedRaceResult = true
+        _raceResultForm.update { it.applySummedSplitTimesToOfficialTime() }
     }
 
     fun selectRaceDistancePreset(preset: RaceDistancePreset) {
@@ -676,7 +709,8 @@ class EditWorkoutViewModel(application: Application, private val workoutId: Long
         val form = _raceResultForm.value
 
         if (currentWorkout.race) {
-            val validation = form.validate(raceUnits)
+            val effectiveSport = form.resolveEffectiveSport(currentWorkout.bSportType)
+            val validation = form.validate(raceUnits, effectiveSport)
             if (validation.hasErrors) {
                 _showRaceResultValidation.value = true
                 return false

@@ -67,4 +67,9 @@
     <string name="race_overlap_question">War eines dieser Workouts vom %1$s der Wettkampf?</string>
     <string name="race_overlap_link_action">Als Wettkampf verknüpfen</string>
     <string name="race_overlap_save_standalone_action">Nein, separat ohne Workout speichern</string>
+    <string name="race_history_sport_triathlon">Triathlon</string>
+    <string name="race_history_dist_tri_sprint">Sprint</string>
+    <string name="race_history_dist_tri_olympic">Olympisch</string>
+    <string name="race_history_dist_tri_middle">Mittel (70.3)</string>
+    <string name="race_history_dist_tri_full">Langdistanz</string>
 </resources>

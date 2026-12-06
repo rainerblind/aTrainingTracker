@@ -933,17 +933,28 @@ class HrvReadinessTrendMathTest {
     @Test
     @Tst("TST-HRV-057")
     fun testRestingHrDayDAlignment_preservesHalfDayTrainingLoadGeometryAndRightPadInvariance_TST_HRV_057() {
-        assertEquals(16, resolveHrvCanvasRightPadDp(showRestingHr = false, hasRestingHr = true))
-        assertEquals(16, resolveHrvCanvasRightPadDp(showRestingHr = true, hasRestingHr = false))
-        assertEquals(42, resolveHrvCanvasRightPadDp(showRestingHr = true, hasRestingHr = true))
+        // ATT-10072: Reclaimed horizontal left/right padding at 1.0x and 1.3x font scale
+        assertEquals(30, resolveHrvCanvasLeftPadDp(fontScale = 1.0f))
+        assertEquals(38, resolveHrvCanvasLeftPadDp(fontScale = 1.3f))
+        assertEquals(8, resolveHrvCanvasRightPadDp(showRestingHr = false, hasRestingHr = true, fontScale = 1.0f))
+        assertEquals(8, resolveHrvCanvasRightPadDp(showRestingHr = true, hasRestingHr = false, fontScale = 1.0f))
+        assertEquals(29, resolveHrvCanvasRightPadDp(showRestingHr = true, hasRestingHr = true, fontScale = 1.0f))
+        assertEquals(37, resolveHrvCanvasRightPadDp(showRestingHr = true, hasRestingHr = true, fontScale = 1.3f))
+        // Reclaimed plot width is strictly wider than legacy 48dp left + 42dp/16dp right pads
+        assertTrue(
+            resolveHrvCanvasLeftPadDp(1.0f) + resolveHrvCanvasRightPadDp(true, true, 1.0f) < 48 + 42
+        )
+        assertTrue(
+            resolveHrvCanvasLeftPadDp(1.0f) + resolveHrvCanvasRightPadDp(false, true, 1.0f) < 48 + 16
+        )
 
         val points = listOf(
             HrvTrendPoint("2026-11-01", 1L, 4.10, 4.05, 3.85, 4.25, ReadinessStatus.OPTIMAL, 65.0, restingHrBpm = 50),
             HrvTrendPoint("2026-11-02", 2L, 4.22, 4.10, 3.85, 4.25, ReadinessStatus.OPTIMAL, 40.0, restingHrBpm = 48),
             HrvTrendPoint("2026-11-03", 3L, 3.78, 4.02, 3.85, 4.25, ReadinessStatus.FATIGUED_LOW, 110.0, restingHrBpm = 56)
         )
-        val leftPad = 48f
-        val rhrRightPad = resolveHrvCanvasRightPadDp(showRestingHr = true, hasRestingHr = true).toFloat()
+        val leftPad = resolveHrvCanvasLeftPadDp(1.0f).toFloat()
+        val rhrRightPad = resolveHrvCanvasRightPadDp(showRestingHr = true, hasRestingHr = true, fontScale = 1.0f).toFloat()
         val plotW = 360f - leftPad - rhrRightPad
         val geometry = HrvReadinessTrendMath.computeXAxisGeometry(
             points = points,
@@ -967,5 +978,134 @@ class HrvReadinessTrendMathTest {
             "Final Day D3 + 0.5 bar must stay strictly inside narrowed plotRight",
             geometry.trainingLoadBarRightX(d3) <= geometry.plotRight + 1e-3f
         )
+    }
+
+    @Test
+    @Tst("TST-HRV-057")
+    fun testComputeHrvWeekendBands_shadesSatSunClampedToPlotAcrossMonthYearAndMultiWeekSpans_TST_HRV_057() {
+        val plotLeft = 30f
+        val plotWidth = 300f
+        val plotRight = plotLeft + plotWidth
+
+        // 1. Pure weekday span (Mon 2026-11-30 .. Fri 2026-12-04) -> 0 weekend bands
+        val weekdayPoints = listOf("2026-11-30", "2026-12-02", "2026-12-04").mapIndexed { idx, iso ->
+            HrvTrendPoint(iso, idx.toLong(), 3.0, null, null, null, ReadinessStatus.OPTIMAL)
+        }
+        val weekdayGeom = HrvReadinessTrendMath.computeXAxisGeometry(
+            points = weekdayPoints,
+            plotLeft = plotLeft,
+            plotWidth = plotWidth,
+            showTrainingLoad = false,
+            horizontalPlotPaddingPx = 6f
+        )
+        assertTrue(
+            "Pure weekday range must not produce weekend bands",
+            computeHrvWeekendBands(weekdayGeom).isEmpty()
+        )
+
+        // 2. PO screenshot span (Sat 2026-11-28 .. Fri 2026-12-04) -> 1 exact Sat–Mon band enclosing Sat & Sun load bars
+        val poPoints = listOf(
+            HrvTrendPoint("2026-11-28", 1L, 2.44, null, null, null, ReadinessStatus.CALIBRATING, 65.0, restingHrBpm = 73),
+            HrvTrendPoint("2026-11-29", 2L, 2.55, null, null, null, ReadinessStatus.CALIBRATING, 80.0, restingHrBpm = 77),
+            HrvTrendPoint("2026-11-30", 3L, 3.07, 2.69, null, null, ReadinessStatus.CALIBRATING, 40.0, restingHrBpm = 75),
+            HrvTrendPoint("2026-12-04", 4L, 2.38, 2.61, null, null, ReadinessStatus.CALIBRATING, null, restingHrBpm = 77)
+        )
+        val poGeom = HrvReadinessTrendMath.computeXAxisGeometry(
+            points = poPoints,
+            plotLeft = plotLeft,
+            plotWidth = plotWidth,
+            showTrainingLoad = true,
+            horizontalPlotPaddingPx = 6f
+        )
+        val poBands = computeHrvWeekendBands(poGeom)
+        assertEquals(1, poBands.size)
+        val satEpoch = java.time.LocalDate.parse("2026-11-28").toEpochDay()
+        val sunEpoch = java.time.LocalDate.parse("2026-11-29").toEpochDay()
+        val monEpoch = java.time.LocalDate.parse("2026-11-30").toEpochDay()
+        assertEquals(satEpoch, poBands[0].startEpochDay)
+        assertEquals(monEpoch, poBands[0].endEpochDay)
+        assertEquals(poGeom.hrvPointX(satEpoch), poBands[0].leftX, 1e-3f)
+        assertEquals(poGeom.hrvPointX(monEpoch), poBands[0].rightX, 1e-3f)
+        assertTrue(poBands[0].leftX >= plotLeft && poBands[0].rightX <= plotRight)
+        assertTrue(
+            "Saturday training load bar (Sat+0.5) must sit inside weekend band",
+            poGeom.trainingLoadCenterX(satEpoch) > poBands[0].leftX &&
+                poGeom.trainingLoadCenterX(satEpoch) < poBands[0].rightX
+        )
+        assertTrue(
+            "Sunday training load bar (Sun+0.5) must sit inside weekend band",
+            poGeom.trainingLoadCenterX(sunEpoch) > poBands[0].leftX &&
+                poGeom.trainingLoadCenterX(sunEpoch) < poBands[0].rightX
+        )
+
+        // 3. Series starting on Sunday (2026-11-29 .. 2026-12-03) -> left edge clamped cleanly to plotLeft
+        val sunStartPoints = listOf("2026-11-29", "2026-12-01", "2026-12-03").mapIndexed { idx, iso ->
+            HrvTrendPoint(iso, idx.toLong(), 3.2, null, null, null, ReadinessStatus.OPTIMAL)
+        }
+        val sunStartGeom = HrvReadinessTrendMath.computeXAxisGeometry(
+            points = sunStartPoints,
+            plotLeft = plotLeft,
+            plotWidth = plotWidth,
+            showTrainingLoad = false,
+            horizontalPlotPaddingPx = 6f
+        )
+        val sunBands = computeHrvWeekendBands(sunStartGeom)
+        assertEquals(1, sunBands.size)
+        assertEquals(plotLeft, sunBands[0].leftX, 1e-3f)
+        assertEquals(sunStartGeom.hrvPointX(monEpoch), sunBands[0].rightX, 1e-3f)
+
+        // 4. Month boundary (Fri 2026-10-30 .. Tue 2026-11-03) -> Sat 2026-10-31 .. Mon 2026-11-02
+        val monthPoints = listOf("2026-10-30", "2026-11-03").mapIndexed { idx, iso ->
+            HrvTrendPoint(iso, idx.toLong(), 3.8, null, null, null, ReadinessStatus.OPTIMAL)
+        }
+        val monthBands = computeHrvWeekendBands(
+            HrvReadinessTrendMath.computeXAxisGeometry(monthPoints, plotLeft, plotWidth, false, horizontalPlotPaddingPx = 6f)
+        )
+        assertEquals(1, monthBands.size)
+        assertEquals(java.time.LocalDate.parse("2026-10-31").toEpochDay(), monthBands[0].startEpochDay)
+        assertEquals(java.time.LocalDate.parse("2026-11-02").toEpochDay(), monthBands[0].endEpochDay)
+
+        // 5. Year-crossing weekend (Fri 2022-12-30 .. Tue 2023-01-03 -> Sat 2022-12-31 .. Mon 2023-01-02)
+        val yearCrossPoints = listOf("2022-12-30", "2023-01-03").mapIndexed { idx, iso ->
+            HrvTrendPoint(iso, idx.toLong(), 3.9, null, null, null, ReadinessStatus.OPTIMAL)
+        }
+        val yearCrossBands = computeHrvWeekendBands(
+            HrvReadinessTrendMath.computeXAxisGeometry(yearCrossPoints, plotLeft, plotWidth, false, horizontalPlotPaddingPx = 6f)
+        )
+        assertEquals(1, yearCrossBands.size)
+        assertEquals(java.time.LocalDate.parse("2022-12-31").toEpochDay(), yearCrossBands[0].startEpochDay)
+        assertEquals(java.time.LocalDate.parse("2023-01-02").toEpochDay(), yearCrossBands[0].endEpochDay)
+
+        // 6. Multi-week span across year change (Thu 2026-12-24 .. Wed 2027-01-06 -> 2 full weekends)
+        val multiWeekPoints = listOf("2026-12-24", "2027-01-06").mapIndexed { idx, iso ->
+            HrvTrendPoint(iso, idx.toLong(), 4.0, null, null, null, ReadinessStatus.OPTIMAL)
+        }
+        val multiWeekBands = computeHrvWeekendBands(
+            HrvReadinessTrendMath.computeXAxisGeometry(multiWeekPoints, plotLeft, plotWidth, false, horizontalPlotPaddingPx = 6f)
+        )
+        assertEquals(2, multiWeekBands.size)
+        assertEquals(java.time.LocalDate.parse("2026-12-26").toEpochDay(), multiWeekBands[0].startEpochDay)
+        assertEquals(java.time.LocalDate.parse("2027-01-02").toEpochDay(), multiWeekBands[1].startEpochDay)
+        multiWeekBands.forEach { band ->
+            assertTrue(band.leftX >= plotLeft && band.rightX <= plotRight && band.rightX > band.leftX)
+        }
+
+        // 7. Single-day edge cases: Saturday shaded, Sunday shaded, Wednesday unshaded
+        val singleSat = computeHrvWeekendBands(
+            HrvReadinessTrendMath.computeXAxisGeometry(
+                listOf(HrvTrendPoint("2026-11-28", 1L, 3.0, null, null, null, ReadinessStatus.OPTIMAL)),
+                plotLeft, plotWidth, false
+            )
+        )
+        assertEquals(1, singleSat.size)
+        assertTrue(singleSat[0].leftX >= plotLeft && singleSat[0].rightX <= plotRight)
+
+        val singleWed = computeHrvWeekendBands(
+            HrvReadinessTrendMath.computeXAxisGeometry(
+                listOf(HrvTrendPoint("2026-12-02", 1L, 3.0, null, null, null, ReadinessStatus.OPTIMAL)),
+                plotLeft, plotWidth, false
+            )
+        )
+        assertTrue(singleWed.isEmpty())
     }
 }

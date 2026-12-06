@@ -565,6 +565,11 @@ internal fun MilestoneOfficialResultStrip(
                     bib = bib
                 )
             }
+            raceResult.triathlonSplits?.takeIf { it.hasAnySplit() }?.let { splits ->
+                com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.TriathlonSplitsDisplayStrip(
+                    splits = splits
+                )
+            }
             if (hasPlacementRow) {
                 OfficialResultPlacementsRow(
                     workoutId = workoutId,

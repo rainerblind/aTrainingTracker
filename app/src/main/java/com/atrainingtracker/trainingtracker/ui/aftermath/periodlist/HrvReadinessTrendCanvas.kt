@@ -34,6 +34,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -56,22 +57,28 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.ceil
 import kotlin.math.max
 
 private const val DARK_SURFACE_LUMINANCE_THRESHOLD = 0.5
-private const val CANVAS_LEFT_PAD_DP = 48
-private const val CANVAS_RIGHT_PAD_DP = 16
-private const val CANVAS_RIGHT_PAD_WITH_RHR_DP = 42
+private const val CANVAS_LEFT_TEXT_BASE_DP = 26f
+private const val CANVAS_LEFT_GAP_DP = 4
+private const val CANVAS_RIGHT_PAD_DP = 8
+private const val CANVAS_RIGHT_RHR_TEXT_BASE_DP = 24f
+private const val CANVAS_RIGHT_RHR_GAP_DP = 5
+private const val CANVAS_MIN_FONT_SCALE = 1.0f
+private const val CANVAS_MAX_FONT_SCALE = 1.5f
 private const val CANVAS_TOP_PAD_DP = 16
 private const val CANVAS_TOP_PAD_WITH_RHR_DP = 28
 private const val CANVAS_BOTTOM_PAD_DP = 26
-private const val PLOT_HORIZONTAL_EDGE_PAD_DP = 12
-private const val Y_AXIS_LABEL_END_GAP_DP = 8
+private const val PLOT_HORIZONTAL_EDGE_PAD_DP = 6
+private const val Y_AXIS_LABEL_END_GAP_DP = 4
 private const val Y_AXIS_LABEL_BASELINE_OFFSET_DP = 3.5f
 private const val Y_AXIS_MIN_LABEL_RIGHT_DP = 4
 private const val RHR_AXIS_SPINE_ALPHA = 0.45f
-private const val RHR_AXIS_TICK_LENGTH_DP = 4
-private const val RHR_AXIS_LABEL_START_GAP_DP = 6
+private const val RHR_AXIS_TICK_LENGTH_DP = 3
+private const val RHR_AXIS_LABEL_START_GAP_DP = 5
+private const val RHR_AXIS_UNIT_RIGHT_EDGE_PAD_DP = 2
 private const val RHR_AXIS_UNIT_OFFSET_ABOVE_TOP_DP = 16
 private const val RHR_AXIS_UNIT_MIN_BASELINE_DP = 11
 private const val RHR_AXIS_UNIT_TEXT_SP = 9
@@ -105,8 +112,8 @@ private const val X_AXIS_TICK_LENGTH_DP = 4
 private const val X_AXIS_TICK_STROKE_DP = 1
 private const val X_AXIS_LABEL_BASELINE_OFFSET_DP = 18
 private const val X_AXIS_LABEL_MIN_GAP_DP = 4
-private const val X_AXIS_LABEL_EDGE_PAD_DP = 4
-private const val X_AXIS_LABEL_LEFT_OVERHANG_DP = 8
+private const val X_AXIS_LABEL_EDGE_PAD_DP = 2
+private const val X_AXIS_LABEL_LEFT_OVERHANG_DP = 10
 private const val X_AXIS_TARGET_TICK_COUNT = 4
 private const val X_AXIS_CENTER_FACTOR = 0.5f
 private const val ISO_DATE_MIN_LENGTH = 10
@@ -136,11 +143,29 @@ internal fun resolveHrvRestingHrAccentColor(surfaceColor: Color): Color {
 }
 
 /**
- * Resolves right-side canvas padding in dp so both Canvas drawing and `pointerInput` hit-testing
- * share identical horizontal plot bounds when the secondary `bpm` Y-axis is active (`REQ-HRV-057`).
+ * Resolves left-side canvas padding in dp (scaled gently for accessibility font scales > 1.0x)
+ * so both Canvas drawing and `pointerInput` hit-testing share identical horizontal plot bounds
+ * while reclaiming wasted left whitespace (`REQ-HRV-057`, `ATT-10072`).
  */
-internal fun resolveHrvCanvasRightPadDp(showRestingHr: Boolean, hasRestingHr: Boolean): Int =
-    if (showRestingHr && hasRestingHr) CANVAS_RIGHT_PAD_WITH_RHR_DP else CANVAS_RIGHT_PAD_DP
+internal fun resolveHrvCanvasLeftPadDp(fontScale: Float = CANVAS_MIN_FONT_SCALE): Int {
+    val scale = fontScale.coerceIn(CANVAS_MIN_FONT_SCALE, CANVAS_MAX_FONT_SCALE)
+    return ceil(CANVAS_LEFT_TEXT_BASE_DP * scale).toInt() + CANVAS_LEFT_GAP_DP
+}
+
+/**
+ * Resolves right-side canvas padding in dp (scaled gently for accessibility font scales > 1.0x
+ * when the secondary `bpm` Y-axis is active) so both Canvas drawing and `pointerInput` hit-testing
+ * share identical horizontal plot bounds (`REQ-HRV-057`, `ATT-10072`).
+ */
+internal fun resolveHrvCanvasRightPadDp(
+    showRestingHr: Boolean,
+    hasRestingHr: Boolean,
+    fontScale: Float = CANVAS_MIN_FONT_SCALE
+): Int {
+    if (!showRestingHr || !hasRestingHr) return CANVAS_RIGHT_PAD_DP
+    val scale = fontScale.coerceIn(CANVAS_MIN_FONT_SCALE, CANVAS_MAX_FONT_SCALE)
+    return ceil(CANVAS_RIGHT_RHR_TEXT_BASE_DP * scale).toInt() + CANVAS_RIGHT_RHR_GAP_DP
+}
 
 /**
  * Pure Canvas renderer for the longitudinal HRV readiness trend (`REQ-PER-033`, `REQ-HRV-057`, `TST-PER-041`).
@@ -198,11 +223,13 @@ fun HrvReadinessTrendCanvas(
 
 @Composable
 private fun rememberHrvCanvasPalette(): HrvCanvasPalette {
-    val cardSurfaceColor = MaterialTheme.colorScheme.surfaceContainerLowest
-    val rhrAccentColor = resolveHrvRestingHrAccentColor(MaterialTheme.colorScheme.surface)
+    val colorScheme = MaterialTheme.colorScheme
+    val cardSurfaceColor = colorScheme.surfaceContainerLowest
+    val rhrAccentColor = resolveHrvRestingHrAccentColor(colorScheme.surface)
     return HrvCanvasPalette(
-        gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = GRID_COLOR_ALPHA),
-        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        weekendBandColor = TTColor.resolveChartWeekendBandColor(colorScheme),
+        gridColor = colorScheme.outlineVariant.copy(alpha = GRID_COLOR_ALPHA),
+        labelColor = colorScheme.onSurfaceVariant,
         swcCorridorColor = TTColor.ReadinessOptimal.copy(alpha = SWC_CORRIDOR_FILL_ALPHA),
         swcBoundaryColor = TTColor.ReadinessOptimal.copy(alpha = SWC_CORRIDOR_BORDER_ALPHA),
         trainingLoad = TrainingLoadBarPalette(
@@ -212,9 +239,9 @@ private fun rememberHrvCanvasPalette(): HrvCanvasPalette {
         ),
         rhrAccentColor = rhrAccentColor,
         rhrDotFillColor = cardSurfaceColor,
-        cursorColor = MaterialTheme.colorScheme.onSurface,
-        tooltipBgColor = MaterialTheme.colorScheme.inverseSurface,
-        tooltipTextColor = MaterialTheme.colorScheme.inverseOnSurface
+        cursorColor = colorScheme.onSurface,
+        tooltipBgColor = colorScheme.inverseSurface,
+        tooltipTextColor = colorScheme.inverseOnSurface
     )
 }
 
@@ -232,14 +259,18 @@ private fun Modifier.hrvTrendScrubGesture(
         var isDragging = false
         var isVerticalScrolling = false
 
-        val leftPad = CANVAS_LEFT_PAD_DP.dp.toPx()
+        val leftPad = resolveHrvCanvasLeftPadDp(fontScale).dp.toPx()
         val minBarW = LOAD_BAR_MIN_WIDTH_DP.dp.toPx()
         val maxBarW = LOAD_BAR_MAX_WIDTH_DP.dp.toPx()
         val horizEdgePadPx = PLOT_HORIZONTAL_EDGE_PAD_DP.dp.toPx()
 
         fun resolveNearest(touchX: Float): HrvTrendPoint? {
             val pts = pointsProvider()
-            val rightPad = resolveHrvCanvasRightPadDp(showRestingHrProvider(), hasRestingHrProvider()).dp.toPx()
+            val rightPad = resolveHrvCanvasRightPadDp(
+                showRestingHr = showRestingHrProvider(),
+                hasRestingHr = hasRestingHrProvider(),
+                fontScale = fontScale
+            ).dp.toPx()
             val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
             val geometry = HrvReadinessTrendMath.computeXAxisGeometry(
                 points = pts,
@@ -289,8 +320,8 @@ private data class HrvPlotBounds(
 )
 
 private fun DrawScope.computeHrvPlotBounds(showRestingHr: Boolean, showRhrAxis: Boolean): HrvPlotBounds {
-    val leftPad = CANVAS_LEFT_PAD_DP.dp.toPx()
-    val rightPad = resolveHrvCanvasRightPadDp(showRestingHr, showRhrAxis).dp.toPx()
+    val leftPad = resolveHrvCanvasLeftPadDp(fontScale).dp.toPx()
+    val rightPad = resolveHrvCanvasRightPadDp(showRestingHr, showRhrAxis, fontScale).dp.toPx()
     val topPad = (if (showRhrAxis) CANVAS_TOP_PAD_WITH_RHR_DP else CANVAS_TOP_PAD_DP).dp.toPx()
     val bottomPad = CANVAS_BOTTOM_PAD_DP.dp.toPx()
     return HrvPlotBounds(
@@ -338,6 +369,7 @@ private fun DrawScope.drawHrvTrendPlot(
         textSize = AXIS_TEXT_SP.sp.toPx()
     }
 
+    drawWeekendShadingBands(geometry, bounds, palette.weekendBandColor)
     drawLeftHrvYAxis(yAxisSpec, bounds.leftPad, bounds.plotW, palette.gridColor, axisTextPaint, ::valueToY)
     if (showTrainingLoad && series.maxTrainingLoad > 0.0) {
         drawTrainingLoadBars(
@@ -439,6 +471,7 @@ private data class TrainingLoadBarPalette(
 )
 
 private data class HrvCanvasPalette(
+    val weekendBandColor: Color,
     val gridColor: Color,
     val labelColor: Color,
     val swcCorridorColor: Color,
@@ -450,6 +483,24 @@ private data class HrvCanvasPalette(
     val tooltipBgColor: Color,
     val tooltipTextColor: Color
 )
+
+private fun DrawScope.drawWeekendShadingBands(
+    geometry: HrvTrendXAxisGeometry,
+    bounds: HrvPlotBounds,
+    bandColor: Color
+) {
+    val bands = computeHrvWeekendBands(geometry)
+    bands.forEach { band ->
+        val bandWidth = (band.rightX - band.leftX).coerceAtLeast(0f)
+        if (bandWidth > 0f) {
+            drawRect(
+                color = bandColor,
+                topLeft = Offset(band.leftX, bounds.topPad),
+                size = Size(bandWidth, bounds.plotH)
+            )
+        }
+    }
+}
 
 private fun readinessStatusColor(status: ReadinessStatus): Color = when (status) {
     ReadinessStatus.OPTIMAL -> TTColor.ReadinessOptimal
@@ -524,7 +575,10 @@ private fun DrawScope.drawRightRhrYAxis(
         RHR_AXIS_UNIT_MIN_BASELINE_DP.dp.toPx(),
         topPad - RHR_AXIS_UNIT_OFFSET_ABOVE_TOP_DP.dp.toPx()
     )
-    drawContext.canvas.nativeCanvas.drawText(unitLabel, labelStartX, unitBaselineY, rhrUnitPaint)
+    val unitWidthPx = rhrUnitPaint.measureText(unitLabel)
+    val maxUnitX = (size.width - unitWidthPx - RHR_AXIS_UNIT_RIGHT_EDGE_PAD_DP.dp.toPx()).coerceAtLeast(plotRight)
+    val unitX = labelStartX.coerceAtMost(maxUnitX)
+    drawContext.canvas.nativeCanvas.drawText(unitLabel, unitX, unitBaselineY, rhrUnitPaint)
 
     rhrAxisSpec.ticks.forEach { tick ->
         val y = rhrValueToY(tick.value)
@@ -740,8 +794,8 @@ private fun DrawScope.drawXAxisDateTicks(
     val tickStrokePx = X_AXIS_TICK_STROKE_DP.dp.toPx()
     val labelBaselineY = axisBottomY + X_AXIS_LABEL_BASELINE_OFFSET_DP.dp.toPx()
     val minGapPx = X_AXIS_LABEL_MIN_GAP_DP.dp.toPx()
-    val minLabelLeft = (leftPad - X_AXIS_LABEL_LEFT_OVERHANG_DP.dp.toPx()).coerceAtLeast(0f)
     val rightEdgePadPx = X_AXIS_LABEL_EDGE_PAD_DP.dp.toPx()
+    val minLabelLeft = (leftPad - X_AXIS_LABEL_LEFT_OVERHANG_DP.dp.toPx()).coerceAtLeast(rightEdgePadPx)
     var lastLabelRight = Float.NEGATIVE_INFINITY
 
     for (i in points.indices step dateStep) {

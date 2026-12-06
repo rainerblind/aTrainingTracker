@@ -292,6 +292,31 @@ class TestPoWeeklySession(unittest.TestCase):
             self.assertIn("2026-KW48", weeks)
             self.assertEqual(weeks["2026-KW48"]["status"], "NOT_PERFORMED")
 
+    def test_att_10108_kw48_truthfulness_recorded_and_skills_wired(self):
+        """ATT-10108 (Q49-08): 2026-KW48 NOT_PERFORMED deviation is persisted and Ceremony 1 / rollover skills wire ensure-truthfulness."""
+        rows = {
+            r["iso_week"]: r
+            for r in po_weekly_session.load_po_sessions(po_weekly_session.DEFAULT_PO_SESSIONS_PATH)
+        }
+        self.assertIn("2026-KW48", rows)
+        self.assertEqual(rows["2026-KW48"]["status"], "NOT_PERFORMED")
+        self.assertEqual(rows["2026-KW48"]["deviation"], "PO session not performed")
+        self.assertIsNone(rows["2026-KW48"]["human_approved_trailer"])
+        dev_md = os.path.join(po_weekly_session.DEFAULT_REVIEWS_DIR, "po_deviation_2026-KW48.md")
+        self.assertTrue(os.path.isfile(dev_md), f"Missing {dev_md}")
+
+        for rel in (
+            os.path.join(".agents", "skills", "sprint-planner", "SKILL.md"),
+            os.path.join(".agents", "skills", "schicht-orchestrator", "SKILL.md"),
+        ):
+            with open(os.path.join(REPO_ROOT, rel), "r", encoding="utf-8") as fh:
+                content = fh.read()
+            self.assertIn(
+                "po_weekly_session.py ensure-truthfulness --week <prev_iso_week>",
+                content,
+                f"Expected ensure-truthfulness wiring in {rel}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

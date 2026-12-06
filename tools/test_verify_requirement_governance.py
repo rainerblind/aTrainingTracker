@@ -17,6 +17,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -4648,6 +4649,136 @@ class TestEvidenceBundleProvenanceAndExistence(unittest.TestCase):
         )
         self.assertTrue(ok, msgs)
 
+    @tst("TST-PRO-147.3")
+    def test_scenario_att_10107_flake_register_retro_allowlisted_and_seeded_schema(self):
+        """ATT-10107: docs/engineering/metrics/flake_register.jsonl is allowlisted in RETRO_ALLOWLIST_PATTERNS and live seed parses cleanly."""
+        from tools import verify_requirement_governance as vrg
+
+        self.assertTrue(vrg._is_retro_allowlisted_path("docs/engineering/metrics/flake_register.jsonl"))
+        ok, msgs = vrg.verify_retro_write_allowlist(
+            changed_files=["docs/engineering/metrics/flake_register.jsonl"],
+            commit_message="chore(ceremony2): sprint 2026-12-05_03_Nacht closure (ATT-10107)",
+        )
+        self.assertTrue(ok, msgs)
+        reg_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "docs", "engineering", "metrics", "flake_register.jsonl")
+        self.assertTrue(os.path.isfile(reg_path))
+        with open(reg_path, "r", encoding="utf-8") as fh:
+            rows = [json.loads(line) for line in fh if line.strip()]
+        self.assertGreaterEqual(len(rows), 7)
+        test_ids = {r["test_id"] for r in rows}
+        self.assertTrue(any("WorkoutCropExtremaRecomputerTest" in t for t in test_ids))
+        self.assertTrue(any("TrackerServiceErtsFinalizationTest" in t for t in test_ids))
+        self.assertTrue(any("ElevationSmoothingMathTest.testHighDensityBenchmark_10000Points" in t for t in test_ids))
+        self.assertTrue(any("ControlTrackingViewModelTest" in t for t in test_ids))
+
+    def test_scenario_att_10108_rule_2_7_allowlist_exact_parity(self):
+        """ATT-10108 (Q49-07): Rule 2.7 & sprint-planner allowlist prose maintain exact 1:1 parity with RETRO_ALLOWLIST_PATTERNS."""
+        from tools import verify_requirement_governance as vrg
+
+        repo_root = os.path.dirname(os.path.dirname(__file__))
+        with open(os.path.join(repo_root, ".agents", "rules", "aspice_governance.md"), "r", encoding="utf-8") as fh:
+            gov_text = fh.read()
+        with open(os.path.join(repo_root, ".agents", "skills", "sprint-planner", "SKILL.md"), "r", encoding="utf-8") as fh:
+            planner_text = fh.read()
+
+        m_rule = re.search(
+            r"\*\*Rule 2\.7\b.*?writes are \*\*strictly restricted\*\* to evidence and log paths:(.*?)Modifying protected governance/standard/tooling paths \(([^)]+)\)",
+            gov_text,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(m_rule, "Could not locate Rule 2.7 allowlist & protected spans in aspice_governance.md")
+
+        m_planner = re.search(
+            r"\*\*Allowed Evidence & Log Paths ONLY \(`chore\(ceremony2\)`\)\*\*:\s*([^\n]+)",
+            planner_text,
+        )
+        self.assertIsNotNone(m_planner, "Could not locate Allowed Evidence & Log Paths ONLY line in sprint-planner/SKILL.md")
+
+        def _assert_allowlist_bijection(span_text, source_label):
+            documented = [tok for tok in re.findall(r"`([^`]+)`", span_text) if "/" in tok]
+            self.assertEqual(
+                len(documented),
+                len(set(documented)),
+                f"{source_label} contains duplicate allowlist entries: {documented}",
+            )
+            self.assertEqual(
+                len(documented),
+                len(vrg.RETRO_ALLOWLIST_PATTERNS),
+                f"{source_label} count ({len(documented)}) != RETRO_ALLOWLIST_PATTERNS count ({len(vrg.RETRO_ALLOWLIST_PATTERNS)}): {documented}",
+            )
+            matched_indices = set()
+            for glob_entry in documented:
+                sample = glob_entry.replace("*", "SAMPLE")
+                hits = [idx for idx, pat in enumerate(vrg.RETRO_ALLOWLIST_PATTERNS) if pat.match(sample)]
+                self.assertEqual(
+                    len(hits),
+                    1,
+                    f"{source_label} entry '{glob_entry}' (sample '{sample}') expected 1 regex match in RETRO_ALLOWLIST_PATTERNS, got {hits}",
+                )
+                matched_indices.add(hits[0])
+            self.assertEqual(
+                matched_indices,
+                set(range(len(vrg.RETRO_ALLOWLIST_PATTERNS))),
+                f"{source_label} missed RETRO_ALLOWLIST_PATTERNS indices: {set(range(len(vrg.RETRO_ALLOWLIST_PATTERNS))) - matched_indices}",
+            )
+
+        _assert_allowlist_bijection(m_rule.group(1), "aspice_governance.md Rule 2.7")
+        _assert_allowlist_bijection(m_planner.group(1), "sprint-planner/SKILL.md")
+
+        protected_tokens = [tok for tok in re.findall(r"`([^`]+)`", m_rule.group(2)) if "/" in tok]
+        expected_protected = {p + "**" for p in vrg.RETRO_PROTECTED_PREFIXES} | set(vrg.RETRO_PROTECTED_EXACT)
+        self.assertEqual(set(protected_tokens), expected_protected)
+
+    @tst("TST-PRO-148.1")
+    def test_verify_ticket_evidence_bundle_validates_python_junit_summary(self):
+        """ATT-10106 / Q49-04: verify_ticket_evidence_bundle validates python_junit_summary.json SHA-256, totals, and ran cross-check."""
+        import hashlib
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self._write_compact_bundle(tmp, "ATT-10106", tests_count=0)
+            bdir = os.path.join(tmp, "docs", "engineering", "test_evidence", "tickets", "ATT-10106")
+            with open(os.path.join(bdir, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                es = json.load(sf)
+            py_obj = {
+                "schema_version": "1.0.0",
+                "ticket_key": "ATT-10106",
+                "commit_sha": es["commit_sha"],
+                "run_started_utc": es["run_started_utc"],
+                "generated_by": es["generated_by"],
+                "totals": {"suites": 1, "tests": 2, "passed": 2, "failures": 0, "errors": 0, "skipped": 0, "time_seconds": 0.1},
+                "suites": [{"source_file": "tools/test_demo.py", "tests": 2, "passed": 2, "failures": 0, "errors": 0, "skipped": 0, "time_seconds": 0.1}],
+                "testcases": [
+                    {"test_id": "tools/test_demo.py::DemoTest.test_a", "source_file": "tools/test_demo.py", "classname": "test_demo.DemoTest", "name": "test_a", "status": "PASS", "duration_s": 0.05, "message": ""},
+                    {"test_id": "tools/test_demo.py::DemoTest.test_b", "source_file": "tools/test_demo.py", "classname": "test_demo.DemoTest", "name": "test_b", "status": "PASS", "duration_s": 0.05, "message": ""},
+                ],
+            }
+            py_bytes = json.dumps(py_obj, indent=2, sort_keys=True).encode("utf-8")
+            with open(os.path.join(bdir, "python_junit_summary.json"), "wb") as pf:
+                pf.write(py_bytes)
+            es["python_junit_summary_file"] = "python_junit_summary.json"
+            es["python_test_summary"] = {"passed": True, "ran": 2}
+            es["python_totals"] = py_obj["totals"]
+            es_bytes = json.dumps(es, indent=2, sort_keys=True).encode("utf-8")
+            with open(os.path.join(bdir, "evidence_summary.json"), "wb") as sf:
+                sf.write(es_bytes)
+            with open(os.path.join(bdir, "manifest.json"), "r", encoding="utf-8") as mf:
+                man = json.load(mf)
+            man["files"]["evidence_summary.json"] = hashlib.sha256(es_bytes).hexdigest()
+            man["files"]["python_junit_summary.json"] = hashlib.sha256(py_bytes).hexdigest()
+            with open(os.path.join(bdir, "manifest.json"), "w", encoding="utf-8") as mf:
+                json.dump(man, mf, indent=2, sort_keys=True)
+
+            ok, msgs = vrg.verify_ticket_evidence_bundle("ATT-10106", repo_root=tmp, require_provenance=True)
+            self.assertTrue(ok, msgs)
+
+            # Tampering python_junit_summary.json fails SHA-256 verification
+            with open(os.path.join(bdir, "python_junit_summary.json"), "a", encoding="utf-8") as pf:
+                pf.write("\n")
+            ok_tamper, msgs_tamper = vrg.verify_ticket_evidence_bundle("ATT-10106", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_tamper)
+            self.assertTrue(any("SHA-256 mismatch" in m for m in msgs_tamper), msgs_tamper)
+
 
     def test_scenario_85_att_9517_weekly_qa_sample_and_post_cutoff_role_guard(self):
         """ATT-9517: verify_qa_audits validates weekly_qa_*.md provenance and rejects post-2026-11-30 agent2 sprint audits."""
@@ -5907,6 +6038,69 @@ class TestATT9516RevertAndDeviationSurfacing(unittest.TestCase):
             with open(os.path.join(repo_root, rel_path), encoding="utf-8") as f:
                 content = f.read()
             self.assertIn(expected_token, content, f"Missing '{expected_token}' in {rel_path}")
+
+    @tst("TST-PRO-148.3")
+    def test_verified_tst_ratchet_burndown_counts_domains_and_milestones(self):
+        """ATT-10106 / Q49-05: compute_verified_tst_ratchet_burndown reports accurate domain counts, milestones, and live repo progress."""
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tst_dir = os.path.join(tmp, "docs", "tests")
+            tools_dir = os.path.join(tmp, "tools")
+            os.makedirs(tst_dir, exist_ok=True)
+            os.makedirs(tools_dir, exist_ok=True)
+            with open(os.path.join(tst_dir, "tst_demo.md"), "w", encoding="utf-8") as f:
+                f.write(
+                    "### TST-UI-001: Legacy UI 1 [Verified]\n- **Requirement(s)**: `REQ-UI-001`\n\n"
+                    "### TST-PRO-001: Legacy PRO 1 [Verified]\n- **Requirement(s)**: `REQ-PRO-001`\n"
+                )
+            android_test_dir = os.path.join(tmp, "app", "src", "test", "java", "com", "example")
+            os.makedirs(android_test_dir, exist_ok=True)
+            with open(os.path.join(android_test_dir, "LegacyUiTest.kt"), "w", encoding="utf-8") as f:
+                f.write("// Linked test specs: TST-UI-001\nclass LegacyUiTest {}\n")
+            with open(os.path.join(tools_dir, "test_legacy_refs.py"), "w", encoding="utf-8") as f:
+                f.write("# Linked test specs: TST-PRO-001\n")
+            with open(os.path.join(tools_dir, "verified_tst_ratchet_baseline.json"), "w", encoding="utf-8") as f:
+                json.dump({
+                    "metadata": {
+                        "ticket": "ATT-9515",
+                        "initial_legacy_comment_only_count": 3,
+                        "domain_breakdown": {
+                            "UI": {"baseline_att9515": 2},
+                            "PRO": {"baseline_att9515": 1},
+                        },
+                        "burn_down_milestones": [
+                            {"id": "B1", "target_release": "V5.0.0-rc1", "target_date": "2026-12-13", "domains": ["PRO"], "target_remaining_max": 2}
+                        ],
+                    },
+                    "legacy_comment_only": ["TST-UI-001", "TST-PRO-001"],
+                    "doc_lint_only_excluded": [],
+                    "method_linked_pending_weekly_rerun": [],
+                }, f)
+
+            bd = vrg.compute_verified_tst_ratchet_burndown(repo_root=tmp)
+            self.assertEqual(bd["initial_legacy_count"], 3)
+            self.assertEqual(bd["ratchet_file_legacy_count"], 2)
+            self.assertEqual(bd["live_legacy_count"], 2)
+            self.assertEqual(bd["burned_down_since_initial"], 1)
+            dom_map = {r["domain"]: r for r in bd["by_domain"]}
+            self.assertEqual(dom_map["UI"]["live_remaining"], 1)
+            self.assertEqual(dom_map["UI"]["burned_down"], 1)
+            self.assertEqual(dom_map["PRO"]["live_remaining"], 1)
+            md = vrg.format_verified_tst_ratchet_burndown_markdown(bd)
+            self.assertIn("`PRO`", md)
+            self.assertIn("V5.0.0-rc1", md)
+
+        # Live repository sanity check + qa_plan §8.4 presence
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        live_bd = vrg.compute_verified_tst_ratchet_burndown(repo_root=live_root)
+        self.assertEqual(live_bd["initial_legacy_count"], 1093)
+        self.assertEqual(live_bd["live_legacy_count"], live_bd["ratchet_file_legacy_count"])
+        self.assertGreaterEqual(live_bd["burned_down_since_initial"], 23)
+        self.assertEqual(len(live_bd["milestones"]), 4)
+        with open(os.path.join(live_root, "docs", "management", "qa_plan.md"), encoding="utf-8") as qf:
+            qa_text = qf.read()
+        self.assertIn("8.4 Legacy `[Verified]` TST Ratchet Burn-Down Plan", qa_text)
 
 
 if __name__ == "__main__":

@@ -6164,16 +6164,25 @@ def close_retro_ticket(
     return True
 
 
-def get_next_review_subsystem(matrix_path=None, repo_root=None):
+def parse_coverage_matrix_paths(target_path_cell):
     """
-    REQ-PRO-095.2 / REQ-PRO-095.3 / ATT-10095:
-    Parses docs/engineering/code_reviews/coverage_matrix.md and returns
-    the next target subsystem to audit: (domain, target_path, status).
-    3-tier priority order:
-      1. First UNREVIEWED subsystem (so all packages get an initial review pass first),
-      2. Once zero UNREVIEWED rows remain, oldest AUDITED_GEMINI_ONLY row by Last Audited Date
-         (so slices missed by Claude get priority on the next cycle),
-      3. Otherwise oldest AUDITED row by Last Audited Date.
+    ATT-10094: Parse a coverage_matrix.md Target Path(s) cell into clean repo-relative paths.
+    Supports single backticked paths, comma-separated multi-path cells, and unbackticked CSV paths.
+    """
+    if not target_path_cell:
+        return []
+    backticked = re.findall(r"`([^`]+)`", target_path_cell)
+    if backticked:
+        return [p.strip() for p in backticked if p.strip()]
+    cleaned = re.sub(r"\s*\([^)]*\)", "", target_path_cell)
+    return [p.strip() for p in cleaned.split(",") if p.strip()]
+
+
+def parse_coverage_matrix_rows(matrix_path=None, repo_root=None):
+    """
+    ATT-10094: Parse all subsystem rows from docs/engineering/code_reviews/coverage_matrix.md.
+    Returns a list of dicts with domain, target_path, target_paths, last_date, last_sha,
+    gemini_model, claude_model, status, and next_target.
     """
     if repo_root is None:
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -6181,7 +6190,7 @@ def get_next_review_subsystem(matrix_path=None, repo_root=None):
         matrix_path = os.path.join(repo_root, "docs", "engineering", "code_reviews", "coverage_matrix.md")
 
     if not os.path.isfile(matrix_path):
-        return ("tracker/", "app/src/main/java/com/atrainingtracker/trainingtracker/tracker/", "UNREVIEWED")
+        return []
 
     subsystems = []
     with open(matrix_path, "r", encoding="utf-8") as f:
@@ -6193,14 +6202,36 @@ def get_next_review_subsystem(matrix_path=None, repo_root=None):
             if len(cols) < 7:
                 continue
             domain, target_path, last_date, last_sha, gemini_model, claude_model, status = cols[:7]
+            next_target = cols[7].strip("` ") if len(cols) > 7 else ""
             if domain == "Subsystem Domain":
                 continue
+            clean_target_path = re.sub(r"\s*,\s*", ", ", target_path.replace("`", "").strip())
             subsystems.append({
                 "domain": domain.strip("`"),
-                "target_path": target_path.strip("`"),
+                "target_path": clean_target_path,
+                "target_paths": parse_coverage_matrix_paths(target_path),
                 "last_date": last_date.strip("` "),
-                "status": status.strip("` ").upper()
+                "last_sha": last_sha.strip("` "),
+                "gemini_model": gemini_model.strip("` "),
+                "claude_model": claude_model.strip("` "),
+                "status": status.strip("` ").upper(),
+                "next_target": next_target,
             })
+    return subsystems
+
+
+def get_next_review_subsystem(matrix_path=None, repo_root=None):
+    """
+    REQ-PRO-095.2 / REQ-PRO-095.3 / ATT-10095 / ATT-10094:
+    Parses docs/engineering/code_reviews/coverage_matrix.md and returns
+    the next target subsystem to audit: (domain, target_path, status).
+    3-tier priority order:
+      1. First UNREVIEWED subsystem (so all packages get an initial review pass first),
+      2. Once zero UNREVIEWED rows remain, oldest AUDITED_GEMINI_ONLY row by Last Audited Date
+         (so slices missed by Claude get priority on the next cycle),
+      3. Otherwise oldest AUDITED row by Last Audited Date.
+    """
+    subsystems = parse_coverage_matrix_rows(matrix_path=matrix_path, repo_root=repo_root)
 
     if not subsystems:
         return ("tracker/", "app/src/main/java/com/atrainingtracker/trainingtracker/tracker/", "UNREVIEWED")
@@ -6229,10 +6260,10 @@ def get_next_review_subsystem(matrix_path=None, repo_root=None):
     return (oldest["domain"], oldest["target_path"], oldest["status"])
 
 
-def is_weekly_review_overdue(reviews_dir=None, days_threshold=6, repo_root=None):
+def is_weekly_review_overdue(reviews_dir=None, days_threshold=3, repo_root=None):
     """
-    REQ-PRO-095.3 / REQ-PRO-095.4 / ATT-8426 / ATT-9567:
-    Returns True if days_threshold (default 6) or more days have elapsed since the latest
+    REQ-PRO-095.3 / REQ-PRO-095.4 / ATT-8426 / ATT-9567 / ATT-10089:
+    Returns True if days_threshold (default 3) or more days have elapsed since the latest
     completed review in docs/engineering/code_reviews/ or if no completed review exists.
     Decoupled from UNREVIEWED status to prevent 9-week release preparation deadlock.
     """
@@ -6271,13 +6302,13 @@ def is_weekly_review_overdue(reviews_dir=None, days_threshold=6, repo_root=None)
 
 def ensure_weekly_review_ticket(role="coordinator", force=False):
     """
-    REQ-PRO-095.3 / ATT-9567:
+    REQ-PRO-095.3 / ATT-9567 / ATT-10089:
     Ensures one open Weekly Dual-Vendor (Gemini + Claude) Code Review ticket exists
-    under Epic ATT-232 when overdue (>= 6 days), ranked at rank-top, pre-populated
+    under Epic ATT-232 when overdue (>= 3 days), ranked at rank-top, pre-populated
     with the next target subsystem. Evaluates local overdue status before querying Jira.
     """
     if not force and not is_weekly_review_overdue():
-        print("Weekly Dual-Vendor Code Review is not overdue (< 6 days).")
+        print("Weekly Dual-Vendor Code Review is not overdue (< 3 days).")
         return None
 
     config = get_config()
@@ -6328,10 +6359,10 @@ def ensure_weekly_review_ticket(role="coordinator", force=False):
     return new_key
 
 
-def is_weekly_aspice_audit_overdue(audits_dir=None, days_threshold=6, repo_root=None):
+def is_weekly_aspice_audit_overdue(audits_dir=None, days_threshold=5, repo_root=None):
     """
-    REQ-PRO-096.3 / REQ-PRO-096.4 / ATT-9567:
-    Returns True if days_threshold (default 6) or more days have elapsed since the latest
+    REQ-PRO-096.3 / REQ-PRO-096.4 / ATT-9567 / ATT-10089:
+    Returns True if days_threshold (default 5) or more days have elapsed since the latest
     completed audit in docs/engineering/aspice_audits/ or if no completed audit exists.
     """
     if repo_root is None:
@@ -6369,13 +6400,13 @@ def is_weekly_aspice_audit_overdue(audits_dir=None, days_threshold=6, repo_root=
 
 def ensure_weekly_aspice_audit_ticket(role="coordinator", force=False):
     """
-    REQ-PRO-096.3 / ATT-9567:
+    REQ-PRO-096.3 / ATT-9567 / ATT-10089:
     Ensures one open Weekly Dual-Vendor (Gemini + Claude) ASPICE 4.0 Audit ticket exists
-    under Epic ATT-232 when overdue (>= 6 days), ranked at rank-top. Evaluates local overdue
+    under Epic ATT-232 when overdue (>= 5 days), ranked at rank-top. Evaluates local overdue
     status before querying Jira.
     """
     if not force and not is_weekly_aspice_audit_overdue():
-        print("Weekly Dual-Vendor ASPICE Audit is not overdue (< 6 days).")
+        print("Weekly Dual-Vendor ASPICE Audit is not overdue (< 5 days).")
         return None
 
     config = get_config()
@@ -6443,14 +6474,14 @@ def _has_new_develop_commits_since(since_dt, repo_root):
 
 def is_weekly_emulator_sweep_overdue(
     sweeps_dir=None,
-    days_threshold=6,
+    days_threshold=5,
     repo_root=None,
     has_new_commits_fn=None,
 ):
     """
-    REQ-PRO-135.4 / ATT-9567:
+    REQ-PRO-135.4 / ATT-9567 / ATT-10089:
     Returns True if no sweep report exists in docs/engineering/emulator_sweeps/ or
-    days_threshold (default 6) or more days have elapsed since the latest sweep report
+    days_threshold (default 5) or more days have elapsed since the latest sweep report
     and new develop commits landed.
     """
     if repo_root is None:
@@ -6492,13 +6523,13 @@ def is_weekly_emulator_sweep_overdue(
 
 def ensure_weekly_emulator_sweep_ticket(role="coordinator", force=False):
     """
-    REQ-PRO-135.4 / ATT-8222 / ATT-9567:
+    REQ-PRO-135.4 / ATT-8222 / ATT-9567 / ATT-10089:
     Ensures one open Weekly Multi-OS & 9-Language Emulator UI Verification Sweep ticket exists
-    under Epic ATT-232 when overdue (>= 6 days with develop commits), ranked at rank-top.
+    under Epic ATT-232 when overdue (>= 5 days with develop commits), ranked at rank-top.
     Evaluates local overdue status before querying Jira.
     """
     if not force and not is_weekly_emulator_sweep_overdue():
-        print("Weekly Multi-OS & 9-Language Emulator Sweep is not overdue (< 6 days or no new develop commits).")
+        print("Weekly Multi-OS & 9-Language Emulator Sweep is not overdue (< 5 days or no new develop commits).")
         return None
 
     config = get_config()
@@ -6597,14 +6628,14 @@ def _parse_weekly_test_evidence_timestamp(file_path):
 
 def is_weekly_full_test_suite_overdue(
     evidence_dir=None,
-    days_threshold=6,
+    days_threshold=5,
     repo_root=None,
     has_new_commits_fn=None,
 ):
     """
-    REQ-PRO-136.1 / ATT-9567:
+    REQ-PRO-136.1 / ATT-9567 / ATT-10089:
     Returns True if no weekly full test suite evidence exists in docs/engineering/test_evidence/
-    (weekly_*.md / weekly_*.json) or days_threshold (default 6) or more days have elapsed since
+    (weekly_*.md / weekly_*.json) or days_threshold (default 5) or more days have elapsed since
     the latest weekly evidence timestamp and new develop commits landed.
     """
     if repo_root is None:
@@ -6641,13 +6672,13 @@ def is_weekly_full_test_suite_overdue(
 
 def ensure_weekly_full_test_suite_ticket(role="coordinator", force=False):
     """
-    REQ-PRO-136.2 / ATT-9567:
+    REQ-PRO-136.2 / ATT-9567 / ATT-10089:
     Ensures one open Weekly Full Test Suite, Static Analysis & Finding Remediation ticket
-    exists under Epic ATT-232 when overdue (>= 6 days with develop commits), ranked at
+    exists under Epic ATT-232 when overdue (>= 5 days with develop commits), ranked at
     rank-top. Evaluates local overdue status before querying Jira.
     """
     if not force and not is_weekly_full_test_suite_overdue():
-        print("Weekly Full Test Suite is not overdue (< 6 days or no new develop commits).")
+        print("Weekly Full Test Suite is not overdue (< 5 days or no new develop commits).")
         return None
 
     config = get_config()
@@ -6742,11 +6773,11 @@ def _parse_weekly_qa_sample_timestamp(file_path):
         return None
 
 
-def is_weekly_qa_sample_overdue(qa_dir=None, days_threshold=6, repo_root=None, now=None):
+def is_weekly_qa_sample_overdue(qa_dir=None, days_threshold=5, repo_root=None, now=None):
     """
-    ATT-9546 / ATT-9902 / Rule 3.5:
+    ATT-9546 / ATT-9902 / ATT-10089 / Rule 3.5:
     Returns True if no weekly_qa_*.md report exists in docs/engineering/qa_audits/ or
-    days_threshold (default 6) or more days have elapsed since the latest weekly QA sample report.
+    days_threshold (default 5) or more days have elapsed since the latest weekly QA sample report.
     """
     if repo_root is None:
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -6779,13 +6810,13 @@ def is_weekly_qa_sample_overdue(qa_dir=None, days_threshold=6, repo_root=None, n
 
 def ensure_weekly_qa_sample_ticket(role="coordinator", force=False):
     """
-    ATT-9546 / ATT-9902 / Rule 3.5:
+    ATT-9546 / ATT-9902 / ATT-10089 / Rule 3.5:
     Ensures one open Weekly Second-Vendor QA Sample ticket exists under Epic ATT-232
-    when overdue (>= 6 days since latest docs/engineering/qa_audits/weekly_qa_*.md),
+    when overdue (>= 5 days since latest docs/engineering/qa_audits/weekly_qa_*.md),
     ranked at rank-top. Evaluates local overdue status before querying Jira.
     """
     if not force and not is_weekly_qa_sample_overdue():
-        print("Weekly Second-Vendor QA Sample is not overdue (< 6 days).")
+        print("Weekly Second-Vendor QA Sample is not overdue (< 5 days).")
         return None
 
     config = get_config()
@@ -6877,8 +6908,8 @@ def _has_substantive_commits_since_tag(tag_name, repo_root=None, target_ref="dev
     return True
 
 
-def is_weekly_play_store_beta_overdue(days_threshold=6, repo_root=None, now=None, has_new_commits_fn=None):
-    """REQ-PRO-144.1 / ATT-9982: True if no beta/* tag exists or (new ISO week or >= days_threshold) with substantive develop commits."""
+def is_weekly_play_store_beta_overdue(days_threshold=5, repo_root=None, now=None, has_new_commits_fn=None):
+    """REQ-PRO-144.1 / ATT-9982 / ATT-10089: True if no beta/* tag exists or (new ISO week or >= days_threshold [default 5]) with substantive develop commits."""
     if repo_root is None:
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     latest = _get_latest_beta_tag_info(repo_root=repo_root)
@@ -6902,7 +6933,7 @@ def ensure_weekly_play_store_beta_ticket(role="coordinator", force=False):
     Deduplicates both open tickets and already-closed current-ISO-week tickets.
     """
     if not force and not is_weekly_play_store_beta_overdue():
-        print("Weekly Play Store Open Testing Release is not overdue.")
+        print("Weekly Play Store Open Testing Release is not overdue (< 5 days / current ISO week or no substantive develop commits).")
         return None
 
     iso_year, iso_week, _ = datetime.now().isocalendar()
@@ -7032,11 +7063,11 @@ def _parse_weekly_reddit_scan_timestamp(file_path):
         return None
 
 
-def is_weekly_reddit_scan_overdue(community_dir=None, days_threshold=6, repo_root=None, now=None):
+def is_weekly_reddit_scan_overdue(community_dir=None, days_threshold=5, repo_root=None, now=None):
     """
-    REQ-PRO-145 / ATT-10061:
+    REQ-PRO-145 / ATT-10061 / ATT-10089:
     Returns True if no weekly_reddit_*.md report exists in docs/engineering/community/ or
-    days_threshold (default 6) or more days have elapsed since the latest weekly Reddit scan report.
+    days_threshold (default 5) or more days have elapsed since the latest weekly Reddit scan report.
     """
     if repo_root is None:
         repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -7069,14 +7100,14 @@ def is_weekly_reddit_scan_overdue(community_dir=None, days_threshold=6, repo_roo
 
 def ensure_weekly_reddit_scan_ticket(role="coordinator", force=False, subreddits=None):
     """
-    REQ-PRO-145 / ATT-10061:
+    REQ-PRO-145 / ATT-10061 / ATT-10089:
     Ensures one deduplicated Weekly Read-Only Reddit Community & Product-Idea Scan ticket
-    exists under Epic ATT-2273 when overdue (>= 6 days since latest
+    exists under Epic ATT-2273 when overdue (>= 5 days since latest
     docs/engineering/community/weekly_reddit_*.md), ranked at rank-top in Product Backlog
     (add_to_sprint=False, tier-c). Evaluates local overdue status before querying Jira.
     """
     if not force and not is_weekly_reddit_scan_overdue():
-        print("Weekly Read-Only Reddit Community Scan is not overdue (< 6 days).")
+        print("Weekly Read-Only Reddit Community Scan is not overdue (< 5 days).")
         return None
 
     iso_year, iso_week, _ = datetime.now().isocalendar()
@@ -7112,7 +7143,7 @@ def ensure_weekly_reddit_scan_ticket(role="coordinator", force=False, subreddits
     desc = (
         f"h2. Weekly Read-Only Reddit Community & Product-Idea Scan ({week_label})\n"
         "*Cadence & Governance*: Weekly community & product-idea scan pillar under Epic `ATT-2273` "
-        "(REQ-PRO-145 / ATT-10061, `tier-c`, Product Backlog awaiting PO promotion).\n\n"
+        "(REQ-PRO-145 / ATT-10061, ATT-10109, `tier-c`, Product Backlog awaiting PO promotion).\n\n"
         "h3. Hard Non-Goals & Strictly Read-Only Boundary\n"
         "* *NEVER post, comment, upvote/downvote, log in, or use Reddit OAuth/bot credentials or interact with Reddit accounts.* "
         "All posting on Reddit remains 100% manual by the human Product Owner.\n"
@@ -7126,14 +7157,27 @@ def ensure_weekly_reddit_scan_ticket(role="coordinator", force=False, subreddits
         "Garmin Varia radar on Android, offline OSM/DEM maps, and open-source / privacy-friendly Strava alternatives.\n"
         "3. Read both post bodies *and* top comments of promising threads (prioritize active threads `< 7 days` old for reply opportunities; "
         "scan up to `14 days` for deeper feature-idea mining).\n"
-        "4. Deduplicate against previous `docs/engineering/community/weekly_reddit_*.md` reports so prior threads are not repeated.\n\n"
+        "4. Deduplicate against previous `docs/engineering/community/weekly_reddit_*.md` reports so prior threads are not repeated.\n"
+        "5. *Codebase-First Gap Check (Mandatory Before Section B)*: Grep and inspect `app/src/main/` before listing any item in Section B. "
+        "Fully implemented capabilities MUST move to *Section A* as promotion opportunities instead of being pitched as missing gaps in Section B; "
+        "partially implemented capabilities MUST explicitly split *What Already Exists* vs. *What's Missing*.\n\n"
         f"h3. Deliverable (`{report_target}` + Jira Summary Comment)\n"
-        f"Write `{report_target}` (including a `| **Date** | {today_str} |` header row) targeting *10–15 high-signal findings* split into:\n"
-        "* *Section A — Helpful-Reply / Promotion Opportunities (5–8 threads)*: Subreddit, post title & direct URL, age, engagement, "
-        "concise user problem, why `aTrainingTracker` is a genuine fit, and a transparent, non-spammy draft reply for manual PO review/posting.\n"
-        "* *Section B — Feature / UX Ideas & Competitor Gaps (5–7 threads/themes)*: Recurring pain points, sensor/app frustrations, "
-        "and concrete feature/UX hypotheses (strictly proposals for PO review).\n"
-        "Post a concise summary of Sections A & B onto this Jira ticket before advancing to `Final Review (Human)`.\n"
+        f"Write `{report_target}` (including a `| **Date** | {today_str} |` header row) targeting *10–15 high-signal findings*, "
+        "and include ALL required per-item fields below in BOTH the markdown report and the Jira summary comment:\n"
+        "* *Section A — Helpful-Reply / Promotion Opportunities (5–8 threads)*: Require per-thread "
+        "*Subreddit + Title + Date + Direct URL* (plus age & engagement), *Reddit Discussion / Topic* "
+        "(concise user problem & comment context), *App Solution / Highlight* "
+        "(verified `aTrainingTracker` classes/features in `app/src/main/` and why it fits), and *Draft Reply* "
+        "(transparent, non-spammy draft reply for manual PO review/posting) in BOTH the markdown report and the Jira summary comment.\n"
+        "* *Section B — Feature / UX Ideas & Competitor Gaps (5–7 threads/themes)*: Require per-idea *Source(s)* "
+        "(*Subreddit + Title + Date + Direct URL*) in BOTH the markdown report and the Jira summary comment, alongside recurring pain points, "
+        "competitor gaps, and concrete feature/UX hypotheses (strictly proposals for PO review). Apply the *Codebase-First Gap Check* "
+        "against `app/src/main/`: move fully implemented capabilities to Section A, and for partially implemented capabilities explicitly "
+        "split *What Already Exists* vs. *What's Missing*.\n"
+        "Post a structured Jira summary comment containing BOTH Section A (`Subreddit + Title + Date + Direct URL`, "
+        "`Reddit Discussion / Topic`, `App Solution / Highlight`, `Draft Reply`) and Section B (`Source(s)` with "
+        "`Subreddit + Title + Date + Direct URL`, plus `What Already Exists` vs. `What's Missing` where partially implemented) "
+        "before advancing to `Final Review (Human)`.\n"
     )
     new_key = create_issue(
         summary=summary,
@@ -7152,8 +7196,142 @@ def ensure_weekly_reddit_scan_ticket(role="coordinator", force=False, subreddits
     return new_key
 
 
+_WEEKLY_PO_SESSION_SUMMARY_RE = re.compile(
+    r"^weekly\s+po\s+decision\s+session\b.*\(\d{4}-(?:kw|w)\d{2}\)",
+    re.IGNORECASE,
+)
+
+
+def is_weekly_po_session_overdue(sessions_path=None, days_threshold=5, repo_root=None, now=None):
+    """
+    REQ-PRO-146 / ATT-10137 / ATT-10089:
+    Returns True if docs/engineering/reviews/po_sessions.jsonl is missing, empty, contains no
+    parseable APPROVED/NOT_PERFORMED session timestamp, or days_threshold (default 5) or more
+    days have elapsed since the latest recorded session timestamp.
+    """
+    if repo_root is None:
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if sessions_path is None:
+        sessions_path = os.path.join(repo_root, "docs", "engineering", "reviews", "po_sessions.jsonl")
+
+    if not os.path.isfile(sessions_path):
+        return True
+
+    latest_dt = None
+    try:
+        with open(sessions_path, "r", encoding="utf-8", errors="replace") as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except Exception:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                status = str(row.get("status") or "").strip().upper()
+                if status not in ("APPROVED", "NOT_PERFORMED"):
+                    continue
+                dt_utc = _parse_jira_timestamp_utc(row.get("recorded_at"))
+                if dt_utc is not None and (latest_dt is None or dt_utc > latest_dt):
+                    latest_dt = dt_utc
+    except Exception:
+        return True
+
+    if latest_dt is None:
+        return True
+
+    ref_now = now if now is not None else datetime.now(timezone.utc)
+    if ref_now.tzinfo is None:
+        ref_now = ref_now.replace(tzinfo=timezone.utc)
+    else:
+        ref_now = ref_now.astimezone(timezone.utc)
+
+    elapsed = (ref_now - latest_dt).days
+    return elapsed >= days_threshold
+
+
+def ensure_weekly_po_session_ticket(role="coordinator", force=False):
+    """
+    REQ-PRO-146 / ATT-10137 / ATT-10089:
+    Ensures one deduplicated Weekly PO Decision Session (<YYYY>-KW<ww>) ticket exists in project ATT
+    when overdue (>= 5 days since latest APPROVED/NOT_PERFORMED record in po_sessions.jsonl),
+    under Epic ATT-232, routed directly into 'Bereit für PO Abnahme' (ID 453) and assigned to 'human'.
+    Evaluates local overdue status before querying Jira.
+    """
+    if not force and not is_weekly_po_session_overdue():
+        print("Weekly PO Decision Session is not overdue (< 5 days).")
+        return None
+
+    config = get_config()
+    jql = (
+        'project = ATT AND status != "Erledigt" '
+        'AND (labels = "weekly-po-session" OR summary ~ "Weekly PO Decision Session") '
+        'ORDER BY created DESC'
+    )
+    existing = paged_jql_search(jql, ["summary", "status", "labels", "issuetype"], role=role, config=config)
+    for issue in existing:
+        fields = issue.get("fields", {}) or {}
+        summary = str(fields.get("summary") or "").strip()
+        labels = [str(lbl).lower() for lbl in (fields.get("labels") or [])]
+        issuetype_name = str((fields.get("issuetype") or {}).get("name") or "").strip().lower()
+        is_canonical_recurring_summary = (
+            summary.lower().startswith("weekly po decision session")
+            or bool(_WEEKLY_PO_SESSION_SUMMARY_RE.match(summary))
+        )
+        if "weekly-po-session" in labels or (
+            is_canonical_recurring_summary and issuetype_name not in ("feature", "bug")
+        ):
+            status = fields.get("status", {}).get("name", "Unknown")
+            print(f"Weekly PO Decision Session ticket already open: {issue['key']} — {summary} [{status}]")
+            return issue["key"]
+
+    iso_year, iso_week, _ = datetime.now().isocalendar()
+    week_label = f"{iso_year}-KW{iso_week:02d}"
+    digest_target = f"docs/engineering/reviews/po_digest_{week_label}.md"
+    summary = f"Weekly PO Decision Session ({week_label})"
+    desc = (
+        f"h2. Mandatory Weekly PO Decision Session ({week_label})\n"
+        "*Cadence & Governance*: Weekly 30–60 minute PO decision session & signed baseline checkpoint "
+        "(`ATT-9545`, `ATT-9516`, `Rule 3.1.3`, `Rule 3.5`), routed directly into `Bereit für PO Abnahme` (ID `453`) "
+        "and assigned to `human`.\n\n"
+        "h3. Preparation & Execution Protocol\n"
+        f"1. *Generate Weekly PO Digest*: Run `python3 tools/po_weekly_session.py generate-digest --week {week_label}` "
+        f"to produce `{digest_target}` (new/changed `REQ-*`/`SYSREQ-*`, governed `DOC-*` working-tip deltas, "
+        "release scope diff, 2 random audit samples, open deviations, and weekly method scorecard).\n"
+        "2. *Conduct PO Decision Session (30–60 min)*: Review the digest with the human PO, resolve open scope/risk/release "
+        "decisions, and select the candidate `develop` baseline SHA.\n"
+        "3. *Record Authentic Decision*: Persist the signed `Human-Approved` baseline record in "
+        "`docs/engineering/reviews/po_sessions.jsonl` (with optional `--tag` / `--post-jira` / `--stamp-all`):\n"
+        f"   `python3 tools/po_weekly_session.py record-session --week {week_label} --baseline-sha <SHA> --minutes <N> --tag --post-jira --stamp-all --notes \"<Decisions>\"`\n"
+        "4. *Truthfulness Rule (No Synthetic Approvals)*: If the week closes without a PO session, record an explicit "
+        "truthful deviation instead:\n"
+        f"   `python3 tools/po_weekly_session.py record-session --week {week_label} --not-performed --notes \"<Reason>\"`\n"
+    )
+    new_key = create_issue(
+        summary=summary,
+        description=desc,
+        issuetype_id="Verbesserung",
+        parent_key="ATT-232",
+        role=role,
+        add_to_sprint=False,
+        priority="Medium",
+        labels=["process", "weekly-review", "weekly-po-session", "human-execution", "tier-c"],
+        rank_top=True,
+        points=1.0,
+        tier="tier-c",
+    )
+    route_to_po_action_queue(new_key, role=role)
+    print(
+        f"Created Weekly PO Decision Session ticket {new_key} ({week_label}) "
+        f"and routed to '{PO_REVIEW_QUEUE_NAME}' (ID {PO_REVIEW_QUEUE_SPRINT_ID}) assigned to human."
+    )
+    return new_key
+
+
 def ensure_weekly_reviews(role="coordinator", force=False):
-    """Coordinates all 7 weekly governance, verification, Open Testing & community scan pillars (REQ-PRO-095/096/135/136/144/145)."""
+    """Coordinates all 8 weekly governance, verification, Open Testing, community scan & PO decision session pillars (REQ-PRO-095/096/135/136/144/145/146)."""
     return {
         "code_review": ensure_weekly_review_ticket(role=role, force=force),
         "aspice_audit": ensure_weekly_aspice_audit_ticket(role=role, force=force),
@@ -7162,6 +7340,7 @@ def ensure_weekly_reviews(role="coordinator", force=False):
         "qa_sample": ensure_weekly_qa_sample_ticket(role=role, force=force),
         "play_store_beta": ensure_weekly_play_store_beta_ticket(role=role, force=force),
         "reddit_scan": ensure_weekly_reddit_scan_ticket(role=role, force=force),
+        "po_session": ensure_weekly_po_session_ticket(role=role, force=force),
     }
 
 
@@ -9456,7 +9635,7 @@ USAGE_TEXT = (
     "  ensure-weekly-retro                                   Check/create rolling 'Wochen Review & Retro' ticket under ATT-232\n"
     "  post-weekly-rollup [--sprint <ID|NAME>] [--retro-file <FILE>] [--note <TEXT>]\n"
     "                                                        Idempotently post Schicht Retro insights, proposals & QA findings to rolling Wochen Review & Retro\n"
-    "  ensure-weekly-reviews [--force]                       Check/create mandatory 7-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite, QA Sample, Play Store Beta & Reddit Community Scan tickets\n"
+    "  ensure-weekly-reviews [--force]                       Check/create mandatory 8-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite, QA Sample, Play Store Beta, Reddit Community Scan & PO Decision Session tickets\n"
     "  add-label KEY LABEL[,LABEL2]                          Append label(s) to an issue idempotently\n"
     "  link-issue FROM_KEY TO_KEY [LINK_TYPE]                Create Jira issueLink where FROM_KEY <outward> TO_KEY (e.g. Follow-up, Beifang, Relates, Blocks)\n"
     "  pack-sprint TARGET_SPRINT_ID [--lanes N] [--max-sp-per-lane SP]\n"

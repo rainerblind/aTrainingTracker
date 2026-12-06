@@ -181,7 +181,7 @@ fun RaceResult.hasShowcaseDisplayableResult(): Boolean {
         (placeAgeGroup != null && placeAgeGroup > 0) ||
         (placeGender != null && placeGender > 0)
     val hasBib = !bibNumber.isNullOrBlank()
-    return hasPreset || hasDistance || hasTime || hasPlacements || hasBib
+    return hasPreset || hasDistance || hasTime || hasPlacements || hasBib || hasAnyTriathlonSplit()
 }
 
 /**

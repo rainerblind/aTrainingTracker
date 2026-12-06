@@ -1835,7 +1835,7 @@ class TestWeeklyRedditScanPillar(unittest.TestCase):
 
     @tst("TST-PRO-144.1")
     def test_is_weekly_reddit_scan_overdue_and_subreddit_resolution(self):
-        """TST-PRO-144.1: 6-day overdue threshold, date/KW filename parsing, README ignore & configurable subreddits."""
+        """TST-PRO-144.1 / ATT-10089: 5-day overdue threshold, date/KW filename parsing, README ignore & configurable subreddits."""
         with tempfile.TemporaryDirectory() as tmpdir:
             community_dir = os.path.join(tmpdir, "community")
             ref_now = datetime(2026, 12, 4, 12, 0, 0)  # 2026-KW49
@@ -1851,15 +1851,15 @@ class TestWeeklyRedditScanPillar(unittest.TestCase):
                 f.write("| **Date** | 2026-12-03 |\n")
             self.assertTrue(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
 
-            # 3. Fresh report 5 days ago (< 6) -> NOT overdue
-            report_file = os.path.join(community_dir, "weekly_reddit_2026-KW48.md")
+            # 3. Fresh report 4 days ago (< 5) -> NOT overdue
+            report_file = os.path.join(community_dir, "weekly_reddit_2026-KW49.md")
             with open(report_file, "w", encoding="utf-8") as f:
-                f.write("# Weekly Reddit Scan\n| **Date** | 2026-11-29 |\n")
+                f.write("# Weekly Reddit Scan\n| **Date** | 2026-11-30 |\n")
             self.assertFalse(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
 
-            # 4. Boundary report 6 days ago (>= 6) -> overdue
+            # 4. Boundary report 5 days ago (>= 5) -> overdue
             with open(report_file, "w", encoding="utf-8") as f:
-                f.write("# Weekly Reddit Scan\n| **Date** | 2026-11-28 |\n")
+                f.write("# Weekly Reddit Scan\n| **Date** | 2026-11-29 |\n")
             self.assertTrue(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
 
             # 5. Filename-only KW fallback (no Date header): KW47 ended 2026-11-22 (12d ago) -> overdue; KW49 ends 2026-12-06 -> fresh
@@ -1874,13 +1874,18 @@ class TestWeeklyRedditScanPillar(unittest.TestCase):
                 f.write("# Weekly Reddit Scan KW49\n")
             self.assertFalse(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
 
-            # 6. Filename YYYY-MM-DD fallback
+            # 6. Filename YYYY-MM-DD fallback (4 days ago -> NOT overdue; 5 days ago -> overdue)
             os.remove(kw49_file)
             os.remove(kw47_file)
-            date_file = os.path.join(community_dir, "weekly_reddit_2026-11-29.md")
+            date_file = os.path.join(community_dir, "weekly_reddit_2026-11-30.md")
             with open(date_file, "w", encoding="utf-8") as f:
                 f.write("# Date filename\n")
             self.assertFalse(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
+            os.remove(date_file)
+            overdue_date_file = os.path.join(community_dir, "weekly_reddit_2026-11-29.md")
+            with open(overdue_date_file, "w", encoding="utf-8") as f:
+                f.write("# Date filename overdue\n")
+            self.assertTrue(jira_util.is_weekly_reddit_scan_overdue(community_dir=community_dir, now=ref_now))
 
         # 7. Subreddit defaults & configuration overrides
         default_subs = jira_util._resolve_weekly_reddit_subreddits()
@@ -1963,6 +1968,16 @@ class TestWeeklyRedditScanPillar(unittest.TestCase):
                 "docs/engineering/community/weekly_reddit_",
                 "Section A",
                 "Section B",
+                "Subreddit + Title + Date + Direct URL",
+                "Reddit Discussion / Topic",
+                "App Solution / Highlight",
+                "Draft Reply",
+                "Source(s)",
+                "Codebase-First Gap Check",
+                "app/src/main/",
+                "What Already Exists",
+                "What's Missing",
+                "Jira summary comment",
             ):
                 self.assertIn(required_token, desc, f"Missing expected token '{required_token}' in ticket description")
 
@@ -2139,6 +2154,315 @@ class TestAtt10095AuditedGeminiOnlyPriorityAndTemplates(unittest.TestCase):
             "PENDING / EXTERNAL HANDOFF REQUIRED",
         ):
             self.assertIn(expected, desc)
+
+
+class TestAtt10094CoverageMatrixConsolidation(unittest.TestCase):
+    """ATT-10094: Consolidated coverage matrix slices, multi-path parsing, and S-04 full package coverage."""
+
+    @tst("TST-PRO-095.2")
+    def test_parse_consolidated_multi_path_cells(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            matrix_file = os.path.join(tmpdir, "coverage_matrix.md")
+            with open(matrix_file, "w", encoding="utf-8") as f:
+                f.write(
+                    "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `tracker/` | `app/src/main/java/com/atrainingtracker/trainingtracker/tracker/` | 2026-11-30 | `597e2032` | Gemini 4 Neon High | Claude Sonnet 5.5 High | `AUDITED` | - |\n"
+                    "| `exporter, cloud & onlinecommunities` | `app/src/main/java/com/atrainingtracker/trainingtracker/exporter/`, `app/src/main/java/com/atrainingtracker/trainingtracker/cloud/`, `app/src/main/java/com/atrainingtracker/trainingtracker/onlinecommunities/` | - | - | - | - | `UNREVIEWED` | `NEXT` |\n"
+                    "| `segments & climbs` | `app/src/main/java/com/atrainingtracker/trainingtracker/segments/`, `app/src/main/java/com/atrainingtracker/trainingtracker/climbs/` | - | - | - | - | `UNREVIEWED` | - |\n"
+                )
+
+            domain, target_path, status = jira_util.get_next_review_subsystem(matrix_path=matrix_file)
+            self.assertEqual(domain, "exporter, cloud & onlinecommunities")
+            self.assertEqual(status, "UNREVIEWED")
+            self.assertNotIn("`", target_path)
+            self.assertEqual(
+                jira_util.parse_coverage_matrix_paths(target_path),
+                [
+                    "app/src/main/java/com/atrainingtracker/trainingtracker/exporter/",
+                    "app/src/main/java/com/atrainingtracker/trainingtracker/cloud/",
+                    "app/src/main/java/com/atrainingtracker/trainingtracker/onlinecommunities/",
+                ],
+            )
+
+            rows = jira_util.parse_coverage_matrix_rows(matrix_path=matrix_file)
+            self.assertEqual(len(rows), 3)
+            self.assertEqual(
+                rows[2]["target_paths"],
+                [
+                    "app/src/main/java/com/atrainingtracker/trainingtracker/segments/",
+                    "app/src/main/java/com/atrainingtracker/trainingtracker/climbs/",
+                ],
+            )
+
+            with patch("jira_util.is_weekly_review_overdue", return_value=True), \
+                 patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", return_value=[]), \
+                 patch("jira_util.create_issue", return_value="ATT-10099") as mock_create, \
+                 patch("jira_util.get_next_review_subsystem", return_value=(domain, target_path, status)):
+                key = jira_util.ensure_weekly_review_ticket(role="coordinator")
+            self.assertEqual(key, "ATT-10099")
+            self.assertIn(domain, mock_create.call_args.kwargs["summary"])
+            self.assertIn(f"`{domain}` ({target_path})", mock_create.call_args.kwargs["description"])
+
+    @tst("TST-PRO-095.2")
+    def test_live_coverage_matrix_full_package_coverage_and_no_overlaps(self):
+        matrix_path = os.path.join(REPO_ROOT, "docs", "engineering", "code_reviews", "coverage_matrix.md")
+        rows = jira_util.parse_coverage_matrix_rows(matrix_path=matrix_path, repo_root=REPO_ROOT)
+        self.assertGreaterEqual(len(rows), 15)
+
+        next_domain, next_path, next_status = jira_util.get_next_review_subsystem(
+            matrix_path=matrix_path, repo_root=REPO_ROOT
+        )
+        self.assertEqual(next_domain, "exporter, cloud & onlinecommunities")
+        self.assertEqual(next_status, "UNREVIEWED")
+        self.assertNotIn("`", next_path)
+
+        by_domain = {r["domain"]: r for r in rows}
+        for required_domain in (
+            "tracker/",
+            "banalservice/",
+            "database/",
+            "repositories/",
+            "ui/tracking/",
+            "ui/aftermath/",
+            "ui/settings/",
+            "ui/map/",
+            "exporter, cloud & onlinecommunities",
+            "segments & climbs",
+            "tools/",
+            "test/",
+        ):
+            self.assertIn(required_domain, by_domain, f"Missing matrix row: {required_domain}")
+
+        # Preserve historical audit status/date/SHA metadata
+        self.assertEqual(by_domain["tracker/"]["status"], "AUDITED")
+        self.assertEqual(by_domain["tracker/"]["last_date"], "2026-11-30")
+        self.assertEqual(by_domain["tracker/"]["last_sha"], "597e2032")
+        self.assertEqual(by_domain["banalservice/"]["status"], "AUDITED")
+        self.assertEqual(by_domain["banalservice/"]["last_sha"], "8bc972cf")
+        self.assertEqual(by_domain["database/"]["status"], "AUDITED_GEMINI_ONLY")
+        self.assertEqual(by_domain["repositories/"]["status"], "AUDITED_GEMINI_ONLY")
+        self.assertEqual(by_domain["ui/tracking/"]["status"], "AUDITED_GEMINI_ONLY")
+        self.assertEqual(by_domain["ui/aftermath/"]["status"], "AUDITED_GEMINI_ONLY")
+
+        # S-04: Exact non-overlapping ui/ subdirectories
+        self.assertEqual(
+            by_domain["ui/tracking/"]["target_paths"],
+            ["app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/"],
+        )
+        self.assertEqual(
+            by_domain["ui/aftermath/"]["target_paths"],
+            ["app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/"],
+        )
+        self.assertEqual(
+            by_domain["ui/settings/"]["target_paths"],
+            ["app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/"],
+        )
+
+        # Verify every listed path exists and collect 100% of app/src/main/java/com/atrainingtracker files without overlap
+        prod_prefix = "app/src/main/java/com/atrainingtracker/"
+        prod_root = os.path.join(REPO_ROOT, prod_prefix.rstrip("/"))
+        actual_prod_files = set()
+        for dirpath, _, filenames in os.walk(prod_root):
+            for fname in filenames:
+                if fname.endswith((".kt", ".java")):
+                    rel = os.path.relpath(os.path.join(dirpath, fname), REPO_ROOT).replace(os.sep, "/")
+                    actual_prod_files.add(rel)
+
+        file_to_domains = {}
+        for row in rows:
+            self.assertIn(row["status"], {"AUDITED", "AUDITED_GEMINI_ONLY", "UNREVIEWED"})
+            self.assertTrue(row["target_paths"], f"Row {row['domain']} has no parsed target_paths")
+            for rel_path in row["target_paths"]:
+                abs_path = os.path.join(REPO_ROOT, rel_path.rstrip("/"))
+                self.assertTrue(
+                    os.path.exists(abs_path),
+                    f"Matrix path '{rel_path}' in row '{row['domain']}' does not exist on disk",
+                )
+                if not rel_path.startswith(prod_prefix):
+                    continue
+                if os.path.isdir(abs_path):
+                    for dirpath, _, filenames in os.walk(abs_path):
+                        for fname in filenames:
+                            if fname.endswith((".kt", ".java")):
+                                f_rel = os.path.relpath(os.path.join(dirpath, fname), REPO_ROOT).replace(os.sep, "/")
+                                file_to_domains.setdefault(f_rel, []).append(row["domain"])
+                elif rel_path.endswith((".kt", ".java")):
+                    file_to_domains.setdefault(rel_path, []).append(row["domain"])
+
+        uncovered = sorted(actual_prod_files - set(file_to_domains.keys()))
+        overlaps = {f: domains for f, domains in file_to_domains.items() if len(domains) > 1}
+        self.assertEqual(uncovered, [], f"Uncovered production files: {uncovered[:10]}")
+        self.assertEqual(overlaps, {}, f"Overlapping matrix file coverage: {list(overlaps.items())[:5]}")
+
+
+class TestWeeklyPoSessionPillar(unittest.TestCase):
+    """ATT-10137 / ATT-10089 / REQ-PRO-146 / TST-PRO-145: 8th weekly PO decision session pillar."""
+
+    @tst("TST-PRO-145.1")
+    def test_is_weekly_po_session_overdue(self):
+        """TST-PRO-145.1: 5-day default threshold (ATT-10089 parity), custom threshold, APPROVED & NOT_PERFORMED, missing/empty/malformed files."""
+        from datetime import timezone
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sessions_path = os.path.join(tmpdir, "po_sessions.jsonl")
+            ref_now = datetime(2026, 12, 6, 12, 0, 0, tzinfo=timezone.utc)
+
+            # 1. Missing file -> overdue
+            self.assertTrue(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
+
+            # 2. Empty / whitespace / malformed / non-session status -> overdue
+            with open(sessions_path, "w", encoding="utf-8") as f:
+                f.write("\n   \nnot-json\n")
+                f.write(json.dumps({"iso_week": "2026-KW49", "status": "PENDING", "recorded_at": "2026-12-05T12:00:00Z"}) + "\n")
+                f.write(json.dumps({"iso_week": "2026-KW49", "status": "APPROVED", "recorded_at": "unparseable"}) + "\n")
+            self.assertTrue(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
+
+            # 3. APPROVED 4 days ago (< 5) -> NOT overdue
+            with open(sessions_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW49", "status": "APPROVED", "recorded_at": "2026-12-02T12:00:00+00:00"}) + "\n")
+            self.assertFalse(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
+
+            # 4. APPROVED 5 days ago (>= 5) -> overdue, while days_threshold=6 returns False
+            with open(sessions_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW49", "status": "APPROVED", "recorded_at": "2026-12-01T12:00:00Z"}) + "\n")
+            self.assertTrue(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
+            self.assertFalse(
+                jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, days_threshold=6, now=ref_now)
+            )
+
+            # 5. NOT_PERFORMED 4 days ago (< 5) -> NOT overdue; 5 days ago -> overdue
+            with open(sessions_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW49", "status": "NOT_PERFORMED", "recorded_at": "2026-12-02T13:00:00+01:00"}) + "\n")
+            self.assertFalse(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
+
+            with open(sessions_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW48", "status": "APPROVED", "recorded_at": "2026-11-22T10:19:21+00:00"}) + "\n")
+                f.write(json.dumps({"iso_week": "2026-KW49", "status": "NOT_PERFORMED", "recorded_at": "2026-12-01T12:00:00"}) + "\n")
+            self.assertTrue(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
+
+            # 6. Older APPROVED + newer NOT_PERFORMED (< 5d) uses latest timestamp
+            with open(sessions_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({"iso_week": "2026-KW48", "status": "APPROVED", "recorded_at": "2026-11-22T10:19:21+00:00"}) + "\n")
+                f.write(json.dumps({"iso_week": "2026-KW49", "status": "NOT_PERFORMED", "recorded_at": "2026-12-04T12:00:00+00:00"}) + "\n")
+            self.assertFalse(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
+
+    @tst("TST-PRO-145.2")
+    @patch("jira_util.subprocess.run")
+    @patch("jira_util.move_issues_to_sprint_guarded")
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.add_label")
+    @patch("jira_util.create_issue", return_value="ATT-10199")
+    @patch("jira_util.paged_jql_search", return_value=[])
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    def test_ensure_weekly_po_session_ticket_creation_dedup_and_routing(
+        self,
+        mock_config,
+        mock_search,
+        mock_create,
+        mock_add_label,
+        mock_assign,
+        mock_move_sprint,
+        mock_subproc,
+    ):
+        """TST-PRO-145.2: Overdue-first gate, ATT-232/tier-c creation, route-po-action into 453 + human, dedup, force, and no auto-digest."""
+        # 1. Fresh (< 5d) -> short-circuits before Jira search
+        with patch("jira_util.is_weekly_po_session_overdue", return_value=False):
+            self.assertIsNone(jira_util.ensure_weekly_po_session_ticket(role="coordinator", force=False))
+            mock_search.assert_not_called()
+            mock_create.assert_not_called()
+            mock_move_sprint.assert_not_called()
+
+        # 2. Overdue -> creates Verbesserung under ATT-232 and routes into Bereit für PO Abnahme (453) assigned to human
+        with patch("jira_util.is_weekly_po_session_overdue", return_value=True):
+            key1 = jira_util.ensure_weekly_po_session_ticket(role="coordinator")
+            self.assertEqual(key1, "ATT-10199")
+            mock_create.assert_called_once()
+            kw = mock_create.call_args.kwargs
+            self.assertEqual(kw["issuetype_id"], "Verbesserung")
+            self.assertEqual(kw["parent_key"], "ATT-232")
+            self.assertFalse(kw["add_to_sprint"])
+            self.assertTrue(kw["rank_top"])
+            self.assertEqual(kw["tier"], "tier-c")
+            self.assertRegex(kw["summary"], r"^Weekly PO Decision Session \(\d{4}-KW\d{2}\)$")
+            for expected_lbl in ("process", "weekly-review", "weekly-po-session", "human-execution", "tier-c"):
+                self.assertIn(expected_lbl, kw["labels"])
+            self.assertIn("po_weekly_session.py generate-digest", kw["description"])
+            self.assertIn("record-session", kw["description"])
+
+            jql_arg = mock_search.call_args.args[0]
+            self.assertIn("project = ATT", jql_arg)
+            self.assertIn('status != "Erledigt"', jql_arg)
+            self.assertIn('labels = "weekly-po-session"', jql_arg)
+            self.assertIn('summary ~ "Weekly PO Decision Session"', jql_arg)
+
+            mock_add_label.assert_called_once_with("ATT-10199", ["human-execution"], role="coordinator")
+            mock_assign.assert_called_once_with("ATT-10199", "human", role="coordinator")
+            mock_move_sprint.assert_called_once_with(453, ["ATT-10199"], role="coordinator")
+            mock_subproc.assert_not_called()
+
+            # 3. Implementation ticket mentioning Weekly PO Decision Session without weekly-po-session label MUST NOT block
+            mock_create.reset_mock()
+            mock_add_label.reset_mock()
+            mock_assign.reset_mock()
+            mock_move_sprint.reset_mock()
+            mock_search.return_value = [
+                {
+                    "key": "ATT-10137",
+                    "fields": {
+                        "summary": "Add Weekly PO Decision Session as automated 8th pillar in ensure-weekly-reviews",
+                        "issuetype": {"name": "Verbesserung"},
+                        "status": {"name": "Implementation"},
+                        "labels": ["tier-c"],
+                    },
+                }
+            ]
+            self.assertEqual(jira_util.ensure_weekly_po_session_ticket(role="coordinator"), "ATT-10199")
+            mock_create.assert_called_once()
+            mock_move_sprint.assert_called_once_with(453, ["ATT-10199"], role="coordinator")
+
+            # 4. Open ticket with weekly-po-session label deduplicates without creating or re-routing
+            mock_create.reset_mock()
+            mock_move_sprint.reset_mock()
+            mock_search.return_value = [
+                {
+                    "key": "ATT-10199",
+                    "fields": {
+                        "summary": "Weekly PO Decision Session (2026-KW49)",
+                        "issuetype": {"name": "Verbesserung"},
+                        "status": {"name": "Zu erledigen"},
+                        "labels": ["weekly-po-session", "human-execution"],
+                    },
+                }
+            ]
+            self.assertEqual(jira_util.ensure_weekly_po_session_ticket(role="coordinator"), "ATT-10199")
+            mock_create.assert_not_called()
+            mock_move_sprint.assert_not_called()
+
+            # 4b. Open canonical summary ticket deduplicates even without weekly-po-session label
+            mock_search.return_value = [
+                {
+                    "key": "ATT-10200",
+                    "fields": {
+                        "summary": "Weekly PO Decision Session (2026-KW49)",
+                        "issuetype": {"name": "Verbesserung"},
+                        "status": {"name": "In Arbeit"},
+                        "labels": ["human-execution"],
+                    },
+                }
+            ]
+            self.assertEqual(jira_util.ensure_weekly_po_session_ticket(role="coordinator"), "ATT-10200")
+            mock_create.assert_not_called()
+
+        # 5. force=True bypasses fresh local state when no open Jira ticket exists
+        mock_search.return_value = []
+        mock_create.reset_mock()
+        mock_move_sprint.reset_mock()
+        with patch("jira_util.is_weekly_po_session_overdue", return_value=False):
+            self.assertEqual(jira_util.ensure_weekly_po_session_ticket(role="coordinator", force=True), "ATT-10199")
+            mock_create.assert_called_once()
+            mock_move_sprint.assert_called_once_with(453, ["ATT-10199"], role="coordinator")
 
 
 if __name__ == "__main__":

@@ -35,8 +35,11 @@ import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscov
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
+import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.Runs
@@ -388,5 +391,76 @@ class EditWorkoutRaceResultViewModelTest {
         assertEquals(RaceDistancePreset.PRESET_CUSTOM, viewModel.raceResultForm.value.distancePreset)
         assertEquals("21.098", viewModel.raceResultForm.value.officialDistanceText)
         assertEquals("40:00", viewModel.raceResultForm.value.officialTimeText)
+    }
+
+    @Tst("TST-REV-027.2")
+    @Test
+    fun testLinkedTriathlonHydrationSaveAndSportSwitchPreservation_tstRev027_2() = runTest {
+        every { mockSportTypesRepository.sportTypesList } returns listOf(
+            com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo(2L, "Run", BSportType.RUN),
+            com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo(3L, "Road Bike", BSportType.BIKE)
+        )
+        every { mockSportTypesRepository.getBSportType(2L) } returns BSportType.RUN
+        every { mockSportTypesRepository.getStravaName(2L) } returns "Run"
+
+        val persistedTri = RaceResult(
+            id = 12L,
+            workoutId = 55L,
+            bSport = RaceSportType.TRIATHLON.storageKey,
+            distanceCategory = RaceDistanceCategory.CAT_TRI_OLYMPIC,
+            officialDistanceM = RaceDistanceCategory.DIST_TRI_OLYMPIC_TOTAL_M,
+            officialTimeMs = 8_100_000L,
+            triathlonSplits = TriathlonSplits(
+                swimTimeMs = 1_560_000L,
+                swimDistanceM = 1_500.0,
+                t1TimeMs = 120_000L,
+                bikeTimeMs = 3_900_000L,
+                bikeDistanceM = 40_000.0,
+                t2TimeMs = 100_000L,
+                runTimeMs = 2_420_000L,
+                runDistanceM = 10_000.0
+            )
+        )
+        coEvery { mockWorkoutRepository.loadRaceResultForWorkout(55L) } returns persistedTri
+
+        val viewModel = EditWorkoutViewModel(mockApplication, 55L)
+        initialWorkoutLoadedLiveEvent.value = sampleWorkout(id = 55L, isRace = true).copy(
+            sportId = 3L,
+            sportName = "Road Bike",
+            bSportType = BSportType.BIKE
+        )
+        advanceUntilIdle()
+
+        // Gate 3 Guardrail #4: Reopening linked Triathlon on a BIKE workout must keep PRESET_TRI_OLYMPIC (NOT downgrade to CUSTOM)
+        val loadedForm = viewModel.raceResultForm.value
+        assertEquals(RaceSportType.TRIATHLON, loadedForm.raceSportOverride)
+        assertEquals(RaceDistancePreset.PRESET_TRI_OLYMPIC, loadedForm.distancePreset)
+        assertEquals("26:00", loadedForm.triathlonSplits.swimTimeText)
+        assertEquals("1500", loadedForm.triathlonSplits.swimDistanceText)
+
+        // Changing workout sport from Road Bike to Run must NOT clobber explicit TRIATHLON race override or preset
+        viewModel.updateSportName("Run")
+        assertEquals(BSportType.RUN, viewModel.workoutData.value?.bSportType)
+        assertEquals(RaceSportType.TRIATHLON, viewModel.raceResultForm.value.raceSportOverride)
+        assertEquals(RaceDistancePreset.PRESET_TRI_OLYMPIC, viewModel.raceResultForm.value.distancePreset)
+
+        // Updating swim time & saving persists bSport == "TRIATHLON" and updated splits
+        viewModel.updateRaceTriathlonSplits(
+            viewModel.raceResultForm.value.triathlonSplits.copy(swimTimeText = "25:30")
+        )
+        assertTrue(viewModel.saveChanges())
+
+        val raceSlot = slot<RaceResult>()
+        verify(exactly = 1) {
+            mockWorkoutRepository.saveWorkoutWithRaceResult(
+                userEditedWorkout = any(),
+                raceResultToUpsert = capture(raceSlot),
+                deleteRaceResult = false
+            )
+        }
+        assertEquals(RaceSportType.TRIATHLON.storageKey, raceSlot.captured.bSport)
+        assertEquals(RaceDistanceCategory.CAT_TRI_OLYMPIC, raceSlot.captured.distanceCategory)
+        assertEquals(1_530_000L, raceSlot.captured.triathlonSplits?.swimTimeMs)
+        assertEquals(40_000.0, raceSlot.captured.triathlonSplits?.bikeDistanceM!!, 0.01)
     }
 }

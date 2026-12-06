@@ -903,6 +903,64 @@ def verify_ticket_evidence_bundle(ticket_key, repo_root=None, require_provenance
                     f"evidence_summary.json claims android_test_summary.ran={and_ran} with zero JUnit XML files"
                 )
 
+    py_summary_path = os.path.join(bundle_dir, "python_junit_summary.json")
+    has_python_summary = (
+        os.path.isfile(py_summary_path)
+        or (isinstance(files, dict) and "python_junit_summary.json" in files)
+        or (isinstance(summary, dict) and bool(summary.get("python_junit_summary_file")))
+    )
+    if has_python_summary:
+        if not isinstance(files, dict) or "python_junit_summary.json" not in files:
+            errors.append("manifest.json missing python_junit_summary.json entry")
+        if not os.path.isfile(py_summary_path):
+            errors.append("python_junit_summary.json missing")
+        else:
+            try:
+                with open(py_summary_path, "r", encoding="utf-8") as pf:
+                    ps = json.load(pf)
+                if not isinstance(ps, dict):
+                    errors.append("python_junit_summary.json must be a JSON object")
+                else:
+                    if ps.get("ticket_key") != ticket_key:
+                        errors.append(
+                            f"python_junit_summary.json ticket_key mismatch: expected {ticket_key}, got {ps.get('ticket_key')}"
+                        )
+                    if summary and ps.get("commit_sha") != summary.get("commit_sha"):
+                        errors.append("python_junit_summary.json commit_sha does not match evidence_summary.json")
+                    _validate_generated_by_provenance(ps.get("generated_by"), "python_junit_summary.json", errors)
+                    p_totals = ps.get("totals")
+                    p_cases = ps.get("testcases")
+                    if not isinstance(p_totals, dict) or not isinstance(p_cases, list):
+                        errors.append("python_junit_summary.json missing valid totals/testcases")
+                    else:
+                        if p_cases:
+                            if p_totals.get("tests") != len(p_cases):
+                                errors.append(
+                                    f"python_junit_summary.json totals.tests ({p_totals.get('tests')}) != len(testcases) ({len(p_cases)})"
+                                )
+                            c_pass = sum(1 for c in p_cases if isinstance(c, dict) and c.get("status") == "PASS")
+                            c_fail = sum(1 for c in p_cases if isinstance(c, dict) and c.get("status") == "FAIL")
+                            c_err = sum(1 for c in p_cases if isinstance(c, dict) and c.get("status") == "ERROR")
+                            c_skip = sum(1 for c in p_cases if isinstance(c, dict) and c.get("status") == "SKIP")
+                            for k_name, cnt in (("passed", c_pass), ("failures", c_fail), ("errors", c_err), ("skipped", c_skip)):
+                                if k_name in p_totals and p_totals.get(k_name) != cnt:
+                                    errors.append(
+                                        f"python_junit_summary.json totals.{k_name} ({p_totals.get(k_name)}) != testcase count ({cnt})"
+                                    )
+                        if summary is not None:
+                            py_ran = (summary.get("python_test_summary") or {}).get("ran")
+                            if py_ran is not None and int(py_ran) != int(p_totals.get("tests", 0)):
+                                errors.append(
+                                    f"Python total mismatch: evidence_summary python_test_summary.ran ({py_ran}) != python_junit_summary totals.tests ({p_totals.get('tests')})"
+                                )
+                            sum_py_totals = summary.get("python_totals")
+                            if isinstance(sum_py_totals, dict) and sum_py_totals.get("tests") != p_totals.get("tests"):
+                                errors.append("evidence_summary.json python_totals does not match python_junit_summary.json")
+                            if "generated_by" in summary and ps.get("generated_by") != summary.get("generated_by"):
+                                errors.append("python_junit_summary.json generated_by does not match evidence_summary.json")
+            except Exception as exc:
+                errors.append(f"Invalid python_junit_summary.json: {exc}")
+
     has_prov_fields = (
         is_compact
         or (isinstance(manifest, dict) and "generated_by" in manifest)
@@ -1757,6 +1815,7 @@ RETRO_ALLOWLIST_PATTERNS = [
     re.compile(r"^docs/engineering/metrics/process_metrics\.jsonl$"),
     re.compile(r"^docs/engineering/metrics/method_scorecard\.jsonl$"),
     re.compile(r"^docs/engineering/metrics/tier_changes\.jsonl$"),
+    re.compile(r"^docs/engineering/metrics/flake_register\.jsonl$"),
     re.compile(r"^docs/management/risk_register\.md$"),
     re.compile(r"^docs/management/v5_0_0_roadmap_burnup\.png$"),
     re.compile(r"^docs/releases/[^/]+/manifest\.md$"),
@@ -5348,6 +5407,129 @@ def format_verified_tst_rebaseline_markdown(report):
     return "\n".join(lines)
 
 
+def _count_tst_domains(tst_ids):
+    """Returns {domain_prefix: count} sorted by (-count, domain_prefix)."""
+    counts = {}
+    for tid in tst_ids or ():
+        parts = str(tid).split("-")
+        dom = parts[1] if len(parts) >= 3 and parts[0] == "TST" else "OTHER"
+        counts[dom] = counts.get(dom, 0) + 1
+    return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
+def compute_verified_tst_ratchet_burndown(
+    repo_root=None,
+    ratchet_path=None,
+    tst_shards=None,
+    test_sources=None,
+    rebaseline_report=None,
+):
+    """
+    Computes live legacy [Verified] TST ratchet burn-down progress by domain against
+    tools/verified_tst_ratchet_baseline.json and its burn_down_milestones (ATT-10106 / Q49-05).
+    """
+    if repo_root is None:
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    ratchet_data = load_verified_tst_ratchet_baseline(repo_root=repo_root, ratchet_path=ratchet_path)
+    meta = ratchet_data.get("metadata") or {}
+    ratchet_legacy = ratchet_data.get("legacy_comment_only") or frozenset()
+    ratchet_doc_lint = ratchet_data.get("doc_lint_only_excluded") or frozenset()
+    ratchet_pending = ratchet_data.get("method_linked_pending_weekly_rerun") or frozenset()
+
+    rb = rebaseline_report
+    if rb is None:
+        rb = compute_verified_tst_rebaseline_report(
+            repo_root=repo_root,
+            tst_shards=tst_shards,
+            test_sources=test_sources,
+        )
+
+    live_legacy = list(rb.get("legacy_comment_only") or [])
+    live_doc_lint = list(rb.get("doc_lint_only_excluded") or [])
+    live_pending = list(rb.get("method_level_pending_baseline") or [])
+
+    initial_legacy_count = int(meta.get("initial_legacy_comment_only_count") or len(ratchet_legacy))
+    live_legacy_count = len(live_legacy)
+    burned_down_since_initial = initial_legacy_count - live_legacy_count
+    burned_down_pct = round((burned_down_since_initial / initial_legacy_count) * 100.0, 1) if initial_legacy_count > 0 else 100.0
+
+    baseline_dom_map = meta.get("domain_breakdown") or {}
+    ratchet_dom_counts = _count_tst_domains(ratchet_legacy)
+    live_dom_counts = _count_tst_domains(live_legacy)
+    all_doms = sorted(
+        set(baseline_dom_map.keys()) | set(ratchet_dom_counts.keys()) | set(live_dom_counts.keys()),
+        key=lambda d: (-live_dom_counts.get(d, 0), -ratchet_dom_counts.get(d, 0), d),
+    )
+    by_domain = []
+    for dom in all_doms:
+        entry = baseline_dom_map.get(dom)
+        if isinstance(entry, dict):
+            init_c = int(entry.get("baseline_att9515", ratchet_dom_counts.get(dom, 0)) or 0)
+        elif isinstance(entry, int):
+            init_c = entry
+        else:
+            init_c = ratchet_dom_counts.get(dom, 0)
+        live_c = live_dom_counts.get(dom, 0)
+        by_domain.append({
+            "domain": dom,
+            "baseline_att9515": init_c,
+            "ratchet_file": ratchet_dom_counts.get(dom, 0),
+            "live_remaining": live_c,
+            "burned_down": init_c - live_c,
+        })
+
+    return {
+        "exists": ratchet_data.get("exists", False),
+        "baseline_ticket": meta.get("ticket", "ATT-9515"),
+        "initial_legacy_count": initial_legacy_count,
+        "ratchet_file_legacy_count": len(ratchet_legacy),
+        "live_legacy_count": live_legacy_count,
+        "burned_down_since_initial": burned_down_since_initial,
+        "burned_down_pct": burned_down_pct,
+        "doc_lint_only_count": len(live_doc_lint),
+        "ratchet_file_doc_lint_count": len(ratchet_doc_lint),
+        "pending_baseline_count": len(live_pending),
+        "ratchet_file_pending_count": len(ratchet_pending),
+        "total_verified_tsts": int(rb.get("total_verified_tsts", 0) or 0),
+        "method_level_linked_count": int(rb.get("method_level_linked_count", 0) or 0),
+        "method_level_linked_pct": float(rb.get("method_level_linked_pct", 0.0) or 0.0),
+        "by_domain": by_domain,
+        "milestones": list(meta.get("burn_down_milestones") or []),
+    }
+
+
+def format_verified_tst_ratchet_burndown_markdown(burndown):
+    """Formats legacy [Verified] TST ratchet burn-down progress by domain and milestone."""
+    lines = [
+        "# Legacy `[Verified]` TST Ratchet Burn-Down Summary (ATT-10106 / Q49-05)",
+        "",
+        f"- **Baseline (`{burndown['baseline_ticket']}`)**: `{burndown['initial_legacy_count']}` legacy comment-only (`{burndown['ratchet_file_legacy_count']}` in ratchet allowlist)",
+        f"- **Live Remaining**: `{burndown['live_legacy_count']}` legacy comment-only (`-{burndown['burned_down_since_initial']}` / `{burndown['burned_down_pct']:.1f}%` burned down) + `{burndown['doc_lint_only_count']}` doc-lint-only (`{burndown['pending_baseline_count']}` method-linked pending baseline)",
+        f"- **Method-Level Coverage**: `{burndown['method_level_linked_count']}/{burndown['total_verified_tsts']}` (`{burndown['method_level_linked_pct']:.1f}%`)",
+        "",
+        "| Domain | Baseline (`ATT-9515`) | Ratchet File | Live Remaining | Burned Down |",
+        "| :--- | ---: | ---: | ---: | ---: |",
+    ]
+    for row in burndown.get("by_domain", []):
+        lines.append(
+            f"| `{row['domain']}` | {row['baseline_att9515']} | {row['ratchet_file']} | {row['live_remaining']} | {row['burned_down']} |"
+        )
+    milestones = burndown.get("milestones") or []
+    if milestones:
+        lines.extend([
+            "",
+            "| Milestone | Target Release / Date | Domain Scope | Target Remaining Ceiling |",
+            "| :--- | :--- | :--- | ---: |",
+        ])
+        for ms in milestones:
+            doms = ", ".join(ms.get("domains") or [])
+            lines.append(
+                f"| `{ms.get('id', '?')}` | {ms.get('target_release', '')} ({ms.get('target_date', '')}) | {doms} | <= {ms.get('target_remaining_max', '?')} |"
+            )
+    return "\n".join(lines)
+
+
 def _classify_test_runner_domain(file_path, class_name=""):
     """
     Classifies a method-level test link into its execution runner domain (ATT-9515 Bounce 2):
@@ -8809,6 +8991,11 @@ def main(argv=None):
         help="Print the complete ATT-9515 method-level [Verified] TST re-baseline delta report across the repository.",
     )
     parser.add_argument(
+        "--ratchet-burndown",
+        action="store_true",
+        help="Print domain-level legacy [Verified] TST ratchet burn-down progress and milestones (ATT-10106 / Q49-05).",
+    )
+    parser.add_argument(
         "--triage-unbacked",
         action="store_true",
         help="Classify all unbacked [Verified] TSTs across living-doc shards and report stale ratchet baseline entries (REQ-PRO-101.1).",
@@ -9075,6 +9262,17 @@ def main(argv=None):
             archive_path=args.test_archive_path,
         )
         print(format_verified_tst_rebaseline_markdown(rb_report))
+        bd_report = compute_verified_tst_ratchet_burndown(
+            repo_root=args.repo_root,
+            rebaseline_report=rb_report,
+        )
+        print("")
+        print(format_verified_tst_ratchet_burndown_markdown(bd_report))
+        ran_checks = True
+
+    if args.ratchet_burndown and not args.rebaseline_report:
+        bd_report = compute_verified_tst_ratchet_burndown(repo_root=args.repo_root)
+        print(format_verified_tst_ratchet_burndown_markdown(bd_report))
         ran_checks = True
 
     if args.triage_unbacked:

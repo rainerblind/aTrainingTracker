@@ -231,6 +231,49 @@ class SportingJourneyInsightsRepositoryTest {
         assertTrue(runSpotlight.epicWorkouts.isEmpty())
     }
 
+    @Tst("TST-REV-027.3")
+    @Test
+    fun testLinkedTriathlonRace_appearsUnderAllAndIsExcludedFromCyclingAndRunning_tstRev027_3() = runTest {
+        val bikeWorkoutId = insertWorkout(
+            name = "Hamburg Olympic Triathlon",
+            sport = "BIKE",
+            timeStart = "2025-07-13 07:30:00",
+            distanceM = 40_000.0,
+            activeS = 3_900L,
+            isRace = true
+        )
+        insertRaceResult(
+            workoutId = bikeWorkoutId,
+            bSport = "TRIATHLON",
+            raceDate = "2025-07-13 07:30:00",
+            eventName = "Hamburg Olympic Triathlon",
+            category = RaceDistanceCategory.CAT_TRI_OLYMPIC,
+            officialTimeMs = 7_800_000L,
+            placeOverall = 2,
+            totalFinishers = 180
+        )
+
+        val allSpotlight = repository
+            .loadJourneyData(SportingHorizon.Year(2025), SportingSportFilter.ALL)
+            .personalInsights.racesAndEpics
+        assertNotNull("Linked Triathlon must appear under ALL sport filter", allSpotlight)
+        assertEquals(1, allSpotlight!!.totalRacesCount)
+        assertEquals(1, allSpotlight.podiumCount)
+        assertEquals(1, allSpotlight.racePrs.size)
+        assertEquals(RaceDistancePreset.PRESET_TRI_OLYMPIC, allSpotlight.racePrs.single().preset)
+        assertEquals(7_800_000L, allSpotlight.racePrs.single().officialTimeMs)
+
+        val cyclingSpotlight = repository
+            .loadJourneyData(SportingHorizon.Year(2025), SportingSportFilter.CYCLING)
+            .personalInsights.racesAndEpics
+        assertNull("Linked Triathlon (workout=BIKE, raceResult=TRIATHLON) must be excluded from CYCLING", cyclingSpotlight)
+
+        val runningSpotlight = repository
+            .loadJourneyData(SportingHorizon.Year(2025), SportingSportFilter.RUNNING)
+            .personalInsights.racesAndEpics
+        assertNull("Linked Triathlon must be excluded from RUNNING", runningSpotlight)
+    }
+
     @Tst("TST-SPT-009")
     @Test
     fun testGearCommuteClimbsWeatherHomeTurfAndPhotos_respectHorizonAndSportFilters() = runTest {

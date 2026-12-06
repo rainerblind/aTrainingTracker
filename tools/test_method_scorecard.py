@@ -896,6 +896,118 @@ class TestMethodScorecard(unittest.TestCase):
         self.assertEqual(res["stage_6_provenance"]["tier_a_independent"], 1)
         self.assertEqual(res["independent_stage6_rate"], 100.0)
 
+    @tst("TST-PRO-147.2")
+    def test_summarize_flake_register_and_render_repeat_offenders(self):
+        """ATT-10107 / Q49-06: method_scorecard aggregates flake_register.jsonl and surfaces repeat offenders."""
+        with tempfile.TemporaryDirectory() as tmp:
+            reg = os.path.join(tmp, "flake_register.jsonl")
+            entries = [
+                {
+                    "ticket_key": "ATT-9939", "commit_sha": "9ecd2f68", "domain": "android",
+                    "test_id": "com.example.CropTest.tailTrim", "iso_week": "2026-KW49",
+                    "root_cause_status": "fixed", "failed_at_utc": "2026-12-01T02:19:00+00:00",
+                    "passed_at_utc": "2026-12-01T03:27:00+00:00",
+                },
+                {
+                    "ticket_key": "ATT-9939", "commit_sha": "ce02ec97", "domain": "android",
+                    "test_id": "com.example.CropTest.tailTrim", "iso_week": "2026-KW49",
+                    "root_cause_status": "fixed", "failed_at_utc": "2026-12-01T08:24:00+00:00",
+                    "passed_at_utc": "2026-12-01T08:43:00+00:00",
+                },
+                {
+                    "ticket_key": "ATT-9515", "commit_sha": "d4ee8436", "domain": "python",
+                    "test_id": "tools/test_jira_accounts.py::test_x", "iso_week": "2026-KW49",
+                    "root_cause_status": "open", "failed_at_utc": "2026-11-30T16:21:00+00:00",
+                    "passed_at_utc": "2026-11-30T16:33:00+00:00",
+                },
+            ]
+            with open(reg, "w", encoding="utf-8") as f:
+                for e in entries:
+                    f.write(json.dumps(e) + "\n")
+
+            summary = method_scorecard.summarize_flake_register(reg, iso_week="2026-KW49")
+            self.assertEqual(summary["total_events"], 3)
+            self.assertEqual(summary["weekly_events"], 3)
+            self.assertEqual(summary["open_events"], 1)
+            self.assertEqual(summary["repeat_offenders_count"], 1)
+            self.assertEqual(summary["repeat_offenders"][0]["test_id"], "com.example.CropTest.tailTrim")
+            self.assertEqual(summary["repeat_offenders"][0]["occurrences"], 2)
+
+            # Empty/missing file returns zero counts cleanly
+            missing_summary = method_scorecard.summarize_flake_register(os.path.join(tmp, "missing.jsonl"), iso_week="2026-KW49")
+            self.assertEqual(missing_summary["total_events"], 0)
+            self.assertEqual(missing_summary["repeat_offenders"], [])
+
+            # End-to-end compute_scorecard + render_scorecard_markdown surfaces repeat offenders
+            fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\tapp/src/main/A.kt\n")
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW49",
+                    flake_register_path=reg,
+                    query_jira=False,
+                )
+            self.assertEqual(card["flakes"]["repeat_offenders_count"], 1)
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("Flake Register (`flake_register.jsonl`)", md)
+            self.assertIn("com.example.CropTest.tailTrim", md)
+            self.assertIn("2x", md)
+
+    @tst("TST-PRO-147.2")
+    def test_live_repo_flake_register_parses_q49_06_and_s02_entries(self):
+        """ATT-10107: Verify live docs/engineering/metrics/flake_register.jsonl seed covers Q49-06 and S-02."""
+        summary = method_scorecard.summarize_flake_register(
+            method_scorecard.DEFAULT_FLAKE_REGISTER_JSONL,
+            iso_week="2026-KW49",
+        )
+        self.assertGreaterEqual(summary["total_events"], 7)
+        self.assertGreaterEqual(summary["repeat_offenders_count"], 1)
+        repeat_ids = {r["test_id"] for r in summary["repeat_offenders"]}
+        self.assertIn(
+            "com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputerTest."
+            "testCropWorkoutTailTrim_recomputesAllExtremaCaloriesLapsRrAndSkipsExport_tstWko041_3",
+            repeat_ids,
+        )
+
+    @tst("TST-PRO-148.3")
+    def test_scorecard_surfaces_verified_tst_ratchet_burndown_and_handles_absent_file(self):
+        """ATT-10106 / Q49-05: summarize_verified_tst_ratchet and render_scorecard_markdown surface burn-down progress cleanly."""
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(method_scorecard.summarize_verified_tst_ratchet(repo_root=tmp))
+
+            ratchet_file = os.path.join(tmp, "verified_tst_ratchet_baseline.json")
+            with open(ratchet_file, "w", encoding="utf-8") as f:
+                json.dump({
+                    "metadata": {
+                        "initial_legacy_comment_only_count": 100,
+                        "burn_down_milestones": [{"id": "B1", "target_remaining_max": 80}],
+                    },
+                    "legacy_comment_only": ["TST-UI-001", "TST-UI-002", "TST-PRO-001"],
+                    "doc_lint_only_excluded": ["TST-STP-001"],
+                }, f)
+
+            summary = method_scorecard.summarize_verified_tst_ratchet(repo_root=tmp, ratchet_path=ratchet_file)
+            self.assertIsNotNone(summary)
+            self.assertEqual(summary["initial_legacy_count"], 100)
+            self.assertEqual(summary["live_legacy_count"], 3)
+            self.assertEqual(summary["burned_down_since_initial"], 97)
+            self.assertEqual(summary["doc_lint_only_count"], 1)
+            self.assertEqual(summary["top_domains"][0]["domain"], "UI")
+            self.assertEqual(summary["top_domains"][0]["remaining"], 2)
+
+            fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\tapp/src/main/A.kt\n")
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW49",
+                    repo_root=tmp,
+                    ratchet_path=ratchet_file,
+                    query_jira=False,
+                )
+            self.assertEqual(card["verified_tst_ratchet"]["live_legacy_count"], 3)
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("Legacy `[Verified]` TST Ratchet", md)
+            self.assertIn("3/100 remaining", md)
+            self.assertIn("`UI`: 2", md)
+
 
 if __name__ == "__main__":
     unittest.main()

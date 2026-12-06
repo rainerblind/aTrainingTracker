@@ -117,42 +117,44 @@ fun HrvReadinessTrendCard(
     val rhrAccentColor = resolveHrvRestingHrAccentColor(MaterialTheme.colorScheme.surface)
 
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         color = cardSurfaceColor,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         tonalElevation = 0.dp
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            HrvTrendCardHeader(isRhrOverlayVisible = isRhrOverlayVisible)
-            HrvCohortHeaderRow(
-                availablePostures = series.availablePostures.ifEmpty {
-                    listOf(HrvPosture.SUPINE, HrvPosture.SEATED, HrvPosture.STANDING)
-                },
-                selectedPosture = selectedPosture,
-                onSelectPosture = onSelectPosture,
-                displayedSeries = displayedSeries
-            )
-            if (series.availableModalities.size > 1 && selectedPosture != HrvPosture.OVERNIGHT_WEARABLE) {
-                HrvModalitySelector(series.availableModalities, activeModality) { activeModality = it }
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                HrvTrendCardHeader(isRhrOverlayVisible = isRhrOverlayVisible)
+                HrvCohortHeaderRow(
+                    availablePostures = series.availablePostures.ifEmpty {
+                        listOf(HrvPosture.SUPINE, HrvPosture.SEATED, HrvPosture.STANDING)
+                    },
+                    selectedPosture = selectedPosture,
+                    onSelectPosture = onSelectPosture,
+                    displayedSeries = displayedSeries
+                )
+                if (series.availableModalities.size > 1 && selectedPosture != HrvPosture.OVERNIGHT_WEARABLE) {
+                    HrvModalitySelector(series.availableModalities, activeModality) { activeModality = it }
+                }
+                HrvTrendControlsSection(
+                    metricMode = metricMode,
+                    onSelectMetricMode = onSelectMetricMode,
+                    showTrainingLoad = showTrainingLoad,
+                    onToggleTrainingLoad = onToggleTrainingLoad,
+                    showRestingHr = showRestingHr,
+                    onToggleRestingHr = onToggleRestingHr
+                )
             }
-            HrvTrendControlsSection(
-                metricMode = metricMode,
-                onSelectMetricMode = onSelectMetricMode,
-                showTrainingLoad = showTrainingLoad,
-                onToggleTrainingLoad = onToggleTrainingLoad,
-                showRestingHr = showRestingHr,
-                onToggleRestingHr = onToggleRestingHr
-            )
             HrvTrendChartBody(displayedSeries, selectedPosture, showTrainingLoad, showRestingHr)
-            HrvTrendLegendRow(
-                showTrainingLoadLegend = showTrainingLoad && displayedSeries.maxTrainingLoad > 0.0,
-                showRestingHrLegend = isRhrOverlayVisible,
-                rhrAccentColor = rhrAccentColor,
-                cardSurfaceColor = cardSurfaceColor
-            )
+            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                HrvTrendLegendRow(
+                    showTrainingLoadLegend = showTrainingLoad && displayedSeries.maxTrainingLoad > 0.0,
+                    showRestingHrLegend = isRhrOverlayVisible,
+                    rhrAccentColor = rhrAccentColor,
+                    cardSurfaceColor = cardSurfaceColor
+                )
+            }
         }
     }
 }
@@ -196,7 +198,8 @@ private fun HrvTrendChartBody(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(180.dp),
+                .height(180.dp)
+                .padding(horizontal = 12.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -213,7 +216,7 @@ private fun HrvTrendChartBody(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(220.dp)
-                .padding(top = 8.dp)
+                .padding(start = 4.dp, top = 8.dp, end = 4.dp)
         )
     }
 }

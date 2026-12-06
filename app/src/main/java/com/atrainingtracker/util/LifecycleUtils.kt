@@ -88,6 +88,29 @@ object LifecycleUtils {
         }
     }
 
+    /** Safely unregisters [receiver] from [androidx.localbroadcastmanager.content.LocalBroadcastManager]. */
+    @JvmStatic
+    @JvmOverloads
+    fun safeUnregisterLocalReceiver(
+        context: Context?,
+        receiver: BroadcastReceiver?,
+        tag: String = DEFAULT_TAG
+    ): Boolean {
+        if (context == null || receiver == null) return false
+        return try {
+            androidx.localbroadcastmanager.content.LocalBroadcastManager.getInstance(context)
+                .unregisterReceiver(receiver)
+            true
+        } catch (t: Throwable) {
+            logWarning(
+                tag,
+                "LocalBroadcastReceiver unregistration failed: ${receiver.javaClass.simpleName} - ${t.message}",
+                t
+            )
+            false
+        }
+    }
+
     internal fun logWarning(tag: String, msg: String, tr: Throwable? = null) {
         try {
             if (tr != null) {
