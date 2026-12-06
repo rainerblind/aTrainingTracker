@@ -1,5 +1,10 @@
 # Codebase Audit Coverage Matrix: Weekly Dual-Vendor Code & Architecture Reviews
 
+**Document ID**: `DOC-REV-CODE-MATRIX`  
+**Version**: `1.0.1`  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
+
 **Standard**: ASPICE 4.0 `SWE.2`, `SWE.3.BP4`, `SWE.4.BP2`, `SUP.1.BP1/BP3`  
 **Governing Ticket**: [ATT-8213](https://rainerblind.atlassian.net/browse/ATT-8213) | **Requirement**: `REQ-PRO-095`  
 **Cadence**: Weekly ("in der Regel wöchentlich", $\le 7$ days)  
@@ -18,8 +23,8 @@
 | `repositories/` | `app/src/main/java/com/atrainingtracker/trainingtracker/repositories/` | 2026-12-05 | `d09cf20c` | Gemini 4 Neon High | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |
 | `ui/tracking/` | `app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/` | 2026-12-05 | `6bd2029e` | Gemini 4 Neon High | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |
 | `ui/aftermath/` | `app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/` | 2026-12-05 | `66c9b556` | Gemini 4 Neon High | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |
-| `exporter, cloud & onlinecommunities` | `app/src/main/java/com/atrainingtracker/trainingtracker/exporter/`, `app/src/main/java/com/atrainingtracker/trainingtracker/cloud/`, `app/src/main/java/com/atrainingtracker/trainingtracker/onlinecommunities/` | - | - | - | - | `UNREVIEWED` | `NEXT` |
-| `segments & climbs` | `app/src/main/java/com/atrainingtracker/trainingtracker/segments/`, `app/src/main/java/com/atrainingtracker/trainingtracker/climbs/` | - | - | - | - | `UNREVIEWED` | - |
+| `exporter, cloud & onlinecommunities` | `app/src/main/java/com/atrainingtracker/trainingtracker/exporter/`, `app/src/main/java/com/atrainingtracker/trainingtracker/cloud/`, `app/src/main/java/com/atrainingtracker/trainingtracker/onlinecommunities/` | 2026-12-06 | `3241b367` | Gemini 4 Neon High | PENDING / EXTERNAL HANDOFF REQUIRED (claude-opus-5-5-high conv 025bfdb5 stalled at step_index=0 despite 100% quota) | `PENDING / EXTERNAL HANDOFF REQUIRED` | - |
+| `segments & climbs` | `app/src/main/java/com/atrainingtracker/trainingtracker/segments/`, `app/src/main/java/com/atrainingtracker/trainingtracker/climbs/` | - | - | - | - | `UNREVIEWED` | `NEXT` |
 | `ui/map/` | `app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/` | - | - | - | - | `UNREVIEWED` | - |
 | `ui/settings/` | `app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/` | - | - | - | - | `UNREVIEWED` | - |
 | `migration & tcx` | `app/src/main/java/com/atrainingtracker/trainingtracker/migration/`, `app/src/main/java/com/atrainingtracker/trainingtracker/tcx/` | - | - | - | - | `UNREVIEWED` | - |
@@ -45,3 +50,12 @@
    - **Claude Non-Simulation Mandate (`ATT-8426`, `ATT-10095`)**: Antigravity agents running on Google models SHALL NEVER simulate or fabricate Claude reviews (Finding K2 evidence integrity). If Anthropic Claude weekly quota is verified at `0%` via `swarm(action="models", all=true)` (`ATT-9546` / `ATT-10095`), Gemini may complete the full review alone, record `Claude Model: SKIPPED (claude_quota_exhausted)` and `Status: AUDITED_GEMINI_ONLY` in the review report and this matrix, and close the review ticket cleanly without simulating Claude. Otherwise, if external Claude execution is pending or unavailable without verified `0%` quota exhaustion, mark Claude review as `PENDING / EXTERNAL HANDOFF REQUIRED`. Subsystems may be marked `AUDITED` only when both vendor evaluations are completed.
 3. **Reconciliation & Ticket Filing**: Findings are reconciled, documented in `YYYY-MM-DD_dual_vendor_code_review.md`, and filed into Jira as Backlog Bug/Improvement tickets (`ATT-*`).
 4. **Matrix Update**: The reviewed row is updated to `AUDITED` (both vendor evaluations complete) or `AUDITED_GEMINI_ONLY` (when Claude quota was verified at `0%`, with `Claude Model` recorded as `SKIPPED (claude_quota_exhausted)`), updating `Last Audited Date`, `Audited Commit SHA`, and executed model versions.
+
+---
+
+## Change History
+
+| Version | Date | Author | Ticket | Summary of Changes |
+| :--- | :--- | :--- | :--- | :--- |
+| `1.0.0` | 2026-12-05 | AI Agent (`ATT-10090`) | `ATT-10090` | Initial KW49 coverage matrix updates through `ui/aftermath/`. |
+| `1.0.1` | 2026-12-06 | Lane 3 Author (`--as agent1`, Gemini 4 Neon High) | `ATT-10185` | Added `DOC-REV-CODE-MATRIX` governance header and updated `exporter, cloud & onlinecommunities` row (`3241b367`, Gemini 4 Neon High complete; Anthropic Claude Opus 5.5 High `025bfdb5` truthfully recorded as `PENDING / EXTERNAL HANDOFF REQUIRED` after upstream stall at `step_index=0` despite `100%` quota); advanced `NEXT` to `segments & climbs`. |
