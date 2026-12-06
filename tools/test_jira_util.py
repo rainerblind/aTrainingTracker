@@ -2521,5 +2521,139 @@ class TestWeeklyPoSessionPillar(unittest.TestCase):
         self.assertIn("--android-test-results-dir app/build/outputs/androidTest-results/connected", desc)
 
 
+class TestATT10186LeanAaaV2Adjustments(unittest.TestCase):
+    """ATT-10186: Stage 3 pre-submission architectural self-check & stratified >=5% weekly QA sample."""
+
+    @staticmethod
+    def _make_pool(counts):
+        tickets = []
+        idx = 1000
+        for tier, count in counts.items():
+            for _ in range(count):
+                idx += 1
+                tickets.append(
+                    {
+                        "key": f"ATT-{idx}",
+                        "fields": {
+                            "summary": f"Ticket {idx} ({tier})",
+                            "labels": [tier] if tier != "unlabeled" else [],
+                        },
+                    }
+                )
+        return tickets
+
+    def test_stratified_weekly_qa_sample_gte_5_percent_and_all_tiers_represented(self):
+        # N=115 (KW49 proportions: 39 tier-a, 50 tier-b, 26 tier-c) -> ceil(0.05 * 115) = 6
+        pool_115 = self._make_pool({"tier-a": 39, "tier-b": 50, "tier-c": 26})
+        res_115 = jira_util.select_stratified_weekly_qa_sample(pool_115, seed=202649)
+        self.assertEqual(res_115["population_size"], 115)
+        self.assertEqual(res_115["target_sample_size"], 6)
+        self.assertEqual(len(res_115["selected"]), 6)
+        self.assertEqual(res_115["allocated_counts"], {"tier-a": 2, "tier-b": 3, "tier-c": 1})
+        self.assertGreaterEqual(res_115["allocated_counts"]["tier-c"], 1)
+
+        # N=80 -> ceil(0.05 * 80) = 4, floored up to min_sample=5
+        pool_80 = self._make_pool({"tier-a": 40, "tier-b": 25, "tier-c": 15})
+        res_80 = jira_util.select_stratified_weekly_qa_sample(pool_80, seed=202649)
+        self.assertEqual(res_80["target_sample_size"], 5)
+        self.assertEqual(len(res_80["selected"]), 5)
+        for tier in ("tier-a", "tier-b", "tier-c"):
+            self.assertGreaterEqual(res_80["allocated_counts"][tier], 1)
+
+        # N=100 heavily skewed (90/5/5) -> still guarantees >=1 per non-empty tier
+        pool_100 = self._make_pool({"tier-a": 90, "tier-b": 5, "tier-c": 5})
+        res_100 = jira_util.select_stratified_weekly_qa_sample(pool_100, seed=42)
+        self.assertEqual(res_100["target_sample_size"], 5)
+        self.assertEqual(res_100["allocated_counts"], {"tier-a": 3, "tier-b": 1, "tier-c": 1})
+
+    def test_stratified_weekly_qa_sample_seed_reproducibility_and_order_invariance(self):
+        pool = self._make_pool({"tier-a": 20, "tier-b": 30, "tier-c": 15})
+        # Mix customfield_10206 and flat-dict representations
+        pool[0]["fields"]["labels"] = []
+        pool[0]["fields"][jira_util.RISK_TIER_FIELD_ID] = {"value": "Tier A (High Risk)"}
+        reversed_pool = list(reversed(pool))
+
+        r1 = jira_util.select_stratified_weekly_qa_sample(pool, seed=202649)
+        r2 = jira_util.select_stratified_weekly_qa_sample(reversed_pool, seed=202649)
+        r3 = jira_util.select_stratified_weekly_qa_sample(pool, seed=202650)
+
+        self.assertEqual(r1["selected_keys"], r2["selected_keys"])
+        self.assertEqual(r1["allocated_counts"], r2["allocated_counts"])
+        self.assertNotEqual(r1["selected_keys"], r3["selected_keys"])
+
+    def test_stratified_weekly_qa_sample_edge_cases_small_empty_and_single_tier(self):
+        empty = jira_util.select_stratified_weekly_qa_sample([], seed=202649)
+        self.assertEqual(empty["population_size"], 0)
+        self.assertEqual(empty["target_sample_size"], 0)
+        self.assertEqual(empty["selected"], [])
+
+        # < 5 tickets across 3 tiers -> selects all N tickets
+        small_3 = self._make_pool({"tier-a": 1, "tier-b": 1, "tier-c": 1})
+        res_3 = jira_util.select_stratified_weekly_qa_sample(small_3, seed=202649)
+        self.assertEqual(res_3["target_sample_size"], 3)
+        self.assertEqual(len(res_3["selected"]), 3)
+        self.assertEqual(res_3["allocated_counts"], {"tier-a": 1, "tier-b": 1, "tier-c": 1})
+
+        small_4 = self._make_pool({"tier-a": 1, "tier-b": 3})
+        res_4 = jira_util.select_stratified_weekly_qa_sample(small_4, seed=202649)
+        self.assertEqual(res_4["target_sample_size"], 4)
+        self.assertEqual(res_4["allocated_counts"], {"tier-a": 1, "tier-b": 3, "tier-c": 0})
+
+        # Single-tier pool -> draws all 5 from that single tier
+        single_c = self._make_pool({"tier-c": 12})
+        res_single = jira_util.select_stratified_weekly_qa_sample(single_c, seed=202649)
+        self.assertEqual(res_single["target_sample_size"], 5)
+        self.assertEqual(res_single["allocated_counts"], {"tier-a": 0, "tier-b": 0, "tier-c": 5})
+        self.assertTrue(all(item["tier"] == "tier-c" for item in res_single["selected"]))
+
+    @patch("jira_util.create_issue", return_value="ATT-10950")
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"})
+    @patch("jira_util.is_weekly_qa_sample_overdue", return_value=True)
+    def test_ensure_weekly_qa_sample_ticket_brief_embeds_stratified_seed_and_picks(
+        self, _mock_overdue, _mock_cfg, mock_create
+    ):
+        pool_20 = self._make_pool({"tier-a": 6, "tier-b": 8, "tier-c": 6})
+        with patch("jira_util.paged_jql_search", side_effect=[[], pool_20]):
+            key = jira_util.ensure_weekly_qa_sample_ticket(role="coordinator")
+
+        self.assertEqual(key, "ATT-10950")
+        desc = mock_create.call_args.kwargs["description"]
+        self.assertIn("max(5, ceil(0.05 * N))", desc)
+        self.assertIn("seed=", desc)
+        self.assertIn(jira_util.WEEKLY_QA_SAMPLE_ALGORITHM, desc)
+        self.assertIn("Population (`N=20`)", desc)
+        self.assertIn("`tier-a`=6, `tier-b`=8, `tier-c`=6", desc)
+        self.assertIn("`tier-c`", desc)
+
+        # Empty pool fallback still renders visible seed, algorithm, and formula
+        mock_create.reset_mock()
+        with patch("jira_util.paged_jql_search", side_effect=[[], []]):
+            key_empty = jira_util.ensure_weekly_qa_sample_ticket(role="coordinator")
+        self.assertEqual(key_empty, "ATT-10950")
+        desc_empty = mock_create.call_args.kwargs["description"]
+        self.assertIn("max(5, ceil(0.05 * N))", desc_empty)
+        self.assertIn("seed=", desc_empty)
+        self.assertIn("select_stratified_weekly_qa_sample", desc_empty)
+
+    def test_stage3_skill_and_qa_plan_contracts(self):
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(repo_root, ".agents", "skills", "stage3-impl-plan", "SKILL.md"), encoding="utf-8") as f:
+            stage3 = f.read()
+        self.assertIn("Pre-Submission Architectural Self-Check", stage3)
+        self.assertIn("Invariants", stage3)
+        self.assertIn("Concurrency & Dispatcher Ownership", stage3)
+        self.assertIn("Failure & Rollback Behavior", stage3)
+        self.assertIn("Explicit Test Contract & `@Tst` Linkage", stage3)
+
+        with open(os.path.join(repo_root, "docs", "management", "qa_plan.md"), encoding="utf-8") as f:
+            qa_plan = f.read()
+        self.assertIn("Status**: Reviewed", qa_plan)
+        self.assertIn("Approver**: Pending PO Sign-Off", qa_plan)
+        self.assertIn("stratified", qa_plan.lower())
+        self.assertIn("0.05", qa_plan)
+        self.assertIn("tier-c", qa_plan)
+        self.assertIn("select_stratified_weekly_qa_sample", qa_plan)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -37,10 +37,16 @@ Reuse the lane's two distinct persistent `TypeName: "self"` subagents via `send_
      - **Expert Settings (`ui/settings/tuning/categories/`)** $\rightarrow$ Always use the standardized wrappers in `TuningFormControls.kt` (`TuningToggleItem`, `TuningSliderItem`, `TuningSegmentedButtonRow`, `TuningDropdownRow`). Never propose raw unscaled `Switch`, raw `FilterChip`, or nested `ElevatedCard` inside an `ExpertCategoryCard`.
      - **Side-by-Side Action Buttons** $\rightarrow$ Ensure German translations fit on a single line (`maxLines = 1`) on 360dp–412dp screens and that the recommended primary action is the filled `Button` while the secondary/destructive fallback is the `OutlinedButton`.
      - **Anti-"Broken Window" Rule**: If a neighboring file still contains a legacy anti-pattern (e.g., `FilterChip` for a binary toggle), **follow `docs/design_guidelines.md` — never copy a legacy anti-pattern from a sibling file.**
-4. **Single-Turn Stage Submission (`submit-stage`) & Concise Deliverable Cap (Rule 60, `ATT-9541`)**:
+4. **Pre-Submission Architectural Self-Check (`ATT-10186` — Mandatory before `submit-stage <KEY> 3`)**:
+   Before invoking `submit-stage <TICKET_KEY> 3`, verify the drafted plan explicitly specifies all four architectural dimensions (missing items are the top driver of `tier-a` Gate 3 `REVISION` bounces):
+   - **Invariants**: Non-target metrics, DB/schema compatibility, null/range boundaries, and `Rule 81` live host/caller reachability (`grep`-verified host wiring; zero island components or public `*DatabaseManager`/`Cursor` getters).
+   - **Concurrency & Dispatcher Ownership**: Exact thread/dispatcher owner (`Dispatchers.Main`, `Dispatchers.IO`, `dbDispatcher`, single-thread executor, mutex/lock ordering) for every state mutation and callback.
+   - **Failure & Rollback Behavior**: Explicit degraded/error handling, SQLite transaction or `try/finally` resource cleanup, and safe rollback/revert path.
+   - **Explicit Test Contract & `@Tst` Linkage**: Concrete target test classes/methods, edge cases, and 1:1 `@Tst("TST-...")` method-level annotation targets mapped to every `REQ-*`/`TST-*` in Stage 2.
+5. **Single-Turn Stage Submission (`submit-stage`) & Concise Deliverable Cap (Rule 60, `ATT-9541`)**:
    - **`tier-a`**: Author `docs/engineering/plans/<TICKET_KEY>_plan.md` using `templates/plan_template.md` in a **concise bullet-and-table format (target $\le 60\text{--}80$ lines)**.
    - **`tier-b` (`ATT-9541`)**: Populate Section 4 (`Implementation Plan`) inside the single combined `docs/engineering/tickets/<TICKET_KEY>.md` and submit `@docs/engineering/tickets/<TICKET_KEY>.md` (no separate `plans/` file).
-   - Submit Stage 3 in a single composite CLI call (creates/updates `[Impl-Plan]` sub-task and moves it to `In Überprüfung`):
+   - Submit Stage 3 in a single composite CLI call after completing the Pre-Submission Architectural Self-Check above (creates/updates `[Impl-Plan]` sub-task and moves it to `In Überprüfung`):
      ```bash
      python3 tools/jira_util.py --as agent1 submit-stage <TICKET_KEY> 3 @docs/engineering/plans/<TICKET_KEY>_plan.md
      ```
