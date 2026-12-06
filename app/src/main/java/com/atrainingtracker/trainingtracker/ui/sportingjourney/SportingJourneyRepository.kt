@@ -22,10 +22,14 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.Protocol
+import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.database.ActiveDevicesDbHelper
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.ClimbsDbHelper
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
@@ -34,6 +38,8 @@ import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -692,6 +698,18 @@ class SportingJourneyRepository internal constructor(
             today = todayProvider(),
             photoFileExists = photoFileExists
         )
+        val sensorTelemetry = loadSensorTelemetrySection(
+            context = context,
+            db = db,
+            filter = insightFilter,
+            totalWorkouts = totalWorkouts
+        )
+        val physiologyEvolution = loadPhysiologyEvolutionSection(
+            context = context,
+            db = db,
+            filter = insightFilter,
+            totalWorkouts = totalWorkouts
+        )
 
         SportingJourneyData(
             horizon = horizon,
@@ -708,6 +726,8 @@ class SportingJourneyRepository internal constructor(
             monthlyDistanceKm = monthlyDistanceKm,
             visualCharts = visualCharts,
             personalInsights = personalInsights,
+            sensorTelemetry = sensorTelemetry,
+            physiologyEvolution = physiologyEvolution,
             isLoading = false
         )
     }
@@ -1076,4 +1096,136 @@ private fun loadClusterMeta(context: Context, clusterId: Long): ClusterMeta? = t
         }
 } catch (_: Throwable) {
     null
+}
+
+private fun loadSensorTelemetrySection(
+    context: Context,
+    db: SQLiteDatabase,
+    filter: InsightQueryFilter,
+    totalWorkouts: Int
+): SportingSensorTelemetry {
+    if (totalWorkouts <= 0) return SportingSensorTelemetry()
+    val schema = buildInsightQuerySchema()
+    val filteredIds = SportingJourneyTelemetryQueries.queryFilteredWorkoutIds(db, schema, filter)
+    val deviceMeta = loadDeviceProtocolMetaMap(context)
+    val activeLinks = loadActiveDeviceLinks(context, filteredIds)
+    return SportingJourneyTelemetryQueries.loadSensorTelemetry(
+        db = db,
+        schema = schema,
+        filter = filter,
+        totalWorkouts = totalWorkouts,
+        filteredWorkoutIds = filteredIds,
+        activeDeviceLinks = activeLinks,
+        deviceMetaById = deviceMeta
+    )
+}
+
+private fun loadPhysiologyEvolutionSection(
+    context: Context,
+    db: SQLiteDatabase,
+    filter: InsightQueryFilter,
+    totalWorkouts: Int
+): SportingPhysiologyEvolution {
+    if (totalWorkouts <= 0) return SportingPhysiologyEvolution()
+    val schema = buildInsightQuerySchema()
+    val hrvSamples = loadHrvReadinessSamples(context)
+    return SportingJourneyTelemetryQueries.loadPhysiologyEvolution(
+        db = db,
+        schema = schema,
+        filter = filter,
+        speedAvgCol = WorkoutSummaries.SPEED_AVERAGE_mps,
+        totalWorkouts = totalWorkouts,
+        hrvSamples = hrvSamples
+    )
+}
+
+private fun loadDeviceProtocolMetaMap(context: Context): Map<Long, DeviceProtocolMeta> = try {
+    val nonTelemetryTypes = setOf(
+        DeviceType.DUMMY,
+        DeviceType.ALL,
+        DeviceType.CLOCK,
+        DeviceType.BATTERY,
+        DeviceType.SENSOR_MANAGER
+    )
+    DevicesDatabaseManager.getInstance(context)
+        .allDevicesForCache
+        .mapNotNull { device ->
+            val bucket = when (device.protocol) {
+                Protocol.ANT_PLUS -> SensorProtocolBucket.ANT_PLUS
+                Protocol.BLUETOOTH_LE -> SensorProtocolBucket.BLUETOOTH_LE
+                Protocol.SMARTPHONE -> if (device.type !in nonTelemetryTypes) {
+                    SensorProtocolBucket.ATT_FUSED
+                } else {
+                    null
+                }
+                else -> null
+            }
+            bucket?.let { device.id to DeviceProtocolMeta(device.id, it) }
+        }
+        .toMap()
+} catch (_: Throwable) {
+    emptyMap()
+}
+
+private fun loadActiveDeviceLinks(
+    context: Context,
+    filteredWorkoutIds: Set<Long>
+): List<ActiveDeviceLink> {
+    if (filteredWorkoutIds.isEmpty()) return emptyList()
+    return try {
+        val activeDb = ActiveDevicesDbHelper.getInstance(context).readableDatabase
+        if (!activeDb.isOpen) {
+            emptyList()
+        } else {
+            val query = "SELECT ${ActiveDevicesDbHelper.ActiveDevices.WORKOUT_ID}, " +
+                "${ActiveDevicesDbHelper.ActiveDevices.DEVICE_DB_ID} " +
+                "FROM ${ActiveDevicesDbHelper.ActiveDevices.TABLE}"
+            activeDb.rawQuery(query, null).use { cursor ->
+                readFilteredActiveDeviceLinks(cursor, filteredWorkoutIds)
+            }
+        }
+    } catch (_: Throwable) {
+        emptyList()
+    }
+}
+
+private fun readFilteredActiveDeviceLinks(
+    cursor: android.database.Cursor,
+    filteredWorkoutIds: Set<Long>
+): List<ActiveDeviceLink> {
+    val wIdx = cursor.getColumnIndex(ActiveDevicesDbHelper.ActiveDevices.WORKOUT_ID)
+    val dIdx = cursor.getColumnIndex(ActiveDevicesDbHelper.ActiveDevices.DEVICE_DB_ID)
+    if (wIdx < 0 || dIdx < 0) return emptyList()
+    val links = mutableListOf<ActiveDeviceLink>()
+    while (cursor.moveToNext()) {
+        val wid = cursor.getLong(wIdx)
+        if (wid in filteredWorkoutIds) {
+            links.add(ActiveDeviceLink(wid, cursor.getLong(dIdx)))
+        }
+    }
+    return links
+}
+
+private fun loadHrvReadinessSamples(context: Context): List<HrvReadinessSample> = try {
+    val entries = HrvReadinessDatabaseManager.getInstance(context).getAllEntries()
+    val byDate = LinkedHashMap<String, HrvReadinessSample>()
+    val ordered = entries.sortedWith(
+        compareBy<HrvReadinessEntry> { it.dateIso }
+            .thenByDescending { it.isPrimaryForDay }
+            .thenBy { it.timestampMs }
+    )
+    for (entry in ordered) {
+        if (entry.rmssdMs == null) continue
+        if (!byDate.containsKey(entry.dateIso)) {
+            byDate[entry.dateIso] = HrvReadinessSample(
+                dateIso = entry.dateIso,
+                rmssdMs = entry.rmssdMs,
+                restingHrBpm = entry.restingHrBpm,
+                artifactRatePct = entry.artifactRatePct
+            )
+        }
+    }
+    byDate.values.toList()
+} catch (_: Throwable) {
+    emptyList()
 }

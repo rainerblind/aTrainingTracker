@@ -1,14 +1,14 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.103  
+**Version**: 1.0.104  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 97
+**Total Tests**: 98
 
 ---
 
@@ -1091,6 +1091,22 @@
 
 ---
 
+### TST-SPT-013: Technical Sensor Telemetry & Longitudinal Physiology Evolution Verification [Verified]
+- **Target Requirement**: `REQ-SPT-009`
+- **Target Verification Component**: `SportingJourneyTelemetryRepositoryTest.kt`, `SportingJourneyTelemetryUiTest.kt`, `SportingJourneyLocalizationContractTest.kt`, `ArchitectureConformanceContractTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `TranslationParityTest.kt`
+- **Verification Evidence**: `app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyTelemetryRepositoryTest.kt::SportingJourneyTelemetryRepositoryTest::testEmptySensorAndPhysiologyBackingData_omitsBothSectionsCleanly`, `SportingJourneyTelemetryRepositoryTest.kt::SportingJourneyTelemetryRepositoryTest::testMultiProtocolTelemetryAndPhysiologyEvolution_aggregatesAuthenticallyAcrossDatabases`, `SportingJourneyTelemetryRepositoryTest.kt::SportingJourneyTelemetryRepositoryTest::testOutlierResilientBoundsAndUnitFormatters_clampAnomaliesAndRespectImperialUnits`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyTelemetryUiTest.kt::SportingJourneyTelemetryUiTest::testTelemetryAndPhysiology_lightThemeInteractiveTrendSwitchingAndScreenshots`, `SportingJourneyTelemetryUiTest.kt::SportingJourneyTelemetryUiTest::testTelemetryAndPhysiology_darkThemeRendersCleanBlueIdentity`, `SportingJourneyTelemetryUiTest.kt::SportingJourneyTelemetryUiTest::testTelemetryAndPhysiology_amoledImperialRunningUnits`, `SportingJourneyTelemetryUiTest.kt::SportingJourneyTelemetryUiTest::testStressLocalesDeAndPlAt130Percent_zeroOverflowOrMidWordWrap`, `SportingJourneyTelemetryUiTest.kt::SportingJourneyTelemetryUiTest::testEmptyTelemetryAndPhysiology_completelyOmittedFromScreenTree`
+- **Verification Type**: Automated Unit, SQLite Repository & Robolectric Compose UI Verification
+- **Test Description**:
+  1. *Sensor Telemetry & Physiology SQLite/Math Engine (`TST-SPT-013.1`, `SportingJourneyTelemetryRepositoryTest.kt`)*:
+  • Verify read-only `Devices4`, `ActiveDevices`, `WorkoutSummaries`, `ExtremumValues`, and `HrvReadiness` aggregation computes accurate `ANT+`/`BLE`/`ATT-Fused` protocol counts, average sensors per session, per-channel coverage percentages (`HR`, `Power`, `Cadence`, `Barometer`, `Radar`), multi-sensor fidelity, Radar approaching/large vehicle counts & max approach speed, HRV RMSSD & Resting HR baselines/deltas (filtering high-artifact rows `> 5%`), Aerobic Efficiency (`EF`) Power & Speed fallback formulas, Cardio/Output baselines, IQR outlier-resilient Y-axis bounds, horizon/sport filtering, and clean empty-state omission.
+  2. *Non-Gamified Telemetry & Physiology Compose UI, Chart Interaction & Omission (`TST-SPT-013.2`, `SportingJourneyTelemetryUiTest.kt`)*:
+  • Verify via Robolectric `createComposeRule()` that `SportingJourneyTelemetryCard` and `SportingJourneyPhysiologyCard` render accurately across Light, Dark, AMOLED, Imperial, and `de`/`pl` `130%` `360.dp` stress locales, switch longitudinal trend series via `SingleChoiceSegmentedButtonRow`, omit absent sub-metrics/sections completely when backing data is empty, and pass `Rule 8.5` PNG visual self-inspection with zero clipping or mid-word wrapping.
+  3. *Architecture, Theme Centralization & 9-Locale Localization Parity (`TST-SPT-013.3`, `ArchitectureConformanceContractTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `SportingJourneyLocalizationContractTest.kt`, `TranslationParityTest.kt`)*:
+  • Verify zero net-new `*DatabaseManager`/`*DbHelper` references outside allowlisted `SportingJourneyRepository.kt`, zero hardcoded UI colors outside `TTColor`, and 100% 9-locale key parity with zero decorative emojis or competitor/SQLite jargon.
+  (ATT-10077)
+
+---
+
 ### TST-WKO-035: Workout Summaries Database Migration & Column Constants Verification [Verified]
 - **Target Requirement**: `REQ-WKO-035`
 - **Target Verification Component**: `WorkoutRpeFeelTest.kt`, `WorkoutSummariesDatabaseTest.kt`
@@ -1970,3 +1986,4 @@
 | `1.0.101` | 2026-12-06 | Lane 3 Author (`ATT-10072`, `--as agent1`) | `ATT-10072` | Extended and verified (`[Verified]`) `TST-HRV-057` for reclaimed horizontal card/canvas width (`resolveHrvCanvasLeftPadDp`/`resolveHrvCanvasRightPadDp` at `1.0x`/`1.3x`, flush CTA alignment) and subtle Sat–Sun weekend shading (`computeHrvWeekendBands`, `TTColor.resolveChartWeekendBandColor`) across `HrvReadinessTrendMathTest` (`25/25`), `HrvReadinessTrendCardTest` (`2/2`), `HrvReadinessTrendCardUiTest` (`9/9`), and `MorningHrvOpticalPpiUiTest` (`3/3`) — `39/39` PASS (`0` warnings on touched files), 8 `Rule 8.5` audited PNGs (`412.dp @ 1.0x` + `360.dp @ 1.3x` Light/Dark/AMOLED `en`/`de`/`pl`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10072/`. |
 | `1.0.102` | 2026-12-06 | Lane 1 Author (`ATT-10073`, `--as agent1`) | `ATT-10073` | Expanded and verified (`[Verified]`) `TST-WKO-041` (appended `TST-WKO-041.6`) with verbatim `@Tst("TST-WKO-041.6")` method citations across `PostWorkoutFinalizerTest` (`17/17`), `TrackerServiceFinalizationTest` (`42/42`), `VehicleDrivingStopTrimCoordinatorTest` (`10/10`), `PostProcessingPendingStoreTest` (`8/8`), `WorkoutPostProcessingCoordinatorTest` (`11/11`), `EditWorkoutViewModelTest` (`24/24`), `EditWorkoutPostTrimRefreshUiTest` (`1/1`, `Rule 8.5` PNG audited), and `ArchitectureConformanceContractTest` (`14/14`) — `127/127` PASS (`0` fail, `0` skip, `0` warnings on touched files) and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10073/`. |
 | `1.0.103` | 2026-12-06 | Lane 3 Author (`ATT-10076`, `--as agent1`) | `ATT-10076` | Added and verified (`[Verified]`) `TST-SPT-012` (`.1`–`.3`) targeting `REQ-SPT-005` and `REQ-SPT-006` with verbatim method citations across `SportingJourneyBrandIdentityTest` (`7/7`), `SportingJourneyLocalizationContractTest` (`2/2`), `ThemeColorCentralizationAuditTest` (`6/6`), `TranslationParityTest` (`12/12`), and all 15 sibling `SportingJourney*` suites (`131/131` PASS, `0` failed, `0` skipped; `:app:detekt` `0` issues), `11` Rule 8.5 audited PNGs (Light, Dark, AMOLED, `de`/`pl` `130%` `360.dp`, Share Sheet, and Dark/Light `1080 × 1350` Share Card PNGs), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10076/`). |
+| `1.0.104` | 2026-12-06 | Lane 3 Author (`ATT-10077`, `--as agent1`) | `ATT-10077` | Added and verified (`[Verified]`) `TST-SPT-013` (`.1`–`.3`) targeting `REQ-SPT-009` with verbatim method citations across `SportingJourneyTelemetryRepositoryTest` (`3/3`), `SportingJourneyTelemetryUiTest` (`5/5`), `SportingJourneyLocalizationContractTest` (`2/2`), `ArchitectureConformanceContractTest` (`14/14`), `ThemeColorCentralizationAuditTest` (`6/6`), `TranslationParityTest` (`12/12`), and all 16 sibling `SportingJourney*` suites (`153/153` PASS, `0` failed, `0` skipped; `:app:detekt` `0` issues), `10/10` Rule 8.5 audited PNGs (Light, Dark, AMOLED Imperial Running, `de`/`pl` `130%` `360.dp`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10077/`). |

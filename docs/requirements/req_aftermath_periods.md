@@ -1,14 +1,14 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.93  
+**Version**: 1.0.94  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 88
+**Total Requirements**: 89
 
 ---
 
@@ -1620,6 +1620,33 @@
 
 ---
 
+### REQ-SPT-009: Non-Gamified Technical Sensor Telemetry & Longitudinal Physiology Evolution Insights [Verified]
+- **Tests**: `TST-SPT-013`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Target**: `SportingJourneyTelemetryModels.kt`, `SportingJourneyTelemetryQueries.kt`, `SportingJourneyTelemetrySection.kt`, `SportingJourneyPhysiologySection.kt`, `SportingJourneyModels.kt`, `SportingJourneyRepository.kt`, `SportingJourneyScreen.kt`, `strings_sporting_journey.xml`
+- **Implementation**: `SportingJourneyTelemetryModels.kt`, `SportingJourneyTelemetryQueries.kt`, `SportingJourneyTelemetrySection.kt`, `SportingJourneyPhysiologySection.kt`, `SportingJourneyModels.kt`, `SportingJourneyRepository.kt`, `SportingJourneyScreen.kt`, `strings_sporting_journey.xml`
+- **Rationale**: Surfaces aTrainingTracker's authentic offline multi-sensor hardware telemetry and longitudinal physiological trends in *My Sporting Journey* using factual, engineering-grade, non-gamified visuals aligned with the aTrainingTracker Blue identity (`ATT-10077`, Epic `ATT-9838`).
+- **Description**:
+  1. *Technical Sensor Telemetry (`REQ-SPT-009.1`)*:
+     - `SportingJourneyRepository` + `SportingJourneyTelemetryQueries` SHALL query existing local `Devices4`, `ActiveDevices`, `WorkoutSummaries`, and `ExtremumValues` tables strictly on `Dispatchers.IO` with zero schema migrations, respecting the active `SportingHorizon` (`All-Time` / `Year`) and `SportingSportFilter` (`All` / `Cycling` / `Running`).
+     - `SportingJourneyTelemetryCard` SHALL present non-gamified engineering telemetry: active sensor hardware & protocol mix (`ANT+`, `BLE`, `ATT-Fused`), average sensors/channels per session, multi-sensor recording fidelity (`>= 2` channels), per-channel recorded workout coverage percentages (`Heart Rate`, `Power`, `Cadence`, `Barometer`, `Radar`, omitting zero-count channels), and Radar safety telemetry (total approaching vehicles tracked, large vehicles, and max approach speed in `km/h` or `mph`) strictly when radar data exists.
+  2. *Longitudinal Physiology Evolution (`REQ-SPT-009.2`)*:
+     - `SportingJourneyRepository` + `SportingJourneyTelemetryQueries` SHALL aggregate read-only longitudinal physiological trends on `Dispatchers.IO`: Morning HRV RMSSD & Resting HR mean + delta from `HrvReadiness.db` (valid primary readings `artifact_rate_pct IS NULL OR <= 5.0` filtered by horizon), Aerobic Efficiency (`EF` in `W/bpm` or `m/min/bpm` / `yd/min/bpm` reusing `PowerPhysiologyCalculator` math + optional decoupling %) and Cardio/Output baselines (Avg/Peak HR, Avg/Peak Power, or Avg Pace/Speed respecting `MyUnits.IMPERIAL` & `Locale.getDefault()`) from `WorkoutSummaries` + `ExtremumValues` filtered by horizon and sport.
+     - `SportingJourneyPhysiologyCard` SHALL render compact baseline stat tiles (omitting any metric with zero backing records) plus an interactive Jetpack Compose `Canvas` longitudinal trend chart (when `>= 2` chronological buckets exist) featuring outlier-resilient Y-axis bounds (`design_guidelines.md §2.6`), explicit X/Y axis scale labels, a Material 3 `SingleChoiceSegmentedButtonRow(icon = {})` metric switcher when `>= 2` trend series are available, and `ChartGestureDisambiguator` tap/scrub inspection that yields vertical drags to parent scrolling.
+  3. *Strict Conditional Omission, Brand Identity & 9-Locale Parity (`REQ-SPT-009.3`)*:
+     - Both sections SHALL render strictly with `TTColor.resolveSportingJourneyPalette` (aTrainingTracker Blue, zero orange accents, zero decorative emojis, zero Strava/Garmin wording), omit completely whenever zero backing records exist, maintain `9/9` localization parity in `values*/strings_sporting_journey.xml` with zero mid-word wrapping on `360.dp @ 130%` (`de`/`pl`), and isolate all `*DatabaseManager`/`*DbHelper` references strictly inside allowlisted `SportingJourneyRepository.kt` (`REQ-PRO-050.1`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* workouts with linked `ANT+`/`BLE`/`ATT-Fused` devices and `ExtremumValues` (`HR`, `POWER`, `CADENCE`, `ALTITUDE`, `RADAR_VEHICLE_COUNT`), *when* loading *My Sporting Journey* and switching horizon or sport filter, *then* `SportingJourneyTelemetryCard` displays accurate filtered protocol counts, channel coverage percentages, multi-sensor fidelity, and radar vehicle totals without schema migrations.
+  • *Given* `HrvReadiness` entries and multi-period `WorkoutSummaries` with HR, Power, and Speed telemetry, *when* viewing *My Sporting Journey*, *then* `SportingJourneyPhysiologyCard` renders HRV RMSSD/RHR baselines + deltas, Aerobic Efficiency (`EF`), Cardio/Output stats in Metric/Imperial, and an interactive `Canvas` trend chart with outlier-resilient Y-bounds and explicit axis labels.
+  • *Given* empty sensor/HRV/physiology tables, *when* rendering *My Sporting Journey*, *then* both `SportingJourneyTelemetryCard` and `SportingJourneyPhysiologyCard` are omitted cleanly from the UI tree.
+  • *Given* Light, Dark, AMOLED, Imperial, and `de`/`pl` `130%` `360.dp` stress-locale configurations, *when* inspecting rendered sections, *then* all surfaces use aTrainingTracker Blue tokens with zero clipping, overlap, or mid-word wrapping.
+
+**Invariants**: `REQ-PRO-050.1` (`ArchitectureConformanceContractTest` — zero `*DatabaseManager`/`*DbHelper` references outside allowlisted `SportingJourneyRepository.kt`); zero SQLite schema migrations; 100% `Dispatchers.IO` + `.use {}` cursor closure; `PowerPhysiologyCalculator` EF math reuse; `ChartGestureDisambiguator` vertical-scroll safety; `design_guidelines.md §2.6` outlier-resilient Y-bounds & explicit X/Y labels; `TTColor` centralization; `9/9` locale parity; zero emojis/competitor jargon; `0` Detekt issues.
+
+---
+
 ### REQ-WKO-035: Workout RPE & Feel Database Schema, Persistence & Default Configuration [Implemented]
 - **Tests**: `TST-WKO-035`
 - **Priority**: High
@@ -2748,3 +2775,4 @@
 | `1.0.91` | 2026-12-06 | Lane 3 Author (`ATT-10072`, `--as agent1`) | `ATT-10072` | Refined and verified (`[Verified]`) `REQ-HRV-057.3`: reclaimed wasted left/right horizontal whitespace on `HrvReadinessTrendCard` & `HrvReadinessTrendCanvas` (removed duplicate outer `16.dp` card margin, adopted compact `12.dp` inner content / `4.dp` canvas inset, tightened fontScale-aware `resolveHrvCanvasLeftPadDp`/`resolveHrvCanvasRightPadDp` shared between drawing and `pointerInput` hit-testing), and added subtle theme-aware Saturday–Sunday (`[Sat, Mon)`) weekend background shading (`computeHrvWeekendBands` + `TTColor.resolveChartWeekendBandColor` across Light/Dark/AMOLED) strictly behind gridlines, SWC corridor, load bars, and curves (`39/39` targeted unit/Compose UI PASS, `0` warnings on touched files, 8 `Rule 8.5` audited PNGs). |
 | `1.0.92` | 2026-12-06 | Lane 1 Author (`ATT-10073`, `--as agent1`) | `ATT-10073` | Refined and verified (`[Verified]`) `REQ-WKO-041` (appended `REQ-WKO-041.6` with Chesterton's Fence audit preserving `REQ-WKO-041.1`–`.5` & manual Aftermath crop invariants) to defer live Stages 4–6 when `trimAnchor != null`, carry untainted Tier-1/Tier-2 `BANALServiceComm.getAuthoritativeBSportType()`, recompute post-trim auto-naming, route cluster matching (zero `hitCount` double-increment, skipping `applyInferredIdentity` when user already assigned a cluster), identity arbitration, commute/trainer classification, and milestone naming strictly on trimmed geometry (with unmodified fallback on trim failure), and live-refresh untouched fields, equipment dropdown sync, and geometry-triggered cluster suggestions in `EditWorkoutViewModel` without clobbering manual user edits (`127/127` PASS across 8 core suites, `0` warnings on touched files). |
 | `1.0.93` | 2026-12-06 | Lane 3 Author (`ATT-10076`, `--as agent1`) | `ATT-10076` | Refined and verified (`[Verified]`) `REQ-SPT-005` (`.1`, `.6`) and `REQ-SPT-006` (`.1`): replaced Strava-like orange/amber editorial accents across `Color.kt` (`SportingJourneyPalette`, `JourneyPassport*`, removing dead orange `Vault*` tokens) and `AthletePassportShareCard` with aTrainingTracker's WCAG-calibrated Material 3 Blue identity (`LightPrimary #1464F4` Light, luminous Cobalt-Sky `#60A5FA` Dark/AMOLED, crisp blue containers, distinct non-orange Electric Violet `powerAccent`, muted baseline rhythm bars for peak-bar contrast), replaced `"%1$d Year in Sport"` / localized `"Sportjahr"` equivalents and renamed `sporting_journey_subtitle_wrapped` -> `sporting_journey_subtitle_year` across all 9 `values*/strings_sporting_journey.xml` locales + `SportingJourneyCardRenderer.kt` fallback with authentic `"Training Review"` phrasing, and aligned EN `"Dark"` / `"Light"` theme toggle labels (`131/131` PASS across 19 suites incl. `ThemeColorCentralizationAuditTest` & `TranslationParityTest`, `:app:detekt` `0` issues, `11` Rule 8.5 audited PNGs). |
+| `1.0.94` | 2026-12-06 | Lane 3 Author (`ATT-10077`, `--as agent1`) | `ATT-10077` | Added and verified (`[Verified]`) `REQ-SPT-009` (`.1`–`.3`) for non-gamified Technical Sensor Telemetry (`SportingJourneyTelemetrySection.kt`: `ANT+`/`BLE`/`ATT-Fused` protocol mix, average sensors/session, multi-sensor fidelity, per-channel `HR`/`Power`/`Cadence`/`Barometer`/`Radar` coverage bars, Radar approaching vehicle count & max approach speed) and Longitudinal Physiology Evolution (`SportingJourneyPhysiologySection.kt`: Morning HRV RMSSD & Resting HR baselines/deltas filtering `> 5%` artifact rows, Aerobic Efficiency `EF` Power/Speed reusing `PowerPhysiologyCalculator`, Cardio/Output baselines in Metric/Imperial, and interactive Compose `Canvas` trend chart with IQR outlier-resilient Y-axis bounds, `SingleChoiceSegmentedButtonRow(icon = {})`, and `ChartGestureDisambiguator` vertical-scroll safety), strictly on `Dispatchers.IO` with zero schema migrations, `REQ-PRO-050.1` DB isolation in `SportingJourneyRepository.kt`, aTrainingTracker Blue identity, `9/9` locale parity (`strings_sporting_journey.xml`), `153/153` PASS across 22 suites, `:app:detekt` `0` issues, `0` Kotlin warnings on touched files, and `10/10` Rule 8.5 audited PNGs (Light, Dark, AMOLED Imperial, `de`/`pl` `130%` `360.dp`). |

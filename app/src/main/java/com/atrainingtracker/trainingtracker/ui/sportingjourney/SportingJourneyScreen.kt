@@ -372,6 +372,10 @@ private fun LazyListScope.sportingJourneyContentItems(
         isImperial = isImperial,
         onWorkoutClick = onWorkoutClick
     )
+    telemetryAndPhysiologyItems(
+        uiState = uiState,
+        isImperial = isImperial
+    )
     personalInsightItems(
         insights = uiState.personalInsights,
         isImperial = isImperial,
@@ -426,6 +430,30 @@ private fun LazyListScope.visualChartItems(
                 elevation = elevation,
                 isImperial = isImperial,
                 onWorkoutClick = onWorkoutClick
+            )
+        }
+    }
+}
+
+private fun LazyListScope.telemetryAndPhysiologyItems(
+    uiState: SportingJourneyData,
+    isImperial: Boolean
+) {
+    if (uiState.sensorTelemetry.hasContent) {
+        item(key = "sensor_telemetry") {
+            SportingJourneyTelemetryCard(
+                telemetry = uiState.sensorTelemetry,
+                isImperial = isImperial
+            )
+        }
+    }
+    if (uiState.physiologyEvolution.hasContent) {
+        item(key = "physiology_evolution") {
+            SportingJourneyPhysiologyCard(
+                evolution = uiState.physiologyEvolution,
+                horizon = uiState.horizon,
+                sportFilter = uiState.sportFilter,
+                isImperial = isImperial
             )
         }
     }
@@ -598,6 +626,8 @@ private fun previewSampleData(): SportingJourneyData = SportingJourneyData(
         elevation = previewElevationProfileData()
     ),
     personalInsights = previewPersonalInsights(),
+    sensorTelemetry = previewSensorTelemetryData(),
+    physiologyEvolution = previewPhysiologyEvolutionData(),
     isLoading = false
 )
 
