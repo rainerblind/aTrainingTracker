@@ -24,6 +24,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -51,8 +52,10 @@ object RadarSnoozeController {
         }
     }
 
+    private val defaultCoroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     @Volatile
-    private var coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var coroutineScope: CoroutineScope = defaultCoroutineScope
 
     @Volatile
     private var timeProvider: () -> Long = DEFAULT_TIME_PROVIDER
@@ -325,6 +328,9 @@ object RadarSnoozeController {
         synchronized(lock) {
             snoozeExpiryJob?.cancel()
             snoozeExpiryJob = null
+            coroutineScope.coroutineContext.cancelChildren()
+            defaultCoroutineScope.coroutineContext.cancelChildren()
+            coroutineScope = defaultCoroutineScope
             currentSnoozeMode = RadarAudioSnoozeMode.NONE
             snoozeEndTimeMs = null
             isPelotonSyncActive = false

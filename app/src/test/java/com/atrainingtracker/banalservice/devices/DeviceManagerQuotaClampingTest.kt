@@ -213,4 +213,32 @@ class DeviceManagerQuotaClampingTest {
         assertEquals(true, remoteMap.containsKey(10L))
         assertEquals(false, remoteMap.containsKey(20L))
     }
+
+    /**
+     * ERR-04 (ATT-10131): Verifies isFreeTierQuotaRestricted logs a warning and fails open on
+     * RuntimeException (preserving athlete sensor access) while never swallowing JVM Errors.
+     */
+    @Test
+    fun testIsFreeTierQuotaRestricted_logsOnRuntimeExceptionAndPropagatesJvmError_err04() {
+        val deviceManager = DeviceManager(mockBanalService, mockSensorManager)
+
+        every { ProFeatureManager.getInstance(any()) } throws IllegalStateException("billing store unavailable")
+        assertEquals(
+            "RuntimeException must fail open to protect athlete sensor access",
+            false,
+            deviceManager.isFreeTierQuotaRestricted()
+        )
+        io.mockk.verify(atLeast = 1) {
+            Log.w("DeviceManager", match<String> { it.contains("ProFeatureManager") && it.contains("IllegalStateException") })
+        }
+
+        every { ProFeatureManager.getInstance(any()) } throws LinkageError("simulated linkage error")
+        var caughtError: LinkageError? = null
+        try {
+            deviceManager.isFreeTierQuotaRestricted()
+        } catch (e: LinkageError) {
+            caughtError = e
+        }
+        org.junit.Assert.assertNotNull("JVM Error (LinkageError) must propagate and never be swallowed", caughtError)
+    }
 }

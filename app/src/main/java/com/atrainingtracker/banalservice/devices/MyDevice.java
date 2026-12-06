@@ -74,6 +74,17 @@ public abstract class MyDevice {
     protected void onAccumulatorsReset() {
     }
 
+    /**
+     * Initializes the device, registers the accumulator-reset receiver, and invokes {@link #addSensors()}.
+     *
+     * <p><b>Construction-Order Invariant (ARC-07)</b>: Because {@link #addSensors()} executes during
+     * {@code super(...)} before subclass field initializers run, subclasses MUST NOT declare explicit
+     * {@code = null} (or non-default) field initializers on sensor fields assigned inside
+     * {@link #addSensors()} (use uninitialized Java fields or Kotlin {@code lateinit var}), and
+     * {@link #addSensors()} MUST NOT depend on subclass constructor parameters or initialized fields.
+     * Subclasses that create sensors dynamically after construction (e.g. {@code AttFusedDevice})
+     * should leave {@link #addSensors()} empty and add/register sensors in their own {@code init} block.
+     */
     public MyDevice(Context context, MySensorManager mySensorManager, DeviceType deviceType) {
         mContext = context;
         mMySensorManager = mySensorManager;

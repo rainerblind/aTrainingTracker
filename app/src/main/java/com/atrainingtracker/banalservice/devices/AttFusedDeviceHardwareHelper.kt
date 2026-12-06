@@ -196,41 +196,68 @@ internal object AttFusedDeviceHardwareHelper {
 
     fun registerImuSensors(req: ImuRegistrationRequest): Boolean {
         val sm = req.sensorManager ?: return false
+        val registeredSensors = mutableListOf<Sensor>()
+        var registeredAccel: Sensor? = null
         return try {
             sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { accel ->
                 sm.registerListener(req.listener, accel, SensorManager.SENSOR_DELAY_GAME)
-                req.onAccelRegistered(accel)
+                registeredSensors.add(accel)
+                registeredAccel = accel
             }
             if (AttFusedPreferences.isEffectiveGyroActive(req.context)) {
                 sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let { gyro ->
                     sm.registerListener(req.listener, gyro, SensorManager.SENSOR_DELAY_GAME)
+                    registeredSensors.add(gyro)
                 }
             }
             val rot = sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
                 ?: sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-            rot?.let { sm.registerListener(req.listener, it, SensorManager.SENSOR_DELAY_GAME) }
+            rot?.let {
+                sm.registerListener(req.listener, it, SensorManager.SENSOR_DELAY_GAME)
+                registeredSensors.add(it)
+            }
             if (req.includePressure) {
                 sm.getDefaultSensor(Sensor.TYPE_PRESSURE)?.let { pressure ->
                     sm.registerListener(req.listener, pressure, SensorManager.SENSOR_DELAY_NORMAL)
+                    registeredSensors.add(pressure)
                 }
             }
-            registerStepDetectorIfPermitted(sm, req)
+            registerStepDetectorIfPermitted(sm, req)?.let(registeredSensors::add)
+            registeredAccel?.let(req.onAccelRegistered)
             true
         } catch (e: Exception) {
             Log.w(req.tag, "Failed to register IMU sensors: ${e.message}")
+            rollbackRegisteredSensors(sm, req.listener, registeredSensors, req.tag)
+            req.classifier.setStepDetectorRegistered(false)
             false
         }
     }
 
-    private fun registerStepDetectorIfPermitted(sm: SensorManager, req: ImuRegistrationRequest) {
-        if (!req.hasStepPermission) return
-        try {
-            sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)?.let { step ->
+    private fun rollbackRegisteredSensors(
+        sm: SensorManager,
+        listener: SensorEventListener,
+        registeredSensors: List<Sensor>,
+        tag: String
+    ) {
+        for (sensor in registeredSensors) {
+            try {
+                sm.unregisterListener(listener, sensor)
+            } catch (rollbackError: Exception) {
+                Log.w(tag, "Failed to roll back sensor listener registration: ${rollbackError.message}")
+            }
+        }
+    }
+
+    private fun registerStepDetectorIfPermitted(sm: SensorManager, req: ImuRegistrationRequest): Sensor? {
+        if (!req.hasStepPermission) return null
+        return try {
+            sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)?.also { step ->
                 sm.registerListener(req.listener, step, SensorManager.SENSOR_DELAY_NORMAL)
                 req.classifier.setStepDetectorRegistered(true)
             }
         } catch (secEx: SecurityException) {
             Log.w(req.tag, "Step detector registration denied: ${secEx.message}")
+            null
         }
     }
 

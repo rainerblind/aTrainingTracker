@@ -31,6 +31,12 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1402,5 +1408,47 @@ class RadarLightControllerTest {
         } finally {
             com.atrainingtracker.banalservice.BANALService.setServiceInstanceForTesting(null)
         }
+    }
+
+    /**
+     * ERR-04 & RES-04 (ATT-10131): Verifies debounced light dispatch logs a warning when
+     * Handler.postDelayed returns false (no silent swallowing) and reset() cancels child coroutines.
+     */
+    @Test
+    fun testDebouncedDispatchFailureLogsWarning_andResetCancelsPersistenceChildren_err04_res04() {
+        val mockDevice = mockk<BTLERadarDevice>(relaxed = true)
+        every { mockDevice.setLightMode(any()) } returns true
+        RadarLightController.registerRadarDevice(mockDevice, lightSupported = true, isStvzo = false)
+
+        val mockHandler = mockk<android.os.Handler>(relaxed = true)
+        every { mockHandler.postDelayed(any(), any()) } returns false
+        RadarLightController.setHandlerForTesting(mockHandler)
+
+        RadarLightController.cycleNextMode()
+        verify(atLeast = 1) {
+            Log.w(
+                "RadarLightController",
+                match<String> { it.contains("postDelayed returned false") && it.contains("debounced light mode dispatch") }
+            )
+        }
+
+        val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        RadarLightController.setPersistenceScopeForTesting(testScope)
+        val pendingJob = testScope.launch {
+            CompletableDeferred<Unit>().await()
+        }
+        assertTrue("Child job should be active before reset()", pendingJob.isActive)
+
+        RadarLightController.reset()
+        assertTrue("reset() must cancel pending child coroutines on persistenceScope", pendingJob.isCancelled)
+        assertTrue("Parent SupervisorJob must remain alive after cancelChildren()", testScope.isActive)
+
+        var postResetRan = false
+        testScope.launch { postResetRan = true }
+        assertTrue("Post-reset launch on SupervisorJob scope must still execute", postResetRan)
+
+        // Controller defaultPersistenceScope must remain usable after reset()
+        RadarLightController.registerRadarDevice(mockDevice, lightSupported = true, isStvzo = false)
+        assertTrue("Controller must accept registrations cleanly after reset()", RadarLightController.isLightControlAvailable.value)
     }
 }

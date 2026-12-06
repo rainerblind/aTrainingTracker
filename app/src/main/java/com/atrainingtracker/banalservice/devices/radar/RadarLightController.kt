@@ -19,6 +19,7 @@
 package com.atrainingtracker.banalservice.devices.radar
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -33,6 +34,7 @@ import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -129,7 +131,42 @@ object RadarLightController {
     private var pendingAutoTransition: Boolean = false
     private var pendingDebounceGen: Long = 0L
 
-    private val handler by lazy { Handler(Looper.getMainLooper()) }
+    private val defaultHandler: Handler? by lazy {
+        if (Build.VERSION.SDK_INT == 0) null else Looper.getMainLooper()?.let(::Handler)
+    }
+
+    @Volatile
+    private var handlerOverride: Handler? = null
+
+    private fun resolveHandler(): Handler? = handlerOverride ?: defaultHandler
+
+    @VisibleForTesting
+    internal fun setHandlerForTesting(handler: Handler?) {
+        handlerOverride = handler
+    }
+
+    private fun removeScheduledCallbacks(vararg runnables: Runnable) {
+        val h = resolveHandler() ?: return
+        for (runnable in runnables) {
+            h.removeCallbacks(runnable)
+        }
+    }
+
+    private fun scheduleDelayedCallback(runnable: Runnable, delayMs: Long, label: String): Boolean {
+        val h = resolveHandler()
+        if (h == null) {
+            if (Build.VERSION.SDK_INT != 0) {
+                Log.w(TAG, "Main looper handler unavailable; skipped scheduling $label")
+            }
+            return false
+        }
+        h.removeCallbacks(runnable)
+        val posted = h.postDelayed(runnable, delayMs)
+        if (!posted) {
+            Log.w(TAG, "Handler.postDelayed returned false for $label (delayMs=$delayMs)")
+        }
+        return posted
+    }
     private val brakeHoldRunnable = Runnable {
         val active = synchronized(controllerLock) { isBrakeActive }
         if (!active) return@Runnable
@@ -265,10 +302,7 @@ object RadarLightController {
                 pendingTargetMode = null
                 pendingAutoTransition = false
                 pendingDebounceGen = 0L
-                try {
-                    handler.removeCallbacks(brakeHoldRunnable)
-                    handler.removeCallbacks(debouncedDispatchRunnable)
-                } catch (_: Exception) {}
+                removeScheduledCallbacks(brakeHoldRunnable, debouncedDispatchRunnable)
             }
         }
         if (wasActive) {
@@ -476,9 +510,7 @@ object RadarLightController {
         val workoutCycling: Boolean
         val ctx: Context?
         synchronized(controllerLock) {
-            try {
-                handler.removeCallbacks(debouncedDispatchRunnable)
-            } catch (_: Exception) {}
+            removeScheduledCallbacks(debouncedDispatchRunnable)
             pendingTargetMode = null
             pendingAutoTransition = false
             pendingDebounceGen = 0L
@@ -505,9 +537,7 @@ object RadarLightController {
         val gen = selectionGeneration.incrementAndGet()
         val targetMode = resolveStvzoMode(mode)
         synchronized(controllerLock) {
-            try {
-                handler.removeCallbacks(debouncedDispatchRunnable)
-            } catch (_: Exception) {}
+            removeScheduledCallbacks(debouncedDispatchRunnable)
             pendingTargetMode = null
             pendingAutoTransition = false
             pendingDebounceGen = 0L
@@ -568,10 +598,7 @@ object RadarLightController {
                 _currentMode.value = previewMode
             }
             updatedMode = _currentMode.value
-            try {
-                handler.removeCallbacks(debouncedDispatchRunnable)
-                handler.postDelayed(debouncedDispatchRunnable, DEBOUNCE_DELAY_MS)
-            } catch (_: Exception) {}
+            scheduleDelayedCallback(debouncedDispatchRunnable, DEBOUNCE_DELAY_MS, "debounced light mode dispatch")
         }
         RadarStateRepository.updateLightState { it.copy(isAutoMode = true, lightMode = updatedMode) }
         return RadarLightSelection(isAuto = true, mode = updatedMode)
@@ -587,10 +614,7 @@ object RadarLightController {
             pendingTargetMode = targetMode
             pendingDebounceGen = gen
             _currentMode.value = targetMode
-            try {
-                handler.removeCallbacks(debouncedDispatchRunnable)
-                handler.postDelayed(debouncedDispatchRunnable, DEBOUNCE_DELAY_MS)
-            } catch (_: Exception) {}
+            scheduleDelayedCallback(debouncedDispatchRunnable, DEBOUNCE_DELAY_MS, "debounced light mode dispatch")
         }
         SmartRadarLightEngine.isAutomationEnabled = false
         SmartRadarLightEngine.onManualOverride(targetMode)
@@ -799,10 +823,7 @@ object RadarLightController {
             pendingTargetMode = null
             pendingAutoTransition = false
             pendingDebounceGen = 0L
-            try {
-                handler.removeCallbacks(brakeHoldRunnable)
-                handler.removeCallbacks(debouncedDispatchRunnable)
-            } catch (_: Exception) {}
+            removeScheduledCallbacks(brakeHoldRunnable, debouncedDispatchRunnable)
             mode
         }
         modeToRestore?.let { setLightMode(it) }
@@ -864,10 +885,7 @@ object RadarLightController {
                 pendingTargetMode = null
                 pendingAutoTransition = false
                 pendingDebounceGen = 0L
-                try {
-                    handler.removeCallbacks(brakeHoldRunnable)
-                    handler.removeCallbacks(debouncedDispatchRunnable)
-                } catch (_: Exception) {}
+                removeScheduledCallbacks(brakeHoldRunnable, debouncedDispatchRunnable)
                 demote = true
                 promote = false
             } else {
@@ -906,10 +924,7 @@ object RadarLightController {
             pendingTargetMode = null
             pendingAutoTransition = false
             pendingDebounceGen = 0L
-            try {
-                handler.removeCallbacks(brakeHoldRunnable)
-                handler.removeCallbacks(debouncedDispatchRunnable)
-            } catch (_: Exception) {}
+            removeScheduledCallbacks(brakeHoldRunnable, debouncedDispatchRunnable)
         }
         SmartBrakeLightDetector.stopListening()
         SmartBrakeLightDetector.resetMotionState()
@@ -947,9 +962,7 @@ object RadarLightController {
             }
 
             if (active) {
-                try {
-                    handler.removeCallbacks(brakeHoldRunnable)
-                } catch (_: Exception) {}
+                removeScheduledCallbacks(brakeHoldRunnable)
 
                 if (!isBrakeActive) {
                     preBrakeMode = _currentMode.value
@@ -970,12 +983,7 @@ object RadarLightController {
             } else {
                 if (isBrakeActive) {
                     brakeHoldUntilRealtimeMs = nowMs + POST_BRAKE_HOLD_DURATION_MS
-                    try {
-                        handler.removeCallbacks(brakeHoldRunnable)
-                        handler.postDelayed(brakeHoldRunnable, POST_BRAKE_HOLD_DURATION_MS)
-                    } catch (_: Exception) {
-                        // Test environment fallback
-                    }
+                    scheduleDelayedCallback(brakeHoldRunnable, POST_BRAKE_HOLD_DURATION_MS, "post-brake hold restore")
                 }
                 return true
             }
@@ -1051,12 +1059,12 @@ object RadarLightController {
             pendingDebounceGen = 0L
             pendingPersistedAutoMode = null
             pendingPersistedGeneration = 0L
+            persistenceScope.coroutineContext.cancelChildren()
+            defaultPersistenceScope.coroutineContext.cancelChildren()
             persistenceScope = defaultPersistenceScope
             selectionGeneration.set(0L)
-            try {
-                handler.removeCallbacks(brakeHoldRunnable)
-                handler.removeCallbacks(debouncedDispatchRunnable)
-            } catch (_: Exception) {}
+            removeScheduledCallbacks(brakeHoldRunnable, debouncedDispatchRunnable)
+            handlerOverride = null
         }
         SmartBrakeLightDetector.stopListening()
         SmartBrakeLightDetector.reset()

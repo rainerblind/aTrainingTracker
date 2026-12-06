@@ -25,6 +25,13 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -57,6 +64,7 @@ class PolarRawTelemetryPrunerTest {
 
     @After
     fun tearDown() {
+        PolarRawTelemetryPruner.resetForTesting()
         cleanRawDir()
     }
 
@@ -187,5 +195,36 @@ class PolarRawTelemetryPrunerTest {
         runTest {
             assertEquals(0, PolarRawTelemetryPruner.pruneExpiredSidecars(mockApp))
         }
+    }
+
+    @Test
+    fun pruneExpiredSidecarsAsync_usesManagedScopeCancelsOnResetAndStaysAlive_res04() {
+        val scheduler = TestCoroutineScheduler()
+        val testDispatcher = StandardTestDispatcher(scheduler)
+        val managedScope = CoroutineScope(SupervisorJob() + testDispatcher)
+        PolarRawTelemetryPruner.setPruningScopeForTesting(managedScope)
+
+        // Invoke the real production async entry point; StandardTestDispatcher holds it queued as an active child
+        PolarRawTelemetryPruner.pruneExpiredSidecarsAsync(context)
+        val queuedChildren = managedScope.coroutineContext[Job]!!.children.toList()
+        assertEquals("pruneExpiredSidecarsAsync must launch on managed pruningScope", 1, queuedChildren.size)
+        assertTrue("Queued pruning coroutine must be active before resetForTesting()", queuedChildren.single().isActive)
+
+        PolarRawTelemetryPruner.resetForTesting()
+        assertTrue("resetForTesting() must cancel child jobs launched by pruneExpiredSidecarsAsync()", queuedChildren.single().isCancelled)
+        assertTrue("Parent SupervisorJob must remain alive after cancelChildren()", managedScope.isActive)
+
+        // Post-reset liveness: managedScope and pruner accept and execute subsequent launches cleanly
+        var postResetExecuted = false
+        managedScope.launch { postResetExecuted = true }
+        scheduler.advanceUntilIdle()
+        assertTrue("Subsequent launch on managedScope must execute after reset", postResetExecuted)
+
+        PolarRawTelemetryPruner.setPruningScopeForTesting(managedScope)
+        PolarRawTelemetryPruner.pruneExpiredSidecarsAsync(context)
+        val secondChildren = managedScope.coroutineContext[Job]!!.children.toList()
+        assertEquals("Post-reset pruneExpiredSidecarsAsync must schedule cleanly", 1, secondChildren.size)
+        scheduler.advanceUntilIdle()
+        assertTrue("Post-reset pruneExpiredSidecarsAsync job must complete cleanly", secondChildren.single().isCompleted)
     }
 }
