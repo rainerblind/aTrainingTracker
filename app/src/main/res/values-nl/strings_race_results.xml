@@ -59,4 +59,18 @@
     <string name="race_result_error_invalid_number">Moet minstens 1 zijn</string>
     <string name="race_result_error_place_exceeds_total">Plaats hoger dan totaal</string>
     <string name="race_result_error_invalid_url">Begin met http:// of https://</string>
+    <string name="race_result_sport_label">Wedstrijdsport</string>
+    <string name="race_result_preset_tri_sprint">Sprint</string>
+    <string name="race_result_preset_tri_olympic">Olympisch</string>
+    <string name="race_result_preset_tri_middle">Halve (70.3)</string>
+    <string name="race_result_preset_tri_full">Hele afstand</string>
+    <string name="race_result_triathlon_splits_title">Triatlon-tussentijden</string>
+    <string name="race_result_triathlon_splits_count">%1$d tussentijden</string>
+    <string name="race_result_split_swim">Zwemmen</string>
+    <string name="race_result_split_t1">T1</string>
+    <string name="race_result_split_bike">Fietsen</string>
+    <string name="race_result_split_t2">T2</string>
+    <string name="race_result_split_run">Lopen</string>
+    <string name="race_result_split_time_label">Tijd</string>
+    <string name="race_result_sum_splits_action">Som gebruiken (%1$s)</string>
 </resources>

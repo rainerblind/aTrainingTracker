@@ -52,8 +52,10 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormatting
+import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.TriathlonSplitsDisplayStrip
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 
@@ -86,7 +88,7 @@ fun RaceResult.hasDisplayableOfficialSummary(): Boolean {
         (placeGender != null && placeGender > 0)
     val hasBib = !bibNumber.isNullOrBlank()
     val hasValidUrl = resultsUrl?.let { RaceResultFormatting.isValidResultsUrl(it) } == true
-    return hasPreset || hasDistance || hasTime || hasPlacements || hasBib || hasValidUrl
+    return hasPreset || hasDistance || hasTime || hasPlacements || hasBib || hasValidUrl || hasAnyTriathlonSplit()
 }
 
 /**
@@ -119,11 +121,16 @@ fun OfficialRaceResultSummaryCard(
     val officialTimeMs = raceResult.officialTimeMs?.takeIf { it > 0L }
     val officialTimeText = officialTimeMs?.let { RaceResultFormatting.formatOfficialTime(it) }
 
-    val derivedPaceOrSpeed: String? = if (effectiveDistanceM != null && officialTimeMs != null) {
+    val resolvedRaceSport = RaceSportType.fromStorageKey(raceResult.bSport, bSportType)
+    val derivedPaceOrSpeed: String? = if (
+        resolvedRaceSport != RaceSportType.TRIATHLON &&
+        effectiveDistanceM != null &&
+        officialTimeMs != null
+    ) {
         val officialTimeSec = officialTimeMs / 1000.0
         val speedMps = effectiveDistanceM / officialTimeSec
         if (speedMps.isFinite() && speedMps > 0.0) {
-            if (bSportType == BSportType.RUN) {
+            if (resolvedRaceSport == RaceSportType.RUN) {
                 val paceSecPerMeter = officialTimeSec / effectiveDistanceM
                 formatters.pace.format_with_units(paceSecPerMeter)
             } else {
@@ -259,6 +266,11 @@ fun OfficialRaceResultSummaryCard(
                         )
                     }
                 }
+            }
+
+            // Optional Triathlon Swim / T1 / Bike / T2 / Run split breakdown (REQ-REV-027.3)
+            raceResult.triathlonSplits?.takeIf { it.hasAnySplit() }?.let { splits ->
+                TriathlonSplitsDisplayStrip(splits = splits)
             }
 
             // Placements & Top-% percentiles

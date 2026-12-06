@@ -25,6 +25,7 @@ import com.atrainingtracker.database.inTransaction
 import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
 
 /**
  * Encapsulated SQLite persistence delegate for the `RaceResults` companion table
@@ -171,6 +172,7 @@ internal class RaceResultsStore(
     }
 
     private fun toContentValues(raceResult: RaceResult): ContentValues = ContentValues().apply {
+        val splits = raceResult.triathlonSplits
         putNullableLong(RaceResultsSchema.WORKOUT_ID, raceResult.workoutId)
         putNullableString(RaceResultsSchema.B_SPORT, raceResult.bSport)
         putNullableLong(RaceResultsSchema.SPORT_ID, raceResult.sportId)
@@ -189,29 +191,51 @@ internal class RaceResultsStore(
         putNullableString(RaceResultsSchema.BIB_NUMBER, raceResult.bibNumber)
         putNullableString(RaceResultsSchema.RESULTS_URL, raceResult.resultsUrl)
         putNullableString(RaceResultsSchema.NOTES, raceResult.notes)
+        putNullableLong(RaceResultsSchema.SWIM_TIME_MS, splits?.swimTimeMs)
+        putNullableDouble(RaceResultsSchema.SWIM_DISTANCE_M, splits?.swimDistanceM)
+        putNullableLong(RaceResultsSchema.T1_TIME_MS, splits?.t1TimeMs)
+        putNullableLong(RaceResultsSchema.BIKE_TIME_MS, splits?.bikeTimeMs)
+        putNullableDouble(RaceResultsSchema.BIKE_DISTANCE_M, splits?.bikeDistanceM)
+        putNullableLong(RaceResultsSchema.T2_TIME_MS, splits?.t2TimeMs)
+        putNullableLong(RaceResultsSchema.RUN_TIME_MS, splits?.runTimeMs)
+        putNullableDouble(RaceResultsSchema.RUN_DISTANCE_M, splits?.runDistanceM)
     }
 
-    private fun readCursorRow(cursor: Cursor): RaceResult = RaceResult(
-        id = getNullableLong(cursor, RaceResultsSchema.C_ID) ?: -1L,
-        workoutId = getNullableLong(cursor, RaceResultsSchema.WORKOUT_ID),
-        bSport = getNullableString(cursor, RaceResultsSchema.B_SPORT),
-        sportId = getNullableLong(cursor, RaceResultsSchema.SPORT_ID),
-        raceDate = getNullableString(cursor, RaceResultsSchema.RACE_DATE),
-        eventName = getNullableString(cursor, RaceResultsSchema.EVENT_NAME),
-        distanceCategory = getNullableString(cursor, RaceResultsSchema.DISTANCE_CATEGORY),
-        officialDistanceM = getNullableDouble(cursor, RaceResultsSchema.OFFICIAL_DISTANCE_M),
-        officialTimeMs = getNullableLong(cursor, RaceResultsSchema.OFFICIAL_TIME_MS),
-        placeOverall = getNullableInt(cursor, RaceResultsSchema.PLACE_OVERALL),
-        totalFinishers = getNullableInt(cursor, RaceResultsSchema.TOTAL_FINISHERS),
-        ageGroup = getNullableString(cursor, RaceResultsSchema.AGE_GROUP),
-        placeAgeGroup = getNullableInt(cursor, RaceResultsSchema.PLACE_AGE_GROUP),
-        totalAgeGroupFinishers = getNullableInt(cursor, RaceResultsSchema.TOTAL_AGE_GROUP_FINISHERS),
-        placeGender = getNullableInt(cursor, RaceResultsSchema.PLACE_GENDER),
-        totalGenderFinishers = getNullableInt(cursor, RaceResultsSchema.TOTAL_GENDER_FINISHERS),
-        bibNumber = getNullableString(cursor, RaceResultsSchema.BIB_NUMBER),
-        resultsUrl = getNullableString(cursor, RaceResultsSchema.RESULTS_URL),
-        notes = getNullableString(cursor, RaceResultsSchema.NOTES)
-    )
+    private fun readCursorRow(cursor: Cursor): RaceResult {
+        val splits = TriathlonSplits(
+            swimTimeMs = getNullableLong(cursor, RaceResultsSchema.SWIM_TIME_MS),
+            swimDistanceM = getNullableDouble(cursor, RaceResultsSchema.SWIM_DISTANCE_M),
+            t1TimeMs = getNullableLong(cursor, RaceResultsSchema.T1_TIME_MS),
+            bikeTimeMs = getNullableLong(cursor, RaceResultsSchema.BIKE_TIME_MS),
+            bikeDistanceM = getNullableDouble(cursor, RaceResultsSchema.BIKE_DISTANCE_M),
+            t2TimeMs = getNullableLong(cursor, RaceResultsSchema.T2_TIME_MS),
+            runTimeMs = getNullableLong(cursor, RaceResultsSchema.RUN_TIME_MS),
+            runDistanceM = getNullableDouble(cursor, RaceResultsSchema.RUN_DISTANCE_M)
+        ).takeIf { it.hasAnySplit() }
+
+        return RaceResult(
+            id = getNullableLong(cursor, RaceResultsSchema.C_ID) ?: -1L,
+            workoutId = getNullableLong(cursor, RaceResultsSchema.WORKOUT_ID),
+            bSport = getNullableString(cursor, RaceResultsSchema.B_SPORT),
+            sportId = getNullableLong(cursor, RaceResultsSchema.SPORT_ID),
+            raceDate = getNullableString(cursor, RaceResultsSchema.RACE_DATE),
+            eventName = getNullableString(cursor, RaceResultsSchema.EVENT_NAME),
+            distanceCategory = getNullableString(cursor, RaceResultsSchema.DISTANCE_CATEGORY),
+            officialDistanceM = getNullableDouble(cursor, RaceResultsSchema.OFFICIAL_DISTANCE_M),
+            officialTimeMs = getNullableLong(cursor, RaceResultsSchema.OFFICIAL_TIME_MS),
+            placeOverall = getNullableInt(cursor, RaceResultsSchema.PLACE_OVERALL),
+            totalFinishers = getNullableInt(cursor, RaceResultsSchema.TOTAL_FINISHERS),
+            ageGroup = getNullableString(cursor, RaceResultsSchema.AGE_GROUP),
+            placeAgeGroup = getNullableInt(cursor, RaceResultsSchema.PLACE_AGE_GROUP),
+            totalAgeGroupFinishers = getNullableInt(cursor, RaceResultsSchema.TOTAL_AGE_GROUP_FINISHERS),
+            placeGender = getNullableInt(cursor, RaceResultsSchema.PLACE_GENDER),
+            totalGenderFinishers = getNullableInt(cursor, RaceResultsSchema.TOTAL_GENDER_FINISHERS),
+            bibNumber = getNullableString(cursor, RaceResultsSchema.BIB_NUMBER),
+            resultsUrl = getNullableString(cursor, RaceResultsSchema.RESULTS_URL),
+            notes = getNullableString(cursor, RaceResultsSchema.NOTES),
+            triathlonSplits = splits
+        )
+    }
 
     private fun ContentValues.putNullableLong(key: String, value: Long?) {
         if (value != null) put(key, value) else putNull(key)

@@ -62,9 +62,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormatting
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
@@ -303,7 +303,7 @@ private fun PreviewStandaloneRaceCard() {
         raceResult = RaceResult(
             id = 77L,
             workoutId = null,
-            bSport = BSportType.RUN.name,
+            bSport = RaceSportType.RUN.storageKey,
             raceDate = "2018-09-16",
             eventName = "Berlin Marathon 2018",
             distanceCategory = RaceDistanceCategory.CAT_MARATHON,
@@ -320,7 +320,7 @@ private fun PreviewStandaloneRaceCard() {
         ),
         sortEpochSec = 1_537_099_200L,
         displayDate = "16.09.2018",
-        sportType = BSportType.RUN
+        sportType = RaceSportType.RUN
     )
     ATrainingTrackerTheme {
         Surface(color = MaterialTheme.colorScheme.background) {

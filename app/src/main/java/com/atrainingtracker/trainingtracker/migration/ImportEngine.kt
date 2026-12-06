@@ -110,7 +110,15 @@ object ImportEngine {
         RaceResultsSchema.TOTAL_GENDER_FINISHERS,
         RaceResultsSchema.BIB_NUMBER,
         RaceResultsSchema.RESULTS_URL,
-        RaceResultsSchema.NOTES
+        RaceResultsSchema.NOTES,
+        RaceResultsSchema.SWIM_TIME_MS,
+        RaceResultsSchema.SWIM_DISTANCE_M,
+        RaceResultsSchema.T1_TIME_MS,
+        RaceResultsSchema.BIKE_TIME_MS,
+        RaceResultsSchema.BIKE_DISTANCE_M,
+        RaceResultsSchema.T2_TIME_MS,
+        RaceResultsSchema.RUN_TIME_MS,
+        RaceResultsSchema.RUN_DISTANCE_M
     )
 
     internal val ALLOWED_WORKOUT_PAUSES_COLUMNS = setOf(

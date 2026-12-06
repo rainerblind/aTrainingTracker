@@ -81,10 +81,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -337,9 +337,11 @@ fun RacePerformanceTrendChartCard(
                             pt.entry.formattedPaceOrSpeed
                         },
                         secondaryValue = if (series.plotMode == RacePerformancePlotMode.OFFICIAL_TIME) {
-                            pt.entry.formattedPaceOrSpeed
+                            pt.entry.formattedPaceOrSpeed.ifBlank { pt.entry.formattedDistance }
                         } else {
-                            "${pt.entry.formattedDistance} · ${pt.entry.formattedTime}"
+                            listOf(pt.entry.formattedDistance, pt.entry.formattedTime)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · ")
                         },
                         showPrBadge = pt.isPr,
                         onOpenWorkout = onOpenWorkout
@@ -602,7 +604,9 @@ fun RacePlacementTrendChartCard(
                     SelectedRacePointBanner(
                         entry = entry,
                         primaryValue = primaryText.ifEmpty { "--" },
-                        secondaryValue = "${entry.formattedTime} · ${entry.formattedPaceOrSpeed}",
+                        secondaryValue = listOf(entry.formattedTime, entry.formattedPaceOrSpeed)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · "),
                         showPrBadge = entry.isPr,
                         onOpenWorkout = onOpenWorkout
                     )
@@ -738,7 +742,9 @@ private fun SelectedRacePointBanner(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${entry.displayDate} · $secondaryValue",
+                    text = listOf(entry.displayDate, secondaryValue)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -983,7 +989,7 @@ private fun previewSampleEvaluation(): RaceHistoryEvaluation {
     return RaceHistoryEvaluator.evaluate(
         raceResults = results,
         workouts = emptyList(),
-        selectedSport = BSportType.RUN,
+        selectedSport = RaceSportType.RUN,
         selectedBucket = RaceDistanceBucket.CAT_10K,
         placementMode = RacePlacementMode.PERCENTILE,
         unit = MyUnits.METRIC

@@ -34,8 +34,11 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
+import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import kotlinx.coroutines.launch
 import org.junit.After
@@ -555,5 +558,111 @@ class BackupMigrationCycleTest {
             collectJob.cancel()
             WorkoutRepository.resetForTesting(null)
         }
+    }
+
+    @Tst("TST-REV-027.1")
+    @Test
+    fun testTriathlonSplitsFullRestoreAndIncrementalImportRoundTrip_tstRev027_1() {
+        val summariesMgr = WorkoutSummariesDatabaseManager.getInstance(context)
+        val repo = WorkoutRepository.getInstance(context)
+        val linkedWorkoutId = insertSampleWorkout(
+            summariesMgr.database,
+            "2026-07-05_07-00-00",
+            "Challenge Roth 2026"
+        )
+        WorkoutSamplesDatabaseManager.getInstance(context).database
+        LapsDatabaseManager.getInstance(context).database
+        SportTypeDatabaseManager.getInstance(context).database
+        EquipmentDbHelper(context).writableDatabase.close()
+
+        val fullSplits = TriathlonSplits(
+            swimTimeMs = 3_900_000L,
+            swimDistanceM = 3_800.0,
+            t1TimeMs = 240_000L,
+            bikeTimeMs = 18_900_000L,
+            bikeDistanceM = 180_000.0,
+            t2TimeMs = 180_000L,
+            runTimeMs = 12_600_000L,
+            runDistanceM = 42_200.0
+        )
+        val partialSplits = TriathlonSplits(
+            swimTimeMs = 840_000L,
+            swimDistanceM = 750.0,
+            runTimeMs = 1_320_000L
+        )
+        repo.upsertRaceResult(
+            RaceResult(
+                workoutId = linkedWorkoutId,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2026-07-05 07:00:00",
+                eventName = "Challenge Roth 2026",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_FULL,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_FULL_TOTAL_M,
+                officialTimeMs = 35_820_000L,
+                triathlonSplits = fullSplits
+            )
+        )
+        repo.upsertRaceResult(
+            RaceResult(
+                workoutId = null,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2025-06-15",
+                eventName = "City Sprint Tri",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_SPRINT,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_SPRINT_TOTAL_M,
+                officialTimeMs = 4_200_000L,
+                triathlonSplits = partialSplits
+            )
+        )
+
+        val backupFile = BackupManager.createBackup(context)!!
+        val fullRestoreArchive = File(context.cacheDir, "triathlon_full_restore.attbackup")
+        val incrementalArchive = File(context.cacheDir, "triathlon_incremental.attbackup")
+        backupFile.copyTo(fullRestoreArchive, overwrite = true)
+        backupFile.copyTo(incrementalArchive, overwrite = true)
+
+        // 1. Full restore preserves linked & standalone Triathlon rows + all 8 split columns
+        DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
+        cleanupDatabases()
+        MigrationEngine.appRestarter = {}
+        assertTrue(MigrationEngine.performFullRestore(context, fullRestoreArchive))
+
+        val afterFullRestore = repo.getAllRaceResults()
+        assertEquals(2, afterFullRestore.size)
+        val restoredLinked = afterFullRestore.single { it.eventName == "Challenge Roth 2026" }
+        assertEquals(RaceSportType.TRIATHLON.storageKey, restoredLinked.bSport)
+        assertEquals(fullSplits, restoredLinked.triathlonSplits)
+        val restoredStandalone = afterFullRestore.single { it.eventName == "City Sprint Tri" }
+        assertNull(restoredStandalone.workoutId)
+        assertEquals(partialSplits, restoredStandalone.triathlonSplits)
+
+        // 2. Wipe local tables and verify incremental merge + repeat deduplication
+        summariesMgr.database.delete(RaceResultsSchema.TABLE, null, null)
+        summariesMgr.database.delete(WorkoutSummaries.TABLE, null, null)
+        assertTrue(repo.getAllRaceResults().isEmpty())
+
+        ImportEngine.performIncrementalImport(
+            context = context,
+            backupFile = incrementalArchive,
+            sportTypeMapping = emptyMap(),
+            equipmentMapping = emptyMap()
+        )
+        val afterFirstMerge = repo.getAllRaceResults()
+        assertEquals(2, afterFirstMerge.size)
+        assertEquals(fullSplits, afterFirstMerge.single { it.eventName == "Challenge Roth 2026" }.triathlonSplits)
+        assertEquals(partialSplits, afterFirstMerge.single { it.eventName == "City Sprint Tri" }.triathlonSplits)
+
+        ImportEngine.performIncrementalImport(
+            context = context,
+            backupFile = incrementalArchive,
+            sportTypeMapping = emptyMap(),
+            equipmentMapping = emptyMap()
+        )
+        assertEquals(
+            "Repeat incremental merge must deduplicate both linked and standalone Triathlon rows",
+            2,
+            repo.getAllRaceResults().size
+        )
+        WorkoutRepository.resetForTesting(null)
     }
 }

@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Requirements Specification (Master Index)
 
 **Document ID**: `DOC-REQ-INDEX`  
-**Version**: 1.0.315  
+**Version**: 1.0.316  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -29,10 +29,10 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [Engineering Process, Stability & Architecture (Part 1)](requirements/req_process_stability_part1.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `BLD`, `LIV`, `NFR`, `PRO`, `SEC`, `STB`, `TOOL`, `TST` | 110 | 84 | 26 | 0 |
 | [Engineering Process, Stability & Architecture (Part 2)](requirements/req_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 122 | 120 | 1 | 1 |
 | [Engineering Process, Stability & Architecture (Part 3)](requirements/req_process_stability_part3.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 1 | 1 | 0 | 0 |
-| [Jubilee Milestones & App Reviews](requirements/req_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 25 | 25 | 0 | 0 |
+| [Jubilee Milestones & App Reviews](requirements/req_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 26 | 26 | 0 | 0 |
 | [Store Presence](requirements/req_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Requirements**: 1502 across 19 domain shards.
+**Total Living Requirements**: 1503 across 19 domain shards.
 
 ---
 

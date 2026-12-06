@@ -33,9 +33,12 @@ import com.atrainingtracker.trainingtracker.exporter.writer.FitFileWriter
 import com.atrainingtracker.trainingtracker.exporter.writer.FitRaceResultCodec
 import com.atrainingtracker.trainingtracker.migration.parsers.FitWorkoutParser
 import com.atrainingtracker.trainingtracker.migration.parsers.ParsedWorkoutData
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.SampleConsumer
+import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutExportHeader
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSampleRecord
@@ -871,5 +874,106 @@ class FitLosslessRoundTripTest {
         val highBitResult = decoderHighBit.buildOrNull()
         assertNotNull(highBitResult)
         assertEquals(2_147_483_653L, highBitResult!!.officialTimeMs)
+    }
+
+    @Tst("TST-REV-027.1")
+    @Test
+    fun testTriathlonFitDeveloperFields20To28RoundTrip_andNonTriathlonOmission_tstRev027_1() {
+        fun exportAndParseTri(baseFileName: String, raceResult: RaceResult?): Pair<File, ParsedWorkoutData> {
+            val header = WorkoutExportHeader(
+                workoutId = 10032L,
+                fileBaseName = baseFileName,
+                startTime = "2026-07-12 07:00:00",
+                totalTime = "7800",
+                data = "DSH",
+                goal = "",
+                method = "",
+                totalDistance = "51500.0",
+                description = "",
+                workoutName = "Triathlon FIT Test",
+                sportTypeId = 1L,
+                indoorTrainerSession = false,
+                commute = false,
+                race = raceResult != null,
+                equipmentName = ""
+            )
+            every { mockRepo.getWorkoutExportHeader(baseFileName) } returns header
+            every { mockRepo.getWorkoutIdByBaseFileName(baseFileName) } returns 10032L
+            every { mockRepo.getRaceResultForWorkout(10032L) } returns raceResult
+            every { mockRepo.hasRadarData(any(), any()) } returns false
+            every { mockRepo.streamSamples(any(), any()) } answers {
+                val consumer = secondArg<SampleConsumer>()
+                consumer.accept(WorkoutSampleRecord(time = "2026-07-12 07:00:01", speedMps = 4.0, hr = 152))
+                consumer.accept(WorkoutSampleRecord(time = "2026-07-12 07:00:02", speedMps = 4.1, hr = 154))
+            }
+
+            val exportInfo = ExportInfo(baseFileName, FileFormat.FIT, ExportType.FILE)
+            val exportRes = FitFileWriter(mockContext).doExport(exportInfo)
+            assertTrue("FIT export must succeed: ${exportRes.answer()}", exportRes.success())
+            val fitFile = File(tempDir, exportInfo.shortPath)
+            val parsed = FitWorkoutParser.parse(fitFile, mockContext).getOrThrow()
+            return fitFile to parsed
+        }
+
+        // 1. Full Triathlon splits + bSport="TRIATHLON" round-trip via FIT fields 20..28
+        val fullSplits = TriathlonSplits(
+            swimTimeMs = 1_560_000L,
+            swimDistanceM = 1_500.0,
+            t1TimeMs = 125_000L,
+            bikeTimeMs = 3_900_000L,
+            bikeDistanceM = 40_000.0,
+            t2TimeMs = 95_000L,
+            runTimeMs = 2_460_000L,
+            runDistanceM = 10_000.0
+        )
+        val fullTri = RaceResult(
+            workoutId = 10032L,
+            bSport = RaceSportType.TRIATHLON.storageKey,
+            distanceCategory = RaceDistanceCategory.CAT_TRI_OLYMPIC,
+            officialDistanceM = RaceDistanceCategory.DIST_TRI_OLYMPIC_TOTAL_M,
+            officialTimeMs = 8_140_000L,
+            triathlonSplits = fullSplits
+        )
+        assertTrue(fullTri.hasFitCoreMetadata())
+        val (_, parsedFull) = exportAndParseTri("tri_full_roundtrip", fullTri)
+        val rr = parsedFull.raceResult
+        assertNotNull(rr)
+        assertEquals(RaceSportType.TRIATHLON.storageKey, rr!!.bSport)
+        assertEquals(RaceDistanceCategory.CAT_TRI_OLYMPIC, rr.distanceCategory)
+        assertEquals(fullSplits, rr.triathlonSplits)
+
+        // 2. Split-only RaceResult triggers hasFitCoreMetadata() == true and round-trips cleanly
+        val splitOnly = RaceResult(
+            workoutId = 10032L,
+            bSport = RaceSportType.TRIATHLON.storageKey,
+            triathlonSplits = TriathlonSplits(swimTimeMs = 900_000L)
+        )
+        assertTrue(splitOnly.hasFitCoreMetadata())
+        val (_, parsedSplitOnly) = exportAndParseTri("tri_split_only", splitOnly)
+        assertNotNull(parsedSplitOnly.raceResult)
+        assertEquals(RaceSportType.TRIATHLON.storageKey, parsedSplitOnly.raceResult!!.bSport)
+        assertEquals(TriathlonSplits(swimTimeMs = 900_000L), parsedSplitOnly.raceResult.triathlonSplits)
+
+        // 3. Standard Run RaceResult emits zero Triathlon developer fields 20..28
+        val plainRun = RaceResult(
+            workoutId = 10032L,
+            bSport = BSportType.RUN.name,
+            distanceCategory = RaceDistanceCategory.CAT_10K,
+            officialDistanceM = 10_000.0,
+            officialTimeMs = 2_400_000L
+        )
+        val (runFile, parsedRun) = exportAndParseTri("plain_run_no_tri_fields", plainRun)
+        assertNull(parsedRun.raceResult?.triathlonSplits)
+        val seenFieldNums = mutableSetOf<Int>()
+        val decode = com.garmin.fit.Decode()
+        val broadcaster = com.garmin.fit.MesgBroadcaster(decode)
+        broadcaster.addListener(com.garmin.fit.FieldDescriptionMesgListener { desc ->
+            desc.fieldDefinitionNumber?.let { seenFieldNums.add(it.toInt()) }
+        })
+        runFile.inputStream().use { decode.read(it, broadcaster) }
+        assertTrue(
+            "Non-triathlon Run FIT must emit zero developer fields 20..28, found: $seenFieldNums",
+            seenFieldNums.none { it in 20..28 }
+        )
     }
 }

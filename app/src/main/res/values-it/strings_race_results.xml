@@ -59,4 +59,18 @@
     <string name="race_result_error_invalid_number">Deve essere almeno 1</string>
     <string name="race_result_error_place_exceeds_total">La posizione supera il totale</string>
     <string name="race_result_error_invalid_url">Inizia con http:// o https://</string>
+    <string name="race_result_sport_label">Sport gara</string>
+    <string name="race_result_preset_tri_sprint">Sprint</string>
+    <string name="race_result_preset_tri_olympic">Olimpico</string>
+    <string name="race_result_preset_tri_middle">Medio (70.3)</string>
+    <string name="race_result_preset_tri_full">Lunga distanza</string>
+    <string name="race_result_triathlon_splits_title">Parziali triathlon</string>
+    <string name="race_result_triathlon_splits_count">%1$d parziali</string>
+    <string name="race_result_split_swim">Nuoto</string>
+    <string name="race_result_split_t1">T1</string>
+    <string name="race_result_split_bike">Bici</string>
+    <string name="race_result_split_t2">T2</string>
+    <string name="race_result_split_run">Corsa</string>
+    <string name="race_result_split_time_label">Tempo</string>
+    <string name="race_result_sum_splits_action">Usa somma (%1$s)</string>
 </resources>

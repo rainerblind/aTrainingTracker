@@ -19,6 +19,8 @@
 package com.atrainingtracker.trainingtracker.exporter.writer
 
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
+import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
 import com.garmin.fit.DeveloperDataIdMesg
 import com.garmin.fit.DeveloperField
 import com.garmin.fit.FieldDescriptionMesg
@@ -50,6 +52,15 @@ object FitRaceResultCodec {
     const val FIELD_NUM_PLACE_GENDER: Int = 17
     const val FIELD_NUM_TOTAL_GENDER_FINISHERS: Int = 18
     const val FIELD_NUM_BIB_NUMBER: Int = 19
+    const val FIELD_NUM_SWIM_TIME_MS: Int = 20
+    const val FIELD_NUM_SWIM_DISTANCE_M: Int = 21
+    const val FIELD_NUM_T1_TIME_MS: Int = 22
+    const val FIELD_NUM_BIKE_TIME_MS: Int = 23
+    const val FIELD_NUM_BIKE_DISTANCE_M: Int = 24
+    const val FIELD_NUM_T2_TIME_MS: Int = 25
+    const val FIELD_NUM_RUN_TIME_MS: Int = 26
+    const val FIELD_NUM_RUN_DISTANCE_M: Int = 27
+    const val FIELD_NUM_RACE_SPORT: Int = 28
 
     const val NAME_OFFICIAL_DISTANCE_M: String = "official_distance_m"
     const val NAME_OFFICIAL_TIME_MS: String = "official_time_ms"
@@ -62,6 +73,15 @@ object FitRaceResultCodec {
     const val NAME_PLACE_GENDER: String = "place_gender"
     const val NAME_TOTAL_GENDER_FINISHERS: String = "total_gender_finishers"
     const val NAME_BIB_NUMBER: String = "bib_number"
+    const val NAME_SWIM_TIME_MS: String = "swim_time_ms"
+    const val NAME_SWIM_DISTANCE_M: String = "swim_distance_m"
+    const val NAME_T1_TIME_MS: String = "t1_time_ms"
+    const val NAME_BIKE_TIME_MS: String = "bike_time_ms"
+    const val NAME_BIKE_DISTANCE_M: String = "bike_distance_m"
+    const val NAME_T2_TIME_MS: String = "t2_time_ms"
+    const val NAME_RUN_TIME_MS: String = "run_time_ms"
+    const val NAME_RUN_DISTANCE_M: String = "run_distance_m"
+    const val NAME_RACE_SPORT: String = "race_sport"
 
     private const val MAX_VALID_UINT32: Long = 0xFFFFFFFEL
 
@@ -126,8 +146,55 @@ object FitRaceResultCodec {
         raceResult.bibNumber?.trim()?.takeIf { it.isNotEmpty() }?.let {
             register(FIELD_NUM_BIB_NUMBER, Fit.BASE_TYPE_STRING, NAME_BIB_NUMBER, it)
         }
+        registerTriathlonFields(raceResult, ::register)
 
         return if (entries.isEmpty()) null else PreparedFields(entries)
+    }
+
+    private fun registerTriathlonFields(
+        raceResult: RaceResult,
+        register: (Int, Int, String, Any, String?) -> Unit
+    ) {
+        val splits = raceResult.triathlonSplits
+        registerOptionalSplitTime(splits?.swimTimeMs, FIELD_NUM_SWIM_TIME_MS, NAME_SWIM_TIME_MS, register)
+        registerOptionalSplitDist(splits?.swimDistanceM, FIELD_NUM_SWIM_DISTANCE_M, NAME_SWIM_DISTANCE_M, register)
+        registerOptionalSplitTime(splits?.t1TimeMs, FIELD_NUM_T1_TIME_MS, NAME_T1_TIME_MS, register)
+        registerOptionalSplitTime(splits?.bikeTimeMs, FIELD_NUM_BIKE_TIME_MS, NAME_BIKE_TIME_MS, register)
+        registerOptionalSplitDist(splits?.bikeDistanceM, FIELD_NUM_BIKE_DISTANCE_M, NAME_BIKE_DISTANCE_M, register)
+        registerOptionalSplitTime(splits?.t2TimeMs, FIELD_NUM_T2_TIME_MS, NAME_T2_TIME_MS, register)
+        registerOptionalSplitTime(splits?.runTimeMs, FIELD_NUM_RUN_TIME_MS, NAME_RUN_TIME_MS, register)
+        registerOptionalSplitDist(splits?.runDistanceM, FIELD_NUM_RUN_DISTANCE_M, NAME_RUN_DISTANCE_M, register)
+        if (raceResult.isTriathlon()) {
+            register(
+                FIELD_NUM_RACE_SPORT,
+                Fit.BASE_TYPE_STRING,
+                NAME_RACE_SPORT,
+                RaceSportType.TRIATHLON.storageKey,
+                null
+            )
+        }
+    }
+
+    private fun registerOptionalSplitTime(
+        timeMs: Long?,
+        fieldNum: Int,
+        name: String,
+        register: (Int, Int, String, Any, String?) -> Unit
+    ) {
+        timeMs?.takeIf { it > 0L }?.let {
+            register(fieldNum, Fit.BASE_TYPE_UINT32, name, it.coerceAtMost(MAX_VALID_UINT32), "ms")
+        }
+    }
+
+    private fun registerOptionalSplitDist(
+        meters: Double?,
+        fieldNum: Int,
+        name: String,
+        register: (Int, Int, String, Any, String?) -> Unit
+    ) {
+        meters?.takeIf { it.isFinite() && it > 0.0 }?.let {
+            register(fieldNum, Fit.BASE_TYPE_FLOAT64, name, it, "m")
+        }
     }
 
     fun attachToSession(
@@ -159,6 +226,15 @@ object FitRaceResultCodec {
         private var placeGender: Int? = null
         private var totalGenderFinishers: Int? = null
         private var bibNumber: String? = null
+        private var swimTimeMs: Long? = null
+        private var swimDistanceM: Double? = null
+        private var t1TimeMs: Long? = null
+        private var bikeTimeMs: Long? = null
+        private var bikeDistanceM: Double? = null
+        private var t2TimeMs: Long? = null
+        private var runTimeMs: Long? = null
+        private var runDistanceM: Double? = null
+        private var raceSport: String? = null
         private var anyDecoded: Boolean = false
 
         fun consume(devField: DeveloperField) {
@@ -233,12 +309,47 @@ object FitRaceResultCodec {
                         anyDecoded = true
                     }
                 }
+                else -> consumeTriathlonField(devField, fieldName, num)
+            }
+        }
+
+        private fun consumeTriathlonField(devField: DeveloperField, fieldName: String?, num: Int) {
+            when {
+                fieldName == NAME_SWIM_TIME_MS || num == FIELD_NUM_SWIM_TIME_MS ->
+                    readUnsignedLong(devField)?.takeIf { it > 0L }?.let { swimTimeMs = it; anyDecoded = true }
+                fieldName == NAME_SWIM_DISTANCE_M || num == FIELD_NUM_SWIM_DISTANCE_M ->
+                    readPositiveDouble(devField)?.let { swimDistanceM = it; anyDecoded = true }
+                fieldName == NAME_T1_TIME_MS || num == FIELD_NUM_T1_TIME_MS ->
+                    readUnsignedLong(devField)?.takeIf { it > 0L }?.let { t1TimeMs = it; anyDecoded = true }
+                fieldName == NAME_BIKE_TIME_MS || num == FIELD_NUM_BIKE_TIME_MS ->
+                    readUnsignedLong(devField)?.takeIf { it > 0L }?.let { bikeTimeMs = it; anyDecoded = true }
+                fieldName == NAME_BIKE_DISTANCE_M || num == FIELD_NUM_BIKE_DISTANCE_M ->
+                    readPositiveDouble(devField)?.let { bikeDistanceM = it; anyDecoded = true }
+                fieldName == NAME_T2_TIME_MS || num == FIELD_NUM_T2_TIME_MS ->
+                    readUnsignedLong(devField)?.takeIf { it > 0L }?.let { t2TimeMs = it; anyDecoded = true }
+                fieldName == NAME_RUN_TIME_MS || num == FIELD_NUM_RUN_TIME_MS ->
+                    readUnsignedLong(devField)?.takeIf { it > 0L }?.let { runTimeMs = it; anyDecoded = true }
+                fieldName == NAME_RUN_DISTANCE_M || num == FIELD_NUM_RUN_DISTANCE_M ->
+                    readPositiveDouble(devField)?.let { runDistanceM = it; anyDecoded = true }
+                fieldName == NAME_RACE_SPORT || num == FIELD_NUM_RACE_SPORT ->
+                    readNonBlankString(devField)?.let { raceSport = it; anyDecoded = true }
             }
         }
 
         fun buildOrNull(): RaceResult? {
             if (!anyDecoded) return null
+            val splits = TriathlonSplits(
+                swimTimeMs = swimTimeMs,
+                swimDistanceM = swimDistanceM,
+                t1TimeMs = t1TimeMs,
+                bikeTimeMs = bikeTimeMs,
+                bikeDistanceM = bikeDistanceM,
+                t2TimeMs = t2TimeMs,
+                runTimeMs = runTimeMs,
+                runDistanceM = runDistanceM
+            ).takeIf { it.hasAnySplit() }
             return RaceResult(
+                bSport = raceSport,
                 officialDistanceM = officialDistanceM,
                 officialTimeMs = officialTimeMs,
                 distanceCategory = distanceCategory,
@@ -249,8 +360,14 @@ object FitRaceResultCodec {
                 totalAgeGroupFinishers = totalAgeGroupFinishers,
                 placeGender = placeGender,
                 totalGenderFinishers = totalGenderFinishers,
-                bibNumber = bibNumber
+                bibNumber = bibNumber,
+                triathlonSplits = splits
             )
+        }
+
+        private fun readPositiveDouble(devField: DeveloperField): Double? {
+            val v = devField.doubleValue ?: (devField.value as? Number)?.toDouble() ?: return null
+            return v.takeIf { it.isFinite() && it > 0.0 }
         }
 
         private fun readUnsignedLong(devField: DeveloperField): Long? {

@@ -28,8 +28,11 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
 import com.atrainingtracker.trainingtracker.migration.DatabaseSchemaRegistry
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
+import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -201,7 +204,7 @@ class WorkoutSummariesRaceResultsMigrationTest {
 
         val upgradedCols = collectColumns(upgradedDb, RaceResultsSchema.TABLE)
         val freshCols = collectColumns(freshDb, RaceResultsSchema.TABLE)
-        assertEquals("RaceResults must have exactly 19 columns (including notes)", 19, freshCols.size)
+        assertEquals("RaceResults must have exactly 27 columns (including notes and 8 Triathlon split columns)", 27, freshCols.size)
         assertEquals("Upgraded v32->latest RaceResults columns must match fresh onCreate", freshCols, upgradedCols)
         assertEquals(
             "Upgraded v32->v33 RaceResults indexes must match fresh onCreate",
@@ -511,5 +514,130 @@ class WorkoutSummariesRaceResultsMigrationTest {
         assertTrue(repo.deleteRaceResultById(savedId))
         assertFalse(repo.deleteRaceResultById(savedId))
         assertTrue(repo.getAllRaceResults().none { it.id == savedId })
+    }
+
+    @Tst("TST-REV-027.1")
+    @Test
+    fun testV36ToV37TriathlonSplitsMigrationParity_legacyNullHydrationAndClearToNull_tstRev027_1() {
+        val helper = WorkoutSummariesDbHelper(context)
+
+        // 1. Seed a genuine 19-column v36 RaceResults table lacking the 8 Triathlon split columns
+        val upgradedDb = openTestDb("race_upgrade_v36_to_v37.db")
+        helper.onCreate(upgradedDb)
+        upgradedDb.execSQL("DROP INDEX IF EXISTS ${RaceResultsSchema.INDEX_RACE_DATE}")
+        upgradedDb.execSQL("DROP TABLE IF EXISTS ${RaceResultsSchema.TABLE}")
+        upgradedDb.execSQL(
+            "CREATE TABLE ${RaceResultsSchema.TABLE} (" +
+                "${RaceResultsSchema.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT, " +
+                "${RaceResultsSchema.WORKOUT_ID} INTEGER UNIQUE, " +
+                "${RaceResultsSchema.B_SPORT} TEXT, " +
+                "${RaceResultsSchema.SPORT_ID} INTEGER, " +
+                "${RaceResultsSchema.RACE_DATE} DATETIME, " +
+                "${RaceResultsSchema.EVENT_NAME} TEXT, " +
+                "${RaceResultsSchema.DISTANCE_CATEGORY} TEXT, " +
+                "${RaceResultsSchema.OFFICIAL_DISTANCE_M} REAL, " +
+                "${RaceResultsSchema.OFFICIAL_TIME_MS} INTEGER, " +
+                "${RaceResultsSchema.PLACE_OVERALL} INTEGER, " +
+                "${RaceResultsSchema.TOTAL_FINISHERS} INTEGER, " +
+                "${RaceResultsSchema.AGE_GROUP} TEXT, " +
+                "${RaceResultsSchema.PLACE_AGE_GROUP} INTEGER, " +
+                "${RaceResultsSchema.TOTAL_AGE_GROUP_FINISHERS} INTEGER, " +
+                "${RaceResultsSchema.PLACE_GENDER} INTEGER, " +
+                "${RaceResultsSchema.TOTAL_GENDER_FINISHERS} INTEGER, " +
+                "${RaceResultsSchema.BIB_NUMBER} TEXT, " +
+                "${RaceResultsSchema.RESULTS_URL} TEXT, " +
+                "${RaceResultsSchema.NOTES} TEXT)"
+        )
+        upgradedDb.execSQL(RaceResultsSchema.CREATE_INDEX_RACE_DATE_SQL)
+        upgradedDb.version = 36
+        assertEquals("Genuine v36 RaceResults table must have 19 columns", 19, collectColumns(upgradedDb, RaceResultsSchema.TABLE).size)
+
+        // Seed a legacy pre-v37 race row before upgrade
+        val legacyRowId = upgradedDb.insertOrThrow(
+            RaceResultsSchema.TABLE,
+            null,
+            ContentValues().apply {
+                put(RaceResultsSchema.B_SPORT, BSportType.RUN.name)
+                put(RaceResultsSchema.RACE_DATE, "2024-09-29")
+                put(RaceResultsSchema.EVENT_NAME, "Legacy Pre-V37 Marathon")
+                put(RaceResultsSchema.DISTANCE_CATEGORY, RaceDistanceCategory.CAT_MARATHON)
+                put(RaceResultsSchema.OFFICIAL_DISTANCE_M, 42_195.0)
+                put(RaceResultsSchema.OFFICIAL_TIME_MS, 10_800_000L)
+                put(RaceResultsSchema.NOTES, "Pre-v37 note")
+            }
+        )
+        assertTrue(legacyRowId > 0L)
+
+        // 2. Run genuine v36 -> v37 upgrade twice to verify idempotency and exact onCreate parity
+        helper.onUpgrade(upgradedDb, 36, WorkoutSummariesDbHelper.DB_VERSION)
+        helper.onUpgrade(upgradedDb, 36, WorkoutSummariesDbHelper.DB_VERSION)
+        upgradedDb.version = WorkoutSummariesDbHelper.DB_VERSION
+
+        val freshDb = openTestDb("race_fresh_v37_parity.db")
+        helper.onCreate(freshDb)
+        val freshCols = collectColumns(freshDb, RaceResultsSchema.TABLE)
+        val upgradedCols = collectColumns(upgradedDb, RaceResultsSchema.TABLE)
+        assertEquals(27, freshCols.size)
+        assertEquals("Upgraded v36->v37 RaceResults columns must match fresh onCreate", freshCols, upgradedCols)
+
+        // Legacy pre-v37 row must hydrate with SQL NULL splits (not 0)
+        val splitCols = arrayOf(
+            RaceResultsSchema.SWIM_TIME_MS,
+            RaceResultsSchema.SWIM_DISTANCE_M,
+            RaceResultsSchema.T1_TIME_MS,
+            RaceResultsSchema.BIKE_TIME_MS,
+            RaceResultsSchema.BIKE_DISTANCE_M,
+            RaceResultsSchema.T2_TIME_MS,
+            RaceResultsSchema.RUN_TIME_MS,
+            RaceResultsSchema.RUN_DISTANCE_M
+        )
+        upgradedDb.query(
+            RaceResultsSchema.TABLE,
+            arrayOf(RaceResultsSchema.EVENT_NAME, RaceResultsSchema.NOTES, *splitCols),
+            "${RaceResultsSchema.C_ID}=?",
+            arrayOf(legacyRowId.toString()),
+            null, null, null
+        ).use { cursor ->
+            assertTrue("Legacy pre-v37 row must survive v36->v37 upgrade", cursor.moveToFirst())
+            assertEquals("Legacy Pre-V37 Marathon", cursor.getString(0))
+            assertEquals("Pre-v37 note", cursor.getString(1))
+            for (idx in 2 until 2 + splitCols.size) {
+                assertTrue("Legacy pre-v37 split column ${splitCols[idx - 2]} must be SQL NULL", cursor.isNull(idx))
+            }
+        }
+
+        // 3. Full Triathlon CRUD + clear splits to SQL NULL via WorkoutRepository
+        val repo = WorkoutRepository.getInstance(context)
+        val splits = TriathlonSplits(
+            swimTimeMs = 1_650_000L,
+            swimDistanceM = 1_500.0,
+            t1TimeMs = 145_000L,
+            bikeTimeMs = 4_020_000L,
+            bikeDistanceM = 40_000.0,
+            t2TimeMs = 110_000L,
+            runTimeMs = 2_580_000L,
+            runDistanceM = 10_000.0
+        )
+        val triId = repo.upsertRaceResult(
+            RaceResult(
+                workoutId = null,
+                bSport = RaceSportType.TRIATHLON.storageKey,
+                raceDate = "2026-07-12",
+                eventName = "Hamburg Olympic Triathlon",
+                distanceCategory = RaceDistanceCategory.CAT_TRI_OLYMPIC,
+                officialDistanceM = RaceDistanceCategory.DIST_TRI_OLYMPIC_TOTAL_M,
+                officialTimeMs = 8_505_000L,
+                triathlonSplits = splits
+            )
+        )
+        assertTrue(triId > 0L)
+        val loadedTri = repo.getAllRaceResults().single { it.id == triId }
+        assertEquals(RaceSportType.TRIATHLON.storageKey, loadedTri.bSport)
+        assertEquals(splits, loadedTri.triathlonSplits)
+
+        // Clear all splits -> persisted as SQL NULL, normalized back to null TriathlonSplits
+        repo.upsertRaceResult(loadedTri.copy(triathlonSplits = null))
+        val clearedTri = repo.getAllRaceResults().single { it.id == triId }
+        assertNull("Cleared Triathlon splits must persist as SQL NULL", clearedTri.triathlonSplits)
     }
 }

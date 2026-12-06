@@ -75,12 +75,13 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceDistanceCategory
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.TriathlonSplitsDisplayStrip
 import com.atrainingtracker.trainingtracker.ui.components.EmptyStatePlaceholder
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
@@ -167,7 +168,9 @@ fun RaceHistoryEvaluationContent(
     var placementModeName by rememberSaveable { mutableStateOf(RacePlacementMode.PERCENTILE.name) }
     var selectedEntryKey by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val requestedSport = selectedSportName?.let { n -> BSportType.entries.firstOrNull { it.name == n } }
+    val requestedSport = selectedSportName?.let { n ->
+        RaceSportType.entries.firstOrNull { it.name == n || it.storageKey == n }
+    }
     val requestedBucket = selectedBucketName?.let { n -> RaceDistanceBucket.entries.firstOrNull { it.name == n } }
     val placementMode = RacePlacementMode.entries.firstOrNull { it.name == placementModeName }
         ?: RacePlacementMode.PERCENTILE
@@ -191,7 +194,7 @@ fun RaceHistoryEvaluationContent(
         bottomContentPadding = bottomContentPadding,
         headerExtensionSlot = headerExtensionSlot,
         onSelectSport = { sport ->
-            selectedSportName = sport.name
+            selectedSportName = sport.storageKey
             selectedBucketName = null
             selectedCustomDistanceKey = null
             selectedEntryKey = null
@@ -222,7 +225,7 @@ private fun RaceHistoryEvaluationList(
     topContentPadding: Dp,
     bottomContentPadding: Dp,
     headerExtensionSlot: (@Composable () -> Unit)?,
-    onSelectSport: (BSportType) -> Unit,
+    onSelectSport: (RaceSportType) -> Unit,
     onSelectBucket: (RaceDistanceBucket) -> Unit,
     onSelectCustomDistance: (String?) -> Unit,
     onPlacementModeChange: (RacePlacementMode) -> Unit,
@@ -536,9 +539,9 @@ private fun CareerStatCell(
 
 @Composable
 private fun RaceHistoryFilterControls(
-    availableSports: List<BSportType>,
-    selectedSport: BSportType,
-    onSelectSport: (BSportType) -> Unit,
+    availableSports: List<RaceSportType>,
+    selectedSport: RaceSportType,
+    onSelectSport: (RaceSportType) -> Unit,
     availableBuckets: List<RaceDistanceBucket>,
     selectedBucket: RaceDistanceBucket,
     onSelectBucket: (RaceDistanceBucket) -> Unit,
@@ -550,102 +553,128 @@ private fun RaceHistoryFilterControls(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Sport filter row (canonical ordering: Run, Bike, Other far right per Design Guidelines §1.2)
         if (availableSports.size > 1) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(items = availableSports, key = { it.name }) { sport ->
-                    FilterChip(
-                        selected = sport == selectedSport,
-                        onClick = { onSelectSport(sport) },
-                        label = {
-                            Text(
-                                text = stringResource(sportTypeLabelRes(sport)),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        modifier = Modifier.testTag(RaceHistoryTestTags.sportChip(sport.name))
-                    )
-                }
-            }
+            RaceHistorySportFilterRow(availableSports, selectedSport, onSelectSport)
         }
-
-        // Official distance category filter row
         if (availableBuckets.isNotEmpty()) {
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                items(items = availableBuckets, key = { it.name }) { bucket ->
-                    FilterChip(
-                        selected = bucket == selectedBucket,
-                        onClick = { onSelectBucket(bucket) },
-                        label = {
-                            Text(
-                                text = stringResource(distanceBucketLabelRes(bucket)),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        modifier = Modifier.testTag(RaceHistoryTestTags.distanceChip(bucket.categoryKey))
-                    )
-                }
-            }
+            RaceHistoryBucketFilterRow(availableBuckets, selectedBucket, onSelectBucket)
         }
-
-        // Optional custom distance sub-filter when Custom contains >= 2 distinct distances (Criterion 2)
         if (selectedBucket == RaceDistanceBucket.CAT_CUSTOM && customDistanceOptions.size >= 2) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(RaceHistoryTestTags.CUSTOM_DISTANCE_FILTER_ROW),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.race_history_custom_distance_filter_label),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    softWrap = false
+            RaceHistoryCustomDistanceFilterRow(
+                customDistanceOptions,
+                selectedCustomDistanceKey,
+                onSelectCustomDistance
+            )
+        }
+    }
+}
+
+@Composable
+private fun RaceHistorySportFilterRow(
+    availableSports: List<RaceSportType>,
+    selectedSport: RaceSportType,
+    onSelectSport: (RaceSportType) -> Unit
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        items(items = availableSports, key = { it.storageKey }) { sport ->
+            FilterChip(
+                selected = sport == selectedSport,
+                onClick = { onSelectSport(sport) },
+                label = {
+                    Text(
+                        text = stringResource(sportTypeLabelRes(sport)),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                modifier = Modifier.testTag(RaceHistoryTestTags.sportChip(sport.storageKey))
+            )
+        }
+    }
+}
+
+@Composable
+private fun RaceHistoryBucketFilterRow(
+    availableBuckets: List<RaceDistanceBucket>,
+    selectedBucket: RaceDistanceBucket,
+    onSelectBucket: (RaceDistanceBucket) -> Unit
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        items(items = availableBuckets, key = { it.name }) { bucket ->
+            FilterChip(
+                selected = bucket == selectedBucket,
+                onClick = { onSelectBucket(bucket) },
+                label = {
+                    Text(
+                        text = stringResource(distanceBucketLabelRes(bucket)),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                modifier = Modifier.testTag(RaceHistoryTestTags.distanceChip(bucket.categoryKey))
+            )
+        }
+    }
+}
+
+@Composable
+private fun RaceHistoryCustomDistanceFilterRow(
+    customDistanceOptions: List<CustomDistanceOption>,
+    selectedCustomDistanceKey: String?,
+    onSelectCustomDistance: (String?) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(RaceHistoryTestTags.CUSTOM_DISTANCE_FILTER_ROW),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.race_history_custom_distance_filter_label),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            item(key = "custom_all") {
+                FilterChip(
+                    selected = selectedCustomDistanceKey == null,
+                    onClick = { onSelectCustomDistance(null) },
+                    label = {
+                        Text(
+                            text = stringResource(R.string.race_history_custom_distance_all),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    },
+                    modifier = Modifier.testTag(RaceHistoryTestTags.CUSTOM_DISTANCE_ALL_CHIP)
                 )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    item(key = "custom_all") {
-                        FilterChip(
-                            selected = selectedCustomDistanceKey == null,
-                            onClick = { onSelectCustomDistance(null) },
-                            label = {
-                                Text(
-                                    text = stringResource(R.string.race_history_custom_distance_all),
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            },
-                            modifier = Modifier.testTag(RaceHistoryTestTags.CUSTOM_DISTANCE_ALL_CHIP)
+            }
+            items(items = customDistanceOptions, key = { it.key }) { option ->
+                FilterChip(
+                    selected = selectedCustomDistanceKey == option.key,
+                    onClick = { onSelectCustomDistance(option.key) },
+                    label = {
+                        Text(
+                            text = "${option.label} (${option.count})",
+                            maxLines = 1,
+                            softWrap = false
                         )
-                    }
-                    items(items = customDistanceOptions, key = { it.key }) { option ->
-                        FilterChip(
-                            selected = selectedCustomDistanceKey == option.key,
-                            onClick = { onSelectCustomDistance(option.key) },
-                            label = {
-                                Text(
-                                    text = "${option.label} (${option.count})",
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            },
-                            modifier = Modifier.testTag(RaceHistoryTestTags.customDistanceChip(option.key))
-                        )
-                    }
-                }
+                    },
+                    modifier = Modifier.testTag(RaceHistoryTestTags.customDistanceChip(option.key))
+                )
             }
         }
     }
@@ -707,53 +736,28 @@ private fun EvaluatedRaceEntryTextColumn(
     entry: EvaluatedRaceEntry,
     modifier: Modifier = Modifier
 ) {
-    val epicColors = TTColor.epicBadgeColors()
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = entry.eventName,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            if (entry.isPr) {
-                Surface(
-                    shape = RoundedCornerShape(4.dp),
-                    color = epicColors.container,
-                    border = BorderStroke(0.75.dp, epicColors.accent.copy(alpha = 0.6f))
-                ) {
-                    Text(
-                        text = stringResource(R.string.race_history_pr_badge),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = epicColors.onContainer,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-        }
-
+        EvaluatedRaceEntryTitleRow(entry = entry)
+        val summaryLine = listOf(
+            entry.displayDate,
+            entry.formattedDistance,
+            entry.formattedTime,
+            entry.formattedPaceOrSpeed
+        ).filter { it.isNotBlank() }.joinToString(" · ")
         Text(
-            text = "${entry.displayDate} · ${entry.formattedDistance} · ${entry.formattedTime} · ${entry.formattedPaceOrSpeed}",
+            text = summaryLine,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-
+        entry.triathlonSplits?.takeIf { it.hasAnySplit() }?.let { splits ->
+            TriathlonSplitsDisplayStrip(splits = splits)
+        }
         EvaluatedRaceEntryPlacementLine(entry = entry)
-
         if (entry.workoutId == null) {
             Text(
                 text = stringResource(R.string.race_history_standalone_entry),
@@ -762,6 +766,42 @@ private fun EvaluatedRaceEntryTextColumn(
                 maxLines = 1,
                 softWrap = false
             )
+        }
+    }
+}
+
+@Composable
+private fun EvaluatedRaceEntryTitleRow(entry: EvaluatedRaceEntry) {
+    val epicColors = TTColor.epicBadgeColors()
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = entry.eventName,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        if (entry.isPr) {
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = epicColors.container,
+                border = BorderStroke(0.75.dp, epicColors.accent.copy(alpha = 0.6f))
+            ) {
+                Text(
+                    text = stringResource(R.string.race_history_pr_badge),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = epicColors.onContainer,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 }
@@ -850,11 +890,7 @@ private fun EvaluatedRaceEntryTrailingAction(
     }
 }
 
-private fun sportTypeLabelRes(sport: BSportType): Int = when (sport) {
-    BSportType.RUN -> R.string.race_history_sport_run
-    BSportType.BIKE -> R.string.race_history_sport_bike
-    BSportType.UNKNOWN, BSportType.CONFLICT -> R.string.race_history_sport_other
-}
+private fun sportTypeLabelRes(sport: RaceSportType): Int = sport.labelRes
 
 private fun distanceBucketLabelRes(bucket: RaceDistanceBucket): Int = when (bucket) {
     RaceDistanceBucket.CAT_5K -> R.string.race_history_dist_5k
@@ -865,6 +901,10 @@ private fun distanceBucketLabelRes(bucket: RaceDistanceBucket): Int = when (buck
     RaceDistanceBucket.CAT_100K -> R.string.race_history_dist_100k
     RaceDistanceBucket.CAT_150K -> R.string.race_history_dist_150k
     RaceDistanceBucket.CAT_200K -> R.string.race_history_dist_200k
+    RaceDistanceBucket.CAT_TRI_SPRINT -> R.string.race_history_dist_tri_sprint
+    RaceDistanceBucket.CAT_TRI_OLYMPIC -> R.string.race_history_dist_tri_olympic
+    RaceDistanceBucket.CAT_TRI_MIDDLE_70_3 -> R.string.race_history_dist_tri_middle
+    RaceDistanceBucket.CAT_TRI_FULL -> R.string.race_history_dist_tri_full
     RaceDistanceBucket.CAT_CUSTOM -> R.string.race_history_dist_custom
 }
 

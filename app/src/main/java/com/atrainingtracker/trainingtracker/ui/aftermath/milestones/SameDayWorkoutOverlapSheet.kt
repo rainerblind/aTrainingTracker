@@ -405,7 +405,7 @@ private fun PreviewSameDayWorkoutOverlapSheet() {
         draft = ManualRaceFormState(
             eventNameText = "City Spring 10K",
             raceDate = LocalDate.parse("2026-05-10"),
-            sportType = BSportType.RUN
+            sportType = com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType.RUN
         ),
         candidates = listOf(previewOverlapSampleWorkout())
     )

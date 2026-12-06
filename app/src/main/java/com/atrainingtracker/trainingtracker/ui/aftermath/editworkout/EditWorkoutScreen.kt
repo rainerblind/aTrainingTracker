@@ -363,7 +363,10 @@ fun EditWorkoutDialog(
                     onResultsUrlChange = { viewModel.updateRaceResultsUrl(it) },
                     onUseTrackedValues = { viewModel.applyTrackedValuesToRaceResult() },
                     onClearResult = { viewModel.clearRaceResult() },
-                    sportType = workoutData?.bSportType ?: BSportType.UNKNOWN
+                    sportType = workoutData?.bSportType ?: BSportType.UNKNOWN,
+                    onSelectRaceSport = { viewModel.selectRaceSportType(it) },
+                    onTriathlonSplitsChange = { viewModel.updateRaceTriathlonSplits(it) },
+                    onApplySumSplitsToOfficialTime = { viewModel.applySummedTriathlonSplitsToOfficialTime() }
                 )
             }
 

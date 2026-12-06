@@ -24,12 +24,14 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
+import com.atrainingtracker.trainingtracker.ui.aftermath.RaceSportType
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceDistancePreset
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormState
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultFormatting
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultMetadata
 import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.RaceResultValidationErrors
+import com.atrainingtracker.trainingtracker.ui.aftermath.editworkout.TriathlonSplitsFormState
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -81,7 +83,7 @@ data class ManualRaceFormState(
     val editingRaceResultId: Long = -1L,
     val eventNameText: String = "",
     val raceDate: LocalDate = LocalDate.now(),
-    val sportType: BSportType = BSportType.RUN,
+    val sportType: RaceSportType = RaceSportType.RUN,
     val raceResultForm: RaceResultFormState = RaceResultFormState(),
     val notesText: String = ""
 ) {
@@ -95,7 +97,7 @@ data class ManualRaceFormState(
         }
         return ManualRaceValidationErrors(
             eventNameErrorRes = nameErr,
-            resultErrors = raceResultForm.validate(units)
+            resultErrors = raceResultForm.validate(units, effectiveSport = sportType)
         )
     }
 
@@ -108,47 +110,53 @@ data class ManualRaceFormState(
             metadata = RaceResultMetadata(
                 id = editingRaceResultId,
                 workoutId = null,
-                bSport = canonicalManualSportType(sportType).name,
+                bSport = sportType.storageKey,
                 sportId = null,
                 raceDate = raceDate.format(MANUAL_RACE_ISO_DATE_FORMATTER),
                 eventName = eventNameText.trim(),
                 notes = notesText.trim().takeIf { it.isNotEmpty() }
             ),
-            units = units
+            units = units,
+            effectiveSport = sportType
         )
     }
 
     /**
-     * Builds a [RaceResult] linked to an existing same-day [workout] (`REQ-REV-026.2`).
+     * Builds a [RaceResult] linked to an existing same-day [workout] (`REQ-REV-026.2`, `REQ-REV-027.2`).
+     *
+     * Explicitly preserves [RaceSportType.TRIATHLON] so linking a Triathlon entry to a recorded
+     * same-day workout never strips the Triathlon sport category or Swim/T1/Bike/T2/Run splits.
      */
     fun toLinkedRaceResult(workout: WorkoutData, units: MyUnits): RaceResult? {
         if (validate(units).hasErrors) return null
-        val resolvedSport = if (workout.bSportType != BSportType.UNKNOWN && workout.bSportType != BSportType.CONFLICT) {
-            workout.bSportType
-        } else {
-            canonicalManualSportType(sportType)
+        val resolvedSport = when {
+            sportType == RaceSportType.TRIATHLON -> RaceSportType.TRIATHLON
+            workout.bSportType != BSportType.UNKNOWN && workout.bSportType != BSportType.CONFLICT ->
+                RaceSportType.fromBSportType(workout.bSportType)
+            else -> sportType
         }
         return raceResultForm.toRaceResultWithMetadata(
             metadata = RaceResultMetadata(
                 id = -1L,
                 workoutId = workout.id,
-                bSport = resolvedSport.name,
+                bSport = resolvedSport.storageKey,
                 sportId = workout.sportId.takeIf { it > 0L },
                 raceDate = RaceResultFormatting.formatRaceDate(workout),
                 eventName = eventNameText.trim(),
                 notes = notesText.trim().takeIf { it.isNotEmpty() }
             ),
-            units = units
+            units = units,
+            effectiveSport = resolvedSport
         )
     }
 
-    fun selectSport(sport: BSportType, units: MyUnits): ManualRaceFormState {
-        val canonical = canonicalManualSportType(sport)
-        return copy(
-            sportType = canonical,
-            raceResultForm = raceResultForm.reconcilePresetForSport(canonical, units)
-        )
-    }
+    fun selectSport(sport: RaceSportType, units: MyUnits): ManualRaceFormState = copy(
+        sportType = sport,
+        raceResultForm = raceResultForm.reconcilePresetForSport(sport, units)
+    )
+
+    fun selectSport(sport: BSportType, units: MyUnits): ManualRaceFormState =
+        selectSport(RaceSportType.fromBSportType(sport), units)
 
     fun selectPreset(preset: RaceDistancePreset, units: MyUnits): ManualRaceFormState =
         copy(raceResultForm = raceResultForm.selectPreset(preset, units))
@@ -156,13 +164,15 @@ data class ManualRaceFormState(
     fun updateCustomDistanceText(value: String): ManualRaceFormState =
         copy(raceResultForm = raceResultForm.updateCustomDistanceText(value))
 
+    fun updateTriathlonSplits(splits: TriathlonSplitsFormState): ManualRaceFormState =
+        copy(raceResultForm = raceResultForm.updateTriathlonSplits(splits))
+
+    fun applySummedSplitsToOfficialTime(): ManualRaceFormState =
+        copy(raceResultForm = raceResultForm.applySummedSplitTimesToOfficialTime())
+
     companion object {
-        /** Canonical sport order: specific sports first, `Other` (`UNKNOWN`) on far right (§1.2). */
-        val CANONICAL_SPORTS: List<BSportType> = listOf(
-            BSportType.RUN,
-            BSportType.BIKE,
-            BSportType.UNKNOWN
-        )
+        /** Canonical sport order: specific sports first, `Other` strictly far right (§1.2). */
+        val CANONICAL_SPORTS: List<RaceSportType> = RaceSportType.CANONICAL_ORDER
 
         fun canonicalManualSportType(sport: BSportType): BSportType = when (sport) {
             BSportType.RUN -> BSportType.RUN
@@ -226,7 +236,7 @@ sealed interface RaceListItem {
         val raceResult: RaceResult,
         override val sortEpochSec: Long,
         val displayDate: String,
-        val sportType: BSportType
+        val sportType: RaceSportType
     ) : RaceListItem {
         override val stableKey: String get() = "sr_${raceResult.id}"
     }
@@ -257,15 +267,10 @@ fun formatManualRaceDisplayDate(date: LocalDate): String =
     date.format(MANUAL_RACE_DISPLAY_DATE_FORMATTER)
 
 /**
- * Maps stored `RaceResults.bSport` text to a canonical [BSportType].
+ * Maps stored `RaceResults.bSport` text to a canonical [RaceSportType].
  */
-fun parseManualRaceSportType(rawSport: String?): BSportType {
-    return when (rawSport?.trim()?.uppercase(Locale.US)) {
-        "RUN", "RUNNING" -> BSportType.RUN
-        "BIKE", "CYCLING", "RIDE" -> BSportType.BIKE
-        else -> BSportType.UNKNOWN
-    }
-}
+fun parseManualRaceSportType(rawSport: String?): RaceSportType =
+    RaceSportType.fromStorageKey(rawSport)
 
 /**
  * Pure-JVM same-day workout overlap matcher (`REQ-REV-026.2`, `ATT-9866`).
@@ -439,6 +444,7 @@ object ManualRaceTestTags {
 
     const val DELETE_CONFIRM_BUTTON = "standalone_race_delete_confirm_button"
 
+    fun sportSegment(sport: RaceSportType): String = "manual_race_sport_${sport.storageKey}"
     fun sportSegment(sport: BSportType): String = "manual_race_sport_${sport.name}"
     fun overlapCandidateCard(workoutId: Long): String = "same_day_overlap_candidate_$workoutId"
     fun standaloneCard(raceResultId: Long): String = "races_epics_standalone_card_$raceResultId"

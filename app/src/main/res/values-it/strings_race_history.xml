@@ -67,4 +67,9 @@
     <string name="race_overlap_question">Uno di questi allenamenti del %1$s era la gara?</string>
     <string name="race_overlap_link_action">Collega come gara</string>
     <string name="race_overlap_save_standalone_action">No, salva separatamente senza allenamento</string>
+    <string name="race_history_sport_triathlon">Triathlon</string>
+    <string name="race_history_dist_tri_sprint">Sprint</string>
+    <string name="race_history_dist_tri_olympic">Olimpico</string>
+    <string name="race_history_dist_tri_middle">Medio (70.3)</string>
+    <string name="race_history_dist_tri_full">Lunga distanza</string>
 </resources>
