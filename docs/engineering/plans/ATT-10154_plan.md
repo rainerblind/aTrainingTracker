@@ -1,0 +1,47 @@
+# Stage 3: Implementation Plan - ATT-10154: Fix ui/aftermath/ Main-Thread Blocking, Filter Race, Cancellation & Lifecycle Leaks (Rev 2)
+
+**Ticket**: [ATT-10154](https://atrainingtracker.atlassian.net/browse/ATT-10154) | **Sub-task**: [ATT-10164](https://atrainingtracker.atlassian.net/browse/ATT-10164) (`[Impl-Plan]`) | **Epic**: [ATT-235](https://atrainingtracker.atlassian.net/browse/ATT-235)  
+**Target Release**: `V5.0.0` | **Active Sprint**: `2026-12-06_01_Früh` | **Branch**: `feature/ATT-10154`  
+**Requirement / Test Mapping**: `REQ-STB-038` (`.1`–`.5`) $\leftrightarrow$ `TST-STB-038` (`.1`–`.5`) | **Author**: AI Agent 1 | **Date**: 2026-12-06
+
+---
+
+## 1. Problem Description & Gate 3 Rev 2 Hardening
+Resolves Critical/Major KW49 findings *G-03* & *G-04* (`ATT-10090`). Rev 2 incorporates all 5 Gate 3 (`ATT-10164`) findings: (1) `CompletableDeferred` snapshot sync, Compose `mutableStateOf` sport map, `private suspend fun fetchClusterSuggestions` for real `collectLatest` cancellation, and sync hydrated `showAllBikes`/`showAllShoes` in `EditWorkoutViewModel`; (2) `PeriodsViewModel.filteredGroupedPeriods` switched to `WhileSubscribed(5_000L)` + `.flowOn(defaultDispatcher)` so Activity-scoped VM does not defeat lazy `PeriodsRepository`; (3) `WorkoutSummariesViewModel` replaces fire-and-forget `clearWorkoutFilterCriteria()` inside `Mutex` with `suspend setWorkoutFilterCriteria(WorkoutFilterCriteria())` + bounded `ArrayDeque` self-echo suppression; (4) concrete Detekt-clean (`MaxLineLength <= 120`) LoC-reclamation in `WorkoutRepository.kt` (delegating `:3298-3405` climb maintenance bodies to `WorkoutClimbIngestionCoordinator` + `defaultPrefs()`) accounting for all 21 `suspend` + 4 `launch` catch sites; (5) `SwimWorkoutAdjustCard` state rollback on `CancellationException` prior to rethrow.
+
+## 2. System Invariants & Preserved Behavior
+1. **Strict LoC Ceilings (`REQ-PRO-129.2`)**: `WorkoutRepository.kt <= 5,115` LoC (`<= 5,117` monolith ceiling; reclaimed ~100 LoC via `WorkoutClimbIngestionCoordinator` delegation + `defaultPrefs()` with Detekt `MaxLineLength <= 120`); all non-monolith files `<= 1,500` LoC.
+2. **Framework & Test Compatibility (`coding_standards.md` §3.5)**: `@JvmOverloads` preserves 1-arg/2-arg framework constructors; all `DetailedDesignParityContractTest` symbols on `WorkoutRepository` remain intact.
+3. **Concurrent Lane Isolation**: `SwimWorkoutAdjustCard.kt` edits stay strictly within `:84-101` (zero overlap with `ATT-10156` `:217-277`).
+4. **Zero Schema/String Regressions**: Zero DB migrations, zero UI string edits; parent Human Gate remains at `Final Review (Human)`.
+
+## 3. Proposed Architectural Changes & Target LoC Budgets
+* **Living Detailed Design Impact (`docs/architecture/detailed_design/`)**: Update [`workout_repository.md`](../../architecture/detailed_design/workout_repository.md) (`REQ-PRO-114`, §4.1–4.4 & Change History) for `WorkoutClimbIngestionCoordinator` cleanup/dedup delegation, injectable dispatchers, structured cancellation via `CoroutineSafety.kt`, receiver teardown helper, and updated LoC count.
+
+| File | Current LoC | Budget / Cap | Action |
+| :--- | :---: | :---: | :--- |
+| `util/CoroutineSafety.kt` | `0` | `<= 60` | Create `runCatchingCancellable` & `Throwable.rethrowIfCancellation` |
+| `climbs/WorkoutClimbIngestionCoordinator.kt` | `107` | `<= 240` | Update (host `cleanupCorruptedWorkoutClimbs` & `deduplicateHistoricalClimbs` bodies) |
+| `ui/aftermath/WorkoutRepository.kt` | `5101` | `<= 5115` | Update (reclaim ~100 LoC; fix 21 suspend + 4 launch catches + runCatching, dispatchers, receivers) |
+| `ui/aftermath/editworkout/EditWorkoutViewModel.kt` | `977` | `<= 1080` | Update (`CompletableDeferred` snapshots, `mutableStateOf` sport map, suspend `fetchClusterSuggestions`) |
+| `ui/aftermath/workoutlist/WorkoutSummariesViewModel.kt` | `338` | `<= 395` | Update (`.flowOn(defaultDispatcher)`, `Mutex` + `ArrayDeque` echo guard, `rethrowIfCancellation`) |
+| `ui/aftermath/workoutdetail/SwimWorkoutAdjustCard.kt` | `286` | `<= 305` | Update (`:84-101` ONLY: rollback on `false`/exception/`CancellationException` + rethrow) |
+| `ui/aftermath/periodlist/PeriodsRepository.kt` | `632` | `<= 660` | Update (`SharingStarted.WhileSubscribed(5_000L)`, `rethrowIfCancellation`) |
+| `ui/aftermath/periodlist/PeriodsViewModel.kt` | `428` | `<= 445` | Update (`filteredGroupedPeriods` `WhileSubscribed(5_000L)` + `.flowOn(defaultDispatcher)`) |
+| `ui/aftermath/TrackOnMapScreen.kt` | `1431` | `<= 1445` | Update (`:394` `runCatchingCancellable`, `:801`/`:830` `rethrowIfCancellation`) |
+
+### UI Consistency (Rule 23 — `docs/design_guidelines.md`)
+* **Reference / Reused Components & Tokens**: `SwimWorkoutAdjustCard.kt` (`ElevatedCard`, `SingleChoiceSegmentedButtonRow(icon = {})`, `MaterialTheme.colorScheme.*`) unchanged; **zero** layout, token, touch-target, or string changes (behavioral rollback in `:84-101` only).
+
+## 4. Step-by-Step Implementation Sequence (Stage 4 — Post Gate 3 PASS)
+1. **Step 1 — Shared Cancellation Helper (`REQ-STB-038.4`)**: Create `util/CoroutineSafety.kt` (`runCatchingCancellable`, `Throwable.rethrowIfCancellation`).
+2. **Step 2 — `EditWorkoutViewModel.kt` Off-Main-Thread Refactor (`REQ-STB-038.1`)**: Inject `@JvmOverloads` `ioDispatcher: CoroutineDispatcher = Dispatchers.IO`; coordinate initial `equipmentList` & `sportTypesList` hydration on `ioDispatcher` via `CompletableDeferred<Unit>` (`ensureSnapshotsLoaded()`) awaited before equipment validation in `loadWorkoutData()` (`:318-344`) and unhydrated `updateEquipmentName()` (`:514-517`) so valid equipment is never wiped; store sport map in Compose `mutableStateOf(emptyMap())` (written on Main post-IO) so `EditWorkoutScreen:301-302` (`getSportName`/`getBSportType`) recomposes cleanly; convert `fetchClusterSuggestions` to `private suspend fun` (removing inner `viewModelScope.launch` `:864`) inside `.collectLatest` on `ioDispatcher`; offload `loadWorkoutData`/`applyAsyncPostProcessingRefresh`/`updateSportName`/`showAllSportTypes`/`applyClusterIdentity` DB reads to `ioDispatcher`; keep `showAllBikes`/`showAllShoes` synchronous when already hydrated (preserving `EditWorkoutEquipmentTest:250`). Update existing `EditWorkout*Test` constructors to pass `testDispatcher`.
+3. **Step 3 — `WorkoutSummariesViewModel.kt` Hardening (`REQ-STB-038.2`)**: Inject `@JvmOverloads` `defaultDispatcher = Dispatchers.Default`; apply `.flowOn(defaultDispatcher)` on `workouts` & `getFilteredWorkouts`; rethrow `CancellationException` in `saveAsRoute()`; inside `Mutex` replace fire-and-forget `clearWorkoutFilterCriteria()` with `suspend prefManager.setWorkoutFilterCriteria(WorkoutFilterCriteria())` and track unacknowledged local writes in a bounded `ArrayDeque<WorkoutFilterCriteria>` so stale self-echoes (A arriving after write B) are dropped while external clears (`MainActivityWithNavigation:860`, `ATrainingTrackerApp:279`) and non-echoing test flows still propagate when idle; pass `defaultDispatcher = testDispatcher` in `WorkoutSummariesViewModelFilterTest.kt`.
+4. **Step 4 — `SwimWorkoutAdjustCard.kt` Rollback (`REQ-STB-038.3`)**: Edit strictly `:84-101` — capture prior `selectedPoolLength`/`selectedLengths`, revert on `false`, non-cancellation exception, AND inside `catch (ce: CancellationException)` before rethrowing `ce`, resetting `isRecalculating = false` in `finally`.
+5. **Step 5 — `WorkoutRepository.kt`, `WorkoutClimbIngestionCoordinator.kt` & `TrackOnMapScreen.kt` (`REQ-STB-038.4`)**: Delegate `cleanupCorruptedWorkoutClimbs()` (`:3298-3371`) and `deduplicateHistoricalClimbs()` (`:3381-3405`) bodies to `WorkoutClimbIngestionCoordinator` (keeping 1-line `WorkoutRepository` delegates) + add `defaultPrefs()` helper (~100 LoC reclaimed, Detekt `MaxLineLength <= 120`); add `e.rethrowIfCancellation()` to all 21 `suspend` catch blocks + 4 `launch` catch sites (`:3171`, `:3175`, `:3198`, `:4852`) and `runCatchingCancellable` at `cropWorkout` & `deleteWorkout:4836` plus `TrackOnMapScreen` `:394`, `:801`, `:830`; isolate `init` receiver registrations + `unregisterReceivers()` called by `resetForTesting()`; inject `ioDispatcher`/`defaultDispatcher` (replacing 50 hardcoded `Dispatchers.*`).
+6. **Step 6 — `PeriodsRepository.kt` & `PeriodsViewModel.kt` Lazy Sharing (`REQ-STB-038.5`)**: Switch `PeriodsRepository.groupedPeriods` and `PeriodsViewModel.filteredGroupedPeriods` (`:366-377`, adding `.flowOn(defaultDispatcher)`) to `SharingStarted.WhileSubscribed(5_000L)`; add `e.rethrowIfCancellation()` across all 7 `PeriodsRepository` catches; attach active collectors in `PeriodsRepositorySyncTest`, `PeriodReactiveProjectionTest`, `TcxImportPeriodAndClusterIntegrationTest`, and `PeriodsViewModelTest:285-313`.
+7. **Step 7 — Living SWE.3 Sync & Targeted Verification (`TST-STB-038.1`–`.5`)**: Update `docs/architecture/detailed_design/workout_repository.md` (`v1.0.18`); add `@Tst("TST-STB-038.*")` tests; run `./gradlew :app:testDebugUnitTest --rerun --tests ...`, `:app:detekt`, `tools/auto_gate.py --ticket ATT-10154 --tier tier-a --write-bundle`, and live `emulator-5554` smoke check.
+
+## 5. Verification & Rollback Plan
+* **Verification**: Targeted unit/Compose/contract suites (`TST-STB-038.1`–`.5`), `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `:app:detekt`, `auto_gate.py`, and `emulator-5554` Aftermath smoke on `feature/ATT-10154`.
+* **Rollback**: Isolated on `feature/ATT-10154`; full revert leaves `sprint/2026-12-06_01_Früh` and `develop` untouched.

@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.120  
+**Version**: 1.0.123  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 125
+**Total Tests**: 126
 
 ---
 
@@ -2176,6 +2176,28 @@
 
 ---
 
+### TST-STB-038: **Aftermath Off-Main-Thread Queries & Sorting, Filter Race, Swim Rollback, Structured Cancellation & Demand-Driven Period Sharing Suite (`ATT-10154`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-038` (`REQ-STB-038.1`–`REQ-STB-038.5`)
+- **Component**: `CoroutineSafety.kt`, `WorkoutClimbIngestionCoordinator.kt`, `EditWorkoutViewModel.kt`, `WorkoutSummariesViewModel.kt`, `SwimWorkoutAdjustCard.kt`, `WorkoutRepository.kt`, `PeriodsRepository.kt`, `PeriodsViewModel.kt`, `TrackOnMapScreen.kt`, `EditWorkoutThreadingAndCacheTest.kt`, `WorkoutSummariesViewModelFilterTest.kt`, `SwimWorkoutAdjustCardRollbackUiTest.kt`, `CoroutineSafetyAndCancellationTest.kt`, `WorkoutRepositoryConcurrencyTest.kt`, `PeriodsRepositorySyncTest.kt`, `PeriodsViewModelTest.kt`, `PeriodReactiveProjectionTest.kt`, `TcxImportPeriodAndClusterIntegrationTest.kt`
+- **Jira**: `ATT-10154`
+- **Test Description**:
+  1. *Off-Main-Thread `EditWorkoutViewModel` DB/Spatial Execution, Coordinated Snapshots & Cancellable Scoring (`TST-STB-038.1`, `EditWorkoutThreadingAndCacheTest.kt`, `EditWorkoutViewModelTest.kt`, `EditWorkoutEquipmentTest.kt`, `EditWorkoutClusteringTest.kt`)*:
+     • Verify constructor, `loadWorkoutData`, `updateSportName`, `showAllSportTypes`, `applyClusterIdentity`, `getSportName`/`getBSportType`, and debounced `fetchClusterSuggestions` perform zero DB/polyline/cluster-scoring calls on `Dispatchers.Main` (executing strictly on injected `ioDispatcher`), `ensureSnapshotsLoaded()` prevents wiping valid equipment under delayed IO hydration, Compose `mutableStateOf` sport map recomposes cleanly, `collectLatest` cancels superseded scoring, hydrated `showAllBikes`/`showAllShoes` stay synchronous, and equipment snapshots refresh. Tag `@Tst("TST-STB-038.1")`.
+  2. *Off-Main-Thread `WorkoutSummariesViewModel` Sort/Filter, Self-Echo Race Guard & Cancellation (`TST-STB-038.2`, `WorkoutSummariesViewModelFilterTest.kt`)*:
+     • Verify `workouts` and `getFilteredWorkouts` execute filtering/sorting on injected `defaultDispatcher`, sequential writes A $\to$ B drop stale self-echo A and delayed initial restores without overwriting newer edits, empty clear persists via `setWorkoutFilterCriteria`, external clears propagate when idle, and `saveAsRoute()` rethrows `CancellationException`. Tag `@Tst("TST-STB-038.2")`.
+  3. *`SwimWorkoutAdjustCard` Optimistic Rollback Compose UI Verification (`TST-STB-038.3`, `SwimWorkoutAdjustCardRollbackUiTest.kt`)*:
+     • Render `SwimWorkoutAdjustCard` via Robolectric `createComposeRule()`, trigger pool-length and `+1`/`-1` adjustments with `onAdjust` returning `false`, throwing a non-cancellation exception, and throwing `CancellationException`, and verify `selectedPoolLength`/`selectedLengths` revert cleanly (and `CancellationException` rethrows) with `isRecalculating` reset to `false` (plus persistence on `true`). Tag `@Tst("TST-STB-038.3")`.
+  4. *Shared `CoroutineSafety`, `WorkoutRepository` / `TrackOnMapScreen` Cancellation Propagation & Receiver Teardown (`TST-STB-038.4`, `CoroutineSafetyAndCancellationTest.kt`, `WorkoutRepositoryConcurrencyTest.kt`)*:
+     • Verify `runCatchingCancellable` and `rethrowIfCancellation` rethrow `CancellationException` across `WorkoutRepository` (`suspend` + `launch` + `runCatching`) and `TrackOnMapScreen` (`:394`, `:801`, `:830`), verify `WorkoutRepository.resetForTesting()` cleanly unregisters both receivers and `init` tolerates partial registration failure, verify `WorkoutClimbIngestionCoordinator` cleanup/dedup delegation, and verify LoC ceilings (`WorkoutRepository.kt <= 5,115`), `:app:detekt`, & `DetailedDesignParityContractTest`. Tag `@Tst("TST-STB-038.4")`.
+  5. *Demand-Driven `PeriodsRepository` & `PeriodsViewModel` Sharing & Cancellation Safety (`TST-STB-038.5`, `PeriodsRepositorySyncTest.kt`, `PeriodsViewModelTest.kt`, `PeriodReactiveProjectionTest.kt`, `TcxImportPeriodAndClusterIntegrationTest.kt`)*:
+     • Verify `allWorkouts` emissions trigger `0` `buildGroupedPeriods` recomputations when `groupedPeriods` and `filteredGroupedPeriods` have zero active subscribers (including after unsubscribing past timeout), immediate 4-granularity projection upon subscription, and `CancellationException` propagation. Tag `@Tst("TST-STB-038.5")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2300,3 +2322,6 @@
 | `1.0.118` | 2026-12-06 | Lane 1 Author (`ATT-10106`, `--as agent1`) | `ATT-10106` | Added `[Planned]` `TST-PRO-148` (`TST-PRO-148.1`–`.3`) covering structured `unittest.TestResult` parsing & SHA-256 `python_junit_summary.json` bundles, weekly baseline Python `@tst(...)` correlation, and legacy `[Verified]` TST ratchet burn-down tracking (`Q49-04`/`Q49-05`). |
 | `1.0.119` | 2026-12-06 | Lane 1 Author (`ATT-10106`, `--as agent1`) | `ATT-10106` | Promoted `TST-PRO-148` (`TST-PRO-148.1`–`.3`, `@tst`-linked across `test_auto_gate.py`, `test_generate_test_evidence.py`, `test_verify_requirement_governance.py`, `test_method_scorecard.py`) to `[Verified]` (`64/64` + `139/139` = `203/203` Python tests OK, `32/32` shards `<= 4,000` lines, `check_secrets_hygiene.py` PASS). |
 | `1.0.120` | 2026-12-06 | Lane 2 Author (`ATT-10130`, `--as agent1`) | `ATT-10130` | Promoted `TST-PRO-135` (`TST-PRO-135.1`–`.7`, `@Tst`/`@tst`-linked, `C49-11`) to `[Verified]` after passing `Api26To30PermissionBoundaryMatrixTest` (3/3 PASS) and Python suites (`test_agent_emulator.py`, `test_run_multi_os_emulator_sweep.py`, `test_auto_gate.py`, `test_jira_util.py`, `test_verify_requirement_governance.py`). |
+| `1.0.121` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Added `[Planned]` `TST-STB-038` (`TST-STB-038.1`–`.5`) covering off-main-thread `EditWorkoutViewModel` & `WorkoutSummariesViewModel`, filter-race guard, `SwimWorkoutAdjustCard` rollback Compose UI test, shared `CoroutineSafety` / `WorkoutRepository` / `TrackOnMapScreen` cancellation & receiver teardown, and demand-driven `PeriodsRepository` sharing (`ATT-10090` *G-03*/*G-04*). |
+| `1.0.122` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Gate 3 (`ATT-10164`) Rev 2 hardening of `[Planned]` `TST-STB-038` (`.1`–`.5`): added `ensureSnapshotsLoaded()` / `mutableStateOf` / `collectLatest` tests, `PeriodsViewModelTest` collector & `WhileSubscribed` check, `ArrayDeque` self-echo suppression tests, `WorkoutClimbIngestionCoordinator` delegation & 4 `launch` catch checks, and `SwimWorkoutAdjustCard` `CancellationException` rollback assertion. |
+| `1.0.123` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Promoted `TST-STB-038` (`.1`–`.5`, `@Tst`-linked across `EditWorkoutThreadingAndCacheTest`, `WorkoutSummariesViewModelFilterTest`, `SwimWorkoutAdjustCardRollbackUiTest`, `CoroutineSafetyAndCancellationTest`, `PeriodsRepositorySyncTest`, `PeriodsViewModelTest`) to `[Verified]` (`173/173` PASS across 28 targeted suites, `:app:detekt` `0` unbaselined issues, live `emulator-5554` Aftermath & Periods smoke `0` crashes + `Rule 8.5` PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10154/`). |

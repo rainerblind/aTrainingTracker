@@ -29,6 +29,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.Runs
@@ -40,6 +41,7 @@ import io.mockk.mockkConstructor
 import io.mockk.unmockkAll
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
@@ -174,7 +176,7 @@ class WorkoutSummariesViewModelFilterTest {
         val w2 = createWorkout(2L, "Ride B", 10L, "Road Cycling", BSportType.BIKE, 2025, 75000.0, 7200L)
         allWorkoutsFlow.value = listOf(w1, w2)
 
-        val viewModel = WorkoutSummariesViewModel(mockApplication)
+        val viewModel = WorkoutSummariesViewModel(mockApplication, testDispatcher)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.workouts.collect()
         }
@@ -193,7 +195,7 @@ class WorkoutSummariesViewModelFilterTest {
         val w2 = createWorkout(2L, "Ride 2025", 10L, "Road Cycling", BSportType.BIKE, 2025, 75000.0, 7200L)
         allWorkoutsFlow.value = listOf(w1, w2)
 
-        val viewModel = WorkoutSummariesViewModel(mockApplication)
+        val viewModel = WorkoutSummariesViewModel(mockApplication, testDispatcher)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.workouts.collect()
         }
@@ -214,7 +216,7 @@ class WorkoutSummariesViewModelFilterTest {
         val w2 = createWorkout(2L, "Flat Lake Loop", 10L, "Road Cycling", BSportType.BIKE, 2025, 75000.0, 7200L)
         allWorkoutsFlow.value = listOf(w1, w2)
 
-        val viewModel = WorkoutSummariesViewModel(mockApplication)
+        val viewModel = WorkoutSummariesViewModel(mockApplication, testDispatcher)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.workouts.collect()
         }
@@ -235,7 +237,7 @@ class WorkoutSummariesViewModelFilterTest {
         val w2 = createWorkout(2L, "Run B", 20L, "Running", BSportType.RUN, 2025, 10000.0, 3000L)
         allWorkoutsFlow.value = listOf(w1, w2)
 
-        val viewModel = WorkoutSummariesViewModel(mockApplication)
+        val viewModel = WorkoutSummariesViewModel(mockApplication, testDispatcher)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.workouts.collect()
         }
@@ -259,7 +261,7 @@ class WorkoutSummariesViewModelFilterTest {
         val w3 = createWorkout(3L, "Medium Ride", 10L, "Road Cycling", BSportType.BIKE, 2024, 60000.0, 5400L)
         allWorkoutsFlow.value = listOf(w1, w2, w3)
 
-        val viewModel = WorkoutSummariesViewModel(mockApplication)
+        val viewModel = WorkoutSummariesViewModel(mockApplication, testDispatcher)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.workouts.collect()
         }
@@ -287,7 +289,7 @@ class WorkoutSummariesViewModelFilterTest {
         val wFit = createWorkout(4L, "FIT Workout", 10L, "Road Cycling", BSportType.BIKE, 2025, 50000.0, 3600L, source = WorkoutSource.FIT)
         allWorkoutsFlow.value = listOf(wTracked, wTcx, wGpx, wFit)
 
-        val viewModel = WorkoutSummariesViewModel(mockApplication)
+        val viewModel = WorkoutSummariesViewModel(mockApplication, testDispatcher)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.workouts.collect()
         }
@@ -318,7 +320,7 @@ class WorkoutSummariesViewModelFilterTest {
         val wTrackedBike = createWorkout(3L, "Tracked Bike", 10L, "Road Cycling", BSportType.BIKE, 2025, 50000.0, 3600L, source = WorkoutSource.TRACKED)
         allWorkoutsFlow.value = listOf(wTcxBike, wTcxRun, wTrackedBike)
 
-        val viewModel = WorkoutSummariesViewModel(mockApplication)
+        val viewModel = WorkoutSummariesViewModel(mockApplication, testDispatcher)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.workouts.collect()
         }
@@ -337,7 +339,7 @@ class WorkoutSummariesViewModelFilterTest {
      */
     @Test
     fun testClusterFilterCriteria_reconcilesOnRenameMergeAndDelete_TST_PER_048_5() = runTest(testDispatcher) {
-        val viewModel = WorkoutSummariesViewModel(mockApplication)
+        val viewModel = WorkoutSummariesViewModel(mockApplication, testDispatcher)
         advanceUntilIdle()
 
         viewModel.setFilterCriteria(WorkoutFilterCriteria(clusterId = 10L, clusterName = "Old Route"))
@@ -379,7 +381,7 @@ class WorkoutSummariesViewModelFilterTest {
 
         allWorkoutsFlow.value = listOf(bikeBeforeWindow, bikeInsideWindow, runInsideWindow, bikeAfterWindow)
 
-        val viewModel = WorkoutSummariesViewModel(mockApplication)
+        val viewModel = WorkoutSummariesViewModel(mockApplication, testDispatcher)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.workouts.collect()
         }
@@ -408,7 +410,7 @@ class WorkoutSummariesViewModelFilterTest {
         val runWorkout = createWorkout(3L, "Run", 20L, "Running", BSportType.RUN, 2025, 10_000.0, 2400L)
         allWorkoutsFlow.value = listOf(roadRide, mtbRide, runWorkout)
 
-        val viewModel = WorkoutSummariesViewModel(mockApplication)
+        val viewModel = WorkoutSummariesViewModel(mockApplication, testDispatcher)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.workouts.collect()
         }
@@ -436,7 +438,7 @@ class WorkoutSummariesViewModelFilterTest {
         val runWorkout = createWorkout(3L, "Run", 20L, "Running", BSportType.RUN, 2025, 10_000.0, 2400L)
         allWorkoutsFlow.value = listOf(roadRide, mtbRide, runWorkout)
 
-        val viewModel = WorkoutSummariesViewModel(mockApplication)
+        val viewModel = WorkoutSummariesViewModel(mockApplication, testDispatcher)
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.workouts.collect()
         }
@@ -448,5 +450,106 @@ class WorkoutSummariesViewModelFilterTest {
         ).first { it.isNotEmpty() }
 
         assertEquals(listOf(1L, 2L), filtered.map { it.id }.sorted())
+    }
+
+    @Test
+    @Tst("TST-STB-038.2")
+    fun testWorkoutsCombine_runsFilterAndSortOnDefaultDispatcherNotMain() = runTest(testDispatcher) {
+        val observedThreads = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val workerExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, "test-default-worker")
+        }
+        val workerDispatcher = workerExecutor.asCoroutineDispatcher()
+        try {
+            val w1 = createWorkout(1L, "Short", 1L, "Run", BSportType.RUN, 2025, 5_000.0, 1800L)
+            val w2 = createWorkout(2L, "Long", 1L, "Run", BSportType.RUN, 2025, 15_000.0, 3600L)
+            val spyCriteria = io.mockk.spyk(WorkoutFilterCriteria(sportTypeId = 1L))
+            every { spyCriteria.matches(any()) } answers {
+                observedThreads.add(Thread.currentThread().name)
+                callOriginal()
+            }
+            allWorkoutsFlow.value = listOf(w1, w2)
+
+            val viewModel = WorkoutSummariesViewModel(mockApplication, workerDispatcher)
+            val emitted = kotlinx.coroutines.CompletableDeferred<List<WorkoutData>>()
+            val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.workouts.collect { list ->
+                    if (list.size == 2 && !emitted.isCompleted) emitted.complete(list)
+                }
+            }
+            viewModel.setFilterCriteria(spyCriteria)
+            advanceUntilIdle()
+            val result = kotlinx.coroutines.withTimeout(3_000L) { emitted.await() }
+            assertEquals(listOf(2L, 1L), result.map { it.id })
+            assertTrue(
+                "Filter/sort must execute on injected defaultDispatcher worker, saw: $observedThreads",
+                observedThreads.isNotEmpty() && observedThreads.all { it.startsWith("test-default-worker") }
+            )
+            job.cancel()
+        } finally {
+            workerDispatcher.close()
+            workerExecutor.shutdownNow()
+        }
+    }
+
+    @Test
+    @Tst("TST-STB-038.2")
+    fun testFilterCriteria_dropsStaleInitialRestoreAndSelfEcho_propagatesExternalClearWhenIdle() = runTest(testDispatcher) {
+        val dataStoreFlow = MutableSharedFlow<WorkoutFilterCriteria>(extraBufferCapacity = 16)
+        val persistedWrites = mutableListOf<WorkoutFilterCriteria>()
+        val mockPref = mockk<MyPreferenceManager>(relaxed = true)
+        every { mockPref.workoutFilterCriteriaFlow } returns dataStoreFlow
+        coEvery { mockPref.setWorkoutFilterCriteria(any()) } coAnswers {
+            persistedWrites.add(firstArg())
+        }
+        every { mockPref.isCompactViewFlow } returns flowOf(false)
+        MyPreferenceManager.setInstanceForTesting(mockPref)
+
+        val viewModel = WorkoutSummariesViewModel(mockApplication, testDispatcher)
+        val editA = WorkoutFilterCriteria(sportTypeId = 1L)
+        val editB = WorkoutFilterCriteria(sportTypeId = 2L)
+
+        // Early local edit before initial DataStore emission arrives
+        viewModel.setFilterCriteria(editA)
+        viewModel.setFilterCriteria(editB)
+        advanceUntilIdle()
+
+        // 1. Delayed initial restore (stale persisted filter) must NOT overwrite editB
+        dataStoreFlow.emit(WorkoutFilterCriteria(year = 2020))
+        advanceUntilIdle()
+        assertEquals(editB, viewModel.filterCriteria.value)
+
+        // 2. Stale self-echo of editA arriving after editB completed must NOT overwrite editB
+        dataStoreFlow.emit(editA)
+        advanceUntilIdle()
+        assertEquals(editB, viewModel.filterCriteria.value)
+
+        // 3. Self-echo of editB drains the unacked queue cleanly
+        dataStoreFlow.emit(editB)
+        advanceUntilIdle()
+        assertEquals(editB, viewModel.filterCriteria.value)
+
+        // 4. External clear (e.g., MainActivityWithNavigation drawer navigation) propagates when idle
+        dataStoreFlow.emit(WorkoutFilterCriteria())
+        advanceUntilIdle()
+        assertEquals(WorkoutFilterCriteria(), viewModel.filterCriteria.value)
+
+        // 5. clearFilterCriteria() persists via suspend setWorkoutFilterCriteria(empty)
+        viewModel.clearFilterCriteria()
+        advanceUntilIdle()
+        assertEquals(WorkoutFilterCriteria(), persistedWrites.last())
+    }
+
+    @Test
+    @Tst("TST-STB-038.2")
+    fun testSaveAsRoute_rethrowsCancellationExceptionWithoutWritingFalseStatus() = runTest(testDispatcher) {
+        val workout = createWorkout(9L, "Cancel Route", 1L, "Bike", BSportType.BIKE, 2025, 20_000.0, 3600L)
+        coEvery { mockWorkoutRepo.saveAsRoute(workout) } throws kotlinx.coroutines.CancellationException("cancelled")
+
+        val viewModel = WorkoutSummariesViewModel(mockApplication, testDispatcher)
+        viewModel.saveAsRoute(workout)
+        advanceUntilIdle()
+
+        assertNull("CancellationException must not be swallowed into saveRouteStatus=false", viewModel.saveRouteStatus.value)
     }
 }

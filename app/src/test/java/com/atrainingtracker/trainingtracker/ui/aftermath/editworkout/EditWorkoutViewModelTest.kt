@@ -191,7 +191,7 @@ class EditWorkoutViewModelTest {
         coEvery { mockWorkoutRepository.loadWorkout(initialWorkout.id) } coAnswers {
             initialWorkoutLoadedLiveEvent.value = initialWorkout
         }
-        val vm = EditWorkoutViewModel(mockApplication, initialWorkout.id)
+        val vm = EditWorkoutViewModel(mockApplication, initialWorkout.id, testDispatcher)
         testDispatcher.scheduler.advanceUntilIdle()
         return vm
     }
@@ -456,6 +456,7 @@ class EditWorkoutViewModelTest {
         val viewModel = createViewModel(initial)
 
         viewModel.updateSportName("Private Walk")
+        testDispatcher.scheduler.advanceUntilIdle()
 
         val updated = viewModel.workoutData.value
         assertNotNull(updated)

@@ -20,6 +20,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.common.DateTimeUtils
 import com.atrainingtracker.trainingtracker.ui.util.MigrationStatus
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import kotlinx.coroutines.CoroutineDispatcher
@@ -81,7 +82,7 @@ class PeriodsRepository @VisibleForTesting internal constructor(
         .flowOn(defaultDispatcher)
         .stateIn(
             scope = scope,
-            started = SharingStarted.Eagerly,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
             initialValue = listOf(emptyList(), emptyList(), emptyList(), emptyList())
         )
 
@@ -419,6 +420,7 @@ class PeriodsRepository @VisibleForTesting internal constructor(
             try {
                 builder.build()
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.w(TAG, "Failed to build period LatLngBounds", e)
                 null
             }
@@ -486,6 +488,7 @@ class PeriodsRepository @VisibleForTesting internal constructor(
             try {
                 instance?.scope?.cancel()
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.w(TAG, "Error cancelling scope during resetInstanceForTesting", e)
             }
             instance = null
@@ -497,6 +500,7 @@ class PeriodsRepository @VisibleForTesting internal constructor(
                 try {
                     instance?.scope?.cancel()
                 } catch (e: Exception) {
+                    e.rethrowIfCancellation()
                     Log.w(TAG, "Error cancelling scope during setInstanceForTesting", e)
                 }
             }
@@ -544,6 +548,7 @@ class PeriodsRepository @VisibleForTesting internal constructor(
             val prefs = try {
                 androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.w(TAG, "Unable to open SharedPreferences for obsolete PeriodSummaries cleanup", e)
                 null
             }
@@ -573,6 +578,7 @@ class PeriodsRepository @VisibleForTesting internal constructor(
                     }
                 }
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 allDeleted = false
                 Log.w(TAG, "Error deleting obsolete PeriodSummaries database files", e)
             }
@@ -581,6 +587,7 @@ class PeriodsRepository @VisibleForTesting internal constructor(
                 try {
                     prefs?.edit()?.putBoolean(PREF_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED, true)?.apply()
                 } catch (e: Exception) {
+                    e.rethrowIfCancellation()
                     Log.w(TAG, "Failed to persist obsolete PeriodSummaries cleanup flag", e)
                 }
             }
@@ -598,6 +605,7 @@ class PeriodsRepository @VisibleForTesting internal constructor(
                 androidx.preference.PreferenceManager.getDefaultSharedPreferences(appContext)
                     .getBoolean(PREF_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED, false)
             } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 Log.w(TAG, "Failed to read obsolete PeriodSummaries cleanup flag", e)
                 false
             }

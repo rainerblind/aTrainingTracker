@@ -23,6 +23,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.coVerify
@@ -36,6 +37,7 @@ import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -286,50 +288,105 @@ class PeriodsRepositorySyncTest {
         val workoutsFlow = MutableStateFlow(finishedWorkouts + activeUnfinishedHuge)
         every { mockWorkoutRepo.allWorkouts } returns workoutsFlow
 
-        val repo = spyk(
-            PeriodsRepository(
-                application = mockApp,
-                defaultDispatcher = Dispatchers.Unconfined,
-                workoutRepo = mockWorkoutRepo
-            )
+        var buildCount = 0
+        val repo = PeriodsRepository(
+            application = mockApp,
+            defaultDispatcher = Dispatchers.Unconfined,
+            workoutRepo = mockWorkoutRepo,
+            localeProvider = {
+                buildCount++
+                java.util.Locale.US
+            }
         )
-
-        // Initial projection completed with strictly the 2,200 finished workouts
-        val settledMonth = repo.groupedPeriods.value[2].firstOrNull()
-        assertTrue("Initial monthly PeriodSummary must be projected", settledMonth != null)
-        assertFalse(
-            "Unfinished live workout must be excluded from period projection",
-            settledMonth!!.workoutIdToSportMap.containsKey(activeWorkoutId)
-        )
-        assertEquals(2200, settledMonth.totalWorkouts)
-        assertEquals(2200, settledMonth.workoutIdToSportMap.size)
-
-        // Capture baseline reference identity to verify zero rebuild emissions across 3,600 live ticks
-        val baselineRef = repo.groupedPeriods.value
-
-        for (sec in 1..3600) {
-            workoutsFlow.value = finishedWorkouts + activeUnfinishedHuge.copy(
-                activeTimeSec = sec.toLong(),
-                totalDistance = sec * 8.0,
-                ascentMeters = sec / 10L,
-                mapPolyline = "poly_$sec"
-            )
+        val collectorJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined).launch {
+            repo.groupedPeriods.collect {}
         }
+        try {
+            // Initial projection completed with strictly the 2,200 finished workouts
+            assertEquals(1, buildCount)
+            val settledMonth = repo.groupedPeriods.value[2].firstOrNull()
+            assertTrue("Initial monthly PeriodSummary must be projected", settledMonth != null)
+            assertFalse(
+                "Unfinished live workout must be excluded from period projection",
+                settledMonth!!.workoutIdToSportMap.containsKey(activeWorkoutId)
+            )
+            assertEquals(2200, settledMonth.totalWorkouts)
+            assertEquals(2200, settledMonth.workoutIdToSportMap.size)
 
-        // Exact same reference emitted -> zero recomputations occurred during all 3,600 1-Hz ticks
-        assertTrue("3,600 unfinished ticks must trigger zero groupedPeriods recomputations", repo.groupedPeriods.value === baselineRef)
-        verify(exactly = 0) { repo.buildGroupedPeriods(any(), any(), any()) }
+            // Capture baseline reference identity to verify zero rebuild emissions across 3,600 live ticks
+            val baselineRef = repo.groupedPeriods.value
 
-        // Finishing the active workout (finished: false -> true) immediately projects the 2,201st workout
-        workoutsFlow.value = finishedWorkouts + activeUnfinishedHuge.copy(
-            finished = true,
-            activeTimeSec = 999_999L,
-            totalDistance = 42_000.0
+            for (sec in 1..3600) {
+                workoutsFlow.value = finishedWorkouts + activeUnfinishedHuge.copy(
+                    activeTimeSec = sec.toLong(),
+                    totalDistance = sec * 8.0,
+                    ascentMeters = sec / 10L,
+                    mapPolyline = "poly_$sec"
+                )
+            }
+
+            // Exact same reference emitted -> zero recomputations occurred during all 3,600 1-Hz ticks
+            assertTrue(
+                "3,600 unfinished ticks must trigger zero groupedPeriods recomputations",
+                repo.groupedPeriods.value === baselineRef
+            )
+            assertEquals("Zero extra rebuilds across 3,600 unfinished ticks", 1, buildCount)
+
+            // Finishing the active workout (finished: false -> true) immediately projects the 2,201st workout
+            workoutsFlow.value = finishedWorkouts + activeUnfinishedHuge.copy(
+                finished = true,
+                activeTimeSec = 999_999L,
+                totalDistance = 42_000.0
+            )
+            assertEquals(2, buildCount)
+            val updatedMonth = repo.groupedPeriods.value[2].firstOrNull()
+            assertTrue(updatedMonth!!.workoutIdToSportMap.containsKey(activeWorkoutId))
+            assertEquals(2201, updatedMonth.totalWorkouts)
+            assertEquals(2201, updatedMonth.workoutIdToSportMap.size)
+            assertEquals(activeWorkoutId, updatedMonth.longestId)
+        } finally {
+            collectorJob.cancel()
+        }
+    }
+
+    @Test
+    @Tst("TST-STB-038.5")
+    fun testGroupedPeriods_unsubscribedTriggersZeroRebuilds_subscribingProjectsAllFourGranularities() {
+        val mockApp = mockk<Application>(relaxed = true)
+        val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+        val workoutsFlow = MutableStateFlow(listOf(createSampleWorkoutData(id = 1L, finished = true)))
+        every { mockWorkoutRepo.allWorkouts } returns workoutsFlow
+
+        var buildCount = 0
+        val repo = PeriodsRepository(
+            application = mockApp,
+            defaultDispatcher = Dispatchers.Unconfined,
+            workoutRepo = mockWorkoutRepo,
+            localeProvider = {
+                buildCount++
+                java.util.Locale.US
+            }
         )
-        val updatedMonth = repo.groupedPeriods.value[2].firstOrNull()
-        assertTrue(updatedMonth!!.workoutIdToSportMap.containsKey(activeWorkoutId))
-        assertEquals(2201, updatedMonth.totalWorkouts)
-        assertEquals(2201, updatedMonth.workoutIdToSportMap.size)
-        assertEquals(activeWorkoutId, updatedMonth.longestId)
+
+        // Emit additional finished workouts while no UI subscriber is attached
+        workoutsFlow.value = listOf(
+            createSampleWorkoutData(id = 1L, finished = true),
+            createSampleWorkoutData(id = 2L, finished = true)
+        )
+        assertEquals("Unsubscribed allWorkouts emissions must trigger 0 rebuilds", 0, buildCount)
+
+        // Attaching a subscriber immediately projects all 4 granularities (DAY, WEEK, MONTH, YEAR)
+        val collectorJob = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined).launch {
+            repo.groupedPeriods.collect {}
+        }
+        try {
+            assertEquals("Subscribing must trigger exactly 1 projection", 1, buildCount)
+            val grouped = repo.groupedPeriods.value
+            assertEquals(4, grouped.size)
+            assertEquals(2, grouped[0].sumOf { it.totalWorkouts })
+            assertEquals(2, grouped[3].sumOf { it.totalWorkouts })
+        } finally {
+            collectorJob.cancel()
+        }
     }
 }

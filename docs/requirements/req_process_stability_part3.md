@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.4  
+**Version**: 1.0.7  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 3
+**Total Requirements**: 4
 
 ---
 
@@ -76,6 +76,33 @@
 
 ---
 
+### REQ-STB-038: Aftermath Off-Main-Thread Queries & Sorting, Filter Race & Swim Rollback Safety, Structured Cancellation & Demand-Driven Period Sharing (`ATT-10154`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-038`
+- **System Requirement(s)**: Derived (SW-only) — Hardens `ui/aftermath/` responsiveness, structured coroutine cancellation, and receiver/scope lifecycle safety without altering external hardware, protocols, or cloud contracts.
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Implementation**: `CoroutineSafety.kt`, `WorkoutClimbIngestionCoordinator.kt`, `EditWorkoutViewModel.kt`, `WorkoutSummariesViewModel.kt`, `SwimWorkoutAdjustCard.kt`, `WorkoutRepository.kt`, `PeriodsRepository.kt`, `PeriodsViewModel.kt`, `TrackOnMapScreen.kt`
+- **Localization Parity**: N/A - 0 UI string changes (pure threading, cancellation, state-rollback, and lifecycle hardening).
+- **Rationale**: Dual-vendor code review (`ATT-10090`, 2026-KW49, findings *G-03* & *G-04*) identified main-thread SQLite queries/polyline decoding/cluster scoring in `EditWorkoutViewModel`, main-thread list filter/sort and DataStore filter edit races in `WorkoutSummariesViewModel`, unrolled-back optimistic swim adjustment state in `SwimWorkoutAdjustCard`, swallowed `CancellationException` across `suspend`/`launch` catch/`runCatching` sites in `WorkoutRepository`, `WorkoutSummariesViewModel`, `PeriodsRepository`, and `TrackOnMapScreen`, hardcoded dispatchers and partial-init receiver handling in `WorkoutRepository`, and eager background period recomputation in `PeriodsRepository` and `PeriodsViewModel`.
+- **Description**:
+  1. *Off-Main-Thread `EditWorkoutViewModel` Queries, Coordinated Snapshots & Cancellable Spatial Scoring (`REQ-STB-038.1`, `EditWorkoutViewModel.kt`)*: `EditWorkoutViewModel` SHALL NOT execute synchronous SQLite queries (`equipmentRepository.equipmentList`, `sportTypesRepository.*`, `discoveryManager.*`), polyline decoding (`decodePolylineOrNull`), or `WorkoutClusterEngine.getClusterScores(...)` on `Dispatchers.Main`; it MUST inject `@JvmOverloads` `ioDispatcher = Dispatchers.IO`, coordinate initial equipment/sport snapshot hydration via `CompletableDeferred` (`ensureSnapshotsLoaded()`) awaited before equipment validation in `loadWorkoutData()` / unhydrated `updateEquipmentName()`, back cached sport lookups with Compose `mutableStateOf` (written on Main post-IO) for reactive `getSportName`/`getBSportType`, keep `showAllBikes`/`showAllShoes` synchronous when hydrated, and execute `private suspend fun fetchClusterSuggestions` directly inside `.collectLatest` on `ioDispatcher`.
+  2. *Off-Main-Thread `WorkoutSummariesViewModel` Filter/Sort, Race-Free DataStore Sync & Cancellation (`REQ-STB-038.2`, `WorkoutSummariesViewModel.kt`)*: `WorkoutSummariesViewModel` MUST apply `.flowOn(defaultDispatcher)` (`@JvmOverloads` defaulting to `Dispatchers.Default`) to `workouts` and `getFilteredWorkouts(...)`, MUST serialize local filter persistence inside `Mutex` using `suspend prefManager.setWorkoutFilterCriteria(...)` (including empty criteria) with a bounded unacknowledged-write `ArrayDeque` so delayed/stale self-echoes cannot overwrite newer user edits while external `clearWorkoutFilterCriteria()` updates still propagate when idle, and MUST rethrow `CancellationException` in `saveAsRoute()`.
+  3. *`SwimWorkoutAdjustCard` Optimistic Rollback & Cancellation Safety (`REQ-STB-038.3`, `SwimWorkoutAdjustCard.kt`)*: `SwimWorkoutAdjustCard.triggerRecalculate()` (`:84-101` only) SHALL capture prior `selectedPoolLength`/`selectedLengths` before optimistic update, revert both states on `onAdjust(...) == false`, non-cancellation exception, AND inside `catch (ce: CancellationException)` before rethrowing `ce`, and reset `isRecalculating = false` in `finally`.
+  4. *Shared Cancellation Safety, Receiver Teardown & Injectable Dispatchers (`REQ-STB-038.4`, `CoroutineSafety.kt`, `WorkoutClimbIngestionCoordinator.kt`, `WorkoutRepository.kt`, `TrackOnMapScreen.kt`)*: Shared `util/CoroutineSafety.kt` (`runCatchingCancellable`, `Throwable.rethrowIfCancellation`) MUST be used so all 21 `suspend` + 4 `launch` catch sites (`:3171`, `:3175`, `:3198`, `:4852`) and `runCatching` blocks in `WorkoutRepository.kt` and `TrackOnMapScreen.kt` (`:394`, `:801`, `:830`) rethrow `CancellationException`; `WorkoutRepository` SHALL delegate `:3298-3405` climb cleanup/dedup bodies to `WorkoutClimbIngestionCoordinator` (keeping `WorkoutRepository.kt <= 5,115` LoC & Detekt-clean), isolate receiver registration in `init`, expose `unregisterReceivers()` invoked by `resetForTesting()`, and inject `ioDispatcher`/`defaultDispatcher` replacing hardcoded `Dispatchers.IO`/`Dispatchers.Default` calls.
+  5. *Demand-Driven `PeriodsRepository` & `PeriodsViewModel` Sharing & Cancellation Safety (`REQ-STB-038.5`, `PeriodsRepository.kt`, `PeriodsViewModel.kt`)*: Both `PeriodsRepository.groupedPeriods` and `PeriodsViewModel.filteredGroupedPeriods` (with `.flowOn(defaultDispatcher)`) SHALL use `SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L)` (zero background recomputations when unsubscribed) and all 7 `catch` blocks in `PeriodsRepository.kt` SHALL rethrow `CancellationException`.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-STB-038` (`.1`–`.5`) preserving `REQ-PER-056`, `REQ-STB-020.3`, `REQ-UI-130`, `REQ-UI-132`, `REQ-SET-111.3`, and `REQ-WKO-040`/`041`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `EditWorkoutViewModel` initializes, loads a workout with valid equipment under delayed IO hydration, edits sport/equipment, or debounces cluster suggestions, *When* DB/polyline/cluster operations run, *Then* zero execute on `Dispatchers.Main`, valid equipment is never wiped, Compose sport resolvers recompose cleanly, and superseded scoring cancels via `collectLatest`.
+  • *Given* `WorkoutSummariesViewModel` filters/sorts workouts or receives stale DataStore self-echoes during sequential user filter edits A $\to$ B, *When* updates occur, *Then* filtering/sorting executes on `defaultDispatcher`, stale echoes never clobber user edits, external clears apply when idle, and `saveAsRoute` propagates `CancellationException`.
+  • *Given* `SwimWorkoutAdjustCard` calls `onAdjust` returning `false`, throwing a non-cancellation exception, or cancelling, *When* the call finishes, *Then* `selectedPoolLength` and `selectedLengths` revert to prior values, `CancellationException` propagates, and `isRecalculating` resets to `false`.
+  • *Given* cancellation occurs in `WorkoutRepository` (21 `suspend` + 4 `launch` + `runCatching`), `TrackOnMapScreen`, or `PeriodsRepository`, *When* `CancellationException` is raised, *Then* it propagates unswallowed; `WorkoutRepository.resetForTesting()` cleanly unregisters both receivers.
+  • *Given* zero subscribers on `PeriodsRepository.groupedPeriods` and `PeriodsViewModel.filteredGroupedPeriods`, *When* `allWorkouts` emits updates, *Then* `buildGroupedPeriods` executes 0 times; attaching a subscriber immediately projects all 4 granularities.
+- **Invariants**: `WorkoutRepository.kt <= 5,117` LoC (budget `<= 5,115`, Detekt `MaxLineLength <= 120`); all non-monolith files `<= 1,500` LoC; `@JvmOverloads` framework constructor compatibility; `SwimWorkoutAdjustCard.kt` edits confined to `:84-101`; `0` UI string changes.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -85,3 +112,6 @@
 | `1.0.0` | 2026-12-05 | Lane 1 Author (`ATT-10137`, `--as agent1`) | `ATT-10137` | Created `req_process_stability_part3.md` (since `part2.md` reached `3,998 / 4,000` lines) and added `[Verified]` `REQ-PRO-146` (`REQ-PRO-146.1`–`.3`) for the 8th weekly pillar: Weekly PO Decision Session in `ensure-weekly-reviews`. |
 | `1.0.3` | 2026-12-06 | Lane 1 Author (`ATT-10106`, `--as agent1`) | `ATT-10106` | Added `[Planned]` `REQ-PRO-148` (`REQ-PRO-148.1`–`.3`) for structured Python `unittest.TestResult` evidence, SHA-256 `python_junit_summary.json` bundles, weekly Python baseline correlation, and tracked legacy `[Verified]` TST ratchet burn-down (`Q49-04`/`Q49-05`). |
 | `1.0.4` | 2026-12-06 | Lane 1 Author (`ATT-10106`, `--as agent1`) | `ATT-10106` | Promoted `REQ-PRO-148` (`REQ-PRO-148.1`–`.3`) to `[Verified]` after `64/64` Python tests (`test_auto_gate.py`, `test_generate_test_evidence.py`, `test_method_scorecard.py`), `139/139` `test_verify_requirement_governance.py` (`203/203` total), `32/32` shard size `--strict`, `check_secrets_hygiene.py`, and `--ratchet-burndown` PASS. |
+| `1.0.5` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Added `[Planned]` `REQ-STB-038` (`REQ-STB-038.1`–`.5`) for `ui/aftermath/` off-main-thread queries/sorting, filter-race & swim-rollback safety, shared `CoroutineSafety` cancellation rethrow, `WorkoutRepository` receiver teardown & injectable dispatchers, and demand-driven `PeriodsRepository` sharing (`ATT-10090` *G-03*/*G-04*). |
+| `1.0.6` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Gate 3 (`ATT-10164`) Rev 2 hardening of `[Planned]` `REQ-STB-038` (`.1`–`.5`): `CompletableDeferred` snapshot coordination, Compose `mutableStateOf` sport map, suspend `fetchClusterSuggestions`, `PeriodsViewModel.filteredGroupedPeriods` `WhileSubscribed(5_000L)`, `setWorkoutFilterCriteria` + `ArrayDeque` self-echo suppression, `WorkoutClimbIngestionCoordinator` delegation for 25-site `WorkoutRepository` LoC reclamation, and `SwimWorkoutAdjustCard` `CancellationException` rollback. |
+| `1.0.7` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Promoted `REQ-STB-038` (`.1`–`.5`) to `[Verified]` after `173/173` targeted unit/Compose/contract tests PASS across 28 suites (`@Tst("TST-STB-038.1"`–`.5")`), `:app:detekt` `0` unbaselined issues, `WorkoutRepository.kt` `5,038/5,117` LoC, live `emulator-5554` Aftermath & Periods smoke (`0` crashes + `Rule 8.5` PNGs), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10154/`. |

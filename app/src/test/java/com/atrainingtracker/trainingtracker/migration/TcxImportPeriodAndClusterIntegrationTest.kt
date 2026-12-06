@@ -48,6 +48,7 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -401,54 +402,61 @@ class TcxImportPeriodAndClusterIntegrationTest {
             defaultDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
             workoutRepo = mockWorkoutRepo
         )
-        assertTrue("Periods must start empty when no finished workouts exist", repo.groupedPeriods.value[0].isEmpty())
-
-        // When: 15 finished workouts arrive via WorkoutRepository.allWorkouts
-        val baseTimeS = 1700000000L
-        val ldt = java.time.LocalDateTime.of(2023, 11, 14, 10, 0)
-        workoutsFlow.value = (1L..15L).map { id ->
-            com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData(
-                id = id,
-                finished = true,
-                fileBaseName = "imported_$id",
-                workoutName = "Imported Ride $id",
-                sportId = 2L,
-                sportName = "Cycling",
-                bSportType = BSportType.BIKE,
-                startTimeS = baseTimeS + id * 60L,
-                formattedDate = "2023-11-14",
-                formattedTime = "10:00",
-                localDateTime = ldt,
-                equipmentName = null,
-                equipmentId = 0L,
-                commute = false,
-                trainer = false,
-                mapPolyline = "",
-                encodedAltitudes = "",
-                encodedDistances = "",
-                uploadToStrava = 0,
-                totalDistance = 10000.0,
-                maxDisplacement = 0.0,
-                activeTimeSec = 1800L,
-                totalTimeSec = 1800L,
-                avgSpeedMps = 5.5,
-                ascentMeters = 100L,
-                descentMeters = 100L,
-                minAltitude = 0.0,
-                maxAltitude = 100.0,
-                description = null,
-                goal = null,
-                method = null,
-                stravaSportName = null
-            )
+        val collectorJob = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined).launch {
+            repo.groupedPeriods.collect {}
         }
+        try {
+            assertTrue("Periods must start empty when no finished workouts exist", repo.groupedPeriods.value[0].isEmpty())
 
-        // Then: Day/Week/Month/Year totals immediately reflect all 15 workouts without SQLite cache drift
-        assertEquals(15, repo.groupedPeriods.value[0].sumOf { it.totalWorkouts })
-        assertEquals(15, repo.groupedPeriods.value[1].sumOf { it.totalWorkouts })
-        assertEquals(15, repo.groupedPeriods.value[2].sumOf { it.totalWorkouts })
-        assertEquals(15, repo.groupedPeriods.value[3].sumOf { it.totalWorkouts })
-        assertEquals(150_000.0, repo.groupedPeriods.value[0].sumOf { it.totalDistance }, 0.001)
+            // When: 15 finished workouts arrive via WorkoutRepository.allWorkouts
+            val baseTimeS = 1700000000L
+            val ldt = java.time.LocalDateTime.of(2023, 11, 14, 10, 0)
+            workoutsFlow.value = (1L..15L).map { id ->
+                com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData(
+                    id = id,
+                    finished = true,
+                    fileBaseName = "imported_$id",
+                    workoutName = "Imported Ride $id",
+                    sportId = 2L,
+                    sportName = "Cycling",
+                    bSportType = BSportType.BIKE,
+                    startTimeS = baseTimeS + id * 60L,
+                    formattedDate = "2023-11-14",
+                    formattedTime = "10:00",
+                    localDateTime = ldt,
+                    equipmentName = null,
+                    equipmentId = 0L,
+                    commute = false,
+                    trainer = false,
+                    mapPolyline = "",
+                    encodedAltitudes = "",
+                    encodedDistances = "",
+                    uploadToStrava = 0,
+                    totalDistance = 10000.0,
+                    maxDisplacement = 0.0,
+                    activeTimeSec = 1800L,
+                    totalTimeSec = 1800L,
+                    avgSpeedMps = 5.5,
+                    ascentMeters = 100L,
+                    descentMeters = 100L,
+                    minAltitude = 0.0,
+                    maxAltitude = 100.0,
+                    description = null,
+                    goal = null,
+                    method = null,
+                    stravaSportName = null
+                )
+            }
+
+            // Then: Day/Week/Month/Year totals immediately reflect all 15 workouts without SQLite cache drift
+            assertEquals(15, repo.groupedPeriods.value[0].sumOf { it.totalWorkouts })
+            assertEquals(15, repo.groupedPeriods.value[1].sumOf { it.totalWorkouts })
+            assertEquals(15, repo.groupedPeriods.value[2].sumOf { it.totalWorkouts })
+            assertEquals(15, repo.groupedPeriods.value[3].sumOf { it.totalWorkouts })
+            assertEquals(150_000.0, repo.groupedPeriods.value[0].sumOf { it.totalDistance }, 0.001)
+        } finally {
+            collectorJob.cancel()
+        }
     }
 
     @Test

@@ -253,7 +253,7 @@ class EditWorkoutClusteringTest {
         } returns listOf(clusterEinkaufen to 0.25, clusterRunning to 0.40)
 
         // When: Initializing ViewModel and loading workout
-        val viewModel = EditWorkoutViewModel(mockApplication, 42L)
+        val viewModel = EditWorkoutViewModel(mockApplication, 42L, testDispatcher)
         initialWorkoutLoadedLiveEvent.value = workout
         advanceUntilIdle()
 
@@ -294,7 +294,7 @@ class EditWorkoutClusteringTest {
         } returns listOf(clusterEinkaufen to 0.25, clusterRunning to 0.40)
 
         // When: Initializing ViewModel
-        val viewModel = EditWorkoutViewModel(mockApplication, 42L)
+        val viewModel = EditWorkoutViewModel(mockApplication, 42L, testDispatcher)
         initialWorkoutLoadedLiveEvent.value = workout
         advanceUntilIdle()
 
@@ -313,7 +313,7 @@ class EditWorkoutClusteringTest {
         every { mockDiscoveryManager.getSpeedBasedSportTypeNames(BSportType.UNKNOWN, 2.78) } returns setOf("Running", "Einkaufen")
 
         // When: Initializing ViewModel
-        val viewModel = EditWorkoutViewModel(mockApplication, 42L)
+        val viewModel = EditWorkoutViewModel(mockApplication, 42L, testDispatcher)
         initialWorkoutLoadedLiveEvent.value = workout
         advanceUntilIdle()
 
@@ -348,7 +348,7 @@ class EditWorkoutClusteringTest {
         } returns listOf(clusterEinkaufen to 0.25)
 
         // When: Initializing ViewModel
-        val viewModel = EditWorkoutViewModel(mockApplication, 42L)
+        val viewModel = EditWorkoutViewModel(mockApplication, 42L, testDispatcher)
         initialWorkoutLoadedLiveEvent.value = workout
         advanceUntilIdle()
 
@@ -380,7 +380,7 @@ class EditWorkoutClusteringTest {
             )
         } returns listOf(clusterRunning to 0.30)
 
-        val viewModel = EditWorkoutViewModel(mockApplication, 42L)
+        val viewModel = EditWorkoutViewModel(mockApplication, 42L, testDispatcher)
         initialWorkoutLoadedLiveEvent.value = workout
         advanceUntilIdle()
 
@@ -405,7 +405,7 @@ class EditWorkoutClusteringTest {
             "${formatArgs[0]} #${formatArgs[1]}"
         }
 
-        val viewModel = EditWorkoutViewModel(mockApplication, 42L)
+        val viewModel = EditWorkoutViewModel(mockApplication, 42L, testDispatcher)
         initialWorkoutLoadedLiveEvent.value = workout
         advanceUntilIdle()
 
@@ -490,7 +490,7 @@ class EditWorkoutClusteringTest {
             )
             every { mockDiscoveryManager.getLinkedSportTypeIds(42L) } returns setOf(150L)
 
-            val viewModel = EditWorkoutViewModel(mockApplication, 42L)
+            val viewModel = EditWorkoutViewModel(mockApplication, 42L, testDispatcher)
             initialWorkoutLoadedLiveEvent.value = workout
             advanceUntilIdle()
 
