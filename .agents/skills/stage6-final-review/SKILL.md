@@ -92,7 +92,7 @@ For each ticket in `Final Review (Agent)`, trace the implementation across all 6
 6. **Test Authenticity & Hygiene Verification**:
    - Inspect `git diff sprint/<SPRINT_NAME>...feature/<KEY> -- app/src/test/`. Do the unit tests instantiate and exercise the **real production class/method**, or do they test a tautological mock / local copy that would pass even if the production code were deleted?
    - Are there any cross-ticket collateral files accidentally included in `feature/<KEY>`?
-   - Are all 4 canonical deliverables (`docs/engineering/{analysis,test_specs,plans,walkthroughs}/<KEY>_*.md`) present and all `REQ-XXX` / `TST-XXX` marked `[Verified]`? (Enforced deterministically by `jira_util.py`).
+   - Are tier-appropriate deliverables present (`tier-a`: 4 canonical deliverables `docs/engineering/{analysis,test_specs,plans,walkthroughs}/<KEY>_*.md`; `tier-b`: combined `docs/engineering/tickets/<KEY>.md`; `tier-c`: zero per-ticket stage docs per `Rule 8.4`) and all `REQ-XXX` / `TST-XXX` marked `[Verified]`? (Enforced deterministically by `jira_util.py`).
 
 ---
 

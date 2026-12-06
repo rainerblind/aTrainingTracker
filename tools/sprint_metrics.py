@@ -19,6 +19,13 @@ import re
 import sys
 from pathlib import Path
 
+try:
+    from zoneinfo import ZoneInfo
+
+    _SCHICHT_LOCAL_TZ = ZoneInfo("Europe/Berlin")
+except ImportError:  # pragma: no cover - defensive fallback
+    _SCHICHT_LOCAL_TZ = datetime.timezone(datetime.timedelta(hours=1))
+
 _TOOLS_DIR = str(Path(__file__).resolve().parent)
 if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
@@ -62,6 +69,16 @@ FINAL_REVIEW_ESCALATED_RE = re.compile(
 DEFAULT_METRICS_PATH = "docs/engineering/metrics/process_metrics.jsonl"
 ACTIVE_PROCESS_VERSION = "aaa-v2"
 MIN_SPC_SUBTASK_SAMPLE = 8
+MAN3_BP8_TIMEBOX_THRESHOLD_MINUTES = 30.0
+_SCHICHT_NOMINAL_END_MAP = {
+    "01": (15, 0, 0, "01_Früh"),
+    "02": (22, 0, 0, "02_Spät"),
+    "03": (5, 0, 1, "03_Nacht"),
+}
+_SCHICHT_NAME_RE = re.compile(
+    r"^(?:sprint[/\s]+)?(\d{4})-(\d{2})-(\d{2})_0([123])_(?:früh|frueh|spät|spaet|nacht)$",
+    re.IGNORECASE,
+)
 SEVERITY_LEVELS = ("Critical", "Major", "Minor", "Cosmetic")
 NON_FIX_RESOLUTION_LABELS = {
     "resolution-rejected": "Rejected",
@@ -190,6 +207,69 @@ def _parse_iso_datetime(ts_str):
         return dt.astimezone(datetime.timezone.utc)
     except ValueError:
         return None
+
+
+def evaluate_schicht_timebox(
+    sprint_name,
+    recorded_at=None,
+    threshold_minutes=MAN3_BP8_TIMEBOX_THRESHOLD_MINUTES,
+):
+    """
+    Evaluate ASPICE MAN.3.BP8 Schicht schedule timebox adherence (ATT-10127 / G49-02).
+
+    Nominal Schicht end boundaries in local time (Europe/Berlin, CET/CEST):
+      - 01_Früh  -> 15:00 same day
+      - 02_Spät  -> 22:00 same day
+      - 03_Nacht -> 05:00 next day
+    Flags an overrun deviation whenever `recorded_at` exceeds the nominal end by
+    strictly more than `threshold_minutes` (default 30.0 min). Returns None for
+    non-Schicht sprint names.
+    """
+    if not sprint_name or not isinstance(sprint_name, str):
+        return None
+    m = _SCHICHT_NAME_RE.match(sprint_name.strip())
+    if not m:
+        return None
+
+    if recorded_at is None:
+        recorded_utc = datetime.datetime.now(datetime.timezone.utc)
+    elif isinstance(recorded_at, datetime.datetime):
+        recorded_utc = (
+            recorded_at.replace(tzinfo=datetime.timezone.utc)
+            if recorded_at.tzinfo is None
+            else recorded_at.astimezone(datetime.timezone.utc)
+        )
+    else:
+        recorded_utc = _parse_iso_datetime(str(recorded_at))
+        if recorded_utc is None:
+            return None
+
+    year, month, day = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    slot_key = f"0{m.group(4)}"
+    end_hour, end_minute, day_offset, slot_label = _SCHICHT_NOMINAL_END_MAP[slot_key]
+    nominal_end_naive = datetime.datetime(year, month, day, end_hour, end_minute) + datetime.timedelta(days=day_offset)
+    nominal_end_local = nominal_end_naive.replace(tzinfo=_SCHICHT_LOCAL_TZ)
+    nominal_end_utc = nominal_end_local.astimezone(datetime.timezone.utc)
+    recorded_local = recorded_utc.astimezone(_SCHICHT_LOCAL_TZ)
+
+    # Subtract UTC timestamps so cross-DST shifts (03_Nacht across spring/fall transitions) measure exact elapsed minutes.
+    overrun_minutes = round((recorded_utc - nominal_end_utc).total_seconds() / 60.0, 1)
+    if overrun_minutes == 0:
+        overrun_minutes = 0.0
+    threshold = float(threshold_minutes)
+    is_overrun = overrun_minutes > threshold
+
+    return {
+        "standard": "MAN.3.BP8",
+        "sprint_name": sprint_name.strip(),
+        "schicht_slot": slot_label,
+        "nominal_end_local": nominal_end_local.isoformat(),
+        "recorded_at_local": recorded_local.isoformat(),
+        "overrun_minutes": overrun_minutes,
+        "threshold_minutes": threshold,
+        "is_overrun": is_overrun,
+        "status": "DEVIATION" if is_overrun else "WITHIN_TIMEBOX",
+    }
 
 
 def _summarize_bug_ages(ages_by_sev):
@@ -1050,7 +1130,7 @@ def parse_sprint_gate_metrics(
         "process_version": ACTIVE_PROCESS_VERSION,
         "sprint_id": sprint_id,
         "sprint_name": sprint_name,
-        "recorded_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "recorded_at": ref_now.isoformat(),
         "throughput": {
             "total_tickets": total_tickets,
             "completed_tickets": completed_tickets,
@@ -1100,6 +1180,10 @@ def parse_sprint_gate_metrics(
     open_po_devs = _read_open_po_deviations_for_metrics(repo_root=repo_root)
     if open_po_devs:
         metrics["open_po_deviations"] = open_po_devs
+
+    schedule_timebox = evaluate_schicht_timebox(sprint_name, recorded_at=ref_now)
+    if schedule_timebox is not None:
+        metrics["schedule_timebox"] = schedule_timebox
 
     return metrics
 
@@ -1374,6 +1458,12 @@ def record_sprint_metrics(metrics_dict, filepath=DEFAULT_METRICS_PATH, repo_root
 
     action = "Updated" if updated else "Recorded"
     print(f"{action} metrics for Sprint '{s_name}' (ID: {s_id}) in {target}.")
+    schedule_tb = metrics_dict.get("schedule_timebox")
+    if isinstance(schedule_tb, dict) and schedule_tb.get("is_overrun"):
+        print(
+            f"⚠️ MAN.3.BP8 Schedule Timebox Deviation: Sprint '{s_name}' "
+            f"(+{schedule_tb.get('overrun_minutes')}m past {schedule_tb.get('nominal_end_local')})."
+        )
     return True
 
 
@@ -1675,5 +1765,29 @@ def format_metrics_markdown(metrics, spc=None, history=None):
             lines.append(
                 f"* ⚠️ *OPEN DEVIATION ({d.get('iso_week')})*: `{d.get('status')}` — {d.get('deviation')}"
             )
+
+    schedule_tb = metrics.get("schedule_timebox")
+    if isinstance(schedule_tb, dict):
+        thresh = schedule_tb.get("threshold_minutes", MAN3_BP8_TIMEBOX_THRESHOLD_MINUTES)
+        thresh_disp = int(thresh) if float(thresh).is_integer() else thresh
+        overrun = schedule_tb.get("overrun_minutes", 0.0)
+        if overrun == 0:
+            overrun = 0.0
+        if schedule_tb.get("is_overrun"):
+            lines.extend([
+                "",
+                f"h3. MAN.3.BP8 Schedule Timebox Deviations (>{thresh_disp}m Overrun)",
+                f"* ⚠️ *MAN.3.BP8 Schedule Timebox Deviation*: Schicht `{schedule_tb.get('sprint_name')}` "
+                f"closed at `{schedule_tb.get('recorded_at_local')}` "
+                f"(+{overrun}m past nominal `{schedule_tb.get('nominal_end_local')}`, threshold > {thresh_disp}m). "
+                "Log root cause in `docs/engineering/retros/Sprint_Review_and_Retro_<KEY>.md` and weekly `Wochen Review & Retro`.",
+            ])
+        else:
+            sign = "+" if overrun > 0 else ""
+            lines.extend([
+                "",
+                "h3. MAN.3.BP8 Schedule Timebox Check",
+                f"* *Schicht Timebox (MAN.3.BP8)*: Within timebox ({sign}{overrun}m vs nominal `{schedule_tb.get('nominal_end_local')}`, threshold <= {thresh_disp}m).",
+            ])
 
     return "\n".join(lines)

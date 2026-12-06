@@ -1,14 +1,14 @@
 # Weekly Dual-Vendor Code & Architecture Review: 2026-11-30
 
 **Document ID**: `DOC-REV-CODE-2026-11-30`  
-**Version**: 1.0.0  
+**Version**: 1.0.1  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Date**: 2026-11-30  
 **Governing Ticket**: [ATT-8313](https://rainerblind.atlassian.net/browse/ATT-8313) (*[Verbesserung] Weekly Dual-Vendor Gemini and Claude Code Review - tracker/ (2026-KW48)*)  
 **Parent Epic**: [ATT-232](https://rainerblind.atlassian.net/browse/ATT-232) (*QA & Process Improvement*) / [ATT-8138](https://rainerblind.atlassian.net/browse/ATT-8138)  
-**Standard**: ASPICE 4.0 `SWE.2`, `SWE.3.BP4`, `SWE.4.BP2`, `SUP.1.BP1/BP3`, `GP 2.1.6` | **Requirement**: `REQ-PRO-095`  
+**Standard**: ASPICE 4.0 `SWE.2`, `SWE.3.BP4`, `SWE.4.BP2`, `SUP.1.BP1/BP3` | **Requirement**: `REQ-PRO-095`  
 **Audited Subsystems**: `tracker/` (`app/src/main/java/com/atrainingtracker/trainingtracker/tracker/`, incl. `autopause/`) + Recent Delta (`9c218678..597e2032`, 15 commits)  
 **Audited Commit SHA**: `597e203207b9079a827091c656d6fe2fc231f979` (`sprint/2026-11-29_03_Nacht`)  
 **Gemini Model**: `Google Gemini 4 Neon (High)` (`gemini-4-neon-high`)  

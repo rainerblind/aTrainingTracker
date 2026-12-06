@@ -1,14 +1,14 @@
 # Weekly Dual-Vendor Code & Architecture Review: 2026-12-05
 
 **Document ID**: `DOC-REV-CODE-2026-12-05`  
-**Version**: 1.0.1  
+**Version**: 1.0.2  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Date**: 2026-12-05  
 **Governing Ticket**: [ATT-10088](https://rainerblind.atlassian.net/browse/ATT-10088) (*[Verbesserung] Weekly Dual-Vendor Gemini and Claude Code Review - banalservice/ (2026-KW49)*)  
 **Parent Epic**: [ATT-232](https://rainerblind.atlassian.net/browse/ATT-232) (*QA & Process Improvement*)  
-**Standard**: ASPICE 4.0 `SWE.2`, `SWE.3.BP4`, `SWE.4.BP2`, `SUP.1.BP1/BP3`, `GP 2.1.6` | **Requirement**: `REQ-PRO-095`  
+**Standard**: ASPICE 4.0 `SWE.2`, `SWE.3.BP4`, `SWE.4.BP2`, `SUP.1.BP1/BP3` | **Requirement**: `REQ-PRO-095`  
 **Audited Subsystems**: `banalservice/` (`app/src/main/java/com/atrainingtracker/banalservice/`, 259 production files / 80,437 LoC) + Unit Tests (`app/src/test/java/com/atrainingtracker/banalservice/`, 250 test files / 102,921 LoC) + Recent Delta (15 commits up to `8bc972cf`)  
 **Audited Commit SHA**: `8bc972cf69542f412fb315e2f61d49475e096e64` (`sprint/2026-12-05_01_Früh`)  
 **Gemini Model**: `Google Gemini 4 Neon (High)` (`gemini-4-neon-high`)  
@@ -205,3 +205,4 @@ Every individual finding from both blind vendor passes (`21` Gemini + `32` Claud
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-12-05 | Lane Author (Gemini 4 Neon High) & Independent Second-Vendor Reviewer (Claude Opus 5.5 High, `conv_id=96ee9e55`) | `ATT-10088` | Initial dual-vendor blind code & architecture review of `banalservice/` and backlog consolidation (`ATT-10111`–`ATT-10116`). |
 | `1.0.1` | 2026-12-06 | Lane 2 Author (`--as agent1`) | `ATT-10131` | Added 53/53 (`100%`) closed-loop finding-to-Jira traceability matrix (§4.1) mapping all 6 previously unmapped Claude findings (`ERR-04`, `ERR-07`, `RES-03`, `RES-04`, `ARC-06`, `ARC-07`) to `ATT-10131` and recorded explicit `G-14` severity adjudication (§4.2, upholding `Critical`). |
+| `1.0.2` | 2026-12-06 | Lane 3 Author (`--as agent1`) | `ATT-10127` | Removed stale legacy PAM 3.1 interface-management citation from header (`SUP.1.BP1/BP3` retained per ASPICE 4.0 / `G49-04`). |
