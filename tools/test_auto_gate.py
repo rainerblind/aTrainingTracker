@@ -1406,6 +1406,178 @@ class TestAutoGate(unittest.TestCase):
             v_ok, v_msgs = vrg.verify_ticket_evidence_bundle("ATT-10106", repo_root=tmp, require_provenance=True)
             self.assertTrue(v_ok, v_msgs)
 
+    @tst("TST-PRO-135.7")
+    def test_connected_android_test_junit_xml_ingestion_hashing_and_jvm_only_isolation(self):
+        """ATT-10130 / C49-11: Ingests & SHA-256 hashes connectedDebugAndroidTest XMLs while leaving JVM-only bundles unchanged."""
+        import hashlib
+        import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = os.path.join(tmp, "docs", "engineering", "tickets")
+            os.makedirs(tdir, exist_ok=True)
+            with open(os.path.join(tdir, "ATT-10130.md"), "w", encoding="utf-8") as df:
+                df.write("# ATT-10130\nClean\n")
+
+            # 1. Normal JVM-only run with no connected XMLs: android_test_junit_summary.json NOT emitted
+            with patch("auto_gate.get_head_sha", return_value="abcdef1234567890"):
+                jvm_res = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10130",
+                    tier="tier-b",
+                    repo_root=tmp,
+                    changed_files=["docs/engineering/tickets/ATT-10130.md"],
+                    run_tests=False,
+                    run_detekt=False,
+                    write_bundle=True,
+                )
+            self.assertEqual(jvm_res["verdict"], "PASS", jvm_res)
+            self.assertIsNone(jvm_res.get("connected_android_test_summary"))
+            b_ok_jvm, b_rel_jvm, _ = auto_gate.build_evidence_bundle(jvm_res, repo_root=tmp)
+            self.assertTrue(b_ok_jvm)
+            self.assertFalse(os.path.exists(os.path.join(tmp, b_rel_jvm, "android_test_junit_summary.json")))
+
+            # 2. Automatic discovery under app/build/outputs/androidTest-results/connected/**.xml
+            conn_dir = os.path.join(
+                tmp, "app", "build", "outputs", "androidTest-results", "connected", "debug", "Pixel_8_Android_15(AVD) - 15"
+            )
+            os.makedirs(conn_dir, exist_ok=True)
+            xml_path = os.path.join(conn_dir, "TEST-MultiLocaleUiSweepAndroidTest.xml")
+            xml_body = (
+                '<testsuite name="com.atrainingtracker.trainingtracker.MultiLocaleUiSweepAndroidTest" '
+                'tests="2" failures="0" errors="0" skipped="0" time="12.5">'
+                '<testcase classname="com.atrainingtracker.trainingtracker.MultiLocaleUiSweepAndroidTest" name="sweep1" time="6.0"/>'
+                '<testcase classname="com.atrainingtracker.trainingtracker.MultiLocaleUiSweepAndroidTest" name="sweep2" time="6.5"/>'
+                "</testsuite>"
+            )
+            with open(xml_path, "w", encoding="utf-8") as xf:
+                xf.write(xml_body)
+            expected_xml_sha = hashlib.sha256(xml_body.encode("utf-8")).hexdigest()
+
+            with patch("auto_gate.get_head_sha", return_value="abcdef1234567890"):
+                conn_gate_res = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10130",
+                    tier="tier-b",
+                    repo_root=tmp,
+                    changed_files=["docs/engineering/emulator_sweeps/2026-12-06_sweep.md"],
+                    run_tests=False,
+                    run_detekt=False,
+                    write_bundle=True,
+                )
+            self.assertEqual(conn_gate_res["verdict"], "PASS", conn_gate_res)
+            self.assertEqual(conn_gate_res["connected_android_test_summary"]["ran"], 2)
+            b_ok, bundle_rel, b_msgs = auto_gate.build_evidence_bundle(conn_gate_res, repo_root=tmp)
+            self.assertTrue(b_ok, b_msgs)
+
+            bundle_dir = os.path.join(tmp, bundle_rel)
+            conn_json_path = os.path.join(bundle_dir, "android_test_junit_summary.json")
+            junit_json_path = os.path.join(bundle_dir, "junit_summary.json")
+            self.assertTrue(os.path.isfile(conn_json_path))
+            with open(conn_json_path, "r", encoding="utf-8") as cf:
+                conn_json = json.load(cf)
+            self.assertEqual(conn_json["totals"]["tests"], 2)
+            self.assertEqual(conn_json["suites"][0]["source_xml_sha256"], expected_xml_sha)
+            with open(junit_json_path, "r", encoding="utf-8") as jf:
+                unified_json = json.load(jf)
+            self.assertEqual(unified_json["totals"]["tests"], 2)
+            self.assertEqual(unified_json["suites"][0]["source_xml_sha256"], expected_xml_sha)
+            self.assertEqual(unified_json["suites"][0]["suite_kind"], "connectedDebugAndroidTest")
+
+            v_ok, v_msgs = vrg.verify_ticket_evidence_bundle("ATT-10130", repo_root=tmp, require_provenance=True)
+            self.assertTrue(v_ok, v_msgs)
+
+            # 3. Failing connected test XML or missing explicit --android-test-results-dir must fail closed
+            with open(xml_path, "w", encoding="utf-8") as xf:
+                xf.write(
+                    '<testsuite name="com.example.FailConnected" tests="1" failures="1" errors="0" time="1.0">'
+                    '<testcase classname="com.example.FailConnected" name="broken"><failure message="ANR"/></testcase>'
+                    "</testsuite>"
+                )
+            fail_res = auto_gate.run_automated_gates(
+                ticket_key="ATT-10130",
+                tier="tier-b",
+                repo_root=tmp,
+                changed_files=["docs/engineering/tickets/ATT-10130.md"],
+                run_tests=False,
+                run_detekt=False,
+                android_test_results_dir=conn_dir,
+            )
+            self.assertEqual(fail_res["verdict"], "FAIL")
+            self.assertIn("com.example.FailConnected.broken", fail_res["failing_tests"])
+
+            missing_res = auto_gate.run_automated_gates(
+                ticket_key="ATT-10130",
+                tier="tier-b",
+                repo_root=tmp,
+                changed_files=["docs/engineering/tickets/ATT-10130.md"],
+                run_tests=False,
+                run_detekt=False,
+                android_test_results_dir=os.path.join(tmp, "nonexistent_dir"),
+            )
+            self.assertEqual(missing_res["verdict"], "FAIL")
+
+    @tst("TST-PRO-135.7")
+    def test_connected_android_test_discovery_ignores_pre_head_stale_xmls(self):
+        """ATT-10130 Bounce 1: Pre-HEAD connected XMLs left in build output never bleed into unrelated JVM-only ticket bundles."""
+        import subprocess
+        import time
+
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "-C", tmp, "init", "-q"], check=True)
+            subprocess.run(["git", "-C", tmp, "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", tmp, "config", "user.name", "Test"], check=True)
+
+            tdir = os.path.join(tmp, "docs", "engineering", "tickets")
+            os.makedirs(tdir, exist_ok=True)
+            ticket_doc = os.path.join(tdir, "ATT-10999.md")
+            with open(ticket_doc, "w", encoding="utf-8") as df:
+                df.write("# ATT-10999\nClean\n")
+            subprocess.run(["git", "-C", tmp, "add", "."], check=True)
+            subprocess.run(["git", "-C", tmp, "commit", "-q", "-m", "init"], check=True)
+            subprocess.run(["git", "-C", tmp, "branch", "-M", "develop"], check=True)
+
+            # Second commit moves HEAD timestamp ahead of base branch
+            time.sleep(1.1)
+            with open(ticket_doc, "a", encoding="utf-8") as df:
+                df.write("Second commit\n")
+            subprocess.run(["git", "-C", tmp, "add", "."], check=True)
+            subprocess.run(["git", "-C", tmp, "commit", "-q", "-m", "ticket commit"], check=True)
+            head_ts = auto_gate._get_head_commit_timestamp(repo_root=tmp)
+            self.assertIsNotNone(head_ts)
+
+            conn_dir = os.path.join(
+                tmp, "app", "build", "outputs", "androidTest-results", "connected", "debug", "Pixel_8_Android_15(AVD) - 15"
+            )
+            os.makedirs(conn_dir, exist_ok=True)
+            stale_xml = os.path.join(conn_dir, "TEST-PriorTicketSweep.xml")
+            with open(stale_xml, "w", encoding="utf-8") as xf:
+                xf.write(
+                    '<testsuite name="com.example.PriorTicketSweep" tests="1" failures="1" errors="0" time="1.0">'
+                    '<testcase classname="com.example.PriorTicketSweep" name="stale"><failure message="OLD"/></testcase>'
+                    "</testsuite>"
+                )
+            # Timestamp older than HEAD (e.g., created during an earlier ticket in the same Schicht)
+            os.utime(stale_xml, (head_ts - 120, head_ts - 120))
+
+            res = auto_gate.run_automated_gates(
+                ticket_key="ATT-10999",
+                tier="tier-b",
+                base_ref="develop",
+                repo_root=tmp,
+                changed_files=["docs/engineering/tickets/ATT-10999.md"],
+                run_tests=False,
+                run_detekt=False,
+                write_bundle=True,
+            )
+            self.assertEqual(res["verdict"], "PASS", res)
+            self.assertIsNone(res.get("connected_android_test_summary"))
+            b_ok, b_rel, _ = auto_gate.build_evidence_bundle(res, repo_root=tmp)
+            self.assertTrue(b_ok)
+            self.assertFalse(os.path.exists(os.path.join(tmp, b_rel, "android_test_junit_summary.json")))
+
+            # Fresh XML written at/after HEAD commit IS discovered; explicit dir always reads it
+            os.utime(stale_xml, (head_ts + 5, head_ts + 5))
+            disc_fresh = auto_gate.discover_connected_android_test_xmls(repo_root=tmp, base_ref="develop")
+            self.assertEqual(disc_fresh["xml_files"], [stale_xml])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -26,6 +26,7 @@ if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
 import agent_emulator
+from verify_requirement_governance import tst
 from agent_emulator import (
     AdbDevice,
     CORE_DATABASES,
@@ -325,6 +326,7 @@ class TestStdlibCompliance(unittest.TestCase):
             "time",
             "typing",
             "json",
+            "xml",
         }
 
         imported_modules = set()
@@ -667,6 +669,312 @@ class TestEmulatorLockTelemetry(unittest.TestCase):
             self.assertGreaterEqual(summary["contended_sessions"], 2)
             self.assertEqual(summary["timeouts"], 1)
             self.assertGreater(summary["max_wait_sec"], 0.1)
+
+
+class TestMultiScreenHygieneAndApi26To30(unittest.TestCase):
+    """ATT-10130 / C49-11: Multi-screen sweep plan (>= 28 states), pre-test hygiene, and API 26-30 check."""
+
+    @tst("TST-PRO-135.1")
+    def test_build_multi_screen_sweep_plan_covers_28_plus_states_and_all_categories(self):
+        plan = agent_emulator.build_multi_screen_sweep_plan()
+        self.assertGreaterEqual(len(plan), 28)
+        categories = {step["category"] for step in plan}
+        for required_cat in ("start", "drawer", "workouts", "hrv", "morning_hrv", "settings", "display", "zones"):
+            self.assertIn(required_cat, categories)
+        self.assertTrue(any(step["dark_mode"] for step in plan))
+        self.assertTrue(any(step["scroll_swipes"] > 0 for step in plan))
+
+        by_screen = {s["screen_id"]: s for s in plan if s["phase"] == "multi_screen_stress"}
+        self.assertEqual(by_screen["hrv_scrolled"]["drawer_labels"], ["Periods", "Zeiträume", "Okresy", "期間"])
+        self.assertEqual(
+            by_screen["morning_hrv_scrolled"]["drawer_labels"],
+            ["Fitness & Physiology", "Fitness & Physiologie", "Kondycja i fizjologia", "フィットネスと生理学"],
+        )
+        self.assertEqual(
+            by_screen["morning_hrv_scrolled"]["secondary_tap_labels"],
+            ["Measure Morning HRV", "Morgendliche HRV messen", "Zmierz poranne HRV", "朝のHRVを測定"],
+        )
+        self.assertEqual(
+            by_screen["settings_scrolled"]["expand_drawer_group_labels"],
+            ["Settings", "Einstellungen", "Ustawienia", "設定"],
+        )
+        self.assertEqual(
+            by_screen["settings_scrolled"]["drawer_labels"],
+            ["Expert Settings", "Experten-Einstellungen", "Ustawienia eksperckie", "エキスパート設定"],
+        )
+        self.assertEqual(by_screen["display_scrolled"]["drawer_labels"], ["Display", "Ekran", "画面"])
+        self.assertEqual(
+            by_screen["zones"]["drawer_labels"],
+            ["Training Zones", "Trainings Zonen", "Strefy treningowe", "トレーニングゾーン"],
+        )
+
+    @tst("TST-PRO-135.1")
+    def test_execute_multi_screen_sweep_steps_navigates_collapsible_drawer_and_cta_strictly(self):
+        cmds = []
+        dark_history = []
+        state = {"screen": "start", "drawer_open": False, "settings_expanded": False}
+
+        def fake_runner(cmd, **_kwargs):
+            cmds.append(list(cmd))
+            res = MagicMock()
+            res.returncode = 0
+            res.stderr = ""
+            if "uimode" in cmd:
+                dark_history.append(cmd[-1])
+                res.stdout = f"Night mode: {cmd[-1]}"
+            elif "am" in cmd and "start" in cmd:
+                state["screen"] = "start"
+                state["drawer_open"] = False
+                state["settings_expanded"] = False
+                res.stdout = "Status: ok\nComplete\n"
+            elif "input" in cmd and "tap" in cmd:
+                x, y = int(cmd[-2]), int(cmd[-1])
+                if not state["drawer_open"] and y == 120:
+                    state["drawer_open"] = True
+                elif state["drawer_open"]:
+                    if y == 580:
+                        state["settings_expanded"] = not state["settings_expanded"]
+                    elif y == 220:
+                        state["screen"] = "workouts"
+                        state["drawer_open"] = False
+                    elif y == 340:
+                        state["screen"] = "periods"
+                        state["drawer_open"] = False
+                    elif y == 460:
+                        state["screen"] = "athlete_profile"
+                        state["drawer_open"] = False
+                    elif state["settings_expanded"] and y == 680:
+                        state["screen"] = "zones"
+                        state["drawer_open"] = False
+                    elif state["settings_expanded"] and y == 780:
+                        state["screen"] = "display"
+                        state["drawer_open"] = False
+                    elif state["settings_expanded"] and y == 880:
+                        state["screen"] = "expert_settings"
+                        state["drawer_open"] = False
+                elif state["screen"] == "athlete_profile" and y == 960:
+                    state["screen"] = "morning_hrv"
+            elif "cat" in cmd:
+                if state["drawer_open"]:
+                    # Collapsible drawer__settings children only render after tapping Settings header
+                    children_xml = ""
+                    if state["settings_expanded"]:
+                        children_xml = (
+                            '<node package="com.atrainingtracker.debug" text="Trainings Zonen" bounds="[40,640][400,720]" />'
+                            '<node package="com.atrainingtracker.debug" text="Display" bounds="[40,740][400,820]" />'
+                            '<node package="com.atrainingtracker.debug" text="Ekran" bounds="[40,740][400,820]" />'
+                            '<node package="com.atrainingtracker.debug" text="画面" bounds="[40,740][400,820]" />'
+                            '<node package="com.atrainingtracker.debug" text="Experten-Einstellungen" bounds="[40,840][400,920]" />'
+                        )
+                    res.stdout = (
+                        '<hierarchy rotation="0">'
+                        '<node package="com.atrainingtracker.debug" text="Einheiten" bounds="[40,180][400,260]" />'
+                        '<node package="com.atrainingtracker.debug" text="Zeiträume" bounds="[40,300][400,380]" />'
+                        '<node package="com.atrainingtracker.debug" text="Fitness &amp; Physiologie" bounds="[40,420][400,500]" />'
+                        '<node package="com.atrainingtracker.debug" text="Einstellungen" bounds="[40,540][400,620]" />'
+                        f"{children_xml}"
+                        "</hierarchy>"
+                    )
+                elif state["screen"] == "athlete_profile":
+                    res.stdout = (
+                        '<hierarchy rotation="0">'
+                        '<node package="com.atrainingtracker.debug" text="Morgendliche HRV messen" bounds="[40,920][500,1000]" />'
+                        "</hierarchy>"
+                    )
+                else:
+                    res.stdout = (
+                        '<hierarchy rotation="0">'
+                        '<node package="com.atrainingtracker.debug" content-desc="Open navigation drawer" bounds="[0,60][120,180]" />'
+                        f'<node package="com.atrainingtracker.debug" text="{state["screen"]}" bounds="[40,300][400,380]" />'
+                        "</hierarchy>"
+                    )
+            elif "screencap" in cmd:
+                res.stdout = b"\x89PNG\r\n\x1a\nMOCKPNG"
+            else:
+                res.stdout = ""
+            return res
+
+        steps = [
+            s for s in agent_emulator.build_multi_screen_sweep_plan()
+            if s["phase"] == "multi_screen_stress" and (
+                s["locale"] == "de" or s["screen_id"] == "display_scrolled"
+            )
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res = agent_emulator.execute_multi_screen_sweep_steps(
+                serial="emulator-5554",
+                avd_name="Pixel_8_Android_15",
+                screenshots_dir=tmpdir,
+                plan_steps=steps,
+                runner=fake_runner,
+                sleep_fn=lambda _x: None,
+            )
+            self.assertEqual(len(res), len(steps))
+            self.assertTrue(all(r["passed"] for r in res), res)
+            self.assertTrue(all(r["nav_matched"] for r in res), res)
+            self.assertTrue(all(os.path.isfile(r["screenshot_path"]) for r in res))
+        self.assertIn("yes", dark_history)
+        self.assertEqual(dark_history[-1], "no")
+        self.assertTrue(any("swipe" in c for c in cmds))
+        self.assertTrue(any("tap" in c for c in cmds))
+
+    @tst("TST-PRO-135.1")
+    def test_execute_multi_screen_sweep_steps_fails_closed_when_nav_label_missing(self):
+        def missing_runner(cmd, **_kwargs):
+            res = MagicMock()
+            res.returncode = 0
+            res.stderr = ""
+            if "am" in cmd and "start" in cmd:
+                res.stdout = "Status: ok\nComplete\n"
+            elif "cat" in cmd:
+                res.stdout = (
+                    '<hierarchy rotation="0">'
+                    '<node package="com.atrainingtracker.debug" content-desc="Open navigation drawer" bounds="[0,60][120,180]" />'
+                    '<node package="com.atrainingtracker.debug" text="Einheiten" bounds="[40,180][400,260]" />'
+                    '<node package="com.atrainingtracker.debug" text="Einstellungen" bounds="[40,540][400,620]" />'
+                    "</hierarchy>"
+                )
+            elif "screencap" in cmd:
+                res.stdout = b"\x89PNG\r\n\x1a\nMOCKPNG"
+            else:
+                res.stdout = ""
+            return res
+
+        bad_step = [
+            {
+                "phase": "multi_screen_stress",
+                "locale": "de",
+                "screen_id": "missing_drawer_target",
+                "category": "settings",
+                "dark_mode": False,
+                "scroll_swipes": 0,
+                "open_drawer": True,
+                "expand_drawer_group_labels": ["Einstellungen"],
+                "drawer_labels": ["Nonexistent Screen"],
+                "label": "stress_de_missing",
+            }
+        ]
+        cta_missing_step = [
+            {
+                "phase": "multi_screen_stress",
+                "locale": "de",
+                "screen_id": "morning_hrv_scrolled",
+                "category": "morning_hrv",
+                "dark_mode": False,
+                "scroll_swipes": 1,
+                "open_drawer": True,
+                "drawer_labels": ["Einheiten"],
+                "secondary_tap_labels": ["Missing Morning HRV CTA"],
+                "label": "stress_de_missing_cta",
+            }
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # Default strict_navigation=True must fail closed before screencap
+            strict_res = agent_emulator.execute_multi_screen_sweep_steps(
+                serial="emulator-5554",
+                avd_name="Pixel_8_Android_15",
+                screenshots_dir=tmpdir,
+                plan_steps=bad_step,
+                runner=missing_runner,
+                sleep_fn=lambda _x: None,
+            )
+            self.assertEqual(len(strict_res), 1)
+            self.assertFalse(strict_res[0]["passed"])
+            self.assertFalse(strict_res[0]["nav_matched"])
+            self.assertIsNone(strict_res[0]["screenshot_path"])
+            self.assertIn("Drawer item not found", strict_res[0]["error"])
+
+            # Even if strict_navigation=False, nav_matched=False must NEVER report passed=True
+            non_strict_res = agent_emulator.execute_multi_screen_sweep_steps(
+                serial="emulator-5554",
+                avd_name="Pixel_8_Android_15",
+                screenshots_dir=tmpdir,
+                plan_steps=bad_step,
+                runner=missing_runner,
+                sleep_fn=lambda _x: None,
+                strict_navigation=False,
+            )
+            self.assertEqual(len(non_strict_res), 1)
+            self.assertFalse(non_strict_res[0]["nav_matched"])
+            self.assertFalse(non_strict_res[0]["passed"])
+
+            # Missing secondary CTA target must also fail closed
+            cta_res = agent_emulator.execute_multi_screen_sweep_steps(
+                serial="emulator-5554",
+                avd_name="Pixel_8_Android_15",
+                screenshots_dir=tmpdir,
+                plan_steps=cta_missing_step,
+                runner=missing_runner,
+                sleep_fn=lambda _x: None,
+            )
+            self.assertEqual(len(cta_res), 1)
+            self.assertFalse(cta_res[0]["passed"])
+            self.assertFalse(cta_res[0]["nav_matched"])
+            self.assertIn("Secondary navigation target not found", cta_res[0]["error"])
+
+    @tst("TST-PRO-135.2")
+    def test_pre_test_hygiene_and_night_mode_refuse_physical_phone_and_clear_emulator(self):
+        with self.assertRaises(RuntimeError):
+            agent_emulator.prepare_emulator_pre_test_hygiene(serial="66020DLCR002FL")
+        with self.assertRaises(RuntimeError):
+            agent_emulator.set_night_mode(serial="66020DLCR002FL", dark_mode=True)
+
+        seen_cmds = []
+
+        def hyg_runner(cmd, **_kwargs):
+            seen_cmds.append(list(cmd))
+            res = MagicMock()
+            res.returncode = 0
+            res.stderr = ""
+            if "dumpsys" in cmd and "windows" in cmd:
+                res.stdout = "Window #1: Application Not Responding: com.google.android.apps.nexuslauncher"
+            elif "clear" in cmd:
+                res.stdout = "Success"
+            else:
+                res.stdout = ""
+            return res
+
+        report = agent_emulator.prepare_emulator_pre_test_hygiene(
+            serial="emulator-5554",
+            runner=hyg_runner,
+            sleep_fn=lambda _x: None,
+        )
+        self.assertTrue(report["cleared_app_data"])
+        self.assertTrue(report["regranted_permissions"])
+        self.assertIn("force_stop_nexuslauncher_and_dismiss_anr", report["dismissed_anr_actions"])
+        flat = [" ".join(c) for c in seen_cmds]
+        self.assertTrue(any("pm clear com.atrainingtracker.debug" in c for c in flat))
+        self.assertTrue(any("force-stop com.google.android.apps.nexuslauncher" in c for c in flat))
+        self.assertTrue(any("pm grant com.atrainingtracker.debug android.permission.ACCESS_FINE_LOCATION" in c for c in flat))
+
+    @tst("TST-PRO-135.6")
+    def test_inspect_api_26_30_coverage_detects_gap_vs_present_avd_and_images(self):
+        self.assertEqual(agent_emulator.infer_avd_api_level("Pixel_3_Android_9"), 28)
+        self.assertEqual(agent_emulator.infer_avd_api_level("Pixel_4_Android_11"), 30)
+        self.assertEqual(agent_emulator.infer_avd_api_level("Pixel_8_Android_15"), 35)
+        self.assertEqual(agent_emulator.infer_avd_api_level("Nexus_5X_API_26"), 26)
+
+        with tempfile.TemporaryDirectory() as sdk_dir:
+            for img in ("android-31", "android-35", "android-36"):
+                os.makedirs(os.path.join(sdk_dir, "system-images", img), exist_ok=True)
+            cov_missing = agent_emulator.inspect_api_26_30_coverage(
+                available_avds=["Pixel_5_Android_12", "Pixel_8_Android_15"],
+                sdk_root=sdk_dir,
+            )
+            self.assertEqual(cov_missing["status"], "ROBOLECTRIC_MATRIX_ONLY")
+            self.assertFalse(cov_missing["has_api_26_30_avd"])
+            self.assertEqual(cov_missing["robolectric_sdks"], [26, 28, 30, 31, 34])
+            self.assertIn("Api26To30PermissionBoundaryMatrixTest", cov_missing["recommendation"])
+
+            os.makedirs(os.path.join(sdk_dir, "system-images", "android-28"), exist_ok=True)
+            cov_present = agent_emulator.inspect_api_26_30_coverage(
+                available_avds=["Pixel_3_Android_9", "Pixel_8_Android_15"],
+                sdk_root=sdk_dir,
+            )
+            self.assertEqual(cov_present["status"], "AVD_AND_ROBOLECTRIC_AVAILABLE")
+            self.assertTrue(cov_present["has_api_26_30_avd"])
+            self.assertEqual(cov_present["api_26_30_avds"], [{"avd": "Pixel_3_Android_9", "api": 28}])
+            self.assertEqual(cov_present["api_26_30_system_images"], [28])
 
 
 if __name__ == "__main__":

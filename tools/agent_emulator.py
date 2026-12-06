@@ -22,13 +22,27 @@ import shutil
 import subprocess
 import sys
 import time
-from typing import Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
+import xml.etree.ElementTree as ET
 
 
 DEFAULT_PACKAGE = "com.atrainingtracker.debug"
 DEFAULT_AVD = "Pixel_8_Android_15"
 FALLBACK_AVD = "Pixel_7_Android_36"
 TARGET_SERIAL = "emulator-5554"
+MIN_SDK_VERSION = 26
+API_26_30_RANGE: Tuple[int, int] = (26, 30)
+API_26_30_PREFERRED_AVDS: Tuple[str, ...] = (
+    "Pixel_4_Android_11",
+    "Pixel_3a_Android_10",
+    "Pixel_3_Android_9",
+    "Nexus_5X_Android_8",
+)
+API_26_30_ROBOLECTRIC_TEST_CLASS = (
+    "com.atrainingtracker.trainingtracker.Api26To30PermissionBoundaryMatrixTest"
+)
+API_26_30_ROBOLECTRIC_SDKS: Tuple[int, ...] = (26, 28, 30, 31, 34)
+DEFAULT_MAIN_ACTIVITY = "com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigation"
 DEFAULT_GOLDEN_DIR = os.path.join(os.path.dirname(__file__), "golden_db")
 DEFAULT_EMULATOR_LOCK = "/tmp/att_emulator.lock"
 DEFAULT_LOCK_TIMEOUT_SEC = 1800.0
@@ -377,6 +391,7 @@ def exec_locked_session(
     cmd: Sequence[str],
     ensure: bool = False,
     seed: bool = False,
+    pre_test_hygiene: bool = False,
     preferred_avd: Optional[str] = None,
     boot_timeout_sec: int = 120,
     lock_timeout_sec: float = DEFAULT_LOCK_TIMEOUT_SEC,
@@ -426,6 +441,12 @@ def exec_locked_session(
                 adb_bin=adb_bin,
                 seed=seed,
                 package=package,
+            )
+        if pre_test_hygiene:
+            prepare_emulator_pre_test_hygiene(
+                serial=active_serial,
+                package=package,
+                adb_bin=adb_bin,
             )
         child_env = os.environ.copy()
         child_env["ANDROID_SERIAL"] = active_serial
@@ -697,10 +718,12 @@ def configure_app(
     serial: str = TARGET_SERIAL,
     package: str = DEFAULT_PACKAGE,
     adb_bin: str = "adb",
+    runner: Optional[Callable] = None,
 ) -> None:
     """Grants runtime permissions and sets mock location appops on emulator."""
+    run_fn = runner or subprocess.run
     for perm in CORE_PERMISSIONS:
-        subprocess.run(
+        run_fn(
             [adb_bin, "-s", serial, "shell", "pm", "grant", package, perm],
             capture_output=True,
             text=True,
@@ -708,19 +731,19 @@ def configure_app(
         )
 
     # Set mock location appops for app and Android shell UID (2000)
-    subprocess.run(
+    run_fn(
         [adb_bin, "-s", serial, "shell", "appops", "set", package, "android:mock_location", "allow"],
         capture_output=True,
         text=True,
         timeout=10,
     )
-    subprocess.run(
+    run_fn(
         [adb_bin, "-s", serial, "shell", "appops", "set", "2000", "android:mock_location", "allow"],
         capture_output=True,
         text=True,
         timeout=10,
     )
-    subprocess.run(
+    run_fn(
         [adb_bin, "-s", serial, "shell", "dumpsys", "deviceidle", "whitelist", f"+{package}"],
         capture_output=True,
         text=True,
@@ -813,6 +836,770 @@ def seed_db(
     return seeded
 
 
+# =====================================================================
+# C49-11 / ATT-10130: Pre-Test Hygiene, API 26-30 Inspection &
+# Multi-Screen / Scrolled-Card / Dark-Mode Sweep Plan & Runner Helpers
+# =====================================================================
+
+_ANDROID_VERSION_TO_API: Dict[str, int] = {
+    "8": 26,
+    "8.0": 26,
+    "8.1": 27,
+    "9": 28,
+    "9.0": 28,
+    "10": 29,
+    "10.0": 29,
+    "11": 30,
+    "11.0": 30,
+    "12": 31,
+    "12.0": 31,
+    "12L": 32,
+    "13": 33,
+    "13.0": 33,
+    "14": 34,
+    "14.0": 34,
+    "15": 35,
+    "15.0": 35,
+    "16": 36,
+    "16.0": 36,
+    "17": 37,
+    "17.0": 37,
+}
+
+SWEEP_STRESS_LOCALES: Tuple[str, ...] = ("de", "pl", "ja")
+SWEEP_SCREEN_CATEGORIES: Tuple[str, ...] = (
+    "start",
+    "drawer",
+    "hrv",
+    "morning_hrv",
+    "settings",
+    "display",
+    "zones",
+)
+
+
+class SweepScreenSpec(NamedTuple):
+    """Declarative specification for one multi-screen / scrolled-card / dark-mode sweep state."""
+
+    screen_id: str
+    category: str
+    description: str
+    open_drawer: bool = False
+    drawer_labels: Tuple[str, ...] = ()
+    expand_drawer_group_labels: Tuple[str, ...] = ()
+    secondary_tap_labels: Tuple[str, ...] = ()
+    scroll_swipes: int = 0
+    dark_mode: bool = False
+    locales: Tuple[str, ...] = ("de", "pl", "ja")
+
+
+_SETTINGS_GROUP_LABELS: Tuple[str, ...] = ("Settings", "Einstellungen", "Ustawienia", "設定")
+
+
+SWEEP_STRESS_SCREEN_SPECS: Tuple[SweepScreenSpec, ...] = (
+    SweepScreenSpec(
+        screen_id="dark_start",
+        category="start",
+        description="Start Tracking screen (Dark Mode)",
+        open_drawer=False,
+        drawer_labels=(),
+        scroll_swipes=0,
+        dark_mode=True,
+        locales=("de", "pl"),
+    ),
+    SweepScreenSpec(
+        screen_id="drawer",
+        category="drawer",
+        description="Navigation Drawer",
+        open_drawer=True,
+        drawer_labels=(),
+        scroll_swipes=0,
+        dark_mode=False,
+        locales=("de", "pl", "ja"),
+    ),
+    SweepScreenSpec(
+        screen_id="workouts_scrolled",
+        category="workouts",
+        description="Workouts list screen (scrolled)",
+        open_drawer=True,
+        drawer_labels=("Workouts", "Einheiten", "Treningi", "履歴"),
+        scroll_swipes=1,
+        dark_mode=False,
+        locales=("de",),
+    ),
+    SweepScreenSpec(
+        screen_id="hrv_scrolled",
+        category="hrv",
+        description="Periods & HRV Readiness overview (scrolled)",
+        open_drawer=True,
+        drawer_labels=("Periods", "Zeiträume", "Okresy", "期間"),
+        scroll_swipes=1,
+        dark_mode=False,
+        locales=("de", "pl", "ja"),
+    ),
+    SweepScreenSpec(
+        screen_id="dark_hrv_scrolled",
+        category="hrv",
+        description="Periods & HRV Readiness overview (Dark Mode, scrolled)",
+        open_drawer=True,
+        drawer_labels=("Periods", "Zeiträume", "Okresy", "期間"),
+        scroll_swipes=1,
+        dark_mode=True,
+        locales=("de",),
+    ),
+    SweepScreenSpec(
+        screen_id="morning_hrv_scrolled",
+        category="morning_hrv",
+        description="Morning HRV Check screen via Fitness & Physiology CTA (scrolled)",
+        open_drawer=True,
+        drawer_labels=("Fitness & Physiology", "Fitness & Physiologie", "Kondycja i fizjologia", "フィットネスと生理学"),
+        secondary_tap_labels=("Measure Morning HRV", "Morgendliche HRV messen", "Zmierz poranne HRV", "朝のHRVを測定"),
+        scroll_swipes=1,
+        dark_mode=False,
+        locales=("de", "pl", "ja"),
+    ),
+    SweepScreenSpec(
+        screen_id="dark_morning_hrv_scrolled",
+        category="morning_hrv",
+        description="Morning HRV Check screen via Fitness & Physiology CTA (Dark Mode, scrolled)",
+        open_drawer=True,
+        drawer_labels=("Fitness & Physiology", "Fitness & Physiologie", "Kondycja i fizjologia", "フィットネスと生理学"),
+        secondary_tap_labels=("Measure Morning HRV", "Morgendliche HRV messen", "Zmierz poranne HRV", "朝のHRVを測定"),
+        scroll_swipes=1,
+        dark_mode=True,
+        locales=("de",),
+    ),
+    SweepScreenSpec(
+        screen_id="settings_scrolled",
+        category="settings",
+        description="Expert Settings screen inside Settings drawer group (scrolled)",
+        open_drawer=True,
+        expand_drawer_group_labels=_SETTINGS_GROUP_LABELS,
+        drawer_labels=("Expert Settings", "Experten-Einstellungen", "Ustawienia eksperckie", "エキスパート設定"),
+        scroll_swipes=1,
+        dark_mode=False,
+        locales=("de", "pl"),
+    ),
+    SweepScreenSpec(
+        screen_id="display_scrolled",
+        category="display",
+        description="Display Settings screen inside Settings drawer group (scrolled)",
+        open_drawer=True,
+        expand_drawer_group_labels=_SETTINGS_GROUP_LABELS,
+        drawer_labels=("Display", "Ekran", "画面"),
+        scroll_swipes=1,
+        dark_mode=False,
+        locales=("de", "pl", "ja"),
+    ),
+    SweepScreenSpec(
+        screen_id="zones",
+        category="zones",
+        description="Training Zones screen inside Settings drawer group (scrolled)",
+        open_drawer=True,
+        expand_drawer_group_labels=_SETTINGS_GROUP_LABELS,
+        drawer_labels=("Training Zones", "Trainings Zonen", "Strefy treningowe", "トレーニングゾーン"),
+        scroll_swipes=1,
+        dark_mode=False,
+        locales=("de", "pl"),
+    ),
+)
+
+_DRAWER_ICON_DESCS: Tuple[str, ...] = (
+    "Open navigation drawer",
+    "Navigate up",
+    "Navigation",
+    "Menu",
+    "Menü",
+    "Navigationsleiste öffnen",
+    "Otwórz panel nawigacji",
+    "Nawigacja",
+    "ナビゲーション ドロワーを開く",
+    "メニュー",
+)
+_BOUNDS_RE = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+
+
+def assert_emulator_only_serial(serial: str) -> str:
+    """REQ-TST-004: Rejects any non-emulator serial before mutating ADB state."""
+    if not serial or not str(serial).strip().startswith("emulator-"):
+        raise RuntimeError(
+            f"Physical-Phone Guardrail Violation (REQ-TST-004): Target serial '{serial}' is not "
+            "an Android emulator ('emulator-*'). Physical devices (e.g. Pixel 10) are strictly forbidden."
+        )
+    return str(serial).strip()
+
+
+def infer_avd_api_level(avd_name: str) -> Optional[int]:
+    """Infers integer Android API level from an AVD name (e.g. Pixel_4_Android_11 -> 30, Pixel_8_Android_15 -> 35)."""
+    raw = (avd_name or "").strip()
+    if not raw:
+        return None
+    m_api = re.search(r"(?:^|[_\-\s])API[_\-\s]?(\d+)(?:$|[_\-\s])", raw, re.IGNORECASE)
+    if m_api:
+        return int(m_api.group(1))
+    m_ver = re.search(r"Android[_\-\s]?(\d+(?:\.\d+)?L?)", raw, re.IGNORECASE)
+    if m_ver:
+        ver_tok = m_ver.group(1).upper()
+        if ver_tok in _ANDROID_VERSION_TO_API:
+            return _ANDROID_VERSION_TO_API[ver_tok]
+        if ver_tok.isdigit() and int(ver_tok) >= 21:
+            return int(ver_tok)
+    return None
+
+
+def find_android_sdk_root(sdk_root: Optional[str] = None) -> Optional[str]:
+    """Locates the Android SDK root directory."""
+    candidates = [
+        sdk_root,
+        os.environ.get("ANDROID_HOME"),
+        os.environ.get("ANDROID_SDK_ROOT"),
+        os.path.expanduser("~/Android/Sdk"),
+    ]
+    for cand in candidates:
+        if cand and os.path.isdir(cand):
+            return os.path.abspath(cand)
+    return None
+
+
+def get_installed_system_image_apis(sdk_root: Optional[str] = None) -> List[int]:
+    """Returns sorted distinct integer API levels installed under <sdk_root>/system-images/."""
+    resolved = find_android_sdk_root(sdk_root)
+    if not resolved:
+        return []
+    sys_img_dir = os.path.join(resolved, "system-images")
+    if not os.path.isdir(sys_img_dir):
+        return []
+    apis = set()
+    for entry in os.listdir(sys_img_dir):
+        m = re.match(r"^android-(\d+)", entry.strip())
+        if m and os.path.isdir(os.path.join(sys_img_dir, entry)):
+            apis.add(int(m.group(1)))
+    return sorted(apis)
+
+
+def inspect_api_26_30_coverage(
+    available_avds: Optional[Sequence[str]] = None,
+    sdk_root: Optional[str] = None,
+) -> Dict[str, object]:
+    """
+    REQ-PRO-135.6 (ATT-10130 / C49-11): Inspects installed AVDs and SDK system images for
+    Android 8-11 (API 26-30, minSdk=26) coverage and reports the Robolectric API 26..30 matrix.
+    """
+    if available_avds is None:
+        try:
+            avd_list = get_available_avds()
+        except Exception:
+            avd_list = []
+    else:
+        avd_list = [str(a).strip() for a in available_avds if str(a).strip()]
+
+    min_api, max_api = API_26_30_RANGE
+    api_26_30_avds: List[Dict[str, object]] = []
+    for avd in avd_list:
+        api = infer_avd_api_level(avd)
+        if api is not None and min_api <= api <= max_api:
+            api_26_30_avds.append({"avd": avd, "api": api})
+
+    installed_apis = get_installed_system_image_apis(sdk_root=sdk_root)
+    api_26_30_images = [api for api in installed_apis if min_api <= api <= max_api]
+    has_avd = len(api_26_30_avds) > 0
+    has_img = len(api_26_30_images) > 0
+    if has_avd:
+        status = "AVD_AND_ROBOLECTRIC_AVAILABLE"
+        recommendation = (
+            f"Run serial sweep including API 26-30 AVD(s) {[x['avd'] for x in api_26_30_avds]} "
+            f"plus {API_26_30_ROBOLECTRIC_TEST_CLASS}."
+        )
+    elif has_img:
+        status = "SYSTEM_IMAGE_WITHOUT_AVD_ROBOLECTRIC_FALLBACK"
+        recommendation = (
+            f"API 26-30 system image(s) {api_26_30_images} installed without an AVD; "
+            f"execute {API_26_30_ROBOLECTRIC_TEST_CLASS} across SDKs {list(API_26_30_ROBOLECTRIC_SDKS)}."
+        )
+    else:
+        status = "ROBOLECTRIC_MATRIX_ONLY"
+        recommendation = (
+            f"No API 26-30 AVD/system-image installed (installed images: {installed_apis}); "
+            f"execute ./gradlew :app:testDebugUnitTest --rerun --tests {API_26_30_ROBOLECTRIC_TEST_CLASS} "
+            f"covering minSdk=26 permission/runtime boundaries across SDKs {list(API_26_30_ROBOLECTRIC_SDKS)}."
+        )
+
+    return {
+        "min_sdk": MIN_SDK_VERSION,
+        "api_range": [min_api, max_api],
+        "installed_system_image_apis": installed_apis,
+        "api_26_30_system_images": api_26_30_images,
+        "api_26_30_avds": api_26_30_avds,
+        "has_api_26_30_avd": has_avd,
+        "has_api_26_30_system_image": has_img,
+        "robolectric_matrix_test": API_26_30_ROBOLECTRIC_TEST_CLASS,
+        "robolectric_sdks": list(API_26_30_ROBOLECTRIC_SDKS),
+        "status": status,
+        "recommendation": recommendation,
+    }
+
+
+def set_night_mode(
+    serial: str,
+    dark_mode: bool,
+    adb_bin: str = "adb",
+    runner: Optional[Callable] = None,
+) -> None:
+    """REQ-PRO-135.1: Switches UI dark/light mode on emulator via `cmd uimode night`."""
+    assert_emulator_only_serial(serial)
+    run_fn = runner or subprocess.run
+    mode_arg = "yes" if dark_mode else "no"
+    run_fn(
+        [adb_bin, "-s", serial, "shell", "cmd", "uimode", "night", mode_arg],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+
+
+def dismiss_system_anr_dialogs(
+    serial: str = TARGET_SERIAL,
+    adb_bin: str = "adb",
+    runner: Optional[Callable] = None,
+    sleep_fn: Optional[Callable] = None,
+) -> List[str]:
+    """
+    REQ-PRO-135.1: Closes system dialogs and recovers from OS-level launcher ANRs
+    (e.g. `Pixel Launcher isn't responding`) on emulator-* devices prior to tests.
+    """
+    assert_emulator_only_serial(serial)
+    run_fn = runner or subprocess.run
+    sleep = sleep_fn or time.sleep
+    actions: List[str] = []
+
+    run_fn(
+        [adb_bin, "-s", serial, "shell", "am", "broadcast", "-a", "android.intent.action.CLOSE_SYSTEM_DIALOGS"],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    actions.append("close_system_dialogs")
+
+    win_res = run_fn(
+        [adb_bin, "-s", serial, "shell", "dumpsys", "window", "windows"],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    win_out = (getattr(win_res, "stdout", "") or "") + "\n" + (getattr(win_res, "stderr", "") or "")
+    has_anr = (
+        "Application Not Responding" in win_out
+        or "isn't responding" in win_out
+        or "AppErrorDialog" in win_out
+    )
+    if has_anr or "nexuslauncher" in win_out.lower():
+        if has_anr:
+            run_fn(
+                [adb_bin, "-s", serial, "shell", "am", "force-stop", "com.google.android.apps.nexuslauncher"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            run_fn(
+                [adb_bin, "-s", serial, "shell", "input", "keyevent", "4"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            sleep(0.5)
+            actions.append("force_stop_nexuslauncher_and_dismiss_anr")
+    return actions
+
+
+def clear_stale_app_data(
+    serial: str = TARGET_SERIAL,
+    package: str = DEFAULT_PACKAGE,
+    adb_bin: str = "adb",
+    runner: Optional[Callable] = None,
+) -> bool:
+    """
+    REQ-PRO-135.1 / REQ-TST-004: Clears stale app SQLite databases and preferences strictly on
+    emulator-* instances (`pm clear`) so stale schemas (e.g. SportType.db v5) cannot pollute sweeps.
+    """
+    assert_emulator_only_serial(serial)
+    run_fn = runner or subprocess.run
+    res = run_fn(
+        [adb_bin, "-s", serial, "shell", "pm", "clear", package],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    out = (getattr(res, "stdout", "") or "").strip()
+    return getattr(res, "returncode", 1) == 0 and ("Success" in out or out == "")
+
+
+def prepare_emulator_pre_test_hygiene(
+    serial: str = TARGET_SERIAL,
+    package: str = DEFAULT_PACKAGE,
+    clear_app_data: bool = True,
+    dismiss_anr: bool = True,
+    regrant_permissions: bool = True,
+    adb_bin: str = "adb",
+    runner: Optional[Callable] = None,
+    sleep_fn: Optional[Callable] = None,
+) -> Dict[str, object]:
+    """
+    REQ-PRO-135.1: Runs pre-test emulator hygiene (dismiss system ANR dialogs, clear stale
+    app data via pm clear, and re-grant runtime permissions + mock location appops) on emulator-* only.
+    """
+    assert_emulator_only_serial(serial)
+    anr_actions: List[str] = []
+    if dismiss_anr:
+        anr_actions = dismiss_system_anr_dialogs(serial=serial, adb_bin=adb_bin, runner=runner, sleep_fn=sleep_fn)
+
+    cleared = False
+    if clear_app_data:
+        cleared = clear_stale_app_data(serial=serial, package=package, adb_bin=adb_bin, runner=runner)
+        if regrant_permissions:
+            configure_app(serial=serial, package=package, adb_bin=adb_bin, runner=runner)
+
+    return {
+        "serial": serial,
+        "package": package,
+        "dismissed_anr_actions": anr_actions,
+        "cleared_app_data": cleared,
+        "regranted_permissions": bool(clear_app_data and regrant_permissions),
+    }
+
+
+def build_multi_screen_sweep_plan(
+    os_avds: Optional[Sequence[str]] = None,
+    locales: Optional[Sequence[str]] = None,
+    reference_avd: str = DEFAULT_AVD,
+    screen_specs: Sequence[SweepScreenSpec] = SWEEP_STRESS_SCREEN_SPECS,
+) -> List[Dict[str, object]]:
+    """
+    REQ-PRO-135.1 (ATT-10130 / C49-11): Builds the complete structured emulator sweep plan
+    covering Multi-OS AVDs, all 9 supported locales, and multi-screen / scrolled-card / dark-mode
+    states (>= 28 states total across Start, Drawer, HRV, Morning HRV, Settings, Display, Zones).
+    """
+    avd_list = list(os_avds) if os_avds is not None else ["Pixel_5_Android_12", DEFAULT_AVD, FALLBACK_AVD]
+    locale_list = list(locales) if locales is not None else ["en", "de", "es", "fr", "it", "ja", "nl", "pl", "pt"]
+    rotating_locales = ("en", "de", "fr", "ja")
+
+    plan: List[Dict[str, object]] = []
+    for idx, avd in enumerate(avd_list):
+        loc = rotating_locales[idx % len(rotating_locales)]
+        plan.append({
+            "phase": "multi_os",
+            "avd": avd,
+            "locale": loc,
+            "screen_id": "start",
+            "category": "start",
+            "dark_mode": (avd == DEFAULT_AVD),
+            "scroll_swipes": 0,
+            "open_drawer": False,
+            "drawer_labels": [],
+            "expand_drawer_group_labels": [],
+            "secondary_tap_labels": [],
+            "label": loc,
+        })
+
+    for loc in locale_list:
+        plan.append({
+            "phase": "locale_start",
+            "avd": reference_avd,
+            "locale": loc,
+            "screen_id": "start",
+            "category": "start",
+            "dark_mode": False,
+            "scroll_swipes": 0,
+            "open_drawer": False,
+            "drawer_labels": [],
+            "expand_drawer_group_labels": [],
+            "secondary_tap_labels": [],
+            "label": f"loc_{loc}",
+        })
+
+    for spec in screen_specs:
+        for loc in spec.locales:
+            plan.append({
+                "phase": "multi_screen_stress",
+                "avd": reference_avd,
+                "locale": loc,
+                "screen_id": spec.screen_id,
+                "category": spec.category,
+                "description": spec.description,
+                "dark_mode": spec.dark_mode,
+                "scroll_swipes": spec.scroll_swipes,
+                "open_drawer": spec.open_drawer,
+                "drawer_labels": list(spec.drawer_labels),
+                "expand_drawer_group_labels": list(spec.expand_drawer_group_labels),
+                "secondary_tap_labels": list(spec.secondary_tap_labels),
+                "label": f"stress_{loc}_{spec.screen_id}",
+            })
+    return plan
+
+
+def find_matching_node_center(
+    xml_text: str,
+    candidate_labels: Sequence[str],
+) -> Optional[Tuple[int, int]]:
+    """
+    Parses uiautomator XML and returns center (x, y) for first node matching text or content-desc.
+    Prefers exact matches across all candidate labels before falling back to substring matches
+    (preventing e.g. 'Settings' from matching 'Expert Settings').
+    """
+    if not xml_text or not xml_text.strip() or not candidate_labels:
+        return None
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return None
+    normalized_targets = [lbl.strip().lower() for lbl in candidate_labels if lbl and lbl.strip()]
+    if not normalized_targets:
+        return None
+
+    nodes = list(root.iter())
+    for exact_only in (True, False):
+        for target in normalized_targets:
+            for elem in nodes:
+                text_val = (elem.attrib.get("text") or "").strip().lower()
+                desc_val = (elem.attrib.get("content-desc") or "").strip().lower()
+                matched = (
+                    (target == text_val or target == desc_val)
+                    if exact_only
+                    else (target in text_val or target in desc_val)
+                )
+                if matched:
+                    m = _BOUNDS_RE.match((elem.attrib.get("bounds") or "").strip())
+                    if m:
+                        x1, y1, x2, y2 = int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4))
+                        if x2 > x1 and y2 > y1:
+                            return (x1 + x2) // 2, (y1 + y2) // 2
+    return None
+
+
+def _dump_ui_xml(
+    serial: str,
+    adb_bin: str = "adb",
+    runner: Optional[Callable] = None,
+    dump_path: str = "/data/local/tmp/att_sweep_dump.xml",
+) -> str:
+    run_fn = runner or subprocess.run
+    run_fn([adb_bin, "-s", serial, "shell", "rm", "-f", dump_path], capture_output=True, text=True, timeout=15)
+    try:
+        run_fn([adb_bin, "-s", serial, "shell", "uiautomator", "dump", dump_path], capture_output=True, text=True, timeout=30)
+        cat_res = run_fn([adb_bin, "-s", serial, "shell", "cat", dump_path], capture_output=True, text=True, timeout=15)
+        return getattr(cat_res, "stdout", "") or ""
+    finally:
+        try:
+            run_fn([adb_bin, "-s", serial, "shell", "rm", "-f", dump_path], capture_output=True, text=True, timeout=15)
+        except Exception:
+            pass
+
+
+def _find_and_tap_node(
+    serial: str,
+    labels: Sequence[str],
+    adb_bin: str,
+    run_fn: Callable,
+    sleep: Callable,
+    scroll_coords: Tuple[str, str, str, str, str],
+    xml_text: Optional[str] = None,
+) -> Optional[str]:
+    """Locate a node by labels (scrolling once if not visible), tap it, and return None on success or XML on failure."""
+    cur_xml = xml_text if xml_text is not None else _dump_ui_xml(serial, adb_bin=adb_bin, runner=run_fn)
+    pt = find_matching_node_center(cur_xml, labels)
+    if pt is None:
+        run_fn([adb_bin, "-s", serial, "shell", "input", "swipe", *scroll_coords], capture_output=True, text=True, timeout=15)
+        sleep(0.3)
+        cur_xml = _dump_ui_xml(serial, adb_bin=adb_bin, runner=run_fn)
+        pt = find_matching_node_center(cur_xml, labels)
+    if pt is None:
+        return None
+    run_fn([adb_bin, "-s", serial, "shell", "input", "tap", str(pt[0]), str(pt[1])], capture_output=True, text=True, timeout=15)
+    sleep(0.4)
+    return cur_xml
+
+
+def execute_multi_screen_sweep_steps(
+    serial: str,
+    avd_name: str,
+    screenshots_dir: str,
+    plan_steps: Optional[Sequence[Dict[str, object]]] = None,
+    package: str = DEFAULT_PACKAGE,
+    adb_bin: str = "adb",
+    runner: Optional[Callable] = None,
+    set_locale_fn: Optional[Callable] = None,
+    bounds_fn: Optional[Callable] = None,
+    logcat_fn: Optional[Callable] = None,
+    sleep_fn: Optional[Callable] = None,
+    strict_navigation: bool = True,
+) -> List[Dict[str, object]]:
+    """
+    REQ-PRO-135.1: Executes multi-screen, scrolled-card, and dark-mode stress sweep steps
+    on a booted emulator-* instance, returning structured per-step verification records.
+    Fails closed whenever required drawer, collapsible-group, or secondary CTA navigation misses.
+    """
+    assert_emulator_only_serial(serial)
+    run_fn = runner or subprocess.run
+    sleep = sleep_fn or time.sleep
+    steps = (
+        list(plan_steps)
+        if plan_steps is not None
+        else [s for s in build_multi_screen_sweep_plan(reference_avd=avd_name) if s["phase"] == "multi_screen_stress"]
+    )
+
+    os.makedirs(screenshots_dir, exist_ok=True)
+    results: List[Dict[str, object]] = []
+    last_locale: Optional[str] = None
+    last_dark: Optional[bool] = None
+
+    try:
+        for step in steps:
+            loc = str(step.get("locale") or "de")
+            screen_id = str(step.get("screen_id") or "start")
+            label = str(step.get("label") or f"stress_{loc}_{screen_id}")
+            dark_mode = bool(step.get("dark_mode", False))
+            open_drawer = bool(step.get("open_drawer", False))
+            drawer_labels = list(step.get("drawer_labels") or [])
+            expand_group_labels = list(step.get("expand_drawer_group_labels") or [])
+            secondary_tap_labels = list(step.get("secondary_tap_labels") or [])
+            scroll_swipes = int(step.get("scroll_swipes") or 0)
+
+            step_err: Optional[str] = None
+            nav_matched = True
+            log_defects: List[str] = []
+            bounds_defects: List[object] = []
+            shot_path: Optional[str] = None
+
+            try:
+                if set_locale_fn is not None and loc != last_locale:
+                    set_locale_fn(serial, package, loc)
+                    last_locale = loc
+                if dark_mode != last_dark:
+                    set_night_mode(serial, dark_mode, adb_bin=adb_bin, runner=run_fn)
+                    last_dark = dark_mode
+
+                run_fn([adb_bin, "-s", serial, "logcat", "-c"], capture_output=True, text=True, timeout=15)
+                start_res = run_fn(
+                    [adb_bin, "-s", serial, "shell", "am", "start", "-W", "-n", f"{package}/{DEFAULT_MAIN_ACTIVITY}"],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                start_out = f"{getattr(start_res, 'stdout', '') or ''}\n{getattr(start_res, 'stderr', '') or ''}"
+                if "Error:" in start_out or "Status: timeout" in start_out:
+                    raise RuntimeError(f"am start -W failed on {screen_id}: {start_out.strip()[:240]}")
+                sleep(0.5)
+
+                if open_drawer:
+                    start_xml = _dump_ui_xml(serial, adb_bin=adb_bin, runner=run_fn)
+                    menu_pt = find_matching_node_center(start_xml, _DRAWER_ICON_DESCS)
+                    if menu_pt is not None:
+                        run_fn([adb_bin, "-s", serial, "shell", "input", "tap", str(menu_pt[0]), str(menu_pt[1])], capture_output=True, text=True, timeout=15)
+                    else:
+                        run_fn([adb_bin, "-s", serial, "shell", "input", "swipe", "20", "1200", "700", "1200", "250"], capture_output=True, text=True, timeout=15)
+                    sleep(0.4)
+
+                    if drawer_labels:
+                        drawer_xml = _dump_ui_xml(serial, adb_bin=adb_bin, runner=run_fn)
+                        item_pt = find_matching_node_center(drawer_xml, drawer_labels)
+                        if item_pt is None and expand_group_labels:
+                            # Expand collapsible group (e.g. drawer__settings) only if target child is not already visible
+                            if _find_and_tap_node(
+                                serial,
+                                expand_group_labels,
+                                adb_bin=adb_bin,
+                                run_fn=run_fn,
+                                sleep=sleep,
+                                scroll_coords=("360", "1600", "360", "600", "250"),
+                                xml_text=drawer_xml,
+                            ) is not None:
+                                drawer_xml = _dump_ui_xml(serial, adb_bin=adb_bin, runner=run_fn)
+                                item_pt = find_matching_node_center(drawer_xml, drawer_labels)
+                        if item_pt is not None:
+                            run_fn([adb_bin, "-s", serial, "shell", "input", "tap", str(item_pt[0]), str(item_pt[1])], capture_output=True, text=True, timeout=15)
+                            sleep(0.5)
+                        elif _find_and_tap_node(
+                            serial,
+                            drawer_labels,
+                            adb_bin=adb_bin,
+                            run_fn=run_fn,
+                            sleep=sleep,
+                            scroll_coords=("360", "1600", "360", "600", "250"),
+                            xml_text=drawer_xml,
+                        ) is None:
+                            nav_matched = False
+                            if strict_navigation:
+                                raise RuntimeError(f"Drawer item not found for {screen_id} ({drawer_labels})")
+                        else:
+                            sleep(0.1)
+
+                if secondary_tap_labels and nav_matched:
+                    if _find_and_tap_node(
+                        serial,
+                        secondary_tap_labels,
+                        adb_bin=adb_bin,
+                        run_fn=run_fn,
+                        sleep=sleep,
+                        scroll_coords=("540", "1600", "540", "600", "250"),
+                    ) is None:
+                        nav_matched = False
+                        if strict_navigation:
+                            raise RuntimeError(
+                                f"Secondary navigation target not found for {screen_id} ({secondary_tap_labels})"
+                            )
+                    else:
+                        sleep(0.1)
+
+                for _ in range(max(0, scroll_swipes)):
+                    run_fn([adb_bin, "-s", serial, "shell", "input", "swipe", "540", "1800", "540", "500", "300"], capture_output=True, text=True, timeout=15)
+                    sleep(0.3)
+
+                final_xml = _dump_ui_xml(serial, adb_bin=adb_bin, runner=run_fn)
+                if not final_xml.strip():
+                    raise RuntimeError(f"Empty uiautomator XML for multi-screen step '{label}'")
+
+                shot_path = os.path.join(screenshots_dir, f"{avd_name}_{label}.png")
+                shot_res = run_fn([adb_bin, "-s", serial, "exec-out", "screencap", "-p"], capture_output=True, timeout=20)
+                png_bytes = getattr(shot_res, "stdout", b"") or b""
+                if getattr(shot_res, "returncode", 1) != 0 or not isinstance(png_bytes, (bytes, bytearray)) or not png_bytes.startswith(b"\x89PNG"):
+                    raise RuntimeError(f"screencap failed on '{label}'")
+                with open(shot_path, "wb") as sf:
+                    sf.write(png_bytes)
+
+                log_res = run_fn([adb_bin, "-s", serial, "logcat", "-d", "-v", "time"], capture_output=True, text=True, timeout=20)
+                if logcat_fn is not None:
+                    log_defects = list(logcat_fn(getattr(log_res, "stdout", "") or "", package=package))
+                if bounds_fn is not None:
+                    bounds_defects = list(bounds_fn(final_xml))
+            except Exception as exc:
+                step_err = str(exc)
+
+            passed = (step_err is None) and nav_matched and (not log_defects) and (not bounds_defects)
+            results.append({
+                "avd_name": avd_name,
+                "locale": loc,
+                "screen_id": screen_id,
+                "category": step.get("category", screen_id),
+                "dark_mode": dark_mode,
+                "scrolled": scroll_swipes > 0,
+                "nav_matched": nav_matched,
+                "label": label,
+                "serial": serial,
+                "passed": passed,
+                "logcat_defects": log_defects,
+                "bounds_defects": bounds_defects,
+                "screenshot_path": shot_path,
+                "error": step_err,
+            })
+    finally:
+        if last_dark:
+            try:
+                set_night_mode(serial, False, adb_bin=adb_bin, runner=run_fn)
+            except Exception:
+                pass
+
+    return results
+
+
 def build_cli_parser() -> argparse.ArgumentParser:
     """Builds CLI argument parser for agent_emulator."""
     parser = argparse.ArgumentParser(
@@ -860,6 +1647,7 @@ def build_cli_parser() -> argparse.ArgumentParser:
     )
     p_exec.add_argument("--ensure", action="store_true", help="Ensure emulator is booted and tuned before running command")
     p_exec.add_argument("--seed", action="store_true", help="With --ensure, also configure permissions and seed golden DBs")
+    p_exec.add_argument("--pre-test-hygiene", action="store_true", help="Dismiss system ANRs and pm clear stale app data on emulator before executing command")
     p_exec.add_argument("--avd", default=None, help=f"Preferred AVD name when --ensure is set (default: {DEFAULT_AVD})")
     p_exec.add_argument("--boot-timeout", type=int, default=120, help="Emulator boot timeout in seconds (default: 120)")
     p_exec.add_argument("--timeout", type=float, default=DEFAULT_LOCK_TIMEOUT_SEC, help="Lock wait timeout in seconds (default: 1800)")
@@ -890,6 +1678,33 @@ def build_cli_parser() -> argparse.ArgumentParser:
     )
     p_stats.add_argument("--telemetry-file", default=None, help=f"Telemetry JSONL path (default: {DEFAULT_EMULATOR_TELEMETRY_PATH})")
     p_stats.add_argument("--json", action="store_true", help="Print JSON summary")
+
+    # pre-test-hygiene
+    p_hyg = subparsers.add_parser(
+        "pre-test-hygiene",
+        help="Dismiss system ANR dialogs and clear stale app data on emulator-* before connectedDebugAndroidTest",
+    )
+    p_hyg.add_argument("--serial", default=TARGET_SERIAL, help="Target emulator serial (default: emulator-5554)")
+    p_hyg.add_argument("--package", default=DEFAULT_PACKAGE, help=f"Target package (default: {DEFAULT_PACKAGE})")
+    p_hyg.add_argument("--no-clear", action="store_true", help="Skip pm clear of stale app data")
+    p_hyg.add_argument("--no-dismiss-anr", action="store_true", help="Skip OS ANR/launcher dialog dismissal")
+    p_hyg.add_argument("--json", action="store_true", help="Print JSON hygiene report")
+
+    # sweep-plan
+    p_plan = subparsers.add_parser(
+        "sweep-plan",
+        help="Print structured multi-screen / scrolled-card / dark-mode emulator sweep plan (>= 28 states)",
+    )
+    p_plan.add_argument("--ref-avd", default=DEFAULT_AVD, help=f"Reference AVD name (default: {DEFAULT_AVD})")
+    p_plan.add_argument("--json", action="store_true", help="Print JSON sweep plan")
+
+    # check-api26-30
+    p_api = subparsers.add_parser(
+        "check-api26-30",
+        help="Inspect installed AVDs & SDK system images for minSdk=26 (API 26-30) coverage and Robolectric matrix",
+    )
+    p_api.add_argument("--sdk-root", default=None, help="Android SDK root (default: $ANDROID_HOME or ~/Android/Sdk)")
+    p_api.add_argument("--json", action="store_true", help="Print JSON coverage report")
 
     return parser
 
@@ -946,6 +1761,7 @@ def main() -> None:
                 cmd=cmd,
                 ensure=args.ensure,
                 seed=args.seed,
+                pre_test_hygiene=args.pre_test_hygiene,
                 preferred_avd=args.avd,
                 boot_timeout_sec=args.boot_timeout,
                 lock_timeout_sec=args.timeout,
@@ -984,6 +1800,46 @@ def main() -> None:
                     f"max_wait={summary['max_wait_sec']}s avg_hold={summary['avg_hold_sec']}s "
                     f"path={summary['telemetry_path']}"
                 )
+
+        elif args.command == "pre-test-hygiene":
+            with emulator_session_lock():
+                hyg = prepare_emulator_pre_test_hygiene(
+                    serial=args.serial,
+                    package=args.package,
+                    clear_app_data=not args.no_clear,
+                    dismiss_anr=not args.no_dismiss_anr,
+                )
+            if args.json:
+                print(json.dumps(hyg, indent=2, sort_keys=True))
+            else:
+                print(
+                    f"Pre-test hygiene complete on {hyg['serial']} ({hyg['package']}): "
+                    f"cleared={hyg['cleared_app_data']}, anr_actions={hyg['dismissed_anr_actions']}"
+                )
+
+        elif args.command == "sweep-plan":
+            plan = build_multi_screen_sweep_plan(reference_avd=args.ref_avd)
+            if args.json:
+                print(json.dumps({"total_states": len(plan), "steps": plan}, indent=2, sort_keys=True))
+            else:
+                print(f"Structured multi-screen sweep plan: {len(plan)} state(s)")
+                for idx, step in enumerate(plan, start=1):
+                    print(
+                        f"  {idx:02d}. [{step['phase']}] avd={step['avd']} locale={step['locale']} "
+                        f"screen={step['screen_id']} dark={step['dark_mode']} scroll={step['scroll_swipes']}"
+                    )
+
+        elif args.command == "check-api26-30":
+            report = inspect_api_26_30_coverage(sdk_root=args.sdk_root)
+            if args.json:
+                print(json.dumps(report, indent=2, sort_keys=True))
+            else:
+                print(
+                    f"API 26-30 Coverage Status: {report['status']} | "
+                    f"AVDs={report['api_26_30_avds']} | SystemImages={report['api_26_30_system_images']} | "
+                    f"Robolectric={report['robolectric_matrix_test']}"
+                )
+                print(f"Recommendation: {report['recommendation']}")
 
     except Exception as e:
         print(f"Error: {e}", file=sys.stderr)

@@ -17,6 +17,7 @@ if _tools_dir not in sys.path:
 
 import agent_emulator
 import run_multi_os_emulator_sweep as sweep
+from verify_requirement_governance import tst
 
 
 class TestMultiOsEmulatorSweep(unittest.TestCase):
@@ -32,7 +33,19 @@ class TestMultiOsEmulatorSweep(unittest.TestCase):
         installed_apks = []
         probe_sequence = []
         dump_paths_seen = []
-        state = {"app_loc": "en", "sys_loc": "en-US"}
+        state = {
+            "app_loc": "en",
+            "sys_loc": "en-US",
+            "screen": "start",
+            "drawer_open": False,
+            "settings_expanded": False,
+        }
+        locale_strings = {
+            "en": ("Workouts", "Periods", "Fitness &amp; Physiology", "Measure Morning HRV", "Settings", "Training Zones", "Display", "Expert Settings"),
+            "de": ("Einheiten", "Zeiträume", "Fitness &amp; Physiologie", "Morgendliche HRV messen", "Einstellungen", "Trainings Zonen", "Display", "Experten-Einstellungen"),
+            "pl": ("Treningi", "Okresy", "Kondycja i fizjologia", "Zmierz poranne HRV", "Ustawienia", "Strefy treningowe", "Ekran", "Ustawienia eksperckie"),
+            "ja": ("履歴", "期間", "フィットネスと生理学", "朝のHRVを測定", "設定", "トレーニングゾーン", "画面", "エキスパート設定"),
+        }
 
         sdk_by_avd = {
             "Pixel_5_Android_12": "31",
@@ -102,7 +115,37 @@ class TestMultiOsEmulatorSweep(unittest.TestCase):
                 res.stdout = "Time: 0.5\n\nOK (1 test)\n"
             elif "am" in cmd and "start" in cmd:
                 probe_sequence.append("am_start")
+                state["screen"] = "start"
+                state["drawer_open"] = False
+                state["settings_expanded"] = False
                 res.stdout = "Status: ok\nComplete\n"
+            elif "input" in cmd and "tap" in cmd:
+                y = int(cmd[-1])
+                if not state["drawer_open"] and y == 120:
+                    state["drawer_open"] = True
+                elif state["drawer_open"]:
+                    if y == 580:
+                        state["settings_expanded"] = not state["settings_expanded"]
+                    elif y == 220:
+                        state["screen"] = "workouts"
+                        state["drawer_open"] = False
+                    elif y == 340:
+                        state["screen"] = "periods"
+                        state["drawer_open"] = False
+                    elif y == 460:
+                        state["screen"] = "athlete_profile"
+                        state["drawer_open"] = False
+                    elif state["settings_expanded"] and y == 680:
+                        state["screen"] = "zones"
+                        state["drawer_open"] = False
+                    elif state["settings_expanded"] and y == 780:
+                        state["screen"] = "display"
+                        state["drawer_open"] = False
+                    elif state["settings_expanded"] and y == 880:
+                        state["screen"] = "expert_settings"
+                        state["drawer_open"] = False
+                elif state["screen"] == "athlete_profile" and y == 960:
+                    state["screen"] = "morning_hrv"
             elif "rm" in cmd and any("att_sweep_dump.xml" in tok for tok in cmd):
                 probe_sequence.append("rm_dump")
                 dump_paths_seen.append(("rm", cmd[-1]))
@@ -115,12 +158,39 @@ class TestMultiOsEmulatorSweep(unittest.TestCase):
             elif "cat" in cmd and any("att_sweep_dump.xml" in tok for tok in cmd):
                 probe_sequence.append("cat_dump")
                 dump_paths_seen.append(("cat", cmd[-1]))
-                res.stdout = (
-                    '<hierarchy rotation="0">'
-                    '<node package="com.atrainingtracker.debug" text="Start Tracking" bounds="[40,100][500,180]" />'
-                    '<node package="com.atrainingtracker.debug" text="Workouts" bounds="[40,220][500,300]" />'
-                    '</hierarchy>'
+                w_lbl, p_lbl, a_lbl, m_cta, s_lbl, z_lbl, d_lbl, e_lbl = locale_strings.get(
+                    state["app_loc"], locale_strings["en"]
                 )
+                if state["drawer_open"]:
+                    children = (
+                        f'<node package="com.atrainingtracker.debug" text="{z_lbl}" bounds="[40,640][500,720]" />'
+                        f'<node package="com.atrainingtracker.debug" text="{d_lbl}" bounds="[40,740][500,820]" />'
+                        f'<node package="com.atrainingtracker.debug" text="{e_lbl}" bounds="[40,840][500,920]" />'
+                        if state["settings_expanded"]
+                        else ""
+                    )
+                    res.stdout = (
+                        '<hierarchy rotation="0">'
+                        f'<node package="com.atrainingtracker.debug" text="{w_lbl}" bounds="[40,180][500,260]" />'
+                        f'<node package="com.atrainingtracker.debug" text="{p_lbl}" bounds="[40,300][500,380]" />'
+                        f'<node package="com.atrainingtracker.debug" text="{a_lbl}" bounds="[40,420][500,500]" />'
+                        f'<node package="com.atrainingtracker.debug" text="{s_lbl}" bounds="[40,540][500,620]" />'
+                        f"{children}"
+                        "</hierarchy>"
+                    )
+                elif state["screen"] == "athlete_profile":
+                    res.stdout = (
+                        '<hierarchy rotation="0">'
+                        f'<node package="com.atrainingtracker.debug" text="{m_cta}" bounds="[40,920][500,1000]" />'
+                        "</hierarchy>"
+                    )
+                else:
+                    res.stdout = (
+                        '<hierarchy rotation="0">'
+                        '<node package="com.atrainingtracker.debug" content-desc="Open navigation drawer" bounds="[0,60][120,180]" />'
+                        f'<node package="com.atrainingtracker.debug" text="{w_lbl}" bounds="[40,220][500,300]" />'
+                        "</hierarchy>"
+                    )
             elif "logcat" in cmd and "-d" in cmd:
                 res.stdout = "01-01 12:00:00.000 I/ActivityTaskManager: Displayed MainActivityWithNavigation"
             elif "screencap" in cmd:
@@ -824,6 +894,7 @@ class TestMultiOsEmulatorSweep(unittest.TestCase):
                 requested_avds=["Pixel_8_Android_15", "Pixel_7_Android_36"],
                 min_levels=1,
                 allow_fewer_avds=True,
+                include_multi_screen=False,
                 out_dir=tmpdir,
                 emulator_bin="/mock/emulator",
                 runner=_runner,
@@ -838,6 +909,115 @@ class TestMultiOsEmulatorSweep(unittest.TestCase):
             self.assertTrue(ok)
             self.assertIn(15.0, sleep_calls_by_avd["Pixel_8_Android_15"])
             self.assertIn(30.0, sleep_calls_by_avd["Pixel_7_Android_36"])
+
+    @tst("TST-PRO-135.1", "TST-PRO-135.6")
+    def test_att_10130_prioritizes_api28_avd_and_records_28_plus_multi_screen_states(self):
+        """ATT-10130 / C49-11: Prioritizes API 26-30 AVD when installed and reports >= 28 multi-screen/dark states."""
+        selected = sweep.select_multi_os_avds(
+            ["Pixel_5_Android_12", "Pixel_3_Android_9", "Pixel_8_Android_15", "Pixel_7_Android_36"],
+            min_levels=3,
+        )
+        self.assertIn("Pixel_3_Android_9", selected)
+        self.assertEqual(selected[0], "Pixel_3_Android_9")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            os_res = [
+                sweep.AvdRunResult("Pixel_5_Android_12", "Android_12", "en", "emulator-5554", True, screenshot_path="/tmp/a.png"),
+                sweep.AvdRunResult("Pixel_8_Android_15", "Android_15", "de", "emulator-5554", True, screenshot_path="/tmp/b.png"),
+                sweep.AvdRunResult("Pixel_7_Android_36", "Android_36", "fr", "emulator-5554", True, screenshot_path="/tmp/c.png"),
+            ]
+            loc_res = [
+                sweep.LocaleSweepResult(loc, "Pixel_8_Android_15", "emulator-5554", True, screenshot_path=f"/tmp/loc_{loc}.png")
+                for loc in sweep.SUPPORTED_LOCALES
+            ]
+            stress_steps = [s for s in agent_emulator.build_multi_screen_sweep_plan() if s["phase"] == "multi_screen_stress"]
+            stress_res = [
+                {
+                    "avd_name": "Pixel_8_Android_15",
+                    "locale": s["locale"],
+                    "screen_id": s["screen_id"],
+                    "dark_mode": s["dark_mode"],
+                    "scrolled": s["scroll_swipes"] > 0,
+                    "passed": True,
+                    "logcat_defects": [],
+                    "bounds_defects": [],
+                    "screenshot_path": f"/tmp/{s['label']}.png",
+                }
+                for s in stress_steps
+            ]
+            self.assertGreaterEqual(len(os_res) + len(loc_res) + len(stress_res), 28)
+            api_info = agent_emulator.inspect_api_26_30_coverage(available_avds=["Pixel_5_Android_12", "Pixel_8_Android_15"])
+            report_path = sweep.write_sweep_report(
+                tmpdir,
+                "2026-12-06",
+                os_res,
+                loc_res,
+                stress_results=stress_res,
+                api26_30_info=api_info,
+            )
+            with open(report_path, "r", encoding="utf-8") as rf:
+                md = rf.read()
+            self.assertIn("## 3. Multi-Screen, Scrolled-Card & Dark-Mode Coverage", md)
+            self.assertIn("## 4. API 26–30 (`minSdk 26`) Coverage Check", md)
+            self.assertIn("`morning_hrv_scrolled`", md)
+            self.assertIn("`Dark`", md)
+            self.assertIn(f"**Total Captured States**: `{len(os_res) + len(loc_res) + len(stress_res)}`", md)
+
+            # Verify run_sweep() defaults to strict_multi_screen=True (fail-closed if drawer items are absent)
+            active_avds = []
+
+            class FakeProc:
+                def terminate(self):
+                    pass
+
+                def wait(self, timeout=None):
+                    return 0
+
+                def kill(self):
+                    pass
+
+            def popen_fail(_cmd, **_kw):
+                active_avds.append("Pixel_8_Android_15")
+                return FakeProc()
+
+            def runner_missing_drawer(cmd, **_kw):
+                res = MagicMock()
+                res.returncode = 0
+                res.stderr = ""
+                res.stdout = ""
+                if "kill" in cmd and "emu" in cmd:
+                    active_avds.clear()
+                elif "ro.build.version.sdk" in cmd:
+                    res.stdout = "35"
+                elif "get-app-locales" in cmd:
+                    res.stdout = "Locales for com.atrainingtracker.debug are [de]"
+                elif "am" in cmd and "instrument" in cmd:
+                    res.stdout = "OK (1 test)\n"
+                elif "am" in cmd and "start" in cmd:
+                    res.stdout = "Status: ok\nComplete\n"
+                elif "cat" in cmd:
+                    res.stdout = '<hierarchy rotation="0"><node package="com.atrainingtracker.debug" text="Start Tracking" bounds="[10,10][200,80]" /></hierarchy>'
+                elif "screencap" in cmd:
+                    res.stdout = b"\x89PNG\r\n\x1a\nFAKEPNG"
+                return res
+
+            ok_missing, _, _, _ = sweep.run_sweep(
+                requested_avds=["Pixel_8_Android_15"],
+                min_levels=1,
+                allow_fewer_avds=True,
+                locales=["de"],
+                out_dir=tmpdir,
+                emulator_bin="/mock/emulator",
+                runner=runner_missing_drawer,
+                popen_fn=popen_fail,
+                devices_fn=lambda _a="adb": [agent_emulator.AdbDevice("emulator-5554", "device", True, "Pixel", "sdk") for _ in active_avds],
+                avds_fn=lambda _e: ["Pixel_8_Android_15"],
+                boot_check_fn=lambda _s, _a="adb": True,
+                tune_fn=lambda _s, _a="adb": None,
+                configure_fn=lambda _s, package="", adb_bin="adb": None,
+                sleep_fn=lambda _x: None,
+            )
+            self.assertFalse(ok_missing)
 
 
 if __name__ == "__main__":

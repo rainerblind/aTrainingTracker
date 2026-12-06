@@ -2464,6 +2464,23 @@ class TestWeeklyPoSessionPillar(unittest.TestCase):
             mock_create.assert_called_once()
             mock_move_sprint.assert_called_once_with(453, ["ATT-10199"], role="coordinator")
 
+    @tst("TST-PRO-135.4")
+    @patch("jira_util.create_issue", return_value="ATT-10999")
+    @patch("jira_util.paged_jql_search", return_value=[])
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"})
+    @patch("jira_util.is_weekly_emulator_sweep_overdue", return_value=True)
+    def test_ensure_weekly_emulator_sweep_ticket_includes_c49_11_hygiene_api26_and_bundle_hashing(
+        self, _mock_overdue, _mock_cfg, _mock_search, mock_create
+    ):
+        key = jira_util.ensure_weekly_emulator_sweep_ticket(role="coordinator")
+        self.assertEqual(key, "ATT-10999")
+        desc = mock_create.call_args.kwargs["description"]
+        self.assertIn("check-api26-30", desc)
+        self.assertIn("Api26To30PermissionBoundaryMatrixTest", desc)
+        self.assertIn(">= 28", desc)
+        self.assertIn("--pre-test-hygiene", desc)
+        self.assertIn("--android-test-results-dir app/build/outputs/androidTest-results/connected", desc)
+
 
 if __name__ == "__main__":
     unittest.main()
