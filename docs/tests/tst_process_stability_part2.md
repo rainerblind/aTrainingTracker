@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.123  
+**Version**: 1.0.125  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 126
+**Total Tests**: 127
 
 ---
 
@@ -2198,10 +2198,32 @@
 
 ---
 
+### TST-PRO-149: **`auto_gate` `--skip-tests --advance-jira` Closure, Jira Tier Cross-Check, Baseline Ratchet & Lint Ingress Suite (`ATT-10125`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-149` (`REQ-PRO-149.1`–`REQ-PRO-149.4`)
+- **Component**: `tools/auto_gate.py`, `tools/check_static_analysis_baselines.py`, `tools/test_auto_gate.py`, `tools/test_check_static_analysis_baselines.py`, `app/lint-baseline.xml`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`
+- **Jira**: `ATT-10125`
+- **Test Description**:
+  1. *`--skip-tests --advance-jira` Bypass Closure (`TST-PRO-149.1`, `tools/test_auto_gate.py`)*:
+     • Verify `run_automated_gates()` and `auto_gate.main()` set `skip_tests_blocked = True` and `verdict = "FAIL"` when `--skip-tests --advance-jira` is passed without `--write-bundle` for changed prod/test files (including `--reuse-junit-xmls` with Python changes or `0` reused Android XMLs), preventing `advance_jira_after_auto_gate()`, while preserving plain `--skip-tests` dry runs. Tag `@tst("TST-PRO-149.1")`.
+  2. *Jira Risk-Tier Anti-Downgrade Cross-Check (`TST-PRO-149.2`, `tools/test_auto_gate.py`)*:
+     • Verify `auto_gate` rejects `--tier tier-c` (or `--tier tier-b`) when Jira `customfield_10206` or `labels` declares `tier-a`/`tier-b` and `advance_jira=True` (blocking Jira advancement and exiting `1`), permits exact matches and upward escalations, and safely skips network lookup when `.env.jira*` is absent in isolated temp repos. Tag `@tst("TST-PRO-149.2")`.
+  3. *Ratcheted Detekt/Lint Ceilings & Pruned Baseline (`TST-PRO-149.3`, `tools/test_check_static_analysis_baselines.py`, `ReleaseCiAndLintConfigContractTest.kt`)*:
+     • Verify `DEFAULT_DETEKT_CEILING == 8168`, `DEFAULT_LINT_CEILING == 128` matching the pruned `app/lint-baseline.xml` issue count (`216 -> 128`, `0` `Recycle`, `0` `:app:lintDebug` errors), and `ReleaseCiAndLintConfigContractTest` enforces `1..8168` and `0..128`. Tag `@tst("TST-PRO-149.3")`.
+  4. *Android Lint Ingress Gate (`TST-PRO-149.4`, `tools/test_auto_gate.py`, `tools/test_check_static_analysis_baselines.py`)*:
+     • Verify `auto_gate.py` runs `static_analysis_baselines` ratchet automatically when baseline XMLs are present (failing on baseline growth or `Recycle`), `parse_lint_xml()` / `run_lint_check()` fast-skip on non-Android edits and detect errors in modified Android files, and Tier-2 `Schichtwechsel` docs include `:app:lintDebug`. Tag `@tst("TST-PRO-149.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.124` | 2026-12-06 | Lane 3 Author (`ATT-10125`, `--as agent1`) | `ATT-10125` | Added `[Planned]` `TST-PRO-149` (`TST-PRO-149.1`–`.4`) for `auto_gate` `--skip-tests --advance-jira` closure, `--tier` Jira cross-check, ratcheted Detekt/Lint ceilings, and Android Lint ingress gate (`C49-05` / `C49-09`). |
+| `1.0.125` | 2026-12-06 | Lane 3 Author (`ATT-10125`, `--as agent1`) | `ATT-10125` | Promoted `TST-PRO-149` (`TST-PRO-149.1`–`.4`, `@tst`/`@Tst`-linked) to `[Verified]` (`test_auto_gate.py` `39/39`, `test_check_static_analysis_baselines.py` `8/8`, `ReleaseCiAndLintConfigContractTest` PASS, `:app:lintDebug` `0` errors / `128` baselined, `verify_skills.py` `12/12`, `verify_requirement_governance.py` exit `0`). |
 | `1.0.54` | 2026-11-22 | Lane 1 Author (`ATT-6035`, `--as agent1`) | `ATT-6035` | Added `[Planned]` `TST-PRO-137` (`TST-PRO-137.1`–`.3`) for geodesic golden values, ViewModel & `ui/util` unification, and calculator/accumulator parity. |
 | `1.0.55` | 2026-11-22 | Lane 1 Author (`ATT-6035`, `--as agent1`) | `ATT-6035` | Promoted `TST-PRO-137` (`TST-PRO-137.1`–`.3`) to `[Verified]` (`179/179` targeted tests PASS across 20 suites, `0` warnings, live `emulator-5554` smoke). |
 | `1.0.0` | 2026-11-18 | AI Agent (`ATT-8203`) | `ATT-8203` | Split oversized `tst_process_stability.md` into compliant sub-shard (<= 4,000 lines, `REQ-PRO-093.4`, `REQ-PRO-127.3`, `REQ-PRO-129.4`). |

@@ -1804,6 +1804,288 @@ class TestAutoGate(unittest.TestCase):
             v_ok, v_msgs = vrg.verify_ticket_evidence_bundle("ATT-9001", repo_root=tmp, require_provenance=False)
             self.assertTrue(v_ok, v_msgs)
 
+    @tst("TST-PRO-149.1")
+    def test_advance_jira_skip_tests_blocked_without_write_bundle(self):
+        """ATT-10125 (C49-05): --skip-tests --advance-jira without --write-bundle is blocked on prod/test edits."""
+        for changed_path in (
+            "app/src/main/java/com/example/Foo.kt",
+            "app/src/test/java/com/example/FooTest.kt",
+            "tools/auto_gate.py",
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                res = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10125",
+                    tier="tier-b",
+                    repo_root=tmp,
+                    changed_files=[changed_path],
+                    run_tests=False,
+                    reuse_junit_xmls=False,
+                    run_detekt=False,
+                    write_bundle=False,
+                    advance_jira=True,
+                )
+                self.assertEqual(res["verdict"], "FAIL", f"Expected FAIL for {changed_path}")
+                self.assertTrue(res["skip_tests_blocked"])
+                self.assertTrue(any("BLOCKED: --advance-jira --skip-tests" in m for m in res["failing_tests"]))
+
+        # CLI integration: --skip-tests --advance-jira (without --write-bundle) exits 1 and never advances Jira
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("auto_gate.REPO_ROOT", tmp), \
+                 patch("auto_gate.discover_changed_files", return_value=["tools/auto_gate.py"]), \
+                 patch("auto_gate.get_head_sha", return_value="deadbeef1234"), \
+                 patch("auto_gate.advance_jira_after_auto_gate") as mock_adv:
+                rc = auto_gate.main([
+                    "--ticket", "ATT-10125", "--tier", "tier-c",
+                    "--skip-tests", "--skip-detekt", "--advance-jira",
+                ])
+            self.assertEqual(rc, 1)
+            mock_adv.assert_not_called()
+
+        # --skip-tests --advance-jira --reuse-junit-xmls cannot bypass Python tests or 0 reused Android XMLs
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "tools"), exist_ok=True)
+            with open(os.path.join(tmp, "tools", "auto_gate.py"), "w", encoding="utf-8") as f:
+                f.write("# stub\n")
+            res_py = auto_gate.run_automated_gates(
+                ticket_key="ATT-10125",
+                tier="tier-b",
+                repo_root=tmp,
+                changed_files=["tools/auto_gate.py"],
+                run_tests=False,
+                reuse_junit_xmls=True,
+                run_detekt=False,
+                write_bundle=False,
+                advance_jira=True,
+            )
+            self.assertEqual(res_py["verdict"], "FAIL")
+            self.assertTrue(res_py["skip_tests_blocked"])
+            self.assertTrue(any("cannot bypass Python tests" in m for m in res_py["failing_tests"]))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "app", "src", "main", "java", "com", "example"), exist_ok=True)
+            with open(os.path.join(tmp, "app", "src", "main", "java", "com", "example", "Foo.kt"), "w", encoding="utf-8") as f:
+                f.write("class Foo\n")
+            res_zero = auto_gate.run_automated_gates(
+                ticket_key="ATT-10125",
+                tier="tier-c",
+                repo_root=tmp,
+                changed_files=["app/src/main/java/com/example/Foo.kt"],
+                run_tests=False,
+                reuse_junit_xmls=True,
+                run_detekt=False,
+                write_bundle=False,
+                advance_jira=True,
+            )
+            self.assertEqual(res_zero["verdict"], "FAIL")
+            self.assertTrue(res_zero["skip_tests_blocked"])
+            self.assertTrue(any("reused 0 Android JUnit XMLs" in m for m in res_zero["failing_tests"]))
+
+        # Docs-only change with --skip-tests --advance-jira remains allowed
+        with tempfile.TemporaryDirectory() as tmp:
+            res_docs = auto_gate.run_automated_gates(
+                ticket_key="ATT-10125",
+                tier="tier-c",
+                repo_root=tmp,
+                changed_files=["docs/management/risk_register.md"],
+                run_tests=False,
+                reuse_junit_xmls=False,
+                run_detekt=False,
+                write_bundle=False,
+                advance_jira=True,
+            )
+            self.assertEqual(res_docs["verdict"], "PASS")
+            self.assertFalse(res_docs["skip_tests_blocked"])
+
+    @tst("TST-PRO-149.2")
+    def test_jira_tier_crosscheck_rejects_downgrade_and_allows_match_or_escalation(self):
+        """ATT-10125 (C49-05): Cross-check --tier against Jira customfield_10206 / labels on --advance-jira."""
+        def _fake_issue(cf_val=None, labels=None):
+            return {"fields": {"customfield_10206": cf_val, "labels": labels or []}}
+
+        # 1. Tier A in customfield_10206 rejects CLI --tier tier-c and default --tier tier-b via main()
+        for cli_tier in ("tier-c", "tier-b"):
+            with tempfile.TemporaryDirectory() as tmp:
+                with open(os.path.join(tmp, ".env.jira"), "w", encoding="utf-8") as ef:
+                    ef.write("JIRA_URL=https://example.atlassian.net\n")
+                with patch("auto_gate.REPO_ROOT", tmp), \
+                     patch("auto_gate.discover_changed_files", return_value=["docs/notes.md"]), \
+                     patch("auto_gate.get_head_sha", return_value="deadbeef1234"), \
+                     patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                     patch("jira_util.jira_request", return_value=_fake_issue({"value": "Tier A (High Risk)"})), \
+                     patch("auto_gate.advance_jira_after_auto_gate") as mock_adv:
+                    rc = auto_gate.main([
+                        "--ticket", "ATT-10125", "--tier", cli_tier,
+                        "--skip-tests", "--skip-detekt", "--advance-jira",
+                    ])
+                self.assertEqual(rc, 1, f"Expected downgrade rejection for {cli_tier} vs tier-a")
+                mock_adv.assert_not_called()
+
+        # 2. Tier B in labels (customfield_10206=None) rejects CLI --tier tier-c
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, ".env.jira"), "w", encoding="utf-8") as ef:
+                ef.write("JIRA_URL=https://example.atlassian.net\n")
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.jira_request", return_value=_fake_issue(None, ["tier-b"])):
+                res_lbl = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10125",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["docs/notes.md"],
+                    run_tests=False,
+                    run_detekt=False,
+                    advance_jira=True,
+                )
+            self.assertEqual(res_lbl["verdict"], "FAIL")
+            self.assertTrue(res_lbl["tier_mismatch_blocked"])
+            self.assertEqual(res_lbl["jira_risk_tier"], "tier-b")
+            self.assertFalse(auto_gate.advance_jira_after_auto_gate(res_lbl))
+
+        # 3. Exact match (tier-b == tier-b) passes and calls advance_jira_after_auto_gate
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, ".env.jira"), "w", encoding="utf-8") as ef:
+                ef.write("JIRA_URL=https://example.atlassian.net\n")
+            tdir = os.path.join(tmp, "docs", "engineering", "tickets")
+            os.makedirs(tdir, exist_ok=True)
+            with open(os.path.join(tdir, "ATT-10125.md"), "w", encoding="utf-8") as df:
+                df.write("# ATT-10125\nClean\n")
+            with patch("auto_gate.REPO_ROOT", tmp), \
+                 patch("auto_gate.discover_changed_files", return_value=["docs/engineering/tickets/ATT-10125.md"]), \
+                 patch("auto_gate.get_head_sha", return_value="deadbeef1234"), \
+                 patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.jira_request", return_value=_fake_issue({"value": "Tier B (Standard)"})), \
+                 patch("auto_gate.advance_jira_after_auto_gate") as mock_adv:
+                rc_ok = auto_gate.main([
+                    "--ticket", "ATT-10125", "--tier", "tier-b",
+                    "--skip-tests", "--skip-detekt", "--advance-jira",
+                ])
+            self.assertEqual(rc_ok, 0)
+            mock_adv.assert_called_once()
+
+        # 4. Upward escalation (CLI tier-b >= Jira tier-c) is allowed
+        with tempfile.TemporaryDirectory() as tmp:
+            res_esc = auto_gate.run_automated_gates(
+                ticket_key="ATT-10125",
+                tier="tier-b",
+                repo_root=tmp,
+                changed_files=["docs/notes.md"],
+                run_tests=False,
+                run_detekt=False,
+                advance_jira=True,
+                jira_tier="tier-c",
+            )
+            # Only deliverable_lint fails because docs/engineering/tickets/ATT-10125.md is absent; tier check passes
+            tier_chk = next(c for c in res_esc["checks"] if c["name"] == "jira_tier_crosscheck")
+            self.assertTrue(tier_chk["passed"])
+            self.assertIn("upward escalation allowed", tier_chk["details"])
+            self.assertFalse(res_esc["tier_mismatch_blocked"])
+
+        # 5. Jira lookup failure when .env.jira exists fails closed
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, ".env.jira"), "w", encoding="utf-8") as ef:
+                ef.write("JIRA_URL=https://example.atlassian.net\n")
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.jira_request", side_effect=RuntimeError("timeout")):
+                res_err = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10125",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["docs/notes.md"],
+                    run_tests=False,
+                    run_detekt=False,
+                    advance_jira=True,
+                )
+            self.assertEqual(res_err["verdict"], "FAIL")
+            self.assertTrue(res_err["tier_mismatch_blocked"])
+
+    @tst("TST-PRO-149.4")
+    def test_lint_ingress_and_static_analysis_baseline_ratchet_in_auto_gate(self):
+        """ATT-10125 (C49-09): Baseline ratchet in auto_gate, diff-scoped Android Lint parser/runner, and Lean Tier-2 wiring."""
+        # 1. Static analysis baseline ratchet check inside run_automated_gates
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "app"), exist_ok=True)
+            with open(os.path.join(tmp, "app", "detekt-baseline.xml"), "w", encoding="utf-8") as df:
+                df.write("<SmellBaseline><CurrentIssues><ID>R1</ID></CurrentIssues></SmellBaseline>\n")
+            with open(os.path.join(tmp, "app", "lint-baseline.xml"), "w", encoding="utf-8") as lf:
+                lf.write('<?xml version="1.0" encoding="utf-8"?>\n<issues format="6"><issue id="Recycle" message="leak"/></issues>\n')
+            res_recycle = auto_gate.run_automated_gates(
+                ticket_key="ATT-10125",
+                tier="tier-c",
+                repo_root=tmp,
+                changed_files=["docs/notes.md"],
+                run_tests=False,
+                run_detekt=False,
+            )
+            self.assertEqual(res_recycle["verdict"], "FAIL")
+            base_chk = next(c for c in res_recycle["checks"] if c["name"] == "static_analysis_baselines")
+            self.assertFalse(base_chk["passed"])
+            self.assertIn("Recycle", base_chk["details"])
+
+        # 2. Fast-skip lint when 0 Android source/resource/config files modified
+        with tempfile.TemporaryDirectory() as tmp:
+            lint_skip = auto_gate.run_lint_check(["tools/auto_gate.py", "docs/notes.md"], repo_root=tmp)
+            self.assertTrue(lint_skip["passed"])
+            self.assertTrue(lint_skip["skipped"])
+
+        # 3. parse_lint_xml + run_lint_check catch Error/Fatal issues and normalize app-relative paths
+        with tempfile.TemporaryDirectory() as tmp:
+            src_file = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "Foo.kt")
+            rep_dir = os.path.join(tmp, "app", "build", "reports")
+            os.makedirs(os.path.dirname(src_file), exist_ok=True)
+            os.makedirs(rep_dir, exist_ok=True)
+            with open(src_file, "w", encoding="utf-8") as sf:
+                sf.write("class Foo\n")
+            xml_path = os.path.join(rep_dir, "lint-results-debug.xml")
+
+            def _fake_lint_fail(cmd, cwd, timeout=900):
+                with open(xml_path, "w", encoding="utf-8") as xf:
+                    xf.write(
+                        '<?xml version="1.0" encoding="UTF-8"?>\n'
+                        '<issues format="6">\n'
+                        '  <issue id="NewApi" severity="Error" message="Call requires API level 33">\n'
+                        '    <location file="src/main/java/com/example/Foo.kt" line="12"/>\n'
+                        '  </issue>\n'
+                        '  <issue id="ObsoleteSdkInt" severity="Warning" message="Old check">\n'
+                        '    <location file="src/main/java/com/example/Other.kt" line="5"/>\n'
+                        '  </issue>\n'
+                        '</issues>\n'
+                    )
+                return 1, "", "Lint found errors"
+
+            with patch("auto_gate._run_cmd", side_effect=_fake_lint_fail):
+                lint_fail = auto_gate.run_lint_check(["app/src/main/java/com/example/Foo.kt"], repo_root=tmp)
+            self.assertFalse(lint_fail["passed"])
+            self.assertEqual(len(lint_fail["findings"]), 1)
+            self.assertIn("app/src/main/java/com/example/Foo.kt:12 [NewApi/Error]", lint_fail["findings"][0])
+
+        # 4. --lint CLI flag forwards run_lint=True
+        fake_pass = {
+            "schema_version": "2.0.0",
+            "ticket_key": "ATT-10125",
+            "risk_tier": "tier-c",
+            "commit_sha": "deadbeef1234",
+            "run_started_utc": "2026-12-06T17:00:00+00:00",
+            "ui_touching": False,
+            "checks": [],
+            "verdict": "PASS",
+            "failing_tests": [],
+        }
+        with patch("auto_gate.run_automated_gates", return_value=fake_pass) as mock_gates:
+            rc = auto_gate.main(["--ticket", "ATT-10125", "--tier", "tier-c", "--lint"])
+        self.assertEqual(rc, 0)
+        self.assertTrue(mock_gates.call_args.kwargs.get("run_lint"))
+
+        # 5. Lean Tier-2 Schichtwechsel docs wire :app:lintDebug & check_static_analysis_baselines.py
+        for rel_doc in (
+            os.path.join(".agents", "rules", "aspice_governance.md"),
+            os.path.join(".agents", "skills", "sprint-planner", "SKILL.md"),
+            os.path.join(".agents", "skills", "schicht-orchestrator", "SKILL.md"),
+            os.path.join(".agents", "skills", "stage5-verification", "SKILL.md"),
+        ):
+            with open(os.path.join(REPO_ROOT, rel_doc), "r", encoding="utf-8") as fh:
+                doc_text = fh.read()
+            self.assertIn(":app:lintDebug", doc_text, f"Missing :app:lintDebug in {rel_doc}")
+            self.assertIn("check_static_analysis_baselines.py", doc_text, f"Missing baseline ratchet in {rel_doc}")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.7  
+**Version**: 1.0.9  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 4
+**Total Requirements**: 5
 
 ---
 
@@ -103,10 +103,35 @@
 
 ---
 
+### REQ-PRO-149: `auto_gate` `--skip-tests --advance-jira` Closure, Jira Risk-Tier Cross-Check, Ratcheted Detekt/Lint Ceilings & Android Lint Ingress Gate (`ATT-10125`, `C49-05` / `C49-09`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-149`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/auto_gate.py`, `tools/check_static_analysis_baselines.py`, `app/lint-baseline.xml`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/stage5-verification/SKILL.md`
+- **Localization Parity**: `N/A - Python tooling, lint baseline & governance docs only`
+- **Rationale**: KW49 Dual-Vendor ASPICE 4.0 Cross-Audit (`ATT-10050`, findings `C49-05` and `C49-09`) uncovered (1) a `--skip-tests --advance-jira` without `--write-bundle` bypass in `tools/auto_gate.py` alongside an unverified self-declared `--tier` CLI flag, (2) unratcheted `DEFAULT_DETEKT_CEILING = 9153` (`8,168` actual) and ~`88` stale entries in `app/lint-baseline.xml`, and (3) no Android Lint ingress check between weekly sweeps, allowing `31` Android Lint errors to accumulate undetected.
+- **Description**:
+  1. *`auto_gate` `--skip-tests` Guard for `--write-bundle` and `--advance-jira` (`REQ-PRO-149.1`, `tools/auto_gate.py`)*: `run_automated_gates()` SHALL enforce `skip_tests_blocked` whenever `(write_bundle or advance_jira)` is `True` and production (`app/src/main/**`, `tools/*.py`) or test files changed (including `--reuse-junit-xmls` with Python changes or `0` reused Android XMLs), failing `dependent_unit_tests`, setting `verdict = "FAIL"`, and refusing `advance_jira_after_auto_gate()`, while preserving lint-only dry runs (`--skip-tests` with neither `--write-bundle` nor `--advance-jira`) and docs-only runs.
+  2. *Jira Risk-Tier Anti-Downgrade Cross-Check (`REQ-PRO-149.2`, `tools/auto_gate.py`)*: When `advance_jira=True` (or explicit `jira_tier` is provided), `auto_gate.py` SHALL query the ticket's authoritative risk tier from Jira (`customfield_10206` with `labels` fallback via `jira_util.extract_risk_tier_with_source`), reject any CLI tier downgrade (`RISK_TIER_RANK[cli_tier] < RISK_TIER_RANK[jira_tier]`, e.g., `--tier tier-c` or default `--tier tier-b` on a `tier-a` ticket), permit matching or upward-escalated tiers, and skip cleanly in offline unit-test temp directories lacking `.env.jira*` / `JIRA_API_TOKEN`.
+  3. *Ratcheted Detekt & Pruned Lint Baselines (`REQ-PRO-149.3`, `tools/check_static_analysis_baselines.py`, `app/lint-baseline.xml`, `ReleaseCiAndLintConfigContractTest.kt`)*: `DEFAULT_DETEKT_CEILING` SHALL be ratcheted from `9153` to `8168` (`ReleaseCiAndLintConfigContractTest` updated to `1..8168`), stale entries in `app/lint-baseline.xml` SHALL be pruned (`216 -> 128`) while retaining `0` `Recycle` entries and `0` `:app:lintDebug` errors, and `DEFAULT_LINT_CEILING` + `ReleaseCiAndLintConfigContractTest` SHALL be ratcheted to `128` (`0..128`).
+  4. *Android Lint Ingress Gate (`REQ-PRO-149.4`, `tools/auto_gate.py`, Lean Tier-2 `Schichtwechsel` Gate)*: `auto_gate.py` SHALL run `check_static_analysis_baselines.check_baseline_ratchet()` automatically when baseline XMLs exist in `repo_root` and provide diff-scoped Android Lint verification (`parse_lint_xml()`, `run_lint_check()`, `--lint`), while the Lean Tier-2 `Schichtwechsel` Gate (`Rule 7.5`, `sprint-planner/SKILL.md`, `schicht-orchestrator/SKILL.md`) SHALL execute `:app:lintDebug` and `check_static_analysis_baselines.py --require-pmd --base-ref develop` every `Schicht`.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-149` (`.1`–`.4`) closing residual loopholes in `REQ-PRO-123.2` (`ATT-8169` / `ATT-9503`), `REQ-PRO-133.4` (`ATT-8199`), and `ATT-9896` while preserving dry-run `--skip-tests`, `0` `Recycle` suppressions, and offline `Rule 5` unit tests.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* modified prod/test files and `--skip-tests --advance-jira` (with or without `--write-bundle`), *When* `auto_gate.py` executes, *Then* `skip_tests_blocked` is `True`, `verdict` is `FAIL`, and `advance_jira_after_auto_gate()` is never invoked.
+  • *Given* a Jira ticket with `tier-a` or `tier-b` in `customfield_10206` / `labels` and `--advance-jira`, *When* `--tier` specifies a lower tier, *Then* `auto_gate` fails and blocks Jira advancement; matching or higher tiers pass.
+  • *Given* `tools/check_static_analysis_baselines.py`, `app/detekt-baseline.xml`, `app/lint-baseline.xml`, and `ReleaseCiAndLintConfigContractTest.kt`, *When* verified alongside `:app:lintDebug`, *Then* `DEFAULT_DETEKT_CEILING == 8168`, stale lint baseline entries are pruned (`0` `Recycle`, `0` errors), and Lean Tier-2 + `auto_gate.py` enforce lint/baseline ingress.
+- **Invariants**: Zero `app/src/main/` production edits; `ANT-Android-SDKs` untouched; `0` `Recycle` lint suppressions; offline `Rule 5` test isolation; `Localization Parity: N/A - Python tooling, lint baseline & governance docs only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.8` | 2026-12-06 | Lane 3 Author (`ATT-10125`, `--as agent1`) | `ATT-10125` | Added `[Planned]` `REQ-PRO-149` (`REQ-PRO-149.1`–`.4`) for `auto_gate` `--skip-tests --advance-jira` closure, `--tier` vs Jira cross-check, Detekt (`8168`) & pruned Lint baseline ratchet, and Android Lint ingress gate (`C49-05` / `C49-09`). |
+| `1.0.9` | 2026-12-06 | Lane 3 Author (`ATT-10125`, `--as agent1`) | `ATT-10125` | Promoted `REQ-PRO-149` (`REQ-PRO-149.1`–`.4`) to `[Verified]` after `:app:lintDebug` (`0` errors, `128` filtered on pruned `128`-entry baseline), `ReleaseCiAndLintConfigContractTest` PASS, `tools/test_*.py` (`864/864` incl. `test_auto_gate.py` `39/39` and `test_check_static_analysis_baselines.py` `8/8`), `verify_skills.py`, and `verify_requirement_governance.py` PASS. |
 | `1.0.1` | 2026-12-05 | Lane 1 Author (`ATT-10107`, `--as agent1`) | `ATT-10107` | Added `[Planned]` `REQ-PRO-147` (`REQ-PRO-147.1`–`.3`) for same-commit `auto_gate` `FAIL->PASS` flake logging in `flake_register.jsonl`, repeat-offender scorecard surfacing, and `Rule 2.7` allowlisting (`Q49-06`, `ATT-10050` S-02). |
 | `1.0.2` | 2026-12-06 | Lane 1 Author (`ATT-10107`, `--as agent1`) | `ATT-10107` | Promoted `REQ-PRO-147` (`REQ-PRO-147.1`–`.3`) to `[Verified]` after `182/182` Python tests (`test_auto_gate.py`, `test_method_scorecard.py`, `test_verify_requirement_governance.py`), `118/118` Android `repositories.*` tests (`WorkoutCropExtremaRecomputerTest` `5/5` with `@Tst("TST-WKO-041.3")`), `4/4` linters, and `verify_requirement_governance.py` PASS. |
 | `1.0.0` | 2026-12-05 | Lane 1 Author (`ATT-10137`, `--as agent1`) | `ATT-10137` | Created `req_process_stability_part3.md` (since `part2.md` reached `3,998 / 4,000` lines) and added `[Verified]` `REQ-PRO-146` (`REQ-PRO-146.1`–`.3`) for the 8th weekly pillar: Weekly PO Decision Session in `ensure-weekly-reviews`. |

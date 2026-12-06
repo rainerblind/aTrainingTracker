@@ -230,17 +230,18 @@ class ReleaseCiAndLintConfigContractTest {
 
     /**
      * Asserts that app/lint-baseline.xml is pruned, contains zero Recycle suppressions,
-     * and is strictly bounded to <= 216 issues (REQ-PRO-046.4, REQ-PRO-133.4, TST-PRO-133.4).
+     * and is strictly bounded to <= 128 issues (REQ-PRO-046.4, REQ-PRO-133.4, REQ-PRO-149.3, TST-PRO-133.4, TST-PRO-149.3).
      */
     @Test
+    @Tst("TST-PRO-149.3")
     fun testLintBaseline_issueCountWithinBound() {
         val content = findLintBaselineFile().readText()
         val issueCount = Regex("<issue\\b").findAll(content).count()
         val recycleCount = Regex("""<issue\b[^>]*\bid=["']Recycle["']""").findAll(content).count()
 
         assertTrue(
-            "app/lint-baseline.xml must be bounded by <= 216 (REQ-PRO-046.4, REQ-PRO-133.4). Current: $issueCount",
-            issueCount in 0..216
+            "app/lint-baseline.xml must be bounded by <= 128 (REQ-PRO-046.4, REQ-PRO-133.4, REQ-PRO-149.3). Current: $issueCount",
+            issueCount in 0..128
         )
         assertEquals(
             "app/lint-baseline.xml must contain zero Recycle suppressions (REQ-PRO-133.3, TST-PRO-133.4)",
@@ -338,9 +339,10 @@ class ReleaseCiAndLintConfigContractTest {
 
     /**
      * Asserts that app/detekt-baseline.xml exists and contains recorded
-     * legacy baseline smells within the ratcheted ceiling bound (REQ-PRO-047.3, TST-PRO-047.1, TST-PRO-047.2).
+     * legacy baseline smells within the ratcheted ceiling bound (REQ-PRO-047.3, REQ-PRO-149.3, TST-PRO-047.1, TST-PRO-047.2, TST-PRO-149.3).
      */
     @Test
+    @Tst("TST-PRO-149.3")
     fun testDetektBaseline_existsAndIsPopulated() {
         val baselineFile = findDetektBaselineFile()
 
@@ -355,9 +357,9 @@ class ReleaseCiAndLintConfigContractTest {
         val baselineContent = baselineFile.readText()
         val idCount = Regex("<ID>").findAll(baselineContent).count()
         assertTrue(
-            "app/detekt-baseline.xml must contain ratcheted issue count <= 9153 (current=$idCount) " +
-                "(REQ-PRO-047.3, REQ-PRO-123.2, TST-PRO-047.2, ATT-9503)",
-            idCount in 1..9153
+            "app/detekt-baseline.xml must contain ratcheted issue count <= 8168 (current=$idCount) " +
+                "(REQ-PRO-047.3, REQ-PRO-123.2, REQ-PRO-149.3, TST-PRO-047.2, ATT-9503, ATT-10125)",
+            idCount in 1..8168
         )
     }
 

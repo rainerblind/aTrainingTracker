@@ -24,6 +24,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+_MODULE_REPO_ROOT = REPO_ROOT
 AUTO_GATE_TOOL_ID = "tools/auto_gate.py"
 AUTO_GATE_TOOL_VERSION = "2.0.0"
 DEFAULT_BATCH_SIZE = 45
@@ -35,6 +36,9 @@ MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 UI_PATH_HINTS = ("/ui/", "compose", "res/layout/", "res/drawable/", "Theme.kt", "Screen.kt", "Dialog.kt", "Sheet.kt")
 DETEKT_SOURCE_PREFIXES = ("app/src/main/", "app/src/test/", "app/src/androidTest/")
 DETEKT_XML_REL_PATH = os.path.join("app", "build", "reports", "detekt", "detekt.xml")
+LINT_SOURCE_PREFIXES = ("app/src/main/",)
+LINT_CONFIG_FILES = ("app/build.gradle", "app/lint-baseline.xml")
+LINT_XML_REL_PATH = os.path.join("app", "build", "reports", "lint-results-debug.xml")
 CONNECTED_ANDROID_TEST_RESULTS_REL_DIR = os.path.join("app", "build", "outputs", "androidTest-results", "connected")
 FLAKE_REGISTER_REL_PATH = os.path.join("docs", "engineering", "metrics", "flake_register.jsonl")
 GATE_RUN_HISTORY_REL_PATH = os.path.join("app", "build", "auto_gate_runs.jsonl")
@@ -1554,6 +1558,271 @@ def run_detekt_check(changed_files, repo_root=REPO_ROOT, timeout=900):
     }
 
 
+def _normalize_lint_rel_path(path, repo_root=REPO_ROOT):
+    """Normalize Android Lint location path (which may be relative to app/ or repo_root)."""
+    norm = _normalize_repo_rel_path(path, repo_root=repo_root)
+    if norm.startswith("src/"):
+        return f"app/{norm}"
+    return norm
+
+
+def discover_modified_lint_files(changed_files, repo_root=REPO_ROOT):
+    """Return sorted existing repo-relative Android source, resource, manifest, or lint config paths."""
+    targets = set()
+    for path in (changed_files or []):
+        norm = _normalize_repo_rel_path(path, repo_root=repo_root)
+        if not norm:
+            continue
+        if norm.startswith(LINT_SOURCE_PREFIXES) or norm in LINT_CONFIG_FILES:
+            if os.path.isfile(os.path.join(repo_root, norm)):
+                targets.add(norm)
+    return sorted(targets)
+
+
+def parse_lint_xml(xml_path, target_files, repo_root=REPO_ROOT):
+    """
+    Parse Android Lint XML report (lint-results-debug.xml).
+    Separates Error/Fatal findings (blocking anywhere) and modified-file findings from
+    pre-existing unmodified warnings.
+    """
+    target_set = {_normalize_repo_rel_path(f, repo_root=repo_root) for f in (target_files or [])}
+    error_findings = []
+    modified_findings = []
+    unmodified_warnings = 0
+    try:
+        root = ET.parse(xml_path).getroot()
+    except Exception as exc:
+        return {
+            "error_findings": [],
+            "modified_findings": [],
+            "unmodified_warnings": 0,
+            "parse_error": f"Android Lint XML parse error ({xml_path}): {exc}",
+        }
+
+    for issue_el in root.findall("issue"):
+        issue_id = issue_el.attrib.get("id", "Lint")
+        severity = (issue_el.attrib.get("severity") or "Warning").strip()
+        message = " ".join((issue_el.attrib.get("message") or "").split())
+        locs = issue_el.findall("location")
+        loc_paths = []
+        first_line = "?"
+        for loc in locs:
+            rel_p = _normalize_lint_rel_path(loc.attrib.get("file", ""), repo_root=repo_root)
+            if rel_p:
+                loc_paths.append(rel_p)
+            if first_line == "?" and loc.attrib.get("line"):
+                first_line = loc.attrib.get("line")
+        primary_path = loc_paths[0] if loc_paths else "app"
+        formatted = f"{primary_path}:{first_line} [{issue_id}/{severity}] {message}"
+        is_error = severity.lower() in ("error", "fatal")
+        touches_target = any(p in target_set for p in loc_paths)
+        if is_error:
+            error_findings.append(formatted)
+        if touches_target:
+            modified_findings.append(formatted)
+        elif not is_error:
+            unmodified_warnings += 1
+
+    return {
+        "error_findings": error_findings,
+        "modified_findings": modified_findings,
+        "unmodified_warnings": unmodified_warnings,
+        "parse_error": None,
+    }
+
+
+def run_lint_check(changed_files, repo_root=REPO_ROOT, timeout=900):
+    """
+    ATT-10125 (C49-09): Run Android Lint (:app:lintDebug) ingress check when Android sources,
+    resources, manifest, or lint config files changed. Fast-skips when 0 such files changed.
+    """
+    modified_files = discover_modified_lint_files(changed_files, repo_root=repo_root)
+    if not modified_files:
+        return {
+            "passed": True,
+            "skipped": True,
+            "modified_files": [],
+            "findings": [],
+            "details": "Android Lint skipped (0 modified Android source/resource/config files).",
+        }
+
+    xml_path = os.path.join(repo_root, LINT_XML_REL_PATH)
+    if os.path.isfile(xml_path):
+        os.remove(xml_path)
+
+    try:
+        rc, out, err = _run_cmd(["./gradlew", ":app:lintDebug"], cwd=repo_root, timeout=timeout)
+    except OSError as exc:
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_files": modified_files,
+            "findings": [],
+            "details": f"Android Lint failed to invoke ./gradlew: {exc}",
+        }
+
+    if not os.path.isfile(xml_path):
+        if rc == 0:
+            return {
+                "passed": True,
+                "skipped": False,
+                "modified_files": modified_files,
+                "findings": [],
+                "details": f"Android Lint passed across {len(modified_files)} modified file(s).",
+            }
+        tail = " ".join(((err or "") + " " + (out or "")).strip().splitlines()[-3:])
+        suffix = f": {tail[:240]}" if tail else ""
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_files": modified_files,
+            "findings": [],
+            "details": f"Android Lint failed without producing {LINT_XML_REL_PATH.replace(os.sep, '/')} (rc={rc}){suffix}",
+        }
+
+    parsed = parse_lint_xml(xml_path, modified_files, repo_root=repo_root)
+    if parsed["parse_error"]:
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_files": modified_files,
+            "findings": [],
+            "details": parsed["parse_error"],
+        }
+
+    blocking = list(parsed["error_findings"])
+    if blocking or rc != 0:
+        if not blocking:
+            blocking.append(f":app:lintDebug exited non-zero (rc={rc})")
+        safe = "; ".join(f.replace("|", "\\|") for f in blocking[:10])
+        return {
+            "passed": False,
+            "skipped": False,
+            "modified_files": modified_files,
+            "findings": blocking,
+            "details": f"Android Lint failed with {len(blocking)} error(s): {safe}",
+        }
+
+    return {
+        "passed": True,
+        "skipped": False,
+        "modified_files": modified_files,
+        "findings": parsed["modified_findings"],
+        "details": (
+            f"Android Lint passed (0 errors across {len(modified_files)} modified file(s); "
+            f"{len(parsed['modified_findings'])} modified warning(s), "
+            f"{parsed['unmodified_warnings']} unmodified warning(s))."
+        ),
+    }
+
+
+def run_static_analysis_baseline_check(repo_root=REPO_ROOT, base_ref="develop"):
+    """
+    ATT-10125 (C49-09): Run fast static analysis baseline ratchet whenever baseline XMLs exist.
+    Returns check dict or None if baseline XMLs are absent (e.g. minimal temp unit-test fixtures).
+    """
+    from pathlib import Path
+    import check_static_analysis_baselines as csab
+
+    root = Path(repo_root)
+    if not (root / csab.DETEKT_BASELINE_PATH).is_file() or not (root / csab.LINT_BASELINE_PATH).is_file():
+        return None
+    passed, details, messages = csab.check_baseline_ratchet(repo_root=root, base_ref=base_ref)
+    summary_msgs = [m for m in messages if m.startswith(("PASS:", "FAIL:"))]
+    return {
+        "name": "static_analysis_baselines",
+        "passed": passed,
+        "details": " | ".join(summary_msgs) if summary_msgs else f"detekt={details['detekt_baseline_count']}, lint={details['lint_baseline_count']}",
+    }
+
+
+def resolve_jira_risk_tier(ticket_key, repo_root=REPO_ROOT, role="agent1"):
+    """
+    ATT-10125 (C49-05): Query Jira customfield_10206 / labels for the ticket's authoritative risk tier.
+    Returns (tier_or_None, source_or_None, note_or_None).
+    Skips cleanly without calling sys.exit(1) when .env.jira* / JIRA_API_TOKEN are absent (CI/offline tests).
+    """
+    has_env = (
+        os.path.isfile(os.path.join(repo_root, ".env.jira"))
+        or (bool(role) and os.path.isfile(os.path.join(repo_root, f".env.jira.{role}")))
+        or bool(os.environ.get("JIRA_API_TOKEN") or os.environ.get("JIRA_TOKEN"))
+    )
+    if not has_env:
+        return None, None, "Jira risk-tier cross-check skipped (offline/no Jira config)."
+
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import jira_util
+
+    try:
+        config = jira_util.get_config(role=role)
+        base_url = (config.get("JIRA_URL") or "").rstrip("/")
+        url = f"{base_url}/rest/api/2/issue/{ticket_key}?fields=labels,{jira_util.RISK_TIER_FIELD_ID}"
+        issue = jira_util.jira_request(url, role=role)
+    except Exception as exc:
+        return None, "error", f"Jira risk-tier lookup failed for {ticket_key}: {exc}"
+
+    jira_tier, source = jira_util.extract_risk_tier_with_source(issue)
+    return jira_tier, source, None
+
+
+def check_tier_against_jira(
+    claimed_tier,
+    ticket_key,
+    repo_root=REPO_ROOT,
+    role="agent1",
+    jira_tier=None,
+    jira_tier_source=None,
+):
+    """
+    ATT-10125 (C49-05): Cross-check CLI --tier against Jira customfield_10206 / labels.
+    Rejects any tier downgrade (e.g. passing --tier tier-c or default tier-b for a tier-a ticket).
+    Permits exact matches and upward escalation.
+    Returns (passed: bool, blocked: bool, details: str, resolved_jira_tier: str | None).
+    """
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import jira_util
+
+    norm_claimed = jira_util.normalize_risk_tier(claimed_tier)
+    source = jira_tier_source or "provided"
+    note = None
+    if jira_tier is None:
+        jira_tier, source, note = resolve_jira_risk_tier(ticket_key, repo_root=repo_root, role=role)
+        if source == "error":
+            return False, True, note, None
+        if jira_tier is None:
+            msg = note or f"Jira {ticket_key} has no risk tier in customfield_10206/labels; using CLI --tier '{norm_claimed}'."
+            return True, False, msg, None
+
+    norm_jira = jira_util.normalize_risk_tier(jira_tier)
+    if jira_util.RISK_TIER_RANK[norm_claimed] < jira_util.RISK_TIER_RANK[norm_jira]:
+        return (
+            False,
+            True,
+            (
+                f"BLOCKED: CLI --tier '{norm_claimed}' downgrades Jira {ticket_key} risk tier "
+                f"'{norm_jira}' ({source}). Re-run with --tier {norm_jira} (ATT-10125, C49-05)."
+            ),
+            norm_jira,
+        )
+    if jira_util.RISK_TIER_RANK[norm_claimed] > jira_util.RISK_TIER_RANK[norm_jira]:
+        return (
+            True,
+            False,
+            f"Jira tier verified: CLI '{norm_claimed}' >= Jira '{norm_jira}' ({source}; upward escalation allowed).",
+            norm_jira,
+        )
+    return (
+        True,
+        False,
+        f"Jira tier verified: '{norm_claimed}' matches Jira {ticket_key} ({source}).",
+        norm_jira,
+    )
+
+
 def run_automated_gates(
     ticket_key,
     tier="tier-b",
@@ -1565,7 +1834,11 @@ def run_automated_gates(
     reuse_junit_xmls=False,
     max_dependent_suites=None,
     run_detekt=True,
+    run_lint=False,
     write_bundle=False,
+    advance_jira=False,
+    role="agent1",
+    jira_tier=None,
     android_test_results_dir=None,
 ):
     """Execute machine-checkable gates for a ticket and return a structured result dict."""
@@ -1584,19 +1857,43 @@ def run_automated_gates(
     python_changed = has_python_changes(files, repo_root=repo_root)
     android_changed = has_android_prod_or_test_changes(files, repo_root=repo_root)
     prod_or_test_changed = android_changed or python_changed
+    require_test_evidence = bool(write_bundle or advance_jira)
     skip_tests_blocked = bool(
-        write_bundle and (not run_tests) and (not reuse_junit_xmls) and prod_or_test_changed
+        require_test_evidence and (not run_tests) and (not reuse_junit_xmls) and prod_or_test_changed
     )
 
     checks = []
 
-    # 1. Dependent Tests (with --write-bundle --skip-tests guard & optional suite ceiling)
+    # 0. Jira Risk-Tier Cross-Check when --advance-jira or explicit jira_tier is set (ATT-10125, C49-05)
+    tier_mismatch_blocked = False
+    resolved_jira_tier = None
+    if advance_jira or jira_tier is not None:
+        tier_ok, tier_mismatch_blocked, tier_msg, resolved_jira_tier = check_tier_against_jira(
+            claimed_tier=tier,
+            ticket_key=ticket_key,
+            repo_root=repo_root,
+            role=role,
+            jira_tier=jira_tier,
+        )
+        checks.append({
+            "name": "jira_tier_crosscheck",
+            "passed": tier_ok,
+            "details": tier_msg,
+        })
+
+    # 1. Dependent Tests (with --write-bundle / --advance-jira --skip-tests guard & optional suite ceiling)
     suite_count = len(selected["android_tests"])
     if skip_tests_blocked:
-        block_msg = (
-            "BLOCKED: --write-bundle --skip-tests without --reuse-junit-xmls is prohibited "
-            "when production (app/src/main/**, tools/*.py) or test code files changed (ATT-9896)."
-        )
+        if write_bundle:
+            block_msg = (
+                "BLOCKED: --write-bundle --skip-tests without --reuse-junit-xmls is prohibited "
+                "when production (app/src/main/**, tools/*.py) or test code files changed (ATT-9896)."
+            )
+        else:
+            block_msg = (
+                "BLOCKED: --advance-jira --skip-tests without --reuse-junit-xmls is prohibited "
+                "when production (app/src/main/**, tools/*.py) or test code files changed (ATT-10125, C49-05)."
+            )
         py_res = {"passed": False, "ran": 0, "failing_tests": [block_msg], "details": block_msg}
         and_res = {
             "passed": False,
@@ -1635,10 +1932,11 @@ def run_automated_gates(
             changed_files=files,
         )
     else:
-        if write_bundle and (python_changed or selected["python_tests"]):
+        if require_test_evidence and (python_changed or selected["python_tests"]):
+            flag_label = "--write-bundle" if write_bundle else "--advance-jira"
             py_block_msg = (
-                "BLOCKED: --write-bundle --skip-tests --reuse-junit-xmls only covers Android JUnit XMLs "
-                "and cannot bypass Python tests when tools/*.py or Python tests changed (ATT-9896)."
+                f"BLOCKED: {flag_label} --skip-tests --reuse-junit-xmls only covers Android JUnit XMLs "
+                "and cannot bypass Python tests when tools/*.py or Python tests changed (ATT-9896, ATT-10125)."
             )
             py_res = {"passed": False, "ran": 0, "failing_tests": [py_block_msg], "details": py_block_msg}
             skip_tests_blocked = True
@@ -1648,10 +1946,11 @@ def run_automated_gates(
             and_res = collect_reused_junit_xmls(
                 selected["android_tests"], repo_root=repo_root, changed_files=files
             )
-            if write_bundle and android_changed and int(and_res.get("reused_xml_count") or 0) == 0:
+            if require_test_evidence and android_changed and int(and_res.get("reused_xml_count") or 0) == 0:
+                flag_label = "--write-bundle" if write_bundle else "--advance-jira"
                 and_block_msg = (
-                    "BLOCKED: --write-bundle --skip-tests --reuse-junit-xmls reused 0 Android JUnit XMLs "
-                    "despite Android production/test changes (ATT-9896)."
+                    f"BLOCKED: {flag_label} --skip-tests --reuse-junit-xmls reused 0 Android JUnit XMLs "
+                    "despite Android production/test changes (ATT-9896, ATT-10125)."
                 )
                 and_res["passed"] = False
                 and_res["failing_tests"] = list(and_res.get("failing_tests") or []) + [and_block_msg]
@@ -1716,6 +2015,21 @@ def run_automated_gates(
         "details": detekt_res["details"],
     })
 
+    # 2b. Android Lint Ingress Check (ATT-10125 / C49-09)
+    lint_res = None
+    if run_lint:
+        lint_res = run_lint_check(files, repo_root=repo_root)
+        checks.append({
+            "name": "lint_diff",
+            "passed": lint_res["passed"],
+            "details": lint_res["details"],
+        })
+
+    # 2c. Static Analysis Baseline Ratchet (ATT-10125 / C49-09)
+    baseline_chk = run_static_analysis_baseline_check(repo_root=repo_root, base_ref=base_ref)
+    if baseline_chk is not None:
+        checks.append(baseline_chk)
+
     # 3. Safety Linters (when app/src/main/ touched)
     if any(f.startswith("app/src/main/") for f in files):
         linter_errors = []
@@ -1763,6 +2077,8 @@ def run_automated_gates(
         "schema_version": "2.0.0",
         "ticket_key": ticket_key,
         "risk_tier": tier,
+        "jira_risk_tier": resolved_jira_tier,
+        "tier_mismatch_blocked": tier_mismatch_blocked,
         "commit_sha": commit_sha,
         "run_started_utc": run_started_utc,
         "ui_touching": ui_changed,
@@ -1783,6 +2099,8 @@ def run_automated_gates(
         "connected_android_test_summary": {k: v for k, v in conn_res.items() if k != "xml_files"} if conn_res.get("present") else None,
         "detekt_summary": detekt_res,
         "detekt_findings": detekt_res.get("findings", []),
+        "lint_summary": lint_res,
+        "lint_findings": lint_res.get("findings", []) if (lint_res and not lint_res.get("passed")) else [],
         "checks": checks,
         "verdict": "PASS" if overall_pass else "FAIL",
         "failing_tests": all_failing,
@@ -2397,6 +2715,11 @@ def render_gate_report_markdown(result, bundle_rel_dir=None):
         lines.append("**Detekt Violation(s)**:")
         for finding in result["detekt_findings"]:
             lines.append(f"- `{finding}`")
+    if result.get("lint_findings"):
+        lines.append("")
+        lines.append("**Android Lint Error(s)**:")
+        for finding in result["lint_findings"]:
+            lines.append(f"- `{finding}`")
     if result.get("flake_events"):
         lines.append("")
         flake_ids = ", ".join(f"`{ev['test_id']}` ({ev['transition']})" for ev in result["flake_events"])
@@ -2410,6 +2733,8 @@ def render_gate_report_markdown(result, bundle_rel_dir=None):
 
 def advance_jira_after_auto_gate(result, bundle_rel_dir=None, role="agent1"):
     """Post structured gate table to Jira and advance Tier B/C to Final Review (Agent) on PASS."""
+    if result.get("skip_tests_blocked") or result.get("tier_mismatch_blocked"):
+        return False
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     if tools_dir not in sys.path:
         sys.path.insert(0, tools_dir)
@@ -2431,6 +2756,7 @@ def main(argv=None):
     parser.add_argument("--base-ref", default="develop", help="Git base ref for changed-file discovery")
     parser.add_argument("--skip-tests", action="store_true", help="Skip test execution (lint-only dry run)")
     parser.add_argument("--skip-detekt", action="store_true", help="Skip diff-scoped Detekt verification (ATT-9845)")
+    parser.add_argument("--lint", action="store_true", help="Run Android Lint (:app:lintDebug) ingress check when Android sources/resources/config changed (ATT-10125)")
     parser.add_argument(
         "--batch-size",
         type=int,
@@ -2478,8 +2804,16 @@ def main(argv=None):
     )
     if args.skip_detekt:
         gate_kwargs["run_detekt"] = False
+    if args.lint:
+        gate_kwargs["run_lint"] = True
     if args.write_bundle:
         gate_kwargs["write_bundle"] = True
+    if args.advance_jira:
+        gate_kwargs["advance_jira"] = True
+        if args.role != "agent1":
+            gate_kwargs["role"] = args.role
+    elif args.role != "agent1":
+        gate_kwargs["role"] = args.role
     if args.android_test_results_dir:
         gate_kwargs["android_test_results_dir"] = args.android_test_results_dir
     result = run_automated_gates(**gate_kwargs)
@@ -2491,7 +2825,7 @@ def main(argv=None):
         result["checks"].append({"name": "evidence_bundle", "passed": b_ok, "details": "; ".join(b_msgs)})
         if not b_ok:
             result["verdict"] = "FAIL"
-    if args.advance_jira and not result.get("skip_tests_blocked"):
+    if args.advance_jira and not result.get("skip_tests_blocked") and not result.get("tier_mismatch_blocked"):
         advance_jira_after_auto_gate(result, bundle_rel_dir=bundle_rel, role=args.role)
 
     if result.get("flake_events"):
