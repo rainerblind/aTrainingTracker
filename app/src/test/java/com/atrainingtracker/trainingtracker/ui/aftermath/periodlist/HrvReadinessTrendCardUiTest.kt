@@ -22,11 +22,16 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -747,6 +752,196 @@ class HrvReadinessTrendCardUiTest {
                 "Enabling RHR must visibly add RHR overlay/axis pixels compared to RHR OFF (off=$rhrOffAccentPixels, on=$rhrOnDeAccentPixels)",
                 rhrOnDeAccentPixels > rhrOffAccentPixels + 40
             )
+        } finally {
+            Locale.setDefault(prevDefaultLocale)
+        }
+    }
+
+    @Test
+    @Tst("TST-HRV-057")
+    fun testHrvReadinessTrendCard_reclaimsHorizontalWidthAndPaintsWeekendShadingAcrossThemes_TST_HRV_057() {
+        // Exact PO screenshot window: Sat 28 Nov -> Fri 4 Dec (1 weekend at left edge)
+        val poWindowPoints = listOf(
+            HrvTrendPoint("2026-11-28", 1L, 2.44, null, null, null, ReadinessStatus.CALIBRATING, null, restingHrBpm = 73),
+            HrvTrendPoint("2026-11-29", 2L, 2.55, null, null, null, ReadinessStatus.CALIBRATING, null, restingHrBpm = 77),
+            HrvTrendPoint("2026-11-30", 3L, 3.07, 2.69, null, null, ReadinessStatus.CALIBRATING, null, restingHrBpm = 75),
+            HrvTrendPoint("2026-12-03", 4L, null, 2.69, null, null, ReadinessStatus.CALIBRATING, null, restingHrBpm = null),
+            HrvTrendPoint("2026-12-04", 5L, 2.38, 2.61, null, null, ReadinessStatus.CALIBRATING, null, restingHrBpm = 77)
+        )
+        val poSeries = HrvTrendSeries(
+            posture = HrvPosture.SEATED,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            points = poWindowPoints,
+            availablePostures = listOf(HrvPosture.SEATED),
+            yMin = 2.25,
+            yMax = 3.15,
+            maxTrainingLoad = 0.0,
+            sensorModality = HrvSensorModality.OPTICAL_PPI,
+            availableModalities = listOf(HrvSensorModality.OPTICAL_PPI)
+        )
+
+        // Multi-week window (15 days: Fri 20 Nov -> Fri 4 Dec) with 2 full weekends, SWC corridor, load bars, and RHR
+        val multiWeekPoints = listOf(
+            HrvTrendPoint("2026-11-20", 1L, 4.02, 4.00, 3.85, 4.22, ReadinessStatus.OPTIMAL, 55.0, restingHrBpm = 52),
+            HrvTrendPoint("2026-11-21", 2L, 4.12, 4.04, 3.85, 4.22, ReadinessStatus.OPTIMAL, 95.0, restingHrBpm = 50),
+            HrvTrendPoint("2026-11-22", 3L, 3.94, 4.01, 3.85, 4.22, ReadinessStatus.OPTIMAL, 110.0, restingHrBpm = 54),
+            HrvTrendPoint("2026-11-23", 4L, 3.80, 3.96, 3.85, 4.22, ReadinessStatus.FATIGUED_LOW, 25.0, restingHrBpm = 56),
+            HrvTrendPoint("2026-11-25", 5L, 4.18, 4.03, 3.85, 4.22, ReadinessStatus.OPTIMAL, 70.0, restingHrBpm = 51),
+            HrvTrendPoint("2026-11-27", 6L, 4.25, 4.09, 3.85, 4.22, ReadinessStatus.ABOVE_NORMAL, 60.0, restingHrBpm = 49),
+            HrvTrendPoint("2026-11-28", 7L, 4.10, 4.10, 3.85, 4.22, ReadinessStatus.OPTIMAL, 105.0, restingHrBpm = 51),
+            HrvTrendPoint("2026-11-29", 8L, 3.98, 4.08, 3.85, 4.22, ReadinessStatus.OPTIMAL, 85.0, restingHrBpm = 53),
+            HrvTrendPoint("2026-11-30", 9L, 3.88, 4.03, 3.85, 4.22, ReadinessStatus.OPTIMAL, 30.0, restingHrBpm = 55),
+            HrvTrendPoint("2026-12-02", 10L, 4.20, 4.08, 3.85, 4.22, ReadinessStatus.OPTIMAL, 65.0, restingHrBpm = 50),
+            HrvTrendPoint("2026-12-04", 11L, 4.30, 4.14, 3.85, 4.22, ReadinessStatus.ABOVE_NORMAL, 45.0, restingHrBpm = 48)
+        )
+        val multiWeekSeries = HrvTrendSeries(
+            posture = HrvPosture.SUPINE,
+            metricMode = HrvTrendMetricMode.LN_RMSSD,
+            points = multiWeekPoints,
+            availablePostures = listOf(HrvPosture.SUPINE, HrvPosture.SEATED),
+            yMin = 3.65,
+            yMax = 4.40,
+            maxTrainingLoad = 110.0
+        )
+
+        var activeSeries by mutableStateOf(poSeries)
+        var activeLocale by mutableStateOf(Locale.GERMAN)
+        var darkTheme by mutableStateOf(false)
+        var amoledTheme by mutableStateOf(false)
+        var showRestingHr by mutableStateOf(true)
+        var showTrainingLoad by mutableStateOf(false)
+        var viewportWidthDp by mutableStateOf(412.dp)
+        var fontScale by mutableStateOf(1.0f)
+
+        val prevDefaultLocale = Locale.getDefault()
+        Locale.setDefault(Locale.GERMAN)
+        try {
+        composeTestRule.setContent {
+            val baseContext = LocalContext.current
+            val baseConfig = LocalConfiguration.current
+            val localizedContext = Configuration(baseConfig).apply {
+                setLocale(activeLocale)
+            }.let { baseContext.createConfigurationContext(it) }
+            val currentDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalDensity provides Density(density = currentDensity.density, fontScale = fontScale)
+            ) {
+                ATrainingTrackerTheme(darkTheme = darkTheme, amoled = amoledTheme) {
+                    Column(
+                        modifier = Modifier
+                            .width(viewportWidthDp)
+                            .background(MaterialTheme.colorScheme.surface)
+                            .padding(16.dp)
+                            .testTag("att10072_capture_root"),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Button(
+                            onClick = {},
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("att10072_top_cta")
+                        ) {
+                            Text(text = localizedContext.getString(R.string.hrv_measure_morning_cta))
+                        }
+                        HrvReadinessTrendCard(
+                            series = activeSeries,
+                            selectedPosture = activeSeries.posture,
+                            onSelectPosture = {},
+                            metricMode = HrvTrendMetricMode.LN_RMSSD,
+                            onSelectMetricMode = {},
+                            showTrainingLoad = showTrainingLoad,
+                            onToggleTrainingLoad = {},
+                            showRestingHr = showRestingHr,
+                            onToggleRestingHr = {},
+                            modifier = Modifier.testTag("att10072_trend_card")
+                        )
+                    }
+                }
+            }
+        }
+
+        // 1. Card edges align 1:1 with the top full-width CTA button (zero wasted double outer margin)
+        val ctaBounds = composeTestRule.onNodeWithTag("att10072_top_cta").fetchSemanticsNode().boundsInRoot
+        val cardBounds = composeTestRule.onNodeWithTag("att10072_trend_card").fetchSemanticsNode().boundsInRoot
+        val canvasBounds = composeTestRule.onNodeWithTag("hrv_readiness_trend_canvas").fetchSemanticsNode().boundsInRoot
+        assertEquals("Trend card left must align flush with top CTA button", ctaBounds.left, cardBounds.left, 1.5f)
+        assertEquals("Trend card right must align flush with top CTA button", ctaBounds.right, cardBounds.right, 1.5f)
+        assertTrue(
+            "Canvas must reclaim horizontal card width (canvasW=${canvasBounds.width}, cardW=${cardBounds.width})",
+            canvasBounds.width >= cardBounds.width * 0.94f
+        )
+
+        // 2. Verify weekend shading pixels appear inside Sat–Sun (28–30 Nov) and not on Wed–Thu (2–3 Dec)
+        val poCanvasBmp = composeTestRule.onNodeWithTag("hrv_readiness_trend_canvas")
+            .captureToImage()
+            .asAndroidBitmap()
+        // Sample clean background band at y = 25% of canvas height (below top pad, above curves/ticks)
+        val sampleY = (poCanvasBmp.height * 0.25f).toInt()
+        // In PO 6-day span (Sat 28 Nov .. Fri 4 Dec), x ~ 28% is Sunday (shaded) and x ~ 75% is Wednesday (white)
+        val weekendPixel = poCanvasBmp.getPixel((poCanvasBmp.width * 0.28f).toInt(), sampleY)
+        val weekdayPixel = poCanvasBmp.getPixel((poCanvasBmp.width * 0.75f).toInt(), sampleY)
+        val weekendR = (weekendPixel shr 16) and 0xFF
+        val weekdayR = (weekdayPixel shr 16) and 0xFF
+        assertTrue(
+            "Weekend column must be subtly shaded darker than pure-white weekday column in Light mode " +
+                "(weekendR=$weekendR, weekdayR=$weekdayR)",
+            weekendR < weekdayR - 4 && weekendR > 225
+        )
+
+        val screenshotDirProp = System.getProperty("att10072.screenshotDir")
+            ?: System.getenv("ATT10072_SCREENSHOT_DIR")
+        val outDir = screenshotDirProp?.takeIf { it.isNotBlank() }?.let { raw ->
+            val candidate = File(raw)
+            if (candidate.isAbsolute) candidate else File(if (File("..", "docs").exists()) File("..") else File("."), raw)
+        }
+
+        data class VisualCase(
+            val series: HrvTrendSeries,
+            val locale: Locale,
+            val isDark: Boolean,
+            val isAmoled: Boolean,
+            val rhrOn: Boolean,
+            val loadOn: Boolean,
+            val widthDp: androidx.compose.ui.unit.Dp,
+            val scale: Float,
+            val fileName: String
+        )
+
+        val visualCases = listOf(
+            VisualCase(poSeries, Locale.GERMAN, false, false, true, false, 412.dp, 1.0f, "ATT-10072_412dp_de_light_po_rhr_on.png"),
+            VisualCase(multiWeekSeries, Locale.GERMAN, false, false, true, true, 412.dp, 1.0f, "ATT-10072_412dp_de_light_multiweek_rhr_load_on.png"),
+            VisualCase(multiWeekSeries, Locale.GERMAN, false, false, false, true, 412.dp, 1.0f, "ATT-10072_412dp_de_light_multiweek_rhr_off.png"),
+            VisualCase(multiWeekSeries, Locale.ENGLISH, false, false, true, true, 360.dp, 1.3f, "ATT-10072_360dp_1_3x_en_light_rhr_on.png"),
+            VisualCase(multiWeekSeries, Locale.GERMAN, false, false, true, true, 360.dp, 1.3f, "ATT-10072_360dp_1_3x_de_light_rhr_on.png"),
+            VisualCase(multiWeekSeries, Locale.forLanguageTag("pl"), false, false, true, true, 360.dp, 1.3f, "ATT-10072_360dp_1_3x_pl_light_rhr_on.png"),
+            VisualCase(multiWeekSeries, Locale.GERMAN, true, false, true, true, 360.dp, 1.3f, "ATT-10072_360dp_1_3x_de_dark_rhr_on.png"),
+            VisualCase(multiWeekSeries, Locale.GERMAN, true, true, true, true, 360.dp, 1.3f, "ATT-10072_360dp_1_3x_de_amoled_rhr_on.png")
+        )
+
+        visualCases.forEach { c ->
+            Locale.setDefault(c.locale)
+            activeSeries = c.series
+            activeLocale = c.locale
+            darkTheme = c.isDark
+            amoledTheme = c.isAmoled
+            showRestingHr = c.rhrOn
+            showTrainingLoad = c.loadOn
+            viewportWidthDp = c.widthDp
+            fontScale = c.scale
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("hrv_readiness_trend_canvas").assertIsDisplayed()
+            if (outDir != null) {
+                outDir.mkdirs()
+                val bmp = composeTestRule.onNodeWithTag("att10072_capture_root")
+                    .captureToImage()
+                    .asAndroidBitmap()
+                FileOutputStream(File(outDir, c.fileName)).use { out ->
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+            }
+        }
         } finally {
             Locale.setDefault(prevDefaultLocale)
         }
