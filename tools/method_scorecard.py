@@ -22,6 +22,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 DEFAULT_BASELINE_PATH = os.path.join(REPO_ROOT, "docs", "engineering", "metrics", "baseline_2026-KW47.json")
 DEFAULT_PROCESS_METRICS_PATH = os.path.join(REPO_ROOT, "docs", "engineering", "metrics", "process_metrics.jsonl")
 DEFAULT_SCORECARD_JSONL = os.path.join(REPO_ROOT, "docs", "engineering", "metrics", "method_scorecard.jsonl")
+DEFAULT_FLAKE_REGISTER_JSONL = os.path.join(REPO_ROOT, "docs", "engineering", "metrics", "flake_register.jsonl")
 DEFAULT_PO_SESSIONS_JSONL = os.path.join(REPO_ROOT, "docs", "engineering", "reviews", "po_sessions.jsonl")
 DEFAULT_V5_BURNUP_PNG = os.path.join(REPO_ROOT, "docs", "management", "v5_0_0_roadmap_burnup.png")
 DEFAULT_V5_TARGET_RELEASE_DATE = "2026-12-28"
@@ -530,6 +531,98 @@ def _delta(current, baseline):
     return round(float(current) - float(baseline), 2)
 
 
+def summarize_flake_register(
+    flake_register_path=DEFAULT_FLAKE_REGISTER_JSONL,
+    iso_week=None,
+    start_date=None,
+    end_date=None,
+    repeat_threshold=2,
+):
+    """
+    Summarize flake_register.jsonl for the weekly scorecard (ATT-10107 / Q49-06):
+    counts total/weekly/open flake events and surfaces repeat offenders (>= repeat_threshold).
+    """
+    records = []
+    if flake_register_path and os.path.isfile(flake_register_path):
+        with open(flake_register_path, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    records.append(json.loads(s))
+                except json.JSONDecodeError:
+                    continue
+
+    def _in_week(rec):
+        if iso_week and rec.get("iso_week") == iso_week:
+            return True
+        if start_date and end_date:
+            dstr = str(rec.get("passed_at_utc") or rec.get("failed_at_utc") or "")[:10]
+            if len(dstr) == 10:
+                try:
+                    d = dt.date.fromisoformat(dstr)
+                    return start_date <= d <= end_date
+                except ValueError:
+                    pass
+        return False
+
+    by_test = {}
+    weekly_events = 0
+    open_events = 0
+    for rec in records:
+        tid = str(rec.get("test_id") or "").strip()
+        if not tid:
+            continue
+        in_wk = _in_week(rec)
+        if in_wk:
+            weekly_events += 1
+        status = str(rec.get("root_cause_status") or "open").strip().lower()
+        if status == "open":
+            open_events += 1
+        bucket = by_test.setdefault(tid, {
+            "test_id": tid,
+            "domain": rec.get("domain"),
+            "tst_id": rec.get("tst_id"),
+            "occurrences": 0,
+            "weekly_occurrences": 0,
+            "tickets": set(),
+            "root_cause_status": status,
+        })
+        bucket["occurrences"] += 1
+        if in_wk:
+            bucket["weekly_occurrences"] += 1
+        if rec.get("ticket_key"):
+            bucket["tickets"].add(str(rec["ticket_key"]))
+        if rec.get("tst_id") and not bucket["tst_id"]:
+            bucket["tst_id"] = rec.get("tst_id")
+        bucket["root_cause_status"] = status
+
+    repeat_offenders = []
+    for item in by_test.values():
+        if item["occurrences"] >= repeat_threshold:
+            repeat_offenders.append({
+                "test_id": item["test_id"],
+                "domain": item["domain"],
+                "tst_id": item["tst_id"],
+                "occurrences": item["occurrences"],
+                "weekly_occurrences": item["weekly_occurrences"],
+                "tickets": sorted(item["tickets"]),
+                "root_cause_status": item["root_cause_status"],
+            })
+    repeat_offenders.sort(key=lambda r: (-r["occurrences"], -r["weekly_occurrences"], r["test_id"]))
+
+    return {
+        "total_events": len(records),
+        "weekly_events": weekly_events,
+        "open_events": open_events,
+        "unique_tests": len(by_test),
+        "repeat_threshold": repeat_threshold,
+        "repeat_offenders_count": len(repeat_offenders),
+        "repeat_offenders": repeat_offenders,
+    }
+
+
 def compute_scorecard(
     iso_week,
     repo_root=REPO_ROOT,
@@ -538,6 +631,7 @@ def compute_scorecard(
     baseline_path=DEFAULT_BASELINE_PATH,
     process_metrics_path=DEFAULT_PROCESS_METRICS_PATH,
     po_sessions_path=DEFAULT_PO_SESSIONS_JSONL,
+    flake_register_path=DEFAULT_FLAKE_REGISTER_JSONL,
     po_minutes_override=None,
     query_jira=True,
     role="coordinator",
@@ -553,6 +647,12 @@ def compute_scorecard(
     )
     po_minutes = po_minutes_override if po_minutes_override is not None else read_po_minutes(po_sessions_path, week_label)
     po_session_status, open_po_deviations = read_po_session_status_and_deviations(po_sessions_path, week_label)
+    flake_summary = summarize_flake_register(
+        flake_register_path=flake_register_path,
+        iso_week=week_label,
+        start_date=start_date,
+        end_date=end_date,
+    )
 
     if query_jira:
         jira_stats = collect_jira_metrics(start_date, end_date, role=role)
@@ -674,6 +774,7 @@ def compute_scorecard(
         "human_po_minutes": po_minutes,
         "po_session_status": po_session_status,
         "open_po_deviations": open_po_deviations,
+        "flakes": flake_summary,
         "comparisons": comparisons,
     }
 
@@ -777,6 +878,21 @@ def render_scorecard_markdown(card):
     if open_po_devs:
         dev_str = ", ".join(f"{d.get('iso_week')} ({d.get('status')})" for d in open_po_devs)
         lines.append(f"⚠️ **Open PO Review Deviations (`po_sessions.jsonl`)**: {dev_str}")
+    flakes = card.get("flakes") or {}
+    if flakes.get("total_events", 0) > 0 or flakes.get("weekly_events", 0) > 0 or flakes.get("repeat_offenders"):
+        repeats = flakes.get("repeat_offenders") or []
+        if repeats:
+            rep_str = ", ".join(
+                f"`{r['test_id']}` ({r['occurrences']}x, {r['root_cause_status']}, {', '.join(r.get('tickets') or [])})"
+                for r in repeats[:5]
+            )
+        else:
+            rep_str = "none"
+        lines.append(
+            f"**Flake Register (`flake_register.jsonl`)**: `weekly_events`: {flakes.get('weekly_events', 0)} "
+            f"(`total`: {flakes.get('total_events', 0)}, `open`: {flakes.get('open_events', 0)}) | "
+            f"**Repeat Offenders (`>=2`)**: {rep_str}"
+        )
     return "\n".join(lines)
 
 

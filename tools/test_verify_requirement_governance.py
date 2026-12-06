@@ -4648,6 +4648,28 @@ class TestEvidenceBundleProvenanceAndExistence(unittest.TestCase):
         )
         self.assertTrue(ok, msgs)
 
+    @tst("TST-PRO-147.3")
+    def test_scenario_att_10107_flake_register_retro_allowlisted_and_seeded_schema(self):
+        """ATT-10107: docs/engineering/metrics/flake_register.jsonl is allowlisted in RETRO_ALLOWLIST_PATTERNS and live seed parses cleanly."""
+        from tools import verify_requirement_governance as vrg
+
+        self.assertTrue(vrg._is_retro_allowlisted_path("docs/engineering/metrics/flake_register.jsonl"))
+        ok, msgs = vrg.verify_retro_write_allowlist(
+            changed_files=["docs/engineering/metrics/flake_register.jsonl"],
+            commit_message="chore(ceremony2): sprint 2026-12-05_03_Nacht closure (ATT-10107)",
+        )
+        self.assertTrue(ok, msgs)
+        reg_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "docs", "engineering", "metrics", "flake_register.jsonl")
+        self.assertTrue(os.path.isfile(reg_path))
+        with open(reg_path, "r", encoding="utf-8") as fh:
+            rows = [json.loads(line) for line in fh if line.strip()]
+        self.assertGreaterEqual(len(rows), 7)
+        test_ids = {r["test_id"] for r in rows}
+        self.assertTrue(any("WorkoutCropExtremaRecomputerTest" in t for t in test_ids))
+        self.assertTrue(any("TrackerServiceErtsFinalizationTest" in t for t in test_ids))
+        self.assertTrue(any("ElevationSmoothingMathTest.testHighDensityBenchmark_10000Points" in t for t in test_ids))
+        self.assertTrue(any("ControlTrackingViewModelTest" in t for t in test_ids))
+
 
     def test_scenario_85_att_9517_weekly_qa_sample_and_post_cutoff_role_guard(self):
         """ATT-9517: verify_qa_audits validates weekly_qa_*.md provenance and rejects post-2026-11-30 agent2 sprint audits."""

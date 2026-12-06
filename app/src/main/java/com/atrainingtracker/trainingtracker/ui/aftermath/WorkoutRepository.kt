@@ -124,6 +124,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.Threshold
 import com.atrainingtracker.trainingtracker.zones.HrvSessionThreshold
 import kotlin.math.roundToInt
 import com.atrainingtracker.trainingtracker.ui.util.SingleLiveEvent
+import com.atrainingtracker.util.LifecycleUtils
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -141,7 +142,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -219,15 +222,25 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
 
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: WorkoutRepository? = null) {
-            INSTANCE?.job?.cancel()
-            INSTANCE?.recentHrvThresholdsCache?.evictAll()
-            INSTANCE = newInstance
+            val prev = synchronized(this) { INSTANCE.also { INSTANCE = newInstance } }
             ClusterWorkoutDataPortRegistry.setTestOverride(newInstance)
+            if (prev == null || prev === newInstance) return
+            runCatching { prev.recentHrvThresholdsCache.evictAll() }
+            runCatching {
+                prev.job.cancel()
+                runBlocking { withTimeoutOrNull(RESET_JOIN_TIMEOUT_MS) { prev.job.join() } }
+            }
+            runCatching {
+                val appCtx = prev.application
+                LifecycleUtils.safeUnregisterLocalReceiver(appCtx, prev.workoutUpdateReceiver, TAG)
+                LifecycleUtils.safeUnregisterReceiver(appCtx, prev.exportStatusUpdateReceiver, TAG)
+            }
         }
 
         internal const val MAX_OVERLAY_POINTS = WorkoutMultiSourceSampleDiscovery.MAX_OVERLAY_POINTS
         internal const val HRV_THRESHOLD_CACHE_SIZE = 64
         private const val MILLIS_PER_SECOND = 1000L
+        private const val RESET_JOIN_TIMEOUT_MS = 1_500L
 
         /**
          * Discovers source-qualified columns strictly matching `"^${type.name} \\((.+)\\)$"` or
@@ -3721,11 +3734,7 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
                 }
 
                 // 7. Cleanup ephemeral backup upon transaction success
-                try {
-                    backupFile.delete()
-                } catch (e: Exception) {
-                    // Ignore
-                }
+                runCatching { backupFile.delete() }
 
                 // 8. Refresh climbs, idempotent clusters, cache & UI (never double-bumping hitCount; REQ-WKO-041.3)
                 runCatching { if (retainedLatLngs.isNotEmpty()) extractAndPersistClimbsFromWorkout(workoutId) }
@@ -3740,23 +3749,16 @@ class WorkoutRepository private constructor(private val context: Context) : Coro
 
                 // 9. Enqueue fresh export post-commit (strictly gated on triggerExport; REQ-WKO-041.3)
                 if (triggerExport) {
-                    try {
-                        val updatedWorkout = allWorkouts.value.find { it.id == workoutId }
-                        if (updatedWorkout != null) {
-                            exportManager.exportWorkout(updatedWorkout)
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error triggering post-crop export for workout $workoutId", e)
-                    }
+                    runCatching {
+                        allWorkouts.value.find { it.id == workoutId }?.let { exportManager.exportWorkout(it) }
+                    }.onFailure { Log.e(TAG, "Error triggering post-crop export for workout $workoutId", it) }
                 }
 
-                // 10. Background fragmentation check / incremental vacuum
+                // 10. Fragmentation check / incremental vacuum within crop's IO + mutex scope (post-commit)
                 val deletedRows = totalRows - expectedRetainedRows
-                if (deletedRows > 0.20 * totalRows) {
-                    launch(Dispatchers.IO) {
-                        samplesManager.vacuumIfFragmented(deletedRows, totalRows)
-                    }
-                }
+                if (deletedRows > 0.20 * totalRows) runCatching {
+                    samplesManager.vacuumIfFragmented(deletedRows, totalRows)
+                }.onFailure { Log.w(TAG, "Post-crop vacuum skipped for workout $workoutId", it) }
 
                 Result.success(Unit)
             } catch (e: android.database.sqlite.SQLiteFullException) {

@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.0  
+**Version**: 1.0.2  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 1
+**Total Requirements**: 2
 
 ---
 
@@ -33,8 +33,31 @@
 
 ---
 
+### REQ-PRO-147: Flake Register Logging on Same-Commit `auto_gate` `FAIL->PASS` Transitions & Repeat-Offender Scorecard Surfacing (`ATT-10107`, Finding `Q49-06`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-147`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/auto_gate.py`, `tools/method_scorecard.py`, `tools/verify_requirement_governance.py`, `.agents/rules/aspice_governance.md`, `docs/engineering/metrics/flake_register.jsonl`
+- **Localization Parity**: `N/A - Python tooling, metrics & test isolation only`
+- **Rationale**: Weekly QA Audit 2026-KW49 Finding `Q49-06` (`docs/engineering/qa_audits/weekly_qa_2026_KW49.md`) and ASPICE Cross-Audit `ATT-10050` Scope Extension `S-02` identified that `auto_gate.py`'s XML reuse and failing-class reruns silently turn intermittent `FAIL->PASS` flips on the same commit (`ATT-9939` `ce02ec97`, `ATT-9515` `d4ee8436`) into `PASS` without persistent tracking or scorecard visibility.
+- **Description**:
+  1. *Same-Commit `FAIL->PASS` Detection & Idempotent `flake_register.jsonl` Logging (`REQ-PRO-147.1`, `tools/auto_gate.py`)*: `tools/auto_gate.py` SHALL record `FAIL` runs with failing tests in gitignored `app/build/auto_gate_runs.jsonl` and inspect pre-existing failing JUnit XMLs in `app/build/test-results/testDebugUnitTest/` before batch clearing (`_clear_batch_junit_xmls`). Whenever a subsequent `PASS` run (`run_tests=True`) observes a prior recorded `FAIL` on the same `(ticket_key, commit_sha)` OR overrides a prior-run failing XML from the same commit/source state, `auto_gate.py` SHALL idempotently append structured JSONL records to `docs/engineering/metrics/flake_register.jsonl` (capturing `schema_version`, `ticket_key`, `commit_sha`, `domain`, `test_id`, `test_class`, `test_method`, `tst_id`, `transition`, `detection_mode`, `failed_at_utc`, `passed_at_utc`, `iso_week`, `root_cause_status`, `notes`), keep the gate verdict as `PASS`, and surface a visible notice in CLI stdout and `render_gate_report_markdown()`.
+  2. *Repeat-Offender Weekly Scorecard Surfacing (`REQ-PRO-147.2`, `tools/method_scorecard.py`)*: `tools/method_scorecard.py` SHALL expose `summarize_flake_register()`, attach `card["flakes"]` in `compute_scorecard()`, and render weekly/total flake counts plus repeat offenders (`occurrences >= 2`) in `render_scorecard_markdown()`.
+  3. *Governance & Rule 2.7 Allowlisting (`REQ-PRO-147.3`, `tools/verify_requirement_governance.py`, `.agents/rules/aspice_governance.md`)*: `docs/engineering/metrics/flake_register.jsonl` SHALL be seeded with authentic historical Q49-06 (`ATT-9939`, `ATT-9515`) and `ATT-10050` S-02 (`TrackerServiceErtsFinalizationTest`, `ElevationSmoothingMathTest.testHighDensityBenchmark_10000Points`, `ControlTrackingViewModelTest` `ATT-10118`) entries and allowlisted in `RETRO_ALLOWLIST_PATTERNS` and `Rule 2.7`.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-147` (`.1`–`.3`) extending `REQ-PRO-137` (`tools/auto_gate.py`) and `REQ-PRO-097` (`tools/method_scorecard.py`) without blocking `PASS` reruns on non-flaky fixes or modifying `Rule 2.7` protected-path guardrails.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a `FAIL` run on `(ticket, commit_sha)` (or an overridden failing JUnit XML from the same commit) followed by a `PASS` run on the same `(ticket, commit_sha)`, *When* `auto_gate.py` completes with `PASS`, *Then* a structured entry is appended idempotently to `docs/engineering/metrics/flake_register.jsonl`, `verdict` remains `PASS`, and a visible flake notice is rendered.
+  • *Given* `docs/engineering/metrics/flake_register.jsonl` contains repeat offenders (`>= 2` occurrences), *When* `method_scorecard.py` computes and renders the weekly scorecard, *Then* weekly/total flake counts and repeat-offender test identifiers are surfaced in `card["flakes"]` and markdown output.
+- **Invariants**: Zero false-positive flake logging for stale XMLs older than `max(min_source_mtime, head_commit_ts)` or across different commit SHAs; `Localization Parity: N/A - Python tooling, metrics & test isolation only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.1` | 2026-12-05 | Lane 1 Author (`ATT-10107`, `--as agent1`) | `ATT-10107` | Added `[Planned]` `REQ-PRO-147` (`REQ-PRO-147.1`–`.3`) for same-commit `auto_gate` `FAIL->PASS` flake logging in `flake_register.jsonl`, repeat-offender scorecard surfacing, and `Rule 2.7` allowlisting (`Q49-06`, `ATT-10050` S-02). |
+| `1.0.2` | 2026-12-06 | Lane 1 Author (`ATT-10107`, `--as agent1`) | `ATT-10107` | Promoted `REQ-PRO-147` (`REQ-PRO-147.1`–`.3`) to `[Verified]` after `182/182` Python tests (`test_auto_gate.py`, `test_method_scorecard.py`, `test_verify_requirement_governance.py`), `118/118` Android `repositories.*` tests (`WorkoutCropExtremaRecomputerTest` `5/5` with `@Tst("TST-WKO-041.3")`), `4/4` linters, and `verify_requirement_governance.py` PASS. |
 | `1.0.0` | 2026-12-05 | Lane 1 Author (`ATT-10137`, `--as agent1`) | `ATT-10137` | Created `req_process_stability_part3.md` (since `part2.md` reached `3,998 / 4,000` lines) and added `[Verified]` `REQ-PRO-146` (`REQ-PRO-146.1`–`.3`) for the 8th weekly pillar: Weekly PO Decision Session in `ensure-weekly-reviews`. |

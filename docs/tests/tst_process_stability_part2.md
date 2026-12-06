@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.115  
+**Version**: 1.0.117  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 123
+**Total Tests**: 124
 
 ---
 
@@ -2136,6 +2136,24 @@
 
 ---
 
+### TST-PRO-147: **Flake Register Detection, JSONL Persistence & Repeat-Offender Scorecard Suite (`ATT-10107`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-147` (`REQ-PRO-147.1`–`REQ-PRO-147.3`)
+- **Component**: `tools/auto_gate.py`, `tools/method_scorecard.py`, `tools/verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_method_scorecard.py`, `tools/test_verify_requirement_governance.py`, `docs/engineering/metrics/flake_register.jsonl`, `.agents/rules/aspice_governance.md`
+- **Jira**: `ATT-10107`
+- **Test Description**:
+  1. *Same-Commit `FAIL->PASS` & Overridden Failing XML Detection (`TST-PRO-147.1`, `tools/test_auto_gate.py`)*:
+     • Verify `auto_gate.py` records `FAIL` runs in `app/build/auto_gate_runs.jsonl`, detects same-commit `FAIL->PASS` transitions for both Android and Python tests (and prior-run failing JUnit XMLs overridden on rerun), appends schema-valid deduplicated JSONL rows to `docs/engineering/metrics/flake_register.jsonl` without failing `PASS`, suppresses duplicate entries on repeated `PASS`, and surfaces a visible notice in markdown output. Tag `@tst("TST-PRO-147.1")`.
+  2. *Scorecard Repeat-Offender Surfacing (`TST-PRO-147.2`, `tools/test_method_scorecard.py`)*:
+     • Verify `summarize_flake_register()`, `compute_scorecard()`, and `render_scorecard_markdown()` aggregate weekly/total flake counts and surface repeat offenders (`>= 2` entries) sorted deterministically while preserving compatibility when `flake_register.jsonl` is absent. Tag `@tst("TST-PRO-147.2")`.
+  3. *Rule 2.7 Allowlist & Seeded Register Schema (`TST-PRO-147.3`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `RETRO_ALLOWLIST_PATTERNS` permits `docs/engineering/metrics/flake_register.jsonl` during autonomous Ceremony 2 closes and verify the live seeded `flake_register.jsonl` parses cleanly with all Q49-06 and `ATT-10050` S-02 entries. Tag `@tst("TST-PRO-147.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2255,3 +2273,5 @@
 | `1.0.113` | 2026-12-05 | Lane 3 Author (`ATT-10089`, `--as agent1`) | `ATT-10089` | Updated `[Verified]` `TST-PRO-095`, `TST-PRO-096`, `TST-PRO-135.4`, `TST-PRO-136.1`, `TST-PRO-143.1`, and `TST-PRO-144.1/.2` (`tools/test_jira_accounts.py`, `tools/test_jira_util.py`) with 2/3-day Code Review and 4/5-day remaining 6 weekly pillar boundary tests. |
 | `1.0.114` | 2026-12-05 | Lane 1 Author (`ATT-10137`, `--as agent1`) | `ATT-10137` | Added `[Verified]` `TST-PRO-145` (`TST-PRO-145.1`–`.2`, `@tst`-linked in `tools/test_jira_util.py` and `tools/test_jira_accounts.py`) covering 5-day `po_sessions.jsonl` overdue detection (`APPROVED` & `NOT_PERFORMED`), Jira deduplication, `Bereit für PO Abnahme` (`453`) + `human` routing, no auto-digest, and 8-pillar `ensure_weekly_reviews()` dispatch. |
 | `1.0.115` | 2026-12-05 | Lane 1 Author (`ATT-10109`, `--as agent1`) | `ATT-10109` | Updated `[Verified]` `TST-PRO-144.2` (`tools/test_jira_util.py`) for Section A (`Subreddit + Title + Date + Direct URL`, `Reddit Discussion / Topic`, `App Solution / Highlight`, `Draft Reply`), Section B (`Source(s)`), and `app/src/main/` Codebase-First Gap Check (`What Already Exists` vs. `What's Missing`) in both report and Jira summary comment. |
+| `1.0.116` | 2026-12-05 | Lane 1 Author (`ATT-10107`, `--as agent1`) | `ATT-10107` | Added `[Planned]` `TST-PRO-147` (`TST-PRO-147.1`–`.3`) covering `auto_gate` same-commit `FAIL->PASS` & overridden-XML flake detection, `method_scorecard.py` repeat-offender surfacing, and `Rule 2.7` allowlisting for `docs/engineering/metrics/flake_register.jsonl`. |
+| `1.0.117` | 2026-12-06 | Lane 1 Author (`ATT-10107`, `--as agent1`) | `ATT-10107` | Promoted `TST-PRO-147` (`TST-PRO-147.1`–`.3`, `@tst`-linked) to `[Verified]` (`test_auto_gate.py`, `test_method_scorecard.py`, `test_verify_requirement_governance.py`: `182/182` OK; `repositories.*`: `118/118` PASS incl. `WorkoutCropExtremaRecomputerTest` `5/5` `@Tst("TST-WKO-041.3")`; `verify_requirement_governance.py` exit `0`). |

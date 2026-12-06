@@ -685,5 +685,15 @@ class AthleteMetricsDatabaseManager private constructor(context: Context) {
                 INSTANCE ?: AthleteMetricsDatabaseManager(context).also { INSTANCE = it }
             }
         }
+
+        /** Closes and replaces the singleton instance for deterministic Robolectric test isolation. */
+        @androidx.annotation.VisibleForTesting
+        @JvmStatic
+        fun resetForTesting(newInstance: AthleteMetricsDatabaseManager? = null) {
+            val previous = synchronized(this) { INSTANCE.also { INSTANCE = newInstance } }
+            if (previous != null && previous !== newInstance) {
+                runCatching { previous.dbHelper.close() }
+            }
+        }
     }
 }

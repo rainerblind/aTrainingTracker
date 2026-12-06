@@ -19,6 +19,8 @@ if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
 import auto_gate
+import method_scorecard
+from verify_requirement_governance import tst
 
 
 class TestAutoGate(unittest.TestCase):
@@ -1103,6 +1105,212 @@ class TestAutoGate(unittest.TestCase):
             self.assertTrue(b_ok, b_msgs)
             v_ok, v_msgs = vrg.verify_ticket_evidence_bundle("ATT-9896", repo_root=tmp, require_provenance=True)
             self.assertTrue(v_ok, v_msgs)
+
+    @tst("TST-PRO-147.1")
+    def test_same_commit_fail_to_pass_logs_flake_register_idempotently_and_keeps_pass(self):
+        """ATT-10107 / Q49-06: Same-commit FAIL->PASS for Android & Python logs to flake_register.jsonl without failing PASS."""
+        with tempfile.TemporaryDirectory() as tmp:
+            xml_fail = os.path.join(tmp, "TEST-com.example.FlakyTest.xml")
+            with open(xml_fail, "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.FlakyTest" tests="1" failures="1" errors="0">'
+                    '<testcase classname="com.example.FlakyTest" name="flakyCase"><failure message="boom"/></testcase>'
+                    '</testsuite>'
+                )
+            xml_pass = os.path.join(tmp, "TEST-com.example.FlakyTest.pass.xml")
+            with open(xml_pass, "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.FlakyTest" tests="1" failures="0" errors="0">'
+                    '<testcase classname="com.example.FlakyTest" name="flakyCase"/></testsuite>'
+                )
+
+            with patch("auto_gate.get_head_sha", return_value="abc123456789"), \
+                 patch("auto_gate.run_android_tests", side_effect=[
+                     {"passed": False, "ran": 1, "failing_tests": ["com.example.FlakyTest.flakyCase"], "xml_files": [xml_fail], "prior_failing_xml_tests": [], "details": "Failed"},
+                     {"passed": True, "ran": 1, "failing_tests": [], "xml_files": [xml_pass], "prior_failing_xml_tests": [], "details": "1 passed"},
+                     {"passed": True, "ran": 1, "failing_tests": [], "xml_files": [xml_pass], "prior_failing_xml_tests": [], "details": "1 passed"},
+                 ]), \
+                 patch("auto_gate.run_python_tests", side_effect=[
+                     {"passed": False, "ran": 1, "failing_tests": ["tools/test_demo.py::test_py_flake"], "details": "Failed"},
+                     {"passed": True, "ran": 1, "failing_tests": [], "details": "1 passed"},
+                     {"passed": True, "ran": 1, "failing_tests": [], "details": "1 passed"},
+                 ]):
+                r_fail = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10107",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/FlakyTest.kt", "tools/test_demo.py"],
+                    run_detekt=False,
+                )
+                self.assertEqual(r_fail["verdict"], "FAIL")
+
+                # Second run on same commit passes -> logs both Android and Python flakes, keeps PASS
+                r_pass1 = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10107",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/FlakyTest.kt", "tools/test_demo.py"],
+                    run_detekt=False,
+                )
+                self.assertEqual(r_pass1["verdict"], "PASS")
+                self.assertEqual(len(r_pass1["flake_events"]), 2)
+                md = auto_gate.render_gate_report_markdown(r_pass1)
+                self.assertIn("Flake Notice", md)
+                self.assertIn("com.example.FlakyTest.flakyCase", md)
+
+                # Third run (repeated PASS) must NOT duplicate entries
+                r_pass2 = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10107",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/FlakyTest.kt", "tools/test_demo.py"],
+                    run_detekt=False,
+                )
+                self.assertEqual(r_pass2["verdict"], "PASS")
+                self.assertEqual(r_pass2["flake_events"], [])
+
+            reg_path = os.path.join(tmp, auto_gate.FLAKE_REGISTER_REL_PATH)
+            self.assertTrue(os.path.isfile(reg_path))
+            with open(reg_path, "r", encoding="utf-8") as rf:
+                rows = [json.loads(line) for line in rf if line.strip()]
+            self.assertEqual(len(rows), 2)
+            self.assertEqual({r["domain"] for r in rows}, {"android", "python"})
+            self.assertTrue(all(r["commit_sha"] == "abc123456789" and r["transition"] == "SAME_COMMIT_FAIL->PASS" for r in rows))
+
+            # Different commit SHA after a FAIL does NOT log a same-commit flake
+            with patch("auto_gate.get_head_sha", return_value="def999999999"), \
+                 patch("auto_gate.run_android_tests", return_value={
+                     "passed": True, "ran": 1, "failing_tests": [], "xml_files": [xml_pass], "prior_failing_xml_tests": [], "details": "1 passed",
+                 }), \
+                 patch("auto_gate.run_python_tests", return_value={
+                     "passed": True, "ran": 1, "failing_tests": [], "details": "1 passed",
+                 }):
+                r_other = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10107",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/FlakyTest.kt"],
+                    run_detekt=False,
+                )
+            self.assertEqual(r_other["flake_events"], [])
+
+    @tst("TST-PRO-147.1")
+    def test_overridden_prior_failing_junit_xml_logged_on_rerun_pass_and_stale_ignored(self):
+        """ATT-10107 / Q49-06: Prior-run failing XML overridden on rerun logs XML_FAIL_OVERRIDDEN->PASS; pre-edit stale XML is ignored."""
+        with tempfile.TemporaryDirectory() as tmp:
+            test_file = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "XmlFlakeTest.kt")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(os.path.dirname(test_file), exist_ok=True)
+            os.makedirs(xml_dir, exist_ok=True)
+            with open(test_file, "w", encoding="utf-8") as tf:
+                tf.write("class XmlFlakeTest\n")
+            xml_path = os.path.join(xml_dir, "TEST-com.example.XmlFlakeTest.xml")
+            with open(xml_path, "w", encoding="utf-8") as xf:
+                xf.write(
+                    '<testsuite name="com.example.XmlFlakeTest" tests="1" failures="1" errors="0">'
+                    '<testcase classname="com.example.XmlFlakeTest" name="intermittentCase"><failure message="race"/></testcase>'
+                    '</testsuite>'
+                )
+            now = time.time()
+            # 1. Stale failing XML older than test_file mtime must be ignored
+            os.utime(test_file, (now - 10, now - 10))
+            os.utime(xml_path, (now - 30, now - 30))
+            stale_found = auto_gate._inspect_prior_failing_xmls(
+                ["com.example.XmlFlakeTest"],
+                repo_root=tmp,
+                changed_files=["app/src/test/java/com/example/XmlFlakeTest.kt"],
+            )
+            self.assertEqual(stale_found, [])
+
+            # 2. Fresh failing XML newer than test_file mtime overridden by passing Gradle rerun logs flake
+            os.utime(xml_path, (now, now))
+            def fake_gradlew_pass(cmd, cwd, timeout=900):
+                with open(xml_path, "w", encoding="utf-8") as pf:
+                    pf.write(
+                        '<testsuite name="com.example.XmlFlakeTest" tests="1" failures="0" errors="0">'
+                        '<testcase classname="com.example.XmlFlakeTest" name="intermittentCase"/></testsuite>'
+                    )
+                return 0, "BUILD SUCCESSFUL", ""
+
+            with patch("auto_gate.get_head_sha", return_value="beef12345678"), \
+                 patch("auto_gate._run_cmd", side_effect=fake_gradlew_pass):
+                res = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10107",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/XmlFlakeTest.kt"],
+                    run_detekt=False,
+                )
+            self.assertEqual(res["verdict"], "PASS")
+            self.assertEqual(len(res["flake_events"]), 1)
+            ev = res["flake_events"][0]
+            self.assertEqual(ev["test_id"], "com.example.XmlFlakeTest.intermittentCase")
+            self.assertEqual(ev["transition"], "XML_FAIL_OVERRIDDEN->PASS")
+            self.assertEqual(ev["detection_mode"], "overridden_failing_xml")
+
+    @tst("TST-PRO-147.1")
+    def test_same_commit_fail_to_pass_android_does_not_double_log_xml_and_history(self):
+        """ATT-10107: Run 1 FAIL (writing history + JUnit XML) followed by Run 2 PASS logs exactly 1 flake row."""
+        with tempfile.TemporaryDirectory() as tmp:
+            test_file = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "E2EFlakeTest.kt")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(os.path.dirname(test_file), exist_ok=True)
+            os.makedirs(xml_dir, exist_ok=True)
+            with open(test_file, "w", encoding="utf-8") as tf:
+                tf.write("class E2EFlakeTest\n")
+            old_ts = time.time() - 60
+            os.utime(test_file, (old_ts, old_ts))
+            xml_path = os.path.join(xml_dir, "TEST-com.example.E2EFlakeTest.xml")
+
+            call_idx = {"n": 0}
+
+            def fake_gradlew(cmd, cwd, timeout=900):
+                call_idx["n"] += 1
+                if call_idx["n"] == 1:
+                    with open(xml_path, "w", encoding="utf-8") as xf:
+                        xf.write(
+                            '<testsuite name="com.example.E2EFlakeTest" tests="1" failures="1" errors="0">'
+                            '<testcase classname="com.example.E2EFlakeTest" name="intermittentCase">'
+                            '<failure message="race"/></testcase></testsuite>'
+                        )
+                    return 1, "", "1 test failed"
+                with open(xml_path, "w", encoding="utf-8") as xf:
+                    xf.write(
+                        '<testsuite name="com.example.E2EFlakeTest" tests="1" failures="0" errors="0">'
+                        '<testcase classname="com.example.E2EFlakeTest" name="intermittentCase"/></testsuite>'
+                    )
+                return 0, "BUILD SUCCESSFUL", ""
+
+            with patch("auto_gate.get_head_sha", return_value="cafe12345678"), \
+                 patch("auto_gate._run_cmd", side_effect=fake_gradlew):
+                r_fail = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10107",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/E2EFlakeTest.kt"],
+                    run_detekt=False,
+                )
+                self.assertEqual(r_fail["verdict"], "FAIL")
+
+                r_pass = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10107",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/E2EFlakeTest.kt"],
+                    run_detekt=False,
+                )
+
+            self.assertEqual(r_pass["verdict"], "PASS")
+            self.assertEqual(len(r_pass["flake_events"]), 1)
+            self.assertEqual(r_pass["flake_events"][0]["test_id"], "com.example.E2EFlakeTest.intermittentCase")
+            self.assertEqual(r_pass["flake_events"][0]["detection_mode"], "prior_gate_run")
+
+            reg_path = os.path.join(tmp, auto_gate.FLAKE_REGISTER_REL_PATH)
+            with open(reg_path, "r", encoding="utf-8") as rf:
+                rows = [json.loads(line) for line in rf if line.strip()]
+            self.assertEqual(len(rows), 1)
+            summary = method_scorecard.summarize_flake_register(reg_path)
+            self.assertEqual(summary["repeat_offenders_count"], 0)
 
 
 if __name__ == "__main__":

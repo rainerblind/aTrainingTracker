@@ -31,6 +31,8 @@ MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 UI_PATH_HINTS = ("/ui/", "compose", "res/layout/", "res/drawable/", "Theme.kt", "Screen.kt", "Dialog.kt", "Sheet.kt")
 DETEKT_SOURCE_PREFIXES = ("app/src/main/", "app/src/test/", "app/src/androidTest/")
 DETEKT_XML_REL_PATH = os.path.join("app", "build", "reports", "detekt", "detekt.xml")
+FLAKE_REGISTER_REL_PATH = os.path.join("docs", "engineering", "metrics", "flake_register.jsonl")
+GATE_RUN_HISTORY_REL_PATH = os.path.join("app", "build", "auto_gate_runs.jsonl")
 
 
 def get_tool_provenance():
@@ -582,6 +584,254 @@ def _find_reusable_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=N
     return reusable, missing_or_stale, failing_xmls
 
 
+def _get_head_commit_timestamp(repo_root=REPO_ROOT):
+    """Return HEAD commit unix timestamp (float) if inside a valid git repo, else None."""
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", repo_root, "log", "-1", "--format=%ct", "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        return float(out) if out else None
+    except Exception:
+        return None
+
+
+def _inspect_prior_failing_xmls(test_classes, repo_root=REPO_ROOT, changed_files=None):
+    """
+    Detect prior-run failing JUnit XMLs in app/build/test-results/testDebugUnitTest/
+    before batch clearing overwrites them, bounded by source/commit mtime to avoid stale
+    false positives from older commits.
+    """
+    if not test_classes:
+        return []
+    xml_dir = os.path.join(repo_root, "app", "build", "test-results", "testDebugUnitTest")
+    if not os.path.isdir(xml_dir):
+        return []
+    min_mtime = _max_changed_source_mtime(changed_files, repo_root=repo_root)
+    commit_ts = _get_head_commit_timestamp(repo_root=repo_root)
+    cutoffs = [t for t in (min_mtime, commit_ts) if t is not None]
+    cutoff_mtime = max(cutoffs) if cutoffs else None
+
+    found = []
+    for tc in test_classes:
+        cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
+        if not os.path.isfile(cand):
+            continue
+        try:
+            xml_mtime = os.path.getmtime(cand)
+        except OSError:
+            continue
+        if cutoff_mtime is not None and xml_mtime < cutoff_mtime:
+            continue
+        parsed = parse_junit_xml_files([cand])
+        if parsed["failures"] > 0 or parsed["errors"] > 0:
+            fail_ts = dt.datetime.fromtimestamp(xml_mtime, tz=dt.timezone.utc).isoformat()
+            for test_id in parsed["failing_tests"]:
+                found.append({
+                    "test_id": test_id,
+                    "domain": "android",
+                    "failed_at_utc": fail_ts,
+                    "detection_mode": "overridden_failing_xml",
+                })
+    return found
+
+
+def _iso_week_from_utc(iso_ts):
+    try:
+        parsed = dt.datetime.fromisoformat(str(iso_ts).replace("Z", "+00:00"))
+        iso = parsed.date().isocalendar()
+        return f"{iso.year}-KW{iso.week:02d}"
+    except Exception:
+        iso = dt.date.today().isocalendar()
+        return f"{iso.year}-KW{iso.week:02d}"
+
+
+def _split_test_id(test_id, domain="android"):
+    raw = str(test_id or "").strip()
+    if "::" in raw:
+        cls, method = raw.split("::", 1)
+        return cls, method
+    if domain == "android" and "." in raw:
+        cls, method = raw.rsplit(".", 1)
+        return cls, method
+    return raw, None
+
+
+def _load_prior_same_commit_failures(ticket_key, commit_sha, repo_root=REPO_ROOT):
+    """
+    Read gitignored app/build/auto_gate_runs.jsonl for unconsumed FAIL runs on the same
+    (ticket_key, commit_sha) since the latest PASS on that same (ticket_key, commit_sha).
+    """
+    if not ticket_key or not commit_sha or commit_sha == "UNKNOWN":
+        return []
+    hist_path = os.path.join(repo_root, GATE_RUN_HISTORY_REL_PATH)
+    if not os.path.isfile(hist_path):
+        return []
+    pending = []
+    with open(hist_path, "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            s = line.strip()
+            if not s:
+                continue
+            try:
+                rec = json.loads(s)
+            except json.JSONDecodeError:
+                continue
+            if rec.get("ticket_key") != ticket_key or rec.get("commit_sha") != commit_sha:
+                continue
+            if rec.get("verdict") == "PASS":
+                pending = []
+            elif rec.get("verdict") == "FAIL":
+                pending.append(rec)
+    return pending
+
+
+def _record_gate_run_history(result, repo_root=REPO_ROOT):
+    """Append compact gate run outcome to gitignored app/build/auto_gate_runs.jsonl."""
+    commit_sha = result.get("commit_sha")
+    if not commit_sha or commit_sha == "UNKNOWN":
+        return
+    hist_path = os.path.join(repo_root, GATE_RUN_HISTORY_REL_PATH)
+    os.makedirs(os.path.dirname(hist_path), exist_ok=True)
+    and_summary = result.get("android_test_summary") or {}
+    py_summary = result.get("python_test_summary") or {}
+    entry = {
+        "ticket_key": result.get("ticket_key"),
+        "commit_sha": commit_sha,
+        "run_started_utc": result.get("run_started_utc"),
+        "verdict": result.get("verdict"),
+        "failing_tests": list(result.get("failing_tests") or []),
+        "android_failing_tests": list(and_summary.get("failing_tests") or []),
+        "python_failing_tests": list(py_summary.get("failing_tests") or []),
+    }
+    with open(hist_path, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(entry, sort_keys=True) + "\n")
+
+
+def append_flake_register_entries(entries, repo_root=REPO_ROOT):
+    """
+    Idempotently append flake entries to docs/engineering/metrics/flake_register.jsonl,
+    deduplicating by (ticket_key, commit_sha, test_id, failed_at_utc).
+    Returns newly appended entries.
+    """
+    if not entries:
+        return []
+    reg_path = os.path.join(repo_root, FLAKE_REGISTER_REL_PATH)
+    os.makedirs(os.path.dirname(reg_path), exist_ok=True)
+    seen = set()
+    if os.path.isfile(reg_path):
+        with open(reg_path, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                s = line.strip()
+                if not s:
+                    continue
+                try:
+                    rec = json.loads(s)
+                    seen.add((
+                        rec.get("ticket_key"),
+                        rec.get("commit_sha"),
+                        rec.get("test_id"),
+                        rec.get("failed_at_utc"),
+                    ))
+                except json.JSONDecodeError:
+                    continue
+    appended = []
+    with open(reg_path, "a", encoding="utf-8") as fh:
+        for item in entries:
+            key = (
+                item.get("ticket_key"),
+                item.get("commit_sha"),
+                item.get("test_id"),
+                item.get("failed_at_utc"),
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            fh.write(json.dumps(item, sort_keys=True) + "\n")
+            appended.append(item)
+    return appended
+
+
+def record_same_commit_flakes_if_passed(result, prior_failing_xml_tests=None, repo_root=REPO_ROOT):
+    """
+    Detect same-commit FAIL->PASS transitions (from prior FAIL runs on the same
+    (ticket_key, commit_sha) or prior failing XMLs overridden on rerun), append them
+    to flake_register.jsonl without failing PASS, and record the run outcome.
+    """
+    if not result.get("run_tests") or result.get("skip_tests_blocked"):
+        return []
+    if result.get("verdict") != "PASS":
+        _record_gate_run_history(result, repo_root=repo_root)
+        return []
+
+    ticket_key = result.get("ticket_key")
+    commit_sha = result.get("commit_sha") or "UNKNOWN"
+    passed_at = result.get("run_started_utc") or dt.datetime.now(dt.timezone.utc).isoformat()
+    iso_week = _iso_week_from_utc(passed_at)
+
+    candidates = []
+    prior_run_tests = set()
+    for fail_rec in _load_prior_same_commit_failures(ticket_key, commit_sha, repo_root=repo_root):
+        fail_ts = fail_rec.get("run_started_utc") or passed_at
+        and_fails = list(fail_rec.get("android_failing_tests") or [])
+        py_fails = list(fail_rec.get("python_failing_tests") or [])
+        if not and_fails and not py_fails:
+            for tid in (fail_rec.get("failing_tests") or []):
+                dom = "python" if ("::" in tid or tid.startswith("test_") or tid.endswith(".py")) else "android"
+                (py_fails if dom == "python" else and_fails).append(tid)
+        for tid in and_fails:
+            candidates.append(("android", tid, fail_ts, "prior_gate_run"))
+            prior_run_tests.add(("android", tid))
+        for tid in py_fails:
+            candidates.append(("python", tid, fail_ts, "prior_gate_run"))
+            prior_run_tests.add(("python", tid))
+
+    for xml_item in (prior_failing_xml_tests or []):
+        tid = xml_item.get("test_id")
+        dom = xml_item.get("domain", "android")
+        if tid and (dom, tid) not in prior_run_tests:
+            candidates.append((
+                dom,
+                tid,
+                xml_item.get("failed_at_utc") or passed_at,
+                xml_item.get("detection_mode", "overridden_failing_xml"),
+            ))
+
+    entries = []
+    dedup_batch = set()
+    for domain, test_id, fail_ts, mode in candidates:
+        if str(test_id).startswith(("BLOCKED:", "Selected ")):
+            continue
+        batch_key = (domain, test_id, fail_ts)
+        if batch_key in dedup_batch:
+            continue
+        dedup_batch.add(batch_key)
+        test_class, test_method = _split_test_id(test_id, domain=domain)
+        transition = "XML_FAIL_OVERRIDDEN->PASS" if mode == "overridden_failing_xml" else "SAME_COMMIT_FAIL->PASS"
+        entries.append({
+            "schema_version": "1.0.0",
+            "ticket_key": ticket_key,
+            "commit_sha": commit_sha,
+            "domain": domain,
+            "test_id": test_id,
+            "test_class": test_class,
+            "test_method": test_method,
+            "tst_id": None,
+            "transition": transition,
+            "detection_mode": mode,
+            "failed_at_utc": fail_ts,
+            "passed_at_utc": passed_at,
+            "iso_week": iso_week,
+            "root_cause_status": "open",
+            "notes": f"Detected automatically by auto_gate.py ({mode}) on {ticket_key} @ {commit_sha[:12]}.",
+        })
+
+    appended = append_flake_register_entries(entries, repo_root=repo_root)
+    _record_gate_run_history(result, repo_root=repo_root)
+    return appended
+
+
 def collect_reused_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=None):
     """
     Collect and verify existing fresh JUnit XMLs for --skip-tests --reuse-junit-xmls.
@@ -657,6 +907,9 @@ def run_android_tests(
 
     xml_dir = os.path.join(repo_root, "app", "build", "test-results", "testDebugUnitTest")
     stage_root = os.path.join(repo_root, "app", "build", "test-results", "auto_gate_batches")
+    prior_failing_xml_tests = _inspect_prior_failing_xmls(
+        test_classes, repo_root=repo_root, changed_files=changed_files
+    )
 
     reused_sources = {}
     pending_tests = list(test_classes)
@@ -734,6 +987,7 @@ def run_android_tests(
         "batches_total": len(batches),
         "batch_size": batch_size,
         "reused_xml_count": reused_count,
+        "prior_failing_xml_tests": prior_failing_xml_tests,
         "details": details,
     }
 
@@ -1089,7 +1343,7 @@ def run_automated_gates(
         })
 
     overall_pass = all(c["passed"] for c in checks)
-    return {
+    result = {
         "schema_version": "2.0.0",
         "ticket_key": ticket_key,
         "risk_tier": tier,
@@ -1106,13 +1360,20 @@ def run_automated_gates(
         "selected_tests": selected,
         "android_xml_files": and_res.get("xml_files", []),
         "python_test_summary": py_res,
-        "android_test_summary": {k: v for k, v in and_res.items() if k != "xml_files"},
+        "android_test_summary": {k: v for k, v in and_res.items() if k not in ("xml_files", "prior_failing_xml_tests")},
         "detekt_summary": detekt_res,
         "detekt_findings": detekt_res.get("findings", []),
         "checks": checks,
         "verdict": "PASS" if overall_pass else "FAIL",
         "failing_tests": all_failing,
+        "flake_events": [],
     }
+    result["flake_events"] = record_same_commit_flakes_if_passed(
+        result,
+        prior_failing_xml_tests=and_res.get("prior_failing_xml_tests"),
+        repo_root=repo_root,
+    )
+    return result
 
 
 def _sha256_file(path):
@@ -1298,6 +1559,12 @@ def render_gate_report_markdown(result, bundle_rel_dir=None):
         lines.append("**Detekt Violation(s)**:")
         for finding in result["detekt_findings"]:
             lines.append(f"- `{finding}`")
+    if result.get("flake_events"):
+        lines.append("")
+        flake_ids = ", ".join(f"`{ev['test_id']}` ({ev['transition']})" for ev in result["flake_events"])
+        lines.append(
+            f"**Flake Notice (non-blocking, logged to `{FLAKE_REGISTER_REL_PATH}`)**: {flake_ids}"
+        )
     if bundle_rel_dir:
         lines.append(f"**Evidence Bundle**: `{bundle_rel_dir}`")
     return "\n".join(lines)
@@ -1382,6 +1649,13 @@ def main(argv=None):
     if args.advance_jira and not result.get("skip_tests_blocked"):
         advance_jira_after_auto_gate(result, bundle_rel_dir=bundle_rel, role=args.role)
 
+    if result.get("flake_events"):
+        flake_names = ", ".join(ev["test_id"] for ev in result["flake_events"])
+        print(
+            f"FLAKE_NOTICE: Logged {len(result['flake_events'])} same-commit FAIL->PASS flake(s) "
+            f"to {FLAKE_REGISTER_REL_PATH}: {flake_names}",
+            file=sys.stderr,
+        )
     if args.json:
         print(json.dumps(result, indent=2, sort_keys=True))
     else:
