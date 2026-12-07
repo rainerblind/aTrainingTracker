@@ -2655,5 +2655,105 @@ class TestATT10186LeanAaaV2Adjustments(unittest.TestCase):
         self.assertIn("select_stratified_weekly_qa_sample", qa_plan)
 
 
+class TestQaRoleSeparationAutoGate(unittest.TestCase):
+    """ATT-10243: _is_qa_verdict_comment & _evaluate_qa_role_separation handle auto-gate reports vs Stage 6 verdicts."""
+
+    def test_agent1_auto_gate_plus_agent2_stage6_pass_preserves_four_augen(self):
+        agent1_id = jira_util.ROLE_ACCOUNT_IDS["agent1"]
+        agent2_id = jira_util.ROLE_ACCOUNT_IDS["agent2"]
+
+        auto_gate_comment = {
+            "author": {"accountId": agent1_id, "displayName": "AI Agent 1 (Implementer)"},
+            "body": (
+                "[Automated comment by AI Agent 1 (Implementer)]\n\n"
+                "### Automated Gate Report — ATT-10180 (tier-b) — **PASS**\n"
+                "Marker: `[auto-gate:ATT-10180:abc123:PASS]` | Commit: `abc123` | Run UTC: `2026-12-06T22:11:26+00:00`"
+            ),
+        }
+        stage6_comment = {
+            "author": {"accountId": agent2_id, "displayName": "Agent 2 (Reviewer)"},
+            "body": (
+                "[Automated comment by AI Agent 2 (Auditor)]\n\n"
+                "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google independent=false fallback=none]\n\n"
+                "[FINAL REVIEW (AGENT) — PASS]\n\n"
+                "* Evidence & manifest integrity: `[auto-gate:ATT-10180:abc123:PASS]` recorded in Jira."
+            ),
+        }
+
+        self.assertFalse(jira_util._is_qa_verdict_comment(auto_gate_comment["body"], is_parent=True))
+        self.assertTrue(jira_util._is_qa_verdict_comment(stage6_comment["body"], is_parent=True))
+        self.assertTrue(jira_util._evaluate_qa_role_separation([], [auto_gate_comment, stage6_comment]))
+
+        # Also works when Stage 6 comment does not cite the auto-gate marker
+        bare_stage6_comment = {
+            "author": {"accountId": agent2_id, "displayName": "Agent 2 (Reviewer)"},
+            "body": "[FINAL REVIEW (AGENT) — PASS]\nReviewed cleanly.",
+        }
+        self.assertTrue(
+            jira_util._evaluate_qa_role_separation(
+                [],
+                [
+                    {"author": {"accountId": agent1_id}, "body": "[auto-gate:ATT-10180:abc123:PASS]"},
+                    bare_stage6_comment,
+                ],
+            )
+        )
+
+    def test_agent1_actual_stage6_or_gate_verdict_still_fails_four_augen(self):
+        agent1_id = jira_util.ROLE_ACCOUNT_IDS["agent1"]
+        agent2_id = jira_util.ROLE_ACCOUNT_IDS["agent2"]
+
+        # agent1 posts [FINAL REVIEW (AGENT) — PASS] alongside agent2 Stage 6 PASS -> MUST FAIL
+        agent1_stage6 = {
+            "author": {"accountId": agent1_id, "displayName": "AI Agent 1 (Implementer)"},
+            "body": "[FINAL REVIEW (AGENT) — PASS]",
+        }
+        agent2_stage6 = {
+            "author": {"accountId": agent2_id, "displayName": "Agent 2 (Reviewer)"},
+            "body": "[FINAL REVIEW (AGENT) — PASS]",
+        }
+        self.assertFalse(jira_util._evaluate_qa_role_separation([], [agent1_stage6, agent2_stage6]))
+
+        # agent1 embedding [auto-gate:...] inside a spoofed Stage 6 verdict MUST still be caught
+        agent1_spoofed_stage6 = {
+            "author": {"accountId": agent1_id, "displayName": "AI Agent 1 (Implementer)"},
+            "body": "[auto-gate:ATT-10180:abc123:PASS]\n\n[FINAL REVIEW (AGENT) — PASS]",
+        }
+        self.assertTrue(jira_util._is_qa_verdict_comment(agent1_spoofed_stage6["body"], is_parent=True))
+        self.assertFalse(jira_util._evaluate_qa_role_separation([], [agent1_spoofed_stage6, agent2_stage6]))
+
+        # agent1 posting a subtask Gate verdict MUST fail even if auto-gate marker is present
+        spoofed_subtask = [
+            {
+                "key": "ATT-10181",
+                "fields": {"summary": "[Impl-Plan] Gate 3", "status": {"name": "Erledigt"}},
+                "comments": [
+                    {
+                        "author": {"accountId": agent1_id, "displayName": "AI Agent 1 (Implementer)"},
+                        "body": "[auto-gate:ATT-10180:abc123:PASS]\nGATE_VERDICT: PASS",
+                    }
+                ],
+            }
+        ]
+        self.assertFalse(jira_util._evaluate_qa_role_separation(spoofed_subtask, [agent2_stage6]))
+
+    def test_agent1_auto_gate_without_agent2_verdict_does_not_pass(self):
+        agent1_id = jira_util.ROLE_ACCOUNT_IDS["agent1"]
+        only_auto_gate = [
+            {
+                "author": {"accountId": agent1_id, "displayName": "AI Agent 1 (Implementer)"},
+                "body": "[auto-gate:ATT-10180:abc123:PASS]",
+            }
+        ]
+        self.assertFalse(jira_util._evaluate_qa_role_separation([], only_auto_gate))
+
+        # Tier C Fast Lane submission + auto-gate by agent1 without agent2 Stage 6 verdict -> MUST FAIL
+        tier_c_sub = {
+            "author": {"accountId": agent1_id, "displayName": "AI Agent 1 (Implementer)"},
+            "body": "*Tier C Fast Lane Submission (ATT-9542)* (tests + Stage 6 Flash review only; zero stage documents):\n\nAll tests PASS.",
+        }
+        self.assertFalse(jira_util._evaluate_qa_role_separation([], [tier_c_sub, only_auto_gate[0]]))
+
+
 if __name__ == "__main__":
     unittest.main()

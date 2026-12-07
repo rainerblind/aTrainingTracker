@@ -8827,23 +8827,29 @@ def _is_qa_verdict_comment(body, is_parent=False):
     """Return True if comment body represents a formal gate or Stage 6 review verdict."""
     if not body:
         return False
+    stripped = _strip_md_wrappers(body)
+    body_upper = body.upper()
+    # Check explicit Stage 6 / GATE_VERDICT markers first so Stage 6 reviews citing
+    # `[auto-gate:...]` evidence (e.g. ATT-10179/ATT-10180) still count as verdicts,
+    # and agent1 cannot mask a spoofed verdict by embedding an auto-gate marker.
+    if (
+        FINAL_REVIEW_PASS_RE.search(stripped)
+        or FINAL_REVIEW_BOUNCE_RE.search(stripped)
+        or FINAL_REVIEW_ESCALATED_RE.search(stripped)
+        or "[STAGE6-PROVENANCE" in body_upper
+        or _EXPLICIT_GATE_VERDICT_PASS_RE.search(stripped)
+        or _EXPLICIT_GATE_VERDICT_REV_RE.search(stripped)
+    ):
+        return True
     if (
         re.search(r"\[auto-gate:[^\]]+\]", body, re.IGNORECASE)
         or "Automated Gate Report" in body
         or "Tier C Fast Lane Submission" in body
     ):
         return False
-    stripped = _strip_md_wrappers(body)
-    body_upper = body.upper()
     if is_parent:
         return bool(
-            FINAL_REVIEW_PASS_RE.search(stripped)
-            or FINAL_REVIEW_BOUNCE_RE.search(stripped)
-            or FINAL_REVIEW_ESCALATED_RE.search(stripped)
-            or "[STAGE6-PROVENANCE" in body_upper
-            or _EXPLICIT_GATE_VERDICT_PASS_RE.search(stripped)
-            or _EXPLICIT_GATE_VERDICT_REV_RE.search(stripped)
-            or re.search(
+            re.search(
                 r"\bGATE[-_\s]*VERDICT\b|\bVERDICT\s*:\s*(?:PASS|APPROVED|FREIGABE|REVISION|REWORK|FAIL)\b",
                 stripped,
                 re.IGNORECASE,
