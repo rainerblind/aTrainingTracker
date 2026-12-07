@@ -21,14 +21,28 @@ package com.atrainingtracker.trainingtracker.repositories
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
+import com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager
 import com.atrainingtracker.trainingtracker.database.WheelPosition
+import com.atrainingtracker.trainingtracker.testing.Tst
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Unit test suite verifying EquipmentRepository wheel position assignment, conflict resolution,
@@ -154,5 +168,94 @@ class EquipmentRepositoryWheelPositionTest {
         assertEquals(WheelPosition.REAR, positions[frontSensorId])
         assertEquals(WheelPosition.FRONT, positions[rearSensorId])
         assertNull(positions[hrmSensorId])
+    }
+
+    @Test
+    @Tst("TST-STB-043.4")
+    fun setWheelSensorLinkAtomic_emitsDualNotificationsOnCommit_andRollsBackWithoutThrowingOnFailure() = runBlocking {
+        val bikeId = dbHelper.addEquipment("Atomic Road Bike", EquipmentDbHelper.ROAD, emptyList())
+        assertFalse(dbHelper.setWheelSensorLinkAtomic(-1L, 101L, WheelPosition.FRONT, true))
+        assertTrue(dbHelper.setWheelSensorLinkAtomic(bikeId, 101L, WheelPosition.FRONT, true))
+
+        val linkEvents = CopyOnWriteArrayList<Long?>()
+        val collectJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            EquipmentRepository.equipmentLinksChanged.collect { linkEvents.add(it) }
+        }
+        try {
+            assertTrue(dbHelper.setWheelSensorLinkAtomic(bikeId, 102L, WheelPosition.FRONT, true))
+            yield()
+            assertEquals(listOf<Long?>(101L, 102L), linkEvents)
+
+            // Force SQLite ABORT on inserting sensor 103 AFTER conflicting sensor 102 swap update
+            linkEvents.clear()
+            dbHelper.writableDatabase.execSQL(
+                "CREATE TRIGGER fail_link_insert BEFORE INSERT ON ${EquipmentDbHelper.LINKS} " +
+                    "BEGIN SELECT RAISE(ABORT, 'simulated insert error'); END;"
+            )
+            assertFalse(
+                "Failed atomic swap must return false without throwing",
+                dbHelper.setWheelSensorLinkAtomic(bikeId, 103L, WheelPosition.FRONT, true)
+            )
+            yield()
+            // Conflicting sensor 102 must still be FRONT (rolled back!) and zero notifications emitted
+            val positions = repository.getDeviceWheelPositionsForEquipment(bikeId)
+            assertEquals(WheelPosition.FRONT, positions[102L])
+            assertEquals(WheelPosition.REAR, positions[101L])
+            assertNull(positions[103L])
+            assertTrue("Rolled-back tx must emit 0 notifications", linkEvents.isEmpty())
+        } finally {
+            collectJob.cancel()
+        }
+    }
+
+    @Test
+    @Tst("TST-STB-043.4")
+    fun setWheelSensorLink_concurrentSwapsNeverCreateDuplicateSlots() {
+        val bikeId = dbHelper.addEquipment("Concurrent Bike", EquipmentDbHelper.ROAD, emptyList())
+        val pool = Executors.newFixedThreadPool(4)
+        val startLatch = CountDownLatch(1)
+        val doneLatch = CountDownLatch(4)
+        val sensorIds = listOf(201L, 202L, 203L, 204L)
+        try {
+            sensorIds.forEachIndexed { idx, sensorId ->
+                pool.execute {
+                    startLatch.await()
+                    val pos = if (idx % 2 == 0) WheelPosition.FRONT else WheelPosition.REAR
+                    repeat(5) {
+                        repository.setWheelSensorLink(bikeId, sensorId, pos, swapConflict = true)
+                    }
+                    doneLatch.countDown()
+                }
+            }
+            startLatch.countDown()
+            assertTrue(doneLatch.await(10, TimeUnit.SECONDS))
+            val finalPositions = repository.getDeviceWheelPositionsForEquipment(bikeId)
+            assertTrue("At most 1 FRONT slot allowed", finalPositions.values.count { it == WheelPosition.FRONT } <= 1)
+            assertTrue("At most 1 REAR slot allowed", finalPositions.values.count { it == WheelPosition.REAR } <= 1)
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    @Tst("TST-STB-043.4")
+    fun deleteEquipment_isolatesSecondaryFailureAndEmitsCircumferenceHistoryChanged() = runBlocking {
+        val bikeId = dbHelper.addEquipment("Delete Isolation Bike", EquipmentDbHelper.ROAD, emptyList())
+        val failingLinks = mockk<SportTypeEquipmentLinkManager>()
+        every { failingLinks.updateLinksForEquipment(bikeId, emptyList()) } throws RuntimeException("links db down")
+        val isolatedRepo = EquipmentRepository(context, dbHelper, failingLinks)
+
+        val circEvents = CopyOnWriteArrayList<Long?>()
+        val collectJob = launch(start = CoroutineStart.UNDISPATCHED) {
+            EquipmentRepository.circumferenceHistoryChanged.collect { circEvents.add(it) }
+        }
+        try {
+            isolatedRepo.deleteEquipment(bikeId)
+            yield()
+            assertEquals(listOf<Long?>(bikeId), circEvents)
+            assertTrue(dbHelper.getEquipmentItems().none { it.id == bikeId })
+        } finally {
+            collectJob.cancel()
+        }
     }
 }

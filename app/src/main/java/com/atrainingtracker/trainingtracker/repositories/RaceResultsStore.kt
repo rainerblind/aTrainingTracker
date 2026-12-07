@@ -26,6 +26,7 @@ import com.atrainingtracker.trainingtracker.database.RaceResultsSchema
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.ui.aftermath.RaceResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.TriathlonSplits
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 
 /**
  * Encapsulated SQLite persistence delegate for the `RaceResults` companion table
@@ -60,53 +61,57 @@ internal class RaceResultsStore(
     }
 
     /**
-     * Inserts or updates a [RaceResult] row and returns the persisted `_id`.
-     *
-     * When [RaceResult.workoutId] is non-null, updates the existing row for that `workout_id`
-     * in place (preserving `_id`) or inserts a new row atomically within a SQLite transaction.
-     * When [RaceResult.workoutId] is `null` (standalone historical race entry), updates by `_id`
-     * when `id > 0` or inserts a new standalone row.
+     * Inserts or updates a [RaceResult] row and returns the persisted `_id`, or `-1L` on error
+     * (`REQ-DAT-051.2`, `REQ-STB-043.2`). Updates existing standalone (`id > 0L`) rows in place when
+     * linked to a workout and removes orphaned standalone rows on `workout_id` collisions.
      */
     fun upsertRaceResult(raceResult: RaceResult): Long {
         val db = summariesManagerProvider().database
         if (!db.isOpen) return -1L
         val cv = toContentValues(raceResult)
-        return db.inTransaction {
-            val linkedWorkoutId = raceResult.workoutId
-            if (linkedWorkoutId != null) {
-                val existingId = db.query(
-                    RaceResultsSchema.TABLE,
-                    arrayOf(RaceResultsSchema.C_ID),
-                    "${RaceResultsSchema.WORKOUT_ID} = ?",
-                    arrayOf(linkedWorkoutId.toString()),
-                    null,
-                    null,
-                    null
-                ).use { cursor ->
-                    if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else -1L
-                }
-                if (existingId > 0L) {
-                    db.update(
-                        RaceResultsSchema.TABLE,
-                        cv,
-                        "${RaceResultsSchema.C_ID} = ?",
-                        arrayOf(existingId.toString())
+        val idWhere = "${RaceResultsSchema.C_ID} = ?"
+        return try {
+            db.inTransaction { txDb ->
+                val linkedWorkoutId = raceResult.workoutId
+                if (linkedWorkoutId != null) {
+                    val existingId = txDb.query(
+                        RaceResultsSchema.TABLE, arrayOf(RaceResultsSchema.C_ID),
+                        "${RaceResultsSchema.WORKOUT_ID} = ?", arrayOf(linkedWorkoutId.toString()),
+                        null, null, null
+                    ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L }
+                    when {
+                        existingId > 0L -> {
+                            txDb.update(RaceResultsSchema.TABLE, cv, idWhere, arrayOf(existingId.toString()))
+                            if (raceResult.id > 0L && raceResult.id != existingId) {
+                                txDb.delete(
+                                    RaceResultsSchema.TABLE,
+                                    "$idWhere AND ${RaceResultsSchema.WORKOUT_ID} IS NULL",
+                                    arrayOf(raceResult.id.toString())
+                                )
+                            }
+                            existingId
+                        }
+                        raceResult.id > 0L -> {
+                            val updated = txDb.update(
+                                RaceResultsSchema.TABLE, cv, idWhere, arrayOf(raceResult.id.toString())
+                            )
+                            if (updated > 0) raceResult.id else txDb.insertOrThrow(RaceResultsSchema.TABLE, null, cv)
+                        }
+                        else -> txDb.insertOrThrow(RaceResultsSchema.TABLE, null, cv)
+                    }
+                } else if (raceResult.id > 0L) {
+                    val updated = txDb.update(
+                        RaceResultsSchema.TABLE, cv, idWhere, arrayOf(raceResult.id.toString())
                     )
-                    existingId
+                    if (updated > 0) raceResult.id else txDb.insertOrThrow(RaceResultsSchema.TABLE, null, cv)
                 } else {
-                    db.insertOrThrow(RaceResultsSchema.TABLE, null, cv)
+                    txDb.insertOrThrow(RaceResultsSchema.TABLE, null, cv)
                 }
-            } else if (raceResult.id > 0L) {
-                val updated = db.update(
-                    RaceResultsSchema.TABLE,
-                    cv,
-                    "${RaceResultsSchema.C_ID} = ?",
-                    arrayOf(raceResult.id.toString())
-                )
-                if (updated > 0) raceResult.id else db.insertOrThrow(RaceResultsSchema.TABLE, null, cv)
-            } else {
-                db.insertOrThrow(RaceResultsSchema.TABLE, null, cv)
             }
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.e(TAG, "Error upserting RaceResults for id=${raceResult.id}, workoutId=${raceResult.workoutId}", e)
+            -1L
         }
     }
 

@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.144  
+**Version**: 1.0.145  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 136
+**Total Tests**: 137
 
 ---
 
@@ -2399,10 +2399,31 @@
 
 ---
 
+### TST-STB-043: Repository Persistence Atomicity Suite (`WorkoutSensorMergeRepository`, `RaceResultsStore`, `WorkoutDeletionCoordinator`, `EquipmentRepository`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-043` (`REQ-STB-043.1`–`REQ-STB-043.4`)
+- **Component**: `WorkoutSensorMergeRepository.kt`, `RaceResultsStore.kt`, `WorkoutDeletionCoordinator.kt`, `EquipmentRepository.kt`, `EquipmentDbHelper.java`, `WorkoutSensorMergeRepositoryTest.kt`, `RaceResultsStoreTest.kt`, `WorkoutDeletionCoordinatorTest.kt`, `EquipmentRepositoryWheelPositionTest.kt`, `EquipmentRepositorySyncTest.kt`
+- **Jira**: `ATT-10143`
+- **Test Description**:
+  1. *`WorkoutSensorMergeRepository` Single-Pass Deadlock-Free Transaction, Missing-Table/Empty-Projection Guard, Valid Timestamp Matching, Cluster Lock & Finite Guards (`TST-STB-043.1`, `WorkoutSensorMergeRepositoryTest.kt`, `WorkoutSensorMergeIntegrationTest.kt`)*:
+     • Verify `recomputeMergedSummaries()` computes `MIN`/`MAX`/`AVG` for multiple eligible sensors (incl. `SPEED_mps` distance/time `AVG` and derived `PACE_spm` `1 / speed`) in `<= 1` sample-table aggregate scan, handles missing sample table and empty-projection tables cleanly without SQL errors (still deriving `SPEED_mps` `AVG` & `PACE_spm`), writes `AccumulatedSensors` directly on `txDb` without calling `synchronized` `summariesManager.saveAccumulatedSensorTypes` (deadlock-free), commits summary/extrema/accumulated-sensors inside one `WorkoutSummaries.db` transaction (rolling back completely on mid-transaction failure), rejects non-finite `Double` (`NaN`/`±Infinity` -> `NULL` in `applyMergedSamplesAtomically` and skipped `maxDisp`), skips unparseable timestamps in `queryClosestWindowTarget()` so a valid window match beats a corrupt row (and unparseable target returns `null`), and serializes `assignClusterPreservingMetadata()` under `clusterLock` (checking cluster existence before mutating `CLUSTER_ID`). Tag `@Tst("TST-STB-043.1")`.
+  2. *`RaceResultsStore` Standalone-to-Workout In-Place Linking & Cancellation-Safe Exception Handling (`TST-STB-043.2`, `RaceResultsStoreTest.kt`, `WorkoutSummariesRaceResultsMigrationTest.kt`)*:
+     • Verify linking an existing standalone row (`id = A > 0L, workoutId = null`) to `workoutId = W` updates row `A` in-place (preserving `_id = A`, total row count = `1`, `0` orphan standalone rows); verify linking standalone `A` to `workoutId = W` when `W` already owns row `B` updates `B` and atomically removes orphaned standalone `A` (total row count = `1`, no `SQLiteConstraintException`); verify `upsertRaceResult` catches SQLite exceptions returning `-1L` while propagating `CancellationException`. Tag `@Tst("TST-STB-043.2")`.
+  3. *`WorkoutDeletionCoordinator` Primary Failure Guard, Secondary Step Isolation, Cancellation Safety & Legacy Filename Cleanup (`TST-STB-043.3`, `WorkoutDeletionCoordinatorTest.kt`, `WorkoutDeletionCascadeIntegrationTest.kt`)*:
+     • Verify `deleteWorkoutCascade()` and `deleteOldWorkoutsCascade()` return `false` without purging secondary stores, calling `onRemoveFromAllWorkouts(emptySet())`, or emitting `WorkoutMutationEvent` when `summariesManager.deleteWorkout()` returns `false` or throws; verify throwing `lapsDatabaseManager.deleteWorkout()` or `samplesManager.deleteWorkout()` after summary deletion does NOT abort `ExportStatus`/`StravaUpload`/`PolarRawTelemetryPruner`/cache eviction/cluster sync/`WorkoutMutationEvent.Deleted` emission; verify legacy non-blank `fileBaseName` failing `isValidFileBaseName` still triggers `StravaUpload`/sidecar/sample cleanup attempts cleanly and both `CancellationException` and JVM `Error`s propagate. Tag `@Tst("TST-STB-043.3")`.
+  4. *`EquipmentRepository` / `EquipmentDbHelper` Atomic Non-Throwing Wheel Swap, Dual Post-Commit Notification, Isolated `deleteEquipment` & Clean `resetForTesting()` (`TST-STB-043.4`, `EquipmentRepositoryWheelPositionTest.kt`, `EquipmentRepositorySyncTest.kt`, `EquipmentDbHelperResilienceTest.kt`)*:
+     • Verify `setWheelSensorLink()` / `EquipmentDbHelper.setWheelSensorLinkAtomic()` executes swap + link atomically (zero duplicate `FRONT`/`REAR` slots under concurrent calls, atomic rollback returning `false` on mid-transaction failure without throwing uncaught exceptions, and emitting BOTH `notifyEquipmentLinksChanged(swappedSensorId)` and `notifyEquipmentLinksChanged(sensorId)` strictly post-commit and zero notifications on rollback); verify `deleteEquipment()` isolates throwing `SportTypeEquipmentLinkManager`/`ItpmsCalibrationCarryOverStore` steps and emits `circumferenceHistoryChanged(equipmentId)`; verify `resetForTesting()` cancels the previous instance's `SupervisorJob` (`previous !== newInstance`, preserving same-instance `job`) and resets `_isSyncing` to `false` under lock. Tag `@Tst("TST-STB-043.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.145` | 2026-12-07 | Lane 2 Author (`ATT-10143`, `--as agent1`) | `ATT-10143` | Added and promoted `TST-STB-043` (`TST-STB-043.1`–`.4`, `@Tst`-linked across `WorkoutSensorMergeRepositoryTest`, `RaceResultsStoreTest`, `WorkoutDeletionCoordinatorTest`, `EquipmentRepositoryWheelPositionTest`, `EquipmentRepositorySyncTest`, rebased onto `c2d2d1bb`) to `[Verified]` after `auto_gate.py` PASS (`2,483` Android + `15` Python tests, `0` Detekt findings) and Stage 6 Cold Review PASS. |
 | `1.0.143` | 2026-12-07 | Lane 3 Author (`ATT-10162`, `--as agent1`) | `ATT-10162` | Updated `[Verified]` `TST-PRO-143` (`TST-PRO-143.1`–`.4`) for Option A local signed AAB staging (`stage-beta-bundle`, `verify_bundle_signature`, `~/.cache/att_beta_bundles/` + `latest` symlink), `pack-sprint` eligibility without premature `human-execution`, retired `android-weekly-beta.yml`, and Option B governance parity. |
 | `1.0.142` | 2026-12-07 | Lane 2 Author (`ATT-10144`, `--as agent1`) | `ATT-10144` | Promoted `TST-STB-042` (`TST-STB-042.1`–`.4`, `@Tst`-linked) to `[Verified]` after `73/73` targeted unit tests PASS across `12` suites (`BatchMetadataLoaderTest` `6/6`, `WorkoutCropExtremaRecomputerTest` `11/11`, `WorkoutPauseRepositoryTest` `5/5`, `WorkoutPauseRecorderTest` `5/5`, `WorkoutSummariesPauseMigrationTest` `6/6`, `WorkoutDataMappingSymmetryTest` `12/12`, `WorkoutDataMapperLocationTest` `5/5`, `WorkoutPauseModelsAndDetectorTest` `5/5`, `WorkoutPauseStatisticsTest` `6/6`, `WorkoutPauseMapUiTest` `9/9`, `RadarLightControllerTest` `2/2`, `RadarSnoozeControllerTest` `1/1`), `0` new compiler warnings, and `verify_requirement_governance.py` exit `0`. |
 | `1.0.141` | 2026-12-07 | Lane 2 Author (`ATT-10144`, `--as agent1`) | `ATT-10144` | Added `[Planned]` `TST-STB-042` (`TST-STB-042.1`–`.4`) covering `BatchMetadataLoader` 9-map single/batch parity & `> 999` SQLite chunking & `Infinity`/`NaN`/`CancellationException` guards, `WorkoutCropExtremaRecomputer` Null-Island/non-finite stream filtering, `WorkoutPauseRepository` 6-column projection + `isFinite()`, and `WorkoutPauseStore.closePause` persisted `START_TIME_MS` duration integrity (`ATT-10092` *G-08*). |
