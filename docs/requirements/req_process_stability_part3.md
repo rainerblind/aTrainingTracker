@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.18  
+**Version**: 1.0.20  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 10
+**Total Requirements**: 11
 
 ---
 
@@ -243,10 +243,39 @@
 
 ---
 
+### REQ-STB-041: `ui/tracking/` Compose Snapshot-State Purity, Non-Blocking Fallback Recovery Dialog & Numerical/Concurrency Crash Hardening (`ATT-10147`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-041`
+- **System Requirement(s)**: Derived (SW-only) — Eliminates Compose snapshot-state composition corruption, broken standalone crash recovery, and numerical/narrow-width/deadlock crash risks in `ui/tracking/` (`SYSREQ-TRK-001`, `SYSREQ-TRK-006`) without altering external sensor/RF/HAL/cloud contracts.
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Implementation**: `TrackingTabsScreen.kt`, `TrackingTabsPageResolver.kt`, `ControlTrackingViewModel.kt`, `ZoneGaugeBar.kt`, `PedalPowerBalanceBar.kt`, `RadarEdgeOverlay.kt`, `RadarTopDownVehicleMarker.kt`, `LocationCalibrationBadge.kt`, `LiveSparklineBuffer.kt`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: ASPICE 4.0 SUP.1 code review of `ui/tracking/` (`ATT-10091`, Findings *G-01* & *G-02*) identified synchronous Compose `MutableState` writes inside `remember {}` (`§1.10` / Rule 66), a standalone fallback recovery dialog (`mainActivity == null`) whose Start New and Resume buttons invoke `mainActivity?.chooseStart/Resume` (permanent silent no-ops) while calling `ProcessExitReasonHelper.resolveKillReason` synchronously on `Dispatchers.Main` during composition, narrow-width `coerceIn` `IllegalArgumentException` and manual density estimation in `ZoneGaugeBar`/`PedalPowerBalanceBar`, unguarded `NaN`/`±Infinity` arithmetic/rounding in radar overlays and gauge/calibration composables, and non-finite sample poisoning plus `System.identityHashCode` lock-collision AB-BA deadlock risk in `LiveSparklineBuffer`.
+- **Description**:
+  1. *Snapshot-State Composition Purity (`REQ-STB-041.1`, `TrackingTabsScreen.kt`, `TrackingTabsPageResolver.kt`)*: `TrackingTabsScreen` SHALL perform zero Compose `MutableState` mutations inside `remember {}` or composition (`§1.10`), resolving initial pager page purely from a non-Compose `PagerTransitionHolder` (`TrackingTabsPageResolver.kt`) and committing key transitions strictly post-composition via `SideEffect` while preserving all `REQ-UI-435` page-mapping contracts.
+  2. *Non-Blocking, Context-Safe Fallback Recovery Dialog (`REQ-STB-041.2`, `TrackingTabsScreen.kt`, `ControlTrackingViewModel.kt`)*: When `ControlNavigation.ShowRecoveryDialog` fires with `mainActivity == null`, `TrackingTabsScreen` SHALL resolve `ProcessExitReasonHelper.KillDiagnosis` asynchronously off-Main via `ControlTrackingViewModel.loadFallbackRecoveryDiagnosis()` (`ioDispatcher`, cancelling in-flight loads on dismiss and falling back to `KillReason.GENERIC_UNFINISHED` on non-cancellation errors) and SHALL wire `onStartNew` / `onResume` to `ControlTrackingViewModel.chooseStartRecovery()` / `chooseResumeRecovery()` matching `MainActivityWithNavigation.chooseStart()` / `chooseResume()` parity (notification cancel, `setResumeFromCrash`, off-Main `discardOrFinishUnfinishedWorkout` / `hasUnfinishedWorkout`, `isTracking()` guard, and package-scoped `REQUEST_START_TRACKING` broadcast).
+  3. *Narrow-Width & Non-Finite Guards in Gauges, Radar & Calibration Badge (`REQ-STB-041.3`, `ZoneGaugeBar.kt`, `PedalPowerBalanceBar.kt`, `RadarEdgeOverlay.kt`, `RadarTopDownVehicleMarker.kt`, `LocationCalibrationBadge.kt`)*: `ZoneGaugeBar` and `PedalPowerBalanceBar` SHALL convert needle width via `LocalDensity.current`, clamp needle width and center safely for `0.dp`/narrow widths (`totalWidthPx < needleWidthPx`) and unbounded constraints without throwing `IllegalArgumentException`, treat non-finite `needleFraction`/`indicatorFraction` as stale, and guard non-finite `segmentWeights` (fallback `1f`) and `thresholdMarkers` fractions in `ZoneGaugeBar`; `RadarEdgeOverlay`, `RadarTopDownVehicleMarker`, and `LocationCalibrationBadge` SHALL guard all `Float`/`Double` range, lateral offset, scale, viewport, and reference altitude values with `isFinite()` prior to arithmetic/clamping/`roundToInt()` (with `LocationCalibrationBadge` falling back to `"--"` on non-finite altitude to preserve `ATT-10151` `location_calibrated_format` parity).
+  4. *Non-Finite Sample Rejection & Deadlock-Free `LiveSparklineBuffer.transferFrom()` (`REQ-STB-041.4`, `LiveSparklineBuffer.kt`)*: `LiveSparklineBuffer.addSample()` and `backfillHistoricalSamples()` SHALL reject/filter non-finite (`NaN`/`±Infinity`) values without altering buffer contents or `totalElapsedSeconds`; `decimateFullWorkout()` SHALL average pairs in `Double` precision before narrowing to `Float` to prevent finite overflow; `transferFrom(previous)` SHALL guard `previous === this` and acquire dual locks in strict total order of a per-instance monotonic `AtomicLong` `instanceId` (eliminating `System.identityHashCode` collision deadlocks).
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-STB-041` (`.1`–`.4`) preserving `REQ-UI-435`, `REQ-UI-2801.3`, `REQ-STB-012`, `REQ-UI-376`, `REQ-UI-377`, `REQ-UI-436`, `REQ-SET-137`, `REQ-TRK-059`, `REQ-TRK-062`, `REQ-TRK-073`, `REQ-TRK-089`, `REQ-TRK-098`, and `REQ-UI-183`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `TrackingTabsScreen` transitions across modes, tab counts, or sport types, *Then* zero `MutableState` snapshot writes occur during `remember {}`/composition and all `REQ-UI-435` page indices match.
+  • *Given* `TrackingTabsScreen` runs with `mainActivity == null` and an unfinished workout exists, *When* fallback recovery opens and Start New or Resume is tapped, *Then* `resolveKillReason` executes on `ioDispatcher` and both actions execute real recovery off-Main (`discardOrFinishUnfinishedWorkout` or `hasUnfinishedWorkout` + `REQUEST_START_TRACKING`).
+  • *Given* `ZoneGaugeBar`, `PedalPowerBalanceBar`, `RadarEdgeOverlay`, `RadarTopDownVehicleMarker`, or `LocationCalibrationBadge` receives `0.dp`/narrow width or `NaN`/`±Infinity` inputs, *Then* zero exceptions are thrown and degraded states render cleanly.
+  • *Given* `LiveSparklineBuffer` receives `NaN`/`±Infinity`, `Float.MAX_VALUE` decimation, `b.transferFrom(b)`, or concurrent bidirectional `transferFrom()`, *Then* non-finite samples are dropped, averages remain finite, self-transfer is a no-op, and zero deadlock occurs.
+- **Invariants**: `TrackingTabsScreen.kt <= 1,495` LoC (strictly `< 1,500`); all modified files `<= 1,500` LoC; `@JvmOverloads` compatibility preserved (`§3.5`); `0` UI string changes.
+
+---
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.20` | 2026-12-07 | Lane 3 Author (`ATT-10147`, `--as agent1`) | `ATT-10147` | Promoted `REQ-STB-041` (`.1`–`.4`) to `[Verified]` after `173/173` targeted unit/Compose/contract tests PASS across `15` suites (`@Tst("TST-STB-041.1"`–`.4")`), `:app:detekt` `0` issues, `:app:compileDebugKotlin` `0` warnings, all `9` modified production files within Gate 3 LoC budgets (`TrackingTabsScreen.kt` `1,486 / 1,495`), live `emulator-5554` verification (`0` crashes + `Rule 8.5` PNGs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10147/`. |
+| `1.0.19` | 2026-12-07 | Lane 3 Author (`ATT-10147`, `--as agent1`) | `ATT-10147` | Added `[Planned]` `REQ-STB-041` (`REQ-STB-041.1`–`.4`) for `TrackingTabsScreen` snapshot-state purity (`§1.10`), non-blocking context-safe fallback recovery dialog (`mainActivity == null`), narrow-width & `NaN`/`±Infinity` crash guards in gauges/radar/calibration badge, and non-finite rejection + deadlock-free `AtomicLong` lock ordering in `LiveSparklineBuffer` (`ATT-10091` *G-01*/*G-02*). |
 | `1.0.17` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Added `[Planned]` `REQ-PRO-152` (`REQ-PRO-152.1`–`.4`) for `SYS.1` stakeholder requirements (`DOC-SYS-STK`), pure black-box `SYS.2` rewrite with `BP3` analysis, semantically pruned exact bidirectional `SYS <-> SWE` traceability with explicit per-prefix tailoring rationale, and `SYS.3` state model, design rationale & contradiction resolution (`C-07`). |
 | `1.0.18` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Promoted `REQ-PRO-152` (`REQ-PRO-152.1`–`.4`) to `[Verified]` after `48/48` Android `System*` + `ArchitectureConformanceContractTest` PASS (`@Tst("TST-PRO-152.2")`, `@Tst("TST-PRO-152.4")`), `145/145` `test_verify_requirement_governance.py` PASS (`@tst("TST-PRO-152.1")`, `@tst("TST-PRO-152.3")`), `3/3` `TestSystemAndReleaseDocContracts` PASS, `verify_requirement_governance.py` exit `0`, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-9521/`). |
 | `1.0.12` | 2026-12-06 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Added `[Planned]` `REQ-STB-040` (`REQ-STB-040.1`–`.4`) for `ui/tracking/` ViewModel leak prevention, off-screen 1-Hz gating, off-Main SQLite, `EditSensorFieldViewModel` clean reopen/null-safe `initialConfig`, `TrackingTabsViewModel` pure `combine`/off-Main bell, and `!!`/dead-code removal (`ATT-10091` *G-04*/*G-06*). |

@@ -173,7 +173,7 @@ internal fun RadarTopDownVehicleMarker(
         modifier = Modifier
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-                val fraction = animatedFractionState.value
+                val fraction = animatedFractionState.value.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
                 val perspectiveScale = 0.94f + (1.0f - fraction) * 0.12f
                 val xOffsetPx = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
                     target = target,
@@ -196,7 +196,8 @@ internal fun RadarTopDownVehicleMarker(
                 }
             }
             .graphicsLayer {
-                val perspectiveScale = 0.94f + (1.0f - animatedFractionState.value) * 0.12f
+                val fraction = animatedFractionState.value.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+                val perspectiveScale = 0.94f + (1.0f - fraction) * 0.12f
                 scaleX = perspectiveScale
                 scaleY = perspectiveScale
             }

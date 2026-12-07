@@ -47,6 +47,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -90,7 +91,7 @@ fun ZoneGaugeBar(
 ) {
     if (state.segmentColors.isEmpty()) return
 
-    val isStale = (state.needleFraction == null)
+    val isStale = state.needleFraction == null || !state.needleFraction.isFinite()
     val trackAlpha = if (isStale) 0.35f else 1.0f
     val reservedActiveTrackHeight = calculateReservedActiveTrackHeight(trackHeight)
     val barShape = RoundedCornerShape(trackHeight / 2)
@@ -113,7 +114,6 @@ fun ZoneGaugeBar(
             contentAlignment = Alignment.Center
         ) {
             val totalWidthPx = constraints.maxWidth.toFloat()
-            val totalHeightPx = constraints.maxHeight.toFloat()
 
             // Horizontal Segmented Track (weighted proportionally by state.segmentWeights)
             Box(
@@ -126,7 +126,7 @@ fun ZoneGaugeBar(
             ) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     state.segmentColors.forEachIndexed { index, color ->
-                        val segmentWeight = state.segmentWeights.getOrElse(index) { 1f }.coerceAtLeast(0.001f)
+                        val segmentWeight = sanitizeSegmentWeight(state.segmentWeights.getOrElse(index) { 1f })
                         Box(
                             modifier = Modifier
                                 .weight(segmentWeight)
@@ -154,7 +154,7 @@ fun ZoneGaugeBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     state.segmentColors.forEachIndexed { index, color ->
-                        val segmentWeight = state.segmentWeights.getOrElse(index) { 1f }.coerceAtLeast(0.001f)
+                        val segmentWeight = sanitizeSegmentWeight(state.segmentWeights.getOrElse(index) { 1f })
                         if (index == state.activeZoneIndex - 1) {
                             val activeShape = RoundedCornerShape(reservedActiveTrackHeight / 4)
                             Box(
@@ -203,8 +203,13 @@ fun ZoneGaugeBar(
                     val dashInset = 1.dp.toPx()
 
                     state.thresholdMarkers.forEach { marker ->
-                        val cx = (marker.fraction.coerceIn(0.0f, 1.0f) * size.width)
-                            .coerceIn(tickHalfHalo, (size.width - tickHalfHalo).coerceAtLeast(tickHalfHalo))
+                        if (!marker.fraction.isFinite() || size.width <= 0f) return@forEach
+                        val cx = if (size.width <= tickHalfHalo * 2f) {
+                            size.width / 2f
+                        } else {
+                            (marker.fraction.coerceIn(0.0f, 1.0f) * size.width)
+                                .coerceIn(tickHalfHalo, size.width - tickHalfHalo)
+                        }
                         val verticalInset = when (marker.style) {
                             ThresholdMarkerStyle.AEROBIC_THRESHOLD -> size.height * 0.12f
                             else -> 0.5.dp.toPx()
@@ -257,39 +262,31 @@ fun ZoneGaugeBar(
                 }
             }
 
-            // High-Contrast Primary Blue Needle Overlay (4.dp width + contrasting halo outline)
-            if (!isStale && totalWidthPx > 0f) {
-                val needleFraction = state.needleFraction.coerceIn(0.0f, 1.0f)
-                val needleWidthPx = 4.dp.value * (totalHeightPx / totalBarHeight.value)
-                val halfNeedleWidth = needleWidthPx / 2f
-                val clampedCenterX = (needleFraction * totalWidthPx).coerceIn(halfNeedleWidth, totalWidthPx - halfNeedleWidth)
-
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("zone_gauge_needle")
-                ) {
-                    val needleLeft = clampedCenterX - halfNeedleWidth
-                    val needleTop = 0f
-                    val needleHeight = size.height
-                    val cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-
-                    // Contrasting halo outline (ensures sharp boundary against all 7 zone colors & card surface)
-                    drawRoundRect(
-                        color = TTColor.ZoneGaugeTrack,
-                        topLeft = Offset(needleLeft - 0.75.dp.toPx(), needleTop),
-                        size = Size(needleWidthPx + 1.5.dp.toPx(), needleHeight),
-                        cornerRadius = cornerRadius,
-                        style = Stroke(width = 1.dp.toPx())
-                    )
-
-                    // Theme Primary Blue Fill (MaterialTheme.colorScheme.primary)
-                    drawRoundRect(
-                        color = primaryNeedleColor,
-                        topLeft = Offset(needleLeft, needleTop),
-                        size = Size(needleWidthPx, needleHeight),
-                        cornerRadius = cornerRadius
-                    )
+            // High-Contrast Primary Blue Needle Overlay (4.dp width + contrasting halo outline, REQ-STB-041.3)
+            val needleFraction = state.needleFraction?.takeIf { it.isFinite() }
+            val hasValidWidth = constraints.hasBoundedWidth && totalWidthPx > 0f
+            if (needleFraction != null && hasValidWidth) {
+                val effectiveNeedleWidthPx = with(LocalDensity.current) { 4.dp.toPx() }.coerceIn(0f, totalWidthPx)
+                val clampedCenterX = calculateClampedNeedleCenterX(needleFraction, totalWidthPx, effectiveNeedleWidthPx)
+                if (clampedCenterX != null) {
+                    val halfNeedleWidth = effectiveNeedleWidthPx / 2f
+                    Canvas(modifier = Modifier.fillMaxSize().testTag("zone_gauge_needle")) {
+                        val needleLeft = clampedCenterX - halfNeedleWidth
+                        val cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                        drawRoundRect(
+                            color = TTColor.ZoneGaugeTrack,
+                            topLeft = Offset(needleLeft - 0.75.dp.toPx(), 0f),
+                            size = Size(effectiveNeedleWidthPx + 1.5.dp.toPx(), size.height),
+                            cornerRadius = cornerRadius,
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = primaryNeedleColor,
+                            topLeft = Offset(needleLeft, 0f),
+                            size = Size(effectiveNeedleWidthPx, size.height),
+                            cornerRadius = cornerRadius
+                        )
+                    }
                 }
             }
         }
@@ -303,7 +300,7 @@ fun ZoneGaugeBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 state.segmentColors.indices.forEach { index ->
-                    val segmentWeight = state.segmentWeights.getOrElse(index) { 1f }.coerceAtLeast(0.001f)
+                    val segmentWeight = sanitizeSegmentWeight(state.segmentWeights.getOrElse(index) { 1f })
                     Box(
                         modifier = Modifier.weight(segmentWeight),
                         contentAlignment = Alignment.Center
@@ -342,6 +339,24 @@ fun calculateReservedActiveTrackHeight(trackHeight: Dp): Dp = trackHeight * 1.6f
  */
 fun calculateActiveTrackHeight(trackHeight: Dp, activeZoneIndex: Int?, isStale: Boolean): Dp =
     if (!isStale && activeZoneIndex != null) calculateReservedActiveTrackHeight(trackHeight) else trackHeight
+
+/**
+ * Safely clamps needle center X inside `[halfNeedleWidth, totalWidthPx - halfNeedleWidth]`,
+ * centering at `totalWidthPx / 2f` on narrow widths (`totalWidthPx <= needleWidthPx`) and returning
+ * `null` when any input is non-finite or `totalWidthPx <= 0f` (`REQ-STB-041.3`).
+ */
+internal fun calculateClampedNeedleCenterX(fraction: Float, totalWidthPx: Float, needleWidthPx: Float): Float? {
+    val validWidth = totalWidthPx.isFinite() && totalWidthPx > 0f
+    if (!fraction.isFinite() || !needleWidthPx.isFinite() || !validWidth) return null
+    val effectiveNeedleWidth = needleWidthPx.coerceIn(0f, totalWidthPx)
+    val halfNeedleWidth = effectiveNeedleWidth / 2f
+    val maxCenter = totalWidthPx - halfNeedleWidth
+    return if (maxCenter <= halfNeedleWidth) totalWidthPx / 2f
+    else (fraction.coerceIn(0.0f, 1.0f) * totalWidthPx).coerceIn(halfNeedleWidth, maxCenter)
+}
+
+private fun sanitizeSegmentWeight(weight: Float): Float =
+    if (weight.isFinite()) weight.coerceAtLeast(0.001f) else 1f
 
 // ==========================================
 // Previews

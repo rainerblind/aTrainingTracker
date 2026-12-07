@@ -417,25 +417,11 @@ fun TrackingTabsScreen(
             if (screenMode == ScreenMode.TRACKING) trackingViews.size + 1 else trackingViews.size
         }
     }
-    // Keep track of the current page as a simple variable to survive the PagerState recreation
-    var lastKnownPage by remember { androidx.compose.runtime.mutableIntStateOf(0) }
-    var previousScreenMode by remember { androidx.compose.runtime.mutableStateOf(screenMode) }
-    var previousActivityType by remember { androidx.compose.runtime.mutableStateOf(activityType) }
-
-    // Calculate the initial page for the NEW state (REQ-UI-435, TST-UI-435, ATT-4838)
-    val initialPage = remember(activityType, trackingViews.size, screenMode) {
-        val resolved = TrackingTabsPageResolver.resolveInitialPage(
-            previousMode = previousScreenMode,
-            newMode = screenMode,
-            lastKnownPage = lastKnownPage,
-            tabCount = trackingViews.size,
-            activityTypeChanged = activityType != previousActivityType
-        )
-        previousScreenMode = screenMode
-        previousActivityType = activityType
-        lastKnownPage = resolved
-        resolved
-    }
+    // Plain non-Compose holder avoids snapshot-state writes during composition (REQ-STB-041.1, REQ-UI-435, §1.10)
+    val pagerTransitionHolder = remember { PagerTransitionHolder(screenMode, activityType, trackingViews.size) }
+    val initialPage = rememberTrackingTabsInitialPage(
+        pagerTransitionHolder, activityType, trackingViews.size, screenMode
+    )
 
     // Recreate the PagerState using the preserved initialPage
     val pagerState = key(activityType, trackingViews.size, screenMode) {
@@ -446,7 +432,7 @@ fun TrackingTabsScreen(
     }
     // Update the tracker whenever the pager settles on a new page
     LaunchedEffect(pagerState.currentPage) {
-        lastKnownPage = pagerState.currentPage
+        pagerTransitionHolder.lastKnownPage = pagerState.currentPage
         trackingTabsViewModel.onPageSelected(pagerState.currentPage)
     }
 
@@ -516,7 +502,7 @@ fun TrackingTabsScreen(
                             screenMode = currentScreenMode,
                             currentPageCount = { currentPagerState.pageCount },
                             pageCountFlow = androidx.compose.runtime.snapshotFlow { currentPagerState.pageCount },
-                            onUpdateLastKnownPage = { lastKnownPage = it },
+                            onUpdateLastKnownPage = { pagerTransitionHolder.lastKnownPage = it },
                             animateScrollToPage = { currentPagerState.animateScrollToPage(it) },
                             scrollToPage = { currentPagerState.scrollToPage(it) }
                         )
@@ -1193,26 +1179,12 @@ fun TrackingTabsScreen(
                 )
             }
 
-            // Pure Compose StartOrResumeAlertDialog fallback for standalone non-MainActivity hosts (REQ-UI-2801.3)
-            if (showFallbackRecoveryDialog) {
-                val diagnosis = remember { ProcessExitReasonHelper.resolveKillReason(context) }
-                StartOrResumeAlertDialog(
-                    diagnosis = diagnosis,
-                    onDismissRequest = { showFallbackRecoveryDialog = false },
-                    onStartNew = {
-                        showFallbackRecoveryDialog = false
-                        mainActivity?.chooseStart()
-                    },
-                    onResume = {
-                        showFallbackRecoveryDialog = false
-                        mainActivity?.chooseResume()
-                    },
-                    onDisableBatteryOptimization = {
-                        showFallbackRecoveryDialog = false
-                        ProcessExitReasonHelper.openBatteryOptimizationSettings(context)
-                    }
-                )
-            }
+            FallbackRecoveryDialogOverlay(
+                showDialog = showFallbackRecoveryDialog,
+                controlViewModel = controlViewModel,
+                mainActivity = mainActivity,
+                onDismiss = { showFallbackRecoveryDialog = false }
+            )
 
             RadarV2BondingPromptOverlay(
                 isAllowedToShow = (trackingMode == TrackingMode.READY),
@@ -1484,5 +1456,34 @@ internal fun ObserveLiveSegmentWakeup(
                 batterySaverController.onWakeupEvent()
             }
         }
+    }
+}
+
+/** Hosts async fallback workout recovery dialog for standalone hosts (`mainActivity == null`, `REQ-STB-041.2`). */
+@Composable
+internal fun FallbackRecoveryDialogOverlay(
+    showDialog: Boolean,
+    controlViewModel: ControlTrackingViewModel,
+    mainActivity: MainActivityWithNavigation?,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val fallbackDiagnosis by controlViewModel.fallbackRecoveryDiagnosis.collectAsStateWithLifecycle()
+    LaunchedEffect(showDialog) {
+        if (showDialog) controlViewModel.loadFallbackRecoveryDiagnosis()
+        else controlViewModel.clearFallbackRecoveryDiagnosis()
+    }
+    val diagnosis = if (showDialog) fallbackDiagnosis else null
+    if (diagnosis != null) {
+        StartOrResumeAlertDialog(
+            diagnosis = diagnosis,
+            onDismissRequest = onDismiss,
+            onStartNew = { onDismiss(); mainActivity?.chooseStart() ?: controlViewModel.chooseStartRecovery() },
+            onResume = { onDismiss(); mainActivity?.chooseResume() ?: controlViewModel.chooseResumeRecovery() },
+            onDisableBatteryOptimization = {
+                onDismiss()
+                ProcessExitReasonHelper.openBatteryOptimizationSettings(context)
+            }
+        )
     }
 }

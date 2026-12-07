@@ -18,9 +18,11 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -192,5 +194,87 @@ class LiveSparklineBufferTest {
         val buffer = LiveSparklineBuffer(horizonSeconds = 60)
         buffer.backfillHistoricalSamples(emptyList())
         assertEquals(0, buffer.size)
+    }
+
+    @Test
+    @Tst("TST-STB-041.4")
+    fun testNonFiniteSamplesRejectedInAddSampleAndBackfill_andDoublePrecisionDecimation() {
+        val fixed = LiveSparklineBuffer(horizonSeconds = 60)
+        fixed.addSample(Float.NaN)
+        fixed.addSample(Float.POSITIVE_INFINITY)
+        fixed.addSample(Float.NEGATIVE_INFINITY)
+        assertEquals(0, fixed.size)
+        assertEquals(0, fixed.currentSpanSeconds)
+
+        fixed.backfillHistoricalSamples(listOf(Float.NaN, 100f, Float.POSITIVE_INFINITY, 200f, Float.NEGATIVE_INFINITY))
+        assertEquals(listOf(100f, 200f), fixed.getSamples())
+        assertEquals(1, fixed.currentSpanSeconds)
+
+        // Full-workout decimation with large finite floats must stay finite (no Float overflow to Infinity)
+        val full = LiveSparklineBuffer(horizonSeconds = 0)
+        repeat(LiveSparklineBuffer.MAX_FULL_WORKOUT_SAMPLES + 10) {
+            full.addSample(Float.MAX_VALUE)
+            full.addSample(Float.NaN)
+            full.addSample(Float.POSITIVE_INFINITY)
+        }
+        val decimated = full.getSamples()
+        assertTrue(decimated.isNotEmpty())
+        assertTrue("All decimated samples must remain finite", decimated.all { it.isFinite() })
+    }
+
+    @Test
+    @Tst("TST-STB-041.4")
+    fun testTransferFrom_selfTransferIsSafeNoOp() {
+        val buffer = LiveSparklineBuffer(horizonSeconds = 60)
+        buffer.addSample(150f)
+        buffer.addSample(160f)
+        buffer.transferFrom(buffer)
+        assertEquals(listOf(150f, 160f), buffer.getSamples())
+        assertEquals(1, buffer.currentSpanSeconds)
+    }
+
+    @Test
+    @Tst("TST-STB-041.4")
+    fun testTransferFrom_concurrentBidirectionalStressIsDeadlockFree() {
+        val bufferA = LiveSparklineBuffer(horizonSeconds = 120)
+        val bufferB = LiveSparklineBuffer(horizonSeconds = 60)
+        repeat(50) { i ->
+            bufferA.addSample(100f + i)
+            bufferB.addSample(200f + i)
+        }
+
+        val executor = Executors.newFixedThreadPool(4)
+        val startGate = CountDownLatch(1)
+        val doneLatch = CountDownLatch(4)
+        repeat(2) {
+            executor.submit {
+                startGate.await()
+                try {
+                    repeat(500) {
+                        bufferA.transferFrom(bufferB)
+                        bufferA.addSample(123f)
+                    }
+                } finally {
+                    doneLatch.countDown()
+                }
+            }
+            executor.submit {
+                startGate.await()
+                try {
+                    repeat(500) {
+                        bufferB.transferFrom(bufferA)
+                        bufferB.addSample(234f)
+                    }
+                } finally {
+                    doneLatch.countDown()
+                }
+            }
+        }
+        startGate.countDown()
+        val finished = doneLatch.await(10, TimeUnit.SECONDS)
+        executor.shutdownNow()
+        assertTrue("Concurrent bidirectional transferFrom must complete without deadlock", finished)
+        assertTrue(bufferA.getSamples().all { it.isFinite() })
+        assertTrue(bufferB.getSamples().all { it.isFinite() })
     }
 }

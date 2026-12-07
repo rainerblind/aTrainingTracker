@@ -73,6 +73,7 @@ import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.util.safeEnumValueOf
@@ -512,6 +513,71 @@ class RadarTopDownVehicleMarkerTest {
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         assertTrue("ATT-8959 preview PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0)
+    }
+
+    @Test
+    @Tst("TST-STB-041.3")
+    fun radarTopDownVehicleMarker_rendersWithoutCrashOnNonFiniteRangeAndLateralOffset() {
+        val nonFiniteState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(
+                    targetId = 101,
+                    rangeMeters = Float.NaN,
+                    approachSpeedMps = Float.NaN,
+                    threatLevel = ThreatLevel.APPROACHING,
+                    lateralOffsetMeters = Float.NaN,
+                    vehicleSizeCategory = VehicleSizeCategory.CAR
+                ),
+                RadarTarget(
+                    targetId = 102,
+                    rangeMeters = Float.POSITIVE_INFINITY,
+                    approachSpeedMps = Float.POSITIVE_INFINITY,
+                    threatLevel = ThreatLevel.FAST_APPROACHING,
+                    lateralOffsetMeters = Float.NEGATIVE_INFINITY,
+                    vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+                ),
+                RadarTarget(
+                    targetId = 103,
+                    rangeMeters = Float.NEGATIVE_INFINITY,
+                    approachSpeedMps = 10f,
+                    threatLevel = ThreatLevel.APPROACHING,
+                    lateralOffsetMeters = Float.POSITIVE_INFINITY,
+                    vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT
+                ),
+                RadarTarget(
+                    targetId = 104,
+                    rangeMeters = 55f,
+                    approachSpeedMps = 12f,
+                    threatLevel = ThreatLevel.APPROACHING,
+                    lateralOffsetMeters = Float.NaN,
+                    vehicleSizeCategory = VehicleSizeCategory.CAR
+                )
+            ),
+            source = RadarSource.BLE
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true) {
+                Surface(modifier = Modifier.width(360.dp).height(480.dp)) {
+                    RadarEdgeOverlay(
+                        radarState = nonFiniteState,
+                        edgeSide = RadarEdgeSide.FULL_SCREEN,
+                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        // Non-finite ranges normalize safely to 0.0f (top exit, clipped) without throwing
+        composeTestRule.onNodeWithTag("RadarTopDownCanvas_101", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("RadarTopDownCanvas_102", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("RadarTopDownCanvas_103", useUnmergedTree = true).assertExists()
+        // Finite range with NaN lateral offset remains visibly displayed on-screen without crashing
+        composeTestRule.onNodeWithTag("RadarTopDownCanvas_104", useUnmergedTree = true).assertIsDisplayed()
     }
 
     private fun bitmapsDiffer(a: Bitmap, b: Bitmap): Boolean {

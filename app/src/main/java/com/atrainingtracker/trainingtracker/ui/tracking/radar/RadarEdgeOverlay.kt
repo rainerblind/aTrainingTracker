@@ -176,13 +176,14 @@ object RadarOverlayMath {
     fun hasFullScreen2DLateralData(radarState: RadarState): Boolean {
         if (radarState.source == RadarSource.ANT_PLUS) {
             return radarState.targets.any {
-                (it.lateralOffsetMeters != null && it.lateralOffsetMeters != 0.0f) ||
+                val lat = it.lateralOffsetMeters
+                (lat != null && lat.isFinite() && lat != 0.0f) ||
                     it.laneState == LaneState.PASSING_LANE ||
                     it.laneState == LaneState.CHANGING_LANE
             }
         }
         return radarState.targets.any {
-            it.lateralOffsetMeters != null || it.laneState != LaneState.UNKNOWN
+            it.lateralOffsetMeters?.isFinite() == true || it.laneState != LaneState.UNKNOWN
         }
     }
 
@@ -191,9 +192,9 @@ object RadarOverlayMath {
      */
     fun resolveRailMaxRange(radarState: RadarState): Float {
         val hasDistantOrV2 = radarState.targets.any {
-            it.rangeMeters > MAX_RADAR_RANGE_METERS ||
+            (it.rangeMeters.isFinite() && it.rangeMeters > MAX_RADAR_RANGE_METERS) ||
             it.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT ||
-            it.lateralOffsetMeters != null
+            it.lateralOffsetMeters?.isFinite() == true
         }
         return if (hasDistantOrV2) MAX_RADAR_RANGE_V2_METERS else MAX_RADAR_RANGE_METERS
     }
@@ -216,7 +217,7 @@ object RadarOverlayMath {
             return MAX_RADAR_RANGE_METERS
         }
         val instantMaxRange = resolveRailMaxRange(radarState)
-        return if (previousMaxRangeMeters > MAX_RADAR_RANGE_METERS) {
+        return if (previousMaxRangeMeters.isFinite() && previousMaxRangeMeters > MAX_RADAR_RANGE_METERS) {
             MAX_RADAR_RANGE_V2_METERS
         } else {
             instantMaxRange
@@ -231,7 +232,7 @@ object RadarOverlayMath {
      * Approaching vehicles enter at the bottom of the rail and travel upward toward the cyclist.
      */
     fun normalizeRadarRange(rangeMeters: Float, maxRangeMeters: Float = MAX_RADAR_RANGE_METERS): Float {
-        if (maxRangeMeters <= 0f) return 0.0f
+        if (!rangeMeters.isFinite() || !maxRangeMeters.isFinite() || maxRangeMeters <= 0f) return 0.0f
         return (rangeMeters / maxRangeMeters).coerceIn(0.0f, 1.0f)
     }
 
@@ -244,8 +245,9 @@ object RadarOverlayMath {
         trafficOrientation: RadarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
         maxOffsetDp: Float = 6.0f
     ): Float {
+        if (!maxOffsetDp.isFinite()) return 0.0f
         val rawOffset = target.lateralOffsetMeters
-        val offsetDp = if (rawOffset != null) {
+        val offsetDp = if (rawOffset != null && rawOffset.isFinite()) {
             val clampedM = rawOffset.coerceIn(-3.0f, 3.0f)
             (clampedM / 3.0f) * maxOffsetDp
         } else {
@@ -272,7 +274,7 @@ object RadarOverlayMath {
         trafficOrientation: RadarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND
     ): Float {
         val rawOffset = target.lateralOffsetMeters
-        val rhtFraction = if (rawOffset != null) {
+        val rhtFraction = if (rawOffset != null && rawOffset.isFinite()) {
             val offsetDelta = (rawOffset / 3.0f) * 0.40f
             (0.70f + offsetDelta).coerceIn(0.15f, 0.85f)
         } else {
@@ -308,18 +310,21 @@ object RadarOverlayMath {
         perspectiveScale: Float = 1.0f,
         edgeInsetPx: Float = 0f
     ): Int {
-        val scaleOverhangX = (perspectiveScale - 1f).coerceAtLeast(0f) * markerWidthPx * 0.5f
+        if (!usableWidthPx.isFinite()) return 0
+        val safeScale = if (perspectiveScale.isFinite()) perspectiveScale else 1.0f
+        val safeEdgeInset = if (edgeInsetPx.isFinite()) edgeInsetPx else 0f
+        val scaleOverhangX = (safeScale - 1f).coerceAtLeast(0f) * markerWidthPx * 0.5f
         val minX = ceil(scaleOverhangX).toInt()
         val maxX = floor(usableWidthPx - markerWidthPx - scaleOverhangX).toInt().coerceAtLeast(minX)
-        return if (has2DLateralData) {
+        val rawX = if (has2DLateralData) {
             val horizontalFraction = calculateFullScreenHorizontalFraction(target, trafficOrientation)
-            val desiredCenterX = horizontalFraction * usableWidthPx
-            (desiredCenterX - markerWidthPx / 2f).roundToInt().coerceIn(minX, maxX)
+            horizontalFraction * usableWidthPx - markerWidthPx / 2f
         } else if (preferredEdgeSide == RadarEdgeSide.LEFT) {
-            (minX + edgeInsetPx).roundToInt().coerceIn(minX, maxX)
+            minX + safeEdgeInset
         } else {
-            (maxX - edgeInsetPx).roundToInt().coerceIn(minX, maxX)
+            maxX - safeEdgeInset
         }
+        return if (rawX.isFinite()) rawX.roundToInt().coerceIn(minX, maxX) else minX
     }
 
     /**
@@ -336,12 +341,14 @@ object RadarOverlayMath {
         usableHeightPx: Float,
         markerHeightPx: Int
     ): Int {
-        val clampedFraction = normalizedFraction.coerceIn(0.0f, 1.0f)
+        if (!usableHeightPx.isFinite()) return 0
+        val clampedFraction = if (normalizedFraction.isFinite()) normalizedFraction.coerceIn(0.0f, 1.0f) else 0.0f
         val maxScaleOverhangY = ceil(markerHeightPx * SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION)
         val topExitY = -(markerHeightPx + maxScaleOverhangY)
         val bottomEntryY = usableHeightPx - markerHeightPx * SMART_OVERLAY_ENTRY_VISIBLE_FRACTION
         val travelSpanPx = (bottomEntryY - topExitY).coerceAtLeast(0f)
-        return (topExitY + clampedFraction * travelSpanPx).roundToInt()
+        val rawY = topExitY + clampedFraction * travelSpanPx
+        return if (rawY.isFinite()) rawY.roundToInt() else 0
     }
 
     /**
@@ -439,7 +446,7 @@ fun RadarEdgeOverlay(
     val isDisconnectError = RadarOverlayMath.isFailSafeDisconnect(radarState.connectionState)
     val showStatusBadge = isDisconnectError || hasActiveThreats
     val has2DData = radarState.targets.any {
-        it.lateralOffsetMeters != null || it.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT
+        it.lateralOffsetMeters?.isFinite() == true || it.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT
     }
 
     // Auto-hide timer for AUTO_HIDE_3S mode (rail only)
@@ -843,7 +850,7 @@ private fun RadarFullScreenVehicleMarker(
         modifier = Modifier
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-                val fraction = animatedFractionState.value
+                val fraction = animatedFractionState.value.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
                 val perspectiveScale = 0.94f + (1.0f - fraction) * 0.12f
                 val xOffsetPx = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
                     target = target,
@@ -866,7 +873,8 @@ private fun RadarFullScreenVehicleMarker(
                 }
             }
             .graphicsLayer {
-                val perspectiveScale = 0.94f + (1.0f - animatedFractionState.value) * 0.12f
+                val fraction = animatedFractionState.value.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+                val perspectiveScale = 0.94f + (1.0f - fraction) * 0.12f
                 scaleX = perspectiveScale
                 scaleY = perspectiveScale
             }
@@ -940,7 +948,7 @@ private fun RadarVerticalRail(
 ) {
     val isSlimRail = isClear && clearMode == RadarClearMode.SLIM_RAIL
     val has2DData = radarState.targets.any {
-        it.lateralOffsetMeters != null || it.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT
+        it.lateralOffsetMeters?.isFinite() == true || it.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT
     }
     val trackWidth = when {
         isSlimRail -> 4.dp
@@ -1011,9 +1019,11 @@ private fun RadarVerticalRail(
                             label = "target_${target.targetId}_pos"
                         )
 
-                        val yOffsetPx = (animatedFraction * travelHeightPx).roundToInt()
+                        val rawY = animatedFraction * travelHeightPx
+                        val yOffsetPx = if (rawY.isFinite()) rawY.roundToInt() else 0
                         val xOffsetDp = RadarOverlayMath.calculateHorizontalOffsetDp(target, trafficOrientation)
-                        val xOffsetPx = with(LocalDensity.current) { xOffsetDp.dp.toPx() }.roundToInt()
+                        val rawX = with(LocalDensity.current) { xOffsetDp.dp.toPx() }
+                        val xOffsetPx = if (rawX.isFinite()) rawX.roundToInt() else 0
                         val dotColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
 
                         val vehicleDesc = when (target.vehicleSizeCategory) {

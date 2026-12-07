@@ -34,11 +34,13 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.helpers.ProcessExitReasonHelper
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -1199,6 +1201,125 @@ class ControlTrackingViewModelTest {
 
         coldJob.cancel()
         job.cancel()
+    }
+
+    @Test
+    @Tst("TST-STB-041.2")
+    fun loadFallbackRecoveryDiagnosis_runsOnIoDispatcherCachesAndCancelsOnClear() = runTest {
+        val ioTestDispatcher = StandardTestDispatcher(testScheduler)
+        var resolverInvocations = 0
+        val expected = ProcessExitReasonHelper.KillDiagnosis(
+            reason = ProcessExitReasonHelper.KillReason.BATTERY_KILL,
+            escalationLevel = 2,
+            isStravaActive = true,
+            shouldShowBatteryButton = true
+        )
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
+                ioDispatcher = ioTestDispatcher,
+                killReasonResolver = {
+                    resolverInvocations++
+                    expected
+                }
+            )
+        )
+
+        // Not loaded synchronously before ioDispatcher drains
+        viewModel.loadFallbackRecoveryDiagnosis()
+        assertEquals(0, resolverInvocations)
+        assertEquals(null, viewModel.fallbackRecoveryDiagnosis.value)
+
+        // Cancel before ioDispatcher runs -> stale job must NOT populate state
+        viewModel.clearFallbackRecoveryDiagnosis()
+        testScheduler.advanceUntilIdle()
+        assertEquals(0, resolverInvocations)
+        assertEquals(null, viewModel.fallbackRecoveryDiagnosis.value)
+
+        // Fresh load resolves on ioDispatcher and caches on repeat calls
+        viewModel.loadFallbackRecoveryDiagnosis()
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, resolverInvocations)
+        assertEquals(expected, viewModel.fallbackRecoveryDiagnosis.value)
+
+        viewModel.loadFallbackRecoveryDiagnosis()
+        testScheduler.advanceUntilIdle()
+        assertEquals("Loaded diagnosis must be cached across recomposition/rotation", 1, resolverInvocations)
+    }
+
+    @Test
+    @Tst("TST-STB-041.2")
+    fun loadFallbackRecoveryDiagnosis_fallsBackToGenericUnfinishedOnError() = runTest {
+        val ioTestDispatcher = StandardTestDispatcher(testScheduler)
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
+                ioDispatcher = ioTestDispatcher,
+                killReasonResolver = { throw IllegalStateException("Binder IPC failure") }
+            )
+        )
+
+        viewModel.loadFallbackRecoveryDiagnosis()
+        testScheduler.advanceUntilIdle()
+        val diagnosis = viewModel.fallbackRecoveryDiagnosis.value
+        assertEquals(ProcessExitReasonHelper.KillReason.GENERIC_UNFINISHED, diagnosis?.reason)
+        assertFalse(diagnosis?.shouldShowBatteryButton ?: true)
+    }
+
+    @Test
+    @Tst("TST-STB-041.2")
+    fun chooseStartAndResumeRecovery_executeOffMainAndRespectStateGuards() = runTest {
+        val ioTestDispatcher = StandardTestDispatcher(testScheduler)
+        val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+        every { mockWorkoutRepo.workoutMutationEvents } returns MutableSharedFlow()
+        every { mockWorkoutRepo.hasUnfinishedWorkout() } returns true
+        WorkoutRepository.resetForTesting(mockWorkoutRepo)
+
+        mockkStatic(TrainingApplication::class)
+        var tracking = false
+        every { TrainingApplication.isTracking() } answers { tracking }
+        val resumeFlags = mutableListOf<Boolean>()
+        every { TrainingApplication.setResumeFromCrash(any()) } answers { resumeFlags.add(firstArg()) }
+        mockkConstructor(android.content.Intent::class)
+        every { anyConstructed<android.content.Intent>().setPackage(any()) } returns mockk(relaxed = true)
+
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
+                ioDispatcher = ioTestDispatcher
+            )
+        )
+        testScheduler.advanceUntilIdle()
+
+        // 1. Start New recovery offloads discardOrFinishUnfinishedWorkout to ioDispatcher
+        viewModel.chooseStartRecovery()
+        assertFalse(resumeFlags.last())
+        verify(exactly = 0) { mockWorkoutRepo.discardOrFinishUnfinishedWorkout() }
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 1) { mockWorkoutRepo.discardOrFinishUnfinishedWorkout() }
+
+        // 2. Resume recovery verifies unfinished workout on ioDispatcher and broadcasts start
+        viewModel.chooseResumeRecovery()
+        verify(exactly = 0) { mockWorkoutRepo.hasUnfinishedWorkout() }
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 1) { mockWorkoutRepo.hasUnfinishedWorkout() }
+        assertTrue(resumeFlags.last())
+        verify(exactly = 1) { application.sendBroadcast(any()) }
+
+        // 3. Resume recovery ignores when no unfinished workout exists
+        every { mockWorkoutRepo.hasUnfinishedWorkout() } returns false
+        viewModel.chooseResumeRecovery()
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 2) { mockWorkoutRepo.hasUnfinishedWorkout() }
+        verify(exactly = 1) { application.sendBroadcast(any()) }
+
+        // 4. Resume recovery ignores when already tracking
+        tracking = true
+        every { mockWorkoutRepo.hasUnfinishedWorkout() } returns true
+        viewModel.chooseResumeRecovery()
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 2) { mockWorkoutRepo.hasUnfinishedWorkout() }
+        verify(exactly = 1) { application.sendBroadcast(any()) }
     }
 
     private fun createDeviceUiData(id: Long, deviceType: DeviceType, name: String): DeviceUiData {

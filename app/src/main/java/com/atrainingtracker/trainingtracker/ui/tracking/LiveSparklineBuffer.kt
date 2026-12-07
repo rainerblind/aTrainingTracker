@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking
 
+import java.util.concurrent.atomic.AtomicLong
+
 /**
  * Lightweight, memory-bounded circular and decimation time-series buffer for cockpit live sparkline graphs
  * (REQ-TRK-059.4, ATT-1294).
@@ -31,8 +33,10 @@ class LiveSparklineBuffer(val horizonSeconds: Int = 300) {
 
     companion object {
         const val MAX_FULL_WORKOUT_SAMPLES: Int = 300
+        private val NEXT_INSTANCE_ID = AtomicLong(0L)
     }
 
+    private val instanceId: Long = NEXT_INSTANCE_ID.incrementAndGet()
     private val lock = Any()
     private val fixedBuffer: ArrayDeque<Float> = if (horizonSeconds > 0) ArrayDeque(horizonSeconds) else ArrayDeque()
     private val fullWorkoutBuffer: ArrayList<Float> = ArrayList(if (horizonSeconds <= 0) MAX_FULL_WORKOUT_SAMPLES + 2 else 0)
@@ -44,6 +48,7 @@ class LiveSparklineBuffer(val horizonSeconds: Int = 300) {
      * @param value Telemetry reading at the current 1-Hz tick.
      */
     fun addSample(value: Float) {
+        if (!value.isFinite()) return
         synchronized(lock) {
             totalElapsedSeconds++
             if (horizonSeconds > 0) {
@@ -68,20 +73,22 @@ class LiveSparklineBuffer(val horizonSeconds: Int = 300) {
      */
     fun backfillHistoricalSamples(samples: List<Float>) {
         if (samples.isEmpty()) return
+        val finiteSamples = samples.filter { it.isFinite() }
+        if (finiteSamples.isEmpty()) return
         synchronized(lock) {
             if (horizonSeconds > 0) {
                 val existing = fixedBuffer.toList()
-                val totalCount = samples.size + existing.size
+                val totalCount = finiteSamples.size + existing.size
                 val combined = if (totalCount > horizonSeconds) {
                     val excess = totalCount - horizonSeconds
-                    if (excess < samples.size) {
-                        samples.subList(excess, samples.size) + existing
+                    if (excess < finiteSamples.size) {
+                        finiteSamples.subList(excess, finiteSamples.size) + existing
                     } else {
-                        val existingExcess = excess - samples.size
+                        val existingExcess = excess - finiteSamples.size
                         existing.subList(existingExcess, existing.size)
                     }
                 } else {
-                    samples + existing
+                    finiteSamples + existing
                 }
                 fixedBuffer.clear()
                 fixedBuffer.addAll(combined)
@@ -89,9 +96,9 @@ class LiveSparklineBuffer(val horizonSeconds: Int = 300) {
             } else {
                 val existing = ArrayList(fullWorkoutBuffer)
                 fullWorkoutBuffer.clear()
-                fullWorkoutBuffer.addAll(samples)
+                fullWorkoutBuffer.addAll(finiteSamples)
                 fullWorkoutBuffer.addAll(existing)
-                totalElapsedSeconds = maxOf(totalElapsedSeconds, samples.size + existing.size)
+                totalElapsedSeconds = maxOf(totalElapsedSeconds, finiteSamples.size + existing.size)
                 while (fullWorkoutBuffer.size > MAX_FULL_WORKOUT_SAMPLES) {
                     decimateFullWorkout()
                 }
@@ -101,12 +108,14 @@ class LiveSparklineBuffer(val horizonSeconds: Int = 300) {
 
     /**
      * Pairwise averages adjacent samples to halve buffer size without losing the temporal trend profile.
+     * Uses `Double` intermediate precision to prevent finite `Float` overflow (`REQ-STB-041.4`).
      */
     private fun decimateFullWorkout() {
         val decimated = ArrayList<Float>((fullWorkoutBuffer.size + 1) / 2)
         var i = 0
         while (i < fullWorkoutBuffer.size - 1) {
-            decimated.add((fullWorkoutBuffer[i] + fullWorkoutBuffer[i + 1]) / 2.0f)
+            val avg = ((fullWorkoutBuffer[i].toDouble() + fullWorkoutBuffer[i + 1].toDouble()) / 2.0).toFloat()
+            decimated.add(avg)
             i += 2
         }
         if (i < fullWorkoutBuffer.size) {
@@ -176,12 +185,13 @@ class LiveSparklineBuffer(val horizonSeconds: Int = 300) {
      * @param previous Previous active buffer for this sensor configuration.
      */
     fun transferFrom(previous: LiveSparklineBuffer) {
-        val firstLock = if (System.identityHashCode(previous.lock) < System.identityHashCode(this.lock)) previous.lock else this.lock
+        if (previous === this) return
+        val firstLock = if (previous.instanceId < this.instanceId) previous.lock else this.lock
         val secondLock = if (firstLock === previous.lock) this.lock else previous.lock
 
         synchronized(firstLock) {
             synchronized(secondLock) {
-                val prevSamples = previous.getSamples()
+                val prevSamples = previous.getSamples().filter { it.isFinite() }
                 if (horizonSeconds > 0) {
                     val toKeep = if (prevSamples.size > horizonSeconds) {
                         prevSamples.subList(prevSamples.size - horizonSeconds, prevSamples.size)

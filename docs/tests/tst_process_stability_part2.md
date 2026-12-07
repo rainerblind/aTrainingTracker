@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.134  
+**Version**: 1.0.136  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 132
+**Total Tests**: 133
 
 ---
 
@@ -2320,10 +2320,34 @@
 
 ---
 
+### TST-STB-041: **`ui/tracking/` Snapshot-State Purity, Fallback Recovery Dialog & Numerical/Concurrency Resilience Suite (`ATT-10147`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-041` (`REQ-STB-041.1`–`REQ-STB-041.4`)
+- **Component**: `TrackingTabsScreen.kt`, `TrackingTabsPageResolver.kt`, `ControlTrackingViewModel.kt`, `ZoneGaugeBar.kt`, `PedalPowerBalanceBar.kt`, `RadarEdgeOverlay.kt`, `RadarTopDownVehicleMarker.kt`, `LocationCalibrationBadge.kt`, `LiveSparklineBuffer.kt`, `TrackingTabsPageResolverTest.kt`, `TrackingTabsFallbackAndPurityUiTest.kt`, `ControlTrackingViewModelTest.kt`, `ZoneGaugeAndPedalBalanceResilienceUiTest.kt`, `RadarEdgeOverlayTest.kt`, `RadarTopDownVehicleMarkerTest.kt`, `LocationCalibrationBadgeUiTest.kt`, `LiveSparklineBufferTest.kt`, `LiveSparklineBufferSpanTest.kt`
+- **Jira**: `ATT-10147`
+- **Test Description**:
+  1. *Snapshot-State Composition Purity (`TST-STB-041.1`, `TrackingTabsPageResolverTest.kt`, `TrackingTabsFallbackAndPurityUiTest.kt`)*:
+     • Verify `PagerTransitionHolder` resolves and commits identical `REQ-UI-435` initial page indices across `TRACKING`/`CONFIGURATION`/`PREVIEW`, tab count mutations, and `activityType` switches without overwriting `lastKnownPage` on unchanged-key recompositions; verify via Robolectric Compose + `Snapshot.observe(writeObserver = ...)` that zero `MutableState` snapshot writes occur inside `remember {}` during composition. Tag `@Tst("TST-STB-041.1")`.
+  2. *Non-Blocking, Context-Safe Fallback Recovery Dialog (`TST-STB-041.2`, `ControlTrackingViewModelTest.kt`, `TrackingTabsFallbackAndPurityUiTest.kt`)*:
+     • Verify `ControlTrackingViewModel.loadFallbackRecoveryDiagnosis()` invokes `killReasonResolver` strictly on injected `ioDispatcher`, caches across recomposition/rotation, cancels in-flight jobs on `clearFallbackRecoveryDiagnosis()`, and falls back to `KillReason.GENERIC_UNFINISHED` on non-cancellation exceptions; verify `chooseStartRecovery()` sets `resumeFromCrash=false` and dispatches `discardOrFinishUnfinishedWorkout()` to `ioDispatcher`, and `chooseResumeRecovery()` guards `isTracking()` & `hasUnfinishedWorkout()` before setting `resumeFromCrash=true` and dispatching package-scoped `REQUEST_START_TRACKING`; verify Robolectric Compose `TrackingTabsScreen` fallback recovery dialog with `mainActivity == null` loads diagnosis off-Main and executes Start New & Resume actions. Tag `@Tst("TST-STB-041.2")`.
+  3. *Narrow-Width & Non-Finite Guards in Gauges, Radar & Calibration Badge (`TST-STB-041.3`, `ZoneGaugeAndPedalBalanceResilienceUiTest.kt`, `RadarEdgeOverlayTest.kt`, `RadarTopDownVehicleMarkerTest.kt`, `LocationCalibrationBadgeUiTest.kt`)*:
+     • Verify `calculateClampedNeedleCenterX` and Robolectric `createComposeRule()` rendering of `ZoneGaugeBar` & `PedalPowerBalanceBar` at `0.dp`, `1.dp`, `2.dp` widths (high density `3f`) and with `NaN`/`±Infinity` `needleFraction`, `indicatorFraction`, `segmentWeights`, and `thresholdMarkers` throw zero exceptions and use `LocalDensity`; verify `RadarOverlayMath` and Robolectric Compose rendering of `RadarEdgeOverlay` (Compact Strip, Smart Overlay Compact Badge, Smart Overlay Top-Down), `RadarTopDownVehicleMarker`, and `LocationCalibrationBadge` tolerate `NaN`/`±Infinity` `rangeMeters`, `maxRangeMeters`, `lateralOffsetMeters`, viewport dimensions, and `referenceAltitude` with zero crash (and `LocationCalibrationBadge` falls back cleanly to `"--"` preserving `ATT-10151` calibrated format parity). Tag `@Tst("TST-STB-041.3")`.
+  4. *Non-Finite Rejection & Deadlock-Free `LiveSparklineBuffer.transferFrom()` (`TST-STB-041.4`, `LiveSparklineBufferTest.kt`, `LiveSparklineBufferSpanTest.kt`)*:
+     • Verify `addSample(Float.NaN / +Inf / -Inf)` and `backfillHistoricalSamples(...)` with mixed non-finite entries ignore invalid values without mutating stored samples or `currentSpanSeconds`; verify `decimateFullWorkout()` with `Float.MAX_VALUE` pairs remains finite; verify `buffer.transferFrom(buffer)` is a safe no-op; verify multi-threaded concurrent bidirectional `a.transferFrom(b)` / `b.transferFrom(a)` stress test completes within timeout with zero deadlock. Tag `@Tst("TST-STB-041.4")`.
+
+---
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.136` | 2026-12-07 | Lane 3 Author (`ATT-10147`, `--as agent1`) | `ATT-10147` | Promoted `TST-STB-041` (`TST-STB-041.1`–`.4`, `@Tst`-linked) to `[Verified]` after `173/173` targeted JVM/Robolectric Compose/contract tests PASS across `15` suites (`TrackingTabsPageResolverTest` `12/12`, `TrackingTabsFallbackAndPurityUiTest` `2/2`, `TrackingTabsScreenWakeupIsolationTest` `1/1`, `ControlTrackingViewModelTest` `27/27`, `LocationCalibrationBadgeUiTest` `1/1`, `LocationCalibrationBadgeTest` `2/2`, `ZoneGaugeAndPedalBalanceResilienceUiTest` `3/3`, `ZoneGaugeMathTest` `10/10`, `PedalPowerBalanceMathTest` `6/6`, `SensorFieldZoneGaugeTest` `13/13`, `LiveSparklineBufferTest` `13/13`, `LiveSparklineBufferSpanTest` `9/9`, `RadarEdgeOverlayTest` `53/53`, `RadarTopDownVehicleMarkerTest` `7/7`, `ArchitectureConformanceContractTest` `14/14`), `:app:detekt` `0` issues, live `emulator-5554` verification (`0` crashes + `Rule 8.5` PNGs), and `verify_requirement_governance.py` PASS. |
+| `1.0.135` | 2026-12-07 | Lane 3 Author (`ATT-10147`, `--as agent1`) | `ATT-10147` | Added `[Planned]` `TST-STB-041` (`TST-STB-041.1`–`.4`) covering `TrackingTabsScreen` snapshot-state composition purity, non-blocking context-safe fallback recovery dialog (`mainActivity == null`), narrow-width & `NaN`/`±Infinity` resilience across `ZoneGaugeBar`/`PedalPowerBalanceBar`/`RadarEdgeOverlay`/`RadarTopDownVehicleMarker`/`LocationCalibrationBadge`, and `LiveSparklineBuffer` non-finite rejection + deadlock-free `transferFrom()` (`ATT-10091` *G-01*/*G-02*). |
 | `1.0.133` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Added `[Planned]` `TST-PRO-152` (`TST-PRO-152.1`–`.4`) covering `SYS.1` stakeholder requirements & `STK <-> SYSREQ` traceability, pure black-box `SYS.2` statements + `BP3` analysis, pruned exact bidirectional `SYS <-> SWE` parity + explicit per-prefix tailoring rationale, and `SYS.3` state model, design rationale & contradiction resolution (`C-07`). |
 | `1.0.134` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Promoted `TST-PRO-152` (`TST-PRO-152.1`–`.4`, `@Tst`/`@tst`-linked across `SystemLiveTrackingRequirementsContractTest`, `SystemDataExchangeRequirementsContractTest`, `SystemArchitectureDesignContractTest`, `SystemContextContractTest`, `test_verify_requirement_governance.py`, and `test_doc_and_system_contracts.py`) to `[Verified]` after `48/48` Android contract tests + `148/148` Python tests PASS and `verify_requirement_governance.py` exit `0`. |
 | `1.0.128` | 2026-12-06 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Added `[Planned]` `TST-STB-040` (`TST-STB-040.1`–`.4`) covering `TrackingViewModel` sparkline unregistration & `_isUiActive` gating/concurrency, `EditSensorFieldViewModel` dialog-scoped cleanup/reset/null-safe `initialConfig`, `TrackingTabsViewModel` pure `combine`/off-Main bell, and `ControlTrackingViewModel` off-Main SQLite/dead-code/force-unwrap elimination (`ATT-10091` *G-04*/*G-06*). |

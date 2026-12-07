@@ -85,6 +85,7 @@ import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
@@ -2994,6 +2995,124 @@ class RadarEdgeOverlayTest {
         assertTrue(
             "2D V2 mode must keep RadarStatusBadge at TopEnd (badge=${badge2dMode.left}..${badge2dMode.right}, center=$overlayCenterX)",
             badge2dMode.left.value > overlayCenterX
+        )
+    }
+
+    @Test
+    @Tst("TST-STB-041.3")
+    fun radarOverlayMathAndComposables_tolerateNonFiniteRangeLateralAndViewportInputsWithoutEnabling2DGuides() {
+        val nanTarget = RadarTarget(
+            targetId = 91,
+            rangeMeters = Float.NaN,
+            approachSpeedMps = Float.NaN,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = Float.NaN
+        )
+        val posInfTarget = RadarTarget(
+            targetId = 92,
+            rangeMeters = Float.POSITIVE_INFINITY,
+            approachSpeedMps = Float.POSITIVE_INFINITY,
+            threatLevel = ThreatLevel.FAST_APPROACHING,
+            lateralOffsetMeters = Float.POSITIVE_INFINITY
+        )
+        val negInfTarget = RadarTarget(
+            targetId = 93,
+            rangeMeters = Float.NEGATIVE_INFINITY,
+            approachSpeedMps = Float.NEGATIVE_INFINITY,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = Float.NEGATIVE_INFINITY
+        )
+        val nonFiniteState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(nanTarget, posInfTarget, negInfTarget),
+            source = RadarSource.BLE
+        )
+
+        // Gate 3 Note #1: Non-finite lateralOffsetMeters must NOT activate 2D lane guides or V2 rail range
+        assertFalse(RadarOverlayMath.hasFullScreen2DLateralData(nonFiniteState))
+        assertEquals(RadarOverlayMath.MAX_RADAR_RANGE_METERS, RadarOverlayMath.resolveRailMaxRange(nonFiniteState), 0.001f)
+        assertEquals(
+            RadarOverlayMath.MAX_RADAR_RANGE_METERS,
+            RadarOverlayMath.resolveLatchedRailMaxRange(Float.NaN, nonFiniteState),
+            0.001f
+        )
+
+        // Pure math helpers never return NaN or throw on NaN / Infinity
+        assertEquals(0.0f, RadarOverlayMath.normalizeRadarRange(Float.NaN, 140f), 0.001f)
+        assertEquals(0.0f, RadarOverlayMath.normalizeRadarRange(Float.POSITIVE_INFINITY, 140f), 0.001f)
+        assertEquals(0.0f, RadarOverlayMath.normalizeRadarRange(50f, Float.NaN), 0.001f)
+        assertTrue(RadarOverlayMath.calculateHorizontalOffsetDp(nanTarget).isFinite())
+        assertTrue(RadarOverlayMath.calculateHorizontalOffsetDp(posInfTarget, maxOffsetDp = Float.NaN).isFinite())
+        assertTrue(RadarOverlayMath.calculateFullScreenHorizontalFraction(nanTarget).isFinite())
+        assertTrue(RadarOverlayMath.calculateFullScreenHorizontalFraction(negInfTarget).isFinite())
+        assertEquals(
+            0,
+            RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
+                target = nanTarget,
+                has2DLateralData = true,
+                preferredEdgeSide = RadarEdgeSide.RIGHT,
+                trafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
+                usableWidthPx = Float.NaN,
+                markerWidthPx = 80,
+                perspectiveScale = Float.NaN,
+                edgeInsetPx = Float.POSITIVE_INFINITY
+            )
+        )
+        assertEquals(
+            0,
+            RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(
+                normalizedFraction = Float.NaN,
+                usableHeightPx = Float.POSITIVE_INFINITY,
+                markerHeightPx = 50
+            )
+        )
+        // Finite viewport with non-finite normalizedFraction / target lateral offset never throws
+        RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
+            target = nanTarget,
+            has2DLateralData = true,
+            preferredEdgeSide = RadarEdgeSide.RIGHT,
+            trafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
+            usableWidthPx = 1080f,
+            markerWidthPx = 100,
+            perspectiveScale = Float.NaN,
+            edgeInsetPx = Float.NaN
+        )
+        RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(
+            normalizedFraction = Float.NaN,
+            usableHeightPx = 1920f,
+            markerHeightPx = 60
+        )
+
+        // Behavioral Compose rendering across BOTH Compact Strip and Smart Overlay modes
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true) {
+                Column(modifier = Modifier.width(360.dp).height(600.dp)) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        RadarEdgeOverlay(
+                            radarState = nonFiniteState,
+                            edgeSide = RadarEdgeSide.RIGHT,
+                            overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        RadarEdgeOverlay(
+                            radarState = nonFiniteState,
+                            edgeSide = RadarEdgeSide.RIGHT,
+                            overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                            fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        // Non-finite lateral offsets must NOT draw 2D lane guides
+        assertTrue(
+            "Non-finite lateralOffsetMeters must not render RadarFullScreenLaneGuides",
+            composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("RadarFullScreenLaneGuides")).fetchSemanticsNodes().isEmpty()
         )
     }
 

@@ -19,9 +19,11 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.controltracking
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
@@ -32,17 +34,20 @@ import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.helpers.UIHelper
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.helpers.ProcessExitReasonHelper
 import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.tracker.TrackerService
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -86,7 +91,9 @@ class ControlTrackingViewModel @JvmOverloads constructor(
     private val hrvReadinessRepository: HrvReadinessRepository = HrvReadinessRepository.getInstance(application),
     private val timeProvider: () -> LocalTime = { LocalTime.now() },
     private val dateProvider: () -> LocalDate = { LocalDate.now() },
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val killReasonResolver: (Context) -> ProcessExitReasonHelper.KillDiagnosis =
+        ProcessExitReasonHelper::resolveKillReason
 ) : ViewModel() {
 
     private data class PairedSensorSeed(
@@ -156,6 +163,11 @@ class ControlTrackingViewModel @JvmOverloads constructor(
     private val allDevicesFromDb = devicesRepository.allDevices
     private val _pairedSensorSeed = MutableStateFlow<PairedSensorSeed?>(null)
     private val startCheckInFlight = AtomicBoolean(false)
+    private val recoveryResumeInFlight = AtomicBoolean(false)
+    private val _fallbackRecoveryDiagnosis = MutableStateFlow<ProcessExitReasonHelper.KillDiagnosis?>(null)
+    val fallbackRecoveryDiagnosis: StateFlow<ProcessExitReasonHelper.KillDiagnosis?> =
+        _fallbackRecoveryDiagnosis.asStateFlow()
+    private var fallbackDiagnosisJob: Job? = null
 
     /**
      * Emits true if at least one real, paired remote sensor (ANT+ or Bluetooth LE with isPaired == true)
@@ -490,6 +502,68 @@ class ControlTrackingViewModel @JvmOverloads constructor(
                     }
                 }
             }
+        }
+    }
+
+    /** Resolves kill diagnosis asynchronously on [ioDispatcher] for standalone fallback recovery (`REQ-STB-041.2`). */
+    @Suppress("TooGenericExceptionCaught")
+    fun loadFallbackRecoveryDiagnosis() {
+        if (_fallbackRecoveryDiagnosis.value != null || fallbackDiagnosisJob?.isActive == true) return
+        fallbackDiagnosisJob = viewModelScope.launch {
+            try { _fallbackRecoveryDiagnosis.value = withContext(ioDispatcher) { killReasonResolver(application) } }
+            catch (t: Throwable) {
+                t.rethrowIfCancellation()
+                if (DEBUG) runCatching { Log.w(TAG, "Error resolving fallback kill diagnosis", t) }
+                _fallbackRecoveryDiagnosis.value = ProcessExitReasonHelper.KillDiagnosis(
+                    ProcessExitReasonHelper.KillReason.GENERIC_UNFINISHED, 0, false, false
+                )
+            } finally { if (fallbackDiagnosisJob === coroutineContext[Job]) fallbackDiagnosisJob = null }
+        }
+    }
+
+    /** Cancels in-flight fallback diagnosis loading and clears cached state on dialog dismissal (`REQ-STB-041.2`). */
+    fun clearFallbackRecoveryDiagnosis() {
+        fallbackDiagnosisJob?.cancel(); fallbackDiagnosisJob = null; _fallbackRecoveryDiagnosis.value = null
+    }
+
+    /** Context-safe Start New Workout recovery for standalone hosts (`mainActivity == null`, `REQ-STB-041.2`). */
+    @Suppress("TooGenericExceptionCaught")
+    fun chooseStartRecovery() {
+        cancelInterruptedNotification()
+        TrainingApplication.setResumeFromCrash(false)
+        viewModelScope.launch {
+            try { withContext(ioDispatcher) { workoutRepository.discardOrFinishUnfinishedWorkout() } }
+            catch (t: Throwable) {
+                t.rethrowIfCancellation()
+                if (DEBUG) runCatching { Log.w(TAG, "Error discarding unfinished workout", t) }
+            }
+        }
+    }
+
+    /** Context-safe Resume Workout recovery for standalone hosts (`mainActivity == null`, `REQ-STB-041.2`). */
+    @Suppress("TooGenericExceptionCaught")
+    fun chooseResumeRecovery() {
+        cancelInterruptedNotification()
+        if (TrainingApplication.isTracking() || !recoveryResumeInFlight.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                if (!withContext(ioDispatcher) { workoutRepository.hasUnfinishedWorkout() }) return@launch
+                TrainingApplication.setResumeFromCrash(true)
+                sendBroadcast(TrainingApplication.REQUEST_START_TRACKING)
+            } catch (t: Throwable) {
+                t.rethrowIfCancellation()
+                if (DEBUG) runCatching { Log.w(TAG, "Error resuming unfinished workout", t) }
+            } finally { recoveryResumeInFlight.set(false) }
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun cancelInterruptedNotification() {
+        try {
+            NotificationManagerCompat.from(application)
+                .cancel(TrackerService.TRACKING_INTERRUPTED_NOTIFICATION_ID)
+        } catch (t: Throwable) {
+            if (DEBUG) runCatching { Log.w(TAG, "Error cancelling interrupted notification", t) }
         }
     }
 
