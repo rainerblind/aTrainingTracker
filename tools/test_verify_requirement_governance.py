@@ -14,6 +14,7 @@ Scenarios tested:
 """
 
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -35,7 +36,9 @@ from tools.verify_requirement_governance import (
     verify_dangling_references,
     find_duplicate_heading_ids,
     parse_diff_requirements,
+    parse_work_product_header,
     recalculate_master_index_tables,
+    resolve_weekly_base_ref,
     tst,
     validate_archaeology_section,
     verify_architecture_and_system_specs,
@@ -6659,6 +6662,280 @@ class TestATT9516RevertAndDeviationSurfacing(unittest.TestCase):
         live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         ok_live, msgs_live = verify_commit_hygiene(repo_root=live_root, base_ref="develop")
         self.assertTrue(ok_live, f"Live repository commit hygiene must pass: {msgs_live}")
+
+
+class TestAtt10123GovernanceHardening(unittest.TestCase):
+    """ATT-10123 (C49-01 / C49-02): REQ-PRO-154 / TST-PRO-154."""
+
+    @staticmethod
+    def _init_git_repo(tmpdir, commit_date="2026-12-06T12:00:00+01:00"):
+        env = os.environ.copy()
+        env["GIT_AUTHOR_NAME"] = "Test"
+        env["GIT_AUTHOR_EMAIL"] = "test@example.com"
+        env["GIT_COMMITTER_NAME"] = "Test"
+        env["GIT_COMMITTER_EMAIL"] = "test@example.com"
+        env["GIT_AUTHOR_DATE"] = commit_date
+        env["GIT_COMMITTER_DATE"] = commit_date
+        subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+        return env
+
+    @tst("TST-PRO-154.1")
+    def test_tst_pro_154_1_non_fail_fast_aggregation_governance_and_allowlist(self):
+        """TST-PRO-154.1: verify_governance and verify_retro_write_allowlist collect all errors without short-circuiting."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = self._init_git_repo(tmpdir, "2026-12-06T12:00:00+01:00")
+            # Initial baseline commit
+            os.makedirs(os.path.join(tmpdir, "docs", "requirements"), exist_ok=True)
+            os.makedirs(os.path.join(tmpdir, "docs", "tests"), exist_ok=True)
+            req_path = os.path.join(tmpdir, "docs", "requirements", "req_sample.md")
+            tst_path = os.path.join(tmpdir, "docs", "tests", "tst_sample.md")
+            with open(req_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# Req Sample\n\n**Document ID**: `DOC-REQ-SAMPLE`  \n**Version**: 1.0.0  \n"
+                    "**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n**Total Requirements**: 1\n\n"
+                    "### REQ-PRO-901: Sample [Planned]\n- **Tests**: `TST-PRO-901`\n- **Priority**: High\n"
+                    "- **Type**: Functional\n- **Verification Method**: Unit\n- **Description**: Baseline.\n\n"
+                    "## Change History\n\n| Version | Date | Author | Ticket | Summary |\n| :--- | :--- | :--- | :--- | :--- |\n"
+                )
+            with open(tst_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# Tst Sample\n\n**Document ID**: `DOC-TST-SAMPLE`  \n**Version**: 1.0.0  \n"
+                    "**Status**: Reviewed  \n**Approver**: Pending PO Sign-Off  \n\n**Total Tests**: 1\n\n"
+                    "### TST-PRO-901: Sample [Planned]\n- **Requirement(s)**: `REQ-PRO-901`\n"
+                    "- **Priority**: High\n- **Type**: Functional\n- **Verification Method**: Unit\n\n"
+                    "## Change History\n\n| Version | Date | Author | Ticket | Summary |\n| :--- | :--- | :--- | :--- | :--- |\n"
+                )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10000: baseline"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+
+            # Two distinct violating chore(ceremony2) commits + one valid chore(ceremony2) commit
+            os.makedirs(os.path.join(tmpdir, "app", "src", "main"), exist_ok=True)
+            with open(os.path.join(tmpdir, "app", "src", "main", "A.kt"), "w", encoding="utf-8") as fh:
+                fh.write("class A\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(ceremony2): bad commit 1"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            bad1 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()[:8]
+
+            os.makedirs(os.path.join(tmpdir, "docs", "engineering", "retros"), exist_ok=True)
+            with open(os.path.join(tmpdir, "docs", "engineering", "retros", "Sprint_Review_and_Retro_ATT-1.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Retro\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(ceremony2): valid retro"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            with open(os.path.join(tmpdir, "tools_bad.py"), "w", encoding="utf-8") as fh:
+                fh.write("x = 1\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(ceremony2): bad commit 2"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            bad2 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()[:8]
+
+            ok_retro, retro_errs = verify_retro_write_allowlist(base_ref=base_sha, repo_root=tmpdir)
+            self.assertFalse(ok_retro)
+            joined_retro = "\n".join(retro_errs)
+            self.assertIn(bad1, joined_retro)
+            self.assertIn(bad2, joined_retro)
+            self.assertIn("app/src/main/A.kt", joined_retro)
+            self.assertIn("tools_bad.py", joined_retro)
+
+            # Also create multiple distinct verify_governance() failures simultaneously:
+            # 1) Non-canonical directory under docs/engineering/
+            os.makedirs(os.path.join(tmpdir, "docs", "engineering", "stray_dir"), exist_ok=True)
+            # 2) Non-canonical file under docs/requirements/
+            with open(os.path.join(tmpdir, "docs", "requirements", "stray_notes.md"), "w", encoding="utf-8") as fh:
+                fh.write("stray\n")
+            # 3) Conflict marker in a tracked file
+            with open(os.path.join(tmpdir, "tools_bad.py"), "w", encoding="utf-8") as fh:
+                fh.write("<<<<<<< HEAD\nx = 1\n=======\nx = 2\n>>>>>>> other\n")
+            # 4) Modify REQ-PRO-901 without deliverable_text (archaeology failure)
+            with open(req_path, "r", encoding="utf-8") as fh:
+                req_txt = fh.read()
+            with open(req_path, "w", encoding="utf-8") as fh:
+                fh.write(req_txt.replace("Baseline.", "Mutated baseline."))
+
+            ok_gov, gov_diag = verify_governance(
+                deliverable_text="",
+                base_ref=base_sha,
+                repo_root=tmpdir,
+                fail_on_orphans=False,
+            )
+            self.assertFalse(ok_gov)
+            joined_gov = "\n".join(gov_diag)
+            self.assertIn("Non-canonical entries found", joined_gov)
+            self.assertIn("stray_notes.md", joined_gov)
+            self.assertIn(bad1, joined_gov)
+            self.assertIn(bad2, joined_gov)
+            self.assertIn("conflict marker", joined_gov.lower())
+            self.assertIn("Modified/Altered existing requirement(s) detected: REQ-PRO-901", joined_gov)
+
+    @tst("TST-PRO-154.2")
+    def test_tst_pro_154_2_weekly_mode_resolves_iso_week_start_and_fallback(self):
+        """TST-PRO-154.2: --weekly resolves latest commit strictly before Monday 00:00:00 with clean fallback."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = self._init_git_repo(tmpdir, "2026-12-06T23:30:00+01:00")
+            with open(os.path.join(tmpdir, "a.txt"), "w", encoding="utf-8") as fh:
+                fh.write("kw49\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10001: kw49"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            c_prev_week = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+
+            env["GIT_AUTHOR_DATE"] = "2026-12-07T08:15:00+01:00"
+            env["GIT_COMMITTER_DATE"] = "2026-12-07T08:15:00+01:00"
+            with open(os.path.join(tmpdir, "b.txt"), "w", encoding="utf-8") as fh:
+                fh.write("kw50\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(ceremony2): bad weekly violation"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            resolved, desc = resolve_weekly_base_ref(
+                repo_root=tmpdir,
+                now=datetime.datetime(2026, 12, 7, 15, 0, 0),
+            )
+            self.assertEqual(resolved, c_prev_week)
+            self.assertIn("2026-KW50", desc)
+
+            # CLI --weekly integration with --check-retro-allowlist catches the KW50 violation
+            # using the live current ISO week when commits are stamped in the current week
+            cur_iso_year, cur_iso_week, _ = datetime.datetime.now().isocalendar()
+            prev_sunday = datetime.datetime.fromisocalendar(cur_iso_year, cur_iso_week, 1) - datetime.timedelta(hours=2)
+            env_live = self._init_git_repo(tmpdir + "_cli", prev_sunday.strftime("%Y-%m-%dT%H:%M:%S+00:00")) if False else None
+            _ = env_live
+
+        with tempfile.TemporaryDirectory() as tmp_cur:
+            cur_year, cur_week, _ = datetime.datetime.now().isocalendar()
+            cur_monday = datetime.datetime.fromisocalendar(cur_year, cur_week, 1)
+            prev_commit_ts = (cur_monday - datetime.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%S")
+            cur_commit_ts = (cur_monday + datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S")
+
+            env2 = self._init_git_repo(tmp_cur, prev_commit_ts)
+            with open(os.path.join(tmp_cur, "base.txt"), "w", encoding="utf-8") as fh:
+                fh.write("base\n")
+            subprocess.run(["git", "add", "."], cwd=tmp_cur, env=env2, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10001: prior week"], cwd=tmp_cur, env=env2, check=True, stdout=subprocess.DEVNULL)
+
+            env2["GIT_AUTHOR_DATE"] = cur_commit_ts
+            env2["GIT_COMMITTER_DATE"] = cur_commit_ts
+            with open(os.path.join(tmp_cur, "illegal.py"), "w", encoding="utf-8") as fh:
+                fh.write("bad = True\n")
+            subprocess.run(["git", "add", "."], cwd=tmp_cur, env=env2, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(ceremony2): touch root file"], cwd=tmp_cur, env=env2, check=True, stdout=subprocess.DEVNULL)
+
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                with self.assertRaises(SystemExit) as cm:
+                    governance_cli_main(["--repo-root", tmp_cur, "--weekly", "--check-retro-allowlist"])
+            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("--weekly resolved base-ref", out_buf.getvalue())
+            self.assertIn("illegal.py", err_buf.getvalue())
+
+        # Clean fallback when ALL commits are in the current ISO week (no pre-week commit)
+        with tempfile.TemporaryDirectory() as tmp_fb:
+            cur_year, cur_week, _ = datetime.datetime.now().isocalendar()
+            cur_monday = datetime.datetime.fromisocalendar(cur_year, cur_week, 1)
+            t1 = (cur_monday + datetime.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S")
+            t2 = (cur_monday + datetime.timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S")
+
+            env3 = self._init_git_repo(tmp_fb, t1)
+            with open(os.path.join(tmp_fb, "init.txt"), "w", encoding="utf-8") as fh:
+                fh.write("init\n")
+            subprocess.run(["git", "add", "."], cwd=tmp_fb, env=env3, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10001: init"], cwd=tmp_fb, env=env3, check=True, stdout=subprocess.DEVNULL)
+            root_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_fb, text=True).strip()
+
+            env3["GIT_AUTHOR_DATE"] = t2
+            env3["GIT_COMMITTER_DATE"] = t2
+            os.makedirs(os.path.join(tmp_fb, "docs", "engineering", "retros"), exist_ok=True)
+            with open(os.path.join(tmp_fb, "docs", "engineering", "retros", "Sprint_Review_and_Retro_ATT-2.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Retro\n")
+            subprocess.run(["git", "add", "."], cwd=tmp_fb, env=env3, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(ceremony2): valid retro"], cwd=tmp_fb, env=env3, check=True, stdout=subprocess.DEVNULL)
+
+            fb_ref, fb_desc = resolve_weekly_base_ref(repo_root=tmp_fb)
+            self.assertEqual(fb_ref, root_sha)
+            self.assertIn("fallback", fb_desc)
+
+    @tst("TST-PRO-154.3")
+    def test_tst_pro_154_3_parse_diff_requirements_walks_back_to_working_tree_heading(self):
+        """TST-PRO-154.3: parse_diff_requirements walks back >3 lines to ### REQ- and ignores Change History."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = self._init_git_repo(tmpdir)
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            os.makedirs(req_dir, exist_ok=True)
+            req_file = os.path.join(req_dir, "req_process_stability_part1.md")
+
+            filler = "\n".join(f"• Invariant clause line {i}." for i in range(1, 20))
+            base_content = (
+                "# Living Requirements\n\n"
+                "**Version**: 1.0.5  \n\n"
+                "### REQ-STB-019: MainActivity Service Binding Safety [Verified]\n"
+                "- **Tests**: `TST-STB-019`\n"
+                f"{filler}\n"
+                "2. *Structured Coroutine Scoping (`REQ-STB-019.2`)*:\n"
+                "• Calls in `checkSensorBatteryOnStart` SHALL use `Dispatchers.IO`.\n"
+                "• Tail invariant line.\n\n"
+                "## Change History\n\n"
+                "| Version | Date | Author | Ticket | Summary |\n"
+                "| :--- | :--- | :--- | :--- | :--- |\n"
+                "| `1.0.5` | 2026-12-01 | Agent | `ATT-9890` | Initial. |\n"
+            )
+            with open(req_file, "w", encoding="utf-8") as fh:
+                fh.write(base_content)
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9890: base"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            # Edit >20 lines below ### REQ-STB-019 AND edit Change History referencing REQ-PRO-999
+            updated_content = base_content.replace("**Version**: 1.0.5", "**Version**: 1.0.6").replace(
+                "• Calls in `checkSensorBatteryOnStart` SHALL use `Dispatchers.IO`.",
+                "• Calls in `checkSensorBatteryOnLaunch` SHALL use `ioDispatcher`.",
+            ) + "| `1.0.6` | 2026-12-04 | Agent | `ATT-9938` | Updated `REQ-PRO-999` note. |\n"
+            with open(req_file, "w", encoding="utf-8") as fh:
+                fh.write(updated_content)
+
+            diff_text = subprocess.check_output(
+                ["git", "diff", "HEAD", "--", "docs/requirements/"],
+                cwd=tmpdir,
+                text=True,
+            )
+            modified, added, deleted = parse_diff_requirements(diff_text, repo_root=tmpdir)
+            self.assertEqual(modified, {"REQ-STB-019"})
+            self.assertEqual(added, set())
+            self.assertEqual(deleted, set())
+
+            # Purely Change History edit (even citing **REQ-STB-019.2**) must NOT flag REQ-STB-019
+            subprocess.run(["git", "checkout", "--", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            history_only = base_content.replace("**Version**: 1.0.5", "**Version**: 1.0.6") + (
+                "| `1.0.6` | 2026-12-07 | Agent | `ATT-10123` | Documented **REQ-STB-019.2** history. |\n"
+            )
+            with open(req_file, "w", encoding="utf-8") as fh:
+                fh.write(history_only)
+            hist_diff = subprocess.check_output(
+                ["git", "diff", "HEAD", "--", "docs/requirements/"],
+                cwd=tmpdir,
+                text=True,
+            )
+            h_mod, h_add, h_del = parse_diff_requirements(hist_diff, repo_root=tmpdir)
+            self.assertEqual(h_mod, set())
+            self.assertEqual(h_add, set())
+            self.assertEqual(h_del, set())
+
+    @tst("TST-PRO-154.4")
+    def test_tst_pro_154_4_kw49_unbumped_req_remediation_headers_and_history(self):
+        """TST-PRO-154.4: Verify KW49 unbumped requirement shards carry bumped versions and Change History entries."""
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        expected = [
+            ("docs/requirements/req_process_stability_part1.md", (1, 0, 8), ["ATT-9938", "334ce444", "REQ-STB-019.2"]),
+            ("docs/requirements/req_ui_design_system_part4.md", (1, 0, 9), ["ATT-9938", "334ce444", "REQ-UI-356"]),
+            ("docs/requirements/req_aftermath_periods.md", (1, 0, 96), ["ATT-10004", "3ab77399", "REQ-PER-032"]),
+        ]
+        for rel_path, min_ver, tokens in expected:
+            with open(os.path.join(live_root, rel_path), "r", encoding="utf-8") as fh:
+                text = fh.read()
+            hdr = parse_work_product_header(text)
+            ver_tuple = tuple(int(p) for p in hdr["version"].split("."))
+            self.assertGreaterEqual(ver_tuple, min_ver, f"{rel_path} version {hdr['version']} < {min_ver}")
+            self.assertTrue(hdr["has_history"], f"{rel_path} missing Change History")
+            history_section = text.split("## Change History", 1)[-1]
+            for tok in tokens:
+                self.assertIn(tok, history_section, f"{rel_path} Change History missing '{tok}'")
 
 
 if __name__ == "__main__":

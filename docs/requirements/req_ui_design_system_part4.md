@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 4 of 5)
 
 **Document ID**: `DOC-REQ-UI-P4`  
-**Version**: 1.0.8  
+**Version**: 1.0.9  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -3400,3 +3400,4 @@ $$x_{\text{needle}} = \frac{(K - 1) + \text{fraction}_{\text{top}}}{K}$$
 | `1.0.6` | 2026-11-27 | Lane 2 Author (`ATT-9794`, `--as agent1`) | `ATT-9794` | Amended `REQ-UI-416.2/.3` (`[Verified]`): updated `WPrimeBatteryGaugeBar` to fill directly with canonical `state.batteryColor` (`TTColor.Zone1..Zone5` via `resolveWPrimeBatteryFillColor`) instead of remapping through `TTColor.resolveZoneStrokeContrast` (`Zone1StrokeLight` `#4D9900`) in Light mode so Zone 1 (`#7FFF00`) matches the tile's side bars, background tint, and `ZoneGaugeBar` identically across Light, Dark, and AMOLED, verified by `WPrimeBatteryGaugeBarLayoutTest`, `ZonesSettingsWPrimeDisplayTest`, and live Light-mode `emulator-5554` screenshot (`Rule 8.5`). |
 | `1.0.7` | 2026-12-01 | Lane 3 Author (`ATT-9981`, `--as agent1`) | `ATT-9981` | Amended `REQ-UI-408.5` (`[Verified]`): decoupled tab renaming and structural edits in `WorkoutDetailTabsConfigSheet.kt` from asynchronous DataStore round-trips via `WorkoutDetailTabsDraftState` (synchronous local draft, echo-aware sync filtering delayed/out-of-order emissions, `250 ms` debounce + atomic commit/trim flush on IME `Done`, focus loss, tab switch, structural edits, dismiss, and disposal, plus reset epoch for same-tab-ID defaults), verified by `WorkoutDetailTabsConfigRenameUiTest` (`7/7`), adjacent tab suites (`39/39`), `:app:detekt` (`0` issues), and live `emulator-5554` EN+DE interactive verification (`Rule 8.5`). |
 | `1.0.8` | 2026-12-02 | Lane 1 Author (`ATT-9862`, `--as agent1`) | `ATT-9862` | Cross-referenced `ATT-9862` (`REQ-MAP-072.4` / `REQ-UI-513.2`) in `REQ-UI-397.4` (`[Verified]`): collapsible `Settings` group auto-expands cleanly when `R.id.drawer_offline_maps` is selected. |
+| `1.0.9` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Corrective version bump & Change History entry for `ATT-9938` (`334ce444`), which refined `[Verified]` `REQ-UI-356` (cold-launch, pre-start & in-ride low sensor battery alert snackbars) without bumping `1.0.8` (`REQ-PRO-120.2`, KW49 audit `C49-02`). |

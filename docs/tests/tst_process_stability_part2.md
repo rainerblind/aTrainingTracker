@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.137  
+**Version**: 1.0.140  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 134
+**Total Tests**: 135
 
 ---
 
@@ -2356,12 +2356,33 @@
 
 ---
 
+### TST-PRO-154: Non-Fail-Fast Governance Aggregation, `--weekly` Mode & Working-Tree REQ Heading Attribution Suite [Verified]
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-154` (`REQ-PRO-154.1`–`REQ-PRO-154.4`)
+- **Component**: `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`, `docs/requirements/req_process_stability_part1.md`, `docs/requirements/req_ui_design_system_part4.md`, `docs/requirements/req_aftermath_periods.md`
+- **Jira**: `ATT-10123`
+- **Test Description**:
+  1. *Non-Fail-Fast `verify_governance()` & `verify_retro_write_allowlist()` (`TST-PRO-154.1`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `verify_governance()` collects and surfaces errors from multiple failing checks in a single run without aborting on the first failure, and `verify_retro_write_allowlist()` evaluates all ceremony commits in range and reports all failing commits together. Tag `@tst("TST-PRO-154.1")`.
+  2. *`--weekly` ISO-Week Base Resolution & Fallback (`TST-PRO-154.2`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `--weekly` / `_resolve_weekly_base_ref()` resolves Monday `00:00:00` pre-week commit SHA when prior-week commits exist and falls back cleanly when no pre-week commits exist, and propagates into CLI checks (`--weekly`, `--weekly --check-retro-allowlist`). Tag `@tst("TST-PRO-154.2")`.
+  3. *Working-Tree Enclosing `### REQ-` Heading Attribution (`TST-PRO-154.3`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `parse_diff_requirements()` walks backward to the nearest `### REQ-` heading in the working-tree file even when the diff hunk is >3 lines (e.g., 10–30 lines) below the heading (matching `REQ-STB-019.2`), ignores Change History edits without false REQ attribution, and preserves 1-arg synthetic-diff fallback. Tag `@tst("TST-PRO-154.3")`.
+  4. *KW49 Unbumped REQ Remediation Verification (`TST-PRO-154.4`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `req_process_stability_part1.md`, `req_ui_design_system_part4.md`, and `req_aftermath_periods.md` headers and Change History entries document `ATT-9938` (`334ce444`) and `ATT-10004` (`3ab77399`) and pass `verify_work_product_headers()`. Tag `@tst("TST-PRO-154.4")`.
+
+---
+
 ---
 
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.139` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Added `[Planned]` `TST-PRO-154` (`TST-PRO-154.1`–`.4`) covering non-fail-fast governance/allowlist error aggregation, `--weekly` ISO-week base resolution & fallback, working-tree `### REQ-` heading attribution >3 lines below heading, and KW49 unbumped REQ Change History verification (`C49-01`/`C49-02`). |
+| `1.0.140` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Promoted `TST-PRO-154` (`TST-PRO-154.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`) to `[Verified]` (`204/204` PASS across `test_verify_requirement_governance.py` + `test_jira_util.py`). |
 | `1.0.138` | 2026-12-07 | Lane 2 Author (`ATT-10124`, `--as agent1`) | `ATT-10124` | Promoted `TST-PRO-153` (`TST-PRO-153.1`–`.2`, `@tst`-linked in `tools/test_generate_test_evidence.py`) to `[Verified]` (`18/18` PASS, `0` warnings). |
 | `1.0.137` | 2026-12-07 | Lane 2 Author (`ATT-10124`, `--as agent1`) | `ATT-10124` | Added `[Planned]` `TST-PRO-153` (`TST-PRO-153.1`–`.2`) covering weekly dirty-tree rejection, `--allow-dirty-non-baseline` opt-in, commit reachability, rerun provenance, SHA-256 companion manifest hashing/discovery exclusion, and KW48 `INVALID (worker OOM — ATT-9890)` annotation parity (`C49-03`/`C49-12`). |
 | `1.0.136` | 2026-12-07 | Lane 3 Author (`ATT-10147`, `--as agent1`) | `ATT-10147` | Promoted `TST-STB-041` (`TST-STB-041.1`–`.4`, `@Tst`-linked) to `[Verified]` after `173/173` targeted JVM/Robolectric Compose/contract tests PASS across `15` suites (`TrackingTabsPageResolverTest` `12/12`, `TrackingTabsFallbackAndPurityUiTest` `2/2`, `TrackingTabsScreenWakeupIsolationTest` `1/1`, `ControlTrackingViewModelTest` `27/27`, `LocationCalibrationBadgeUiTest` `1/1`, `LocationCalibrationBadgeTest` `2/2`, `ZoneGaugeAndPedalBalanceResilienceUiTest` `3/3`, `ZoneGaugeMathTest` `10/10`, `PedalPowerBalanceMathTest` `6/6`, `SensorFieldZoneGaugeTest` `13/13`, `LiveSparklineBufferTest` `13/13`, `LiveSparklineBufferSpanTest` `9/9`, `RadarEdgeOverlayTest` `53/53`, `RadarTopDownVehicleMarkerTest` `7/7`, `ArchitectureConformanceContractTest` `14/14`), `:app:detekt` `0` issues, live `emulator-5554` verification (`0` crashes + `Rule 8.5` PNGs), and `verify_requirement_governance.py` PASS. |

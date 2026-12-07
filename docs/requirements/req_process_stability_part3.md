@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.21  
+**Version**: 1.0.24  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 12
+**Total Requirements**: 13
 
 ---
 
@@ -289,12 +289,38 @@
 
 ---
 
+### REQ-PRO-154: Non-Fail-Fast Governance Aggregation, `--weekly` ISO-Week Base Resolution, Working-Tree REQ Heading Attribution & KW49 Version-Bump Remediation (`ATT-10123`, `C49-01`/`C49-02`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-154`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/verify_requirement_governance.py`, `docs/requirements/req_process_stability_part1.md`, `docs/requirements/req_ui_design_system_part4.md`, `docs/requirements/req_aftermath_periods.md`
+- **Localization Parity**: `N/A - Python governance tooling & living-doc version/history remediation only`
+- **Rationale**: KW49 Dual-Vendor ASPICE 4.0 Cross-Audit (`ATT-10050`, Findings `C49-01` & `C49-02`) identified that `verify_governance()` and `verify_retro_write_allowlist()` short-circuit on the first failing check or commit (allowing a single tracked false positive like `ATT-10117` to mask real `REQ-PRO-120.2` header-bump and manifest violations), default `--base-ref develop` is vacuous for weekly audits, and `parse_diff_requirements()` attributes modified lines only via hunk headers or 3 diff context lines — missing `REQ-STB-019.2` (`334ce444` / `ATT-9938`) and 20 other KW49 modified REQs while `334ce444` (`ATT-9938`) and `3ab77399` (`ATT-10004`) omitted document header bumps / Change History entries.
+- **Description**:
+  1. *Non-Fail-Fast Aggregation (`REQ-PRO-154.1`, `tools/verify_requirement_governance.py`)*: `verify_governance()` SHALL execute every applicable governance sub-check (including downstream tripwires, header checks, conflict markers, commit hygiene, ticket evidence bundles, `SensorType` Javadocs, and diff REQ archaeology) and collect all diagnostics/errors before returning `False` when any check fails, and `verify_retro_write_allowlist()` SHALL evaluate every ceremony commit in range and report all failing commits before returning `False`.
+  2. *`--weekly` ISO-Week Start Base Resolution (`REQ-PRO-154.2`, `tools/verify_requirement_governance.py`)*: `verify_requirement_governance.py` SHALL expose a `--weekly` CLI flag that automatically resolves `--base-ref` to the latest commit strictly before Monday `00:00:00` of the current ISO week on `HEAD` (with a clean fallback to root commit / `"develop"` if no pre-week commit exists), applying consistently across full `verify_governance()` and standalone sub-check flags.
+  3. *Working-Tree Enclosing `### REQ-` Heading Attribution (`REQ-PRO-154.3`, `tools/verify_requirement_governance.py`)*: `parse_diff_requirements(diff_text, repo_root=None)` SHALL resolve each diff hunk against the working-tree file (`+++ b/<path>`) when present on disk, walking backward from the hunk line to the nearest `### REQ-` heading regardless of distance (stopping at `## Change History` or document header so header/history edits are not misattributed to a requirement), while preserving the 1-arg signature and synthetic-diff context fallback when files are absent on disk.
+  4. *KW49 Unbumped REQ Remediation (`REQ-PRO-154.4`, `docs/requirements/`)*: `docs/requirements/req_process_stability_part1.md`, `docs/requirements/req_ui_design_system_part4.md`, and `docs/requirements/req_aftermath_periods.md` SHALL carry bumped header versions (`1.0.7 -> 1.0.8`, `1.0.8 -> 1.0.9`, `1.0.95 -> 1.0.96`) with explicit Change History archaeology entries covering `ATT-9938` (`334ce444`) and `ATT-10004` (`3ab77399`).
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-154` (`.1`–`.4`) extending `REQ-PRO-022`, `REQ-PRO-117.3`, and `REQ-PRO-120.2` while preserving `parse_diff_requirements(diff_text)` backward compatibility, `std_lib_modules` footprint (`test_scenario_5`), and synthetic-diff unit test behavior.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* multiple independent governance check failures or multiple violating ceremony commits in a git range, *When* `verify_governance()` or `verify_retro_write_allowlist()` runs, *Then* all failures across all checks/commits are collected and returned together with `False`.
+  • *Given* `--weekly` is passed on CLI, *When* commits exist before Monday `00:00:00` of the current ISO week, *Then* `base_ref` resolves to the latest pre-week commit SHA; when none exist, a clean fallback is used without crashing.
+  • *Given* a unified diff modifying a `### REQ-` body line `> 3` lines below its heading in a working-tree file, *When* `parse_diff_requirements()` runs, *Then* the enclosing `REQ-*` ID is accurately attributed to `modified_reqs`, while Change History edits are not misattributed.
+  • *Given* `req_process_stability_part1.md`, `req_ui_design_system_part4.md`, and `req_aftermath_periods.md`, *When* inspected, *Then* their versions are bumped and Change History documents `ATT-9938` (`334ce444`) and `ATT-10004` (`3ab77399`).
+- **Invariants**: Zero `app/src/main/` changes; stdlib-only imports in `verify_requirement_governance.py`; 1-arg `parse_diff_requirements(diff_text)` compatibility preserved.
+
+---
+
 ---
 
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.23` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Added `[Planned]` `REQ-PRO-154` (`REQ-PRO-154.1`–`.4`) for non-fail-fast governance/allowlist aggregation, `--weekly` ISO-week base resolution, working-tree `### REQ-` heading attribution in `parse_diff_requirements()`, and KW49 unbumped REQ Change History remediation (`C49-01`/`C49-02`). |
+| `1.0.24` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Promoted `REQ-PRO-154` (`.1`–`.4`) to `[Verified]` after `204/204` Python tests PASS (`test_verify_requirement_governance.py` + `test_jira_util.py`, `@tst("TST-PRO-154.1"`–`.4")`), `--weekly --check-retro-allowlist` PASS, and `verify_requirement_governance.py` PASS (`REQ-STB-019` archaeology verified). |
 | `1.0.22` | 2026-12-07 | Lane 2 Author (`ATT-10124`, `--as agent1`) | `ATT-10124` | Promoted `REQ-PRO-153` (`.1`–`.2`) to `[Verified]` after `18/18` `test_generate_test_evidence.py` PASS (`@tst("TST-PRO-153.1")`, `@tst("TST-PRO-153.2")`), `verify_requirement_governance.py` PASS, and `auto_gate.py --write-bundle` PASS. |
 | `1.0.21` | 2026-12-07 | Lane 2 Author (`ATT-10124`, `--as agent1`) | `ATT-10124` | Added `[Planned]` `REQ-PRO-153` (`REQ-PRO-153.1`–`.2`) enforcing clean-tree post-commit binding, rerun provenance, and SHA-256 companion manifests for `weekly_YYYY_KWww` baselines plus KW48 `INVALID (worker OOM — ATT-9890)` retro-annotation (`C49-03`/`C49-12`). |
 | `1.0.20` | 2026-12-07 | Lane 3 Author (`ATT-10147`, `--as agent1`) | `ATT-10147` | Promoted `REQ-STB-041` (`.1`–`.4`) to `[Verified]` after `173/173` targeted unit/Compose/contract tests PASS across `15` suites (`@Tst("TST-STB-041.1"`–`.4")`), `:app:detekt` `0` issues, `:app:compileDebugKotlin` `0` warnings, all `9` modified production files within Gate 3 LoC budgets (`TrackingTabsScreen.kt` `1,486 / 1,495`), live `emulator-5554` verification (`0` crashes + `Rule 8.5` PNGs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10147/`. |

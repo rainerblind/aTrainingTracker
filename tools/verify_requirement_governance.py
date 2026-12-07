@@ -364,10 +364,37 @@ def get_git_diff(base_ref="develop", target_paths=None, repo_root=None):
         return ""
 
 
-def parse_diff_requirements(diff_text):
+def _find_enclosing_req_in_lines(lines, line_1based):
+    """
+    Walks backward from 1-based `line_1based` in `lines` to locate the nearest enclosing
+    `### REQ-...` heading. Halts at `## Change History` (returning `(None, True)`) or top
+    of file (returning `(None, False)`) so document headers and Change History rows are
+    never misattributed to a requirement.
+    """
+    PLACEHOLDER_IDS = {"REQ-XXX", "REQ-DOM-NNN", "REQ-DOM-XXX", "REQ-NNN"}
+    if not lines or line_1based is None or line_1based < 1:
+        return None, False
+    idx = min(line_1based - 1, len(lines) - 1)
+    for i in range(idx, -1, -1):
+        s = lines[i].strip()
+        if re.match(r"^#{1,2}\s+Change History\b", s, re.IGNORECASE):
+            return None, True
+        m = re.match(r"^#{2,4}\s*(REQ-[A-Z0-9_-]+)(?:[:\s]|$)", s)
+        if m:
+            req_id = m.group(1)
+            if req_id in PLACEHOLDER_IDS:
+                return None, False
+            return req_id, False
+    return None, False
+
+
+def parse_diff_requirements(diff_text, repo_root=None):
     """
     Parses git diff output for docs/requirements.md and docs/requirements/*.md.
     Supports both legacy table rows (| **REQ-XXX**) and multi-line markdown headings (### REQ-XXX:).
+    When the target working-tree file exists on disk under `repo_root` (or CWD), walks backward
+    from each hunk's line number to the nearest enclosing `### REQ-` heading rather than stopping
+    at 3 diff context lines (C49-02 / REQ-PRO-154.3), halting cleanly at `## Change History`.
     Returns:
       modified_reqs: set of REQ IDs that appear in both deleted (-) and added (+) lines.
       added_reqs: set of REQ IDs that appear ONLY in added (+) lines.
@@ -377,23 +404,91 @@ def parse_diff_requirements(diff_text):
     deleted_ids = set()
     current_added_req = None
     current_deleted_req = None
+    in_history_added = False
+    in_history_deleted = False
 
     PLACEHOLDER_IDS = {"REQ-XXX", "REQ-DOM-NNN", "REQ-DOM-XXX", "REQ-NNN"}
+    base_root = repo_root if repo_root else os.getcwd()
+    current_file = None
+    wt_lines_cache = {}
+
+    def _get_wt_lines(rel_path):
+        if not rel_path:
+            return None
+        if rel_path not in wt_lines_cache:
+            abs_path = os.path.join(base_root, rel_path)
+            if os.path.isfile(abs_path):
+                try:
+                    with open(abs_path, "r", encoding="utf-8", errors="replace") as fh:
+                        wt_lines_cache[rel_path] = fh.read().splitlines()
+                except Exception:
+                    wt_lines_cache[rel_path] = None
+            else:
+                wt_lines_cache[rel_path] = None
+        return wt_lines_cache[rel_path]
 
     for line in diff_text.splitlines():
-        if line.startswith("+++") or line.startswith("---"):
+        if line.startswith("diff --git "):
+            current_file = None
+            current_added_req = None
+            current_deleted_req = None
+            in_history_added = False
+            in_history_deleted = False
+            continue
+        if line.startswith("--- "):
+            continue
+        if line.startswith("+++ "):
+            if line.startswith("+++ b/"):
+                current_file = line[6:].strip()
+            else:
+                current_file = None
+            current_added_req = None
+            current_deleted_req = None
+            in_history_added = False
+            in_history_deleted = False
             continue
         if line.startswith("@@"):
-            m_hunk = re.search(r"REQ-([A-Z0-9_-]+)", line)
-            current_added_req = f"REQ-{m_hunk.group(1)}" if m_hunk else None
-            current_deleted_req = current_added_req
-            if current_added_req in PLACEHOLDER_IDS:
-                current_added_req = None
-                current_deleted_req = None
+            in_history_added = False
+            in_history_deleted = False
+            wt_lines = _get_wt_lines(current_file)
+            m_loc = re.match(r"^@@\s+-\d+(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@", line)
+            new_start = int(m_loc.group(1)) if m_loc else None
+            if wt_lines is not None and new_start is not None and new_start >= 1:
+                wt_req, in_hist = _find_enclosing_req_in_lines(wt_lines, new_start)
+                current_added_req = wt_req
+                in_history_added = in_hist
+                # If the first working-tree line of the hunk is itself a ### REQ- heading
+                # (e.g. a -U0 edit deleting from the prior REQ before adding a new heading),
+                # resolve the deleted-side baseline from the line strictly preceding new_start.
+                if (
+                    new_start - 1 < len(wt_lines)
+                    and re.match(r"^#{2,4}\s*(REQ-[A-Z0-9_-]+)(?:[:\s]|$)", wt_lines[new_start - 1].strip())
+                ):
+                    wt_req_before, in_hist_before = _find_enclosing_req_in_lines(wt_lines, new_start - 1)
+                    current_deleted_req = wt_req_before
+                    in_history_deleted = in_hist_before
+                else:
+                    current_deleted_req = wt_req
+                    in_history_deleted = in_hist
+            else:
+                m_hunk = re.search(r"REQ-([A-Z0-9_-]+)", line)
+                current_added_req = f"REQ-{m_hunk.group(1)}" if m_hunk else None
+                current_deleted_req = current_added_req
+                if current_added_req in PLACEHOLDER_IDS:
+                    current_added_req = None
+                    current_deleted_req = None
             continue
         if line.startswith(" "):
-            m_ctx = re.search(r"#{2,4}\s*REQ-([A-Z0-9_-]+)", line)
+            if re.match(r"^\s*#{1,2}\s+Change History\b", line, re.IGNORECASE):
+                in_history_added = True
+                in_history_deleted = True
+                current_added_req = None
+                current_deleted_req = None
+                continue
+            m_ctx = re.search(r"#{2,4}\s*REQ-([A-Z0-9_-]+)(?:[:\s]|$)", line)
             if m_ctx:
+                in_history_added = False
+                in_history_deleted = False
                 current_added_req = f"REQ-{m_ctx.group(1)}"
                 current_deleted_req = current_added_req
                 if current_added_req in PLACEHOLDER_IDS:
@@ -402,34 +497,44 @@ def parse_diff_requirements(diff_text):
             continue
 
         if line.startswith("+"):
+            if re.match(r"^\+\s*#{1,2}\s+Change History\b", line, re.IGNORECASE):
+                in_history_added = True
+                current_added_req = None
+                continue
             m = re.search(r"\|\s*\*\*REQ-([A-Z0-9_-]+)\*\*", line)
             if not m:
                 m = re.search(r"#{2,4}\s*REQ-([A-Z0-9_-]+)(?:[:\s]|$)", line)
-            if not m:
+            if not m and not in_history_added:
                 m = re.search(r"\*\*REQ-([A-Z0-9_-]+)\.\d+\*\*", line)
             if m:
+                in_history_added = False
                 req_id = f"REQ-{m.group(1)}"
                 if req_id not in PLACEHOLDER_IDS:
                     added_ids.add(req_id)
                     current_added_req = req_id
                 else:
                     current_added_req = None
-            elif current_added_req and current_added_req not in PLACEHOLDER_IDS:
+            elif not in_history_added and current_added_req and current_added_req not in PLACEHOLDER_IDS:
                 added_ids.add(current_added_req)
         elif line.startswith("-"):
+            if re.match(r"^-\s*#{1,2}\s+Change History\b", line, re.IGNORECASE):
+                in_history_deleted = True
+                current_deleted_req = None
+                continue
             m = re.search(r"\|\s*\*\*REQ-([A-Z0-9_-]+)\*\*", line)
             if not m:
                 m = re.search(r"#{2,4}\s*REQ-([A-Z0-9_-]+)(?:[:\s]|$)", line)
-            if not m:
+            if not m and not in_history_deleted:
                 m = re.search(r"\*\*REQ-([A-Z0-9_-]+)\.\d+\*\*", line)
             if m:
+                in_history_deleted = False
                 req_id = f"REQ-{m.group(1)}"
                 if req_id not in PLACEHOLDER_IDS:
                     deleted_ids.add(req_id)
                     current_deleted_req = req_id
                 else:
                     current_deleted_req = None
-            elif current_deleted_req and current_deleted_req not in PLACEHOLDER_IDS:
+            elif not in_history_deleted and current_deleted_req and current_deleted_req not in PLACEHOLDER_IDS:
                 deleted_ids.add(current_deleted_req)
 
     # Modified requirements appear in both added and deleted sets
@@ -2269,6 +2374,7 @@ def verify_retro_write_allowlist(
         return True, ["PASS: Autonomous Retro write-allowlist verified (0 ceremony commits in range)."]
 
     checked_count = 0
+    all_errors = []
     for ref in refs_to_check:
         try:
             meta = subprocess.check_output(
@@ -2305,9 +2411,12 @@ def verify_retro_write_allowlist(
             )
             checked_count += 1
             if not ok:
-                return False, [f"Commit {sha[:8]}: {d}" for d in diag]
+                all_errors.extend([f"Commit {sha[:8]}: {d}" for d in diag])
         except Exception as exc:
-            return False, [f"ERROR: Failed to inspect commit '{ref}' for Retro write-allowlist: {exc}"]
+            all_errors.append(f"ERROR: Failed to inspect commit '{ref}' for Retro write-allowlist: {exc}")
+
+    if all_errors:
+        return False, all_errors
 
     return True, [
         f"PASS: Autonomous Retro write-allowlist verified ({checked_count} ceremony commit(s) checked)."
@@ -3620,7 +3729,7 @@ def verify_requirement_evidence_status(
 
     diff_flagged = set()
     if diff_text is not None:
-        mod_reqs, add_reqs, _ = parse_diff_requirements(diff_text)
+        mod_reqs, add_reqs, _ = parse_diff_requirements(diff_text, repo_root=repo_root)
         diff_flagged = mod_reqs.union(add_reqs)
 
     errors = []
@@ -3829,7 +3938,7 @@ def verify_requirement_attributes(
             diff_text = ""
 
     if diff_text:
-        modified_reqs, added_reqs, _ = parse_diff_requirements(diff_text)
+        modified_reqs, added_reqs, _ = parse_diff_requirements(diff_text, repo_root=repo_root)
 
     errors = []
     warnings = []
@@ -9160,6 +9269,65 @@ def verify_sensor_type_javadocs(repo_root=None, require_file=False):
     ]
 
 
+def resolve_weekly_base_ref(repo_root=None, now=None):
+    """
+    REQ-PRO-154.2 (C49-01):
+    Resolves the ISO-week start commit SHA for `--weekly` governance checks by selecting the
+    latest commit on HEAD strictly before Monday 00:00:00 of the current ISO week.
+    Falls back cleanly to the repository root commit (or 'develop' / 'HEAD' if unavailable)
+    when no pre-week commit exists.
+    Returns (resolved_ref: str, description: str).
+    """
+    cwd = repo_root if repo_root else os.getcwd()
+    ref_dt = now if now is not None else datetime.datetime.now()
+    iso_year, iso_week, _ = ref_dt.isocalendar()
+    week_start = datetime.datetime.fromisocalendar(iso_year, iso_week, 1).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    cutoff_str = week_start.strftime("%Y-%m-%d 00:00:00")
+    week_label = f"{iso_year}-KW{iso_week:02d}"
+
+    try:
+        sha = subprocess.check_output(
+            ["git", "log", "-n", "1", "--format=%H", f"--before={cutoff_str}", "HEAD"],
+            cwd=cwd,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").strip()
+        if sha:
+            return sha, f"{week_label} (pre-{week_start.strftime('%Y-%m-%d')} commit {sha[:8]})"
+    except Exception:
+        pass
+
+    try:
+        roots = subprocess.check_output(
+            ["git", "rev-list", "--max-parents=0", "HEAD"],
+            cwd=cwd,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").strip().splitlines()
+        if roots and roots[0].strip():
+            root_sha = roots[0].strip()
+            return root_sha, (
+                f"{week_label} fallback (no pre-{week_start.strftime('%Y-%m-%d')} commit; "
+                f"using root {root_sha[:8]})"
+            )
+    except Exception:
+        pass
+
+    try:
+        ret = subprocess.call(
+            ["git", "rev-parse", "--verify", "develop"],
+            cwd=cwd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if ret == 0:
+            return "develop", f"{week_label} fallback (using develop)"
+    except Exception:
+        pass
+
+    return "HEAD", f"{week_label} fallback (using HEAD)"
+
+
 def verify_governance(
     deliverable_text=None,
     diff_text=None,
@@ -9183,108 +9351,92 @@ def verify_governance(
     bidirectional reference integrity (REQ-PRO-070), evidence-based status rules (REQ-PRO-073),
     optional coverage threshold ratchets (REQ-PRO-071), Rule 81 deterministic tripwires (composable islands,
     repository encapsulation, architecture/system spec grounding), and Chesterton's Fence archaeology on modified requirements.
+    Runs all applicable checks without fail-fast short-circuiting and aggregates every failure (REQ-PRO-154.1 / C49-01).
     Returns (success: bool, diagnostics: list[str]).
     """
     diagnostics = []
+    overall_ok = True
 
-    dir_ok, dir_errors = verify_engineering_directory_structure()
-    if not dir_ok:
-        diagnostics.extend(dir_errors)
-        return False, diagnostics
+    def _record(ok, diag, prefix_error=False):
+        nonlocal overall_ok
+        if not ok:
+            overall_ok = False
+            if prefix_error:
+                diagnostics.extend(
+                    [d if str(d).startswith("ERROR") else f"ERROR: {d}" for d in diag]
+                )
+            else:
+                diagnostics.extend(diag)
+        else:
+            diagnostics.extend(diag)
+
+    eng_dir = os.path.join(repo_root, "docs", "engineering") if repo_root else "docs/engineering"
+    dir_ok, dir_errors = verify_engineering_directory_structure(eng_dir=eng_dir)
+    _record(dir_ok, dir_errors)
 
     layout_ok, layout_diag = verify_living_doc_directory_layout(repo_root=repo_root)
-    if not layout_ok:
-        diagnostics.extend(layout_diag)
-        return False, diagnostics
-    diagnostics.extend(layout_diag)
+    _record(layout_ok, layout_diag)
 
-    parity_ok, parity_errors = verify_master_table_parity()
-    if not parity_ok:
-        diagnostics.extend([f"ERROR: {e}" for e in parity_errors])
-        return False, diagnostics
-    diagnostics.append("PASS: Living documentation master tables match all 9 domain shards with 100% parity.")
+    parity_ok, parity_errors = verify_master_table_parity(repo_root=repo_root)
+    if parity_ok:
+        diagnostics.append("PASS: Living documentation master tables match all 9 domain shards with 100% parity.")
+    else:
+        _record(False, parity_errors, prefix_error=True)
 
-    unique_ok, unique_diag = verify_unique_ids(fail_on_duplicates=fail_on_duplicates)
-    if not unique_ok:
-        diagnostics.extend(unique_diag)
-        return False, diagnostics
-    diagnostics.extend(unique_diag)
+    unique_ok, unique_diag = verify_unique_ids(
+        repo_root=repo_root, fail_on_duplicates=fail_on_duplicates
+    )
+    _record(unique_ok, unique_diag)
 
-    links_ok, links_diag = verify_dangling_references(fail_on_dangling=fail_on_dangling)
-    if not links_ok:
-        diagnostics.extend(links_diag)
-        return False, diagnostics
-    diagnostics.extend(links_diag)
+    links_ok, links_diag = verify_dangling_references(
+        repo_root=repo_root, fail_on_dangling=fail_on_dangling
+    )
+    _record(links_ok, links_diag)
 
     evidence_ok, evidence_diag = verify_requirement_evidence_status(
+        repo_root=repo_root,
         diff_text=diff_text,
         base_ref=base_ref,
         fail_on_unverified=fail_on_unverified,
     )
-    if not evidence_ok:
-        diagnostics.extend(evidence_diag)
-        return False, diagnostics
-    diagnostics.extend(evidence_diag)
+    _record(evidence_ok, evidence_diag)
 
     verified_tst_ok, verified_tst_diag = verify_verified_test_evidence(
         repo_root=repo_root,
         diff_text=diff_text,
         base_ref=base_ref,
     )
-    if not verified_tst_ok:
-        diagnostics.extend(verified_tst_diag)
-        return False, diagnostics
-    diagnostics.extend(verified_tst_diag)
+    _record(verified_tst_ok, verified_tst_diag)
 
-    tests_ok, tests_diag = verify_tests_field_format()
-    if not tests_ok:
-        diagnostics.extend(tests_diag)
-        return False, diagnostics
-    diagnostics.extend(tests_diag)
+    tests_ok, tests_diag = verify_tests_field_format(repo_root=repo_root)
+    _record(tests_ok, tests_diag)
 
     attrs_ok, attrs_diag = verify_requirement_attributes(
+        repo_root=repo_root,
         diff_text=diff_text,
         base_ref=base_ref,
         enforce_attributes=enforce_attributes,
     )
-    if not attrs_ok:
-        diagnostics.extend(attrs_diag)
-        return False, diagnostics
-    diagnostics.extend(attrs_diag)
+    _record(attrs_ok, attrs_diag)
 
     orphans_ok, orphans_diag, _ = verify_traceability_orphans(
         repo_root=repo_root,
         baseline_path=baseline_path,
         fail_on_orphans=fail_on_orphans,
     )
-    if not orphans_ok:
-        diagnostics.extend(orphans_diag)
-        return False, diagnostics
-    diagnostics.extend(orphans_diag)
+    _record(orphans_ok, orphans_diag)
 
     headers_ok, headers_diag = verify_shard_header_counts(repo_root=repo_root)
-    if not headers_ok:
-        diagnostics.extend(headers_diag)
-        return False, diagnostics
-    diagnostics.extend(headers_diag)
+    _record(headers_ok, headers_diag)
 
     size_ok, size_diag = verify_shard_sizes(repo_root=repo_root)
-    if not size_ok:
-        diagnostics.extend(size_diag)
-        return False, diagnostics
-    diagnostics.extend(size_diag)
+    _record(size_ok, size_diag)
 
     desc_ok, desc_diag, _ = verify_req_descriptions(repo_root=repo_root)
-    if not desc_ok:
-        diagnostics.extend(desc_diag)
-        return False, diagnostics
-    diagnostics.extend(desc_diag)
+    _record(desc_ok, desc_diag)
 
     code_orphans_ok, code_orphans_diag, _ = verify_code_traceability_orphans(repo_root=repo_root)
-    if not code_orphans_ok:
-        diagnostics.extend(code_orphans_diag)
-        return False, diagnostics
-    diagnostics.extend(code_orphans_diag)
+    _record(code_orphans_ok, code_orphans_diag)
 
     if (
         min_req_tst_coverage is not None
@@ -9292,7 +9444,7 @@ def verify_governance(
         or max_code_without_spec is not None
         or min_bidirectional_coverage is not None
     ):
-        cov_report = calculate_traceability_coverage()
+        cov_report = calculate_traceability_coverage(repo_root=repo_root)
         cov_ok, cov_diag = verify_coverage_thresholds(
             cov_report,
             min_req_tst_coverage=min_req_tst_coverage,
@@ -9300,79 +9452,53 @@ def verify_governance(
             max_code_without_spec=max_code_without_spec,
             min_bidirectional_coverage=min_bidirectional_coverage,
         )
-        diagnostics.extend(cov_diag)
-        if not cov_ok:
-            return False, diagnostics
+        _record(cov_ok, cov_diag)
 
     if not skip_tripwires:
-        islands_ok, islands_diag = verify_composable_islands(diff_text=diff_text, base_ref=base_ref)
-        if not islands_ok:
-            diagnostics.extend([f"ERROR: {e}" for e in islands_diag])
-            return False, diagnostics
-        diagnostics.extend(islands_diag)
+        islands_ok, islands_diag = verify_composable_islands(
+            diff_text=diff_text, repo_root=repo_root, base_ref=base_ref
+        )
+        _record(islands_ok, islands_diag, prefix_error=True)
 
-        repo_ok, repo_diag = verify_repository_encapsulation(diff_text=diff_text, base_ref=base_ref)
-        if not repo_ok:
-            diagnostics.extend([f"ERROR: {e}" for e in repo_diag])
-            return False, diagnostics
-        diagnostics.extend(repo_diag)
+        repo_ok, repo_diag = verify_repository_encapsulation(
+            diff_text=diff_text, repo_root=repo_root, base_ref=base_ref
+        )
+        _record(repo_ok, repo_diag, prefix_error=True)
 
-        specs_ok, specs_diag = verify_architecture_and_system_specs(diff_text=diff_text, base_ref=base_ref)
-        if not specs_ok:
-            diagnostics.extend([f"ERROR: {e}" for e in specs_diag])
-            return False, diagnostics
-        diagnostics.extend(specs_diag)
+        specs_ok, specs_diag = verify_architecture_and_system_specs(
+            diff_text=diff_text, repo_root=repo_root, base_ref=base_ref
+        )
+        _record(specs_ok, specs_diag, prefix_error=True)
 
-        sys_ok, sys_diag, _ = verify_system_software_traceability()
-        if not sys_ok:
-            diagnostics.extend(sys_diag)
-            return False, diagnostics
-        diagnostics.extend(sys_diag)
+        sys_ok, sys_diag, _ = verify_system_software_traceability(repo_root=repo_root)
+        _record(sys_ok, sys_diag)
 
         retro_ok, retro_diag = verify_retro_write_allowlist(base_ref=base_ref, repo_root=repo_root)
-        if not retro_ok:
-            diagnostics.extend(retro_diag)
-            return False, diagnostics
-        diagnostics.extend(retro_diag)
+        _record(retro_ok, retro_diag)
 
         hdr_ok, hdr_diag = verify_work_product_headers(
             repo_root=repo_root,
             base_ref=base_ref,
             check_diff=(diff_text is None),
         )
-        if not hdr_ok:
-            diagnostics.extend(hdr_diag)
-            return False, diagnostics
-        diagnostics.extend(hdr_diag)
+        _record(hdr_ok, hdr_diag)
 
         cm_ok, cm_diag = verify_conflict_markers(repo_root=repo_root)
-        if not cm_ok:
-            diagnostics.extend(cm_diag)
-            return False, diagnostics
-        diagnostics.extend(cm_diag)
+        _record(cm_ok, cm_diag)
 
         ch_ok, ch_diag = verify_commit_hygiene(repo_root=repo_root, base_ref=base_ref)
-        if not ch_ok:
-            diagnostics.extend(ch_diag)
-            return False, diagnostics
-        diagnostics.extend(ch_diag)
+        _record(ch_ok, ch_diag)
 
         eb_ok, eb_diag = verify_post_cutoff_ticket_evidence_bundles(repo_root=repo_root, base_ref=base_ref)
-        if not eb_ok:
-            diagnostics.extend(eb_diag)
-            return False, diagnostics
-        diagnostics.extend(eb_diag)
+        _record(eb_ok, eb_diag)
 
         st_ok, st_diag = verify_sensor_type_javadocs(repo_root=repo_root, require_file=False)
-        if not st_ok:
-            diagnostics.extend(st_diag)
-            return False, diagnostics
-        diagnostics.extend(st_diag)
+        _record(st_ok, st_diag)
 
     if diff_text is None:
-        diff_text = get_git_diff(base_ref=base_ref)
+        diff_text = get_git_diff(base_ref=base_ref, repo_root=repo_root)
 
-    modified_reqs, added_reqs, deleted_reqs = parse_diff_requirements(diff_text)
+    modified_reqs, added_reqs, deleted_reqs = parse_diff_requirements(diff_text, repo_root=repo_root)
 
     if not modified_reqs and not deleted_reqs:
         # No existing requirements modified or deleted
@@ -9383,7 +9509,7 @@ def verify_governance(
             )
         else:
             diagnostics.append("Zero requirement modifications detected.")
-        return True, diagnostics
+        return overall_ok, diagnostics
 
     # Existing requirements were modified or removed
     flagged_reqs = modified_reqs.union(deleted_reqs)
@@ -9407,7 +9533,7 @@ def verify_governance(
     diagnostics.append(
         "PASS: Requirement Archaeology & Chesterton's Fence Audit successfully verified with all 4 mandatory fields."
     )
-    return True, diagnostics
+    return overall_ok, diagnostics
 
 
 def main(argv=None):
@@ -9429,6 +9555,11 @@ def main(argv=None):
         "--base-ref",
         default="develop",
         help="Git base ref to diff against (default: develop).",
+    )
+    parser.add_argument(
+        "--weekly",
+        action="store_true",
+        help="Automatically resolve --base-ref to the current ISO-week start commit (latest commit before Monday 00:00:00).",
     )
     parser.add_argument(
         "--repo-root",
@@ -9764,6 +9895,12 @@ def main(argv=None):
     )
 
     args = parser.parse_args(argv)
+
+    if args.weekly:
+        weekly_ref, weekly_desc = resolve_weekly_base_ref(repo_root=args.repo_root)
+        args.base_ref = weekly_ref
+        if not getattr(args, "coverage_json", False):
+            print(f"INFO: --weekly resolved base-ref to {weekly_desc}.")
 
     if args.sync_indexes:
         recalculate_master_index_tables()
