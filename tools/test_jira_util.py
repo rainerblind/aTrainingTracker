@@ -2758,6 +2758,32 @@ class TestQaRoleSeparationAutoGate(unittest.TestCase):
         }
         self.assertFalse(jira_util._evaluate_qa_role_separation([], [tier_c_sub, only_auto_gate[0]]))
 
+    def test_parse_and_get_stage6_provenance_prefers_latest_pass(self):
+        from unittest.mock import patch
+
+        comments = [
+            {
+                "body": "[STAGE6-PROVENANCE vendor=google model=gemini-4-flash author_vendor=google independent=false fallback=none]\n\n[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+            },
+            {
+                "body": "[STAGE6-PROVENANCE vendor=anthropic model=claude-sonnet-5-5-high author_vendor=google independent=true fallback=none]\n\n[FINAL REVIEW (AGENT) — PASS]"
+            },
+        ]
+        parsed = jira_util.parse_stage6_provenance_from_comments(comments)
+        self.assertEqual(len(parsed), 2)
+        self.assertEqual(parsed[-1]["vendor"], "anthropic")
+        self.assertEqual(parsed[-1]["model"], "claude-sonnet-5-5-high")
+
+        mock_cfg = {"JIRA_URL": "https://jira.example.invalid"}
+        with patch.object(
+            jira_util,
+            "jira_request",
+            return_value={"fields": {"comment": {"comments": comments}}},
+        ):
+            prov = jira_util.get_stage6_provenance("ATT-9525", config=mock_cfg)
+        self.assertEqual(prov["vendor"], "anthropic")
+        self.assertEqual(prov["model"], "claude-sonnet-5-5-high")
+
 
 if __name__ == "__main__":
     unittest.main()

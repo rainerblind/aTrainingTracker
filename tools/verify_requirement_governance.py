@@ -7301,8 +7301,25 @@ def verify_architecture_and_system_specs(diff_text=None, repo_root=None, base_re
 
 DOC_HEADER_CUTOFF_TS = 1794934635  # ATT-8163 baseline commit timestamp; enforces post-ATT-8164 edits
 COMMIT_HYGIENE_CUTOFF_TS = 1794939034  # ATT-8164 baseline commit timestamp; enforces post-ATT-8165 commits
+COMMIT_TRAILER_HYGIENE_CUTOFF_TS = 1796645700  # ATT-9525 baseline timestamp; enforces post-ATT-9525 agent trailers
 _CONFLICT_MARKER_LINE_RE = re.compile(r"^(?:<{7}(?: .*)?|={7}|>{7}(?: .*)?)$")
 _COMMIT_TICKET_KEY_RE = re.compile(r"\bATT-\d+\b")
+_PO_OVERRIDE_NO_TICKET_RE = re.compile(r"\[PO-OVERRIDE:\s*NO-TICKET\]", re.IGNORECASE)
+_COMMIT_TRAILER_LINE_RE = re.compile(r"^(Agent-Role|Agent-Model|Reviewed-by|Human-Approved):(.*)$")
+_TRAILER_CONTAINER_RE = re.compile(r"^\s*[\[\{].*[\]\}]\s*$")
+_TRAILER_TICKET_OR_SPEC_RE = re.compile(r"\b(?:ATT-\d+|REQ-[A-Z]+-\d+|TST-[A-Z]+-\d+)\b", re.IGNORECASE)
+_KNOWN_MODEL_IN_ROLE_RE = re.compile(
+    r"^(?:flash|pro|unspecified|(?:gemini|claude|gpt|sonnet|opus|haiku)-[a-z0-9._-]+)$",
+    re.IGNORECASE,
+)
+_KNOWN_ROLE_IN_MODEL_RE = re.compile(
+    r"^(?:agent1|agent2|coordinator|qa|human|agent\s*2(?:\s*\([^)]*\))?)$",
+    re.IGNORECASE,
+)
+_SYNTHETIC_HUMAN_APPROVED_RE = re.compile(
+    r"^(?:agent1|agent2|coordinator|qa|ai(?:\s+agent)?|antigravity|auto|bot|none|n/a|tbd|pending|unspecified|flash|pro|(?:gemini|claude|gpt)-[a-z0-9._-]+)$",
+    re.IGNORECASE,
+)
 _VALID_DOC_STATUSES = {"Draft", "Reviewed", "Approved"}
 _ADR_EXTRA_STATUS = "Retrospective (Pending PO Sign-Off)"
 _UNAPPROVED_APPROVER_RE = re.compile(
@@ -7555,6 +7572,11 @@ def _resolve_git_base_ref(base_ref="develop", cwd=None):
     effective_base = base_ref
     if effective_base == "develop":
         try:
+            current_branch = subprocess.check_output(
+                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                cwd=cwd,
+                stderr=subprocess.DEVNULL,
+            ).decode("utf-8").strip()
             sprint_branches = subprocess.check_output(
                 ["git", "for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads/sprint/*"],
                 cwd=cwd,
@@ -7563,6 +7585,8 @@ def _resolve_git_base_ref(base_ref="develop", cwd=None):
             best_sb = None
             best_commit_time = -1
             for sb in sprint_branches:
+                if sb == current_branch:
+                    continue
                 ret = subprocess.call(
                     ["git", "merge-base", "--is-ancestor", sb, "HEAD"],
                     cwd=cwd,
@@ -7594,25 +7618,32 @@ def _resolve_git_base_ref(base_ref="develop", cwd=None):
         except Exception:
             pass
 
-    try:
-        mb = subprocess.check_output(
-            ["git", "merge-base", effective_base, "HEAD"],
-            cwd=cwd,
-            stderr=subprocess.DEVNULL,
-        ).decode("utf-8").strip()
-        if mb:
-            return mb
-    except Exception:
-        pass
-    try:
-        subprocess.check_output(
-            ["git", "rev-parse", "--verify", effective_base],
-            cwd=cwd,
-            stderr=subprocess.DEVNULL,
-        )
-        return effective_base
-    except Exception:
-        return None
+    ref_candidates = [effective_base]
+    if effective_base and not effective_base.startswith("origin/") and not re.fullmatch(r"[0-9a-fA-F]{7,40}", effective_base):
+        ref_candidates.append(f"origin/{effective_base}")
+
+    for cand in ref_candidates:
+        try:
+            mb = subprocess.check_output(
+                ["git", "merge-base", cand, "HEAD"],
+                cwd=cwd,
+                stderr=subprocess.DEVNULL,
+            ).decode("utf-8").strip()
+            if mb:
+                return mb
+        except Exception:
+            pass
+    for cand in ref_candidates:
+        try:
+            subprocess.check_output(
+                ["git", "rev-parse", "--verify", cand],
+                cwd=cwd,
+                stderr=subprocess.DEVNULL,
+            )
+            return cand
+        except Exception:
+            pass
+    return None
 
 
 def discover_governed_work_products(repo_root=None):
@@ -8590,13 +8621,110 @@ def _get_commit_changed_files(repo_root, sha):
         return []
 
 
-def _evaluate_commit_hygiene_entry(full_sha, msg, changed_files):
+_INTEGRATION_REF_EXACT = frozenset({
+    "refs/heads/develop",
+    "refs/heads/master",
+    "refs/heads/main",
+    "refs/remotes/origin/develop",
+    "refs/remotes/origin/master",
+    "refs/remotes/origin/main",
+})
+_INTEGRATION_REF_PREFIXES = (
+    "refs/heads/sprint/",
+    "refs/heads/release/",
+    "refs/remotes/origin/sprint/",
+    "refs/remotes/origin/release/",
+)
+_FEATURE_REF_PREFIXES = (
+    "refs/heads/feature/",
+    "refs/heads/feat/",
+    "refs/remotes/origin/feature/",
+    "refs/remotes/origin/feat/",
+)
+
+
+def _is_unmerged_feature_branch(repo_root):
     """
-    Validate a single post-cutoff commit against ticket-key and chore-smuggling rules
-    (REQ-PRO-121.3 / REQ-PRO-151.2 / C-04). Returns error string or None.
+    Returns True when HEAD (including detached HEAD in --verify-warm) is on an unmerged
+    feature/* or feat/* branch not yet integrated into develop/master/main/sprint/*/release/*.
+    """
+    branch = ""
+    try:
+        branch = subprocess.check_output(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").strip()
+    except Exception:
+        branch = ""
+
+    if branch not in ("", "HEAD"):
+        return branch.startswith(("feature/", "feat/"))
+
+    ci_branch = (
+        os.environ.get("GITHUB_HEAD_REF")
+        or os.environ.get("GITHUB_REF_NAME")
+        or ""
+    ).strip()
+    if ci_branch:
+        if ci_branch.startswith(("feature/", "feat/")):
+            return True
+        if ci_branch in ("develop", "master", "main") or ci_branch.startswith(("sprint/", "release/")):
+            return False
+
+    try:
+        refs_out = subprocess.check_output(
+            ["git", "for-each-ref", "--contains", "HEAD", "--format=%(refname)"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace")
+    except Exception:
+        return False
+
+    containing_refs = [line.strip() for line in refs_out.splitlines() if line.strip()]
+    has_feature = any(r.startswith(_FEATURE_REF_PREFIXES) for r in containing_refs)
+    has_integration = any(
+        (r in _INTEGRATION_REF_EXACT or r.startswith(_INTEGRATION_REF_PREFIXES))
+        for r in containing_refs
+    )
+    return has_feature and not has_integration
+
+
+def _validate_commit_trailer_value(field_name, raw_value):
+    """Validates a commit trailer value against shifting/misalignment or synthetic Human-Approved."""
+    cleaned = (raw_value or "").strip()
+    if not cleaned:
+        return f"empty '{field_name}' trailer"
+    if _TRAILER_CONTAINER_RE.match(cleaned):
+        return f"shifted container literal in '{field_name}': {cleaned}"
+    if _TRAILER_TICKET_OR_SPEC_RE.search(cleaned):
+        return f"shifted ticket/REQ/TST identifier in '{field_name}': {cleaned}"
+    if field_name == "Agent-Role" and (_KNOWN_MODEL_IN_ROLE_RE.match(cleaned) or "reviewer" in cleaned.lower()):
+        return f"shifted model/reviewer value in 'Agent-Role': {cleaned}"
+    if field_name == "Agent-Model" and (_KNOWN_ROLE_IN_MODEL_RE.match(cleaned) or "reviewer" in cleaned.lower()):
+        return f"shifted role/reviewer value in 'Agent-Model': {cleaned}"
+    if field_name == "Human-Approved" and _SYNTHETIC_HUMAN_APPROVED_RE.match(cleaned):
+        return f"synthetic/non-human 'Human-Approved' approver: {cleaned}"
+    return None
+
+
+def _evaluate_commit_hygiene_entry(
+    full_sha,
+    msg,
+    changed_files,
+    *,
+    commit_ts=None,
+    trailer_cutoff_ts=COMMIT_TRAILER_HYGIENE_CUTOFF_TS,
+    enforce_trailers=False,
+):
+    """
+    Validate a single post-cutoff commit against ticket-key, chore-smuggling, and
+    mandatory non-shifted agent-trailer rules (REQ-PRO-121.3 / REQ-PRO-151.2 / C-04 / ATT-9525).
+    Returns error string or None.
     """
     first_line = (msg.strip().splitlines()[0] if msg.strip() else "").strip()
     has_interactive_po = bool(_INTERACTIVE_PO_RE.search(msg or ""))
+    has_po_override = bool(_PO_OVERRIDE_NO_TICKET_RE.search(msg or ""))
     is_chore = bool(_CHORE_SUBJECT_RE.match(first_line))
     normalized_files = [_normalize_repo_rel_path(p) for p in (changed_files or []) if str(p).strip()]
     gated_files = [p for p in normalized_files if _is_gated_code_or_test_path(p)]
@@ -8622,11 +8750,37 @@ def _evaluate_commit_hygiene_entry(full_sha, msg, changed_files):
             )
         return None
 
-    if not _COMMIT_TICKET_KEY_RE.search(msg):
+    if not _COMMIT_TICKET_KEY_RE.search(msg) and not has_po_override and not has_interactive_po:
         return (
             f"ERROR: Commit {full_sha[:8]} ('{first_line}') lacks a mandatory Jira ticket key "
             "(ATT-\\d+) (REQ-PRO-121.3 / C-04)."
         )
+
+    if commit_ts is None or (trailer_cutoff_ts is not None and commit_ts > trailer_cutoff_ts):
+        found_trailers = {}
+        for line in (msg or "").splitlines():
+            m_tr = _COMMIT_TRAILER_LINE_RE.match(line.strip())
+            if m_tr:
+                found_trailers[m_tr.group(1)] = m_tr.group(2)
+
+        for key, raw_val in found_trailers.items():
+            tr_err = _validate_commit_trailer_value(key, raw_val)
+            if tr_err:
+                return (
+                    f"ERROR: Commit {full_sha[:8]} ('{first_line}') has invalid/shifted commit trailer "
+                    f"({tr_err}) (ATT-9525 / C-11)."
+                )
+
+        if enforce_trailers and not is_chore and not has_interactive_po and not has_po_override:
+            missing_trailers = [
+                k for k in ("Agent-Role", "Agent-Model", "Reviewed-by")
+                if k not in found_trailers
+            ]
+            if missing_trailers:
+                return (
+                    f"ERROR: Commit {full_sha[:8]} ('{first_line}') is missing mandatory agent "
+                    f"trailer(s): {', '.join(k + ':' for k in missing_trailers)} (ATT-9525 / C-11)."
+                )
     return None
 
 
@@ -8635,16 +8789,20 @@ def verify_commit_hygiene(
     base_ref="develop",
     cutoff_ts=COMMIT_HYGIENE_CUTOFF_TS,
     refs_to_check=None,
+    trailer_cutoff_ts=COMMIT_TRAILER_HYGIENE_CUTOFF_TS,
+    require_trailers=None,
 ):
     """
-    REQ-PRO-121.3 / TST-PRO-121.3 / REQ-PRO-151.2:
+    REQ-PRO-121.3 / TST-PRO-121.3 / REQ-PRO-151.2 / ATT-9525 (C-11):
     Verifies that post-cutoff non-merge commits (on develop / sprint branches) reference a Jira
-    ticket key (ATT-\\d+) in their commit message and never smuggle gated code/test/build edits
-    into chore(...) commits, while cleanly exempting pre-cutoff historical commits and legitimate
-    non-code chore(ceremony1|ceremony2|metrics|baseline) commits.
+    ticket key (ATT-\\d+, respecting Rule 1.4 [PO-OVERRIDE: NO-TICKET] and Rule 2.2 baseline/chore
+    exemptions), never smuggle gated code/test/build edits into chore(...) commits, and carry valid
+    non-shifted agent trailers (Agent-Role, Agent-Model, Reviewed-by) post-ATT-9525 cutoff.
     """
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    enforce_trailers = (not _is_unmerged_feature_branch(repo_root)) if require_trailers is None else bool(require_trailers)
 
     try:
         if refs_to_check is None:
@@ -8700,7 +8858,14 @@ def verify_commit_hygiene(
             continue
         checked += 1
         changed_files = _get_commit_changed_files(repo_root, full_sha)
-        err = _evaluate_commit_hygiene_entry(full_sha, msg, changed_files)
+        err = _evaluate_commit_hygiene_entry(
+            full_sha,
+            msg,
+            changed_files,
+            commit_ts=ts,
+            trailer_cutoff_ts=trailer_cutoff_ts,
+            enforce_trailers=enforce_trailers,
+        )
         if err:
             errors.append(err)
 

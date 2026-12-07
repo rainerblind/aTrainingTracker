@@ -156,7 +156,23 @@ jobs:
           python3 tools/verify_requirement_governance.py
           python3 tools/shard_living_docs.py --check-size --strict
           python3 tools/verify_requirement_governance.py --check-conflict-markers
-          python3 tools/verify_requirement_governance.py --check-commit-hygiene --base-ref "${{ github.base_ref || 'develop' }}"
+
+      - name: Verify commit hygiene and agent trailers across pushed range
+        env:
+          CI_BASE_REF: ${{ github.base_ref }}
+          CI_EVENT_NAME: ${{ github.event_name }}
+          CI_BEFORE_SHA: ${{ github.event.before }}
+          CI_REF_NAME: ${{ github.ref_name }}
+        run: |
+          BASE_REF="${CI_BASE_REF}"
+          if [ -z "${BASE_REF}" ]; then
+            if [ "${CI_EVENT_NAME}" = "push" ] && { [ "${CI_REF_NAME}" = "develop" ] || [ "${CI_REF_NAME}" = "master" ] || [ "${CI_REF_NAME}" = "main" ]; } && [ -n "${CI_BEFORE_SHA}" ] && [ "${CI_BEFORE_SHA}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${CI_BEFORE_SHA}^{commit}" 2>/dev/null; then
+              BASE_REF="${CI_BEFORE_SHA}"
+            else
+              BASE_REF="develop"
+            fi
+          fi
+          python3 tools/verify_requirement_governance.py --check-commit-hygiene --base-ref "${BASE_REF}"
 
       - name: Run custom safety linters
         run: |

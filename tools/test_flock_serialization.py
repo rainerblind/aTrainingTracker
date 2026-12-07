@@ -360,6 +360,102 @@ class TestFlockSerialization(unittest.TestCase):
         self.assertTrue(is_valid)
         self.assertEqual(missing, [])
 
+    def test_att_9525_trailer_builder_accurate_models_no_flash_default_no_shift_no_synthetic_human(self):
+        """
+        ATT-9525 (AC 1 & AC 2): Verifies format_commit_with_trailers and validate_commit_trailers:
+        - eliminates hardcoded 'flash' fallback (defaults to 'unspecified')
+        - records actual non-flash author & reviewer models (gemini-4-neon-high, claude-sonnet-5-5-high)
+        - rejects shifted/misaligned trailer fields (104a028f pattern & role/model swaps)
+        - emits Human-Approved strictly when genuine human PO approval is provided (rejecting synthetic)
+        """
+        from unittest.mock import patch
+
+        clean_env = {
+            k: v for k, v in os.environ.items()
+            if k not in (
+                "AGENT_ROLE", "JIRA_ACTOR", "AGENT_MODEL", "ATT_AGENT_MODEL",
+                "REVIEWED_BY", "REVIEWER_MODEL", "REVIEWER_VENDOR",
+                "STAGE6_REVIEWER_MODEL", "STAGE6_REVIEWER_VENDOR",
+            )
+        }
+        with patch.dict(os.environ, clean_env, clear=True):
+            # 1. Unspecified fallback — never falsely claims 'flash', never emits Human-Approved
+            msg_unspec = format_commit_with_trailers("ATT-9525: Default fallback check")
+            self.assertIn("Agent-Role: agent1", msg_unspec)
+            self.assertIn("Agent-Model: unspecified", msg_unspec)
+            self.assertIn("Reviewed-by: Agent 2 (Reviewer, unspecified)", msg_unspec)
+            self.assertNotIn("Agent-Model: flash", msg_unspec)
+            self.assertNotIn("Human-Approved:", msg_unspec)
+            self.assertEqual(validate_commit_trailers(msg_unspec), (True, []))
+
+            # 2. Explicit non-flash author & Stage 6 second-vendor reviewer models
+            msg_real = format_commit_with_trailers(
+                "ATT-9525: Fix trailers",
+                agent_role="agent1",
+                agent_model="gemini-4-neon-high",
+                reviewer_vendor="anthropic",
+                reviewer_model="claude-sonnet-5-5-high",
+            )
+            self.assertIn("Agent-Role: agent1", msg_real)
+            self.assertIn("Agent-Model: gemini-4-neon-high", msg_real)
+            self.assertIn("Reviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)", msg_real)
+            self.assertNotIn("Human-Approved:", msg_real)
+            self.assertEqual(validate_commit_trailers(msg_real), (True, []))
+
+            # 3. Genuine PO approval emits Human-Approved; synthetic approvers are rejected
+            msg_po = format_commit_with_trailers(
+                "ATT-9525: Approved baseline",
+                agent_role="agent1",
+                agent_model="gemini-4-neon-high",
+                reviewer_vendor="anthropic",
+                reviewer_model="claude-sonnet-5-5-high",
+                human_approved="Rainer Blind (PO) 2026-12-06",
+            )
+            self.assertIn("Human-Approved: Rainer Blind (PO) 2026-12-06", msg_po)
+            self.assertEqual(validate_commit_trailers(msg_po), (True, []))
+
+            for bad_po in ("agent1", "auto", "AI", "flash", "unspecified"):
+                with self.assertRaises(ValueError):
+                    format_commit_with_trailers(
+                        "ATT-9525: Synthetic PO",
+                        agent_model="gemini-4-neon-high",
+                        human_approved=bad_po,
+                    )
+
+            # 4. Shifted / misaligned fields fail closed in both builder and validator
+            shifted_cases = [
+                {"agent_role": "ATT-9161", "agent_model": "gemini-4-neon-high"},
+                {"agent_role": "agent1", "agent_model": ["REQ-CON-053"]},
+                {"agent_role": "agent1", "agent_model": "['REQ-CON-053']"},
+                {"agent_role": "agent1", "agent_model": "gemini-4-neon-high", "reviewed_by": "['TST-CON-053']"},
+                {"agent_role": "flash", "agent_model": "gemini-4-neon-high"},
+                {"agent_role": "agent1", "agent_model": "agent2"},
+            ]
+            for kwargs in shifted_cases:
+                with self.assertRaises(ValueError):
+                    format_commit_with_trailers("ATT-9525: Shifted test", **kwargs)
+
+        shifted_raw = (
+            "ATT-9161: Legacy shifted commit\n\n"
+            "Agent-Role: ATT-9161\n"
+            "Agent-Model: ['REQ-CON-053']\n"
+            "Reviewed-by: ['TST-CON-053']"
+        )
+        ok_shifted, errs_shifted = validate_commit_trailers(shifted_raw)
+        self.assertFalse(ok_shifted)
+        self.assertEqual(len(errs_shifted), 3)
+
+        synth_raw = (
+            "ATT-9525: Synthetic approval\n\n"
+            "Agent-Role: agent1\n"
+            "Agent-Model: gemini-4-neon-high\n"
+            "Reviewed-by: Agent 2 (Reviewer, google/gemini-4-flash)\n"
+            "Human-Approved: agent1"
+        )
+        ok_synth, errs_synth = validate_commit_trailers(synth_raw)
+        self.assertFalse(ok_synth)
+        self.assertTrue(any("Human-Approved" in e for e in errs_synth))
+
     def test_merge_ticket_cross_worktree_post_stage6_and_dirty_guard(self):
         """
         TST-PRO-125.1: Verifies --merge-ticket invoked post-Stage-6 from a separate worktree

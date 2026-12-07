@@ -2761,6 +2761,56 @@ def validate_clean_review_text(text, context="review"):
     return (len(errors) == 0), errors
 
 
+STAGE6_PROVENANCE_LINE_RE = re.compile(r"\[STAGE6-PROVENANCE\s+([^\]]+)\]")
+
+
+def parse_stage6_provenance_from_comments(comments):
+    """
+    Extract [STAGE6-PROVENANCE key=value ...] tag dicts from Jira comments in chronological order.
+    """
+    records = []
+    for c in (comments or []):
+        body = extract_text_from_comment_body((c or {}).get("body", ""))
+        if not body:
+            continue
+        for match in STAGE6_PROVENANCE_LINE_RE.finditer(body):
+            fields = {}
+            for token in match.group(1).split():
+                if "=" in token:
+                    k, v = token.split("=", 1)
+                    k_clean = k.strip()
+                    v_clean = v.strip()
+                    if k_clean and v_clean:
+                        fields[k_clean] = v_clean
+            if fields:
+                records.append(fields)
+    return records
+
+
+def get_stage6_provenance(ticket_key, role="agent2", config=None):
+    """
+    Fetch the latest Stage 6 [STAGE6-PROVENANCE ...] metadata for ticket_key from Jira
+    (preferring the latest [FINAL REVIEW (AGENT) — PASS] comment if tagged, else latest provenance tag).
+    Returns a dict (empty dict if unavailable or untagged).
+    """
+    if config is None:
+        config = get_config()
+    base = config["JIRA_URL"].rstrip("/")
+    issue_info = jira_request(
+        f"{base}/rest/api/2/issue/{ticket_key}?fields=comment",
+        role=role,
+    )
+    comments = (issue_info.get("fields") or {}).get("comment", {}).get("comments", []) or []
+    for c in reversed(comments):
+        body = extract_text_from_comment_body((c or {}).get("body", ""))
+        if FINAL_REVIEW_PASS_RE.search(body):
+            provs = parse_stage6_provenance_from_comments([c])
+            if provs:
+                return provs[-1]
+    all_provs = parse_stage6_provenance_from_comments(comments)
+    return all_provs[-1] if all_provs else {}
+
+
 def verify_stage6_pass_verdict(ticket_key, role="agent2", config=None):
     """
     ATT-9519 / Finding C-05:
@@ -3169,6 +3219,7 @@ def final_review_verdict(
     vendor=None,
     model=None,
     author_vendor="google",
+    author_model=None,
     allow_same_vendor_fallback=False,
     fallback_reason=None,
     quota_probe=None,
@@ -3241,6 +3292,7 @@ def final_review_verdict(
     # ATT-9546 / ATT-9902: Controlled vendor/model provenance, quota_probe & agentapi planModel metadata
     norm_vendor = (vendor or "").strip().lower() or None
     norm_author_vendor = (author_vendor or "google").strip().lower()
+    norm_author_model = _sanitize_provenance_token(author_model, max_len=128) if author_model else None
     norm_model = _sanitize_provenance_token(model, max_len=128) if model else None
     if norm_vendor and norm_vendor not in ALLOWED_STAGE6_VENDORS:
         print(
@@ -3310,6 +3362,8 @@ def final_review_verdict(
             f"independent={independent_str}",
             f"fallback={fb_str}",
         ]
+        if norm_author_model:
+            prov_tokens.append(f"author_model={norm_author_model}")
         if norm_quota_probe:
             prov_tokens.append(f"quota_probe={norm_quota_probe}")
         if norm_conv_id:
@@ -10259,6 +10313,7 @@ if __name__ == "__main__":
         v_arg = None
         m_arg = None
         av_arg = "google"
+        am_arg = None
         allow_fb = False
         fb_reason = None
         qp_arg = None
@@ -10286,6 +10341,11 @@ if __name__ == "__main__":
                 av_arg = arg.split("=", 1)[1]
             elif arg == "--author-vendor" and idx + 1 < len(remaining_argv):
                 av_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif arg.startswith("--author-model="):
+                am_arg = arg.split("=", 1)[1]
+            elif arg == "--author-model" and idx + 1 < len(remaining_argv):
+                am_arg = remaining_argv[idx + 1]
                 idx += 1
             elif arg == "--allow-same-vendor-fallback":
                 allow_fb = True
@@ -10315,7 +10375,7 @@ if __name__ == "__main__":
         _reject_qa_role_for_non_audit(active_role, "issuing Stage 6 verdicts via final-review-verdict")
         final_review_verdict(
             parent_k, verdict_a, text_a or "", bounce_target=b_target, role="agent2",
-            vendor=v_arg, model=m_arg, author_vendor=av_arg,
+            vendor=v_arg, model=m_arg, author_vendor=av_arg, author_model=am_arg,
             allow_same_vendor_fallback=allow_fb, fallback_reason=fb_reason,
             quota_probe=qp_arg, reviewer_conv_id=conv_arg, plan_model=pm_arg,
         )

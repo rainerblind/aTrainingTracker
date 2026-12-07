@@ -3551,7 +3551,7 @@ class TestConflictMarkersAndCommitHygiene(unittest.TestCase):
             with open(os.path.join(tmpdir, "a.txt"), "w", encoding="utf-8") as f:
                 f.write("v2\n")
             subprocess.run(["git", "add", "a.txt"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
-            new_env = dict(git_env, GIT_AUTHOR_DATE="1800000000 +0000", GIT_COMMITTER_DATE="1800000000 +0000")
+            new_env = dict(git_env, GIT_AUTHOR_DATE="1796000000 +0000", GIT_COMMITTER_DATE="1796000000 +0000")
             subprocess.run(["git", "commit", "-m", "hotfix(settings): missing ticket key"], cwd=tmpdir, env=new_env, check=True, stdout=subprocess.DEVNULL)
 
             ok_bad, errs_bad = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
@@ -3642,7 +3642,7 @@ class TestConflictMarkersAndCommitHygiene(unittest.TestCase):
                     "| `1.0.0` | 2026-11-17 | AI Agent (`ATT-8165`) | `ATT-8165` | Initial |\n"
                 )
             subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
-            post_env = dict(git_env, GIT_AUTHOR_DATE="1800000000 +0000", GIT_COMMITTER_DATE="1800000000 +0000")
+            post_env = dict(git_env, GIT_AUTHOR_DATE="1796000000 +0000", GIT_COMMITTER_DATE="1796000000 +0000")
             subprocess.run(["git", "commit", "-m", "docs(ATT-8165): baseline"], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
 
             # 1. All 3 combined checks pass -> exit 0 and all 3 PASS lines printed
@@ -6505,6 +6505,160 @@ class TestATT9516RevertAndDeviationSurfacing(unittest.TestCase):
             self.assertIn(("SYSREQ-TRK-001", "REQ-TRK-002"), rep_bad["reverse_only_links"])
             self.assertIn(("SYSREQ-TRK-001", "REQ-TRK-003"), rep_bad["forward_only_links"])
             self.assertTrue(any("ZZZ" in u for u in rep_bad["undocumented_prefixes"]), rep_bad["undocumented_prefixes"])
+
+    def test_att_9525_commit_hygiene_enforces_trailers_rejects_shifted_and_respects_exemptions(self):
+        """
+        ATT-9525 (AC 3): verify_commit_hygiene enforces mandatory non-shifted agent trailers on
+        post-cutoff integration commits, rejects shifted/synthetic trailers everywhere, respects
+        Rule 1.4 ([PO-OVERRIDE: NO-TICKET]) & Rule 2.2 (chore(baseline)/metrics) exemptions,
+        resolves origin/<base_ref> for CI checkouts, and passes on live sprint/2026-12-07_01_Früh.
+        """
+        with tempfile.TemporaryDirectory() as tmpdir:
+            git_env = dict(
+                os.environ,
+                GIT_AUTHOR_NAME="Rainer Blind",
+                GIT_AUTHOR_EMAIL="rainer.blind@gmail.com",
+                GIT_COMMITTER_NAME="Rainer Blind",
+                GIT_COMMITTER_EMAIL="rainer.blind@gmail.com",
+                GIT_AUTHOR_DATE="1800000000 +0000",
+                GIT_COMMITTER_DATE="1800000000 +0000",
+            )
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Base\n")
+            subprocess.run(["git", "add", "README.md"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                [
+                    "git",
+                    "commit",
+                    "-m",
+                    "ATT-9000: Base\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)",
+                ],
+                cwd=tmpdir,
+                env=git_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            # Simulate CI remote origin/develop and delete local develop ref after branching sprint/*
+            base_sha = subprocess.check_output(["git", "rev-parse", "develop"], cwd=tmpdir, text=True).strip()
+            subprocess.run(["git", "update-ref", "refs/remotes/origin/develop", base_sha], cwd=tmpdir, check=True)
+            subprocess.run(["git", "checkout", "-b", "sprint/2026-12-07_01_Früh"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "branch", "-D", "develop"], cwd=tmpdir, check=True, stdout=subprocess.DEVNULL)
+
+            # 1. Post-ATT-9525 commit missing mandatory trailers -> FAIL
+            with open(os.path.join(tmpdir, "work.txt"), "w", encoding="utf-8") as fh:
+                fh.write("v1\n")
+            subprocess.run(["git", "add", "work.txt"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9525: Missing trailers"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            ok_miss, errs_miss = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertFalse(ok_miss)
+            self.assertTrue(any("missing mandatory agent trailer" in e for e in errs_miss), errs_miss)
+
+            # 2. Shifted trailer (104a028f pattern) -> FAIL
+            subprocess.run(
+                [
+                    "git",
+                    "commit",
+                    "--amend",
+                    "-m",
+                    "ATT-9525: Shifted trailers\n\nAgent-Role: ATT-9525\nAgent-Model: ['REQ-PRO-108']\nReviewed-by: ['TST-PRO-108']",
+                ],
+                cwd=tmpdir,
+                env=git_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            ok_shift, errs_shift = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertFalse(ok_shift)
+            self.assertTrue(any("shifted" in e.lower() for e in errs_shift), errs_shift)
+
+            # 3. Synthetic Human-Approved -> FAIL
+            subprocess.run(
+                [
+                    "git",
+                    "commit",
+                    "--amend",
+                    "-m",
+                    "ATT-9525: Synthetic PO\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)\nHuman-Approved: agent1",
+                ],
+                cwd=tmpdir,
+                env=git_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            ok_synth, errs_synth = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertFalse(ok_synth)
+            self.assertTrue(any("Human-Approved" in e for e in errs_synth), errs_synth)
+
+            # 4. Valid trailers + Rule 1.4 [PO-OVERRIDE: NO-TICKET] + Rule 2.2 chore(baseline) -> PASS
+            subprocess.run(
+                [
+                    "git",
+                    "commit",
+                    "--amend",
+                    "-m",
+                    "ATT-9525: Valid trailers\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)",
+                ],
+                cwd=tmpdir,
+                env=git_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            with open(os.path.join(tmpdir, "hotfix.txt"), "w", encoding="utf-8") as fh:
+                fh.write("urgent po override\n")
+            subprocess.run(["git", "add", "hotfix.txt"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "[PO-OVERRIDE: NO-TICKET] Urgent README fix per PO"],
+                cwd=tmpdir,
+                env=git_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            rel_dir = os.path.join(tmpdir, "docs", "releases", "s1")
+            os.makedirs(rel_dir, exist_ok=True)
+            with open(os.path.join(rel_dir, "manifest.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Manifest\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "chore(baseline): record manifest for sprint_1"],
+                cwd=tmpdir,
+                env=git_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+
+            ok_pass, msgs_pass = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertTrue(ok_pass, f"Valid trailers + Rule 1.4/2.2 exemptions must pass: {msgs_pass}")
+
+            # 5. Unmerged feature/* branch permits WIP commit without Reviewed-by yet, while still catching shifted trailers
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-9999"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with open(os.path.join(tmpdir, "wip.txt"), "w", encoding="utf-8") as fh:
+                fh.write("wip\n")
+            subprocess.run(["git", "add", "wip.txt"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9999: WIP on feature branch"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            ok_feat, msgs_feat = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertTrue(ok_feat, f"Feature branch WIP commit should pass before Stage 6 merge: {msgs_feat}")
+
+            # 5b. Detached HEAD on unmerged feature/* (--verify-warm) returns True; detached HEAD on sprint/* or origin/develop returns False
+            from tools.verify_requirement_governance import _is_unmerged_feature_branch
+            feat_sha = subprocess.check_output(["git", "rev-parse", "feature/ATT-9999"], cwd=tmpdir, text=True).strip()
+            sprint_sha = subprocess.check_output(["git", "rev-parse", "sprint/2026-12-07_01_Früh"], cwd=tmpdir, text=True).strip()
+
+            subprocess.run(["git", "checkout", "--detach", feat_sha], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.assertTrue(_is_unmerged_feature_branch(tmpdir))
+            ok_det_feat, msgs_det_feat = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertTrue(ok_det_feat, f"Detached HEAD on unmerged feature/* (--verify-warm) must pass: {msgs_det_feat}")
+
+            subprocess.run(["git", "checkout", "--detach", sprint_sha], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.assertFalse(_is_unmerged_feature_branch(tmpdir))
+
+            subprocess.run(["git", "checkout", "--detach", base_sha], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.assertFalse(_is_unmerged_feature_branch(tmpdir))
+
+        # 6. Live sprint/2026-12-07_01_Früh passes cleanly
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        ok_live, msgs_live = verify_commit_hygiene(repo_root=live_root, base_ref="develop")
+        self.assertTrue(ok_live, f"Live repository commit hygiene must pass: {msgs_live}")
 
 
 if __name__ == "__main__":
