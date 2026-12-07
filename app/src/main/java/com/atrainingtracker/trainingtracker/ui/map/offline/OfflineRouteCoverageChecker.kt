@@ -112,14 +112,15 @@ data class OfflineRouteCoverageResult(
 
 /**
  * Pure-JVM pre-ride route offline map coverage checker & polygon-aware greedy missing-region
- * recommender (`REQ-MAP-074.1`, `REQ-MAP-074.2`, `ATT-8172`, `ATT-9863`).
+ * recommender (`REQ-MAP-074.1`, `REQ-MAP-074.2`, `ATT-8172`, `ATT-9863`, `ATT-10169`).
  *
- * Uses `O(1)` header [OfflineMapBounds] as a fast outer pre-filter, then verifies candidate points
- * against each installed `.map` file's binary sub-file tile-index table via
- * [OfflineMapTileIndexReader] so empty or background-only tiles outside a `.poly` clip (e.g.,
- * Saxony/Czechia inside `bayern.map`'s NE bbox corner, or Alsace inside `baden-wuerttemberg.map`)
- * are never falsely reported as `FULLY_COVERED`. Includes a bounded route-level memoization cache
- * cleared whenever installed maps reload.
+ * Uses `O(1)` header [OfflineMapBounds] as a fast outer pre-filter, then derives coverage truth
+ * strictly from each installed `.map` file's binary `z16` `wayTileBitmask` sub-tile masks via
+ * [OfflineMapTileIndexReader] (falling back to header bounds only when the backing `.map` file is
+ * absent or unparseable in unit stubs). Uses [OfflineMapCatalogPolygons] exclusively in
+ * [matchMissingCatalogRegions] so genuinely uncovered border points still recommend the exact
+ * neighboring regional pack. Includes a bounded route-level memoization cache cleared whenever
+ * installed maps reload.
  */
 object OfflineRouteCoverageChecker {
     /** Upper bound on evenly spaced polyline samples (extrema are always included). */
@@ -128,7 +129,6 @@ object OfflineRouteCoverageChecker {
     /** Maximum distinct missing regional packs recommended for 1-tap download. */
     const val MAX_MISSING_REGIONS = 4
 
-    private const val MIN_POLYGON_VERTICES = 3
     private const val MIN_SAMPLE_BUDGET = 8
     private const val EXTREMA_RESERVED_SLOTS = 4
     private const val MIN_STRIDE_COUNT = 2
@@ -147,12 +147,6 @@ object OfflineRouteCoverageChecker {
         val bounds: OfflineMapBounds?,
         val installedMapsSignature: Long,
         val catalogRegionsSignature: Int
-    )
-
-    private data class BorderOwnershipContext(
-        val catalogById: Map<String, OfflineMapRegion>,
-        val catalogByFileName: Map<String, OfflineMapRegion>,
-        val uninstalledPolygonNeighbors: List<OfflineMapRegion>
     )
 
     private val routeCacheLock = Any()
@@ -343,7 +337,6 @@ object OfflineRouteCoverageChecker {
         val coveredFlags = resolveCoveredPointFlags(
             samples = samples,
             validMaps = validMaps,
-            catalogRegions = catalogRegions,
             tileCoverageEvaluator = tileCoverageEvaluator
         )
         var coveredCount = 0
@@ -397,115 +390,41 @@ object OfflineRouteCoverageChecker {
     private fun resolveCoveredPointFlags(
         samples: List<OfflineRouteGeoPoint>,
         validMaps: List<InstalledOfflineMap>,
-        catalogRegions: List<OfflineMapRegion>,
         tileCoverageEvaluator: (InstalledOfflineMap, List<OfflineRouteGeoPoint>) -> BooleanArray?
     ): BooleanArray {
         val covered = BooleanArray(samples.size)
-        val borderContext = buildBorderOwnershipContext(validMaps, catalogRegions)
         for (map in validMaps) {
             val box = map.boundingBox ?: continue
-            val candidateIndices = ArrayList<Int>()
-            val candidatePoints = ArrayList<OfflineRouteGeoPoint>()
-            for (i in samples.indices) {
-                if (!covered[i] && box.contains(samples[i].lat, samples[i].lon)) {
-                    candidateIndices.add(i)
-                    candidatePoints.add(samples[i])
-                }
-            }
-            if (candidatePoints.isNotEmpty()) {
-                val tileVerdicts = tileCoverageEvaluator(map, candidatePoints)
-                val mapRegion = resolveCatalogRegion(map, borderContext)
-                applyMapTileVerdicts(
-                    covered = covered,
-                    candidateIndices = candidateIndices,
-                    samples = samples,
-                    mapRegion = mapRegion,
-                    borderContext = borderContext,
-                    tileVerdicts = tileVerdicts
-                )
-            }
+            applyMapTileCoverage(map, box, samples, covered, tileCoverageEvaluator)
         }
         return covered
     }
 
-    private fun applyMapTileVerdicts(
-        covered: BooleanArray,
-        candidateIndices: List<Int>,
+    private fun applyMapTileCoverage(
+        map: InstalledOfflineMap,
+        box: OfflineMapBounds,
         samples: List<OfflineRouteGeoPoint>,
-        mapRegion: OfflineMapRegion?,
-        borderContext: BorderOwnershipContext,
-        tileVerdicts: BooleanArray?
+        covered: BooleanArray,
+        tileCoverageEvaluator: (InstalledOfflineMap, List<OfflineRouteGeoPoint>) -> BooleanArray?
     ) {
+        val candidateIndices = ArrayList<Int>()
+        val candidatePoints = ArrayList<OfflineRouteGeoPoint>()
+        for (i in samples.indices) {
+            if (!covered[i] && box.contains(samples[i].lat, samples[i].lon)) {
+                candidateIndices.add(i)
+                candidatePoints.add(samples[i])
+            }
+        }
+        if (candidatePoints.isEmpty()) return
+
+        val tileVerdicts = tileCoverageEvaluator(map, candidatePoints)
         for (k in candidateIndices.indices) {
             val tileCovered = tileVerdicts == null || (k < tileVerdicts.size && tileVerdicts[k])
             if (tileCovered) {
-                val sampleIdx = candidateIndices[k]
-                if (isPointAllowedForInstalledMap(samples[sampleIdx], mapRegion, borderContext)) {
-                    covered[sampleIdx] = true
-                }
+                covered[candidateIndices[k]] = true
             }
         }
     }
-
-    private fun buildBorderOwnershipContext(
-        installedMaps: List<InstalledOfflineMap>,
-        catalogRegions: List<OfflineMapRegion>
-    ): BorderOwnershipContext {
-        val installedRegionIds = installedMaps.mapNotNull { it.catalogRegionId }.toSet()
-        val installedFileNames = installedMaps.map { it.fileName.lowercase(Locale.ROOT) }.toSet()
-        val byId = catalogRegions.associateBy { it.id }
-        val byFileName = catalogRegions.associateBy { it.fileName.lowercase(Locale.ROOT) }
-        val uninstalledNeighbors = catalogRegions.filter { region ->
-            region.id !in installedRegionIds &&
-                region.fileName.lowercase(Locale.ROOT) !in installedFileNames &&
-                region.coveragePolygon.size >= MIN_POLYGON_VERTICES
-        }
-        return BorderOwnershipContext(
-            catalogById = byId,
-            catalogByFileName = byFileName,
-            uninstalledPolygonNeighbors = uninstalledNeighbors
-        )
-    }
-
-    private fun resolveCatalogRegion(
-        map: InstalledOfflineMap,
-        borderContext: BorderOwnershipContext
-    ): OfflineMapRegion? =
-        map.catalogRegionId?.let { borderContext.catalogById[it] }
-            ?: borderContext.catalogByFileName[map.fileName.lowercase(Locale.ROOT)]
-
-    /**
-     * Prevents a catalog-matched pack's border-straddling z14 tile (`~1.6 km` wide at 50°N) from
-     * marking a coordinate inside an uninstalled neighbor's `coveragePolygon` (e.g., Czechia
-     * inside `sachsen.map`) as covered, while preserving:
-     * 1. Full tile-index coverage for custom/SAF-imported `.map` files (`mapRegion == null`),
-     * 2. Coverage inside `mapRegion`'s own `coveragePolygon` or outside all neighbor polygons,
-     * 3. Coverage of uninstalled sub-regions by an installed same-country parent pack
-     *    (`isFullCountryPack == true`, strictly directional — sub-regions never suppress parents).
-     */
-    private fun isPointAllowedForInstalledMap(
-        point: OfflineRouteGeoPoint,
-        mapRegion: OfflineMapRegion?,
-        borderContext: BorderOwnershipContext
-    ): Boolean = when {
-        mapRegion == null -> true
-        mapRegion.coveragePolygon.size >= MIN_POLYGON_VERTICES &&
-            mapRegion.containsPoint(point.lat, point.lon) -> true
-        else -> borderContext.uninstalledPolygonNeighbors.none { neighbor ->
-            neighbor.id != mapRegion.id &&
-                !isParentCountryPackOf(installedRegion = mapRegion, candidateNeighbor = neighbor) &&
-                neighbor.containsPoint(point.lat, point.lon)
-        }
-    }
-
-    private fun isParentCountryPackOf(
-        installedRegion: OfflineMapRegion,
-        candidateNeighbor: OfflineMapRegion
-    ): Boolean =
-        installedRegion.isFullCountryPack &&
-            !candidateNeighbor.isFullCountryPack &&
-            installedRegion.countryIsoCode.isNotBlank() &&
-            installedRegion.countryIsoCode.equals(candidateNeighbor.countryIsoCode, ignoreCase = true)
 
     private fun defaultTileCoverageEvaluator(
         map: InstalledOfflineMap,

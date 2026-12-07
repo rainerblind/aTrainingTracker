@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import org.junit.After
@@ -156,8 +157,9 @@ class OfflineRouteCoverageCheckerTest {
         )
 
         assertEquals(OfflineRouteCoverageStatus.PARTIALLY_COVERED, result.status)
-        // Only Garmisch (1/4 = 25%) is in Bavaria; 47.35, 11.20 (Seefeld/Tyrol) lies inside eu_austria.
-        assertEquals(25, result.coveragePercent)
+        // Header-bounds fallback (no backing .map file on disk): 2/4 = 50% inside bayern bbox;
+        // Innsbruck & Brenner (lat < 47.27) are uncovered and recommend eu_austria.
+        assertEquals(50, result.coveragePercent)
         assertEquals(listOf("eu_austria"), result.missingRegions.map { it.id })
         assertFalse(result.hasUnmatchedGap)
     }
@@ -482,7 +484,7 @@ class OfflineRouteCoverageCheckerTest {
         val bayernFile = OfflineMapTileIndexReaderTest.SyntheticMapsforgeMapBuilder(
             bounds = bayernBounds,
             fileVersion = 5,
-            wayTags = listOf("natural=water", "landuse=forest")
+            wayTags = listOf("route=ferry", "landuse=forest", "highway=track")
         )
             .addSubFile(
                 baseZoom = 14,
@@ -490,7 +492,12 @@ class OfflineRouteCoverageCheckerTest {
                 zoomMax = 21,
                 populatedBlocks = mapOf(
                     chiemseeLake to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0))),
-                    selbForest to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(1)))
+                    selbForest to OfflineMapTileIndexReaderTest.SyntheticBlockContent.maskedWays(
+                        listOf(
+                            OfflineMapTileIndexReaderTest.SyntheticWay(listOf(1), 0xFFFF),
+                            OfflineMapTileIndexReaderTest.SyntheticWay(listOf(2), 0xFFDF)
+                        )
+                    )
                 )
             )
             .writeTo(File(tempFolder.root, "bayern_full.map"))
@@ -577,28 +584,49 @@ class OfflineRouteCoverageCheckerTest {
         )
     }
 
+    @Tst("TST-MAP-077.1")
     @Test
-    fun att10040_erz44AschbergKraslice_sharedZ14BorderTilesWithUninstalledCzechia_reportsPartiallyCovered() {
-        // Exact Pixel 10 setup from ATT-10040 (baden-wuerttemberg + bayern + sachsen installed; czech-republic missing)
+    fun att10169_erz44AschbergKraslice_clippedZ16WayBitmasksAndForestBleedOver_reportsPartiallyCovered() {
+        // Reproduces Pixel 10 setup: baden-wuerttemberg + bayern + sachsen installed; czech-republic missing.
+        // Coverage is determined strictly by Mapsforge 16-bit z16 wayTileBitmask (zero polygon veto):
+        // German z16 cells carry highway=track while Czech z16 cells on shared z14 border tiles are blank
+        // or carry only landuse=forest + power=minor_line bleed-over (navigableMask == 0x0000).
         val bw = installedFromCatalog("de_baden_wuerttemberg")
-        val bayern = installedFromCatalog("de_bayern")
+        val bayernBounds = OfflineMapBounds(47.16543, 8.875186, 50.66623, 13.94947)
+        val bayernFile = OfflineMapTileIndexReaderTest.SyntheticMapsforgeMapBuilder(
+            bounds = bayernBounds,
+            fileVersion = 5,
+            wayTags = listOf("natural=sea", "area=yes", "highway=secondary")
+        )
+            .addSubFile(
+                baseZoom = 14,
+                zoomMin = 12,
+                zoomMax = 21,
+                populatedBlocks = mapOf(
+                    OfflineRouteGeoPoint(48.137154, 11.576124) to
+                        OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(2))),
+                    // Official v5 sea-only block in Bayern's NE header overhang over Erzgebirge
+                    OfflineRouteGeoPoint(50.3669, 12.4686) to
+                        OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0, 1)))
+                )
+            )
+            .writeTo(File(tempFolder.root, "bayern.map"))
+        val bayern = OfflineMapRepository.buildInstalledMapModel(bayernFile)
         val sachsenBounds = OfflineMapBounds(50.17, 11.87, 51.68, 15.04)
 
         val klingenthalDe = OfflineRouteGeoPoint(50.3669, 12.4686) // z14 (8759, 5530)
         val aschbergDe = OfflineRouteGeoPoint(50.3910, 12.5010)    // z14 (8760, 5528)
-        // Shared z14 border tiles: German features sit on the western edge of tiles (8761, 5528),
-        // (8761, 5529), and (8760, 5532), while the Czech side of those exact tiles is blank.
-        val germanBorderTile5528 = OfflineRouteGeoPoint(50.3930, 12.5040) // z14 (8761, 5528)
-        val triSkalkyCz = OfflineRouteGeoPoint(50.3890, 12.5120)           // z14 (8761, 5528) -> SAME tile!
-        val germanBorderTile5529 = OfflineRouteGeoPoint(50.3780, 12.5025) // z14 (8761, 5529)
-        val bublavaCz = OfflineRouteGeoPoint(50.3739, 12.5031)             // z14 (8761, 5529) -> SAME tile!
-        val germanBorderTile5532 = OfflineRouteGeoPoint(50.3410, 12.4820) // z14 (8760, 5532)
-        val svatavaKrasliceCz = OfflineRouteGeoPoint(50.3350, 12.5000)    // z14 (8760, 5532) -> SAME tile!
+        // Shared z14 border tile (8761, 5528): German NW corner (0,0 -> 0x8000) has highway, Tri Skalky CZ (1,3 -> 0x0004) blank
+        val triSkalkyCz = OfflineRouteGeoPoint(50.3890, 12.5120)   // z14 (8761, 5528), z16 sub=(1,3) bit=0x0004
+        // Shared z14 border tile (8761, 5529): German NW corner (0,0 -> 0x8000) has highway, Bublava CZ (0,3 -> 0x0008) blank
+        val bublavaCz = OfflineRouteGeoPoint(50.3739, 12.5031)     // z14 (8761, 5529), z16 sub=(0,3) bit=0x0008
+        // Bleed-over z14 tile (8761, 5533): landuse=forest + power=minor_line ONLY (navigableMask == 0x0000)
+        val krasliceCz = OfflineRouteGeoPoint(50.3292, 12.5086)    // z14 (8761, 5533)
 
         val sachsenFile = OfflineMapTileIndexReaderTest.SyntheticMapsforgeMapBuilder(
             bounds = sachsenBounds,
             fileVersion = 5,
-            wayTags = listOf("highway=track", "landuse=forest", "waterway=river")
+            wayTags = listOf("highway=track", "landuse=forest", "power=minor_line")
         )
             .addSubFile(
                 baseZoom = 14,
@@ -606,29 +634,34 @@ class OfflineRouteCoverageCheckerTest {
                 zoomMax = 21,
                 populatedBlocks = mapOf(
                     klingenthalDe to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0))),
-                    aschbergDe to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(1))),
-                    germanBorderTile5528 to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(1))),
-                    germanBorderTile5529 to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0))),
-                    germanBorderTile5532 to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(2)))
+                    aschbergDe to OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0))),
+                    triSkalkyCz to OfflineMapTileIndexReaderTest.SyntheticBlockContent.maskedWays(
+                        listOf(
+                            OfflineMapTileIndexReaderTest.SyntheticWay(listOf(0), 0x8000),
+                            OfflineMapTileIndexReaderTest.SyntheticWay(listOf(1), 0xFFFF)
+                        )
+                    ),
+                    bublavaCz to OfflineMapTileIndexReaderTest.SyntheticBlockContent.maskedWays(
+                        listOf(
+                            OfflineMapTileIndexReaderTest.SyntheticWay(listOf(0), 0x8000),
+                            OfflineMapTileIndexReaderTest.SyntheticWay(listOf(1), 0xFFFF)
+                        )
+                    ),
+                    krasliceCz to OfflineMapTileIndexReaderTest.SyntheticBlockContent.maskedWays(
+                        listOf(
+                            OfflineMapTileIndexReaderTest.SyntheticWay(listOf(1), 0xFFFF),
+                            OfflineMapTileIndexReaderTest.SyntheticWay(listOf(2), 0xFFFF)
+                        )
+                    )
                 )
             )
             .writeTo(File(tempFolder.root, "sachsen.map"))
 
-        val erz44Route = listOf(
-            klingenthalDe,
-            aschbergDe,
-            triSkalkyCz,
-            bublavaCz,
-            svatavaKrasliceCz
-        )
+        val erz44Route = listOf(klingenthalDe, aschbergDe, triSkalkyCz, bublavaCz, krasliceCz)
 
-        // Confirm raw tile-index alone returns true on ALL 5 points because the Czech points share z14 blocks!
         val rawTileVerdicts = OfflineMapTileIndexReader.evaluatePointsCovered(sachsenFile, erz44Route)
         assertNotNull(rawTileVerdicts)
-        assertTrue(
-            "Precondition: raw z14 tile blocks must be non-empty for all 5 points",
-            rawTileVerdicts!!.all { it }
-        )
+        assertEquals(listOf(true, true, false, false, false), rawTileVerdicts!!.toList())
 
         val installedSachsen = OfflineMapRepository.buildInstalledMapModel(sachsenFile)
         val result = OfflineRouteCoverageChecker.evaluateCoverage(
@@ -781,14 +814,15 @@ class OfflineRouteCoverageCheckerTest {
         assertEquals(OfflineRouteCoverageStatus.FULLY_COVERED, domesticResult.status)
         assertEquals(100, domesticResult.coveragePercent)
 
-        // 2. Crossing from Germany into uninstalled foreign neighbor (eu_czech_republic) -> PARTIALLY_COVERED
-        val crossBorderResult = OfflineRouteCoverageChecker.evaluateCoverage(
+        // 2. Crossing from Germany into uncovered foreign z16 cell (Bublava CZ) -> PARTIALLY_COVERED -> eu_czech_republic
+        val crossBorderResult = OfflineRouteCoverageChecker.evaluateCoverageInternal(
             routePoints = listOf(
                 OfflineRouteGeoPoint(50.3669, 12.4686),
                 OfflineRouteGeoPoint(50.3739, 12.5031)
             ),
             installedMaps = listOf(installedGermany),
-            catalogRegions = testCatalog
+            catalogRegions = testCatalog,
+            tileCoverageEvaluator = { _, pts -> BooleanArray(pts.size) { idx -> idx == 0 } }
         )
         assertEquals(OfflineRouteCoverageStatus.PARTIALLY_COVERED, crossBorderResult.status)
         assertEquals(50, crossBorderResult.coveragePercent)
@@ -824,125 +858,113 @@ class OfflineRouteCoverageCheckerTest {
         assertTrue(result.missingRegions.isEmpty())
     }
 
+    @Tst("TST-MAP-077.1")
     @Test
-    fun att10040_domesticBorderTownsAcrossBwBayernSachsen_notVetoedWhileForeignBorderTownsVetoed() {
-        val bw = installedFromCatalog("de_baden_wuerttemberg")
-        val bayern = installedFromCatalog("de_bayern")
-        val sachsen = installedFromCatalog("de_sachsen")
-        val installed = listOf(bw, bayern, sachsen)
-
-        val domesticBorderTowns = listOf(
-            OfflineRouteGeoPoint(50.6481, 13.4519), // Kurort Seiffen (SN)
-            OfflineRouteGeoPoint(50.8425, 14.7428), // Oybin (SN)
-            OfflineRouteGeoPoint(50.8544, 14.7031), // Jonsdorf (SN)
-            OfflineRouteGeoPoint(50.5586, 13.2194), // Reitzenhain (SN)
-            OfflineRouteGeoPoint(47.6309, 13.0019), // Berchtesgaden (BY)
-            OfflineRouteGeoPoint(49.1200, 13.2000), // Bayerisch Eisenstein (BY)
-            OfflineRouteGeoPoint(48.3944, 10.0086), // Neu-Ulm (BY)
-            OfflineRouteGeoPoint(47.5536, 7.9486),  // Bad Säckingen (BW)
-            OfflineRouteGeoPoint(47.5611, 7.7917)   // Rheinfelden (BW)
+    fun att10169_erz48Erz22FichtelbergErz50WithInstalledSachsenZ16RoadMasks_returnFullyCoveredWithoutPolygonVeto() {
+        // Verifies ATT-10169 AC 3: border routes previously falsely vetoed by hand-drawn BORDER_SN_CZ
+        // polygons (Erz_48_Bad Elster, Erz_22_Zum_Hirtstein, Erz_33_Auf_den_Fichtelberg,
+        // Erz_50_Kapellenberg) return 100% FULLY_COVERED whenever sachsen.map's binary z16
+        // navigableMask covers them — even for points falling outside the coarse hand-drawn polygon.
+        val sachsenBounds = OfflineMapBounds(50.17, 11.87, 51.68, 15.04)
+        val erz48BadElster = listOf(
+            OfflineRouteGeoPoint(50.2816, 12.2356), // Bad Elster center
+            OfflineRouteGeoPoint(50.2680, 12.2320), // Bad Elster south border trail
+            OfflineRouteGeoPoint(50.2580, 12.2360)  // Close to Czech border (previously vetoed)
         )
-        val domesticResult = OfflineRouteCoverageChecker.evaluateCoverageInternal(
-            routePoints = domesticBorderTowns,
-            installedMaps = installed,
-            tileCoverageEvaluator = { _, pts -> BooleanArray(pts.size) { true } }
+        val erz22ZumHirtstein = listOf(
+            OfflineRouteGeoPoint(50.5356, 13.1955), // Hirtstein summit
+            OfflineRouteGeoPoint(50.5280, 13.1850), // Satzung / Hirtstein ridge (previously vetoed to 23%)
+            OfflineRouteGeoPoint(50.5420, 13.2100)
         )
-        assertEquals(OfflineRouteCoverageStatus.FULLY_COVERED, domesticResult.status)
-        assertEquals(100, domesticResult.coveragePercent)
-        assertTrue(domesticResult.missingRegions.isEmpty())
-
-        // Neu-Ulm (BY) with ONLY bayern installed must stay FULLY_COVERED (not vetoed by uninstalled BW)
-        val neuUlmWithBayernOnly = OfflineRouteCoverageChecker.evaluateCoverageInternal(
-            routePoints = listOf(OfflineRouteGeoPoint(48.3944, 10.0086)),
-            installedMaps = listOf(bayern),
-            tileCoverageEvaluator = { _, pts -> BooleanArray(pts.size) { true } }
+        val erz33AufDenFichtelberg = listOf(
+            OfflineRouteGeoPoint(50.4294, 12.9542), // Fichtelberg summit (1215 m)
+            OfflineRouteGeoPoint(50.4130, 12.9650), // Oberwiesenthal south slope (previously vetoed to 70%)
+            OfflineRouteGeoPoint(50.4210, 12.9780)
         )
-        assertEquals(OfflineRouteCoverageStatus.FULLY_COVERED, neuUlmWithBayernOnly.status)
-
-        // Foreign border towns inside German bboxes on simulated shared border tiles MUST be vetoed
-        val hraniceCz = OfflineRouteGeoPoint(50.3056, 12.1764) // Hranice (CZ) near Trojmezí
-        val braunauAt = OfflineRouteGeoPoint(48.2583, 13.0350) // Braunau am Inn (AT)
-        val schaerdingAt = OfflineRouteGeoPoint(48.4567, 13.4317) // Schärding (AT)
-        val rheinfeldenCh = OfflineRouteGeoPoint(47.5540, 7.7920) // Rheinfelden (CH)
-
-        val hraniceResult = OfflineRouteCoverageChecker.evaluateCoverageInternal(
-            routePoints = listOf(OfflineRouteGeoPoint(50.3669, 12.4686), hraniceCz),
-            installedMaps = installed,
-            tileCoverageEvaluator = { _, pts -> BooleanArray(pts.size) { true } }
+        val erz50Kapellenberg = listOf(
+            OfflineRouteGeoPoint(50.2215, 12.3130), // Bad Brambach
+            OfflineRouteGeoPoint(50.1881, 12.3005), // Kapellenberg 759 m
+            OfflineRouteGeoPoint(50.1755, 12.3144)  // Schönberg crossing
         )
-        assertEquals(OfflineRouteCoverageStatus.PARTIALLY_COVERED, hraniceResult.status)
-        assertEquals(50, hraniceResult.coveragePercent)
-        assertEquals(listOf("eu_czech_republic"), hraniceResult.missingRegions.map { it.id })
 
-        val austriaBorderResult = OfflineRouteCoverageChecker.evaluateCoverageInternal(
-            routePoints = listOf(OfflineRouteGeoPoint(48.5667, 13.4319), braunauAt, schaerdingAt),
-            installedMaps = installed,
-            tileCoverageEvaluator = { _, pts -> BooleanArray(pts.size) { true } }
+        val allPoints = erz48BadElster + erz22ZumHirtstein + erz33AufDenFichtelberg + erz50Kapellenberg
+        val sachsenFile = OfflineMapTileIndexReaderTest.SyntheticMapsforgeMapBuilder(
+            bounds = sachsenBounds,
+            fileVersion = 5,
+            wayTags = listOf("highway=track", "highway=secondary")
         )
-        assertEquals(OfflineRouteCoverageStatus.PARTIALLY_COVERED, austriaBorderResult.status)
-        assertEquals(1, austriaBorderResult.coveredPointCount)
-        assertEquals(listOf("eu_austria"), austriaBorderResult.missingRegions.map { it.id })
-
-        val swissBorderResult = OfflineRouteCoverageChecker.evaluateCoverageInternal(
-            routePoints = listOf(OfflineRouteGeoPoint(47.5611, 7.7917), rheinfeldenCh),
-            installedMaps = installed,
-            tileCoverageEvaluator = { _, pts -> BooleanArray(pts.size) { true } }
-        )
-        assertEquals(OfflineRouteCoverageStatus.PARTIALLY_COVERED, swissBorderResult.status)
-        assertEquals(50, swissBorderResult.coveragePercent)
-        assertEquals(listOf("eu_switzerland"), swissBorderResult.missingRegions.map { it.id })
-    }
-
-    @Test
-    fun att10040_directionalCountryHierarchy_subRegionCannotSuppressFullCountryOrSiblingState() {
-        val sachsen = installedFromCatalog("de_sachsen")
-        val hofBayern = OfflineRouteGeoPoint(50.3167, 11.9167) // Inside sachsen header bbox, belongs to de_bayern
-        assertTrue(sachsen.boundingBox!!.contains(hofBayern.lat, hofBayern.lon))
-
-        // 1. Sub-region de_sachsen must NOT suppress uninstalled sibling German state de_bayern
-        val siblingResult = OfflineRouteCoverageChecker.evaluateCoverageInternal(
-            routePoints = listOf(OfflineRouteGeoPoint(50.3669, 12.4686), hofBayern),
-            installedMaps = listOf(sachsen),
-            tileCoverageEvaluator = { _, pts -> BooleanArray(pts.size) { true } }
-        )
-        assertEquals(OfflineRouteCoverageStatus.PARTIALLY_COVERED, siblingResult.status)
-        assertEquals(50, siblingResult.coveragePercent)
-        assertEquals(listOf("de_bayern"), siblingResult.missingRegions.map { it.id })
-
-        // 2. Sub-region de_sachsen must NOT suppress an uninstalled full-country polygon (directional check)
-        val fullGermanyWithPolygon = OfflineMapRegion(
-            id = "eu_germany_poly",
-            displayName = "Germany",
-            continent = OfflineMapContinent.EUROPE,
-            country = "Germany",
-            relativePath = "europe/germany.map",
-            fileName = "germany.map",
-            approxSizeMb = 2500,
-            boundingBox = OfflineMapBounds(47.27, 5.87, 55.06, 15.04),
-            countryIsoCode = "DE",
-            isFullCountryPack = true,
-            coveragePolygon = listOf(
-                OfflineRouteGeoPoint(50.0, 11.8),
-                OfflineRouteGeoPoint(50.0, 12.1),
-                OfflineRouteGeoPoint(50.38, 12.1),
-                OfflineRouteGeoPoint(50.38, 11.8)
+            .addSubFile(
+                baseZoom = 14,
+                zoomMin = 12,
+                zoomMax = 21,
+                populatedBlocks = allPoints.associateWith {
+                    OfflineMapTileIndexReaderTest.SyntheticBlockContent.ways(listOf(listOf(0)))
+                }
             )
+            .writeTo(File(tempFolder.root, "sachsen.map"))
+
+        val installedSachsen = OfflineMapRepository.buildInstalledMapModel(sachsenFile)
+        val routes = listOf(
+            "Erz_48_Bad Elster" to erz48BadElster,
+            "Erz_22_Zum_Hirtstein" to erz22ZumHirtstein,
+            "Erz_33_Auf_den_Fichtelberg" to erz33AufDenFichtelberg,
+            "Erz_50_Kapellenberg" to erz50Kapellenberg
         )
-        val sachsenOnlyCatalog = listOf(OfflineMapCatalog.findById("de_sachsen")!!, fullGermanyWithPolygon)
-        val reverseHierarchyResult = OfflineRouteCoverageChecker.evaluateCoverageInternal(
-            routePoints = listOf(OfflineRouteGeoPoint(50.3669, 12.4686), hofBayern),
-            installedMaps = listOf(sachsen),
-            catalogRegions = sachsenOnlyCatalog,
-            tileCoverageEvaluator = { _, pts -> BooleanArray(pts.size) { true } }
-        )
-        assertEquals(OfflineRouteCoverageStatus.PARTIALLY_COVERED, reverseHierarchyResult.status)
-        assertEquals(50, reverseHierarchyResult.coveragePercent)
-        assertEquals(listOf("eu_germany_poly"), reverseHierarchyResult.missingRegions.map { it.id })
+        for ((name, pts) in routes) {
+            val result = OfflineRouteCoverageChecker.evaluateCoverage(
+                routePoints = pts,
+                installedMaps = listOf(installedSachsen)
+            )
+            assertEquals("$name must be FULLY_COVERED", OfflineRouteCoverageStatus.FULLY_COVERED, result.status)
+            assertEquals("$name must be 100%", 100, result.coveragePercent)
+            assertTrue("$name must have zero missing regions", result.missingRegions.isEmpty())
+        }
     }
 
+    @Tst("TST-MAP-077.2")
     @Test
-    fun att10040_headerlessCorruptMapExcludedFromBorderContextAndMemoKeyTracksFileName() {
-        val sachsen = installedFromCatalog("de_sachsen")
+    fun att10169_rheinfeldenCrossBorderSameZ14Block_clippedZ16MaskRecommendsSwitzerland() {
+        // Rheinfelden DE (47.5611, 7.7917 -> z14 (8546,5725) z16 sub=(2,0) bit=0x2000) and
+        // Rheinfelden CH (47.5540, 7.7920 -> z14 (8546,5725) z16 sub=(2,2) bit=0x0020) share the
+        // exact same z14 block! With baden-wuerttemberg.map carrying highway=* only in the northern
+        // German z16 sub-tile (0x2000), Rheinfelden DE is covered and Rheinfelden CH is uncovered,
+        // accurately recommending eu_switzerland via OfflineMapCatalogPolygons.
+        val bwBounds = OfflineMapBounds(47.43, 7.41, 49.89, 10.61)
+        val rheinfeldenDe = OfflineRouteGeoPoint(47.5611, 7.7917)
+        val rheinfeldenCh = OfflineRouteGeoPoint(47.5540, 7.7920)
+
+        val bwFile = OfflineMapTileIndexReaderTest.SyntheticMapsforgeMapBuilder(
+            bounds = bwBounds,
+            fileVersion = 5,
+            wayTags = listOf("highway=residential", "landuse=forest")
+        )
+            .addSubFile(
+                baseZoom = 14,
+                zoomMin = 12,
+                zoomMax = 21,
+                populatedBlocks = mapOf(
+                    rheinfeldenDe to OfflineMapTileIndexReaderTest.SyntheticBlockContent.maskedWays(
+                        listOf(OfflineMapTileIndexReaderTest.SyntheticWay(listOf(0), 0x2000))
+                    )
+                )
+            )
+            .writeTo(File(tempFolder.root, "baden-wuerttemberg.map"))
+
+        val installedBw = OfflineMapRepository.buildInstalledMapModel(bwFile)
+        val result = OfflineRouteCoverageChecker.evaluateCoverage(
+            routePoints = listOf(rheinfeldenDe, rheinfeldenCh),
+            installedMaps = listOf(installedBw)
+        )
+
+        assertEquals(OfflineRouteCoverageStatus.PARTIALLY_COVERED, result.status)
+        assertEquals(50, result.coveragePercent)
+        assertEquals(1, result.coveredPointCount)
+        assertEquals(listOf("eu_switzerland"), result.missingRegions.map { it.id })
+    }
+
+    @Tst("TST-MAP-077.1")
+    @Test
+    fun att10169_headerlessCorruptMapExcludedAndMemoKeyTracksFileName() {
         val corruptCzechMap = InstalledOfflineMap(
             fileName = "czech-republic.map",
             absolutePath = "/maps/czech-republic.map",
@@ -953,21 +975,16 @@ class OfflineRouteCoverageCheckerTest {
             boundingBox = null // Invalid/corrupt header excluded from validMaps
         )
 
-        // 1. Corrupt/headerless Czechia map must NOT suppress eu_czech_republic from neighbor veto
-        val result = OfflineRouteCoverageChecker.evaluateCoverageInternal(
-            routePoints = listOf(
-                OfflineRouteGeoPoint(50.3669, 12.4686),
-                OfflineRouteGeoPoint(50.3739, 12.5031) // Bublava (CZ)
-            ),
-            installedMaps = listOf(sachsen, corruptCzechMap),
-            tileCoverageEvaluator = { _, pts -> BooleanArray(pts.size) { true } }
+        // 1. Corrupt/headerless map is ignored -> NO_MAPS_INSTALLED
+        val result = OfflineRouteCoverageChecker.evaluateCoverage(
+            routePoints = listOf(OfflineRouteGeoPoint(50.3739, 12.5031)),
+            installedMaps = listOf(corruptCzechMap)
         )
-        assertEquals(OfflineRouteCoverageStatus.PARTIALLY_COVERED, result.status)
-        assertEquals(50, result.coveragePercent)
+        assertEquals(OfflineRouteCoverageStatus.NO_MAPS_INSTALLED, result.status)
 
-        // 2. Memoization key must include map.fileName when catalogRegionId is null
+        // 2. Memoization key incorporates map.fileName so distinct filenames never collide
         val sharedBounds = OfflineMapBounds(50.17, 11.87, 51.68, 15.04)
-        val customNamedMap = InstalledOfflineMap(
+        val mapA = InstalledOfflineMap(
             fileName = "custom_erzgebirge.map",
             absolutePath = "",
             displayName = "Custom",
@@ -976,34 +993,26 @@ class OfflineRouteCoverageCheckerTest {
             creationDateMs = 1_750_000_000_000L,
             boundingBox = sharedBounds
         )
-        val catalogNamedMap = customNamedMap.copy(fileName = "sachsen.map")
-        val borderPath = listOf(
+        val mapB = mapA.copy(fileName = "sachsen.map")
+        val path = listOf(
             PathPoint(0.0, LatLng(50.3669, 12.4686), 600.0),
             PathPoint(5_000.0, LatLng(50.3739, 12.5031), 750.0)
         )
 
-        val customResult = OfflineRouteCoverageChecker.evaluateRoutePathCached(
+        val evaluated = OfflineRouteCoverageChecker.evaluateRoutePathCached(
             routeId = 44L,
-            path = borderPath,
-            installedMaps = listOf(customNamedMap)
+            path = path,
+            installedMaps = listOf(mapA)
         )
-        assertEquals(OfflineRouteCoverageStatus.FULLY_COVERED, customResult.status)
-
-        // Different fileName with identical path/size/date/bounds/null catalogRegionId must miss cache
+        assertEquals(OfflineRouteCoverageStatus.FULLY_COVERED, evaluated.status)
         assertNull(
-            "Memo key must incorporate map.fileName for filename-fallback catalog matching",
+            "Memo key must incorporate map.fileName",
             OfflineRouteCoverageChecker.getCachedRouteCoverage(
                 routeId = 44L,
-                path = borderPath,
-                installedMaps = listOf(catalogNamedMap)
+                path = path,
+                installedMaps = listOf(mapB)
             )
         )
-        val catalogResult = OfflineRouteCoverageChecker.evaluateRoutePathCached(
-            routeId = 44L,
-            path = borderPath,
-            installedMaps = listOf(catalogNamedMap)
-        )
-        assertEquals(OfflineRouteCoverageStatus.PARTIALLY_COVERED, catalogResult.status)
     }
 
     @Test
@@ -1062,8 +1071,9 @@ class OfflineRouteCoverageCheckerTest {
         assertTrue("Must not falsely recommend Czech Republic: ${result.missingRegions}", result.missingRegions.isEmpty())
     }
 
+    @Tst("TST-MAP-077.2")
     @Test
-    fun att10120_southernVogtlandCzechBorderLandmarks_stillVetoedOnSharedTiles() {
+    fun att10120_southernVogtlandCzechBorderLandmarks_whenUncoveredRecommendCzechRepublic() {
         val sachsen = installedFromCatalog("de_sachsen")
         val badBrambachDe = OfflineRouteGeoPoint(50.2244, 12.3131)
         val czechLandmarks = listOf(
@@ -1080,14 +1090,14 @@ class OfflineRouteCoverageCheckerTest {
             val result = OfflineRouteCoverageChecker.evaluateCoverageInternal(
                 routePoints = listOf(badBrambachDe, czPoint),
                 installedMaps = listOf(sachsen),
-                tileCoverageEvaluator = { _, pts -> BooleanArray(pts.size) { true } }
+                tileCoverageEvaluator = { _, pts -> BooleanArray(pts.size) { idx -> idx == 0 } }
             )
-            assertEquals("$label must be vetoed as PARTIALLY_COVERED", OfflineRouteCoverageStatus.PARTIALLY_COVERED, result.status)
+            assertEquals("$label must yield PARTIALLY_COVERED", OfflineRouteCoverageStatus.PARTIALLY_COVERED, result.status)
             assertEquals("$label must yield 50% coverage", 50, result.coveragePercent)
             assertEquals("$label must recommend eu_czech_republic", listOf("eu_czech_republic"), result.missingRegions.map { it.id })
         }
 
-        // Verify Deutschneudorf & Seifhennersdorf (DE) stay FULLY_COVERED with sachsen.map only
+        // Verify Deutschneudorf & Seifhennersdorf (DE) stay FULLY_COVERED when tile masks cover them
         val extraSaxonBorderTowns = listOf(
             OfflineRouteGeoPoint(50.6033, 13.4628), // Deutschneudorf (DE)
             OfflineRouteGeoPoint(50.9333, 14.6167)  // Seifhennersdorf (DE)
