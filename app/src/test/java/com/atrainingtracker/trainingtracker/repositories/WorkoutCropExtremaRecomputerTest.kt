@@ -817,4 +817,93 @@ class WorkoutCropExtremaRecomputerTest {
         assertEquals(3, parsed.getInt("startIndex"))
         assertEquals(99, parsed.getInt("endIndex"))
     }
+
+    @Test
+    @Tst("TST-STB-042.2")
+    fun testComputeRetainedStats_filtersNullIslandAndNonFinitePhysiologyStreams_TST_STB_042_2() {
+        val seeded = seedCyclingPlusCarTailWorkout("2025_11_20_180000_nan_inf")
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(seeded.baseFileName)
+        val db = samplesDb.database
+
+        // Inject Null-Island coordinates and IEEE +/-Infinity into SQLite sample rows
+        db.execSQL(
+            "UPDATE $tableName SET " +
+                "${SensorType.LATITUDE.name} = 0.0, ${SensorType.LONGITUDE.name} = 0.0, " +
+                "${SensorType.SPEED_mps.name} = 9e999, ${SensorType.HR.name} = -9e999, ${SensorType.POWER.name} = 9e999 " +
+                "WHERE _id IN (5, 10)"
+        )
+        db.execSQL(
+            "UPDATE $tableName SET " +
+                "${SensorType.LATITUDE.name} = 9e999, ${SensorType.LONGITUDE.name} = 11.5, " +
+                "${SensorType.SPEED_mps.name} = -9e999, ${SensorType.HR.name} = 9e999, ${SensorType.POWER.name} = -9e999 " +
+                "WHERE _id = 15"
+        )
+
+        val stats = WorkoutCropExtremaRecomputer.computeRetainedStats(
+            app,
+            db,
+            WorkoutCropExtremaRecomputer.RetainedCropRequest(
+                tableName = tableName,
+                workoutId = seeded.workoutId,
+                startRowId = 1L,
+                endRowId = 120L,
+                retainedActiveTimeS = 119,
+                bSportType = BSportType.BIKE
+            )
+        )
+
+        assertTrue("All recomputed extrema values must be finite", stats.extremaRecords.all { it.value.isFinite() })
+        val powerMax = stats.extremaRecords.firstOrNull {
+            it.sensorType == SensorType.POWER && it.extremaType == ExtremaType.MAX
+        }
+        assertEquals(220.0, powerMax!!.value, 1e-3)
+        val powerMinPos = stats.extremaRecords.firstOrNull {
+            it.sensorType == SensorType.POWER && it.extremaType == ExtremaType.MIN
+        }?.position
+        assertTrue(
+            "MIN/MAX extremum position must never be Null-Island (0.0, 0.0)",
+            powerMinPos == null || WorkoutCropExtremaRecomputer.isValidRetainedCoordinate(powerMinPos)
+        )
+
+        // Also exercise Double.NaN directly via a mocked Cursor / SQLiteDatabase returning NaN
+        val baseTimeMs = seeded.startEpochMs
+        val matrixCursor = android.database.MatrixCursor(
+            arrayOf(
+                WorkoutSamplesDbHelper.TIME,
+                SensorType.LATITUDE.name,
+                SensorType.LONGITUDE.name,
+                SensorType.SPEED_mps.name,
+                SensorType.HR.name,
+                SensorType.POWER.name,
+                SensorType.CALORIES.name
+            )
+        ).apply {
+            addRow(arrayOf<Any?>(utcFormat.format(Date(baseTimeMs)), 0.0, 0.0, Double.NaN, Double.NaN, Double.NaN, 10L))
+            addRow(arrayOf<Any?>(utcFormat.format(Date(baseTimeMs + 1000L)), Double.NaN, 11.5, 8.0, 150.0, 220.0, 12L))
+            addRow(arrayOf<Any?>(utcFormat.format(Date(baseTimeMs + 2000L)), 48.1002, 11.5002, Double.POSITIVE_INFINITY, 152.0, Double.NEGATIVE_INFINITY, 14L))
+        }
+        val mockDb = mockk<android.database.sqlite.SQLiteDatabase>()
+        io.mockk.every {
+            mockDb.query(any(), any(), any(), any(), any(), any(), any())
+        } returns matrixCursor
+
+        val nanStats = WorkoutCropExtremaRecomputer.computeRetainedStats(
+            app,
+            mockDb,
+            WorkoutCropExtremaRecomputer.RetainedCropRequest(
+                tableName = "dummy",
+                workoutId = 999L,
+                startRowId = 1L,
+                endRowId = 3L,
+                retainedActiveTimeS = 2,
+                bSportType = BSportType.BIKE
+            )
+        )
+        assertTrue("NaN/Inf rows must produce strictly finite extrema", nanStats.extremaRecords.all { it.value.isFinite() })
+        val nanPowerMax = nanStats.extremaRecords.first {
+            it.sensorType == SensorType.POWER && it.extremaType == ExtremaType.MAX
+        }
+        assertEquals(220.0, nanPowerMax.value, 1e-3)
+        assertNull("NaN latitude row must yield null extremum position", nanPowerMax.position)
+    }
 }

@@ -22,6 +22,7 @@ import android.content.Context
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputer
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
@@ -125,6 +126,15 @@ class WorkoutPauseRepository internal constructor(
     companion object {
         private const val TAG = "WorkoutPauseRepository"
 
+        private val SAMPLE_PROJECTION_COLUMNS = arrayOf(
+            WorkoutSamplesDbHelper.TIME,
+            SensorType.TIME_TOTAL.name,
+            SensorType.TIME_ACTIVE.name,
+            SensorType.LATITUDE.name,
+            SensorType.LONGITUDE.name,
+            SensorType.DISTANCE_m.name
+        )
+
         @Volatile
         private var instance: WorkoutPauseRepository? = null
 
@@ -179,13 +189,21 @@ class WorkoutPauseRepository internal constructor(
             } else {
                 null
             }
-            if (baseFileName == null || samplesDb == null) return emptyList()
+            val tableName = baseFileName?.let { WorkoutSamplesDatabaseManager.getTableName(it) }
+            val projection = if (tableName != null && samplesDb != null) {
+                val existingColumns = SqliteSchemaUtils.getTableColumnNames(samplesDb, tableName)
+                SAMPLE_PROJECTION_COLUMNS.filter { it in existingColumns }.toTypedArray()
+            } else {
+                emptyArray()
+            }
+            if (tableName == null || samplesDb == null || projection.isEmpty()) {
+                return emptyList()
+            }
 
-            val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
             val result = ArrayList<PauseDetectionSample>()
             samplesDb.query(
                 tableName,
-                null,
+                projection,
                 null,
                 null,
                 null,
@@ -216,9 +234,9 @@ class WorkoutPauseRepository internal constructor(
                 wallTimestampMs = ErtsPostWorkoutRecomputer.parseTimestampMs(timeStr),
                 timeTotalSec = cursor.longOrNull(cols.totalIdx),
                 timeActiveSec = cursor.longOrNull(cols.activeIdx),
-                latitude = cursor.doubleOrNull(cols.latIdx),
-                longitude = cursor.doubleOrNull(cols.lonIdx),
-                distanceM = cursor.doubleOrNull(cols.distIdx)
+                latitude = cursor.finiteDoubleOrNull(cols.latIdx),
+                longitude = cursor.finiteDoubleOrNull(cols.lonIdx),
+                distanceM = cursor.finiteDoubleOrNull(cols.distIdx)
             )
         }
 
@@ -228,7 +246,7 @@ class WorkoutPauseRepository internal constructor(
         private fun android.database.Cursor.longOrNull(idx: Int): Long? =
             if (idx >= 0 && !isNull(idx)) getLong(idx) else null
 
-        private fun android.database.Cursor.doubleOrNull(idx: Int): Double? =
-            if (idx >= 0 && !isNull(idx)) getDouble(idx) else null
+        private fun android.database.Cursor.finiteDoubleOrNull(idx: Int): Double? =
+            if (idx >= 0 && !isNull(idx)) getDouble(idx).takeIf { it.isFinite() } else null
     }
 }

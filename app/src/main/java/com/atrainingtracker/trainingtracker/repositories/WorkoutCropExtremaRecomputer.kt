@@ -256,9 +256,9 @@ object WorkoutCropExtremaRecomputer {
     private fun readRow(c: Cursor, cols: Cols, acc: Acc) {
         val pos = cols.latLng(c)
         for ((sensor, colIdx) in cols.sensorCols) acc.dynamicSeries[sensor]?.add(cols.dbl(c, colIdx), pos)
-        acc.speedList.add(cols.dbl(c, cols.speed))
-        acc.hrList.add(cols.dbl(c, cols.hr))
-        acc.powerList.add(cols.dbl(c, cols.power))
+        acc.speedList.add(cols.dbl(c, cols.speed)?.takeIf { it.isFinite() })
+        acc.hrList.add(cols.dbl(c, cols.hr)?.takeIf { it.isFinite() })
+        acc.powerList.add(cols.dbl(c, cols.power)?.takeIf { it.isFinite() })
         cols.lng(c, cols.calories)?.let { cal ->
             if (acc.firstCal == null) acc.firstCal = cal
             acc.lastCal = cal

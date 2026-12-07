@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.140  
+**Version**: 1.0.142  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 135
+**Total Tests**: 136
 
 ---
 
@@ -2375,12 +2375,33 @@
 
 ---
 
+### TST-STB-042: **`repositories/` `BatchMetadataLoader` Symmetry & Chunking, `WorkoutCropExtremaRecomputer` Sanitization, `WorkoutPauseRepository` Projection & `closePause` Integrity Suite (`ATT-10144`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Requirement(s)**: `REQ-STB-042` (`REQ-STB-042.1`–`REQ-STB-042.4`)
+- **Component**: `BatchMetadataLoader.kt`, `WorkoutCropExtremaRecomputer.kt`, `WorkoutPauseRepository.kt`, `WorkoutPauseStore.kt`, `BatchMetadataLoaderTest.kt`, `WorkoutCropExtremaRecomputerTest.kt`, `WorkoutPauseRepositoryTest.kt`
+- **Jira**: `ATT-10144`
+- **Test Description**:
+  1. *`BatchMetadataLoader` 9-Map Parity, `> 999` Chunking, Finite Guards & `safeCall` (`TST-STB-042.1`, `BatchMetadataLoaderTest.kt`)*:
+     • Verify `loadForSingleWorkout()` populates all 9 `BatchMetadata` maps (`extrema`, `stravaData`, `clusterNames`, `laps`, `sportTypes`, `equipmentNames`, `locationNames`, `athleteMetrics`, `cardioPowerDynamics`) and sets `hasEquipmentNames = true`, `hasLocationNames = true`, `hasCardioPowerDynamics = true` identically to `loadForSnapshots()`.
+     • Verify `loadForSnapshots()` with `> 999` (`1,250`) snapshots splits `getExtremaForWorkouts`, `getStravaActivityDataForWorkouts`, `getClusterNamesForIds`, `getLapsForWorkouts`, and `getCardioPowerDynamicsForWorkouts` into `<= 500`-item chunks and merges all results; verify `NaN`/`Infinity`/`1e39` FTP/weight entries fall back cleanly; verify `safeCall` swallows `Exception` while re-throwing `CancellationException` and `Error`. Tag `@Tst("TST-STB-042.1")`.
+  2. *`WorkoutCropExtremaRecomputer` Null-Island & Non-Finite Stream Filtering (`TST-STB-042.2`, `WorkoutCropExtremaRecomputerTest.kt`)*:
+     • Verify `computeRetainedStats()` over sample rows with Null-Island `(0.0, 0.0)` / `NaN` GPS and `NaN` / `±Infinity` `SPEED_mps`, `HR`, and `POWER` filters out non-finite values and Null-Island coordinates cleanly without throwing or propagating `NaN`/`Infinity` into `extremaRecords` or `CardioPowerDynamicsRecord`, while preserving `tsSec` alignment for valid neighbors. Tag `@Tst("TST-STB-042.2")`.
+  3. *`WorkoutPauseRepository` 6-Column Projection & `isFinite()` Guard (`TST-STB-042.3`, `WorkoutPauseRepositoryTest.kt`)*:
+     • Verify `WorkoutPauseRepository.getInstance(context)` retroactive sample loading queries strictly the 6 required existing columns (never `SELECT *` over 30+ columns, and tolerating indoor tables missing GPS columns) and converts `NaN`/`Infinity` `latitude`/`longitude`/`distanceM` to `null`. Tag `@Tst("TST-STB-042.3")`.
+  4. *`WorkoutPauseStore.closePause` Persisted `START_TIME_MS` Duration Integrity (`TST-STB-042.4`, `WorkoutPauseRepositoryTest.kt`)*:
+     • Verify `closePause(pauseId, callerStartTimeMs, endTimeMs)` computes `DURATION_SEC` strictly from the persisted `START_TIME_MS` column (guarded `>= 0`) even when the caller passes an inaccurate/mismatched `callerStartTimeMs` (or negative persisted `START_TIME_MS`), and returns `false` for non-existent or already-closed rows. Tag `@Tst("TST-STB-042.4")`.
+
 ---
 
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.142` | 2026-12-07 | Lane 2 Author (`ATT-10144`, `--as agent1`) | `ATT-10144` | Promoted `TST-STB-042` (`TST-STB-042.1`–`.4`, `@Tst`-linked) to `[Verified]` after `73/73` targeted unit tests PASS across `12` suites (`BatchMetadataLoaderTest` `6/6`, `WorkoutCropExtremaRecomputerTest` `11/11`, `WorkoutPauseRepositoryTest` `5/5`, `WorkoutPauseRecorderTest` `5/5`, `WorkoutSummariesPauseMigrationTest` `6/6`, `WorkoutDataMappingSymmetryTest` `12/12`, `WorkoutDataMapperLocationTest` `5/5`, `WorkoutPauseModelsAndDetectorTest` `5/5`, `WorkoutPauseStatisticsTest` `6/6`, `WorkoutPauseMapUiTest` `9/9`, `RadarLightControllerTest` `2/2`, `RadarSnoozeControllerTest` `1/1`), `0` new compiler warnings, and `verify_requirement_governance.py` exit `0`. |
+| `1.0.141` | 2026-12-07 | Lane 2 Author (`ATT-10144`, `--as agent1`) | `ATT-10144` | Added `[Planned]` `TST-STB-042` (`TST-STB-042.1`–`.4`) covering `BatchMetadataLoader` 9-map single/batch parity & `> 999` SQLite chunking & `Infinity`/`NaN`/`CancellationException` guards, `WorkoutCropExtremaRecomputer` Null-Island/non-finite stream filtering, `WorkoutPauseRepository` 6-column projection + `isFinite()`, and `WorkoutPauseStore.closePause` persisted `START_TIME_MS` duration integrity (`ATT-10092` *G-08*). |
 | `1.0.139` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Added `[Planned]` `TST-PRO-154` (`TST-PRO-154.1`–`.4`) covering non-fail-fast governance/allowlist error aggregation, `--weekly` ISO-week base resolution & fallback, working-tree `### REQ-` heading attribution >3 lines below heading, and KW49 unbumped REQ Change History verification (`C49-01`/`C49-02`). |
 | `1.0.140` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Promoted `TST-PRO-154` (`TST-PRO-154.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`) to `[Verified]` (`204/204` PASS across `test_verify_requirement_governance.py` + `test_jira_util.py`). |
 | `1.0.138` | 2026-12-07 | Lane 2 Author (`ATT-10124`, `--as agent1`) | `ATT-10124` | Promoted `TST-PRO-153` (`TST-PRO-153.1`–`.2`, `@tst`-linked in `tools/test_generate_test_evidence.py`) to `[Verified]` (`18/18` PASS, `0` warnings). |

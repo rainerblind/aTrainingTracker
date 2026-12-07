@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.24  
+**Version**: 1.0.26  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 13
+**Total Requirements**: 14
 
 ---
 
@@ -313,12 +313,41 @@
 
 ---
 
+### REQ-STB-042: `repositories/` `BatchMetadataLoader` Single/Batch Symmetry & Chunking, `WorkoutCropExtremaRecomputer` Null-Island/Non-Finite Filtering, `WorkoutPauseRepository` Column Projection & `closePause` Duration Integrity (`ATT-10144`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-042`
+- **System Requirement(s)**: Derived (SW-only) — Hardens internal `repositories/` SQLite query bounds, DTO mapping symmetry (`§2.1`), non-finite numerical sanitization, and pause duration persistence without modifying external sensors, RF protocols, or SQLite schemas (refining `REQ-DAT-045.4`, `REQ-WKO-041.3`, `REQ-WKO-042.1`).
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `BatchMetadataLoader.kt`, `WorkoutCropExtremaRecomputer.kt`, `WorkoutPauseRepository.kt`, `WorkoutPauseStore.kt`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: KW49 dual-vendor code review of `repositories/` (`ATT-10092`, Finding *G-08*) identified single-vs-batch mapping asymmetry in `BatchMetadataLoader.loadForSingleWorkout()` (`§2.1`), unchunked `IN (...)` batch queries risking SQLite `> 999` bind-parameter crashes (complementing `ATT-10138`), non-finite (`Infinity`/`NaN`) FTP/weight and crop physiology stream propagation, `Throwable`-swallowing `safeCall()`, `SELECT *` sample scans in `WorkoutPauseRepository`, and caller-trusted `startTimeMs` duration math in `WorkoutPauseStore.closePause()`.
+- **Description**:
+  1. *`BatchMetadataLoader` Single-vs-Batch Symmetry, `<= 500` SQLite Chunking, Finite Guards & `Exception`-Scoped `safeCall` (`REQ-STB-042.1`, `BatchMetadataLoader.kt`)*: `loadForSingleWorkout()` SHALL populate all 9 `BatchMetadata` maps symmetrically with `loadForSnapshots()` (including `sportTypes`, `equipmentNames`, `locationNames`, and `athleteMetrics`, plus `hasEquipmentNames = true`, `hasLocationNames = true`, `hasCardioPowerDynamics = true`), falling back to `getEquipmentNameFromId()` / `getMyLocation()` when bulk `getEquipmentItems()` / `allLocations` are empty; `loadForSnapshots()` SHALL chunk `chunkIds`, `chunkNames`, and `chunkClusterIds` into batches of `<= 500` items for all SQLite `IN (...)` queries and merge results; `resolveEffectiveFtp()` and `resolveEffectiveWeight()` SHALL guard `entry.value.isFinite()` (and finite `Float` narrowing) before conversion; `safeCall()` SHALL catch `Exception` (re-throwing `CancellationException`) rather than `Throwable`.
+  2. *`WorkoutCropExtremaRecomputer` Null-Island & Non-Finite Physiology Stream Filtering (`REQ-STB-042.2`, `WorkoutCropExtremaRecomputer.kt`)*: `Cols.latLng()` SHALL reject Null-Island `(0.0, 0.0)` and non-finite/out-of-range coordinates via `isValidRetainedCoordinate()`; `readRow()` SHALL sanitize `speed`, `hr`, and `power` via `?.takeIf { it.isFinite() }` before appending to `acc.speedList`, `acc.hrList`, and `acc.powerList` (preserving `tsSec` index alignment).
+  3. *`WorkoutPauseRepository` 6-Column Projection & Finite Validation (`REQ-STB-042.3`, `WorkoutPauseRepository.kt`)*: `loadSamplesForWorkout()` SHALL intersect `SqliteSchemaUtils.getTableColumnNames()` with strictly the 6 required columns (`time`, `TIME_TOTAL`, `TIME_ACTIVE`, `LATITUDE`, `LONGITUDE`, `DISTANCE_m`) rather than executing `SELECT *` (`columns = null`), and `readDetectionSample()` SHALL guard `latitude`, `longitude`, and `distanceM` with `isFinite()`.
+  4. *`WorkoutPauseStore.closePause` Persisted `START_TIME_MS` Duration Integrity (`REQ-STB-042.4`, `WorkoutPauseStore.kt`)*: `closePause()` SHALL read the persisted `START_TIME_MS` column transactionally for the open pause row (guarded `>= 0L`) and compute `DURATION_SEC` from `(maxOf(endTimeMs, persistedStartMs) - persistedStartMs) / 1000` rather than trusting caller-supplied `startTimeMs`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  - *Original Requirement ID & Target*: `REQ-DAT-045.4` targeting `BatchMetadataLoader.loadForSingleWorkout()`.
+  - *Historical Origin & Commit Trace*: Commit `43919672` (`ATT-6038`) populated 5/9 maps in `loadForSingleWorkout()` and delegated 4 fields to `WorkoutDataMapper.fromSnapshot()` fallbacks.
+  - *Root Reason for Existing Formulation*: Preserved `WorkoutDataMapperLocationTest` (`getMyLocation`) and `WorkoutDataMappingSymmetryTest` (`getEquipmentNameFromId`) single-item mock setups when bulk `allLocations` / `getEquipmentItems()` were unmocked.
+  - *Preservation of Core Invariants*: Populating all 9 maps in `loadForSingleWorkout()` with single-item fallback when `getEquipmentItems()`/`allLocations` are empty satisfies `§2.1` single/batch parity without breaking existing mapper tests or `fromSnapshot(..., reconcile = true)`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `loadForSingleWorkout()` on a single snapshot, *Then* all 9 `BatchMetadata` maps and all 3 `has*` flags are populated symmetrically with `loadForSnapshots()`.
+  • *Given* `loadForSnapshots()` with `1,250` workouts (`> 999`), `NaN`/`Infinity` FTP/weight entries, or `Error`/`CancellationException` in `safeCall`, *Then* SQLite `IN (...)` batches execute in chunks `<= 500`, non-finite metrics are rejected, and `Error`/`CancellationException` propagate.
+  • *Given* crop sample rows containing `(0.0, 0.0)` GPS and `NaN`/`Infinity` speed/HR/power, *Then* Null-Island coordinates and non-finite physiology values are filtered cleanly with `tsSec` alignment preserved.
+  • *Given* `WorkoutPauseRepository` retroactive loading and `WorkoutPauseStore.closePause()`, *Then* only the 6 required existing columns are projected, non-finite sample values map to `null`, and `DURATION_SEC` uses persisted `START_TIME_MS` even when caller passes mismatched `startTimeMs`.
+- **Invariants**: Zero SQLite schema/version changes; all modified files `<= 1,500` LoC; `0` UI/string changes.
+
 ---
 
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.26` | 2026-12-07 | Lane 2 Author (`ATT-10144`, `--as agent1`) | `ATT-10144` | Promoted `REQ-STB-042` (`REQ-STB-042.1`–`.4`) to `[Verified]` after `73/73` targeted unit tests PASS across `12` suites (`BatchMetadataLoaderTest` `6/6`, `WorkoutCropExtremaRecomputerTest` `11/11`, `WorkoutPauseRepositoryTest` `5/5`, `WorkoutPauseRecorderTest` `5/5`, `WorkoutSummariesPauseMigrationTest` `6/6`, `WorkoutDataMappingSymmetryTest` `12/12`, `WorkoutDataMapperLocationTest` `5/5`, plus adjacent pause/radar suites, `@Tst("TST-STB-042.1"`–`.4")`), `0` new compiler warnings, and `verify_requirement_governance.py` exit `0`. |
+| `1.0.25` | 2026-12-07 | Lane 2 Author (`ATT-10144`, `--as agent1`) | `ATT-10144` | Added `[Planned]` `REQ-STB-042` (`REQ-STB-042.1`–`.4`, refining `REQ-DAT-045.4`) for `BatchMetadataLoader` 9-map single/batch parity & `<= 500` SQLite chunking & `isFinite()`/`Exception` guards, `WorkoutCropExtremaRecomputer` Null-Island/non-finite stream filtering, `WorkoutPauseRepository` 6-column projection + `isFinite()`, and `WorkoutPauseStore.closePause` persisted `START_TIME_MS` duration integrity (`ATT-10092` *G-08*). |
 | `1.0.23` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Added `[Planned]` `REQ-PRO-154` (`REQ-PRO-154.1`–`.4`) for non-fail-fast governance/allowlist aggregation, `--weekly` ISO-week base resolution, working-tree `### REQ-` heading attribution in `parse_diff_requirements()`, and KW49 unbumped REQ Change History remediation (`C49-01`/`C49-02`). |
 | `1.0.24` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Promoted `REQ-PRO-154` (`.1`–`.4`) to `[Verified]` after `204/204` Python tests PASS (`test_verify_requirement_governance.py` + `test_jira_util.py`, `@tst("TST-PRO-154.1"`–`.4")`), `--weekly --check-retro-allowlist` PASS, and `verify_requirement_governance.py` PASS (`REQ-STB-019` archaeology verified). |
 | `1.0.22` | 2026-12-07 | Lane 2 Author (`ATT-10124`, `--as agent1`) | `ATT-10124` | Promoted `REQ-PRO-153` (`.1`–`.2`) to `[Verified]` after `18/18` `test_generate_test_evidence.py` PASS (`@tst("TST-PRO-153.1")`, `@tst("TST-PRO-153.2")`), `verify_requirement_governance.py` PASS, and `auto_gate.py --write-bundle` PASS. |

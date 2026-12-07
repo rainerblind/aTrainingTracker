@@ -35,6 +35,7 @@ import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDataMapper
 import com.google.android.gms.maps.model.LatLng
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
 
 /**
@@ -81,7 +82,8 @@ class BatchMetadataLoader(
 ) {
 
     /**
-     * Loads all 9 [WorkoutDataMapper.BatchMetadata] maps in O(1) batch SQLite queries for [snapshots].
+     * Loads all 9 [WorkoutDataMapper.BatchMetadata] maps in O(1) batch SQLite queries for [snapshots],
+     * chunking `IN (...)` arguments to at most [SQLITE_IN_CHUNK_SIZE] items (`REQ-STB-042.1`).
      */
     fun loadForSnapshots(snapshots: List<WorkoutDataMapper.RawCursorSnapshot>): WorkoutDataMapper.BatchMetadata {
         if (snapshots.isEmpty()) {
@@ -92,53 +94,54 @@ class BatchMetadataLoader(
         }
 
         val summariesManager = summariesManagerProvider()
-        val sportTypeDb = sportTypeDbProvider()
-        val equipmentDb = equipmentDbProvider()
         val stravaUploadDb = stravaUploadDbProvider()
 
-        val chunkIds = snapshots.map { it.workoutId }
-        val chunkNames = snapshots.mapNotNull { it.fileBaseName }
-        val chunkClusterIds = snapshots.mapNotNull { if (it.clusterId != -1L) it.clusterId else null }.toSet()
+        val chunkIds = snapshots.map { it.workoutId }.distinct()
+        val chunkNames = snapshots.mapNotNull { it.fileBaseName }.distinct()
+        val chunkClusterIds = snapshots.mapNotNull { if (it.clusterId != -1L) it.clusterId else null }.distinct()
         val sportIds = snapshots.map { it.sportId }.toSet()
 
-        val extremaList = summariesManager.getExtremaForWorkouts(chunkIds)
+        val extremaList = chunkIds.chunked(SQLITE_IN_CHUNK_SIZE).flatMap { chunk ->
+            summariesManager.getExtremaForWorkouts(chunk)
+        }
         val stravaDataMap = if (chunkNames.isNotEmpty()) {
-            stravaUploadDb.getStravaActivityDataForWorkouts(chunkNames)
+            chunkNames.chunkedIntoMap(SQLITE_IN_CHUNK_SIZE) { chunk ->
+                stravaUploadDb.getStravaActivityDataForWorkouts(chunk)
+            }
         } else {
             emptyMap()
         }
         val clusterNamesMap = if (chunkClusterIds.isNotEmpty()) {
-            safeCall { clusterDbProvider()?.getClusterNamesForIds(chunkClusterIds) } ?: emptyMap()
+            safeCall {
+                val db = clusterDbProvider() ?: return@safeCall emptyMap()
+                chunkClusterIds.chunkedIntoMap(SQLITE_IN_CHUNK_SIZE) { chunk ->
+                    db.getClusterNamesForIds(chunk.toSet())
+                }
+            } ?: emptyMap()
         } else {
             emptyMap()
         }
-        val lapsMap = safeCall { lapsDbProvider()?.getLapsForWorkouts(chunkIds) } ?: emptyMap()
-        val cardioPowerMap = safeCall { summariesManager.getCardioPowerDynamicsForWorkouts(chunkIds) } ?: emptyMap()
-
-        val sportTypesMap = sportIds.associateWith { id ->
-            WorkoutDataMapper.SportTypeInfo(
-                bSportType = sportTypeDb.getBSportType(id),
-                sportName = sportTypeDb.getUIName(id),
-                stravaSportName = sportTypeDb.getStravaName(id)
-            )
-        }
-
-        val equipmentMap = safeCall {
-            equipmentDb.getEquipmentItems().associate { it.id to it.name }
+        val lapsMap = safeCall {
+            val db = lapsDbProvider() ?: return@safeCall emptyMap()
+            chunkIds.chunkedIntoMap(SQLITE_IN_CHUNK_SIZE) { chunk ->
+                db.getLapsForWorkouts(chunk)
+            }
         } ?: emptyMap()
-
-        val locationNamesMap = resolveLocationNamesBatch(extremaList)
-        val athleteMetricsMap = resolveAthleteMetricsBatch(snapshots)
+        val cardioPowerMap = safeCall {
+            chunkIds.chunkedIntoMap(SQLITE_IN_CHUNK_SIZE) { chunk ->
+                summariesManager.getCardioPowerDynamicsForWorkouts(chunk)
+            }
+        } ?: emptyMap()
 
         return WorkoutDataMapper.BatchMetadata(
             extrema = extremaList.groupBy { it.workoutId },
             stravaData = stravaDataMap,
             clusterNames = clusterNamesMap,
             laps = lapsMap,
-            sportTypes = sportTypesMap,
-            equipmentNames = equipmentMap,
-            locationNames = locationNamesMap,
-            athleteMetrics = athleteMetricsMap,
+            sportTypes = resolveSportTypes(sportIds),
+            equipmentNames = resolveEquipmentNames(),
+            locationNames = resolveLocationNamesBatch(extremaList),
+            athleteMetrics = resolveAthleteMetricsBatch(snapshots),
             cardioPowerDynamics = cardioPowerMap,
             hasEquipmentNames = true,
             hasLocationNames = true,
@@ -148,7 +151,7 @@ class BatchMetadataLoader(
 
     /**
      * Loads a complete [WorkoutDataMapper.BatchMetadata] for a single workout [snapshot]
-     * used by [WorkoutDataMapper.fromCursor] delegation (`REQ-DAT-045.4`).
+     * symmetrically with [loadForSnapshots] across all 9 maps (`REQ-DAT-045.4`, `REQ-STB-042.1`).
      */
     fun loadForSingleWorkout(snapshot: WorkoutDataMapper.RawCursorSnapshot): WorkoutDataMapper.BatchMetadata {
         val summariesManager = summariesManagerProvider()
@@ -182,45 +185,105 @@ class BatchMetadataLoader(
             stravaData = stravaData,
             clusterNames = clusterNames,
             laps = laps,
+            sportTypes = resolveSportTypes(setOf(snapshot.sportId)),
+            equipmentNames = resolveEquipmentNames(fallbackEquipmentId = snapshot.equipmentId),
+            locationNames = resolveLocationNamesBatch(extremaList, allowSingleFallback = true),
+            athleteMetrics = resolveAthleteMetricsBatch(listOf(snapshot)),
             cardioPowerDynamics = cardioPowerDynamics,
+            hasEquipmentNames = true,
+            hasLocationNames = true,
             hasCardioPowerDynamics = true
         )
     }
 
+    private fun resolveSportTypes(sportIds: Set<Long>): Map<Long, WorkoutDataMapper.SportTypeInfo> {
+        val sportTypeDb = safeCall { sportTypeDbProvider() } ?: return emptyMap()
+        return sportIds.associateWith { id ->
+            WorkoutDataMapper.SportTypeInfo(
+                bSportType = sportTypeDb.getBSportType(id),
+                sportName = sportTypeDb.getUIName(id),
+                stravaSportName = sportTypeDb.getStravaName(id)
+            )
+        }
+    }
+
+    private fun resolveEquipmentNames(fallbackEquipmentId: Long? = null): Map<Long, String> {
+        val equipmentDb = safeCall { equipmentDbProvider() }
+        val items = equipmentDb?.let { db -> safeCall { db.getEquipmentItems() } }.orEmpty()
+        return when {
+            items.isNotEmpty() -> items.associate { it.id to it.name }
+            equipmentDb != null && fallbackEquipmentId != null && fallbackEquipmentId > 0L ->
+                safeCall { equipmentDb.getEquipmentNameFromId(fallbackEquipmentId) }
+                    ?.let { mapOf(fallbackEquipmentId to it) }
+                    ?: emptyMap()
+            else -> emptyMap()
+        }
+    }
+
     private fun resolveLocationNamesBatch(
-        extremaList: List<WorkoutSummariesDatabaseManager.ExtremaRecord>
+        extremaList: List<WorkoutSummariesDatabaseManager.ExtremaRecord>,
+        allowSingleFallback: Boolean = false
     ): Map<LatLng, String> {
         val knownLocs = safeCall {
             knownLocationsDbProvider()?.allLocations
                 ?: knownLocationsRepoProvider()?.allLocations
-        } ?: emptyList()
-        if (knownLocs.isEmpty()) return emptyMap()
+        }.orEmpty()
+        if (knownLocs.isEmpty()) {
+            return if (allowSingleFallback) resolveLocationNamesSingleFallback(extremaList) else emptyMap()
+        }
 
         val locationNamesMap = mutableMapOf<LatLng, String>()
         val startLoc = Location("")
         val candidateLoc = Location("")
-        for (record in extremaList) {
-            if (record.sensorType == SensorType.LATITUDE && record.position != null) {
-                val pos = record.position
-                if (!locationNamesMap.containsKey(pos)) {
-                    candidateLoc.latitude = pos.latitude
-                    candidateLoc.longitude = pos.longitude
-                    var minDistance = Double.MAX_VALUE
-                    var bestLoc: KnownLocationsDatabaseManager.MyLocation? = null
-                    for (loc in knownLocs) {
-                        startLoc.latitude = loc.latLng.latitude
-                        startLoc.longitude = loc.latLng.longitude
-                        val d = candidateLoc.distanceTo(startLoc)
-                        if (d < loc.radius && d < minDistance) {
-                            minDistance = d.toDouble()
-                            bestLoc = loc
-                        }
-                    }
-                    val name = bestLoc?.let { WorkoutAutoNamingHelper.getDisplayName(context, it) }
-                    if (name != null) {
-                        locationNamesMap[pos] = name
-                    }
-                }
+        for (pos in extractDistinctPositions(extremaList)) {
+            findNearestLocationName(pos, knownLocs, startLoc, candidateLoc)?.let { name ->
+                locationNamesMap[pos] = name
+            }
+        }
+        return locationNamesMap
+    }
+
+    private fun extractDistinctPositions(
+        extremaList: List<WorkoutSummariesDatabaseManager.ExtremaRecord>
+    ): Set<LatLng> = extremaList
+        .asSequence()
+        .filter { it.sensorType == SensorType.LATITUDE }
+        .mapNotNull { it.position }
+        .toCollection(LinkedHashSet())
+
+    private fun findNearestLocationName(
+        pos: LatLng,
+        knownLocs: List<KnownLocationsDatabaseManager.MyLocation>,
+        startLoc: Location,
+        candidateLoc: Location
+    ): String? {
+        candidateLoc.latitude = pos.latitude
+        candidateLoc.longitude = pos.longitude
+        var minDistance = Double.MAX_VALUE
+        var bestLoc: KnownLocationsDatabaseManager.MyLocation? = null
+        for (loc in knownLocs) {
+            startLoc.latitude = loc.latLng.latitude
+            startLoc.longitude = loc.latLng.longitude
+            val d = candidateLoc.distanceTo(startLoc)
+            if (d < loc.radius && d < minDistance) {
+                minDistance = d.toDouble()
+                bestLoc = loc
+            }
+        }
+        return bestLoc?.let { WorkoutAutoNamingHelper.getDisplayName(context, it) }
+    }
+
+    private fun resolveLocationNamesSingleFallback(
+        extremaList: List<WorkoutSummariesDatabaseManager.ExtremaRecord>
+    ): Map<LatLng, String> {
+        val locationNamesMap = mutableMapOf<LatLng, String>()
+        for (pos in extractDistinctPositions(extremaList)) {
+            val loc = safeCall {
+                knownLocationsDbProvider()?.getMyLocation(pos)
+                    ?: knownLocationsRepoProvider()?.getMyLocation(pos)
+            }
+            loc?.let { WorkoutAutoNamingHelper.getDisplayName(context, it) }?.let { name ->
+                locationNamesMap[pos] = name
             }
         }
         return locationNamesMap
@@ -246,23 +309,24 @@ class BatchMetadataLoader(
         }
     }
 
+    private fun findEffectivePositiveValue(
+        entriesDesc: List<AthleteMetricEntry>,
+        timestampMs: Long
+    ): Double? {
+        if (entriesDesc.isEmpty() || timestampMs <= 0L) return null
+        val entry = entriesDesc.firstOrNull { it.timestampMs <= timestampMs } ?: entriesDesc.firstOrNull()
+        return entry?.value?.takeIf { it.isFinite() && it > 0.0 }
+    }
+
     private fun resolveEffectiveFtp(
         entriesDesc: List<AthleteMetricEntry>,
         timestampMs: Long,
         fallbackFtp: Double
     ): Double {
-        if (entriesDesc.isNotEmpty()) {
-            val entry = if (timestampMs > 0L) {
-                entriesDesc.firstOrNull { it.timestampMs <= timestampMs } ?: entriesDesc.firstOrNull()
-            } else {
-                null
-            }
-            if (entry != null && entry.value > 0.0) {
-                val rounded = entry.value.roundToInt()
-                if (rounded > 0) return rounded.toDouble()
-            }
-        }
-        return fallbackFtp
+        val validWatts = findEffectivePositiveValue(entriesDesc, timestampMs)
+            ?.takeIf { it <= Int.MAX_VALUE.toDouble() }
+        val rounded = validWatts?.roundToInt()?.takeIf { it > 0 }?.toDouble()
+        return rounded ?: fallbackFtp.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
     }
 
     private fun resolveEffectiveWeight(
@@ -270,24 +334,33 @@ class BatchMetadataLoader(
         timestampMs: Long,
         fallbackWeight: Double
     ): Double {
-        if (entriesDesc.isNotEmpty()) {
-            val entry = if (timestampMs > 0L) {
-                entriesDesc.firstOrNull { it.timestampMs <= timestampMs } ?: entriesDesc.firstOrNull()
-            } else {
-                null
-            }
-            if (entry != null && entry.value > 0.0) {
-                return entry.value.toFloat().toDouble()
-            }
-        }
-        return fallbackWeight
+        val weightKg = findEffectivePositiveValue(entriesDesc, timestampMs)
+            ?.toFloat()
+            ?.toDouble()
+            ?.takeIf { it.isFinite() && it > 0.0 }
+        return weightKg ?: fallbackWeight.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
     }
 
     companion object {
+        internal const val SQLITE_IN_CHUNK_SIZE = 500
+
+        private inline fun <T, K, V> List<T>.chunkedIntoMap(
+            chunkSize: Int,
+            query: (List<T>) -> Map<K, V>
+        ): Map<K, V> {
+            val merged = LinkedHashMap<K, V>()
+            for (chunk in chunked(chunkSize)) {
+                merged.putAll(query(chunk))
+            }
+            return merged
+        }
+
         private inline fun <T> safeCall(block: () -> T?): T? {
             return try {
                 block()
-            } catch (_: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 null
             }
         }

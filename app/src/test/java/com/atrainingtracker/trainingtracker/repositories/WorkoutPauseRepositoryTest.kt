@@ -19,20 +19,31 @@
 package com.atrainingtracker.trainingtracker.repositories
 
 import android.app.Application
+import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
 import com.atrainingtracker.trainingtracker.domain.pauses.PauseDetectionSample
 import com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPauseSource
 import com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPauseType
+import com.atrainingtracker.trainingtracker.testing.Tst
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -54,7 +65,9 @@ class WorkoutPauseRepositoryTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        WorkoutSamplesDatabaseManager.resetForTesting(null)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        context.deleteDatabase(WorkoutSamplesDbHelper.DB_NAME)
         context.deleteDatabase(WorkoutSummariesDbHelper.DB_NAME)
         store = WorkoutPauseStore { WorkoutSummariesDatabaseManager.getInstance(context) }
     }
@@ -62,7 +75,9 @@ class WorkoutPauseRepositoryTest {
     @After
     fun tearDown() {
         WorkoutPauseRepository.setInstanceForTesting(null)
+        WorkoutSamplesDatabaseManager.resetForTesting(null)
         WorkoutSummariesDatabaseManager.setInstanceForTesting(null)
+        context.deleteDatabase(WorkoutSamplesDbHelper.DB_NAME)
         context.deleteDatabase(WorkoutSummariesDbHelper.DB_NAME)
     }
 
@@ -133,5 +148,179 @@ class WorkoutPauseRepositoryTest {
             )
         }
         assertTrue(publicMethods.any { it.name == "getPausesForWorkout" })
+    }
+
+    @Test
+    @Tst("TST-STB-042.3")
+    fun testLoadSamplesForWorkout_projectsStrictlySixColumnsAndFiltersNonFiniteValues_TST_STB_042_3() = runTest {
+        val summariesMgr = WorkoutSummariesDatabaseManager.getInstance(context)
+        val baseFileName = "2026_12_07_retro_proj"
+        val workoutId = summariesMgr.database.insert(
+            WorkoutSummaries.TABLE,
+            null,
+            ContentValues().apply {
+                put(WorkoutSummaries.FILE_BASE_NAME, baseFileName)
+                put(WorkoutSummaries.FINISHED, 1)
+            }
+        )
+        assertTrue(workoutId > 0L)
+
+        // Create a wide samples table (12+ columns) and verify projection + Inf filtering end-to-end
+        val samplesMgr = WorkoutSamplesDatabaseManager.getInstance(context)
+        samplesMgr.createNewTable(
+            baseFileName,
+            listOf(
+                SensorType.TIME_TOTAL,
+                SensorType.TIME_ACTIVE,
+                SensorType.LATITUDE,
+                SensorType.LONGITUDE,
+                SensorType.DISTANCE_m,
+                SensorType.ALTITUDE,
+                SensorType.SPEED_mps,
+                SensorType.HR,
+                SensorType.POWER,
+                SensorType.CADENCE,
+                SensorType.CALORIES,
+                SensorType.LAP_NR
+            )
+        )
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        samplesMgr.database.execSQL(
+            "INSERT INTO $tableName (${WorkoutSamplesDbHelper.TIME}, ${SensorType.TIME_TOTAL.name}, " +
+                "${SensorType.TIME_ACTIVE.name}, ${SensorType.LATITUDE.name}, ${SensorType.LONGITUDE.name}, " +
+                "${SensorType.DISTANCE_m.name}, ${SensorType.POWER.name}) VALUES " +
+                "('2026-12-07 10:00:00', 0, 0, 48.10, 11.50, 9e999, 220.0), " +
+                "('2026-12-07 10:00:31', 31, 1, 9e999, -9e999, -9e999, 230.0)"
+        )
+
+        val prodResult = WorkoutPauseRepository.getInstance(context).getPausesForWorkout(workoutId)
+        assertEquals(WorkoutPauseSource.RETROACTIVE_SAMPLES, prodResult.source)
+        assertEquals(1, prodResult.pauses.size)
+        assertEquals(30L, prodResult.pauses[0].durationSec)
+        assertNull("Non-finite Infinity distanceM must be sanitized to null", prodResult.pauses[0].distanceM)
+
+        // Verify indoor table lacking LATITUDE/LONGITUDE/DISTANCE_m projects strictly existing subset without SQLiteException
+        val indoorBase = "2026_12_07_indoor_proj"
+        val indoorId = summariesMgr.database.insert(
+            WorkoutSummaries.TABLE,
+            null,
+            ContentValues().apply {
+                put(WorkoutSummaries.FILE_BASE_NAME, indoorBase)
+                put(WorkoutSummaries.FINISHED, 1)
+            }
+        )
+        samplesMgr.createNewTable(indoorBase, listOf(SensorType.TIME_TOTAL, SensorType.TIME_ACTIVE, SensorType.POWER))
+        val indoorTable = WorkoutSamplesDatabaseManager.getTableName(indoorBase)
+        samplesMgr.database.execSQL(
+            "INSERT INTO $indoorTable (${WorkoutSamplesDbHelper.TIME}, ${SensorType.TIME_TOTAL.name}, " +
+                "${SensorType.TIME_ACTIVE.name}, ${SensorType.POWER.name}) VALUES " +
+                "('2026-12-07 11:00:00', 0, 0, 200.0), ('2026-12-07 11:00:40', 40, 1, 210.0)"
+        )
+        val indoorResult = WorkoutPauseRepository.getInstance(context).getPausesForWorkout(indoorId)
+        assertEquals(WorkoutPauseSource.RETROACTIVE_SAMPLES, indoorResult.source)
+        assertEquals(1, indoorResult.pauses.size)
+        assertEquals(39L, indoorResult.pauses[0].durationSec)
+        assertNull(indoorResult.pauses[0].latitude)
+        assertNull(indoorResult.pauses[0].distanceM)
+
+        // Verify exact 6-column projection (not SELECT *) and NaN sanitization via mocked SQLiteDatabase
+        val mockSummaries = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+        val mockSamplesMgr = mockk<WorkoutSamplesDatabaseManager>(relaxed = true)
+        val mockDb = mockk<SQLiteDatabase>(relaxed = true)
+        every { mockSummaries.getBaseFileName(77L) } returns baseFileName
+        every { mockSamplesMgr.existsTable(baseFileName) } returns true
+        every { mockSamplesMgr.database } returns mockDb
+        every { mockDb.isOpen } returns true
+
+        val pragmaCursor = MatrixCursor(arrayOf("cid", "name", "type", "notnull", "dflt_value", "pk")).apply {
+            addRow(arrayOf<Any?>(0, WorkoutSamplesDbHelper.TIME, "DATETIME", 0, null, 0))
+            addRow(arrayOf<Any?>(1, SensorType.TIME_TOTAL.name, "int", 0, null, 0))
+            addRow(arrayOf<Any?>(2, SensorType.TIME_ACTIVE.name, "int", 0, null, 0))
+            addRow(arrayOf<Any?>(3, SensorType.LATITUDE.name, "real", 0, null, 0))
+            addRow(arrayOf<Any?>(4, SensorType.LONGITUDE.name, "real", 0, null, 0))
+            addRow(arrayOf<Any?>(5, SensorType.DISTANCE_m.name, "real", 0, null, 0))
+            addRow(arrayOf<Any?>(6, SensorType.POWER.name, "real", 0, null, 0))
+            addRow(arrayOf<Any?>(7, SensorType.HR.name, "real", 0, null, 0))
+        }
+        every { mockDb.rawQuery("PRAGMA table_info($tableName)", null) } returns pragmaCursor
+
+        val projectionSlot = slot<Array<String>>()
+        val sampleCursor = MatrixCursor(
+            arrayOf(
+                WorkoutSamplesDbHelper.TIME,
+                SensorType.TIME_TOTAL.name,
+                SensorType.TIME_ACTIVE.name,
+                SensorType.LATITUDE.name,
+                SensorType.LONGITUDE.name,
+                SensorType.DISTANCE_m.name
+            )
+        ).apply {
+            addRow(arrayOf<Any?>("2026-12-07 10:00:00", 0L, 0L, 48.10, 11.50, 100.0))
+            addRow(arrayOf<Any?>("2026-12-07 10:00:31", 31L, 1L, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY))
+        }
+        every {
+            mockDb.query(eq(tableName), capture(projectionSlot), isNull(), isNull(), isNull(), isNull(), any())
+        } returns sampleCursor
+
+        val loadMethod = WorkoutPauseRepository.Companion::class.java.getDeclaredMethod(
+            "loadSamplesForWorkout",
+            Context::class.java,
+            Long::class.javaPrimitiveType
+        )
+        loadMethod.isAccessible = true
+
+        WorkoutSummariesDatabaseManager.setInstanceForTesting(mockSummaries)
+        WorkoutSamplesDatabaseManager.resetForTesting(mockSamplesMgr)
+        @Suppress("UNCHECKED_CAST")
+        val loadedSamples = loadMethod.invoke(WorkoutPauseRepository.Companion, context, 77L) as List<PauseDetectionSample>
+        assertEquals(
+            listOf(
+                WorkoutSamplesDbHelper.TIME,
+                SensorType.TIME_TOTAL.name,
+                SensorType.TIME_ACTIVE.name,
+                SensorType.LATITUDE.name,
+                SensorType.LONGITUDE.name,
+                SensorType.DISTANCE_m.name
+            ),
+            projectionSlot.captured.toList()
+        )
+        assertEquals(2, loadedSamples.size)
+        assertNull("NaN latitude must map to null", loadedSamples[1].latitude)
+        assertNull("Infinity longitude must map to null", loadedSamples[1].longitude)
+        assertNull("-Infinity distanceM must map to null", loadedSamples[1].distanceM)
+    }
+
+    @Test
+    @Tst("TST-STB-042.4")
+    fun testClosePause_computesDurationFromPersistedStartTimeMsAndGuardsNonNegative_TST_STB_042_4() {
+        val id1 = store.insertOpenPause(11L, WorkoutPauseType.AUTO, 10_000L, 48.77, 9.18, 420.0)
+        assertTrue(id1 > 0L)
+
+        // Caller supplies completely wrong startTimeMs (999_999L); duration MUST still use persisted 10_000L -> 45s
+        assertTrue(store.closePause(id1, 999_999L, 55_000L))
+        // Closing an already-closed pause or invalid ID must return false
+        assertFalse(store.closePause(id1, 10_000L, 60_000L))
+        assertFalse(store.closePause(-1L, 0L, 10_000L))
+
+        val id2 = store.insertOpenPause(12L, WorkoutPauseType.MANUAL, 5_000L, 48.77, 9.18, 100.0)
+        // Caller supplies negative startTimeMs (-5_000L); duration MUST use persisted 5_000L -> 15s
+        assertTrue(store.closePause(id2, -5_000L, 20_000L))
+
+        // Corrupt negative persisted START_TIME_MS (-5_000L) is guarded >= 0 -> duration = (10_000 - 0)/1000 = 10s
+        val id3 = store.insertOpenPause(13L, WorkoutPauseType.AUTO, -5_000L, 48.77, 9.18, 100.0)
+        assertTrue(store.closePause(id3, 10_000L))
+
+        val rows11 = store.getClosedPausesForWorkout(11L)
+        assertEquals(1, rows11.size)
+        assertEquals(45L, rows11[0].durationSec)
+        assertEquals(55_000L, rows11[0].endTimeMs)
+
+        val rows12 = store.getClosedPausesForWorkout(12L)
+        assertEquals(1, rows12.size)
+        assertEquals(15L, rows12[0].durationSec)
+
+        val rows13 = store.getClosedPausesForWorkout(13L)
+        assertEquals(1, rows13.size)
+        assertEquals(10L, rows13[0].durationSec)
     }
 }
