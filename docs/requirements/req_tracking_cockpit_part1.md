@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P1`  
-**Version**: 1.0.32  
+**Version**: 1.0.33  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -180,7 +180,7 @@
 
 ### REQ-FIL-003: Calculate derived metrics (VAM, slope, pace) [Verified]
 - **Tests**: `TST-FIL-004`, `TST-UNT-002`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -190,7 +190,7 @@
 
 ### REQ-FIL-004: Atomic Altitude Correction [Verified]
 - **Tests**: `TST-FIL-003`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -209,7 +209,7 @@
 
 ### REQ-FIL-006: Geographical rolling averages for start altitude [Verified]
 - **Tests**: `TST-FIL-002`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -308,7 +308,7 @@
 
 ### REQ-TRK-003: Use WakeLocks during active tracking [Verified]
 - **Tests**: `TST-TRK-025`, `TST-TRK-026`, `TST-REG-001`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-005`
+- **System Requirement(s)**: `SYSREQ-TRK-005`
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit
@@ -392,7 +392,7 @@
 
 ### REQ-TRK-011: Intelligent Workout Auto-Naming based on Recognized Start and Destination Lieblingsorte [Verified]
 - **Tests**: `TST-TRK-003`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Software workout title auto-naming from recognized start/destination locations.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -437,7 +437,7 @@
 
 ### REQ-TRK-012: Distance-Enriched Auto-Generated Workout Names for Start-Location Sessions [Verified]
 - **Tests**: `TST-TRK-004`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Software distance-enriched workout title auto-naming heuristic.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -983,7 +983,7 @@
 
 ### REQ-FIL-010: Gated Online Wheel Circumference Auto-Calibration [Verified]
 - **Tests**: `TST-FUSION-003`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1043,7 +1043,7 @@
 
 ### REQ-FIL-013: Continuous Pre-Start Rolling Telemetry Filtering, Session Reset Isolation & Live Cockpit Metric Readiness [Verified]
 - **Tests**: `TST-FIL-005`, `TST-FIL-015`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1351,7 +1351,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-022: Minimal Single-Type (`location`) Foreground Service Architecture & Elimination of Redundant FGS Permissions [Verified]
 - **Tests**: `TST-TRK-014`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-005`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1508,7 +1508,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-026: Resumed Workout Sample Table Resolution, Asynchronous BANAL Binding Barrier, and Sample Write Error Surfacing in `TrackerService` [Verified]
 - **Tests**: `TST-TRK-018`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-013`
+- **System Requirement(s)**: `SYSREQ-TRK-013`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Integration
@@ -1592,7 +1592,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-029: Safe SQLite Column Identifier Escaping for Custom Device Names & Rate-Limited Sample Insert Failure Telemetry in `TrackerService` [Verified]
 - **Tests**: `TST-TRK-021`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1626,7 +1626,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-030: Fault-Isolated Workout Finalization, Dedicated `FINISHED=1` Commit, Defensive `AccumulatedSensorTypeSet` Copy, and Zero-Duration Average Speed Guard [Verified]
 - **Tests**: `TST-TRK-022`, `TST-TRK-025`, `TST-TRK-026`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1666,7 +1666,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-031: LiveWorkoutSession Instantiation & State Rehydration on Workout Resume (`RESUME_BY_USER` & `RESUME_SERVICE_RECREATION`) [Verified]
 - **Tests**: `TST-TRK-023`, `TST-TRK-029`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-013`
+- **System Requirement(s)**: `SYSREQ-TRK-013`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Integration
@@ -1698,7 +1698,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-032: Thread-Safe Sensor, Device, Filter, Service & Live Session Concurrency Architecture [Verified]
 - **Tests**: `TST-TRK-024`, `TST-TRK-028`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit
@@ -1840,7 +1840,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-034: Foreground-Protected Asynchronous Workout Finalization and Stop Lifecycle Isolation [Verified]
 - **Tests**: `TST-TRK-026`, `TST-TRK-027`, `TST-TRK-092`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-005`
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit
@@ -1968,7 +1968,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-036: In-Memory `LiveWorkoutSession` Reuse on User Resume and Safe Publication after Rehydration [Verified]
 - **Tests**: `TST-TRK-029`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-013`
+- **System Requirement(s)**: `SYSREQ-TRK-013`
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit
@@ -2292,7 +2292,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-039: Tracking Subsystem Robustness, Resource Lifecycle & Rate-Limited Error Telemetry Hygiene [Verified]
 - **Tests**: `TST-TRK-039`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-005`
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Integration
@@ -2347,7 +2347,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-040: Landscape Cockpit Dual-Pane Layout, Widescreen Sensor Grid & Sub-Pane Overlay Docking [Verified]
 - **Tests**: `TST-TRK-040`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-006`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2436,7 +2436,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-042: 1-Hz Live-Tracking Allocation Hotspot Elimination, Recomposition Decoupling & Bounded Polyline Serialization [Verified]
 - **Tests**: `TST-TRK-042`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit
@@ -2482,7 +2482,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-043: Sport-Specific Auto-Pause Resume Debounce & Symmetric Single-Threshold Evaluation [Verified]
 - **Tests**: `TST-TRK-043`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-006`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2524,7 +2524,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-044: Optional Automatic Stationary Auto-Pause at Workout Start [Verified]
 - **Tests**: `TST-TRK-044`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-006`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2666,7 +2666,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-047: Cockpit Manual Altitude Calibration with Permanent Known Location Persistence and Retroactive Piecewise-Linear Drift Correction [Verified]
 - **Tests**: `TST-TRK-047`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2827,7 +2827,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-049: Post-Workout State Cleansing, Breadcrumb Purge & Idle Service Dormancy [Verified]
 - **Tests**: `TST-TRK-049`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-005`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2874,7 +2874,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-050: Indirect Tire Pressure Monitoring (iTPMS) via GPS vs. Wheel Circumference Drift [Verified]
 - **Tests**: `TST-TRK-050`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-010`
+- **System Requirement(s)**: `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -3155,7 +3155,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-052: Zero-Allocation 1-Hz ClockTimeTask Time-of-Day Formatting [Verified]
 - **Tests**: `TST-TRK-052`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit
@@ -3345,7 +3345,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-055: Persistent Sensor Proxy Binding & Automatic Filter Re-Connection [Verified]
 - **Tests**: `TST-TRK-055`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -3424,7 +3424,7 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 ### REQ-TRK-057: Barometer Altitude Pocket-Compression Spike Rejection & Sourced DB Sync [Verified]
 - **Tests**: `TST-TRK-057`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -3955,3 +3955,4 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 | `1.0.23` | 2026-11-22 | Lane 1 Author (`ATT-6178`, `--as agent1`) | `ATT-6178` | Amended `REQ-TRK-034` (`[Planned]`, `REQ-TRK-034.4` + Chesterton's Fence) to remove the Main-Thread blocking `mFinalizationFuture.get(...)` wait and premature unbind in `TrackerService.onDestroy()` while `mIsStopping == true`, delegating idempotent fault-isolated teardown to the post-`endWorkout` Main-Thread Runnable (`TST-TRK-092`, `N/A - no UI strings`). |
 | `1.0.24` | 2026-11-22 | Lane 1 Author (`ATT-6178`, `--as agent1`) | `ATT-6178` | Promoted `REQ-TRK-034` to `[Verified]` following Stage 4/5 verification (`TrackerService.java` `3,550/3,559` LoC, `tracker_service.md` `v1.0.8`, pre-fix RED `2,001 ms` -> post-fix `< 100 ms` GREEN, `163/163` PASS across 24 unit/contract suites, clean `emulator-5554` smoke `0` crashes, `ATT-6178_walkthrough.md`). |
 | `1.0.32` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `REQ-TRK-022` (`[Planned]`) for Google Play FGS minimization: removed dead `FOREGROUND_SERVICE_HEALTH`, `TrackerService.hasHealthPermission()`, `TrackerService` `|health`, and unused `BANALService` `foregroundServiceType`, retaining strictly `FOREGROUND_SERVICE_LOCATION` (+ `WorkoutPostProcessingService` `shortService`). |
+| `1.0.33` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |

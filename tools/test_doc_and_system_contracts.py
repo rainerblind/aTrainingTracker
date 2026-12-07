@@ -18,6 +18,14 @@ import subprocess
 import unittest
 
 
+def tst(*ids):
+    """Lightweight method-level @tst(...) traceability decorator."""
+    def _dec(fn):
+        fn._tst_ids = ids
+        return fn
+    return _dec
+
+
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 
@@ -298,6 +306,7 @@ class TestSystemAndReleaseDocContracts(unittest.TestCase):
             self.assertIn(tok, arch)
         self.assertNotIn("run_system_integration_tests.py", arch)
 
+    @tst("TST-PRO-152.1", "TST-PRO-152.2")
     def test_system_requirements_specification_contracts(self):
         """TST-PRO-054 / TST-PRO-055 / TST-PRO-131 / REQ-PRO-054 / REQ-PRO-055."""
         content = _read_repo_file("docs/system_requirements.md")
@@ -315,9 +324,23 @@ class TestSystemAndReleaseDocContracts(unittest.TestCase):
         sysreq_rows = [ln for ln in sec4.splitlines() if ln.strip().startswith("| `SYSREQ-")]
         self.assertEqual(21, len(sysreq_rows))
         for row in sysreq_rows:
+            self.assertIn("STK-", row, f"SYSREQ row missing upward STK-* origin (TST-PRO-152.1): {row}")
             self.assertIn("SYS-INT-", row, f"SYSREQ row missing SYS-INT- measure: {row}")
             self.assertIn("SYS-VRF-", row, f"SYSREQ row missing SYS-VRF- measure: {row}")
             self.assertNotIn("RequirementsContractTest", row, f"SYSREQ row still cites doc-lint: {row}")
+
+        # TST-PRO-152.1 / TST-PRO-152.2: Stakeholder baseline exists (Pending PO Sign-Off) & summaries are black-box
+        self.assertIn("system/stakeholder_requirements.md", content)
+        sec2_3 = content.split("## 2. Live Tracking", 1)[1].split("## 4. Complete System", 1)[0]
+        for leak in ("mDbExecutor", "TrackerService", "ATTFused", "SmartBrakeLightDetector", "DfaCalculator", "ElevationService"):
+            self.assertNotIn(leak, sec2_3, f"docs/system_requirements.md summary leaks internal class '{leak}'")
+
+        stk = _read_repo_file("docs/system/stakeholder_requirements.md")
+        self.assertIn("**Document ID**: `DOC-SYS-STK`", stk)
+        self.assertIn("**Status**: Reviewed", stk)
+        self.assertIn("**Approver**: Pending PO Sign-Off", stk)
+        for i in range(1, 13):
+            self.assertIn(f"STK-{i:03d}", stk)
 
         refs = set(re.findall(r"`([A-Za-z0-9_]+\.(?:kt|java|xml))`", content)) - {"auth_credentials_prefs.xml"}
         disk_names = set()

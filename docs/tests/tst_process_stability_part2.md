@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.132  
+**Version**: 1.0.134  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 131
+**Total Tests**: 132
 
 ---
 
@@ -2300,10 +2300,32 @@
 
 ---
 
+### TST-PRO-152: **Stakeholder Requirements (`SYS.1`), Pure Black-Box `SYS.2`, Bidirectional `SYS <-> SWE` & `SYS.3` State/Rationale Contract Suite (`ATT-9521`, `C-07`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-152` (`REQ-PRO-152.1`–`REQ-PRO-152.4`)
+- **Component**: `docs/system/stakeholder_requirements.md`, `docs/system/sysreq_live_tracking.md`, `docs/system/sysreq_data_exchange.md`, `docs/system/system_architecture.md`, `docs/system/system_context.md`, `docs/system/system_software_traceability.md`, `docs/system_requirements.md`, `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`, `tools/test_doc_and_system_contracts.py`, `SystemLiveTrackingRequirementsContractTest.kt`, `SystemDataExchangeRequirementsContractTest.kt`, `SystemArchitectureDesignContractTest.kt`, `SystemContextContractTest.kt`
+- **Jira**: `ATT-9521`
+- **Test Description**:
+  1. *Stakeholder Requirements & `STK <-> SYSREQ` Bidirectional Traceability (`TST-PRO-152.1`, `tools/test_verify_requirement_governance.py`, `tools/test_doc_and_system_contracts.py`)*:
+     • Verify `docs/system/stakeholder_requirements.md` (`DOC-SYS-STK`, `Status: Reviewed`, `Approver: Pending PO Sign-Off`) declares `STK-001`..`STK-012`, every `SYSREQ-*` traces upward to `>= 1` declared `STK-*`, every `STK-*` is refined by `>= 1` `SYSREQ-*`, and dangling/missing `STK-*` citations fail closed in `verify_system_software_traceability()`. Tag `@tst("TST-PRO-152.1")`.
+  2. *Pure Black-Box `SYS.2` Statements & `BP3` Analysis (`TST-PRO-152.2`, `SystemLiveTrackingRequirementsContractTest.kt`, `SystemDataExchangeRequirementsContractTest.kt`, `tools/test_doc_and_system_contracts.py`)*:
+     • Verify all 21 `SYSREQ-*` statements contain zero `.kt`/`.java`/`.xml` filenames or internal executor/constant leaks (`ScheduledExecutorService`, `mDbExecutor`, `INITIAL_RECONNECT_DELAY_MS`, `WATCHDOG_TIMEOUT_MS`, etc.), declare `* **Stakeholder Requirement(s)**:` and `* **Analysis**:` (Feasibility, Risk, Interdependencies), and preserve grounded component links in `* **Traced Software Components**:` / matrices. Tag `@Tst("TST-PRO-152.2")` / `@tst("TST-PRO-152.2")`.
+  3. *Meaningful Pruned `SYS <-> SWE` Allocation & Explicit Per-Prefix Tailoring Rationale (`TST-PRO-152.3`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `SYSREQ-TRK-004` is semantically pruned (zero unrelated map styling / aftermath showcase links), forward `SYS -> SWE` tables match reverse `- **System Requirement(s)**:` links 100% (`0` reverse-only or forward-only mismatches), and `SWE_DERIVED_PREFIX_RATIONALES` documents every non-`SYSTEM_REFINED_PREFIXES` prefix in parity with `docs/system/system_software_traceability.md` §3.1 (failing closed on undocumented prefixes or empty rationales). Tag `@tst("TST-PRO-152.3")`.
+  4. *`SYS.3` State Model, Architectural Rationale & Contradiction Resolution (`TST-PRO-152.4`, `SystemArchitectureDesignContractTest.kt`, `SystemContextContractTest.kt`)*:
+     • Verify `docs/system/system_architecture.md` declares a Mermaid `stateDiagram-v2` covering all system operating modes (`IDLE`, `PRE_WORKOUT_ARMED`, `ACTIVE_RECORDING`, `AUTO_PAUSED`, `MANUAL_PAUSED`, `CRASH_RECOVERY_PENDING`, `POST_PROCESSING_FINALIZATION`, `OFFLINE_SYNC_DEFERRED`), host HW/HAL vs. OS split, Architectural Design Rationale & Alternatives Considered, and unified `<= 500 ms` safety alert latency matching `SYS-VRF-006`, while `system_context.md` & `system_architecture.md` carry zero stale `health` FGS / `Firebase Analytics` contradictions and pass `Rule 8.7` code-grounding. Tag `@Tst("TST-PRO-152.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.133` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Added `[Planned]` `TST-PRO-152` (`TST-PRO-152.1`–`.4`) covering `SYS.1` stakeholder requirements & `STK <-> SYSREQ` traceability, pure black-box `SYS.2` statements + `BP3` analysis, pruned exact bidirectional `SYS <-> SWE` parity + explicit per-prefix tailoring rationale, and `SYS.3` state model, design rationale & contradiction resolution (`C-07`). |
+| `1.0.134` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Promoted `TST-PRO-152` (`TST-PRO-152.1`–`.4`, `@Tst`/`@tst`-linked across `SystemLiveTrackingRequirementsContractTest`, `SystemDataExchangeRequirementsContractTest`, `SystemArchitectureDesignContractTest`, `SystemContextContractTest`, `test_verify_requirement_governance.py`, and `test_doc_and_system_contracts.py`) to `[Verified]` after `48/48` Android contract tests + `148/148` Python tests PASS and `verify_requirement_governance.py` exit `0`. |
 | `1.0.128` | 2026-12-06 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Added `[Planned]` `TST-STB-040` (`TST-STB-040.1`–`.4`) covering `TrackingViewModel` sparkline unregistration & `_isUiActive` gating/concurrency, `EditSensorFieldViewModel` dialog-scoped cleanup/reset/null-safe `initialConfig`, `TrackingTabsViewModel` pure `combine`/off-Main bell, and `ControlTrackingViewModel` off-Main SQLite/dead-code/force-unwrap elimination (`ATT-10091` *G-04*/*G-06*). |
 | `1.0.130` | 2026-12-07 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Promoted `TST-STB-040` (`TST-STB-040.1`–`.4`, `@Tst`-linked) to `[Verified]` after `787/787` targeted unit/Compose/contract tests PASS across `117` suites (`TrackingViewModelLifecycleAndConcurrencyTest` `7/7`, `TrackingTabGridContentLifecycleTest` `4/4`, `UiTrackingSafetyContractTest` `4/4`, `RepositoryUiCleanlinessContractTest` `9/9`, `ProxySensorAndFilterManagerIdKeyTest` `5/5`, `TrackingTabsViewModelLocationTest` `16/16`, `TrackingTabsViewModelTest` `20/20`, `ControlTrackingViewModelTest` `24/24`, `EditSensorFieldViewModelTest` `30/30`, `EditSensorFieldZoneDisplayTest` `6/6`), live `emulator-5554` verification (`0` crashes + `Rule 8.5` PNGs), and `verify_requirement_governance.py` PASS. |
 | `1.0.129` | 2026-12-06 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Gate 3 (`ATT-10210`) Rev 2 hardening of `[Planned]` `TST-STB-040` (`.1`–`.4`): added Save + immediate `store.clear()` persistence test, `"Best Sensor"` `deviceName == null` HRV artifact-rate NPE guard test, fresh post-calibration `isCalibrated == true` assertion, and cold-start `emptyList()` non-clobbering assertion. |

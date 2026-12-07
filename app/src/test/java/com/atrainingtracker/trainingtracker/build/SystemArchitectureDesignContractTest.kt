@@ -18,7 +18,9 @@
 
 package com.atrainingtracker.trainingtracker.build
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -107,7 +109,11 @@ class SystemArchitectureDesignContractTest {
             assertTrue("system_architecture.md must define interface $ifaceId", content.contains(ifaceId))
             val idx = content.indexOf("### $ifaceId:")
             assertTrue("Interface $ifaceId must have dedicated section", idx >= 0)
-            val sectionSnippet = content.substring(idx, (idx + 1200).coerceAtMost(content.length))
+            val nextHeader = content.indexOf("### SYS-IF-", idx + 1).let { nextIf ->
+                val sec4 = content.indexOf("## 4.", idx + 1)
+                listOf(nextIf, sec4).filter { it > idx }.minOrNull() ?: content.length
+            }
+            val sectionSnippet = content.substring(idx, nextHeader)
             assertTrue("Interface $ifaceId must define transport/protocol", sectionSnippet.contains("Transport") || sectionSnippet.contains("Protocol"))
             assertTrue("Interface $ifaceId must define payload schema", sectionSnippet.contains("Payload Schema"))
             assertTrue("Interface $ifaceId must define timing/rate bounds", sectionSnippet.contains("Timing") || sectionSnippet.contains("Rate"))
@@ -297,5 +303,43 @@ class SystemArchitectureDesignContractTest {
 
         assertTrue("Living tests must define TST-PRO-056", tstContent.contains("TST-PRO-056"))
         assertTrue("TST-PRO-056 must verify REQ-PRO-056", tstContent.contains("REQ-PRO-056"))
+    }
+
+    /**
+     * Asserts SYS.3 BP2 operating mode/state model (stateDiagram-v2), host HW/HAL vs OS split,
+     * SYS.3 BP3 architectural design rationale & alternatives, and resolution of specification
+     * contradictions (<= 500 ms alert latency matching SYS-VRF-006; zero stale Firebase Analytics)
+     * (TST-PRO-152.4, ATT-9521).
+     */
+    @Test
+    @Tst("TST-PRO-152.4")
+    fun testSystemArchitecture_definesStateModelDesignRationaleAndResolvesContradictions() {
+        val archContent = findRepoRootFile("docs/system/system_architecture.md").readText()
+        val verifyProtocol = findRepoRootFile("docs/system/sys_verification_protocol.md").readText()
+
+        assertTrue("Must contain Mermaid stateDiagram-v2 operating mode model", archContent.contains("```mermaid\nstateDiagram-v2"))
+        val expectedStates = listOf(
+            "IDLE",
+            "PRE_WORKOUT_ARMED",
+            "ACTIVE_RECORDING",
+            "AUTO_PAUSED",
+            "MANUAL_PAUSED",
+            "CRASH_RECOVERY_PENDING",
+            "POST_PROCESSING_FINALIZATION",
+            "OFFLINE_SYNC_DEFERRED"
+        )
+        for (state in expectedStates) {
+            assertTrue("Operating mode model must declare state $state", archContent.contains(state))
+        }
+
+        assertTrue("Must document host HW/HAL vs OS split (SYS-EL-04a/04b)", archContent.contains("SYS-EL-04a") && archContent.contains("SYS-EL-04b"))
+        assertTrue("Must document Architectural Design Rationale & Alternatives Considered", archContent.contains("Architectural Design Rationale & Alternatives Considered"))
+        assertTrue("Rationale table must include Alternatives Considered column", archContent.contains("| Architectural Decision | Chosen Design | Alternatives Considered | Rationale & Trade-Offs |"))
+
+        // Reconciled alert latency (<= 500 ms end-to-end matching SYS-VRF-006)
+        assertTrue("SYS-IF-04 must reconcile end-to-end alert latency <= 500 ms", archContent.contains("<= 500 ms"))
+        assertTrue("SYS-VRF-006 must verify 500 ms alert latency", verifyProtocol.contains("within 500 ms of threat detection"))
+        assertFalse("Must NOT retain contradictory bare 'acoustic safety alert latency < 100 ms'", archContent.contains("acoustic safety alert latency < 100 ms"))
+        assertFalse("Must NOT retain stale 'Firebase Crashlytics & Analytics' label", archContent.contains("Firebase Crashlytics & Analytics"))
     }
 }

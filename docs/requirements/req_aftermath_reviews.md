@@ -1,7 +1,7 @@
 # Living Requirements: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-REQ-REVIEWS`  
-**Version**: 1.0.30  
+**Version**: 1.0.31  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -527,7 +527,7 @@
 ### REQ-REV-018: Two-Tier Workout Classification UI (Routine vs Special), Prominent Epic Header Badge & Epic Workout Filter (`ATT-9022`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-REV-019`
-- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-DEX-001`, `SYSREQ-TRK-004` (Post-workout classification, header visibility & list filtering)
+- **System Requirement(s)**: Derived (SW-only) — Post-workout classification UI, header visibility, and list filtering.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -548,7 +548,7 @@
 ### REQ-REV-019: Dedicated Showcase Views for Race and Epic Workouts (`ATT-9023`, refined `ATT-9843`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-REV-020`
-- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` (Post-workout showcase views & milestone navigation)
+- **System Requirement(s)**: Derived (SW-only) — Dedicated post-workout showcase views and milestone navigation.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -573,7 +573,7 @@
 ### REQ-REV-020: Race History Evaluation View with Official Time, Pace, and Placement Trends (`ATT-9027`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-REV-021`
-- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` (Post-workout race analytics & multi-season trend visualization)
+- **System Requirement(s)**: Derived (SW-only) — Post-workout race history evaluation view and multi-season trend visualization.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -594,7 +594,7 @@
 ### REQ-REV-021: User-Customizable Drag-and-Drop Ordering of Telemetry Charts with Persistence (`ATT-9715`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-REV-022`
-- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` (Post-workout telemetry chart presentation & athlete-customizable inspection layout)
+- **System Requirement(s)**: Derived (SW-only) — User-customizable drag-and-drop ordering of post-workout telemetry charts.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -615,7 +615,7 @@
 ### REQ-REV-023: Workout Details Per-Workout Mean-Maximal Power (MMP) Curve Card (`ATT-9722`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-REV-023`
-- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` (Post-workout power performance curve & historical PR benchmark comparison)
+- **System Requirement(s)**: Derived (SW-only) — Post-workout Mean-Maximal Power (MMP) curve card and PR benchmark comparison.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -637,7 +637,7 @@
 ### REQ-REV-024: Single-Workout MMP Power-Duration Density Heatmap & Shared Density Renderer (`ATT-9819`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-REV-024`
-- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` (Post-workout power-duration effort distribution density heatmap & P50 median curve)
+- **System Requirement(s)**: Derived (SW-only) — Post-workout MMP power-duration density heatmap and shared density renderer.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -659,7 +659,7 @@
 ### REQ-REV-025: Aftermath Running Dynamics Telemetry Charts (Vertical Oscillation & Ground Contact Time) (`ATT-9969`, refined by `ATT-10013`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-REV-025`
-- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` (Post-workout Running Dynamics time-series visualization in `TelemetryChartStack`)
+- **System Requirement(s)**: Derived (SW-only) — Post-workout Running Dynamics time-series visualization charts.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -681,7 +681,7 @@
 ### REQ-REV-026: Manual Historical Race Entry, Standalone Race CRUD, Same-Day Workout Overlap Linking & Backup Parity (`ATT-9866`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-REV-026`
-- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` & `SYSREQ-DEX-001` (Manual historical race entry, same-day workout reconciliation, and `.attbackup` preservation)
+- **System Requirement(s)**: Derived (SW-only) — Manual historical race entry, standalone race CRUD, and same-day workout overlay.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -702,7 +702,7 @@
 ### REQ-REV-027: Triathlon Race Sport Type, Standard Distances & Swim/T1/Bike/T2/Run Split Persistence & UI (`ATT-10032`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-REV-027`
-- **System Requirement(s)**: Derived (SW-only) — Refining `SYSREQ-TRK-004` & `SYSREQ-DEX-001` (Triathlon race sport category, standard distances, leg/transition splits, `.attbackup` & FIT 2.0 round-trip)
+- **System Requirement(s)**: Derived (SW-only) — Triathlon race sport category, standard distances, and split presentation.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -757,3 +757,4 @@
 | `1.0.28` | 2026-12-05 | Lane 2 Author (`ATT-10029`, `--as agent1`) | `ATT-10029` | PO-review revision (`pixel10_att10029_statusbar.png`): extracted shared `CollapsingTabHeaderScaffold` (`ui/components/core/CollapsingTabHeaderScaffold.kt`) adopted by both `RacesAndEpicsScreen.kt` and `WorkoutTabsScreen.kt`, removed the pinned opaque `primaryContainer` status-bar scrim from `RacesAndEpicsScreen`, and included `statusBarHeight` in `appBarMaxHeightPx` so the entire header + status-bar strip scrolls away transparently matching `WorkoutTabsScreen` pixel-for-pixel across Light, Dark, and AMOLED (`221/221` targeted tests PASS, `:app:detekt` `0` findings, 8 side-by-side live `emulator-5554` Light/`de` & Dark/`en` PNGs verified via `read_file`, `LOGCAT_CRASHES: NONE`). |
 | `1.0.29` | 2026-12-05 | Lane 2 Author (`ATT-10032`, `--as agent1`) | `ATT-10032` | Added `[Planned]` `REQ-REV-027` (`REQ-REV-027.1`..`REQ-REV-027.4`) for Triathlon race sport type (`RaceSportType` isolated from `BSportType`), standard Triathlon distance presets (`Sprint`, `Olympic`, `Middle / 70.3`, `Full`, `Custom`), `WorkoutSummaries.db` `v36 -> v37` 8 nullable Swim/T1/Bike/T2/Run split columns with `.attbackup` & FIT 2.0 parity, shared split editor & display components, `RaceHistoryEvaluator` integration, and 9-locale localization parity. |
 | `1.0.30` | 2026-12-05 | Lane 2 Author (`ATT-10032`, `--as agent1`) | `ATT-10032` | Promoted `REQ-REV-027` (`REQ-REV-027.1`..`REQ-REV-027.4`) to `[Verified]` following `135/135` targeted unit, Compose UI & contract tests PASS across 19 suites (`0` touched compiler warnings, `WorkoutSummariesDatabaseManager.java` `3,147 <= 3,148` LoC, `WorkoutRepository.kt` `+0` LoC), 4 `en`/`de`/`pl` `360.dp @ 1.3x` Light/Dark/AMOLED Robolectric PNGs + 7 live `emulator-5554` Light/Dark `en`/`de` PNGs inspected via `read_file` (`Rule 8.5`, `WorkoutSummaries.db` `user_version=37`, `27` cols, `ZERO_CRASHES_VERIFIED`), and evidence bundle `docs/engineering/test_evidence/tickets/ATT-10032/`. |
+| `1.0.31` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |

@@ -1,7 +1,7 @@
 # System Context and External System Elements Specification
 
 **Document ID**: `DOC-SYS-CTX`  
-**Version**: 1.3.6  
+**Version**: 1.3.7  
 **ASPICE Process Areas**: SYS.2 (System Requirements Analysis, BP1), SYS.3 (System Architectural Design)  
 **Requirement Reference**: `REQ-PRO-053` (`REQ-PRO-053.1`, `REQ-PRO-053.2`)  
 **Test Reference**: `TST-PRO-053` (`TST-PRO-053.1`–`TST-PRO-053.4`)  
@@ -38,7 +38,7 @@ graph TD
     end
 
     subgraph PlatformDomain ["Domain 2: Platform Frameworks"]
-        AndroidOS["Android OS Platform (minSdk 26, targetSdk 37 Android 17)<br/>(PowerManager WakeLocks, FGS Lifecycles location|health)"]
+        AndroidOS["Android OS Platform (minSdk 26, targetSdk 37 Android 17)<br/>(PowerManager WakeLocks, FGS Lifecycles location|shortService)"]
         BatteryOpt["Battery Optimization Manager<br/>(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)"]
     end
 
@@ -54,7 +54,7 @@ graph TD
         GDriveCloud["Google Drive REST API v3<br/>(OAuth2 Backup & Recovery)"]
         HealthConnect["Android Health Connect API<br/>(Exercise & Biometrics Export/Import)"]
         OpenMeteo["Open-Meteo Elevation API<br/>(Digital Elevation Model DEM Queries)"]
-        Firebase["Firebase Crashlytics & Analytics<br/>(Operational Crash Logging & Analytics)"]
+        Firebase["Firebase Crashlytics<br/>(Operational Crash Logging Only)"]
         GooglePlay["Google Play Billing, Review & Auth<br/>(billing-ktx:9.1.0, play-services-auth, play:review-ktx)"]
     end
 
@@ -85,7 +85,7 @@ graph TD
     AppCore -->|"Sync ExerciseSessionRecord"| HealthConnect
     HealthConnect -->|"Import HRV & Resting Heart Rate"| AppCore
     AppCore -->|"Query Reference Altitude"| OpenMeteo
-    AppCore -->|"Crash Reporting & Telemetry"| Firebase
+    AppCore -->|"Crash Reporting"| Firebase
     AppCore -->|"Review Prompt & Google Auth"| GooglePlay
 
     AppCore -.->|"Decommissioned Schema Preserved"| RunkeeperCloud
@@ -203,3 +203,4 @@ The application operates within the Android application sandboxing model:
 | `1.3.4` | 2026-11-27 | Lane 1 Author (`ATT-9637`, `--as agent1`) | `ATT-9637` | Documented Google Play Billing Library `com.android.billingclient:billing-ktx:9.1.0` (`SupporterBillingClient.kt`, `att_supporter_sub`) under Domain 4 §3.4 item 7 (`REQ-SET-086.6`, `REQ-PRO-053.2`). |
 | `1.3.5` | 2026-12-04 | Lane 3 Author (`ATT-6291`, `--as agent1`) | `ATT-6291` | Updated Google Play Billing external interface under Domain 4 §3.4 item 7 to active Play Console subscription product ID `att_suppoerter_sub` with full purchase verification, 3-day acknowledgment, prorated base-plan replacement, and startup restoration (`SupporterBillingClient.kt`, `SupporterPurchaseProcessor.kt`, `REQ-SET-086.9`). |
 | `1.3.6` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Minimized Domain 2 FGS grounding to `FOREGROUND_SERVICE_TYPE_LOCATION` (`TrackerService.java`) + `FOREGROUND_SERVICE_TYPE_SHORT_SERVICE` (`WorkoutPostProcessingService.kt`, removing dead health FGS type and `BANALService` FGS) and Domain 4 Firebase grounding to standalone `firebase-crashlytics` (removing unused analytics SDK) (`REQ-TRK-022`, `REQ-BLD-003.6`). |
+| `1.3.7` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Resolved Mermaid context-diagram contradictions in §2 (`location|shortService` replacing stale `location|health` and standalone `Firebase Crashlytics` replacing stale `Analytics`) matching §3.2/§3.4 and `system_architecture.md` v1.3.0 (Finding `C-07`). |

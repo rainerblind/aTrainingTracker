@@ -21,7 +21,9 @@ package com.atrainingtracker.trainingtracker.build
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BluetoothConstants
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.migration.BackupManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -89,9 +91,12 @@ class SystemDataExchangeRequirementsContractTest {
             val reqSection = content.substring(sectionStart, sectionEnd)
 
             assertTrue("$req must have a Title", reqSection.contains("* **Title**:"))
+            assertTrue("$req must have Stakeholder Requirement(s) (TST-PRO-152.2)", reqSection.contains("* **Stakeholder Requirement(s)**:"))
             assertTrue("$req must have a Statement", reqSection.contains("* **Statement**:"))
             assertTrue("$req Statement must use SHALL or MUST", reqSection.contains("SHALL") || reqSection.contains("MUST"))
             assertTrue("$req must have Rationale", reqSection.contains("* **Rationale**:"))
+            assertTrue("$req must have SYS.2 BP3 Analysis (TST-PRO-152.2)", reqSection.contains("* **Analysis**:"))
+            assertTrue("$req Analysis must cover Feasibility, Risk, and Interdependencies", reqSection.contains("Feasibility") && reqSection.contains("Risk") && reqSection.contains("Interdependencies"))
             assertTrue("$req must have Priority", reqSection.contains("* **Priority**:"))
             assertTrue("$req must have Verification Method", reqSection.contains("* **Verification Method**:"))
             val verifLine = reqSection.lines().firstOrNull { it.contains("* **Verification Method**:") }.orEmpty()
@@ -178,5 +183,50 @@ class SystemDataExchangeRequirementsContractTest {
             "The following referenced files do not exist in the repository: $missingFiles",
             missingFiles.isEmpty()
         )
+    }
+
+    /**
+     * Asserts black-box purity of all 8 SYSREQ-DEX-* statements and valid upward STK-* stakeholder traces
+     * (TST-PRO-152.2, ATT-9521).
+     */
+    @Test
+    @Tst("TST-PRO-152.2")
+    fun testSysreqDataExchange_statementsAreBlackBoxAndTraceToStakeholders() {
+        val content = findRepoRootFile("docs/system/sysreq_data_exchange.md").readText()
+        val stkContent = findRepoRootFile("docs/system/stakeholder_requirements.md").readText()
+        val declaredStks = Regex("`?(STK-\\d{3})`?").findAll(stkContent).map { it.groupValues[1] }.toSet()
+        assertTrue("Stakeholder spec must declare STK-001..STK-012", declaredStks.size >= 12)
+
+        val forbiddenWhiteBoxTokens = listOf(
+            ".kt", ".java", ".xml",
+            "FileFormat.", "FitFileWriter", "TCXFileWriter", "GPXFileWriter", "CSVFileWriter",
+            "BackupManager.BACKUP_FILENAME", "SecureZipExtractor", "AuthCredentialsStore",
+            "WorkManager", "BACKFILL_TIMEOUT_MS", "mDbExecutor", "ExportManager"
+        )
+
+        for (i in 1..8) {
+            val req = "SYSREQ-DEX-%03d".format(i)
+            val sectionStart = content.indexOf("### $req:")
+            val sectionEnd = content.indexOf("### SYSREQ-DEX-", sectionStart + 1).let {
+                if (it == -1) content.indexOf("## 3.", sectionStart) else it
+            }
+            val reqSection = content.substring(sectionStart, sectionEnd)
+
+            val stkLine = reqSection.lines().firstOrNull { it.contains("* **Stakeholder Requirement(s)**:") }.orEmpty()
+            val citedStks = Regex("STK-\\d{3}").findAll(stkLine).map { it.value }.toSet()
+            assertTrue("$req must cite >= 1 declared STK-* requirement: $stkLine", citedStks.isNotEmpty() && citedStks.all { it in declaredStks })
+
+            val stmtStart = reqSection.indexOf("* **Statement**:")
+            val stmtEnd = reqSection.indexOf("* **Rationale**:", stmtStart)
+            assertTrue("$req must bound Statement before Rationale", stmtStart >= 0 && stmtEnd > stmtStart)
+            val statement = reqSection.substring(stmtStart, stmtEnd)
+
+            for (leak in forbiddenWhiteBoxTokens) {
+                assertFalse(
+                    "$req black-box Statement must not leak internal design token '$leak'",
+                    statement.contains(leak)
+                )
+            }
+        }
     }
 }

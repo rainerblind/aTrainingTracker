@@ -1,11 +1,11 @@
 # System Architectural Design Specification (ASPICE SYS.3)
 
 **Document ID**: `DOC-SYS-ARC`  
-**Version**: 1.2.11  
+**Version**: 1.3.0  
 **ASPICE Process Areas**: SYS.3 (System Architectural Design, BP1–BP6)  
-**Parent Epic**: [ATT-6142](https://rainerblind.atlassian.net/browse/ATT-6142) / [ATT-8138](https://rainerblind.atlassian.net/browse/ATT-8138) (*ASPICE CL2 – System Level & Remediation*)  
-**Requirement Reference**: `REQ-PRO-056` (`REQ-PRO-056.1`, `REQ-PRO-056.2`)  
-**Test Reference**: `TST-PRO-056` (`TST-PRO-056.1`–`TST-PRO-056.4`)  
+**Parent Epic**: [ATT-6142](https://atrainingtracker.atlassian.net/browse/ATT-6142) / [ATT-8138](https://atrainingtracker.atlassian.net/browse/ATT-8138) / [ATT-9494](https://atrainingtracker.atlassian.net/browse/ATT-9494) (*ASPICE CL2 – System Level & Remediation*)  
+**Requirement Reference**: `REQ-PRO-056` (`REQ-PRO-056.1`, `REQ-PRO-056.2`), `REQ-PRO-152` (`REQ-PRO-152.4`)  
+**Test Reference**: `TST-PRO-056` (`TST-PRO-056.1`–`TST-PRO-056.4`), `TST-PRO-152` (`TST-PRO-152.4`)  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -32,7 +32,12 @@ The aTrainingTracker system is partitioned into 5 primary System Elements across
 | **`SYS-EL-02`** | **BLE Peripheral Sports Sensors** | External Wireless Hardware (Bluetooth Low Energy Peripherals) | External physical telemetry & actuation peripherals communicating over Bluetooth Smart GATT: Heart Rate Monitors, Cycling Speed/Cadence, Cycling Power Meters, Running Speed/Cadence, Device Information (`0x180A`), Peripheral Battery (`0x180F`), Garmin Varia Radar & Light Control (`6a4e3200`/`6a4e3202`/`6a4e2f00`), and Polar H10 / Verity Sense PFTP/PMD offline flash & IMU streaming (`0000feee`/`fb005c80`). |
 | **`SYS-EL-03`** | **ANT+ Wireless Sensors & Radio IPC** | External ANT+ Hardware & Radio Transceiver Subsystem | External physical sensors transmitting/receiving over 2.4-GHz ANT-FS RF channels, bridged via Android ANT+ Wireless Transport and ANT+ Plugin Service IPC (`com.dsi.ant.plugins.antplus`) delivering Heart Rate, Bike Power, Speed/Cadence, ANT+ Radar (`0x28`, `ANTBikeRadarDevice.kt`), and bidirectional ANT+ Bike Lights (`0x23`, `ANTBikeLightDevice.kt`). |
 | **`SYS-EL-04`** | **Android OS Platform Services** | Android System Server & Hardware Abstraction Layer (HAL) | Operating system platform services: Hardware GNSS provider (`LocationManager.GPS_PROVIDER`), Google Play Services Location (`SpeedAndLocationDevice_GoogleFused` via `GoogleApiClient` / `LocationListener`), Google Maps Android SDK v2 (`play-services-maps`, `ATrainingTrackerMap.kt`), On-Board Barometer (`Sensor.TYPE_PRESSURE`), Proximity (`Sensor.TYPE_PROXIMITY`), Ambient Light (`Sensor.TYPE_LIGHT`), Smartphone IMU (`Sensor.TYPE_ACCELEROMETER`, `Sensor.TYPE_GYROSCOPE`, `Sensor.TYPE_LINEAR_ACCELERATION`, `Sensor.TYPE_GRAVITY`, `Sensor.TYPE_ROTATION_VECTOR`, `Sensor.TYPE_GAME_ROTATION_VECTOR`), Power Management (`PowerManager.PARTIAL_WAKE_LOCK`), Foreground Service lifecycles, Audio Subsystem (`AudioAttributes`), and Scoped Storage VFS. |
-| **`SYS-EL-05`** | **External Cloud Platforms & Storage** | Remote SaaS Cloud Infrastructure | Third-party cloud REST endpoints, platform aggregators, and telemetry services accessed via HTTPS / SDK: Strava API v3, Dropbox API v2, Google Drive REST API v3, Open-Meteo Elevation API (`api.open-meteo.com/v1/elevation`, `ElevationService.kt`), Firebase Crashlytics & Analytics (`firebase-bom:34.18.0`), Google Play Services Auth & In-App Review (`play-services-auth`, `play:review-ktx`), and Android Health Connect on-device aggregator (`HealthConnectHrvImporter.kt`). |
+| **`SYS-EL-05`** | **External Cloud Platforms & Storage** | Remote SaaS Cloud Infrastructure | Third-party cloud REST endpoints, platform aggregators, and telemetry services accessed via HTTPS / SDK: Strava API v3, Dropbox API v2, Google Drive REST API v3, Open-Meteo Elevation API (`api.open-meteo.com/v1/elevation`, `ElevationService.kt`), standalone Firebase Crashlytics (`firebase-bom:34.18.0`, analytics omitted), Google Play Services Auth, Billing & In-App Review (`play-services-auth`, `billing-ktx:9.1.0`, `play:review-ktx`), and Android Health Connect on-device aggregator (`HealthConnectHrvImporter.kt`). |
+
+### 2.1 Host Smartphone Hardware vs. OS Platform Boundary (`SYS-EL-04a` / `SYS-EL-04b`)
+Because Android sandboxes user-space applications (`SYS-EL-01`) from direct register-level hardware access, `SYS-EL-04` is logically partitioned across two layers:
+* **`SYS-EL-04a` — Host Device Physical Hardware & HAL**: Multi-GNSS receiver (L1/L5), Bluetooth 5.x radio, optional ANT+ transceiver, MEMS barometer (`Sensor.TYPE_PRESSURE`), 6-channel IMU (`ACCELEROMETER`, `GYROSCOPE`, `LINEAR_ACCELERATION`, `GRAVITY`, `ROTATION_VECTOR`, `GAME_ROTATION_VECTOR`), proximity (`Sensor.TYPE_PROXIMITY`), ambient light (`Sensor.TYPE_LIGHT`), audio DAC/SmartPA, and flash storage.
+* **`SYS-EL-04b` — Android OS Framework & Platform Services**: `LocationManager`, Google Play Services Location & Maps SDK, `SensorManager`, `ActivityManager` Foreground Service lifecycle (`location` / `shortService`), `PowerManager` WakeLocks & Doze scheduler, `AudioManager` / AudioFlinger, `WorkManager`, and Linux VFS / SQLite engine.
 
 ---
 
@@ -94,7 +99,7 @@ graph LR
 ### SYS-IF-04: Platform Lifecycle, Onboard Sensors, Maps, Power & Audio Interface
 * **Source / Target**: Bidirectional between `SYS-EL-01` (Host App) and `SYS-EL-04` (Android OS)
 * **Transport / Protocol**: Android System Services (`PowerManager`, `NotificationManager`, `AudioManager`, `SensorManager`, `Service`) and Google Maps SDK v2 (`play-services-maps`).
-* **Timing & Rate Bounds**: WakeLock held during ACTIVE tracking; notification at 1-Hz tick; acoustic safety alert latency < 100 ms.
+* **Timing & Rate Bounds**: WakeLock held exclusively during active/paused recording states; foreground notification updated at 1-Hz tick; end-to-end acoustic safety alert latency `<= 500 ms` from radar threat detection to audible output (reconciled with `SYSREQ-TRK-006` and `SYS-VRF-006`; local warm static-PCM playback dispatch `< 100 ms` after threat classification).
 * **Payload Schema**:
   - Power & FGS: `PARTIAL_WAKE_LOCK` tokens; `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`; `Notification` parcel with strictly `FOREGROUND_SERVICE_TYPE_LOCATION` (`TrackerService.java`) and post-workout `FOREGROUND_SERVICE_TYPE_SHORT_SERVICE` (`WorkoutPostProcessingService.kt`, `WorkoutPostProcessingCoordinator.kt`, `WorkoutPostProcessingNotificationManager.kt`; API 34+, zero Play-declarable FGS permissions); standard non-FGS `WorkManager` offline map/DEM downloads (`OfflineMapDownloadWorker.kt`, `OfflineMapPartialDownloadStore.kt`, `OfflineDemDownloadWorker.kt`, direct `NotificationManagerCompat` progress + `finally` cancellation, `REQ-MAP-072.5`, `REQ-MAP-081.6`, `ATT-10168`).
   - Onboard Sensors: Barometer (`Sensor.TYPE_PRESSURE`), Proximity (`Sensor.TYPE_PROXIMITY`), Ambient Light (`Sensor.TYPE_LIGHT`), Smartphone IMU (`Sensor.TYPE_ACCELEROMETER`, `Sensor.TYPE_GYROSCOPE`, `Sensor.TYPE_LINEAR_ACCELERATION`, `Sensor.TYPE_GRAVITY`, `Sensor.TYPE_ROTATION_VECTOR`, `Sensor.TYPE_GAME_ROTATION_VECTOR`), and opportunistically permission-gated Step Detector (`Sensor.TYPE_STEP_DETECTOR`).
@@ -118,9 +123,50 @@ graph LR
 
 ---
 
-## 4. Dynamic Behavior Models (SYS.3 BP4)
+## 4. Dynamic Behavior Models (SYS.3 BP2, BP4)
 
-### 4.1 1-Hz Live Telemetry Acquisition & Sampling Loop
+### 4.1 System Operating Modes & State Model (`SYS.3 BP2`)
+
+The system operates across eight well-defined lifecycle modes governing sensor subscriptions, foreground-service promotion, WakeLock acquisition, local SQLite recording, post-workout finalization, and deferred cloud synchronization:
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE
+    IDLE --> PRE_WORKOUT_ARMED : Open Cockpit / Arm Sensors
+    IDLE --> CRASH_RECOVERY_PENDING : App Restart with FINISHED=0 Session
+    PRE_WORKOUT_ARMED --> IDLE : Leave Cockpit / Stop Search
+    PRE_WORKOUT_ARMED --> ACTIVE_RECORDING : Start Workout (FGS location + WakeLock)
+    ACTIVE_RECORDING --> AUTO_PAUSED : Speed Below Auto-Pause Threshold
+    AUTO_PAUSED --> ACTIVE_RECORDING : Motion Resumed (Auto-Resume)
+    ACTIVE_RECORDING --> MANUAL_PAUSED : Athlete Taps Pause
+    MANUAL_PAUSED --> ACTIVE_RECORDING : Athlete Taps Resume
+    ACTIVE_RECORDING --> CRASH_RECOVERY_PENDING : OS Process Kill (FINISHED=0)
+    AUTO_PAUSED --> CRASH_RECOVERY_PENDING : OS Process Kill (FINISHED=0)
+    MANUAL_PAUSED --> CRASH_RECOVERY_PENDING : OS Process Kill (FINISHED=0)
+    CRASH_RECOVERY_PENDING --> ACTIVE_RECORDING : Athlete Selects Resume (TRACKING)
+    CRASH_RECOVERY_PENDING --> AUTO_PAUSED : Athlete Selects Resume (AUTO_PAUSED)
+    CRASH_RECOVERY_PENDING --> MANUAL_PAUSED : Athlete Selects Resume (MANUAL_PAUSED)
+    CRASH_RECOVERY_PENDING --> IDLE : Athlete Selects Discard
+    ACTIVE_RECORDING --> POST_PROCESSING_FINALIZATION : Athlete Taps Stop
+    AUTO_PAUSED --> POST_PROCESSING_FINALIZATION : Athlete Taps Stop
+    MANUAL_PAUSED --> POST_PROCESSING_FINALIZATION : Athlete Taps Stop
+    POST_PROCESSING_FINALIZATION --> IDLE : Local Finalization & Online Sync Complete
+    POST_PROCESSING_FINALIZATION --> OFFLINE_SYNC_DEFERRED : Network Unavailable / HTTP 429-5xx
+    OFFLINE_SYNC_DEFERRED --> IDLE : Connectivity Restored & WorkManager Sync Complete
+```
+
+| Operating Mode | Active Foreground Service & Power State | Sensor / GNSS / Storage Activity | Entry / Exit Triggers |
+| :--- | :--- | :--- | :--- |
+| **`IDLE`** | No FGS; WakeLock released | Zero background recording; sensors dormant except on-demand pairing | App launch without unfinished session; completion of finalization/discard |
+| **`PRE_WORKOUT_ARMED`** | Bound `BANALService`; no FGS WakeLock yet | BLE/ANT+ discovery & GNSS warm-up; live preview values without DB sample writes | Cockpit opened prior to Start; Polar offline capability check |
+| **`ACTIVE_RECORDING`** | `TrackerService` (`FOREGROUND_SERVICE_TYPE_LOCATION`) + `PARTIAL_WAKE_LOCK` | 1-Hz sampling (`ScheduledExecutorService` -> `mDbExecutor` -> `WorkoutSamples.db`), live radar/nav alerts | Athlete taps Start or resumes from pause/recovery |
+| **`AUTO_PAUSED`** | `TrackerService` (`location` FGS) + `PARTIAL_WAKE_LOCK` retained | Active distance/sample accumulation suspended; speed/GNSS monitored for motion resume | Speed drops below sport auto-pause threshold; exits on motion or manual Stop |
+| **`MANUAL_PAUSED`** | `TrackerService` (`location` FGS) + `PARTIAL_WAKE_LOCK` retained | Recording paused until explicit athlete action | Athlete taps Pause; exits on explicit Resume or Stop |
+| **`CRASH_RECOVERY_PENDING`** | No active recording until user decision | Unfinished session (`FINISHED = 0`) detected on restart; `StartOrResumeDialog` presented (`SYSREQ-TRK-013`) | Process recreation with open workout; exits to resumed state or `IDLE` on Discard |
+| **`POST_PROCESSING_FINALIZATION`** | `WorkoutPostProcessingService` (`FOREGROUND_SERVICE_TYPE_SHORT_SERVICE`); `TrackerService` WakeLock released | Atomic `FINISHED = 1`, synchronous Polar PFTP backfill (`<= 30 s`/`45 s`), HRV/ERTS recompute, `.fit`/`.tcx`/`.gpx`/`.csv` export | Athlete taps Stop; transitions to `IDLE` or `OFFLINE_SYNC_DEFERRED` |
+| **`OFFLINE_SYNC_DEFERRED`** | No FGS; standard non-FGS `WorkManager` retry queue | Workout durably stored offline; Strava/Dropbox/GDrive/Open-Meteo DEM jobs retry with exponential backoff | Network absent or HTTP `429`/`5xx`; returns to `IDLE` when queue drains |
+
+### 4.2 1-Hz Live Telemetry Acquisition & Sampling Loop
 
 The sequence below illustrates the deterministic 1-Hz telemetry acquisition and recording cycle during active workouts:
 
@@ -145,7 +191,7 @@ sequenceDiagram
     UI->>UI: Refresh Cockpit Grid & RadarEdgeOverlay (< 16ms render)
 ```
 
-### 4.2 Post-Workout Cloud Synchronization & Backup Pipeline
+### 4.3 Post-Workout Cloud Synchronization & Backup Pipeline
 
 The sequence below illustrates activity finalization, multi-format export, cloud activity synchronization, and disaster recovery archiving:
 
@@ -221,19 +267,31 @@ Every system requirement across both functional domains is allocated to designat
 
 ---
 
-## 6. Architecture Evaluation & Invariants (SYS.3 BP5)
+## 6. Architecture Evaluation, Design Rationale & Invariants (SYS.3 BP3, BP5, BP6)
 
 ### 6.1 Architectural Quality Attributes
 1. **Deterministic Latency**: The 1-Hz sampling loop (`TrackerService`) runs with guaranteed periodic precision by delegating SQLite disk I/O to a dedicated single-threaded executor (`mDbExecutor`), preventing Android UI main thread jank.
-2. **Energy Efficiency**: Peripheral reconnections utilize exponential backoff (up to 16s) to prevent radio frequency thrashing; partial WakeLocks are acquired exclusively during active recording states and released on teardown.
-3. **Safety & Fail-Safe Operation**: Rearview radar sensors employ an autonomous 3,500 ms packet watchdog. If vehicle telemetry ceases, the sensor immediately transitions to a warning state and triggers acoustic alerts to prevent silent failure.
-4. **Data Integrity & Security**: Backup restorations enforce pre-flight free space checks (1.5x archive size) and strict Zip Slip canonical path validation. OAuth tokens are sequestered in dedicated storage excluded from Android cloud backups (`full_backup_content.xml`).
+2. **Energy Efficiency**: Peripheral reconnections utilize exponential backoff (1 s up to 16 s) to prevent radio frequency thrashing; partial WakeLocks are acquired exclusively during active/paused recording states and released on teardown (`<= 8.0%/h` mixed `E5`, `< 5.0%/h` screen-off, `<= 12.0%/h` screen-on).
+3. **Safety & Fail-Safe Operation**: Rearview radar sensors employ an autonomous `3,500 ms` packet watchdog and `<= 500 ms` end-to-end threat-to-audio alert budget (`USAGE_MEDIA`/`USAGE_ALARM`). If vehicle telemetry ceases, the sensor immediately transitions to a warning state and triggers acoustic alerts to prevent silent failure.
+4. **Data Integrity & Security**: Backup restorations enforce pre-flight free space checks (`1.5x` archive size) and strict Zip Slip canonical path validation. OAuth tokens are sequestered in dedicated storage excluded from `.attbackup` and Android cloud backups (`full_backup_content.xml`, `data_extraction_rules.xml`).
 
-### 6.2 Bidirectional Traceability Verification (SYS.3 BP6)
-* **To System Requirements (SYS.2)**: 100% of all 21 `SYSREQ-*` requirements map to $\ge 1$ system element and interface.
+### 6.2 Architectural Design Rationale & Alternatives Considered (`SYS.3 BP3`)
+
+| Architectural Decision | Chosen Design | Alternatives Considered | Rationale & Trade-Offs |
+| :--- | :--- | :--- | :--- |
+| **Single-Process Host + Dedicated `mDbExecutor`** | Keep UI, `BANALService`, and `TrackerService` in one process (`com.atrainingtracker`) with serialized single-thread SQLite executor | Multi-process services with Binder AIDL serialization | Eliminates cross-process parceling overhead on 1-Hz sensor snapshots and simplifies crash-recovery transactions while preventing UI looper jank via `mDbExecutor`. |
+| **ANT+ via External Plugin IPC (`SYS-IF-02`)** | Delegate ANT+ RF framing to external Android ANT+ Plugin & Radio Services (`com.dsi.ant.plugins.antplus`) | Bundle raw native USB/ANT drivers in-app | Avoids hardware-specific USB/firmware fragmentation and leverages OS-shared ANT radio arbitration across apps at the cost of requiring external plugin installation. |
+| **Offline-First SQLite + Deferred `WorkManager` (`SYS-IF-05`/`06`)** | Persist all 1-Hz samples locally in SQLite first; upload to Strava/Dropbox/GDrive asynchronously post-workout | Live cloud telemetry streaming during workouts | Guarantees zero data loss in cellular dead zones (`STK-009`), reduces radio battery drain, and shields active recording from HTTP `429`/`5xx` latency. |
+| **Minimal FGS Surface (`location` + `shortService`)** | Declare only `FOREGROUND_SERVICE_TYPE_LOCATION` on `TrackerService` and `shortService` on post-processing (`ATT-10168`) | Declare broad `health`, `dataSync`, and `connectedDevice` FGS types | Satisfies Google Play FGS minimization policy (`STK-011`) and avoids unnecessary runtime permission rejections (`SecurityException`) while retaining full Doze resilience. |
+| **Warm Static PCM Audio (`USAGE_MEDIA`/`USAGE_ALARM`)** | Pre-synthesize static PCM tracks replayed via `pause()` + head reset on media/alarm streams | `USAGE_ASSISTANCE_SONIFICATION` notifications or TTS-only alerts | Prevents silent-mode suppression and eliminates 200–385 ms SmartPA cold-start clipping so urgent radar alerts meet the `<= 500 ms` end-to-end budget (`STK-004`). |
+| **Host HW/HAL Encapsulation in `SYS-EL-04a`/`04b`** | Access phone MEMS sensors, GNSS, and radios strictly via Android HAL/OS APIs (`SYS-EL-04`) | Direct NDK/vendor sensor SDK bindings | Guarantees portability across Android 8–17 devices (`minSdk 26`–`targetSdk 37`) without OEM-specific binary dependencies. |
+
+### 6.3 Bidirectional Traceability Verification (SYS.3 BP6)
+* **To Stakeholder Requirements (SYS.1)**: All 21 `SYSREQ-*` allocated in Section 5 trace upward to `STK-001`–`STK-012` in [`docs/system/stakeholder_requirements.md`](stakeholder_requirements.md) (`DOC-SYS-STK`).
+* **To System Requirements (SYS.2)**: 100% of all 21 `SYSREQ-*` requirements map to $\ge 1$ system element and interface (`declaredSysreqs == allocatedSysreqs`).
 * **To Software Architecture (SWE.2)**: System Elements `SYS-EL-01` through `SYS-EL-05` trace directly to SWE.2 component definitions in `docs/architecture.md`.
 * **To SYS.4 / SYS.5 Verification Measures**: Every system interface (`SYS-IF-01`..`SYS-IF-06`) is verified on the debug APK (`com.atrainingtracker.debug`) via `SYS-INT-001`..`SYS-INT-006` (`SystemInterfaceIntegrationAndroidTest.kt`, `docs/system/sys_integration_tests.md`) and physical hardware-in-the-loop `SYS-VRF-001`..`SYS-VRF-010` (`docs/system/sys_verification_protocol.md`).
-* **Document Consistency Checks**: Structural completeness and bidirectional `SYS.2` $\leftrightarrow$ `SYS.3` allocation parity are checked by automated document consistency tests under `app/src/test/.../build/` (`SystemArchitectureDesignContractTest.kt`, zero production source-text reading per `ATT-6186`).
+* **Document Consistency Checks**: Structural completeness, state-model presence, latency consistency, and bidirectional `SYS.2` $\leftrightarrow$ `SYS.3` allocation parity are checked by automated document consistency tests under `app/src/test/.../build/` (`SystemArchitectureDesignContractTest.kt`, zero production source-text reading per `ATT-6186`).
 
 ---
 
@@ -255,3 +313,4 @@ Every system requirement across both functional domains is allocated to designat
 | `1.2.9` | 2026-11-27 | Lane 2 Author (`ATT-9770`, `--as agent1`) | `ATT-9770` | Updated `SYS-IF-04` FGS payload schema to document `WorkManager` `FOREGROUND_SERVICE_TYPE_DATA_SYNC` (`OfflineMapDownloadWorker.kt`, `OfflineMapPartialDownloadStore.kt`, `SystemForegroundService` `dataSync` merge + `FOREGROUND_SERVICE_DATA_SYNC`, `REQ-MAP-072.5`). |
 | `1.2.10` | 2026-11-27 | Lane 2 Author (`ATT-9520`, `--as agent1`) | `ATT-9520` | Re-anchored all 21 `SYSREQ-*` Verification Method entries in §5 to real `SYS.4` (`SYS-INT-001`..`006`) and `SYS.5` (`SYS-VRF-001`..`010`) measures and reclassified `System*ContractTest` in §6.2 as document consistency checks (`REQ-PRO-140.3`). |
 | `1.2.11` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Minimized `SYS-IF-04`, `SYS-IF-05`, and `SYSREQ-TRK-005` allocation to `FOREGROUND_SERVICE_TYPE_LOCATION` + `shortService`, non-FGS `WorkManager` offline map/DEM downloads, and standalone Firebase Crashlytics (`REQ-TRK-022`, `REQ-MAP-072.5`, `REQ-MAP-081.6`, `REQ-BLD-003.6`). |
+| `1.3.0` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Added `SYS.3 BP2` Operating Modes & State Model (`stateDiagram-v2` + transition table in §4.1), `SYS-EL-04a`/`04b` host HW/HAL vs. OS boundary (§2.1), `SYS.3 BP3` Architectural Design Rationale & Alternatives Considered (§6.2), resolved acoustic safety alert latency contradiction (`<= 500 ms` end-to-end matching `SYSREQ-TRK-006` & `SYS-VRF-006`), and cleared stale Firebase Analytics mention in `SYS-EL-05` (Finding `C-07`). |

@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P1`  
-**Version**: 1.0.6  
+**Version**: 1.0.7  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -100,7 +100,7 @@
 ### REQ-LIV-006: Transition-Only Debug Logging in LiveSegmentsRepository (Zero Per-Tick Logcat Flood) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-LIV-002`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Transition-only debug logging hygiene in LiveSegmentsRepository.
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit
@@ -3392,3 +3392,4 @@ The workflow SHALL mandate that:
 | `1.0.4` | 2026-11-22 | Lane 2 (`ATT-9603`, `--as agent1`) | `ATT-9603` | Added and verified `REQ-LIV-006` (transition-only debug logging in `LiveSegmentsRepository`). |
 | `1.0.5` | 2026-11-30 | Lane 2 (`ATT-9890`, `--as agent1`) | `ATT-9890` | Updated `REQ-PRO-025` worker heap ceiling (`768m` -> `1536m` across `maxParallelForks = 2`, preserving `<= 3.072 GB` aggregate cap) and documented `kover.currentProject.instrumentation` scoping to prevent `CoverageReport.save()` OOM. |
 | `1.0.6` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Extended `REQ-BLD-003` (`[Planned]`, added `REQ-BLD-003.6`) for Google Play permission minimization and unused `firebase-analytics` / transitive AdServices & `AppMeasurement*` purge while preserving `firebase-crashlytics` standalone. |
+| `1.0.7` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |

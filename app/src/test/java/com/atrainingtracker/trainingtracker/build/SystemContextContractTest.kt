@@ -23,6 +23,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BluetoothConstants
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -324,5 +325,22 @@ class SystemContextContractTest {
         assertTrue("Must document Offline-First Resilience", content.contains("Offline-First Resilience"))
         assertTrue("Must document Sensor Disconnection & Auto-Failover", content.contains("Sensor Disconnection & Auto-Failover"))
         assertTrue("Must document Asynchronous Cloud Synchronization", content.contains("Asynchronous Cloud Synchronization"))
+    }
+
+    /**
+     * Asserts Mermaid context diagram carries zero stale FGS health or Firebase Analytics contradictions
+     * (TST-PRO-152.4, ATT-9521).
+     */
+    @Test
+    @Tst("TST-PRO-152.4")
+    fun testSystemContext_diagramMatchesMinimizedFgsAndCrashlyticsOnly() {
+        val fullContent = findRepoRootFile("docs/system/system_context.md").readText()
+        val diagramStart = fullContent.indexOf("## 2. System Context Architecture Diagram")
+        val diagramEnd = fullContent.indexOf("## 3.", diagramStart).let { if (it == -1) fullContent.length else it }
+        assertTrue("Context diagram section must exist", diagramStart >= 0 && diagramEnd > diagramStart)
+        val diagramSection = fullContent.substring(diagramStart, diagramEnd)
+        assertTrue("Context diagram must document location|shortService FGS lifecycles", diagramSection.contains("location|shortService"))
+        assertFalse("Context diagram must NOT retain stale location|health FGS label", diagramSection.contains("location|health"))
+        assertFalse("Context diagram must NOT retain stale Firebase Crashlytics & Analytics label", diagramSection.contains("Firebase Crashlytics & Analytics"))
     }
 }

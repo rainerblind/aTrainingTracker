@@ -1,7 +1,7 @@
 # Living Requirements: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.55  
+**Version**: 1.0.56  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -34,7 +34,7 @@
 
 ### REQ-MAP-003: Low-pass filtered map camera bearing [Implemented]
 - **Tests**: `TST-REG-001`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -44,7 +44,7 @@
 
 ### REQ-MAP-004: Zoom depending on speed [Verified]
 - **Tests**: `TST-MAP-044`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -54,7 +54,7 @@
 
 ### REQ-MAP-005: Strava Segments and Routes as map overlays [Implemented]
 - **Tests**: `TST-REG-002`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`, `SYSREQ-DEX-003`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Review
@@ -84,7 +84,7 @@
 
 ### REQ-MAP-008: Global Path Context [Implemented]
 - **Tests**: `TST-REG-005`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Review
@@ -94,7 +94,7 @@
 
 ### REQ-MAP-009: Reactive Map Layer Redraw [Implemented]
 - **Tests**: `TST-UI-045`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Review
@@ -114,7 +114,7 @@
 
 ### REQ-MAP-055: Climb Detection Performance, Route/TCX Import Fidelity & Power Calibration [Verified]
 - **Tests**: `TST-MAP-070`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-008`, `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -186,7 +186,7 @@
 
 ### REQ-MAP-011: Multi-Track Selection (Workout Details) [Verified]
 - **Tests**: `TST-UI-055`, `TST-PER-052`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout multi-track UI inspection and track comparison.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -201,7 +201,7 @@
 
 ### REQ-MAP-012: Track Selection Menu [Verified]
 - **Tests**: `TST-UI-055`, `TST-PER-052`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Software map UI track selection menu presentation.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -236,7 +236,7 @@
 
 ### REQ-MAP-016: Heatmap DSL Support [Implemented]
 - **Tests**: `TST-MAP-010`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Software map heatmap rendering DSL.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -245,7 +245,7 @@
 
 ### REQ-MAP-018: Detailed Map View Heatmap Visibility [Implemented]
 - **Tests**: `TST-MAP-020`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Software detailed map view heatmap layer visibility toggle.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Review
@@ -254,7 +254,7 @@
 
 ### REQ-MAP-019: Authoritative Sensor Extrema Spatial Positioning [Verified]
 - **Tests**: `TST-MAP-021`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout extrema spatial marker placement on detail map.
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -263,7 +263,7 @@
 
 ### REQ-MAP-020: Authoritative Workout Max Line Distance (Apex) Calculation & Self-Anchored Displacement Integrity [Verified]
 - **Tests**: `TST-MAP-022`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Software workout max-line-distance apex geometry for route clustering.
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -272,7 +272,7 @@
 
 ### REQ-MAP-021: Dark Mode Map Styling for Live Route Tracking, Navigation, Cockpit, and Secondary Map Views [Verified]
 - **Tests**: `TST-MAP-023`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Dark mode visual styling theme for map views.
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -318,7 +318,7 @@
 
 ### REQ-MAP-022: Google Maps CameraUpdateFactory Initialization Resilience and Lifecycle Guarding in Import Route Preview [Verified]
 - **Tests**: `TST-MAP-024`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -364,7 +364,7 @@
 
 ### REQ-MAP-023: Prominent High-Contrast Rendering for Actively Navigated Routes Preserving Multi-Layer X-Ray Segment Synergy [Verified]
 - **Tests**: `TST-MAP-025`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -413,7 +413,7 @@
 
 ### REQ-MAP-024: Quick Route Selector from Cockpit with GPS Proximity Sorting and Automated Route Detection [Verified]
 - **Tests**: `TST-MAP-026`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -467,7 +467,7 @@
 
 ### REQ-MAP-025: Automatic DEM Elevation Enrichment for Imported GPX Routes Lacking Altitude Data [Verified]
 - **Tests**: `TST-MAP-027`, `TST-MAP-070`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-DEX-008`, `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -511,7 +511,7 @@
 
 ### REQ-MAP-026: Support Waypoints, POIs (Benches, Water, Summits) and TCX Course Points [Verified]
 - **Tests**: `TST-MAP-028`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -559,7 +559,7 @@
 
 ### REQ-MAP-027: Persistent Climbs Database & Live ClimbPro Cockpit Sheet (Route & Free-Riding Support) [Verified]
 - **Tests**: `TST-MAP-029`, `TST-MAP-070`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -602,7 +602,7 @@
 
 ### REQ-MAP-028: Visual & Auditory Turn-by-Turn Navigation Prompts, Battery Saver Wake-Up & Off-Route Alerts [Verified]
 - **Tests**: `TST-MAP-030`, `TST-MAP-045`, `TST-MAP-057`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`, `SYSREQ-TRK-006`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -650,7 +650,7 @@
 
 ### REQ-MAP-029: "Take Me Home" Return Navigation, Remaining Distance & Elevation-Aware ETA HUD [Verified]
 - **Tests**: `TST-MAP-031`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -707,7 +707,7 @@
 
 ### REQ-MAP-030: [SUPERSEDED / REMOVED by ATT-2463 / REQ-MAP-035] Corridor-Based Route Grouping & Differentiating Thumbnail Zoom [Implemented]
 - **Tests**: `TST-MAP-032`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Superseded corridor-based route grouping heuristic.
 - **Priority**: Low
 - **Type**: Functional
 - **Verification Method**: Review
@@ -722,7 +722,7 @@
 
 ### REQ-MAP-035: Standalone Geodesic Calculation Utilities & Flat Route List Presentation [Verified]
 - **Tests**: `TST-MAP-037`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Standalone geodesic utility extraction and flat route list UI presentation.
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -765,7 +765,7 @@
 
 ### REQ-MAP-031: In-Ride Fork-in-the-Road Route Selection & Decision Alerts [Verified]
 - **Tests**: `TST-MAP-033`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`, `SYSREQ-TRK-006`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -826,7 +826,7 @@
 
 ### REQ-MAP-032: Domain-Agnostic Scrubber Marker Synchronization & Telemetry Graph Auto-Centering [Verified]
 - **Tests**: `TST-MAP-034`, `TST-UI-392`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout map scrubber marker synchronization and telemetry graph auto-centering.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -869,7 +869,7 @@
 
 ### REQ-MAP-033: High-Contrast Maki POI Waypoint Badges, Shelter Classification & Substring Disambiguation [Verified]
 - **Tests**: `TST-MAP-035`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -920,7 +920,7 @@
 
 ### REQ-MAP-034: Designated Home-Base Selection for Return Navigation & Substring Disambiguation [Verified]
 - **Tests**: `TST-MAP-036`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -978,7 +978,7 @@
 
 ### REQ-MAP-036: Known Locations: Heim-Basis Redundant Badge Excision & Start-Count Home Resolution Alignment [Verified]
 - **Tests**: `TST-MAP-036`, `TST-MAP-038`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Known Locations UI badge cleanup and start-count home resolution.
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1043,7 +1043,7 @@
 
 ### REQ-MAP-037: Route Waypoint Marker Badge Diameter Optimization & Glanceability Proportional Scaling [Verified]
 - **Tests**: `TST-MAP-039`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Route waypoint marker badge visual diameter styling.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1087,7 +1087,7 @@
 
 ### REQ-MAP-038: In-Ride Fork Route Detection Performance Optimization: Spatial Bounding-Box Rejection, Sport-Type Pre-Filtering, and Location Evaluation Throttling [Verified]
 - **Tests**: `TST-MAP-040`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit
@@ -1134,7 +1134,7 @@
 
 ### REQ-MAP-039: Strict "Take Me Home" Return Navigation Activation Decoupling, Tab Navigation Hints Gating, and Non-Displacing Cockpit Overlay Integration [Verified]
 - **Tests**: `TST-MAP-041`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1188,7 +1188,7 @@
 
 ### REQ-MAP-040: High-Glanceability Route Polyline Scaling and Solid Line Rendering for Actively Navigated Route [Verified]
 - **Tests**: `TST-MAP-042`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Software map polyline stroke scaling and solid-line visual styling.
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1242,7 +1242,7 @@
 
 ### REQ-MAP-041: Restricting In-Ride Fork Route Candidate Matching to Active Selected Routes & Quiescent Short-Circuit [Verified]
 - **Tests**: `TST-MAP-043`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1282,7 +1282,7 @@
 
 ### REQ-MAP-042: Calibratable Speed-Dependent Map Zoom Curve, Follow-Me Forward Lookahead Camera Padding & Pitch Tuning [Verified]
 - **Tests**: `TST-MAP-044`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1336,7 +1336,7 @@
 
 ### REQ-NAV-043: In-Ride Fork Decision Alert Direction-Diversity Gating & False-Positive Suppression [Verified]
 - **Tests**: `TST-NAV-045`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-006`, `SYSREQ-TRK-009`
+- **System Requirement(s)**: `SYSREQ-TRK-006`, `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1368,7 +1368,7 @@
 
 ### REQ-MAP-044: Forward Lookahead Camera Top Content Padding Inversion & Settings Zoom Directional Guidance [Verified]
 - **Tests**: `TST-MAP-046`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1414,7 +1414,7 @@
 
 ### REQ-MAP-045: Automatic Active Workout Sport Type Synchronization on Route Selection (Bike / Run) [Verified]
 - **Tests**: `TST-MAP-047`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1461,7 +1461,7 @@
 
 ### REQ-MAP-046: Unified Viewport Anchor Authority for Follow-Me Map Tracking & Analytical Forward Lookahead Calculation [Verified]
 - **Tests**: `TST-MAP-048`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1506,7 +1506,7 @@
 
 ### REQ-MAP-047: Continuous Linear Polyline Projection & Progress Metric Interpolation for Live Climbs [Verified]
 - **Tests**: `TST-MAP-049`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1561,7 +1561,7 @@
 
 ### REQ-MAP-048: Follow-Me Camera Target Forward Lookahead Projection Scaling, Tilt Foreshortening Compensation & Settings Scale Direction Transparency [Verified]
 - **Tests**: `TST-MAP-050`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1608,7 +1608,7 @@
 
 ### REQ-GEO-001: Unified Polyline Progress Tracking Engine with Directional Virtual Gates and Orthogonal Segment Projection [Verified]
 - **Tests**: `TST-GEO-001`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-006`, `SYSREQ-TRK-009`
+- **System Requirement(s)**: `SYSREQ-TRK-006`, `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1671,7 +1671,7 @@
 
 ### REQ-MAP-049: Follow-Me Camera Speed Zoom Smoothing, Zoom Hysteresis Deadband, and Configurable Speed/Bearing Filter Calibration [Verified]
 - **Tests**: `TST-MAP-051`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1726,7 +1726,7 @@
 
 ### REQ-MAP-050: Calibrated Piecewise Linear-to-Logarithmic Follow-Me High-Speed Zoom and Autonomous Camera Control [Verified]
 - **Tests**: `TST-MAP-052`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1771,7 +1771,7 @@
 
 ### REQ-MAP-051: Referentially Stable Map Polyline Allocation, Static Layer Flow Decoupling, Keyed Layer Composition & Preview Downsampling [Verified]
 - **Tests**: `TST-MAP-053`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Referentially stable Compose map polyline allocation optimization.
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit
@@ -1810,7 +1810,7 @@
 
 ### REQ-MAP-052: Reactive Speed/Bearing Flow Subscription in TrackingViewModel & Continuous Follow-Me Smoothing Convergence [Verified]
 - **Tests**: `TST-MAP-054`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1825,7 +1825,7 @@
 
 ### REQ-MAP-053: Multi-File Route Selection, Batch Import, Sport Type Selection Prompt & External Multi-Share Processing [Verified]
 - **Tests**: `TST-MAP-055`, `TST-MAP-056`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1891,7 +1891,7 @@
 
 ### REQ-MAP-054: TurnCueDetector Dead Code Cleanup, Unused Circular Smoothing Removal & Continuous Chord Window Boundary Interpolation Architecture [Verified]
 - **Tests**: `TST-MAP-057`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit
@@ -1939,7 +1939,7 @@
 
 ### REQ-GEO-002: Equirectangular Scaled Polyline Projection, Orthogonal Virtual Gates & Windowed Out-and-Back Route Progress Tracking [Verified]
 - **Tests**: `TST-GEO-002`, `TST-NAV-056`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-006`, `SYSREQ-TRK-009`
+- **System Requirement(s)**: `SYSREQ-TRK-006`, `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1988,7 +1988,7 @@
 
 ### REQ-NAV-056: Stateful Polyline Progress Tracking Continuity, lastSegmentIndex Propagation & Reset Lifecycle Invariants across Production Callers [Verified]
 - **Tests**: `TST-NAV-056`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-006`, `SYSREQ-TRK-009`
+- **System Requirement(s)**: `SYSREQ-TRK-006`, `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2047,7 +2047,7 @@
 
 ### REQ-MAP-056: Line-Density Polyline Heatmap Tile Provider & 256-Entry Sequential Blue Color LUT [Verified]
 - **Tests**: `TST-MAP-058`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Line-density polyline heatmap tile provider visualization.
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2143,7 +2143,7 @@
 
 ### REQ-MAP-057: Zoom-Adaptive Line-Density Heatmap Stroke Scaling, Warm Sequential Palette & Muted Base Map Styling [Verified]
 - **Tests**: `TST-MAP-059`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Zoom-adaptive heatmap stroke scaling and warm color palette styling.
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2197,7 +2197,7 @@
 
 ### REQ-MAP-058: Decouple Workout Clusters Heatmap from Periods Styling & Restore Pre-ATT-4833 Visual Appearance [Verified]
 - **Tests**: `TST-MAP-060`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Workout clusters heatmap visual styling decoupled from periods styling.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2245,7 +2245,7 @@
 
 ### REQ-MAP-059: Initial Map Camera Centering, Fallback Cascade & Navigation Bar Insets [Verified]
 - **Tests**: `TST-MAP-061`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Initial map camera centering fallback and navigation bar inset layout.
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2294,7 +2294,7 @@
 
 ### REQ-MAP-060: Local Bounds Proximity Guard & Initial Location Fallback [Verified]
 - **Tests**: `TST-MAP-062`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Local viewport bounds proximity framing guard.
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2331,7 +2331,7 @@
 
 ### REQ-MAP-061: Strava Segment Synchronization Exception Containment & Coroutine Safety [Verified]
 - **Tests**: `TST-MAP-063`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-DEX-003`, `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2374,7 +2374,7 @@
 
 ### REQ-MAP-062: KnownLocationCard Sport Starts Breakdown Drill-Down Filter [Verified]
 - **Tests**: `TST-MAP-064`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — KnownLocationCard sport starts breakdown UI drill-down filter.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2419,7 +2419,7 @@
 
 ### REQ-MAP-063: Cross-Surface Centered Material Heart Marker Parity for Known Locations [Verified]
 - **Tests**: `TST-MAP-065`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — Cross-surface Material heart marker icon visual parity.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2457,7 +2457,7 @@
 
 ### REQ-MAP-064: Workout Climb Ingestion, Spatial Deduplication & Toggleable Map Climbs Layer [Verified]
 - **Tests**: `TST-MAP-066`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2502,7 +2502,7 @@
 ### REQ-MAP-065: LiveSegmentsRepository Concurrency Safety & Immutability [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-067`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2544,7 +2544,7 @@
 ### REQ-MAP-066: Historical Workout Climb Backfill & Backup Self-Healing Parity [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-068`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-008`, `SYSREQ-DEX-005`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Integration
@@ -2581,7 +2581,7 @@
 ### REQ-MAP-067: Reactive Stored Climbs Flow & ViewModel Repository Decoupling [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-069`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2649,7 +2649,7 @@
 ### REQ-CLM-008: Live Climb Detection Movement-Bearing Gating & Cache Reconciliation [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-CLM-008`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-008`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2688,7 +2688,7 @@
 ### REQ-CLM-009: Climb Detection Spike Guards, DEM Ground-Truth Cross-Validation & Corrupted Climbs Self-Healing [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-CLM-009`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-008`, `SYSREQ-DEX-008`
+- **System Requirement(s)**: `SYSREQ-TRK-008`, `SYSREQ-DEX-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Integration
@@ -2729,7 +2729,7 @@
 ### REQ-CLM-010: Configurable FIETS Index & Strava/Garmin Climb Categorization [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-CLM-010`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-008`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2767,7 +2767,7 @@
 ### REQ-CLM-011: Deduplicate Overlapping Climbs in Climbs.db & Map Layer [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-CLM-011`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-008`
+- **System Requirement(s)**: `SYSREQ-TRK-008`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2817,7 +2817,7 @@
 ### REQ-MAP-068: PathPreviewMap Immediate Bounds Camera Seeding, Layout Retry & WorkoutSummary Track Memoization [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-071`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: Derived (SW-only) — PathPreviewMap bounds camera seeding and layout retry UI rendering.
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -2860,7 +2860,7 @@
 ### REQ-GEO-003: Consolidated GeoMath Polyline Projection, Elevation-Gain Hysteresis, Read-Only Cluster Scoring & Lightweight Rename Sync [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-GEO-003`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2882,7 +2882,7 @@
 ### REQ-MAP-069: Full-Screen Workout Map Mode with Optional Technical Track Source Toggles [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-072`
-- **System Requirement(s)**: `SYSREQ-TRK-004` (Post-workout geographic inspection & map layer control)
+- **System Requirement(s)**: Derived (SW-only) — Full-screen post-workout map inspection UI with track source toggles.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -2912,7 +2912,7 @@
 ### REQ-MAP-070: Collapsible Metric Scrubber Graph & Bidirectional Position Sync on Full-Screen Workout Map [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-073`
-- **System Requirement(s)**: `SYSREQ-TRK-004` (Post-workout geographic & telemetry inspection)
+- **System Requirement(s)**: Derived (SW-only) — Collapsible metric scrubber graph on full-screen post-workout map UI.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -2939,7 +2939,7 @@
 ### REQ-MAP-071: Mapsforge On-Device Vector `TileProvider` & Offline OSM Base-Map Mode in `ATrainingTrackerMap` & Secondary Interactive Maps [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-074`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -2971,7 +2971,7 @@
 ### REQ-MAP-072: Offline Maps Manager for Regional Mapsforge `.map` Downloads & Scoped Storage Management [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-075`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -2999,7 +2999,7 @@
 ### REQ-MAP-073: Built-In Sport & Mapsforge Offline Map Style Presets & 2-Tap Orthogonal In-Map Base Layer Switcher [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-076`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -3027,7 +3027,7 @@
 ### REQ-MAP-074: Pre-Ride Offline Map Coverage Check for Planned Routes & Missing-Region 1-Tap Download Prompt [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-077`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -3051,7 +3051,7 @@
 ### REQ-MAP-078: Zero-OpenGL Offline OpenStreetMap Tile-Stitched Previews in `PathPreviewMap`, `PeriodSummaryCard`, `KnownLocationsScreen` & Reusable Preview Engine [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-078`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -3090,7 +3090,7 @@
 ### REQ-MAP-079: Toggleable Framed Photo Thumbnail Markers & Co-Located Grouping on Full-Screen Workout Map (`ATT-9905`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-079`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
+- **System Requirement(s)**: Derived (SW-only) — Toggleable framed photo thumbnail markers on full-screen workout map UI.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -3114,7 +3114,7 @@
 ### REQ-MAP-080: Offline `.hgt` DEM Packs: Local SRTM/Sonny Reader, Scoped SAF Import/Storage & Offline Integration (`ATT-10046`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-080`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-DEX-008`
+- **System Requirement(s)**: `SYSREQ-DEX-008`, `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -3137,7 +3137,7 @@
 ### REQ-MAP-081: Offline OSM 3D Hillshading via Mapsforge `HillsRenderConfig` & 1-Tap Skadi SRTM1 DEM Download (`ATT-10047`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-081`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-DEX-008`, `SYSREQ-TRK-009`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -3162,7 +3162,7 @@
 ### REQ-MAP-082: Sport-Specific Offline OSM Render Theme Hierarchy, Persistence, Auto-Detection & Map Integration (`ATT-10053`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MAP-082`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-009`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -3241,3 +3241,4 @@
 | `1.0.53` | 2026-12-05 | Lane 3 Author (`ATT-10121`, `--as agent1`) | `ATT-10121` | Refined & verified (`[Verified]`) `REQ-MAP-073.1` across all 4 contour-bearing bundled Mapsforge v5 XML themes (`outdoor_hiking_trail.xml`, `amoled_hiking_trail_dark.xml`, `outdoor_cycling_topo.xml`, `amoled_outdoor_dark.xml`): switched contour strokes to translucent `#AARRGGBB` hairlines with `scale="none"`, thinner widths, and higher `zoom-min` tiers, and moved dual `ele`/`name` contour `<pathText>` labels into nested zoom-gated `<rule>` elements with `repeat-gap="240"/"280"`, `repeat-start="55"/"65"`, `priority="-20"`, and non-bold `7`–`7.5` sizing (`OfflineMapThemeManagerTest` `6/6` + `OfflineMapPeriodMutedThemeTest` `5/5`, plus 4 production-scale 512px `Freizeitkarte_AND.map` BEFORE vs AFTER visual comparisons inspected via `read_file`). |
 | `1.0.54` | 2026-12-06 | Lane 3 Author (`ATT-10122`, `--as agent1`) | `ATT-10122` | Refined & verified (`[Verified]`) `REQ-MAP-073.1` across all 6 bundled outdoor Mapsforge v5 XML themes (`outdoor_hiking_trail.xml`, `amoled_hiking_trail_dark.xml`, `outdoor_cycling_topo.xml`, `amoled_outdoor_dark.xml`, `minimal_course_light.xml`, `minimal_course_amoled.xml`): added full Freizeitkarte TagTransform coverage (`feldweg1`/`feldweg023`/`feldweg45`, `bergweg1..6`, `via_ferrata`, `fussweg`, `reitweg`, `radweg`, `radfussweg`, `mtbs_0..6`, `routehiking`/`routebicycle`/`routemtb`, `service_small`, `*_bridge`/`*_tunnel`), replaced fragile `v="~"` fallbacks with exclusive-negation `v="-|..."` rules for `tracktype`/`sac_scale`/`bicycle`, and applied `scale="none"` with sleek refined widths (`0.8`–`1.2`) and dash proportions on all dashed trails/tracks while preserving `ATT-10121` contour rules untouched (`OfflineMapThemeManagerTest` `8/8` + `OfflineMapPeriodMutedThemeTest` `5/5`, plus 4 real Android Skia 512px `Freizeitkarte_AND.map` z15/z16 BEFORE vs AFTER comparison PNGs inspected via `read_file`). |
 | `1.0.55` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `REQ-MAP-072.5` and `REQ-MAP-081.6` (`[Planned]`) for Google Play FGS minimization: removed `FOREGROUND_SERVICE_DATA_SYNC`, `setForeground()`, and `SystemForegroundService` `dataSync` merge from `OfflineMapDownloadWorker` and `OfflineDemDownloadWorker` while preserving HTTP `Range` (`206`) resume, Skadi DEM atomic downloads, direct `NotificationManagerCompat` progress updates, and guaranteed `finally` notification cancellation. |
+| `1.0.56` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |

@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.85  
+**Version**: 1.0.86  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1176,7 +1176,7 @@
 ### REQ-EXP-049: Metadata Column Short-Circuit and Nested-Parentheses `SensorType` Parsing in `CSVFileWriter` (`ATT-9245`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-EXP-049`
-- **System Requirement(s)**: `Derived (SW-only)` — Internal `CSVFileWriter.doExport()` column-name classification refining `SYSREQ-DEX-001` tabular CSV export without altering external file schemas, SQLite tables, or cloud APIs.
+- **System Requirement(s)**: Derived (SW-only) — Internal CSV writer column-name classification without altering external file schemas or cloud APIs.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1197,7 +1197,7 @@
 ### REQ-MIG-059: Integrated Export Tab 0 in `ImportBackupTabsScreen` & Consolidated Drawer Entry (`ATT-8103`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-MIG-059`
-- **System Requirement(s)**: `Derived (SW-only)` — UI navigation and settings consolidation integrating local workout export format toggles into `ImportBackupTabsScreen` Tab 0 and removing the standalone Export drawer item while preserving `SYSREQ-DEX-001` export formats and `SYSREQ-DEX-005` backup/restore semantics unchanged.
+- **System Requirement(s)**: Derived (SW-only) — UI navigation and settings consolidation integrating export format toggles into ImportBackupTabsScreen.
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, On-Device Manual
@@ -1662,7 +1662,7 @@
 ### REQ-EXP-054: Unified Running Dynamics Domain, SQLite Persistence (`Laps.db` v4) & Lossless Garmin FIT Round-Trip (`ATT-8191`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-EXP-054`
-- **System Requirement(s)**: `SYSREQ-DEX-001`, `SYSREQ-DEX-002`, `SYSREQ-DEX-005`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-DEX-001`, `SYSREQ-DEX-002`, `SYSREQ-DEX-005`, `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -1778,3 +1778,4 @@
 | `1.0.15` | 2026-11-21 | Lane B Author (`ATT-9349`, `--as agent1`) | `ATT-9349` | Promoted `REQ-EXP-046` to `[Implemented]` following Stage 4 implementation (`PolarRawMetadata.kt`, `PolarRawTelemetryReader.kt`, `app/src/test/.../replay/` harness + CLI, lazy `:app:replayRawTelemetry` task in `app/build.gradle`, `55/55` PASS + live CLI smoke PASS/FAIL). |
 | `1.0.16` | 2026-11-21 | Lane B Author (`ATT-9349`, `--as agent1`) | `ATT-9349` | Promoted `REQ-EXP-046` to `[Verified]` in Rule 7.5 doc-only Stage 5 reusing Gate 4 (`ATT-9476`) independently verified `56/56` PASS across 9 suites (`0` warnings) @ `d889e9ca` + live `:app:replayRawTelemetry` PASS (`9s`) / FAIL (`4s`). |
 | `1.0.40` | 2026-11-23 | Sprint Coordinator (`ATT-9648`) | `ATT-9648` | Tier-2 traceability reconciliation: linked `REQ-DAT-048` (`ATT-8128`) to `SYSREQ-DEX-005`, `SYSREQ-TRK-001` (`TST-PRO-102.3` / `TST-PRO-103.2`). |
+| `1.0.86` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |

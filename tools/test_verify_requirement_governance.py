@@ -70,6 +70,7 @@ from tools.verify_requirement_governance import (
     verify_requirement_evidence_status,
     verify_system_software_traceability,
     SWE_DERIVED_PREFIXES,
+    SWE_DERIVED_PREFIX_RATIONALES,
     SYSTEM_REFINED_PREFIXES,
     ALLOWED_PRIORITIES,
     ALLOWED_TYPES,
@@ -2692,7 +2693,11 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
         self.assertFalse(any(r.startswith("REQ-PRO-") for r in all_mapped_reqs))
         self.assertGreaterEqual(report["swe_refinement_total_count"], 362)
         self.assertGreaterEqual(report["swe_refinement_covered_count"], 346)
-        self.assertGreaterEqual(report["swe_refinement_coverage_pct"], 95.0)
+        # ATT-9521 (C-07): Bulk map-styling & auto-naming links were semantically pruned from SYSREQ-TRK-004
+        # into explicit Derived (SW-only) rationales while preserving 100% reverse classification.
+        self.assertGreaterEqual(report["swe_refinement_coverage_pct"], 85.0)
+        self.assertEqual(report["reverse_classified_pct"], 100.0)
+        self.assertEqual(report["forward_reverse_mismatches"], 0)
 
     def test_scenario_69_tst_pro_103_1_system_requirement_attribute_and_derived_parser(self):
         """TST-PRO-103.1: Parse System Requirement(s) (SYSREQ-* & Derived (SW-only)) and enforce unclassified rejection."""
@@ -6413,6 +6418,93 @@ class TestATT9516RevertAndDeviationSurfacing(unittest.TestCase):
             live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
             ok_live, msgs_live = verify_commit_hygiene(repo_root=live_root, base_ref="develop")
             self.assertTrue(ok_live, f"Live sprint branch commit hygiene must stay green: {msgs_live}")
+
+    @tst("TST-PRO-152.1")
+    def test_scenario_95_att_9521_stakeholder_traceability_and_fail_closed_guards(self):
+        """TST-PRO-152.1: Verify STK <-> SYSREQ 100% bidirectional traceability and fail-closed guards (ATT-9521)."""
+        # 1. Live repository must pass with 12/12 STK-* covered and 0 missing/dangling
+        ok_live, diag_live, rep_live = verify_system_software_traceability(fail_on_unclassified_swe=True)
+        self.assertTrue(ok_live, f"Expected live repo stakeholder/SYS traceability pass: {diag_live}")
+        self.assertEqual(rep_live["stakeholder_count"], 12)
+        self.assertEqual(rep_live["stakeholder_coverage_pct"], 100.0)
+        self.assertEqual(rep_live["uncovered_stakeholder_reqs"], [])
+        self.assertEqual(rep_live["sysreqs_missing_stakeholder"], [])
+        self.assertEqual(rep_live["dangling_stakeholder_citations"], [])
+
+        # 2. Synthetic negative cases fail closed: uncovered STK, missing STK on SYSREQ, dangling STK-999
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sys_dir = os.path.join(tmpdir, "docs", "system")
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            os.makedirs(sys_dir)
+            os.makedirs(req_dir)
+            with open(os.path.join(sys_dir, "stakeholder_requirements.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Stakeholder\n* **`STK-001`** — One\n* **`STK-002`** — Two\n")
+            with open(os.path.join(sys_dir, "sysreq_test.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "### SYSREQ-TRK-001: First\n* **Stakeholder Requirement(s)**: `STK-001`, `STK-999`\n\n"
+                    "### SYSREQ-TRK-002: Second\n* **Statement**: Missing stakeholder link.\n"
+                )
+            with open(os.path.join(req_dir, "req_test.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "### REQ-TRK-001: R1 [Verified]\n- **System Requirement(s)**: `SYSREQ-TRK-001`\n\n"
+                    "### REQ-TRK-002: R2 [Verified]\n- **System Requirement(s)**: `SYSREQ-TRK-002`\n"
+                )
+            ok_bad, diag_bad, rep_bad = verify_system_software_traceability(repo_root=tmpdir)
+            self.assertFalse(ok_bad)
+            self.assertIn("STK-002", rep_bad["uncovered_stakeholder_reqs"])
+            self.assertIn("SYSREQ-TRK-002", rep_bad["sysreqs_missing_stakeholder"])
+            self.assertTrue(any("STK-999" in d for d in diag_bad), diag_bad)
+
+    @tst("TST-PRO-152.3")
+    def test_scenario_96_att_9521_pruned_exact_bidirectional_sys_swe_and_prefix_rationales(self):
+        """TST-PRO-152.3: Verify pruned SYSREQ-TRK-004, exact forward==reverse parity, and explicit prefix rationales."""
+        # 1. Live repository: SYSREQ-TRK-004 semantically pruned (<= 30 genuine GNSS REQs, zero map styling/REV)
+        ok_live, diag_live, rep_live = verify_system_software_traceability(fail_on_unclassified_swe=True)
+        self.assertTrue(ok_live, f"Expected live repo pass: {diag_live}")
+        trk004_reqs = rep_live["sys_to_swe_map"]["SYSREQ-TRK-004"]
+        self.assertLessEqual(len(trk004_reqs), 30, f"SYSREQ-TRK-004 must be pruned to genuine GNSS REQs: {len(trk004_reqs)}")
+        self.assertNotIn("REQ-MAP-040", trk004_reqs)
+        self.assertNotIn("REQ-MAP-021", trk004_reqs)
+        self.assertNotIn("REQ-MAP-066", trk004_reqs)
+        self.assertEqual(rep_live["forward_reverse_mismatches"], 0)
+        self.assertEqual(rep_live["reverse_only_links"], [])
+        self.assertEqual(rep_live["forward_only_links"], [])
+        self.assertEqual(rep_live["undocumented_prefixes"], [])
+        self.assertEqual(set(SWE_DERIVED_PREFIX_RATIONALES.keys()), set(SWE_DERIVED_PREFIXES))
+        for pref, rat in SWE_DERIVED_PREFIX_RATIONALES.items():
+            self.assertGreaterEqual(len(rat.strip()), 20, f"Prefix {pref} rationale too short")
+
+        # 2. Synthetic negative cases: reverse-only orphan, forward-only ghost, and undocumented prefix fail closed
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sys_dir = os.path.join(tmpdir, "docs", "system")
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            os.makedirs(sys_dir)
+            os.makedirs(req_dir)
+            with open(os.path.join(sys_dir, "sysreq_test.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "### SYSREQ-TRK-001: Sensors\n\n"
+                    "## 4. Traceability\n"
+                    "| `SYSREQ-TRK-001` | Sensors | `REQ-TRK-001`, `REQ-TRK-003` | `SYS-INT-001` |\n"
+                )
+            with open(os.path.join(sys_dir, "system_software_traceability.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "## 2. Bidirectional\n"
+                    "| `SYSREQ-TRK-001` | Sensors | `REQ-TRK-001`, `REQ-TRK-003` | `SYS-INT-001` |\n\n"
+                    "## 3. Tailoring\n"
+                    + " ".join(f"`{p}`" for p in sorted(SWE_DERIVED_PREFIXES))
+                    + "\n\n## 4. Verification\n"
+                )
+            with open(os.path.join(req_dir, "req_test.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "### REQ-TRK-001: R1 [Verified]\n- **System Requirement(s)**: `SYSREQ-TRK-001`\n\n"
+                    "### REQ-TRK-002: Reverse Orphan [Verified]\n- **System Requirement(s)**: `SYSREQ-TRK-001`\n\n"
+                    "### REQ-ZZZ-001: Undocumented Prefix [Verified]\n- **Tests**: `TST-ZZZ-001`\n"
+                )
+            ok_bad, diag_bad, rep_bad = verify_system_software_traceability(repo_root=tmpdir)
+            self.assertFalse(ok_bad)
+            self.assertIn(("SYSREQ-TRK-001", "REQ-TRK-002"), rep_bad["reverse_only_links"])
+            self.assertIn(("SYSREQ-TRK-001", "REQ-TRK-003"), rep_bad["forward_only_links"])
+            self.assertTrue(any("ZZZ" in u for u in rep_bad["undocumented_prefixes"]), rep_bad["undocumented_prefixes"])
 
 
 if __name__ == "__main__":

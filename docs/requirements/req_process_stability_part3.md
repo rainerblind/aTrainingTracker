@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.16  
+**Version**: 1.0.18  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 9
+**Total Requirements**: 10
 
 ---
 
@@ -221,10 +221,34 @@
 
 ---
 
+### REQ-PRO-152: Stakeholder Requirements Baseline (`SYS.1`), Pure Black-Box `SYS.2`, Meaningful Bidirectional `SYS <-> SWE` Allocation & `SYS.3` State/Rationale Parity (`ATT-9521`, Finding `C-07`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-152`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `docs/system/stakeholder_requirements.md`, `docs/system/sysreq_live_tracking.md`, `docs/system/sysreq_data_exchange.md`, `docs/system/system_architecture.md`, `docs/system/system_context.md`, `docs/system/system_software_traceability.md`, `docs/system_requirements.md`, `tools/verify_requirement_governance.py`
+- **Localization Parity**: `N/A - System specifications, Python governance & test contracts only`
+- **Rationale**: ASPICE 4.0 Independent Claude Audit Finding `C-07` (`ATT-9521`, `SYS-05..SYS-09`) identified four structural gaps blocking `SYS.2`/`SYS.3` CL 2: (1) missing stakeholder requirements (`SYS.1` / `SYS.2 BP5` trace target), (2) white-box implementation leaks inside `SYSREQ-*` statements without `SYS.2 BP3` feasibility/risk/interdependency analysis, (3) bulk semantically over-broad `SYSREQ-TRK-004` allocations (`192` REQs including map styling and aftermath charts), forward/reverse traceability drift, and a silent hard-coded `SWE_DERIVED_PREFIXES` exemption without per-prefix architectural rationale, and (4) missing `SYS.3` operating mode/state model, missing design rationale/alternatives, and specification contradictions (`100 ms` vs `500 ms` alert latency; stale `health` FGS / `Firebase Analytics` labels).
+- **Description**:
+  1. *Stakeholder Requirements Baseline (`REQ-PRO-152.1`, `SYS.1` / `SYS.2 BP5`)*: `docs/system/stakeholder_requirements.md` (`DOC-SYS-STK`, `Status: Reviewed`, `Approver: Pending PO Sign-Off`) SHALL define concise numbered stakeholder requirements (`STK-001`..`STK-012`) covering PO goals, athlete use cases, offline/privacy/Google-Play constraints, hardware sensor ecosystems, and reliability/quality constraints, with 100% bidirectional traceability between `STK-*` and all 21 `SYSREQ-*` entries verified programmatically by `tools/verify_requirement_governance.py`.
+  2. *Pure Black-Box `SYS.2` Rewrite & `BP3` Analysis (`REQ-PRO-152.2`, `SYS.2 BP1/BP3/BP5`)*: All 21 `SYSREQ-*` entries in `docs/system/sysreq_live_tracking.md` and `docs/system/sysreq_data_exchange.md` (and summaries in `docs/system_requirements.md`) SHALL express observable black-box system behavior in `* **Statement**:` free of internal class/file/thread/constant leaks (`.kt`, `.java`, `ScheduledExecutorService`, `mDbExecutor`, internal Java/Kotlin constants), trace upward via `* **Stakeholder Requirement(s)**:` to `STK-*`, and include structured `* **Analysis**:` covering Feasibility, Risk, and Interdependencies while retaining grounded realization links strictly in `* **Traced Software Components**:` / realization matrices.
+  3. *Meaningful Bidirectional `SYS <-> SWE` Allocation & Explicit Tailoring Rationale (`REQ-PRO-152.3`, `SYS.2 BP5` / `SWE.1 BP5`)*: `SYSREQ-TRK-004` and sibling allocations SHALL be semantically pruned so unrelated map styling, aftermath showcase/chart, climb, and iTPMS REQs trace to their authentic `SYSREQ-*` parent or explicit `Derived (SW-only)` rationale; forward tables (`system_software_traceability.md`, `sysreq_*.md` §4) and reverse `- **System Requirement(s)**:` fields SHALL satisfy exact bidirectional set equality (`0` forward-only or reverse-only mismatches); and `tools/verify_requirement_governance.py` SHALL replace silent prefix exemptions with `SWE_DERIVED_PREFIX_RATIONALES` cross-checked against `docs/system/system_software_traceability.md` §3.1.
+  4. *`SYS.3` Operating Mode/State Model, Architectural Rationale & Contradiction Resolution (`REQ-PRO-152.4`, `SYS.3 BP2/BP3/BP4`)*: `docs/system/system_architecture.md` SHALL specify a formal Mermaid `stateDiagram-v2` system operating mode/state model (`IDLE`, `PRE_WORKOUT_ARMED`, `ACTIVE_RECORDING`, `AUTO_PAUSED`, `MANUAL_PAUSED`, `CRASH_RECOVERY_PENDING`, `POST_PROCESSING_FINALIZATION`, `OFFLINE_SYNC_DEFERRED`) with transition/resource table, host HW/HAL vs. OS boundary split, and Architectural Design Rationale & Alternatives Considered; cross-document contradictions (`<= 500 ms` end-to-end safety alert latency matching `SYS-VRF-006`, `location|shortService` FGS, standalone `Firebase Crashlytics`) SHALL be resolved across `system_architecture.md`, `system_context.md`, and `sysreq_*.md`.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-152` (`.1`–`.4`) refining `REQ-PRO-053`–`056`, `REQ-PRO-076`, `REQ-PRO-102`, `REQ-PRO-103`, `REQ-PRO-131`, and `REQ-PRO-140` while preserving all 21 canonical `SYSREQ-*` IDs, `Rule 8.7` code-grounding & `SYS.2 <-> SYS.3` equality, `ATT-9520` `SYS-INT-*`/`SYS-VRF-*` verification anchors, and `REQ-PRO-120.2` human-only `Approved` gate.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `docs/system/stakeholder_requirements.md`, `sysreq_*.md`, `system_software_traceability.md`, and `docs/requirements/req_*.md`, *When* `verify_requirement_governance.py` executes, *Then* 100% `STK <-> SYSREQ` traceability, 100% exact `forward == reverse` `SYS <-> SWE` equality, and explicit per-prefix `SWE_DERIVED_PREFIX_RATIONALES` parity pass with exit code `0`.
+  • *Given* all 21 `SYSREQ-*` statements and `system_architecture.md` / `system_context.md`, *When* `System*ContractTest` and `tools/test_doc_and_system_contracts.py` execute, *Then* black-box purity, `BP3` Analysis, `stateDiagram-v2` mode model, architectural rationale, `<= 500 ms` latency consistency, and `Rule 8.7` code-grounding all pass.
+- **Invariants**: Zero `app/src/main/` production changes; `Status: Reviewed` / `Approver: Pending PO Sign-Off` on all edited/created governed docs; zero `strings*.xml` edits.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.17` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Added `[Planned]` `REQ-PRO-152` (`REQ-PRO-152.1`–`.4`) for `SYS.1` stakeholder requirements (`DOC-SYS-STK`), pure black-box `SYS.2` rewrite with `BP3` analysis, semantically pruned exact bidirectional `SYS <-> SWE` traceability with explicit per-prefix tailoring rationale, and `SYS.3` state model, design rationale & contradiction resolution (`C-07`). |
+| `1.0.18` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Promoted `REQ-PRO-152` (`REQ-PRO-152.1`–`.4`) to `[Verified]` after `48/48` Android `System*` + `ArchitectureConformanceContractTest` PASS (`@Tst("TST-PRO-152.2")`, `@Tst("TST-PRO-152.4")`), `145/145` `test_verify_requirement_governance.py` PASS (`@tst("TST-PRO-152.1")`, `@tst("TST-PRO-152.3")`), `3/3` `TestSystemAndReleaseDocContracts` PASS, `verify_requirement_governance.py` exit `0`, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-9521/`). |
 | `1.0.12` | 2026-12-06 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Added `[Planned]` `REQ-STB-040` (`REQ-STB-040.1`–`.4`) for `ui/tracking/` ViewModel leak prevention, off-screen 1-Hz gating, off-Main SQLite, `EditSensorFieldViewModel` clean reopen/null-safe `initialConfig`, `TrackingTabsViewModel` pure `combine`/off-Main bell, and `!!`/dead-code removal (`ATT-10091` *G-04*/*G-06*). |
 | `1.0.14` | 2026-12-07 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Promoted `REQ-STB-040` (`.1`–`.4`) to `[Verified]` after `787/787` targeted unit/Compose/contract tests PASS across `117` suites (`@Tst("TST-STB-040.1"`–`.4")`), all 11 production files within Gate 3 LoC budgets, live `emulator-5554` Control/Cockpit/Edit Field verification (`0` crashes + `Rule 8.5` PNGs), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10149/`. |
 | `1.0.13` | 2026-12-06 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Gate 3 (`ATT-10210`) Rev 2 hardening of `[Planned]` `REQ-STB-040` (`.1`–`.4`): `UNDISPATCHED` + `NonCancellable` save survival vs. dialog `store.clear()`, non-null `BEST_SENSOR_DEVICE_KEY` sentinel for `latestArtifactRateByDevice`, pure 6-flow `combine` -> sequential `.map` post-calibration `isCalibrated`, and `emptyList()`-safe `_pairedSensorSeed` fallback unifying `finishedWorkoutCountDispatcher = ioDispatcher`. |
