@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.129  
+**Version**: 1.0.130  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 129
+**Total Tests**: 130
 
 ---
 
@@ -2262,10 +2262,33 @@
 
 ---
 
+### TST-STB-040: **`ui/tracking/` ViewModel Leak, Off-Screen 1-Hz Gating, Off-Main SQLite, Edit-Cache & Null-Safety Suite (`ATT-10149`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-040` (`REQ-STB-040.1`–`REQ-STB-040.4`)
+- **Component**: `TrackingViewModel.kt`, `SensorFieldState.kt`, `TrackingTabGridContent.kt`, `EditSensorFieldViewModel.kt`, `EditSensorFieldDialog.kt`, `TrackingTabsViewModel.kt`, `ControlTrackingViewModel.kt`, `ControlTrackingScreen.kt`, `TrackingTabsScreen.kt`, `SensorGridScreen.kt`, `BANALServiceRepository.kt`, `TrackingViewModelLifecycleAndConcurrencyTest.kt`, `TrackingTabGridContentLifecycleTest.kt`, `EditSensorFieldViewModelTest.kt`, `EditSensorFieldZoneDisplayTest.kt`, `TrackingTabsViewModelLocationTest.kt`, `TrackingTabsViewModelTest.kt`, `ControlTrackingViewModelTest.kt`, `ControlTrackingPermissionTest.kt`, `UiTrackingSafetyContractTest.kt`
+- **Jira**: `ATT-10149`
+- **Test Description**:
+  1. *`TrackingViewModel` Sparkline Unregistration, `_isUiActive` Gating & Concurrency (`TST-STB-040.1`, `TrackingViewModelLifecycleAndConcurrencyTest.kt`, `TrackingViewModelSparklineTest.kt`, `TrackingViewModelMmpTest.kt`, `TrackingViewModelHrvTest.kt`)*:
+     • Verify `removeSparklineBuffer(id)` is called when a `showGraph` tile is removed/toggled off and for all owned IDs on `onCleared()`; verify `_isUiActive == false` halts 1-Hz telemetry/sparkline/W'-heartbeat/elevation processing and cancels `wPrimeStaleJob` while keeping 0-Hz config sparkline registration alive, and `_isUiActive == true` resumes cleanly; verify reactive `activityType` updates zone resolution; verify structural key equality separates colliding 32-bit hashes; verify `"Best Sensor"` (`deviceName == null`) `HRV_ARTIFACT_RATE` gating uses non-null sentinel in `ConcurrentHashMap` with zero NPE; verify serialized `ioDispatcher` benchmarks, single HRV provider lookup/tick, and unswallowed `CancellationException` across all 5 catch sites. Tag `@Tst("TST-STB-040.1")`.
+  2. *`EditSensorFieldViewModel` Dialog-Scoped Teardown, Save Survival, Reopen Reset & Null-Safe `initialConfig` (`TST-STB-040.2`, `TrackingTabGridContentLifecycleTest.kt`, `EditSensorFieldViewModelTest.kt`, `EditSensorFieldZoneDisplayTest.kt`)*:
+     • Verify Robolectric `createComposeRule()` mounting/dismissing `EditSensorFieldDialog` in `TrackingTabGridContent` clears its dialog-scoped `ViewModelStore` (`onCleared()` executes, zero Activity-store retention); verify `saveChanges()` followed immediately by `store.clear()` completes delayed SQLite (`updateSensorFieldConfig`/`insertSensorFieldConfig`) and DataStore (`ZoneDisplayOptionsDraft`) persistence intact (`UNDISPATCHED` + `NonCancellable`); verify cancel+reopen on a reused `EditSensorFieldViewModel` resets `sensorType`, `viewSize`, `device`, `filter`, `showGraph`, and `zoneDisplayDraft`; verify calling `onFilterConfigDismissed()` before async `loadInitialState()` completes never throws `UninitializedPropertyAccessException`. Tag `@Tst("TST-STB-040.2")`.
+  3. *`TrackingTabsViewModel` Pure `combine` -> Sequential `.map`, Safe `calibrateAltitude` & Off-Main Cold Bell (`TST-STB-040.3`, `TrackingTabsViewModelLocationTest.kt`, `TrackingTabsViewModelTest.kt`)*:
+     • Verify `locationCalibrationStatus` uses pure 6-flow `combine(...)` -> sequential `.map` reacting to `trackingMode` and `currentAltitude` changes and emitting fresh post-calibration `isCalibrated == true` without holding `calibrationLock` across `calibrateAltimeter()`; verify `calibrateAltitude(Double.NaN)` / `Infinity` no-ops, repo exceptions are contained, and `CancellationException` propagates; verify cold `triggerBellRing()` / `triggerBellRoll()` dispatches synthesis to `bellPrewarmDispatcher` (zero Main-thread synthesis), warm taps ring synchronously, and quick-release `stopBellRoll()` cancels pending roll. Tag `@Tst("TST-STB-040.3")`.
+  4. *Off-Main SQLite (`emptyList()`-Safe), Dead-Code Removal & Force-Unwrap Elimination (`TST-STB-040.4`, `ControlTrackingViewModelTest.kt`, `ControlTrackingPermissionTest.kt`, `ControlTrackingDeadPairingRemovalTest.kt`, `UiTrackingSafetyContractTest.kt`, `RepositoryUiCleanlinessContractTest.kt`)*:
+     • Verify `ControlTrackingViewModel` constructor and `onStartTracking()` execute zero SQLite queries on `Dispatchers.Main` (unified injected `ioDispatcher` with `AtomicBoolean` double-tap guard), initial `allDevices == emptyList()` never clobbers async seeded `true` values (`hasPairedRemoteDevices`, `hasPairedLocationSensors`), `dismissBackgroundReliabilityPrompt()` propagates `CancellationException`, dead `vehicleDrivingAlertState` + 3 methods are absent, `checkOrInitializeLocationDevices()` delegates to `BANALServiceRepository`, `ControlTrackingScreen` uses `androidx.preference.PreferenceManager`/`findActivity()`/`onLocationPermissionGranted`, and `SensorGridScreen`/`TrackingTabGridContent`/`EditSensorFieldDialog` contain zero cited `!!` or public `dummyLocationFlow`/`dummySegmentsFlow` fields. Tag `@Tst("TST-STB-040.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.128` | 2026-12-06 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Added `[Planned]` `TST-STB-040` (`TST-STB-040.1`–`.4`) covering `TrackingViewModel` sparkline unregistration & `_isUiActive` gating/concurrency, `EditSensorFieldViewModel` dialog-scoped cleanup/reset/null-safe `initialConfig`, `TrackingTabsViewModel` pure `combine`/off-Main bell, and `ControlTrackingViewModel` off-Main SQLite/dead-code/force-unwrap elimination (`ATT-10091` *G-04*/*G-06*). |
+| `1.0.130` | 2026-12-07 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Promoted `TST-STB-040` (`TST-STB-040.1`–`.4`, `@Tst`-linked) to `[Verified]` after `787/787` targeted unit/Compose/contract tests PASS across `117` suites (`TrackingViewModelLifecycleAndConcurrencyTest` `7/7`, `TrackingTabGridContentLifecycleTest` `4/4`, `UiTrackingSafetyContractTest` `4/4`, `RepositoryUiCleanlinessContractTest` `9/9`, `ProxySensorAndFilterManagerIdKeyTest` `5/5`, `TrackingTabsViewModelLocationTest` `16/16`, `TrackingTabsViewModelTest` `20/20`, `ControlTrackingViewModelTest` `24/24`, `EditSensorFieldViewModelTest` `30/30`, `EditSensorFieldZoneDisplayTest` `6/6`), live `emulator-5554` verification (`0` crashes + `Rule 8.5` PNGs), and `verify_requirement_governance.py` PASS. |
+| `1.0.129` | 2026-12-06 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Gate 3 (`ATT-10210`) Rev 2 hardening of `[Planned]` `TST-STB-040` (`.1`–`.4`): added Save + immediate `store.clear()` persistence test, `"Best Sensor"` `deviceName == null` HRV artifact-rate NPE guard test, fresh post-calibration `isCalibrated == true` assertion, and cold-start `emptyList()` non-clobbering assertion. |
 | `1.0.124` | 2026-12-06 | Lane 3 Author (`ATT-10125`, `--as agent1`) | `ATT-10125` | Added `[Planned]` `TST-PRO-149` (`TST-PRO-149.1`–`.4`) for `auto_gate` `--skip-tests --advance-jira` closure, `--tier` Jira cross-check, ratcheted Detekt/Lint ceilings, and Android Lint ingress gate (`C49-05` / `C49-09`). |
 | `1.0.125` | 2026-12-06 | Lane 3 Author (`ATT-10125`, `--as agent1`) | `ATT-10125` | Promoted `TST-PRO-149` (`TST-PRO-149.1`–`.4`, `@tst`/`@Tst`-linked) to `[Verified]` (`test_auto_gate.py` `39/39`, `test_check_static_analysis_baselines.py` `8/8`, `ReleaseCiAndLintConfigContractTest` PASS, `:app:lintDebug` `0` errors / `128` baselined, `verify_skills.py` `12/12`, `verify_requirement_governance.py` exit `0`). |
 | `1.0.54` | 2026-11-22 | Lane 1 Author (`ATT-6035`, `--as agent1`) | `ATT-6035` | Added `[Planned]` `TST-PRO-137` (`TST-PRO-137.1`–`.3`) for geodesic golden values, ViewModel & `ui/util` unification, and calculator/accumulator parity. |

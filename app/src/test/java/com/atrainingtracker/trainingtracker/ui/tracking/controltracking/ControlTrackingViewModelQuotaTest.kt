@@ -151,8 +151,7 @@ class ControlTrackingViewModelQuotaTest {
     }
 
     private fun createViewModel(): ControlTrackingViewModel =
-        ControlTrackingViewModel(application, mockReconciliationManager).also {
-            it.finishedWorkoutCountDispatcher = testDispatcher
+        ControlTrackingViewModel(application, mockReconciliationManager, ioDispatcher = testDispatcher).also {
             viewModelStore.put("quota_vm_${trackedVmIndex++}", it)
         }
 

@@ -48,8 +48,11 @@ import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldConfig
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.ViewSize
 import com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingSparklineResolver
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Determines whether a [SensorType] should be included in the available sensor types list
@@ -221,13 +224,14 @@ class EditSensorFieldViewModel(
 
     private val activeTuningConfig: StateFlow<TuningConfig> = tuningConfigFlow.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.Eagerly,
+        started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = TuningConfig()
     )
 
     // This flow will ONLY be used to receive updates from the database.
     private val configFromRepoFlow = trackingViewsRepository.getSensorFieldConfig(sensorFieldId).filterNotNull()
-    lateinit var initialConfig: SensorFieldConfig
+    @Volatile
+    private var initialConfig: SensorFieldConfig? = null
 
     private val isNewField = sensorFieldId == -1L
 
@@ -261,7 +265,7 @@ class EditSensorFieldViewModel(
             config
         }.onEach { config ->
             val context = getApplication<Application>().applicationContext
-            val initialType = if (::initialConfig.isInitialized) initialConfig.sensorType else _uiState.value.selectedSensorType
+            val initialType = initialConfig?.sensorType ?: _uiState.value.selectedSensorType
             _uiState.update { state ->
                 state.copy(
                     availableSensorTypesForCurrentActivityType = getFilteredSensorTypes(context, initialType, config)
@@ -289,15 +293,23 @@ class EditSensorFieldViewModel(
     }
 
     /**
-     * Discards uncommitted [ZoneDisplayOptions] edits and re-hydrates from [settingsDataStore]
-     * so reopening the same cached ViewModel instance reflects persisted preferences (`REQ-UI-2783.2`).
+     * Discards uncommitted draft edits so a reused VM reflects persisted state (`REQ-STB-040.2`, `REQ-UI-2783.2`).
      */
-    fun discardZoneDisplayChanges() {
+    fun discardChanges() {
         hasLocalZoneDisplayEdits = false
         dirtyZoneTargets.clear()
         isApplyAllZoneDisplay = false
         refreshZoneDisplayDraftIfClean()
+        if (isNewField) {
+            setupDefaultState()
+        } else {
+            val saved = initialConfig
+            if (saved != null) viewModelScope.launch { applyConfigToUiState(saved) } else loadInitialState()
+        }
     }
+
+    /** Discards uncommitted zone display and tile draft edits (`REQ-UI-2783.2`, `REQ-STB-040.2`). */
+    fun discardZoneDisplayChanges() = discardChanges()
 
     private fun setupDefaultState() {
         val context = getApplication<Application>().applicationContext
@@ -365,65 +377,73 @@ class EditSensorFieldViewModel(
     fun loadInitialState() {
         viewModelScope.launch {
             // Fetch the config just once to populate the dialog initially.
-            initialConfig = configFromRepoFlow.firstOrNull() ?: return@launch
-            val context = getApplication<Application>().applicationContext
+            val loaded = configFromRepoFlow.firstOrNull() ?: return@launch
+            initialConfig = loaded
+            applyConfigToUiState(loaded)
+        }
+    }
 
-            var initialUnit = "sec"
-            var displayConstant = initialConfig.filterConstant
+    private suspend fun applyConfigToUiState(config: SensorFieldConfig) {
+        val context = getApplication<Application>().applicationContext
 
-            if (initialConfig.filterType == FilterType.MOVING_AVERAGE_TIME) {
-                if (initialConfig.filterConstant >= 60 && initialConfig.filterConstant % 60 == 0.0) {
-                    initialUnit = "min"
-                    displayConstant = initialConfig.filterConstant / 60
-                }
-            } else if (initialConfig.filterType == FilterType.MOVING_AVERAGE_NUMBER) {
-                initialUnit = "samples"
-            } else if (initialConfig.filterType == FilterType.EXPONENTIAL_SMOOTHING) {
-                if (displayConstant <= 0.0 || displayConstant > 1.0) {
-                    displayConstant = 0.8
-                }
+        var initialUnit = "sec"
+        var displayConstant = config.filterConstant
+
+        if (config.filterType == FilterType.MOVING_AVERAGE_TIME) {
+            if (config.filterConstant >= 60 && config.filterConstant % 60 == 0.0) {
+                initialUnit = "min"
+                displayConstant = config.filterConstant / 60
             }
-
-            val initialPreset = resolveFilterPreset(initialConfig.filterType, displayConstant, initialUnit)
-
-            val sportType = activityType.sportType
-            val isBarSupported = TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(initialConfig.sensorType, sportType)
-            val isGraphSupported = TrackingViewsDatabaseManager.TrackingViewsDbHelper.isGraphSupported(initialConfig.sensorType)
-            val showValue = if (isBarSupported || isGraphSupported) initialConfig.showValue else true
-            val showBar = if (isBarSupported) initialConfig.showBar else false
-            val showGraph = if (isGraphSupported) initialConfig.showGraph else false
-            val graphHorizonSeconds = initialConfig.graphHorizonSeconds
-
-            val configs = trackingViewsRepository.getSensorFieldConfigsForView(tabViewId).firstOrNull() ?: emptyList()
-            val fieldsInRow = configs.filter { it.rowNr == initialConfig.rowNr }
-            val isMulti = calculateIsMultiFieldRow(fieldsInRow.size, isNewField = false)
-
-            val devices = getFullDeviceList(initialConfig.sensorType)
-            _uiState.update { current ->
-                EditDialogUiState(
-                    selectedSensorType = initialConfig.sensorType,
-                    sportType = sportType,
-                    availableSensorTypesForCurrentActivityType = getFilteredSensorTypes(context, initialConfig.sensorType),
-                    selectedDeviceId = initialConfig.sourceDeviceId,
-                    selectedDeviceName = initialConfig.sourceDeviceName,
-                    availableDevices = devices,
-                    selectedViewSize = initialConfig.viewSize,
-                    filterSummary = initialConfig.filterType.getSummary(context, initialConfig.filterConstant),
-                    selectedFilterType = initialConfig.filterType,
-                    filterConstant = displayConstant,
-                    movingAverageUnit = initialUnit,
-                    isCustomFilterExpanded = (initialPreset == FilterPreset.CUSTOM),
-                    showValue = showValue,
-                    showBar = showBar,
-                    showGraph = showGraph,
-                    graphHorizonSeconds = graphHorizonSeconds,
-                    graphColor = normalizeGraphColorForSensor(initialConfig.sensorType, initialConfig.graphColor),
-                    graphColorScope = GraphColorScope.THIS_TILE,
-                    colWeight = initialConfig.colWeight,
-                    isMultiFieldRow = isMulti,
-                    zoneDisplayDraft = current.zoneDisplayDraft
-                )
+        } else if (config.filterType == FilterType.MOVING_AVERAGE_NUMBER) {
+            initialUnit = "samples"
+        } else if (config.filterType == FilterType.EXPONENTIAL_SMOOTHING) {
+            if (displayConstant <= 0.0 || displayConstant > 1.0) {
+                displayConstant = 0.8
             }
+        }
+
+        val initialPreset = resolveFilterPreset(config.filterType, displayConstant, initialUnit)
+
+        val sportType = activityType.sportType
+        val isBarSupported = TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(
+            config.sensorType,
+            sportType
+        )
+        val isGraphSupported = TrackingViewsDatabaseManager.TrackingViewsDbHelper.isGraphSupported(config.sensorType)
+        val showValue = if (isBarSupported || isGraphSupported) config.showValue else true
+        val showBar = if (isBarSupported) config.showBar else false
+        val showGraph = if (isGraphSupported) config.showGraph else false
+        val graphHorizonSeconds = config.graphHorizonSeconds
+
+        val configs = trackingViewsRepository.getSensorFieldConfigsForView(tabViewId).firstOrNull() ?: emptyList()
+        val fieldsInRow = configs.filter { it.rowNr == config.rowNr }
+        val isMulti = calculateIsMultiFieldRow(fieldsInRow.size, isNewField = false)
+
+        val devices = getFullDeviceList(config.sensorType)
+        _uiState.update { current ->
+            EditDialogUiState(
+                selectedSensorType = config.sensorType,
+                sportType = sportType,
+                availableSensorTypesForCurrentActivityType = getFilteredSensorTypes(context, config.sensorType),
+                selectedDeviceId = config.sourceDeviceId,
+                selectedDeviceName = config.sourceDeviceName,
+                availableDevices = devices,
+                selectedViewSize = config.viewSize,
+                filterSummary = config.filterType.getSummary(context, config.filterConstant),
+                selectedFilterType = config.filterType,
+                filterConstant = displayConstant,
+                movingAverageUnit = initialUnit,
+                isCustomFilterExpanded = (initialPreset == FilterPreset.CUSTOM),
+                showValue = showValue,
+                showBar = showBar,
+                showGraph = showGraph,
+                graphHorizonSeconds = graphHorizonSeconds,
+                graphColor = normalizeGraphColorForSensor(config.sensorType, config.graphColor),
+                graphColorScope = GraphColorScope.THIS_TILE,
+                colWeight = config.colWeight,
+                isMultiFieldRow = isMulti,
+                zoneDisplayDraft = current.zoneDisplayDraft
+            )
         }
     }
 
@@ -469,35 +489,22 @@ class EditSensorFieldViewModel(
 
     fun onShowValueChanged(enabled: Boolean) {
         _uiState.update { state ->
-            // Mutual exclusion invariant: at least one supported & active display element must remain enabled
             val otherActive = (state.isBarSupported && state.showBar) || (state.isGraphSupported && state.showGraph)
-            if (!enabled && !otherActive) {
-                state
-            } else {
-                state.copy(showValue = enabled)
-            }
+            if (!enabled && !otherActive) state else state.copy(showValue = enabled)
         }
     }
 
     fun onShowBarChanged(enabled: Boolean) {
         _uiState.update { state ->
             val otherActive = state.showValue || (state.isGraphSupported && state.showGraph)
-            if (!enabled && !otherActive) {
-                state
-            } else {
-                state.copy(showBar = enabled)
-            }
+            if (!enabled && !otherActive) state else state.copy(showBar = enabled)
         }
     }
 
     fun onShowGraphChanged(enabled: Boolean) {
         _uiState.update { state ->
             val otherActive = state.showValue || (state.isBarSupported && state.showBar)
-            if (!enabled && !otherActive) {
-                state
-            } else {
-                state.copy(showGraph = enabled)
-            }
+            if (!enabled && !otherActive) state else state.copy(showGraph = enabled)
         }
     }
 
@@ -693,40 +700,43 @@ class EditSensorFieldViewModel(
 
     fun onFilterConfigDismissed() {
         val context = getApplication<Application>().applicationContext
+        val savedInitial = initialConfig
 
         _uiState.update {
             // when the sensor type and the source device is unchanged
-            if (it.selectedSensorType == initialConfig.sensorType &&
-                it.selectedDeviceId == initialConfig.sourceDeviceId) {
+            if (savedInitial != null &&
+                it.selectedSensorType == savedInitial.sensorType &&
+                it.selectedDeviceId == savedInitial.sourceDeviceId
+            ) {
                 // then copy the filter stuff from the initial config
                 var initialUnit = "sec"
-                var displayConstant = initialConfig.filterConstant
-                if (initialConfig.filterType == FilterType.MOVING_AVERAGE_TIME) {
-                    if (initialConfig.filterConstant >= 60 && initialConfig.filterConstant % 60 == 0.0) {
+                var displayConstant = savedInitial.filterConstant
+                if (savedInitial.filterType == FilterType.MOVING_AVERAGE_TIME) {
+                    if (savedInitial.filterConstant >= 60 && savedInitial.filterConstant % 60 == 0.0) {
                         initialUnit = "min"
-                        displayConstant = initialConfig.filterConstant / 60
+                        displayConstant = savedInitial.filterConstant / 60
                     }
-                } else if (initialConfig.filterType == FilterType.MOVING_AVERAGE_NUMBER) {
+                } else if (savedInitial.filterType == FilterType.MOVING_AVERAGE_NUMBER) {
                     initialUnit = "samples"
-                } else if (initialConfig.filterType == FilterType.EXPONENTIAL_SMOOTHING) {
+                } else if (savedInitial.filterType == FilterType.EXPONENTIAL_SMOOTHING) {
                     if (displayConstant <= 0.0 || displayConstant > 1.0) {
                         displayConstant = 0.8
                     }
                 }
-                val initialPreset = resolveFilterPreset(initialConfig.filterType, displayConstant, initialUnit)
+                val initialPreset = resolveFilterPreset(savedInitial.filterType, displayConstant, initialUnit)
                 it.copy(
                     showFilterConfigDialog = false,
-                    filterSummary = initialConfig.filterType.getSummary(context, initialConfig.filterConstant),
-                    selectedFilterType = initialConfig.filterType,
+                    filterSummary = savedInitial.filterType.getSummary(context, savedInitial.filterConstant),
+                    selectedFilterType = savedInitial.filterType,
                     filterConstant = displayConstant,
                     movingAverageUnit = initialUnit,
                     isCustomFilterExpanded = (initialPreset == FilterPreset.CUSTOM)
                 )
-
-            }
-            else {
+            } else {
                 // otherwise, set it to the default for this sensor type
-                val defaultFilterConfig = SensorFilterDefaults.getDefaultFilterConfig(it.selectedSensorType)
+                val defaultFilterConfig = SensorFilterDefaults.getDefaultFilterConfig(
+                    it.selectedSensorType ?: SensorType.SPEED_mps
+                )
                 val defaultFilterType = defaultFilterConfig.filterType
                 val defaultConstant = defaultFilterConfig.filterConstant
                 val isCustom = resolveFilterPreset(defaultFilterType, defaultConstant, defaultFilterConfig.unit) == FilterPreset.CUSTOM
@@ -783,6 +793,7 @@ class EditSensorFieldViewModel(
      * Threading: Reads UI state on the main thread and launches asynchronous persistence writes
      * onto [viewModelScope].
      */
+    @Suppress("TooGenericExceptionCaught", "LongMethod", "CyclomaticComplexMethod")
     fun saveChanges() {
         Log.i("EditSensorFieldViewModel", "saveChanges(): $tabViewId, $rowNr, $colNr")
         val currentState = _uiState.value
@@ -824,60 +835,66 @@ class EditSensorFieldViewModel(
             normalizedGraphColor
         }
 
-        val persistZoneEdits = settingsDataStore != null && hasLocalZoneDisplayEdits
+        val zoneDataStoreToPersist = if (hasLocalZoneDisplayEdits) settingsDataStore else null
         val persistApplyAll = isApplyAllZoneDisplay
         val targetsToPersist = dirtyZoneTargets.toList()
         hasLocalZoneDisplayEdits = false
         dirtyZoneTargets.clear()
         isApplyAllZoneDisplay = false
 
-        viewModelScope.launch {
-            if (isNewField) {
-                trackingViewsRepository.insertSensorFieldConfig(
-                    tabViewId = tabViewId,
-                    rowNr = rowNr,
-                    colNr = colNr,
-                    newSensorType = newSensorType,
-                    newViewSize = currentState.selectedViewSize,
-                    newSourceDeviceId = newSourceDeviceId,
-                    newSourceDeviceName = newSourceDeviceName,
-                    newFilterType = newFilterType,
-                    newFilterConstant = newFilterConstant,
-                    showValue = showValue,
-                    showBar = showBar,
-                    colWeight = colWeight,
-                    showGraph = showGraph,
-                    graphHorizonSeconds = graphHorizonSeconds,
-                    graphColor = effectiveTileColor
-                )
-            } else {
-                trackingViewsRepository.updateSensorFieldConfig(
-                    sensorFieldId = sensorFieldId,
-                    newSensorType = newSensorType,
-                    newViewSize = currentState.selectedViewSize,
-                    newSourceDeviceId = newSourceDeviceId,
-                    newSourceDeviceName = newSourceDeviceName,
-                    newFilterType = newFilterType,
-                    newFilterConstant = newFilterConstant,
-                    showValue = showValue,
-                    showBar = showBar,
-                    colWeight = colWeight,
-                    showGraph = showGraph,
-                    graphHorizonSeconds = graphHorizonSeconds,
-                    graphColor = effectiveTileColor
-                )
-            }
-            if (persistZoneEdits && settingsDataStore != null) {
-                if (persistApplyAll) {
-                    currentState.zoneDisplayDraft.persistTo(settingsDataStore)
-                } else {
-                    for (target in targetsToPersist) {
-                        ZoneDisplayOptionsDraft.persistTarget(
-                            dataStore = settingsDataStore,
-                            target = target,
-                            options = currentState.zoneDisplayDraft.optionsFor(target)
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) {
+                try {
+                    if (isNewField) {
+                        trackingViewsRepository.insertSensorFieldConfig(
+                            tabViewId = tabViewId,
+                            rowNr = rowNr,
+                            colNr = colNr,
+                            newSensorType = newSensorType,
+                            newViewSize = currentState.selectedViewSize,
+                            newSourceDeviceId = newSourceDeviceId,
+                            newSourceDeviceName = newSourceDeviceName,
+                            newFilterType = newFilterType,
+                            newFilterConstant = newFilterConstant,
+                            showValue = showValue,
+                            showBar = showBar,
+                            colWeight = colWeight,
+                            showGraph = showGraph,
+                            graphHorizonSeconds = graphHorizonSeconds,
+                            graphColor = effectiveTileColor
+                        )
+                    } else {
+                        trackingViewsRepository.updateSensorFieldConfig(
+                            sensorFieldId = sensorFieldId,
+                            newSensorType = newSensorType,
+                            newViewSize = currentState.selectedViewSize,
+                            newSourceDeviceId = newSourceDeviceId,
+                            newSourceDeviceName = newSourceDeviceName,
+                            newFilterType = newFilterType,
+                            newFilterConstant = newFilterConstant,
+                            showValue = showValue,
+                            showBar = showBar,
+                            colWeight = colWeight,
+                            showGraph = showGraph,
+                            graphHorizonSeconds = graphHorizonSeconds,
+                            graphColor = effectiveTileColor
                         )
                     }
+                    if (zoneDataStoreToPersist != null) {
+                        if (persistApplyAll) {
+                            currentState.zoneDisplayDraft.persistTo(zoneDataStoreToPersist)
+                        } else {
+                            for (target in targetsToPersist) {
+                                ZoneDisplayOptionsDraft.persistTarget(
+                                    dataStore = zoneDataStoreToPersist,
+                                    target = target,
+                                    options = currentState.zoneDisplayDraft.optionsFor(target)
+                                )
+                            }
+                        }
+                    }
+                } catch (t: Throwable) {
+                    Log.e("EditSensorFieldViewModel", "Failed to persist sensor field changes", t)
                 }
             }
         }

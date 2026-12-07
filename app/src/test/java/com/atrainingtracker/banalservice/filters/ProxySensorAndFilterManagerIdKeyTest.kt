@@ -261,7 +261,9 @@ class ProxySensorAndFilterManagerIdKeyTest {
             banalServiceRepository = mockRepo,
             routesRepository = routesRepo,
             liveSegmentsRepository = liveSegmentsRepo,
-            workoutRepository = workoutRepo
+            defaultDispatcher = testDispatcher,
+            workoutRepository = workoutRepo,
+            ioDispatcher = testDispatcher
         )
         runCurrent()
 

@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.tracking
 
 import androidx.compose.ui.graphics.Color
+import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
@@ -119,7 +120,10 @@ data class SensorFieldState(
     val sourceDeviceName: String? = null,
     // Stable pinned source device ID (<= 0 = Best Sensor; REQ-UI-2800.3)
     val sourceDeviceId: Long = -1L,
-    val deviceIdConfigHash: Int = 0
+    val deviceIdConfigHash: Int = 0,
+    // Structural filter identity for collision-free telemetry matching (REQ-STB-040.1)
+    val filterType: FilterType? = null,
+    val filterConstant: Double = Double.NaN
 )
 
 /**

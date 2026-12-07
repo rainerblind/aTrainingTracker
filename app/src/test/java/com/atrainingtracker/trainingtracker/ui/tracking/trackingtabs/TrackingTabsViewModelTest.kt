@@ -668,6 +668,7 @@ class TrackingTabsViewModelTest {
 
         assertEquals(0, createdInstances.size)
         viewModel.triggerBellRing()
+        testScheduler.advanceUntilIdle()
         assertEquals(1, createdInstances.size)
         verify(exactly = 1) { createdInstances[0].ring(0.35f) }
         invokeOnCleared(viewModel)
@@ -753,9 +754,35 @@ class TrackingTabsViewModelTest {
         )
 
         val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        val completed = java.util.concurrent.CountDownLatch(2)
+        val poolDispatcher = pool.asCoroutineDispatcher()
+        val viewModel2 = TrackingTabsViewModel(
+            application = mockApplication,
+            trackingViewsRepository = mockTrackingViewsRepo,
+            banalServiceRepository = mockBanalRepo,
+            devicesRepository = mockDevicesRepo,
+            timeProvider = { 1000L },
+            bellSynthesizerFactory = {
+                val idx = callIndex.incrementAndGet()
+                bothInFactory.countDown()
+                if (idx == 1) {
+                    releaseFirst.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    firstInstance
+                } else {
+                    releaseSecond.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    secondInstance
+                }
+            },
+            bellPrewarmDispatcher = poolDispatcher
+        )
+        val firstWon = java.util.concurrent.CountDownLatch(1)
+        every { firstInstance.ring(any()) } answers {
+            firstWon.countDown()
+            completed.countDown()
+        }
         try {
-            val f1 = pool.submit { viewModel.triggerBellRing() }
-            val f2 = pool.submit { viewModel.triggerBellRing() }
+            viewModel2.triggerBellRing()
+            viewModel2.triggerBellRing()
             assertTrue(
                 "Both threads must enter factory concurrently",
                 bothInFactory.await(5, java.util.concurrent.TimeUnit.SECONDS)
@@ -763,19 +790,27 @@ class TrackingTabsViewModelTest {
 
             // Winner (firstInstance) commits first; loser (secondInstance) must be closed immediately outside lock
             releaseFirst.countDown()
-            f1.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(
+                "Winner must commit and ring before loser finishes",
+                firstWon.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            )
             releaseSecond.countDown()
-            f2.get(5, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(
+                "Both rings must complete on winner",
+                completed.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            )
 
             verify(exactly = 1) { secondInstance.close() }
             verify(exactly = 0) { secondInstance.ring(any()) }
             verify(exactly = 2) { firstInstance.ring(any()) }
             verify(exactly = 0) { firstInstance.close() }
 
-            invokeOnCleared(viewModel)
+            invokeOnCleared(viewModel2)
             verify(exactly = 1) { firstInstance.close() }
             verify(exactly = 1) { secondInstance.close() }
         } finally {
+            invokeOnCleared(viewModel)
+            poolDispatcher.close()
             pool.shutdownNow()
         }
     }
@@ -806,13 +841,50 @@ class TrackingTabsViewModelTest {
         }
         testScheduler.advanceUntilIdle()
 
-        // First pre-warm failed cleanly without crashing viewModelScope; second tap recovers
+        // First pre-warm failed cleanly without crashing viewModelScope; second tap recovers off-Main
         assertEquals(1, attempts)
         viewModel.triggerBellRing()
+        assertEquals("Cold tap must not invoke factory synchronously on caller thread", 1, attempts)
+        testScheduler.advanceUntilIdle()
         assertEquals(2, attempts)
         verify(exactly = 1) { recoveredSynth.ring(any()) }
         invokeOnCleared(viewModel)
         verify(exactly = 1) { recoveredSynth.close() }
         collectJob.cancel()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-040.3")
+    fun coldTriggerBellRoll_dispatchesOffMainAndCancelledByQuickStopBellRoll() = runTest(testDispatcher) {
+        val prewarmDispatcher = StandardTestDispatcher(testScheduler)
+        var factoryCalls = 0
+        val synth = mockk<BikeBellAudioSynthesizer>(relaxed = true)
+        val viewModel = TrackingTabsViewModel(
+            application = mockApplication,
+            trackingViewsRepository = mockTrackingViewsRepo,
+            banalServiceRepository = mockBanalRepo,
+            devicesRepository = mockDevicesRepo,
+            timeProvider = { 1000L },
+            bellSynthesizerFactory = {
+                factoryCalls++
+                synth
+            },
+            bellPrewarmDispatcher = prewarmDispatcher
+        )
+
+        // Cold roll must NOT construct synthesizer synchronously on Main
+        viewModel.triggerBellRoll()
+        assertEquals(0, factoryCalls)
+        // Quick release before async creation completes cancels pending roll
+        viewModel.stopBellRoll()
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(1, factoryCalls)
+        verify(exactly = 0) { synth.startRoll(any()) }
+
+        // Warm subsequent tap rings synchronously with zero dispatcher wait
+        viewModel.triggerBellRing()
+        verify(exactly = 1) { synth.ring(any()) }
+        invokeOnCleared(viewModel)
     }
 }

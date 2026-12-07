@@ -41,6 +41,7 @@ import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -274,30 +275,61 @@ class ControlTrackingViewModelTest {
     }
 
     @Test
-    fun testHasPairedRemoteDevices_initialValueSeededFromDatabase() {
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-040.4")
+    fun testHasPairedRemoteDevices_initialValueSeededFromDatabase() = runTest {
         every { mockDevicesDb.hasPairedRemoteDevices() } returns true
+        every { mockDeviceDataRepository.hasPairedLocationDevices() } returns true
+        val ioTestDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
 
-        val viewModel = trackVm(ControlTrackingViewModel(application))
+        val viewModel = trackVm(ControlTrackingViewModel(application, ioDispatcher = ioTestDispatcher))
+        val remoteJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.hasPairedRemoteDevices.collect {}
+        }
+        val locationJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.hasPairedLocationSensors.collect {}
+        }
 
+        // Constructor must NOT run synchronous SQLite on Main before ioDispatcher runs
+        verify(exactly = 0) { mockDevicesDb.hasPairedRemoteDevices() }
         assertTrue(
-            "Expected initialValue of hasPairedRemoteDevices to match synchronous database query result",
+            "Conservative default for hasPairedLocationSensors must remain true before async seed",
+            viewModel.hasPairedLocationSensors.value
+        )
+
+        // Advance ioDispatcher while allDevicesFlow is still emptyList() -> seeded true values MUST NOT be clobbered
+        testScheduler.advanceUntilIdle()
+        assertTrue(
+            "Expected hasPairedRemoteDevices to reflect async DB seed without emptyList() clobbering",
             viewModel.hasPairedRemoteDevices.value
         )
+        assertTrue(
+            "Expected hasPairedLocationSensors to remain true with emptyList() fallback",
+            viewModel.hasPairedLocationSensors.value
+        )
+        remoteJob.cancel()
+        locationJob.cancel()
     }
 
     @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-040.4")
     fun testOnStartTracking_emitsShowRecoveryDialog_whenUnfinishedWorkoutExistsAndNotTracking() = runTest {
         every { mockWorkoutSummariesDb.hasUnfinishedWorkout() } returns true
         every { TrainingApplication.isTracking() } returns false
+        val ioTestDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
 
-        val viewModel = trackVm(ControlTrackingViewModel(application))
+        val viewModel = trackVm(ControlTrackingViewModel(application, ioDispatcher = ioTestDispatcher))
         val emittedEvents = mutableListOf<ControlNavigation>()
         val job = launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.navigationEvent.collect { emittedEvents.add(it) }
         }
 
         viewModel.onStartTracking()
+        // Double-tap while in-flight is ignored and zero SQLite ran synchronously on Main
+        viewModel.onStartTracking()
+        verify(exactly = 0) { mockWorkoutSummariesDb.hasUnfinishedWorkout() }
 
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 1) { mockWorkoutSummariesDb.hasUnfinishedWorkout() }
         assertTrue(
             "Expected ControlNavigation.ShowRecoveryDialog when unfinished workout exists and not tracking",
             emittedEvents.contains(ControlNavigation.ShowRecoveryDialog)
@@ -307,11 +339,12 @@ class ControlTrackingViewModelTest {
     }
 
     @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-040.4")
     fun testOnStartTracking_sendsBroadcast_whenNoUnfinishedWorkout() = runTest {
         every { mockWorkoutSummariesDb.hasUnfinishedWorkout() } returns false
         every { TrainingApplication.isTracking() } returns false
 
-        val viewModel = trackVm(ControlTrackingViewModel(application))
+        val viewModel = trackVm(ControlTrackingViewModel(application, ioDispatcher = testDispatcher))
         val emittedEvents = mutableListOf<ControlNavigation>()
         val job = launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.navigationEvent.collect { emittedEvents.add(it) }
@@ -327,6 +360,27 @@ class ControlTrackingViewModelTest {
         verify(exactly = 1) { application.sendBroadcast(capture(slot)) }
         org.junit.Assert.assertEquals(TrainingApplication.REQUEST_START_TRACKING, slot.captured.action)
         job.cancel()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-040.4")
+    fun testCheckOrInitializeLocationDevicesAndCancellationPropagation() = runTest {
+        val mockTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+        coEvery { mockTuning.setHasDismissedBackgroundReliabilityPrompt(true) } throws
+            kotlinx.coroutines.CancellationException("cancelled")
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
+                tuningPreferencesDataStore = mockTuning,
+                ioDispatcher = testDispatcher
+            )
+        )
+
+        viewModel.checkOrInitializeLocationDevices()
+        verify(exactly = 1) { mockBanalRepo.checkOrInitializeLocationDevices() }
+
+        viewModel.dismissBackgroundReliabilityPrompt()
+        coVerify(exactly = 1) { mockTuning.setHasDismissedBackgroundReliabilityPrompt(true) }
     }
 
     @Test

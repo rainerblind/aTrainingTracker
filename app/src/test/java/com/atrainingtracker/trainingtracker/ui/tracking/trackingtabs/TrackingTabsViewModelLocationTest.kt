@@ -794,4 +794,107 @@ class TrackingTabsViewModelLocationTest {
 
         job.cancel()
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-040.3")
+    fun locationCalibrationStatus_reactsToTrackingModeAndCurrentAltitudeAndEmitsFreshIsCalibrated() = runTest {
+        val home = KnownLocationItem(
+            id = 77L,
+            name = "Home",
+            altitude = 500.0,
+            radius = 200,
+            latLng = LatLng(48.137154, 11.576124),
+            hitCount = 10,
+            isLocked = true,
+            source = ElevationSource.MANUAL_USER
+        )
+        knownLocationsFlow.value = listOf(home)
+        isAltimeterCalibratedFlow.value = true
+        trackingModeLiveData.value = TrackingMode.TRACKING
+        // Initially calibrated at 500.0 m inside active workout -> no drift recalibration
+        currentAltitudeFlow.value = 500.0
+        currentLocationFlow.value = LatLng(48.137160, 11.576130)
+
+        val viewModel = TrackingTabsViewModel(
+            application = mockApplication,
+            trackingViewsRepository = mockTrackingViewsRepo,
+            banalServiceRepository = mockBanalRepo,
+            devicesRepository = mockDevicesRepo,
+            knownLocationsRepository = mockKnownLocationsRepo,
+            timeProvider = { fakeElapsedRealtimeMs },
+            ioDispatcher = testDispatcher
+        )
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.locationCalibrationStatus.collect {}
+        }
+        testScheduler.advanceUntilIdle()
+
+        // First entry calibrates & immediately emits fresh isCalibrated == true (post-calibration state)
+        verify(exactly = 1) { mockBanalRepo.calibrateAltimeter(500.0) }
+        assertTrue(
+            "Expected fresh post-calibration isCalibrated == true on same emission",
+            viewModel.locationCalibrationStatus.value?.isCalibrated == true
+        )
+
+        // Switching trackingMode from TRACKING -> READY without location change must trigger reactive re-evaluation
+        trackingModeLiveData.value = TrackingMode.READY
+        currentAltitudeFlow.value = 520.0
+        testScheduler.advanceUntilIdle()
+        assertEquals(77L, viewModel.locationCalibrationStatus.value?.locationId)
+
+        job.cancel()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-040.3")
+    fun calibrateAltitude_rejectsNonFiniteUsesInjectedIoDispatcherAndContainsRepoError() = runTest {
+        mockkStatic(android.util.Log::class)
+        every { android.util.Log.w(any(), any<String>(), any()) } returns 0
+        every { android.util.Log.w(any(), any<String>()) } returns 0
+        val ioTestDispatcher = StandardTestDispatcher(testScheduler)
+        val home = KnownLocationItem(
+            id = 88L,
+            name = "Summit",
+            altitude = 1200.0,
+            radius = 200,
+            latLng = LatLng(48.137154, 11.576124),
+            hitCount = 5,
+            isLocked = true,
+            source = ElevationSource.MANUAL_USER
+        )
+        knownLocationsFlow.value = listOf(home)
+        currentLocationFlow.value = LatLng(48.137160, 11.576130)
+        coEvery {
+            mockKnownLocationsRepo.updateLocation(any<Long>(), any<String>(), any<Double>(), any<ElevationSource>(), any<Boolean>())
+        } throws IllegalStateException("DB busy")
+
+        val viewModel = TrackingTabsViewModel(
+            application = mockApplication,
+            trackingViewsRepository = mockTrackingViewsRepo,
+            banalServiceRepository = mockBanalRepo,
+            devicesRepository = mockDevicesRepo,
+            knownLocationsRepository = mockKnownLocationsRepo,
+            timeProvider = { fakeElapsedRealtimeMs },
+            ioDispatcher = ioTestDispatcher
+        )
+        val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.locationCalibrationStatus.collect {}
+        }
+        testScheduler.advanceUntilIdle()
+        clearMocks(mockBanalRepo, answers = false, recordedCalls = true)
+
+        // Non-finite values must no-op cleanly
+        viewModel.calibrateAltitude(Double.NaN)
+        viewModel.calibrateAltitude(Double.POSITIVE_INFINITY)
+        viewModel.calibrateAltitude(Double.NEGATIVE_INFINITY)
+        verify(exactly = 0) { mockBanalRepo.calibrateAltimeter(any()) }
+
+        // Valid finite value dispatches altimeter calibration & contains repo exception on injected ioDispatcher
+        viewModel.calibrateAltitude(1215.5)
+        verify(exactly = 1) { mockBanalRepo.calibrateAltimeter(1215.5) }
+        testScheduler.advanceUntilIdle()
+        coVerify(exactly = 1) { mockKnownLocationsRepo.updateLocation(88L, "Summit", 1215.5, ElevationSource.MANUAL_USER, true) }
+
+        job.cancel()
+    }
 }

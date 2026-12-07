@@ -139,8 +139,7 @@ class ControlTrackingPermissionTest {
 
         application = mockk(relaxed = true)
         every { application.packageName } returns "com.atrainingtracker"
-        viewModel = ControlTrackingViewModel(application)
-        viewModel.finishedWorkoutCountDispatcher = testDispatcher
+        viewModel = ControlTrackingViewModel(application, ioDispatcher = testDispatcher)
         viewModelStore.put("permission_vm", viewModel)
     }
 

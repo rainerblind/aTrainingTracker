@@ -56,15 +56,18 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 
+import androidx.preference.PreferenceManager
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrackingMode
+import com.atrainingtracker.trainingtracker.monetization.findActivity
 import com.atrainingtracker.trainingtracker.ui.onboarding.permission.PostWorkoutReliabilityBannerHost
 import com.atrainingtracker.trainingtracker.ui.onboarding.permission.resolveNextStartPermissionStep
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ControlTrackingScreen(
@@ -89,6 +92,7 @@ fun ControlTrackingScreen(
     locationCalibrationStatus: com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.LocationCalibrationStatus? = null,
     modifier: Modifier = Modifier,
     onPairSensor: () -> Unit = {},
+    onLocationPermissionGranted: () -> Unit = {},
     bottomContent: @Composable ColumnScope.() -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -193,9 +197,9 @@ fun ControlTrackingScreen(
         )
         when (nextStep) {
             RationaleStep.FOREGROUND -> {
-                val prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
+                val prefs = PreferenceManager.getDefaultSharedPreferences(context)
                 val hasRequestedForeground = prefs.getBoolean("pref_has_requested_foreground_perms", false)
-                val activity = context as? android.app.Activity
+                val activity = context.findActivity()
                 isCoarseOnly = checkIsCoarseOnly()
                 if (activity != null && hasRequestedForeground) {
                     val showRationale = androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
@@ -229,17 +233,17 @@ fun ControlTrackingScreen(
     val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        val prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
         prefs.edit().putBoolean("pref_has_requested_foreground_perms", true).apply()
         val fineGranted = results[android.Manifest.permission.ACCESS_FINE_LOCATION] == true
         hasLocationPermission = fineGranted
         isCoarseOnly = checkIsCoarseOnly()
         if (fineGranted) {
             isPermanentlyDenied = false
-            com.atrainingtracker.banalservice.BANALService.checkOrInitializeLocationDevices()
+            onLocationPermissionGranted()
             proceedAfterPermissions()
         } else {
-            val activity = context as? android.app.Activity
+            val activity = context.findActivity()
             if (activity != null) {
                 val showRationale = androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
                     activity,
@@ -304,7 +308,7 @@ fun ControlTrackingScreen(
                 hasBluetoothPermission = checkHasBluetoothConnect()
                 isIgnoringBatteryOptimizations = checkIsIgnoringBatteryOptimizations()
                 if (permitted) {
-                    com.atrainingtracker.banalservice.BANALService.checkOrInitializeLocationDevices()
+                    onLocationPermissionGranted()
                 }
                 if (permitted && rationaleStep == RationaleStep.FOREGROUND) {
                     isPermanentlyDenied = false
@@ -516,7 +520,7 @@ fun ControlTrackingScreen(
             onContinue = {
                 when (rationaleStep) {
                     RationaleStep.FOREGROUND -> {
-                        val prefs = android.preference.PreferenceManager.getDefaultSharedPreferences(context)
+                        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
                         prefs.edit().putBoolean("pref_has_requested_foreground_perms", true).apply()
                         permissionLauncher.launch(permissionsToRequest)
                     }

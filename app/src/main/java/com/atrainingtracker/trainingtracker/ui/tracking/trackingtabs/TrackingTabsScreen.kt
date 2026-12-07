@@ -908,6 +908,7 @@ fun TrackingTabsScreen(
                                 isExternalModalActive = isExternalModalActive,
                                 locationCalibrationStatus = locationCalibrationStatus,
                                 onPairSensor = { (activity as? MainActivityWithNavigation)?.navigateToDrawerItem(R.id.drawer_my_sensors) },
+                                onLocationPermissionGranted = { controlViewModel.checkOrInitializeLocationDevices() },
                                 bottomContent = {
                                     val isDimmed = routeSelectorUiState.activeRoute == null && routeSelectorUiState.routes.isEmpty()
                                     val emptySubtitleRes = if (isDimmed) {
