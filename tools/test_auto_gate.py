@@ -2086,6 +2086,190 @@ class TestAutoGate(unittest.TestCase):
             self.assertIn(":app:lintDebug", doc_text, f"Missing :app:lintDebug in {rel_doc}")
             self.assertIn("check_static_analysis_baselines.py", doc_text, f"Missing baseline ratchet in {rel_doc}")
 
+    @tst("TST-PRO-151.1")
+    def test_tst_pro_151_1_dependency_selection_same_pkg_top_level_transitive_infra_and_python(self):
+        """ATT-9518 (C-04): select_dependent_tests covers same-pkg refs without imports, top-level Kotlin symbols, 1-hop transitive callers, shared-infra/system/build/strings/SensorType escalations, and transitive Python AST reverse-deps."""
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg_a_main = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "alpha")
+            pkg_b_main = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "beta")
+            pkg_a_test = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "alpha")
+            pkg_b_test = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "beta")
+            build_test = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "build")
+            integ_test = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "integration")
+            loc_test = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "localization")
+            res_de = os.path.join(tmp, "app", "src", "main", "res", "values-de")
+            sys_docs = os.path.join(tmp, "docs", "system")
+            tools_dir = os.path.join(tmp, "tools")
+            hm_dir = os.path.join(tools_dir, "hoechstmass", "tools")
+            for d in (pkg_a_main, pkg_b_main, pkg_a_test, pkg_b_test, build_test, integ_test, loc_test, res_de, sys_docs, tools_dir, hm_dir):
+                os.makedirs(d, exist_ok=True)
+
+            # 1. Top-level Kotlin declaration + same-package caller without explicit import + 1-hop main -> main -> test
+            with open(os.path.join(pkg_a_main, "SafetyHelpers.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.alpha\nfun computeSafeZone(v: Int) = v\n")
+            with open(os.path.join(pkg_a_main, "SamePkgFacade.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.alpha\nclass SamePkgFacade { fun run() = computeSafeZone(1) }\n")
+            with open(os.path.join(pkg_b_main, "ImportedConsumer.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.beta\nimport com.example.alpha.computeSafeZone\nclass ImportedConsumer { val x = computeSafeZone(2) }\n")
+
+            with open(os.path.join(pkg_a_test, "SamePkgCallerTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.alpha\nclass SamePkgCallerTest { val y = computeSafeZone(3) }\n")
+            with open(os.path.join(pkg_a_test, "FacadeBehaviorTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.alpha\nclass FacadeBehaviorTest { val f = SamePkgFacade() }\n")
+            with open(os.path.join(pkg_b_test, "ImportedConsumerBehaviorTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.beta\nclass ImportedConsumerBehaviorTest { val c = ImportedConsumer() }\n")
+            with open(os.path.join(pkg_b_test, "UnrelatedBetaTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.beta\nclass UnrelatedBetaTest\n")
+
+            sel_kt = auto_gate.select_dependent_tests(
+                ["app/src/main/java/com/example/alpha/SafetyHelpers.kt"],
+                repo_root=tmp,
+            )
+            self.assertEqual(
+                sel_kt["android_tests"],
+                [
+                    "com.example.alpha.FacadeBehaviorTest",
+                    "com.example.alpha.SamePkgCallerTest",
+                    "com.example.beta.ImportedConsumerBehaviorTest",
+                ],
+            )
+
+            # 2. Shared-infrastructure, system doc, build config, strings, SensorType escalations
+            with open(os.path.join(pkg_a_main, "BaseDatabaseManager.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.alpha\nopen class BaseDatabaseManager\n")
+            with open(os.path.join(pkg_a_main, "SensorType.java"), "w", encoding="utf-8") as f:
+                f.write("package com.example.alpha;\npublic enum SensorType { HR }\n")
+            with open(os.path.join(integ_test, "PersistenceSqliteIntegrationTest.kt"), "w", encoding="utf-8") as f:
+                f.write("class PersistenceSqliteIntegrationTest\n")
+            for bname in (
+                "ArchitectureConformanceContractTest.kt",
+                "DetailedDesignParityContractTest.kt",
+                "InterfaceSignatureDriftContractTest.kt",
+                "ExceptionHandlingHygieneTest.kt",
+                "SystemArchitectureDesignContractTest.kt",
+                "ManifestAndBuildConfigContractTest.kt",
+                "ReleaseCiAndLintConfigContractTest.kt",
+            ):
+                with open(os.path.join(build_test, bname), "w", encoding="utf-8") as f:
+                    f.write("class ContractTest\n")
+            with open(os.path.join(loc_test, "TranslationParityTest.kt"), "w", encoding="utf-8") as f:
+                f.write("class TranslationParityTest\n")
+            with open(os.path.join(sys_docs, "system_architecture.md"), "w", encoding="utf-8") as f:
+                f.write("# Sys Arch\n")
+            with open(os.path.join(res_de, "strings.xml"), "w", encoding="utf-8") as f:
+                f.write("<resources/>\n")
+            with open(os.path.join(tmp, "app", "build.gradle"), "w", encoding="utf-8") as f:
+                f.write("// gradle\n")
+
+            # 3. Transitive Python reverse-dependency graph with hoechstmass isolation
+            with open(os.path.join(tools_dir, "leaf_mod.py"), "w", encoding="utf-8") as f:
+                f.write("VAL = 1\n")
+            with open(os.path.join(tools_dir, "mid_mod.py"), "w", encoding="utf-8") as f:
+                f.write("import leaf_mod\n")
+            with open(os.path.join(tools_dir, "test_consumer.py"), "w", encoding="utf-8") as f:
+                f.write("from mid_mod import *\n")
+            with open(os.path.join(tools_dir, "test_verify_requirement_governance.py"), "w", encoding="utf-8") as f:
+                f.write("import unittest\n")
+            with open(os.path.join(tools_dir, "test_doc_and_system_contracts.py"), "w", encoding="utf-8") as f:
+                f.write("import unittest\n")
+            with open(os.path.join(hm_dir, "leaf_mod.py"), "w", encoding="utf-8") as f:
+                f.write("VAL = 2\n")
+            with open(os.path.join(hm_dir, "test_hoechstmass_tools.py"), "w", encoding="utf-8") as f:
+                f.write("from tools.hoechstmass.tools.leaf_mod import VAL\n")
+
+            sel_esc = auto_gate.select_dependent_tests(
+                [
+                    "app/src/main/java/com/example/alpha/BaseDatabaseManager.kt",
+                    "app/src/main/java/com/example/alpha/SensorType.java",
+                    "docs/system/system_architecture.md",
+                    "app/build.gradle",
+                    "app/src/main/res/values-de/strings.xml",
+                    "tools/leaf_mod.py",
+                ],
+                repo_root=tmp,
+            )
+            self.assertIn("com.atrainingtracker.trainingtracker.integration.PersistenceSqliteIntegrationTest", sel_esc["android_tests"])
+            self.assertIn("com.atrainingtracker.trainingtracker.build.SystemArchitectureDesignContractTest", sel_esc["android_tests"])
+            self.assertIn("com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest", sel_esc["android_tests"])
+            self.assertIn("com.atrainingtracker.trainingtracker.localization.TranslationParityTest", sel_esc["android_tests"])
+            self.assertIn("tools/test_consumer.py", sel_esc["python_tests"])
+            self.assertIn("tools/test_verify_requirement_governance.py", sel_esc["python_tests"])
+            self.assertIn("tools/test_doc_and_system_contracts.py", sel_esc["python_tests"])
+            self.assertNotIn("tools/hoechstmass/tools/test_hoechstmass_tools.py", sel_esc["python_tests"])
+
+    @tst("TST-PRO-151.3")
+    def test_tst_pro_151_3_ac3_gate_defect_yield_metrics_parity(self):
+        """ATT-9518 (C-04 AC 3): Verify gate defect yield metrics (Gate 3 revision rate, Stage 6 bounce rate, process-escape count) remain intact."""
+        import sprint_metrics
+
+        subtask_obj = {
+            "key": "ATT-9902",
+            "fields": {
+                "issuetype": {"name": "Sub-task", "subtask": True},
+                "summary": "[Impl-Plan] ATT-9901",
+                "status": {"name": "Erledigt"},
+                "comment": {"comments": [
+                    {"author": {"displayName": "agent2"}, "body": "GATE_VERDICT: REVISION\nAdd lock check"},
+                    {"author": {"displayName": "agent2"}, "body": "GATE_VERDICT: PASS\nApproved"},
+                ]},
+            },
+        }
+        issues = [
+            {
+                "key": "ATT-9901",
+                "fields": {
+                    "issuetype": {"name": "Feature", "subtask": False},
+                    "status": {"name": "Final Review (Human)"},
+                    "labels": ["tier-a"],
+                    "comment": {"comments": [
+                        {"body": "[FINAL REVIEW (AGENT) — BOUNCE 1/5]\nFix edge case"},
+                        {"body": "[FINAL REVIEW (AGENT) — PASS]\nLooks good"},
+                    ]},
+                    "subtasks": [subtask_obj],
+                },
+            },
+            subtask_obj,
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            m = sprint_metrics.parse_sprint_gate_metrics(issues, {"id": 516, "name": "2026-12-07_01_Früh"}, repo_root=tmp)
+        self.assertEqual(m["quality_gates"]["gates"]["gate_3"]["revisions"], 1)
+        self.assertEqual(m["quality_gates"]["gates"]["gate_6"]["revisions"], 1)
+        self.assertEqual(m["quality_gates"]["gates"]["gate_6"]["bounces"], 1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pm_path = os.path.join(tmp, "process_metrics.jsonl")
+            with open(pm_path, "w", encoding="utf-8") as f:
+                f.write(json.dumps({
+                    "sprint_name": "2026-12-06_03_Nacht",
+                    "closed_at": "2026-12-07T06:00:00Z",
+                    "throughput": {"completed_tickets": 2, "completed_story_points": 5.0},
+                    "quality_gates": {
+                        "gates": {
+                            "gate_3": {"total_subtasks": 2, "revisions": 1},
+                            "gate_6": {"total_subtasks": 2, "revisions": 1, "bounces": 1},
+                        },
+                        "swiss_cheese": {"theoretical_cumulative_escape_prob": 0.1},
+                    },
+                }) + "\n")
+            git_sample = method_scorecard.parse_git_numstat_output("COMMIT:aaaa\n10\t0\ttools/a.py\n")
+            with patch("method_scorecard.collect_jira_metrics", return_value={
+                "process_escape_bugs_count": 1,
+                "process_escape_bug_keys": ["ATT-9999"],
+                "field_escape_bugs_count": 0,
+                "field_escape_bug_keys": [],
+                "po_review_bug_followup_parent_keys": [],
+                "po_review_bug_followup_bug_keys": [],
+                "tiers": {t: {"tickets": 0, "story_points": 0.0} for t in ("tier-a", "tier-b", "tier-c", "unclassified")},
+                "tier_cohort_breakdown": None,
+                "tier_status_breakdown": None,
+                "independent_stage6_rate": None,
+                "stage_6_provenance": None,
+            }), patch("method_scorecard.collect_git_metrics", return_value=git_sample):
+                card = method_scorecard.compute_scorecard("2026-KW49", repo_root=tmp, process_metrics_path=pm_path)
+        self.assertEqual(card["gates_1_to_5"]["revision_rate_percent"], 50.0)
+        self.assertEqual(card["stage_6_cold_review"]["ticket_bounce_rate_percent"], 50.0)
+        self.assertEqual(card["escapes"]["process_escape_bugs_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

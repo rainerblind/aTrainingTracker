@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.184  
+**Version**: 1.0.185  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -51,7 +51,7 @@
 ### REQ-TRK-084: Valid-Data `AccumulatedSensors` Persistence Filtering, Resume Rehydration & Post-Workout Backfill Upsert [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-084`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-006`, `SYSREQ-TRK-011`, `SYSREQ-DEX-007`
+- **System Requirement(s)**: `SYSREQ-TRK-006`, `SYSREQ-TRK-011`, `SYSREQ-DEX-007`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -96,7 +96,7 @@
 ### REQ-FIL-021: Post-Workout ERTS `VERTICAL_SPEED` `m/h` Unit Conversion, Clamping & Integer Persistence [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-021`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -135,7 +135,7 @@
 ### REQ-FIL-022: 3-State EKF Barometer Weather-Offset Bias Initialization & Calibration Jump Ascent Guard [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-022`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -255,7 +255,7 @@
 ### REQ-FIL-024: Barometric Broadcast Source Guard, Synchronized Workout-Start Reset & Same-Device Step Re-Seeding in VerticalSpeedAndSlopeDevice [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-024`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -295,7 +295,7 @@
 ### REQ-FIL-025: Post-Workout ERTS Running-Pace Heading Anchoring, 1-Hz Yaw-Rate Anti-Aliasing, Symmetric Sanity Bounds & Laps.db Sync [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-025`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-005`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-005`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -675,7 +675,7 @@
 ### REQ-FIL-026: 1-Hz Barometric Ingestion Rate-Matching & Adaptive Cyclic Jitter Variance Scaling in ATT Fused Altitude/Slope [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-026`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -711,7 +711,7 @@
 ### REQ-TRK-089: Full-Screen Radar Vehicle Markers with Handlebar-Legible Badges, Neutral V1 Icons, 2D-Gated Lane Guides & Non-Oscillating Threat Colors [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-089`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-006`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -754,7 +754,7 @@
 ### REQ-FIL-027: Post-Workout ERTS Monotonic Timing, Stationary Indoor Pinning, Jeans-Pocket Gyro/Baro Filtering, Lap Distance Sync & Stream Subsampling [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-027`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-005`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-005`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -795,7 +795,7 @@
 ### REQ-FIL-028: Activity & Phone Carriage Mode IMU/Barometer Classification, 1-Hz Persistence & Adaptive EKF/ERTS Filtering [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-028`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-010`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -881,7 +881,7 @@
 ### REQ-FIL-030: Kinematic `BSportType` Inference & Stop-Filtered Moving-Speed Sport Identity Resolution [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-030`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-010`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1006,7 +1006,7 @@
 ### REQ-FIL-032: Post-Workout ERTS Beat-Immune 1-Hz Timestamping, Authoritative speedAverage_mps Parity & Stationary Indoor Coordinate Pinning [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-032`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1037,7 +1037,7 @@
 ### REQ-FIL-033: Post-Workout ERTS Altitude/Slope DEM Grid-Step Decoupling, Contractive OU Standstill Decay, Barometer-Free Fallback & Speed-Coupled Slew Limit [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-033`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1072,7 +1072,7 @@
 ### REQ-FIL-034: PhoneCarriageClassifier Indoor GNSS-Outage Stationary Transition, Cyclic-Immune Glance Gating, Multipath Speed Gating & Cross-Device Portability [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-034`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-010`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1107,7 +1107,7 @@
 ### REQ-FIL-035: PhoneCarriageClassifier Front-Hip Running Belt, Easy-Pace Running & Sport-Context Guardrail Calibration [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-035`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-010`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1175,7 +1175,7 @@
 ### REQ-FIL-037: Live ATT Fused Altitude/Slope EKF DEM Grid-Step Jump Gating, Coherent DEM/GPS Variance Retuning & Joseph SPD Slope Decoupling [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-037`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1292,7 +1292,7 @@
 ### REQ-SEN-034: iTPMS Persisted Baseline Wiring, Live Reset Propagation & Strict Null GNSS Accuracy/Bearing Gating [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-SEN-034`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-010`
+- **System Requirement(s)**: `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1395,7 +1395,7 @@
 ### REQ-FIL-039: PhoneCarriageClassifier Front-Hip Belt Discrimination, Viewing-Inclination Glance Guard & Active-Footstrike Cycling Mask (`ATT-9347`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-039`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-010`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-010`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1419,7 +1419,7 @@
 ### REQ-TRK-093: Polar H10 Exact Recording Time Anchor, Workout-End RR Trimming, Single-Pass Post-Backfill Physiology Recomputation & Legacy GATT Release [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-093`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-005`
+- **System Requirement(s)**: `SYSREQ-DEX-007`, `SYSREQ-TRK-005`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1441,7 +1441,7 @@
 ### REQ-TRK-094: Deduplicated TrackerService Shutdown & Type-Safe Lap Extraction, PostWorkoutFinalizer Extraction, Order-Preserving TrainingApplication Teardown & Parameterized Strava Sync [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-094`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-005`
+- **System Requirement(s)**: `SYSREQ-TRK-005`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1714,7 +1714,7 @@
 ### REQ-FIL-045: Post-Workout ERTS Pause-Gap Zero-Distance Integration & Segment-Independent EKF/RTS Decoupling (`ATT-9242`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-045`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-005` — Refines post-workout ERTS timing reconstruction, 5-state odometry smoothing, and 3-state kinematic altitude/slope smoothing across auto-pause and manual pause gaps (`ErtsPostWorkoutRecomputer.kt`, `ExtendedRtsOdometrySmoother.kt`, `ExtendedRtsAltitudeSlopeSmoother.kt`).
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-005`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1811,7 +1811,7 @@
 ### REQ-TRK-098: Full-Screen Radar Top-Down ("GTA-1 Style") Overhead Vehicle Markers & Expert Settings Style Selector [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-098`
-- **System Requirement(s)**: `SYSREQ-TRK-004` — Provides optional overhead top-down vehicle visualization in Full-Screen Rearview Radar mode selectable in Expert Settings (`RadarTopDownVehicleMarker.kt`, `RadarEdgeOverlay.kt`, `RadarSettingsSection.kt`, `TuningPreferencesDataStore.kt`, `TrackingTabsScreen.kt`).
+- **System Requirement(s)**: `SYSREQ-TRK-006`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2040,7 +2040,7 @@
 ### REQ-FIL-048: Datum-Invariant 3-State Altitude EKF (`k2 = -k0`) & Walking-Speed ERTS Slope Regularization (`ATT-9693`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-048`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-005` — Refines live 3-State `KinematicAltitudeSlopeEkf` reference-to-bias coupling and Joseph SPD updates and post-workout `ExtendedRtsAltitudeSlopeSmoother` initial QNH bias seeding, baro-armed DEM gating, and walking-speed slope curvature regularization (`KinematicAltitudeSlopeEkf.kt`, `ExtendedRtsAltitudeSlopeSmoother.kt`).
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -2124,7 +2124,7 @@
 ### REQ-FIL-051: Proximity- & Accuracy-Gated Automatic KnownLocation Barometric Altimeter Calibration (`ATT-9753`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-051`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-008` — Separates location-naming geofence radius (`200–300 m`) from tight barometric calibration proximity (`<= 30 m`) and GNSS accuracy gating (`<= 15 m`) across `KnownLocationCalibrationPolicy.kt`, `TrackingTabsViewModel.kt`, `BANALServiceRepository.kt`, and `AltitudeFromPressureDevice.java` (`REQ-UI-199`, `REQ-CON-017`).
+- **System Requirement(s)**: `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -2209,7 +2209,7 @@
 ### REQ-FIL-054: Live EKF Physical DEM Tile-Edge Jump Gating, Rough-DEM Chatter Memory & Trimmed-Mean Barometer Dispersion Scaling (`ATT-9749`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-054`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008` — Guards `KinematicAltitudeSlopeEkf` and `AltitudeAndSlopeDevice_ATTFused` against single-second DEM tile-edge jumps (`±5–21 m`) and rough-DEM plateaus during waist-belt running while preserving `b_baro` absolute elevation anchoring (`REQ-FIL-016`, `REQ-FIL-037`, `REQ-FIL-040`, `REQ-FIL-048`).
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -2237,7 +2237,7 @@
 ### REQ-FIL-055: Sport-Aware Legacy Carriage Fallback & Pause-Bounded Persisted-Mode Borrowing in `ErtsPostWorkoutRecomputer` (`ATT-9748`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-055`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-010` — Makes post-workout ERTS carriage fallback in `ErtsPostWorkoutRecomputer` sport-aware and borrow adjacent persisted modes within active segments so `BSportType.RUN` startup GNSS spikes never backfill `BIKE_*` (`REQ-FIL-028.4`).
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-010`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -2349,7 +2349,7 @@
 ### REQ-FIL-058: Defer GPS Reference Altitude Fallback During Startup DEM Grace Window in `AltitudeAndSlopeDevice_ATTFused` (`ATT-9785`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-058`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008` — Defers lower-priority GPS reference altitude fallback during `STARTUP_REFERENCE_GRACE_MS` (`5 s`) while DEM is enabled and unanchored so SRTM DEM anchors first without cold GPS preemption or phantom startup descent (`REQ-FIL-020.1`, `REQ-FIL-040.3`).
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2407,7 +2407,7 @@
 ### REQ-FIL-060: Post-Workout ERTS Cross-Pause Altitude Continuity & Drift-Gated Bias Equilibration (`ATT-9857`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-060`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-005` — Refines post-workout ERTS altitude & slope smoothing (`REQ-FIL-045.3`, `REQ-FIL-017.2`, `REQ-FIL-048.2`, `REQ-STB-025.4`) in `ExtendedRtsAltitudeSlopeSmoother.kt` and `ErtsPostWorkoutRecomputer.kt`.
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2492,7 +2492,7 @@
 ### REQ-FIL-063: Prevent Unanchored Raw ISA Altitude Publication After Pre-Start Wait & Anchor Before Baro Publish (`ATT-9854`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-063`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008` — Eliminates raw `1013.25 hPa` ISA altitude leaks on workout row `0` in `AltitudeAndSlopeDevice_ATTFused` after indoor pre-start waits while preserving `5 s` offline fallback during active tracking and immediate 2-State publication (`REQ-FIL-020.1`, `REQ-FIL-040.3`, `REQ-FIL-058`).
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2551,7 +2551,7 @@
 ### REQ-FIL-064: Modular 3D Horizontal & Vertical Fusion Controllers, Unified `AttFusedDevice` Facade, Direct Baro/DEM Access & Independent Master Toggles (`ATT-9859`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-064`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008`, `SYSREQ-TRK-010` — Decomposes split ATT-Fused odometry and altitude/slope drivers via strict composition into reusable horizontal, cadence, vertical, and DEM controllers composed by a unified 3D `AttFusedDevice` facade with a single `Sensor.TYPE_PRESSURE` listener, direct hardware barometer/DEM access, and independent horizontal/vertical master toggles (`REQ-SEN-028`, `REQ-FIL-016`, `REQ-FIL-040`, `REQ-FIL-042`, `REQ-FIL-058`, `REQ-FIL-063`).
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`, `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2580,7 +2580,7 @@
 ### REQ-FIL-065: Single `DeviceType.ATT_FUSED`, `Devices.db` v17 Migration, Cross-DB ID Remap & `DeviceManager` Cutover (`ATT-9860`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-065`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008`, `SYSREQ-TRK-010` — Unifies `DeviceType`, `MySensorManager`, `Devices.db` (`v16 -> v17`), cross-DB foreign keys, `.attbackup` restore compatibility, `DeviceManager`, and `BANALService` onto the single 3D `AttFusedDevice` extracted in `ATT-9859` (`REQ-FIL-064`, `REQ-SEN-028`, `REQ-FIL-016`, `REQ-MIG-041`, `REQ-MIG-057`).
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`, `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2610,7 +2610,7 @@
 ### REQ-FIL-066: Unified `ATT-Fused` Devices Card & Two-Section `EditDeviceDialog` Configuration UI (`ATT-9861`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-066`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008`, `SYSREQ-TRK-010` — Completes Ticket 3 of 3 unifying the smartphone sensor list entry and `EditDeviceDialog` configuration UI onto canonical `DeviceType.ATT_FUSED` (`REQ-FIL-064`, `REQ-FIL-065`, `REQ-UI-2799.2`, `REQ-FIL-017.5`).
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`, `SYSREQ-TRK-010`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2666,7 +2666,7 @@
 ### REQ-SEN-036: Suppress iTPMS Tire Pressure Warnings Until Wheel Circumference Is Calibrated (`ATT-9948`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-SEN-036`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-010`
+- **System Requirement(s)**: `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2693,7 +2693,7 @@
 ### REQ-SEN-037: DualWheelTpmsEstimator Synchronized Delta Conservation, Quantization-Safe Disjoint CUSUM & Safe Yaw-Rate Gating (`ATT-9949`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-SEN-037`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-010`
+- **System Requirement(s)**: `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2719,7 +2719,7 @@
 ### REQ-SEN-038: Wheel Circumference Persistence Lifecycle Hardening, Reactive Chart Refresh & High-Contrast Front/Rear Palette (`ATT-9951`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-SEN-038`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-010`
+- **System Requirement(s)**: `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2745,7 +2745,7 @@
 ### REQ-SEN-039: Block-Based 95% Student-t Confidence Interval Calibration Lock for GNSS iTPMS Baseline (`ATT-9989`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-SEN-039`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-010`
+- **System Requirement(s)**: `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2771,7 +2771,7 @@
 ### REQ-FIL-069: GNSS-Epoch-Aligned Exact Interval World Yaw-Rate Integration & Zero-Aliasing ERTS Corner Fidelity (`ATT-9954`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-069`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004` — Fixes 1-second phase shift and 4:1 handlebar micro-steering aliasing on internal `WORLD_YAW_RATE_radps` telemetry (`REQ-FIL-027.2`, `REQ-FIL-028.3`, zero `SYS.2`/`SYS.3` external sensor/HAL/API changes).
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -2800,7 +2800,7 @@
 ### REQ-FIL-070: Physical Wheel-Speed Freshness Tracking, Upper-Bound Decay & ERTS Flat-Distance Stale-Speed Rejection (`ATT-9955`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-070`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004` — Rejects stale held ANT+/BLE wheel speeds during stops across live `ATT_FUSED` and post-workout `ERTS` while preserving fresh low-speed 90° cornering (refines `REQ-FIL-007`, `REQ-FIL-017.1`/`.3`, `REQ-FIL-023.1`, `REQ-FIL-032.3`; zero `SYS.2`/`SYS.3` external sensor/RF/HAL/API changes).
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -2944,7 +2944,7 @@
 ### REQ-FIL-072: Absorb Standalone Barometer (`ALTITUDE_FROM_PRESSURE`) & Topographic DEM (`ALTITUDE_FROM_POSITION`) Fully into `ATT Fused` (`ATT-9957`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-072`
-- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-008`, `SYSREQ-TRK-010`, `SYSREQ-DEX-008` — Retires standalone smartphone Barometer and Topographic DEM devices from `Devices.db` (`v17 -> v18`), `DeviceManager`, and the *Devices → Smartphone* list while absorbing manual/Known-Location altimeter calibration, canonical barometric drift correction, and background DEM route/segment cache seeding fully into unified `AttFusedDevice` (`REQ-FIL-064`, `REQ-FIL-065`, `REQ-FIL-066`, `REQ-SEN-025.1`, `REQ-SEN-026.3`, `REQ-DAT-006`, `REQ-CON-010`, `REQ-CON-017`, `REQ-FIL-051`).
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-008`, `SYSREQ-TRK-010`, `SYSREQ-DEX-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
@@ -3059,7 +3059,7 @@
 ### REQ-SEN-041: Cross-Ride Persistence of Partial iTPMS Wheel Circumference Calibration Blocks (`ATT-10035`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-SEN-041`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-010` — Persists unfinished accuracy-weighted `250 m` iTPMS calibration blocks across short rides in lightweight `SharedPreferences` keyed strictly by `(deviceId, equipmentId)` with `14-day` TTL, zero SQLite schema migrations (`Devices.db` v18 & `Equipment.db` v5 unchanged), aborted-ride exclusion, and immediate invalidation on baseline reset, device unpair/delete, and equipment deletion (`REQ-SEN-036`, `REQ-SEN-038`, `REQ-SEN-039`, `REQ-SEN-040`; zero `SYS.2`/`SYS.3` external sensor/RF/HAL/API changes).
+- **System Requirement(s)**: `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -3142,7 +3142,7 @@
 ### REQ-FIL-075: Virtual `STEP_LENGTH` & `VERTICAL_RATIO` on `ATT_FUSED`, Post-Workout ERTS Refresh & `Laps.db` Running Dynamics Persistence (`ATT-10011`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-075`
-- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-DEX-001` — Derives lowest-priority virtual `STEP_LENGTH` (`m`) and `VERTICAL_RATIO` (`%`) on `ATT_FUSED` from fused running speed + best active `CADENCE` (`strides/min`) & `VERTICAL_OSCILLATION` (`cm`), refreshes derived canonical `STEP_LENGTH`/`VERTICAL_RATIO` after post-workout ERTS speed smoothing when no hardware `STEP_LENGTH` sensor was active, and persists per-lap `LapRunningDynamics` averages in `Laps.db` v4 both live and post-workout (refines `REQ-FIL-067.4`, `REQ-FIL-017.3`, `REQ-FIL-025.4`, `REQ-EXP-054.1`/`.3`; zero `SYS.2`/`SYS.3` external sensor/RF/HAL/API changes).
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-010`, `SYSREQ-DEX-001`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
@@ -3484,3 +3484,4 @@
 | `1.0.182` | 2026-12-06 | Lane 2 Author (`ATT-10148`, `--as agent1`) | `ATT-10148` | Added `[Planned]` `REQ-TRK-101` (`.1`–`.4`, linked to `SYSREQ-TRK-006`, `SYSREQ-TRK-008`, complementing `REQ-TRK-047.1`, `REQ-UI-167`, `REQ-UI-355`, `REQ-TRK-082.2`) for 1-Hz jitter-safe altitude calibration input, shared locale decimal parsing & non-snapping custom filter editing, null/non-finite route elevation fallback, and single shared `DYNAMIC_ZONE` capability predicate (`N/A - 0 string changes`). |
 | `1.0.183` | 2026-12-06 | Lane 2 Author (`ATT-10148`, `--as agent1`) | `ATT-10148` | Gate 3 (`ATT-10187`) Rev 1 hardening on `[Planned]` `REQ-TRK-101.1`–`.4`: normalized legacy `"DYNAMIC_ZONE"` -> `"GLOBAL_DEFAULT"` across `loadInitialState()`, `onSensorTypeChanged()`, `onGraphColorChanged()`, and `saveChanges()`; aligned `EXPONENTIAL_SMOOTHING` strictly to `0.01..1.0` with unconditional resync on mode/type switches and explicit `saveEnabled = true` on non-numeric/preset modes; pre-sanitized `slicePath()` endpoints (`takeIf { it.isFinite() }`); hardened clean `NonNull -> null` `matchedLocation` flicker, shared post-`METER_PER_FOOT` `parsedAltitudeMeters`, and ASCII `[0-9]` regex. |
 | `1.0.184` | 2026-12-06 | Lane 2 Author (`ATT-10148`, `--as agent1`) | `ATT-10148` | Promoted `REQ-TRK-101` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-10187`) PASS, Stage 4/5 implementation (`LocaleNumberParser.kt` `45/60`, `SensorSourceDialog.kt` `648/655`, `ConfigureFilterDialog.kt` `468/470`, `TrackingElevationProfileResolver.kt` `182/190`, `EditSensorFieldViewModel.kt` `917/930`, `TrackingSparklineResolver.kt` `279/285`, `SensorSparklineView.kt` `753/755` LoC; `0` Detekt findings; `0` production compiler warnings), Tier-1 targeted `168/168` PASS across `18` suites + `:app:assembleDebug`, `Rule 8.5` German (`de`) Robolectric PNGs + live `emulator-5554` `SensorSourceDialog` verification (`APP_PID=21252`, `CRASHES=NONE`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10148/`. |
+| `1.0.185` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |

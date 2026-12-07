@@ -20,12 +20,15 @@ package com.atrainingtracker.trainingtracker.ui.tracking.tracking
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -193,27 +196,31 @@ fun TrackingTabGridContent(
         onSaveMapCameraState = onSaveMapCameraState
     )
 
-    // Handle Dialogs (Edit field / Add sensor)
-    if (editingFieldId != null) {
-        // 1. We need the activityType and tabViewId from the existing tab ViewModel
-        // Note: 'viewModel' here refers to the TrackingViewModel initialized at the top of this file
-
-        // 2. Initialize the specialized ViewModel using the complex Factory
+    // Handle Dialogs (Edit field / Add sensor) inside dialog-scoped ViewModelStores (REQ-STB-040.2)
+    editingFieldId?.let { fieldId ->
+        val dialogOwner = remember(fieldId) {
+            object : ViewModelStoreOwner {
+                override val viewModelStore: ViewModelStore = ViewModelStore()
+            }
+        }
+        DisposableEffect(dialogOwner) {
+            onDispose { dialogOwner.viewModelStore.clear() }
+        }
         val editViewModel: EditSensorFieldViewModel = viewModel(
+            viewModelStoreOwner = dialogOwner,
             factory = EditSensorFieldViewModelFactory(
                 application = activity.application,
-                trackingViewsRepository = viewModel.trackingViewsRepository, // Use repo from main VM
-                banalServiceRepository = viewModel.banalServiceRepository,   // Use repo from main VM
+                trackingViewsRepository = viewModel.trackingViewsRepository,
+                banalServiceRepository = viewModel.banalServiceRepository,
                 activityType = currentActivityType,
-                sensorFieldId = editingFieldId!!,
+                sensorFieldId = fieldId,
                 tabViewId = tabViewId,
-                rowNr = -1, // Not used for editing existing fields
-                colNr = -1  // Not used for editing existing fields
+                rowNr = -1,
+                colNr = -1
             ),
-            key = "edit_field_$editingFieldId"
+            key = "edit_field_$fieldId"
         )
 
-        // 3. Show the Dialog
         EditSensorFieldDialog(
             title = stringResource(R.string.edit_field),
             viewModel = editViewModel,
@@ -222,21 +229,32 @@ fun TrackingTabGridContent(
     }
 
     pendingAddition?.let { params ->
+        val dialogOwner = remember(tabViewId, params.row, params.col) {
+            object : ViewModelStoreOwner {
+                override val viewModelStore: ViewModelStore = ViewModelStore()
+            }
+        }
+        DisposableEffect(dialogOwner) {
+            onDispose { dialogOwner.viewModelStore.clear() }
+        }
+        val addViewModel: EditSensorFieldViewModel = viewModel(
+            viewModelStoreOwner = dialogOwner,
+            factory = EditSensorFieldViewModelFactory(
+                application = activity.application,
+                trackingViewsRepository = viewModel.trackingViewsRepository,
+                banalServiceRepository = viewModel.banalServiceRepository,
+                activityType = currentActivityType,
+                sensorFieldId = -1L,
+                tabViewId = tabViewId,
+                rowNr = params.row,
+                colNr = params.col
+            ),
+            key = "$tabViewId, ${params.row}, ${params.col}"
+        )
+
         EditSensorFieldDialog(
             title = stringResource(R.string.add_sensor),
-            viewModel = viewModel(
-                factory = EditSensorFieldViewModelFactory(
-                    application = activity.application,
-                    trackingViewsRepository = viewModel.trackingViewsRepository,
-                    banalServiceRepository = viewModel.banalServiceRepository,
-                    activityType = currentActivityType,
-                    sensorFieldId = -1L, // Signal NEW mode
-                    tabViewId = tabViewId,
-                    rowNr = params.row,
-                    colNr = params.col,
-                ),
-                key = "$tabViewId, ${params.row}, ${params.col}"
-            ),
+            viewModel = addViewModel,
             onDismissRequest = { viewModel.onDismissAddition() }
         )
     }

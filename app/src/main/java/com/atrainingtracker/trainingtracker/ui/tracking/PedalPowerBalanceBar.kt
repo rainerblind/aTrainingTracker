@@ -42,6 +42,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -81,7 +82,8 @@ fun PedalPowerBalanceBar(
     modifier: Modifier = Modifier,
     trackHeight: Dp = 8.dp
 ) {
-    val isStale = state.isStale || state.indicatorFraction == null
+    val finiteIndicatorFraction = state.indicatorFraction?.takeIf { !state.isStale && it.isFinite() }
+    val isStale = finiteIndicatorFraction == null
     val trackAlpha = if (isStale) 0.35f else 1.0f
     val barShape = RoundedCornerShape(trackHeight / 2)
     val outlineBorder = BorderStroke(
@@ -118,7 +120,6 @@ fun PedalPowerBalanceBar(
                 contentAlignment = Alignment.Center
             ) {
                 val totalWidthPx = constraints.maxWidth.toFloat()
-                val totalHeightPx = constraints.maxHeight.toFloat()
 
                 // 1. Horizontal Balance Track with Center Anchor & Deviation Fill
                 Box(
@@ -139,8 +140,8 @@ fun PedalPowerBalanceBar(
                         val centerX = width / 2f
 
                         // Draw deviation fill from center (50%) towards needle position
-                        if (!isStale) {
-                            val needleX = (state.indicatorFraction * width).coerceIn(0f, width)
+                        if (finiteIndicatorFraction != null && width > 0f) {
+                            val needleX = (finiteIndicatorFraction.coerceIn(0.0f, 1.0f) * width).coerceIn(0f, width)
                             val leftFill = min(centerX, needleX)
                             val fillWidth = abs(needleX - centerX)
                             if (fillWidth > 0f) {
@@ -163,39 +164,42 @@ fun PedalPowerBalanceBar(
                     }
                 }
 
-                // 2. High-Contrast Needle Overlay
-                if (!isStale && totalWidthPx > 0f) {
-                    val needleFraction = state.indicatorFraction.coerceIn(0.0f, 1.0f)
-                    val needleWidthPx = 3.dp.value * (totalHeightPx / totalBarHeight.value)
-                    val halfNeedleWidth = needleWidthPx / 2f
-                    val clampedCenterX = (needleFraction * totalWidthPx).coerceIn(halfNeedleWidth, totalWidthPx - halfNeedleWidth)
+                // 2. High-Contrast Needle Overlay (REQ-STB-041.3)
+                val hasValidWidth = constraints.hasBoundedWidth && totalWidthPx > 0f
+                if (finiteIndicatorFraction != null && hasValidWidth) {
+                    val needleWidthPx = with(LocalDensity.current) { 3.dp.toPx() }
+                    val effectiveNeedleWidthPx = needleWidthPx.coerceIn(0f, totalWidthPx)
+                    val clampedCenterX = calculateClampedNeedleCenterX(
+                        fraction = finiteIndicatorFraction,
+                        totalWidthPx = totalWidthPx,
+                        needleWidthPx = effectiveNeedleWidthPx
+                    )
+                    if (clampedCenterX != null) {
+                        val halfNeedleWidth = effectiveNeedleWidthPx / 2f
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("pedal_balance_needle")
+                        ) {
+                            val needleLeft = clampedCenterX - halfNeedleWidth
+                            val needleTop = 0f
+                            val needleHeight = size.height
+                            val cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
 
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag("pedal_balance_needle")
-                    ) {
-                        val needleLeft = clampedCenterX - halfNeedleWidth
-                        val needleTop = 0f
-                        val needleHeight = size.height
-                        val cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
-
-                        // Dark shadow / outline (ensures > 12:1 contrast against bright fills)
-                        drawRoundRect(
-                            color = TTColor.BalanceGaugeTrack,
-                            topLeft = Offset(needleLeft - 0.75.dp.toPx(), needleTop),
-                            size = Size(needleWidthPx + 1.5.dp.toPx(), needleHeight),
-                            cornerRadius = cornerRadius,
-                            style = Stroke(width = 1.dp.toPx())
-                        )
-
-                        // High-contrast needle fill
-                        drawRoundRect(
-                            color = TTColor.BalanceGaugeNeedle,
-                            topLeft = Offset(needleLeft, needleTop),
-                            size = Size(needleWidthPx, needleHeight),
-                            cornerRadius = cornerRadius
-                        )
+                            drawRoundRect(
+                                color = TTColor.BalanceGaugeTrack,
+                                topLeft = Offset(needleLeft - 0.75.dp.toPx(), needleTop),
+                                size = Size(effectiveNeedleWidthPx + 1.5.dp.toPx(), needleHeight),
+                                cornerRadius = cornerRadius,
+                                style = Stroke(width = 1.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = TTColor.BalanceGaugeNeedle,
+                                topLeft = Offset(needleLeft, needleTop),
+                                size = Size(effectiveNeedleWidthPx, needleHeight),
+                                cornerRadius = cornerRadius
+                            )
+                        }
                     }
                 }
             }

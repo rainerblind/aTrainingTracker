@@ -18,16 +18,182 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.core.app.ActivityOptionsCompat
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import java.time.LocalDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.lang.reflect.Modifier
 
 /**
- * Contract tests verifying WorkoutShareBottomSheet component existence, MapDetailLayout integration,
- * and automated Option A snapshot delegation (REQ-UI-447, REQ-PER-029 / TST-UI-447, TST-PER-037).
+ * Contract & behavioral Compose UI tests verifying WorkoutShareBottomSheet zero-permission 2-tier
+ * photo cascade, MapDetailLayout integration, and automated Option A snapshot delegation
+ * (REQ-UI-447, REQ-PER-029 / TST-UI-447, TST-UI-447.6, TST-PER-037, ATT-10168).
  */
+@RunWith(RobolectricTestRunner::class)
 class WorkoutShareBottomSheetContractTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private fun sampleGpsWorkout(): WorkoutData = WorkoutData(
+        id = 77L,
+        finished = true,
+        fileBaseName = "2026-12-06_080000",
+        workoutName = "Morning Ride",
+        sportId = 1L,
+        sportName = "Bike",
+        bSportType = BSportType.BIKE,
+        startTimeS = 1_700_000_000L,
+        formattedDate = "2026-12-06",
+        formattedTime = "08:00",
+        localDateTime = LocalDateTime.of(2026, 12, 6, 8, 0),
+        equipmentName = null,
+        equipmentId = -1L,
+        commute = false,
+        trainer = false,
+        mapPolyline = "_p~iF~ps|U_ulLnnqC_mqNvxq`@",
+        encodedAltitudes = "",
+        encodedDistances = "",
+        uploadToStrava = 0,
+        totalDistance = 25_000.0,
+        maxDisplacement = 12_000.0,
+        activeTimeSec = 3600L,
+        totalTimeSec = 3600L,
+        avgSpeedMps = 6.94,
+        ascentMeters = 320L,
+        descentMeters = 320L,
+        minAltitude = 200.0,
+        maxAltitude = 520.0,
+        description = null,
+        goal = null,
+        method = null,
+        stravaSportName = "Ride"
+    )
+
+    @Tst("TST-UI-447.6")
+    @Test
+    fun testWorkoutShareBottomSheet_withoutAttachedPhotos_launchesSystemPickerDirectlyWithZeroPermissions() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val launchedContracts = mutableListOf<ActivityResultContract<*, *>>()
+        val launchedInputs = mutableListOf<Any?>()
+        val registryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry: ActivityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) {
+                    launchedContracts.add(contract)
+                    launchedInputs.add(input)
+                    dispatchResult(requestCode, null)
+                }
+            }
+        }
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
+                ATrainingTrackerTheme {
+                    WorkoutShareBottomSheet(
+                        workoutData = sampleGpsWorkout(),
+                        onDismissRequest = {},
+                        onSelectMapSnapshot = {},
+                        attachedPhotos = emptyList()
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithText(context.getString(R.string.share_option_photo_track))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+
+        assertEquals(1, launchedContracts.size)
+        assertTrue(
+            "Empty attachedPhotos must launch PickVisualMedia directly without storage permission prompt",
+            launchedContracts.first() is ActivityResultContracts.PickVisualMedia
+        )
+        assertFalse(launchedContracts.any { it is ActivityResultContracts.RequestMultiplePermissions })
+        val req = launchedInputs.first() as PickVisualMediaRequest
+        assertEquals(ActivityResultContracts.PickVisualMedia.ImageOnly, req.mediaType)
+    }
+
+    @Tst("TST-UI-447.6")
+    @Test
+    fun testWorkoutShareBottomSheet_withAttachedPhotos_showsAttachedTierAndZeroPermissionShowAllCta() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val launchedContracts = mutableListOf<ActivityResultContract<*, *>>()
+        val registryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry: ActivityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) {
+                    launchedContracts.add(contract)
+                    dispatchResult(requestCode, null)
+                }
+            }
+        }
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
+                ATrainingTrackerTheme {
+                    WorkoutShareBottomSheet(
+                        workoutData = sampleGpsWorkout(),
+                        onDismissRequest = {},
+                        onSelectMapSnapshot = {},
+                        attachedPhotos = listOf(Uri.parse("file:///tmp/attached_1.jpg"))
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithText(context.getString(R.string.share_option_photo_track))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.share_photos_attached_subtitle)).assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText(context.getString(R.string.workout_photos_show_all))
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+
+        assertEquals(1, launchedContracts.size)
+        assertTrue(launchedContracts.first() is ActivityResultContracts.PickVisualMedia)
+        assertFalse(launchedContracts.any { it is ActivityResultContracts.RequestMultiplePermissions })
+    }
 
     @Test
     fun testWorkoutShareBottomSheet_existsInMapPackage() {

@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P2`  
-**Version**: 1.0.118  
+**Version**: 1.0.119  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -125,7 +125,7 @@
 
 ### REQ-TRK-062: Live Rearview Radar Vertical Edge Overlay Across Tracking Tabs [Verified]
 - **Tests**: `TST-TRK-062`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-006`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1140,7 +1140,7 @@
 ### REQ-TRK-066: Repository-Only Live Recording Service Database Access Layer (Phase C) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-066`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1347,7 +1347,7 @@
 ### REQ-TRK-070: 2-Level Sensor Hierarchy (SensorSubCategory), Unified HRV/Radar Groups & Complete ActivityType Sensor Mapping [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-070`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-006`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1465,7 +1465,7 @@
 ### REQ-TRK-072: Guided DFA a1 Step & Ramp Test Protocol Screen [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-072`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-012`
+- **System Requirement(s)**: `SYSREQ-TRK-012`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1670,7 +1670,7 @@
 ### REQ-TRK-075: Core Tracking Pipeline Integration Verification (TrackerService, Sensor Layer & SQLite Database) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-075`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Integration
@@ -1710,7 +1710,7 @@
 ### REQ-TRK-076: Defensive Concurrency and Re-Entrant Stop-to-Start Lifecycle in TrackerService [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-076`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1805,7 +1805,7 @@
 ### REQ-FIL-016: Kinematic Terrain-Slope Altitude Fusion Engine & Pairable Fused (Höhe und Steigung) Virtual Device [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-016`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1865,7 +1865,7 @@
 ### REQ-FIL-017: Post-Workout Extended Rauch-Tung-Striebel (ERTS/RTS) Zero-Phase Smoothing Engine [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-017`, `TST-FIL-025`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -1922,7 +1922,7 @@
 ### REQ-TRK-077: Indoor GPS Suppression, External Speed Sensor Coupling & IMU Rest-Variance Stationary Pinning [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-077`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-010`
+- **System Requirement(s)**: `SYSREQ-TRK-010`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2085,7 +2085,7 @@
 ### REQ-FIL-018: Epoch-Bounded Barometric Calibration & Non-Barometric Column Isolation [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-018`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2171,7 +2171,7 @@
 ### REQ-FIL-020: MSL Normalization, Reference Precedence, and Elevation Hysteresis for ATT Fused Altitude [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-FIL-020`
-- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008`
 - **Priority**: Critical
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2213,7 +2213,7 @@
 ### REQ-TRK-078: Mid-Workout Crash Recovery Accumulator Preservation and Baseline Seeding [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-078`
-- **System Requirement(s)**: `SYSREQ-TRK-004`, `SYSREQ-TRK-013`
+- **System Requirement(s)**: `SYSREQ-TRK-013`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2254,7 +2254,7 @@
 ### REQ-TRK-079: Application-Scoped DataStore Lifecycle and Offscreen Cockpit Map Disposal [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-079`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-005`
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit
@@ -2295,7 +2295,7 @@
 ### REQ-TRK-080: Mid-Workout Process Restart Cockpit Telemetry, Live Map Track & Sparkline Rehydration [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-080`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-013`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2341,7 +2341,7 @@
 ### REQ-TRK-081: Per-Tile Cockpit Sparkline Graph Color Persistence and Minimalist Color Editor UI [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-081`
-- **System Requirement(s)**: `SYSREQ-TRK-004`
+- **System Requirement(s)**: `SYSREQ-TRK-006`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
@@ -2465,3 +2465,4 @@
 | `1.0.116` | 2026-11-28 | Lane 3 Author (`ATT-9815`, `--as agent1`) | `ATT-9815` | Refined & re-verified `REQ-TRK-062.5/.6` (`[Verified]`): introduced orthogonal `RadarOverlayMode` (`COMPACT_STRIP` / `SMART_OVERLAY`) with lossless upgrade migration from legacy `RadarEdgeSide.FULL_SCREEN`, renamed mode labels to `Compact Strip` / `Smart Overlay` (DE: `Kompakte Leiste` / `Smart-Overlay`) across settings, accordion summaries, and all 9 locales (`112/112` PASS across 9 suites, `docs/engineering/test_evidence/tickets/ATT-9815/`). |
 | `1.0.117` | 2026-11-28 | Lane 1 Author (`ATT-9833`, `--as agent1`) | `ATT-9833` | Refined `REQ-TRK-068.3` to prevent auto-save on poor-quality readings (`recommendDiscard == true`) and anchor completed HRV Discard/Save actions directly beneath `ReadinessResultCard` above the wellness divider. |
 | `1.0.118` | 2026-12-04 | Lane 1 Author (`ATT-10036`, `--as agent1`) | `ATT-10036` | Refined & re-verified `REQ-SEN-030.4` (`[Verified]`): added shared chronological `[minTimestampMs, maxTimestampMs]` X-axis plotting (NaN-free midpoint centering on single timestamp), unique rounded `mm` Y-axis ticks, and localized short X-axis date ticks (start/mid/end with same-day single-label collapse and narrow-width overlap guard) to `WheelCircumferenceHistoryChart.kt` (`35/35` targeted PASS across 5 suites, `:app:detekt` `0` findings, Light/Dark/AMOLED & `de` `360 dp` `1.3x` PNGs inspected via `read_file`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10036/`). |
+| `1.0.119` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |

@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 1 of 2)
 
 **Document ID**: `DOC-TST-TRK-P1`  
-**Version**: 1.0.132  
+**Version**: 1.0.133  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -621,17 +621,16 @@
   6. *Clean-Room Full Suite Regression Execution*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with zero regressions.
 
-### TST-TRK-014: **Streamlined Dual-Type (Location and Health) Foreground Service Verification Suite** [Verified]
-2. *TrackerService Foreground Service Type Derivation Tests (`TrackerServiceFGSTypeTest.kt`)*:
-• Verify that `determineForegroundServiceType()` returns `FOREGROUND_SERVICE_TYPE_LOCATION` when health permission is not granted.
-• Verify that `determineForegroundServiceType()` returns `LOCATION]
+### TST-TRK-014: **Minimal Single-Type (`location`) Foreground Service Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-022`
-- **Component**: **Streamlined Dual-Type (Location and Health) Foreground Service Verification Suite**
-- **Jira**: ``ATT-3567``
+- **Component**: `AndroidManifest.xml`, `TrackerService.java`, `MergedManifestFgsAuditTest.kt`, `TrackerServiceFGSTypeTest.kt`, `TrackerServiceFinalizationTest.kt`
+- **Jira**: `ATT-3567`, `ATT-10168`
 - **Test Description**:
-  1. *Manifest Permission and Attribute Audit*:
-  • Verify that `FOREGROUND_SERVICE_CONNECTED_DEVICE` does not exist in any `<uses-permission>` tag in `AndroidManifest.xml` or merged manifest.
-  • Verify that `TrackerService` and `BANALService` specify `android:foregroundServiceType="location
+  1. *Manifest Permission & Service Attribute XML-DOM Audit (`TST-TRK-014.1`, `MergedManifestFgsAuditTest.kt`)*:
+  • Verify `AndroidManifest.xml` and merged debug/release manifests retain `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_LOCATION` while strictly omitting `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `FOREGROUND_SERVICE_HEALTH`, and `FOREGROUND_SERVICE_DATA_SYNC`.
+  • Verify `TrackerService` declares strictly `android:foregroundServiceType="location"`, `WorkoutPostProcessingService` declares `shortService` with `exported="false"`, and `BANALService` declares no `foregroundServiceType`.
+  2. *`TrackerService` FGS Type Derivation Unit Tests (`TST-TRK-014.2`, `TrackerServiceFGSTypeTest.kt`, `TrackerServiceFinalizationTest.kt`)*:
+  • Verify `determineForegroundServiceType()` returns strictly `ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION` across API 26–37 (omitting `HEALTH` and `CONNECTED_DEVICE`) and `hasHealthPermission()` is absent.
 
 ### TST-TRK-015: **Growing 1..29s Warm-Up Window Verification Suite for NP, IF, and TSS** [Verified]
 - **Requirement(s)**: `REQ-TRK-023`
@@ -2000,3 +1999,4 @@
 | `1.0.130` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Promoted `TST-CON-065` to `[Verified]` (`206/206` PASS across 12 targeted unit/contract suites including `RadarLightControllerTest`, `TrackerServiceRadarCyclingTest`, `BANALServiceSportInferenceTest`, `BTLERadarDeviceTest`, `ANTBikeRadarDeviceTest`, `RadarBrakeLightConcurrencyStressTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`; `N/A - 0 string changes`). |
 | `1.0.129` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Added `[Planned]` `TST-CON-065` (`.1`–`.4`, symmetric with `REQ-CON-065`) covering bind-race-safe cycling resolution, resume/mid-ride radar light self-healing, `TrackerService` lifecycle sync, and BLE/ANT+ radar sport readiness (`N/A - 0 string changes`). |
 | `1.0.127` | 2026-11-22 | Interactive-PO (`ATT-9504`) | `ATT-9504` | Split `tst_tracking_cockpit.md` into `part1` + `part2` to keep all shards comfortably below 4,000 lines (`ATT-9504`). |
+| `1.0.133` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `TST-TRK-014` (`[Planned]`) for single-type `location`-only FGS audit (`MergedManifestFgsAuditTest`, `TrackerServiceFGSTypeTest`, `TrackerServiceFinalizationTest`). |

@@ -553,7 +553,7 @@ class ArchitectureConformanceContractTest {
 
         assertEquals("AndroidManifest.xml must declare exactly 4 <activity> entries", 4, activities.length)
         assertEquals("AndroidManifest.xml must declare exactly 8 <activity-alias> entries", 8, activityAliases.length)
-        assertEquals("AndroidManifest.xml must declare exactly 4 <service> entries", 4, services.length)
+        assertEquals("AndroidManifest.xml must declare exactly 3 <service> entries", 3, services.length)
 
         val expectedActivityNames = setOf(
             ".trainingtracker.activities.MainActivityWithNavigation",

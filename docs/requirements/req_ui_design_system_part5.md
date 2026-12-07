@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 5 of 6)
 
 **Document ID**: `DOC-REQ-UI-P5`  
-**Version**: 1.0.39  
+**Version**: 1.0.40  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -625,12 +625,11 @@
 5. *Interactive Preview, Stacked Sharing CTAs & 9-Language Parity (`REQ-UI-447.5`)*:
 • After photo selection, `WorkoutShareBottomSheet` SHALL display an in-sheet preview of the composed photo with full-width stacked action buttons per Rule 73 (primary "Teilen" `Button` above secondary "Foto auswählen" `OutlinedButton` with 8dp spacing).
 • All user-visible strings SHALL maintain 100% localization parity across all 9 supported application locales (`values`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`).
-6. *3-Tier Photo Selection Cascade (`REQ-UI-447.6`)*:
-• In `WorkoutShareBottomSheet.kt`, selecting Option B ("Foto mit Track & Daten") or tapping "Foto auswählen" in the composed preview SHALL present a 3-tier photo selection cascade:
-  - *Tier 1 — Attached Photos*: When `attachedPhotos.isNotEmpty()`, the sheet SHALL display a thumbnail grid of attached photos with subtitle `share_photos_attached_subtitle`. Stacked full-width buttons below SHALL provide options to expand selection: secondary CTA `share_photos_show_time_window` (switching to Tier 2) and tertiary CTA `workout_photos_show_all` (switching to Tier 3). Tapping any thumbnail SHALL select the photo and advance to the composed preview.
-  - *Tier 2 — Workout Time-Window Photos*: When `attachedPhotos.isEmpty()`, or when the athlete taps `share_photos_show_time_window`, the system SHALL query photos captured during the workout time window (`[startTime - 5m .. endTime + 5m]`) via `WorkoutPhotoManager.queryWorkoutTimePhotos`. If matching photos exist, the sheet SHALL display a thumbnail grid with timestamps (`HH:mm`) and subtitle `workout_photos_time_picker_subtitle`. Stacked full-width buttons below SHALL provide `workout_photos_show_all` (Tier 3), and if `attachedPhotos.isNotEmpty()`, `share_photos_show_attached` (returning to Tier 1). Tapping any thumbnail SHALL select the photo and advance to the composed preview.
-  - *Tier 3 — All Photos (System Picker)*: When both Tier 1 and Tier 2 contain zero photos, or when the athlete taps `workout_photos_show_all`, the system SHALL launch Android's system photo picker (`ActivityResultContracts.PickVisualMedia(ImageOnly)`).
-• In the composed preview, tapping "Foto auswählen" (`share_choose_photo`) SHALL re-enter the 3-tier cascade at Tier 1 if `attachedPhotos.isNotEmpty()`, else Tier 2 if time-window photos exist, else Tier 3.
+6. *Zero-Permission 2-Tier Photo Selection Cascade (`REQ-UI-447.6`, updated in `ATT-10168`)*:
+• In `WorkoutShareBottomSheet.kt`, selecting Option B ("Foto mit Track & Daten") or tapping "Foto auswählen" in the composed preview SHALL present a zero-permission 2-tier photo selection cascade without requesting `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, or `READ_EXTERNAL_STORAGE`:
+  - *Tier 1 — Attached Photos*: When `attachedPhotos.isNotEmpty()`, the sheet SHALL display a thumbnail grid of attached photos with subtitle `share_photos_attached_subtitle` and a single full-width secondary CTA `OutlinedButton` (`workout_photos_show_all`) launching Android's zero-permission System Photo Picker (`ActivityResultContracts.PickVisualMedia(ImageOnly)`). Tapping any thumbnail SHALL select the photo and advance to the composed preview.
+  - *Tier 2 — System Photo Picker (`PickVisualMedia`)*: When `attachedPhotos.isEmpty()` or when the athlete taps `workout_photos_show_all`, the system SHALL directly launch Android's zero-permission System Photo Picker (`ActivityResultContracts.PickVisualMedia(ImageOnly)`).
+• In the composed preview, tapping "Foto auswählen" (`share_choose_photo`) SHALL re-enter the 2-tier cascade at Tier 1 if `attachedPhotos.isNotEmpty()`, else launch `PickVisualMedia` directly.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Requirement ID & Target*: Net-new requirement `REQ-UI-447` (amended by `ATT-5479`, `ATT-5472`, `ATT-5656`, and `ATT-5809`), extending `REQ-UI-177` (*Theme-Aware Post-Workout & Period Share Snapshot Canvas and Footer*), `REQ-UI-205` (*Workout Snapshot Layout*), `REQ-UI-255` (*Header & Primary Metrics Top Identity Anchor*), `REQ-UI-408` (*Multi-Tab Workout Details*), and `REQ-UI-445.5` (*Social Share Workout Watermark*). Targets `WorkoutHeader.kt`, `WorkoutSummary.kt`, `WorkoutDetailTabbedContent.kt`, `MapDetailLayout.kt`, `ShareUtils.kt`, `PhotoTrackOverlayComposer.kt`, `WorkoutShareBottomSheet.kt`, and `LauncherIconVariant.kt`.
@@ -1031,53 +1030,40 @@
 
 **Invariants**: Zero phantom laps (`REQ-TRK-002`), contiguous $1 \dots N-1$ lap numbering, atomic SQLite rollback, session totals invariance, and 100% test pass rate across targeted test suites.
 
-### REQ-UI-455: Workout-Time Pre-Filtered Photo Picker with Show All Photos Fallback Button [Verified]
+### REQ-UI-455: Zero-Permission Direct Android System Photo Picker for Workout Photos [Verified]
 - **Tests**: `TST-UI-455`, `TST-LOC-001`
-- **Priority**: Medium
+- **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `WorkoutPhotoStrip.kt`, `WorkoutTimePhotoPickerSheet.kt`, `WorkoutPhotoManager.kt`, `AndroidManifest.xml`
-- **Rationale**: When attaching photos to a completed workout, athletes previously had to browse their entire photo library via Android's generic system photo picker. REQ-UI-455 introduces an in-app bottom sheet pre-filtering photos taken chronologically during the workout time window, while preserving the system picker via a prominent full-width fallback button (Sprint 2026-45.6 user observation, ATT-5475, extending `REQ-UI-448`):
-1. *Workout Time Window Pre-Filtered Selection Sheet (`REQ-UI-455.1`)*:
-• In `WorkoutPhotoStrip.kt`, tapping "Add Photos" SHALL check for storage/media read permissions (`READ_MEDIA_IMAGES` on API 33+, `READ_MEDIA_VISUAL_USER_SELECTED` on API 34+, or `READ_EXTERNAL_STORAGE` on API <= 32).
-• When media read permission is granted, the app SHALL query `MediaStore.Images.Media.EXTERNAL_CONTENT_URI` via `WorkoutPhotoManager.queryWorkoutTimePhotos(context, startMs, endMs, toleranceMs)` for photos taken within `[workoutStartMs - 300_000L .. workoutEndMs + 300_000L]` (matching the canonical 5-minute tolerance from `WorkoutPhotoManager.kt:248`).
-• If matching photos exist, the system SHALL display `WorkoutTimePhotoPickerSheet` (hosted in `AppModalBottomSheet(scrollable = false)` per `docs/design_guidelines.md` Section 5.8), presenting a 3-column `LazyVerticalGrid` of downsampled thumbnail cards (`PhotoTrackOverlayComposer.decodeSampledBitmap`) with capture timestamps (`HH:mm`), selection checkboxes, and multi-select support for 1-tap attachment via `WorkoutPhotoManager.addPhoto`.
-2. *Stacked Full-Width Action Buttons & Rule 73 Compliance (`REQ-UI-455.2`)*:
-• In `WorkoutTimePhotoPickerSheet`, action controls SHALL follow `Rule 73` stacked full-width button layout at the bottom of the sheet content:
-  - Primary CTA: `Button(Modifier.fillMaxWidth())` "Hinzufügen (<count>)" / "Add (<count>)", enabled when selected count $> 0$.
-  - Secondary CTA: Prominent `OutlinedButton(Modifier.fillMaxWidth())` *"Alle Bilder anzeigen"* ("Show all photos") launching the generic system photo picker (`ActivityResultContracts.PickMultipleVisualMedia`).
-• In `actions` slot of `AppModalBottomSheet`: A single full-width secondary text button "Abbrechen" / "Cancel" (`TextButton(Modifier.fillMaxWidth())`).
-3. *Automatic Fallback on Permission Denial or Zero Matches (`REQ-UI-455.3`)*:
-• If media read permissions are not granted or permanently denied, or if `queryWorkoutTimePhotos` returns 0 matching photos for the time window, the system SHALL seamlessly and automatically fall back to launching `ActivityResultContracts.PickMultipleVisualMedia` without dead-ends.
-4. *Runtime Permission Declarations in Manifest (`REQ-UI-455.4`)*:
-• `AndroidManifest.xml` SHALL declare `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, and `READ_EXTERNAL_STORAGE` (`android:maxSdkVersion="32"`).
-5. *9-Language Localization Parity (`REQ-UI-455.5`)*:
-• All user-visible strings (`workout_photos_time_picker_title`, `workout_photos_show_all`, `workout_photos_add_count`, `workout_photos_no_time_photos`) SHALL maintain 100% parity across all 9 supported application locales (`values`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`) without decorative inline Unicode emojis.
+- **Implementation**: `WorkoutPhotoStrip.kt`, `WorkoutPhotoManager.kt`, `AndroidManifest.xml`
+- **Rationale**: Google Play's Photo and Video Permissions policy prohibits non-gallery apps from declaring `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, or `READ_EXTERNAL_STORAGE` for infrequent photo attachment (`ATT-10168`, superseding `ATT-5475` MediaStore pre-filtering while extending `REQ-UI-448`).
+- **Description**:
+1. *Direct Zero-Permission System Photo Picker (`REQ-UI-455.1`)*:
+• In `WorkoutPhotoStrip.kt`, tapping "Add Photos" SHALL directly launch Android's zero-permission System Photo Picker (`ActivityResultContracts.PickMultipleVisualMedia()` with `PickVisualMedia.ImageOnly`) without checking or requesting `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, or `READ_EXTERNAL_STORAGE`.
+• Returned URIs SHALL be forwarded to `onAddPhotos(uris)` for app-private persistence via `WorkoutPhotoManager.addPhoto`.
+2. *Excision of Dead MediaStore Time-Window Picker (`REQ-UI-455.2`)*:
+• `WorkoutTimePhotoPickerSheet.kt`, `WorkoutPhotoManager.TimeFilteredPhoto`, `WorkoutPhotoManager.calculateWorkoutTimeWindow`, and `WorkoutPhotoManager.queryWorkoutTimePhotos` SHALL be removed to eliminate dead MediaStore paths and prevent unreachable island composables (`Rule 81`).
+3. *Zero Media Storage Permissions in Manifest (`REQ-UI-455.3`)*:
+• `AndroidManifest.xml` and merged debug/release manifests MUST NOT declare `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, or `READ_EXTERNAL_STORAGE`.
+4. *9-Language Localization Cleanup Parity (`REQ-UI-455.4`)*:
+• The 5 orphaned time-window picker strings (`share_photos_show_time_window`, `share_photos_show_attached`, `workout_photos_time_picker_title`, `workout_photos_time_picker_subtitle`, `workout_photos_add_count`) SHALL be removed symmetrically across all 9 locales (`values`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`), while retaining `workout_photos_show_all` and `share_photos_attached_subtitle` with 100% `TranslationParityTest` parity.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement `REQ-UI-455`, extending `REQ-UI-448` (*Workout Photos Strip, Full-Screen Preview Bottom Sheet with ATT-30 Overlay Share, Map Pin Markers, and Null-Island Coordinate Rejection*). Targets `WorkoutPhotoStrip.kt`, `WorkoutTimePhotoPickerSheet.kt`, `WorkoutPhotoManager.kt`, and `AndroidManifest.xml`.
-2. *Historical Origin & Commit Trace*: Sprint 2026-45.6 (`ATT-43`, commit `5c9d9653568e`), amended in `ATT-5479`.
-3. *Root Reason for Existing Formulation*: In ATT-43, "Add Photo" in `WorkoutPhotoStrip.kt` was wired directly to Android's generic system picker (`PickMultipleVisualMedia`), which displays the athlete's entire media library without filtering chronologically against the workout time window.
-4. *Preservation of Core Invariants*: Generic system photo picker remains unconditionally accessible at all times via prominent button and automatic fallback; existing photo persistence and SQLite schema v27 remain invariant; safe downsampled bitmap decoding prevents OOM.
+1. *Original Requirement ID & Target*: Modifies `REQ-UI-455` (`ATT-5475`) and `REQ-UI-447.6` (`ATT-5656`). Targets `WorkoutPhotoStrip.kt`, `WorkoutTimePhotoPickerSheet.kt` (deleted), `WorkoutShareBottomSheet.kt`, `WorkoutPhotoManager.kt`, `AndroidManifest.xml`, and `values*/strings.xml`.
+2. *Historical Origin & Commit Trace*: `c82c8248` (`ATT-5475`), `7aa6db71` (`ATT-5656`).
+3. *Root Reason for Existing Formulation*: `ATT-5475` / `ATT-5656` declared broad media permissions solely to query `MediaStore` by workout timestamp before Google Play enforced its Photo & Video Permissions policy blocking `READ_MEDIA_IMAGES` for non-gallery apps.
+4. *Preservation of Core Invariants*: Zero-permission multi-photo attachment (`PickMultipleVisualMedia`), share overlay attachment cascade (Attached -> `PickVisualMedia`), app-private `filesDir/workout_photos/` storage, EXIF parsing & SQLite schema v27, downsampled bitmap decoding, and 9-locale parity remain 100% intact.
 
 **Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete viewing a completed workout with granted media permissions,
-• *When* tapping "Add Photos" and photos were captured during the workout time window ($\pm 5\text{ min}$),
-• *Then* `WorkoutTimePhotoPickerSheet` opens displaying matching photos in a 3-column grid with timestamps and multi-select checkboxes.
-• *Given* the athlete selects $K \ge 1$ photos in `WorkoutTimePhotoPickerSheet`,
-• *When* clicking "Hinzufügen ($K$)",
-• *Then* all $K$ selected photos are persisted via `WorkoutPhotoManager.addPhoto` and the sheet closes.
-• *Given* the athlete in `WorkoutTimePhotoPickerSheet`,
-• *When* clicking *"Alle Bilder anzeigen"*,
-• *Then* the sheet closes and Android's system `PickMultipleVisualMedia` picker is launched.
-• *Given* media permission is denied or 0 photos match the workout time window,
+• *Given* the merged `AndroidManifest.xml` and a completed workout in `WorkoutPhotoStrip`,
 • *When* the athlete taps "Add Photos",
-• *Then* the app automatically falls back to launching Android's system `PickMultipleVisualMedia` picker without error or dead end.
-• *Given* all 9 supported application locales,
-• *When* `TranslationParityTest` executes,
-• *Then* all `workout_photos_*` strings exist across all 9 locale directories with zero missing entries and zero decorative inline emojis.
+• *Then* zero media storage permissions exist in the manifest, no runtime permission dialog is requested, and `PickMultipleVisualMedia(ImageOnly)` launches directly.
+• *Given* `WorkoutShareBottomSheet` with attached photos vs. zero attached photos,
+• *When* the athlete chooses Option B ("Photo with Track Overlay"),
+• *Then* attached photos appear with a single *"Show all photos"* CTA launching `PickVisualMedia(ImageOnly)` when non-empty, or `PickVisualMedia(ImageOnly)` launches immediately when empty, with zero runtime permission dialogs.
+• *Given* all 9 locales, *When* `TranslationParityTest` runs, *Then* the 5 orphaned strings are absent across all 9 locales with 100% parity.
 
-**Invariants**: Bottom popup standard via `AppModalBottomSheet(scrollable = false)`, `Rule 73` stacked action buttons, downsampled bitmap decoding, 9-language localization parity, and 100% clean-room test pass rate.
+**Invariants**: Zero broad media permissions, zero island composables (`Rule 81`), preserved app-private photo storage & EXIF metadata extraction, and 100% 9-language parity.
 
 ### REQ-UI-456: Drag & Drop Section Reordering via Full-Height Drag-Handle in Summary Cards and Detail Tabs [Verified]
 - **Tests**: `TST-UI-456`, `TST-LOC-001`
@@ -2477,3 +2463,4 @@
 | `1.0.35` | 2026-11-22 | Lane 3 Author (`ATT-8126`, `--as agent1`) | `ATT-8126` | Gate 3 (`ATT-9635`) revision on `REQ-UI-2800`: added decoupled `_sparklineTick`/`_wPrimeTelemetryHeartbeat` liveness + NaN-safe `FilteredSensorData` equality, method-local `QD_WINDOW_SIZE + 1` (92) scratch buffers & `DoubleArray` `computeDifferences`, end-to-end `deviceId` rename survival (`TrackingViewModel`/sparklines/`MyFilter`), full `itpmsLock`/`trackLock`/`connectionLock` coverage, `ProxySensor` post-register re-check, and `DisplayBrightnessMode.SYSTEM`/`CUSTOM`/`AUTO` code-grounding. |
 | `1.0.36` | 2026-11-22 | Lane 3 Author (`ATT-8126`, `--as agent1`) | `ATT-8126` | Promoted `REQ-UI-2800` to `[Verified]` after Stage 4–5 implementation & verification (`128/128` PASS across 20 targeted suites, `0` new compiler warnings, `DeviceManager.java` `1,679 <= 1,708`, live `emulator-5554` smoke & cockpit grid PNGs verified `0` crashes, `docs/engineering/test_evidence/tickets/ATT-8126/`). |
 | `1.0.39` | 2026-11-26 | Lane 3 Author (`ATT-9744`, `--as agent1`) | `ATT-9744` | Refined `REQ-UI-2797.2` (`[Verified]`) to insert a single space between `Ø` and the formatted average value (`"$AVERAGE_SYMBOL $formatted"`, e.g. `Ø 155`, `Ø 8:15`, `Ø 0,83`, `Ø 235`, `Ø 1%`) per `ATT-9170` PO review follow-up. |
+| `1.0.40` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `REQ-UI-455` and `REQ-UI-447.6` (`[Planned]`) for Google Play Photo & Video policy compliance: removed `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, and `READ_EXTERNAL_STORAGE`, retired `WorkoutTimePhotoPickerSheet.kt` / `MediaStore` time-window query and 5 orphaned strings across 9 locales, and switched directly to Android's zero-permission System Photo Picker (`PickMultipleVisualMedia` / `PickVisualMedia`). |

@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 1 of 2)
 
 **Document ID**: `DOC-TST-PRO-P1`  
-**Version**: 1.0.8  
+**Version**: 1.0.9  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1530,22 +1530,22 @@
 - **Type**: Non-Functional
 - **Verification Method**: Unit
 - **Requirement(s)**: `REQ-BLD-003`
-- **Component**: **Manifest Component Security, GPX Intent Filter Hardening & Permission Invariants Verification Suite**
-- **Jira**: ``ATT-4027``
+- **Component**: `AndroidManifest.xml`, `app/build.gradle`, `ManifestAndBuildConfigContractTest.kt`, `MergedManifestFgsAuditTest.kt`
+- **Jira**: `ATT-4027`, `ATT-9365`, `ATT-10168`
 - **Test Description**:
-  1. *Manifest Security & Encapsulation Contract Test (`TST-BLD-003.1`, `ManifestSecurityContractTest.kt`)*:
-  • Verify `ConfigPebbleViewsActivity` has `android:exported="false"`.
-  • Verify `GpxImportActivity` does not specify `android:host="*"` or `android:scheme="file"`.
-  • Verify `ACCESS_BACKGROUND_LOCATION` is declared in `<uses-permission>`.
-  • Verify `application` declares `android:largeHeap="true"`.
-  2. *GPX Intent Filter MIME & Path Specification Verification (`TST-BLD-003.2`, `ManifestSecurityContractTest.kt`)*:
+  1. *Manifest Security & Encapsulation Contract Test (`TST-BLD-003.1`, `ManifestAndBuildConfigContractTest.kt`)*:
+  • Verify decommissioned `ConfigPebbleViewsActivity` and `PebbleService` are absent.
+  • Verify `GpxImportActivity` omits `android:host="*"` and `android:scheme="file"`.
+  • Verify `ACCESS_BACKGROUND_LOCATION` is declared and `application` declares `android:largeHeap="true"`.
+  2. *GPX Intent Filter MIME & Path Specification Verification (`TST-BLD-003.2`, `ManifestAndBuildConfigContractTest.kt`)*:
   • Verify `GpxImportActivity` intent filters support `content://` scheme with `application/gpx+xml`, `application/xml`, and `text/xml`.
   • Verify `application/octet-stream` is scoped with `.gpx` path extension patterns.
-  3. *Manifest Background Location Rationale Comment Audit (`TST-BLD-003.3`)*:
-  • Verify `AndroidManifest.xml` does not contain misleading "Not necessary" comments regarding `ACCESS_BACKGROUND_LOCATION` and correctly documents Android 14+ FGS `START_STICKY` recovery contract (`REQ-TRK-015`).
+  3. *Manifest Background Location Rationale & Gradle Properties Audit (`TST-BLD-003.3`, `ManifestAndBuildConfigContractTest.kt`)*:
+  • Verify `AndroidManifest.xml` accurately documents Android 14+ FGS `START_STICKY` recovery (`REQ-TRK-015`).
   • Verify `gradle.properties` documents `REQ-BLD-003.4`, retains `android.newDsl=false` and `android.builtInKotlin=false`, and enables `android.nonFinalResIds=true` and `android.enableAppCompileTimeRClass=true` (`ATT-9365`).
-  4. *Clean-Room Full Suite Regression Execution & Translation Parity (`TST-BLD-003.4`)*:
-  • Execute `./gradlew testDebugUnitTest` and `TranslationParityTest` asserting 100% pass rate with zero regressions across all 9 supported locales.
+  4. *Google Play Permission Minimization & `firebase-analytics`/AdServices Purge Audit (`TST-BLD-003.4`, added in `ATT-10168`, `ManifestAndBuildConfigContractTest.kt`, `MergedManifestFgsAuditTest.kt`)*:
+  • Verify `app/build.gradle` omits `com.google.firebase:firebase-analytics` while retaining `firebase-bom:34.18.0` and `com.google.firebase:firebase-crashlytics`.
+  • Verify source `AndroidManifest.xml` and merged debug/release manifests retain `FOREGROUND_SERVICE_LOCATION` (+ `shortService` on `WorkoutPostProcessingService`) and strictly omit `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, `READ_EXTERNAL_STORAGE`, `FOREGROUND_SERVICE_HEALTH`, `FOREGROUND_SERVICE_DATA_SYNC`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `ACCESS_ADSERVICES_ATTRIBUTION`, `ACCESS_ADSERVICES_AD_ID`, and `AppMeasurement*` components.
 
 ### TST-TST-002: **Fragile UI Source-Grep Contract Test Modernization & Architectural Guard Preservation Verification Suite** [Verified]
 - **Priority**: Medium
@@ -2529,3 +2529,4 @@
 | `1.0.6` | 2026-11-22 | Lane 2 (`ATT-9603`, `--as agent1`) | `ATT-9603` | Added and verified `TST-LIV-002` (`LiveSegmentsRepositoryTest` 16/16 PASS; 20/20 across `*LiveSegments*`). |
 | `1.0.7` | 2026-11-23 | Sprint Coordinator (`ATT-9648`) | `ATT-9648` | Tier-2 evidence grounding: updated `TST-BUG-002` citation from decommissioned `PeriodSummariesDbTest.kt` to `PeriodReactiveProjectionTest.kt` (`ATT-8131`, `TST-PRO-101`). |
 | `1.0.8` | 2026-11-30 | Lane 2 (`ATT-9890`, `--as agent1`) | `ATT-9890` | Updated `TST-PRO-018.2` worker heap expectation (`-Xmx768m` -> `-Xmx1536m` under `maxParallelForks = 2`) and added `coverage-error.log` zero-OOM check. |
+| `1.0.9` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `TST-BLD-003` (`[Planned]`, added `TST-BLD-003.4`) for Google Play permission minimization and `firebase-analytics`/AdServices/`AppMeasurement*` purge verification across `app/build.gradle`, source manifest, and merged debug/release manifests. |

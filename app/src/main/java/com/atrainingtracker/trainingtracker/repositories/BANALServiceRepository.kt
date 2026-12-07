@@ -38,6 +38,8 @@ import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice
 import com.atrainingtracker.banalservice.devices.MyDevice
 import com.atrainingtracker.banalservice.devices.RrBeatListener
+import com.atrainingtracker.banalservice.devices.hrv.HrvDeviceLookup
+import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
 import com.atrainingtracker.banalservice.filters.FilterData
 import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.filters.FilteredSensorData
@@ -1345,6 +1347,20 @@ class BANALServiceRepository private constructor(context: Context) {
         registeredRrBeatListeners.remove(listener)
         _serviceBinder.value?.removeRrBeatListener(listener)
     }
+
+    /** Triggers lazy initialization of location devices after runtime permission grant (`REQ-STB-040.4`). */
+    fun checkOrInitializeLocationDevices() { BANALService.checkOrInitializeLocationDevices() }
+
+    /** Resolves current HRV signal quality and artifact rate for [deviceName] once per tick (`REQ-STB-040.1`). */
+    fun resolveHrvDeviceStatus(deviceName: String?): HrvDeviceStatus {
+        val provider = HrvDeviceLookup.resolveProvider(BANALService.getDeviceManager(), deviceName)
+        return HrvDeviceStatus(provider?.signalQualityResult?.status, provider?.latestArtifactRatePercent)
+    }
+
+    data class HrvDeviceStatus(
+        val signalQualityStatus: HrvSignalQualityStatus? = null,
+        val artifactRatePercent: Double? = null
+    )
 
     companion object {
         private const val TAG = "BANALServiceRepository"

@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.63  
+**Version**: 1.0.64  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -104,12 +104,10 @@
   5. *9-Language Localization & Targeted Test Suite (`TST-UI-447.5`)*:
   • Verify 100% parity across all 9 locales via `TranslationParityTest` for all share mode strings.
   • Run targeted test suite (`--tests "com.atrainingtracker.trainingtracker.helpers.*"`, `ui.map.*`, `ui.components.workoutheader.*`, `ui.aftermath.*`, `ThemeColorCentralizationAuditTest`) with 100% pass rate.
-  6. *3-Tier Photo Selection Cascade Contract Test (`TST-UI-447.6`, `WorkoutShareBottomSheetContractTest.kt`)*:
-  • Verify `WorkoutShareBottomSheet` displays Tier 1 (Attached Photos grid) when `attachedPhotos.isNotEmpty()`.
-  • Verify expanding to Tier 2 (Time-Window Photos) queries photos from `WorkoutPhotoManager.queryWorkoutTimePhotos`.
-  • Verify fallback to Tier 3 (System Picker `PickVisualMedia`) when both tiers are empty or when user taps "Alle Fotos anzeigen".
-  • Verify tapping "Foto auswählen" in preview mode returns to the 3-tier cascade.
-  • Verify Rule 73 stacked buttons across all cascade states.
+  6. *Zero-Permission 2-Tier Photo Selection Cascade Behavioral UI Test (`TST-UI-447.6`, updated in `ATT-10168`, `WorkoutShareBottomSheetContractTest.kt`)*:
+  • Verify `WorkoutShareBottomSheet` displays Tier 1 (Attached Photos grid with single *"Show all photos"* CTA) when `attachedPhotos.isNotEmpty()`, with zero time-window MediaStore query or runtime storage permission prompt.
+  • Verify tapping *"Show all photos"* or choosing Option B when `attachedPhotos.isEmpty()` directly launches `PickVisualMedia(ImageOnly)` without storage permissions.
+  • Verify tapping "Foto auswählen" in preview mode re-enters Tier 1 when `attachedPhotos.isNotEmpty()` else launches `PickVisualMedia` directly.
 
 ### TST-UI-448: **Workout Photos Strip, Full-Screen Preview Bottom Sheet with ATT-30 Overlay Share, Map Pin Markers, and Null-Island Coordinate Rejection Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-448`
@@ -292,26 +290,19 @@
   5. *Clean-Room Regression Suite Execution (`TST-UI-454.5`)*:
   • Execute targeted package tests (`com.atrainingtracker.trainingtracker.domain.laps.*`, `com.atrainingtracker.trainingtracker.ui.aftermath.*`, `com.atrainingtracker.trainingtracker.database.*`, `ThemeColorCentralizationAuditTest`, `build.*`) asserting 100% pass rate.
 
-### TST-UI-455: **Workout-Time Pre-Filtered Photo Picker with Show All Photos Fallback Verification Suite** [Verified]
+### TST-UI-455: **Zero-Permission Direct Android System Photo Picker Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-455`
-- **Component**: `WorkoutPhotoStrip.kt`, `WorkoutTimePhotoPickerSheet.kt`, `WorkoutPhotoManager.kt`, `AndroidManifest.xml`, `TranslationParityTest.kt`
-- **Jira**: `ATT-5475`
+- **Component**: `WorkoutPhotoStrip.kt`, `WorkoutPhotoManager.kt`, `AndroidManifest.xml`, `TranslationParityTest.kt`
+- **Jira**: `ATT-5475`, `ATT-10168`
 - **Test Description**:
-  1. *MediaStore Query & Temporal Filtering Unit Test (`TST-UI-455.1`, `WorkoutPhotoManagerTest.kt`)*:
-  • Verify `WorkoutPhotoManager.queryWorkoutTimePhotos` queries `MediaStore.Images.Media.EXTERNAL_CONTENT_URI` with temporal bounds `[startTimeMs - 300_000L .. endTimeMs + 300_000L]`.
-  • Verify fallback to `DATE_ADDED * 1000L` when `DATE_TAKEN` is null or $\le 0$.
-  • Verify sorting by `DATE_TAKEN ASC` / `DATE_ADDED ASC`.
-  2. *Runtime Permission & Fallback Decision Contract Test (`TST-UI-455.2`, `WorkoutPhotoPickerContractTest.kt`)*:
-  • Verify clicking "Add Photos" when permission is denied or zero photos match immediately invokes `PickMultipleVisualMedia`.
-  • Verify manifest declares `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, and `READ_EXTERNAL_STORAGE` (`maxSdkVersion="32"`).
-  3. *`WorkoutTimePhotoPickerSheet` Compose UI & Rule 73 Contract Test (`TST-UI-455.3`, `WorkoutTimePhotoPickerSheetTest.kt`)*:
-  • Verify sheet uses `AppModalBottomSheet(scrollable = false)` hosting a 3-column multi-select grid.
-  • Verify Rule 73 stacked full-width buttons: Primary "Hinzufügen (<count>)" and Secondary "Alle Bilder anzeigen".
-  • Verify thumbnail items render downsampled bitmaps and formatted capture timestamps.
-  4. *9-Language Localization & Parity Test (`TST-UI-455.4`, `TranslationParityTest.kt`)*:
-  • Verify 100% parity across all 9 supported locales for all new `workout_photos_*` strings with zero missing entries and zero decorative inline emojis.
-  5. *Clean-Room Regression Suite Execution (`TST-UI-455.5`)*:
-  • Execute targeted package tests (`com.atrainingtracker.trainingtracker.database.WorkoutPhotoManagerTest`, `com.atrainingtracker.trainingtracker.ui.aftermath.*`, `ThemeColorCentralizationAuditTest`, `build.*`) asserting 100% pass rate.
+  1. *Zero-Permission Direct System Photo Picker Behavioral UI Test (`TST-UI-455.1`, `WorkoutTimePhotoPickerContractTest.kt`)*:
+  • Render `WorkoutPhotoStrip` via Robolectric `createComposeRule()` with `showAddButton = true` and verify tapping the Add Photos button directly invokes the `PickMultipleVisualMedia(ImageOnly)` launcher with zero runtime storage permission requests.
+  2. *Excision of Dead `WorkoutTimePhotoPickerSheet` & MediaStore Query Contract (`TST-UI-455.2`, `WorkoutTimePhotoPickerContractTest.kt`, `WorkoutPhotoManagerTest.kt`)*:
+  • Verify via reflection that `WorkoutTimePhotoPickerSheetKt` is absent (zero Rule 81 island composable) and `WorkoutPhotoManager` exposes zero `queryWorkoutTimePhotos` / `TimeFilteredPhoto` APIs while retaining app-private `addPhoto`, EXIF parsing, and deletion tests.
+  3. *Zero Media Storage Permissions Manifest Guard (`TST-UI-455.3`, `ManifestAndBuildConfigContractTest.kt`, `MergedManifestFgsAuditTest.kt`)*:
+  • Verify source `AndroidManifest.xml` and merged debug/release manifests strictly omit `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, and `READ_EXTERNAL_STORAGE`.
+  4. *9-Language Localization Cleanup Parity (`TST-UI-455.4`, `TranslationParityTest.kt`)*:
+  • Verify the 5 orphaned time-window picker strings are removed across all 9 locales while `workout_photos_show_all` and `share_photos_attached_subtitle` retain 100% 9-locale parity.
 
 ### TST-UI-456: **Drag & Drop Section Reordering and Touch Target Ergonomics Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-456`, `REQ-UI-414.3`, `REQ-UI-408.5`
@@ -2150,3 +2141,4 @@
 | `1.0.61` | 2026-12-06 | Lane 3 Author (`ATT-10156`, `--as agent1`) | `ATT-10156` | Added and verified `TST-UI-2809` (`[Verified]`, `.1`–`.3`) covering `AftermathCanonicalFormattersAndLocalizationTest` (`4/4`), `AftermathDesignGuidelineComplianceUiTest` (`8/8`), `TranslationParityTest` (`12/12`), `ThemeColorCentralizationAuditTest` (`6/6`), `GlobalDeleteContextMenuAuditTest` (`6/6`), and 14 adjacent aftermath/formatter suites (`121/121` PASS across `19` suites, `:app:detekt` `0` issues, 4 `Rule 8.5` Light/Dark/AMOLED & `de` 130% 360dp PNGs inspected via `read_file`). |
 | `1.0.62` | 2026-12-06 | Lane 2 Author (`ATT-10151`, `--as agent1`) | `ATT-10151` | Added and verified `TST-UI-2810` (`[Verified]`, `.1`–`.3`) covering `TrackingDesignGuidelineComplianceUiTest`, `TrackingViewsDatabaseManagerTest`, `StatsAndSensorStatusUiTest`, `RadarEdgeOverlayTest`, `RadarTopDownVehicleMarkerTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `GlobalDeleteContextMenuAuditTest`. |
 | `1.0.63` | 2026-12-06 | Lane 2 Author (`ATT-10151`, `--as agent1`) | `ATT-10151` | Stage 6 Bounce 1/5 heal on `TST-UI-2810`: added `TrackingViewsDatabaseManagerTest` atomic `verifyOrder` & mid-transaction rollback tests (`34/34`) and `TrackingDesignGuidelineComplianceUiTest` behavioral tests for `ElevationProfileScopeConfigControls` (`de` `130%` `360dp`), `EditSensorFieldDialog` `>= 48.dp` swatches + `kg`/`lbs`/`FTP`, and `PermissionRationaleSheet` (`AppModalBottomSheet`) (`11/11`); refreshed `Rule 8.5` evidence bundle to 11 screenshots (`5` Robolectric + `6` live `emulator-5554` `en`/`de`, `0` crashes in `logcat -b crash`). |
+| `1.0.64` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `TST-UI-455` and `TST-UI-447.6` (`[Planned]`) for zero-permission direct System Photo Picker behavioral Compose UI verification, excision of `WorkoutTimePhotoPickerSheetKt`/`queryWorkoutTimePhotos`, manifest omission of media storage permissions, and 9-locale cleanup parity. |

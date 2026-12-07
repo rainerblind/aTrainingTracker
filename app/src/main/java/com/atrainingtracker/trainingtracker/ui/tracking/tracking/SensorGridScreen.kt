@@ -418,9 +418,9 @@ fun SensorGridScreen(
                         liveSegment = activeSegment
                     )
                 } else if (showClimb) {
-                    LiveClimbSheet(
-                        liveClimb = activeLiveClimb!!
-                    )
+                    activeLiveClimb?.let { climb ->
+                        LiveClimbSheet(liveClimb = climb)
+                    }
                 }
             }
         }
@@ -569,9 +569,9 @@ fun SensorGridScreen(
                 }
 
                 // Indirect Tire Pressure Monitoring (iTPMS) Alert Banner (REQ-TRK-050 / ATT-4880)
-                if (activeTpmsAlert != null) {
+                activeTpmsAlert?.let { alert ->
                     TpmsAlertBanner(
-                        alert = activeTpmsAlert!!,
+                        alert = alert,
                         onDismiss = { WorkoutNavigationEvents.consumeTpmsAlert() },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -597,8 +597,7 @@ fun SensorGridScreen(
                 state.sectionDividers.associateBy { it.rowNr }
             }
 
-            if (editingDividerRow != null) {
-                val row = editingDividerRow!!
+            editingDividerRow?.let { row ->
                 val existingDivider = dividerMap[row]
                 EditSectionDividerDialog(
                     initialTitle = existingDivider?.title,
@@ -995,9 +994,9 @@ fun SensorGridScreen(
                 }
 
                 // Indirect Tire Pressure Monitoring (iTPMS) Alert Banner (REQ-TRK-050 / ATT-4880)
-                if (activeTpmsAlert != null) {
+                activeTpmsAlert?.let { alert ->
                     TpmsAlertBanner(
-                        alert = activeTpmsAlert!!,
+                        alert = alert,
                         onDismiss = { WorkoutNavigationEvents.consumeTpmsAlert() },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -1739,10 +1738,10 @@ private fun ColAdder(onClick: () -> Unit) {
     }
 }
 
-val dummyLocationFlow = kotlinx.coroutines.flow.MutableStateFlow(
-    com.google.android.gms.maps.model.LatLng(48.8566, 2.3522) // Paris, for example
-)
-val dummySegmentsFlow = kotlinx.coroutines.flow.MutableStateFlow<List<LiveSegment>>(emptyList())
+@Suppress("MagicNumber")
+private fun previewLocationFlow() =
+    kotlinx.coroutines.flow.MutableStateFlow(com.google.android.gms.maps.model.LatLng(48.8566, 2.3522))
+private fun previewSegmentsFlow() = kotlinx.coroutines.flow.MutableStateFlow<List<LiveSegment>>(emptyList())
 
 // Preview for Configuration Mode
 @Preview(showBackground = true, name = "Config Mode")
@@ -1765,8 +1764,8 @@ private fun SensorGridScreenConfigPreview() {
             state = TrackingScreenState(fields = previewFields),
             screenMode = ScreenMode.CONFIGURATION,
             gridActions = mockActions,
-            currentLocationFlow = dummyLocationFlow,
-            liveSegments = dummySegmentsFlow
+            currentLocationFlow = previewLocationFlow(),
+            liveSegments = previewSegmentsFlow()
         )
     }
 }
@@ -1792,8 +1791,8 @@ private fun SensorGridScreenTrackingPreview() {
             state = TrackingScreenState(fields = previewFields),
             screenMode = ScreenMode.TRACKING,
             gridActions = mockActions,
-            currentLocationFlow = dummyLocationFlow,
-            liveSegments = dummySegmentsFlow
+            currentLocationFlow = previewLocationFlow(),
+            liveSegments = previewSegmentsFlow()
         )
     }
 }
@@ -1823,8 +1822,8 @@ private fun SensorGridScreenLandscapeDualPanePreview() {
             ),
             screenMode = ScreenMode.TRACKING,
             gridActions = mockActions,
-            currentLocationFlow = dummyLocationFlow,
-            liveSegments = dummySegmentsFlow
+            currentLocationFlow = previewLocationFlow(),
+            liveSegments = previewSegmentsFlow()
         )
     }
 }
@@ -1851,8 +1850,8 @@ private fun SensorGridScreenLandscapeDualPaneDarkPreview() {
             ),
             screenMode = ScreenMode.TRACKING,
             gridActions = mockActions,
-            currentLocationFlow = dummyLocationFlow,
-            liveSegments = dummySegmentsFlow
+            currentLocationFlow = previewLocationFlow(),
+            liveSegments = previewSegmentsFlow()
         )
     }
 }
@@ -1879,8 +1878,8 @@ private fun SensorGridScreenLandscapeWidescreenPreview() {
             ),
             screenMode = ScreenMode.TRACKING,
             gridActions = mockActions,
-            currentLocationFlow = dummyLocationFlow,
-            liveSegments = dummySegmentsFlow
+            currentLocationFlow = previewLocationFlow(),
+            liveSegments = previewSegmentsFlow()
         )
     }
 }
@@ -1907,8 +1906,8 @@ private fun SensorGridScreenLandscapeWidescreenDarkPreview() {
             ),
             screenMode = ScreenMode.TRACKING,
             gridActions = mockActions,
-            currentLocationFlow = dummyLocationFlow,
-            liveSegments = dummySegmentsFlow
+            currentLocationFlow = previewLocationFlow(),
+            liveSegments = previewSegmentsFlow()
         )
     }
 }

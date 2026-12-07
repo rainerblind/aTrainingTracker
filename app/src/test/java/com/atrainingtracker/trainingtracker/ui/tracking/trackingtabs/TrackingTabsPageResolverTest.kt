@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs
 
+import com.atrainingtracker.banalservice.ActivityType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -216,5 +218,46 @@ class TrackingTabsPageResolverTest {
         // Exceeding currentPage clamped to pageCount - 1 (3)
         assertEquals(0, TrackingTabsPageResolver.resolveNextPage(currentPage = 99, pageCount = pageCount, forward = true))
         assertEquals(2, TrackingTabsPageResolver.resolveNextPage(currentPage = 99, pageCount = pageCount, forward = false))
+    }
+
+    @Test
+    @Tst("TST-STB-041.1")
+    fun pagerTransitionHolder_resolvesAndCommitsTransitionsWithoutClobberingLastKnownPage() {
+        val holder = PagerTransitionHolder(
+            initialScreenMode = ScreenMode.TRACKING,
+            initialActivityType = ActivityType.RUN_SPEED_AND_CADENCE,
+            initialTabCount = 3
+        )
+
+        // Unchanged key recomposition after user swipe must NOT overwrite lastKnownPage
+        holder.lastKnownPage = 2
+        holder.commitIfChanged(ActivityType.RUN_SPEED_AND_CADENCE, 3, ScreenMode.TRACKING, 0)
+        assertEquals(2, holder.lastKnownPage)
+
+        // TRACKING -> CONFIGURATION resets to 0 and commits once
+        val configPage = holder.resolveInitialPage(ActivityType.RUN_SPEED_AND_CADENCE, 3, ScreenMode.CONFIGURATION)
+        assertEquals(0, configPage)
+        holder.commitIfChanged(ActivityType.RUN_SPEED_AND_CADENCE, 3, ScreenMode.CONFIGURATION, configPage)
+        assertEquals(ScreenMode.CONFIGURATION, holder.previousScreenMode)
+        assertEquals(0, holder.lastKnownPage)
+
+        // User moves to tab 2 in CONFIGURATION -> toggles to PREVIEW -> preserves tab 2
+        holder.lastKnownPage = 2
+        val previewPage = holder.resolveInitialPage(ActivityType.RUN_SPEED_AND_CADENCE, 3, ScreenMode.PREVIEW)
+        assertEquals(2, previewPage)
+        holder.commitIfChanged(ActivityType.RUN_SPEED_AND_CADENCE, 3, ScreenMode.PREVIEW, previewPage)
+
+        // PREVIEW -> TRACKING maps tab 2 -> cockpit page 3
+        val trackingPage = holder.resolveInitialPage(ActivityType.RUN_SPEED_AND_CADENCE, 3, ScreenMode.TRACKING)
+        assertEquals(3, trackingPage)
+        holder.commitIfChanged(ActivityType.RUN_SPEED_AND_CADENCE, 3, ScreenMode.TRACKING, trackingPage)
+
+        // Sport switch in CONFIGURATION resets to 0
+        holder.commitIfChanged(ActivityType.RUN_SPEED_AND_CADENCE, 3, ScreenMode.CONFIGURATION, 0)
+        holder.lastKnownPage = 2
+        val sportSwitchPage = holder.resolveInitialPage(ActivityType.BIKE_POWER, 5, ScreenMode.CONFIGURATION)
+        assertEquals(0, sportSwitchPage)
+        holder.commitIfChanged(ActivityType.BIKE_POWER, 5, ScreenMode.CONFIGURATION, sportSwitchPage)
+        assertEquals(ActivityType.BIKE_POWER, holder.previousActivityType)
     }
 }

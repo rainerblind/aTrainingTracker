@@ -157,7 +157,7 @@ fun EditSensorFieldDialog(
     }
 
     val dismissWithoutSaving = {
-        viewModel.discardZoneDisplayChanges()
+        viewModel.discardChanges()
         onDismissRequest()
     }
 
@@ -984,8 +984,9 @@ fun SensorTypeSelectorSection(
                                             .padding(vertical = 4.dp)
                                     ) {
                                         val directItems = categoryItems.filter { it.subCategory == null }
-                                        val subCategoryGroups = categoryItems.filter { it.subCategory != null }
-                                            .groupBy { it.subCategory!! }
+                                        val subCategoryGroups = categoryItems
+                                            .mapNotNull { sensor -> sensor.subCategory?.let { sub -> sub to sensor } }
+                                            .groupBy({ it.first }, { it.second })
 
                                         // 1. Direct core metrics at category top
                                         directItems.forEach { sensorType ->

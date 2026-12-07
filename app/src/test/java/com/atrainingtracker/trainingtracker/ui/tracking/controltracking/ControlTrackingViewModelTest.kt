@@ -34,13 +34,16 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.helpers.ProcessExitReasonHelper
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -274,30 +277,61 @@ class ControlTrackingViewModelTest {
     }
 
     @Test
-    fun testHasPairedRemoteDevices_initialValueSeededFromDatabase() {
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-040.4")
+    fun testHasPairedRemoteDevices_initialValueSeededFromDatabase() = runTest {
         every { mockDevicesDb.hasPairedRemoteDevices() } returns true
+        every { mockDeviceDataRepository.hasPairedLocationDevices() } returns true
+        val ioTestDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
 
-        val viewModel = trackVm(ControlTrackingViewModel(application))
+        val viewModel = trackVm(ControlTrackingViewModel(application, ioDispatcher = ioTestDispatcher))
+        val remoteJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.hasPairedRemoteDevices.collect {}
+        }
+        val locationJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.hasPairedLocationSensors.collect {}
+        }
 
+        // Constructor must NOT run synchronous SQLite on Main before ioDispatcher runs
+        verify(exactly = 0) { mockDevicesDb.hasPairedRemoteDevices() }
         assertTrue(
-            "Expected initialValue of hasPairedRemoteDevices to match synchronous database query result",
+            "Conservative default for hasPairedLocationSensors must remain true before async seed",
+            viewModel.hasPairedLocationSensors.value
+        )
+
+        // Advance ioDispatcher while allDevicesFlow is still emptyList() -> seeded true values MUST NOT be clobbered
+        testScheduler.advanceUntilIdle()
+        assertTrue(
+            "Expected hasPairedRemoteDevices to reflect async DB seed without emptyList() clobbering",
             viewModel.hasPairedRemoteDevices.value
         )
+        assertTrue(
+            "Expected hasPairedLocationSensors to remain true with emptyList() fallback",
+            viewModel.hasPairedLocationSensors.value
+        )
+        remoteJob.cancel()
+        locationJob.cancel()
     }
 
     @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-040.4")
     fun testOnStartTracking_emitsShowRecoveryDialog_whenUnfinishedWorkoutExistsAndNotTracking() = runTest {
         every { mockWorkoutSummariesDb.hasUnfinishedWorkout() } returns true
         every { TrainingApplication.isTracking() } returns false
+        val ioTestDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
 
-        val viewModel = trackVm(ControlTrackingViewModel(application))
+        val viewModel = trackVm(ControlTrackingViewModel(application, ioDispatcher = ioTestDispatcher))
         val emittedEvents = mutableListOf<ControlNavigation>()
         val job = launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.navigationEvent.collect { emittedEvents.add(it) }
         }
 
         viewModel.onStartTracking()
+        // Double-tap while in-flight is ignored and zero SQLite ran synchronously on Main
+        viewModel.onStartTracking()
+        verify(exactly = 0) { mockWorkoutSummariesDb.hasUnfinishedWorkout() }
 
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 1) { mockWorkoutSummariesDb.hasUnfinishedWorkout() }
         assertTrue(
             "Expected ControlNavigation.ShowRecoveryDialog when unfinished workout exists and not tracking",
             emittedEvents.contains(ControlNavigation.ShowRecoveryDialog)
@@ -307,11 +341,12 @@ class ControlTrackingViewModelTest {
     }
 
     @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-040.4")
     fun testOnStartTracking_sendsBroadcast_whenNoUnfinishedWorkout() = runTest {
         every { mockWorkoutSummariesDb.hasUnfinishedWorkout() } returns false
         every { TrainingApplication.isTracking() } returns false
 
-        val viewModel = trackVm(ControlTrackingViewModel(application))
+        val viewModel = trackVm(ControlTrackingViewModel(application, ioDispatcher = testDispatcher))
         val emittedEvents = mutableListOf<ControlNavigation>()
         val job = launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.navigationEvent.collect { emittedEvents.add(it) }
@@ -327,6 +362,27 @@ class ControlTrackingViewModelTest {
         verify(exactly = 1) { application.sendBroadcast(capture(slot)) }
         org.junit.Assert.assertEquals(TrainingApplication.REQUEST_START_TRACKING, slot.captured.action)
         job.cancel()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-040.4")
+    fun testCheckOrInitializeLocationDevicesAndCancellationPropagation() = runTest {
+        val mockTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+        coEvery { mockTuning.setHasDismissedBackgroundReliabilityPrompt(true) } throws
+            kotlinx.coroutines.CancellationException("cancelled")
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
+                tuningPreferencesDataStore = mockTuning,
+                ioDispatcher = testDispatcher
+            )
+        )
+
+        viewModel.checkOrInitializeLocationDevices()
+        verify(exactly = 1) { mockBanalRepo.checkOrInitializeLocationDevices() }
+
+        viewModel.dismissBackgroundReliabilityPrompt()
+        coVerify(exactly = 1) { mockTuning.setHasDismissedBackgroundReliabilityPrompt(true) }
     }
 
     @Test
@@ -1145,6 +1201,125 @@ class ControlTrackingViewModelTest {
 
         coldJob.cancel()
         job.cancel()
+    }
+
+    @Test
+    @Tst("TST-STB-041.2")
+    fun loadFallbackRecoveryDiagnosis_runsOnIoDispatcherCachesAndCancelsOnClear() = runTest {
+        val ioTestDispatcher = StandardTestDispatcher(testScheduler)
+        var resolverInvocations = 0
+        val expected = ProcessExitReasonHelper.KillDiagnosis(
+            reason = ProcessExitReasonHelper.KillReason.BATTERY_KILL,
+            escalationLevel = 2,
+            isStravaActive = true,
+            shouldShowBatteryButton = true
+        )
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
+                ioDispatcher = ioTestDispatcher,
+                killReasonResolver = {
+                    resolverInvocations++
+                    expected
+                }
+            )
+        )
+
+        // Not loaded synchronously before ioDispatcher drains
+        viewModel.loadFallbackRecoveryDiagnosis()
+        assertEquals(0, resolverInvocations)
+        assertEquals(null, viewModel.fallbackRecoveryDiagnosis.value)
+
+        // Cancel before ioDispatcher runs -> stale job must NOT populate state
+        viewModel.clearFallbackRecoveryDiagnosis()
+        testScheduler.advanceUntilIdle()
+        assertEquals(0, resolverInvocations)
+        assertEquals(null, viewModel.fallbackRecoveryDiagnosis.value)
+
+        // Fresh load resolves on ioDispatcher and caches on repeat calls
+        viewModel.loadFallbackRecoveryDiagnosis()
+        testScheduler.advanceUntilIdle()
+        assertEquals(1, resolverInvocations)
+        assertEquals(expected, viewModel.fallbackRecoveryDiagnosis.value)
+
+        viewModel.loadFallbackRecoveryDiagnosis()
+        testScheduler.advanceUntilIdle()
+        assertEquals("Loaded diagnosis must be cached across recomposition/rotation", 1, resolverInvocations)
+    }
+
+    @Test
+    @Tst("TST-STB-041.2")
+    fun loadFallbackRecoveryDiagnosis_fallsBackToGenericUnfinishedOnError() = runTest {
+        val ioTestDispatcher = StandardTestDispatcher(testScheduler)
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
+                ioDispatcher = ioTestDispatcher,
+                killReasonResolver = { throw IllegalStateException("Binder IPC failure") }
+            )
+        )
+
+        viewModel.loadFallbackRecoveryDiagnosis()
+        testScheduler.advanceUntilIdle()
+        val diagnosis = viewModel.fallbackRecoveryDiagnosis.value
+        assertEquals(ProcessExitReasonHelper.KillReason.GENERIC_UNFINISHED, diagnosis?.reason)
+        assertFalse(diagnosis?.shouldShowBatteryButton ?: true)
+    }
+
+    @Test
+    @Tst("TST-STB-041.2")
+    fun chooseStartAndResumeRecovery_executeOffMainAndRespectStateGuards() = runTest {
+        val ioTestDispatcher = StandardTestDispatcher(testScheduler)
+        val mockWorkoutRepo = mockk<WorkoutRepository>(relaxed = true)
+        every { mockWorkoutRepo.workoutMutationEvents } returns MutableSharedFlow()
+        every { mockWorkoutRepo.hasUnfinishedWorkout() } returns true
+        WorkoutRepository.resetForTesting(mockWorkoutRepo)
+
+        mockkStatic(TrainingApplication::class)
+        var tracking = false
+        every { TrainingApplication.isTracking() } answers { tracking }
+        val resumeFlags = mutableListOf<Boolean>()
+        every { TrainingApplication.setResumeFromCrash(any()) } answers { resumeFlags.add(firstArg()) }
+        mockkConstructor(android.content.Intent::class)
+        every { anyConstructed<android.content.Intent>().setPackage(any()) } returns mockk(relaxed = true)
+
+        val viewModel = trackVm(
+            ControlTrackingViewModel(
+                application = application,
+                ioDispatcher = ioTestDispatcher
+            )
+        )
+        testScheduler.advanceUntilIdle()
+
+        // 1. Start New recovery offloads discardOrFinishUnfinishedWorkout to ioDispatcher
+        viewModel.chooseStartRecovery()
+        assertFalse(resumeFlags.last())
+        verify(exactly = 0) { mockWorkoutRepo.discardOrFinishUnfinishedWorkout() }
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 1) { mockWorkoutRepo.discardOrFinishUnfinishedWorkout() }
+
+        // 2. Resume recovery verifies unfinished workout on ioDispatcher and broadcasts start
+        viewModel.chooseResumeRecovery()
+        verify(exactly = 0) { mockWorkoutRepo.hasUnfinishedWorkout() }
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 1) { mockWorkoutRepo.hasUnfinishedWorkout() }
+        assertTrue(resumeFlags.last())
+        verify(exactly = 1) { application.sendBroadcast(any()) }
+
+        // 3. Resume recovery ignores when no unfinished workout exists
+        every { mockWorkoutRepo.hasUnfinishedWorkout() } returns false
+        viewModel.chooseResumeRecovery()
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 2) { mockWorkoutRepo.hasUnfinishedWorkout() }
+        verify(exactly = 1) { application.sendBroadcast(any()) }
+
+        // 4. Resume recovery ignores when already tracking
+        tracking = true
+        every { mockWorkoutRepo.hasUnfinishedWorkout() } returns true
+        viewModel.chooseResumeRecovery()
+        testScheduler.advanceUntilIdle()
+        verify(exactly = 2) { mockWorkoutRepo.hasUnfinishedWorkout() }
+        verify(exactly = 1) { application.sendBroadcast(any()) }
     }
 
     private fun createDeviceUiData(id: Long, deviceType: DeviceType, name: String): DeviceUiData {

@@ -101,7 +101,6 @@ class TrackerServiceFinalizationTest {
         }
         var testPackageName = "com.atrainingtracker"
         var testSdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-        var healthGranted = false
 
         var performStopForegroundCalled = false
         var performStopSelfCalled = false
@@ -122,7 +121,6 @@ class TrackerServiceFinalizationTest {
         var savedLapSpeed: Double? = null
 
         override fun getBuildVersionSdkInt(): Int = testSdkInt
-        override fun hasHealthPermission(): Boolean = healthGranted
 
         private var inEndWorkoutWithArgs = false
 
@@ -329,9 +327,7 @@ class TrackerServiceFinalizationTest {
     }
 
     @Test
-    fun testDetermineForegroundServiceType_WithoutHealthPermission_OmitsHealthType() {
-        service.healthGranted = false
-
+    fun testDetermineForegroundServiceType_returnsLocationOnly() {
         val fgsType = service.determineForegroundServiceType()
 
         val expected = ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION

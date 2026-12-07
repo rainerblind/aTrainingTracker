@@ -25,7 +25,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
-import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -36,7 +35,6 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
-import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -142,30 +140,16 @@ sealed interface OfflineMapDownloadOutcome {
 }
 
 /**
- * Resilient `WorkManager` [CoroutineWorker] downloading official Mapsforge v5 `.map` files
- * over HTTPS with persistent `.part` + `.part.meta` sidecars, RFC 9110 HTTP `Range` (`206`)
- * resume, `dataSync` foreground promotion, binary header verification, storage-space checks,
- * progress reporting, and deterministic cleanup (`REQ-MAP-072.2`, `REQ-MAP-072.5`, `ATT-9770`).
+ * Resilient `WorkManager` [CoroutineWorker] downloading official Mapsforge v5 `.map` and
+ * Freizeitkarte `.map.zip` files over HTTPS with persistent `.part` + `.part.meta` sidecars,
+ * RFC 9110 HTTP `Range` (`206`) resume, direct `NotificationManagerCompat` progress updates
+ * (zero `dataSync` FGS permission), binary header verification, storage-space checks, progress
+ * reporting, and deterministic cleanup (`REQ-MAP-072.2`, `REQ-MAP-072.5`, `ATT-9770`, `ATT-10168`).
  */
 class OfflineMapDownloadWorker(
     appContext: Context,
     workerParams: WorkerParameters
 ) : CoroutineWorker(appContext, workerParams) {
-
-    override suspend fun getForegroundInfo(): ForegroundInfo {
-        val regionId = inputData.getString(KEY_REGION_ID).orEmpty()
-        val rawFileName = inputData.getString(KEY_FILE_NAME).orEmpty()
-        val regionName = resolveRegionDisplayName(
-            regionId = regionId,
-            explicitDisplayName = inputData.getString(KEY_REGION_NAME),
-            rawFileName = rawFileName
-        )
-        return createForegroundInfo(
-            context = applicationContext,
-            regionDisplayName = regionName,
-            progressPercent = -1
-        )
-    }
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val regionId = inputData.getString(KEY_REGION_ID).orEmpty()
@@ -216,12 +200,10 @@ class OfflineMapDownloadWorker(
                         )
                     )
 
-                val fgsPromoted = trySetForeground(
-                    createForegroundInfo(
-                        context = applicationContext,
-                        regionDisplayName = regionDisplayName,
-                        progressPercent = -1
-                    )
+                notifyProgressUpdate(
+                    context = applicationContext,
+                    regionDisplayName = regionDisplayName,
+                    progressPercent = -1
                 )
 
                 var lastProgressEmitMs = 0L
@@ -260,18 +242,16 @@ class OfflineMapDownloadWorker(
                                 )
                             )
                         }
-                        val shouldEmitNotif = fgsPromoted && (
+                        val shouldEmitNotif =
                             (now - lastNotifEmitMs >= NOTIFICATION_THROTTLE_MS) ||
                                 (percent >= 0 && percent != lastNotifPercent && (percent == 100 || percent - lastNotifPercent >= 2))
-                            )
                         if (shouldEmitNotif) {
                             lastNotifEmitMs = now
                             lastNotifPercent = percent
                             notifyProgressUpdate(
                                 context = applicationContext,
                                 regionDisplayName = regionDisplayName,
-                                progressPercent = percent,
-                                fgsPromoted = true
+                                progressPercent = percent
                             )
                         }
                     },
@@ -357,6 +337,7 @@ class OfflineMapDownloadWorker(
                     }
                 }
             } finally {
+                cancelProgressNotification(applicationContext)
                 val wasExplicitlyCancelled = cancelledWorkIds.remove(workIdStr)
                 completionHandle?.dispose()
                 activeCallsByWorkId.remove(workIdStr)
@@ -368,21 +349,6 @@ class OfflineMapDownloadWorker(
                     completeActiveAndPromoteNext(applicationContext, regionId, workIdStr)
                 }
             }
-        }
-    }
-
-    internal suspend fun trySetForeground(
-        foregroundInfo: ForegroundInfo,
-        setter: suspend (ForegroundInfo) -> Unit = { setForeground(it) }
-    ): Boolean {
-        return try {
-            setter(foregroundInfo)
-            true
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            Log.w(TAG, "Unable to promote offline map download to foreground service: ${t.message}")
-            false
         }
     }
 
@@ -622,39 +588,15 @@ class OfflineMapDownloadWorker(
                 .build()
         }
 
-        internal fun createForegroundInfo(
-            context: Context,
-            regionDisplayName: String,
-            progressPercent: Int,
-            sdkInt: Int = Build.VERSION.SDK_INT
-        ): ForegroundInfo {
-            ensureNotificationChannel(context, sdkInt)
-            val notification = buildProgressNotification(context, regionDisplayName, progressPercent)
-            return if (sdkInt >= Build.VERSION_CODES.Q) {
-                ForegroundInfo(
-                    NOTIFICATION_ID_OFFLINE_MAP_DOWNLOAD,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                )
-            } else {
-                ForegroundInfo(
-                    NOTIFICATION_ID_OFFLINE_MAP_DOWNLOAD,
-                    notification
-                )
-            }
-        }
-
         @SuppressLint("MissingPermission")
         internal fun notifyProgressUpdate(
             context: Context,
             regionDisplayName: String,
             progressPercent: Int,
-            fgsPromoted: Boolean,
             sdkInt: Int = Build.VERSION.SDK_INT
-        ) {
-            if (!fgsPromoted || sdkInt == 0) return
-            if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
-                val granted = try {
+        ): Boolean {
+            val canPost = sdkInt != 0 && (
+                sdkInt < Build.VERSION_CODES.TIRAMISU || try {
                     ContextCompat.checkSelfPermission(
                         context,
                         Manifest.permission.POST_NOTIFICATIONS
@@ -662,14 +604,32 @@ class OfflineMapDownloadWorker(
                 } catch (_: Throwable) {
                     false
                 }
-                if (!granted) return
+                )
+            return if (!canPost) {
+                false
+            } else {
+                try {
+                    ensureNotificationChannel(context, sdkInt)
+                    val notification = buildProgressNotification(context, regionDisplayName, progressPercent)
+                    NotificationManagerCompat.from(context)
+                        .notify(NOTIFICATION_ID_OFFLINE_MAP_DOWNLOAD, notification)
+                    true
+                } catch (_: Throwable) {
+                    // Non-fatal; download continues without progress notification
+                    false
+                }
             }
+        }
+
+        internal fun cancelProgressNotification(
+            context: Context,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ) {
+            if (sdkInt == 0) return
             try {
-                val notification = buildProgressNotification(context, regionDisplayName, progressPercent)
-                NotificationManagerCompat.from(context)
-                    .notify(NOTIFICATION_ID_OFFLINE_MAP_DOWNLOAD, notification)
+                NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_OFFLINE_MAP_DOWNLOAD)
             } catch (_: Throwable) {
-                // Non-fatal; foreground notification remains active
+                // Non-fatal in mocked/JVM environments
             }
         }
 

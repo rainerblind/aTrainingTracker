@@ -1,10 +1,11 @@
 # System Requirements Specification: Data Exchange and Cloud Integration
 
 **Document ID**: `DOC-SYS-DEX`  
-**Version**: 1.2.10  
-**ASPICE Process Areas**: SYS.2 (System Requirements Analysis, BP1–BP3)  
-**Requirement Reference**: `REQ-PRO-055` (`REQ-PRO-055.1`, `REQ-PRO-055.2`)  
-**Test Reference**: `TST-PRO-055` (`TST-PRO-055.1`–`TST-PRO-055.3`)  
+**Version**: 2.0.0  
+**ASPICE Process Areas**: SYS.2 (System Requirements Analysis, BP1–BP5)  
+**Requirement Reference**: `REQ-PRO-055` (`REQ-PRO-055.1`, `REQ-PRO-055.2`), `REQ-PRO-152` (`REQ-PRO-152.2`)  
+**Test Reference**: `TST-PRO-055` (`TST-PRO-055.1`–`TST-PRO-055.3`), `TST-PRO-152` (`TST-PRO-152.2`)  
+**Stakeholder Baseline**: [`docs/system/stakeholder_requirements.md`](stakeholder_requirements.md) (`DOC-SYS-STK`, `STK-001`–`STK-012`)  
 **Author**: Antigravity Autonomous Engineering Pair  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
@@ -13,15 +14,16 @@
 
 ## 1. Scope & Operational Context
 
-This document establishes the formal, black-box system requirements (`SYSREQ-DEX-001` through `SYSREQ-DEX-008`) for data exchange, telemetry export/import, Polar BLE PFTP/PMD offline backfill, external DEM elevation queries, cloud services integration, and disaster recovery in **aTrainingTracker**.
+This document establishes the formal, **black-box system requirements** (`SYSREQ-DEX-001` through `SYSREQ-DEX-008`) for data exchange, open-format telemetry export/import, Polar BLE PFTP/PMD offline backfill, external DEM elevation queries, cloud synchronization, atomic backup/recovery, and privacy/security boundaries in **aTrainingTracker**. Statements specify exclusively observable behavior, external protocols/formats, and measurable criteria; software realization bindings reside strictly in `* **Traced Software Components**:` and Section 3/4 traceability matrices.
 
 These requirements satisfy ASPICE 4.0 **SYS.2 (System Requirements Analysis)** Base Practices:
-* **SYS.2 BP1**: *Specify system requirements* – Define functional, non-functional, security, and interface data requirements.
-* **SYS.2 BP2**: *Structure system requirements* – Organize requirements by domain (Export, Import, Cloud Sync, Backup, Security).
-* **SYS.2 BP3**: *Analyze system requirements* – Ensure verifiability, privacy safeguards, and complete traceability.
+* **SYS.2 BP1**: *Specify system requirements* – Define pure black-box functional, non-functional, security, and external data-exchange requirements.
+* **SYS.2 BP2**: *Structure system requirements* – Organize requirements by capability domain, priority, and stakeholder origin.
+* **SYS.2 BP3**: *Analyze system requirements* – Document feasibility, technical risk, and interdependencies for every system requirement.
+* **SYS.2 BP5**: *Ensure consistency and bilateral traceability* – Trace upward to `STK-*` (`DOC-SYS-STK`) and downward to semantically aligned `REQ-*` software requirements.
 
 > [!NOTE]
-> `SystemDataExchangeRequirementsContractTest.kt` is a **document consistency & code-grounding check**, not a system behavioral verification measure. Behavioral verification is performed via **SYS.4** (`SYS-INT-001`, `SYS-INT-005`, `SYS-INT-006`) and **SYS.5** (`SYS-VRF-007`, `SYS-VRF-008`, `SYS-VRF-010`) (`ATT-9520` / `REQ-PRO-140.3`).
+> `SystemDataExchangeRequirementsContractTest.kt` is a **document consistency & black-box purity check**, not a system behavioral verification measure. Behavioral verification is performed via **SYS.4** (`SYS-INT-001`, `SYS-INT-005`, `SYS-INT-006`) and **SYS.5** (`SYS-VRF-007`, `SYS-VRF-008`, `SYS-VRF-010`) (`ATT-9520` / `REQ-PRO-140.3`).
 
 ---
 
@@ -29,129 +31,166 @@ These requirements satisfy ASPICE 4.0 **SYS.2 (System Requirements Analysis)** B
 
 ### SYSREQ-DEX-001: Multi-Format Telemetry Export Interoperability
 * **Title**: Multi-Format Telemetry Export Interoperability
+* **Stakeholder Requirement(s)**: `STK-007`
 * **Statement**: The system SHALL export completed endurance workouts into standard open formats without loss of captured metric fidelity:
-  1. *Flexible & Interoperable Data Transfer (FIT)*: Garmin FIT 2.0 binary container (`.fit`, `FileFormat.FIT`, MIME `application/vnd.ant.fit`) via `FitFileWriter.kt` with file header, device info, record mesgs (timestamp, lat/lng, distance, speed, HR, cadence, power, temperature, elevation), lap mesgs, and session summaries.
-  2. *Garmin Training Center XML (TCX)*: Standard XML schema (`.tcx`, `FileFormat.TCX`, MIME `application/vnd.garmin.tcx+xml`) via `TCXFileWriter.kt` including trackpoint extensions (`TPX`).
-  3. *GPS Exchange Format (GPX)*: Open geospatial standard (`.gpx`, `FileFormat.GPX`, MIME `application/gpx+xml`) via `GPXFileWriter.java` containing trackpoints, elevation, and Garmin TrackPointExtension elements.
-  4. *Tabular Plaintext (CSV)*: Comma-separated values (`.csv`, `FileFormat.CSV`, MIME `text/csv`) via `CSVFileWriter.java` exporting raw 1-Hz discrete telemetry rows for external spreadsheet or scientific analysis.
-  5. The export pipeline SHALL enforce canonical distance (`DistanceFormatter`), elevation (`AltitudeFormatter`), and speed/pace formatting across all export serialization paths.
-* **Rationale**: Athletes require vendor-neutral mobility of their training data across desktop software (GoldenCheetah), third-party ecosystems, and long-term offline archives.
+  1. *Flexible & Interoperable Data Transfer (FIT)*: Garmin FIT 2.0 binary container (`.fit`, MIME `application/vnd.ant.fit`) with valid file header, device info, 1-Hz record messages (timestamp, coordinates, distance, speed, heart rate, cadence, power, temperature, elevation), lap messages, session summary, and 16-bit CRC checksum.
+  2. *Garmin Training Center XML (TCX)*: Standard XML schema (`.tcx`, MIME `application/vnd.garmin.tcx+xml`) including trackpoint extensions (`TPX`).
+  3. *GPS Exchange Format (GPX)*: Open geospatial standard (`.gpx`, MIME `application/gpx+xml`) containing trackpoints, elevation, and Garmin TrackPointExtension elements.
+  4. *Tabular Plaintext (CSV)*: Comma-separated values (`.csv`, MIME `text/csv`) exporting discrete 1-Hz telemetry rows for external spreadsheet or scientific analysis, alongside optional raw diagnostic sensor sidecars.
+  5. Exported distance, elevation, speed, and pace values SHALL use consistent canonical metric/imperial unit formatting across all export pathways.
+* **Rationale**: Athletes require vendor-neutral mobility of their training data across desktop analytics tools (e.g., GoldenCheetah), third-party ecosystems, and long-term offline archives.
+* **Analysis**:
+  - *Feasibility*: High — FIT 2.0 binary specification and TCX/GPX/CSV schemas are well-established open formats.
+  - *Risk*: Medium — malformed FIT CRC checksums or inconsistent units would cause third-party parsers (Strava, GoldenCheetah) to reject or misread workouts.
+  - *Interdependencies*: Consumes 1-Hz persisted records from `SYSREQ-TRK-003` and post-workout backfill from `SYSREQ-DEX-007`; supplies payload files to `SYSREQ-DEX-003` and `SYSREQ-DEX-004`.
 * **Priority**: High
 * **Verification Method**: SYS.4 (`SYS-INT-006`, `SystemInterfaceIntegrationAndroidTest.kt`, `INT-SWE-07` `FileExportersIntegrationTest.kt`) & SYS.5 (`SYS-VRF-007`)
-* **Traced Software Components**: `ExportManager.java`, `FileFormat.java`, `FitFileWriter.kt`, `TCXFileWriter.kt`, `GPXFileWriter.java`, `CSVFileWriter.java`
+* **Traced Software Components**: `ExportManager.java`, `FileFormat.java`, `FitFileWriter.kt`, `TCXFileWriter.kt`, `GPXFileWriter.java`, `CSVFileWriter.java`, `RawSensorFileExporter.kt`, `RawSensorSidecarFiles.kt`, `PolarRawTelemetryReader.kt`
 
 ### SYSREQ-DEX-002: Multi-Format Workout Ingestion & Collision Deduplication
 * **Title**: Multi-Format Workout Ingestion & Collision Deduplication
-* **Statement**: The system SHALL ingest historical workout recordings in standard formats (FIT, TCX, GPX) and bulk export metadata (CSV):
-  1. Parse discrete workout trackpoints, lap markers, sensor telemetry, and workout metadata from FIT, TCX, and GPX files into the application SQLite database (`WorkoutSummaries.db`, `WorkoutSamples.db`) via dedicated parsers (`FitWorkoutParser.kt`, `GpxWorkoutParser.kt`, `TcxWorkoutParser.kt`).
-  2. Parse athlete activity metadata from bulk export `activities.csv` manifests via `StravaCsvParser.kt`.
-  3. Perform collision detection and deduplication against existing sessions based on start timestamp, duration, and trajectory spatial bounding box to prevent duplicate workout entries.
-  4. Support batch import workflows (e.g. Strava bulk export archive ingestion) with non-blocking background execution (`LegacyImportEngine.kt`, `StravaBulkExportImporter.kt`).
-* **Rationale**: Athletes switching from other devices or platforms must be able to restore historical training logs without creating duplicated entries.
+* **Stakeholder Requirement(s)**: `STK-007`
+* **Statement**: The system SHALL ingest historical workout recordings in standard open formats (`.fit`, `.tcx`, `.gpx`) and bulk export metadata manifests (`activities.csv`):
+  1. Parse discrete trackpoints, lap markers, sensor telemetry, and activity metadata into durable on-device storage while executing batch imports non-blockingly in the background.
+  2. Detect collisions against existing recorded sessions using start timestamp, duration, and trajectory spatial bounding box so re-imported files do not create duplicate workouts (while optionally merging missing sensor streams when matching duplicates are detected).
+* **Rationale**: Athletes migrating from other tracking devices or restoring historical platform archives must be able to import multi-year logs cleanly without duplicate entries.
+* **Analysis**:
+  - *Feasibility*: High — streaming XML/binary parsers handle multi-thousand-workout archives within mobile heap bounds.
+  - *Risk*: Medium — timezone offsets or cold-start outlier timestamps in third-party GPX/FIT exports can defeat naive duplicate checks unless bounded tolerances and timestamp sanitization are applied.
+  - *Interdependencies*: Complements `SYSREQ-DEX-001` (round-trip format parity) and feeds local history protected by `SYSREQ-DEX-005`.
 * **Priority**: High
 * **Verification Method**: SYS.4 (`SYS-INT-006`, `SystemInterfaceIntegrationAndroidTest.kt`, `INT-SWE-07` `FileExportersIntegrationTest.kt`) & SYS.5 (`SYS-VRF-007`)
-* **Traced Software Components**: `LegacyImportEngine.kt`, `StravaBulkExportImporter.kt`, `WorkoutDataMapper.kt`, `WorkoutSamplesDatabaseManager.java`, `StravaCsvParser.kt`
+* **Traced Software Components**: `LegacyImportEngine.kt`, `StravaBulkExportImporter.kt`, `WorkoutDataMapper.kt`, `WorkoutSamplesDatabaseManager.java`, `StravaCsvParser.kt`, `FitWorkoutParser.kt`, `GpxWorkoutParser.kt`, `TcxWorkoutParser.kt`
 
 ### SYSREQ-DEX-003: Cloud Activity Synchronization & Rate Governance
 * **Title**: Cloud Activity Synchronization & Rate Governance (Strava)
-* **Statement**: The system SHALL support cloud workout synchronization via the Strava v3 REST API:
-  1. Authorize athlete access via OAuth2 authorization code flow with secure refresh token exchange and variant-scoped callback redirection (`strava.${applicationId}`).
-  2. Perform asynchronous multipart workout file uploads (`/api/v3/uploads`) with background status polling and upload success confirmation.
-  3. Enforce Strava API rate limit compliance (15-minute and 24-hour request windows) to prevent API throttling or quota exhaustion.
-  4. Synchronize athlete equipment (bikes, shoes) and auto-assign gear to matched workout activity types (`StravaEquipmentSyncWorker.kt`).
-  5. Synchronize athlete routes (`StravaRoutesSyncWorker.kt`) and starred segments (`StravaSegmentsSyncWorker.kt`) via background workers.
-* **Rationale**: Social sharing, route exploration, and cloud analytics on platforms like Strava are primary use cases for endurance athletes.
+* **Stakeholder Requirement(s)**: `STK-008`
+* **Statement**: The system SHALL support optional cloud workout, equipment, route, and segment synchronization with the Strava v3 REST API:
+  1. Authorize athlete access via OAuth2 authorization code flow with secure token refresh and build-variant-isolated callback URI redirection.
+  2. Perform asynchronous multipart `.fit` workout uploads (`/api/v3/uploads`) with background status polling until remote processing confirmation.
+  3. Respect Strava API 15-minute and 24-hour rate limits by classifying HTTP `429`/`5xx` responses as retryable with exponential backoff rather than dropping uploads.
+  4. Synchronize athlete equipment (bikes, shoes), starred routes, and starred segments asynchronously in the background.
+* **Rationale**: Social sharing, route/segment discovery, and gear mileage tracking on Strava are core athlete workflows that must remain resilient to transient network and API quota limits.
+* **Analysis**:
+  - *Feasibility*: High — Strava v3 REST and OAuth2 specifications are stable and verified via mocked HTTP integration tests.
+  - *Risk*: Medium — exceeding API rate quotas or leaking OAuth tokens across build variants can break sync or expose credentials.
+  - *Interdependencies*: Consumes `.fit` exports from `SYSREQ-DEX-001`, feeds routes/segments to `SYSREQ-TRK-008`/`SYSREQ-TRK-009`, and relies on `SYSREQ-DEX-006` for credential protection.
 * **Priority**: High
 * **Verification Method**: SYS.4 (`SYS-INT-005`, `SystemInterfaceIntegrationAndroidTest.kt`, `INT-SWE-08` `CloudHealthConnectIntegrationTest.kt`) & SYS.5 (`SYS-VRF-008`)
 * **Traced Software Components**: `StravaUploader.kt`, `StravaHelper.kt`, `StravaUploadDbHelper.java`, `StravaEquipmentSyncWorker.kt`, `StravaRoutesSyncWorker.kt`, `StravaSegmentsSyncWorker.kt`, `AuthCredentialsStore.kt`
 
 ### SYSREQ-DEX-004: Cloud Storage Synchronization & Automatic Backup
 * **Title**: Cloud Storage Synchronization & Automatic Backup (Dropbox & Google Drive)
-* **Statement**: The system SHALL support automated and manual cloud archiving of completed workout files and full database backups:
-  1. *Dropbox Integration*: Integrate Dropbox API v2 (`com.dropbox.core:dropbox-core-sdk:8.0.2`, `DropboxUploader.java`) with OAuth2 PKCE authorization, uploading workout files to user-configured subfolders and periodic `.attbackup` archives to `/Backups/`.
-  2. *Google Drive Integration*: Integrate Google Drive REST API v3 (`GoogleDriveUploader.kt`, `GoogleDriveClient.kt`) with Google Sign-In authorization, uploading workout files and synchronizing application backups to `aTrainingTracker/Backups/` (`GoogleDriveBackupManager.kt`).
-  3. Cloud synchronization tasks SHALL execute within background `WorkManager` workers, automatically retrying upon transient network dropouts without impeding the live tracking engine.
-* **Rationale**: Seamless off-device cloud replication protects athletes against hardware loss, phone damage, or accidental database corruption.
+* **Stakeholder Requirement(s)**: `STK-008`
+* **Statement**: The system SHALL support automated and manual off-device cloud archiving of completed workout files and full application backups:
+  1. *Dropbox*: Authorize via OAuth2 PKCE against Dropbox API v2, uploading exported workout files to user-configured folders and periodic `.attbackup` archives to `/Backups/`.
+  2. *Google Drive*: Authorize via Google Sign-In against Google Drive REST API v3, uploading workout files and synchronizing application backups to `aTrainingTracker/Backups/`.
+  3. Execute all cloud transfers asynchronously in the background with automatic retry on transient network unavailability without impacting live tracking.
+* **Rationale**: Automated off-device cloud replication safeguards years of athlete training history against phone loss, theft, or hardware failure.
+* **Analysis**:
+  - *Feasibility*: High — Dropbox API v2 and Google Drive REST v3 SDK/HTTP interfaces are mature and support resumable/background execution.
+  - *Risk*: Medium — large multi-hundred-megabyte backup archives over unstable mobile connections require resilient background retry and non-blocking scheduling.
+  - *Interdependencies*: Uploads artifacts produced by `SYSREQ-DEX-001` and `SYSREQ-DEX-005`; relies on `SYSREQ-DEX-006` for token protection.
 * **Priority**: High
 * **Verification Method**: SYS.4 (`SYS-INT-005`, `SystemInterfaceIntegrationAndroidTest.kt`, `INT-SWE-08` `CloudHealthConnectIntegrationTest.kt`) & SYS.5 (`SYS-VRF-008`)
-* **Traced Software Components**: `DropboxUploader.java`, `DropboxBackupManager.kt`, `GoogleDriveUploader.kt`, `GoogleDriveBackupManager.kt`, `GoogleDriveClient.kt`, `BackupWorker.kt`
+* **Traced Software Components**: `DropboxUploader.java`, `DropboxBackupManager.kt`, `GoogleDriveUploader.kt`, `GoogleDriveBackupManager.kt`, `GoogleDriveClient.kt`, `BackupWorker.kt`, `RawSensorSidecarFiles.kt`
 
 ### SYSREQ-DEX-005: Full Application State Backup & Atomic Recovery Pipeline
 * **Title**: Full Application State Backup & Atomic Recovery Pipeline (`.attbackup`)
-* **Statement**: The system SHALL provide an atomic, self-contained application backup and restoration pipeline:
-  1. Bundle all application databases (`WorkoutSummaries.db`, `WorkoutSamples.db`, `WorkoutClusters.db`, etc.), XML shared preferences, and associated photo attachments into a single compressed `.attbackup` archive (`BackupManager.BACKUP_FILENAME = "aTrainingTracker_backup.attbackup"`).
-  2. Verify that destination storage has at least 1.5x the required uncompressed free disk space prior to initiating backup generation.
-  3. Execute SQLite WAL flush and checkpointing (`PRAGMA wal_checkpoint(FULL)`) prior to database copying to guarantee ACID snapshot consistency.
-  4. Write the backup to a temporary staging file (`aTrainingTracker_backup.attbackup.tmp`) and atomically rename upon completion to prevent corrupted partial archives.
-  5. Validate ZIP entry paths upon restoration via `SecureZipExtractor` to protect against Zip Slip path traversal vulnerabilities (`REQ-SEC-004`).
-* **Rationale**: Total disaster recovery and phone-to-phone migration require an airtight, atomic snapshot of all local athlete history.
+* **Stakeholder Requirement(s)**: `STK-009`, `STK-010`
+* **Statement**: The system SHALL provide a self-contained, atomic full-application backup and restoration pipeline:
+  1. Package all local workout databases, user configuration preferences (excluding sensitive credentials), and workout photo attachments into a single compressed archive (`aTrainingTracker_backup.attbackup`).
+  2. Verify at least `1.5x` the uncompressed backup size in available destination storage before starting archive creation.
+  3. Flush pending transactional database logs to a consistent ACID snapshot, write to a temporary staging archive, and atomically rename upon completion to prevent partial/corrupted backups.
+  4. Validate every archive entry path during restoration to reject path-traversal attacks (Zip Slip) before writing any file to disk.
+* **Rationale**: Complete disaster recovery and phone-to-phone migration require an airtight, tamper-safe, atomic local snapshot of all athlete history.
+* **Analysis**:
+  - *Feasibility*: High — standard ZIP archiving with WAL checkpointing, pre-flight free-space checks, and canonical path validation is deterministic and fast.
+  - *Risk*: High (data integrity & security) — partial writes during low storage or unvalidated ZIP paths could corrupt all historical workouts or overwrite arbitrary app files.
+  - *Interdependencies*: Protects all local state produced by `SYSREQ-TRK-003` and `SYSREQ-DEX-002`; enforces credential exclusion from `SYSREQ-DEX-006` and supplies archives to `SYSREQ-DEX-004`.
 * **Priority**: High
 * **Verification Method**: SYS.4 (`SYS-INT-006`, `SystemInterfaceIntegrationAndroidTest.kt`, `INT-SWE-06` `PersistenceSqliteIntegrationTest.kt`) & SYS.5 (`SYS-VRF-008`)
 * **Traced Software Components**: `BackupManager.kt`, `SecureZipExtractor.kt`, `BackupRestoreViewModel.kt`, `DatabaseConnectionManager.kt`, `DatabaseSchemaRegistry.kt`
 
 ### SYSREQ-DEX-006: Credential Protection, Security Isolation & Decommissioned Boundaries
 * **Title**: Credential Protection, Security Isolation & Decommissioned Platform Boundaries
-* **Statement**: The system SHALL enforce strict data privacy, credential protection, and interface lifecycle boundaries:
-  1. *Credential Protection*: Sensitive user authentication tokens, OAuth refresh secrets, and cloud credentials stored in `auth_credentials_prefs.xml` SHALL be strictly excluded from `.attbackup` archives and Android Auto Backup (`@xml/full_backup_content`, `full_backup_content.xml`, and `data_extraction_rules.xml`).
-  2. *Legacy Credential Purging*: Any legacy credential keys found in default shared preferences SHALL be automatically migrated and purged (`AuthCredentialsStore.migrateLegacyCredentials()`).
-  3. *Health Connect Gating*: Integration with Android Health Connect API (`ExerciseSessionRecord`, `HeartRateRecord`) and HRV/RHR biometric ingestion (`HealthConnectHrvImporter.kt`) SHALL enforce dynamic runtime user permission consent before transmitting or reading samples.
-  4. *Decommissioned Platform Boundaries*: Permanently retired third-party cloud interfaces (Runkeeper HealthGraph API and TrainingPeaks API) SHALL be maintained as inert schema placeholders strictly to preserve historical SQLite database schema integrity and prevent migration regressions.
-* **Rationale**: Exported archives and cloud services must never leak athlete credentials, and deprecated cloud platforms must not trigger runtime communication errors.
+* **Stakeholder Requirement(s)**: `STK-006`, `STK-008`, `STK-010`, `STK-011`
+* **Statement**: The system SHALL enforce strict athlete privacy, credential isolation, consent gating, and decommissioned-interface boundaries:
+  1. *Credential Exclusion*: Sensitive authentication tokens and OAuth refresh secrets SHALL be sequestered in isolated credential storage strictly excluded from `.attbackup` archives and Android OS cloud/device-transfer backups, with automatic migration and purging of any legacy credential keys.
+  2. *Health Connect Consent Gating*: Exporting exercise/heart-rate records to and importing HRV/resting-heart-rate biometrics from Android Health Connect SHALL require explicit runtime user permission consent prior to any read or write.
+  3. *Decommissioned Platform Boundaries*: Permanently retired third-party cloud interfaces (Runkeeper HealthGraph API, TrainingPeaks API, and PebbleKit) SHALL execute zero external network/SDK communication while preserving inert historical database columns for backward migration stability.
+* **Rationale**: Backup files and OS cloud transfers must never expose OAuth secrets, health data must remain strictly opt-in, and retired third-party platforms must never cause runtime errors or break legacy upgrades.
+* **Analysis**:
+  - *Feasibility*: High — declarative OS backup exclusion rules, dedicated credential storage, and runtime Health Connect permission checks are natively supported on Android.
+  - *Risk*: High (security & privacy) — accidental inclusion of OAuth tokens in shared `.attbackup` files or unauthorized health data access would cause severe privacy/policy violations.
+  - *Interdependencies*: Constrains `SYSREQ-DEX-003`, `SYSREQ-DEX-004`, and `SYSREQ-DEX-005`, and interfaces with biometric recovery in `SYSREQ-TRK-012`.
 * **Priority**: High
 * **Verification Method**: SYS.4 (`SYS-INT-005`, `SYS-INT-006`, `SystemInterfaceIntegrationAndroidTest.kt`, `INT-SWE-08` `CloudHealthConnectIntegrationTest.kt`) & SYS.5 (`SYS-VRF-008`)
 * **Traced Software Components**: `AuthCredentialsStore.kt`, `full_backup_content.xml`, `data_extraction_rules.xml`, `HealthConnectManager.kt`, `HealthConnectHrvImporter.kt`, `WorkoutSummariesDatabaseManager.java`
 
 ### SYSREQ-DEX-007: Polar BLE PFTP/PMD Offline Recording, Clock Sync & Post-Workout Backfill
 * **Title**: Polar BLE PFTP/PMD Offline Recording, Clock Sync & Post-Workout Backfill
-* **Statement**: The system SHALL manage Polar BLE SDK `8.6.0` (`com.github.polarofficial:polar-ble-sdk:8.6.0`) offline flash recording and post-workout telemetry backfill over Polar File Transfer Protocol (`0000feee-0000-1000-8000-00805f9b34fb`, `SERVICE_POLAR_PFTP`) and Polar Measurement Data (`fb005c80-02e7-f387-1cad-8acd2d8df0c8`, `SERVICE_POLAR_PMD`):
-  1. Synchronize sensor device clocks, arbitrate GATT connections (`PolarOfflineGattCoordinator.kt`), and arm/stop internal flash recording on Polar H10 and Verity Sense sensors (`PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `PolarOnlineStreamingBridge.kt`).
-  2. Execute asynchronous foreground-protected post-workout stop and PFTP backfill bounded by `BACKFILL_TIMEOUT_MS = 30_000L` (`30s`) for Polar H10 and `BACKFILL_TIMEOUT_MS = 45_000L` (`45s`, `FETCH_TIMEOUT_MS = 30_000L`) for Polar Verity Sense prior to `ExportManager` export generation (`REQ-TRK-084`, `REQ-TRK-091`), persisting raw telemetry diagnostic sidecars (`PolarRawTelemetryRecorder.kt`, `REQ-EXP-044`).
-* **Rationale**: Athletes lose RF connectivity during swimming or gym sessions; offline sensor flash recording and deterministic `30s` (H10) / `45s` (Verity Sense) post-workout backfill guarantee gap-free FIT/TCX/Strava exports.
+* **Stakeholder Requirement(s)**: `STK-001`, `STK-002`, `STK-009`
+* **Statement**: The system SHALL manage on-sensor offline flash recording and post-workout telemetry backfill with compatible Polar BLE sensors over Polar File Transfer Protocol (`0000feee-0000-1000-8000-00805f9b34fb`) and Polar Measurement Data (`fb005c80-02e7-f387-1cad-8acd2d8df0c8`):
+  1. Synchronize sensor clocks, arbitrate concurrent BLE GATT access, and arm/stop internal flash recording on Polar H10 and Verity Sense sensors.
+  2. Upon workout completion, execute foreground-protected post-workout stop and backfill bounded by `<= 30 s` for Polar H10 and `<= 45 s` for Polar Verity Sense prior to final workout export generation, merging aligned HR/RR/swim telemetry into local storage and optionally retaining raw diagnostic telemetry sidecars.
+* **Rationale**: Athletes routinely lose live BLE connectivity during swimming or gym sessions; sensor-side flash recording and bounded post-workout backfill ensure gap-free workout exports.
+* **Analysis**:
+  - *Feasibility*: High — Polar BLE SDK `8.6.0` supports PFTP/PMD offline recording and backfill over standard Android BLE stacks.
+  - *Risk*: Medium — concurrent live BLE GATT subscriptions and PFTP transfers can deadlock or time out if GATT arbitration and bounded timeouts are not strictly enforced.
+  - *Interdependencies*: Coordinates GATT access with `SYSREQ-TRK-002`, executes under short-lived foreground protection (`SYSREQ-TRK-005`), supplies swim/HRV backfill for `SYSREQ-TRK-011`/`SYSREQ-TRK-012`, and completes before `SYSREQ-DEX-001` export.
 * **Priority**: High
 * **Verification Method**: SYS.4 (`SYS-INT-001`, `SYS-INT-006`, `SystemInterfaceIntegrationAndroidTest.kt`, `TrackerServiceIntegrationTest.kt`) & SYS.5 (`SYS-VRF-010`)
 * **Traced Software Components**: `PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `PolarOfflineHrTimestampAligner.kt`, `PolarOfflineGattCoordinator.kt`, `PolarOnlineStreamingBridge.kt`, `PolarOfflineCapabilityStore.kt`, `PolarRawTelemetryRecorder.kt`, `WorkoutSamplesDatabaseManager.java`, `WorkoutSamplesHrRrBackfillHelper.kt`, `HrvPostWorkoutRecomputer.kt`, `WorkoutPostProcessingCoordinator.kt`, `WorkoutPostProcessingService.kt`, `TrackerService.java`, `BluetoothConstants.java`
 
-### SYSREQ-DEX-008: External Elevation Model (Open-Meteo DEM) & Cloud Telemetry Enrichment
-* **Title**: External Elevation Model (Open-Meteo DEM) & Cloud Telemetry Enrichment
-* **Statement**: The system SHALL query external Digital Elevation Model (DEM) reference altitudes and enrich local terrain caches with graceful offline fallback:
-  1. Retrieve reference terrain elevation profiles via HTTPS GET from Open-Meteo (`https://api.open-meteo.com/v1/elevation`, `ElevationService.kt`) and persist spatial lookup caches in SQLite (`ElevationCacheDatabaseManager.kt`).
-  2. Calibrate barometric/GNSS altitude profiles and heal corrupted historical elevation tracks (`REQ-DAT-014`, `REQ-CLM-009`) without blocking live 1-Hz tracking when network connectivity is unavailable.
-* **Rationale**: Smartphone barometers require sea-level reference calibration and historical GPS tracks benefit from authoritative DEM elevation healing.
+### SYSREQ-DEX-008: External Elevation Model (Open-Meteo DEM) & Offline DEM Enrichment
+* **Title**: External Elevation Model (Open-Meteo DEM) & Offline DEM Enrichment
+* **Stakeholder Requirement(s)**: `STK-003`, `STK-008`, `STK-009`
+* **Statement**: The system SHALL retrieve Digital Elevation Model (DEM) reference terrain altitudes from external HTTP services (`https://api.open-meteo.com/v1/elevation`) and optional local offline DEM elevation packs with graceful offline degradation:
+  1. Query reference terrain elevations for active calibration, planned routes, and corrupted historical tracks, caching retrieved elevation tiles locally for offline reuse.
+  2. When network connectivity is unavailable, degrade gracefully to cached or local offline DEM data without blocking live 1-Hz tracking or crashing background workers.
+* **Rationale**: Smartphone barometers require accurate reference altitude anchoring and GPX routes lacking elevation tags benefit from authoritative terrain DEM enrichment both online and offline.
+* **Analysis**:
+  - *Feasibility*: High — Open-Meteo REST queries and local SRTM/Sonny `.hgt` elevation tile lookups are lightweight and cache-friendly.
+  - *Risk*: Low — transient API outages or grid-step boundaries between adjacent DEM tiles must be smoothed/gated so they do not inject artificial altitude jumps.
+  - *Interdependencies*: Supplies reference altitude to `SYSREQ-TRK-004` (priority ordering), `SYSREQ-TRK-008` (barometric calibration & climb validation), and `SYSREQ-TRK-009` (route elevation profiles & hillshading).
 * **Priority**: Medium
 * **Verification Method**: SYS.4 (`SYS-INT-005`, `SYS-INT-006`, `SystemInterfaceIntegrationAndroidTest.kt`, `INT-SWE-08` `CloudHealthConnectIntegrationTest.kt`) & SYS.5 (`SYS-VRF-010`)
 * **Traced Software Components**: `ElevationService.kt`, `ElevationCacheDatabaseManager.kt`, `ElevationResult.kt`
 
 ---
 
-## 3. System Requirements & Software Code Grounding Matrix
+## 3. External Interface & Grounded Implementation Reference Matrix
 
-| System Requirement | Primary Capabilities | Traced Software Classes | Grounded Constants / Parameters |
+This reference table maps each black-box data-exchange requirement to its verified external standards, thresholds, and grounded software/configuration artifacts (kept outside black-box `* **Statement**:` text per `SYS.2 BP1`):
+
+| System Requirement | Stakeholder Origin | External Format / Protocol / Threshold | Grounded Software / Configuration Binding |
 | :--- | :--- | :--- | :--- |
-| `SYSREQ-DEX-001` | Multi-format telemetry export (FIT, TCX, GPX, CSV) | `REQ-DAT-012`, `REQ-DAT-013`, `REQ-DAT-017`, `REQ-DAT-018`, `REQ-DAT-023`, `REQ-DAT-027`, `REQ-DAT-028`, `REQ-DAT-030`, `REQ-DAT-031`, `REQ-DAT-032`, `REQ-DAT-037`, `REQ-DAT-038`, `REQ-DAT-039`, `REQ-DAT-040`, `REQ-DAT-041`, `REQ-DAT-042`, `REQ-DAT-043`, `REQ-EXP-001`, `REQ-EXP-022`, `REQ-EXP-042`, `REQ-EXP-044`, `REQ-EXP-045`, `REQ-EXP-046`, `REQ-EXP-047`, `REQ-EXP-048` | `FileFormat.FIT` (`.fit`), `FileFormat.TCX` (`.tcx`), `FileFormat.GPX` (`.gpx`), `FileFormat.CSV` (`.csv`) |
-| `SYSREQ-DEX-002` | Multi-format workout ingestion & deduplication | `REQ-DAT-001`, `REQ-DAT-014`, `REQ-DAT-019`, `REQ-DAT-021`, `REQ-DAT-025`, `REQ-DAT-034`, `REQ-MIG-018`, `REQ-MIG-022`, `REQ-MIG-024`, `REQ-MIG-033`, `REQ-MIG-037`, `REQ-MIG-039`, `REQ-MIG-046`, `REQ-MIG-051`, `REQ-MIG-053` | Timestamp and bounding box deduplication, FIT/TCX/GPX track parsers, Strava `activities.csv` manifest parser |
-| `SYSREQ-DEX-003` | Strava OAuth2 activity, route & segment sync | `REQ-EXP-002`, `REQ-EXP-003`, `REQ-EXP-005`, `REQ-EXP-006`, `REQ-EXP-007`, `REQ-EXP-008`, `REQ-EXP-009`, `REQ-EXP-010`, `REQ-EXP-011`, `REQ-EXP-012`, `REQ-EXP-013`, `REQ-EXP-014`, `REQ-EXP-015`, `REQ-EXP-016`, `REQ-EXP-017`, `REQ-EXP-019`, `REQ-EXP-021`, `REQ-EXP-023`, `REQ-EXP-043`, `REQ-EXT-001`, `REQ-EXT-002`, `REQ-EXT-003`, `REQ-EXT-004`, `REQ-EXT-005`, `REQ-EXT-006`, `REQ-EXT-007`, `REQ-EXT-008`, `REQ-EXT-010`, `REQ-RAD-007` | `/api/v3/uploads`, `strava.${applicationId}`, rate limit backoff |
-| `SYSREQ-DEX-004` | Dropbox & Google Drive cloud backup & workout sync | `REQ-DAT-020`, `REQ-DAT-022`, `REQ-DAT-024`, `REQ-DAT-029`, `REQ-EXP-018`, `REQ-EXP-044`, `REQ-EXP-045`, `REQ-EXP-048`, `REQ-MIG-002`, `REQ-MIG-003`, `REQ-MIG-007`, `REQ-MIG-008`, `REQ-MIG-009`, `REQ-MIG-010`, `REQ-MIG-019`, `REQ-MIG-028`, `REQ-MIG-030`, `REQ-MIG-031`, `REQ-MIG-034`, `REQ-MIG-035`, `REQ-MIG-036`, `REQ-MIG-038`, `REQ-MIG-040`, `REQ-MIG-049`, `REQ-MIG-050`, `REQ-MIG-052` | `/Backups/`, `aTrainingTracker/Backups/`, `dropbox-core-sdk:8.0.2` |
-| `SYSREQ-DEX-005` | Full state `.attbackup` atomic archiving & Zip Slip defense | `REQ-DAT-004`, `REQ-DAT-005`, `REQ-DAT-006`, `REQ-DAT-007`, `REQ-DAT-008`, `REQ-DAT-009`, `REQ-DAT-011`, `REQ-DAT-015`, `REQ-DAT-016`, `REQ-DAT-020`, `REQ-DAT-026`, `REQ-DAT-033`, `REQ-DAT-035`, `REQ-DAT-036`, `REQ-DAT-044`, `REQ-MIG-001`, `REQ-MIG-004`, `REQ-MIG-005`, `REQ-MIG-006`, `REQ-MIG-011`, `REQ-MIG-012`, `REQ-MIG-013`, `REQ-MIG-014`, `REQ-MIG-015`, `REQ-MIG-016`, `REQ-MIG-017`, `REQ-MIG-020`, `REQ-MIG-021`, `REQ-MIG-023`, `REQ-MIG-025`, `REQ-MIG-026`, `REQ-MIG-027`, `REQ-MIG-029`, `REQ-MIG-032`, `REQ-MIG-041`, `REQ-MIG-042`, `REQ-MIG-043`, `REQ-MIG-044`, `REQ-MIG-045`, `REQ-MIG-047`, `REQ-MIG-048` | `BACKUP_FILENAME = "aTrainingTracker_backup.attbackup"`, 1.5x space check, WAL flush |
-| `SYSREQ-DEX-006` | Credential exclusion, Health Connect, decommissioned services | `REQ-DAT-024`, `REQ-EXP-020`, `REQ-EXT-009`, `REQ-EXT-011`, `REQ-EXT-012` | Exclusion of `auth_credentials_prefs.xml`, Health Connect HRV consent, Runkeeper & TrainingPeaks inert demarcation |
-| `SYSREQ-DEX-007` | Polar BLE PFTP/PMD offline recording & 30s/45s backfill | `REQ-CON-045`, `REQ-CON-049`, `REQ-CON-050`, `REQ-SET-120`, `REQ-SET-129`, `REQ-SET-130`, `REQ-SET-141`, `REQ-TRK-084`, `REQ-TRK-091`, `REQ-EXP-044` | `0000feee-...` (`SERVICE_POLAR_PFTP`), `fb005c80-...` (`SERVICE_POLAR_PMD`), H10 `30_000L` / Verity Sense `45_000L` |
-| `SYSREQ-DEX-008` | Open-Meteo DEM elevation & spatial cache healing | `REQ-DAT-014`, `REQ-TRK-024`, `REQ-SEN-025`, `REQ-CLM-009` | `https://api.open-meteo.com/v1/elevation`, `ElevationCacheDatabaseManager.kt` |
+| `SYSREQ-DEX-001` | `STK-007` | `.fit` (FIT 2.0 + CRC), `.tcx`, `.gpx`, `.csv` | `ExportManager.java`, `FileFormat.java`, `FitFileWriter.kt`, `TCXFileWriter.kt`, `GPXFileWriter.java`, `CSVFileWriter.java` |
+| `SYSREQ-DEX-002` | `STK-007` | FIT/TCX/GPX track import, Strava `activities.csv`, collision dedup | `LegacyImportEngine.kt`, `StravaBulkExportImporter.kt`, `StravaCsvParser.kt`, `FitWorkoutParser.kt`, `GpxWorkoutParser.kt`, `TcxWorkoutParser.kt` |
+| `SYSREQ-DEX-003` | `STK-008` | Strava API v3 `/api/v3/uploads`, OAuth2, `strava.${applicationId}`, 15m/24h rate limits | `StravaUploader.kt`, `StravaEquipmentSyncWorker.kt`, `StravaRoutesSyncWorker.kt`, `StravaSegmentsSyncWorker.kt` |
+| `SYSREQ-DEX-004` | `STK-008` | Dropbox API v2 (`dropbox-core-sdk:8.0.2`, `/Backups/`); Google Drive REST v3 (`aTrainingTracker/Backups/`) | `DropboxUploader.java`, `DropboxBackupManager.kt`, `GoogleDriveUploader.kt`, `GoogleDriveBackupManager.kt`, `BackupWorker.kt` |
+| `SYSREQ-DEX-005` | `STK-009`, `STK-010` | `aTrainingTracker_backup.attbackup`, `1.5x` free space, WAL flush, atomic rename, Zip Slip defense | `BackupManager.kt`, `SecureZipExtractor.kt`, `DatabaseConnectionManager.kt`, `DatabaseSchemaRegistry.kt` |
+| `SYSREQ-DEX-006` | `STK-006`, `STK-008`, `STK-010`, `STK-011` | Excluded credential prefs, Health Connect consent, inert Runkeeper/TrainingPeaks/Pebble | `AuthCredentialsStore.kt`, `auth_credentials_prefs.xml`, `full_backup_content.xml`, `data_extraction_rules.xml`, `HealthConnectManager.kt`, `HealthConnectHrvImporter.kt` |
+| `SYSREQ-DEX-007` | `STK-001`, `STK-002`, `STK-009` | Polar PFTP (`0000feee-...`) / PMD (`fb005c80-...`), `30 s` H10 / `45 s` Verity Sense timeout | `PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `PolarOfflineGattCoordinator.kt`, `WorkoutPostProcessingCoordinator.kt` |
+| `SYSREQ-DEX-008` | `STK-003`, `STK-008`, `STK-009` | `https://api.open-meteo.com/v1/elevation`, local cache & offline `.hgt` DEM fallback | `ElevationService.kt`, `ElevationCacheDatabaseManager.kt`, `ElevationResult.kt` |
 
 ---
 
 ## 4. System-to-Software Requirement Traceability Matrix (SYS.2 BP5 -> SWE.1 BP5)
 
-The following matrix establishes bidirectional traceability between system data exchange requirements and concrete refining software requirements in `docs/requirements/req_data_migration_export_part1.md` and `docs/requirements/req_data_migration_export_part2.md`:
+Generated deterministically from authoritative `- **System Requirement(s)**:` fields across `docs/requirements/req_*.md` (`100%` bidirectional parity with [`docs/system/system_software_traceability.md`](system_software_traceability.md)):
 
-| System Requirement | System Title | Refining Software Requirements (`REQ-*`) | Grounded Classes & Verification Test |
+| System Requirement | System Title | Refining Software Requirements (`REQ-*`) | Grounded Classes & Verification Measure |
 | :--- | :--- | :--- | :--- |
-| `SYSREQ-DEX-001` | Multi-Format Telemetry Export | `REQ-DAT-012`, `REQ-DAT-013`, `REQ-DAT-017`, `REQ-DAT-018`, `REQ-DAT-023`, `REQ-DAT-027`, `REQ-DAT-028`, `REQ-DAT-030`, `REQ-DAT-031`, `REQ-DAT-032`, `REQ-DAT-037`, `REQ-DAT-038`, `REQ-DAT-039`, `REQ-DAT-040`, `REQ-DAT-041`, `REQ-DAT-042`, `REQ-DAT-043`, `REQ-EXP-001`, `REQ-EXP-022`, `REQ-EXP-042`, `REQ-EXP-044`, `REQ-EXP-045`, `REQ-EXP-046`, `REQ-EXP-047`, `REQ-EXP-048` | `ExportManager.java`, `FitFileWriter.kt`, `TCXFileWriter.kt`, `GPXFileWriter.java`, `CSVFileWriter.java`, `RawSensorFileExporter.kt`, `RawSensorSidecarFiles.kt`, `PolarRawTelemetryReader.kt`, `SYS-INT-006`, `SYS-VRF-007` |
-| `SYSREQ-DEX-002` | Multi-Format Workout Ingestion & Deduplication | `REQ-DAT-001`, `REQ-DAT-014`, `REQ-DAT-019`, `REQ-DAT-021`, `REQ-DAT-025`, `REQ-DAT-034`, `REQ-MIG-018`, `REQ-MIG-022`, `REQ-MIG-024`, `REQ-MIG-033`, `REQ-MIG-037`, `REQ-MIG-039`, `REQ-MIG-046`, `REQ-MIG-051`, `REQ-MIG-053` | `LegacyImportEngine.kt`, `StravaBulkExportImporter.kt`, `StravaCsvParser.kt`, `WorkoutSamplesDatabaseManager.java`, `SYS-INT-006`, `SYS-VRF-007` |
-| `SYSREQ-DEX-003` | Cloud Activity Sync (Strava) | `REQ-EXP-002`, `REQ-EXP-003`, `REQ-EXP-005`, `REQ-EXP-006`, `REQ-EXP-007`, `REQ-EXP-008`, `REQ-EXP-009`, `REQ-EXP-010`, `REQ-EXP-011`, `REQ-EXP-012`, `REQ-EXP-013`, `REQ-EXP-014`, `REQ-EXP-015`, `REQ-EXP-016`, `REQ-EXP-017`, `REQ-EXP-019`, `REQ-EXP-021`, `REQ-EXP-023`, `REQ-EXP-043`, `REQ-EXT-001`, `REQ-EXT-002`, `REQ-EXT-003`, `REQ-EXT-004`, `REQ-EXT-005`, `REQ-EXT-006`, `REQ-EXT-007`, `REQ-EXT-008`, `REQ-EXT-010`, `REQ-RAD-007` | `StravaUploader.kt`, `StravaEquipmentSyncWorker.kt`, `StravaRoutesSyncWorker.kt`, `StravaSegmentsSyncWorker.kt`, `SYS-INT-005`, `SYS-VRF-008` |
-| `SYSREQ-DEX-004` | Cloud Storage Sync (Dropbox & GDrive) | `REQ-DAT-020`, `REQ-DAT-022`, `REQ-DAT-024`, `REQ-DAT-029`, `REQ-EXP-018`, `REQ-EXP-044`, `REQ-EXP-045`, `REQ-EXP-048`, `REQ-MIG-002`, `REQ-MIG-003`, `REQ-MIG-007`, `REQ-MIG-008`, `REQ-MIG-009`, `REQ-MIG-010`, `REQ-MIG-019`, `REQ-MIG-028`, `REQ-MIG-030`, `REQ-MIG-031`, `REQ-MIG-034`, `REQ-MIG-035`, `REQ-MIG-036`, `REQ-MIG-038`, `REQ-MIG-040`, `REQ-MIG-049`, `REQ-MIG-050`, `REQ-MIG-052` | `DropboxBackupManager.kt`, `GoogleDriveBackupManager.kt`, `DropboxUploader.java`, `GoogleDriveUploader.kt`, `RawSensorSidecarFiles.kt`, `BackupWorker.kt`, `SYS-INT-005`, `SYS-VRF-008` |
-| `SYSREQ-DEX-005` | Full State Backup & Atomic Recovery | `REQ-DAT-004`, `REQ-DAT-005`, `REQ-DAT-006`, `REQ-DAT-007`, `REQ-DAT-008`, `REQ-DAT-009`, `REQ-DAT-011`, `REQ-DAT-015`, `REQ-DAT-016`, `REQ-DAT-020`, `REQ-DAT-026`, `REQ-DAT-033`, `REQ-DAT-035`, `REQ-DAT-036`, `REQ-DAT-044`, `REQ-MIG-001`, `REQ-MIG-004`, `REQ-MIG-005`, `REQ-MIG-006`, `REQ-MIG-011`, `REQ-MIG-012`, `REQ-MIG-013`, `REQ-MIG-014`, `REQ-MIG-015`, `REQ-MIG-016`, `REQ-MIG-017`, `REQ-MIG-020`, `REQ-MIG-021`, `REQ-MIG-023`, `REQ-MIG-025`, `REQ-MIG-026`, `REQ-MIG-027`, `REQ-MIG-029`, `REQ-MIG-032`, `REQ-MIG-041`, `REQ-MIG-042`, `REQ-MIG-043`, `REQ-MIG-044`, `REQ-MIG-045`, `REQ-MIG-047`, `REQ-MIG-048` | `BackupManager.kt`, `SecureZipExtractor.kt`, `BackupRestoreViewModel.kt`, `DatabaseConnectionManager.kt`, `SYS-INT-006`, `SYS-VRF-008` |
-| `SYSREQ-DEX-006` | Security Isolation & Credentials Shield | `REQ-DAT-024`, `REQ-EXP-020`, `REQ-EXT-009`, `REQ-EXT-011`, `REQ-EXT-012` | `AuthCredentialsStore.kt`, `full_backup_content.xml`, `data_extraction_rules.xml`, `HealthConnectHrvImporter.kt`, `SYS-INT-005`, `SYS-INT-006`, `SYS-VRF-008` |
-| `SYSREQ-DEX-007` | Polar BLE PFTP/PMD Offline Backfill (30s/45s) | `REQ-CON-045`, `REQ-CON-049`, `REQ-CON-050`, `REQ-SET-120`, `REQ-SET-129`, `REQ-SET-130`, `REQ-SET-141`, `REQ-TRK-084`, `REQ-TRK-091`, `REQ-EXP-044` | `PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `PolarOfflineHrTimestampAligner.kt`, `PolarOfflineGattCoordinator.kt`, `PolarOnlineStreamingBridge.kt`, `WorkoutSamplesDatabaseManager.java`, `WorkoutSamplesHrRrBackfillHelper.kt`, `HrvPostWorkoutRecomputer.kt`, `WorkoutPostProcessingCoordinator.kt`, `TrackerService.java`, `SYS-INT-001`, `SYS-INT-006`, `SYS-VRF-010` |
-| `SYSREQ-DEX-008` | External Elevation Model (Open-Meteo DEM) | `REQ-DAT-014`, `REQ-TRK-024`, `REQ-SEN-025`, `REQ-CLM-009` | `ElevationService.kt`, `ElevationCacheDatabaseManager.kt`, `ElevationResult.kt`, `SYS-INT-005`, `SYS-INT-006`, `SYS-VRF-010` |
+| `SYSREQ-DEX-001` | Multi-Format Telemetry Export | `REQ-DAT-012`, `REQ-DAT-013`, `REQ-DAT-017`, `REQ-DAT-018`, `REQ-DAT-023`, `REQ-DAT-027`, `REQ-DAT-028`, `REQ-DAT-030`, `REQ-DAT-031`, `REQ-DAT-032`, `REQ-DAT-037`, `REQ-DAT-038`, `REQ-DAT-039`, `REQ-DAT-040`, `REQ-DAT-041`, `REQ-DAT-042`, `REQ-DAT-043`, `REQ-DAT-050`, `REQ-DAT-051`, `REQ-EXP-001`, `REQ-EXP-022`, `REQ-EXP-042`, `REQ-EXP-044`, `REQ-EXP-045`, `REQ-EXP-046`, `REQ-EXP-047`, `REQ-EXP-048`, `REQ-EXP-051`, `REQ-EXP-052`, `REQ-EXP-053`, `REQ-EXP-054`, `REQ-FIL-075`, `REQ-MIG-058` | `ExportManager.java`, `FitFileWriter.kt`, `TCXFileWriter.kt`, `GPXFileWriter.java`, `CSVFileWriter.java`, `RawSensorFileExporter.kt`, `RawSensorSidecarFiles.kt`, `PolarRawTelemetryReader.kt`, `SYS-INT-006`, `SYS-VRF-007` |
+| `SYSREQ-DEX-002` | Multi-Format Workout Ingestion & Deduplication | `REQ-DAT-001`, `REQ-DAT-014`, `REQ-DAT-019`, `REQ-DAT-021`, `REQ-DAT-025`, `REQ-DAT-034`, `REQ-DAT-050`, `REQ-DAT-051`, `REQ-DAT-052`, `REQ-DAT-053`, `REQ-EXP-054`, `REQ-MIG-018`, `REQ-MIG-022`, `REQ-MIG-024`, `REQ-MIG-033`, `REQ-MIG-037`, `REQ-MIG-039`, `REQ-MIG-046`, `REQ-MIG-051`, `REQ-MIG-053`, `REQ-MIG-058`, `REQ-MIG-060`, `REQ-MIG-061`, `REQ-MIG-062`, `REQ-MIG-063`, `REQ-MIG-064` | `LegacyImportEngine.kt`, `StravaBulkExportImporter.kt`, `StravaCsvParser.kt`, `WorkoutSamplesDatabaseManager.java`, `SYS-INT-006`, `SYS-VRF-007` |
+| `SYSREQ-DEX-003` | Cloud Activity Sync (Strava) | `REQ-EXP-002`, `REQ-EXP-003`, `REQ-EXP-005`, `REQ-EXP-006`, `REQ-EXP-007`, `REQ-EXP-008`, `REQ-EXP-009`, `REQ-EXP-010`, `REQ-EXP-011`, `REQ-EXP-012`, `REQ-EXP-013`, `REQ-EXP-014`, `REQ-EXP-015`, `REQ-EXP-016`, `REQ-EXP-017`, `REQ-EXP-019`, `REQ-EXP-021`, `REQ-EXP-023`, `REQ-EXP-043`, `REQ-EXP-050`, `REQ-EXP-051`, `REQ-EXT-001`, `REQ-EXT-002`, `REQ-EXT-003`, `REQ-EXT-004`, `REQ-EXT-005`, `REQ-EXT-006`, `REQ-EXT-007`, `REQ-EXT-008`, `REQ-EXT-010`, `REQ-MAP-005`, `REQ-MAP-061`, `REQ-RAD-007` | `StravaUploader.kt`, `StravaEquipmentSyncWorker.kt`, `StravaRoutesSyncWorker.kt`, `StravaSegmentsSyncWorker.kt`, `SYS-INT-005`, `SYS-VRF-008` |
+| `SYSREQ-DEX-004` | Cloud Storage Sync (Dropbox & GDrive) | `REQ-DAT-020`, `REQ-DAT-022`, `REQ-DAT-024`, `REQ-DAT-029`, `REQ-EXP-018`, `REQ-EXP-044`, `REQ-EXP-045`, `REQ-EXP-048`, `REQ-EXP-053`, `REQ-MIG-002`, `REQ-MIG-003`, `REQ-MIG-007`, `REQ-MIG-008`, `REQ-MIG-009`, `REQ-MIG-010`, `REQ-MIG-019`, `REQ-MIG-028`, `REQ-MIG-030`, `REQ-MIG-031`, `REQ-MIG-034`, `REQ-MIG-035`, `REQ-MIG-036`, `REQ-MIG-038`, `REQ-MIG-040`, `REQ-MIG-049`, `REQ-MIG-050`, `REQ-MIG-052`, `REQ-MIG-054`, `REQ-MIG-055`, `REQ-MIG-056`, `REQ-MIG-060`, `REQ-MIG-061`, `REQ-MIG-062`, `REQ-MIG-063`, `REQ-MIG-064` | `DropboxBackupManager.kt`, `GoogleDriveBackupManager.kt`, `DropboxUploader.java`, `GoogleDriveUploader.kt`, `RawSensorSidecarFiles.kt`, `BackupWorker.kt`, `SYS-INT-005`, `SYS-VRF-008` |
+| `SYSREQ-DEX-005` | Full State Backup & Atomic Recovery | `REQ-DAT-004`, `REQ-DAT-005`, `REQ-DAT-006`, `REQ-DAT-007`, `REQ-DAT-008`, `REQ-DAT-009`, `REQ-DAT-011`, `REQ-DAT-015`, `REQ-DAT-016`, `REQ-DAT-020`, `REQ-DAT-026`, `REQ-DAT-033`, `REQ-DAT-035`, `REQ-DAT-036`, `REQ-DAT-044`, `REQ-DAT-048`, `REQ-DAT-050`, `REQ-DAT-051`, `REQ-DAT-052`, `REQ-DAT-053`, `REQ-EXP-054`, `REQ-MAP-066`, `REQ-MIG-001`, `REQ-MIG-004`, `REQ-MIG-005`, `REQ-MIG-006`, `REQ-MIG-011`, `REQ-MIG-012`, `REQ-MIG-013`, `REQ-MIG-014`, `REQ-MIG-015`, `REQ-MIG-016`, `REQ-MIG-017`, `REQ-MIG-020`, `REQ-MIG-021`, `REQ-MIG-023`, `REQ-MIG-025`, `REQ-MIG-026`, `REQ-MIG-027`, `REQ-MIG-029`, `REQ-MIG-032`, `REQ-MIG-041`, `REQ-MIG-042`, `REQ-MIG-043`, `REQ-MIG-044`, `REQ-MIG-045`, `REQ-MIG-047`, `REQ-MIG-048`, `REQ-MIG-057`, `REQ-MIG-061` | `BackupManager.kt`, `SecureZipExtractor.kt`, `BackupRestoreViewModel.kt`, `DatabaseConnectionManager.kt`, `SYS-INT-006`, `SYS-VRF-008` |
+| `SYSREQ-DEX-006` | Security Isolation & Credentials Shield | `REQ-DAT-024`, `REQ-EXP-020`, `REQ-EXT-009`, `REQ-EXT-011`, `REQ-EXT-012`, `REQ-MIG-061` | `AuthCredentialsStore.kt`, `full_backup_content.xml`, `data_extraction_rules.xml`, `HealthConnectHrvImporter.kt`, `SYS-INT-005`, `SYS-INT-006`, `SYS-VRF-008` |
+| `SYSREQ-DEX-007` | Polar BLE PFTP/PMD Offline Backfill (30s/45s) | `REQ-CON-045`, `REQ-CON-049`, `REQ-CON-050`, `REQ-CON-066`, `REQ-CON-067`, `REQ-CON-069`, `REQ-EXP-044`, `REQ-TRK-084`, `REQ-TRK-091`, `REQ-TRK-093` | `PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `PolarOfflineHrTimestampAligner.kt`, `PolarOfflineGattCoordinator.kt`, `PolarOnlineStreamingBridge.kt`, `WorkoutSamplesDatabaseManager.java`, `WorkoutSamplesHrRrBackfillHelper.kt`, `HrvPostWorkoutRecomputer.kt`, `WorkoutPostProcessingCoordinator.kt`, `TrackerService.java`, `SYS-INT-001`, `SYS-INT-006`, `SYS-VRF-010` |
+| `SYSREQ-DEX-008` | External Elevation Model (Open-Meteo DEM) | `REQ-CLM-009`, `REQ-DAT-014`, `REQ-FIL-072`, `REQ-MAP-025`, `REQ-MAP-080`, `REQ-MAP-081`, `REQ-SEN-025`, `REQ-TRK-024` | `ElevationService.kt`, `ElevationCacheDatabaseManager.kt`, `ElevationResult.kt`, `SYS-INT-005`, `SYS-INT-006`, `SYS-VRF-010` |
 
 ---
 
@@ -172,3 +211,4 @@ The following matrix establishes bidirectional traceability between system data 
 | `1.2.8` | 2026-11-23 | Lane 2 Author (`ATT-9611`, `--as agent1`) | `ATT-9611` | Linked `REQ-SET-130` and grounded `PolarOfflineHrTimestampAligner.kt` / `WorkoutSamplesDatabaseManager.java` under `SYSREQ-DEX-007` in §2/§3/§4 parity (`Rule 8.7`). |
 | `1.2.9` | 2026-11-27 | Lane 2 Author (`ATT-9520`, `--as agent1`) | `ATT-9520` | Updated all 8 `SYSREQ-DEX-001`..`SYSREQ-DEX-008` Verification Method fields and §4 matrix to point to real `SYS.4` (`SYS-INT-001`, `SYS-INT-005`, `SYS-INT-006`) and `SYS.5` (`SYS-VRF-007`, `SYS-VRF-008`, `SYS-VRF-010`) measures instead of doc-lint `SystemDataExchangeRequirementsContractTest` (`REQ-PRO-140.3`). |
 | `1.2.10` | 2026-12-03 | Lane 3 Author (`ATT-10007`, `--as agent1`) | `ATT-10007` | Linked `REQ-SET-141` and grounded `WorkoutSamplesHrRrBackfillHelper.kt` & `HrvPostWorkoutRecomputer.kt` under `SYSREQ-DEX-007` in §2/§3/§4 parity (`Rule 8.7`). |
+| `2.0.0` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Rewrote all 8 `SYSREQ-DEX-*` statements pure black-box (eliminating internal class/file/constant leaks), added upward `STK-*` stakeholder traces (`DOC-SYS-STK`) and `SYS.2 BP3` Analysis (Feasibility, Risk, Interdependencies), and synchronized §4 matrix 1:1 with authoritative reverse links (`0` mismatches; Finding `C-07`). |

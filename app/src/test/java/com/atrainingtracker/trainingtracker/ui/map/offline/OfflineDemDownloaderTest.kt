@@ -412,6 +412,37 @@ class OfflineDemDownloaderTest {
 
     @Tst("TST-MAP-081.6")
     @Test
+    fun demDownloadWorker_nonFgsProgressNotificationAndFinallyCancel_tstMap081_6() = runBlocking {
+        val workerMethods = OfflineDemDownloadWorker::class.java.declaredMethods.map { it.name }.toSet()
+        assertFalse("OfflineDemDownloadWorker must NOT override getForegroundInfo()", "getForegroundInfo" in workerMethods)
+        assertFalse("OfflineDemDownloadWorker must NOT declare trySetForeground()", "trySetForeground" in workerMethods)
+        val companionMethods = OfflineDemDownloadWorker.Companion::class.java.declaredMethods.map { it.name }.toSet()
+        assertFalse("OfflineDemDownloadWorker must NOT declare createForegroundInfo()", "createForegroundInfo" in companionMethods)
+
+        assertFalse(
+            "sdkInt == 0 plain-JVM guard must skip NotificationManagerCompat",
+            OfflineDemDownloadWorker.notifyProgressUpdate(context, 1, 2, sdkInt = 0)
+        )
+        assertTrue(
+            "Pre-API-33 DEM progress notification must post cleanly without FGS",
+            OfflineDemDownloadWorker.notifyProgressUpdate(context, 1, 2, sdkInt = 28)
+        )
+        val notifManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+        assertNotNull(
+            "Posted DEM notification 8051 must be active prior to doWork() cleanup",
+            org.robolectric.Shadows.shadowOf(notifManager).getNotification(OfflineDemDownloadWorker.NOTIFICATION_ID_OFFLINE_DEM_DOWNLOAD)
+        )
+
+        val worker = createTestDemWorker(emptyArray())
+        worker.doWork()
+        assertNull(
+            "OfflineDemDownloadWorker doWork() finally block MUST cancel notification 8051",
+            org.robolectric.Shadows.shadowOf(notifManager).getNotification(OfflineDemDownloadWorker.NOTIFICATION_ID_OFFLINE_DEM_DOWNLOAD)
+        )
+    }
+
+    @Tst("TST-MAP-081.6")
+    @Test
     fun parseWorkInfos_mapsRunningProgressAndTerminalStatesAccurately() {
         val runningId = UUID.randomUUID()
         val runningInfo = WorkInfo(

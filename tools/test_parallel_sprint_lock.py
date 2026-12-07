@@ -344,6 +344,199 @@ class TestMergeTicketCompileSmokeCheck(unittest.TestCase):
             sprint_before,
         )
 
+    def test_tst_pro_151_2_merge_ticket_rejects_ungated_keys_and_chore_code_smuggling(self):
+        """ATT-9518 (C-04 AC 2): Refuse non-ATT keys, non-numeric Stage-6 bypass when Jira env exists, and chore(...) merges touching gated code/test files."""
+        main_repo = self._init_git_repo(gradlew_exit_code=0)
+        sprint_before = subprocess.check_output(
+            ["git", "rev-parse", "refs/heads/sprint/2026-11-30_01_Früh"], cwd=main_repo, text=True
+        ).strip()
+
+        # 1. Non-ATT ticket key rejected immediately
+        with self.assertRaises(RuntimeError) as ctx_bad_key:
+            run_merge_ticket(
+                ticket_key="tier2-fixup",
+                sprint="sprint/2026-11-30_01_Früh",
+                summary="tier2-fixup: patch test",
+                cwd=main_repo,
+                lock_path=self.lock_file,
+            )
+        self.assertIn("invalid ticket key", str(ctx_bad_key.exception).lower())
+
+        # 2. Non-numeric ATT-* key rejected when .env.jira is present (closes Stage-6 bypass)
+        with open(os.path.join(main_repo, ".env.jira"), "w", encoding="utf-8") as f:
+            f.write("JIRA_URL=https://example.invalid\n")
+        with self.assertRaises(RuntimeError) as ctx_non_num:
+            run_merge_ticket(
+                ticket_key="ATT-FAKE",
+                sprint="sprint/2026-11-30_01_Früh",
+                summary="ATT-FAKE: bypass test",
+                cwd=main_repo,
+                lock_path=self.lock_file,
+            )
+        self.assertIn("non-numeric", str(ctx_non_num.exception).lower())
+        os.unlink(os.path.join(main_repo, ".env.jira"))
+
+        # 3. chore(...) summary touching app/src/test/ is rejected and rolled back cleanly
+        wt_chore = os.path.join(self.temp_dir.name, "wt_chore_smuggle")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-9518", wt_chore, "sprint/2026-11-30_01_Früh"],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        kt_rel = os.path.join("app", "src", "test", "java", "SmuggledTest.kt")
+        os.makedirs(os.path.join(wt_chore, os.path.dirname(kt_rel)), exist_ok=True)
+        with open(os.path.join(wt_chore, kt_rel), "w", encoding="utf-8") as f:
+            f.write("class SmuggledTest\n")
+        subprocess.run(["git", "add", kt_rel], cwd=wt_chore, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-9518: add test"], cwd=wt_chore, check=True, capture_output=True)
+
+        with self.assertRaises(RuntimeError) as ctx_chore:
+            run_merge_ticket(
+                ticket_key="ATT-9518",
+                sprint="sprint/2026-11-30_01_Früh",
+                summary="chore(ceremony2): ATT-9518 smuggle test edit",
+                cwd=wt_chore,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=False,
+            )
+        self.assertIn("chore(...)", str(ctx_chore.exception))
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", "refs/heads/sprint/2026-11-30_01_Früh"], cwd=main_repo, text=True).strip(),
+            sprint_before,
+        )
+
+    def test_att_9525_merge_ticket_preserves_rainer_blind_author_and_extracts_stage6_provenance(self):
+        """
+        ATT-9525 (AC 1 & AC 2): --merge-ticket preserves Rainer Blind as Git Author,
+        auto-extracts Stage 6 reviewer vendor/model from Jira provenance, honors CLI flags
+        (--agent-model, --reviewer-model, --reviewer-vendor), falls back to 'unspecified'
+        instead of 'flash', and never emits synthetic Human-Approved.
+        """
+        from unittest.mock import patch
+
+        main_repo = self._init_git_repo(gradlew_exit_code=0)
+        subprocess.run(["git", "config", "user.name", "Rainer Blind"], cwd=main_repo, check=True)
+        subprocess.run(["git", "config", "user.email", "rainer.blind@gmail.com"], cwd=main_repo, check=True)
+
+        # 1. Auto-extraction from Jira [STAGE6-PROVENANCE] with unspecified author model (never 'flash')
+        wt_auto = os.path.join(self.temp_dir.name, "wt_prov_auto")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-9525", wt_auto, "sprint/2026-11-30_01_Früh"],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        with open(os.path.join(wt_auto, "auto.txt"), "w", encoding="utf-8") as f:
+            f.write("auto provenance\n")
+        subprocess.run(["git", "add", "auto.txt"], cwd=wt_auto, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-9525: work"], cwd=wt_auto, check=True, capture_output=True)
+
+        clean_env = {
+            k: v for k, v in os.environ.items()
+            if k not in (
+                "AGENT_ROLE", "JIRA_ACTOR", "AGENT_MODEL", "ATT_AGENT_MODEL",
+                "REVIEWED_BY", "REVIEWER_MODEL", "REVIEWER_VENDOR",
+                "STAGE6_REVIEWER_MODEL", "STAGE6_REVIEWER_VENDOR",
+            )
+        }
+        with patch.dict(os.environ, clean_env, clear=True), \
+             patch("jira_util.verify_stage6_pass_verdict", return_value=(True, "Verified PASS")), \
+             patch(
+                 "jira_util.get_stage6_provenance",
+                 return_value={
+                     "vendor": "anthropic",
+                     "model": "claude-sonnet-5-5-high",
+                     "author_vendor": "google",
+                     "independent": "true",
+                     "fallback": "none",
+                 },
+             ):
+            rc = run_merge_ticket(
+                ticket_key="ATT-9525",
+                sprint="sprint/2026-11-30_01_Früh",
+                summary="ATT-9525: Auto-extracted Stage 6 provenance",
+                cwd=wt_auto,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=True,
+            )
+            self.assertEqual(rc, 0)
+
+        author_line = subprocess.check_output(
+            ["git", "log", "-1", "--format=%an <%ae>", "sprint/2026-11-30_01_Früh"],
+            cwd=main_repo,
+            text=True,
+        ).strip()
+        self.assertEqual(author_line, "Rainer Blind <rainer.blind@gmail.com>")
+        commit_body = subprocess.check_output(
+            ["git", "log", "-1", "--format=%B", "sprint/2026-11-30_01_Früh"],
+            cwd=main_repo,
+            text=True,
+        )
+        self.assertIn("Agent-Role: agent1", commit_body)
+        self.assertIn("Agent-Model: unspecified", commit_body)
+        self.assertNotIn("Agent-Model: flash", commit_body)
+        self.assertIn("Reviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)", commit_body)
+        self.assertNotIn("Human-Approved:", commit_body)
+
+        # 2. Explicit CLI flags (--agent-model, --reviewer-vendor, --reviewer-model)
+        wt_cli = os.path.join(self.temp_dir.name, "wt_prov_cli")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-9526", wt_cli, "sprint/2026-11-30_01_Früh"],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        with open(os.path.join(wt_cli, "cli.txt"), "w", encoding="utf-8") as f:
+            f.write("cli flags\n")
+        subprocess.run(["git", "add", "cli.txt"], cwd=wt_cli, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-9526: cli"], cwd=wt_cli, check=True, capture_output=True)
+
+        cli_path = os.path.join(_TOOLS_DIR, "parallel_sprint_lock.py")
+        res = subprocess.run(
+            [
+                sys.executable,
+                cli_path,
+                "--lock-file",
+                self.lock_file,
+                "--skip-verdict-check",
+                "--merge-ticket",
+                "ATT-9526",
+                "--sprint",
+                "sprint/2026-11-30_01_Früh",
+                "--summary",
+                "ATT-9526: Explicit Neon and Claude trailers",
+                "--agent-role",
+                "agent1",
+                "--agent-model",
+                "gemini-4-neon-high",
+                "--reviewer-vendor",
+                "anthropic",
+                "--reviewer-model",
+                "claude-sonnet-5-5-high",
+            ],
+            cwd=wt_cli,
+            env=clean_env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        cli_author = subprocess.check_output(
+            ["git", "log", "-1", "--format=%an <%ae>", "sprint/2026-11-30_01_Früh"],
+            cwd=main_repo,
+            text=True,
+        ).strip()
+        self.assertEqual(cli_author, "Rainer Blind <rainer.blind@gmail.com>")
+        cli_body = subprocess.check_output(
+            ["git", "log", "-1", "--format=%B", "sprint/2026-11-30_01_Früh"],
+            cwd=main_repo,
+            text=True,
+        )
+        self.assertIn("Agent-Role: agent1", cli_body)
+        self.assertIn("Agent-Model: gemini-4-neon-high", cli_body)
+        self.assertIn("Reviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)", cli_body)
+        self.assertNotIn("Human-Approved:", cli_body)
+
 
 if __name__ == "__main__":
     unittest.main()

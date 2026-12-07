@@ -265,6 +265,13 @@ class TrackingViewModelHrvTest {
         mockkStatic(com.atrainingtracker.banalservice.BANALService::class)
         try {
             every { com.atrainingtracker.banalservice.BANALService.getDeviceManager() } returns mockDeviceManager
+            every { viewModel.banalServiceRepository.resolveHrvDeviceStatus(any()) } answers {
+                val p = com.atrainingtracker.banalservice.devices.hrv.HrvDeviceLookup.resolveProvider(
+                    mockDeviceManager,
+                    firstArg()
+                )
+                BANALServiceRepository.HrvDeviceStatus(p?.signalQualityResult?.status, p?.latestArtifactRatePercent)
+            }
 
             val h10Hash = Objects.hash(SensorType.HRV_DFA_A1, FilterType.INSTANTANEOUS, 1.0, "Polar H10")
             val verityHash = Objects.hash(SensorType.HRV_DFA_A1, FilterType.INSTANTANEOUS, 1.0, "Polar Verity Sense")

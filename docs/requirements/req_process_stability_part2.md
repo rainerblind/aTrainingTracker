@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.118  
+**Version**: 1.0.119  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -3487,7 +3487,7 @@
 ### REQ-STB-028: Bounded MapView Teardown, Viewport-Culled Map Overlays, Bounded Climb Overview & Inactive-Tab Map Flow Gating (`ATT-9827`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-STB-028`
-- **System Requirement(s)**: Derived (SW-only) — Internal map teardown safety, viewport overlay culling, climb overview bounding, and inactive-tab flow gating enforcing `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-010` without external sensor protocol, FGS, or UI string changes.
+- **System Requirement(s)**: Derived (SW-only) — Bounded MapView lifecycle teardown, viewport culling, and climb overview memory bounds.
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Integration / On-Device Manual
@@ -3996,3 +3996,4 @@
 | `1.0.116` | 2026-12-05 | Lane 3 Author (`ATT-10089`, `--as agent1`) | `ATT-10089` | Updated `[Verified]` `REQ-PRO-095`, `REQ-PRO-096`, `REQ-PRO-135.4`, `REQ-PRO-136`, `REQ-PRO-144.1`, and `REQ-PRO-145` overdue thresholds from `6` days to `>= 3 days` (`days_threshold=3`) for Dual-Vendor Code Reviews and `>= 5 days` (`days_threshold=5`) for the other 6 weekly pillars. |
 | `1.0.117` | 2026-12-05 | Lane 1 Author (`ATT-10109`, `--as agent1`) | `ATT-10109` | Refined `[Verified]` `REQ-PRO-145` for Section A `Reddit Discussion / Topic` + `App Solution / Highlight` + `Draft Reply`, Section B `Source(s)` (`Subreddit + Title + Date + Direct URL`) in report & Jira summary comment, and mandatory `app/src/main/` Codebase-First Gap Check (`What Already Exists` vs. `What's Missing`). |
 | `1.0.118` | 2026-12-06 | Lane 2 Author (`ATT-10130`, `--as agent1`) | `ATT-10130` | Promoted `REQ-PRO-135` (`REQ-PRO-135.1`–`.7`, `C49-11`) to `[Verified]` with `>= 28`-state multi-screen/dark-mode sweep plan & pre-test hygiene (`agent_emulator.py`, `run_multi_os_emulator_sweep.py`, `jira_util.py`), API 26–30 AVD/Robolectric boundary matrix (`Api26To30PermissionBoundaryMatrixTest`), and SHA-256 hashed `connectedDebugAndroidTest` JUnit evidence ingestion (`auto_gate.py`, `verify_requirement_governance.py`). |
+| `1.0.119` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |

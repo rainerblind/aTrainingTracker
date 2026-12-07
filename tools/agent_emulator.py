@@ -714,6 +714,116 @@ def ensure_emulator(
     return active_serial
 
 
+def shutdown_emulators(
+    serial: Optional[str] = None,
+    adb_bin: str = "adb",
+    timeout_sec: int = 15,
+    runner: Optional[Callable] = None,
+    devices_fn: Optional[Callable] = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> Dict[str, object]:
+    """
+    Cleanly shuts down running Android emulator instances (`emulator-*`) via
+    `adb -s <emu> emu kill` (with `adb -s <emu> shell reboot -p` fallback).
+
+    Safety invariants (ATT-10241 / REQ-PRO-150.1):
+    - Strictly refuses any non-emulator (physical USB) serial.
+    - No-op with exit status `"noop"` when no emulator is running.
+    - Handles missing/unreachable ADB gracefully without crashing Ceremony 2.
+    """
+    run_fn = runner or subprocess.run
+    get_devs = devices_fn or get_adb_devices
+
+    target: Optional[str] = None
+    if serial is not None:
+        target = serial.strip()
+        if target and not target.startswith("emulator-"):
+            raise RuntimeError(
+                f"Physical-Phone Guardrail Violation: shutdown only targets 'emulator-*' instances, "
+                f"refusing physical device '{target}'."
+            )
+
+    try:
+        devices = list(get_devs(adb_bin))
+    except Exception as exc:
+        return {
+            "status": "noop_adb_unavailable",
+            "stopped": [],
+            "failed": [],
+            "skipped_physical": [],
+            "warning": str(exc),
+        }
+
+    skipped_physical = [d.serial for d in devices if not d.is_emulator]
+    emus = [
+        d.serial
+        for d in devices
+        if d.is_emulator and (not target or d.serial == target)
+    ]
+    if not emus:
+        return {
+            "status": "noop",
+            "stopped": [],
+            "failed": [],
+            "skipped_physical": skipped_physical,
+        }
+
+    stopped: List[str] = []
+    failed: List[Dict[str, str]] = []
+    for emu_serial in emus:
+        if not emu_serial.startswith("emulator-"):
+            continue
+        killed = False
+        last_err = ""
+        try:
+            res = run_fn(
+                [adb_bin, "-s", emu_serial, "emu", "kill"],
+                capture_output=True,
+                text=True,
+                timeout=timeout_sec,
+            )
+            if getattr(res, "returncode", 1) == 0:
+                killed = True
+            else:
+                last_err = (getattr(res, "stderr", "") or getattr(res, "stdout", "") or "").strip()
+        except Exception as exc:
+            last_err = str(exc)
+
+        if not killed:
+            # Graceful ADB-scoped fallback (never touches host processes or physical phones)
+            try:
+                fb = run_fn(
+                    [adb_bin, "-s", emu_serial, "shell", "reboot", "-p"],
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout_sec,
+                )
+                if getattr(fb, "returncode", 1) == 0:
+                    killed = True
+                else:
+                    fb_err = (getattr(fb, "stderr", "") or getattr(fb, "stdout", "") or "").strip()
+                    if fb_err:
+                        last_err = f"{last_err}; fallback: {fb_err}" if last_err else fb_err
+            except Exception as exc:
+                last_err = f"{last_err}; fallback: {exc}" if last_err else str(exc)
+
+        if killed:
+            stopped.append(emu_serial)
+        else:
+            failed.append({"serial": emu_serial, "error": last_err or "emu kill failed"})
+
+    if stopped:
+        sleep_fn(0.2)
+
+    status = "ok" if not failed else ("partial_error" if stopped else "error")
+    return {
+        "status": status,
+        "stopped": stopped,
+        "failed": failed,
+        "skipped_physical": skipped_physical,
+    }
+
+
 def configure_app(
     serial: str = TARGET_SERIAL,
     package: str = DEFAULT_PACKAGE,
@@ -1706,6 +1816,16 @@ def build_cli_parser() -> argparse.ArgumentParser:
     p_api.add_argument("--sdk-root", default=None, help="Android SDK root (default: $ANDROID_HOME or ~/Android/Sdk)")
     p_api.add_argument("--json", action="store_true", help="Print JSON coverage report")
 
+    # shutdown (Ceremony 2 idle emulator cleanup)
+    p_shut = subparsers.add_parser(
+        "shutdown",
+        help="Cleanly shut down running emulator-* instances under /tmp/att_emulator.lock (no-op if none)",
+    )
+    p_shut.add_argument("--serial", default=None, help="Optional emulator-* serial (default: all running emulator-* instances)")
+    p_shut.add_argument("--timeout", type=int, default=15, help="ADB emu kill timeout in seconds (default: 15)")
+    p_shut.add_argument("--lock-file", default=DEFAULT_EMULATOR_LOCK, help=f"Lock file path (default: {DEFAULT_EMULATOR_LOCK})")
+    p_shut.add_argument("--json", action="store_true", help="Print JSON shutdown report")
+
     return parser
 
 
@@ -1840,6 +1960,25 @@ def main() -> None:
                     f"Robolectric={report['robolectric_matrix_test']}"
                 )
                 print(f"Recommendation: {report['recommendation']}")
+
+        elif args.command == "shutdown":
+            with emulator_session_lock(lock_path=args.lock_file):
+                report = shutdown_emulators(
+                    serial=args.serial,
+                    timeout_sec=args.timeout,
+                )
+            if args.json:
+                print(json.dumps(report, indent=2, sort_keys=True))
+            else:
+                if report["status"].startswith("noop"):
+                    warn = report.get("warning")
+                    suffix = f" ({warn})" if warn else ""
+                    print(f"Emulator shutdown: no running emulator-* instances{suffix}.")
+                else:
+                    print(
+                        f"Emulator shutdown [{report['status']}]: stopped={report['stopped']} "
+                        f"failed={report['failed']} skipped_physical={report['skipped_physical']}"
+                    )
 
     except Exception as e:
         print(f"Error: {e}", file=sys.stderr)

@@ -202,8 +202,9 @@ class ManifestAndBuildConfigContractTest {
         )
     }
 
+    @Tst("TST-UI-455.3", "TST-BLD-003.4")
     @Test
-    fun testManifest_mediaPermissionsDeclared() {
+    fun testManifest_omitsBroadMediaAndUnusedFgsPermissions_tstUi455_3() {
         val doc = parseManifestDocument()
         val permissions = doc.getElementsByTagName("uses-permission")
         val declared = mutableSetOf<String>()
@@ -211,17 +212,43 @@ class ManifestAndBuildConfigContractTest {
             val element = permissions.item(i) as Element
             declared.add(element.getAttribute("android:name"))
         }
+        val prohibited = listOf(
+            "android.permission.READ_MEDIA_IMAGES",
+            "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+            "android.permission.READ_EXTERNAL_STORAGE",
+            "android.permission.FOREGROUND_SERVICE_HEALTH",
+            "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+            "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+            "android.permission.ACCESS_ADSERVICES_ATTRIBUTION",
+            "android.permission.ACCESS_ADSERVICES_AD_ID"
+        )
+        for (perm in prohibited) {
+            assertFalse(
+                "AndroidManifest.xml must NOT declare $perm (REQ-UI-455.3 / REQ-BLD-003.6 / ATT-10168)",
+                declared.contains(perm)
+            )
+        }
         assertTrue(
-            "AndroidManifest.xml must declare android.permission.READ_MEDIA_IMAGES (REQ-UI-455.4)",
-            declared.contains("android.permission.READ_MEDIA_IMAGES")
+            "AndroidManifest.xml must retain FOREGROUND_SERVICE_LOCATION",
+            declared.contains("android.permission.FOREGROUND_SERVICE_LOCATION")
+        )
+    }
+
+    @Tst("TST-BLD-003.4")
+    @Test
+    fun testBuildGradle_omitsFirebaseAnalyticsAndRetainsCrashlytics_tstBld003_4() {
+        val content = findAppBuildGradleFile().readText()
+        assertFalse(
+            "app/build.gradle must NOT include com.google.firebase:firebase-analytics (REQ-BLD-003.6 / ATT-10168)",
+            content.contains("com.google.firebase:firebase-analytics")
         )
         assertTrue(
-            "AndroidManifest.xml must declare android.permission.READ_MEDIA_VISUAL_USER_SELECTED (REQ-UI-455.4)",
-            declared.contains("android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
+            "app/build.gradle must retain com.google.firebase:firebase-crashlytics",
+            content.contains("com.google.firebase:firebase-crashlytics")
         )
         assertTrue(
-            "AndroidManifest.xml must declare android.permission.READ_EXTERNAL_STORAGE (REQ-UI-455.4)",
-            declared.contains("android.permission.READ_EXTERNAL_STORAGE")
+            "app/build.gradle must retain com.google.firebase:firebase-bom",
+            content.contains("com.google.firebase:firebase-bom:")
         )
     }
 

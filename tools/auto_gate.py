@@ -12,6 +12,8 @@ with deterministic machine checks:
 """
 
 import argparse
+import ast
+from collections import deque
 import datetime as dt
 import hashlib
 import io
@@ -116,38 +118,379 @@ def _path_to_fqcn(rel_path):
     return m.group(1).replace("/", ".") if m else None
 
 
+SHARED_INFRA_STEMS = frozenset({
+    "TrainingApplication",
+    "TrackerService",
+    "BANALService",
+    "BaseDatabaseManager",
+    "DatabaseSchemaRegistry",
+    "DatabaseHelper",
+    "ActivityType",
+    "MyHelper",
+    "SensorType",
+})
+DATABASE_INFRA_STEMS = frozenset({
+    "BaseDatabaseManager",
+    "DatabaseSchemaRegistry",
+    "DatabaseHelper",
+})
+SHARED_INFRA_CONTRACT_TESTS = (
+    "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest",
+    "com.atrainingtracker.trainingtracker.build.DetailedDesignParityContractTest",
+    "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
+    "com.atrainingtracker.trainingtracker.build.ExceptionHandlingHygieneTest",
+)
+BUILD_CONFIG_FILES = frozenset({
+    "app/build.gradle",
+    "app/build.gradle.kts",
+    "build.gradle",
+    "build.gradle.kts",
+    "settings.gradle",
+    "settings.gradle.kts",
+    "gradle.properties",
+    "app/detekt-baseline.xml",
+    "app/lint-baseline.xml",
+    "app/pmd-baseline.xml",
+    "app/src/main/AndroidManifest.xml",
+})
+_JVM_PKG_RE = re.compile(r"^\s*package\s+([A-Za-z_][A-Za-z0-9_.]*)\s*;?", re.MULTILINE)
+_JVM_IMPORT_RE = re.compile(r"^\s*import\s+(?:static\s+)?([A-Za-z_][A-Za-z0-9_.*]*)\s*;?", re.MULTILINE)
+_JVM_DECL_RE = re.compile(
+    r"^(?:(?:public|internal|protected|sealed|abstract|open|final|data|enum|value|inline|suspend|operator|infix|tailrec|external|static)\s+)*"
+    r"(?:class|interface|object|typealias|fun|val|var)\s+(?:<[^>]+>\s+)?(?:[A-Za-z_][A-Za-z0-9_]*\s*\.\s*)?([A-Za-z_][A-Za-z0-9_]*)",
+    re.MULTILINE,
+)
+_JVM_NOISE_SYMBOLS = frozenset({"main", "test", "init", "equals", "hashCode", "toString", "copy", "values", "valueOf"})
+
+
+def _add_android_test_if_exists(fqcn, repo_root, android_tests):
+    """Add fqcn to android_tests if the corresponding .kt or .java test source exists."""
+    rel_base = "app/src/test/java/" + fqcn.replace(".", "/")
+    for ext in (".kt", ".java"):
+        if os.path.isfile(os.path.join(repo_root, rel_base + ext)):
+            android_tests.add(fqcn)
+            return True
+    return False
+
+
+def _strip_jvm_comments(text):
+    """Strip /* ... */ and // ... comments for symbol declaration extraction."""
+    no_block = re.sub(r"/\*[\s\S]*?\*/", " ", text)
+    return re.sub(r"//[^\n]*", "", no_block)
+
+
+def _extract_jvm_metadata(text, rel_path, extract_declarations=False):
+    """
+    Parse package name, explicit imports, wildcard packages, and (optionally) non-private
+    top-level declarations from a Kotlin/Java source file.
+    """
+    header = text[:8192] if len(text) > 8192 else text
+    m_pkg = _JVM_PKG_RE.search(header)
+    if m_pkg:
+        pkg = m_pkg.group(1)
+    else:
+        pkg_match = re.match(r"app/src/(?:main|test)/java/(.+)/[^/]+\.(?:kt|java)$", rel_path)
+        pkg = pkg_match.group(1).replace("/", ".") if pkg_match else ""
+
+    explicit_imports = set()
+    wildcard_pkgs = set()
+    for m_imp in _JVM_IMPORT_RE.finditer(header):
+        imp = m_imp.group(1).strip()
+        if imp.endswith(".*"):
+            wildcard_pkgs.add(imp[:-2])
+        else:
+            explicit_imports.add(imp)
+
+    stem = os.path.splitext(os.path.basename(rel_path))[0]
+    symbols = set()
+    if len(stem) >= 3:
+        symbols.add(stem)
+    if extract_declarations:
+        cleaned = _strip_jvm_comments(text)
+        for line in cleaned.splitlines():
+            if not line or line[0].isspace() or line.startswith("private "):
+                continue
+            m_decl = _JVM_DECL_RE.match(line)
+            if m_decl:
+                sym = m_decl.group(1)
+                if len(sym) >= 4 and sym not in _JVM_NOISE_SYMBOLS:
+                    symbols.add(sym)
+
+    return {
+        "rel_path": rel_path,
+        "pkg": pkg,
+        "stem": stem,
+        "explicit_imports": explicit_imports,
+        "wildcard_pkgs": wildcard_pkgs,
+        "symbols": frozenset(symbols),
+    }
+
+
+def _compile_jvm_target_spec(meta):
+    """Compile symbol and qualified-reference regexes for fast caller matching."""
+    syms = sorted(meta["symbols"])
+    if not syms:
+        return None
+    alt = "|".join(re.escape(s) for s in syms)
+    pkg = meta["pkg"]
+    return {
+        "rel_path": meta["rel_path"],
+        "pkg": pkg,
+        "stem": meta["stem"],
+        "symbols": meta["symbols"],
+        "sym_pat": re.compile(r"\b(?:" + alt + r")\b"),
+        "qual_pat": re.compile(r"\b" + re.escape(pkg) + r"\.(?:" + alt + r")\b") if pkg else None,
+        "import_prefixes": tuple(f"{pkg}.{s}" for s in syms) if pkg else (),
+    }
+
+
+def _jvm_source_matches_spec(text, meta, spec):
+    """
+    Return True if a Kotlin/Java file (parsed into meta/text) depends on spec via:
+      - same-package symbol reference (without requiring an explicit import)
+      - explicit or static/member import of any symbol in spec
+      - wildcard import of spec['pkg'] paired with symbol usage
+      - qualified package.Symbol reference
+    """
+    pkg = spec["pkg"]
+    if pkg and meta["pkg"] == pkg:
+        if spec["sym_pat"].search(text):
+            return True
+    if pkg:
+        for imp in meta["explicit_imports"]:
+            for pref in spec["import_prefixes"]:
+                if imp == pref or imp.startswith(pref + "."):
+                    return True
+        if pkg in meta["wildcard_pkgs"] and spec["sym_pat"].search(text):
+            return True
+        if spec["qual_pat"] is not None and spec["qual_pat"].search(text):
+            return True
+    return False
+
+
+def _build_python_reverse_dep_graph(repo_root):
+    """Build module-alias -> repo_rel map and reverse import adjacency list across tools/*.py."""
+    tools_root = os.path.join(repo_root, "tools")
+    if not os.path.isdir(tools_root):
+        return {}, {}
+
+    py_files = []
+    alias_to_rel = {}
+    dir_local_aliases = {}
+    for dirpath, dirnames, filenames in os.walk(tools_root):
+        dirnames[:] = sorted(d for d in dirnames if d not in ("archive", "__pycache__"))
+        for fname in sorted(filenames):
+            if not fname.endswith(".py"):
+                continue
+            full = os.path.join(dirpath, fname)
+            rel = os.path.relpath(full, repo_root).replace(os.sep, "/")
+            py_files.append((rel, full))
+            sub = os.path.relpath(full, tools_root).replace(os.sep, "/")
+            mod_no_ext = os.path.splitext(sub)[0]
+            rel_dir = os.path.dirname(rel)
+            if os.path.basename(mod_no_ext) == "__init__":
+                pkg_mod = os.path.dirname(mod_no_ext).replace("/", ".")
+                if pkg_mod:
+                    alias_to_rel[pkg_mod] = rel
+                    alias_to_rel[f"tools.{pkg_mod}"] = rel
+            else:
+                dotted = mod_no_ext.replace("/", ".")
+                alias_to_rel[dotted] = rel
+                alias_to_rel[f"tools.{dotted}"] = rel
+                dir_local_aliases.setdefault(rel_dir, {})[os.path.splitext(fname)[0]] = rel
+
+    reverse_edges = {}
+    for rel, full in py_files:
+        try:
+            with open(full, "r", encoding="utf-8", errors="replace") as fh:
+                src = fh.read()
+        except OSError:
+            continue
+        imported_mods = set()
+        try:
+            tree = ast.parse(src, filename=rel)
+            rel_dir_parts = os.path.dirname(os.path.relpath(full, tools_root)).replace(os.sep, "/").split("/")
+            rel_dir_parts = [p for p in rel_dir_parts if p and p != "."]
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        name = alias.name
+                        imported_mods.add(name)
+                        if "." in name:
+                            imported_mods.add(name.rsplit(".", 1)[0])
+                elif isinstance(node, ast.ImportFrom):
+                    base = node.module or ""
+                    if node.level and node.level > 0:
+                        up = node.level - 1
+                        prefix_parts = rel_dir_parts[: max(0, len(rel_dir_parts) - up)]
+                        base = ".".join(prefix_parts + ([base] if base else []))
+                    # Ignore marker-only `from verify_requirement_governance import tst` imports
+                    if base in ("verify_requirement_governance", "tools.verify_requirement_governance") and node.names and all(
+                        a.name == "tst" for a in node.names
+                    ):
+                        continue
+                    if base:
+                        imported_mods.add(base)
+                        for alias in node.names:
+                            if alias.name != "*":
+                                imported_mods.add(f"{base}.{alias.name}")
+                    else:
+                        for alias in node.names:
+                            if alias.name != "*":
+                                imported_mods.add(alias.name)
+        except SyntaxError:
+            for m in re.finditer(r"^\s*(?:from|import)\s+([A-Za-z0-9_.]+)", src, re.MULTILINE):
+                imported_mods.add(m.group(1))
+
+        local_map = dir_local_aliases.get(os.path.dirname(rel), {})
+        is_hoechstmass = rel.startswith("tools/hoechstmass/")
+        for mod_name in imported_mods:
+            target = local_map.get(mod_name) if "." not in mod_name else None
+            if not target and is_hoechstmass and mod_name.startswith("tools."):
+                bare_name = mod_name[len("tools."):]
+                if "." not in bare_name:
+                    target = local_map.get(bare_name)
+            if not target:
+                target = alias_to_rel.get(mod_name)
+            if target and target != rel:
+                reverse_edges.setdefault(target, set()).add(rel)
+
+    return alias_to_rel, reverse_edges
+
+
+def _discover_python_reverse_dependencies(changed_py_files, repo_root, max_non_test_depth=1):
+    """Return all tools/test_*.py files affected by changed_py_files within bounded non-test hops."""
+    if not changed_py_files:
+        return set()
+    _, reverse_edges = _build_python_reverse_dep_graph(repo_root)
+    selected = set()
+    visited = set()
+    queue = deque()
+    norm_changed = set()
+    for rel in sorted(changed_py_files):
+        if os.path.isfile(os.path.join(repo_root, rel)):
+            norm_changed.add(rel)
+            visited.add(rel)
+            queue.append((rel, 0))
+
+    while queue:
+        curr, depth = queue.popleft()
+        base = os.path.basename(curr)
+        if base.startswith("test_") and curr.endswith(".py"):
+            selected.add(curr)
+            continue
+
+        cand = os.path.join(os.path.dirname(curr), f"test_{base}").replace(os.sep, "/")
+        if os.path.isfile(os.path.join(repo_root, cand)):
+            selected.add(cand)
+        root_cand = os.path.join("tools", f"test_{base}")
+        if os.path.isfile(os.path.join(repo_root, root_cand)):
+            selected.add(root_cand)
+
+        # Do not transitively fan out through monolithic CLI hub jira_util.py unless jira_util.py itself changed
+        if curr == "tools/jira_util.py" and curr not in norm_changed:
+            continue
+        for dep in sorted(reverse_edges.get(curr, ())):
+            dep_is_test = os.path.basename(dep).startswith("test_") and dep.endswith(".py")
+            if dep_is_test:
+                selected.add(dep)
+            elif depth < max_non_test_depth and dep not in visited:
+                visited.add(dep)
+                queue.append((dep, depth + 1))
+    return selected
+
+
 def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
     """
-    Dependency-based test selection:
+    Dependency-based regression test selection:
       - Directly modified app/src/test/ files
-      - Unit test files in app/src/test/ whose name or source references any modified app/src/main/ class stem
-      - Architecture contract suites when docs/architecture* is modified
-      - Directly modified tools/test_*.py or matching tools/test_<module>.py for modified tools/<module>.py
+      - Direct & 1-hop transitive Kotlin/Java callers via explicit/wildcard imports, qualified
+        references, and same-package symbol references without explicit imports
+      - Escalations for shared-infrastructure classes, SensorType.java, docs/architecture*,
+        docs/system/*.md, build/lint/manifest configs, and strings*.xml localization resources
+      - Transitive AST reverse-dependency discovery across tools/*.py -> tools/test_*.py
     """
     android_tests = set()
     python_tests = set()
-    prod_stems = set()
+    changed_py_files = set()
+    direct_prod_specs = []
+    direct_prod_stems = set()
+    shared_infra_pkgs = set()
     arch_touched = False
+    system_docs_touched = False
+    build_config_touched = False
+    baseline_config_touched = False
+    strings_touched = False
+    sensor_type_touched = False
+    db_infra_touched = False
+    shared_infra_touched = False
 
-    for f in changed_files:
+    norm_files = [_normalize_repo_rel_path(f, repo_root=repo_root) for f in (changed_files or [])]
+    norm_files = [f for f in norm_files if f]
+
+    for f in norm_files:
         if f == "docs/architecture.md" or f.startswith("docs/architecture/"):
             arch_touched = True
+        elif f.startswith("docs/system/") and f.endswith(".md"):
+            system_docs_touched = True
+
+        if f in BUILD_CONFIG_FILES or f.startswith(("config/detekt/", "config/pmd/")):
+            build_config_touched = True
+            if "baseline" in f or f.startswith(("config/detekt/", "config/pmd/")):
+                baseline_config_touched = True
+
+        if re.match(r"^app/src/main/res/values[^/]*/strings[^/]*\.xml$", f):
+            strings_touched = True
+
         if f.startswith("app/src/test/java/") and f.endswith((".kt", ".java")):
             fqcn = _path_to_fqcn(f)
             if fqcn:
                 android_tests.add(fqcn)
         elif f.startswith("app/src/main/java/") and f.endswith((".kt", ".java")):
+            full = os.path.join(repo_root, f)
             stem = os.path.splitext(os.path.basename(f))[0]
             if len(stem) >= 3:
-                prod_stems.add(stem)
-        elif f.startswith("tools/test_") and f.endswith(".py"):
-            if os.path.isfile(os.path.join(repo_root, f)):
-                python_tests.add(f)
+                direct_prod_stems.add(stem)
+            if stem == "SensorType":
+                sensor_type_touched = True
+            if stem in SHARED_INFRA_STEMS:
+                shared_infra_touched = True
+            if stem in DATABASE_INFRA_STEMS:
+                db_infra_touched = True
+
+            if os.path.isfile(full):
+                try:
+                    with open(full, "r", encoding="utf-8", errors="replace") as fh:
+                        text = fh.read()
+                    meta = _extract_jvm_metadata(text, f, extract_declarations=True)
+                    spec = _compile_jvm_target_spec(meta)
+                    if spec:
+                        direct_prod_specs.append(spec)
+                    if stem in SHARED_INFRA_STEMS and meta["pkg"]:
+                        shared_infra_pkgs.add(meta["pkg"])
+                except OSError:
+                    pass
+            else:
+                # Fallback when a changed path doesn't exist on disk (e.g. deleted file or synthetic test)
+                pkg_match = re.match(r"app/src/main/java/(.+)/[^/]+\.(?:kt|java)$", f)
+                pkg = pkg_match.group(1).replace("/", ".") if pkg_match else ""
+                if len(stem) >= 3:
+                    spec = _compile_jvm_target_spec({
+                        "rel_path": f,
+                        "pkg": pkg,
+                        "stem": stem,
+                        "symbols": frozenset({stem}),
+                    })
+                    if spec:
+                        direct_prod_specs.append(spec)
+                    if stem in SHARED_INFRA_STEMS and pkg:
+                        shared_infra_pkgs.add(pkg)
         elif f.startswith("tools/") and f.endswith(".py"):
-            base = os.path.basename(f)
-            cand = os.path.join("tools", f"test_{base}")
-            if os.path.isfile(os.path.join(repo_root, cand)):
-                python_tests.add(cand)
+            if os.path.isfile(os.path.join(repo_root, f)):
+                changed_py_files.add(f)
+
+    if changed_py_files:
+        python_tests.update(_discover_python_reverse_dependencies(changed_py_files, repo_root))
 
     if arch_touched:
         for fqcn in (
@@ -156,16 +499,115 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
             "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
             "com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest",
         ):
-            rel = "app/src/test/java/" + fqcn.replace(".", "/") + ".kt"
-            if os.path.isfile(os.path.join(repo_root, rel)):
-                android_tests.add(fqcn)
-        swe_audit = os.path.join("tools", "test_aspice_swe_audit.py")
+            _add_android_test_if_exists(fqcn, repo_root, android_tests)
+        swe_audit = "tools/test_aspice_swe_audit.py"
         if os.path.isfile(os.path.join(repo_root, swe_audit)):
             python_tests.add(swe_audit)
 
-    if prod_stems:
+    if system_docs_touched:
+        build_dir = os.path.join(repo_root, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "build")
+        if os.path.isdir(build_dir):
+            for fname in sorted(os.listdir(build_dir)):
+                if fname.startswith("System") and fname.endswith(("ContractTest.kt", "ContractTest.java")):
+                    rel = os.path.relpath(os.path.join(build_dir, fname), repo_root).replace(os.sep, "/")
+                    fqcn = _path_to_fqcn(rel)
+                    if fqcn:
+                        android_tests.add(fqcn)
+        doc_sys_py = "tools/test_doc_and_system_contracts.py"
+        if os.path.isfile(os.path.join(repo_root, doc_sys_py)):
+            python_tests.add(doc_sys_py)
+
+    if build_config_touched:
+        for fqcn in (
+            "com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest",
+            "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest",
+        ):
+            _add_android_test_if_exists(fqcn, repo_root, android_tests)
+        if baseline_config_touched:
+            base_py = "tools/test_check_static_analysis_baselines.py"
+            if os.path.isfile(os.path.join(repo_root, base_py)):
+                python_tests.add(base_py)
+
+    if strings_touched:
+        for fqcn in (
+            "com.atrainingtracker.trainingtracker.localization.TranslationParityTest",
+            "com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest",
+            "com.atrainingtracker.trainingtracker.localization.LocalizationPercentIntegrityTest",
+        ):
+            _add_android_test_if_exists(fqcn, repo_root, android_tests)
+
+    if sensor_type_touched:
+        for fqcn in (
+            "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest",
+            "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
+        ):
+            _add_android_test_if_exists(fqcn, repo_root, android_tests)
+        gov_py = "tools/test_verify_requirement_governance.py"
+        if os.path.isfile(os.path.join(repo_root, gov_py)):
+            python_tests.add(gov_py)
+
+    if shared_infra_touched:
+        for fqcn in SHARED_INFRA_CONTRACT_TESTS:
+            _add_android_test_if_exists(fqcn, repo_root, android_tests)
+        integ_dir = os.path.join(repo_root, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "integration")
+        if os.path.isdir(integ_dir):
+            for fname in sorted(os.listdir(integ_dir)):
+                if fname.endswith(("IntegrationTest.kt", "IntegrationTest.java")):
+                    rel = os.path.relpath(os.path.join(integ_dir, fname), repo_root).replace(os.sep, "/")
+                    fqcn = _path_to_fqcn(rel)
+                    if fqcn:
+                        android_tests.add(fqcn)
+
+    # Discover 1-hop transitive production dependents in app/src/main/java/
+    transitive_specs = []
+    if direct_prod_specs and not shared_infra_touched:
+        main_root = os.path.join(repo_root, "app", "src", "main", "java")
+        direct_paths = {s["rel_path"] for s in direct_prod_specs}
+        direct_syms_all = sorted({sym for s in direct_prod_specs for sym in s["symbols"]})
+        direct_prefilter = (
+            re.compile(r"\b(?:" + "|".join(re.escape(sym) for sym in direct_syms_all) + r")\b")
+            if direct_syms_all
+            else None
+        )
+        if os.path.isdir(main_root) and direct_prefilter is not None:
+            for dirpath, _, filenames in os.walk(main_root):
+                for fname in filenames:
+                    if not fname.endswith((".kt", ".java")):
+                        continue
+                    full = os.path.join(dirpath, fname)
+                    rel = os.path.relpath(full, repo_root).replace(os.sep, "/")
+                    if rel in direct_paths:
+                        continue
+                    try:
+                        with open(full, "r", encoding="utf-8", errors="replace") as fh:
+                            text = fh.read()
+                    except OSError:
+                        continue
+                    if not direct_prefilter.search(text):
+                        continue
+                    meta = _extract_jvm_metadata(text, rel, extract_declarations=False)
+                    if any(_jvm_source_matches_spec(text, meta, spec) for spec in direct_prod_specs):
+                        t_spec = _compile_jvm_target_spec(meta)
+                        if t_spec:
+                            transitive_specs.append(t_spec)
+
+    if direct_prod_specs or direct_prod_stems or shared_infra_touched:
         test_root = os.path.join(repo_root, "app", "src", "test", "java")
-        stem_pat = re.compile(r"\b(" + "|".join(re.escape(s) for s in sorted(prod_stems)) + r")\b")
+        stem_pat = (
+            re.compile(r"\b(?:" + "|".join(re.escape(s) for s in sorted(direct_prod_stems)) + r")\b")
+            if direct_prod_stems
+            else None
+        )
+        all_target_stems = direct_prod_stems | {s["stem"] for s in transitive_specs if len(s["stem"]) >= 3}
+        all_syms = sorted(
+            {sym for s in direct_prod_specs for sym in s["symbols"]}
+            | {sym for s in transitive_specs for sym in s["symbols"]}
+        )
+        test_prefilter = (
+            re.compile(r"\b(?:" + "|".join(re.escape(sym) for sym in all_syms) + r")\b")
+            if all_syms
+            else None
+        )
         if os.path.isdir(test_root):
             for dirpath, _, filenames in os.walk(test_root):
                 for fname in filenames:
@@ -173,19 +615,54 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
                         continue
                     full = os.path.join(dirpath, fname)
                     rel = os.path.relpath(full, repo_root).replace(os.sep, "/")
-                    if any(fname.startswith(s) for s in prod_stems):
-                        fqcn = _path_to_fqcn(rel)
-                        if fqcn:
-                            android_tests.add(fqcn)
+                    fqcn = _path_to_fqcn(rel)
+                    if not fqcn:
                         continue
+
+                    # 1. Shared-infrastructure subtree & DB escalation
+                    if shared_infra_touched:
+                        pkg_dir = os.path.dirname(rel)
+                        pkg_dot = pkg_dir[len("app/src/test/java/"):].replace("/", ".") if len(pkg_dir) > len("app/src/test/java/") else ""
+                        if any(pkg_dot == sp or pkg_dot.startswith(sp + ".") for sp in shared_infra_pkgs):
+                            android_tests.add(fqcn)
+                            continue
+                        if db_infra_touched and (
+                            "DatabaseManager" in fname
+                            or "Migration" in fname
+                            or "/database/" in rel
+                        ):
+                            android_tests.add(fqcn)
+                            continue
+
+                    # 2. Test class filename prefix matches modified or 1-hop dependent stem
+                    if any(fname.startswith(s) for s in all_target_stems):
+                        android_tests.add(fqcn)
+                        continue
+
+                    if test_prefilter is None and stem_pat is None:
+                        continue
+
                     try:
                         with open(full, "r", encoding="utf-8", errors="replace") as fh:
-                            if stem_pat.search(fh.read()):
-                                fqcn = _path_to_fqcn(rel)
-                                if fqcn:
-                                    android_tests.add(fqcn)
+                            text = fh.read()
                     except OSError:
-                        pass
+                        continue
+
+                    # 3. Direct stem reference (covers same-package & synthetic tests without package header)
+                    if stem_pat is not None and stem_pat.search(text):
+                        android_tests.add(fqcn)
+                        continue
+
+                    if test_prefilter is not None and not test_prefilter.search(text):
+                        continue
+
+                    # 4. Package/import-aware matching for top-level declarations & 1-hop transitive callers
+                    meta = _extract_jvm_metadata(text, rel, extract_declarations=False)
+                    if any(_jvm_source_matches_spec(text, meta, spec) for spec in direct_prod_specs):
+                        android_tests.add(fqcn)
+                        continue
+                    if any(_jvm_source_matches_spec(text, meta, spec) for spec in transitive_specs):
+                        android_tests.add(fqcn)
 
     return {"android_tests": sorted(android_tests), "python_tests": sorted(python_tests)}
 

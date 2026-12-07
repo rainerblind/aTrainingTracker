@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.127  
+**Version**: 1.0.136  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 128
+**Total Tests**: 133
 
 ---
 
@@ -2240,10 +2240,119 @@
 
 ---
 
+### TST-PRO-150: **Schichtwechsel Memory Hygiene, `language_server` RSS Boundary Guard, Master Rotation Telemetry & Opt-In Chat Pruning Suite (`ATT-10241`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-150` (`REQ-PRO-150.1`–`REQ-PRO-150.5`)
+- **Component**: `tools/agent_emulator.py`, `tools/host_memory_hygiene.py`, `tools/archive_schicht_chats.py`, `tools/test_agent_emulator.py`, `tools/test_host_memory_hygiene.py`, `tools/test_archive_schicht_chats.py`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/rules/aspice_governance.md`, `docs/management/tooling_and_doc_inventory.md`
+- **Jira**: `ATT-10241`
+- **Test Description**:
+  1. *Emulator Shutdown Subcommand & Physical-Phone Isolation (`TST-PRO-150.1`, `tools/test_agent_emulator.py`)*:
+     • Verify `agent_emulator.py shutdown` acquires `/tmp/att_emulator.lock`, invokes `adb -s <emu> emu kill` only on `emulator-*` serials with graceful fallback when `emu kill` fails/times out, exits `0` cleanly when no emulator is running, and never targets physical USB serials. Tag `@tst("TST-PRO-150.1")`.
+  2. *`language_server` RSS+Swap Boundary Guard & IDLE Safety Gate (`TST-PRO-150.2`, `tools/test_host_memory_hygiene.py`)*:
+     • Verify `/proc/<pid>/status` `VmRSS` + `VmSwap` multi-PID summation, zero swap, missing `/proc` / non-Linux graceful handling, `MemAvailable` parsing from `/proc/meminfo`, invalid threshold (`<= 0`) rejection, below-threshold exit `0` with zero trigger writes, above-threshold atomic `restart_requested.json` write when external helper marker/systemd is detected, PO alert + `IDLE` pause when no helper is installed, and non-zero refusal with zero trigger writes when any `sprint/*` branch exists or `schicht_master_state.json` is non-`IDLE` or corrupted. Tag `@tst("TST-PRO-150.2")`.
+  3. *Master Transcript Rotation & Compaction Telemetry (`TST-PRO-150.3`, `tools/test_host_memory_hygiene.py`)*:
+     • Verify step count and byte-size extraction on sample transcript files (including missing/empty transcripts) and emission of rotation/`/compact` advisory when `steps > 500` or weekly boundary is signaled. Tag `@tst("TST-PRO-150.3")`.
+  4. *Opt-In Archived Conversation Pruning & Safety Invariants (`TST-PRO-150.4`, `tools/test_archive_schicht_chats.py`)*:
+     • Verify default invocation without `--prune-archived-older-than-days` never calls `DeleteConversation`; verify `--prune-archived-older-than-days <N>` rejects `N < 1`, respects `--dry-run` with zero deletes, and deletes strictly `archived == true` + `RUN_STATE_IDLE` + `schicht`/`stage6` allowlisted chats older than `N` days while preserving Master, pinned, starred, current `ANTIGRAVITY_CONVERSATION_ID`, unmatched PO chats, and non-older archived chats (plus unreachable `ConversationService` best-effort handling). Tag `@tst("TST-PRO-150.4")`.
+  5. *Governance, Skills & Rule 8.10 Inventory Contracts (`TST-PRO-150.5`, `tools/test_host_memory_giene.py`, `tools/verify_skills.py`)*:
+     • Verify `sprint-planner/SKILL.md`, `schicht-orchestrator/SKILL.md`, `aspice_governance.md` (`v1.0.41`), and `tooling_and_doc_inventory.md` (`host_memory_hygiene.py` registered citing the 2026-12-06/07 OOM outage) pass skill and governance checks. Tag `@tst("TST-PRO-150.5")`.
+
+---
+
+### TST-STB-040: **`ui/tracking/` ViewModel Leak, Off-Screen 1-Hz Gating, Off-Main SQLite, Edit-Cache & Null-Safety Suite (`ATT-10149`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-040` (`REQ-STB-040.1`–`REQ-STB-040.4`)
+- **Component**: `TrackingViewModel.kt`, `SensorFieldState.kt`, `TrackingTabGridContent.kt`, `EditSensorFieldViewModel.kt`, `EditSensorFieldDialog.kt`, `TrackingTabsViewModel.kt`, `ControlTrackingViewModel.kt`, `ControlTrackingScreen.kt`, `TrackingTabsScreen.kt`, `SensorGridScreen.kt`, `BANALServiceRepository.kt`, `TrackingViewModelLifecycleAndConcurrencyTest.kt`, `TrackingTabGridContentLifecycleTest.kt`, `EditSensorFieldViewModelTest.kt`, `EditSensorFieldZoneDisplayTest.kt`, `TrackingTabsViewModelLocationTest.kt`, `TrackingTabsViewModelTest.kt`, `ControlTrackingViewModelTest.kt`, `ControlTrackingPermissionTest.kt`, `UiTrackingSafetyContractTest.kt`
+- **Jira**: `ATT-10149`
+- **Test Description**:
+  1. *`TrackingViewModel` Sparkline Unregistration, `_isUiActive` Gating & Concurrency (`TST-STB-040.1`, `TrackingViewModelLifecycleAndConcurrencyTest.kt`, `TrackingViewModelSparklineTest.kt`, `TrackingViewModelMmpTest.kt`, `TrackingViewModelHrvTest.kt`)*:
+     • Verify `removeSparklineBuffer(id)` is called when a `showGraph` tile is removed/toggled off and for all owned IDs on `onCleared()`; verify `_isUiActive == false` halts 1-Hz telemetry/sparkline/W'-heartbeat/elevation processing and cancels `wPrimeStaleJob` while keeping 0-Hz config sparkline registration alive, and `_isUiActive == true` resumes cleanly; verify reactive `activityType` updates zone resolution; verify structural key equality separates colliding 32-bit hashes; verify `"Best Sensor"` (`deviceName == null`) `HRV_ARTIFACT_RATE` gating uses non-null sentinel in `ConcurrentHashMap` with zero NPE; verify serialized `ioDispatcher` benchmarks, single HRV provider lookup/tick, and unswallowed `CancellationException` across all 5 catch sites. Tag `@Tst("TST-STB-040.1")`.
+  2. *`EditSensorFieldViewModel` Dialog-Scoped Teardown, Save Survival, Reopen Reset & Null-Safe `initialConfig` (`TST-STB-040.2`, `TrackingTabGridContentLifecycleTest.kt`, `EditSensorFieldViewModelTest.kt`, `EditSensorFieldZoneDisplayTest.kt`)*:
+     • Verify Robolectric `createComposeRule()` mounting/dismissing `EditSensorFieldDialog` in `TrackingTabGridContent` clears its dialog-scoped `ViewModelStore` (`onCleared()` executes, zero Activity-store retention); verify `saveChanges()` followed immediately by `store.clear()` completes delayed SQLite (`updateSensorFieldConfig`/`insertSensorFieldConfig`) and DataStore (`ZoneDisplayOptionsDraft`) persistence intact (`UNDISPATCHED` + `NonCancellable`); verify cancel+reopen on a reused `EditSensorFieldViewModel` resets `sensorType`, `viewSize`, `device`, `filter`, `showGraph`, and `zoneDisplayDraft`; verify calling `onFilterConfigDismissed()` before async `loadInitialState()` completes never throws `UninitializedPropertyAccessException`. Tag `@Tst("TST-STB-040.2")`.
+  3. *`TrackingTabsViewModel` Pure `combine` -> Sequential `.map`, Safe `calibrateAltitude` & Off-Main Cold Bell (`TST-STB-040.3`, `TrackingTabsViewModelLocationTest.kt`, `TrackingTabsViewModelTest.kt`)*:
+     • Verify `locationCalibrationStatus` uses pure 6-flow `combine(...)` -> sequential `.map` reacting to `trackingMode` and `currentAltitude` changes and emitting fresh post-calibration `isCalibrated == true` without holding `calibrationLock` across `calibrateAltimeter()`; verify `calibrateAltitude(Double.NaN)` / `Infinity` no-ops, repo exceptions are contained, and `CancellationException` propagates; verify cold `triggerBellRing()` / `triggerBellRoll()` dispatches synthesis to `bellPrewarmDispatcher` (zero Main-thread synthesis), warm taps ring synchronously, and quick-release `stopBellRoll()` cancels pending roll. Tag `@Tst("TST-STB-040.3")`.
+  4. *Off-Main SQLite (`emptyList()`-Safe), Dead-Code Removal & Force-Unwrap Elimination (`TST-STB-040.4`, `ControlTrackingViewModelTest.kt`, `ControlTrackingPermissionTest.kt`, `ControlTrackingDeadPairingRemovalTest.kt`, `UiTrackingSafetyContractTest.kt`, `RepositoryUiCleanlinessContractTest.kt`)*:
+     • Verify `ControlTrackingViewModel` constructor and `onStartTracking()` execute zero SQLite queries on `Dispatchers.Main` (unified injected `ioDispatcher` with `AtomicBoolean` double-tap guard), initial `allDevices == emptyList()` never clobbers async seeded `true` values (`hasPairedRemoteDevices`, `hasPairedLocationSensors`), `dismissBackgroundReliabilityPrompt()` propagates `CancellationException`, dead `vehicleDrivingAlertState` + 3 methods are absent, `checkOrInitializeLocationDevices()` delegates to `BANALServiceRepository`, `ControlTrackingScreen` uses `androidx.preference.PreferenceManager`/`findActivity()`/`onLocationPermissionGranted`, and `SensorGridScreen`/`TrackingTabGridContent`/`EditSensorFieldDialog` contain zero cited `!!` or public `dummyLocationFlow`/`dummySegmentsFlow` fields. Tag `@Tst("TST-STB-040.4")`.
+
+---
+
+### TST-PRO-151: **Dependency-Based Regression Test Selection & Un-Gated Sprint-Branch Fix-Up Guard Suite (`ATT-9518`, `C-04`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-151` (`REQ-PRO-151.1`–`REQ-PRO-151.3`)
+- **Component**: `tools/auto_gate.py`, `tools/verify_requirement_governance.py`, `tools/parallel_sprint_lock.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_parallel_sprint_lock.py`, `tools/sprint_metrics.py`, `tools/method_scorecard.py`
+- **Jira**: `ATT-9518`
+- **Test Description**:
+  1. *Dependency-Based Regression Test Selection (`TST-PRO-151.1`, `tools/test_auto_gate.py`)*:
+     • Verify `select_dependent_tests()` discovers Kotlin/Java tests referencing modified top-level declarations, same-package callers without explicit imports, explicit/wildcard imports across packages, 1-hop `main -> main` transitive callers, shared-infrastructure (`TrainingApplication`, `TrackerService`, `BANALService`, `BaseDatabaseManager`, `DatabaseSchemaRegistry`, `SensorType.java`), `docs/system/*.md`, `app/build.gradle`/`AndroidManifest.xml`, and `strings*.xml` escalations, and transitive AST reverse-dependency Python tests (`tools/*.py` -> `tools/test_*.py`). Tag `@tst("TST-PRO-151.1")`.
+  2. *Un-Gated Fix-Up & `chore(...)` Smuggling Refusal (`TST-PRO-151.2`, `tools/test_verify_requirement_governance.py`, `tools/test_parallel_sprint_lock.py`)*:
+     • Verify `verify_commit_hygiene()` rejects un-ticketed fix-ups and `chore(...)` commits smuggling `app/src/`, `tools/`, `app/build.gradle`, or test files (even when `chore(baseline):` or mentioning a ceremony `ATT-*` key) while preserving legitimate `chore(ceremony1|ceremony2|metrics|baseline)` non-code commits and `Interactive-PO:` overrides; verify `parallel_sprint_lock.py --merge-ticket` refuses non-`ATT-*` keys, `chore(...)` code/test merges, and non-numeric `ATT-*` Stage-6 bypasses when Jira env is present. Tag `@tst("TST-PRO-151.2")`.
+  3. *Gate Defect Yield Metric Parity (`TST-PRO-151.3`, `tools/test_auto_gate.py`, `tools/test_method_scorecard.py`, `tools/test_sprint_metrics.py`)*:
+     • Verify `sprint_metrics.py` & `method_scorecard.py` gate-yield metrics (`gate_3` revision rate, Stage 6 bounce rate, `process-escape` count) pass without regression. Tag `@tst("TST-PRO-151.3")`.
+
+---
+
+### TST-PRO-152: **Stakeholder Requirements (`SYS.1`), Pure Black-Box `SYS.2`, Bidirectional `SYS <-> SWE` & `SYS.3` State/Rationale Contract Suite (`ATT-9521`, `C-07`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-152` (`REQ-PRO-152.1`–`REQ-PRO-152.4`)
+- **Component**: `docs/system/stakeholder_requirements.md`, `docs/system/sysreq_live_tracking.md`, `docs/system/sysreq_data_exchange.md`, `docs/system/system_architecture.md`, `docs/system/system_context.md`, `docs/system/system_software_traceability.md`, `docs/system_requirements.md`, `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`, `tools/test_doc_and_system_contracts.py`, `SystemLiveTrackingRequirementsContractTest.kt`, `SystemDataExchangeRequirementsContractTest.kt`, `SystemArchitectureDesignContractTest.kt`, `SystemContextContractTest.kt`
+- **Jira**: `ATT-9521`
+- **Test Description**:
+  1. *Stakeholder Requirements & `STK <-> SYSREQ` Bidirectional Traceability (`TST-PRO-152.1`, `tools/test_verify_requirement_governance.py`, `tools/test_doc_and_system_contracts.py`)*:
+     • Verify `docs/system/stakeholder_requirements.md` (`DOC-SYS-STK`, `Status: Reviewed`, `Approver: Pending PO Sign-Off`) declares `STK-001`..`STK-012`, every `SYSREQ-*` traces upward to `>= 1` declared `STK-*`, every `STK-*` is refined by `>= 1` `SYSREQ-*`, and dangling/missing `STK-*` citations fail closed in `verify_system_software_traceability()`. Tag `@tst("TST-PRO-152.1")`.
+  2. *Pure Black-Box `SYS.2` Statements & `BP3` Analysis (`TST-PRO-152.2`, `SystemLiveTrackingRequirementsContractTest.kt`, `SystemDataExchangeRequirementsContractTest.kt`, `tools/test_doc_and_system_contracts.py`)*:
+     • Verify all 21 `SYSREQ-*` statements contain zero `.kt`/`.java`/`.xml` filenames or internal executor/constant leaks (`ScheduledExecutorService`, `mDbExecutor`, `INITIAL_RECONNECT_DELAY_MS`, `WATCHDOG_TIMEOUT_MS`, etc.), declare `* **Stakeholder Requirement(s)**:` and `* **Analysis**:` (Feasibility, Risk, Interdependencies), and preserve grounded component links in `* **Traced Software Components**:` / matrices. Tag `@Tst("TST-PRO-152.2")` / `@tst("TST-PRO-152.2")`.
+  3. *Meaningful Pruned `SYS <-> SWE` Allocation & Explicit Per-Prefix Tailoring Rationale (`TST-PRO-152.3`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `SYSREQ-TRK-004` is semantically pruned (zero unrelated map styling / aftermath showcase links), forward `SYS -> SWE` tables match reverse `- **System Requirement(s)**:` links 100% (`0` reverse-only or forward-only mismatches), and `SWE_DERIVED_PREFIX_RATIONALES` documents every non-`SYSTEM_REFINED_PREFIXES` prefix in parity with `docs/system/system_software_traceability.md` §3.1 (failing closed on undocumented prefixes or empty rationales). Tag `@tst("TST-PRO-152.3")`.
+  4. *`SYS.3` State Model, Architectural Rationale & Contradiction Resolution (`TST-PRO-152.4`, `SystemArchitectureDesignContractTest.kt`, `SystemContextContractTest.kt`)*:
+     • Verify `docs/system/system_architecture.md` declares a Mermaid `stateDiagram-v2` covering all system operating modes (`IDLE`, `PRE_WORKOUT_ARMED`, `ACTIVE_RECORDING`, `AUTO_PAUSED`, `MANUAL_PAUSED`, `CRASH_RECOVERY_PENDING`, `POST_PROCESSING_FINALIZATION`, `OFFLINE_SYNC_DEFERRED`), host HW/HAL vs. OS split, Architectural Design Rationale & Alternatives Considered, and unified `<= 500 ms` safety alert latency matching `SYS-VRF-006`, while `system_context.md` & `system_architecture.md` carry zero stale `health` FGS / `Firebase Analytics` contradictions and pass `Rule 8.7` code-grounding. Tag `@Tst("TST-PRO-152.4")`.
+
+---
+
+### TST-STB-041: **`ui/tracking/` Snapshot-State Purity, Fallback Recovery Dialog & Numerical/Concurrency Resilience Suite (`ATT-10147`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-041` (`REQ-STB-041.1`–`REQ-STB-041.4`)
+- **Component**: `TrackingTabsScreen.kt`, `TrackingTabsPageResolver.kt`, `ControlTrackingViewModel.kt`, `ZoneGaugeBar.kt`, `PedalPowerBalanceBar.kt`, `RadarEdgeOverlay.kt`, `RadarTopDownVehicleMarker.kt`, `LocationCalibrationBadge.kt`, `LiveSparklineBuffer.kt`, `TrackingTabsPageResolverTest.kt`, `TrackingTabsFallbackAndPurityUiTest.kt`, `ControlTrackingViewModelTest.kt`, `ZoneGaugeAndPedalBalanceResilienceUiTest.kt`, `RadarEdgeOverlayTest.kt`, `RadarTopDownVehicleMarkerTest.kt`, `LocationCalibrationBadgeUiTest.kt`, `LiveSparklineBufferTest.kt`, `LiveSparklineBufferSpanTest.kt`
+- **Jira**: `ATT-10147`
+- **Test Description**:
+  1. *Snapshot-State Composition Purity (`TST-STB-041.1`, `TrackingTabsPageResolverTest.kt`, `TrackingTabsFallbackAndPurityUiTest.kt`)*:
+     • Verify `PagerTransitionHolder` resolves and commits identical `REQ-UI-435` initial page indices across `TRACKING`/`CONFIGURATION`/`PREVIEW`, tab count mutations, and `activityType` switches without overwriting `lastKnownPage` on unchanged-key recompositions; verify via Robolectric Compose + `Snapshot.observe(writeObserver = ...)` that zero `MutableState` snapshot writes occur inside `remember {}` during composition. Tag `@Tst("TST-STB-041.1")`.
+  2. *Non-Blocking, Context-Safe Fallback Recovery Dialog (`TST-STB-041.2`, `ControlTrackingViewModelTest.kt`, `TrackingTabsFallbackAndPurityUiTest.kt`)*:
+     • Verify `ControlTrackingViewModel.loadFallbackRecoveryDiagnosis()` invokes `killReasonResolver` strictly on injected `ioDispatcher`, caches across recomposition/rotation, cancels in-flight jobs on `clearFallbackRecoveryDiagnosis()`, and falls back to `KillReason.GENERIC_UNFINISHED` on non-cancellation exceptions; verify `chooseStartRecovery()` sets `resumeFromCrash=false` and dispatches `discardOrFinishUnfinishedWorkout()` to `ioDispatcher`, and `chooseResumeRecovery()` guards `isTracking()` & `hasUnfinishedWorkout()` before setting `resumeFromCrash=true` and dispatching package-scoped `REQUEST_START_TRACKING`; verify Robolectric Compose `TrackingTabsScreen` fallback recovery dialog with `mainActivity == null` loads diagnosis off-Main and executes Start New & Resume actions. Tag `@Tst("TST-STB-041.2")`.
+  3. *Narrow-Width & Non-Finite Guards in Gauges, Radar & Calibration Badge (`TST-STB-041.3`, `ZoneGaugeAndPedalBalanceResilienceUiTest.kt`, `RadarEdgeOverlayTest.kt`, `RadarTopDownVehicleMarkerTest.kt`, `LocationCalibrationBadgeUiTest.kt`)*:
+     • Verify `calculateClampedNeedleCenterX` and Robolectric `createComposeRule()` rendering of `ZoneGaugeBar` & `PedalPowerBalanceBar` at `0.dp`, `1.dp`, `2.dp` widths (high density `3f`) and with `NaN`/`±Infinity` `needleFraction`, `indicatorFraction`, `segmentWeights`, and `thresholdMarkers` throw zero exceptions and use `LocalDensity`; verify `RadarOverlayMath` and Robolectric Compose rendering of `RadarEdgeOverlay` (Compact Strip, Smart Overlay Compact Badge, Smart Overlay Top-Down), `RadarTopDownVehicleMarker`, and `LocationCalibrationBadge` tolerate `NaN`/`±Infinity` `rangeMeters`, `maxRangeMeters`, `lateralOffsetMeters`, viewport dimensions, and `referenceAltitude` with zero crash (and `LocationCalibrationBadge` falls back cleanly to `"--"` preserving `ATT-10151` calibrated format parity). Tag `@Tst("TST-STB-041.3")`.
+  4. *Non-Finite Rejection & Deadlock-Free `LiveSparklineBuffer.transferFrom()` (`TST-STB-041.4`, `LiveSparklineBufferTest.kt`, `LiveSparklineBufferSpanTest.kt`)*:
+     • Verify `addSample(Float.NaN / +Inf / -Inf)` and `backfillHistoricalSamples(...)` with mixed non-finite entries ignore invalid values without mutating stored samples or `currentSpanSeconds`; verify `decimateFullWorkout()` with `Float.MAX_VALUE` pairs remains finite; verify `buffer.transferFrom(buffer)` is a safe no-op; verify multi-threaded concurrent bidirectional `a.transferFrom(b)` / `b.transferFrom(a)` stress test completes within timeout with zero deadlock. Tag `@Tst("TST-STB-041.4")`.
+
+---
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.136` | 2026-12-07 | Lane 3 Author (`ATT-10147`, `--as agent1`) | `ATT-10147` | Promoted `TST-STB-041` (`TST-STB-041.1`–`.4`, `@Tst`-linked) to `[Verified]` after `173/173` targeted JVM/Robolectric Compose/contract tests PASS across `15` suites (`TrackingTabsPageResolverTest` `12/12`, `TrackingTabsFallbackAndPurityUiTest` `2/2`, `TrackingTabsScreenWakeupIsolationTest` `1/1`, `ControlTrackingViewModelTest` `27/27`, `LocationCalibrationBadgeUiTest` `1/1`, `LocationCalibrationBadgeTest` `2/2`, `ZoneGaugeAndPedalBalanceResilienceUiTest` `3/3`, `ZoneGaugeMathTest` `10/10`, `PedalPowerBalanceMathTest` `6/6`, `SensorFieldZoneGaugeTest` `13/13`, `LiveSparklineBufferTest` `13/13`, `LiveSparklineBufferSpanTest` `9/9`, `RadarEdgeOverlayTest` `53/53`, `RadarTopDownVehicleMarkerTest` `7/7`, `ArchitectureConformanceContractTest` `14/14`), `:app:detekt` `0` issues, live `emulator-5554` verification (`0` crashes + `Rule 8.5` PNGs), and `verify_requirement_governance.py` PASS. |
+| `1.0.135` | 2026-12-07 | Lane 3 Author (`ATT-10147`, `--as agent1`) | `ATT-10147` | Added `[Planned]` `TST-STB-041` (`TST-STB-041.1`–`.4`) covering `TrackingTabsScreen` snapshot-state composition purity, non-blocking context-safe fallback recovery dialog (`mainActivity == null`), narrow-width & `NaN`/`±Infinity` resilience across `ZoneGaugeBar`/`PedalPowerBalanceBar`/`RadarEdgeOverlay`/`RadarTopDownVehicleMarker`/`LocationCalibrationBadge`, and `LiveSparklineBuffer` non-finite rejection + deadlock-free `transferFrom()` (`ATT-10091` *G-01*/*G-02*). |
+| `1.0.133` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Added `[Planned]` `TST-PRO-152` (`TST-PRO-152.1`–`.4`) covering `SYS.1` stakeholder requirements & `STK <-> SYSREQ` traceability, pure black-box `SYS.2` statements + `BP3` analysis, pruned exact bidirectional `SYS <-> SWE` parity + explicit per-prefix tailoring rationale, and `SYS.3` state model, design rationale & contradiction resolution (`C-07`). |
+| `1.0.134` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Promoted `TST-PRO-152` (`TST-PRO-152.1`–`.4`, `@Tst`/`@tst`-linked across `SystemLiveTrackingRequirementsContractTest`, `SystemDataExchangeRequirementsContractTest`, `SystemArchitectureDesignContractTest`, `SystemContextContractTest`, `test_verify_requirement_governance.py`, and `test_doc_and_system_contracts.py`) to `[Verified]` after `48/48` Android contract tests + `148/148` Python tests PASS and `verify_requirement_governance.py` exit `0`. |
+| `1.0.128` | 2026-12-06 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Added `[Planned]` `TST-STB-040` (`TST-STB-040.1`–`.4`) covering `TrackingViewModel` sparkline unregistration & `_isUiActive` gating/concurrency, `EditSensorFieldViewModel` dialog-scoped cleanup/reset/null-safe `initialConfig`, `TrackingTabsViewModel` pure `combine`/off-Main bell, and `ControlTrackingViewModel` off-Main SQLite/dead-code/force-unwrap elimination (`ATT-10091` *G-04*/*G-06*). |
+| `1.0.130` | 2026-12-07 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Promoted `TST-STB-040` (`TST-STB-040.1`–`.4`, `@Tst`-linked) to `[Verified]` after `787/787` targeted unit/Compose/contract tests PASS across `117` suites (`TrackingViewModelLifecycleAndConcurrencyTest` `7/7`, `TrackingTabGridContentLifecycleTest` `4/4`, `UiTrackingSafetyContractTest` `4/4`, `RepositoryUiCleanlinessContractTest` `9/9`, `ProxySensorAndFilterManagerIdKeyTest` `5/5`, `TrackingTabsViewModelLocationTest` `16/16`, `TrackingTabsViewModelTest` `20/20`, `ControlTrackingViewModelTest` `24/24`, `EditSensorFieldViewModelTest` `30/30`, `EditSensorFieldZoneDisplayTest` `6/6`), live `emulator-5554` verification (`0` crashes + `Rule 8.5` PNGs), and `verify_requirement_governance.py` PASS. |
+| `1.0.129` | 2026-12-06 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Gate 3 (`ATT-10210`) Rev 2 hardening of `[Planned]` `TST-STB-040` (`.1`–`.4`): added Save + immediate `store.clear()` persistence test, `"Best Sensor"` `deviceName == null` HRV artifact-rate NPE guard test, fresh post-calibration `isCalibrated == true` assertion, and cold-start `emptyList()` non-clobbering assertion. |
 | `1.0.124` | 2026-12-06 | Lane 3 Author (`ATT-10125`, `--as agent1`) | `ATT-10125` | Added `[Planned]` `TST-PRO-149` (`TST-PRO-149.1`–`.4`) for `auto_gate` `--skip-tests --advance-jira` closure, `--tier` Jira cross-check, ratcheted Detekt/Lint ceilings, and Android Lint ingress gate (`C49-05` / `C49-09`). |
 | `1.0.125` | 2026-12-06 | Lane 3 Author (`ATT-10125`, `--as agent1`) | `ATT-10125` | Promoted `TST-PRO-149` (`TST-PRO-149.1`–`.4`, `@tst`/`@Tst`-linked) to `[Verified]` (`test_auto_gate.py` `39/39`, `test_check_static_analysis_baselines.py` `8/8`, `ReleaseCiAndLintConfigContractTest` PASS, `:app:lintDebug` `0` errors / `128` baselined, `verify_skills.py` `12/12`, `verify_requirement_governance.py` exit `0`). |
 | `1.0.54` | 2026-11-22 | Lane 1 Author (`ATT-6035`, `--as agent1`) | `ATT-6035` | Added `[Planned]` `TST-PRO-137` (`TST-PRO-137.1`–`.3`) for geodesic golden values, ViewModel & `ui/util` unification, and calculator/accumulator parity. |
@@ -2371,3 +2480,7 @@
 | `1.0.123` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Promoted `TST-STB-038` (`.1`–`.5`, `@Tst`-linked across `EditWorkoutThreadingAndCacheTest`, `WorkoutSummariesViewModelFilterTest`, `SwimWorkoutAdjustCardRollbackUiTest`, `CoroutineSafetyAndCancellationTest`, `PeriodsRepositorySyncTest`, `PeriodsViewModelTest`) to `[Verified]` (`173/173` PASS across 28 targeted suites, `:app:detekt` `0` unbaselined issues, live `emulator-5554` Aftermath & Periods smoke `0` crashes + `Rule 8.5` PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10154/`). |
 | `1.0.126` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Added `[Planned]` `TST-STB-039` (`TST-STB-039.1`–`.5`) covering `CropWorkoutViewModel`/`CropWorkoutScreen` reopen reload & `BSportType` preview, `getCropSamplePoints` Null-Island filtering, `§2.4` bipolar crop apex parity, `JSONObject` backup round-trip, and bounded non-finite numerical tests across `TelemetryHistogramCalculator`, `HrvThresholdEstimator`, `HrvZoneComparisonMath`, `HrvThresholdSummaryCard`, `CardioPowerDynamicsCard`, `PeriodBarGraph`, and `AltitudeFormatter`. |
 | `1.0.127` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Promoted `TST-STB-039` (`.1`–`.5`, `@Tst`-linked across `CropWorkoutViewModelTest`, `CropWorkoutScreenUiTest`, `WorkoutCropExtremaRecomputerTest`, `TelemetryHistogramCalculatorTest`, `HrvThresholdEstimatorTest`, `HrvThresholdSummaryCardNonFiniteUiTest`, `CardioPowerDynamicsCardTest`, `PeriodBarGraphTest`, `PeriodBarGraphNonFiniteUiTest`) to `[Verified]` (`290/290` PASS across `50` targeted suites, `ArchitectureConformanceContractTest` `14/14`, `DetailedDesignParityContractTest` `3/3`, live `emulator-5554` Aftermath & Periods smoke `0` crashes + `Rule 8.5` PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10153/`). |
+| `1.0.128` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Added `[Planned]` `TST-PRO-150` (`TST-PRO-150.1`–`.5`) covering `agent_emulator.py shutdown`, `host_memory_hygiene.py` RSS+swap boundary guard & Master transcript telemetry, `archive_schicht_chats.py` opt-in pruning invariants, and governance/skill/Rule 8.10 contracts. |
+| `1.0.129` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Promoted `TST-PRO-150` (`TST-PRO-150.1`–`.5`, `@tst`-linked across `test_host_memory_hygiene.py`, `test_archive_schicht_chats.py`, `test_agent_emulator.py`) to `[Verified]` (`62/62` Python unit tests PASS, `verify_skills.py` `12/12` PASS, `verify_requirement_governance.py` PASS). |
+| `1.0.130` | 2026-12-07 | Lane 1 Author (`ATT-9518`, `--as agent1`) | `ATT-9518` | Added `[Planned]` `TST-PRO-151` (`TST-PRO-151.1`–`.3`) for `auto_gate` dependency-based test selection, un-gated/chore-smuggled fix-up refusal in `verify_requirement_governance.py` & `parallel_sprint_lock.py`, and AC 3 gate-yield parity (`C-04`). |
+| `1.0.131` | 2026-12-07 | Lane 1 Author (`ATT-9518`, `--as agent1`) | `ATT-9518` | Promoted `TST-PRO-151` (`TST-PRO-151.1`–`.3`, `@tst`-linked across `test_auto_gate.py`, `test_verify_requirement_governance.py`, `test_parallel_sprint_lock.py`) to `[Verified]` after `324/324` Python tests PASS across 7 suites (`181/181` in `test_auto_gate`, `test_parallel_sprint_lock`, `test_jira_util`, `test_sprint_metrics`, `test_method_scorecard`, `test_flock_serialization` + `143/143` in `test_verify_requirement_governance`), `verify_requirement_governance.py` exit `0`, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-9518/`). |

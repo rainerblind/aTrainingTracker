@@ -70,6 +70,7 @@ from tools.verify_requirement_governance import (
     verify_requirement_evidence_status,
     verify_system_software_traceability,
     SWE_DERIVED_PREFIXES,
+    SWE_DERIVED_PREFIX_RATIONALES,
     SYSTEM_REFINED_PREFIXES,
     ALLOWED_PRIORITIES,
     ALLOWED_TYPES,
@@ -2692,7 +2693,11 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
         self.assertFalse(any(r.startswith("REQ-PRO-") for r in all_mapped_reqs))
         self.assertGreaterEqual(report["swe_refinement_total_count"], 362)
         self.assertGreaterEqual(report["swe_refinement_covered_count"], 346)
-        self.assertGreaterEqual(report["swe_refinement_coverage_pct"], 95.0)
+        # ATT-9521 (C-07): Bulk map-styling & auto-naming links were semantically pruned from SYSREQ-TRK-004
+        # into explicit Derived (SW-only) rationales while preserving 100% reverse classification.
+        self.assertGreaterEqual(report["swe_refinement_coverage_pct"], 85.0)
+        self.assertEqual(report["reverse_classified_pct"], 100.0)
+        self.assertEqual(report["forward_reverse_mismatches"], 0)
 
     def test_scenario_69_tst_pro_103_1_system_requirement_attribute_and_derived_parser(self):
         """TST-PRO-103.1: Parse System Requirement(s) (SYSREQ-* & Derived (SW-only)) and enforce unclassified rejection."""
@@ -3546,7 +3551,7 @@ class TestConflictMarkersAndCommitHygiene(unittest.TestCase):
             with open(os.path.join(tmpdir, "a.txt"), "w", encoding="utf-8") as f:
                 f.write("v2\n")
             subprocess.run(["git", "add", "a.txt"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
-            new_env = dict(git_env, GIT_AUTHOR_DATE="1800000000 +0000", GIT_COMMITTER_DATE="1800000000 +0000")
+            new_env = dict(git_env, GIT_AUTHOR_DATE="1796000000 +0000", GIT_COMMITTER_DATE="1796000000 +0000")
             subprocess.run(["git", "commit", "-m", "hotfix(settings): missing ticket key"], cwd=tmpdir, env=new_env, check=True, stdout=subprocess.DEVNULL)
 
             ok_bad, errs_bad = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
@@ -3637,7 +3642,7 @@ class TestConflictMarkersAndCommitHygiene(unittest.TestCase):
                     "| `1.0.0` | 2026-11-17 | AI Agent (`ATT-8165`) | `ATT-8165` | Initial |\n"
                 )
             subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
-            post_env = dict(git_env, GIT_AUTHOR_DATE="1800000000 +0000", GIT_COMMITTER_DATE="1800000000 +0000")
+            post_env = dict(git_env, GIT_AUTHOR_DATE="1796000000 +0000", GIT_COMMITTER_DATE="1796000000 +0000")
             subprocess.run(["git", "commit", "-m", "docs(ATT-8165): baseline"], cwd=tmpdir, env=post_env, check=True, stdout=subprocess.DEVNULL)
 
             # 1. All 3 combined checks pass -> exit 0 and all 3 PASS lines printed
@@ -6324,6 +6329,336 @@ class TestATT9516RevertAndDeviationSurfacing(unittest.TestCase):
         with open(os.path.join(live_root, "docs", "management", "qa_plan.md"), encoding="utf-8") as qf:
             qa_text = qf.read()
         self.assertIn("8.4 Legacy `[Verified]` TST Ratchet Burn-Down Plan", qa_text)
+
+    @tst("TST-PRO-151.2")
+    def test_tst_pro_151_2_rejects_ungated_and_chore_smuggled_fixups_and_preserves_legit_chores(self):
+        """ATT-9518 (C-04 AC 2): Reject un-ticketed fix-ups & chore(...) code/test smuggling while keeping legitimate non-code chore commits green."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            git_env = dict(
+                os.environ,
+                GIT_AUTHOR_NAME="T",
+                GIT_AUTHOR_EMAIL="t@e.com",
+                GIT_COMMITTER_NAME="T",
+                GIT_COMMITTER_EMAIL="t@e.com",
+                GIT_AUTHOR_DATE="1800000000 +0000",
+                GIT_COMMITTER_DATE="1800000000 +0000",
+            )
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            # Base commit on develop
+            rel_dir = os.path.join(tmpdir, "docs", "releases", "sprint_1")
+            mgt_dir = os.path.join(tmpdir, "docs", "management")
+            metrics_dir = os.path.join(tmpdir, "docs", "engineering", "metrics")
+            test_dir = os.path.join(tmpdir, "app", "src", "test", "java", "com", "example")
+            tools_dir = os.path.join(tmpdir, "tools")
+            for d in (rel_dir, mgt_dir, metrics_dir, test_dir, tools_dir):
+                os.makedirs(d, exist_ok=True)
+            with open(os.path.join(rel_dir, "manifest.md"), "w", encoding="utf-8") as f:
+                f.write("# Base\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9000: base"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            # Branch off develop like sprint/*
+            subprocess.run(["git", "checkout", "-b", "sprint/2026-12-07_01_Früh"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            # 1. Legitimate non-code chore(baseline) without ATT key + chore(ceremony1) + chore(metrics) -> PASS
+            with open(os.path.join(rel_dir, "manifest.md"), "a", encoding="utf-8") as f:
+                f.write("Manifest row\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(baseline): record manifest for sprint_1"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            with open(os.path.join(mgt_dir, "risk_register.md"), "w", encoding="utf-8") as f:
+                f.write("| risk |\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(ceremony1): record Ceremony 1 risk review (ATT-10245)"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            with open(os.path.join(metrics_dir, "tier_changes.jsonl"), "w", encoding="utf-8") as f:
+                f.write("{}\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(metrics): record tier assignments for ATT-10252"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_legit, msgs_legit = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertTrue(ok_legit, f"Legitimate non-code chores must pass: {msgs_legit}")
+
+            # 2. chore(baseline) smuggling a test fix without ATT key -> FAIL
+            test_file = os.path.join(test_dir, "FlakyTest.kt")
+            with open(test_file, "w", encoding="utf-8") as f:
+                f.write("class FlakyTest\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(baseline): patch flaky test"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_smug1, errs_smug1 = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertFalse(ok_smug1)
+            self.assertTrue(any("chore(...)" in e for e in errs_smug1), errs_smug1)
+
+            # 3. chore(ceremony2) smuggling tools/ edit even WITH an ATT key -> FAIL
+            subprocess.run(["git", "reset", "--hard", "HEAD~1"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            with open(os.path.join(tools_dir, "helper.py"), "w", encoding="utf-8") as f:
+                f.write("x = 1\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(ceremony2): tier2 fixup (ATT-10209)"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_smug2, errs_smug2 = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertFalse(ok_smug2)
+            self.assertTrue(any("tools/helper.py" in e for e in errs_smug2), errs_smug2)
+
+            # 4. chore(metrics) smuggling app/build.gradle -> FAIL
+            subprocess.run(["git", "reset", "--hard", "HEAD~1"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            os.makedirs(os.path.join(tmpdir, "app"), exist_ok=True)
+            with open(os.path.join(tmpdir, "app", "build.gradle"), "w", encoding="utf-8") as f:
+                f.write("// edited\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(metrics): bump gradle (ATT-10209)"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_smug3, errs_smug3 = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertFalse(ok_smug3)
+            self.assertTrue(any("app/build.gradle" in e for e in errs_smug3), errs_smug3)
+
+            # 5. Live sprint/2026-12-07_01_Früh baseline commits remain 100% green
+            live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+            ok_live, msgs_live = verify_commit_hygiene(repo_root=live_root, base_ref="develop")
+            self.assertTrue(ok_live, f"Live sprint branch commit hygiene must stay green: {msgs_live}")
+
+    @tst("TST-PRO-152.1")
+    def test_scenario_95_att_9521_stakeholder_traceability_and_fail_closed_guards(self):
+        """TST-PRO-152.1: Verify STK <-> SYSREQ 100% bidirectional traceability and fail-closed guards (ATT-9521)."""
+        # 1. Live repository must pass with 12/12 STK-* covered and 0 missing/dangling
+        ok_live, diag_live, rep_live = verify_system_software_traceability(fail_on_unclassified_swe=True)
+        self.assertTrue(ok_live, f"Expected live repo stakeholder/SYS traceability pass: {diag_live}")
+        self.assertEqual(rep_live["stakeholder_count"], 12)
+        self.assertEqual(rep_live["stakeholder_coverage_pct"], 100.0)
+        self.assertEqual(rep_live["uncovered_stakeholder_reqs"], [])
+        self.assertEqual(rep_live["sysreqs_missing_stakeholder"], [])
+        self.assertEqual(rep_live["dangling_stakeholder_citations"], [])
+
+        # 2. Synthetic negative cases fail closed: uncovered STK, missing STK on SYSREQ, dangling STK-999
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sys_dir = os.path.join(tmpdir, "docs", "system")
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            os.makedirs(sys_dir)
+            os.makedirs(req_dir)
+            with open(os.path.join(sys_dir, "stakeholder_requirements.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Stakeholder\n* **`STK-001`** — One\n* **`STK-002`** — Two\n")
+            with open(os.path.join(sys_dir, "sysreq_test.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "### SYSREQ-TRK-001: First\n* **Stakeholder Requirement(s)**: `STK-001`, `STK-999`\n\n"
+                    "### SYSREQ-TRK-002: Second\n* **Statement**: Missing stakeholder link.\n"
+                )
+            with open(os.path.join(req_dir, "req_test.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "### REQ-TRK-001: R1 [Verified]\n- **System Requirement(s)**: `SYSREQ-TRK-001`\n\n"
+                    "### REQ-TRK-002: R2 [Verified]\n- **System Requirement(s)**: `SYSREQ-TRK-002`\n"
+                )
+            ok_bad, diag_bad, rep_bad = verify_system_software_traceability(repo_root=tmpdir)
+            self.assertFalse(ok_bad)
+            self.assertIn("STK-002", rep_bad["uncovered_stakeholder_reqs"])
+            self.assertIn("SYSREQ-TRK-002", rep_bad["sysreqs_missing_stakeholder"])
+            self.assertTrue(any("STK-999" in d for d in diag_bad), diag_bad)
+
+    @tst("TST-PRO-152.3")
+    def test_scenario_96_att_9521_pruned_exact_bidirectional_sys_swe_and_prefix_rationales(self):
+        """TST-PRO-152.3: Verify pruned SYSREQ-TRK-004, exact forward==reverse parity, and explicit prefix rationales."""
+        # 1. Live repository: SYSREQ-TRK-004 semantically pruned (<= 30 genuine GNSS REQs, zero map styling/REV)
+        ok_live, diag_live, rep_live = verify_system_software_traceability(fail_on_unclassified_swe=True)
+        self.assertTrue(ok_live, f"Expected live repo pass: {diag_live}")
+        trk004_reqs = rep_live["sys_to_swe_map"]["SYSREQ-TRK-004"]
+        self.assertLessEqual(len(trk004_reqs), 30, f"SYSREQ-TRK-004 must be pruned to genuine GNSS REQs: {len(trk004_reqs)}")
+        self.assertNotIn("REQ-MAP-040", trk004_reqs)
+        self.assertNotIn("REQ-MAP-021", trk004_reqs)
+        self.assertNotIn("REQ-MAP-066", trk004_reqs)
+        self.assertEqual(rep_live["forward_reverse_mismatches"], 0)
+        self.assertEqual(rep_live["reverse_only_links"], [])
+        self.assertEqual(rep_live["forward_only_links"], [])
+        self.assertEqual(rep_live["undocumented_prefixes"], [])
+        self.assertEqual(set(SWE_DERIVED_PREFIX_RATIONALES.keys()), set(SWE_DERIVED_PREFIXES))
+        for pref, rat in SWE_DERIVED_PREFIX_RATIONALES.items():
+            self.assertGreaterEqual(len(rat.strip()), 20, f"Prefix {pref} rationale too short")
+
+        # 2. Synthetic negative cases: reverse-only orphan, forward-only ghost, and undocumented prefix fail closed
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sys_dir = os.path.join(tmpdir, "docs", "system")
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            os.makedirs(sys_dir)
+            os.makedirs(req_dir)
+            with open(os.path.join(sys_dir, "sysreq_test.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "### SYSREQ-TRK-001: Sensors\n\n"
+                    "## 4. Traceability\n"
+                    "| `SYSREQ-TRK-001` | Sensors | `REQ-TRK-001`, `REQ-TRK-003` | `SYS-INT-001` |\n"
+                )
+            with open(os.path.join(sys_dir, "system_software_traceability.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "## 2. Bidirectional\n"
+                    "| `SYSREQ-TRK-001` | Sensors | `REQ-TRK-001`, `REQ-TRK-003` | `SYS-INT-001` |\n\n"
+                    "## 3. Tailoring\n"
+                    + " ".join(f"`{p}`" for p in sorted(SWE_DERIVED_PREFIXES))
+                    + "\n\n## 4. Verification\n"
+                )
+            with open(os.path.join(req_dir, "req_test.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "### REQ-TRK-001: R1 [Verified]\n- **System Requirement(s)**: `SYSREQ-TRK-001`\n\n"
+                    "### REQ-TRK-002: Reverse Orphan [Verified]\n- **System Requirement(s)**: `SYSREQ-TRK-001`\n\n"
+                    "### REQ-ZZZ-001: Undocumented Prefix [Verified]\n- **Tests**: `TST-ZZZ-001`\n"
+                )
+            ok_bad, diag_bad, rep_bad = verify_system_software_traceability(repo_root=tmpdir)
+            self.assertFalse(ok_bad)
+            self.assertIn(("SYSREQ-TRK-001", "REQ-TRK-002"), rep_bad["reverse_only_links"])
+            self.assertIn(("SYSREQ-TRK-001", "REQ-TRK-003"), rep_bad["forward_only_links"])
+            self.assertTrue(any("ZZZ" in u for u in rep_bad["undocumented_prefixes"]), rep_bad["undocumented_prefixes"])
+
+    def test_att_9525_commit_hygiene_enforces_trailers_rejects_shifted_and_respects_exemptions(self):
+        """
+        ATT-9525 (AC 3): verify_commit_hygiene enforces mandatory non-shifted agent trailers on
+        post-cutoff integration commits, rejects shifted/synthetic trailers everywhere, respects
+        Rule 1.4 ([PO-OVERRIDE: NO-TICKET]) & Rule 2.2 (chore(baseline)/metrics) exemptions,
+        resolves origin/<base_ref> for CI checkouts, and passes on live sprint/2026-12-07_01_Früh.
+        """
+        with tempfile.TemporaryDirectory() as tmpdir:
+            git_env = dict(
+                os.environ,
+                GIT_AUTHOR_NAME="Rainer Blind",
+                GIT_AUTHOR_EMAIL="rainer.blind@gmail.com",
+                GIT_COMMITTER_NAME="Rainer Blind",
+                GIT_COMMITTER_EMAIL="rainer.blind@gmail.com",
+                GIT_AUTHOR_DATE="1800000000 +0000",
+                GIT_COMMITTER_DATE="1800000000 +0000",
+            )
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Base\n")
+            subprocess.run(["git", "add", "README.md"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                [
+                    "git",
+                    "commit",
+                    "-m",
+                    "ATT-9000: Base\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)",
+                ],
+                cwd=tmpdir,
+                env=git_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            # Simulate CI remote origin/develop and delete local develop ref after branching sprint/*
+            base_sha = subprocess.check_output(["git", "rev-parse", "develop"], cwd=tmpdir, text=True).strip()
+            subprocess.run(["git", "update-ref", "refs/remotes/origin/develop", base_sha], cwd=tmpdir, check=True)
+            subprocess.run(["git", "checkout", "-b", "sprint/2026-12-07_01_Früh"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "branch", "-D", "develop"], cwd=tmpdir, check=True, stdout=subprocess.DEVNULL)
+
+            # 1. Post-ATT-9525 commit missing mandatory trailers -> FAIL
+            with open(os.path.join(tmpdir, "work.txt"), "w", encoding="utf-8") as fh:
+                fh.write("v1\n")
+            subprocess.run(["git", "add", "work.txt"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9525: Missing trailers"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            ok_miss, errs_miss = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertFalse(ok_miss)
+            self.assertTrue(any("missing mandatory agent trailer" in e for e in errs_miss), errs_miss)
+
+            # 2. Shifted trailer (104a028f pattern) -> FAIL
+            subprocess.run(
+                [
+                    "git",
+                    "commit",
+                    "--amend",
+                    "-m",
+                    "ATT-9525: Shifted trailers\n\nAgent-Role: ATT-9525\nAgent-Model: ['REQ-PRO-108']\nReviewed-by: ['TST-PRO-108']",
+                ],
+                cwd=tmpdir,
+                env=git_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            ok_shift, errs_shift = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertFalse(ok_shift)
+            self.assertTrue(any("shifted" in e.lower() for e in errs_shift), errs_shift)
+
+            # 3. Synthetic Human-Approved -> FAIL
+            subprocess.run(
+                [
+                    "git",
+                    "commit",
+                    "--amend",
+                    "-m",
+                    "ATT-9525: Synthetic PO\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)\nHuman-Approved: agent1",
+                ],
+                cwd=tmpdir,
+                env=git_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            ok_synth, errs_synth = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertFalse(ok_synth)
+            self.assertTrue(any("Human-Approved" in e for e in errs_synth), errs_synth)
+
+            # 4. Valid trailers + Rule 1.4 [PO-OVERRIDE: NO-TICKET] + Rule 2.2 chore(baseline) -> PASS
+            subprocess.run(
+                [
+                    "git",
+                    "commit",
+                    "--amend",
+                    "-m",
+                    "ATT-9525: Valid trailers\n\nAgent-Role: agent1\nAgent-Model: gemini-4-neon-high\nReviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)",
+                ],
+                cwd=tmpdir,
+                env=git_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            with open(os.path.join(tmpdir, "hotfix.txt"), "w", encoding="utf-8") as fh:
+                fh.write("urgent po override\n")
+            subprocess.run(["git", "add", "hotfix.txt"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "[PO-OVERRIDE: NO-TICKET] Urgent README fix per PO"],
+                cwd=tmpdir,
+                env=git_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            rel_dir = os.path.join(tmpdir, "docs", "releases", "s1")
+            os.makedirs(rel_dir, exist_ok=True)
+            with open(os.path.join(rel_dir, "manifest.md"), "w", encoding="utf-8") as fh:
+                fh.write("# Manifest\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "chore(baseline): record manifest for sprint_1"],
+                cwd=tmpdir,
+                env=git_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+
+            ok_pass, msgs_pass = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertTrue(ok_pass, f"Valid trailers + Rule 1.4/2.2 exemptions must pass: {msgs_pass}")
+
+            # 5. Unmerged feature/* branch permits WIP commit without Reviewed-by yet, while still catching shifted trailers
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-9999"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with open(os.path.join(tmpdir, "wip.txt"), "w", encoding="utf-8") as fh:
+                fh.write("wip\n")
+            subprocess.run(["git", "add", "wip.txt"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9999: WIP on feature branch"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            ok_feat, msgs_feat = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertTrue(ok_feat, f"Feature branch WIP commit should pass before Stage 6 merge: {msgs_feat}")
+
+            # 5b. Detached HEAD on unmerged feature/* (--verify-warm) returns True; detached HEAD on sprint/* or origin/develop returns False
+            from tools.verify_requirement_governance import _is_unmerged_feature_branch
+            feat_sha = subprocess.check_output(["git", "rev-parse", "feature/ATT-9999"], cwd=tmpdir, text=True).strip()
+            sprint_sha = subprocess.check_output(["git", "rev-parse", "sprint/2026-12-07_01_Früh"], cwd=tmpdir, text=True).strip()
+
+            subprocess.run(["git", "checkout", "--detach", feat_sha], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.assertTrue(_is_unmerged_feature_branch(tmpdir))
+            ok_det_feat, msgs_det_feat = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertTrue(ok_det_feat, f"Detached HEAD on unmerged feature/* (--verify-warm) must pass: {msgs_det_feat}")
+
+            subprocess.run(["git", "checkout", "--detach", sprint_sha], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.assertFalse(_is_unmerged_feature_branch(tmpdir))
+
+            subprocess.run(["git", "checkout", "--detach", base_sha], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.assertFalse(_is_unmerged_feature_branch(tmpdir))
+
+        # 6. Live sprint/2026-12-07_01_Früh passes cleanly
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        ok_live, msgs_live = verify_commit_hygiene(repo_root=live_root, base_ref="develop")
+        self.assertTrue(ok_live, f"Live repository commit hygiene must pass: {msgs_live}")
 
 
 if __name__ == "__main__":

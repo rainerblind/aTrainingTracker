@@ -132,6 +132,7 @@ class TrackingViewModelMmpTest {
         liveSegmentsRepository = liveSegmentsRepo,
         routesRepository = routesRepo,
         viewId = 1L,
+        defaultDispatcher = testDispatcher,
         workoutRepository = workoutRepo
     ).also { createdViewModels.add(it) }
 

@@ -3,9 +3,9 @@
 **Document ID**: `DOC-MGT-INVENTORY`  
 **Document Identifier**: `INV-TOOL-DOC-ATT`  
 **Standard**: ASPICE 4.0 `MAN.3` / `SUP.8` (Process Infrastructure & Documentation Hygiene)  
-**Target Release**: `V5.0.0` | **Version**: 1.0.2  
-**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Last Review Date**: 2026-12-04  
-**Governing Ticket**: [ATT-9547](https://rainerblind.atlassian.net/browse/ATT-9547), [ATT-10061](https://rainerblind.atlassian.net/browse/ATT-10061) (Parent Epic [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537))  
+**Target Release**: `V5.0.0` | **Version**: 1.0.3  
+**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Last Review Date**: 2026-12-07  
+**Governing Ticket**: [ATT-9547](https://rainerblind.atlassian.net/browse/ATT-9547), [ATT-10061](https://rainerblind.atlassian.net/browse/ATT-10061), [ATT-10241](https://rainerblind.atlassian.net/browse/ATT-10241) (Parent Epic [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537))  
 
 ---
 
@@ -15,7 +15,7 @@
 
 ---
 
-## 2. Inventory of Non-Test `tools/*.py` Scripts (35 Tools)
+## 2. Inventory of Non-Test `tools/*.py` Scripts (36 Tools)
 
 | Tool (`tools/`) | LoC | Last Touch | Tests | Callers | Category / Owner | Decision | Rationale |
 | :--- | ---: | :---: | :---: | ---: | :--- | :---: | :--- |
@@ -40,10 +40,11 @@
 | `check_static_analysis_baselines.py` | 299 | 2026-11-19 | Y | 1 | Static analysis | **KEEP** | Lint/Detekt ratchet check. |
 | `shard_living_docs.py` | 853 | 2026-11-18 | Y | 2 | Living docs | **KEEP** | Requirement/test shard splitter & index sync. |
 | `verify_skills.py` | 124 | 2026-11-21 | Y* | 1 | Skill contract | **KEEP** | Validates `.agents/skills/` frontmatter & templates. |
-| `archive_schicht_chats.py` | 676 | 2026-12-04 | Y | 1 | Schicht hygiene | **KEEP** | Auto-archives older closed `Schicht` (keeping last 3 visible) & idle Stage 6 chats via `ConversationService` (`ATT-10062`). |
+| `archive_schicht_chats.py` | 944 | 2026-12-07 | Y | 1 | Schicht hygiene | **KEEP** | Auto-archives older closed `Schicht` (keep last 3 visible) & idle Stage 6 chats via `ConversationService` (`ATT-10062`), plus opt-in `--prune-archived-older-than-days` (`ATT-10241`). |
+| `host_memory_hygiene.py` | 648 | 2026-12-07 | Y | 1 | Schicht hygiene | **KEEP** | **Rule 8.10 Measured Outage (`2026-12-06/07` `2026-12-06_03_Nacht` OOM kill: `10.35 GiB` `language_server` + `12.92 GiB` Gradle + `4.10 GiB` emulator)**: `IDLE`-boundary `language_server` `VmRSS+VmSwap` guard (`>= 4096 MiB`) & Master transcript rotation telemetry (`ATT-10241`). |
 | `sprint_bisect.py` | 346 | 2026-11-08 | Y | 1 | Diagnostics | **KEEP** | Exponential regression bisection (`regression-bisect`). |
 | `review_tool.py` | 375 | 2026-11-07 | Y | 1 | Human review UX | **KEEP** | Isolated `.reviews/` Emacs inline review staging. |
-| `agent_emulator.py` | 489 | 2026-11-11 | Y | 9 | Product testing | **KEEP** | `emulator-5554` bootstrap & golden DB seeding. |
+| `agent_emulator.py` | 1,989 | 2026-12-07 | Y | 9 | Product testing | **KEEP** | `emulator-5554` bootstrap, golden DB seeding, locked `exec`, & Ceremony 2 `shutdown` (`ATT-10241`). |
 | `ble_hr_simulator.py` | 704 | 2026-11-12 | Y | 5 | Product testing | **KEEP** | BLE Heart Rate / HRV / Polar simulator. |
 | `ble_power_simulator.py` | 503 | 2026-10-15 | Y | 3 | Product testing | **KEEP** | BLE Cycling Power simulator. |
 | `ble_radar_simulator.py` | 1,116 | 2026-11-16 | Y | 7 | Product testing | **KEEP** | BLE Rearview Radar V1/V2 simulator. |
@@ -78,3 +79,4 @@
 | `1.0.0` | 2026-11-21 | Workflow Architect (`Interactive-PO`) | `ATT-9547` | Initial inventory of all 34 `tools/*.py` scripts and `docs/` categories with PO-approved `KEEP`/`MERGE`/`ARCHIVE` decisions; archived `repair_requirement_shards.py` and `resample_high_density_drawables.py` to `tools/archive/`; established `Rule 8.10` Measured-Problem Gate. |
 | `1.0.1` | 2026-12-04 | Lane 1 Author (`ATT-10062`, `--as agent1`) | `ATT-10062` | Added `tools/archive_schicht_chats.py` (`35` tools total) for best-effort `Schichtwechsel` sidebar hygiene (keeping last 3 `Schicht` chats visible and archiving older idle `Schicht` + Stage 6 review chats via `ConversationService/UpdateConversation`). |
 | `1.0.2` | 2026-12-04 | Lane 2 Author (`ATT-10061`, `--as agent1`) | `ATT-10061` | Registered `docs/engineering/community/` (`weekly_reddit_*.md`) for the 7th `ensure-weekly-reviews` pillar (`REQ-PRO-145`); zero new `tools/*.py` scripts added. |
+| `1.0.3` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Registered `tools/host_memory_hygiene.py` (`36` tools total) under `Rule 8.10` Measured-Problem Gate citing the `2026-12-06/07` `2026-12-06_03_Nacht` kernel OOM outage (`10.35 GiB` `language_server` + `12.92 GiB` Gradle + `4.10 GiB` emulator), and updated `archive_schicht_chats.py` & `agent_emulator.py` entries. |

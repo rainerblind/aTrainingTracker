@@ -18,6 +18,10 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import com.atrainingtracker.banalservice.ActivityType
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 
 /**
@@ -112,3 +116,58 @@ object TrackingTabsPageResolver {
         }
     }
 }
+
+/**
+ * Immutable transition key for recreating `PagerState` in `TrackingTabsScreen` (`REQ-STB-041.1`).
+ */
+internal data class PagerTransitionKey(val activityType: ActivityType, val tabCount: Int, val screenMode: ScreenMode)
+
+/**
+ * Plain non-Compose state holder caching the last committed pager transition inputs and page index
+ * so `TrackingTabsScreen` resolves `initialPage` purely inside `remember(...)` with zero Compose
+ * `MutableState` snapshot writes during composition, committing transitions post-composition via
+ * `SideEffect` through [commitIfChanged] (`REQ-STB-041.1`, `REQ-UI-435`, `§1.10`).
+ */
+internal class PagerTransitionHolder(
+    initialScreenMode: ScreenMode,
+    initialActivityType: ActivityType,
+    initialTabCount: Int,
+    initialLastKnownPage: Int = 0
+) {
+    var lastKnownPage: Int = initialLastKnownPage
+    var previousScreenMode: ScreenMode = initialScreenMode
+        private set
+    var previousActivityType: ActivityType = initialActivityType
+        private set
+    private var committedKey = PagerTransitionKey(initialActivityType, initialTabCount, initialScreenMode)
+
+    fun resolveInitialPage(activityType: ActivityType, tabCount: Int, screenMode: ScreenMode): Int =
+        TrackingTabsPageResolver.resolveInitialPage(
+            previousMode = previousScreenMode,
+            newMode = screenMode,
+            lastKnownPage = lastKnownPage,
+            tabCount = tabCount,
+            activityTypeChanged = activityType != previousActivityType
+        )
+
+    fun commitIfChanged(activityType: ActivityType, tabCount: Int, screenMode: ScreenMode, resolvedInitialPage: Int) {
+        val key = PagerTransitionKey(activityType, tabCount, screenMode)
+        if (key != committedKey) {
+            previousScreenMode = screenMode
+            previousActivityType = activityType
+            lastKnownPage = resolvedInitialPage
+            committedKey = key
+        }
+    }
+}
+
+/** Resolves initial pager page from [holder] with zero snapshot writes during composition (`REQ-STB-041.1`). */
+@Composable
+internal fun rememberTrackingTabsInitialPage(
+    holder: PagerTransitionHolder,
+    activityType: ActivityType,
+    tabCount: Int,
+    screenMode: ScreenMode
+): Int = remember(activityType, tabCount, screenMode) {
+    holder.resolveInitialPage(activityType, tabCount, screenMode)
+}.also { page -> SideEffect { holder.commitIfChanged(activityType, tabCount, screenMode, page) } }

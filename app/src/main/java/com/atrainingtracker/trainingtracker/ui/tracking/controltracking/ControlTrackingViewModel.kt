@@ -19,9 +19,11 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.controltracking
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
@@ -32,35 +34,40 @@ import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.helpers.UIHelper
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.helpers.ProcessExitReasonHelper
 import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
-import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertManager
-import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertStateRepository
-import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertUiState
+import com.atrainingtracker.trainingtracker.tracker.TrackerService
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import java.time.LocalDate
-import java.time.LocalTime
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.LocalTime
+import java.util.concurrent.atomic.AtomicBoolean
 
 
 // Data class to represent a remote device
@@ -83,8 +90,18 @@ class ControlTrackingViewModel @JvmOverloads constructor(
     private val tuningPreferencesDataStore: TuningPreferencesDataStore = TuningPreferencesDataStore.getInstance(application),
     private val hrvReadinessRepository: HrvReadinessRepository = HrvReadinessRepository.getInstance(application),
     private val timeProvider: () -> LocalTime = { LocalTime.now() },
-    private val dateProvider: () -> LocalDate = { LocalDate.now() }
+    private val dateProvider: () -> LocalDate = { LocalDate.now() },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val killReasonResolver: (Context) -> ProcessExitReasonHelper.KillDiagnosis =
+        ProcessExitReasonHelper::resolveKillReason
 ) : ViewModel() {
+
+    private data class PairedSensorSeed(
+        val hasRemote: Boolean,
+        val hasBluetooth: Boolean,
+        val hasLocation: Boolean,
+        val hasHeartRate: Boolean
+    )
 
     companion object {
         val DEBUG = com.atrainingtracker.BuildConfig.DEBUG
@@ -124,24 +141,6 @@ class ControlTrackingViewModel @JvmOverloads constructor(
     val trackingMode = banalServiceRepository.trackingMode
     val activeSensors = banalServiceRepository.activeSensors
 
-    /** Reactive car-driving reminder banner state synced with notification actions (`REQ-TRK-100`). */
-    val vehicleDrivingAlertState: StateFlow<VehicleDrivingAlertUiState> =
-        VehicleDrivingAlertStateRepository.alertState
-
-    fun stopTrackingFromVehicleDrivingAlert() {
-        VehicleDrivingAlertManager.handleStopTrackingAction(application)
-    }
-
-    fun stopAndTrimFromVehicleDrivingAlert() {
-        com.atrainingtracker.trainingtracker.tracker.VehicleDrivingStopTrimCoordinator
-            .requestStopAndTrim(application)
-    }
-
-    fun dismissVehicleDrivingAlertForCurrentWorkout() {
-        VehicleDrivingAlertManager.handleDismissNotDrivingAction(application)
-    }
-
-
     /**************************************************
      * Control Sport Type
      */
@@ -150,82 +149,98 @@ class ControlTrackingViewModel @JvmOverloads constructor(
         banalServiceRepository.setUserSelectedSportType(bSportType)
     }
 
+    /**
+     * Triggers lazy location device initialization after runtime permission grant (`REQ-STB-040.4`).
+     */
+    fun checkOrInitializeLocationDevices() {
+        banalServiceRepository.checkOrInitializeLocationDevices()
+    }
+
     /*
      * Remote devices
      */
     // 1. Repository StateFlow (Single Source of Truth)
     private val allDevicesFromDb = devicesRepository.allDevices
+    private val _pairedSensorSeed = MutableStateFlow<PairedSensorSeed?>(null)
+    private val startCheckInFlight = AtomicBoolean(false)
+    private val recoveryResumeInFlight = AtomicBoolean(false)
+    private val _fallbackRecoveryDiagnosis = MutableStateFlow<ProcessExitReasonHelper.KillDiagnosis?>(null)
+    val fallbackRecoveryDiagnosis: StateFlow<ProcessExitReasonHelper.KillDiagnosis?> =
+        _fallbackRecoveryDiagnosis.asStateFlow()
+    private var fallbackDiagnosisJob: Job? = null
 
     /**
      * Emits true if at least one real, paired remote sensor (ANT+ or Bluetooth LE with isPaired == true)
-     * exists in the database, false otherwise (REQ-UI-259).
-     * Seeded synchronously from SQLite on cold start to prevent UI flicker.
+     * exists in the database, false otherwise (`REQ-UI-259`, `REQ-STB-040.4`).
+     * Seeded asynchronously on [ioDispatcher] with empty-list fallback so cold start never clobbers true.
      */
-    val hasPairedRemoteDevices: StateFlow<Boolean> = allDevicesFromDb
-        .map { devices ->
+    val hasPairedRemoteDevices: StateFlow<Boolean> = combine(allDevicesFromDb, _pairedSensorSeed) { devices, seed ->
+        if (devices.isNotEmpty()) {
             devices.any { it.isPaired && (it.protocol == Protocol.ANT_PLUS || it.protocol == Protocol.BLUETOOTH_LE) }
+        } else {
+            seed?.hasRemote ?: false
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = devicesRepository.hasPairedRemoteDevices()
-        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = false
+    )
 
     /**
      * Emits `true` if at least one paired Bluetooth LE remote device
-     * exists in the database, false otherwise (ATT-3998 / REQ-PRI-006).
-     * Seeded synchronously from SQLite on cold start to prevent UI flicker.
+     * exists in the database, false otherwise (`ATT-3998` / `REQ-PRI-006`, `REQ-STB-040.4`).
      */
-    val hasPairedBluetoothSensors: StateFlow<Boolean> = allDevicesFromDb
-        .map { devices ->
+    val hasPairedBluetoothSensors: StateFlow<Boolean> = combine(allDevicesFromDb, _pairedSensorSeed) { devices, seed ->
+        if (devices.isNotEmpty()) {
             devices.any { it.isPaired && it.protocol == Protocol.BLUETOOTH_LE }
+        } else {
+            seed?.hasBluetooth ?: false
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = devicesRepository.hasPairedBluetoothDevices()
-        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = false
+    )
 
     /**
      * Emits `true` if at least one smartphone GPS or Google Fused location device is paired
-     * (REQ-PRI-007 / ATT-9638).
+     * (`REQ-PRI-007` / `ATT-9638`, `REQ-STB-040.4`). Conservative `true` default until DB seed loads.
      */
-    val hasPairedLocationSensors: StateFlow<Boolean> = allDevicesFromDb
-        .map { devices ->
-            if (devices.isEmpty()) {
-                runCatching { devicesRepository.hasPairedLocationDevices() }.getOrDefault(true)
-            } else {
-                devices.any {
-                    it.isPaired && (
-                        it.deviceType == DeviceType.SPEED_AND_LOCATION_GPS ||
-                            it.deviceType == DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED
-                        )
-                }
+    val hasPairedLocationSensors: StateFlow<Boolean> = combine(allDevicesFromDb, _pairedSensorSeed) { devices, seed ->
+        if (devices.isNotEmpty()) {
+            devices.any {
+                it.isPaired && (
+                    it.deviceType == DeviceType.SPEED_AND_LOCATION_GPS ||
+                        it.deviceType == DeviceType.SPEED_AND_LOCATION_GOOGLE_FUSED
+                    )
             }
+        } else {
+            seed?.hasLocation ?: true
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = runCatching { devicesRepository.hasPairedLocationDevices() }.getOrDefault(true)
-        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = true
+    )
 
     private val _finishedWorkoutCount = MutableStateFlow(0)
     val finishedWorkoutCount: StateFlow<Int> = _finishedWorkoutCount.asStateFlow()
 
     /**
      * Emits `true` if at least one paired Heart Rate (HRM) device
-     * exists in the database, false otherwise (ATT-7532 / REQ-UI-525.2).
-     * Seeded synchronously from SQLite on cold start to prevent UI flicker.
+     * exists in the database, false otherwise (`ATT-7532` / `REQ-UI-525.2`, `REQ-STB-040.4`).
      */
-    val hasPairedHeartRateDevices: StateFlow<Boolean> = allDevicesFromDb
-        .map { devices ->
+    val hasPairedHeartRateDevices: StateFlow<Boolean> = combine(allDevicesFromDb, _pairedSensorSeed) { devices, seed ->
+        if (devices.isNotEmpty()) {
             devices.any { it.isPaired && it.deviceType == DeviceType.HRM }
+        } else {
+            seed?.hasHeartRate ?: false
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = devicesRepository.hasPairedHeartRateDevices()
-        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = false
+    )
 
     private val _todayMorningCheckCompleted = MutableStateFlow(false)
     val todayMorningCheckCompleted: StateFlow<Boolean> = _todayMorningCheckCompleted.asStateFlow()
@@ -241,12 +256,32 @@ class ControlTrackingViewModel @JvmOverloads constructor(
     private val _morningCheckEvaluationToken = MutableStateFlow(0L)
 
     @androidx.annotation.VisibleForTesting
-    internal var finishedWorkoutCountDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO
+    internal var finishedWorkoutCountDispatcher: CoroutineDispatcher = ioDispatcher
 
     init {
+        seedPairedDeviceFlags()
         refreshMorningCheckStatus()
         refreshFinishedWorkoutCount()
         observeFinishedWorkoutCountUpdates()
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun seedPairedDeviceFlags() {
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                _pairedSensorSeed.value = PairedSensorSeed(
+                    hasRemote = devicesRepository.hasPairedRemoteDevices(),
+                    hasBluetooth = devicesRepository.hasPairedBluetoothDevices(),
+                    hasLocation = runCatchingCancellable {
+                        devicesRepository.hasPairedLocationDevices()
+                    }.getOrDefault(true),
+                    hasHeartRate = devicesRepository.hasPairedHeartRateDevices()
+                )
+            } catch (t: Throwable) {
+                t.rethrowIfCancellation()
+                if (DEBUG) runCatching { Log.e(TAG, "Error seeding paired device flags", t) }
+            }
+        }
     }
 
     private inline fun launchResilient(crossinline block: suspend () -> Unit) {
@@ -307,7 +342,7 @@ class ControlTrackingViewModel @JvmOverloads constructor(
      */
     fun dismissBackgroundReliabilityPrompt() {
         viewModelScope.launch {
-            runCatching {
+            runCatchingCancellable {
                 tuningPreferencesDataStore.setHasDismissedBackgroundReliabilityPrompt(true)
             }
         }
@@ -434,64 +469,110 @@ class ControlTrackingViewModel @JvmOverloads constructor(
         )
 
     fun onDeviceClicked(device: RemoteDeviceUIData) {
-        viewModelScope.launch {
-            _navigationEvent.send(ControlNavigation.ToEditDevice(device.id, device.deviceType))
-        }
+        viewModelScope.launch { _navigationEvent.send(ControlNavigation.ToEditDevice(device.id, device.deviceType)) }
     }
 
-
-
-    /**************************************************
-     * Searching
-     */
     val searchingForDevice = banalServiceRepository.searchingForDevice
 
     fun onSearchClicked() {
-        if (reconciliationManager.checkDowngradeReconciliation()) {
-            return
-        }
+        if (reconciliationManager.checkDowngradeReconciliation()) return
         banalServiceRepository.startSearchingForPairedDevices()
     }
 
-
-    /***********************************************************************************************
-     * Control Tracking
-     */
-    // TODO: 1. create a tracking repository which sends these boradcasts.
-    // TODO: 2. Replace this sending of Broadcasts.
+    @Suppress("TooGenericExceptionCaught")
     fun onStartTracking() {
-        if (reconciliationManager.checkDowngradeReconciliation()) {
-            return
-        }
-        if (!TrainingApplication.isTracking() && workoutRepository.hasUnfinishedWorkout()) {
-            viewModelScope.launch {
-                _navigationEvent.send(ControlNavigation.ShowRecoveryDialog)
+        when {
+            reconciliationManager.checkDowngradeReconciliation() -> Unit
+            TrainingApplication.isTracking() -> sendBroadcast(TrainingApplication.REQUEST_START_TRACKING)
+            startCheckInFlight.compareAndSet(false, true) -> {
+                viewModelScope.launch {
+                    try {
+                        val hasUnfinished = withContext(ioDispatcher) { workoutRepository.hasUnfinishedWorkout() }
+                        if (hasUnfinished) {
+                            _navigationEvent.send(ControlNavigation.ShowRecoveryDialog)
+                        } else {
+                            sendBroadcast(TrainingApplication.REQUEST_START_TRACKING)
+                        }
+                    } catch (t: Throwable) {
+                        t.rethrowIfCancellation()
+                        if (DEBUG) runCatching { Log.e(TAG, "Error checking unfinished workout", t) }
+                        sendBroadcast(TrainingApplication.REQUEST_START_TRACKING)
+                    } finally {
+                        startCheckInFlight.set(false)
+                    }
+                }
             }
-        } else {
-            sendBroadcast(TrainingApplication.REQUEST_START_TRACKING)
         }
     }
 
-    fun onPauseTracking() {
-        sendBroadcast(TrainingApplication.REQUEST_PAUSE_TRACKING)
+    /** Resolves kill diagnosis asynchronously on [ioDispatcher] for standalone fallback recovery (`REQ-STB-041.2`). */
+    @Suppress("TooGenericExceptionCaught")
+    fun loadFallbackRecoveryDiagnosis() {
+        if (_fallbackRecoveryDiagnosis.value != null || fallbackDiagnosisJob?.isActive == true) return
+        fallbackDiagnosisJob = viewModelScope.launch {
+            try { _fallbackRecoveryDiagnosis.value = withContext(ioDispatcher) { killReasonResolver(application) } }
+            catch (t: Throwable) {
+                t.rethrowIfCancellation()
+                if (DEBUG) runCatching { Log.w(TAG, "Error resolving fallback kill diagnosis", t) }
+                _fallbackRecoveryDiagnosis.value = ProcessExitReasonHelper.KillDiagnosis(
+                    ProcessExitReasonHelper.KillReason.GENERIC_UNFINISHED, 0, false, false
+                )
+            } finally { if (fallbackDiagnosisJob === coroutineContext[Job]) fallbackDiagnosisJob = null }
+        }
     }
 
-    fun onResumeTracking() {
-        sendBroadcast(TrainingApplication.REQUEST_RESUME_FROM_PAUSED)
+    /** Cancels in-flight fallback diagnosis loading and clears cached state on dialog dismissal (`REQ-STB-041.2`). */
+    fun clearFallbackRecoveryDiagnosis() {
+        fallbackDiagnosisJob?.cancel(); fallbackDiagnosisJob = null; _fallbackRecoveryDiagnosis.value = null
     }
 
-    fun onStopTracking() {
-        sendBroadcast(TrainingApplication.REQUEST_STOP_TRACKING)
+    /** Context-safe Start New Workout recovery for standalone hosts (`mainActivity == null`, `REQ-STB-041.2`). */
+    @Suppress("TooGenericExceptionCaught")
+    fun chooseStartRecovery() {
+        cancelInterruptedNotification()
+        TrainingApplication.setResumeFromCrash(false)
+        viewModelScope.launch {
+            try { withContext(ioDispatcher) { workoutRepository.discardOrFinishUnfinishedWorkout() } }
+            catch (t: Throwable) {
+                t.rethrowIfCancellation()
+                if (DEBUG) runCatching { Log.w(TAG, "Error discarding unfinished workout", t) }
+            }
+        }
     }
 
-    /***********************************************************************************************
-     * Simple helper to send a broadcast
-     */
+    /** Context-safe Resume Workout recovery for standalone hosts (`mainActivity == null`, `REQ-STB-041.2`). */
+    @Suppress("TooGenericExceptionCaught")
+    fun chooseResumeRecovery() {
+        cancelInterruptedNotification()
+        if (TrainingApplication.isTracking() || !recoveryResumeInFlight.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                if (!withContext(ioDispatcher) { workoutRepository.hasUnfinishedWorkout() }) return@launch
+                TrainingApplication.setResumeFromCrash(true)
+                sendBroadcast(TrainingApplication.REQUEST_START_TRACKING)
+            } catch (t: Throwable) {
+                t.rethrowIfCancellation()
+                if (DEBUG) runCatching { Log.w(TAG, "Error resuming unfinished workout", t) }
+            } finally { recoveryResumeInFlight.set(false) }
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun cancelInterruptedNotification() {
+        try {
+            NotificationManagerCompat.from(application)
+                .cancel(TrackerService.TRACKING_INTERRUPTED_NOTIFICATION_ID)
+        } catch (t: Throwable) {
+            if (DEBUG) runCatching { Log.w(TAG, "Error cancelling interrupted notification", t) }
+        }
+    }
+
+    fun onPauseTracking() = sendBroadcast(TrainingApplication.REQUEST_PAUSE_TRACKING)
+    fun onResumeTracking() = sendBroadcast(TrainingApplication.REQUEST_RESUME_FROM_PAUSED)
+    fun onStopTracking() = sendBroadcast(TrainingApplication.REQUEST_STOP_TRACKING)
+
     fun sendBroadcast(action: String) {
-        val intent = Intent(action).apply {
-            `package` = application.packageName
-        }
+        val intent = Intent(action).apply { `package` = application.packageName }
         application.sendBroadcast(intent)
     }
-
 }

@@ -64,8 +64,11 @@ fun LocationCalibrationBadge(
         modifier = modifier
     ) {
         if (status != null) {
-            val altitudeFormatter = LocalMetricFormatter.current.altitude
-            val formattedAltitude = altitudeFormatter.format_with_units(status.referenceAltitude)
+            val formattedAltitude = if (status.referenceAltitude.isFinite()) {
+                LocalMetricFormatter.current.altitude.format_with_units(status.referenceAltitude)
+            } else {
+                "--"
+            }
 
             val text = if (status.isCalibrated) {
                 stringResource(

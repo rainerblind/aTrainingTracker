@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -172,5 +173,22 @@ class LiveSparklineBufferSpanTest {
 
         assertEquals(120, target.size)
         assertEquals(120, target.currentSpanSeconds)
+    }
+
+    @Test
+    @Tst("TST-STB-041.4")
+    fun testCurrentSpanSeconds_unaffectedByRejectedNonFiniteSamples() {
+        val buffer = LiveSparklineBuffer(horizonSeconds = 300)
+        buffer.addSample(180f)
+        buffer.addSample(Float.NaN)
+        buffer.addSample(Float.POSITIVE_INFINITY)
+        buffer.addSample(Float.NEGATIVE_INFINITY)
+        buffer.addSample(190f)
+        assertEquals(2, buffer.size)
+        assertEquals(1, buffer.currentSpanSeconds)
+
+        buffer.backfillHistoricalSamples(listOf(Float.NaN, Float.POSITIVE_INFINITY))
+        assertEquals(2, buffer.size)
+        assertEquals(1, buffer.currentSpanSeconds)
     }
 }

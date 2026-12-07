@@ -976,6 +976,78 @@ class TestMultiScreenHygieneAndApi26To30(unittest.TestCase):
             self.assertEqual(cov_present["api_26_30_avds"], [{"avd": "Pixel_3_Android_9", "api": 28}])
             self.assertEqual(cov_present["api_26_30_system_images"], [28])
 
+    @tst("TST-PRO-150.1")
+    def test_shutdown_emulators_noop_kill_fallback_and_physical_guardrail(self):
+        # 1. Refuses explicit physical phone serial
+        with self.assertRaises(RuntimeError):
+            agent_emulator.shutdown_emulators(serial="66020DLCR002FL")
+
+        # 2. No-op when only physical device (or zero emulators) attached
+        only_phys = [agent_emulator.AdbDevice("66020DLCR002FL", "device", False, "Pixel_10", "husky")]
+        noop_cmds = []
+        noop_res = agent_emulator.shutdown_emulators(
+            devices_fn=lambda _adb: only_phys,
+            runner=lambda cmd, **_kw: noop_cmds.append(cmd),
+        )
+        self.assertEqual("noop", noop_res["status"])
+        self.assertEqual([], noop_res["stopped"])
+        self.assertEqual(["66020DLCR002FL"], noop_res["skipped_physical"])
+        self.assertEqual([], noop_cmds)
+
+        # 3. Kills emulator-5554 cleanly via emu kill, and uses reboot -p fallback on emulator-5556, never touching physical
+        mixed_devs = [
+            agent_emulator.AdbDevice("66020DLCR002FL", "device", False, "Pixel_10", "husky"),
+            agent_emulator.AdbDevice("emulator-5554", "device", True, "sdk_gphone64_x86_64", "emu64xa"),
+            agent_emulator.AdbDevice("emulator-5556", "device", True, "sdk_gphone64_x86_64", "emu64xa"),
+        ]
+        seen = []
+
+        def fake_runner(cmd, **_kwargs):
+            seen.append(list(cmd))
+            res = MagicMock()
+            if cmd[:4] == ["adb", "-s", "emulator-5556", "emu"]:
+                res.returncode = 1
+                res.stderr = "emu kill failed"
+                res.stdout = ""
+            else:
+                res.returncode = 0
+                res.stderr = ""
+                res.stdout = "OK"
+            return res
+
+        shut_res = agent_emulator.shutdown_emulators(
+            devices_fn=lambda _adb: mixed_devs,
+            runner=fake_runner,
+            sleep_fn=lambda _s: None,
+        )
+        self.assertEqual("ok", shut_res["status"])
+        self.assertEqual(["emulator-5554", "emulator-5556"], shut_res["stopped"])
+        self.assertEqual(["66020DLCR002FL"], shut_res["skipped_physical"])
+        self.assertFalse(any("66020DLCR002FL" in c for c in seen))
+        self.assertIn(["adb", "-s", "emulator-5554", "emu", "kill"], seen)
+        self.assertIn(["adb", "-s", "emulator-5556", "emu", "kill"], seen)
+        self.assertIn(["adb", "-s", "emulator-5556", "shell", "reboot", "-p"], seen)
+
+        # 4. Graceful noop when adb unavailable
+        unavail_res = agent_emulator.shutdown_emulators(
+            devices_fn=lambda _adb: (_ for _ in ()).throw(RuntimeError("adb missing"))
+        )
+        self.assertEqual("noop_adb_unavailable", unavail_res["status"])
+
+        # 5. CLI shutdown acquires lock and exits 0 cleanly on noop
+        import io
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            lock_path = os.path.join(tmp, "emu.lock")
+            stdout = io.StringIO()
+            with patch("agent_emulator.get_adb_devices", return_value=[]), \
+                 patch("sys.argv", ["agent_emulator.py", "shutdown", "--lock-file", lock_path, "--json"]), \
+                 patch("sys.stdout", stdout):
+                agent_emulator.main()
+            payload = json.loads(stdout.getvalue())
+            self.assertEqual("noop", payload["status"])
+            self.assertTrue(os.path.exists(lock_path))
+
 
 if __name__ == "__main__":
     unittest.main()

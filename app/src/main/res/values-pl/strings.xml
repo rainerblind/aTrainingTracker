@@ -2478,8 +2478,6 @@
     <string name="share_error_photo_load">Nie udało się załadować wybranego zdjęcia</string>
     <!-- Workout Share 3-Tier Photo Cascade (REQ-UI-447.6 / ATT-5656) -->
     <string name="share_photos_attached_subtitle">Zdjęcia dołączone do tego treningu</string>
-    <string name="share_photos_show_time_window">Pokaż zdjęcia zrobione podczas treningu</string>
-    <string name="share_photos_show_attached">Powrót do dołączonych zdjęć</string>
     <!-- Workout Photos (REQ-UI-448 / ATT-43) -->
     <string name="workout_photos_title">Zdjęcia</string>
     <string name="workout_photos_add">Dodaj zdjęcia</string>
@@ -2489,10 +2487,7 @@
     <string name="workout_photos_share_overlay">Udostępnij z nakładką trasy</string>
     <string name="workout_photos_marker_title">Zdjęcie</string>
     <!-- Workout Photo Time Picker (REQ-UI-455 / ATT-5475) -->
-    <string name="workout_photos_time_picker_title">Zdjęcia z treningu</string>
-    <string name="workout_photos_time_picker_subtitle">Zdjęcia zrobione podczas tego treningu</string>
     <string name="workout_photos_show_all">Pokaż wszystkie zdjęcia</string>
-    <string name="workout_photos_add_count">Dodaj %1$d zdjęć</string>
     <!-- Workout Photos Settings (REQ-UI-414.6 / ATT-5474) -->
     <string name="settings_workout_card_photos">Zdjęcia z treningu</string>
     <string name="settings_workout_photos_show_add_button">Pokaż przycisk \"Dodaj zdjęcie\"</string>

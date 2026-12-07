@@ -2028,10 +2028,43 @@ def _is_retro_protected_path(path_str):
     return any(norm.startswith(prefix) for prefix in RETRO_PROTECTED_PREFIXES)
 
 
+_GATED_BUILD_FILES = frozenset({
+    "app/build.gradle",
+    "app/build.gradle.kts",
+    "build.gradle",
+    "build.gradle.kts",
+    "settings.gradle",
+    "settings.gradle.kts",
+    "gradle.properties",
+    "app/proguard-rules.pro",
+})
+_BASELINE_NON_TICKET_PREFIXES = ("docs/releases/", "docs/engineering/metrics/")
+_CHORE_SUBJECT_RE = re.compile(r"^chore\s*(?:\([^)]*\))?\s*:", re.IGNORECASE)
+_INTERACTIVE_PO_RE = re.compile(r"^\s*Interactive-PO\s*:\s*\S+", re.MULTILINE | re.IGNORECASE)
+
+
 def _is_product_src_path(path_str):
     """Returns True if path_str modifies Android production or test sources under app/src/."""
     norm = _normalize_repo_rel_path(path_str)
     return norm.startswith("app/src/")
+
+
+def _is_gated_code_or_test_path(path_str):
+    """
+    Returns True if path_str modifies production code, tests, tooling, or Gradle build files
+    that require a tracked ATT-<N> ticket and gate cycle (C-04 / REQ-PRO-151.2).
+    """
+    norm = _normalize_repo_rel_path(path_str)
+    if not norm:
+        return False
+    if norm.startswith(("app/src/", "tools/")):
+        return True
+    if norm in _GATED_BUILD_FILES:
+        return True
+    if norm.endswith(("Test.kt", "Test.java")):
+        return True
+    base = os.path.basename(norm)
+    return base.startswith("test_") and base.endswith(".py")
 
 
 def _extract_commit_ticket_keys(commit_message):
@@ -2135,18 +2168,18 @@ def _evaluate_retro_commit_files(
 
     if commit_message is not None:
         is_ceremony2 = bool(re.search(r"\bchore\s*\(\s*ceremony2\s*\)", commit_message, re.IGNORECASE))
-        has_interactive_po = bool(
-            re.search(r"^\s*Interactive-PO\s*:\s*\S+", commit_message, re.MULTILINE | re.IGNORECASE)
-        )
+        has_interactive_po = bool(_INTERACTIVE_PO_RE.search(commit_message))
         if not is_ceremony2:
-            if matched_ceremony_keys and (commit_ts is None or commit_ts > CEREMONY_PRODUCT_GUARD_CUTOFF_TS):
-                product_src_violations = [p for p in normalized if _is_product_src_path(p)]
-                if product_src_violations:
+            if matched_ceremony_keys and (not has_interactive_po) and (
+                commit_ts is None or commit_ts > CEREMONY_PRODUCT_GUARD_CUTOFF_TS
+            ):
+                gated_violations = [p for p in normalized if _is_gated_code_or_test_path(p)]
+                if gated_violations:
                     return False, [
                         "ERROR: Commit under Review & Retro ceremony ticket "
-                        f"{', '.join(matched_ceremony_keys)} modified PROHIBITED product source path(s) "
-                        "(app/src/**) without a dedicated product ticket and gate "
-                        f"(REQ-PRO-117 / ATT-9898): {', '.join(product_src_violations)}"
+                        f"{', '.join(matched_ceremony_keys)} modified PROHIBITED product/test/tool/build path(s) "
+                        "(app/src/**, tools/**, build config) without a dedicated product ticket and gate "
+                        f"(REQ-PRO-117 / ATT-9898 / C-04): {', '.join(gated_violations)}"
                     ]
             return True, ["PASS: Non-ceremony2 commit (dedicated ticket / standard workflow) exempted."]
         if has_interactive_po:
@@ -7235,7 +7268,7 @@ def verify_architecture_and_system_specs(diff_text=None, repo_root=None, base_re
                     with open(os.path.join(sysreq_dir, fn), "r", encoding="utf-8") as fh:
                         for m in re.finditer(r"SYSREQ-[A-Z0-9_-]+", fh.read()):
                             clean_id = m.group(0).rstrip("-_")
-                            if clean_id != "SYSREQ-XXX":
+                            if clean_id != "SYSREQ-XXX" and re.match(r"^SYSREQ-[A-Z]+-\d+$", clean_id):
                                 declared_ids.add(clean_id)
 
         allocated_ids = set()
@@ -7244,7 +7277,7 @@ def verify_architecture_and_system_specs(diff_text=None, repo_root=None, base_re
             with open(sys_arch_fp, "r", encoding="utf-8") as fh:
                 for m in re.finditer(r"SYSREQ-[A-Z0-9_-]+", fh.read()):
                     clean_id = m.group(0).rstrip("-_")
-                    if clean_id != "SYSREQ-XXX":
+                    if clean_id != "SYSREQ-XXX" and re.match(r"^SYSREQ-[A-Z]+-\d+$", clean_id):
                         allocated_ids.add(clean_id)
 
         missing_allocation = declared_ids - allocated_ids
@@ -7268,8 +7301,25 @@ def verify_architecture_and_system_specs(diff_text=None, repo_root=None, base_re
 
 DOC_HEADER_CUTOFF_TS = 1794934635  # ATT-8163 baseline commit timestamp; enforces post-ATT-8164 edits
 COMMIT_HYGIENE_CUTOFF_TS = 1794939034  # ATT-8164 baseline commit timestamp; enforces post-ATT-8165 commits
+COMMIT_TRAILER_HYGIENE_CUTOFF_TS = 1796645700  # ATT-9525 baseline timestamp; enforces post-ATT-9525 agent trailers
 _CONFLICT_MARKER_LINE_RE = re.compile(r"^(?:<{7}(?: .*)?|={7}|>{7}(?: .*)?)$")
 _COMMIT_TICKET_KEY_RE = re.compile(r"\bATT-\d+\b")
+_PO_OVERRIDE_NO_TICKET_RE = re.compile(r"\[PO-OVERRIDE:\s*NO-TICKET\]", re.IGNORECASE)
+_COMMIT_TRAILER_LINE_RE = re.compile(r"^(Agent-Role|Agent-Model|Reviewed-by|Human-Approved):(.*)$")
+_TRAILER_CONTAINER_RE = re.compile(r"^\s*[\[\{].*[\]\}]\s*$")
+_TRAILER_TICKET_OR_SPEC_RE = re.compile(r"\b(?:ATT-\d+|REQ-[A-Z]+-\d+|TST-[A-Z]+-\d+)\b", re.IGNORECASE)
+_KNOWN_MODEL_IN_ROLE_RE = re.compile(
+    r"^(?:flash|pro|unspecified|(?:gemini|claude|gpt|sonnet|opus|haiku)-[a-z0-9._-]+)$",
+    re.IGNORECASE,
+)
+_KNOWN_ROLE_IN_MODEL_RE = re.compile(
+    r"^(?:agent1|agent2|coordinator|qa|human|agent\s*2(?:\s*\([^)]*\))?)$",
+    re.IGNORECASE,
+)
+_SYNTHETIC_HUMAN_APPROVED_RE = re.compile(
+    r"^(?:agent1|agent2|coordinator|qa|ai(?:\s+agent)?|antigravity|auto|bot|none|n/a|tbd|pending|unspecified|flash|pro|(?:gemini|claude|gpt)-[a-z0-9._-]+)$",
+    re.IGNORECASE,
+)
 _VALID_DOC_STATUSES = {"Draft", "Reviewed", "Approved"}
 _ADR_EXTRA_STATUS = "Retrospective (Pending PO Sign-Off)"
 _UNAPPROVED_APPROVER_RE = re.compile(
@@ -7522,6 +7572,11 @@ def _resolve_git_base_ref(base_ref="develop", cwd=None):
     effective_base = base_ref
     if effective_base == "develop":
         try:
+            current_branch = subprocess.check_output(
+                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                cwd=cwd,
+                stderr=subprocess.DEVNULL,
+            ).decode("utf-8").strip()
             sprint_branches = subprocess.check_output(
                 ["git", "for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads/sprint/*"],
                 cwd=cwd,
@@ -7530,6 +7585,8 @@ def _resolve_git_base_ref(base_ref="develop", cwd=None):
             best_sb = None
             best_commit_time = -1
             for sb in sprint_branches:
+                if sb == current_branch:
+                    continue
                 ret = subprocess.call(
                     ["git", "merge-base", "--is-ancestor", sb, "HEAD"],
                     cwd=cwd,
@@ -7561,25 +7618,32 @@ def _resolve_git_base_ref(base_ref="develop", cwd=None):
         except Exception:
             pass
 
-    try:
-        mb = subprocess.check_output(
-            ["git", "merge-base", effective_base, "HEAD"],
-            cwd=cwd,
-            stderr=subprocess.DEVNULL,
-        ).decode("utf-8").strip()
-        if mb:
-            return mb
-    except Exception:
-        pass
-    try:
-        subprocess.check_output(
-            ["git", "rev-parse", "--verify", effective_base],
-            cwd=cwd,
-            stderr=subprocess.DEVNULL,
-        )
-        return effective_base
-    except Exception:
-        return None
+    ref_candidates = [effective_base]
+    if effective_base and not effective_base.startswith("origin/") and not re.fullmatch(r"[0-9a-fA-F]{7,40}", effective_base):
+        ref_candidates.append(f"origin/{effective_base}")
+
+    for cand in ref_candidates:
+        try:
+            mb = subprocess.check_output(
+                ["git", "merge-base", cand, "HEAD"],
+                cwd=cwd,
+                stderr=subprocess.DEVNULL,
+            ).decode("utf-8").strip()
+            if mb:
+                return mb
+        except Exception:
+            pass
+    for cand in ref_candidates:
+        try:
+            subprocess.check_output(
+                ["git", "rev-parse", "--verify", cand],
+                cwd=cwd,
+                stderr=subprocess.DEVNULL,
+            )
+            return cand
+        except Exception:
+            pass
+    return None
 
 
 def discover_governed_work_products(repo_root=None):
@@ -8024,15 +8088,39 @@ def verify_work_product_headers(
     return True, [f"PASS: Work-product headers & human-only approval verified across {len(governed)} governed document(s)."]
 
 
-SWE_DERIVED_PREFIXES = {
-    "UI", "UNT",
-    "PER", "PERF", "SPT",
-    "LOC", "MON", "PRI", "SET",
-    "REV",
-    "STP",
-    "HRV", "WKO",
-    "ARC", "BLD", "BUG", "INT", "LIV", "LOG", "MAN", "NFR", "PRO", "REG", "SEC", "SIM", "STB", "STR", "TOOL", "TST",
+SWE_DERIVED_PREFIX_RATIONALES = {
+    "UI": "Jetpack Compose layouts, M3 theme tokens, typography, animations, and touch ergonomics govern internal UI presentation without external hardware/RF/cloud interfaces.",
+    "UNT": "Unit-system display formatters (km/mi, m/ft, pace/speed) perform pure software presentation conversions over internal SI primitives.",
+    "HRV": "Morning wellness logging, subjective readiness scores, and post-workout HRV/DFA chart views are software-internal analytics/UI (live RR/PPI acquisition traces via REQ-TRK-* to SYSREQ-TRK-012).",
+    "PER": "Post-workout period aggregations and chart scrubbers compute software-internal statistics over already-persisted SQLite samples.",
+    "PERF": "Post-workout performance curves and physiological summary models are software-internal computations over persisted local telemetry.",
+    "SPT": "Sport-profile display metadata and history filtering operate strictly within internal software layers.",
+    "WKO": "Post-workout editing, cropping, and summary presentation operate strictly on already-persisted local SQLite workout records.",
+    "LOC": "Known-location management UI and geofence label presentation are software-internal metadata workflows.",
+    "MON": "Supporter badge presentation and in-app billing UI state govern internal software monetization UX.",
+    "PRI": "Privacy-zone hiding radii and screen-sharing redaction are software-internal display/export filters.",
+    "SET": "Athlete profile screens, preference persistence, and 9-language localization tables govern internal software configuration.",
+    "REV": "Race/epic showcase views, jubilee auto-naming, manual race logs, and in-app review prompting are software-internal engagement workflows.",
+    "STP": "Google Play Store listings, promotional graphics, and store metadata are release-distribution artifacts external to runtime system interfaces.",
+    "ARC": "Internal software layering and architectural conformance rules govern SWE.2/SWE.3 construction rather than external system boundaries.",
+    "BLD": "Gradle build configuration, compiler flags, and CI build hygiene govern software construction tooling.",
+    "BUG": "Defect-lifecycle governance and regression bug tracking govern engineering process operations.",
+    "INT": "Software integration test harness contracts govern SWE.5 internal component verification.",
+    "LIV": "Structured debug logging and observability hygiene govern internal software diagnostics.",
+    "LOG": "Runtime logging format and rate-limiting rules govern internal software diagnostics.",
+    "MAN": "Project planning, risk registers, and management baselines govern MAN.3 engineering operations.",
+    "NFR": "Software-internal non-functional budgets and micro-benchmarks govern SWE implementation quality.",
+    "PRO": "Agile Agentic ASPICE (AAA) workflow, gate, and governance rules govern engineering process execution.",
+    "REG": "Regression bisection and root-cause verification rules govern engineering maintenance workflows.",
+    "SEC": "Software-internal static security hygiene and input-sanitization rules govern SWE construction.",
+    "SIM": "Pure-Python developer sensor simulators govern offline host test tooling (non-gating, no Android runtime).",
+    "STB": "ViewModel lifecycle, coroutine cancellation, and memory-churn guards govern software-internal runtime stability.",
+    "STR": "String-resource hygiene and localization parity rules govern internal resource packaging.",
+    "TOOL": "Developer CLI utilities and automation scripts under tools/ govern engineering operations.",
+    "TST": "Automated unit, Compose UI, and instrumented test harness contracts govern SWE.4/SWE.6 verification tooling.",
 }
+
+SWE_DERIVED_PREFIXES = frozenset(SWE_DERIVED_PREFIX_RATIONALES.keys())
 
 SYSTEM_REFINED_PREFIXES = {
     "CON", "FIL", "FUSION", "SEN", "TRK", "WEA",
@@ -8050,14 +8138,27 @@ def verify_system_software_traceability(
     fail_on_dangling_sysreq=True,
     fail_on_unclassified_swe=False,
     baseline_allowlist=None,
+    fail_on_stakeholder_gaps=None,
+    fail_on_forward_reverse_mismatch=None,
+    fail_on_undocumented_prefix_exemption=None,
 ):
     """
-    ASPICE SYS.2 BP5 / SWE.1 BP5 System-to-Software Requirement Traceability Guard (REQ-PRO-076, REQ-PRO-102, REQ-PRO-103).
+    ASPICE SYS.1 / SYS.2 BP5 / SWE.1 BP5 System-to-Software Requirement Traceability Guard
+    (REQ-PRO-076, REQ-PRO-102, REQ-PRO-103, REQ-PRO-152).
     Verifies that:
       1. All cited SYSREQ-* identifiers exist in docs/system/sysreq_*.md (no dangling SYSREQs).
       2. 100% of declared system requirements have verified coverage by >= 1 software requirement.
       3. Under fail_on_unclassified_swe=True (--check-reverse-sys-trace), all SYSTEM_REFINED_PREFIXES
          requirements either trace to >= 1 parent SYSREQ or carry explicit 'Derived (SW-only)' rationale.
+      4. When docs/system/stakeholder_requirements.md is present (or fail_on_stakeholder_gaps=True),
+         100% of declared STK-* are refined by >= 1 SYSREQ-* and 100% of declared SYSREQ-* trace upward
+         to >= 1 declared STK-* with zero dangling STK-* citations (REQ-PRO-152.1).
+      5. When docs/system/system_software_traceability.md is present (or fail_on_forward_reverse_mismatch=True),
+         forward SYS -> SWE links in system_software_traceability.md and sysreq_*.md §4 match reverse
+         '- **System Requirement(s)**:' links across docs/requirements/req_*.md with zero mismatches (REQ-PRO-152.3).
+      6. When docs/system/system_software_traceability.md is present (or fail_on_undocumented_prefix_exemption=True),
+         every requirement prefix belongs to SYSTEM_REFINED_PREFIXES or SWE_DERIVED_PREFIX_RATIONALES with
+         a non-empty rationale documented in system_software_traceability.md §3 (zero silent exemptions; REQ-PRO-152.3).
     Returns (success: bool, diagnostics: list[str], report: dict).
     """
     if repo_root is None:
@@ -8068,24 +8169,95 @@ def verify_system_software_traceability(
     diagnostics = []
     errors = []
 
-    # 1. Discover declared SYSREQs in docs/system/sysreq_*.md
     sysreq_dir = os.path.join(repo_root, "docs/system")
+    stk_file = os.path.join(sysreq_dir, "stakeholder_requirements.md")
+    trc_file = os.path.join(sysreq_dir, "system_software_traceability.md")
+    if fail_on_stakeholder_gaps is None:
+        fail_on_stakeholder_gaps = os.path.isfile(stk_file)
+    if fail_on_forward_reverse_mismatch is None:
+        fail_on_forward_reverse_mismatch = os.path.isfile(trc_file)
+    if fail_on_undocumented_prefix_exemption is None:
+        fail_on_undocumented_prefix_exemption = os.path.isfile(trc_file)
+
+    # 1. Discover declared SYSREQs in docs/system/sysreq_*.md (and capture STK-* upward traces)
     declared_sysreqs = set()
+    sysreq_to_stk = {}
+    stk_pat = re.compile(r"(?<![A-Za-z0-9_-])STK-\d{3}(?![A-Za-z0-9_-])")
+    stk_field_pat = re.compile(
+        r"^\s*[-*]\s*\*{0,2}Stakeholder Requirement\(s\)\*{0,2}\s*:\s*(.*)$",
+        re.IGNORECASE | re.MULTILINE,
+    )
     if os.path.isdir(sysreq_dir):
-        for fn in os.listdir(sysreq_dir):
+        for fn in sorted(os.listdir(sysreq_dir)):
             if fn.startswith("sysreq_") and fn.endswith(".md"):
                 fp = os.path.join(sysreq_dir, fn)
                 with open(fp, "r", encoding="utf-8") as fh:
-                    for m in re.finditer(r"^#{2,4}\s+(SYSREQ-[A-Z0-9_-]+)", fh.read(), re.MULTILINE):
-                        clean_id = m.group(1).rstrip("-_")
-                        if clean_id != "SYSREQ-XXX":
-                            declared_sysreqs.add(clean_id)
+                    text = fh.read()
+                for m in re.finditer(r"^#{2,4}\s+(SYSREQ-[A-Z0-9_-]+)", text, re.MULTILINE):
+                    clean_id = m.group(1).rstrip("-_")
+                    if clean_id != "SYSREQ-XXX":
+                        declared_sysreqs.add(clean_id)
+                for sec in re.split(r"(?=^#{2,4}\s+SYSREQ-[A-Z0-9_-]+:)", text, flags=re.MULTILINE):
+                    m_head = re.match(r"^#{2,4}\s+(SYSREQ-[A-Z0-9_-]+):", sec.strip())
+                    if not m_head:
+                        continue
+                    sid = m_head.group(1).rstrip("-_")
+                    if sid == "SYSREQ-XXX":
+                        continue
+                    m_stk = stk_field_pat.search(sec)
+                    sysreq_to_stk[sid] = set(stk_pat.findall(m_stk.group(1))) if m_stk else set()
 
     if not declared_sysreqs:
         errors.append("No system requirements declared under docs/system/sysreq_*.md.")
 
+    # 1b. Stakeholder Requirements (SYS.1 <-> SYS.2) validation
+    declared_stks = set()
+    dangling_stk_citations = []
+    if os.path.isfile(stk_file):
+        with open(stk_file, "r", encoding="utf-8") as fh:
+            stk_text = fh.read()
+        for m in re.finditer(r"^\s*[-*]\s*\*{0,2}`(STK-\d{3})`", stk_text, re.MULTILINE):
+            declared_stks.add(m.group(1))
+        if not declared_stks:
+            declared_stks.update(stk_pat.findall(stk_text))
+
+    if fail_on_stakeholder_gaps:
+        if not declared_stks:
+            errors.append("No stakeholder requirements (STK-NNN) declared in docs/system/stakeholder_requirements.md.")
+        else:
+            for sid, stks in sorted(sysreq_to_stk.items()):
+                for stk in sorted(stks):
+                    if stk not in declared_stks:
+                        dangling_stk_citations.append(f"{sid} cites undeclared stakeholder requirement {stk}")
+            if os.path.isdir(sysreq_dir):
+                for fn in sorted(os.listdir(sysreq_dir)):
+                    if fn.endswith(".md"):
+                        with open(os.path.join(sysreq_dir, fn), "r", encoding="utf-8") as fh:
+                            for line_no, line in enumerate(fh, 1):
+                                for stk in stk_pat.findall(line):
+                                    if stk not in declared_stks:
+                                        dangling_stk_citations.append(
+                                            f"docs/system/{fn}:{line_no} cites undeclared stakeholder requirement {stk}"
+                                        )
+
+    covered_stks = {stk for stks in sysreq_to_stk.values() for stk in stks if stk in declared_stks}
+    uncovered_stks = sorted(declared_stks - covered_stks)
+    sysreqs_missing_stk = sorted(s for s in declared_sysreqs if not (sysreq_to_stk.get(s, set()) & declared_stks))
+    stk_coverage_pct = round(len(covered_stks) / max(1, len(declared_stks)) * 100.0, 1) if declared_stks else 0.0
+
+    if fail_on_stakeholder_gaps and declared_stks:
+        if dangling_stk_citations:
+            errors.append(f"Dangling stakeholder requirement citation(s): {'; '.join(sorted(set(dangling_stk_citations)))}")
+        if uncovered_stks:
+            errors.append(f"Stakeholder requirement(s) with zero refining SYSREQ-*: {', '.join(uncovered_stks)}")
+        if sysreqs_missing_stk:
+            errors.append(f"SYSREQ(s) missing upward Stakeholder Requirement(s) (STK-*): {', '.join(sysreqs_missing_stk)}")
+
     # 2. Build SYS-to-SWE mapping from system matrices and requirements
     sys_to_swe = {s: set() for s in declared_sysreqs}
+    forward_trc_pairs = set()
+    forward_spec_pairs = set()
+    reverse_refined_pairs = set()
     req_boundary_pat = re.compile(r"(?<![A-Za-z0-9_-])REQ-[A-Z0-9_-]+(?![A-Za-z0-9_-])")
     sys_boundary_pat = re.compile(r"(?<![A-Za-z0-9_-])SYSREQ-[A-Z0-9_-]+(?![A-Za-z0-9_-])")
     sys_field_pat = re.compile(
@@ -8093,7 +8265,7 @@ def verify_system_software_traceability(
         re.IGNORECASE | re.MULTILINE,
     )
     derived_sw_only_pat = re.compile(
-        r"Derived\s*\(\s*SW[- ]only\s*\)\s*(?:[:\-\—]+\s*(.+))?",
+        r"Derived\s*\(\s*SW[- ]only\s*\)\s*(?:`?\s*[:\-\—]+\s*(.+))?",
         re.IGNORECASE,
     )
 
@@ -8101,21 +8273,47 @@ def verify_system_software_traceability(
         parts = req_id.split("-")
         return len(parts) >= 2 and parts[1] in SYSTEM_REFINED_PREFIXES
 
-    # 2a. Traceability tables in docs/system/*.md
+    # 2a. Forward traceability tables in docs/system/*.md (excluding Change History & prefix rationale prose)
+    concrete_req_pat = re.compile(r"^REQ-[A-Z]+-\d+$")
     if os.path.isdir(sysreq_dir):
-        for fn in os.listdir(sysreq_dir):
+        for fn in sorted(os.listdir(sysreq_dir)):
             if fn.endswith(".md"):
                 fp = os.path.join(sysreq_dir, fn)
                 with open(fp, "r", encoding="utf-8") as fh:
-                    for line in fh:
-                        if "|" in line:
-                            sys_matches = [s.rstrip("-_") for s in sys_boundary_pat.findall(line)]
-                            req_matches = [r.rstrip("-_") for r in req_boundary_pat.findall(line)]
-                            refined_reqs = [r for r in req_matches if _is_system_refined_req(r)]
-                            if sys_matches and refined_reqs:
-                                for s_clean in sys_matches:
-                                    if s_clean in sys_to_swe:
-                                        sys_to_swe[s_clean].update(refined_reqs)
+                    text = fh.read()
+                # Strip Change History table so historical audit entries never pollute live traceability
+                body_text = re.split(r"^##\s+Change History\b", text, maxsplit=1, flags=re.MULTILINE)[0]
+                if fn == "system_software_traceability.md":
+                    m_sec = re.search(r"^##\s+2\..*?(?=^##\s+3\.|\Z)", body_text, re.DOTALL | re.MULTILINE)
+                    scan_text = m_sec.group(0) if m_sec else body_text
+                elif fn.startswith("sysreq_"):
+                    m_sec = re.search(r"^##\s+4\..*?(?=^##\s+5\.|\Z)", body_text, re.DOTALL | re.MULTILINE)
+                    scan_text = m_sec.group(0) if m_sec else body_text
+                else:
+                    scan_text = body_text
+
+                for line in scan_text.splitlines():
+                    if "|" in line:
+                        sys_matches = [
+                            s.rstrip("-_")
+                            for s in sys_boundary_pat.findall(line)
+                            if re.match(r"^SYSREQ-[A-Z]+-\d+$", s.rstrip("-_"))
+                        ]
+                        req_matches = [
+                            r.rstrip("-_")
+                            for r in req_boundary_pat.findall(line)
+                            if concrete_req_pat.match(r.rstrip("-_"))
+                        ]
+                        refined_reqs = [r for r in req_matches if _is_system_refined_req(r)]
+                        if sys_matches and refined_reqs:
+                            for s_clean in sys_matches:
+                                if s_clean in sys_to_swe:
+                                    sys_to_swe[s_clean].update(refined_reqs)
+                                    for r_clean in refined_reqs:
+                                        if fn == "system_software_traceability.md":
+                                            forward_trc_pairs.add((s_clean, r_clean))
+                                        elif fn.startswith("sysreq_"):
+                                            forward_spec_pairs.add((s_clean, r_clean))
 
     # 2b. Software requirements in docs/requirements/*.md
     req_dir = os.path.join(repo_root, "docs/requirements")
@@ -8123,9 +8321,10 @@ def verify_system_software_traceability(
     swe_refinement_reqs = set()
     swe_derived_sw_only_map = {}
     dangling_sysreq_citations = []
+    observed_prefixes = set()
 
     if os.path.isdir(req_dir):
-        for fn in os.listdir(req_dir):
+        for fn in sorted(os.listdir(req_dir)):
             if fn.startswith("req_") and fn.endswith(".md"):
                 fp = os.path.join(req_dir, fn)
                 with open(fp, "r", encoding="utf-8") as fh:
@@ -8138,20 +8337,21 @@ def verify_system_software_traceability(
                         continue
                     current_req = m_head.group(1).rstrip("-_")
                     swe_req_ids.add(current_req)
+                    parts = current_req.split("-")
+                    if len(parts) >= 2:
+                        observed_prefixes.add(parts[1])
                     is_sys_refined = _is_system_refined_req(current_req)
                     if is_sys_refined:
                         swe_refinement_reqs.add(current_req)
 
+                    # Always check entire section for dangling SYSREQ-* citations
                     for m_sys in sys_boundary_pat.finditer(section):
                         raw_sys = m_sys.group(0).rstrip("-_")
                         if raw_sys in ("SYSREQ-XXX", "SYSREQ-TRK", "SYSREQ-DEX"):
                             continue
                         if not re.match(r"^SYSREQ-[A-Z]+-\d+$", raw_sys):
                             continue
-                        if raw_sys in declared_sysreqs:
-                            if is_sys_refined:
-                                sys_to_swe[raw_sys].add(current_req)
-                        else:
+                        if raw_sys not in declared_sysreqs:
                             dangling_sysreq_citations.append(
                                 f"{fn} [{current_req}] cites undeclared system requirement {raw_sys}"
                             )
@@ -8165,10 +8365,23 @@ def verify_system_software_traceability(
                                 rationale = (m_der.group(1) or "").strip()
                                 if len(rationale) >= 5:
                                     swe_derived_sw_only_map[current_req] = rationale
+                            else:
+                                for m_sys in sys_boundary_pat.finditer(field_val):
+                                    raw_sys = m_sys.group(0).rstrip("-_")
+                                    if raw_sys in declared_sysreqs:
+                                        sys_to_swe[raw_sys].add(current_req)
+                                        reverse_refined_pairs.add((raw_sys, current_req))
+                        else:
+                            # Legacy fallback when section lacks structured System Requirement(s) field
+                            for m_sys in sys_boundary_pat.finditer(section):
+                                raw_sys = m_sys.group(0).rstrip("-_")
+                                if raw_sys in declared_sysreqs:
+                                    sys_to_swe[raw_sys].add(current_req)
+                                    reverse_refined_pairs.add((raw_sys, current_req))
 
     # 3. Check for dangling SYSREQs in docs/system/
     if os.path.isdir(sysreq_dir):
-        for fn in os.listdir(sysreq_dir):
+        for fn in sorted(os.listdir(sysreq_dir)):
             if fn.endswith(".md"):
                 fp = os.path.join(sysreq_dir, fn)
                 with open(fp, "r", encoding="utf-8") as fh:
@@ -8190,6 +8403,53 @@ def verify_system_software_traceability(
             errors.append(msg)
         else:
             diagnostics.append(f"WARNING: {msg}")
+
+    # 3b. Exact forward <-> reverse SYS <-> SWE pair parity (REQ-PRO-152.3)
+    reverse_only_links = sorted(reverse_refined_pairs - forward_trc_pairs) if os.path.isfile(trc_file) else []
+    forward_only_links = sorted(forward_trc_pairs - reverse_refined_pairs) if os.path.isfile(trc_file) else []
+    spec_trc_mismatches = sorted(forward_spec_pairs ^ forward_trc_pairs) if (os.path.isfile(trc_file) and forward_spec_pairs) else []
+
+    if fail_on_forward_reverse_mismatch:
+        if reverse_only_links:
+            sample = ", ".join(f"{s}<-{r}" for s, r in reverse_only_links[:10])
+            errors.append(
+                f"Reverse-only SYS<->SWE orphan link(s) missing from system_software_traceability.md "
+                f"({len(reverse_only_links)}): {sample}"
+            )
+        if forward_only_links:
+            sample = ", ".join(f"{s}->{r}" for s, r in forward_only_links[:10])
+            errors.append(
+                f"Forward-only SYS<->SWE link(s) in system_software_traceability.md missing from req_*.md "
+                f"({len(forward_only_links)}): {sample}"
+            )
+        if spec_trc_mismatches:
+            sample = ", ".join(f"{s}<->{r}" for s, r in spec_trc_mismatches[:10])
+            errors.append(
+                f"Mismatch between sysreq_*.md §4 and system_software_traceability.md §2 "
+                f"({len(spec_trc_mismatches)}): {sample}"
+            )
+
+    # 3c. Explicit per-prefix tailoring rationale verification (zero silent exemptions; REQ-PRO-152.3)
+    undocumented_prefixes = []
+    if fail_on_undocumented_prefix_exemption:
+        known_prefixes = SYSTEM_REFINED_PREFIXES | SWE_DERIVED_PREFIXES
+        for pref in sorted(observed_prefixes - known_prefixes):
+            undocumented_prefixes.append(f"{pref} (unclassified prefix in docs/requirements/)")
+        trc_sec3 = ""
+        if os.path.isfile(trc_file):
+            with open(trc_file, "r", encoding="utf-8") as fh:
+                trc_full = fh.read()
+            m_sec3 = re.search(r"## 3\..*?(?=^## 4\.|\Z)", trc_full, re.DOTALL | re.MULTILINE)
+            trc_sec3 = m_sec3.group(0) if m_sec3 else ""
+        for pref, rat in sorted(SWE_DERIVED_PREFIX_RATIONALES.items()):
+            if not isinstance(rat, str) or len(rat.strip()) < 20:
+                undocumented_prefixes.append(f"{pref} (missing/short rationale in SWE_DERIVED_PREFIX_RATIONALES)")
+            elif trc_sec3 and f"`{pref}`" not in trc_sec3:
+                undocumented_prefixes.append(f"{pref} (missing from system_software_traceability.md §3)")
+        if undocumented_prefixes:
+            errors.append(
+                f"Undocumented or silent SWE-derived prefix exemption(s): {', '.join(undocumented_prefixes)}"
+            )
 
     # 4. Coverage calculation (forward SYSREQ->SWE and reverse System-Refinement SWE->SYSREQ/Derived)
     covered_sysreqs = {s for s, reqs in sys_to_swe.items() if len(reqs) > 0}
@@ -8240,6 +8500,12 @@ def verify_system_software_traceability(
             )
 
     report = {
+        "declared_stakeholder_reqs": sorted(list(declared_stks)),
+        "stakeholder_count": len(declared_stks),
+        "stakeholder_coverage_pct": stk_coverage_pct,
+        "uncovered_stakeholder_reqs": uncovered_stks,
+        "sysreqs_missing_stakeholder": sysreqs_missing_stk,
+        "dangling_stakeholder_citations": sorted(set(dangling_stk_citations)),
         "declared_sysreqs": sorted(list(declared_sysreqs)),
         "sysreq_count": len(declared_sysreqs),
         "covered_sysreqs": sorted(list(covered_sysreqs)),
@@ -8248,6 +8514,12 @@ def verify_system_software_traceability(
         "uncovered_sysreqs": sorted(list(uncovered_sysreqs)),
         "sys_to_swe_map": {k: sorted(list(v)) for k, v in sys_to_swe.items()},
         "dangling_sysreq_citations": dangling_sysreq_citations,
+        "forward_reverse_mismatches": len(reverse_only_links) + len(forward_only_links) + len(spec_trc_mismatches),
+        "reverse_only_links": reverse_only_links,
+        "forward_only_links": forward_only_links,
+        "spec_trc_mismatches": spec_trc_mismatches,
+        "undocumented_prefixes": undocumented_prefixes,
+        "swe_derived_prefix_count": len(SWE_DERIVED_PREFIX_RATIONALES),
         "total_swe_reqs_count": len(swe_req_ids),
         "swe_refinement_total_count": swe_refinement_total_count,
         "swe_refinement_covered_count": swe_refinement_covered_count,
@@ -8264,14 +8536,19 @@ def verify_system_software_traceability(
     if errors:
         return False, [f"ERROR: {e}" for e in errors] + diagnostics, report
 
+    stk_summary = (
+        f"{len(covered_stks)}/{len(declared_stks)} STK-* covered; "
+        if declared_stks
+        else ""
+    )
     diagnostics.append(
         f"PASS: 100% System-to-Software requirement traceability verified "
-        f"({len(covered_sysreqs)}/{len(declared_sysreqs)} SYSREQs covered by software requirements; "
+        f"({stk_summary}{len(covered_sysreqs)}/{len(declared_sysreqs)} SYSREQs covered by software requirements; "
         f"{swe_refinement_covered_count}/{swe_refinement_total_count} "
         f"[{swe_refinement_coverage_pct}%] SYSREQ-linked, "
         f"{len(swe_derived_sw_only_map)} Derived (SW-only), "
         f"{reverse_classified_count}/{swe_refinement_total_count} [{reverse_classified_pct}%] classified; "
-        f"zero dangling SYSREQs)."
+        f"0 forward/reverse mismatches; zero dangling SYSREQs)."
     )
     return True, diagnostics, report
 
@@ -8331,20 +8608,201 @@ def verify_conflict_markers(repo_root=None, file_paths=None):
     return True, [f"PASS: Zero Git conflict markers detected ({scanned} tracked file(s) scanned)."]
 
 
+def _get_commit_changed_files(repo_root, sha):
+    """Return normalized repo-relative paths modified by commit sha."""
+    try:
+        out = subprocess.check_output(
+            ["git", "-c", "core.quotePath=false", "diff-tree", "--no-commit-id", "--name-only", "-r", "--root", sha],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace")
+        return [_normalize_repo_rel_path(line) for line in out.splitlines() if line.strip()]
+    except Exception:
+        return []
+
+
+_INTEGRATION_REF_EXACT = frozenset({
+    "refs/heads/develop",
+    "refs/heads/master",
+    "refs/heads/main",
+    "refs/remotes/origin/develop",
+    "refs/remotes/origin/master",
+    "refs/remotes/origin/main",
+})
+_INTEGRATION_REF_PREFIXES = (
+    "refs/heads/sprint/",
+    "refs/heads/release/",
+    "refs/remotes/origin/sprint/",
+    "refs/remotes/origin/release/",
+)
+_FEATURE_REF_PREFIXES = (
+    "refs/heads/feature/",
+    "refs/heads/feat/",
+    "refs/remotes/origin/feature/",
+    "refs/remotes/origin/feat/",
+)
+
+
+def _is_unmerged_feature_branch(repo_root):
+    """
+    Returns True when HEAD (including detached HEAD in --verify-warm) is on an unmerged
+    feature/* or feat/* branch not yet integrated into develop/master/main/sprint/*/release/*.
+    """
+    branch = ""
+    try:
+        branch = subprocess.check_output(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").strip()
+    except Exception:
+        branch = ""
+
+    if branch not in ("", "HEAD"):
+        return branch.startswith(("feature/", "feat/"))
+
+    ci_branch = (
+        os.environ.get("GITHUB_HEAD_REF")
+        or os.environ.get("GITHUB_REF_NAME")
+        or ""
+    ).strip()
+    if ci_branch:
+        if ci_branch.startswith(("feature/", "feat/")):
+            return True
+        if ci_branch in ("develop", "master", "main") or ci_branch.startswith(("sprint/", "release/")):
+            return False
+
+    try:
+        refs_out = subprocess.check_output(
+            ["git", "for-each-ref", "--contains", "HEAD", "--format=%(refname)"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace")
+    except Exception:
+        return False
+
+    containing_refs = [line.strip() for line in refs_out.splitlines() if line.strip()]
+    has_feature = any(r.startswith(_FEATURE_REF_PREFIXES) for r in containing_refs)
+    has_integration = any(
+        (r in _INTEGRATION_REF_EXACT or r.startswith(_INTEGRATION_REF_PREFIXES))
+        for r in containing_refs
+    )
+    return has_feature and not has_integration
+
+
+def _validate_commit_trailer_value(field_name, raw_value):
+    """Validates a commit trailer value against shifting/misalignment or synthetic Human-Approved."""
+    cleaned = (raw_value or "").strip()
+    if not cleaned:
+        return f"empty '{field_name}' trailer"
+    if _TRAILER_CONTAINER_RE.match(cleaned):
+        return f"shifted container literal in '{field_name}': {cleaned}"
+    if _TRAILER_TICKET_OR_SPEC_RE.search(cleaned):
+        return f"shifted ticket/REQ/TST identifier in '{field_name}': {cleaned}"
+    if field_name == "Agent-Role" and (_KNOWN_MODEL_IN_ROLE_RE.match(cleaned) or "reviewer" in cleaned.lower()):
+        return f"shifted model/reviewer value in 'Agent-Role': {cleaned}"
+    if field_name == "Agent-Model" and (_KNOWN_ROLE_IN_MODEL_RE.match(cleaned) or "reviewer" in cleaned.lower()):
+        return f"shifted role/reviewer value in 'Agent-Model': {cleaned}"
+    if field_name == "Human-Approved" and _SYNTHETIC_HUMAN_APPROVED_RE.match(cleaned):
+        return f"synthetic/non-human 'Human-Approved' approver: {cleaned}"
+    return None
+
+
+def _evaluate_commit_hygiene_entry(
+    full_sha,
+    msg,
+    changed_files,
+    *,
+    commit_ts=None,
+    trailer_cutoff_ts=COMMIT_TRAILER_HYGIENE_CUTOFF_TS,
+    enforce_trailers=False,
+):
+    """
+    Validate a single post-cutoff commit against ticket-key, chore-smuggling, and
+    mandatory non-shifted agent-trailer rules (REQ-PRO-121.3 / REQ-PRO-151.2 / C-04 / ATT-9525).
+    Returns error string or None.
+    """
+    first_line = (msg.strip().splitlines()[0] if msg.strip() else "").strip()
+    has_interactive_po = bool(_INTERACTIVE_PO_RE.search(msg or ""))
+    has_po_override = bool(_PO_OVERRIDE_NO_TICKET_RE.search(msg or ""))
+    is_chore = bool(_CHORE_SUBJECT_RE.match(first_line))
+    normalized_files = [_normalize_repo_rel_path(p) for p in (changed_files or []) if str(p).strip()]
+    gated_files = [p for p in normalized_files if _is_gated_code_or_test_path(p)]
+
+    if is_chore and gated_files and not has_interactive_po:
+        return (
+            f"ERROR: Commit {full_sha[:8]} ('{first_line}') modifies gated code/test/build path(s) "
+            f"inside a chore(...) commit without a dedicated ticket gate (REQ-PRO-151.2 / C-04): "
+            f"{', '.join(gated_files[:5])}"
+        )
+
+    if first_line.startswith("chore(baseline):"):
+        if _COMMIT_TICKET_KEY_RE.search(msg):
+            return None
+        non_baseline = [
+            p for p in normalized_files
+            if not p.startswith(_BASELINE_NON_TICKET_PREFIXES)
+        ]
+        if non_baseline:
+            return (
+                f"ERROR: Commit {full_sha[:8]} ('{first_line}') lacks a mandatory Jira ticket key "
+                f"(ATT-\\d+) for non-baseline path(s) (REQ-PRO-121.3 / C-04): {', '.join(non_baseline[:5])}"
+            )
+        return None
+
+    if not _COMMIT_TICKET_KEY_RE.search(msg) and not has_po_override and not has_interactive_po:
+        return (
+            f"ERROR: Commit {full_sha[:8]} ('{first_line}') lacks a mandatory Jira ticket key "
+            "(ATT-\\d+) (REQ-PRO-121.3 / C-04)."
+        )
+
+    if commit_ts is None or (trailer_cutoff_ts is not None and commit_ts > trailer_cutoff_ts):
+        found_trailers = {}
+        for line in (msg or "").splitlines():
+            m_tr = _COMMIT_TRAILER_LINE_RE.match(line.strip())
+            if m_tr:
+                found_trailers[m_tr.group(1)] = m_tr.group(2)
+
+        for key, raw_val in found_trailers.items():
+            tr_err = _validate_commit_trailer_value(key, raw_val)
+            if tr_err:
+                return (
+                    f"ERROR: Commit {full_sha[:8]} ('{first_line}') has invalid/shifted commit trailer "
+                    f"({tr_err}) (ATT-9525 / C-11)."
+                )
+
+        if enforce_trailers and not is_chore and not has_interactive_po and not has_po_override:
+            missing_trailers = [
+                k for k in ("Agent-Role", "Agent-Model", "Reviewed-by")
+                if k not in found_trailers
+            ]
+            if missing_trailers:
+                return (
+                    f"ERROR: Commit {full_sha[:8]} ('{first_line}') is missing mandatory agent "
+                    f"trailer(s): {', '.join(k + ':' for k in missing_trailers)} (ATT-9525 / C-11)."
+                )
+    return None
+
+
 def verify_commit_hygiene(
     repo_root=None,
     base_ref="develop",
     cutoff_ts=COMMIT_HYGIENE_CUTOFF_TS,
     refs_to_check=None,
+    trailer_cutoff_ts=COMMIT_TRAILER_HYGIENE_CUTOFF_TS,
+    require_trailers=None,
 ):
     """
-    REQ-PRO-121.3 / TST-PRO-121.3:
+    REQ-PRO-121.3 / TST-PRO-121.3 / REQ-PRO-151.2 / ATT-9525 (C-11):
     Verifies that post-cutoff non-merge commits (on develop / sprint branches) reference a Jira
-    ticket key (ATT-\\d+) in their commit message, while cleanly exempting pre-cutoff historical
-    commits (e.g. 7e5ff312, d7bf7698, 24ceaf94, 6a694bb1).
+    ticket key (ATT-\\d+, respecting Rule 1.4 [PO-OVERRIDE: NO-TICKET] and Rule 2.2 baseline/chore
+    exemptions), never smuggle gated code/test/build edits into chore(...) commits, and carry valid
+    non-shifted agent trailers (Agent-Role, Agent-Model, Reviewed-by) post-ATT-9525 cutoff.
     """
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    enforce_trailers = (not _is_unmerged_feature_branch(repo_root)) if require_trailers is None else bool(require_trailers)
 
     try:
         if refs_to_check is None:
@@ -8399,14 +8857,17 @@ def verify_commit_hygiene(
             exempted += 1
             continue
         checked += 1
-        first_line = (msg.strip().splitlines()[0] if msg.strip() else "").strip()
-        if first_line.startswith("chore(baseline):"):
-            # Baseline manifest recording commits may omit ATT key if strictly under docs/releases/
-            continue
-        if not _COMMIT_TICKET_KEY_RE.search(msg):
-            errors.append(
-                f"ERROR: Commit {full_sha[:8]} ('{first_line}') lacks a mandatory Jira ticket key (ATT-\\d+) (REQ-PRO-121.3)."
-            )
+        changed_files = _get_commit_changed_files(repo_root, full_sha)
+        err = _evaluate_commit_hygiene_entry(
+            full_sha,
+            msg,
+            changed_files,
+            commit_ts=ts,
+            trailer_cutoff_ts=trailer_cutoff_ts,
+            enforce_trailers=enforce_trailers,
+        )
+        if err:
+            errors.append(err)
 
     if errors:
         return False, errors

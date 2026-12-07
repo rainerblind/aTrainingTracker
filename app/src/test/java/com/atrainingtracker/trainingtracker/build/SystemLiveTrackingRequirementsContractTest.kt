@@ -22,7 +22,9 @@ import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDevice
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BluetoothConstants
 import com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -91,9 +93,12 @@ class SystemLiveTrackingRequirementsContractTest {
             val reqSection = content.substring(sectionStart, sectionEnd)
 
             assertTrue("$req must have a Title", reqSection.contains("* **Title**:"))
+            assertTrue("$req must have Stakeholder Requirement(s) (TST-PRO-152.2)", reqSection.contains("* **Stakeholder Requirement(s)**:"))
             assertTrue("$req must have a Statement", reqSection.contains("* **Statement**:"))
             assertTrue("$req Statement must use SHALL or MUST", reqSection.contains("SHALL") || reqSection.contains("MUST"))
             assertTrue("$req must have Rationale", reqSection.contains("* **Rationale**:"))
+            assertTrue("$req must have SYS.2 BP3 Analysis (TST-PRO-152.2)", reqSection.contains("* **Analysis**:"))
+            assertTrue("$req Analysis must cover Feasibility, Risk, and Interdependencies", reqSection.contains("Feasibility") && reqSection.contains("Risk") && reqSection.contains("Interdependencies"))
             assertTrue("$req must have Priority", reqSection.contains("* **Priority**:"))
             assertTrue("$req must have Verification Method", reqSection.contains("* **Verification Method**:"))
             val verifLine = reqSection.lines().firstOrNull { it.contains("* **Verification Method**:") }.orEmpty()
@@ -226,5 +231,55 @@ class SystemLiveTrackingRequirementsContractTest {
             "The following referenced files do not exist in the repository: $missingFiles",
             missingFiles.isEmpty()
         )
+    }
+
+    /**
+     * Asserts black-box purity of all 13 SYSREQ-TRK-* statements, valid upward STK-* stakeholder traces,
+     * and unified <= 500 ms safety alert latency parity with SYS-VRF-006 (TST-PRO-152.2, ATT-9521).
+     */
+    @Test
+    @Tst("TST-PRO-152.2")
+    fun testSysreqLiveTracking_statementsAreBlackBoxAndTraceToStakeholders() {
+        val content = findRepoRootFile("docs/system/sysreq_live_tracking.md").readText()
+        val stkContent = findRepoRootFile("docs/system/stakeholder_requirements.md").readText()
+        val declaredStks = Regex("`?(STK-\\d{3})`?").findAll(stkContent).map { it.groupValues[1] }.toSet()
+        assertTrue("Stakeholder spec must declare STK-001..STK-012", declaredStks.size >= 12)
+
+        val forbiddenWhiteBoxTokens = listOf(
+            ".kt", ".java", ".xml",
+            "ScheduledExecutorService", "mDbExecutor",
+            "INITIAL_RECONNECT_DELAY_MS", "MAX_RECONNECT_DELAY_MS", "WATCHDOG_TIMEOUT_MS",
+            "TrackerService", "BANALService", "GoogleApiClient",
+            "PowerManager.PARTIAL_WAKE_LOCK", "ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+            "WorkoutSamples.db", "StartOrResumeAlertDialog"
+        )
+
+        for (i in 1..13) {
+            val req = "SYSREQ-TRK-%03d".format(i)
+            val sectionStart = content.indexOf("### $req:")
+            val sectionEnd = content.indexOf("### SYSREQ-TRK-", sectionStart + 1).let {
+                if (it == -1) content.indexOf("## 3.", sectionStart) else it
+            }
+            val reqSection = content.substring(sectionStart, sectionEnd)
+
+            val stkLine = reqSection.lines().firstOrNull { it.contains("* **Stakeholder Requirement(s)**:") }.orEmpty()
+            val citedStks = Regex("STK-\\d{3}").findAll(stkLine).map { it.value }.toSet()
+            assertTrue("$req must cite >= 1 declared STK-* requirement: $stkLine", citedStks.isNotEmpty() && citedStks.all { it in declaredStks })
+
+            val stmtStart = reqSection.indexOf("* **Statement**:")
+            val stmtEnd = reqSection.indexOf("* **Rationale**:", stmtStart)
+            assertTrue("$req must bound Statement before Rationale", stmtStart >= 0 && stmtEnd > stmtStart)
+            val statement = reqSection.substring(stmtStart, stmtEnd)
+
+            for (leak in forbiddenWhiteBoxTokens) {
+                assertFalse(
+                    "$req black-box Statement must not leak internal design token '$leak'",
+                    statement.contains(leak)
+                )
+            }
+            if (req == "SYSREQ-TRK-006") {
+                assertTrue("SYSREQ-TRK-006 must align <= 500 ms alert latency with SYS-VRF-006", statement.contains("500 ms"))
+            }
+        }
     }
 }

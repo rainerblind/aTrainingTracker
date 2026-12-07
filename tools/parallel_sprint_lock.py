@@ -357,27 +357,178 @@ def guard_submodules_staged(cwd):
                 break
 
 
-def format_commit_with_trailers(summary, agent_role=None, agent_model=None, reviewed_by=None):
+_TRAILER_TICKET_OR_SPEC_RE = re.compile(r"\b(?:ATT-\d+|REQ-[A-Z]+-\d+|TST-[A-Z]+-\d+)\b", re.IGNORECASE)
+_TRAILER_CONTAINER_RE = re.compile(r"^\s*[\[\{].*[\]\}]\s*$")
+_KNOWN_MODEL_IN_ROLE_RE = re.compile(
+    r"^(?:flash|pro|unspecified|(?:gemini|claude|gpt|sonnet|opus|haiku)-[a-z0-9._-]+)$",
+    re.IGNORECASE,
+)
+_KNOWN_ROLE_IN_MODEL_RE = re.compile(
+    r"^(?:agent1|agent2|coordinator|qa|human|agent\s*2(?:\s*\([^)]*\))?)$",
+    re.IGNORECASE,
+)
+_SYNTHETIC_HUMAN_APPROVED_RE = re.compile(
+    r"^(?:agent1|agent2|coordinator|qa|ai(?:\s+agent)?|antigravity|auto|bot|none|n/a|tbd|pending|unspecified|flash|pro|(?:gemini|claude|gpt)-[a-z0-9._-]+)$",
+    re.IGNORECASE,
+)
+_TRAILER_LINE_RE = re.compile(r"^(Agent-Role|Agent-Model|Reviewed-by|Human-Approved):(.*)$")
+
+
+def _validate_and_clean_trailer_value(field_name, value):
     """
-    Appends standard git commit trailers to the atomic commit message (REQ-PRO-108.3).
-    Auto-detects from environment if not explicitly provided.
+    Validates a commit trailer value so shifted/misaligned fields (e.g. ATT-* keys in Agent-Role,
+    ['REQ-*'] in Agent-Model, ['TST-*'] in Reviewed-by, or synthetic Human-Approved) fail closed.
+    """
+    if not isinstance(value, str):
+        raise ValueError(
+            f"Trailer '{field_name}' expects a string value, got {type(value).__name__}: {value!r}"
+        )
+    if "\n" in value or "\r" in value:
+        raise ValueError(f"Trailer '{field_name}' must be single-line (no newlines).")
+    cleaned = value.strip()
+    if not cleaned:
+        raise ValueError(f"Trailer '{field_name}' cannot be empty.")
+    if _TRAILER_CONTAINER_RE.match(cleaned):
+        raise ValueError(f"Trailer '{field_name}' contains a shifted container literal: '{cleaned}'.")
+    if _TRAILER_TICKET_OR_SPEC_RE.search(cleaned):
+        raise ValueError(
+            f"Trailer '{field_name}' contains a shifted ticket/REQ/TST identifier: '{cleaned}'."
+        )
+    if field_name == "Agent-Role":
+        if _KNOWN_MODEL_IN_ROLE_RE.match(cleaned) or "reviewer" in cleaned.lower():
+            raise ValueError(f"Trailer 'Agent-Role' appears shifted to a model/reviewer value: '{cleaned}'.")
+    elif field_name == "Agent-Model":
+        if _KNOWN_ROLE_IN_MODEL_RE.match(cleaned) or "reviewer" in cleaned.lower():
+            raise ValueError(f"Trailer 'Agent-Model' appears shifted to a role/reviewer value: '{cleaned}'.")
+    elif field_name == "Human-Approved":
+        if _SYNTHETIC_HUMAN_APPROVED_RE.match(cleaned):
+            raise ValueError(
+                f"Trailer 'Human-Approved' rejects synthetic/non-human approver '{cleaned}'."
+            )
+    return cleaned
+
+
+def _format_reviewed_by_value(reviewed_by=None, reviewer_vendor=None, reviewer_model=None):
+    """Formats the Reviewed-by trailer using explicit reviewer or Stage 6 vendor/model provenance."""
+    if reviewed_by is not None and not isinstance(reviewed_by, str):
+        raise ValueError(f"Trailer 'Reviewed-by' expects a string, got {type(reviewed_by).__name__}.")
+    if reviewer_vendor is not None and not isinstance(reviewer_vendor, str):
+        raise ValueError(f"reviewer_vendor expects a string, got {type(reviewer_vendor).__name__}.")
+    if reviewer_model is not None and not isinstance(reviewer_model, str):
+        raise ValueError(f"reviewer_model expects a string, got {type(reviewer_model).__name__}.")
+
+    explicit_rev = (reviewed_by or "").strip() or (os.environ.get("REVIEWED_BY") or "").strip() or None
+    vendor_clean = (
+        (reviewer_vendor or "").strip()
+        or (os.environ.get("REVIEWER_VENDOR") or "").strip()
+        or (os.environ.get("STAGE6_REVIEWER_VENDOR") or "").strip()
+        or None
+    )
+    model_clean = (
+        (reviewer_model or "").strip()
+        or (os.environ.get("REVIEWER_MODEL") or "").strip()
+        or (os.environ.get("STAGE6_REVIEWER_MODEL") or "").strip()
+        or None
+    )
+
+    if vendor_clean and vendor_clean.lower() in ("none", "null"):
+        vendor_clean = None
+    if model_clean and model_clean.lower() in ("none", "null"):
+        model_clean = None
+
+    if vendor_clean is not None:
+        vendor_clean = _validate_and_clean_trailer_value("reviewer_vendor", vendor_clean)
+    if model_clean is not None:
+        model_clean = _validate_and_clean_trailer_value("reviewer_model", model_clean)
+
+    prov_tag = None
+    if vendor_clean and model_clean:
+        prov_tag = (
+            "unspecified"
+            if vendor_clean.lower() == "unspecified" and model_clean.lower() == "unspecified"
+            else f"{vendor_clean}/{model_clean}"
+        )
+    elif model_clean:
+        prov_tag = model_clean
+    elif vendor_clean:
+        prov_tag = f"{vendor_clean}/unspecified" if vendor_clean.lower() != "unspecified" else "unspecified"
+
+    if explicit_rev:
+        base_rev = _validate_and_clean_trailer_value("Reviewed-by", explicit_rev)
+        if prov_tag and prov_tag.lower() != "unspecified":
+            has_model = model_clean and model_clean.lower() != "unspecified" and model_clean in base_rev
+            has_prov = prov_tag in base_rev
+            if not has_prov and not has_model:
+                if base_rev.endswith(">") and " <" in base_rev:
+                    head, email_part = base_rev.rsplit(" <", 1)
+                    base_rev = f"{head} [{prov_tag}] <{email_part}"
+                else:
+                    base_rev = f"{base_rev} [{prov_tag}]"
+        return _validate_and_clean_trailer_value("Reviewed-by", base_rev)
+
+    return _validate_and_clean_trailer_value(
+        "Reviewed-by", f"Agent 2 (Reviewer, {prov_tag or 'unspecified'})"
+    )
+
+
+def format_commit_with_trailers(
+    summary,
+    agent_role=None,
+    agent_model=None,
+    reviewed_by=None,
+    *,
+    reviewer_model=None,
+    reviewer_vendor=None,
+    human_approved=None,
+):
+    """
+    Appends standard git commit trailers to the atomic commit message (REQ-PRO-108.3, ATT-9525).
+    Records actual executed model(s) (falling back to 'unspecified', never hardcoded 'flash'),
+    prevents shifted/misaligned trailer fields, and emits Human-Approved strictly when genuine
+    human PO approval is explicitly provided.
     """
     msg = (summary or "").strip()
 
-    role = agent_role or os.environ.get("AGENT_ROLE") or os.environ.get("JIRA_ACTOR") or "agent1"
-    model = agent_model or os.environ.get("AGENT_MODEL") or "flash"
-    reviewer = reviewed_by or os.environ.get("REVIEWED_BY") or "Agent 2 (Reviewer)"
+    if agent_role is not None and not isinstance(agent_role, str):
+        raise ValueError(f"Trailer 'Agent-Role' expects a string, got {type(agent_role).__name__}.")
+    if agent_model is not None and not isinstance(agent_model, str):
+        raise ValueError(f"Trailer 'Agent-Model' expects a string, got {type(agent_model).__name__}.")
+    if human_approved is not None and not isinstance(human_approved, str):
+        raise ValueError(f"Trailer 'Human-Approved' expects a string, got {type(human_approved).__name__}.")
 
-    trailers = []
-    if role:
-        trailers.append(f"Agent-Role: {role}")
-    if model:
-        trailers.append(f"Agent-Model: {model}")
-    if reviewer:
-        trailers.append(f"Reviewed-by: {reviewer}")
+    role = _validate_and_clean_trailer_value(
+        "Agent-Role",
+        (agent_role or "").strip()
+        or (os.environ.get("AGENT_ROLE") or "").strip()
+        or (os.environ.get("JIRA_ACTOR") or "").strip()
+        or "agent1",
+    )
+    model = _validate_and_clean_trailer_value(
+        "Agent-Model",
+        (agent_model or "").strip()
+        or (os.environ.get("AGENT_MODEL") or "").strip()
+        or (os.environ.get("ATT_AGENT_MODEL") or "").strip()
+        or "unspecified",
+    )
+    reviewer = _format_reviewed_by_value(
+        reviewed_by=reviewed_by,
+        reviewer_vendor=reviewer_vendor,
+        reviewer_model=reviewer_model,
+    )
+
+    trailers = [
+        f"Agent-Role: {role}",
+        f"Agent-Model: {model}",
+        f"Reviewed-by: {reviewer}",
+    ]
+
+    if human_approved is not None and human_approved.strip():
+        ha_val = _validate_and_clean_trailer_value("Human-Approved", human_approved)
+        trailers.append(f"Human-Approved: {ha_val}")
 
     if trailers:
-        if "Agent-Role:" not in msg and "Agent-Model:" not in msg:
+        has_existing = any(_TRAILER_LINE_RE.match(line.strip()) for line in msg.splitlines())
+        if not has_existing:
             msg = f"{msg}\n\n" + "\n".join(trailers)
 
     return msg
@@ -385,12 +536,32 @@ def format_commit_with_trailers(summary, agent_role=None, agent_model=None, revi
 
 def validate_commit_trailers(commit_message):
     """
-    Validates presence of mandatory ASPICE commit trailers (REQ-PRO-108.3).
-    Returns (is_valid: bool, missing: list[str]).
+    Validates presence and non-shifted formatting of mandatory ASPICE commit trailers (REQ-PRO-108.3, ATT-9525).
+    Returns (is_valid: bool, missing_or_invalid: list[str]).
     """
-    required = ["Agent-Role:", "Agent-Model:", "Reviewed-by:"]
-    missing = [t for t in required if t not in (commit_message or "")]
-    return (len(missing) == 0), missing
+    found = {}
+    for line in (commit_message or "").splitlines():
+        m = _TRAILER_LINE_RE.match(line.strip())
+        if m:
+            found[m.group(1)] = m.group(2)
+
+    issues = []
+    for req_key in ("Agent-Role", "Agent-Model", "Reviewed-by"):
+        if req_key not in found:
+            issues.append(f"{req_key}:")
+            continue
+        try:
+            _validate_and_clean_trailer_value(req_key, found[req_key])
+        except ValueError as exc:
+            issues.append(f"{req_key}: ({exc})")
+
+    if "Human-Approved" in found:
+        try:
+            _validate_and_clean_trailer_value("Human-Approved", found["Human-Approved"])
+        except ValueError as exc:
+            issues.append(f"Human-Approved: ({exc})")
+
+    return (len(issues) == 0), issues
 
 
 GOVERNED_INDEX_FILES = ("docs/requirements.md", "docs/tests.md")
@@ -467,39 +638,132 @@ def _rebase_onto_sprint_with_index_recovery(current_wt, sprint_ref):
     raise RuntimeError(f"Rebase onto {sprint_ref} exceeded max index conflict resolution iterations.")
 
 
-def _verify_stage6_verdict_or_raise(clean_key, main_wt, verify_stage6_verdict=None):
+def _load_jira_config_if_worktree_missing(jira_util_mod, current_wt, main_wt, role="agent2"):
+    """Loads .env.jira from main_wt when executing --merge-ticket from a worktree without .env.jira."""
+    cur_env = os.path.join(current_wt, ".env.jira")
+    main_env = os.path.join(main_wt, ".env.jira")
+    if not os.path.exists(cur_env) and os.path.exists(main_env) and hasattr(jira_util_mod, "load_env_config"):
+        return jira_util_mod.load_env_config(custom_path=main_env, role=role)
+    return None
+
+
+def _verify_stage6_verdict_or_raise(clean_key, main_wt, verify_stage6_verdict=None, current_wt=None):
     """
-    ATT-9519 / Finding C-05:
-    Refuses squash-merge if no [FINAL REVIEW (AGENT) — PASS] verdict comment exists in Jira.
-    Auto-enforced whenever Jira credentials (.env.jira or JIRA_API_TOKEN) are present for ATT-* keys,
-    or unconditionally when verify_stage6_verdict=True.
+    ATT-9519 / Finding C-05 / ATT-9518 C-04:
+    Refuses squash-merge if no [FINAL REVIEW (AGENT) — PASS] verdict comment exists in Jira,
+    or if ticket_key is not a valid ATT-* key (closing non-numeric Stage-6 bypasses when Jira
+    credentials are present).
     """
     if verify_stage6_verdict is False:
         return
+    if not re.match(r"^ATT-[A-Za-z0-9_-]+$", clean_key or ""):
+        raise RuntimeError(
+            f"Refusing --merge-ticket with invalid ticket key '{clean_key}'; expected ATT-<N> (REQ-PRO-151.2 / C-04)."
+        )
     if verify_stage6_verdict is None:
         if os.environ.get("ATT_SKIP_MERGE_VERDICT_CHECK") == "1":
-            return
-        if not re.match(r"^ATT-\d+$", clean_key or ""):
             return
         has_env = os.path.exists(os.path.join(main_wt, ".env.jira")) or bool(os.environ.get("JIRA_API_TOKEN"))
         if not has_env:
             return
+    if not re.match(r"^ATT-\d+$", clean_key or ""):
+        raise RuntimeError(
+            f"Refusing --merge-ticket with non-numeric Jira ticket key '{clean_key}' while Stage 6 verdict enforcement is active (C-04)."
+        )
 
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     if tools_dir not in sys.path:
         sys.path.insert(0, tools_dir)
     import jira_util
 
-    has_pass, msg = jira_util.verify_stage6_pass_verdict(clean_key)
+    cfg = _load_jira_config_if_worktree_missing(jira_util, current_wt or main_wt, main_wt, role="agent2")
+    if cfg is not None:
+        has_pass, msg = jira_util.verify_stage6_pass_verdict(clean_key, config=cfg)
+    else:
+        has_pass, msg = jira_util.verify_stage6_pass_verdict(clean_key)
     if not has_pass:
         raise RuntimeError(msg)
     print(f"[merge-ticket] {msg}", file=sys.stderr)
+
+
+def _resolve_jira_stage6_provenance(clean_key, current_wt, main_wt, verify_stage6_verdict=None):
+    """
+    Auto-extracts Stage 6 reviewer vendor/model and optional author_model from Jira
+    [STAGE6-PROVENANCE ...] comments when Jira credentials are active (ATT-9525).
+    Returns a dict (empty dict if unavailable).
+    """
+    if verify_stage6_verdict is False or not re.match(r"^ATT-\d+$", clean_key or ""):
+        return {}
+    if verify_stage6_verdict is None and os.environ.get("ATT_SKIP_MERGE_VERDICT_CHECK") == "1":
+        return {}
+    has_env = (
+        os.path.exists(os.path.join(main_wt, ".env.jira"))
+        or os.path.exists(os.path.join(current_wt, ".env.jira"))
+        or bool(os.environ.get("JIRA_API_TOKEN"))
+    )
+    if verify_stage6_verdict is None and not has_env:
+        return {}
+
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    try:
+        import jira_util
+        if not hasattr(jira_util, "get_stage6_provenance"):
+            return {}
+        cfg = _load_jira_config_if_worktree_missing(jira_util, current_wt, main_wt, role="agent2")
+        if cfg is not None:
+            prov = jira_util.get_stage6_provenance(clean_key, config=cfg)
+        else:
+            prov = jira_util.get_stage6_provenance(clean_key)
+        return prov if isinstance(prov, dict) else {}
+    except (Exception, SystemExit):
+        return {}
 
 
 def _get_staged_files(cwd):
     """Returns repo-relative paths currently staged in the index."""
     res = git_cmd(["diff", "--cached", "--name-only"], cwd=cwd, check=True)
     return [line.strip() for line in res.stdout.splitlines() if line.strip()]
+
+
+_MERGE_GATED_BUILD_FILES = frozenset({
+    "app/build.gradle",
+    "app/build.gradle.kts",
+    "build.gradle",
+    "build.gradle.kts",
+    "settings.gradle",
+    "settings.gradle.kts",
+    "gradle.properties",
+    "app/proguard-rules.pro",
+})
+
+
+def _validate_merge_commit_hygiene(staged_files, full_commit_msg, clean_key):
+    """
+    Reject un-gated chore(...) merges touching gated code/test/build files or summaries
+    missing the ticket key before committing onto sprint/* (REQ-PRO-151.2 / C-04).
+    """
+    first_line = (full_commit_msg.strip().splitlines()[0] if full_commit_msg.strip() else "").strip()
+    is_chore = bool(re.match(r"^chore\s*(?:\([^)]*\))?\s*:", first_line, re.IGNORECASE))
+    has_interactive_po = bool(re.search(r"^\s*Interactive-PO\s*:\s*\S+", full_commit_msg, re.MULTILINE | re.IGNORECASE))
+    gated = [
+        p for p in (staged_files or [])
+        if p.startswith(("app/src/", "tools/"))
+        or p in _MERGE_GATED_BUILD_FILES
+        or p.endswith(("Test.kt", "Test.java"))
+        or (os.path.basename(p).startswith("test_") and p.endswith(".py"))
+    ]
+    if is_chore and gated and not has_interactive_po:
+        return False, (
+            f"Refusing --merge-ticket chore(...) commit '{first_line}' touching gated code/test/build path(s) "
+            f"({', '.join(gated[:5])}) (REQ-PRO-151.2 / C-04)."
+        )
+    if re.match(r"^ATT-\d+$", clean_key or "") and not re.search(r"\bATT-\d+\b", full_commit_msg or ""):
+        return False, (
+            f"Refusing --merge-ticket commit summary '{first_line}' missing mandatory ATT-<N> ticket key (C-04)."
+        )
+    return True, ""
 
 
 def _has_kotlin_or_java_changes(paths):
@@ -577,6 +841,9 @@ def _merge_ticket_impl(
     agent_role=None,
     agent_model=None,
     reviewed_by=None,
+    reviewer_model=None,
+    reviewer_vendor=None,
+    human_approved=None,
     verify_stage6_verdict=None,
     compile_smoke_check=None,
 ):
@@ -628,7 +895,31 @@ def _merge_ticket_impl(
         raise RuntimeError(f"Local sprint branch '{sprint_ref}' does not exist.")
 
     # ATT-9519 / Finding C-05: Refuse squash-merge unless Stage 6 PASS verdict record exists in Jira
-    _verify_stage6_verdict_or_raise(clean_key, main_wt, verify_stage6_verdict=verify_stage6_verdict)
+    _verify_stage6_verdict_or_raise(
+        clean_key, main_wt, verify_stage6_verdict=verify_stage6_verdict, current_wt=current_wt
+    )
+
+    # ATT-9525: Auto-extract Stage 6 provenance from Jira when explicit flags/env vars are absent
+    resolved_agent_model = agent_model
+    resolved_rev_model = reviewer_model
+    resolved_rev_vendor = reviewer_vendor
+    if not (resolved_agent_model and resolved_rev_model and resolved_rev_vendor):
+        jira_prov = _resolve_jira_stage6_provenance(
+            clean_key, current_wt, main_wt, verify_stage6_verdict=verify_stage6_verdict
+        )
+        if jira_prov:
+            if not resolved_rev_vendor and jira_prov.get("vendor") not in (None, "", "none"):
+                resolved_rev_vendor = jira_prov.get("vendor")
+            if not resolved_rev_model:
+                cand_rev_model = (
+                    jira_prov.get("model")
+                    or jira_prov.get("requested_model")
+                    or jira_prov.get("plan_model")
+                )
+                if cand_rev_model and cand_rev_model not in ("none", "null"):
+                    resolved_rev_model = cand_rev_model
+            if not resolved_agent_model and jira_prov.get("author_model") not in (None, "", "none", "unspecified"):
+                resolved_agent_model = jira_prov.get("author_model")
 
     print(f"[merge-ticket] Merging {clean_key} into {sprint_ref}...", file=sys.stderr)
     print(f"[merge-ticket] Current worktree: {current_wt}", file=sys.stderr)
@@ -724,8 +1015,27 @@ def _merge_ticket_impl(
         print(f"[merge-ticket] {smoke_msg}", file=sys.stderr)
 
         full_commit_msg = format_commit_with_trailers(
-            summary, agent_role=agent_role, agent_model=agent_model, reviewed_by=reviewed_by
+            summary,
+            agent_role=agent_role,
+            agent_model=resolved_agent_model,
+            reviewed_by=reviewed_by,
+            reviewer_model=resolved_rev_model,
+            reviewer_vendor=resolved_rev_vendor,
+            human_approved=human_approved,
         )
+        hyg_ok, hyg_msg = _validate_merge_commit_hygiene(
+            _get_staged_files(current_wt), full_commit_msg, clean_key
+        )
+        if not hyg_ok:
+            _rollback_merge_ticket_state(
+                current_wt=current_wt,
+                sprint_sha=sprint_sha,
+                orig_branch=current_branch,
+                existing_fb=existing_fb,
+                in_feature_wt=in_feature_wt,
+                detached_feat_wt=detached_feat_wt,
+            )
+            raise RuntimeError(hyg_msg)
         git_cmd(["commit", "-m", full_commit_msg], cwd=current_wt)
         new_sha = git_cmd(["rev-parse", "HEAD"], cwd=current_wt).stdout.strip()
     else:
@@ -797,6 +1107,9 @@ def run_merge_ticket(
     agent_role=None,
     agent_model=None,
     reviewed_by=None,
+    reviewer_model=None,
+    reviewer_vendor=None,
+    human_approved=None,
     verify_stage6_verdict=None,
     compile_smoke_check=None,
 ):
@@ -812,6 +1125,9 @@ def run_merge_ticket(
             agent_role=agent_role,
             agent_model=agent_model,
             reviewed_by=reviewed_by,
+            reviewer_model=reviewer_model,
+            reviewer_vendor=reviewer_vendor,
+            human_approved=human_approved,
             verify_stage6_verdict=verify_stage6_verdict,
             compile_smoke_check=compile_smoke_check,
         )
@@ -1022,12 +1338,27 @@ def main():
     parser.add_argument(
         "--agent-model",
         default=None,
-        help="Producing agent model tier for commit trailer (REQ-PRO-108.3).",
+        help="Producing agent model ID for commit trailer (REQ-PRO-108.3, ATT-9525; defaults to 'unspecified').",
     )
     parser.add_argument(
         "--reviewed-by",
         default=None,
         help="Reviewer identity for commit trailer (REQ-PRO-108.3).",
+    )
+    parser.add_argument(
+        "--reviewer-model",
+        default=None,
+        help="Stage 6 reviewer model ID for Reviewed-by trailer (ATT-9525, e.g. claude-sonnet-5-5-high).",
+    )
+    parser.add_argument(
+        "--reviewer-vendor",
+        default=None,
+        help="Stage 6 reviewer vendor for Reviewed-by trailer (ATT-9525, e.g. anthropic, google).",
+    )
+    parser.add_argument(
+        "--human-approved",
+        default=None,
+        help="Explicit genuine human PO approval string for Human-Approved trailer (never fabricated).",
     )
     parser.add_argument(
         "--skip-verdict-check",
@@ -1080,6 +1411,9 @@ def main():
                 agent_role=args.agent_role,
                 agent_model=args.agent_model,
                 reviewed_by=args.reviewed_by,
+                reviewer_model=args.reviewer_model,
+                reviewer_vendor=args.reviewer_vendor,
+                human_approved=args.human_approved,
                 verify_stage6_verdict=(False if args.skip_verdict_check else None),
             )
             sys.exit(ret)

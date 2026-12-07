@@ -291,9 +291,6 @@ fun WorkoutSummary(
             color = MaterialTheme.colorScheme.outlineVariant
         )
 
-        val workoutStartMs = displayWorkoutData.startTimeS * 1000L
-        val workoutEndMs = (displayWorkoutData.startTimeS + displayWorkoutData.totalTimeSec) * 1000L
-
         // 2. Dynamic Section Rendering Loop (REQ-UI-255 / REQ-UI-499)
         val hasMap = isPlayServiceAvailable && displayWorkoutData.mapPolyline != ""
         val hasElevation = displayWorkoutData.encodedAltitudes.isNotEmpty() || hasMap
@@ -651,9 +648,7 @@ fun WorkoutSummary(
                                 }
                             },
                             showAddButton = preferences.showPhotoAddButton,
-                            thumbnailSize = preferences.photoThumbnailSize,
-                            startTimeMs = workoutStartMs,
-                            endTimeMs = workoutEndMs
+                            thumbnailSize = preferences.photoThumbnailSize
                         )
                         renderedAnySection = true
                     }

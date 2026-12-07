@@ -19,24 +19,23 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.tracking
 
 import android.app.Application
-import android.content.SharedPreferences
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
-import androidx.preference.PreferenceManager
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.ActivityType
-import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
+import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.filters.FilteredSensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
+import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.segments.LiveSegment
 import com.atrainingtracker.trainingtracker.segments.LiveSegmentStatus
@@ -46,46 +45,42 @@ import com.atrainingtracker.trainingtracker.settings.SettingsSnapshot
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
-import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.map.LocationMarker
-import com.atrainingtracker.trainingtracker.ui.map.MapSegment
 import com.atrainingtracker.trainingtracker.ui.map.MapRoute
+import com.atrainingtracker.trainingtracker.ui.map.MapSegment
 import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.MapZoomFocus
 import com.atrainingtracker.trainingtracker.ui.map.SavedMapCameraState
 import com.atrainingtracker.trainingtracker.ui.map.isPersistableCameraPosition
-import com.atrainingtracker.trainingtracker.ui.map.toMapRoute
-import com.google.android.gms.maps.model.LatLng
-import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.ElevationProfileScope
+import com.atrainingtracker.trainingtracker.ui.tracking.HrvZoneIndicator
+import com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveData
+import com.atrainingtracker.trainingtracker.ui.tracking.MmpSensorFilterHelper
+import com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
+import com.atrainingtracker.trainingtracker.ui.tracking.SectionDividerInfo
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldConfig
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldState
 import com.atrainingtracker.trainingtracker.ui.tracking.SparklineZoneThresholds
-import com.atrainingtracker.trainingtracker.ui.tracking.PedalBalanceState
-import com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
+import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewInfo
+import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
+import com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryMath
 import com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeMath
 import com.atrainingtracker.trainingtracker.ui.tracking.ZoneGaugeState
 import com.atrainingtracker.trainingtracker.ui.tracking.ZoneThresholdMarker
-import com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryMath
-import com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryState
-import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
-import com.atrainingtracker.trainingtracker.ui.tracking.SectionDividerInfo
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
-import com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveData
-import com.atrainingtracker.trainingtracker.ui.tracking.MmpSensorFilterHelper
-import com.atrainingtracker.trainingtracker.ui.tracking.HrvZoneIndicator
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
@@ -98,6 +93,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Objects
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * The state for the entire tracking screen, containing a list of all sensor fields.
@@ -148,8 +145,59 @@ class TrackingViewModel @JvmOverloads constructor(
     val routesRepository: RoutesRepository,
     private val viewId: Long,
     private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val workoutRepository: WorkoutRepository = WorkoutRepository.getInstance(application)
+    private val workoutRepository: WorkoutRepository = WorkoutRepository.getInstance(application),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : ViewModel() {
+
+    private companion object {
+        const val BEST_SENSOR_DEVICE_KEY = "__BEST_SENSOR__"
+    }
+
+    private data class SensorFilterKey(
+        val sensorType: SensorType,
+        val filterType: FilterType,
+        val filterConstantBits: Long,
+        val sourceDeviceName: String?
+    )
+
+    private data class SensorDeviceIdKey(
+        val sensorType: SensorType,
+        val filterType: FilterType,
+        val filterConstantBits: Long,
+        val sourceDeviceId: Long
+    )
+
+    private data class SensorFieldPipelineInput(
+        val configs: List<SensorFieldConfig>,
+        val allSensorData: List<FilteredSensorData<*>>,
+        val viewInfo: TrackingViewInfo?,
+        val sectionDividers: List<SectionDividerInfo>,
+        val benchmarkPair: Pair<MmpPrReferenceWindow, Map<Int, Double>>
+    )
+
+    private data class ComputedScreenSnapshot(
+        val fields: List<SensorFieldState>,
+        val sectionDividers: List<SectionDividerInfo>,
+        val showMap: Boolean,
+        val showLiveSegments: Boolean,
+        val showElevationProfile: Boolean,
+        val showLiveClimbs: Boolean,
+        val showNavigationHints: Boolean,
+        val showLapButton: Boolean,
+        val showBikeBell: Boolean,
+        val showMmpCurve: Boolean,
+        val showRadarLight: Boolean,
+        val elevationProfileScope: ElevationProfileScope,
+        val elevationProfileLookahead: Int,
+        val mmpCurveData: LiveMmpCurveData,
+        val mmpReferencePoints: Map<Int, Double>
+    )
+
+    private fun normalizeDoubleBits(value: Double): Long =
+        if (value == 0.0) 0.0.toBits() else value.toBits()
+
+    private fun artifactDeviceKey(deviceName: String?): String =
+        deviceName ?: BEST_SENSOR_DEVICE_KEY
 
     // --- The StateFlow to hold and expose the UI state ---
     private val _uiState = MutableStateFlow(TrackingScreenState())
@@ -159,12 +207,15 @@ class TrackingViewModel @JvmOverloads constructor(
     private val _mapState = MutableStateFlow(TrackingMapState())
     val mapState: StateFlow<TrackingMapState> = _mapState.asStateFlow()
 
-    // Gates high-frequency map telemetry emissions when UI is in background/screen-off or tab is inactive (REQ-TRK-079.3)
+    // Gates 1-Hz telemetry & map updates while backgrounded or off-screen (REQ-TRK-079.3, REQ-STB-040.1)
     private val _isUiActive = MutableStateFlow(true)
     val isUiActive: StateFlow<Boolean> = _isUiActive.asStateFlow()
 
     fun setUiActive(isActive: Boolean) {
         _isUiActive.value = isActive
+        if (!isActive) {
+            cancelWPrimeStaleCheck()
+        }
     }
 
     // Preserves Map tab camera state across inactive-tab CleanupMapView teardown (REQ-STB-032 / ATT-9907)
@@ -240,7 +291,7 @@ class TrackingViewModel @JvmOverloads constructor(
                     }
                 }
             )
-    }.stateIn(
+    }.flowOn(defaultDispatcher).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
@@ -252,26 +303,28 @@ class TrackingViewModel @JvmOverloads constructor(
 
     var timeProvider: TimeProvider = TimeProvider { System.currentTimeMillis() }
 
-    private val sharedPreferences: SharedPreferences = PreferenceManager.getDefaultSharedPreferences(application)
     private val settingsDataStore = SettingsDataStore.getInstance(application)
     private val tuningPreferencesDataStore by lazy { TuningPreferencesDataStore.getInstance(application) }
     private val _tuningConfig = MutableStateFlow(TuningConfig())
     val tuningConfig: StateFlow<TuningConfig> = _tuningConfig.asStateFlow()
-    private val zoneDisplayOptionsMap = mutableMapOf<SettingsDataStore.ZoneType, ZoneDisplayOptions>()
-    private var hrvDisplayOptions: ZoneDisplayOptions = ZoneDisplayOptions()
-    private var wPrimeDisplayOptions: ZoneDisplayOptions = ZoneDisplayOptions()
-    private var latestSettingsSnapshot: SettingsSnapshot = SettingsSnapshot.DEFAULT
-    private val cachedThresholdMarkersMap = mutableMapOf<SettingsDataStore.ZoneType, List<ZoneThresholdMarker>>()
+    private val registeredSparklineFieldIds: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+    private val zoneDisplayOptionsMap = ConcurrentHashMap<SettingsDataStore.ZoneType, ZoneDisplayOptions>()
+    @Volatile private var hrvDisplayOptions: ZoneDisplayOptions = ZoneDisplayOptions()
+    @Volatile private var wPrimeDisplayOptions: ZoneDisplayOptions = ZoneDisplayOptions()
+    @Volatile private var latestSettingsSnapshot: SettingsSnapshot = SettingsSnapshot.DEFAULT
+    private val cachedThresholdMarkersMap = ConcurrentHashMap<SettingsDataStore.ZoneType, List<ZoneThresholdMarker>>()
     @Volatile private var zoneVisualsVersion: Int = 0
-    private val zoneCutoffsMap = mutableMapOf<SettingsDataStore.ZoneType, List<Int>>(
-        SettingsDataStore.ZoneType.HR_RUN to listOf(132, 145, 158, 171),
-        SettingsDataStore.ZoneType.HR_BIKE to listOf(127, 140, 153, 166),
-        SettingsDataStore.ZoneType.PWR_BIKE to listOf(149, 203, 243, 284, 324, 405)
+    private val zoneCutoffsMap = ConcurrentHashMap<SettingsDataStore.ZoneType, List<Int>>(
+        mapOf(
+            SettingsDataStore.ZoneType.HR_RUN to listOf(132, 145, 158, 171),
+            SettingsDataStore.ZoneType.HR_BIKE to listOf(127, 140, 153, 166),
+            SettingsDataStore.ZoneType.PWR_BIKE to listOf(149, 203, 243, 284, 324, 405)
+        )
     )
     private val defaultZoneColor = Color.Transparent
 
-    private var currentEffectiveWPrimeKj: Double = SettingsDataStore.DEFAULT_W_PRIME_KJ.toDouble()
-    private var wPrimeStaleJob: Job? = null
+    @Volatile private var currentEffectiveWPrimeKj: Double = SettingsDataStore.DEFAULT_W_PRIME_KJ.toDouble()
+    private val wPrimeStaleJob = AtomicReference<Job?>(null)
 
     // Pre-load the zone colors into a list for efficient access. The order is important.
     private val zoneColors: List<Color> = listOf(
@@ -294,7 +347,8 @@ class TrackingViewModel @JvmOverloads constructor(
 
     @Volatile private var targetMmpPrWindow = MmpPrReferenceWindow.ALL_TIME
     private val _powerBenchmarks = MutableStateFlow(MmpPrReferenceWindow.ALL_TIME to emptyMap<Int, Double>())
-    private val latestArtifactRateByDevice: MutableMap<String?, Double?> = mutableMapOf()
+    private val benchmarkRefreshRequests = Channel<MmpPrReferenceWindow?>(Channel.CONFLATED)
+    private val latestArtifactRateByDevice = ConcurrentHashMap<String, Double>()
     @Volatile
     private var mmpCurveActive: Boolean = false
 
@@ -304,6 +358,7 @@ class TrackingViewModel @JvmOverloads constructor(
         observeZoneDisplayOptions()
         observeWPrimeKj()
         observeMapState()
+        observeSparklineRegistration()
         // Load both the main UI state and the activity type
         loadSensorFieldStates()
         observeMmpFilterRegistration()
@@ -315,15 +370,22 @@ class TrackingViewModel @JvmOverloads constructor(
     }
 
     private fun observeHistoricalPowerBenchmarks() {
-        viewModelScope.launch(Dispatchers.IO) { refreshHistoricalPowerBenchmarks() }
-        viewModelScope.launch(Dispatchers.IO) {
-            MmpSensorFilterHelper.safeMmpPrReferenceWindowFlow(application).collect { window ->
-                targetMmpPrWindow = window
-                refreshHistoricalPowerBenchmarks(window)
+        benchmarkRefreshRequests.trySend(null)
+        viewModelScope.launch(ioDispatcher) {
+            for (requestedWindow in benchmarkRefreshRequests) {
+                refreshHistoricalPowerBenchmarks(requestedWindow ?: targetMmpPrWindow)
             }
         }
-        viewModelScope.launch(Dispatchers.IO) {
-            workoutRepository.workoutMutationEvents.collect { refreshHistoricalPowerBenchmarks() }
+        viewModelScope.launch(ioDispatcher) {
+            MmpSensorFilterHelper.safeMmpPrReferenceWindowFlow(application).collect { window ->
+                targetMmpPrWindow = window
+                benchmarkRefreshRequests.trySend(window)
+            }
+        }
+        viewModelScope.launch(ioDispatcher) {
+            workoutRepository.workoutMutationEvents.collect {
+                benchmarkRefreshRequests.trySend(null)
+            }
         }
     }
 
@@ -331,7 +393,44 @@ class TrackingViewModel @JvmOverloads constructor(
         try {
             val loaded = MmpSensorFilterHelper.loadBenchmarksForWindow(workoutRepository, window)
             if (targetMmpPrWindow == window) _powerBenchmarks.value = window to loaded
-        } catch (_: Throwable) { }
+        } catch (t: Throwable) {
+            t.rethrowIfCancellation()
+        }
+    }
+
+    /**
+     * Keeps singleton sparkline buffer registrations synchronized with persisted tile configs
+     * on the 0-Hz configuration flow (preserving background 5-min accumulation on inactive tabs)
+     * and unregisters removed or disabled tiles cleanly (`REQ-STB-040.1`).
+     */
+    private fun observeSparklineRegistration() {
+        viewModelScope.launch {
+            trackingViewsRepository.getSensorFieldConfigsForView(viewId).collect { configs ->
+                val activeGraphIds = HashSet<Long>(configs.size)
+                for (config in configs) {
+                    if (config.showGraph) {
+                        activeGraphIds.add(config.sensorFieldId)
+                        banalServiceRepository.registerSparklineBuffer(
+                            sensorFieldId = config.sensorFieldId,
+                            horizonSeconds = config.graphHorizonSeconds,
+                            sensorType = config.sensorType,
+                            filterType = config.filterType,
+                            filterConstant = config.filterConstant,
+                            sourceDeviceName = config.sourceDeviceName,
+                            sourceDeviceId = config.sourceDeviceId
+                        )
+                        registeredSparklineFieldIds.add(config.sensorFieldId)
+                    } else if (registeredSparklineFieldIds.remove(config.sensorFieldId)) {
+                        banalServiceRepository.removeSparklineBuffer(config.sensorFieldId)
+                    }
+                }
+                for (ownedId in registeredSparklineFieldIds.toList()) {
+                    if (ownedId !in activeGraphIds && registeredSparklineFieldIds.remove(ownedId)) {
+                        banalServiceRepository.removeSparklineBuffer(ownedId)
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -354,7 +453,8 @@ class TrackingViewModel @JvmOverloads constructor(
                 connectedFlow.collect { connected ->
                     if (connected && mmpCurveActive) MmpSensorFilterHelper.registerMmpFilters(banalServiceRepository)
                 }
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                t.rethrowIfCancellation()
                 // Ignore unstubbed relaxed mocks in isolated JVM tests
             }
         }
@@ -380,10 +480,16 @@ class TrackingViewModel @JvmOverloads constructor(
                     }
                     previousMode = mode
                 }
-            } catch (_: Throwable) {
-                // Ignore cancellation or test environment errors
+            } catch (t: Throwable) {
+                t.rethrowIfCancellation()
+                // Ignore test environment errors
             }
         }
+    }
+
+    private fun hasValidFilesDir(): Boolean {
+        val appContext = application.applicationContext ?: application
+        return try { !appContext.filesDir?.path.isNullOrEmpty() } catch (_: Throwable) { false }
     }
 
     /**
@@ -391,13 +497,7 @@ class TrackingViewModel @JvmOverloads constructor(
      * sensor field loading never waits for DataStore I/O (REQ-UI-409.3).
      */
     private fun observeTuningConfig() {
-        val appContext = application.applicationContext ?: application
-        val hasValidFilesDir = try {
-            !appContext.filesDir?.path.isNullOrEmpty()
-        } catch (_: Throwable) {
-            false
-        }
-        if (!hasValidFilesDir) return
+        if (!hasValidFilesDir()) return
 
         viewModelScope.launch {
             tuningPreferencesDataStore.tuningConfigFlow
@@ -413,13 +513,7 @@ class TrackingViewModel @JvmOverloads constructor(
     }
 
     private fun observeZoneDisplayOptions() {
-        val appContext = application.applicationContext ?: application
-        val hasValidFilesDir = try {
-            !appContext.filesDir?.path.isNullOrEmpty()
-        } catch (_: Throwable) {
-            false
-        }
-        if (!hasValidFilesDir) return
+        if (!hasValidFilesDir()) return
 
         viewModelScope.launch {
             try {
@@ -435,7 +529,8 @@ class TrackingViewModel @JvmOverloads constructor(
                     zoneCutoffsMap[SettingsDataStore.ZoneType.PWR_BIKE] = snapshot.pwrBikeZoneMax
                     refreshActiveZoneGaugeVisuals()
                 }
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                t.rethrowIfCancellation()
                 // Graceful fallback in test environments without DataStore file storage
             }
         }
@@ -449,26 +544,20 @@ class TrackingViewModel @JvmOverloads constructor(
     }
 
     private fun scheduleWPrimeStaleCheck() {
-        wPrimeStaleJob?.cancel()
-        wPrimeStaleJob = viewModelScope.launch {
+        if (!_isUiActive.value) return
+        val newJob = viewModelScope.launch {
             delay(WPrimeBatteryMath.STALE_TIMEOUT_MS)
             markWPrimeBalFieldsStale()
         }
+        wPrimeStaleJob.getAndSet(newJob)?.cancel()
     }
 
     private fun cancelWPrimeStaleCheck() {
-        wPrimeStaleJob?.cancel()
-        wPrimeStaleJob = null
+        wPrimeStaleJob.getAndSet(null)?.cancel()
     }
 
     private fun observeWPrimeKj() {
-        val appContext = application.applicationContext ?: application
-        val hasValidFilesDir = try {
-            !appContext.filesDir?.path.isNullOrEmpty()
-        } catch (_: Throwable) {
-            false
-        }
-        if (!hasValidFilesDir) return
+        if (!hasValidFilesDir()) return
 
         viewModelScope.launch {
             try {
@@ -480,6 +569,7 @@ class TrackingViewModel @JvmOverloads constructor(
                     }
                 }
             } catch (t: Throwable) {
+                t.rethrowIfCancellation()
                 android.util.Log.w("TrackingViewModel", "Failed to collect wPrimeKjFlow from DataStore", t)
             }
         }
@@ -530,6 +620,10 @@ class TrackingViewModel @JvmOverloads constructor(
     override fun onCleared() {
         super.onCleared()
         cancelWPrimeStaleCheck()
+        benchmarkRefreshRequests.close()
+        val ownedIds = registeredSparklineFieldIds.toList()
+        registeredSparklineFieldIds.clear()
+        ownedIds.forEach { banalServiceRepository.removeSparklineBuffer(it) }
     }
 
     private fun observeMapState() {
@@ -553,6 +647,8 @@ class TrackingViewModel @JvmOverloads constructor(
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
     private fun loadSensorFieldStates() {
         viewModelScope.launch {
             var cachedConfigs: List<SensorFieldConfig>? = null
@@ -560,194 +656,229 @@ class TrackingViewModel @JvmOverloads constructor(
             var cachedZoneVisualsVersion: Int = -1
             var cachedBaseFields: List<SensorFieldState> = emptyList()
 
-            combine(
-                trackingViewsRepository.getSensorFieldConfigsForView(viewId),
-                banalServiceRepository.allFilteredSensorData,
-                trackingViewsRepository.getTrackingViewInfoFlow(viewId),
-                trackingViewsRepository.getSectionDividersFlow(viewId),
-                _powerBenchmarks
-            ) { configs, allSensorData, viewInfo, sectionDividers, benchmarkPair ->
-                val (mmpRefWindow, powerBenchmarks) = benchmarkPair
-                // --- Step 1: Create or reuse the base state from the latest configurations ---
-                val currentActivity = banalServiceRepository.activityType.value
-                val currentZoneVisualsVersion = zoneVisualsVersion
-                val baseFields = if (configs == cachedConfigs && currentActivity == cachedActivityType && currentZoneVisualsVersion == cachedZoneVisualsVersion && cachedBaseFields.isNotEmpty()) {
-                    cachedBaseFields
+            _isUiActive.flatMapLatest { active ->
+                if (!active) {
+                    emptyFlow()
                 } else {
-                    val newBaseFields = configs.map { config ->
-                        val uniqueHash = Objects.hash(config.sensorType, config.filterType, config.filterConstant, config.sourceDeviceName)
-                        val deviceIdHash = if (config.sourceDeviceId > 0L) {
-                            Objects.hash(config.sensorType, config.filterType, config.filterConstant, config.sourceDeviceId)
-                        } else 0
-                        var filterDescription = config.filterType.getShortSummary(application, config.filterConstant)
-                        if (config.sourceDeviceName != null) {
-                            filterDescription = if (filterDescription.isNotEmpty()) {
-                                "${config.sourceDeviceName}: $filterDescription"
-                            } else {
-                                config.sourceDeviceName
-                            }
-                        }
-
-                        val zoneType = getZoneType(config.sensorType, currentActivity.sportType)
-                        val displayOptions = resolveDisplayOptions(config.sensorType, currentActivity.sportType)
-
-                        val isBike = (currentActivity.sportType == BSportType.BIKE)
-                        val isPedalBalance = (config.sensorType == SensorType.PEDAL_POWER_BALANCE)
-                        val initialPedalBalanceState = if (isPedalBalance && isBike) {
-                            PedalPowerBalanceMath.calculateBalanceState(null)
-                        } else null
-                        val initialValue = if (isPedalBalance && initialPedalBalanceState != null) {
-                            PedalPowerBalanceMath.formatBalanceString(initialPedalBalanceState)
+                    combine(
+                        combine(
+                            trackingViewsRepository.getSensorFieldConfigsForView(viewId),
+                            banalServiceRepository.allFilteredSensorData,
+                            trackingViewsRepository.getTrackingViewInfoFlow(viewId),
+                            trackingViewsRepository.getSectionDividersFlow(viewId),
+                            _powerBenchmarks
+                        ) { configs, allSensorData, viewInfo, sectionDividers, benchmarkPair ->
+                            SensorFieldPipelineInput(configs, allSensorData, viewInfo, sectionDividers, benchmarkPair)
+                        },
+                        banalServiceRepository.activityType
+                    ) { input, currentActivity ->
+                        val configs = input.configs
+                        val allSensorData = input.allSensorData
+                        val viewInfo = input.viewInfo
+                        val (mmpRefWindow, powerBenchmarks) = input.benchmarkPair
+                        // --- Step 1: Create or reuse the base state from the latest configurations ---
+                        val currentZoneVisualsVersion = zoneVisualsVersion
+                        val baseFields = if (configs == cachedConfigs && currentActivity == cachedActivityType && currentZoneVisualsVersion == cachedZoneVisualsVersion && cachedBaseFields.isNotEmpty()) {
+                            cachedBaseFields
                         } else {
-                            "--"
-                        }
+                            val newBaseFields = configs.map { config ->
+                                val uniqueHash = Objects.hash(config.sensorType, config.filterType, config.filterConstant, config.sourceDeviceName)
+                                val deviceIdHash = if (config.sourceDeviceId > 0L) {
+                                    Objects.hash(config.sensorType, config.filterType, config.filterConstant, config.sourceDeviceId)
+                                } else 0
+                                var filterDescription = config.filterType
+                                    .getShortSummary(application, config.filterConstant)
+                                if (config.sourceDeviceName != null) {
+                                    filterDescription = if (filterDescription.isNotEmpty()) {
+                                        "${config.sourceDeviceName}: $filterDescription"
+                                    } else {
+                                        config.sourceDeviceName
+                                    }
+                                }
 
-                        val initialZoneGauge = if (config.showBar) {
-                            if (config.sensorType == SensorType.HRV_DFA_A1) {
-                                val tuning = _tuningConfig.value
-                                HrvZoneIndicator.calculateZoneGaugeState(
-                                    null,
-                                    tuning.dfaA1ThresholdT1,
-                                    tuning.dfaA1ThresholdT2,
-                                    hrvZoneLabels
+                                val zoneType = getZoneType(config.sensorType, currentActivity.sportType)
+                                val displayOptions = resolveDisplayOptions(config.sensorType, currentActivity.sportType)
+
+                                val isBike = (currentActivity.sportType == BSportType.BIKE)
+                                val isPedalBalance = (config.sensorType == SensorType.PEDAL_POWER_BALANCE)
+                                val initialPedalBalanceState = if (isPedalBalance && isBike) {
+                                    PedalPowerBalanceMath.calculateBalanceState(null)
+                                } else null
+                                val initialValue = if (isPedalBalance && initialPedalBalanceState != null) {
+                                    PedalPowerBalanceMath.formatBalanceString(initialPedalBalanceState)
+                                } else {
+                                    "--"
+                                }
+
+                                val initialZoneGauge = if (config.showBar) {
+                                    if (config.sensorType == SensorType.HRV_DFA_A1) {
+                                        val tuning = _tuningConfig.value
+                                        HrvZoneIndicator.calculateZoneGaugeState(
+                                            null,
+                                            tuning.dfaA1ThresholdT1,
+                                            tuning.dfaA1ThresholdT2,
+                                            hrvZoneLabels
+                                        )
+                                    } else {
+                                        calculateZoneGaugeState(zoneType, null)
+                                    }
+                                } else null
+                                val initialPedalBalance =
+                                    if (config.showBar && isBike) initialPedalBalanceState else null
+                                val initialWPrimeState = if (config.showBar && isBike && config.sensorType == SensorType.W_PRIME_BAL) {
+                                    WPrimeBatteryMath.calculateBatteryState(
+                                        remainingKj = null,
+                                        totalKj = currentEffectiveWPrimeKj,
+                                        timestampMs = 0L
+                                    )
+                                } else null
+
+                                val sparklineSamples = if (config.showGraph) {
+                                    val buffer = banalServiceRepository.registerSparklineBuffer(
+                                        sensorFieldId = config.sensorFieldId,
+                                        horizonSeconds = config.graphHorizonSeconds,
+                                        sensorType = config.sensorType,
+                                        filterType = config.filterType,
+                                        filterConstant = config.filterConstant,
+                                        sourceDeviceName = config.sourceDeviceName,
+                                        sourceDeviceId = config.sourceDeviceId
+                                    )
+                                    registeredSparklineFieldIds.add(config.sensorFieldId)
+                                    buffer.getSamples()
+                                } else {
+                                    if (registeredSparklineFieldIds.remove(config.sensorFieldId)) {
+                                        banalServiceRepository.removeSparklineBuffer(config.sensorFieldId)
+                                    }
+                                    emptyList()
+                                }
+                                val sparklineSpanSeconds = if (config.showGraph) {
+                                    banalServiceRepository.getSparklineSpanSeconds(config.sensorFieldId)
+                                } else {
+                                    0
+                                }
+
+                                val currentTuning = _tuningConfig.value
+                                val initialSignalQuality = if (config.sensorType == SensorType.HRV_DFA_A1) {
+                                    banalServiceRepository.resolveHrvDeviceStatus(
+                                        config.sourceDeviceName
+                                    ).signalQualityStatus
+                                } else null
+                                val initialSparklineZoneThresholds = if (config.showGraph) {
+                                    resolveSparklineZoneThresholds(
+                                        sensorType = config.sensorType,
+                                        sportType = currentActivity.sportType,
+                                        graphColor = config.graphColor,
+                                        tuningConfig = currentTuning,
+                                        signalQuality = initialSignalQuality
+                                    )
+                                } else null
+                                val (initialSparklineYMin, initialSparklineYMax) = resolveSparklineYAxisBoundsForField(
+                                    sensorType = config.sensorType,
+                                    showGraph = config.showGraph
                                 )
-                            } else {
-                                calculateZoneGaugeState(zoneType, null)
+                                SensorFieldState(
+                                    configHash = uniqueHash,
+                                    sensorFieldId = config.sensorFieldId,
+                                    rowNr = config.rowNr,
+                                    colNr = config.colNr,
+                                    viewSize = config.viewSize,
+                                    label = application.getString(config.sensorType.shortNameId),
+                                    filterDescription = filterDescription,
+                                    value = initialValue,
+                                    units = application.getString(MyHelper.getShortUnitsId(config.sensorType)),
+                                    zoneColor = defaultZoneColor,
+                                    zoneDisplayOptions = displayOptions,
+                                    zoneGaugeState = initialZoneGauge,
+                                    pedalBalanceState = initialPedalBalance,
+                                    wPrimeBatteryState = initialWPrimeState,
+                                    sensorType = config.sensorType,
+                                    showValue = config.showValue,
+                                    showBar = config.showBar,
+                                    showGraph = config.showGraph,
+                                    graphHorizonSeconds = config.graphHorizonSeconds,
+                                    sparklineSamples = sparklineSamples,
+                                    sparklineSpanSeconds = sparklineSpanSeconds,
+                                    graphColor = config.graphColor,
+                                    sparklineZoneThresholds = initialSparklineZoneThresholds,
+                                    sparklineYAxisMin = initialSparklineYMin,
+                                    sparklineYAxisMax = initialSparklineYMax,
+                                    colWeight = config.colWeight,
+                                    dfaA1ThresholdT1 = currentTuning.dfaA1ThresholdT1,
+                                    dfaA1ThresholdT2 = currentTuning.dfaA1ThresholdT2,
+                                    hrvSignalQualityStatus = initialSignalQuality,
+                                    sourceDeviceName = config.sourceDeviceName,
+                                    sourceDeviceId = config.sourceDeviceId,
+                                    deviceIdConfigHash = deviceIdHash,
+                                    filterType = config.filterType,
+                                    filterConstant = config.filterConstant
+                                )
                             }
-                        } else null
-                        val initialPedalBalance = if (config.showBar && isBike) initialPedalBalanceState else null
-                        val initialWPrimeState = if (config.showBar && isBike && config.sensorType == SensorType.W_PRIME_BAL) {
-                            WPrimeBatteryMath.calculateBatteryState(
-                                remainingKj = null,
-                                totalKj = currentEffectiveWPrimeKj,
-                                timestampMs = 0L
-                            )
-                        } else null
-
-                        val sparklineSamples = if (config.showGraph) {
-                            val buffer = banalServiceRepository.registerSparklineBuffer(
-                                sensorFieldId = config.sensorFieldId,
-                                horizonSeconds = config.graphHorizonSeconds,
-                                sensorType = config.sensorType,
-                                filterType = config.filterType,
-                                filterConstant = config.filterConstant,
-                                sourceDeviceName = config.sourceDeviceName,
-                                sourceDeviceId = config.sourceDeviceId
-                            )
-                            buffer.getSamples()
-                        } else {
-                            banalServiceRepository.removeSparklineBuffer(config.sensorFieldId)
-                            emptyList()
-                        }
-                        val sparklineSpanSeconds = if (config.showGraph) {
-                            banalServiceRepository.getSparklineSpanSeconds(config.sensorFieldId)
-                        } else {
-                            0
+                            cachedConfigs = configs
+                            cachedActivityType = currentActivity
+                            cachedZoneVisualsVersion = currentZoneVisualsVersion
+                            cachedBaseFields = newBaseFields
+                            newBaseFields
                         }
 
-                        val currentTuning = _tuningConfig.value
-                        val initialSignalQuality = if (config.sensorType == SensorType.HRV_DFA_A1) {
-                            com.atrainingtracker.banalservice.devices.hrv.HrvDeviceLookup
-                                .resolveProvider(
-                                    com.atrainingtracker.banalservice.BANALService.getDeviceManager(),
-                                    config.sourceDeviceName
-                                )?.signalQualityResult?.status
-                        } else null
-                        val initialSparklineZoneThresholds = if (config.showGraph) {
-                            resolveSparklineZoneThresholds(
-                                sensorType = config.sensorType,
-                                sportType = currentActivity.sportType,
-                                graphColor = config.graphColor,
-                                tuningConfig = currentTuning,
-                                signalQuality = initialSignalQuality
-                            )
-                        } else null
-                        val (initialSparklineYMin, initialSparklineYMax) = resolveSparklineYAxisBoundsForField(
-                            sensorType = config.sensorType,
-                            showGraph = config.showGraph
-                        )
-                        SensorFieldState(
-                            configHash = uniqueHash,
-                            sensorFieldId = config.sensorFieldId,
-                            rowNr = config.rowNr,
-                            colNr = config.colNr,
-                            viewSize = config.viewSize,
-                            label = application.getString(config.sensorType.shortNameId),
-                            filterDescription = filterDescription,
-                            value = initialValue,
-                            units = application.getString(MyHelper.getShortUnitsId(config.sensorType)),
-                            zoneColor = defaultZoneColor,
-                            zoneDisplayOptions = displayOptions,
-                            zoneGaugeState = initialZoneGauge,
-                            pedalBalanceState = initialPedalBalance,
-                            wPrimeBatteryState = initialWPrimeState,
-                            sensorType = config.sensorType,
-                            showValue = config.showValue,
-                            showBar = config.showBar,
-                            showGraph = config.showGraph,
-                            graphHorizonSeconds = config.graphHorizonSeconds,
-                            sparklineSamples = sparklineSamples,
-                            sparklineSpanSeconds = sparklineSpanSeconds,
-                            graphColor = config.graphColor,
-                            sparklineZoneThresholds = initialSparklineZoneThresholds,
-                            sparklineYAxisMin = initialSparklineYMin,
-                            sparklineYAxisMax = initialSparklineYMax,
-                            colWeight = config.colWeight,
-                            dfaA1ThresholdT1 = currentTuning.dfaA1ThresholdT1,
-                            dfaA1ThresholdT2 = currentTuning.dfaA1ThresholdT2,
-                            hrvSignalQualityStatus = initialSignalQuality,
-                            sourceDeviceName = config.sourceDeviceName,
-                            sourceDeviceId = config.sourceDeviceId,
-                            deviceIdConfigHash = deviceIdHash
-                        )
-                    }
-                    cachedConfigs = configs
-                    cachedActivityType = currentActivity
-                    cachedZoneVisualsVersion = currentZoneVisualsVersion
-                    cachedBaseFields = newBaseFields
-                    newBaseFields
-                }
+                        // --- Step 2: Apply live sensor data to the base state ---
+                        val finalFields = applySensorData(baseFields, allSensorData, currentActivity)
 
-                // --- Step 2: Apply live sensor data to the base state ---
-                val finalFields = applySensorData(baseFields, allSensorData, currentActivity)
-
-                // --- Step 3: Package into TrackingScreenState decoupled from volatile mapState (REQ-UI-2793) ---
-                val showElevation = viewInfo?.showElevationProfile ?: false
-                val showMmp = viewInfo?.showMmpCurve ?: false
-                val currentPoints = if (showElevation) _uiState.value.pathPoints else emptyList()
-                val mmpData = if (showMmp) {
-                    MmpSensorFilterHelper.extractMmpCurveData(allSensorData, powerBenchmarks, mmpRefWindow)
-                } else {
-                    LiveMmpCurveData(referencePoints = powerBenchmarks, referenceWindow = mmpRefWindow)
+                        // --- Step 3: Package snapshot decoupled from volatile mapState (REQ-UI-2793) ---
+                        val showElevation = viewInfo?.showElevationProfile ?: false
+                        val showMmp = viewInfo?.showMmpCurve ?: false
+                        val mmpData = if (showMmp) {
+                            MmpSensorFilterHelper.extractMmpCurveData(allSensorData, powerBenchmarks, mmpRefWindow)
+                        } else {
+                            LiveMmpCurveData(referencePoints = powerBenchmarks, referenceWindow = mmpRefWindow)
+                        }
+                        ComputedScreenSnapshot(
+                            fields = finalFields,
+                            sectionDividers = input.sectionDividers,
+                            showMap = viewInfo?.showMap ?: false,
+                            showLiveSegments = viewInfo?.showLiveSegments ?: false,
+                            showElevationProfile = showElevation,
+                            showLiveClimbs = viewInfo?.showLiveClimbs ?: true,
+                            showNavigationHints = viewInfo?.showNavigationHints ?: true,
+                            showLapButton = viewInfo?.showLapButton ?: true,
+                            showBikeBell = viewInfo?.showBikeBell ?: false,
+                            showMmpCurve = showMmp,
+                            showRadarLight = viewInfo?.showRadarLight ?: false,
+                            elevationProfileScope = viewInfo?.elevationProfileScope ?: ElevationProfileScope.FULL_ROUTE,
+                            elevationProfileLookahead = viewInfo?.elevationProfileLookahead ?: 2000,
+                            mmpCurveData = mmpData,
+                            mmpReferencePoints = powerBenchmarks
+                        )
+                    }.flowOn(defaultDispatcher)
                 }
-                TrackingScreenState(
-                    fields = finalFields,
-                    sectionDividers = sectionDividers,
-                    tuningConfig = _tuningConfig.value,
-                    showMap = viewInfo?.showMap ?: false,
-                    showLiveSegments = viewInfo?.showLiveSegments ?: false,
-                    showElevationProfile = showElevation,
-                    showLiveClimbs = viewInfo?.showLiveClimbs ?: true,
-                    showNavigationHints = viewInfo?.showNavigationHints ?: true,
-                    showLapButton = viewInfo?.showLapButton ?: true,
-                    showBikeBell = viewInfo?.showBikeBell ?: false,
-                    showMmpCurve = showMmp,
-                    showRadarLight = viewInfo?.showRadarLight ?: false,
-                    elevationProfileScope = viewInfo?.elevationProfileScope ?: ElevationProfileScope.FULL_ROUTE,
-                    elevationProfileLookahead = viewInfo?.elevationProfileLookahead ?: 2000,
-                    pathPoints = currentPoints,
-                    mmpCurveData = mmpData,
-                    mmpReferencePoints = powerBenchmarks
-                )
-            }.collect { newState ->
-                _uiState.value = newState
+            }.collect { snap ->
+                _uiState.update { current ->
+                    current.copy(
+                        fields = snap.fields,
+                        sectionDividers = snap.sectionDividers,
+                        tuningConfig = _tuningConfig.value,
+                        showMap = snap.showMap,
+                        showLiveSegments = snap.showLiveSegments,
+                        showElevationProfile = snap.showElevationProfile,
+                        showLiveClimbs = snap.showLiveClimbs,
+                        showNavigationHints = snap.showNavigationHints,
+                        showLapButton = snap.showLapButton,
+                        showBikeBell = snap.showBikeBell,
+                        showMmpCurve = snap.showMmpCurve,
+                        showRadarLight = snap.showRadarLight,
+                        elevationProfileScope = snap.elevationProfileScope,
+                        elevationProfileLookahead = snap.elevationProfileLookahead,
+                        pathPoints = if (snap.showElevationProfile) current.pathPoints else emptyList(),
+                        mmpCurveData = snap.mmpCurveData,
+                        mmpReferencePoints = snap.mmpReferencePoints
+                    )
+                }
             }
         }
     }
 
     /**
      * Keeps steady-value `showGraph` sparklines progressing at 1 Hz even when `_allFilteredSensorData`
-     * conflates unchanged telemetry snapshots (REQ-UI-2800.1). Wakes 0 times on views without sparklines.
+     * conflates unchanged telemetry snapshots (REQ-UI-2800.1). Wakes 0 times when off-screen or without sparklines.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeSparklineUpdates() {
@@ -758,11 +889,13 @@ class TrackingViewModel @JvmOverloads constructor(
         } ?: return
 
         viewModelScope.launch {
-            trackingViewsRepository.getSensorFieldConfigsForView(viewId)
-                .map { configs -> configs.any { it.showGraph } }
+            combine(
+                _isUiActive,
+                trackingViewsRepository.getSensorFieldConfigsForView(viewId).map { list -> list.any { it.showGraph } }
+            ) { active, hasSparklines -> active && hasSparklines }
                 .distinctUntilChanged()
-                .flatMapLatest { hasSparklines ->
-                    if (hasSparklines) tickFlow.filter { it > 0L } else emptyFlow()
+                .flatMapLatest { enabled ->
+                    if (enabled) tickFlow.filter { it > 0L } else emptyFlow()
                 }
                 .collect {
                     _uiState.update { current ->
@@ -803,11 +936,15 @@ class TrackingViewModel @JvmOverloads constructor(
         } ?: return
 
         viewModelScope.launch {
-            trackingViewsRepository.getSensorFieldConfigsForView(viewId)
-                .map { configs -> configs.any { it.sensorType == SensorType.W_PRIME_BAL } }
+            combine(
+                _isUiActive,
+                trackingViewsRepository.getSensorFieldConfigsForView(viewId).map { list ->
+                    list.any { it.sensorType == SensorType.W_PRIME_BAL }
+                }
+            ) { active, hasWPrime -> active && hasWPrime }
                 .distinctUntilChanged()
-                .flatMapLatest { hasWPrime ->
-                    if (hasWPrime) heartbeatFlow.filter { it > 0L } else emptyFlow()
+                .flatMapLatest { enabled ->
+                    if (enabled) heartbeatFlow.filter { it > 0L } else emptyFlow()
                 }
                 .collect {
                     scheduleWPrimeStaleCheck()
@@ -826,19 +963,21 @@ class TrackingViewModel @JvmOverloads constructor(
 
     /**
      * Decouples live [BANALServiceRepository.currentPathPoints] from [loadSensorFieldStates],
-     * observing path points strictly when the elevation profile is active (REQ-TRK-042.4, ATT-4923).
+     * observing path points strictly when active and the elevation profile is enabled (REQ-TRK-042.4, REQ-STB-040.1).
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeElevationPathPoints() {
         viewModelScope.launch {
-            trackingViewsRepository.getTrackingViewInfoFlow(viewId)
-                .map { it?.showElevationProfile ?: false }
+            combine(
+                _isUiActive,
+                trackingViewsRepository.getTrackingViewInfoFlow(viewId).map { it?.showElevationProfile ?: false }
+            ) { active, showElevation -> active to showElevation }
                 .distinctUntilChanged()
-                .flatMapLatest { showElevation ->
-                    if (showElevation) {
-                        banalServiceRepository.currentPathPoints
-                    } else {
-                        flowOf(emptyList())
+                .flatMapLatest { (active, showElevation) ->
+                    when {
+                        !active -> emptyFlow()
+                        showElevation -> banalServiceRepository.currentPathPoints
+                        else -> flowOf(emptyList())
                     }
                 }
                 .collect { points ->
@@ -859,113 +998,122 @@ class TrackingViewModel @JvmOverloads constructor(
         allSensorData: List<FilteredSensorData<*>>,
         activityType: ActivityType
     ): List<SensorFieldState> {
-        // 1. Group fields by deviceId hash (for renamed pinned devices, REQ-UI-2800.3) and legacy name hash.
-        val fieldsByHash = currentFields.groupBy { it.configHash }
-        val fieldsByDeviceIdHash = currentFields
-            .filter { it.sourceDeviceId > 0L && it.deviceIdConfigHash != 0 }
-            .groupBy { it.deviceIdConfigHash }
-        val updatedFields = currentFields.toMutableList() // Start with a mutable copy of the original list
-        var hasChanged = false
-
-        // Iterate through all the live data coming from the service
-        for (sensorData in allSensorData) {
-            val uniqueHash = Objects.hash(sensorData.sensorType, sensorData.filterType, sensorData.filterConstant, sensorData.deviceName)
-            val deviceIdHash = if (sensorData.deviceId > 0L) {
-                Objects.hash(sensorData.sensorType, sensorData.filterType, sensorData.filterConstant, sensorData.deviceId)
-            } else 0
-
-            // 2. Find all fields that match by stable deviceId first, falling back to name hash.
-            val fieldsToUpdate = if (deviceIdHash != 0) {
-                fieldsByDeviceIdHash[deviceIdHash] ?: fieldsByHash[uniqueHash]
-            } else {
-                fieldsByHash[uniqueHash]
-            }
-
-            if (sensorData.sensorType == SensorType.HRV_ARTIFACT_RATE) {
-                val rate = (sensorData.value as? Number)?.toDouble()
-                val deviceKey = sensorData.deviceName
-                if (rate == null) {
-                    latestArtifactRateByDevice.remove(deviceKey)
-                } else {
-                    latestArtifactRateByDevice[deviceKey] = rate
+        // 1. Index fields in O(N) by structural key with legacy hash fallback for test fixtures.
+        val indicesByDeviceIdKey = HashMap<SensorDeviceIdKey, MutableList<Int>>()
+        val indicesByFilterKey = HashMap<SensorFilterKey, MutableList<Int>>()
+        val legacyByDeviceIdHash = HashMap<Int, MutableList<Int>>()
+        val legacyByHash = HashMap<Int, MutableList<Int>>()
+        for (i in currentFields.indices) {
+            val f = currentFields[i]
+            val sType = f.sensorType
+            val fType = f.filterType
+            if (sType != null && fType != null && f.filterConstant.isFinite()) {
+                val cBits = normalizeDoubleBits(f.filterConstant)
+                if (f.sourceDeviceId > 0L) {
+                    val devKey = SensorDeviceIdKey(sType, fType, cBits, f.sourceDeviceId)
+                    indicesByDeviceIdKey.getOrPut(devKey) { mutableListOf() }.add(i)
                 }
+                val fltKey = SensorFilterKey(sType, fType, cBits, f.sourceDeviceName)
+                indicesByFilterKey.getOrPut(fltKey) { mutableListOf() }.add(i)
+            } else {
+                if (f.sourceDeviceId > 0L && f.deviceIdConfigHash != 0) {
+                    legacyByDeviceIdHash.getOrPut(f.deviceIdConfigHash) { mutableListOf() }.add(i)
+                }
+                legacyByHash.getOrPut(f.configHash) { mutableListOf() }.add(i)
+            }
+        }
+        val updatedFields = currentFields.toMutableList()
+        var hasChanged = false
+        for (sensorData in allSensorData) {
+            val cBits = normalizeDoubleBits(sensorData.filterConstant)
+            val sType = sensorData.sensorType
+            val fType = sensorData.filterType
+            val fltKey = SensorFilterKey(sType, fType, cBits, sensorData.deviceName)
+            val structuralMatch = if (sensorData.deviceId > 0L) {
+                indicesByDeviceIdKey[SensorDeviceIdKey(sType, fType, cBits, sensorData.deviceId)]
+                    ?: indicesByFilterKey[fltKey]
+            } else {
+                indicesByFilterKey[fltKey]
+            }
+            val hasLegacy = legacyByHash.isNotEmpty() || legacyByDeviceIdHash.isNotEmpty()
+            val matchingIndices = structuralMatch ?: if (hasLegacy) {
+                val uniqueHash = Objects.hash(sType, fType, sensorData.filterConstant, sensorData.deviceName)
+                val idHash = if (sensorData.deviceId > 0L) {
+                    Objects.hash(sType, fType, sensorData.filterConstant, sensorData.deviceId)
+                } else 0
+                if (idHash != 0) legacyByDeviceIdHash[idHash] ?: legacyByHash[uniqueHash] else legacyByHash[uniqueHash]
+            } else null
+            if (sType == SensorType.HRV_ARTIFACT_RATE) {
+                val rate = (sensorData.value as? Number)?.toDouble()
+                val deviceKey = artifactDeviceKey(sensorData.deviceName)
+                if (rate == null) latestArtifactRateByDevice.remove(deviceKey)
+                else latestArtifactRateByDevice[deviceKey] = rate
                 val gateThreshold = _tuningConfig.value.hrvArtifactGateThresholdPercent.toDouble()
                 val isGated = (rate ?: 0.0) > gateThreshold
                 for (i in updatedFields.indices) {
                     val f = updatedFields[i]
-                    if (f.sensorType == SensorType.HRV_DFA_A1 &&
-                        f.sourceDeviceName == deviceKey &&
-                        (f.value == "--" || f.value == "--.--")
-                    ) {
-                        if (f.isArtifactGated != isGated) {
-                            updatedFields[i] = f.copy(isArtifactGated = isGated)
-                            hasChanged = true
-                        }
+                    val sameDev = f.sourceDeviceName == sensorData.deviceName
+                    val isDfaBlank = f.sensorType == SensorType.HRV_DFA_A1 && sameDev
+                    val isPlaceholder = f.value == "--" || f.value == "--.--"
+                    if (isDfaBlank && isPlaceholder && f.isArtifactGated != isGated) {
+                        updatedFields[i] = f.copy(isArtifactGated = isGated)
+                        hasChanged = true
                     }
                 }
             }
-
-            if (fieldsToUpdate != null) {
-                val isPedalBalance = (sensorData.sensorType == SensorType.PEDAL_POWER_BALANCE)
+            if (matchingIndices != null) {
+                val isPedalBalance = (sType == SensorType.PEDAL_POWER_BALANCE)
                 val newPedalBalanceState = if (isPedalBalance) {
                     PedalPowerBalanceMath.calculateBalanceState(sensorData.value as? Number)
                 } else null
                 val newFormattedValue = if (isPedalBalance && newPedalBalanceState != null) {
                     PedalPowerBalanceMath.formatBalanceString(newPedalBalanceState)
-                } else {
-                    sensorData.stringValue ?: "--"
-                }
+                } else sensorData.stringValue ?: "--"
                 val numericValue = (sensorData.value as? Number)?.toDouble()
-                val isWPrimeBal = (sensorData.sensorType == SensorType.W_PRIME_BAL)
+                val isWPrimeBal = (sType == SensorType.W_PRIME_BAL)
                 val newWPrimeBatteryState = if (isWPrimeBal) {
                     val nowMs = timeProvider.currentTimeMillis()
                     WPrimeBatteryMath.calculateBatteryState(
-                        remainingKj = numericValue,
-                        totalKj = currentEffectiveWPrimeKj,
-                        timestampMs = nowMs,
-                        nowMs = nowMs
+                        remainingKj = numericValue, totalKj = currentEffectiveWPrimeKj,
+                        timestampMs = nowMs, nowMs = nowMs
                     ).also { if (!it.isStale) scheduleWPrimeStaleCheck() else cancelWPrimeStaleCheck() }
                 } else null
-                val newZoneColor = if (isWPrimeBal) {
-                    if (newWPrimeBatteryState?.isStale == false) newWPrimeBatteryState.batteryColor else defaultZoneColor
-                } else {
-                    calculateZoneColor(sensorData, activityType)
-                }
-                val zoneType = getZoneType(sensorData.sensorType, activityType.sportType)
-                val displayOptions = resolveDisplayOptions(sensorData.sensorType, activityType.sportType)
-
-                val isDfaA1 = (sensorData.sensorType == SensorType.HRV_DFA_A1)
+                val isDfaA1 = (sType == SensorType.HRV_DFA_A1)
+                val hrvStatus = if (isDfaA1) {
+                    banalServiceRepository.resolveHrvDeviceStatus(sensorData.deviceName)
+                } else null
+                val sigQ = hrvStatus?.signalQualityStatus
+                val isSmoothedHrv = sigQ == HrvSignalQualityStatus.SMOOTHED_STREAM ||
+                    sigQ == HrvSignalQualityStatus.QUANTIZED_SYNTHETIC
                 val tuning = _tuningConfig.value
+                val wPrimeColor = if (newWPrimeBatteryState?.isStale == false) {
+                    newWPrimeBatteryState.batteryColor
+                } else defaultZoneColor
+                val newZoneColor = when {
+                    isWPrimeBal -> wPrimeColor
+                    isDfaA1 -> HrvZoneIndicator.calculateZoneColor(
+                        numericValue, tuning.dfaA1ThresholdT1, tuning.dfaA1ThresholdT2, defaultZoneColor, isSmoothedHrv
+                    )
+                    else -> calculateZoneColor(sensorData, activityType)
+                }
+                val zoneType = getZoneType(sType, activityType.sportType)
+                val displayOptions = resolveDisplayOptions(sType, activityType.sportType)
                 val rawZoneGaugeState = if (isDfaA1) {
                     HrvZoneIndicator.calculateZoneGaugeState(
-                        numericValue,
-                        tuning.dfaA1ThresholdT1,
-                        tuning.dfaA1ThresholdT2,
-                        hrvZoneLabels
+                        numericValue, tuning.dfaA1ThresholdT1, tuning.dfaA1ThresholdT2, hrvZoneLabels
                     )
-                } else {
-                    calculateZoneGaugeState(zoneType, numericValue)
-                }
+                } else calculateZoneGaugeState(zoneType, numericValue)
+                val devKey = artifactDeviceKey(sensorData.deviceName)
                 val effectiveArtifactRate = if (isDfaA1) {
-                    latestArtifactRateByDevice[sensorData.deviceName]
-                        ?: com.atrainingtracker.banalservice.devices.hrv.HrvDeviceLookup
-                            .resolveProvider(
-                                com.atrainingtracker.banalservice.BANALService.getDeviceManager(),
-                                sensorData.deviceName
-                            )?.latestArtifactRatePercent
+                    latestArtifactRateByDevice[devKey] ?: hrvStatus?.artifactRatePercent
                 } else null
+                val currentSignalQuality = sigQ
                 val isArtifactGated = isDfaA1 && numericValue == null && ((effectiveArtifactRate ?: 0.0) > tuning.hrvArtifactGateThresholdPercent.toDouble())
 
-                // 3. Iterate through every field that needs this update.
+                // 3. Update every matching field index directly in O(1).
                 val isBike = (activityType.sportType == BSportType.BIKE)
-                val currentSignalQuality = if (isDfaA1) {
-                    com.atrainingtracker.banalservice.devices.hrv.HrvDeviceLookup
-                        .resolveProvider(
-                            com.atrainingtracker.banalservice.BANALService.getDeviceManager(),
-                            sensorData.deviceName
-                        )?.signalQualityResult?.status
-                } else null
-                for (fieldToUpdate in fieldsToUpdate) {
+                for (index in matchingIndices) {
+                    val fieldToUpdate = updatedFields[index]
                     val fieldZoneGaugeState = if (fieldToUpdate.showBar) rawZoneGaugeState else null
                     val fieldPedalBalanceState = if (fieldToUpdate.showBar && isBike) newPedalBalanceState else null
                     val fieldWPrimeBatteryState = if (fieldToUpdate.showBar && isBike && isWPrimeBal) newWPrimeBatteryState else null
@@ -985,7 +1133,6 @@ class TrackingViewModel @JvmOverloads constructor(
                         showGraph = fieldToUpdate.showGraph
                     )
 
-                    // Check if this specific instance needs an update to avoid unnecessary changes.
                     if (fieldToUpdate.value != newFormattedValue ||
                         fieldToUpdate.zoneColor != newZoneColor ||
                         fieldToUpdate.zoneDisplayOptions != displayOptions ||
@@ -999,25 +1146,22 @@ class TrackingViewModel @JvmOverloads constructor(
                         fieldToUpdate.sparklineYAxisMin != newSparklineYMin ||
                         fieldToUpdate.sparklineYAxisMax != newSparklineYMax ||
                         (isWPrimeBal && fieldToUpdate.wPrimeBatteryState != fieldWPrimeBatteryState)) {
-                        val index = updatedFields.indexOf(fieldToUpdate)
-                        if (index != -1) {
-                            updatedFields[index] = fieldToUpdate.copy(
-                                value = newFormattedValue,
-                                zoneColor = newZoneColor,
-                                zoneDisplayOptions = displayOptions,
-                                zoneGaugeState = fieldZoneGaugeState,
-                                pedalBalanceState = fieldPedalBalanceState,
-                                isArtifactGated = newIsArtifactGated,
-                                dfaA1ThresholdT1 = tuning.dfaA1ThresholdT1,
-                                dfaA1ThresholdT2 = tuning.dfaA1ThresholdT2,
-                                hrvSignalQualityStatus = newSignalQuality,
-                                sparklineZoneThresholds = newSparklineThresholds,
-                                sparklineYAxisMin = newSparklineYMin,
-                                sparklineYAxisMax = newSparklineYMax,
-                                wPrimeBatteryState = if (isWPrimeBal) fieldWPrimeBatteryState else fieldToUpdate.wPrimeBatteryState
-                            )
-                            hasChanged = true
-                        }
+                        updatedFields[index] = fieldToUpdate.copy(
+                            value = newFormattedValue,
+                            zoneColor = newZoneColor,
+                            zoneDisplayOptions = displayOptions,
+                            zoneGaugeState = fieldZoneGaugeState,
+                            pedalBalanceState = fieldPedalBalanceState,
+                            isArtifactGated = newIsArtifactGated,
+                            dfaA1ThresholdT1 = tuning.dfaA1ThresholdT1,
+                            dfaA1ThresholdT2 = tuning.dfaA1ThresholdT2,
+                            hrvSignalQualityStatus = newSignalQuality,
+                            sparklineZoneThresholds = newSparklineThresholds,
+                            sparklineYAxisMin = newSparklineYMin,
+                            sparklineYAxisMax = newSparklineYMax,
+                            wPrimeBatteryState = if (isWPrimeBal) fieldWPrimeBatteryState else fieldToUpdate.wPrimeBatteryState
+                        )
+                        hasChanged = true
                     }
                 }
             }
@@ -1094,15 +1238,10 @@ class TrackingViewModel @JvmOverloads constructor(
             val currentValue = sensorData.value
             val alpha1 = if (currentValue is Number) currentValue.toDouble() else null
             val config = _tuningConfig.value
-            val isSmoothed = com.atrainingtracker.banalservice.devices.hrv.HrvDeviceLookup
-                .resolveProvider(
-                    com.atrainingtracker.banalservice.BANALService.getDeviceManager(),
-                    sensorData.deviceName
-                )?.signalQualityResult?.let {
-                it.status == com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus.SMOOTHED_STREAM ||
-                it.status == com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus.QUANTIZED_SYNTHETIC
-            } ?: false
-            return com.atrainingtracker.trainingtracker.ui.tracking.HrvZoneIndicator.calculateZoneColor(
+            val signalQuality = banalServiceRepository.resolveHrvDeviceStatus(sensorData.deviceName).signalQualityStatus
+            val isSmoothed = signalQuality == HrvSignalQualityStatus.SMOOTHED_STREAM ||
+                signalQuality == HrvSignalQualityStatus.QUANTIZED_SYNTHETIC
+            return HrvZoneIndicator.calculateZoneColor(
                 alpha1 = alpha1,
                 t1 = config.dfaA1ThresholdT1,
                 t2 = config.dfaA1ThresholdT2,
@@ -1242,109 +1381,56 @@ class TrackingViewModel @JvmOverloads constructor(
     /***********************************************************************************************
      * Functions for configuration
      **********************************************************************************************/
-    fun onEditField(fieldState: SensorFieldState) {
-        _editingFieldId.value = fieldState.sensorFieldId
-    }
-
-    fun onDismissEditDialog() {
-        _editingFieldId.value = null
-    }
-
-    fun onAddRow(atRow: Int) {
-        _pendingAddition.value = AdditionParams(row = atRow, col = -1)
-    }
-
-    fun onAddCol(atRow: Int, atCol: Int) {
-        _pendingAddition.value = AdditionParams(row = atRow, col = atCol)
-    }
-
-    fun onDismissAddition() {
-        _pendingAddition.value = null
-    }
-
-    fun onSelectFieldForMove(fieldState: SensorFieldState) {
-        _selectedFieldForMove.value = fieldState
-    }
-
-    fun onCancelMove() {
-        _selectedFieldForMove.value = null
-    }
+    fun onEditField(fieldState: SensorFieldState) { _editingFieldId.value = fieldState.sensorFieldId }
+    fun onDismissEditDialog() { _editingFieldId.value = null }
+    fun onAddRow(atRow: Int) { _pendingAddition.value = AdditionParams(row = atRow, col = -1) }
+    fun onAddCol(atRow: Int, atCol: Int) { _pendingAddition.value = AdditionParams(row = atRow, col = atCol) }
+    fun onDismissAddition() { _pendingAddition.value = null }
+    fun onSelectFieldForMove(fieldState: SensorFieldState) { _selectedFieldForMove.value = fieldState }
+    fun onCancelMove() { _selectedFieldForMove.value = null }
 
     fun onSwapFields(sourceFieldId: Long, targetFieldId: Long) {
         _selectedFieldForMove.value = null
-        viewModelScope.launch {
-            trackingViewsRepository.swapSensorFields(sourceFieldId, targetFieldId)
-        }
+        viewModelScope.launch { trackingViewsRepository.swapSensorFields(sourceFieldId, targetFieldId) }
     }
 
     fun onMoveField(sourceFieldId: Long, targetRow: Int, targetCol: Int) {
         _selectedFieldForMove.value = null
-        viewModelScope.launch {
-            trackingViewsRepository.moveSensorField(sourceFieldId, targetRow, targetCol)
-        }
+        viewModelScope.launch { trackingViewsRepository.moveSensorField(sourceFieldId, targetRow, targetCol) }
     }
 
     fun onDeleteSensorField(sensorFieldId: Long) {
-        if (_selectedFieldForMove.value?.sensorFieldId == sensorFieldId) {
-            _selectedFieldForMove.value = null
+        if (_selectedFieldForMove.value?.sensorFieldId == sensorFieldId) _selectedFieldForMove.value = null
+        if (registeredSparklineFieldIds.remove(sensorFieldId)) {
+            banalServiceRepository.removeSparklineBuffer(sensorFieldId)
         }
-        viewModelScope.launch {
-            trackingViewsRepository.deleteSensorField(sensorFieldId)
-        }
+        viewModelScope.launch { trackingViewsRepository.deleteSensorField(sensorFieldId) }
     }
 
-    fun onUpdateShowMap(show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowMap(viewId, show)
-        }
-    }
-
+    fun onUpdateShowMap(show: Boolean) { viewModelScope.launch { trackingViewsRepository.updateShowMap(viewId, show) } }
     fun onUpdateShowElevationProfile(show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowElevationProfile(viewId, show)
-        }
+        viewModelScope.launch { trackingViewsRepository.updateShowElevationProfile(viewId, show) }
     }
-
     fun onUpdateElevationProfileScope(scope: ElevationProfileScope) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateElevationProfileScope(viewId, scope)
-        }
+        viewModelScope.launch { trackingViewsRepository.updateElevationProfileScope(viewId, scope) }
     }
-
     fun onUpdateElevationProfileLookahead(lookaheadMeters: Int) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateElevationProfileLookahead(viewId, lookaheadMeters)
-        }
+        viewModelScope.launch { trackingViewsRepository.updateElevationProfileLookahead(viewId, lookaheadMeters) }
     }
-
     fun onUpdateShowLiveSegments(show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowLiveSegments(viewId, show)
-        }
+        viewModelScope.launch { trackingViewsRepository.updateShowLiveSegments(viewId, show) }
     }
-
     fun onUpdateShowLiveClimbs(show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowLiveClimbs(viewId, show)
-        }
+        viewModelScope.launch { trackingViewsRepository.updateShowLiveClimbs(viewId, show) }
     }
-
     fun onUpdateShowNavigationHints(show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowNavigationHints(viewId, show)
-        }
+        viewModelScope.launch { trackingViewsRepository.updateShowNavigationHints(viewId, show) }
     }
-
     fun onUpdateShowLapButton(show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowLapButton(viewId, show)
-        }
+        viewModelScope.launch { trackingViewsRepository.updateShowLapButton(viewId, show) }
     }
-
     fun onUpdateShowBikeBell(show: Boolean) {
-        viewModelScope.launch {
-            trackingViewsRepository.updateShowBikeBell(viewId, show)
-        }
+        viewModelScope.launch { trackingViewsRepository.updateShowBikeBell(viewId, show) }
     }
 
     fun onUpdateShowMmpCurve(show: Boolean) {
@@ -1355,9 +1441,9 @@ class TrackingViewModel @JvmOverloads constructor(
 
     fun onUpdateMmpPrReferenceWindow(window: MmpPrReferenceWindow) {
         targetMmpPrWindow = window
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(ioDispatcher) {
             MmpSensorFilterHelper.safePersistMmpPrReferenceWindow(application, window)
-            refreshHistoricalPowerBenchmarks(window)
+            benchmarkRefreshRequests.trySend(window)
         }
     }
 
@@ -1375,15 +1461,11 @@ class TrackingViewModel @JvmOverloads constructor(
     )
 
     fun onSetSectionDivider(rowNr: Int, title: String?) {
-        viewModelScope.launch {
-            trackingViewsRepository.setSectionDivider(viewId, rowNr, title)
-        }
+        viewModelScope.launch { trackingViewsRepository.setSectionDivider(viewId, rowNr, title) }
     }
 
     fun onDeleteSectionDivider(rowNr: Int) {
-        viewModelScope.launch {
-            trackingViewsRepository.deleteSectionDivider(viewId, rowNr)
-        }
+        viewModelScope.launch { trackingViewsRepository.deleteSectionDivider(viewId, rowNr) }
     }
 }
 
