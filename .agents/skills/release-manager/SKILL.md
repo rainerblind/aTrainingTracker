@@ -375,34 +375,34 @@ When an emergency production regression or fatal crash occurs in a deployed rele
 
 ---
 
-## Phase 7: Weekly PO-Approved Open Testing (Beta) Release Workflow (`develop` → `beta`, `REQ-PRO-144` / `ATT-9982`)
+## Phase 7: Weekly PO-Approved Open Testing (Beta) Release Workflow (`develop` → `beta`, `REQ-PRO-144` / `ATT-9982` / `ATT-10162` Option A)
 
 ### Strict Governance Separation vs. Formal Production Releases
-| Dimension | Weekly Open Testing (`develop` → `beta`) | Formal Production Release (`release/*` → `master`) |
+| Dimension | Weekly Open Testing (`develop` → `beta`, Option A) | Formal Production Release (`release/*` → `master`) |
 | :--- | :--- | :--- |
 | **Source Branch** | `develop` (unreleased integration baseline) | `release/V<ver>__<code>` → `master` |
-| **PO Approval Gate** | Weekly ticket `Play Store Open Testing Release (<YYYY>-KW<ww>)` explicitly moved by PO from Product Backlog into `Vom PO Freigegeben` (`447`) | Every product ticket in range in terminal `Erledigt` (`check-release-acceptance`, `REQ-PRO-142.1`) + 4-pillar weekly currency + `SYS.5` `sys_verification_record.md` + `verification_summary.md` (`REQ-PRO-072`) |
-| **Play Store Track** | Exclusively `tracks: beta` (Open Testing); **never** touches `production` or global Store Listing | Production / Internal-to-Production per `ATT-170` |
-| **Versioning & Tag** | Monotonic `versionCode` bump on `develop`; `-PbetaVersionName=<base>-beta.<YYYY-MM-DD>` (keeps `-dev` on `develop`); immutable annotated `beta/<YYYY-MM-DD>_<SCHICHT_SLUG>` via `baseline_manager.py tag` | Clean `versionName` on `release/*`; dual `V<ver>__<code>` & `V<ver>` tags on `master` |
+| **PO Approval Gate** | Weekly ticket `Play Store Open Testing Release (<YYYY>-KW<ww>)` explicitly moved by PO from Product Backlog into `Vom PO Freigegeben` (`447`; no premature `human-execution` label so `pack-sprint` pulls it) | Every product ticket in range in terminal `Erledigt` (`check-release-acceptance`, `REQ-PRO-142.1`) + 4-pillar weekly currency + `SYS.5` `sys_verification_record.md` + `verification_summary.md` (`REQ-PRO-072`) |
+| **Build & Handoff** | Local signed `:app:bundleRelease` staged to `~/.cache/att_beta_bundles/<BETA_TAG_DIR>/` (`latest` symlink) + `route-po-action` to `Bereit für PO Abnahme` (`453`) for PO Play Console `beta` upload (extensible to local Play Developer API Option B) | Production / Internal-to-Production per `ATT-170` |
+| **Versioning & Tag** | Monotonic `versionCode` bump committed on local `develop`; `-PbetaVersionName=<base>-beta.<YYYY-MM-DD>` (keeps `-dev` on `develop`); immutable annotated `beta/<YYYY-MM-DD>_<SCHICHT_SLUG>` via `baseline_manager.py tag` | Clean `versionName` on `release/*`; dual `V<ver>__<code>` & `V<ver>` tags on `master` |
 
-### Executing Schicht Agent Runbook
-1. **Trigger Workflow on `develop`** (only after PO moved the weekly ticket into `Vom PO Freigegeben` and the Schicht pulled it):
+### Executing Schicht Agent Runbook (Option A — No `gh` CLI or GitHub Secrets)
+1. **Stage Signed Beta Bundle & Tag Locally on Clean `develop`** (only after PO moved the weekly ticket into `Vom PO Freigegeben` `447` and `pack-sprint` pulled it):
    ```bash
-   gh workflow run android-weekly-beta.yml --ref develop \
-     -f schicht_name="<SCHICHT_NAME>" \
-     -f jira_ticket_key="<TICKET_KEY>"
+   python3 tools/baseline_manager.py stage-beta-bundle \
+     --schicht "<SCHICHT_NAME>" \
+     --ticket "<TICKET_KEY>" \
+     --json
    ```
-2. **Wait for Completion & Download Audit Artifact**:
+   This verifies clean `develop` + `check_secrets_hygiene.py`, plans metadata (`beta-release-plan`), bumps `versionCode` in `app/build.gradle`, runs `./gradlew :app:bundleRelease -PbetaVersionName=<BETA_VERSION_NAME>`, verifies `ATRAININ.(RSA|SF)` bundle signature, generates `<= 500`-char `whatsnew-en-US`, commits `<TICKET_KEY>: bump versionCode to <VC> for <BETA_TAG>`, creates annotated `beta/<YYYY-MM-DD>_<SCHICHT_SLUG>` tag on local `develop`, and archives `app-release.aab`, `mapping.txt`, `whatsnew-en-US`, and `beta_release_evidence.json` under `~/.cache/att_beta_bundles/` with atomic `latest` symlink.
+2. **Post Structured Jira Handoff Comment**:
+   Read `beta_release_evidence.json` (using `jira_handoff_comment` or formatting exact local paths `app-release.aab`/`mapping.txt`, `versionName`/`versionCode`, `beta_tag`, Play Store release name, and copy-pasteable What's New text) and post onto `<TICKET_KEY>`:
    ```bash
-   RUN_ID=$(gh run list --workflow=android-weekly-beta.yml --branch=develop --limit 1 --json databaseId --jq '.[0].databaseId')
-   gh run watch "$RUN_ID" --exit-status
-   gh run download "$RUN_ID" -n beta-release-evidence -D /tmp/beta-evidence
+   python3 tools/jira_util.py --as agent1 comment <TICKET_KEY> "<structured handoff comment>"
    ```
-3. **Guarantee Jira Audit Comment (`Criterion 4`)**:
-   Inspect `/tmp/beta-evidence/beta_release_evidence.json`. If `jira_comment_posted == false` (e.g., optional `JIRA_*` GitHub Secrets are unset per `docs/ci-secrets.md`), post the complete audit evidence (Schicht name, commit SHA, `versionCode`, `versionName`, `beta_tag`, Play Store release name, generated release notes, and `workflow_run_url`) directly onto `<TICKET_KEY>` via:
+3. **Route to `Bereit für PO Abnahme` (`453`) for Manual PO Upload**:
    ```bash
-   python3 tools/jira_util.py --as agent1 comment <TICKET_KEY> "<formatted evidence>"
+   python3 tools/jira_util.py --as coordinator route-po-action <TICKET_KEY>
    ```
-   before advancing `<TICKET_KEY>` to `Final Review (Human)`.
-4. **One-Time PO Play Console Setup**: See `docs/ci-secrets.md` (*Google Play Open Testing (Beta) Publishing*) for initial Open Testing track activation, least-privilege *Release to testing tracks* Service Account setup, and `PLAY_STORE_SERVICE_ACCOUNT_JSON`.
+   This applies `human-execution`, assigns `human`, and places the ticket in `Bereit für PO Abnahme` (`453`) so the PO can drag-and-drop `app-release.aab` + `mapping.txt` into Google Play Console (**Testing → Open testing**, never touching `production` or global Store Listing).
+4. **Future Option B Extensibility**: Once a local Play Developer API credential (`0600`) is desired, an optional local upload step can plug cleanly onto `~/.cache/att_beta_bundles/latest/` without changing Jira ticket lifecycle or local signing (`docs/ci-secrets.md`).
 

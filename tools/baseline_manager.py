@@ -16,8 +16,10 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unicodedata
-from typing import Any, Dict, List, Optional, Tuple
+import zipfile
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 
 PROTECTED_BRANCHES = frozenset({"master", "develop", "HEAD"})
@@ -25,9 +27,11 @@ _SWEEP_REPORT_FILENAME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_sweep\.md$")
 _SWEEP_VERDICT_RE = re.compile(r"\*\*Verdict\*\*:\s*`?([A-Za-z0-9_-]+)`?")
 _SWEEP_ROW_VERDICT_RE = re.compile(r"\|\s*`(PASS|FAIL)`\s*\|")
 DEFAULT_MAX_ARCHIVED_APKS = 10
+DEFAULT_MAX_ARCHIVED_BETA_BUNDLES = 10
 _ARCHIVE_APK_FILENAME_RE = re.compile(r"^aTrainingTracker-.+\.apk$")
-_BETA_BUMP_COMMIT_RE = re.compile(r"^chore\((?:beta|baseline)\):\s*bump\s+versionCode\b", re.IGNORECASE)
-_BETA_NOISE_COMMIT_RE = re.compile(r"^(?:chore\((?:ceremony2|baseline|beta)\):|Merge\b)", re.IGNORECASE)
+_BETA_BUMP_COMMIT_RE = re.compile(r"^(?:chore\((?:beta|baseline)\)|ATT-\d+):\s*bump\s+versionCode\b", re.IGNORECASE)
+_BETA_NOISE_COMMIT_RE = re.compile(r"^(?:chore\((?:ceremony2|baseline|beta)\):|ATT-\d+:\s*bump\s+versionCode\b|Merge\b)", re.IGNORECASE)
+_BETA_SIG_ENTRY_RE = re.compile(r"^META-INF/ATRAININ\.(RSA|SF)$", re.IGNORECASE)
 _VERSION_CODE_RE = re.compile(r"(versionCode\s*=\s*)(\d+)")
 
 
@@ -55,6 +59,11 @@ def sanitize_baseline_dirname(baseline: str) -> str:
 def get_default_apk_cache_dir() -> str:
     """Returns the default local cache directory for Schicht Abschlussstand APKs."""
     return os.path.expanduser("~/.cache/att_schicht_apks")
+
+
+def get_default_beta_bundle_dir() -> str:
+    """Returns the default local cache directory for staged Play Store Open Testing bundles."""
+    return os.path.expanduser("~/.cache/att_beta_bundles")
 
 
 def normalize_schicht_name(raw: Optional[str]) -> str:
@@ -1228,6 +1237,311 @@ def generate_beta_release_notes(
     return True, report, f"BETA_NOTES: wrote {whatsnew_path} ({len(notes)}/{max_chars} chars, {included} items, {omitted} omitted)"
 
 
+def _sha256_file(path: str) -> str:
+    """Computes lowercase hex SHA-256 digest of a file."""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_bundle_signature(aab_path: str) -> Tuple[bool, List[str], str]:
+    """REQ-PRO-144.3: Verifies signed AAB JAR signature entries (META-INF/ATRAININ.SF & .RSA)."""
+    if not os.path.isfile(aab_path):
+        return False, [], f"ERROR: App Bundle not found at '{aab_path}'."
+    try:
+        with zipfile.ZipFile(aab_path, "r") as zf:
+            matched = sorted(n for n in zf.namelist() if _BETA_SIG_ENTRY_RE.match(n))
+    except (OSError, zipfile.BadZipFile) as exc:
+        return False, [], f"ERROR: Failed to inspect AAB archive '{aab_path}': {exc}"
+    exts = {os.path.splitext(n)[1].upper() for n in matched}
+    if ".SF" not in exts or ".RSA" not in exts:
+        return False, matched, f"ERROR: Signed bundle missing ATRAININ.(RSA|SF) entries in '{aab_path}' (found: {matched})."
+    return True, matched, f"SIG_VERIFIED: {', '.join(matched)}"
+
+
+def _prune_beta_bundle_archives(
+    cache_dir: str,
+    keep_count: int = DEFAULT_MAX_ARCHIVED_BETA_BUNDLES,
+    protected_dirname: Optional[str] = None,
+) -> List[str]:
+    """Retains at most keep_count most recent beta bundle directories in cache_dir."""
+    if keep_count < 1:
+        keep_count = 1
+    if not os.path.isdir(cache_dir):
+        return []
+    entries: List[Tuple[int, str]] = []
+    for name in os.listdir(cache_dir):
+        full = os.path.join(cache_dir, name)
+        if os.path.islink(full) or not os.path.isdir(full) or not name.startswith("beta_"):
+            continue
+        entries.append((os.stat(full).st_mtime_ns, name))
+    entries.sort(key=lambda item: (1 if item[1] == protected_dirname else 0, item[0], item[1]), reverse=True)
+    pruned: List[str] = []
+    for _, name in entries[keep_count:]:
+        target = os.path.join(cache_dir, name)
+        try:
+            shutil.rmtree(target)
+            pruned.append(target)
+        except OSError:
+            pass
+    return pruned
+
+
+def format_beta_handoff_comment(evidence: Dict[str, Any]) -> str:
+    """REQ-PRO-144.3: Formats structured Jira audit & PO Play Console upload handoff comment."""
+    notes = evidence.get("release_notes", "")
+    return (
+        f"h4. Play Store Open Testing (Beta) Bundle Staged (Option A)\n"
+        f"* Schicht: {evidence.get('schicht_name', '')}\n"
+        f"* Commit SHA: {evidence.get('commit_sha', '')}\n"
+        f"* Version: {evidence.get('version_name', '')} (versionCode: {evidence.get('version_code', '')})\n"
+        f"* Annotated Tag: {evidence.get('beta_tag', '')}\n"
+        f"* Play Store Release Name: {evidence.get('play_store_release_name', '')} (Track: Open Testing / beta)\n"
+        f"* Signed AAB: `{evidence.get('aab_path', '')}` (SHA-256: `{evidence.get('aab_sha256', '')}`)\n"
+        f"* R8 Mapping: `{evidence.get('mapping_path', '')}`\n"
+        f"* What's New File: `{evidence.get('whatsnew_path', '')}`\n"
+        f"* Evidence JSON: `{evidence.get('evidence_path', '')}`\n"
+        f"* Latest Symlink: `{evidence.get('latest_symlink', '')}`\n"
+        f"* PO Action: Upload `app-release.aab` + `mapping.txt` to Google Play Console -> Testing -> Open testing (`beta`), paste release name & What's New below.\n"
+        f"* What's New (<= 500 chars):\n"
+        f"{{code}}\n{notes}\n{{code}}"
+    )
+
+
+def _run_secrets_hygiene_check(repo_root: str) -> Tuple[bool, str]:
+    """Runs check_secrets_hygiene.py against repo_root."""
+    local_script = os.path.join(repo_root, "tools", "check_secrets_hygiene.py")
+    tool_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check_secrets_hygiene.py")
+    script = local_script if os.path.isfile(local_script) else tool_script
+    if not os.path.isfile(script):
+        return False, f"ERROR: check_secrets_hygiene.py not found at '{script}'."
+    res = subprocess.run([sys.executable, script, "--repo-root", repo_root], cwd=repo_root, capture_output=True, text=True, check=False)
+    output = (res.stdout or res.stderr or "").strip()
+    return res.returncode == 0, output
+
+
+def _atomic_copy_file(src_path: str, dest_path: str) -> None:
+    """Copies src_path atomically to dest_path via temp file + os.replace."""
+    parent = os.path.dirname(os.path.abspath(dest_path))
+    os.makedirs(parent, exist_ok=True)
+    tmp_path = f"{dest_path}.tmp.{os.getpid()}"
+    shutil.copy2(src_path, tmp_path)
+    os.replace(tmp_path, dest_path)
+
+
+def stage_beta_bundle(
+    schicht_name: str,
+    ticket_key: Optional[str] = None,
+    release_date: Optional[str] = None,
+    force: bool = False,
+    dry_run: bool = False,
+    allow_dirty: bool = False,
+    allow_non_develop: bool = False,
+    cache_dir: Optional[str] = None,
+    max_keep: int = DEFAULT_MAX_ARCHIVED_BETA_BUNDLES,
+    aab_rel_path: str = "app/build/outputs/bundle/release/app-release.aab",
+    mapping_rel_path: str = "app/build/outputs/mapping/release/mapping.txt",
+    repo_root: str = ".",
+    build_runner: Optional[Callable[[List[str], str], subprocess.CompletedProcess]] = None,
+    secrets_checker: Optional[Callable[[str], Tuple[bool, str]]] = None,
+) -> Tuple[bool, Dict[str, Any], str]:
+    """
+    REQ-PRO-144.2 / ATT-10162 (Option A):
+    Locally builds, signature-verifies, tags, and archives a signed Play Store Open Testing (.aab)
+    bundle + R8 mapping.txt + <=500-char whatsnew-en-US + beta_release_evidence.json without gh CLI.
+    """
+    clean_ticket = (ticket_key or "").strip() or None
+    if clean_ticket and not re.match(r"^ATT-\d+$", clean_ticket):
+        return False, {}, f"ERROR: Invalid --ticket '{clean_ticket}'. Expected ATT-<digits>."
+
+    if not allow_non_develop:
+        br_res = _run_git(["rev-parse", "--abbrev-ref", "HEAD"], repo_root, check=False)
+        cur_branch = br_res.stdout.strip() if br_res.returncode == 0 else ""
+        if cur_branch != "develop":
+            return False, {"branch": cur_branch}, f"ERROR: Must run on clean 'develop' branch (got '{cur_branch}'; pass --allow-non-develop to override)."
+
+    if not allow_dirty:
+        st_res = _run_git(["status", "--porcelain"], repo_root, check=False)
+        if st_res.returncode != 0:
+            return False, {}, f"ERROR: git status failed in '{repo_root}'."
+        if st_res.stdout.strip():
+            return False, {}, f"ERROR: Working tree is not clean in '{repo_root}'; commit or stash changes first."
+
+    sec_fn = secrets_checker or _run_secrets_hygiene_check
+    sec_ok, sec_msg = sec_fn(repo_root)
+    if not sec_ok:
+        return False, {}, f"ERROR: Secret hygiene check failed: {sec_msg}"
+
+    ok_plan, plan, plan_msg = plan_beta_release(
+        schicht_name=schicht_name, release_date=release_date, force=force, target_ref="HEAD", repo_root=repo_root
+    )
+    if not ok_plan:
+        return False, plan, plan_msg
+    if plan.get("should_skip"):
+        return True, {**plan, "skipped": True, "dry_run": bool(dry_run)}, f"BETA_STAGE: SKIPPED (no substantive commits since {plan.get('latest_beta_tag')})"
+
+    beta_tag = plan["beta_tag"]
+    next_vc = plan["next_version_code"]
+    beta_version_name = plan["beta_version_name"]
+    bundle_dirname = sanitize_baseline_dirname(beta_tag)
+    eff_cache_dir = os.path.abspath(os.path.expanduser(cache_dir or get_default_beta_bundle_dir()))
+    bundle_dir = os.path.join(eff_cache_dir, bundle_dirname)
+    latest_symlink = os.path.join(eff_cache_dir, "latest")
+    commit_msg = (
+        f"{clean_ticket}: bump versionCode to {next_vc} for {beta_tag}"
+        if clean_ticket
+        else f"chore(baseline): bump versionCode to {next_vc} for {beta_tag}"
+    )
+
+    with tempfile.TemporaryDirectory() as tmp_notes_dir:
+        ok_notes, notes_rep, notes_msg = generate_beta_release_notes(
+            schicht_name=plan["schicht_name"],
+            release_date=plan["release_date"],
+            since_tag=plan.get("latest_beta_tag"),
+            out_dir=tmp_notes_dir,
+            max_chars=500,
+            target_ref="HEAD",
+            repo_root=repo_root,
+        )
+        if not ok_notes:
+            return False, plan, notes_msg
+        notes_text = notes_rep["notes"]
+        tmp_whatsnew = notes_rep["whatsnew_path"]
+
+        if dry_run:
+            dry_evidence = {
+                "dry_run": True,
+                "skipped": False,
+                "ticket_key": clean_ticket,
+                "schicht_name": plan["schicht_name"],
+                "schicht_slug": plan["schicht_slug"],
+                "commit_sha": _resolve_git_sha_pair("HEAD", repo_root)[0],
+                "version_code": next_vc,
+                "version_name": beta_version_name,
+                "beta_tag": beta_tag,
+                "play_store_release_name": plan["play_store_release_name"],
+                "tracks": "beta",
+                "commit_message": commit_msg,
+                "archive_dir": bundle_dir,
+                "latest_symlink": latest_symlink,
+                "aab_path": os.path.join(bundle_dir, "app-release.aab"),
+                "mapping_path": os.path.join(bundle_dir, "mapping.txt"),
+                "whatsnew_path": os.path.join(bundle_dir, "whatsnew-en-US"),
+                "evidence_path": os.path.join(bundle_dir, "beta_release_evidence.json"),
+                "release_notes": notes_text,
+            }
+            dry_evidence["jira_handoff_comment"] = format_beta_handoff_comment(dry_evidence)
+            return True, dry_evidence, f"BETA_STAGE (dry-run): READY {beta_tag} (v{beta_version_name} / {next_vc}) -> {bundle_dir}"
+
+        gradle_path = os.path.join(repo_root, "app", "build.gradle")
+        with open(gradle_path, "r", encoding="utf-8") as f:
+            orig_gradle = f.read()
+
+        def _restore_gradle() -> None:
+            with open(gradle_path, "w", encoding="utf-8") as gf:
+                gf.write(orig_gradle)
+
+        pre_bump_sha, _ = _resolve_git_sha_pair("HEAD", repo_root)
+        ok_bump, _, bump_msg = bump_gradle_version_code(next_vc, build_gradle_path=gradle_path, repo_root=repo_root)
+        if not ok_bump:
+            _restore_gradle()
+            return False, plan, bump_msg
+
+        gradle_cmd = ["./gradlew", ":app:bundleRelease", f"-PbetaVersionName={beta_version_name}"]
+        if build_runner is not None:
+            build_res = build_runner(gradle_cmd, repo_root)
+        else:
+            build_res = subprocess.run(gradle_cmd, cwd=repo_root, capture_output=True, text=True, check=False)
+        if build_res.returncode != 0:
+            _restore_gradle()
+            detail = (build_res.stderr or build_res.stdout or "").strip()[-800:]
+            return False, plan, f"ERROR: Gradle bundleRelease failed (exit {build_res.returncode}): {detail}"
+
+        src_aab = aab_rel_path if os.path.isabs(aab_rel_path) else os.path.join(repo_root, aab_rel_path)
+        sig_ok, sig_entries, sig_msg = verify_bundle_signature(src_aab)
+        if not sig_ok:
+            _restore_gradle()
+            return False, plan, sig_msg
+
+        src_mapping = mapping_rel_path if os.path.isabs(mapping_rel_path) else os.path.join(repo_root, mapping_rel_path)
+        if not os.path.isfile(src_mapping):
+            _restore_gradle()
+            return False, plan, f"ERROR: R8 mapping.txt not found at '{src_mapping}'."
+
+        add_res = _run_git(["add", "app/build.gradle"], repo_root, check=False)
+        if add_res.returncode != 0:
+            _restore_gradle()
+            return False, plan, f"ERROR: git add app/build.gradle failed: {add_res.stderr.strip()}"
+        commit_res = _run_git(["commit", "-m", commit_msg], repo_root, check=False)
+        if commit_res.returncode != 0:
+            _run_git(["reset", "HEAD", "app/build.gradle"], repo_root, check=False)
+            _restore_gradle()
+            return False, plan, f"ERROR: git commit failed: {(commit_res.stderr or commit_res.stdout).strip()}"
+
+        final_sha, short_sha = _resolve_git_sha_pair("HEAD", repo_root)
+        tag_msg = f"Play Store Open Testing (beta) {beta_tag} ({plan['schicht_name']}, v{beta_version_name} / {next_vc})"
+        try:
+            tag_ok, tag_msg_out = create_annotated_tag(beta_tag, target_ref=final_sha, message=tag_msg, repo_root=repo_root)
+        except Exception as exc:
+            _run_git(["reset", "--hard", pre_bump_sha], repo_root, check=False)
+            return False, plan, f"ERROR: Tag creation raised exception ({exc}); rolled back bump commit to {pre_bump_sha}."
+        if not tag_ok:
+            _run_git(["reset", "--hard", pre_bump_sha], repo_root, check=False)
+            return False, plan, tag_msg_out
+
+        os.makedirs(bundle_dir, exist_ok=True)
+        dest_aab = os.path.join(bundle_dir, "app-release.aab")
+        dest_mapping = os.path.join(bundle_dir, "mapping.txt")
+        dest_whatsnew = os.path.join(bundle_dir, "whatsnew-en-US")
+        dest_evidence = os.path.join(bundle_dir, "beta_release_evidence.json")
+        _atomic_copy_file(src_aab, dest_aab)
+        _atomic_copy_file(src_mapping, dest_mapping)
+        _atomic_copy_file(tmp_whatsnew, dest_whatsnew)
+
+        evidence: Dict[str, Any] = {
+            "dry_run": False,
+            "skipped": False,
+            "ticket_key": clean_ticket,
+            "schicht_name": plan["schicht_name"],
+            "schicht_slug": plan["schicht_slug"],
+            "pre_bump_sha": pre_bump_sha,
+            "commit_sha": final_sha,
+            "short_sha": short_sha,
+            "version_code": next_vc,
+            "version_name": beta_version_name,
+            "beta_tag": beta_tag,
+            "bundle_dirname": bundle_dirname,
+            "play_store_release_name": plan["play_store_release_name"],
+            "tracks": "beta",
+            "commit_message": commit_msg,
+            "archive_dir": bundle_dir,
+            "latest_symlink": latest_symlink,
+            "aab_path": dest_aab,
+            "aab_sha256": _sha256_file(dest_aab),
+            "aab_size_bytes": os.path.getsize(dest_aab),
+            "mapping_path": dest_mapping,
+            "mapping_sha256": _sha256_file(dest_mapping),
+            "whatsnew_path": dest_whatsnew,
+            "whatsnew_char_count": notes_rep["char_count"],
+            "evidence_path": dest_evidence,
+            "signature_verified": True,
+            "signature_entries": sig_entries,
+            "release_notes": notes_text,
+            "staged_at_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        evidence["jira_handoff_comment"] = format_beta_handoff_comment(evidence)
+        _atomic_write_json(dest_evidence, evidence)
+        _atomic_update_symlink(bundle_dirname, latest_symlink)
+        _atomic_write_json(os.path.join(eff_cache_dir, "latest.json"), evidence)
+        pruned = _prune_beta_bundle_archives(eff_cache_dir, keep_count=max_keep, protected_dirname=bundle_dirname)
+        evidence["pruned_bundles"] = pruned
+        _atomic_write_json(dest_evidence, evidence)
+        _atomic_write_json(os.path.join(eff_cache_dir, "latest.json"), evidence)
+        return True, evidence, f"BETA_STAGE: STAGED {beta_tag} (v{beta_version_name} / {next_vc}) -> {bundle_dir} (pruned={len(pruned)})"
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="ASPICE SUP.8 Baseline Manager (REQ-PRO-119).")
     parser.add_argument("--repo-root", default=".", help="Repository root path (default: .)")
@@ -1317,6 +1631,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_bn.add_argument("--max-chars", type=int, default=500, help="Maximum Play Store character limit (default: 500)")
     p_bn.add_argument("--target", default="HEAD", help="Target ref (default: HEAD)")
     p_bn.add_argument("--json", action="store_true", help="Print JSON report")
+
+    p_sb = sub.add_parser("stage-beta-bundle", help="Build, verify, tag, and stage signed Play Store Open Testing (.aab) bundle locally (ATT-10162).")
+    p_sb.add_argument("--schicht", required=True, help="Schicht name (e.g. 2026-12-07_02_Spät)")
+    p_sb.add_argument("--ticket", default=None, help="Jira ticket key (e.g. ATT-10162)")
+    p_sb.add_argument("--date", default=None, help="Override UTC release date YYYY-MM-DD")
+    p_sb.add_argument("--force", action="store_true", help="Allow beta build even with zero new substantive commits")
+    p_sb.add_argument("--dry-run", action="store_true", help="Validate preconditions, plan, and preview release notes without mutating files or git")
+    p_sb.add_argument("--allow-dirty", action="store_true", help="Bypass clean working tree check (testing/override)")
+    p_sb.add_argument("--allow-non-develop", action="store_true", help="Bypass 'develop' branch check (testing/override)")
+    p_sb.add_argument("--cache-dir", default=None, help="Override archive directory (default: ~/.cache/att_beta_bundles)")
+    p_sb.add_argument("--max-keep", type=int, default=DEFAULT_MAX_ARCHIVED_BETA_BUNDLES, help="Max archived beta bundles to retain (default: 10)")
+    p_sb.add_argument("--aab", default="app/build/outputs/bundle/release/app-release.aab", help="Path to built release AAB")
+    p_sb.add_argument("--mapping", default="app/build/outputs/mapping/release/mapping.txt", help="Path to R8 mapping.txt")
+    p_sb.add_argument("--json", action="store_true", help="Print JSON report")
 
     args = parser.parse_args(argv)
     if args.command is None:
@@ -1446,6 +1774,24 @@ def main(argv: Optional[List[str]] = None) -> int:
         ok, report, msg = generate_beta_release_notes(
             schicht_name=args.schicht, release_date=args.date, since_tag=args.since_tag,
             out_dir=args.out_dir, max_chars=args.max_chars, target_ref=args.target, repo_root=args.repo_root,
+        )
+        print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if args.command == "stage-beta-bundle":
+        ok, report, msg = stage_beta_bundle(
+            schicht_name=args.schicht,
+            ticket_key=args.ticket,
+            release_date=args.date,
+            force=args.force,
+            dry_run=args.dry_run,
+            allow_dirty=args.allow_dirty,
+            allow_non_develop=args.allow_non_develop,
+            cache_dir=args.cache_dir,
+            max_keep=args.max_keep,
+            aab_rel_path=args.aab,
+            mapping_rel_path=args.mapping,
+            repo_root=args.repo_root,
         )
         print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1

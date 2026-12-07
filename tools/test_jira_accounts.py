@@ -6782,7 +6782,7 @@ class TestATT9517QaIndependenceAndTierStrings(unittest.TestCase):
             jql_arg = mock_search.call_args.args[0]
             self.assertIn('status != "Erledigt" OR summary ~', jql_arg)
 
-        # 5. Ticket creation passes add_to_sprint=False, parent='ATT-232', explicit tier='tier-a', and runbook
+        # 5. Ticket creation passes add_to_sprint=False, parent='ATT-232', explicit tier='tier-a', omits human-execution, and uses Option A runbook
         with patch("jira_util.is_weekly_play_store_beta_overdue", return_value=True), \
              patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"}), \
              patch("jira_util.paged_jql_search", return_value=[]), \
@@ -6796,9 +6796,11 @@ class TestATT9517QaIndependenceAndTierStrings(unittest.TestCase):
             self.assertEqual(kw["tier"], "tier-a")
             self.assertIn("tier-a", kw["labels"])
             self.assertIn("weekly-play-store-beta", kw["labels"])
-            self.assertIn("gh workflow run android-weekly-beta.yml", kw["description"])
-            self.assertIn("gh run watch", kw["description"])
-            self.assertIn("jira_comment_posted == false", kw["description"])
+            self.assertNotIn("human-execution", kw["labels"])
+            self.assertIn("stage-beta-bundle", kw["description"])
+            self.assertIn("route-po-action", kw["description"])
+            self.assertIn("453", kw["description"])
+            self.assertNotIn("gh workflow run android-weekly-beta.yml", kw["description"])
 
 
 if __name__ == "__main__":

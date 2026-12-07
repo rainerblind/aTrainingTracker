@@ -7191,7 +7191,7 @@ def ensure_weekly_qa_sample_ticket(role="coordinator", force=False):
     return new_key
 
 
-_BETA_BUMP_COMMIT_RE = re.compile(r"^chore\((?:beta|baseline)\):\s*bump\s+versionCode\b", re.IGNORECASE)
+_BETA_BUMP_COMMIT_RE = re.compile(r"^(?:chore\((?:beta|baseline)\)|ATT-\d+):\s*bump\s+versionCode\b", re.IGNORECASE)
 
 
 def _get_latest_beta_tag_info(repo_root=None):
@@ -7249,9 +7249,11 @@ def is_weekly_play_store_beta_overdue(days_threshold=5, repo_root=None, now=None
 
 def ensure_weekly_play_store_beta_ticket(role="coordinator", force=False):
     """
-    REQ-PRO-144.1 / ATT-9982:
+    REQ-PRO-144.1 / ATT-9982 / ATT-10162 (Option A):
     Idempotently creates one PO-gated Play Store Open Testing Release ticket in the Product Backlog
     (add_to_sprint=False, tier='tier-a', awaiting PO move to Vom PO Freigegeben ID 447).
+    Explicitly omits 'human-execution' at creation so pack-sprint pulls it once PO moves it to 447;
+    executing Schicht agent adds 'human-execution' via route-po-action only after local AAB staging.
     Deduplicates both open tickets and already-closed current-ISO-week tickets.
     """
     if not force and not is_weekly_play_store_beta_overdue():
@@ -7279,14 +7281,17 @@ def ensure_weekly_play_store_beta_ticket(role="coordinator", force=False):
     summary = f"Play Store Open Testing Release ({week_label})"
     desc = (
         f"h2. Weekly PO-Approved Play Store Open Testing (Beta) Release ({week_label})\n"
-        "*Governance*: Product Backlog item awaiting explicit PO move to `Vom PO Freigegeben` (ID `447`) before Schicht execution (REQ-PRO-144 / ATT-9982). "
-        "Publishes exclusively `develop` -> Play Store Open Testing (`tracks: beta`); never touches `production` track or global Store Listing.\n\n"
-        "h3. Executing Schicht Agent Runbook\n"
-        "1. Trigger `.github/workflows/android-weekly-beta.yml` on `develop`:\n"
-        "   `gh workflow run android-weekly-beta.yml --ref develop -f schicht_name=<SCHICHT_NAME> -f jira_ticket_key=<TICKET_KEY>`\n"
-        "2. Monitor until completion: `gh run watch <RUN_ID> --exit-status`\n"
-        "3. Download audit evidence: `gh run download <RUN_ID> -n beta-release-evidence -D /tmp/beta-evidence`\n"
-        "4. Inspect `beta_release_evidence.json`; if `jira_comment_posted == false`, post full audit evidence (Schicht name, commit SHA, `versionCode`, `versionName`, Play Store release name, release notes, workflow run URL) via `python3 tools/jira_util.py --as agent1 comment <TICKET_KEY> ...` before advancing to `Final Review (Human)`.\n"
+        "*Governance*: Product Backlog item awaiting explicit PO move to `Vom PO Freigegeben` (ID `447`) before Schicht execution (REQ-PRO-144 / ATT-9982 / ATT-10162 Option A). "
+        "Does NOT carry `human-execution` while in Backlog / `447` so `pack-sprint` pulls it once approved. "
+        "Builds locally signed AAB from `develop` -> PO Play Console Open Testing (`beta`) upload handoff; never touches `production` track or global Store Listing.\n\n"
+        "h3. Executing Schicht Agent Runbook (Option A: Local Signed AAB Build + PO Handoff)\n"
+        "1. On clean local `develop`, stage the signed beta bundle, versionCode bump commit, and annotated `beta/*` tag:\n"
+        "   `python3 tools/baseline_manager.py stage-beta-bundle --schicht \"<SCHICHT_NAME>\" --ticket <TICKET_KEY> --json`\n"
+        "   (Runs `check_secrets_hygiene.py`, `beta-release-plan`, `bump-version-code`, `./gradlew :app:bundleRelease -PbetaVersionName=...`, verifies `ATRAININ.(RSA|SF)` signature, generates `<= 500`-char `whatsnew-en-US`, commits `<TICKET_KEY>: bump versionCode to <VC> for <BETA_TAG>`, tags `beta/<YYYY-MM-DD>_<SCHICHT_SLUG>`, and archives `app-release.aab`, `mapping.txt`, `whatsnew-en-US`, and `beta_release_evidence.json` under `~/.cache/att_beta_bundles/` with `latest` symlink.)\n"
+        "2. Inspect `beta_release_evidence.json` (and its `jira_handoff_comment` field) and post a structured Jira comment onto `<TICKET_KEY>` containing exact local paths (`app-release.aab`, `mapping.txt`), `versionName`/`versionCode`, `beta_tag`, Play Store release name, and copy-pasteable What's New text:\n"
+        "   `python3 tools/jira_util.py --as agent1 comment <TICKET_KEY> \"<structured handoff comment>\"`\n"
+        "3. Hand off to PO in `Bereit für PO Abnahme` (`453`) for manual Play Console Open Testing upload (applies `human-execution` + assigns `human`):\n"
+        "   `python3 tools/jira_util.py --as coordinator route-po-action <TICKET_KEY>`\n"
     )
     new_key = create_issue(
         summary=summary, description=desc, issuetype_id="Verbesserung", parent_key="ATT-232",

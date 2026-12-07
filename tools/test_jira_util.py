@@ -2793,5 +2793,108 @@ class TestQaRoleSeparationAutoGate(unittest.TestCase):
         self.assertEqual(prov["model"], "claude-sonnet-5-5-high")
 
 
+class TestWeeklyPlayStoreBetaOptionA(unittest.TestCase):
+    """ATT-10162 / REQ-PRO-144 / TST-PRO-143.1: Option A local beta runbook, no premature human-execution, and pack-sprint eligibility."""
+
+    @tst("TST-PRO-143.1")
+    @patch("jira_util.create_issue", return_value="ATT-10299")
+    @patch("jira_util.paged_jql_search", return_value=[])
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"})
+    def test_weekly_play_store_beta_ticket_omits_human_execution_and_uses_option_a_runbook(
+        self,
+        mock_config,
+        mock_search,
+        mock_create,
+    ):
+        """TST-PRO-143.1: Weekly beta ticket omits human-execution at creation and documents Option A local stage + route-po-action."""
+        with patch("jira_util.is_weekly_play_store_beta_overdue", return_value=True):
+            key = jira_util.ensure_weekly_play_store_beta_ticket(role="coordinator")
+        self.assertEqual(key, "ATT-10299")
+        kw = mock_create.call_args.kwargs
+        self.assertEqual(kw["parent_key"], "ATT-232")
+        self.assertFalse(kw["add_to_sprint"])
+        self.assertTrue(kw["rank_top"])
+        self.assertEqual(kw["tier"], "tier-a")
+        self.assertNotIn("human-execution", kw["labels"])
+        self.assertIn("weekly-play-store-beta", kw["labels"])
+        self.assertIn("stage-beta-bundle", kw["description"])
+        self.assertIn("route-po-action", kw["description"])
+        self.assertIn("453", kw["description"])
+        self.assertIn("app-release.aab", kw["description"])
+        self.assertIn("mapping.txt", kw["description"])
+        self.assertNotIn("gh workflow run android-weekly-beta.yml", kw["description"])
+
+    @tst("TST-PRO-143.1")
+    @patch("jira_util.move_issues_to_sprint_guarded")
+    @patch("jira_util.get_active_sprint_lane_occupancy", return_value=(set(), 0))
+    @patch("jira_util.paged_jql_search")
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"})
+    def test_pack_sprint_pulls_weekly_beta_ticket_from_447_without_human_execution(
+        self,
+        mock_config,
+        mock_search,
+        mock_occupancy,
+        mock_move_sprint,
+    ):
+        """TST-PRO-143.1: Once moved to Vom PO Freigegeben (447), pack-sprint pulls weekly beta ticket without human-execution."""
+        mock_search.return_value = [
+            {
+                "key": "ATT-10299",
+                "fields": {
+                    "summary": "Play Store Open Testing Release (2026-KW50)",
+                    "issuetype": {"name": "Verbesserung"},
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["process", "release", "weekly-play-store-beta", "weekly-review", "tier-a"],
+                    "parent": {"key": "ATT-232"},
+                    "customfield_10016": 1.0,
+                    "customfield_10206": {"value": "tier-a"},
+                },
+            }
+        ]
+        packed = jira_util.pack_sprint_from_po_queue(517, max_lanes=3, role="coordinator")
+        self.assertEqual(packed, ["ATT-10299"])
+        mock_move_sprint.assert_called_once_with(517, ["ATT-10299"], role="coordinator", source_sprint_id=447)
+
+        # Conversely, if human-execution were prematurely attached, pack-sprint skips it
+        mock_move_sprint.reset_mock()
+        mock_search.return_value[0]["fields"]["labels"].append("human-execution")
+        packed_blocked = jira_util.pack_sprint_from_po_queue(517, max_lanes=3, role="coordinator")
+        self.assertEqual(packed_blocked, [])
+        mock_move_sprint.assert_not_called()
+
+    @tst("TST-PRO-143.1")
+    def test_has_substantive_commits_ignores_ticket_bump_version_code_commit(self):
+        """TST-PRO-143.1: _has_substantive_commits_since_tag ignores ATT-<KEY>: bump versionCode commits."""
+        git_env = {
+            **os.environ,
+            "GIT_AUTHOR_NAME": "Test Bot",
+            "GIT_AUTHOR_EMAIL": "bot@example.com",
+            "GIT_COMMITTER_NAME": "Test Bot",
+            "GIT_COMMITTER_EMAIL": "bot@example.com",
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            with open(os.path.join(tmpdir, "build.txt"), "w", encoding="utf-8") as f:
+                f.write("275\n")
+            subprocess.check_call(["git", "add", "build.txt"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10162: init"], cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "tag", "-a", "beta/2026-12-07_02_Spaet", "-m", "tag"], cwd=tmpdir, env=git_env)
+
+            with open(os.path.join(tmpdir, "build.txt"), "w", encoding="utf-8") as f:
+                f.write("276\n")
+            subprocess.check_call(["git", "add", "build.txt"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(
+                ["git", "commit", "-m", "ATT-10162: bump versionCode to 276 for beta/2026-12-07_02_Spaet"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+            self.assertFalse(jira_util._has_substantive_commits_since_tag("beta/2026-12-07_02_Spaet", repo_root=tmpdir))
+
+            with open(os.path.join(tmpdir, "feature.txt"), "w", encoding="utf-8") as f:
+                f.write("feature\n")
+            subprocess.check_call(["git", "add", "feature.txt"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10300: real feature"], cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL)
+            self.assertTrue(jira_util._has_substantive_commits_since_tag("beta/2026-12-07_02_Spaet", repo_root=tmpdir))
+
+
 if __name__ == "__main__":
     unittest.main()
