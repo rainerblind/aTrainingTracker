@@ -167,13 +167,12 @@ class SystemContextContractTest {
         assertTrue("app/build.gradle must define targetSdk 37", buildGradleContent.contains("targetSdkVersion 37") || buildGradleContent.contains("targetSdk 37") || buildGradleContent.contains("targetSdk = 37"))
 
         assertTrue("Must specify FOREGROUND_SERVICE_TYPE_LOCATION", content.contains("FOREGROUND_SERVICE_TYPE_LOCATION"))
-        assertTrue("Must specify FOREGROUND_SERVICE_TYPE_HEALTH", content.contains("FOREGROUND_SERVICE_TYPE_HEALTH"))
+        assertFalse("Must NOT claim removed FOREGROUND_SERVICE_TYPE_HEALTH", content.contains("FOREGROUND_SERVICE_TYPE_HEALTH"))
         assertFalse("Must NOT claim non-existent FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE", content.contains("FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE"))
-        val expectedFgsMask = ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
         assertEquals(
-            "TrackerService compiled manifest must declare location|health FGS (REQ-PRO-133.2)",
-            expectedFgsMask,
-            trackerServiceInfo!!.foregroundServiceType and expectedFgsMask
+            "TrackerService compiled manifest must declare strictly location FGS (REQ-TRK-022 / REQ-PRO-133.2 / ATT-10168)",
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+            trackerServiceInfo!!.foregroundServiceType
         )
 
         // 5. Location grounding (SpeedAndLocationDevice_GoogleFused uses GoogleApiClient / LocationServices.FusedLocationApi)
@@ -210,7 +209,8 @@ class SystemContextContractTest {
         assertTrue("Must ground Open-Meteo Elevation API", content.contains("Open-Meteo Elevation API") || content.contains("open-meteo.com/v1/elevation"))
         assertTrue("Must ground ElevationService.kt", content.contains("ElevationService.kt"))
 
-        assertTrue("Must ground Firebase Crashlytics & Analytics", content.contains("Firebase Crashlytics") || content.contains("firebase-crashlytics"))
+        assertTrue("Must ground Firebase Crashlytics", content.contains("Firebase Crashlytics") || content.contains("firebase-crashlytics"))
+        assertFalse("Must NOT claim removed firebase-analytics", content.contains("firebase-analytics"))
         assertTrue("build.gradle must contain firebase-bom:34.18.0", buildGradleContent.contains("firebase-bom:34.18.0"))
 
         assertTrue("Must ground Google Play Services Auth & In-App Review", content.contains("play-services-auth") || content.contains("play:review-ktx"))
@@ -302,14 +302,14 @@ class SystemContextContractTest {
             .map { it.value }
             .toSet()
 
-        val allowedFgs = setOf("FOREGROUND_SERVICE_TYPE_LOCATION", "FOREGROUND_SERVICE_TYPE_HEALTH")
+        val allowedFgs = setOf("FOREGROUND_SERVICE_TYPE_LOCATION", "FOREGROUND_SERVICE_TYPE_SHORT_SERVICE")
         val unexpectedFgs = foundFgs - allowedFgs
         assertTrue(
             "Found unexpected foreground service types in system_context.md: $unexpectedFgs (allowed: $allowedFgs)",
             unexpectedFgs.isEmpty()
         )
         assertTrue("Must include FOREGROUND_SERVICE_TYPE_LOCATION", foundFgs.contains("FOREGROUND_SERVICE_TYPE_LOCATION"))
-        assertTrue("Must include FOREGROUND_SERVICE_TYPE_HEALTH", foundFgs.contains("FOREGROUND_SERVICE_TYPE_HEALTH"))
+        assertFalse("Must NOT include removed FOREGROUND_SERVICE_TYPE_HEALTH", foundFgs.contains("FOREGROUND_SERVICE_TYPE_HEALTH"))
         assertFalse("Must NOT include FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE", foundFgs.contains("FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE"))
     }
 

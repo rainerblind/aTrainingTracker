@@ -18,10 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.photos
 
-import android.Manifest
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -73,10 +70,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoEntry
-import com.atrainingtracker.trainingtracker.database.WorkoutPhotoManager
 import com.atrainingtracker.trainingtracker.helpers.PhotoTrackOverlayComposer
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import kotlinx.coroutines.Dispatchers
@@ -84,7 +79,8 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 /**
- * Horizontal strip displaying workout photo thumbnails and an "Add Photos" trigger (REQ-UI-448.1 / REQ-UI-455 / ATT-43 / ATT-5475).
+ * Horizontal strip displaying workout photo thumbnails and an "Add Photos" trigger launching
+ * Android's zero-permission System Photo Picker (REQ-UI-448.1 / REQ-UI-455 / ATT-43 / ATT-10168).
  */
 @Composable
 fun WorkoutPhotoStrip(
@@ -93,17 +89,11 @@ fun WorkoutPhotoStrip(
     onAddPhotos: (List<android.net.Uri>) -> Unit,
     modifier: Modifier = Modifier,
     showAddButton: Boolean = true,
-    thumbnailSize: PhotoThumbnailSize = PhotoThumbnailSize.MEDIUM,
-    startTimeMs: Long = 0L,
-    endTimeMs: Long = 0L
+    thumbnailSize: PhotoThumbnailSize = PhotoThumbnailSize.MEDIUM
 ) {
     if (photos.isEmpty() && !showAddButton) {
         return
     }
-
-    val context = LocalContext.current
-    var timeFilteredPhotos by remember { mutableStateOf<List<WorkoutPhotoManager.TimeFilteredPhoto>?>(null) }
-    var showTimePickerSheet by remember { mutableStateOf(false) }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
@@ -113,85 +103,9 @@ fun WorkoutPhotoStrip(
         }
     }
 
-    val launchSystemPicker: () -> Unit = {
+    val onAddTileClick: () -> Unit = {
         photoPickerLauncher.launch(
             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-        )
-    }
-
-    val tryQueryAndShowTimePhotos: () -> Unit = {
-        if (startTimeMs > 0L && endTimeMs >= startTimeMs) {
-            val matching = WorkoutPhotoManager.queryWorkoutTimePhotos(
-                context = context,
-                startTimeMs = startTimeMs,
-                endTimeMs = endTimeMs
-            )
-            if (matching.isNotEmpty()) {
-                timeFilteredPhotos = matching
-                showTimePickerSheet = true
-            } else {
-                launchSystemPicker()
-            }
-        } else {
-            launchSystemPicker()
-        }
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        val isGranted = permissions.values.any { it }
-        if (isGranted) {
-            tryQueryAndShowTimePhotos()
-        } else {
-            // Permission denied -> seamless fallback to system picker (REQ-UI-455.3)
-            launchSystemPicker()
-        }
-    }
-
-    val onAddTileClick: () -> Unit = {
-        val hasPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
-        } else {
-            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-        }
-
-        if (hasPermission) {
-            tryQueryAndShowTimePhotos()
-        } else {
-            val permissionsToRequest = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                arrayOf(
-                    Manifest.permission.READ_MEDIA_IMAGES,
-                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-                )
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
-            } else {
-                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-            }
-            permissionLauncher.launch(permissionsToRequest)
-        }
-    }
-
-    if (showTimePickerSheet && timeFilteredPhotos != null) {
-        WorkoutTimePhotoPickerSheet(
-            photos = timeFilteredPhotos!!,
-            onAddSelectedPhotos = { uris ->
-                showTimePickerSheet = false
-                if (uris.isNotEmpty()) {
-                    onAddPhotos(uris)
-                }
-            },
-            onShowAllPhotos = {
-                showTimePickerSheet = false
-                launchSystemPicker()
-            },
-            onDismissRequest = {
-                showTimePickerSheet = false
-            }
         )
     }
 
@@ -200,51 +114,11 @@ fun WorkoutPhotoStrip(
             .fillMaxWidth()
             .padding(vertical = 8.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.PhotoCamera,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.workout_photos_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                if (photos.isNotEmpty()) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "(${photos.size})",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (showAddButton) {
-                IconButton(
-                    onClick = onAddTileClick,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AddPhotoAlternate,
-                        contentDescription = stringResource(R.string.workout_photos_add),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
+        WorkoutPhotoStripHeader(
+            photoCount = photos.size,
+            showAddButton = showAddButton,
+            onAddTileClick = onAddTileClick
+        )
 
         if (photos.isNotEmpty()) {
             BoxWithConstraints(
@@ -267,6 +141,59 @@ fun WorkoutPhotoStrip(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkoutPhotoStripHeader(
+    photoCount: Int,
+    showAddButton: Boolean,
+    onAddTileClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Default.PhotoCamera,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.workout_photos_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            if (photoCount > 0) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "($photoCount)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (showAddButton) {
+            IconButton(
+                onClick = onAddTileClick,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AddPhotoAlternate,
+                    contentDescription = stringResource(R.string.workout_photos_add),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }

@@ -1305,16 +1305,12 @@ private fun RenderWorkoutDetailCardSections(
             WorkoutDetailSectionType.PHOTOS -> {
                 if (onPhotoClick != null && onAddPhotos != null && (photos.isNotEmpty() || detailPreferences.showPhotoAddButton)) {
                     Column(modifier = sectionWrapperModifier(section)) {
-                        val startMs = workoutData.startTimeS * 1000L
-                        val endMs = (workoutData.startTimeS + workoutData.totalTimeSec) * 1000L
                         WorkoutPhotoStrip(
                             photos = photos,
                             onPhotoClick = onPhotoClick,
                             onAddPhotos = onAddPhotos,
                             showAddButton = detailPreferences.showPhotoAddButton,
-                            thumbnailSize = detailPreferences.photoThumbnailSize,
-                            startTimeMs = startMs,
-                            endTimeMs = endMs
+                            thumbnailSize = detailPreferences.photoThumbnailSize
                         )
                     }
                 }

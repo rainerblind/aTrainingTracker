@@ -18,63 +18,112 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.photos
 
+import android.content.Context
 import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.core.app.ActivityOptionsCompat
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.WorkoutPhotoManager
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.lang.reflect.Modifier
 
 /**
- * Contract verification test for WorkoutTimePhotoPickerSheet and MediaStore permissions (REQ-UI-455 / TST-UI-455 / ATT-5475).
- * Refactored to pure JVM reflection and model tests per docs/coding_standards.md §5.4 and REQ-PRO-049.
+ * Behavioral Compose UI & excision contract tests verifying that [WorkoutPhotoStrip] launches
+ * Android's zero-permission System Photo Picker directly (`PickMultipleVisualMedia`) without
+ * requesting storage/media permissions and that dead MediaStore picker artifacts are removed
+ * (`REQ-UI-455`, `TST-UI-455.1`, `TST-UI-455.2`, `ATT-10168`).
  */
 @RunWith(RobolectricTestRunner::class)
 class WorkoutTimePhotoPickerContractTest {
 
-    @Test
-    fun testRequiredMediaPermissionsConstants() {
-        assertEquals("android.permission.READ_MEDIA_IMAGES", android.Manifest.permission.READ_MEDIA_IMAGES)
-        assertEquals("android.permission.READ_EXTERNAL_STORAGE", android.Manifest.permission.READ_EXTERNAL_STORAGE)
-        assertEquals("android.permission.READ_MEDIA_VISUAL_USER_SELECTED", "android.permission.READ_MEDIA_VISUAL_USER_SELECTED")
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
+    @Tst("TST-UI-455.1")
     @Test
-    fun testWorkoutTimePhotoPickerSheetComposableExistsAndIsPublic() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.photos.WorkoutTimePhotoPickerSheetKt")
-        assertNotNull("WorkoutTimePhotoPickerSheetKt must exist", clazz)
+    fun testWorkoutPhotoStrip_addPhotosTap_launchesSystemPhotoPickerDirectlyWithZeroPermissions() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val launchedContracts = mutableListOf<ActivityResultContract<*, *>>()
+        val launchedInputs = mutableListOf<Any?>()
+        val returnedUri = Uri.parse("content://media/picker/0/com.android.providers.media.photopicker/media/42")
+        val deliveredUris = mutableListOf<List<Uri>>()
 
-        val method = clazz.declaredMethods.find {
-            it.name.startsWith("WorkoutTimePhotoPickerSheet") && Modifier.isPublic(it.modifiers)
+        val registryOwner = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry: ActivityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int,
+                    contract: ActivityResultContract<I, O>,
+                    input: I,
+                    options: ActivityOptionsCompat?
+                ) {
+                    launchedContracts.add(contract)
+                    launchedInputs.add(input)
+                    dispatchResult(requestCode, listOf(returnedUri))
+                }
+            }
         }
-        assertNotNull("WorkoutTimePhotoPickerSheet composable must exist and be public (REQ-UI-455.2)", method)
-    }
 
-    @Test
-    fun testWorkoutPhotoStripComposableExistsAndAcceptsTimestamps() {
-        val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.photos.WorkoutPhotoStripKt")
-        assertNotNull("WorkoutPhotoStripKt must exist", clazz)
-
-        val method = clazz.declaredMethods.find {
-            it.name.startsWith("WorkoutPhotoStrip") && Modifier.isPublic(it.modifiers)
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides registryOwner) {
+                ATrainingTrackerTheme {
+                    WorkoutPhotoStrip(
+                        photos = emptyList(),
+                        onPhotoClick = {},
+                        onAddPhotos = { deliveredUris.add(it) },
+                        showAddButton = true
+                    )
+                }
+            }
         }
-        assertNotNull("WorkoutPhotoStrip composable must exist and be public", method)
-    }
 
-    @Test
-    fun testTimeFilteredPhotoDto() {
-        val testUri = Uri.parse("content://media/external/images/media/42")
-        val photo = WorkoutPhotoManager.TimeFilteredPhoto(
-            id = 42L,
-            contentUri = testUri,
-            dateTakenMs = 1700000000000L
+        composeTestRule
+            .onNodeWithContentDescription(context.getString(R.string.workout_photos_add))
+            .performClick()
+
+        assertEquals("Exactly 1 ActivityResultContract must launch on Add Photos tap", 1, launchedContracts.size)
+        assertTrue(
+            "Add Photos must launch PickMultipleVisualMedia directly (no permission dialog)",
+            launchedContracts.first() is ActivityResultContracts.PickMultipleVisualMedia
         )
+        assertFalse(
+            "Add Photos must NEVER launch RequestMultiplePermissions",
+            launchedContracts.any { it is ActivityResultContracts.RequestMultiplePermissions }
+        )
+        val req = launchedInputs.first() as PickVisualMediaRequest
+        assertEquals(ActivityResultContracts.PickVisualMedia.ImageOnly, req.mediaType)
+        assertEquals(listOf(listOf(returnedUri)), deliveredUris)
+    }
 
-        assertEquals(42L, photo.id)
-        assertEquals(testUri, photo.contentUri)
-        assertEquals(1700000000000L, photo.dateTakenMs)
+    @Tst("TST-UI-455.2")
+    @Test
+    fun testDeadMediaStoreTimeWindowPickerAndQueryApisExcised() {
+        val sheetExists = try {
+            Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.photos.WorkoutTimePhotoPickerSheetKt")
+            true
+        } catch (_: ClassNotFoundException) {
+            false
+        }
+        assertFalse("Retired WorkoutTimePhotoPickerSheetKt must be deleted (Rule 81 / REQ-UI-455.2)", sheetExists)
+
+        val managerMethods = WorkoutPhotoManager::class.java.declaredMethods.map { it.name }.toSet()
+        assertFalse("queryWorkoutTimePhotos must be removed", "queryWorkoutTimePhotos" in managerMethods)
+        assertFalse("calculateWorkoutTimeWindow must be removed", "calculateWorkoutTimeWindow" in managerMethods)
     }
 }

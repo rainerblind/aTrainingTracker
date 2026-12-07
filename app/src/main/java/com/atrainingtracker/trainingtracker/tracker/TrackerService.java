@@ -1109,33 +1109,12 @@ public class TrackerService extends Service {
     }
 
     /**
-     * Verifies whether the application has been granted permissions required for the
-     * Android 14+ (API 34+) Health Foreground Service type.
-     * Enforces the Android contract requiring both FOREGROUND_SERVICE_HEALTH and a health
-     * runtime permission (e.g. ACTIVITY_RECOGNITION).
-     */
-    protected boolean hasHealthPermission() {
-        if (getBuildVersionSdkInt() >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            boolean hasHealthFgs = ContextCompat.checkSelfPermission(this, "android.permission.FOREGROUND_SERVICE_HEALTH") == android.content.pm.PackageManager.PERMISSION_GRANTED;
-            boolean hasActivityRec = ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACTIVITY_RECOGNITION) == android.content.pm.PackageManager.PERMISSION_GRANTED;
-            return hasHealthFgs && hasActivityRec;
-        }
-        return false;
-    }
-
-    /**
-     * Dynamically derives the permitted Foreground Service type bitmask based on held runtime permissions.
-     * Strictly omits FOREGROUND_SERVICE_TYPE_HEALTH unless health runtime permissions are granted,
-     * preventing fatal SecurityExceptions on Android 14+ (REQ-TRK-015, REQ-TRK-022, ATT-2972, ATT-3567).
+     * Returns the Foreground Service type bitmask for live workout tracking.
+     * Strictly declares {@link ServiceInfo#FOREGROUND_SERVICE_TYPE_LOCATION} across all API levels
+     * for Google Play permission minimization (REQ-TRK-015, REQ-TRK-022, ATT-10168).
      */
     protected int determineForegroundServiceType() {
-        int foregroundServiceType = ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
-        if (getBuildVersionSdkInt() >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            if (hasHealthPermission()) {
-                foregroundServiceType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH;
-            }
-        }
-        return foregroundServiceType;
+        return ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION;
     }
 
     @Override

@@ -19,9 +19,10 @@
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
 import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
-import android.content.pm.ServiceInfo
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.testing.Tst
 import androidx.work.Data
 import androidx.work.ForegroundUpdater
 import androidx.work.ListenableWorker
@@ -1356,8 +1357,9 @@ class OfflineMapRepositoryAndWorkerTest {
         assertFalse("Dynamic ATT-9771 cancelDownload must delete .part.meta", anhuiMeta.exists())
     }
 
+    @Tst("TST-MAP-075.5")
     @Test
-    fun downloadWorker_foregroundInfoDataSyncDynamicDisplayNameAndCancellationSafety() = runBlocking {
+    fun downloadWorker_nonFgsProgressNotificationAndFinallyCancelSafety_tstMap075_5() = runBlocking {
         val dynamicRegion = OfflineMapRegion(
             id = "dyn_europe_france_bretagne",
             displayName = "France — Bretagne",
@@ -1375,39 +1377,36 @@ class OfflineMapRepositoryAndWorkerTest {
         val persistedActive = OfflineMapDownloadQueue.getSnapshot(context).active
         assertEquals("France — Bretagne", persistedActive?.displayName)
 
-        // 2. ForegroundInfo uses FOREGROUND_SERVICE_TYPE_DATA_SYNC on API 34+ vs 0 on API 28
-        val fgsApi34 = OfflineMapDownloadWorker.createForegroundInfo(
-            context = context,
-            regionDisplayName = "France — Bretagne",
-            progressPercent = 44,
-            sdkInt = 34
-        )
-        assertEquals(OfflineMapDownloadWorker.NOTIFICATION_ID_OFFLINE_MAP_DOWNLOAD, fgsApi34.notificationId)
-        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC, fgsApi34.foregroundServiceType)
+        // 2. Worker omits FGS dataSync methods (REQ-MAP-072.5 / ATT-10168)
+        val workerMethods = OfflineMapDownloadWorker::class.java.declaredMethods.map { it.name }.toSet()
+        assertFalse("OfflineMapDownloadWorker must NOT override getForegroundInfo()", "getForegroundInfo" in workerMethods)
+        assertFalse("OfflineMapDownloadWorker must NOT declare trySetForeground()", "trySetForeground" in workerMethods)
+        val companionMethods = OfflineMapDownloadWorker.Companion::class.java.declaredMethods.map { it.name }.toSet()
+        assertFalse("OfflineMapDownloadWorker must NOT declare createForegroundInfo()", "createForegroundInfo" in companionMethods)
 
-        val fgsApi28 = OfflineMapDownloadWorker.createForegroundInfo(
-            context = context,
-            regionDisplayName = "France — Bretagne",
-            progressPercent = -1,
-            sdkInt = 28
+        // 3. Direct NotificationManagerCompat progress updates honor sdkInt==0 guard & POST_NOTIFICATIONS, and cancel cleans up
+        assertFalse(
+            "sdkInt == 0 plain-JVM guard must skip NotificationManagerCompat",
+            OfflineMapDownloadWorker.notifyProgressUpdate(context, "France — Bretagne", 44, sdkInt = 0)
         )
-        assertEquals(0, fgsApi28.foregroundServiceType)
+        assertTrue(
+            "Pre-API-33 progress notification must post cleanly without FGS",
+            OfflineMapDownloadWorker.notifyProgressUpdate(context, "France — Bretagne", 44, sdkInt = 28)
+        )
+        val notifManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        assertTrue(
+            "Posted notification 8049 must be active prior to cancellation",
+            org.robolectric.Shadows.shadowOf(notifManager).getNotification(OfflineMapDownloadWorker.NOTIFICATION_ID_OFFLINE_MAP_DOWNLOAD) != null
+        )
 
-        // 3. trySetForeground catches FGS-start exceptions non-fatally AND rethrows CancellationException
+        // 4. Running doWork() cancels notification 8049 unconditionally in finally (even on cancellation/failure)
         val worker = createTestWorker(dynamicRegion, UUID.randomUUID())
-        val fallbackResult = worker.trySetForeground(fgsApi34) {
-            throw IllegalStateException("ForegroundServiceStartNotAllowedException simulation")
-        }
-        assertFalse("FGS start restriction must return false non-fatally", fallbackResult)
-
-        try {
-            worker.trySetForeground(fgsApi34) {
-                throw CancellationException("Work cancelled")
-            }
-            fail("trySetForeground MUST rethrow CancellationException")
-        } catch (_: CancellationException) {
-            // Expected
-        }
+        OfflineMapDownloadWorker.streamOpenerOverrideForTesting = { throw java.io.IOException("simulated error") }
+        worker.doWork()
+        assertNull(
+            "doWork() finally block MUST cancel progress notification 8049",
+            org.robolectric.Shadows.shadowOf(notifManager).getNotification(OfflineMapDownloadWorker.NOTIFICATION_ID_OFFLINE_MAP_DOWNLOAD)
+        )
     }
 
     private fun buildSyntheticPayloadWithExtraBytes(extraCount: Int): ByteArray {

@@ -1,7 +1,7 @@
 # System Architectural Design Specification (ASPICE SYS.3)
 
 **Document ID**: `DOC-SYS-ARC`  
-**Version**: 1.2.10  
+**Version**: 1.2.11  
 **ASPICE Process Areas**: SYS.3 (System Architectural Design, BP1–BP6)  
 **Parent Epic**: [ATT-6142](https://rainerblind.atlassian.net/browse/ATT-6142) / [ATT-8138](https://rainerblind.atlassian.net/browse/ATT-8138) (*ASPICE CL2 – System Level & Remediation*)  
 **Requirement Reference**: `REQ-PRO-056` (`REQ-PRO-056.1`, `REQ-PRO-056.2`)  
@@ -96,7 +96,7 @@ graph LR
 * **Transport / Protocol**: Android System Services (`PowerManager`, `NotificationManager`, `AudioManager`, `SensorManager`, `Service`) and Google Maps SDK v2 (`play-services-maps`).
 * **Timing & Rate Bounds**: WakeLock held during ACTIVE tracking; notification at 1-Hz tick; acoustic safety alert latency < 100 ms.
 * **Payload Schema**:
-  - Power & FGS: `PARTIAL_WAKE_LOCK` tokens; `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`; `Notification` parcel with `FOREGROUND_SERVICE_TYPE_LOCATION`, `FOREGROUND_SERVICE_TYPE_HEALTH`, post-workout `FOREGROUND_SERVICE_TYPE_SHORT_SERVICE` (`WorkoutPostProcessingService.kt`, `WorkoutPostProcessingCoordinator.kt`, `WorkoutPostProcessingNotificationManager.kt`; API 34+, zero new manifest permissions), and `WorkManager` offline-map `FOREGROUND_SERVICE_TYPE_DATA_SYNC` (`OfflineMapDownloadWorker.kt`, `OfflineMapPartialDownloadStore.kt`, `SystemForegroundService` `dataSync` merge + `FOREGROUND_SERVICE_DATA_SYNC`, `REQ-MAP-072.5`, `ATT-9770`).
+  - Power & FGS: `PARTIAL_WAKE_LOCK` tokens; `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`; `Notification` parcel with strictly `FOREGROUND_SERVICE_TYPE_LOCATION` (`TrackerService.java`) and post-workout `FOREGROUND_SERVICE_TYPE_SHORT_SERVICE` (`WorkoutPostProcessingService.kt`, `WorkoutPostProcessingCoordinator.kt`, `WorkoutPostProcessingNotificationManager.kt`; API 34+, zero Play-declarable FGS permissions); standard non-FGS `WorkManager` offline map/DEM downloads (`OfflineMapDownloadWorker.kt`, `OfflineMapPartialDownloadStore.kt`, `OfflineDemDownloadWorker.kt`, direct `NotificationManagerCompat` progress + `finally` cancellation, `REQ-MAP-072.5`, `REQ-MAP-081.6`, `ATT-10168`).
   - Onboard Sensors: Barometer (`Sensor.TYPE_PRESSURE`), Proximity (`Sensor.TYPE_PROXIMITY`), Ambient Light (`Sensor.TYPE_LIGHT`), Smartphone IMU (`Sensor.TYPE_ACCELEROMETER`, `Sensor.TYPE_GYROSCOPE`, `Sensor.TYPE_LINEAR_ACCELERATION`, `Sensor.TYPE_GRAVITY`, `Sensor.TYPE_ROTATION_VECTOR`, `Sensor.TYPE_GAME_ROTATION_VECTOR`), and opportunistically permission-gated Step Detector (`Sensor.TYPE_STEP_DETECTOR`).
   - Maps & Audio: Vector/lite-mode map polylines (`ATrainingTrackerMap.kt`) and `AudioAttributes.USAGE_ALARM`/`USAGE_MEDIA`.
 
@@ -105,7 +105,7 @@ graph LR
 * **Transport / Protocol**: HTTPS REST over TLS 1.3 (OAuth2 Bearer) and Android Health Connect / Play Services / Firebase SDK IPC.
 * **Payload Schema**:
   - Cloud Sync & Backup: Strava multipart `.fit` upload (`/api/v3/uploads`), gear/routes/segments JSON; Dropbox `/2/files/upload`; Google Drive multipart upload (`/upload/drive/v3/files`).
-  - DEM, Health & Telemetry: Open-Meteo DEM (`api.open-meteo.com/v1/elevation`), Health Connect (`ExerciseSessionRecord`, HRV/RHR permissions), Firebase (`Crashlytics`/`Analytics`), Google Play Auth & In-App Review.
+  - DEM, Health & Telemetry: Open-Meteo DEM (`api.open-meteo.com/v1/elevation`), Health Connect (`ExerciseSessionRecord`, HRV/RHR permissions), Firebase (`Crashlytics` standalone), Google Play Auth & In-App Review.
 * **Timing & Rate Bounds**: Triggered asynchronously post-workout or via `WorkManager` with offline-first fallback and exponential retry backoff on HTTP 429/5xx.
 
 ### SYS-IF-06: Persistent Storage & SQLite VFS Interface
@@ -196,7 +196,7 @@ Every system requirement across both functional domains is allocated to designat
 | **`SYSREQ-TRK-002`** | Connection Resilience & Watchdog | `SYS-EL-01`, `SYS-EL-02` | `SYS-IF-01` | `MyBTLEDevice` (`INITIAL_RECONNECT_DELAY_MS`, `MAX_RECONNECT_DELAY_MS`), `BTLERadarDevice.WATCHDOG_TIMEOUT_MS`, `FilterManager` | SYS.4 (`SYS-INT-001`) & SYS.5 (`SYS-VRF-002`) |
 | **`SYSREQ-TRK-003`** | Deterministic 1-Hz Sampling Loop | `SYS-EL-01`, `SYS-EL-04` | `SYS-IF-06` | `TrackerService`, `ScheduledExecutorService`, `WorkoutSamplesDatabaseManager` | SYS.4 (`SYS-INT-003`, `SYS-INT-006`) & SYS.5 (`SYS-VRF-003`) |
 | **`SYSREQ-TRK-004`** | Multi-Source GNSS Positioning | `SYS-EL-01`, `SYS-EL-04` | `SYS-IF-03` | `SpeedAndLocationDevice_GPS` (`LocationManager.GPS_PROVIDER`), `SpeedAndLocationDevice_GoogleFused` (`GoogleApiClient`, `LocationListener`) | SYS.4 (`SYS-INT-003`) & SYS.5 (`SYS-VRF-004`) |
-| **`SYSREQ-TRK-005`** | Foreground Service & Power Management | `SYS-EL-01`, `SYS-EL-04` | `SYS-IF-04` | `TrackerService`, `TrainingApplication`, `PowerManager.PARTIAL_WAKE_LOCK`, `FOREGROUND_SERVICE_TYPE_LOCATION`, `FOREGROUND_SERVICE_TYPE_HEALTH` | SYS.4 (`SYS-INT-004`) & SYS.5 (`SYS-VRF-005`) |
+| **`SYSREQ-TRK-005`** | Foreground Service & Power Management | `SYS-EL-01`, `SYS-EL-04` | `SYS-IF-04` | `TrackerService`, `TrainingApplication`, `PowerManager.PARTIAL_WAKE_LOCK`, `FOREGROUND_SERVICE_TYPE_LOCATION`, `FOREGROUND_SERVICE_TYPE_SHORT_SERVICE` | SYS.4 (`SYS-INT-004`) & SYS.5 (`SYS-VRF-005`) |
 | **`SYSREQ-TRK-006`** | Real-Time Alerts & Cockpit Feedback | `SYS-EL-01`, `SYS-EL-04` | `SYS-IF-04` | `SensorGridScreen`, `RadarEdgeOverlay`, `RadarAlertManager`, `RadarAudioSynthesizer`, `NavigationAudioAlertManager`, `BikeBellAudioSynthesizer` | SYS.4 (`SYS-INT-004`) & SYS.5 (`SYS-VRF-006`) |
 | **`SYSREQ-TRK-007`** | Bidirectional Radar & Light Actuation | `SYS-EL-01`, `SYS-EL-02`, `SYS-EL-03`, `SYS-EL-04` | `SYS-IF-01`, `SYS-IF-02`, `SYS-IF-04` | `RadarLightController.kt`, `RadarLightDeviceClient.kt`, `SmartRadarLightEngine.kt`, `SmartBrakeLightDetector.kt`, `ANTBikeRadarDevice.kt`, `ANTBikeLightDevice.kt` | SYS.4 (`SYS-INT-001`, `SYS-INT-002`, `SYS-INT-004`) & SYS.5 (`SYS-VRF-009`) |
 | **`SYSREQ-TRK-008`** | Barometer, EKF & Climb/Segment Fusion | `SYS-EL-01`, `SYS-EL-04` | `SYS-IF-03`, `SYS-IF-04`, `SYS-IF-06` | `AltitudeFromPressureDevice.java`, `KinematicAltitudeSlopeEkf.kt`, `ClimbDetector.kt`, `LiveClimbsRepository.kt`, `LiveClimbSheet.kt`, `LiveSegmentsRepository.kt` | SYS.4 (`SYS-INT-003`, `SYS-INT-004`, `SYS-INT-006`) & SYS.5 (`SYS-VRF-009`) |
@@ -254,3 +254,4 @@ Every system requirement across both functional domains is allocated to designat
 | `1.2.8` | 2026-11-22 | Lane 1 Author (`ATT-8130`, `--as agent1`) | `ATT-8130` | Removed decommissioned PebbleKit (`pebblekit:4.0.1`) from active `SYS-EL-04` and `SYS-IF-04` in sync with `system_context.md` v1.3.3 (`REQ-UI-2802`). |
 | `1.2.9` | 2026-11-27 | Lane 2 Author (`ATT-9770`, `--as agent1`) | `ATT-9770` | Updated `SYS-IF-04` FGS payload schema to document `WorkManager` `FOREGROUND_SERVICE_TYPE_DATA_SYNC` (`OfflineMapDownloadWorker.kt`, `OfflineMapPartialDownloadStore.kt`, `SystemForegroundService` `dataSync` merge + `FOREGROUND_SERVICE_DATA_SYNC`, `REQ-MAP-072.5`). |
 | `1.2.10` | 2026-11-27 | Lane 2 Author (`ATT-9520`, `--as agent1`) | `ATT-9520` | Re-anchored all 21 `SYSREQ-*` Verification Method entries in §5 to real `SYS.4` (`SYS-INT-001`..`006`) and `SYS.5` (`SYS-VRF-001`..`010`) measures and reclassified `System*ContractTest` in §6.2 as document consistency checks (`REQ-PRO-140.3`). |
+| `1.2.11` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Minimized `SYS-IF-04`, `SYS-IF-05`, and `SYSREQ-TRK-005` allocation to `FOREGROUND_SERVICE_TYPE_LOCATION` + `shortService`, non-FGS `WorkManager` offline map/DEM downloads, and standalone Firebase Crashlytics (`REQ-TRK-022`, `REQ-MAP-072.5`, `REQ-MAP-081.6`, `REQ-BLD-003.6`). |

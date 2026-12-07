@@ -2476,8 +2476,6 @@
     <string name="share_error_photo_load">Échec du chargement de la photo sélectionnée</string>
     <!-- Workout Share 3-Tier Photo Cascade (REQ-UI-447.6 / ATT-5656) -->
     <string name="share_photos_attached_subtitle">Photos associées à cet entraînement</string>
-    <string name="share_photos_show_time_window">Afficher les photos prises pendant l\'entraînement</string>
-    <string name="share_photos_show_attached">Retour aux photos associées</string>
     <!-- Workout Photos (REQ-UI-448 / ATT-43) -->
     <string name="workout_photos_title">Photos</string>
     <string name="workout_photos_add">Ajouter des photos</string>
@@ -2487,10 +2485,7 @@
     <string name="workout_photos_share_overlay">Partager avec superposition du tracé</string>
     <string name="workout_photos_marker_title">Photo</string>
     <!-- Workout Photo Time Picker (REQ-UI-455 / ATT-5475) -->
-    <string name="workout_photos_time_picker_title">Photos de l\'entraînement</string>
-    <string name="workout_photos_time_picker_subtitle">Photos prises pendant cet entraînement</string>
     <string name="workout_photos_show_all">Afficher toutes les photos</string>
-    <string name="workout_photos_add_count">Ajouter %1$d photos</string>
     <!-- Workout Photos Settings (REQ-UI-414.6 / ATT-5474) -->
     <string name="settings_workout_card_photos">Photos de la séance</string>
     <string name="settings_workout_photos_show_add_button">Afficher le bouton \"Ajouter une photo\"</string>

@@ -1,7 +1,7 @@
 # System Context and External System Elements Specification
 
 **Document ID**: `DOC-SYS-CTX`  
-**Version**: 1.3.5  
+**Version**: 1.3.6  
 **ASPICE Process Areas**: SYS.2 (System Requirements Analysis, BP1), SYS.3 (System Architectural Design)  
 **Requirement Reference**: `REQ-PRO-053` (`REQ-PRO-053.1`, `REQ-PRO-053.2`)  
 **Test Reference**: `TST-PRO-053` (`TST-PRO-053.1`–`TST-PRO-053.4`)  
@@ -123,7 +123,7 @@ The application operates within the Android application sandboxing model:
    - `minSdkVersion`: **26** (Android 8.0 Oreo).
    - `targetSdkVersion`: **37** (Android 17).
 2. **Execution & Power Governance**:
-   - *Foreground Service Execution*: `TrackerService.java` and `BANALService.java` execute under `FOREGROUND_SERVICE_TYPE_LOCATION` and `FOREGROUND_SERVICE_TYPE_HEALTH` declared via `android:foregroundServiceType="location|health"` in `AndroidManifest.xml`.
+   - *Foreground Service Execution*: `TrackerService.java` executes under `FOREGROUND_SERVICE_TYPE_LOCATION` declared via `android:foregroundServiceType="location"` in `AndroidManifest.xml`, and `WorkoutPostProcessingService.kt` executes post-workout finalization under `FOREGROUND_SERVICE_TYPE_SHORT_SERVICE` (`shortService`, zero Play-declarable FGS permission); `BANALService.java` runs as a bound helper service without `foregroundServiceType`.
    - *Partial WakeLock*: Maintained during active workout recording (`PowerManager.PARTIAL_WAKE_LOCK`) to prevent CPU suspension while the screen is off.
    - *Battery Optimization Exemption*: Requests system battery optimization whitelisting via `Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`.
 
@@ -149,7 +149,7 @@ The application operates within the Android application sandboxing model:
 5. **Open-Meteo Elevation API**:
    - Internet Digital Elevation Model (DEM) reference altitude retrieval and spatial cache healing via `https://api.open-meteo.com/v1/elevation` (`ElevationService.kt`, `ElevationCacheDatabaseManager.kt`).
 6. **Firebase Cloud Services**:
-   - Application crash logging and operational stability telemetry via `com.google.firebase:firebase-crashlytics` and `com.google.firebase:firebase-analytics` backed by `com.google.firebase:firebase-bom:34.18.0`.
+   - Application crash logging and operational stability telemetry via standalone `com.google.firebase:firebase-crashlytics` backed by `com.google.firebase:firebase-bom:34.18.0` (analytics and AdServices dependencies omitted for privacy and Play compliance).
 7. **Google Play Services Auth, In-App Review & Play Billing**:
    - User identity token management via `com.google.android.gms:play-services-auth:21.3.0`, native in-app rating flow via `com.google.android.play:review-ktx:2.0.2`, and Supporter subscription offer querying, prorated purchase flow launch, 3-day acknowledgment, and startup subscription restoration (`att_suppoerter_sub`) via `com.android.billingclient:billing-ktx:9.1.0` (`SupporterBillingClient.kt`, `SupporterPurchaseProcessor.kt`, `REQ-SET-086.6`, `REQ-SET-086.9`).
 
@@ -202,3 +202,4 @@ The application operates within the Android application sandboxing model:
 | `1.3.3` | 2026-11-22 | Lane 1 Author (`ATT-8130`, `--as agent1`) | `ATT-8130` | Moved PebbleKit Smartwatch SDK to Domain 5 (`PERMANENTLY DECOMMISSIONED`) after removing `pebblekit:4.0.1` and `smartwatch/pebble/*`, and reset `Status` to `Reviewed` (`Pending PO Sign-Off`) per `REQ-PRO-120.2`. |
 | `1.3.4` | 2026-11-27 | Lane 1 Author (`ATT-9637`, `--as agent1`) | `ATT-9637` | Documented Google Play Billing Library `com.android.billingclient:billing-ktx:9.1.0` (`SupporterBillingClient.kt`, `att_supporter_sub`) under Domain 4 §3.4 item 7 (`REQ-SET-086.6`, `REQ-PRO-053.2`). |
 | `1.3.5` | 2026-12-04 | Lane 3 Author (`ATT-6291`, `--as agent1`) | `ATT-6291` | Updated Google Play Billing external interface under Domain 4 §3.4 item 7 to active Play Console subscription product ID `att_suppoerter_sub` with full purchase verification, 3-day acknowledgment, prorated base-plan replacement, and startup restoration (`SupporterBillingClient.kt`, `SupporterPurchaseProcessor.kt`, `REQ-SET-086.9`). |
+| `1.3.6` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Minimized Domain 2 FGS grounding to `FOREGROUND_SERVICE_TYPE_LOCATION` (`TrackerService.java`) + `FOREGROUND_SERVICE_TYPE_SHORT_SERVICE` (`WorkoutPostProcessingService.kt`, removing dead health FGS type and `BANALService` FGS) and Domain 4 Firebase grounding to standalone `firebase-crashlytics` (removing unused analytics SDK) (`REQ-TRK-022`, `REQ-BLD-003.6`). |

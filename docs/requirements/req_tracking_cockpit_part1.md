@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P1`  
-**Version**: 1.0.31  
+**Version**: 1.0.32  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -1349,51 +1349,41 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 
 **Invariants**: Pause gating, FTP DataStore integrity, SQLite column schema, and 100% clean-room test pass rate MUST NOT be broken.
 
-### REQ-TRK-022: Streamlined Dual-Type (Location and Health) Foreground Service Architecture & Removal of Redundant Connected Device Permission [Verified]
-
-**Invariants**: Zero SecurityExceptions on service start; uninterrupted workout tracking; 100% clean-room test pass rate.]
+### REQ-TRK-022: Minimal Single-Type (`location`) Foreground Service Architecture & Elimination of Redundant FGS Permissions [Verified]
 - **Tests**: `TST-TRK-014`
 - **System Requirement(s)**: `SYSREQ-TRK-004`
-- **Priority**: Medium
+- **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
-• *Given* `TrackerService.determineForegroundServiceType()` evaluated on Android 14+ (API 34+),
-• *When* health runtime permission is NOT granted,
-• *Then* the bitmask equals strictly `ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION`.
-• *Given* `TrackerService.determineForegroundServiceType()` evaluated on Android 14+ (API 34+),
-• *When* health runtime permission IS granted,
-• *Then* the bitmask equals `ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-- **Implementation**: health"`.
-• The string `connectedDevice` SHALL be completely purged from all service definitions.
+- **Implementation**: `app/src/main/AndroidManifest.xml`, `TrackerService.java`, `MergedManifestFgsAuditTest.kt`, `TrackerServiceFGSTypeTest.kt`
+- **Rationale**: Google Play Console requires separate foreground service policy declarations and video demonstrations for each declared FGS permission. `FOREGROUND_SERVICE_CONNECTED_DEVICE` was removed in `ATT-3567`; `FOREGROUND_SERVICE_HEALTH` is 100% dead at runtime because `TrackerService.hasHealthPermission()` required undeclared `ACTIVITY_RECOGNITION`, and `BANALService` never calls `startForeground()` (`ATT-10168`, amending `REQ-CON-019` and `REQ-TRK-015`).
+- **Description**:
+1. *Manifest Permission Minimization (`REQ-TRK-022.1`)*:
+• `AndroidManifest.xml` and merged debug/release manifests MUST NOT declare `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `FOREGROUND_SERVICE_HEALTH`, or `FOREGROUND_SERVICE_DATA_SYNC`.
+• `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_LOCATION` SHALL remain declared as the sole Play-declarable FGS permission pair.
+2. *Service Declaration Attribute Cleanup (`REQ-TRK-022.2`)*:
+• `TrackerService` in `AndroidManifest.xml` SHALL declare strictly `android:foregroundServiceType="location"` (omitting `health`, `connectedDevice`, and unnecessary `tools:ignore="ForegroundServicePermission"`).
+• `BANALService` (bound/helper service that never calls `startForeground()`) SHALL omit `android:foregroundServiceType` completely.
+• `WorkoutPostProcessingService` SHALL retain `android:foregroundServiceType="shortService"` (`REQ-TRK-091`, zero Play-declarable FGS permission).
 3. *Runtime FGS Bitmask Simplification (`REQ-TRK-022.3`)*:
-• In `TrackerService.java`, `determineForegroundServiceType()` SHALL start with `ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION`.
-• On Android 14+ (`Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE`), if `hasHealthPermission()` returns `true`, the bitmask SHALL add `ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH`.
-• `ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE` SHALL NEVER be included in the returned bitmask.
-• The unused `hasBluetoothPermission()` helper in `TrackerService.java` SHALL be removed.
+• In `TrackerService.java`, `determineForegroundServiceType()` SHALL return strictly `ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION` across all Android API levels.
+• The unreachable `hasHealthPermission()` helper in `TrackerService.java` SHALL be removed.
 4. *Preservation of System Invariants (`REQ-TRK-022.4`)*:
-• Uninterrupted workout session recording on Android 14+ (API 34+).
-• Zero `SecurityException` during `Service.startForeground()` promotion.
-• Active Bluetooth LE GATT sensor telemetry collection and background CPU wake lock upkeep.
+• Uninterrupted workout session recording and `ACCESS_BACKGROUND_LOCATION` `START_STICKY` recovery on Android 8–17 (`REQ-TRK-015`).
+• Zero `SecurityException` during `Service.startForeground()` promotion; active BLE/ANT+ telemetry and `PARTIAL_WAKE_LOCK` upkeep remain intact.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-CON-019` (*Robust Bluetooth LE Sensor Discovery & Direct LE Transport Connection Architecture*, ATT-2773) and `REQ-TRK-015` (*Permission-Gated Foreground Service Types in TrackerService*, ATT-2972). Targets `app/src/main/AndroidManifest.xml`, `TrackerService.java`, and unit tests `TrackerServiceFGSTypeTest.kt` and `TrackerServiceFinalizationTest.kt`. Formally tracked as `REQ-TRK-022`.
-2. *Historical Origin & Commit Trace*: Sprint 2026-41.4 (`ATT-2773`, commit `67451a9`): added `FOREGROUND_SERVICE_CONNECTED_DEVICE` and `connectedDevice` attribute. Sprint 2026-41.7 (`ATT-2972`, commit `4466c40`): gated FGS types in `TrackerService.determineForegroundServiceType()`.
-3. *Root Reason for Existing Formulation*: The initial Android 14 compliance migration defensively adopted all available peripheral types. Subsequent operational testing and Google Play Console policy enforcement confirm that `FOREGROUND_SERVICE_LOCATION` and `FOREGROUND_SERVICE_HEALTH` completely satisfy Android 14 background execution requirements for athletic workouts while eliminating unnecessary Google Play Console policy questionnaires regarding external hardware file transfers.
-4. *Preservation of Core Invariants*: Process foreground priority, GPS track recording, health sensor data ingestion, and 100% clean-room test pass rate remain strictly preserved.
+1. *Original Requirement ID & Target*: Modifies `REQ-TRK-022` (`ATT-3567`), originally amending `REQ-CON-019` (`ATT-2773`) and `REQ-TRK-015` (`ATT-2972`). Targets `app/src/main/AndroidManifest.xml`, `TrackerService.java`, `MergedManifestFgsAuditTest.kt`, `TrackerServiceFGSTypeTest.kt`, and `TrackerServiceFinalizationTest.kt`.
+2. *Historical Origin & Commit Trace*: `67451a9` (`ATT-2773`), `4466c40` (`ATT-2972`), `852213f4`/`59bc32b7` (`ATT-3567`).
+3. *Root Reason for Existing Formulation*: `ATT-3567` retained `FOREGROUND_SERVICE_HEALTH` defensively alongside `FOREGROUND_SERVICE_LOCATION`, unaware that `hasHealthPermission()` gated on undeclared `ACTIVITY_RECOGNITION` (always `false`) and that `BANALService` never invokes `startForeground()`.
+4. *Preservation of Core Invariants*: Process foreground priority (`FOREGROUND_SERVICE_TYPE_LOCATION`), `ACCESS_BACKGROUND_LOCATION` `START_STICKY` recovery, `WorkoutPostProcessingService` `shortService`, GPS & BLE/ANT+ telemetry ingestion, and clean-room tests remain 100% intact.
 
 **Acceptance Criteria (Given-When-Then)**:
-• *Given* the application manifest (`AndroidManifest.xml`) and merged manifest output,
-• *When* inspecting declared permissions,
-• *Then* `FOREGROUND_SERVICE_CONNECTED_DEVICE` is completely absent.
-• *Given* the `<service>` declarations for `TrackerService` and `BANALService`,
-• *When* inspecting `android:foregroundServiceType`,
-• *Then* both specify `"location
-- **Rationale**: The system SHALL streamline its Foreground Service architecture by eliminating `android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE` from the application manifest, removing the `connectedDevice` service attribute from `TrackerService` and `BANALService`, and simplifying `TrackerService.determineForegroundServiceType()` to derive strictly `FOREGROUND_SERVICE_TYPE_LOCATION` and permission-gated `FOREGROUND_SERVICE_TYPE_HEALTH` (ATT-3567, amending `REQ-CON-019` and `REQ-TRK-015`):
-1. *Manifest Permission Cleanup (`REQ-TRK-022.1`)*:
-• The application manifest (`AndroidManifest.xml`) SHALL NOT declare `<uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />`.
-• `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, and `FOREGROUND_SERVICE_HEALTH` SHALL remain fully declared and intact.
-2. *Service Declaration Attribute Cleanup (`REQ-TRK-022.2`)*:
-• In `AndroidManifest.xml`, the `<service>` declarations for `TrackerService` and `BANALService` SHALL specify `android:foregroundServiceType="location
+• *Given* `AndroidManifest.xml` and merged debug/release manifests, *When* inspected by `MergedManifestFgsAuditTest`, *Then* `FOREGROUND_SERVICE_LOCATION` is present while `FOREGROUND_SERVICE_HEALTH`, `FOREGROUND_SERVICE_DATA_SYNC`, and `FOREGROUND_SERVICE_CONNECTED_DEVICE` are absent.
+• *Given* `<service>` declarations in `AndroidManifest.xml`, *When* inspected, *Then* `TrackerService` declares `location` only, `WorkoutPostProcessingService` declares `shortService` with `exported="false"`, and `BANALService` declares no `foregroundServiceType`.
+• *Given* `TrackerService.determineForegroundServiceType()` on API 26–37, *When* called, *Then* it returns strictly `ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION`.
+
+**Invariants**: Zero `SecurityException` on service start; uninterrupted GPS/BLE/ANT+ workout tracking; 100% clean-room test pass rate.
 
 ### REQ-TRK-023: Growing 1..29s Warm-Up Rolling Window for Live Normalized Power, Intensity Factor, and TSS [Verified]
 - **Tests**: `TST-TRK-015`
@@ -3964,3 +3954,4 @@ c. If FTP is unconfigured ($\le 0$ or null), publish `null` to `mIntensityFactor
 | `1.0.22` | 2026-11-19 | Lane A Flash (`ATT-8329`, `--as agent1`) | `ATT-8329` | Promoted `REQ-FIL-004`, `REQ-FIL-006`, and `REQ-CON-016` from `[Implemented]` to `[Verified]` following Stage 4/Gate 4 unit & Robolectric verification (`33/33` PASS across `BatteryDeviceTest`, `LiveWorkoutSessionAltitudeDriftTest`, `WorkoutSamplesDatabaseManagerTest`, `WorkoutSummariesAltitudeShiftTest`, `SourceTextReadingAuditContractTest`; `ATT-8329_walkthrough.md`). |
 | `1.0.23` | 2026-11-22 | Lane 1 Author (`ATT-6178`, `--as agent1`) | `ATT-6178` | Amended `REQ-TRK-034` (`[Planned]`, `REQ-TRK-034.4` + Chesterton's Fence) to remove the Main-Thread blocking `mFinalizationFuture.get(...)` wait and premature unbind in `TrackerService.onDestroy()` while `mIsStopping == true`, delegating idempotent fault-isolated teardown to the post-`endWorkout` Main-Thread Runnable (`TST-TRK-092`, `N/A - no UI strings`). |
 | `1.0.24` | 2026-11-22 | Lane 1 Author (`ATT-6178`, `--as agent1`) | `ATT-6178` | Promoted `REQ-TRK-034` to `[Verified]` following Stage 4/5 verification (`TrackerService.java` `3,550/3,559` LoC, `tracker_service.md` `v1.0.8`, pre-fix RED `2,001 ms` -> post-fix `< 100 ms` GREEN, `163/163` PASS across 24 unit/contract suites, clean `emulator-5554` smoke `0` crashes, `ATT-6178_walkthrough.md`). |
+| `1.0.32` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `REQ-TRK-022` (`[Planned]`) for Google Play FGS minimization: removed dead `FOREGROUND_SERVICE_HEALTH`, `TrackerService.hasHealthPermission()`, `TrackerService` `|health`, and unused `BANALService` `foregroundServiceType`, retaining strictly `FOREGROUND_SERVICE_LOCATION` (+ `WorkoutPostProcessingService` `shortService`). |

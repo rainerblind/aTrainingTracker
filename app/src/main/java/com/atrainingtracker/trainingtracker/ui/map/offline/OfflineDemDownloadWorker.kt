@@ -23,7 +23,6 @@ import android.annotation.SuppressLint
 import android.app.Notification
 import android.content.Context
 import android.content.pm.PackageManager
-import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -34,7 +33,6 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
-import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
@@ -128,20 +126,17 @@ data class DemBatchDownloadOutcome(
 
 /**
  * `WorkManager` [CoroutineWorker] downloading AWS Open Data / Mapzen Skadi SRTM1 `.hgt.gz` DEM
- * tiles matching installed offline `.map` bounding boxes (`REQ-MAP-081.6`, `ATT-10047`).
+ * tiles matching installed offline `.map` bounding boxes (`REQ-MAP-081.6`, `ATT-10047`, `ATT-10168`).
  *
- * Reuses [OfflineMapDownloadWorker.sharedHttpClient], `dataSync` foreground notification channel,
- * and [OfflineDemStorage.importGzipOrRawHgtStream] atomic decompression, while remaining isolated
- * from the `.map` FIFO queue via dedicated tag [TAG_OFFLINE_DEM_DOWNLOAD].
+ * Reuses [OfflineMapDownloadWorker.sharedHttpClient], silent progress notification channel (zero
+ * `dataSync` FGS permission), and [OfflineDemStorage.importGzipOrRawHgtStream] atomic decompression,
+ * while remaining isolated from the `.map` FIFO queue via dedicated tag [TAG_OFFLINE_DEM_DOWNLOAD].
  */
 @Suppress("TooGenericExceptionCaught")
 class OfflineDemDownloadWorker(
     appContext: Context,
     workerParams: WorkerParameters
 ) : CoroutineWorker(appContext, workerParams) {
-
-    override suspend fun getForegroundInfo(): ForegroundInfo =
-        createForegroundInfo(applicationContext, completedTiles = 0, totalTiles = 0)
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val rawTileIds = inputData.getStringArray(KEY_TILE_IDS)?.toList().orEmpty()
@@ -170,6 +165,7 @@ class OfflineDemDownloadWorker(
                 executeAndMapResult(rawTileIds, demDir, workIdStr, isCancelledCheck, isStoppedCheck)
             }
         } finally {
+            cancelProgressNotification(applicationContext)
             cancelledWorkIds.remove(workIdStr)
             completionHandle?.dispose()
             activeCallsByWorkId.remove(workIdStr)
@@ -184,7 +180,7 @@ class OfflineDemDownloadWorker(
         isCancelledCheck: () -> Boolean,
         isStoppedCheck: () -> Boolean
     ): Result {
-        val fgsPromoted = trySetForeground(createForegroundInfo(applicationContext, 0, rawTileIds.size))
+        notifyProgressUpdate(applicationContext, 0, rawTileIds.size)
         var lastNotifMs = 0L
         val outcome = executeBatchCore(
             tileIds = rawTileIds,
@@ -202,9 +198,9 @@ class OfflineDemDownloadWorker(
                     )
                 )
                 val now = System.currentTimeMillis()
-                if (fgsPromoted && (completed == total || now - lastNotifMs >= NOTIFICATION_THROTTLE_MS)) {
+                if (completed == total || now - lastNotifMs >= NOTIFICATION_THROTTLE_MS) {
                     lastNotifMs = now
-                    notifyProgressUpdate(applicationContext, completed, total, fgsPromoted = true)
+                    notifyProgressUpdate(applicationContext, completed, total)
                 }
             },
             isCancelled = isCancelledCheck,
@@ -244,16 +240,6 @@ class OfflineDemDownloadWorker(
             }
             DemBatchOutcomeStatus.FAILURE -> Result.failure(baseOutput)
         }
-    }
-
-    private suspend fun trySetForeground(foregroundInfo: ForegroundInfo): Boolean = try {
-        setForeground(foregroundInfo)
-        true
-    } catch (ce: CancellationException) {
-        throw ce
-    } catch (t: Throwable) {
-        Log.w(TAG, "Unable to promote DEM download to foreground service: ${t.message}")
-        false
     }
 
     private fun ensureNotInterrupted(workId: String, call: Call? = null) {
@@ -779,26 +765,7 @@ class OfflineDemDownloadWorker(
         private const val PRIORITY_SUCCEEDED = 2
         private const val PRIORITY_CANCELLED = 1
 
-        internal fun createForegroundInfo(
-            context: Context,
-            completedTiles: Int,
-            totalTiles: Int,
-            sdkInt: Int = Build.VERSION.SDK_INT
-        ): ForegroundInfo {
-            OfflineMapDownloadWorker.ensureNotificationChannel(context, sdkInt)
-            val notification = buildProgressNotification(context, completedTiles, totalTiles)
-            return if (sdkInt >= Build.VERSION_CODES.Q) {
-                ForegroundInfo(
-                    NOTIFICATION_ID_OFFLINE_DEM_DOWNLOAD,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                )
-            } else {
-                ForegroundInfo(NOTIFICATION_ID_OFFLINE_DEM_DOWNLOAD, notification)
-            }
-        }
-
-        private fun buildProgressNotification(
+        internal fun buildProgressNotification(
             context: Context,
             completedTiles: Int,
             totalTiles: Int
@@ -842,30 +809,38 @@ class OfflineDemDownloadWorker(
         }
 
         @SuppressLint("MissingPermission")
-        private fun notifyProgressUpdate(
+        internal fun notifyProgressUpdate(
             context: Context,
             completedTiles: Int,
             totalTiles: Int,
-            fgsPromoted: Boolean,
             sdkInt: Int = Build.VERSION.SDK_INT
-        ) {
-            if (!fgsPromoted || sdkInt == 0) return
-            val canPost = sdkInt < Build.VERSION_CODES.TIRAMISU || try {
-                ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
-            } catch (_: Throwable) {
-                false
-            }
-            if (!canPost) return
-            try {
-                NotificationManagerCompat.from(context).notify(
-                    NOTIFICATION_ID_OFFLINE_DEM_DOWNLOAD,
-                    buildProgressNotification(context, completedTiles, totalTiles)
+        ): Boolean {
+            val canPost = sdkInt != 0 && (
+                sdkInt < Build.VERSION_CODES.TIRAMISU || try {
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                        PackageManager.PERMISSION_GRANTED
+                } catch (_: Throwable) { false }
                 )
+            return if (!canPost) {
+                false
+            } else {
+                try {
+                    OfflineMapDownloadWorker.ensureNotificationChannel(context, sdkInt)
+                    NotificationManagerCompat.from(context).notify(
+                        NOTIFICATION_ID_OFFLINE_DEM_DOWNLOAD,
+                        buildProgressNotification(context, completedTiles, totalTiles)
+                    )
+                    true
+                } catch (_: Throwable) { false }
+            }
+        }
+
+        internal fun cancelProgressNotification(context: Context, sdkInt: Int = Build.VERSION.SDK_INT) {
+            if (sdkInt == 0) return
+            try {
+                NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_OFFLINE_DEM_DOWNLOAD)
             } catch (_: Throwable) {
-                // Non-fatal
+                // Non-fatal in mocked/JVM environments
             }
         }
 

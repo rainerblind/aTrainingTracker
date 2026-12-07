@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P1`  
-**Version**: 1.0.5  
+**Version**: 1.0.6  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2165,20 +2165,23 @@ The workflow SHALL mandate that:
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit
-- **Implementation**: `app/src/main/AndroidManifest.xml`, `ManifestSecurityContractTest.kt`
-- **Rationale**: The application manifest (`app/src/main/AndroidManifest.xml`) SHALL enforce strict component encapsulation, harden external intent filter resolution, maintain Android 14+ background location foreground service recovery requirements, and preserve high-density memory and stability invariants (ATT-4027, extending `REQ-BLD-002` and aligning with `REQ-TRK-015`, `REQ-PER-012`, and `REQ-UI-164`):
+- **Implementation**: `app/src/main/AndroidManifest.xml`, `app/build.gradle`, `ManifestAndBuildConfigContractTest.kt`, `MergedManifestFgsAuditTest.kt`
+- **Rationale**: The application manifest (`app/src/main/AndroidManifest.xml`) SHALL enforce strict component encapsulation, harden external intent filter resolution, maintain Android 14+ background location foreground service recovery requirements, minimize Google Play permissions (`ATT-10168`), purge unused `firebase-analytics` / transitive AdServices components, and preserve high-density memory and stability invariants (`ATT-4027`, `ATT-9365`, `ATT-10168`, extending `REQ-BLD-002` and aligning with `REQ-TRK-015`, `REQ-TRK-022`, `REQ-UI-455`, `REQ-MAP-072.5`, `REQ-PER-012`, and `REQ-UI-164`).
+- **Description**:
 1. *Internal Component Encapsulation (`REQ-BLD-003.1`)*:
-• `ConfigPebbleViewsActivity` in `app/src/main/AndroidManifest.xml` SHALL be declared with `android:exported="false"`, eliminating unauthenticated external intent invocation surface for internal Pebble view configuration.
+• Decommissioned `ConfigPebbleViewsActivity` and `PebbleService` SHALL remain absent from `app/src/main/AndroidManifest.xml` (`ATT-8130`).
 2. *GPX Intent Filter Hardening & Path Scoping (`REQ-BLD-003.2`)*:
-• `GpxImportActivity` intent filters in `AndroidManifest.xml` SHALL remove invalid and redundant `android:host="*"` attributes and obsolete `android:scheme="file"` tags (blocked on API 24+).
-• For generic `application/octet-stream` MIME type data matching in `VIEW` intents, the filter SHALL constrain matching to GPX file extensions (`android:pathPattern=".*\\.gpx"`, `android:pathSuffix=".gpx"`), preventing the application from appearing in system "Open with" choosers for arbitrary non-GPX binary files.
+• `GpxImportActivity` intent filters in `AndroidManifest.xml` SHALL omit invalid `android:host="*"` attributes and obsolete `android:scheme="file"` tags (blocked on API 24+).
+• For generic `application/octet-stream` MIME type data matching in `VIEW` intents, the filter SHALL constrain matching to GPX file extensions (`android:pathPattern=".*\\.gpx"`, `android:pathSuffix=".gpx"`).
 3. *Background Location Permission Documentation Parity (`REQ-BLD-003.3`)*:
-• `app/src/main/AndroidManifest.xml` SHALL retain active `<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />` required by Android 14+ (`Build.VERSION_CODES.UPSIDE_DOWN_CAKE`) for background `START_STICKY` FGS recovery (`REQ-TRK-015`).
-• The misleading legacy manifest comment claiming background location is not necessary SHALL be replaced with accurate documentation explaining the Android 14+ FGS promotion contract.
+• `app/src/main/AndroidManifest.xml` SHALL retain active `<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />` required by Android 14+ (`Build.VERSION_CODES.UPSIDE_DOWN_CAKE`) for background `START_STICKY` FGS recovery (`REQ-TRK-015`) with accurate documentation.
 4. *Preservation of Build & Memory Invariants (`REQ-BLD-003.4`)*:
-• The application SHALL retain `android:largeHeap="true"` (`REQ-PER-012`) to support high-density period heatmaps and multi-session GIS vector tracks without OOM, retain local patched core library `local-repo/androidx.core:1.15.0-patched` (`REQ-UI-164`) against defective OEM ROM accessibility crashes, preserve AGP 9 compatibility flags (`android.newDsl=false`, `android.builtInKotlin=false`) for Secrets Gradle Plugin / legacy Kotlin plugin compatibility until AGP 10, and enable `android.nonFinalResIds=true` and `android.enableAppCompileTimeRClass=true` (`ATT-9365`) so resource edits do not invalidate `R.jar` across Kotlin compilation.
+• The application SHALL retain `android:largeHeap="true"` (`REQ-PER-012`), local patched core library `local-repo/androidx.core:1.15.0-patched` (`REQ-UI-164`), AGP 9 compatibility flags (`android.newDsl=false`, `android.builtInKotlin=false`), `android.nonFinalResIds=true` and `android.enableAppCompileTimeRClass=true` (`ATT-9365`), and `org.apache.http.legacy` (`android:required="false"`, `ATT-5561`).
 5. *Automated Manifest Security Contract Verification (`REQ-BLD-003.5`)*:
-• `ManifestSecurityContractTest.kt` SHALL verify via automated contract test that `ConfigPebbleViewsActivity` is not exported (`android:exported="false"`), `GpxImportActivity` contains no `host="*"` or `file` scheme, `ACCESS_BACKGROUND_LOCATION` is declared, and `largeHeap="true"` is retained.
+• `ManifestAndBuildConfigContractTest.kt` and `MergedManifestFgsAuditTest.kt` SHALL verify via XML DOM parsing that manifest encapsulation, GPX intent filter scoping, `ACCESS_BACKGROUND_LOCATION`, `largeHeap="true"`, and minimal Play permissions are enforced.
+6. *Google Play Permission Minimization & Unused `firebase-analytics`/AdServices Purge (`REQ-BLD-003.6`, added in `ATT-10168`)*:
+• `app/build.gradle` SHALL omit `com.google.firebase:firebase-analytics` while retaining `platform('com.google.firebase:firebase-bom:34.18.0')` and `com.google.firebase:firebase-crashlytics` standalone.
+• Source `AndroidManifest.xml` and merged debug/release manifests MUST retain `FOREGROUND_SERVICE_LOCATION` (and `WorkoutPostProcessingService` `shortService`) and MUST strictly omit `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, `READ_EXTERNAL_STORAGE`, `FOREGROUND_SERVICE_HEALTH`, `FOREGROUND_SERVICE_DATA_SYNC`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`, `ACCESS_ADSERVICES_ATTRIBUTION`, `ACCESS_ADSERVICES_AD_ID`, and `AppMeasurement*` (`AppMeasurementReceiver`, `AppMeasurementService`, `AppMeasurementJobService`) — adding explicit `tools:node="remove"` guards in `AndroidManifest.xml` if any remaining transitive dependency still contributes them.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Requirement ID & Target*: Net-new requirement `REQ-BLD-003` (*Manifest Component Security, Intent Filter Scoping & Permission Configuration Hygiene*), extending `REQ-BLD-002` and aligning with `REQ-TRK-015`, `REQ-PER-012`, and `REQ-UI-164`. Targets `app/src/main/AndroidManifest.xml` and `ManifestSecurityContractTest.kt`.
@@ -3388,3 +3391,4 @@ The workflow SHALL mandate that:
 | `1.0.2` | 2026-11-21 | Lane 2 (`ATT-9365` / base) | `ATT-9365` | Synchronized `REQ-BLD-003.4` (`nonFinalResIds=true`, `enableAppCompileTimeRClass=true`). |
 | `1.0.4` | 2026-11-22 | Lane 2 (`ATT-9603`, `--as agent1`) | `ATT-9603` | Added and verified `REQ-LIV-006` (transition-only debug logging in `LiveSegmentsRepository`). |
 | `1.0.5` | 2026-11-30 | Lane 2 (`ATT-9890`, `--as agent1`) | `ATT-9890` | Updated `REQ-PRO-025` worker heap ceiling (`768m` -> `1536m` across `maxParallelForks = 2`, preserving `<= 3.072 GB` aggregate cap) and documented `kover.currentProject.instrumentation` scoping to prevent `CoverageReport.save()` OOM. |
+| `1.0.6` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Extended `REQ-BLD-003` (`[Planned]`, added `REQ-BLD-003.6`) for Google Play permission minimization and unused `firebase-analytics` / transitive AdServices & `AppMeasurement*` purge while preserving `firebase-crashlytics` standalone. |
