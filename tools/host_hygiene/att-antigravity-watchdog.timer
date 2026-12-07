@@ -1,0 +1,11 @@
+[Unit]
+Description=Run aTrainingTracker Antigravity Boundary-Restart Watchdog every 60 seconds (ATT-10242)
+
+[Timer]
+OnBootSec=60s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Unit=att-antigravity-watchdog.service
+
+[Install]
+WantedBy=timers.target
