@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.14  
+**Version**: 1.0.16  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 8
+**Total Requirements**: 9
 
 ---
 
@@ -200,6 +200,27 @@
 
 ---
 
+### REQ-PRO-151: Dependency-Based Regression Test Selection in `auto_gate.py` & Un-Gated Fix-Up Rejection on `sprint/*` (`ATT-9518`, Finding `C-04`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-151`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/auto_gate.py`, `tools/verify_requirement_governance.py`, `tools/parallel_sprint_lock.py`
+- **Localization Parity**: `N/A - Python tooling & governance checks only`
+- **Rationale**: ASPICE 4.0 Finding `C-04` (`ATT-9518`, refreshed for Lean AAA v2) identified that `auto_gate.select_dependent_tests()` missed same-package callers without explicit imports, top-level Kotlin symbols, 1-hop `main -> main` transitive dependents, shared-infrastructure / system-doc / build / strings / `SensorType` escalations, and transitive Python reverse-dependencies, while `verify_commit_hygiene()` and `parallel_sprint_lock.py` lacked guards against un-gated code/test fix-ups or `chore(...)` code smuggling onto `sprint/*`.
+- **Description**:
+  1. *Dependency-Based Regression Selection (`REQ-PRO-151.1`, `tools/auto_gate.py`)*: `select_dependent_tests()` SHALL extract package, stem, and non-private top-level Kotlin/Java symbols from modified `app/src/main/java/` files, discover direct and 1-hop transitive dependent unit tests via explicit imports, wildcard imports, qualified references, and same-package symbol references without explicit imports, escalate shared-infrastructure (`TrainingApplication`, `TrackerService`, `BANALService`, `BaseDatabaseManager`, `DatabaseSchemaRegistry`, `SensorType.java`), `docs/system/*.md`, `app/build.gradle`/`AndroidManifest.xml`, and `strings*.xml` edits to affected contract/integration/governance suites, and build a bounded AST reverse-dependency import graph over `tools/*.py` to select all transitively affected `tools/test_*.py` suites.
+  2. *Un-Gated Fix-Up & `chore(...)` Smuggling Refusal (`REQ-PRO-151.2`, `tools/verify_requirement_governance.py`, `tools/parallel_sprint_lock.py`)*: `verify_commit_hygiene()` SHALL reject any post-cutoff commit lacking a valid `ATT-\d+` ticket key (except `chore(baseline):` touching strictly non-gated `docs/releases/*/manifest.md` files) and SHALL reject any `chore(...)` commit touching gated code/test/build paths (`app/src/`, `tools/`, `app/build.gradle`, `build.gradle*`, `settings.gradle*`, `gradle.properties`, `*Test.kt/.java`, `test_*.py`) unless authorized by `Interactive-PO:`; `parallel_sprint_lock.py --merge-ticket` SHALL refuse non-`ATT-*` ticket keys, `chore(...)` merges touching gated code/test/build paths, and Stage-6 guard bypasses when Jira config is present.
+  3. *Gate Defect Yield Metric Parity (`REQ-PRO-151.3`, `tools/sprint_metrics.py`, `tools/method_scorecard.py`)*: Existing Tier-A Gate 3 revision rate, Stage 6 bounce rate, and `process-escape` counts SHALL remain intact without regression.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-151` (`.1`–`.3`) extending `REQ-PRO-121.3`, `REQ-PRO-117`, and `REQ-PRO-137` while preserving legitimate `chore(ceremony1|ceremony2|metrics|baseline)` non-code commits, `Interactive-PO:` exemptions, and offline test compatibility (`ATT-TEST1`/`ATT-MAIN` without `.env.jira`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* modified Kotlin/Java or Python production files with same-package callers, top-level declarations, 1-hop transitive callers, shared-infra/system/build/strings/`SensorType` edits, or transitive `tools/*.py` imports, *When* `auto_gate.select_dependent_tests()` runs, *Then* all dependent Android and Python test suites are deterministically selected.
+  • *Given* an un-gated code/test fix-up commit lacking `ATT-\d+` or smuggling `app/src/`, `tools/`, or `app/build.gradle` into `chore(...)`, *When* `verify_commit_hygiene()` or `parallel_sprint_lock.py --merge-ticket` runs, *Then* it is rejected while all existing `sprint/2026-12-07_01_Früh` commits pass.
+- **Invariants**: Zero `app/src/main/` edits; zero false-positive failures on `sprint/2026-12-07_01_Früh`; `Localization Parity: N/A - Python tooling & governance checks only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -221,3 +242,5 @@
 | `1.0.11` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Promoted `REQ-STB-039` (`.1`–`.5`) to `[Verified]` after `290/290` targeted unit/Compose/contract tests PASS across `50` suites (`@Tst("TST-STB-039.1"`–`.5")`), `WorkoutRepository.kt` `5,047/5,117` LoC & `WorkoutClusterEngine.kt` `1,581/1,635` LoC, live `emulator-5554` Aftermath & Periods smoke (`0` crashes + `Rule 8.5` PNGs), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10153/`. |
 | `1.0.12` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Added `[Planned]` `REQ-PRO-150` (`REQ-PRO-150.1`–`.5`) for Ceremony 2 `./gradlew --stop` + `agent_emulator.py shutdown`, `host_memory_hygiene.py` `language_server` RSS boundary guard & Master rotation telemetry, opt-in archived chat pruning in `archive_schicht_chats.py`, and Rule 8.10 / skill governance updates. |
 | `1.0.13` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Promoted `REQ-PRO-150` (`REQ-PRO-150.1`–`.5`) to `[Verified]` after `62/62` Python tests PASS (`test_host_memory_hygiene.py`, `test_archive_schicht_chats.py`, `test_agent_emulator.py` with `@tst("TST-PRO-150.1"`–`.5")`), `verify_skills.py` `12/12` PASS, and `verify_requirement_governance.py` PASS. |
+| `1.0.14` | 2026-12-07 | Lane 1 Author (`ATT-9518`, `--as agent1`) | `ATT-9518` | Added `[Planned]` `REQ-PRO-151` (`REQ-PRO-151.1`–`.3`) for dependency-based regression test selection in `tools/auto_gate.py`, un-gated/chore-smuggled fix-up refusal in `verify_requirement_governance.py` & `parallel_sprint_lock.py`, and AC 3 gate-yield parity (`C-04`). |
+| `1.0.15` | 2026-12-07 | Lane 1 Author (`ATT-9518`, `--as agent1`) | `ATT-9518` | Promoted `REQ-PRO-151` (`REQ-PRO-151.1`–`.3`) to `[Verified]` after `324/324` Python tests PASS across 7 suites (`test_auto_gate.py`, `test_parallel_sprint_lock.py`, `test_verify_requirement_governance.py`, `test_jira_util.py`, `test_sprint_metrics.py`, `test_method_scorecard.py`, `test_flock_serialization.py`, tagged `@tst("TST-PRO-151.1"`–`.3")`), `verify_requirement_governance.py` exit `0`, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-9518/`). |

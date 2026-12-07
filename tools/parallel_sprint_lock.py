@@ -469,21 +469,27 @@ def _rebase_onto_sprint_with_index_recovery(current_wt, sprint_ref):
 
 def _verify_stage6_verdict_or_raise(clean_key, main_wt, verify_stage6_verdict=None):
     """
-    ATT-9519 / Finding C-05:
-    Refuses squash-merge if no [FINAL REVIEW (AGENT) — PASS] verdict comment exists in Jira.
-    Auto-enforced whenever Jira credentials (.env.jira or JIRA_API_TOKEN) are present for ATT-* keys,
-    or unconditionally when verify_stage6_verdict=True.
+    ATT-9519 / Finding C-05 / ATT-9518 C-04:
+    Refuses squash-merge if no [FINAL REVIEW (AGENT) — PASS] verdict comment exists in Jira,
+    or if ticket_key is not a valid ATT-* key (closing non-numeric Stage-6 bypasses when Jira
+    credentials are present).
     """
     if verify_stage6_verdict is False:
         return
+    if not re.match(r"^ATT-[A-Za-z0-9_-]+$", clean_key or ""):
+        raise RuntimeError(
+            f"Refusing --merge-ticket with invalid ticket key '{clean_key}'; expected ATT-<N> (REQ-PRO-151.2 / C-04)."
+        )
     if verify_stage6_verdict is None:
         if os.environ.get("ATT_SKIP_MERGE_VERDICT_CHECK") == "1":
-            return
-        if not re.match(r"^ATT-\d+$", clean_key or ""):
             return
         has_env = os.path.exists(os.path.join(main_wt, ".env.jira")) or bool(os.environ.get("JIRA_API_TOKEN"))
         if not has_env:
             return
+    if not re.match(r"^ATT-\d+$", clean_key or ""):
+        raise RuntimeError(
+            f"Refusing --merge-ticket with non-numeric Jira ticket key '{clean_key}' while Stage 6 verdict enforcement is active (C-04)."
+        )
 
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     if tools_dir not in sys.path:
@@ -500,6 +506,45 @@ def _get_staged_files(cwd):
     """Returns repo-relative paths currently staged in the index."""
     res = git_cmd(["diff", "--cached", "--name-only"], cwd=cwd, check=True)
     return [line.strip() for line in res.stdout.splitlines() if line.strip()]
+
+
+_MERGE_GATED_BUILD_FILES = frozenset({
+    "app/build.gradle",
+    "app/build.gradle.kts",
+    "build.gradle",
+    "build.gradle.kts",
+    "settings.gradle",
+    "settings.gradle.kts",
+    "gradle.properties",
+    "app/proguard-rules.pro",
+})
+
+
+def _validate_merge_commit_hygiene(staged_files, full_commit_msg, clean_key):
+    """
+    Reject un-gated chore(...) merges touching gated code/test/build files or summaries
+    missing the ticket key before committing onto sprint/* (REQ-PRO-151.2 / C-04).
+    """
+    first_line = (full_commit_msg.strip().splitlines()[0] if full_commit_msg.strip() else "").strip()
+    is_chore = bool(re.match(r"^chore\s*(?:\([^)]*\))?\s*:", first_line, re.IGNORECASE))
+    has_interactive_po = bool(re.search(r"^\s*Interactive-PO\s*:\s*\S+", full_commit_msg, re.MULTILINE | re.IGNORECASE))
+    gated = [
+        p for p in (staged_files or [])
+        if p.startswith(("app/src/", "tools/"))
+        or p in _MERGE_GATED_BUILD_FILES
+        or p.endswith(("Test.kt", "Test.java"))
+        or (os.path.basename(p).startswith("test_") and p.endswith(".py"))
+    ]
+    if is_chore and gated and not has_interactive_po:
+        return False, (
+            f"Refusing --merge-ticket chore(...) commit '{first_line}' touching gated code/test/build path(s) "
+            f"({', '.join(gated[:5])}) (REQ-PRO-151.2 / C-04)."
+        )
+    if re.match(r"^ATT-\d+$", clean_key or "") and not re.search(r"\bATT-\d+\b", full_commit_msg or ""):
+        return False, (
+            f"Refusing --merge-ticket commit summary '{first_line}' missing mandatory ATT-<N> ticket key (C-04)."
+        )
+    return True, ""
 
 
 def _has_kotlin_or_java_changes(paths):
@@ -726,6 +771,19 @@ def _merge_ticket_impl(
         full_commit_msg = format_commit_with_trailers(
             summary, agent_role=agent_role, agent_model=agent_model, reviewed_by=reviewed_by
         )
+        hyg_ok, hyg_msg = _validate_merge_commit_hygiene(
+            _get_staged_files(current_wt), full_commit_msg, clean_key
+        )
+        if not hyg_ok:
+            _rollback_merge_ticket_state(
+                current_wt=current_wt,
+                sprint_sha=sprint_sha,
+                orig_branch=current_branch,
+                existing_fb=existing_fb,
+                in_feature_wt=in_feature_wt,
+                detached_feat_wt=detached_feat_wt,
+            )
+            raise RuntimeError(hyg_msg)
         git_cmd(["commit", "-m", full_commit_msg], cwd=current_wt)
         new_sha = git_cmd(["rev-parse", "HEAD"], cwd=current_wt).stdout.strip()
     else:

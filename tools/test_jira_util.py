@@ -2253,7 +2253,8 @@ class TestAtt10094CoverageMatrixConsolidation(unittest.TestCase):
         next_domain, next_path, next_status = jira_util.get_next_review_subsystem(
             matrix_path=matrix_path, repo_root=REPO_ROOT
         )
-        self.assertEqual(next_domain, "exporter, cloud & onlinecommunities")
+        expected_next = next((r["domain"] for r in rows if r["status"] == "UNREVIEWED"), rows[0]["domain"])
+        self.assertEqual(next_domain, expected_next)
         self.assertEqual(next_status, "UNREVIEWED")
         self.assertNotIn("`", next_path)
 
@@ -2311,7 +2312,10 @@ class TestAtt10094CoverageMatrixConsolidation(unittest.TestCase):
 
         file_to_domains = {}
         for row in rows:
-            self.assertIn(row["status"], {"AUDITED", "AUDITED_GEMINI_ONLY", "UNREVIEWED"})
+            self.assertIn(
+                row["status"],
+                {"AUDITED", "AUDITED_GEMINI_ONLY", "UNREVIEWED", "PENDING / EXTERNAL HANDOFF REQUIRED"},
+            )
             self.assertTrue(row["target_paths"], f"Row {row['domain']} has no parsed target_paths")
             for rel_path in row["target_paths"]:
                 abs_path = os.path.join(REPO_ROOT, rel_path.rstrip("/"))

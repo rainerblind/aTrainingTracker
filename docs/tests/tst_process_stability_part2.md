@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.130  
+**Version**: 1.0.132  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 130
+**Total Tests**: 131
 
 ---
 
@@ -2282,6 +2282,24 @@
 
 ---
 
+### TST-PRO-151: **Dependency-Based Regression Test Selection & Un-Gated Sprint-Branch Fix-Up Guard Suite (`ATT-9518`, `C-04`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-151` (`REQ-PRO-151.1`–`REQ-PRO-151.3`)
+- **Component**: `tools/auto_gate.py`, `tools/verify_requirement_governance.py`, `tools/parallel_sprint_lock.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_parallel_sprint_lock.py`, `tools/sprint_metrics.py`, `tools/method_scorecard.py`
+- **Jira**: `ATT-9518`
+- **Test Description**:
+  1. *Dependency-Based Regression Test Selection (`TST-PRO-151.1`, `tools/test_auto_gate.py`)*:
+     • Verify `select_dependent_tests()` discovers Kotlin/Java tests referencing modified top-level declarations, same-package callers without explicit imports, explicit/wildcard imports across packages, 1-hop `main -> main` transitive callers, shared-infrastructure (`TrainingApplication`, `TrackerService`, `BANALService`, `BaseDatabaseManager`, `DatabaseSchemaRegistry`, `SensorType.java`), `docs/system/*.md`, `app/build.gradle`/`AndroidManifest.xml`, and `strings*.xml` escalations, and transitive AST reverse-dependency Python tests (`tools/*.py` -> `tools/test_*.py`). Tag `@tst("TST-PRO-151.1")`.
+  2. *Un-Gated Fix-Up & `chore(...)` Smuggling Refusal (`TST-PRO-151.2`, `tools/test_verify_requirement_governance.py`, `tools/test_parallel_sprint_lock.py`)*:
+     • Verify `verify_commit_hygiene()` rejects un-ticketed fix-ups and `chore(...)` commits smuggling `app/src/`, `tools/`, `app/build.gradle`, or test files (even when `chore(baseline):` or mentioning a ceremony `ATT-*` key) while preserving legitimate `chore(ceremony1|ceremony2|metrics|baseline)` non-code commits and `Interactive-PO:` overrides; verify `parallel_sprint_lock.py --merge-ticket` refuses non-`ATT-*` keys, `chore(...)` code/test merges, and non-numeric `ATT-*` Stage-6 bypasses when Jira env is present. Tag `@tst("TST-PRO-151.2")`.
+  3. *Gate Defect Yield Metric Parity (`TST-PRO-151.3`, `tools/test_auto_gate.py`, `tools/test_method_scorecard.py`, `tools/test_sprint_metrics.py`)*:
+     • Verify `sprint_metrics.py` & `method_scorecard.py` gate-yield metrics (`gate_3` revision rate, Stage 6 bounce rate, `process-escape` count) pass without regression. Tag `@tst("TST-PRO-151.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2418,3 +2436,5 @@
 | `1.0.127` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Promoted `TST-STB-039` (`.1`–`.5`, `@Tst`-linked across `CropWorkoutViewModelTest`, `CropWorkoutScreenUiTest`, `WorkoutCropExtremaRecomputerTest`, `TelemetryHistogramCalculatorTest`, `HrvThresholdEstimatorTest`, `HrvThresholdSummaryCardNonFiniteUiTest`, `CardioPowerDynamicsCardTest`, `PeriodBarGraphTest`, `PeriodBarGraphNonFiniteUiTest`) to `[Verified]` (`290/290` PASS across `50` targeted suites, `ArchitectureConformanceContractTest` `14/14`, `DetailedDesignParityContractTest` `3/3`, live `emulator-5554` Aftermath & Periods smoke `0` crashes + `Rule 8.5` PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10153/`). |
 | `1.0.128` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Added `[Planned]` `TST-PRO-150` (`TST-PRO-150.1`–`.5`) covering `agent_emulator.py shutdown`, `host_memory_hygiene.py` RSS+swap boundary guard & Master transcript telemetry, `archive_schicht_chats.py` opt-in pruning invariants, and governance/skill/Rule 8.10 contracts. |
 | `1.0.129` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Promoted `TST-PRO-150` (`TST-PRO-150.1`–`.5`, `@tst`-linked across `test_host_memory_hygiene.py`, `test_archive_schicht_chats.py`, `test_agent_emulator.py`) to `[Verified]` (`62/62` Python unit tests PASS, `verify_skills.py` `12/12` PASS, `verify_requirement_governance.py` PASS). |
+| `1.0.130` | 2026-12-07 | Lane 1 Author (`ATT-9518`, `--as agent1`) | `ATT-9518` | Added `[Planned]` `TST-PRO-151` (`TST-PRO-151.1`–`.3`) for `auto_gate` dependency-based test selection, un-gated/chore-smuggled fix-up refusal in `verify_requirement_governance.py` & `parallel_sprint_lock.py`, and AC 3 gate-yield parity (`C-04`). |
+| `1.0.131` | 2026-12-07 | Lane 1 Author (`ATT-9518`, `--as agent1`) | `ATT-9518` | Promoted `TST-PRO-151` (`TST-PRO-151.1`–`.3`, `@tst`-linked across `test_auto_gate.py`, `test_verify_requirement_governance.py`, `test_parallel_sprint_lock.py`) to `[Verified]` after `324/324` Python tests PASS across 7 suites (`181/181` in `test_auto_gate`, `test_parallel_sprint_lock`, `test_jira_util`, `test_sprint_metrics`, `test_method_scorecard`, `test_flock_serialization` + `143/143` in `test_verify_requirement_governance`), `verify_requirement_governance.py` exit `0`, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-9518/`). |

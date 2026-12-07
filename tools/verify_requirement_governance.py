@@ -2028,10 +2028,43 @@ def _is_retro_protected_path(path_str):
     return any(norm.startswith(prefix) for prefix in RETRO_PROTECTED_PREFIXES)
 
 
+_GATED_BUILD_FILES = frozenset({
+    "app/build.gradle",
+    "app/build.gradle.kts",
+    "build.gradle",
+    "build.gradle.kts",
+    "settings.gradle",
+    "settings.gradle.kts",
+    "gradle.properties",
+    "app/proguard-rules.pro",
+})
+_BASELINE_NON_TICKET_PREFIXES = ("docs/releases/", "docs/engineering/metrics/")
+_CHORE_SUBJECT_RE = re.compile(r"^chore\s*(?:\([^)]*\))?\s*:", re.IGNORECASE)
+_INTERACTIVE_PO_RE = re.compile(r"^\s*Interactive-PO\s*:\s*\S+", re.MULTILINE | re.IGNORECASE)
+
+
 def _is_product_src_path(path_str):
     """Returns True if path_str modifies Android production or test sources under app/src/."""
     norm = _normalize_repo_rel_path(path_str)
     return norm.startswith("app/src/")
+
+
+def _is_gated_code_or_test_path(path_str):
+    """
+    Returns True if path_str modifies production code, tests, tooling, or Gradle build files
+    that require a tracked ATT-<N> ticket and gate cycle (C-04 / REQ-PRO-151.2).
+    """
+    norm = _normalize_repo_rel_path(path_str)
+    if not norm:
+        return False
+    if norm.startswith(("app/src/", "tools/")):
+        return True
+    if norm in _GATED_BUILD_FILES:
+        return True
+    if norm.endswith(("Test.kt", "Test.java")):
+        return True
+    base = os.path.basename(norm)
+    return base.startswith("test_") and base.endswith(".py")
 
 
 def _extract_commit_ticket_keys(commit_message):
@@ -2135,18 +2168,18 @@ def _evaluate_retro_commit_files(
 
     if commit_message is not None:
         is_ceremony2 = bool(re.search(r"\bchore\s*\(\s*ceremony2\s*\)", commit_message, re.IGNORECASE))
-        has_interactive_po = bool(
-            re.search(r"^\s*Interactive-PO\s*:\s*\S+", commit_message, re.MULTILINE | re.IGNORECASE)
-        )
+        has_interactive_po = bool(_INTERACTIVE_PO_RE.search(commit_message))
         if not is_ceremony2:
-            if matched_ceremony_keys and (commit_ts is None or commit_ts > CEREMONY_PRODUCT_GUARD_CUTOFF_TS):
-                product_src_violations = [p for p in normalized if _is_product_src_path(p)]
-                if product_src_violations:
+            if matched_ceremony_keys and (not has_interactive_po) and (
+                commit_ts is None or commit_ts > CEREMONY_PRODUCT_GUARD_CUTOFF_TS
+            ):
+                gated_violations = [p for p in normalized if _is_gated_code_or_test_path(p)]
+                if gated_violations:
                     return False, [
                         "ERROR: Commit under Review & Retro ceremony ticket "
-                        f"{', '.join(matched_ceremony_keys)} modified PROHIBITED product source path(s) "
-                        "(app/src/**) without a dedicated product ticket and gate "
-                        f"(REQ-PRO-117 / ATT-9898): {', '.join(product_src_violations)}"
+                        f"{', '.join(matched_ceremony_keys)} modified PROHIBITED product/test/tool/build path(s) "
+                        "(app/src/**, tools/**, build config) without a dedicated product ticket and gate "
+                        f"(REQ-PRO-117 / ATT-9898 / C-04): {', '.join(gated_violations)}"
                     ]
             return True, ["PASS: Non-ceremony2 commit (dedicated ticket / standard workflow) exempted."]
         if has_interactive_po:
@@ -8331,6 +8364,59 @@ def verify_conflict_markers(repo_root=None, file_paths=None):
     return True, [f"PASS: Zero Git conflict markers detected ({scanned} tracked file(s) scanned)."]
 
 
+def _get_commit_changed_files(repo_root, sha):
+    """Return normalized repo-relative paths modified by commit sha."""
+    try:
+        out = subprocess.check_output(
+            ["git", "-c", "core.quotePath=false", "diff-tree", "--no-commit-id", "--name-only", "-r", "--root", sha],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace")
+        return [_normalize_repo_rel_path(line) for line in out.splitlines() if line.strip()]
+    except Exception:
+        return []
+
+
+def _evaluate_commit_hygiene_entry(full_sha, msg, changed_files):
+    """
+    Validate a single post-cutoff commit against ticket-key and chore-smuggling rules
+    (REQ-PRO-121.3 / REQ-PRO-151.2 / C-04). Returns error string or None.
+    """
+    first_line = (msg.strip().splitlines()[0] if msg.strip() else "").strip()
+    has_interactive_po = bool(_INTERACTIVE_PO_RE.search(msg or ""))
+    is_chore = bool(_CHORE_SUBJECT_RE.match(first_line))
+    normalized_files = [_normalize_repo_rel_path(p) for p in (changed_files or []) if str(p).strip()]
+    gated_files = [p for p in normalized_files if _is_gated_code_or_test_path(p)]
+
+    if is_chore and gated_files and not has_interactive_po:
+        return (
+            f"ERROR: Commit {full_sha[:8]} ('{first_line}') modifies gated code/test/build path(s) "
+            f"inside a chore(...) commit without a dedicated ticket gate (REQ-PRO-151.2 / C-04): "
+            f"{', '.join(gated_files[:5])}"
+        )
+
+    if first_line.startswith("chore(baseline):"):
+        if _COMMIT_TICKET_KEY_RE.search(msg):
+            return None
+        non_baseline = [
+            p for p in normalized_files
+            if not p.startswith(_BASELINE_NON_TICKET_PREFIXES)
+        ]
+        if non_baseline:
+            return (
+                f"ERROR: Commit {full_sha[:8]} ('{first_line}') lacks a mandatory Jira ticket key "
+                f"(ATT-\\d+) for non-baseline path(s) (REQ-PRO-121.3 / C-04): {', '.join(non_baseline[:5])}"
+            )
+        return None
+
+    if not _COMMIT_TICKET_KEY_RE.search(msg):
+        return (
+            f"ERROR: Commit {full_sha[:8]} ('{first_line}') lacks a mandatory Jira ticket key "
+            "(ATT-\\d+) (REQ-PRO-121.3 / C-04)."
+        )
+    return None
+
+
 def verify_commit_hygiene(
     repo_root=None,
     base_ref="develop",
@@ -8338,10 +8424,11 @@ def verify_commit_hygiene(
     refs_to_check=None,
 ):
     """
-    REQ-PRO-121.3 / TST-PRO-121.3:
+    REQ-PRO-121.3 / TST-PRO-121.3 / REQ-PRO-151.2:
     Verifies that post-cutoff non-merge commits (on develop / sprint branches) reference a Jira
-    ticket key (ATT-\\d+) in their commit message, while cleanly exempting pre-cutoff historical
-    commits (e.g. 7e5ff312, d7bf7698, 24ceaf94, 6a694bb1).
+    ticket key (ATT-\\d+) in their commit message and never smuggle gated code/test/build edits
+    into chore(...) commits, while cleanly exempting pre-cutoff historical commits and legitimate
+    non-code chore(ceremony1|ceremony2|metrics|baseline) commits.
     """
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -8399,14 +8486,10 @@ def verify_commit_hygiene(
             exempted += 1
             continue
         checked += 1
-        first_line = (msg.strip().splitlines()[0] if msg.strip() else "").strip()
-        if first_line.startswith("chore(baseline):"):
-            # Baseline manifest recording commits may omit ATT key if strictly under docs/releases/
-            continue
-        if not _COMMIT_TICKET_KEY_RE.search(msg):
-            errors.append(
-                f"ERROR: Commit {full_sha[:8]} ('{first_line}') lacks a mandatory Jira ticket key (ATT-\\d+) (REQ-PRO-121.3)."
-            )
+        changed_files = _get_commit_changed_files(repo_root, full_sha)
+        err = _evaluate_commit_hygiene_entry(full_sha, msg, changed_files)
+        if err:
+            errors.append(err)
 
     if errors:
         return False, errors

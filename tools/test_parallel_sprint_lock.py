@@ -344,6 +344,68 @@ class TestMergeTicketCompileSmokeCheck(unittest.TestCase):
             sprint_before,
         )
 
+    def test_tst_pro_151_2_merge_ticket_rejects_ungated_keys_and_chore_code_smuggling(self):
+        """ATT-9518 (C-04 AC 2): Refuse non-ATT keys, non-numeric Stage-6 bypass when Jira env exists, and chore(...) merges touching gated code/test files."""
+        main_repo = self._init_git_repo(gradlew_exit_code=0)
+        sprint_before = subprocess.check_output(
+            ["git", "rev-parse", "refs/heads/sprint/2026-11-30_01_Früh"], cwd=main_repo, text=True
+        ).strip()
+
+        # 1. Non-ATT ticket key rejected immediately
+        with self.assertRaises(RuntimeError) as ctx_bad_key:
+            run_merge_ticket(
+                ticket_key="tier2-fixup",
+                sprint="sprint/2026-11-30_01_Früh",
+                summary="tier2-fixup: patch test",
+                cwd=main_repo,
+                lock_path=self.lock_file,
+            )
+        self.assertIn("invalid ticket key", str(ctx_bad_key.exception).lower())
+
+        # 2. Non-numeric ATT-* key rejected when .env.jira is present (closes Stage-6 bypass)
+        with open(os.path.join(main_repo, ".env.jira"), "w", encoding="utf-8") as f:
+            f.write("JIRA_URL=https://example.invalid\n")
+        with self.assertRaises(RuntimeError) as ctx_non_num:
+            run_merge_ticket(
+                ticket_key="ATT-FAKE",
+                sprint="sprint/2026-11-30_01_Früh",
+                summary="ATT-FAKE: bypass test",
+                cwd=main_repo,
+                lock_path=self.lock_file,
+            )
+        self.assertIn("non-numeric", str(ctx_non_num.exception).lower())
+        os.unlink(os.path.join(main_repo, ".env.jira"))
+
+        # 3. chore(...) summary touching app/src/test/ is rejected and rolled back cleanly
+        wt_chore = os.path.join(self.temp_dir.name, "wt_chore_smuggle")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-9518", wt_chore, "sprint/2026-11-30_01_Früh"],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        kt_rel = os.path.join("app", "src", "test", "java", "SmuggledTest.kt")
+        os.makedirs(os.path.join(wt_chore, os.path.dirname(kt_rel)), exist_ok=True)
+        with open(os.path.join(wt_chore, kt_rel), "w", encoding="utf-8") as f:
+            f.write("class SmuggledTest\n")
+        subprocess.run(["git", "add", kt_rel], cwd=wt_chore, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-9518: add test"], cwd=wt_chore, check=True, capture_output=True)
+
+        with self.assertRaises(RuntimeError) as ctx_chore:
+            run_merge_ticket(
+                ticket_key="ATT-9518",
+                sprint="sprint/2026-11-30_01_Früh",
+                summary="chore(ceremony2): ATT-9518 smuggle test edit",
+                cwd=wt_chore,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=False,
+            )
+        self.assertIn("chore(...)", str(ctx_chore.exception))
+        self.assertEqual(
+            subprocess.check_output(["git", "rev-parse", "refs/heads/sprint/2026-11-30_01_Früh"], cwd=main_repo, text=True).strip(),
+            sprint_before,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

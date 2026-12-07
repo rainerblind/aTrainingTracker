@@ -6325,6 +6325,95 @@ class TestATT9516RevertAndDeviationSurfacing(unittest.TestCase):
             qa_text = qf.read()
         self.assertIn("8.4 Legacy `[Verified]` TST Ratchet Burn-Down Plan", qa_text)
 
+    @tst("TST-PRO-151.2")
+    def test_tst_pro_151_2_rejects_ungated_and_chore_smuggled_fixups_and_preserves_legit_chores(self):
+        """ATT-9518 (C-04 AC 2): Reject un-ticketed fix-ups & chore(...) code/test smuggling while keeping legitimate non-code chore commits green."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            git_env = dict(
+                os.environ,
+                GIT_AUTHOR_NAME="T",
+                GIT_AUTHOR_EMAIL="t@e.com",
+                GIT_COMMITTER_NAME="T",
+                GIT_COMMITTER_EMAIL="t@e.com",
+                GIT_AUTHOR_DATE="1800000000 +0000",
+                GIT_COMMITTER_DATE="1800000000 +0000",
+            )
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            # Base commit on develop
+            rel_dir = os.path.join(tmpdir, "docs", "releases", "sprint_1")
+            mgt_dir = os.path.join(tmpdir, "docs", "management")
+            metrics_dir = os.path.join(tmpdir, "docs", "engineering", "metrics")
+            test_dir = os.path.join(tmpdir, "app", "src", "test", "java", "com", "example")
+            tools_dir = os.path.join(tmpdir, "tools")
+            for d in (rel_dir, mgt_dir, metrics_dir, test_dir, tools_dir):
+                os.makedirs(d, exist_ok=True)
+            with open(os.path.join(rel_dir, "manifest.md"), "w", encoding="utf-8") as f:
+                f.write("# Base\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9000: base"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            # Branch off develop like sprint/*
+            subprocess.run(["git", "checkout", "-b", "sprint/2026-12-07_01_Früh"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            # 1. Legitimate non-code chore(baseline) without ATT key + chore(ceremony1) + chore(metrics) -> PASS
+            with open(os.path.join(rel_dir, "manifest.md"), "a", encoding="utf-8") as f:
+                f.write("Manifest row\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(baseline): record manifest for sprint_1"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            with open(os.path.join(mgt_dir, "risk_register.md"), "w", encoding="utf-8") as f:
+                f.write("| risk |\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(ceremony1): record Ceremony 1 risk review (ATT-10245)"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            with open(os.path.join(metrics_dir, "tier_changes.jsonl"), "w", encoding="utf-8") as f:
+                f.write("{}\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(metrics): record tier assignments for ATT-10252"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_legit, msgs_legit = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertTrue(ok_legit, f"Legitimate non-code chores must pass: {msgs_legit}")
+
+            # 2. chore(baseline) smuggling a test fix without ATT key -> FAIL
+            test_file = os.path.join(test_dir, "FlakyTest.kt")
+            with open(test_file, "w", encoding="utf-8") as f:
+                f.write("class FlakyTest\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(baseline): patch flaky test"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_smug1, errs_smug1 = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertFalse(ok_smug1)
+            self.assertTrue(any("chore(...)" in e for e in errs_smug1), errs_smug1)
+
+            # 3. chore(ceremony2) smuggling tools/ edit even WITH an ATT key -> FAIL
+            subprocess.run(["git", "reset", "--hard", "HEAD~1"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            with open(os.path.join(tools_dir, "helper.py"), "w", encoding="utf-8") as f:
+                f.write("x = 1\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(ceremony2): tier2 fixup (ATT-10209)"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_smug2, errs_smug2 = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertFalse(ok_smug2)
+            self.assertTrue(any("tools/helper.py" in e for e in errs_smug2), errs_smug2)
+
+            # 4. chore(metrics) smuggling app/build.gradle -> FAIL
+            subprocess.run(["git", "reset", "--hard", "HEAD~1"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            os.makedirs(os.path.join(tmpdir, "app"), exist_ok=True)
+            with open(os.path.join(tmpdir, "app", "build.gradle"), "w", encoding="utf-8") as f:
+                f.write("// edited\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "chore(metrics): bump gradle (ATT-10209)"], cwd=tmpdir, env=git_env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_smug3, errs_smug3 = verify_commit_hygiene(repo_root=tmpdir, base_ref="develop")
+            self.assertFalse(ok_smug3)
+            self.assertTrue(any("app/build.gradle" in e for e in errs_smug3), errs_smug3)
+
+            # 5. Live sprint/2026-12-07_01_Früh baseline commits remain 100% green
+            live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+            ok_live, msgs_live = verify_commit_hygiene(repo_root=live_root, base_ref="develop")
+            self.assertTrue(ok_live, f"Live sprint branch commit hygiene must stay green: {msgs_live}")
+
 
 if __name__ == "__main__":
     unittest.main()
