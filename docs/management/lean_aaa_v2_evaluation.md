@@ -6,6 +6,8 @@
 **Target Release**: `V5.0.0` | **Version**: 1.0.0  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Clean  
 **Last Review Date**: 2026-12-06  
 **Governing Ticket**: [ATT-9548](https://rainerblind.atlassian.net/browse/ATT-9548) (Parent Epic [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537))  
 **Experiment Protocol**: [`docs/management/lean_aaa_v2_experiment.md`](lean_aaa_v2_experiment.md) (`DOC-MGT-LEAN-AAA` v1.0.0)  

@@ -1,9 +1,11 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P1`  
-**Version**: 1.0.7  
+**Version**: 1.0.8  
 **Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `process_stability_part1`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
@@ -2102,7 +2104,7 @@ The workflow SHALL mandate that:
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Requirement ID & Target*: Net-new requirement `REQ-STB-019` under Stability Epic `ATT-235`, amending `REQ-UI-356` (*Workout Start & In-Ride Low Sensor Battery Alert Snackbars*). Targets `MainActivityWithNavigation.kt` and `TrainingApplication.java`.
-2. *Historical Origin & Commit Trace*: Sprint 2026-42.1 (`ATT-3313`, `ATT-3451`) implemented in-ride battery alert snackbars; legacy service binding predates `BANALServiceRepository`. Discovered during whole-app architecture review (`feature/ATT-3921` @ `0234bfc0`), tracked in `ATT-4020`.
+2. *Historical Origin & Commit Trace*: Sprint 2026-42.1 (`ATT-3313`, `ATT-3451`) implemented in-ride battery alert snackbars; legacy service binding predates `BANALServiceRepository`. Discovered during whole-app architecture review (`feature/ATT-3921` @ `0234bfc0`), tracked in `ATT-4020`. Subsequently refined in `ATT-9938` (commit `334ce444`, audited in `ATT-10123`) renaming `checkSensorBatteryOnStart` -> `checkSensorBatteryOnLaunch` and `Dispatchers.IO` -> `ioDispatcher` in `REQ-STB-019.2`.
 3. *Root Reason for Existing Formulation*: In-ride battery alerting was placed directly in `MainActivityWithNavigation` for convenient HUD snackbar access; `isChangingConfigurations` guard attempted to optimize service rebinding across rotations but violated Android's requirement that destroying activities unbind their registered connections. Database queries were executed synchronously on the main thread for legacy convenience.
 4. *Preservation of Core Invariants*: 20% warning / 10% critical thresholds, session deduplication, `GetBanalServiceInterface` contract, non-blocking UI responsiveness, and 100% clean-room test pass rate are strictly preserved.
 
@@ -3393,3 +3395,4 @@ The workflow SHALL mandate that:
 | `1.0.5` | 2026-11-30 | Lane 2 (`ATT-9890`, `--as agent1`) | `ATT-9890` | Updated `REQ-PRO-025` worker heap ceiling (`768m` -> `1536m` across `maxParallelForks = 2`, preserving `<= 3.072 GB` aggregate cap) and documented `kover.currentProject.instrumentation` scoping to prevent `CoverageReport.save()` OOM. |
 | `1.0.6` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Extended `REQ-BLD-003` (`[Planned]`, added `REQ-BLD-003.6`) for Google Play permission minimization and unused `firebase-analytics` / transitive AdServices & `AppMeasurement*` purge while preserving `firebase-crashlytics` standalone. |
 | `1.0.7` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |
+| `1.0.8` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Corrective version bump & Requirement Archaeology entry for `ATT-9938` (`334ce444`), which modified `[Verified]` `REQ-STB-019.2` (`checkSensorBatteryOnStart` -> `checkSensorBatteryOnLaunch`, `Dispatchers.IO` -> `ioDispatcher`) without bumping `1.0.5` (`REQ-PRO-120.2`, KW49 audit `C49-02`). |

@@ -2,8 +2,10 @@
 
 **Document ID**: `DOC-TST-REVIEWS`  
 **Version**: 1.0.33  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Clean  
 
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  

@@ -293,22 +293,19 @@
         </activity>
 
         <!-- <uses-library android:name="com.dsi.ant.antradio_library" /> -->
-        <!-- Android Health Connect Permissions Rationale & Usage Activity (ATT-3052, ATT-6711 / REQ-SET-100) -->
+        <!-- Android Health Connect Permissions Rationale & Usage Aliases (ATT-3052, ATT-6711, ATT-10167 / REQ-SET-100.2) -->
+        <!-- Android 13 and lower: standalone Health Connect APK launches ACTION_SHOW_PERMISSIONS_RATIONALE without START_VIEW_PERMISSION_USAGE -->
         <activity-alias
             android:name=".trainingtracker.HealthConnectRationaleActivity"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:label="@string/app_name"
-            android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
             android:targetActivity=".trainingtracker.activities.MainActivityWithNavigation">
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
-                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
-            </intent-filter>
         </activity-alias>
+        <!-- Android 14+: OS Permission Controller launches VIEW_PERMISSION_USAGE + HEALTH_PERMISSIONS guarded by START_VIEW_PERMISSION_USAGE -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"
             android:exported="true"
@@ -316,9 +313,6 @@
             android:label="@string/app_name"
             android:permission="android.permission.START_VIEW_PERMISSION_USAGE"
             android:targetActivity=".trainingtracker.activities.MainActivityWithNavigation">
-            <intent-filter>
-                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
-            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
                 <category android:name="android.intent.category.HEALTH_PERMISSIONS" />

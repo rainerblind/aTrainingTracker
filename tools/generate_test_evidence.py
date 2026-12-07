@@ -17,6 +17,7 @@ Ingests:
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -188,6 +189,54 @@ GROUP_B_MANUAL_NFRS = [
 ]
 
 
+def _sha256_file(path: str) -> str:
+    """Computes lowercase hex SHA-256 digest of a file."""
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def is_git_worktree(repo_root: str) -> bool:
+    """Returns True if repo_root is inside a Git working tree."""
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return res.returncode == 0 and res.stdout.strip().lower() == "true"
+    except Exception:
+        return False
+
+
+def check_git_clean_tree(repo_root: str) -> Tuple[Optional[bool], List[str]]:
+    """
+    Checks git status --porcelain in repo_root.
+    Returns (is_clean, dirty_entries). Returns (None, []) when repo_root is not a git worktree.
+    """
+    if not is_git_worktree(repo_root):
+        return None, []
+    try:
+        res = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            err = (res.stderr or res.stdout or "git status failed").strip()
+            return False, [err]
+        dirty = [line.rstrip("\r\n") for line in res.stdout.splitlines() if line.strip()]
+        return len(dirty) == 0, dirty
+    except Exception as exc:
+        return False, [str(exc)]
+
+
 def get_git_commit(repo_root: str) -> str:
     """Retrieves current Git commit SHA from repo_root."""
     try:
@@ -201,6 +250,124 @@ def get_git_commit(repo_root: str) -> str:
         return res.stdout.strip()
     except Exception:
         return "UNKNOWN_COMMIT"
+
+
+def get_git_commit_metadata(repo_root: str, commit_sha: Optional[str] = None) -> Dict[str, Any]:
+    """
+    Captures exact HEAD commit SHA, branch name, detached status, and branch reachability
+    metadata (C49-03 / ATT-10124) so dangling/unintegrated commits are never silently masked.
+    """
+    in_git = is_git_worktree(repo_root)
+    head_sha = get_git_commit(repo_root) if in_git else (commit_sha or "UNKNOWN_COMMIT")
+    effective_sha = commit_sha or head_sha
+    branch = None
+    is_detached = False
+    reachable_branches: List[str] = []
+
+    if in_git and effective_sha and effective_sha != "UNKNOWN_COMMIT":
+        try:
+            br = subprocess.run(
+                ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if br.returncode == 0:
+                branch_out = br.stdout.strip()
+                if branch_out == "HEAD":
+                    is_detached = True
+                    branch = "HEAD (detached)"
+                else:
+                    branch = branch_out
+        except Exception:
+            pass
+
+        try:
+            contains = subprocess.run(
+                ["git", "branch", "--format=%(refname:short)", "--contains", effective_sha],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if contains.returncode == 0:
+                reachable_branches = sorted(
+                    {
+                        line.strip()
+                        for line in contains.stdout.splitlines()
+                        if line.strip() and not line.strip().startswith("(")
+                    }
+                )
+        except Exception:
+            pass
+
+    return {
+        "in_git_worktree": in_git,
+        "commit": effective_sha,
+        "head_commit": head_sha,
+        "branch": branch,
+        "is_detached": is_detached,
+        "reachable_branches": reachable_branches,
+        "is_reachable_on_branch": len(reachable_branches) > 0 if in_git else None,
+    }
+
+
+def _normalize_targeted_rerun_suites(suites: Optional[List[str]]) -> List[str]:
+    """Normalizes repeatable/comma-separated suite names while preserving order."""
+    normalized: List[str] = []
+    seen = set()
+    for entry in suites or []:
+        for part in str(entry or "").split(","):
+            item = part.strip()
+            if item and item not in seen:
+                seen.add(item)
+                normalized.append(item)
+    return normalized
+
+
+def verify_weekly_evidence_manifest(manifest_path: str) -> Tuple[bool, List[str]]:
+    """
+    Verifies a companion weekly_YYYY_KWww.manifest.json against its sibling .json and .md files.
+    Returns (ok, messages).
+    """
+    if not manifest_path or not os.path.isfile(manifest_path):
+        return False, [f"Manifest file not found: {manifest_path}"]
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as fh:
+            manifest = json.load(fh)
+    except Exception as exc:
+        return False, [f"Failed to parse manifest JSON ({manifest_path}): {exc}"]
+
+    if not isinstance(manifest, dict):
+        return False, ["Manifest payload must be a JSON object."]
+
+    errors: List[str] = []
+    if not str(manifest.get("commit_sha") or "").strip():
+        errors.append("Manifest missing non-empty commit_sha.")
+    if not str(manifest.get("timestamp_utc") or "").strip():
+        errors.append("Manifest missing non-empty timestamp_utc.")
+
+    files_map = manifest.get("files")
+    if not isinstance(files_map, dict) or not files_map:
+        errors.append("Manifest missing non-empty files hash map.")
+        return False, errors
+
+    manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
+    for rel_name, expected_sha in sorted(files_map.items()):
+        target_file = os.path.join(manifest_dir, rel_name)
+        if not os.path.isfile(target_file):
+            errors.append(f"Referenced artifact missing: {rel_name}")
+            continue
+        actual_sha = _sha256_file(target_file)
+        if actual_sha != expected_sha:
+            errors.append(
+                f"SHA-256 mismatch for {rel_name}: expected {expected_sha}, got {actual_sha}"
+            )
+
+    if errors:
+        return False, errors
+    return True, [f"Verified {len(files_map)} artifact SHA-256 digest(s) in {os.path.basename(manifest_path)}."]
 
 
 _KOVER_OOM_RE = re.compile(r"OutOfMemoryError|Out of memory error", re.IGNORECASE)
@@ -631,6 +798,9 @@ def render_markdown_evidence(
     nfr_summary: Optional[Dict[str, Any]] = None,
     rebaseline_summary: Optional[Dict[str, Any]] = None,
     python_summary: Optional[Dict[str, Any]] = None,
+    commit_metadata: Optional[Dict[str, Any]] = None,
+    non_baseline_dirty_tree: bool = False,
+    rerun_provenance: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Renders structured Markdown test evidence deliverable (REQ-PRO-100.1)."""
     failures = test_summary.get("failures", 0)
@@ -647,8 +817,26 @@ def render_markdown_evidence(
         "",
         f"- **Target**: `{target_id}` (Type: `{target_type}`)",
         f"- **Git Commit**: `{commit_sha}`",
+    ]
+    if commit_metadata:
+        branch_label = commit_metadata.get("branch") or "N/A"
+        reachable = commit_metadata.get("reachable_branches") or []
+        reach_str = ", ".join(f"`{b}`" for b in reachable) if reachable else "None (unreachable/detached)"
+        if commit_metadata.get("in_git_worktree"):
+            md.append(
+                f"- **Branch / Reachability**: `{branch_label}` | Reachable on: {reach_str} | "
+                f"Clean Tree: `{commit_metadata.get('clean_tree')}`"
+            )
+    if non_baseline_dirty_tree:
+        md.append(
+            "- **Baseline Status**: **NON-BASELINE (DIRTY WORKING TREE OVERRIDE via `--allow-dirty-non-baseline`)**"
+        )
+    first_run_note = ""
+    if rerun_provenance and int(rerun_provenance.get("first_run_failures") or 0) > 0:
+        first_run_note = f"; first-run had {int(rerun_provenance['first_run_failures'])} failure(s) before targeted re-run"
+    md.extend([
         f"- **Timestamp**: `{timestamp}`",
-        f"- **Overall Test Result**: **{overall_result}** ({failures} failure(s), {errors} error(s))",
+        f"- **Overall Test Result**: **{overall_result}** ({failures} failure(s), {errors} error(s){first_run_note})",
         "",
         "---",
         "",
@@ -659,7 +847,15 @@ def render_markdown_evidence(
         f"- **Errors**: {errors:,}",
         f"- **Skipped**: {skipped:,}",
         f"- **Execution Duration**: {time_sec:.2f}s",
-    ]
+    ])
+    if rerun_provenance:
+        fr_fail = int(rerun_provenance.get("first_run_failures") or 0)
+        suites = rerun_provenance.get("targeted_rerun_suites") or []
+        suites_str = ", ".join(f"`{s}`" for s in suites) if suites else "None"
+        md.append(f"- **First-Run Failures (Pre-Rerun)**: {fr_fail:,}")
+        md.append(f"- **Targeted Re-Run Suites**: {suites_str}")
+        if rerun_provenance.get("rerun_note"):
+            md.append(f"- **Re-Run Provenance Note**: {rerun_provenance['rerun_note']}")
     if python_summary and int(python_summary.get("total", 0) or 0) > 0:
         md.append(
             f"- **Python Tooling Tests Included**: {int(python_summary.get('passed', 0)):,}/"
@@ -949,17 +1145,69 @@ def generate_test_evidence(
     python_results_json_path: Optional[str] = None,
     python_results_json_paths: Optional[List[str]] = None,
     run_python_tests: Optional[bool] = None,
+    allow_dirty_non_baseline: bool = False,
+    first_run_failures: Optional[int] = None,
+    targeted_rerun_suites: Optional[List[str]] = None,
+    rerun_note: Optional[str] = None,
 ) -> Tuple[str, str, Dict[str, Any]]:
     """
-    Main test evidence generator function (REQ-PRO-100 / ATT-9497 / ATT-9900).
+    Main test evidence generator function (REQ-PRO-100 / ATT-9497 / ATT-9900 / ATT-10124).
     Produces:
       docs/engineering/test_evidence/<target_id>.md
       docs/engineering/test_evidence/<target_id>.json
+      docs/engineering/test_evidence/<target_id>.manifest.json (for weekly_* baselines)
     Returns (md_path, json_path, payload_dict).
-    Raises ValueError if total tests < min_tests or failures/errors > 0 without allow_failure=True.
+    Raises ValueError if weekly_* runs on a dirty git tree without allow_dirty_non_baseline,
+    if total tests < min_tests, or if failures/errors > 0 without allow_failure=True.
     """
     root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    commit = commit_sha or get_git_commit(root)
+    is_weekly_target = str(target_id or "").startswith("weekly_")
+
+    if first_run_failures is not None and int(first_run_failures) < 0:
+        raise ValueError(f"--first-run-failures must be >= 0 (got {first_run_failures}).")
+
+    is_clean_tree, dirty_entries = check_git_clean_tree(root)
+    if is_weekly_target:
+        if is_clean_tree is None and commit_sha is None and not allow_dirty_non_baseline:
+            raise ValueError(
+                f"Refusing to generate weekly baseline '{target_id}' outside a git repository without "
+                "explicit --commit or --allow-dirty-non-baseline (C49-03 / ATT-10124)."
+            )
+        if is_clean_tree is False and not allow_dirty_non_baseline:
+            preview = "; ".join(dirty_entries[:5])
+            extra = f" (+{len(dirty_entries) - 5} more)" if len(dirty_entries) > 5 else ""
+            raise ValueError(
+                f"Refusing to generate weekly baseline '{target_id}' on a dirty working tree "
+                f"({len(dirty_entries)} uncommitted/untracked path(s): {preview}{extra}). "
+                "Commit/integrate all changes first so git rev-parse HEAD binds the final state, "
+                "or pass --allow-dirty-non-baseline for non-baseline runs (C49-03 / ATT-10124)."
+            )
+
+    head_commit = get_git_commit(root) if is_clean_tree is not None else None
+    if is_weekly_target and is_clean_tree is not None and commit_sha and head_commit and commit_sha != head_commit and not allow_dirty_non_baseline:
+        raise ValueError(
+            f"Refusing to bind stale/mismatched commit '{commit_sha}' for weekly baseline '{target_id}' "
+            f"(current HEAD is '{head_commit}'). Run without --commit or commit cleanly first (C49-03)."
+        )
+
+    commit = commit_sha or head_commit or get_git_commit(root)
+    commit_metadata = get_git_commit_metadata(root, commit_sha=commit)
+    commit_metadata["clean_tree"] = is_clean_tree
+    commit_metadata["dirty_paths_count"] = len(dirty_entries)
+    non_baseline_dirty = bool(allow_dirty_non_baseline and is_clean_tree is False)
+    commit_metadata["non_baseline_dirty_tree"] = non_baseline_dirty
+
+    normalized_rerun_suites = _normalize_targeted_rerun_suites(targeted_rerun_suites)
+    rerun_provenance: Optional[Dict[str, Any]] = None
+    if first_run_failures is not None or normalized_rerun_suites or (rerun_note and str(rerun_note).strip()):
+        fr_count = int(first_run_failures) if first_run_failures is not None else 0
+        rerun_provenance = {
+            "had_first_run_failures": fr_count > 0,
+            "first_run_failures": fr_count,
+            "targeted_rerun_suites": normalized_rerun_suites,
+            "rerun_note": str(rerun_note).strip() if rerun_note and str(rerun_note).strip() else None,
+        }
+
     ts = timestamp or datetime.datetime.now(datetime.timezone.utc).isoformat()
     output_directory = out_dir or os.path.join(root, "docs", "engineering", "test_evidence")
     os.makedirs(output_directory, exist_ok=True)
@@ -1195,10 +1443,14 @@ def generate_test_evidence(
         except Exception:
             rebaseline_summary = None
 
+    file_stem = target_id.replace("/", "_")
+    manifest_path = os.path.join(output_directory, f"{file_stem}.manifest.json") if is_weekly_target else None
+
     payload = {
         "target": target_id,
         "type": target_type,
         "commit": commit,
+        "commit_metadata": commit_metadata,
         "timestamp": ts,
         "correlation_mode": "method_level",
         "unit_tests": test_summary,
@@ -1209,6 +1461,12 @@ def generate_test_evidence(
         "skipped_methods": skipped_methods_by_class,
         "nfr_verification": nfr_summary,
     }
+    if non_baseline_dirty:
+        payload["non_baseline_dirty_tree"] = True
+    if rerun_provenance is not None:
+        payload["rerun_provenance"] = rerun_provenance
+    if manifest_path is not None:
+        payload["manifest_file"] = os.path.basename(manifest_path)
     if python_summary is not None and int(python_summary.get("total", 0) or 0) > 0:
         payload["python_tests"] = python_summary
     if rebaseline_summary is not None:
@@ -1216,7 +1474,6 @@ def generate_test_evidence(
 
     # 4. Write Files
     # Normalize filename: e.g. sprint/2026-46.8 -> sprint_2026-46.8
-    file_stem = target_id.replace("/", "_")
     json_path = os.path.join(output_directory, f"{file_stem}.json")
     md_path = os.path.join(output_directory, f"{file_stem}.md")
 
@@ -1234,13 +1491,39 @@ def generate_test_evidence(
         nfr_summary=nfr_summary,
         rebaseline_summary=rebaseline_summary,
         python_summary=python_summary,
+        commit_metadata=commit_metadata,
+        non_baseline_dirty_tree=non_baseline_dirty,
+        rerun_provenance=rerun_provenance,
     )
     with open(md_path, "w", encoding="utf-8") as f:
         f.write(md_content)
 
+    if manifest_path is not None:
+        manifest_payload = {
+            "schema_version": "1.0.0",
+            "target": target_id,
+            "type": target_type,
+            "commit_sha": commit,
+            "timestamp_utc": ts,
+            "non_baseline_dirty_tree": non_baseline_dirty,
+            "commit_metadata": commit_metadata,
+            "generated_by": {
+                "tool": "tools/generate_test_evidence.py",
+                "script_sha256": _sha256_file(os.path.abspath(__file__)),
+            },
+            "files": {
+                os.path.basename(json_path): _sha256_file(json_path),
+                os.path.basename(md_path): _sha256_file(md_path),
+            },
+        }
+        with open(manifest_path, "w", encoding="utf-8") as mf:
+            json.dump(manifest_payload, mf, indent=2, sort_keys=True)
+
     print(f"Generated test evidence files:")
     print(f"  Markdown: {md_path}")
     print(f"  JSON:     {json_path}")
+    if manifest_path is not None:
+        print(f"  Manifest: {manifest_path}")
     print(f"Summary: {test_summary.get('total', 0)} tests, {test_summary.get('failures', 0)} failures, Kover measured: {coverage_summary.get('measured')}")
 
     return md_path, json_path, payload
@@ -1378,6 +1661,29 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         action="store_false",
         help="Skip automatic tools/test_*.py execution even on weekly_*/release targets.",
     )
+    parser.add_argument(
+        "--allow-dirty-non-baseline",
+        action="store_true",
+        help="Override dirty working tree check on weekly_* targets and mark non_baseline_dirty_tree=true (ATT-10124).",
+    )
+    parser.add_argument(
+        "--first-run-failures",
+        type=int,
+        default=None,
+        help="Number of failures/errors observed in the initial full run prior to targeted re-runs (ATT-10124).",
+    )
+    parser.add_argument(
+        "--targeted-rerun-suites",
+        action="append",
+        default=None,
+        help="Targeted re-run suite name(s) (comma-separated or repeatable) recorded in rerun_provenance (ATT-10124).",
+    )
+    parser.add_argument(
+        "--rerun-note",
+        type=str,
+        default=None,
+        help="Explanation of initial failures and targeted re-run resolution recorded in rerun_provenance (ATT-10124).",
+    )
     return parser.parse_args(argv)
 
 
@@ -1444,6 +1750,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             fresh_batches=args.fresh_batches,
             python_results_json_paths=args.python_results_json,
             run_python_tests=args.run_python_tests,
+            allow_dirty_non_baseline=args.allow_dirty_non_baseline,
+            first_run_failures=args.first_run_failures,
+            targeted_rerun_suites=args.targeted_rerun_suites,
+            rerun_note=args.rerun_note,
         )
     except ValueError as err:
         print(f"Error: {err}", file=sys.stderr)

@@ -827,7 +827,7 @@
     <string name="zone_display_preview_title">Preview</string>
     <string name="zone_display_apply_all">Apply to all</string>
 
-    <string name="url_privacy">https://github.com/rainerblind/aTrainingTracker/blob/develop/privacy.md</string> <!-- TODO: replace develop with master -->
+    <string name="url_privacy">https://github.com/rainerblind/aTrainingTracker/blob/master/privacy.md</string>
     <string name="prefEmailExport">e-Mail</string>
 
 

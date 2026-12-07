@@ -953,6 +953,269 @@ class TestWeeklyBetaReleaseHelpers(unittest.TestCase):
             self.assertEqual(bm_main(["--repo-root", tmpdir, "generate-beta-notes", "--schicht", "01_Früh", "--date", "2026-12-01", "--out-dir", out_dir, "--json"]), 0)
             self.assertTrue(os.path.isfile(os.path.join(out_dir, "whatsnew-en-US")))
 
+    def test_verify_bundle_signature(self):
+        import zipfile
+        from baseline_manager import verify_bundle_signature
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            missing_aab = os.path.join(tmpdir, "missing.aab")
+            ok_miss, _, _ = verify_bundle_signature(missing_aab)
+            self.assertFalse(ok_miss)
+
+            unsigned_aab = os.path.join(tmpdir, "unsigned.aab")
+            with zipfile.ZipFile(unsigned_aab, "w") as zf:
+                zf.writestr("BundleConfig.pb", b"cfg")
+            ok_unsig, _, msg_unsig = verify_bundle_signature(unsigned_aab)
+            self.assertFalse(ok_unsig)
+            self.assertIn("ATRAININ", msg_unsig)
+
+            partial_aab = os.path.join(tmpdir, "partial.aab")
+            with zipfile.ZipFile(partial_aab, "w") as zf:
+                zf.writestr("META-INF/ATRAININ.SF", b"sf")
+            ok_part, _, _ = verify_bundle_signature(partial_aab)
+            self.assertFalse(ok_part)
+
+            signed_aab = os.path.join(tmpdir, "signed.aab")
+            with zipfile.ZipFile(signed_aab, "w") as zf:
+                zf.writestr("BundleConfig.pb", b"cfg")
+                zf.writestr("META-INF/ATRAININ.SF", b"sf")
+                zf.writestr("META-INF/ATRAININ.RSA", b"rsa")
+            ok_sig, entries, _ = verify_bundle_signature(signed_aab)
+            self.assertTrue(ok_sig)
+            self.assertEqual(entries, ["META-INF/ATRAININ.RSA", "META-INF/ATRAININ.SF"])
+
+    def test_stage_beta_bundle_dry_run_guards_and_rollback(self):
+        from baseline_manager import main as bm_main, stage_beta_bundle
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._init_beta_repo(tmpdir, version_code=275)
+            # Ensure initial branch is develop
+            subprocess.check_call(["git", "checkout", "-B", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            cache_dir = os.path.join(tmpdir, "beta_cache")
+
+            # 1. Dry-run succeeds without mutating app/build.gradle, git commits, tags, or cache_dir
+            ok_dry, dry_rep, _ = stage_beta_bundle(
+                schicht_name="2026-12-07_02_Spät",
+                ticket_key="ATT-10162",
+                release_date="2026-12-07",
+                dry_run=True,
+                cache_dir=cache_dir,
+                repo_root=tmpdir,
+                secrets_checker=lambda _: (True, "clean"),
+            )
+            self.assertTrue(ok_dry)
+            self.assertTrue(dry_rep["dry_run"])
+            self.assertEqual(dry_rep["version_code"], 276)
+            self.assertEqual(dry_rep["version_name"], "5.0.0-beta.2026-12-07")
+            self.assertEqual(dry_rep["beta_tag"], "beta/2026-12-07_2026-12-07_02_Spaet")
+            self.assertEqual(dry_rep["commit_message"], "ATT-10162: bump versionCode to 276 for beta/2026-12-07_2026-12-07_02_Spaet")
+            self.assertIn("Play Store Open Testing (Beta) Bundle Staged (Option A)", dry_rep["jira_handoff_comment"])
+            self.assertFalse(os.path.exists(cache_dir))
+            with open(os.path.join(tmpdir, "app", "build.gradle"), "r", encoding="utf-8") as f:
+                self.assertIn("versionCode = 275", f.read())
+
+            # 2. Invalid ticket rejected
+            ok_bad_tkt, _, _ = stage_beta_bundle(
+                schicht_name="02_Spät", ticket_key="BAD", dry_run=True, repo_root=tmpdir, secrets_checker=lambda _: (True, "ok")
+            )
+            self.assertFalse(ok_bad_tkt)
+
+            # 3. Non-develop branch rejected unless allow_non_develop=True
+            subprocess.check_call(["git", "checkout", "-b", "feature/ATT-10162"], cwd=tmpdir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            ok_br, _, msg_br = stage_beta_bundle(
+                schicht_name="02_Spät", release_date="2026-12-07", dry_run=True, repo_root=tmpdir, secrets_checker=lambda _: (True, "ok")
+            )
+            self.assertFalse(ok_br)
+            self.assertIn("develop", msg_br)
+            subprocess.check_call(["git", "checkout", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            # 4. Dirty working tree rejected unless allow_dirty=True
+            with open(os.path.join(tmpdir, "dirty.txt"), "w", encoding="utf-8") as f:
+                f.write("dirty\n")
+            ok_dirty, _, msg_dirty = stage_beta_bundle(
+                schicht_name="02_Spät", release_date="2026-12-07", dry_run=True, repo_root=tmpdir, secrets_checker=lambda _: (True, "ok")
+            )
+            self.assertFalse(ok_dirty)
+            self.assertIn("clean", msg_dirty)
+            os.remove(os.path.join(tmpdir, "dirty.txt"))
+
+            # 5. Secrets hygiene failure aborts before bump/build
+            ok_sec, _, msg_sec = stage_beta_bundle(
+                schicht_name="02_Spät", release_date="2026-12-07", dry_run=True, repo_root=tmpdir, secrets_checker=lambda _: (False, "leaked token")
+            )
+            self.assertFalse(ok_sec)
+            self.assertIn("Secret hygiene", msg_sec)
+
+            # 6. Build failure restores app/build.gradle cleanly without commit or tag
+            def _failing_build(cmd, cwd):
+                return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="gradle failed")
+
+            ok_fail, _, _ = stage_beta_bundle(
+                schicht_name="02_Spät",
+                ticket_key="ATT-10162",
+                release_date="2026-12-07",
+                cache_dir=cache_dir,
+                repo_root=tmpdir,
+                build_runner=_failing_build,
+                secrets_checker=lambda _: (True, "clean"),
+            )
+            self.assertFalse(ok_fail)
+            with open(os.path.join(tmpdir, "app", "build.gradle"), "r", encoding="utf-8") as f:
+                self.assertIn("versionCode = 275", f.read())
+            self.assertEqual(subprocess.check_output(["git", "status", "--porcelain"], cwd=tmpdir, text=True).strip(), "")
+
+            # 7. CLI dry-run via main() works end-to-end (with patched secrets check)
+            with unittest.mock.patch("baseline_manager._run_secrets_hygiene_check", return_value=(True, "clean")):
+                self.assertEqual(
+                    bm_main([
+                        "--repo-root", tmpdir, "stage-beta-bundle",
+                        "--schicht", "02_Spät", "--ticket", "ATT-10162",
+                        "--date", "2026-12-07", "--dry-run", "--cache-dir", cache_dir, "--json",
+                    ]),
+                    0,
+                )
+
+    def test_stage_beta_bundle_end_to_end_commit_tag_archive_latest_and_pruning(self):
+        import json
+        import zipfile
+        from baseline_manager import plan_beta_release, stage_beta_bundle
+
+        with tempfile.TemporaryDirectory() as tmpdir, tempfile.TemporaryDirectory() as cache_dir:
+            self._init_beta_repo(tmpdir, version_code=275)
+            with open(os.path.join(tmpdir, ".gitignore"), "w", encoding="utf-8") as gf:
+                gf.write("/app/build/\n")
+            subprocess.check_call(["git", "add", ".gitignore"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10162: add gitignore"], cwd=tmpdir, env=_git_env(), stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "checkout", "-B", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # Configure git identity in repo config so _run_git(["commit", ...]) works without env overrides
+            subprocess.check_call(["git", "config", "user.name", "Test Bot"], cwd=tmpdir)
+            subprocess.check_call(["git", "config", "user.email", "bot@example.com"], cwd=tmpdir)
+
+            # Pre-seed 2 older bundle directories to verify pruning with max_keep=2
+            for old_name in ("beta_2026-11-10_01_Frueh", "beta_2026-11-17_01_Frueh"):
+                old_dir = os.path.join(cache_dir, old_name)
+                os.makedirs(old_dir, exist_ok=True)
+                with open(os.path.join(old_dir, "app-release.aab"), "wb") as f:
+                    f.write(b"old")
+
+            def _fake_gradle_build(cmd, cwd):
+                self.assertIn(":app:bundleRelease", cmd)
+                self.assertTrue(any(a.startswith("-PbetaVersionName=5.0.0-beta.") for a in cmd))
+                aab_out = os.path.join(cwd, "app", "build", "outputs", "bundle", "release", "app-release.aab")
+                map_out = os.path.join(cwd, "app", "build", "outputs", "mapping", "release", "mapping.txt")
+                os.makedirs(os.path.dirname(aab_out), exist_ok=True)
+                os.makedirs(os.path.dirname(map_out), exist_ok=True)
+                with zipfile.ZipFile(aab_out, "w") as zf:
+                    zf.writestr("BundleConfig.pb", b"bundle-bytes")
+                    zf.writestr("META-INF/ATRAININ.SF", b"sf-bytes")
+                    zf.writestr("META-INF/ATRAININ.RSA", b"rsa-bytes")
+                with open(map_out, "w", encoding="utf-8") as mf:
+                    mf.write("com.atrainingtracker.Main -> a.b.c:\n")
+                return subprocess.CompletedProcess(cmd, 0, stdout="BUILD SUCCESSFUL", stderr="")
+
+            ok, rep, msg = stage_beta_bundle(
+                schicht_name="02_Spät",
+                ticket_key="ATT-10162",
+                release_date="2026-12-07",
+                cache_dir=cache_dir,
+                max_keep=2,
+                repo_root=tmpdir,
+                build_runner=_fake_gradle_build,
+                secrets_checker=lambda _: (True, "clean"),
+            )
+            self.assertTrue(ok, msg)
+            self.assertFalse(rep["dry_run"])
+            self.assertTrue(rep["signature_verified"])
+            self.assertEqual(rep["version_code"], 276)
+            self.assertEqual(rep["version_name"], "5.0.0-beta.2026-12-07")
+            self.assertEqual(rep["beta_tag"], "beta/2026-12-07_02_Spaet")
+
+            # Commit message & annotated tag verified on local develop
+            head_msg = subprocess.check_output(["git", "log", "-1", "--format=%s"], cwd=tmpdir, text=True).strip()
+            self.assertEqual(head_msg, "ATT-10162: bump versionCode to 276 for beta/2026-12-07_02_Spaet")
+            tag_type = subprocess.check_output(["git", "cat-file", "-t", "beta/2026-12-07_02_Spaet"], cwd=tmpdir, text=True).strip()
+            self.assertEqual(tag_type, "tag")
+
+            # Archived files + atomic latest symlink + latest.json verified
+            self.assertTrue(os.path.isfile(rep["aab_path"]))
+            self.assertTrue(os.path.isfile(rep["mapping_path"]))
+            self.assertTrue(os.path.isfile(rep["whatsnew_path"]))
+            self.assertTrue(os.path.isfile(rep["evidence_path"]))
+            self.assertTrue(os.path.islink(rep["latest_symlink"]))
+            self.assertEqual(os.readlink(rep["latest_symlink"]), "beta_2026-12-07_02_Spaet")
+            with open(rep["evidence_path"], "r", encoding="utf-8") as ef:
+                ev = json.load(ef)
+            self.assertEqual(ev["ticket_key"], "ATT-10162")
+            self.assertEqual(ev["version_code"], 276)
+            self.assertIn(rep["aab_path"], ev["jira_handoff_comment"])
+            self.assertIn(rep["mapping_path"], ev["jira_handoff_comment"])
+            self.assertEqual(len(rep["pruned_bundles"]), 1)
+
+            # Subsequent plan_beta_release with zero substantive commits skips cleanly
+            ok_plan_after, rep_after, _ = plan_beta_release(schicht_name="03_Nacht", release_date="2026-12-08", repo_root=tmpdir)
+            self.assertTrue(ok_plan_after)
+            self.assertTrue(rep_after["should_skip"])
+
+            # Unsigned build output causes signature check failure & restores app/build.gradle
+            def _unsigned_gradle_build(cmd, cwd):
+                aab_out = os.path.join(cwd, "app", "build", "outputs", "bundle", "release", "app-release.aab")
+                with zipfile.ZipFile(aab_out, "w") as zf:
+                    zf.writestr("BundleConfig.pb", b"unsigned")
+                return subprocess.CompletedProcess(cmd, 0, stdout="OK", stderr="")
+
+            with open(os.path.join(tmpdir, "feature.txt"), "w", encoding="utf-8") as ff:
+                ff.write("new change\n")
+            subprocess.check_call(["git", "add", "feature.txt"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10999: substantive fix"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+
+            ok_bad_sig, _, msg_bad_sig = stage_beta_bundle(
+                schicht_name="03_Nacht",
+                ticket_key="ATT-10162",
+                release_date="2026-12-08",
+                cache_dir=cache_dir,
+                repo_root=tmpdir,
+                build_runner=_unsigned_gradle_build,
+                secrets_checker=lambda _: (True, "clean"),
+            )
+            self.assertFalse(ok_bad_sig)
+            self.assertIn("ATRAININ", msg_bad_sig)
+            with open(os.path.join(tmpdir, "app", "build.gradle"), "r", encoding="utf-8") as f:
+                self.assertIn("versionCode = 276", f.read())
+
+            # Tag failure (False return or exception) rolls back bump commit cleanly via git reset --hard pre_bump_sha
+            pre_fail_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            with unittest.mock.patch("baseline_manager.create_annotated_tag", return_value=(False, "ERROR: simulated tag failure")):
+                ok_tag_false, _, msg_tag_false = stage_beta_bundle(
+                    schicht_name="03_Nacht",
+                    ticket_key="ATT-10162",
+                    release_date="2026-12-08",
+                    cache_dir=cache_dir,
+                    repo_root=tmpdir,
+                    build_runner=_fake_gradle_build,
+                    secrets_checker=lambda _: (True, "clean"),
+                )
+            self.assertFalse(ok_tag_false)
+            self.assertIn("simulated tag failure", msg_tag_false)
+            self.assertEqual(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip(), pre_fail_sha)
+            with open(os.path.join(tmpdir, "app", "build.gradle"), "r", encoding="utf-8") as f:
+                self.assertIn("versionCode = 276", f.read())
+
+            with unittest.mock.patch("baseline_manager.create_annotated_tag", side_effect=RuntimeError("tag boom")):
+                ok_tag_exc, _, msg_tag_exc = stage_beta_bundle(
+                    schicht_name="03_Nacht",
+                    ticket_key="ATT-10162",
+                    release_date="2026-12-08",
+                    cache_dir=cache_dir,
+                    repo_root=tmpdir,
+                    build_runner=_fake_gradle_build,
+                    secrets_checker=lambda _: (True, "clean"),
+                )
+            self.assertFalse(ok_tag_exc)
+            self.assertIn("tag boom", msg_tag_exc)
+            self.assertEqual(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip(), pre_fail_sha)
+            with open(os.path.join(tmpdir, "app", "build.gradle"), "r", encoding="utf-8") as f:
+                self.assertIn("versionCode = 276", f.read())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -38,6 +38,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent
 import com.atrainingtracker.trainingtracker.ui.aftermath.toClusterWorkoutSnapshot
 import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 
 /**
  * Encapsulated cross-database workout deletion coordinator (`REQ-DAT-049.1`–`.3`, `ATT-9607`).
@@ -72,12 +73,16 @@ internal class WorkoutDeletionCoordinator(
 
         val preDeleteWorkout = resolvePreDeleteSnapshotSafely(workoutId)
         val fileBaseName = preDeleteWorkout?.fileBaseName?.takeIf { it.isNotBlank() }
-            ?: runCatching { summariesManagerProvider().getBaseFileName(workoutId) }.getOrNull()
+            ?: resolveBaseFileNameSafely(workoutId)
 
-        purgePersistedWorkoutData(workoutId, fileBaseName)
+        val deleted = purgePersistedWorkoutData(workoutId, fileBaseName)
 
         // Re-evict/tombstone in case a concurrent loadAllWorkouts() started mid-delete.
         onEvictCaches(workoutId)
+        if (!deleted) {
+            return false
+        }
+
         if (updateInMemoryList) {
             onRemoveFromAllWorkouts(setOf(workoutId))
         }
@@ -107,7 +112,7 @@ internal class WorkoutDeletionCoordinator(
     /**
      * Executes synchronous awaited bulk deletion of all workouts older than [daysToKeep] days,
      * guaranteeing every SQLite row and sidecar is committed as deleted before returning `true`
-     * and emitting at most ONE [WorkoutMutationEvent.BulkDeleted] (`REQ-DAT-049.2`).
+     * and emitting at most ONE [WorkoutMutationEvent.BulkDeleted] (`REQ-DAT-049.2`, `REQ-STB-043.3`).
      */
     fun deleteOldWorkoutsCascade(
         daysToKeep: Int,
@@ -121,6 +126,7 @@ internal class WorkoutDeletionCoordinator(
         val total = oldWorkoutIds.size
         val deletedIds = ArrayList<Long>(total)
         val affectedClusterIds = LinkedHashSet<Long>()
+        var allSucceeded = true
 
         for (i in 0 until total) {
             val workoutId = oldWorkoutIds[i]
@@ -128,11 +134,16 @@ internal class WorkoutDeletionCoordinator(
 
             val preDeleteWorkout = resolvePreDeleteSnapshotSafely(workoutId)
             val fileBaseName = preDeleteWorkout?.fileBaseName?.takeIf { it.isNotBlank() }
-                ?: runCatching { summariesManagerProvider().getBaseFileName(workoutId) }.getOrNull()
+                ?: resolveBaseFileNameSafely(workoutId)
 
             onEvictCaches(workoutId)
-            purgePersistedWorkoutData(workoutId, fileBaseName)
+            val deleted = purgePersistedWorkoutData(workoutId, fileBaseName)
             onEvictCaches(workoutId)
+
+            if (!deleted) {
+                allSucceeded = false
+                continue
+            }
 
             val clusterId = preDeleteWorkout?.clusterId ?: -1L
             if (preDeleteWorkout != null && clusterId != -1L) {
@@ -142,14 +153,16 @@ internal class WorkoutDeletionCoordinator(
             deletedIds.add(workoutId)
         }
 
-        onRemoveFromAllWorkouts(deletedIds.toSet())
+        if (deletedIds.isNotEmpty()) {
+            onRemoveFromAllWorkouts(deletedIds.toSet())
+        }
         for (clusterId in affectedClusterIds) {
             syncClusterRepositorySafely(clusterId)
         }
         if (deletedIds.isNotEmpty()) {
             onEmitMutationEvent(WorkoutMutationEvent.BulkDeleted(deletedIds))
         }
-        return true
+        return allSucceeded
     }
 
     /**
@@ -177,77 +190,100 @@ internal class WorkoutDeletionCoordinator(
         )
     }
 
-    private fun purgePersistedWorkoutData(workoutId: Long, fileBaseName: String?) {
-        summariesManagerProvider().deleteWorkout(workoutId)
-        lapsDatabaseManagerProvider().deleteWorkout(workoutId)
+    @Suppress("TooGenericExceptionCaught")
+    private fun purgePersistedWorkoutData(workoutId: Long, fileBaseName: String?): Boolean {
+        val summaryDeleted = try {
+            summariesManagerProvider().deleteWorkout(workoutId)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.e(TAG, "Failed deleting workout summary for $workoutId: ${e.message}", e)
+            false
+        }
+        if (!summaryDeleted) return false
 
-        try {
+        runIsolated("Could not delete workout laps for $workoutId") {
+            lapsDatabaseManagerProvider().deleteWorkout(workoutId)
+        }
+        runIsolated("Could not delete workout RR intervals for $workoutId") {
             WorkoutRrRepository.getInstance(application).deleteWorkoutBlocking(workoutId)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Could not delete workout RR intervals for $workoutId: ${t.message}")
         }
-
-        try {
+        runIsolated("Could not delete active devices for $workoutId") {
             ActiveDevicesDbHelper.getInstance(application).deleteWorkout(workoutId)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Could not delete active devices for $workoutId: ${t.message}")
         }
+        if (!fileBaseName.isNullOrBlank()) {
+            purgeFileBasedStores(fileBaseName)
+        }
+        return true
+    }
 
-        if (!fileBaseName.isNullOrEmpty() && ExportStatusDatabaseManager.isValidFileBaseName(fileBaseName)) {
-            try {
-                val wm = WorkManager.getInstance(application)
-                wm.cancelAllWorkByTag(fileBaseName)
-                wm.cancelUniqueWork("export_$fileBaseName")
-                for (format in FileFormat.values()) {
-                    wm.cancelUniqueWork(ExportManager.getUniqueWorkName(fileBaseName, format))
-                }
-            } catch (t: Throwable) {
-                Log.w(TAG, "Could not cancel WorkManager tasks on deletion for $fileBaseName: ${t.message}")
+    private fun purgeFileBasedStores(fileBaseName: String) {
+        runIsolated("Could not cancel WorkManager tasks on deletion for $fileBaseName") {
+            val wm = WorkManager.getInstance(application)
+            wm.cancelAllWorkByTag(fileBaseName)
+            wm.cancelUniqueWork("export_$fileBaseName")
+            for (format in FileFormat.values()) {
+                wm.cancelUniqueWork(ExportManager.getUniqueWorkName(fileBaseName, format))
             }
-
+        }
+        runIsolated("Could not delete workout samples for $fileBaseName") {
             samplesManagerProvider().deleteWorkout(fileBaseName)
-            try {
+        }
+        if (ExportStatusDatabaseManager.isValidFileBaseName(fileBaseName)) {
+            runIsolated("Could not delete export status for $fileBaseName") {
                 ExportStatusRepository.getInstance(application).deleteExportWorkout(fileBaseName)
-            } catch (t: Throwable) {
-                Log.w(TAG, "Could not delete export status for $fileBaseName: ${t.message}")
             }
-            try {
-                PolarRawTelemetryPruner.deleteSidecar(application, fileBaseName)
-            } catch (t: Throwable) {
-                Log.w(TAG, "Could not delete raw sensor sidecars for $fileBaseName: ${t.message}")
-            }
-            try {
-                stravaUploadDbHelperProvider().deleteWorkout(fileBaseName)
-            } catch (t: Throwable) {
-                Log.w(TAG, "Could not delete strava record for $fileBaseName: ${t.message}")
-            }
+        }
+        runIsolated("Could not delete raw sensor sidecars for $fileBaseName") {
+            PolarRawTelemetryPruner.deleteSidecar(application, fileBaseName)
+        }
+        runIsolated("Could not delete strava record for $fileBaseName") {
+            stravaUploadDbHelperProvider().deleteWorkout(fileBaseName)
         }
     }
 
+    @Suppress("TooGenericExceptionCaught")
+    private inline fun runIsolated(failureMessage: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.w(TAG, "$failureMessage: ${e.message}")
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun resolveBaseFileNameSafely(workoutId: Long): String? {
+        return try {
+            summariesManagerProvider().getBaseFileName(workoutId)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.w(TAG, "Could not resolve baseFileName for workoutId=$workoutId: ${e.message}")
+            null
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
     private fun resolvePreDeleteSnapshotSafely(workoutId: Long): WorkoutData? {
         return try {
             resolvePreDeleteWorkout(workoutId)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Could not resolve pre-delete snapshot for workoutId=$workoutId: ${t.message}")
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.w(TAG, "Could not resolve pre-delete snapshot for workoutId=$workoutId: ${e.message}")
             null
         }
     }
 
     private fun updateClusterEngineSafely(workout: WorkoutData) {
-        try {
+        runIsolated("Could not update cluster engine after deleting workoutId=${workout.id}") {
             WorkoutClusterEngine.getInstance(application)
                 .onWorkoutDeleted(application, workout.toClusterWorkoutSnapshot())
-        } catch (t: Throwable) {
-            Log.w(TAG, "Could not update cluster engine after deleting workoutId=${workout.id}: ${t.message}")
         }
     }
 
     private fun syncClusterRepositorySafely(clusterId: Long) {
-        try {
+        runIsolated("Could not sync cluster repository for clusterId=$clusterId") {
             WorkoutClusterRepository.getInstance(application)
                 .syncClusterAfterWorkoutDeletion(clusterId)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Could not sync cluster repository for clusterId=$clusterId: ${t.message}")
         }
     }
 

@@ -12,4 +12,15 @@
     <string name="health_connect_hrv_import_title">Importuj spoczynkowe HRV z Health Connect</string>
     <string name="health_connect_hrv_import_summary">Importuj nocne dane spoczynkowego HRV i tętna spoczynkowego z urządzeń ubieralnych</string>
     <string name="health_connect_hrv_permissions_needed">Uprawnienia do odczytu Health Connect są wymagane do importowania nocnych danych HRV</string>
+
+    <!-- Health Connect Permissions Rationale Sheet (ATT-10167 / REQ-SET-100.2) -->
+    <string name="health_connect_rationale_title">Prywatność Health Connect</string>
+    <string name="health_connect_rationale_intro">aTrainingTracker to lokalna aplikacja treningowa. Dostęp do Health Connect jest opcjonalny i służy wyłącznie funkcjom, które włączysz.</string>
+    <string name="health_connect_rationale_write_heading">Eksport treningów i telemetrii (Zapis)</string>
+    <string name="health_connect_rationale_write_body">Po włączeniu synchronizacji aTrainingTracker zapisuje w Health Connect ukończone treningi, trasy GPS, tętno, moc, prędkość, dystans, przewyższenie, kalorie i kadencję.</string>
+    <string name="health_connect_rationale_read_heading">Import regeneracji i gotowości (Odczyt)</string>
+    <string name="health_connect_rationale_read_body">Po włączeniu importu regeneracji aTrainingTracker odczytuje spoczynkowe HRV, tętno spoczynkowe i sen, aby lokalnie obliczać trendy gotowości na urządzeniu.</string>
+    <string name="health_connect_rationale_limited_use_heading">Lokalne dane i ograniczone użycie</string>
+    <string name="health_connect_rationale_limited_use_body">Dane otrzymane z Health Connect pozostają wyłącznie na Twoim urządzeniu, nigdy nie są sprzedawane ani wykorzystywane do reklam i podlegają zasadom uprawnień Health Connect, w tym wymogom ograniczonego użycia (Limited Use).</string>
+    <string name="health_connect_rationale_open_privacy_policy">Otwórz politykę prywatności</string>
 </resources>

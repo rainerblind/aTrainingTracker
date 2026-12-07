@@ -5,6 +5,8 @@
 **Standard**: ASPICE 4.0 `MAN.3` / `SUP.1` / `SUP.8` (Continuous Multi-Agent Shift Operations)  
 **Target Release**: `V5.0.0` | **Version**: 1.0.3  
 **Status**: Approved | **Approver**: Rainer Blind (PO) | **Date**: 2026-11-19  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Clean  
 **Governing Rules**: [`.agents/rules/aspice_governance.md`](../.agents/rules/aspice_governance.md) (`Rule 2`, `Rule 7`, `Rule 9`) & [`.agents/skills/sprint-planner/SKILL.md`](../.agents/skills/sprint-planner/SKILL.md)  
 
 ---

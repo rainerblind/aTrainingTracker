@@ -431,6 +431,95 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
     }
 
     /**
+     * REQ-SEN-029.2 / REQ-STB-043.4: Atomically resolves FRONT/REAR slot conflicts and upserts the
+     * target sensor link inside one SQLite tx, emitting post-commit notifications for both swapped
+     * and target sensors strictly after {@code endTransaction()}.
+     */
+    public boolean setWheelSensorLinkAtomic(
+            long equipmentId, long sensorId, @NonNull WheelPosition wheelPosition, boolean swapConflict) {
+        if (equipmentId <= 0L || sensorId <= 0L) {
+            return false;
+        }
+        long swappedSensorId = -1L;
+        boolean committed = false;
+        try {
+            SQLiteDatabase db = this.getWritableDatabase();
+            db.beginTransaction();
+            try {
+                java.util.Map<Long, WheelPosition> existing = new java.util.HashMap<>();
+                try (Cursor cursor = db.query(LINKS, new String[]{ANT_DEVICE_ID, WHEEL_POSITION},
+                        EQUIPMENT_ID + "=?", new String[]{String.valueOf(equipmentId)}, null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int devCol = cursor.getColumnIndex(ANT_DEVICE_ID);
+                        int posCol = cursor.getColumnIndex(WHEEL_POSITION);
+                        do {
+                            WheelPosition pos = (posCol != -1 && !cursor.isNull(posCol))
+                                    ? WheelPosition.fromString(cursor.getString(posCol)) : WheelPosition.UNSPECIFIED;
+                            existing.put(cursor.getLong(devCol), pos);
+                        } while (cursor.moveToNext());
+                    }
+                }
+                if ((wheelPosition == WheelPosition.FRONT || wheelPosition == WheelPosition.REAR) && swapConflict) {
+                    long conflictId = -1L;
+                    for (java.util.Map.Entry<Long, WheelPosition> entry : existing.entrySet()) {
+                        if (entry.getKey() != sensorId && entry.getValue() == wheelPosition) {
+                            conflictId = entry.getKey();
+                            break;
+                        }
+                    }
+                    if (conflictId > 0L) {
+                        WheelPosition oldPos = existing.get(sensorId);
+                        WheelPosition targetForConflict;
+                        if (oldPos == WheelPosition.FRONT || oldPos == WheelPosition.REAR) {
+                            targetForConflict = oldPos;
+                        } else {
+                            WheelPosition opposite = (wheelPosition == WheelPosition.FRONT)
+                                    ? WheelPosition.REAR : WheelPosition.FRONT;
+                            boolean oppositeTaken = false;
+                            for (java.util.Map.Entry<Long, WheelPosition> e : existing.entrySet()) {
+                                if (e.getKey() != sensorId && e.getKey() != conflictId && e.getValue() == opposite) {
+                                    oppositeTaken = true;
+                                    break;
+                                }
+                            }
+                            targetForConflict = oppositeTaken ? WheelPosition.UNSPECIFIED : opposite;
+                        }
+                        ContentValues swapValues = new ContentValues();
+                        swapValues.put(WHEEL_POSITION, targetForConflict.name());
+                        db.update(LINKS, swapValues, EQUIPMENT_ID + "=? AND " + ANT_DEVICE_ID + "=?",
+                                new String[]{String.valueOf(equipmentId), String.valueOf(conflictId)});
+                        swappedSensorId = conflictId;
+                    }
+                }
+                ContentValues targetValues = new ContentValues();
+                targetValues.put(WHEEL_POSITION, wheelPosition.name());
+                if (existing.containsKey(sensorId)) {
+                    db.update(LINKS, targetValues, EQUIPMENT_ID + "=? AND " + ANT_DEVICE_ID + "=?",
+                            new String[]{String.valueOf(equipmentId), String.valueOf(sensorId)});
+                } else {
+                    targetValues.put(EQUIPMENT_ID, equipmentId);
+                    targetValues.put(ANT_DEVICE_ID, sensorId);
+                    db.insertOrThrow(LINKS, null, targetValues);
+                }
+                db.setTransactionSuccessful();
+                committed = true;
+            } finally {
+                db.endTransaction();
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Error atomically setting wheel sensor link: eq=" + equipmentId + ", dev=" + sensorId, e);
+            return false;
+        }
+        if (committed) {
+            if (swappedSensorId > 0L) {
+                EquipmentRepository.notifyEquipmentLinksChanged(swappedSensorId);
+            }
+            EquipmentRepository.notifyEquipmentLinksChanged(sensorId);
+        }
+        return committed;
+    }
+
+    /**
      * REQ-SEN-029.1: Updates the wheel mounting position of an existing equipment link.
      */
     public void updateDeviceLinkWheelPosition(long equipmentId, long deviceId, @NonNull WheelPosition wheelPosition) {

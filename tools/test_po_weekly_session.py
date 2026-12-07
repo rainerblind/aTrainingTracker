@@ -317,6 +317,60 @@ class TestPoWeeklySession(unittest.TestCase):
                 f"Expected ensure-truthfulness wiring in {rel}",
             )
 
+    @tst("TST-PRO-145.3")
+    def test_record_session_post_jira_targets_explicit_prior_week(self):
+        """TST-PRO-145.3 / ATT-10163: --post-jira posts onto Wochen Review & Retro - <YYYY>-KW<prev> even when run in KW<current>."""
+        import jira_util
+
+        with tempfile.TemporaryDirectory() as tmp:
+            jsonl = os.path.join(tmp, "po_sessions.jsonl")
+            reviews = os.path.join(tmp, "reviews")
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", return_value=[
+                     {"key": "ATT-10510", "fields": {"summary": "Wochen Review & Retro - 2026-KW50", "status": {"name": "Zu erledigen"}, "labels": ["weekly-retro"]}},
+                     {"key": "ATT-10500", "fields": {"summary": "Wochen Review & Retro - 2026-KW49", "status": {"name": "Zu erledigen"}, "labels": ["weekly-retro", "weekly-po-session", "human-execution"]}},
+                 ]), \
+                 patch("jira_util.add_comment") as mock_comment:
+                rec = po_weekly_session.record_po_session(
+                    iso_week="2026-KW49",
+                    performed=True,
+                    baseline_sha="abcdef12",
+                    minutes=35.0,
+                    approver="Rainer Blind (PO)",
+                    notes="Monday unified session.",
+                    po_sessions_path=jsonl,
+                    reviews_dir=reviews,
+                    post_jira=True,
+                    role="coordinator",
+                )
+            self.assertEqual(rec["iso_week"], "2026-KW49")
+            mock_comment.assert_called_once()
+            self.assertEqual(mock_comment.call_args.args[0], "ATT-10500")
+            self.assertIn("Weekly PO Decision Session Approved (2026-KW49)", mock_comment.call_args.args[1])
+
+            # Also resolves already-closed matching KW49 ticket without recreating a new ticket
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", side_effect=[
+                     [],
+                     [{"key": "ATT-10500", "fields": {"summary": "Wochen Review & Retro - 2026-KW49", "status": {"name": "Erledigt"}, "labels": ["weekly-retro"]}}],
+                 ]), \
+                 patch("jira_util.ensure_weekly_retro_ticket") as mock_ensure, \
+                 patch("jira_util.add_comment") as mock_comment2:
+                po_weekly_session.record_po_session(
+                    iso_week="2026-KW49",
+                    performed=True,
+                    baseline_sha="abcdef12",
+                    minutes=35.0,
+                    approver="Rainer Blind (PO)",
+                    po_sessions_path=jsonl,
+                    reviews_dir=reviews,
+                    post_jira=True,
+                    role="coordinator",
+                )
+            mock_ensure.assert_not_called()
+            mock_comment2.assert_called_once()
+            self.assertEqual(mock_comment2.call_args.args[0], "ATT-10500")
+
 
 if __name__ == "__main__":
     unittest.main()

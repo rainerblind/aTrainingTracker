@@ -522,3 +522,47 @@ private fun MorningHrvCheckExtendingPinnedPreviewAmoled() {
         )
     }
 }
+
+@Preview(name = "Measuring High Artifact In-Place Override - Light Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckMeasuringHighArtifactPinnedPreviewLight() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                phase = MorningHrvPhase.MEASURING,
+                durationSec = 60,
+                remainingSec = 34,
+                currentHeartRateBpm = 56,
+                beatCount = 26,
+                artifactRatePct = 8.4,
+                highArtifactWarning = true,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true
+            ),
+            onNavigateBack = {}
+        )
+    }
+}
+
+@Preview(name = "Measuring RR Dropout In-Place Override - Dark Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckMeasuringDropoutPinnedPreviewDark() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                phase = MorningHrvPhase.MEASURING,
+                durationSec = 60,
+                remainingSec = 29,
+                currentHeartRateBpm = 56,
+                beatCount = 22,
+                isHrSensorAvailable = true,
+                isRrStreamAvailable = false,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true
+            ),
+            onNavigateBack = {}
+        )
+    }
+}

@@ -8,6 +8,8 @@
 **Test Reference**: `TST-PRO-069` (`TST-PRO-069.1`–`TST-PRO-069.4`)  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Clean  
 
 ---
 

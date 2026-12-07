@@ -4,6 +4,8 @@
 - **Version**: 1.2.0
 - **Status**: Approved
 - **Approver**: Rainer Blind (PO)
+- **Last-Approved-Baseline**: 2026-KW49 @ 01b17236
+- **Working-Tip-State**: Clean
 - **Deciders**: Architecture Board, Dual-Agent Pair (Implementer / Reviewer)
 - **Date**: 2026-11-18
 - **Target Release**: `V5.0.0` (Active Sprint: `2026-11-18_01_Früh`)

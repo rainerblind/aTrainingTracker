@@ -12,4 +12,15 @@
     <string name="health_connect_hrv_import_title">Rust-HRV importeren uit Health Connect</string>
     <string name="health_connect_hrv_import_summary">Importeer nachtelijke rust-HRV en rusthartslaggegevens van wearables</string>
     <string name="health_connect_hrv_permissions_needed">Health Connect-leesrechten zijn vereist om nachtelijke HRV-gegevens te importeren</string>
+
+    <!-- Health Connect Permissions Rationale Sheet (ATT-10167 / REQ-SET-100.2) -->
+    <string name="health_connect_rationale_title">Health Connect-privacy</string>
+    <string name="health_connect_rationale_intro">aTrainingTracker is een lokaal werkende trainingsapp. Toegang tot Health Connect is optioneel en wordt uitsluitend gebruikt voor functies die je inschakelt.</string>
+    <string name="health_connect_rationale_write_heading">Training- &amp; telemetrie-export (Schrijven)</string>
+    <string name="health_connect_rationale_write_body">Wanneer synchronisatie is ingeschakeld, schrijft aTrainingTracker voltooide trainingen, GPS-routes, hartslag, vermogen, snelheid, afstand, hoogtemeters, calorieën en cadans naar Health Connect.</string>
+    <string name="health_connect_rationale_read_heading">Herstel- &amp; gereedheidsimport (Lezen)</string>
+    <string name="health_connect_rationale_read_body">Wanneer herstelimport is ingeschakeld, leest aTrainingTracker rust-HRV, rusthartslag en slaapsessies om lokaal op je apparaat hersteltrends te berekenen.</string>
+    <string name="health_connect_rationale_limited_use_heading">Lokaal &amp; beperkt gebruik</string>
+    <string name="health_connect_rationale_limited_use_body">Gegevens uit Health Connect blijven strikt op je apparaat, worden nooit verkocht of voor advertenties gebruikt en voldoen aan het Health Connect-machtigingsbeleid inclusief de vereisten voor beperkt gebruik (Limited Use).</string>
+    <string name="health_connect_rationale_open_privacy_policy">Privacybeleid openen</string>
 </resources>

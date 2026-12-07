@@ -47,6 +47,7 @@ open class EquipmentRepository internal constructor(
 
     private val job = SupervisorJob()
     override val coroutineContext = Dispatchers.IO + job
+    private val wheelLinkLock = Any()
 
     private val equipmentDbHelper get() = dbHelper ?: EquipmentDbHelper.getInstance(context)
     private val linksHelper get() = linkManager ?: SportTypeEquipmentLinkManager.getInstance(context)
@@ -172,9 +173,9 @@ open class EquipmentRepository internal constructor(
     }
 
     /**
-     * REQ-SEN-029.2: Establishes a link for a wheel speed sensor with conflict detection / swap guardrail.
-     * If another sensor on the bike is already assigned to the target position (FRONT or REAR),
-     * swaps positions or reassigns the existing sensor to prevent duplicate assignments per bike.
+     * REQ-SEN-029.2 / REQ-STB-043.4: Atomically establishes a link for a wheel speed sensor with
+     * conflict detection / swap guardrail inside a single SQLite transaction serialized by
+     * [wheelLinkLock].
      */
     open fun setWheelSensorLink(
         equipmentId: Long,
@@ -182,26 +183,14 @@ open class EquipmentRepository internal constructor(
         wheelPosition: WheelPosition,
         swapConflict: Boolean = true
     ) {
-        if (wheelPosition == WheelPosition.FRONT || wheelPosition == WheelPosition.REAR) {
-            val existingPositions = getDeviceWheelPositionsForEquipment(equipmentId)
-            val conflictingEntry = existingPositions.entries.firstOrNull {
-                it.key != sensorId && it.value == wheelPosition
-            }
-            if (conflictingEntry != null && swapConflict) {
-                val oldPositionOfCurrent = existingPositions[sensorId] ?: WheelPosition.UNSPECIFIED
-                val targetForConflicting = if (oldPositionOfCurrent == WheelPosition.FRONT || oldPositionOfCurrent == WheelPosition.REAR) {
-                    oldPositionOfCurrent
-                } else {
-                    val opposite = if (wheelPosition == WheelPosition.FRONT) WheelPosition.REAR else WheelPosition.FRONT
-                    val oppositeTaken = existingPositions.entries.any {
-                        it.key != sensorId && it.key != conflictingEntry.key && it.value == opposite
-                    }
-                    if (oppositeTaken) WheelPosition.UNSPECIFIED else opposite
-                }
-                equipmentDbHelper.updateDeviceLinkWheelPosition(equipmentId, conflictingEntry.key, targetForConflicting)
-            }
+        synchronized(wheelLinkLock) {
+            equipmentDbHelper.setWheelSensorLinkAtomic(
+                equipmentId,
+                sensorId,
+                wheelPosition,
+                swapConflict
+            )
         }
-        equipmentDbHelper.setDeviceLink(equipmentId, sensorId, true, wheelPosition)
     }
 
     open fun updateEquipment(id: Long, name: String, frameType: Int, linkedDeviceIds: List<Long>, isRetired: Boolean) =
@@ -232,11 +221,26 @@ open class EquipmentRepository internal constructor(
         wheelPositions: Map<Long, WheelPosition>
     ): Long = equipmentDbHelper.addEquipment(name, frameType, linkedDeviceIds, wheelPositions)
 
+    @Suppress("TooGenericExceptionCaught")
     open fun deleteEquipment(equipmentId: Long) {
+        if (equipmentId <= 0L) return
         equipmentDbHelper.deleteEquipment(equipmentId)
-        linksHelper.updateLinksForEquipment(equipmentId, emptyList())
-        ItpmsCalibrationCarryOverStore.clearForEquipment(context, equipmentId)
-        BANALServiceRepository.getExistingInstanceOrNull()?.onItpmsEquipmentCarryOverCleared(equipmentId)
+        try {
+            linksHelper.updateLinksForEquipment(equipmentId, emptyList())
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed clearing sport links for deleted equipmentId=$equipmentId: ${e.message}")
+        }
+        try {
+            ItpmsCalibrationCarryOverStore.clearForEquipment(context, equipmentId)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed clearing iTPMS carry-over for deleted equipmentId=$equipmentId: ${e.message}")
+        }
+        try {
+            BANALServiceRepository.getExistingInstanceOrNull()?.onItpmsEquipmentCarryOverCleared(equipmentId)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed notifying BANALServiceRepository for deleted equipmentId=$equipmentId: ${e.message}")
+        }
+        notifyCircumferenceHistoryChanged(equipmentId)
     }
 
     open fun getIdFromStravaId(stravaId: String): Long = equipmentDbHelper.getIdFromStravaId(stravaId)
@@ -286,11 +290,12 @@ open class EquipmentRepository internal constructor(
          * or null for bulk equipment updates/deletions.
          */
         @JvmStatic
+        @Suppress("TooGenericExceptionCaught")
         fun notifyEquipmentLinksChanged(affectedDeviceId: Long? = null) {
             try {
                 _equipmentLinksChanged.tryEmit(affectedDeviceId)
-            } catch (t: Throwable) {
-                if (DEBUG) Log.w(TAG, "Failed to emit equipmentLinksChanged event: ${t.message}")
+            } catch (e: Exception) {
+                if (DEBUG) Log.w(TAG, "Failed to emit equipmentLinksChanged event: ${e.message}")
             }
         }
 
@@ -312,11 +317,12 @@ open class EquipmentRepository internal constructor(
          * Dispatches a wheel circumference history mutation event across active UI observers (`REQ-SEN-038.3`).
          */
         @JvmStatic
+        @Suppress("TooGenericExceptionCaught")
         fun notifyCircumferenceHistoryChanged(equipmentId: Long? = null) {
             try {
                 _circumferenceHistoryChanged.tryEmit(equipmentId)
-            } catch (t: Throwable) {
-                if (DEBUG) Log.w(TAG, "Failed to emit circumferenceHistoryChanged event: ${t.message}")
+            } catch (e: Exception) {
+                if (DEBUG) Log.w(TAG, "Failed to emit circumferenceHistoryChanged event: ${e.message}")
             }
         }
 
@@ -363,15 +369,24 @@ open class EquipmentRepository internal constructor(
 
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: EquipmentRepository? = null) {
-            INSTANCE = newInstance
-            _equipmentLinksChanged = MutableSharedFlow(
-                extraBufferCapacity = 64,
-                onBufferOverflow = BufferOverflow.DROP_OLDEST
-            )
-            _circumferenceHistoryChanged = MutableSharedFlow(
-                extraBufferCapacity = 64,
-                onBufferOverflow = BufferOverflow.DROP_OLDEST
-            )
+            val previous = synchronized(this) {
+                val old = INSTANCE
+                INSTANCE = newInstance
+                _isSyncing.value = false
+                _equipmentLinksChanged = MutableSharedFlow(
+                    extraBufferCapacity = 64,
+                    onBufferOverflow = BufferOverflow.DROP_OLDEST
+                )
+                _circumferenceHistoryChanged = MutableSharedFlow(
+                    extraBufferCapacity = 64,
+                    onBufferOverflow = BufferOverflow.DROP_OLDEST
+                )
+                old
+            }
+            if (previous != null && previous !== newInstance) {
+                val previousJob: kotlinx.coroutines.Job? = previous.job
+                previousJob?.cancel()
+            }
         }
     }
 }

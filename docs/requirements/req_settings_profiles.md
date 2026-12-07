@@ -1,14 +1,16 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.96  
+**Version**: 1.0.98  
 **Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Requirements**: 141
+**Total Requirements**: 142
 
 ---
 
@@ -1476,6 +1478,31 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 
 **Invariants**: Zero cold-start popups (`REQ-PRI-003`), strict fine location gating (`REQ-PRI-004`), fail-safe user-initiated battery intent handling (`REQ-PRI-005`), contextual BLE JIT (`REQ-PRI-006.3`), zero dead Composable islands (`Rule 81`), `PermissionOnboardingSheet.kt` `< 400` lines, 9-locale parity, and 100% unit/UI test pass rate.
 
+### REQ-PRI-008: V5.0.0 Privacy Policy Disclosures & 9-Locale Master URL Unification [Verified]
+- **Tests**: `TST-PRI-007`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `privacy.md`, `res/values*/strings.xml`
+- **Rationale**: Google Play Console requires complete, truthful Health Apps and Data Safety disclosures on the public Privacy Policy URL linked from the app across all supported locales (`ATT-10167`).
+- **Description**: V5.0.0 `privacy.md` completeness and 9-locale `url_privacy` master-branch unification contract:
+1. *V5.0.0 Privacy Policy Completeness (`REQ-PRI-008.1`)*:
+   - `privacy.md` SHALL disclose all 12 declared Android Health Connect permissions (`WRITE_EXERCISE`, `WRITE_EXERCISE_ROUTE`, `WRITE_HEART_RATE`, `WRITE_POWER`, `WRITE_SPEED`, `WRITE_DISTANCE`, `WRITE_ELEVATION_GAINED`, `WRITE_TOTAL_CALORIES_BURNED`, `WRITE_STEPS`, `READ_HEART_RATE_VARIABILITY`, `READ_RESTING_HEART_RATE`, `READ_SLEEP`) with explicit write (optional workout/route export) vs. read (optional local-only recovery/readiness import) purpose mapping and local-only storage guarantees.
+   - `privacy.md` MUST include Google's mandatory affirmative Limited Use statement verbatim: *"The use of information received from Health Connect will adhere to the Health Connect Permissions policy, including the Limited Use requirements."*
+   - `privacy.md` SHALL reflect optional Google Play Billing Supporter tiers/subscriptions (replacing sole *"at no cost"* wording) and accurately disclose all code-grounded V5.0.0 integrations: Strava, Dropbox, Google Drive (`https://www.googleapis.com/auth/drive.file`), Google Play Services (Maps/Location/Auth/In-App Review), standalone Firebase Crashlytics (explicitly zero `firebase-analytics`, Advertising ID `AD_ID`, or AdServices tracking), Open-Meteo & AWS Terrain Tiles (`skadi`) DEM elevation requests, Mapsforge/Freizeitkarte offline vector map downloads, and local zero-permission System Photo Picker workout photos.
+2. *9-Locale `url_privacy` Master Unification (`REQ-PRI-008.2`)*:
+   - `url_privacy` across default `values/strings.xml` and all 8 translated `values-{de,es,fr,it,ja,nl,pl,pt}/strings.xml` files MUST resolve identically to `https://github.com/rainerblind/aTrainingTracker/blob/master/privacy.md` with zero residual `blob/develop/privacy.md` references.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `privacy.md` in the repository root,
+• *When* audited against `AndroidManifest.xml`, `app/build.gradle`, and Google Play Health Connect requirements,
+• *Then* all 12 Health Connect permissions, the verbatim Limited Use statement, Google Play Billing Supporter tiers, and all optional V5.0.0 cloud/map/elevation/photo/crash integrations are truthfully disclosed.
+• *Given* all 9 `values*/strings.xml` files,
+• *When* validated by XML DOM unit tests,
+• *Then* all 9 locales define `url_privacy` as `https://github.com/rainerblind/aTrainingTracker/blob/master/privacy.md` with zero `blob/develop/privacy.md` references.
+
+**Invariants**: Every disclosure in `privacy.md` MUST remain 100% code-grounded against `app/src/main/` and `app/build.gradle`; zero behavioral/marketing analytics or AdServices tracking claims may contradict the merged manifest.
+
 ### REQ-LOC-002: Locale Hygiene, Translation Completeness, and ExtraTranslation De-duplication [Verified]
 - **Tests**: `TST-STR-019`
 - **Priority**: Medium
@@ -2160,36 +2187,43 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 
 **Invariants**: Sensor data streaming, configurable search timeout, and scan lifecycle teardown (disconnect, search timeout, and shutdown) remain strictly preserved; zero regression in BLE reconnection backoff.
 
-### REQ-SET-100: Android Health Connect Client Integration, SDK Status & Permissions [Verified]
+### REQ-SET-100: Android Health Connect Client Integration, SDK Status, Permissions & Rationale Sheet [Verified]
 - **Tests**: `TST-SET-100`
 - **Priority**: Critical
 - **Type**: Functional
-- **Verification Method**: Unit, Integration
-- **Implementation**: `HealthConnectManager.kt`, `AndroidManifest.xml`, `app/build.gradle`
-- **Status**: Specified
-- **Rationale**: To enable interoperability with external health platforms following Google Fit deprecation, the system SHALL integrate Android Health Connect (`androidx.health.connect:connect-client:1.1.0`) as a first-class health data provider:
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `HealthConnectManager.kt`, `HealthConnectRationaleSheet.kt`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `AndroidManifest.xml`, `app/build.gradle`, `res/values*/strings_health_connect.xml`
+- **Rationale**: To enable interoperability with external health platforms following Google Fit deprecation and satisfy Android Health Connect / Google Play health-app compliance, the system SHALL integrate Android Health Connect (`androidx.health.connect:connect-client:1.1.0`) as a first-class health data provider with transparent in-app rationale handling (`ATT-3052`, `ATT-6711`, `ATT-10167`):
 1. *SDK Status Lifecycle (`REQ-SET-100.1`)*:
    - The system SHALL query `HealthConnectClient.getSdkStatus(context)` before initiating any Health Connect operations.
    - If `SDK_AVAILABLE`, Health Connect functionality SHALL be fully active.
    - If `SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED`, the system SHALL prompt the user to update the Health Connect provider via Play Store intent.
    - If `SDK_UNAVAILABLE`, Health Connect UI options SHALL indicate unavailability gracefully without crashes.
-2. *Runtime Health Permissions & Android 14+ Manifest Aliases (`REQ-SET-100.2`)*:
-   - The system SHALL declare write permissions in `AndroidManifest.xml` (`WRITE_EXERCISE`, `WRITE_EXERCISE_ROUTE`, `WRITE_HEART_RATE`, `WRITE_POWER`, `WRITE_SPEED`, `WRITE_DISTANCE`, `WRITE_ELEVATION_GAINED`, `WRITE_TOTAL_CALORIES_BURNED`, `WRITE_STEPS_CADENCE`, `WRITE_CYCLING_PEDALING_CADENCE`) and include them in `HealthConnectManager.REQUIRED_PERMISSIONS`.
-   - The system SHALL declare an `<activity-alias>` for `android.intent.action.VIEW_PERMISSION_USAGE` with category `android.intent.category.HEALTH_PERMISSIONS` and permission `android.permission.START_VIEW_PERMISSION_USAGE` targeting `MainActivityWithNavigation`, alongside `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`, ensuring full compatibility with Android 14+ Health Connect privacy management.
-   - The system SHALL check and request required permissions using `PermissionController.createRequestPermissionResultContract()` before performing workout sync operations.
+2. *Runtime Health Permissions, Non-Overlapping Manifest Aliases & In-App Rationale Sheet (`REQ-SET-100.2`)*:
+   - The system SHALL declare all 12 Health Connect permissions in `AndroidManifest.xml` (`9 WRITE_*`: `WRITE_EXERCISE`, `WRITE_EXERCISE_ROUTE`, `WRITE_HEART_RATE`, `WRITE_POWER`, `WRITE_SPEED`, `WRITE_DISTANCE`, `WRITE_ELEVATION_GAINED`, `WRITE_TOTAL_CALORIES_BURNED`, `WRITE_STEPS`; `3 READ_*`: `READ_HEART_RATE_VARIABILITY`, `READ_RESTING_HEART_RATE`, `READ_SLEEP`) matching `HealthConnectManager.REQUIRED_PERMISSIONS`, `HRV_READ_PERMISSIONS`, and `SLEEP_READ_PERMISSIONS`.
+   - The system SHALL retain clean non-overlapping `<activity-alias>` entries targeting `MainActivityWithNavigation`: `.trainingtracker.HealthConnectRationaleActivity` strictly for `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` (Android 13 and lower, without `START_VIEW_PERMISSION_USAGE`) and `ViewPermissionUsageActivity` strictly for `android.intent.action.VIEW_PERMISSION_USAGE` with category `android.intent.category.HEALTH_PERMISSIONS` protected by `android.permission.START_VIEW_PERMISSION_USAGE` (Android 14+).
+   - `MainActivityWithNavigation` SHALL handle both `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` and `android.intent.action.VIEW_PERMISSION_USAGE` (strictly requiring category `android.intent.category.HEALTH_PERMISSIONS`) on cold launch (`onCreate` when `savedInstanceState == null`) and warm `singleTask` launch (`onNewIntent`), preserve sheet visibility across configuration changes (`savedInstanceState`), and consume the handled rationale action so dismissal never re-triggers it.
+   - `ATrainingTrackerApp` SHALL mount `HealthConnectRationaleSheet` as a non-unmounting Material 3 `AppModalBottomSheet` overlay (`navigationBarsPadding()`, `Rule 47` retention, `Rule 73` stacked full-width `Open Privacy Policy` primary CTA + full-width `Close` dismiss button, 9-language localization in `values*/strings_health_connect.xml`, `0` inline emojis) summarizing Health Connect write/read purposes, confirming local-first privacy & Limited Use compliance, and safely launching `url_privacy` (`ACTION_VIEW` guarded by `runCatching`).
+   - The system SHALL check and request required permissions using `PermissionController.createRequestPermissionResultContract()` before performing workout sync or HRV/sleep import operations.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Amends `REQ-SET-100` (`REQ-SET-100.2`), targeting `AndroidManifest.xml`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `HealthConnectRationaleSheet.kt`, and `values*/strings_health_connect.xml`.
+2. *Historical Origin & Commit Trace*: Introduced in `ATT-3052` (`8a09a58f`), hardened in `ATT-6711` (`8abca7ef`), refined for Play Health Connect compliance in `ATT-10167`.
+3. *Root Reason for Existing Formulation*: `ATT-6711` added defensive manifest alias stubs before an in-app Compose rationale sheet was built, duplicating both filters under `START_VIEW_PERMISSION_USAGE` and listing legacy cadence permission names in prose.
+4. *Preservation of Core Invariants*: All 12 Health Connect permissions, `HealthConnectManager` sync/HRV/sleep behavior, 8 `<activity-alias>` manifest count, existing `MainActivityWithNavigation` intent extras, and zero-popup cold start (`REQ-PRI-007`) remain 100% preserved.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* an Android device with Health Connect installed and supported,
 • *When* the user accesses Health Connect settings,
 • *Then* `getSdkStatus()` returns `SDK_AVAILABLE` and permission requests are presented via standard Health Connect contracts.
-• *Given* an Android 14+ device,
-• *When* Health Connect privacy controls or permission settings are opened,
-• *Then* the system's `VIEW_PERMISSION_USAGE` activity alias is resolved and displayed with `START_VIEW_PERMISSION_USAGE` protection.
+• *Given* Android Health Connect launches `HealthConnectRationaleActivity` (`androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`) or `ViewPermissionUsageActivity` (`android.intent.action.VIEW_PERMISSION_USAGE` with category `android.intent.category.HEALTH_PERMISSIONS`),
+• *When* `MainActivityWithNavigation` receives the intent via `onCreate` or `onNewIntent`,
+• *Then* `HealthConnectRationaleSheet` immediately opens in the active locale explaining write/read purposes and Limited Use compliance, safely launches `url_privacy` on CTA tap, dismisses cleanly without replay, and survives configuration rotation.
 • *Given* a device without Health Connect support,
 • *When* Health Connect features are accessed,
 • *Then* the system reports unavailability without throwing unhandled exceptions.
 
-**Invariants**: Core tracking loop and local SQLite persistence MUST operate independently of Health Connect availability or permission status. Undeclared permissions must never be requested at runtime.
+**Invariants**: Core tracking loop and local SQLite persistence MUST operate independently of Health Connect availability or permission status. Undeclared permissions must never be requested at runtime. Normal app launches (`ACTION_MAIN`) MUST NEVER trigger `HealthConnectRationaleSheet`.
 
 ### REQ-SET-101: Exercise Session & Telemetry Series Record Mapping [Verified]
 - **Tests**: `TST-SET-101`
@@ -3578,3 +3612,5 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 | `1.0.94` | 2026-12-04 | Lane 3 Author (`ATT-10008`, `--as agent1`) | `ATT-10008` | Linked regression test specification `TST-SET-143` (`[Planned]`) onto existing `[Verified]` `REQ-SET-117` (preserving `REQ-SET-105`, `REQ-SET-117`, and `REQ-EXP-053` unchanged for `Bug` `ATT-10008`: preserving non-empty live `.polar_raw.csv.gz` / salvageable `.tmp` sidecars during Polar H10 offline RR backfill). |
 | `1.0.95` | 2026-12-05 | Lane 1 Author (`ATT-10018`, `--as agent1`) | `ATT-10018` | Refined and verified `REQ-SET-086.4` (`[Verified]`): promoted Fuhrpark-matched plan card (`GOLD`/`DIAMOND` when `effectiveTier.rank < matchedLeague`) on `SupporterScreen` (`SupporterScreen.kt`, `SupporterComponents.kt`) to the single full primary recommendation highlight (`1.5.dp primary` border, `primaryContainer @ 0.4f` tint, primary *Passend zu deinem Fuhrpark* / *Matches your garage* badge) while suppressing Silver's default *Empfehlung* / *Recommended* badge and primary highlight; preserved Silver's default highlight when `qualifiedLeague == NONE` or user already at/above matched league and kept `GarageLeagueDetector.queryGarageStats()` unchanged (`48/48 PASS` across 5 targeted suites, `0` new warnings, 3 Robolectric `de-rDE-w360dp` Light/Dark + 4 live `emulator-5554` DE Light & EN Dark top/bottom PNGs visually verified via `read_file`, `CRASH_LOGCAT_COUNT=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10018/`, `N/A - 0 string changes`). |
 | `1.0.96` | 2026-12-05 | Lane 3 Author (`ATT-10037`, `--as agent1`) | `ATT-10037` | Refined and verified `REQ-SET-140.2` (`[Verified]`): replaced immediate horizontal-drag consumption (`ChartGestureDisambiguator`) on `AthleteMmpCurveCanvas` (`AthleteMmpCurveCard.kt`, `1,484/1,500` LoC) with non-trapping `detectMmpTapAndLongPressScrub` (`tap` select/toggle via `AthleteMmpMath.resolveNextTapDuration` + `longPressTimeoutMillis` continuous drag scrub with `HapticFeedbackType.LongPress`) so normal horizontal swipes over the MMP Canvas slide `AthleteProfileScreen`'s `HorizontalPager` effortlessly to adjacent tabs (`68/68 PASS` across 9 targeted suites, `:app:detekt` `0` findings, `0` new warnings, live `emulator-5554` `de` + `en` tap/toggle/swipe-left/swipe-right verified with `CRASH_COUNT=0` and 3 PNGs inspected via `read_file`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10037/`, `N/A - 0 string changes`). |
+| `1.0.97` | 2026-12-07 | Lane 1 Author (`ATT-10167`, `--as agent1`) | `ATT-10167` | Added `REQ-PRI-008` (`[Planned]`, `.1`–`.2`) for comprehensive V5.0.0 `privacy.md` disclosures (12 Health Connect permissions, verbatim Limited Use statement, Google Play Billing Supporter tiers, Strava/Dropbox/Google Drive `drive.file`/Open-Meteo/Skadi DEM/Mapsforge/Freizeitkarte/standalone Crashlytics/System Photo Picker) and 9-locale `url_privacy` `master` unification; refined `REQ-SET-100` (`REQ-SET-100.2`, `[Planned]`) for 12 manifest permissions, non-overlapping Health Connect `<activity-alias>` routing, cold/warm `MainActivityWithNavigation` intent handling, and 9-locale `HealthConnectRationaleSheet` (`AppModalBottomSheet`). |
+| `1.0.98` | 2026-12-07 | Lane 1 Author (`ATT-10167`, `--as agent1`) | `ATT-10167` | Promoted `REQ-PRI-008` and `REQ-SET-100` (`REQ-SET-100.2`) to `[Verified]` following Stage 4/5 construction & verification (`privacy.md`, `AndroidManifest.xml`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `HealthConnectRationaleSheet.kt` `196/220` LoC, `values/strings.xml`, `9/9` `values*/strings_health_connect.xml`; `61/61 PASS` across 7 targeted suites incl. `PrivacyPolicyAndUrlContractTest` `3/3`, `HealthConnectAvailabilityTest` `4/4`, `MainActivityIntentLifecycleTest` `14/14`, `HealthConnectRationaleSheetTest` `4/4` `createComposeRule()`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`, `ManifestAndBuildConfigContractTest` `10/10`; live `emulator-5554` EN + DE verification with `CRASH_LOGCAT_COUNT=0` and 2 PNGs visually verified via `read_file`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10167/`). |

@@ -427,11 +427,13 @@ private fun PinnedActiveMeasurementScaffoldBody(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            PinnedActiveScrollableBanners(
-                uiState = uiState,
-                palette = palette,
+            CollapsiblePostureDurationCard(
+                selectedPosture = uiState.posture,
+                selectedDurationSec = uiState.durationSec,
+                isLocked = uiState.phase != MorningHrvPhase.STABILIZING,
                 onPostureSelected = onPostureSelected,
-                onDurationSelected = onDurationSelected
+                onDurationSelected = onDurationSelected,
+                modifier = Modifier.testTag("morning_hrv_posture_duration_card")
             )
             MorningWellnessSection(
                 uiState = uiState,
@@ -447,32 +449,22 @@ private fun PinnedActiveMeasurementScaffoldBody(
                 onStructuredTagDetailsChange = onStructuredTagDetailsChange,
                 onSaveStandaloneWellness = onSaveStandaloneWellness
             )
+            PinnedActiveBelowWellnessBanners(
+                uiState = uiState,
+                palette = palette
+            )
         }
     }
 }
 
 @Composable
-private fun PinnedActiveScrollableBanners(
+private fun PinnedActiveBelowWellnessBanners(
     uiState: MorningHrvUiState,
-    palette: PacingWarningPalette,
-    onPostureSelected: (HrvPosture) -> Unit,
-    onDurationSelected: (Int) -> Unit
+    palette: PacingWarningPalette
 ) {
     val errorText = uiState.errorMessageResId?.let { stringResource(it) } ?: uiState.errorMessage
     if (errorText != null) {
         MorningHrvErrorBanner(errorText = errorText)
-    }
-    if (uiState.phase == MorningHrvPhase.STABILIZING) {
-        CollapsiblePostureDurationCard(
-            selectedPosture = uiState.posture,
-            selectedDurationSec = uiState.durationSec,
-            onPostureSelected = onPostureSelected,
-            onDurationSelected = onDurationSelected,
-            modifier = Modifier.testTag("morning_hrv_posture_duration_card")
-        )
-    }
-    if (uiState.isOpticalPpiSession) {
-        OpticalPpiGuidanceCard()
     }
     if (uiState.isRrSignalLostDuringMeasurement) {
         PacingSensorGuidanceBanner(
@@ -483,6 +475,9 @@ private fun PinnedActiveScrollableBanners(
         )
     }
     CompletedWarningsAndResult(uiState = uiState)
+    if (uiState.isOpticalPpiSession) {
+        OpticalPpiGuidanceCard()
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -547,7 +542,9 @@ private fun MorningHrvErrorBanner(errorText: String) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
         shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("morning_hrv_error_banner")
     ) {
         Text(
             text = errorText,
@@ -614,10 +611,13 @@ private fun FullHrvBody(
             modifier = Modifier.testTag("morning_hrv_protocol_card")
         )
     }
-    if (uiState.phase == MorningHrvPhase.READY || uiState.phase == MorningHrvPhase.STABILIZING) {
+    if (uiState.phase != MorningHrvPhase.COMPLETED) {
+        val isPostureLocked = uiState.phase == MorningHrvPhase.MEASURING ||
+            uiState.phase == MorningHrvPhase.EXTENDING
         CollapsiblePostureDurationCard(
             selectedPosture = uiState.posture,
             selectedDurationSec = uiState.durationSec,
+            isLocked = isPostureLocked,
             onPostureSelected = onPostureSelected,
             onDurationSelected = onDurationSelected,
             modifier = Modifier.testTag("morning_hrv_posture_duration_card")
@@ -705,9 +705,6 @@ private fun MorningWellnessSection(
     if (showLeadingDivider) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DIVIDER_ALPHA))
     }
-    uiState.wellnessAutoSavedNoticeResId?.let { noticeResId ->
-        WellnessAutoSavedBanner(messageResId = noticeResId)
-    }
     MorningWellnessInputCard(
         uiState, onSleepDurationChange, onSleepQualityChange, onMorningEnergyChange,
         onMuscleFeelChange, onToggleContextTag, onAlcoholPortionsChange,
@@ -724,6 +721,9 @@ private fun MorningWellnessSection(
         shape = RoundedCornerShape(12.dp)
     ) {
         SaveWellnessButtonContent(isWellnessSaved = uiState.isWellnessSaved)
+    }
+    uiState.wellnessAutoSavedNoticeResId?.let { noticeResId ->
+        WellnessAutoSavedBanner(messageResId = noticeResId)
     }
 }
 
@@ -1078,6 +1078,7 @@ private fun ArtifactWarningCard(
         modifier = modifier
             .fillMaxWidth()
             .border(1.dp, TTColor.ArtifactWarningBorder, RoundedCornerShape(12.dp))
+            .testTag("morning_hrv_artifact_warning_card")
     ) {
         Row(
             modifier = Modifier.padding(16.dp),

@@ -2349,11 +2349,10 @@ class TestAtt10094CoverageMatrixConsolidation(unittest.TestCase):
 
 
 class TestWeeklyPoSessionPillar(unittest.TestCase):
-    """ATT-10137 / ATT-10089 / REQ-PRO-146 / TST-PRO-145: 8th weekly PO decision session pillar."""
+    """ATT-10137 / ATT-10163 / REQ-PRO-146 / TST-PRO-145: Unified rolling Wochen Review & Retro + Monday PO decision session routing."""
 
-    @tst("TST-PRO-145.1")
     def test_is_weekly_po_session_overdue(self):
-        """TST-PRO-145.1: 5-day default threshold (ATT-10089 parity), custom threshold, APPROVED & NOT_PERFORMED, missing/empty/malformed files."""
+        """Legacy helper preserved: 5-day default threshold, custom threshold, APPROVED & NOT_PERFORMED, missing/empty/malformed files."""
         from datetime import timezone
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -2399,121 +2398,246 @@ class TestWeeklyPoSessionPillar(unittest.TestCase):
                 f.write(json.dumps({"iso_week": "2026-KW49", "status": "NOT_PERFORMED", "recorded_at": "2026-12-04T12:00:00+00:00"}) + "\n")
             self.assertFalse(jira_util.is_weekly_po_session_overdue(sessions_path=sessions_path, now=ref_now))
 
-    @tst("TST-PRO-145.2")
+    @tst("TST-PRO-145.1")
     @patch("jira_util.subprocess.run")
     @patch("jira_util.move_issues_to_sprint_guarded")
     @patch("jira_util.assign_issue")
     @patch("jira_util.add_label")
-    @patch("jira_util.create_issue", return_value="ATT-10199")
-    @patch("jira_util.paged_jql_search", return_value=[])
+    @patch("jira_util.jira_request")
+    @patch("jira_util.create_issue", return_value="ATT-10500")
+    @patch("jira_util.paged_jql_search")
     @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
-    def test_ensure_weekly_po_session_ticket_creation_dedup_and_routing(
+    def test_mon_sun_backlog_retention_and_sunday_nacht_guard(
         self,
-        mock_config,
+        _mock_config,
         mock_search,
         mock_create,
+        mock_jira_req,
         mock_add_label,
         mock_assign,
         mock_move_sprint,
         mock_subproc,
     ):
-        """TST-PRO-145.2: Overdue-first gate, ATT-232/tier-c creation, route-po-action into 453 + human, dedup, force, and no auto-digest."""
-        # 1. Fresh (< 5d) -> short-circuits before Jira search
-        with patch("jira_util.is_weekly_po_session_overdue", return_value=False):
-            self.assertIsNone(jira_util.ensure_weekly_po_session_ticket(role="coordinator", force=False))
-            mock_search.assert_not_called()
-            mock_create.assert_not_called()
-            mock_move_sprint.assert_not_called()
-
-        # 2. Overdue -> creates Verbesserung under ATT-232 and routes into Bereit für PO Abnahme (453) assigned to human
-        with patch("jira_util.is_weekly_po_session_overdue", return_value=True):
-            key1 = jira_util.ensure_weekly_po_session_ticket(role="coordinator")
-            self.assertEqual(key1, "ATT-10199")
-            mock_create.assert_called_once()
-            kw = mock_create.call_args.kwargs
-            self.assertEqual(kw["issuetype_id"], "Verbesserung")
-            self.assertEqual(kw["parent_key"], "ATT-232")
-            self.assertFalse(kw["add_to_sprint"])
-            self.assertTrue(kw["rank_top"])
-            self.assertEqual(kw["tier"], "tier-c")
-            self.assertRegex(kw["summary"], r"^Weekly PO Decision Session \(\d{4}-KW\d{2}\)$")
-            for expected_lbl in ("process", "weekly-review", "weekly-po-session", "human-execution", "tier-c"):
-                self.assertIn(expected_lbl, kw["labels"])
-            self.assertIn("po_weekly_session.py generate-digest", kw["description"])
-            self.assertIn("record-session", kw["description"])
-
-            jql_arg = mock_search.call_args.args[0]
-            self.assertIn("project = ATT", jql_arg)
-            self.assertIn('status != "Erledigt"', jql_arg)
-            self.assertIn('labels = "weekly-po-session"', jql_arg)
-            self.assertIn('summary ~ "Weekly PO Decision Session"', jql_arg)
-
-            mock_add_label.assert_called_once_with("ATT-10199", ["human-execution"], role="coordinator")
-            mock_assign.assert_called_once_with("ATT-10199", "human", role="coordinator")
-            mock_move_sprint.assert_called_once_with(453, ["ATT-10199"], role="coordinator")
-            mock_subproc.assert_not_called()
-
-            # 3. Implementation ticket mentioning Weekly PO Decision Session without weekly-po-session label MUST NOT block
-            mock_create.reset_mock()
-            mock_add_label.reset_mock()
-            mock_assign.reset_mock()
-            mock_move_sprint.reset_mock()
-            mock_search.return_value = [
-                {
-                    "key": "ATT-10137",
-                    "fields": {
-                        "summary": "Add Weekly PO Decision Session as automated 8th pillar in ensure-weekly-reviews",
-                        "issuetype": {"name": "Verbesserung"},
-                        "status": {"name": "Implementation"},
-                        "labels": ["tier-c"],
-                    },
-                }
-            ]
-            self.assertEqual(jira_util.ensure_weekly_po_session_ticket(role="coordinator"), "ATT-10199")
-            mock_create.assert_called_once()
-            mock_move_sprint.assert_called_once_with(453, ["ATT-10199"], role="coordinator")
-
-            # 4. Open ticket with weekly-po-session label deduplicates without creating or re-routing
-            mock_create.reset_mock()
-            mock_move_sprint.reset_mock()
-            mock_search.return_value = [
-                {
-                    "key": "ATT-10199",
-                    "fields": {
-                        "summary": "Weekly PO Decision Session (2026-KW49)",
-                        "issuetype": {"name": "Verbesserung"},
-                        "status": {"name": "Zu erledigen"},
-                        "labels": ["weekly-po-session", "human-execution"],
-                    },
-                }
-            ]
-            self.assertEqual(jira_util.ensure_weekly_po_session_ticket(role="coordinator"), "ATT-10199")
-            mock_create.assert_not_called()
-            mock_move_sprint.assert_not_called()
-
-            # 4b. Open canonical summary ticket deduplicates even without weekly-po-session label
-            mock_search.return_value = [
-                {
-                    "key": "ATT-10200",
-                    "fields": {
-                        "summary": "Weekly PO Decision Session (2026-KW49)",
-                        "issuetype": {"name": "Verbesserung"},
-                        "status": {"name": "In Arbeit"},
-                        "labels": ["human-execution"],
-                    },
-                }
-            ]
-            self.assertEqual(jira_util.ensure_weekly_po_session_ticket(role="coordinator"), "ATT-10200")
-            mock_create.assert_not_called()
-
-        # 5. force=True bypasses fresh local state when no open Jira ticket exists
+        """TST-PRO-145.1: Unified runbook in Backlog without human-execution Mon-Sun; no premature day-5 Saturday routing; Sunday 03_Nacht active guard."""
+        # 1. Creating KW49 Wochen Review & Retro embeds PO session runbook without human-execution in Product Backlog
         mock_search.return_value = []
+        created_key = jira_util.ensure_weekly_retro_ticket(role="coordinator", target_week="2026-KW49")
+        self.assertEqual(created_key, "ATT-10500")
+        kw = mock_create.call_args.kwargs
+        self.assertEqual(kw["summary"], "Wochen Review & Retro - 2026-KW49")
+        self.assertFalse(kw["add_to_sprint"])
+        self.assertNotIn("human-execution", kw["labels"])
+        self.assertNotIn("weekly-po-session", kw["labels"])
+        self.assertIn("weekly-retro", kw["labels"])
+        self.assertIn("po_weekly_session.py generate-digest --week 2026-KW49", kw["description"])
+        self.assertIn("po_weekly_session.py record-session --week 2026-KW49", kw["description"])
+
         mock_create.reset_mock()
+
+        # 2. Saturday 2026-12-05 (KW49, day 5 after Monday): KW49 stays in Backlog (no premature routing, no 2nd ticket)
+        mock_search.return_value = [
+            {
+                "key": "ATT-10500",
+                "fields": {
+                    "summary": "Wochen Review & Retro - 2026-KW49",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["process", "retro", "weekly-retro"],
+                    "assignee": None,
+                    "description": kw["description"],
+                    "customfield_10020": [],
+                },
+            }
+        ]
+        self.assertIsNone(jira_util.ensure_weekly_po_session_ticket(role="coordinator", force=False, now=date(2026, 12, 5)))
+        self.assertIsNone(jira_util.ensure_weekly_po_session_ticket(role="coordinator", force=False, now=date(2026, 12, 6)))
+        mock_create.assert_not_called()
+        mock_add_label.assert_not_called()
+        mock_assign.assert_not_called()
+        mock_move_sprint.assert_not_called()
+
+        # 3. Monday 2026-12-07 (KW50) at 03:30 while Sunday 2026-12-06_03_Nacht (KW49) is STILL active -> guarded!
+        def _active_sunday_nacht(url, method="GET", payload=None, role="coordinator"):
+            if url.endswith("/rest/agile/1.0/board"):
+                return {"values": [{"id": 1}]}
+            if "sprint?state=active" in url:
+                return {"values": [{"id": 519, "name": "2026-12-06_03_Nacht", "state": "active"}]}
+            return {}
+
+        mock_jira_req.side_effect = _active_sunday_nacht
+        self.assertIsNone(jira_util.ensure_weekly_po_session_ticket(role="coordinator", force=False, now=date(2026, 12, 7)))
+        mock_create.assert_not_called()
+        mock_add_label.assert_not_called()
+        mock_move_sprint.assert_not_called()
+
+        # 4. Fail-closed when active sprints API fails (force=False)
+        mock_jira_req.side_effect = RuntimeError("transient Jira error")
+        self.assertIsNone(jira_util.ensure_weekly_po_session_ticket(role="coordinator", force=False, now=date(2026, 12, 7)))
+        mock_move_sprint.assert_not_called()
+        mock_subproc.assert_not_called()
+
+    @tst("TST-PRO-145.2")
+    @patch("jira_util.subprocess.run")
+    @patch("jira_util.update_issue_description")
+    @patch("jira_util.move_issues_to_sprint_guarded")
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.add_label")
+    @patch("jira_util.jira_request")
+    @patch("jira_util.create_issue")
+    @patch("jira_util.paged_jql_search")
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    def test_monday_rollover_routes_completed_prior_week_to_453_idempotently(
+        self,
+        _mock_config,
+        mock_search,
+        mock_create,
+        mock_jira_req,
+        mock_add_label,
+        mock_assign,
+        mock_move_sprint,
+        mock_update_desc,
+        mock_subproc,
+    ):
+        """TST-PRO-145.2: Monday rollover routes KW<prev> to 453 + human with labels & runbook, leaves KW<current> in Backlog, skips redundant mutations, honors --force."""
+        def _monday_frueh_active(url, method="GET", payload=None, role="coordinator"):
+            if url.endswith("/rest/agile/1.0/board"):
+                return {"values": [{"id": 1}]}
+            if "sprint?state=active" in url:
+                return {"values": [{"id": 520, "name": "2026-12-07_01_Früh", "state": "active"}]}
+            return {}
+
+        mock_jira_req.side_effect = _monday_frueh_active
+        mock_search.return_value = [
+            {
+                "key": "ATT-10510",
+                "fields": {
+                    "summary": "Wochen Review & Retro - 2026-KW50",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["process", "retro", "weekly-retro"],
+                    "assignee": None,
+                    "description": "po_weekly_session.py generate-digest --week 2026-KW50 record-session",
+                    "customfield_10020": [],
+                },
+            },
+            {
+                "key": "ATT-10500",
+                "fields": {
+                    "summary": "Wochen Review & Retro - 2026-KW49",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["process", "retro", "weekly-retro"],
+                    "assignee": None,
+                    "description": "h2. Rolling Weekly Retrospective (2026-KW49)",
+                    "customfield_10020": [],
+                },
+            },
+        ]
+
+        routed = jira_util.ensure_weekly_po_session_ticket(role="coordinator", now=date(2026, 12, 7))
+        self.assertEqual(routed, "ATT-10500")
+        mock_create.assert_not_called()
+        mock_update_desc.assert_called_once()
+        self.assertEqual(mock_update_desc.call_args.args[0], "ATT-10500")
+        self.assertIn("po_weekly_session.py generate-digest --week 2026-KW49", mock_update_desc.call_args.args[1])
+        self.assertEqual(
+            [c.args for c in mock_add_label.call_args_list],
+            [("ATT-10500", ["weekly-po-session"]), ("ATT-10500", ["human-execution"])],
+        )
+        mock_assign.assert_called_once_with("ATT-10500", "human", role="coordinator")
+        mock_move_sprint.assert_called_once_with(453, ["ATT-10500"], role="coordinator")
+        mock_subproc.assert_not_called()
+
+        # Idempotent re-run when ATT-10500 is already in 453 + human + labels + runbook -> 0 mutations
+        mock_update_desc.reset_mock()
+        mock_add_label.reset_mock()
+        mock_assign.reset_mock()
         mock_move_sprint.reset_mock()
-        with patch("jira_util.is_weekly_po_session_overdue", return_value=False):
-            self.assertEqual(jira_util.ensure_weekly_po_session_ticket(role="coordinator", force=True), "ATT-10199")
-            mock_create.assert_called_once()
-            mock_move_sprint.assert_called_once_with(453, ["ATT-10199"], role="coordinator")
+        mock_search.return_value = [
+            {
+                "key": "ATT-10500",
+                "fields": {
+                    "summary": "Wochen Review & Retro - 2026-KW49",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["process", "retro", "weekly-retro", "weekly-po-session", "human-execution"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["human"]},
+                    "description": "po_weekly_session.py generate-digest --week 2026-KW49 record-session",
+                    "customfield_10020": [{"id": 453, "name": "Bereit für PO Abnahme", "state": "future"}],
+                },
+            }
+        ]
+        self.assertEqual(jira_util.ensure_weekly_po_session_ticket(role="coordinator", now=date(2026, 12, 7)), "ATT-10500")
+        mock_update_desc.assert_not_called()
+        mock_add_label.assert_not_called()
+        mock_assign.assert_not_called()
+        mock_move_sprint.assert_not_called()
+
+        # force=True bypasses active Sunday 03_Nacht guard for KW49
+        def _sunday_nacht_still_active(url, method="GET", payload=None, role="coordinator"):
+            if url.endswith("/rest/agile/1.0/board"):
+                return {"values": [{"id": 1}]}
+            if "sprint?state=active" in url:
+                return {"values": [{"id": 519, "name": "2026-12-06_03_Nacht", "state": "active"}]}
+            return {}
+
+        mock_jira_req.side_effect = _sunday_nacht_still_active
+        mock_search.return_value = [
+            {
+                "key": "ATT-10500",
+                "fields": {
+                    "summary": "Wochen Review & Retro - 2026-KW49",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["process", "retro", "weekly-retro"],
+                    "assignee": None,
+                    "description": "po_weekly_session.py generate-digest --week 2026-KW49 record-session",
+                    "customfield_10020": [],
+                },
+            }
+        ]
+        self.assertEqual(
+            jira_util.ensure_weekly_po_session_ticket(role="coordinator", force=True, now=date(2026, 12, 7)),
+            "ATT-10500",
+        )
+        mock_move_sprint.assert_called_once_with(453, ["ATT-10500"], role="coordinator")
+        mock_create.assert_not_called()
+
+    @tst("TST-PRO-145.3")
+    def test_pack_sprint_explicitly_skips_weekly_retro_and_weekly_po_session_labels(self):
+        """TST-PRO-145.3: pack-sprint skips weekly-retro / weekly-po-session tickets regardless of summary or queue placement."""
+        ranked = [
+            {
+                "key": "ATT-9001",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung"},
+                    "summary": "Custom Weekly Ceremony",
+                    "status": {"name": "Zu erledigen"},
+                    "parent": {"key": "ATT-232"},
+                    "labels": ["weekly-retro", "tier-c"],
+                    jira_util.STORY_POINTS_FIELD: 1.0,
+                },
+            },
+            {
+                "key": "ATT-9002",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung"},
+                    "summary": "PO Decision Ceremony",
+                    "status": {"name": "Zu erledigen"},
+                    "parent": {"key": "ATT-232"},
+                    "labels": ["weekly-po-session", "tier-c"],
+                    jira_util.STORY_POINTS_FIELD: 1.0,
+                },
+            },
+            {
+                "key": "ATT-9003",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung"},
+                    "summary": "Normal Product Task",
+                    "status": {"name": "Zu erledigen"},
+                    "parent": {"key": "ATT-232"},
+                    "labels": ["tier-b"],
+                    jira_util.STORY_POINTS_FIELD: 2.0,
+                },
+            },
+        ]
+        selected = jira_util.select_greedy_bin_pack_tickets(ranked, max_lanes=3, require_tier=True)
+        self.assertEqual([i["key"] for i in selected], ["ATT-9003"])
 
     @tst("TST-PRO-135.4")
     @patch("jira_util.create_issue", return_value="ATT-10999")
@@ -2791,6 +2915,109 @@ class TestQaRoleSeparationAutoGate(unittest.TestCase):
             prov = jira_util.get_stage6_provenance("ATT-9525", config=mock_cfg)
         self.assertEqual(prov["vendor"], "anthropic")
         self.assertEqual(prov["model"], "claude-sonnet-5-5-high")
+
+
+class TestWeeklyPlayStoreBetaOptionA(unittest.TestCase):
+    """ATT-10162 / REQ-PRO-144 / TST-PRO-143.1: Option A local beta runbook, no premature human-execution, and pack-sprint eligibility."""
+
+    @tst("TST-PRO-143.1")
+    @patch("jira_util.create_issue", return_value="ATT-10299")
+    @patch("jira_util.paged_jql_search", return_value=[])
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"})
+    def test_weekly_play_store_beta_ticket_omits_human_execution_and_uses_option_a_runbook(
+        self,
+        mock_config,
+        mock_search,
+        mock_create,
+    ):
+        """TST-PRO-143.1: Weekly beta ticket omits human-execution at creation and documents Option A local stage + route-po-action."""
+        with patch("jira_util.is_weekly_play_store_beta_overdue", return_value=True):
+            key = jira_util.ensure_weekly_play_store_beta_ticket(role="coordinator")
+        self.assertEqual(key, "ATT-10299")
+        kw = mock_create.call_args.kwargs
+        self.assertEqual(kw["parent_key"], "ATT-232")
+        self.assertFalse(kw["add_to_sprint"])
+        self.assertTrue(kw["rank_top"])
+        self.assertEqual(kw["tier"], "tier-a")
+        self.assertNotIn("human-execution", kw["labels"])
+        self.assertIn("weekly-play-store-beta", kw["labels"])
+        self.assertIn("stage-beta-bundle", kw["description"])
+        self.assertIn("route-po-action", kw["description"])
+        self.assertIn("453", kw["description"])
+        self.assertIn("app-release.aab", kw["description"])
+        self.assertIn("mapping.txt", kw["description"])
+        self.assertNotIn("gh workflow run android-weekly-beta.yml", kw["description"])
+
+    @tst("TST-PRO-143.1")
+    @patch("jira_util.move_issues_to_sprint_guarded")
+    @patch("jira_util.get_active_sprint_lane_occupancy", return_value=(set(), 0))
+    @patch("jira_util.paged_jql_search")
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://mock.atlassian.net"})
+    def test_pack_sprint_pulls_weekly_beta_ticket_from_447_without_human_execution(
+        self,
+        mock_config,
+        mock_search,
+        mock_occupancy,
+        mock_move_sprint,
+    ):
+        """TST-PRO-143.1: Once moved to Vom PO Freigegeben (447), pack-sprint pulls weekly beta ticket without human-execution."""
+        mock_search.return_value = [
+            {
+                "key": "ATT-10299",
+                "fields": {
+                    "summary": "Play Store Open Testing Release (2026-KW50)",
+                    "issuetype": {"name": "Verbesserung"},
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["process", "release", "weekly-play-store-beta", "weekly-review", "tier-a"],
+                    "parent": {"key": "ATT-232"},
+                    "customfield_10016": 1.0,
+                    "customfield_10206": {"value": "tier-a"},
+                },
+            }
+        ]
+        packed = jira_util.pack_sprint_from_po_queue(517, max_lanes=3, role="coordinator")
+        self.assertEqual(packed, ["ATT-10299"])
+        mock_move_sprint.assert_called_once_with(517, ["ATT-10299"], role="coordinator", source_sprint_id=447)
+
+        # Conversely, if human-execution were prematurely attached, pack-sprint skips it
+        mock_move_sprint.reset_mock()
+        mock_search.return_value[0]["fields"]["labels"].append("human-execution")
+        packed_blocked = jira_util.pack_sprint_from_po_queue(517, max_lanes=3, role="coordinator")
+        self.assertEqual(packed_blocked, [])
+        mock_move_sprint.assert_not_called()
+
+    @tst("TST-PRO-143.1")
+    def test_has_substantive_commits_ignores_ticket_bump_version_code_commit(self):
+        """TST-PRO-143.1: _has_substantive_commits_since_tag ignores ATT-<KEY>: bump versionCode commits."""
+        git_env = {
+            **os.environ,
+            "GIT_AUTHOR_NAME": "Test Bot",
+            "GIT_AUTHOR_EMAIL": "bot@example.com",
+            "GIT_COMMITTER_NAME": "Test Bot",
+            "GIT_COMMITTER_EMAIL": "bot@example.com",
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            with open(os.path.join(tmpdir, "build.txt"), "w", encoding="utf-8") as f:
+                f.write("275\n")
+            subprocess.check_call(["git", "add", "build.txt"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10162: init"], cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "tag", "-a", "beta/2026-12-07_02_Spaet", "-m", "tag"], cwd=tmpdir, env=git_env)
+
+            with open(os.path.join(tmpdir, "build.txt"), "w", encoding="utf-8") as f:
+                f.write("276\n")
+            subprocess.check_call(["git", "add", "build.txt"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(
+                ["git", "commit", "-m", "ATT-10162: bump versionCode to 276 for beta/2026-12-07_02_Spaet"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+            self.assertFalse(jira_util._has_substantive_commits_since_tag("beta/2026-12-07_02_Spaet", repo_root=tmpdir))
+
+            with open(os.path.join(tmpdir, "feature.txt"), "w", encoding="utf-8") as f:
+                f.write("feature\n")
+            subprocess.check_call(["git", "add", "feature.txt"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10300: real feature"], cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL)
+            self.assertTrue(jira_util._has_substantive_commits_since_tag("beta/2026-12-07_02_Spaet", repo_root=tmpdir))
 
 
 if __name__ == "__main__":

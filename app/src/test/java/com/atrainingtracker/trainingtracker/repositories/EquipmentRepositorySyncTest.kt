@@ -25,7 +25,9 @@ import android.util.Log
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSynchronizeThread
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
+import kotlinx.coroutines.Job
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -261,5 +263,33 @@ class EquipmentRepositorySyncTest {
             map[name] = text
         }
         return map
+    }
+
+    @Test
+    @Tst("TST-STB-043.4")
+    fun resetForTesting_cancelsPreviousSupervisorJobOnlyWhenDifferentAndResetsSyncing() {
+        val repo1 = EquipmentRepository.getInstance(mockApplication)
+        val job1 = repo1.coroutineContext[Job]!!
+        assertTrue(job1.isActive)
+
+        EquipmentRepository.setSyncing(true)
+        assertTrue(EquipmentRepository.isSyncing.value)
+
+        // Passing the same instance must NOT cancel its SupervisorJob, but still resets _isSyncing
+        EquipmentRepository.resetForTesting(repo1)
+        assertTrue("resetForTesting(sameInstance) must not cancel active job", job1.isActive)
+        assertFalse("resetForTesting must reset _isSyncing to false", EquipmentRepository.isSyncing.value)
+
+        // Passing null (or a different instance) must cancel the previous instance's SupervisorJob
+        EquipmentRepository.setSyncing(true)
+        EquipmentRepository.resetForTesting(null)
+        assertFalse("resetForTesting(null) must cancel previous SupervisorJob", job1.isActive)
+        assertFalse("resetForTesting(null) must reset _isSyncing to false", EquipmentRepository.isSyncing.value)
+
+        // MockK-injected instances with uninitialized null job field must not NPE on teardown
+        val mockRepo = mockk<EquipmentRepository>(relaxed = true)
+        EquipmentRepository.resetForTesting(mockRepo)
+        EquipmentRepository.resetForTesting(null)
+        assertFalse(EquipmentRepository.isSyncing.value)
     }
 }

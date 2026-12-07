@@ -407,6 +407,14 @@
     <string name="morning_hrv_btn_finish_now">Finalizar</string>
     <string name="morning_hrv_extension_aborted_dropout">Señal del sensor perdida durante la ampliación. Comprueba el contacto del sensor de frecuencia cardíaca e inténtalo de nuevo.</string>
 
+    <!-- Fixed-Height Pinned Live Bar In-Place Overrides & Locked Posture Summary (ATT-10165 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_extending">Ampliando</string>
+    <string name="morning_hrv_pinned_phase_high_artifacts">Artefactos altos</string>
+    <string name="morning_hrv_pinned_phase_signal_lost">Sin señal</string>
+    <string name="morning_hrv_pinned_artifact_strap_hint">%1$.1f%% · Revisar banda</string>
+    <string name="morning_hrv_pinned_artifact_optical_hint">%1$.1f%% · No te muevas</string>
+    <string name="morning_hrv_posture_duration_locked_cd">Postura y duración bloqueadas durante la medición</string>
+
     <!-- Morning HRV History Edit Dialog (ATT-10005 / REQ-HRV-040, REQ-HRV-041) -->
     <string name="hrv_history_edit_dialog_title">Editar chequeo matutino</string>
     <string name="hrv_history_edit_measured_readonly_hint">Las métricas de VFC medidas son de solo lectura</string>

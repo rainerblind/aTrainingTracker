@@ -85,25 +85,59 @@ internal class WorkoutPauseStore(
             }
         }
 
-    fun closePause(pauseId: Long, startTimeMs: Long, endTimeMs: Long): Boolean =
+    /**
+     * Closes an open pause row, computing `DURATION_SEC` strictly from the persisted
+     * `START_TIME_MS` column (guarded `>= 0`) rather than trusting caller-supplied [startTimeMs]
+     * (`REQ-STB-042.4`).
+     */
+    fun closePause(
+        pauseId: Long,
+        @Suppress("UNUSED_PARAMETER") startTimeMs: Long,
+        endTimeMs: Long
+    ): Boolean = closePause(pauseId, endTimeMs)
+
+    /**
+     * Closes an open pause row, computing `DURATION_SEC` strictly from the persisted
+     * `START_TIME_MS` column (guarded `>= 0`) (`REQ-STB-042.4`).
+     */
+    fun closePause(pauseId: Long, endTimeMs: Long): Boolean =
         withOpenDb(defaultValue = false, opName = "closing pauseId=$pauseId") { db ->
             if (pauseId <= 0L) {
                 false
             } else {
-                val clampedEndMs = maxOf(endTimeMs, startTimeMs)
-                val durationSec = ((clampedEndMs - startTimeMs) / MILLIS_PER_SECOND).coerceAtLeast(1L)
-                val cv = ContentValues().apply {
-                    put(WorkoutPauseSchema.END_TIME_MS, clampedEndMs)
-                    put(WorkoutPauseSchema.DURATION_SEC, durationSec)
+                db.inTransaction {
+                    val persistedStartMs = queryOpenPauseStartMs(db, pauseId) ?: return@inTransaction false
+                    val safeStartMs = persistedStartMs.coerceAtLeast(0L)
+                    val clampedEndMs = maxOf(endTimeMs, safeStartMs)
+                    val durationSec = ((clampedEndMs - safeStartMs) / MILLIS_PER_SECOND).coerceAtLeast(1L)
+                    val cv = ContentValues().apply {
+                        put(WorkoutPauseSchema.END_TIME_MS, clampedEndMs)
+                        put(WorkoutPauseSchema.DURATION_SEC, durationSec)
+                    }
+                    db.update(
+                        WorkoutPauseSchema.TABLE,
+                        cv,
+                        "${WorkoutPauseSchema.C_ID} = ? AND ${WorkoutPauseSchema.END_TIME_MS} IS NULL",
+                        arrayOf(pauseId.toString())
+                    ) > 0
                 }
-                db.update(
-                    WorkoutPauseSchema.TABLE,
-                    cv,
-                    "${WorkoutPauseSchema.C_ID} = ? AND ${WorkoutPauseSchema.END_TIME_MS} IS NULL",
-                    arrayOf(pauseId.toString())
-                ) > 0
             }
         }
+
+    private fun queryOpenPauseStartMs(db: SQLiteDatabase, pauseId: Long): Long? {
+        db.query(
+            WorkoutPauseSchema.TABLE,
+            arrayOf(WorkoutPauseSchema.START_TIME_MS),
+            "${WorkoutPauseSchema.C_ID} = ? AND ${WorkoutPauseSchema.END_TIME_MS} IS NULL",
+            arrayOf(pauseId.toString()),
+            null,
+            null,
+            null
+        ).use { cursor ->
+            if (!cursor.moveToFirst() || cursor.isNull(0)) return null
+            return cursor.getLong(0)
+        }
+    }
 
     fun closeOpenPausesForWorkout(workoutId: Long, endTimeMs: Long): Int =
         withOpenDb(defaultValue = 0, opName = "closing open pauses for workoutId=$workoutId") { db ->
@@ -122,8 +156,9 @@ internal class WorkoutPauseStore(
     private fun closeOpenPauseRows(db: SQLiteDatabase, openRows: List<WorkoutPause>, endTimeMs: Long): Int {
         var closedCount = 0
         for (row in openRows) {
-            val clampedEnd = maxOf(endTimeMs, row.startTimeMs)
-            val durationSec = ((clampedEnd - row.startTimeMs) / MILLIS_PER_SECOND).coerceAtLeast(1L)
+            val safeStart = row.startTimeMs.coerceAtLeast(0L)
+            val clampedEnd = maxOf(endTimeMs, safeStart)
+            val durationSec = ((clampedEnd - safeStart) / MILLIS_PER_SECOND).coerceAtLeast(1L)
             val cv = ContentValues().apply {
                 put(WorkoutPauseSchema.END_TIME_MS, clampedEnd)
                 put(WorkoutPauseSchema.DURATION_SEC, durationSec)

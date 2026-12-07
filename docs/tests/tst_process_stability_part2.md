@@ -1,14 +1,16 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.136  
+**Version**: 1.0.145  
 **Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 133
+**Total Tests**: 137
 
 ---
 
@@ -2064,23 +2066,23 @@
 
 ---
 
-### TST-PRO-143: **Weekly PO-Approved Play Store Open Testing (Beta) Release Workflow & Governance Suite (`ATT-9982`)** [Verified]
+### TST-PRO-143: **Weekly PO-Approved Play Store Open Testing (Beta) Release Workflow & Governance Suite (`ATT-9982`, `ATT-10162`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-144` (`REQ-PRO-144.1`–`REQ-PRO-144.4`)
-- **Component**: `tools/test_jira_accounts.py`, `tools/test_baseline_manager.py`, `ManifestAndBuildConfigContractTest.kt`, `ReleaseCiAndLintConfigContractTest.kt`, `tools/check_secrets_hygiene.py`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`, `tools/shard_living_docs.py`
-- **Jira**: `ATT-9982`
+- **Component**: `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `tools/test_baseline_manager.py`, `ManifestAndBuildConfigContractTest.kt`, `ReleaseCiAndLintConfigContractTest.kt`, `tools/check_secrets_hygiene.py`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`, `tools/shard_living_docs.py`
+- **Jira**: `ATT-9982`, `ATT-10162`
 - **Test Description**:
-  1. *Weekly Play Store Open Testing Backlog Pillar Suite (`TST-PRO-143.1`, `tools/test_jira_accounts.py`)*:
-     • Verify `_get_latest_beta_tag_info()` (`%(creatordate:unix)` on annotated & lightweight tags) and `is_weekly_play_store_beta_overdue()` across missing `beta/*` tags, same-week recent tag (`False` at `+2d` and `+4d`), new-ISO-week + substantive commits (`True`), new-ISO-week + only `chore(beta): bump versionCode` (`False`), and same-ISO-week `>= 5` days + substantive commits (`True`); verify `ensure_weekly_play_store_beta_ticket()` overdue-first short-circuit, open-ticket AND already-closed same-ISO-week deduplication (`(status != "Erledigt" OR summary ~ "<week_label>")`), `add_to_sprint=False`, `parent="ATT-232"`, explicit `tier="tier-a"` + `labels`, `rank_top=True`, and runbook instructions; verify `ensure_weekly_reviews()` dispatches all 6+ pillars including `"play_store_beta"`.
-  2. *Gradle `-PbetaVersionName` Override & `baseline_manager.py` Beta Helper Suite (`TST-PRO-143.2`, `tools/test_baseline_manager.py`, `ManifestAndBuildConfigContractTest.kt`)*:
-     • Verify `beta-release-plan` (date `versionName`, `next_version_code`, ASCII `SCHICHT_SLUG`, Play Store `releaseName`, substantive no-new-commits skip ignoring pure `chore(beta|baseline): bump versionCode` vs `--force`, upfront tag collision refusal), `bump-version-code` (monotonic update preserving literal `versionName = "5.0.0-dev"`), and `generate-beta-notes` (filtering ceremony/bump commits, strict `<= 500` char cap with overflow count, maintenance fallback, `whatsnew-en-US` only); verify `app/build.gradle` `-PbetaVersionName` regex validation and untouched `buildTypes.release`.
-  3. *Automated Open Testing Workflow & Failure-Safe Push Contract Suite (`TST-PRO-143.3`, `ReleaseCiAndLintConfigContractTest.kt`, `tools/check_secrets_hygiene.py`)*:
-     • Verify `.github/workflows/android-weekly-beta.yml` declares `workflow_dispatch` inputs, `cancel-in-progress: false`, least-privilege `permissions`, `refs/heads/develop` guard, fail-fast secret checks, zero plaintext passwords on disk (`REQ-STP-008`), strict step ordering (`testDebugUnitTest` & `check_secrets_hygiene.py` & `bundleRelease -PbetaVersionName` < SHA-pinned `r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5` < `git push`), explicit `serviceAccountJsonPlainText`, `releaseFiles`, `mappingFile`, `tracks: beta` (zero deprecated `track:`/`releaseFile:`), `whatsNewDirectory`, `git config user.name`/`user.email`, `baseline_manager.py tag`, hook-compliant commit message, normal vs. concurrent-push `max(origin_vc, uploaded_vc)` reconciliation, and `beta_release_evidence.json` with `jira_comment_posted`.
-  4. *ASPICE Separation, Play Console Setup & Living-Doc Governance Suite (`TST-PRO-143.4`, `ReleaseCiAndLintConfigContractTest.kt`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`, `tools/shard_living_docs.py`)*:
-     • Verify `.agents/skills/release-manager/SKILL.md` cleanly separates weekly `develop -> beta` drops from `REQ-PRO-072`/`REQ-PRO-142.1` production release gates and documents the `gh workflow run` / `gh run watch --exit-status` / `gh run download` / `jira_comment_posted == false` comment runbook; verify `docs/ci-secrets.md` documents `PLAY_STORE_SERVICE_ACCOUNT_JSON`, least-privilege *Release to testing tracks*, initial track activation, and optional `JIRA_URL`/`JIRA_USER`/`JIRA_API_TOKEN`; verify `docs/management/cm_plan.md` documents immutable annotated `beta/<YYYY-MM-DD>_<SCHICHT_SLUG>` tags (`REQ-PRO-119.1`); verify `verify_skills.py`, `verify_requirement_governance.py`, and `shard_living_docs.py --check-size --strict` exit `0` (`Localization Parity: N/A - 0 UI string changes`).
+  1. *Weekly Play Store Open Testing Backlog Pillar & `pack-sprint` Eligibility Suite (`TST-PRO-143.1`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`)*:
+     • Verify `_get_latest_beta_tag_info()`, `_has_substantive_commits_since_tag()` (filtering both `chore(beta|baseline): bump versionCode` and `ATT-*: bump versionCode`), and `is_weekly_play_store_beta_overdue()` (`>= 5` days / new ISO week + substantive commits); verify `ensure_weekly_play_store_beta_ticket()` overdue-first short-circuit, open + closed ISO-week dedup, `add_to_sprint=False`, `parent="ATT-232"`, `tier="tier-a"`, **zero `human-execution` label at creation** (confirming `pack-sprint` pulls it once moved to `447`), Option A runbook (`stage-beta-bundle`, structured Jira comment, `route-po-action` to `453`), and `ensure_weekly_reviews()` dispatch.
+  2. *Gradle `-PbetaVersionName` Override & `baseline_manager.py` `stage-beta-bundle` Suite (`TST-PRO-143.2`, `tools/test_baseline_manager.py`, `ManifestAndBuildConfigContractTest.kt`)*:
+     • Verify `beta-release-plan`, `bump-version-code`, `generate-beta-notes`, `verify_bundle_signature` (`ATRAININ.(RSA|SF)` present vs. missing/unsigned failure), `format_beta_handoff_comment`, and `stage-beta-bundle` (clean `develop` / dirty-tree guard, `check_secrets_hygiene.py`, `--dry-run` zero-mutation preview, `bundleRelease` failure rollback restoring `app/build.gradle`, local `<TICKET_KEY>: bump versionCode to <VC> for <BETA_TAG>` commit + immutable annotated `beta/*` tag, atomic archiving of `app-release.aab`, `mapping.txt`, `whatsnew-en-US`, and `beta_release_evidence.json` under `~/.cache/att_beta_bundles/` with `latest` symlink + old-archive pruning); verify `app/build.gradle` `-PbetaVersionName` regex validation.
+  3. *Retired CI Workflow & Option A Local Staging Contract Suite (`TST-PRO-143.3`, `ReleaseCiAndLintConfigContractTest.kt`, `tools/check_secrets_hygiene.py`)*:
+     • Verify `.github/workflows/android-weekly-beta.yml` is removed, `tools/baseline_manager.py` exposes `stage-beta-bundle` + `verify_bundle_signature` (`ATRAININ`) + `check_secrets_hygiene.py` + `att_beta_bundles` + `beta_release_evidence.json`, `tools/jira_util.py` documents Option A `stage-beta-bundle` + `route-po-action` (`453`) without `gh workflow run android-weekly-beta.yml`, and `check_secrets_hygiene.py` passes cleanly.
+  4. *ASPICE Separation, Option B Extensibility & Living-Doc Governance Suite (`TST-PRO-143.4`, `ReleaseCiAndLintConfigContractTest.kt`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`, `tools/shard_living_docs.py`)*:
+     • Verify `.agents/skills/release-manager/SKILL.md` separates weekly `develop -> beta` Option A from `REQ-PRO-072`/`REQ-PRO-142.1` production gates and documents `stage-beta-bundle`, `route-po-action`, `~/.cache/att_beta_bundles/`, and Option B extensibility; verify `docs/ci-secrets.md`, `docs/management/cm_plan.md`, and `.agents/rules/aspice_governance.md` (`Rule 3.5`) align with Option A + `beta/<YYYY-MM-DD>_<SCHICHT_SLUG>` tags; verify `verify_skills.py`, `verify_requirement_governance.py`, and `shard_living_docs.py --check-size --strict` exit `0` (`Localization Parity: N/A - 0 UI string changes`).
 
 ---
 
@@ -2124,19 +2126,22 @@
 
 ---
 
-### TST-PRO-145: **Weekly PO Decision Session Pillar Suite (`ATT-10137`)** [Verified]
+### TST-PRO-145: **Unified Rolling `Wochen Review & Retro` + Monday PO Decision Session Suite (`ATT-10137`, `ATT-10163`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-146` (`REQ-PRO-146.1`–`REQ-PRO-146.3`)
-- **Component**: `tools/jira_util.py`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`
-- **Jira**: `ATT-10137`
+- **Component**: `tools/jira_util.py`, `tools/po_weekly_session.py`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `tools/test_po_weekly_session.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`
+- **Jira**: `ATT-10137`, `ATT-10163`
 - **Test Description**:
-  1. *5-Day Overdue Detection on `po_sessions.jsonl` (`TST-PRO-145.1`, `tools/test_jira_util.py`)*:
-     • Verify `is_weekly_po_session_overdue()` returns `True` for missing/empty/malformed/non-session `po_sessions.jsonl`, `False` at `4` days (`< 5`) for both `APPROVED` and `NOT_PERFORMED` ISO timestamps (`Z`, `+00:00`, `+01:00`, naive), `True` at `>= 5` days, and honors explicit `days_threshold` overrides. Tag `@tst("TST-PRO-145.1")`.
-  2. *Deduplicated Creation, Direct `453` + `human` Routing & 8-Pillar Dispatch (`TST-PRO-145.2`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`)*:
-     • Verify `ensure_weekly_po_session_ticket()` skips Jira queries when `< 5` days (`force=False`), creates a `Verbesserung` under Epic `ATT-232` (`tier="tier-c"`, `add_to_sprint=False`, `rank_top=True`, labels `process`, `weekly-review`, `weekly-po-session`, `human-execution`, `tier-c`, instructions for `po_weekly_session.py generate-digest` and `record-session`), routes it via `route_to_po_action_queue()` into `Bereit für PO Abnahme` (`453`) assigned to `human`, does not auto-invoke `subprocess.run`, ignores implementation meta-tickets like `ATT-10137`, deduplicates open tickets by label or canonical summary, honors `force=True`, and dispatches as `"po_session"` in 8-pillar `ensure_weekly_reviews()`. Tag `@tst("TST-PRO-145.2")`.
+  1. *Mon–Sun Backlog Retention & Active Sunday `03_Nacht` Guard (`TST-PRO-145.1`, `tools/test_jira_util.py`)*:
+     • Verify `ensure_weekly_retro_ticket()` embeds the unified PO Decision Session runbook (`po_weekly_session.py generate-digest --week <week_label>` + `record-session --week <week_label>`) in `Wochen Review & Retro - <YYYY>-KW<ww>` without `human-execution` (`add_to_sprint=False`).
+     • Verify `ensure_weekly_po_session_ticket(force=False)` does NOT route the active Mon–Sun week (even on Saturday/Sunday `>= 5` days after prior PO session), does NOT create a second `Weekly PO Decision Session` ticket, and does NOT route `<YYYY>-KW<prev>` while an active sprint belonging to `<YYYY>-KW<prev>` (e.g., Sunday `03_Nacht` prior to Monday `05:00` closeout) is still active. Tag `@tst("TST-PRO-145.1")`.
+  2. *Monday Completed-ISO-Week Routing to `453` + `human` & 8-Pillar Dispatch (`TST-PRO-145.2`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`)*:
+     • Verify on Monday (`ticket_iso_week < current_iso_week`, Sunday `03_Nacht` closed) or with `force=True`, `ensure_weekly_po_session_ticket()` creates zero second ticket, ensures the `po_weekly_session.py` runbook, idempotently adds `weekly-po-session` + `human-execution` labels, routes `<YYYY>-KW<prev>` via `route_to_po_action_queue()` to `Bereit für PO Abnahme` (`453`) assigned to `human`, does not auto-invoke `subprocess.run`, skips redundant mutations when already routed, allows `ensure_weekly_retro_ticket()` to open `KW<current>` in Product Backlog, and dispatches as `"po_session"` in 8-pillar `ensure_weekly_reviews()`. Tag `@tst("TST-PRO-145.2")`.
+  3. *`pack-sprint` Isolation & `--post-jira` Target-Week Resolution (`TST-PRO-145.3`, `tools/test_jira_util.py`, `tools/test_po_weekly_session.py`)*:
+     • Verify `pack-sprint` (`select_greedy_bin_pack_tickets`) skips `weekly-retro` and `weekly-po-session` tickets regardless of queue placement/labels, and `po_weekly_session.py record-session --week <YYYY>-KW<prev> --post-jira` resolves and posts onto `Wochen Review & Retro - <YYYY>-KW<prev>` rather than `KW<current>`. Tag `@tst("TST-PRO-145.3")`.
 
 ---
 
@@ -2340,12 +2345,94 @@
 
 ---
 
+### TST-PRO-153: **Weekly Baseline Clean-Tree Binding, Rerun Provenance, SHA-256 Manifest & KW48 `INVALID` Annotation Suite (`ATT-10124`, `C49-03`/`C49-12`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-153` (`REQ-PRO-153.1`–`REQ-PRO-153.2`)
+- **Component**: `tools/generate_test_evidence.py`, `tools/verify_requirement_governance.py`, `tools/jira_util.py`, `tools/test_generate_test_evidence.py`, `docs/engineering/test_evidence/weekly_2026_KW48.md`, `docs/engineering/test_evidence/weekly_2026_KW48.json`
+- **Jira**: `ATT-10124`
+- **Test Description**:
+  1. *Clean-Tree Guard, Commit Reachability, Rerun Provenance & SHA-256 Manifest (`TST-PRO-153.1`, `tools/test_generate_test_evidence.py`)*:
+     • Verify `generate_test_evidence` / CLI rejects dirty git trees on `weekly_*` targets (non-zero exit / `ValueError`), permits explicit `--allow-dirty-non-baseline` while recording `"non_baseline_dirty_tree": true`, captures `HEAD` SHA + branch/reachability metadata on clean commits, persists `--first-run-failures` / `--targeted-rerun-suites` / `--rerun-note` in JSON (`rerun_provenance`) & Markdown, writes `weekly_YYYY_KWww.manifest.json` with verified SHA-256 digests of `.json` and `.md`, and ensures `load_archived_baseline_test_results()` ignores `*.manifest.json`. Tag `@tst("TST-PRO-153.1")`.
+  2. *KW48 Kover `INVALID` Retro-Annotation Parity (`TST-PRO-153.2`, `tools/test_generate_test_evidence.py`)*:
+     • Verify `docs/engineering/test_evidence/weekly_2026_KW48.md` and `docs/engineering/test_evidence/weekly_2026_KW48.json` both contain explicit `INVALID (worker OOM — ATT-9890)` banner/status and `invalid_reason` while strictly preserving original raw metrics (`40.2%`/`40.2`, `29.13%`/`29.13`, `8,806` tests, critical subsystem percentages). Tag `@tst("TST-PRO-153.2")`.
+
+---
+
+### TST-PRO-154: Non-Fail-Fast Governance Aggregation, `--weekly` Mode & Working-Tree REQ Heading Attribution Suite [Verified]
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-154` (`REQ-PRO-154.1`–`REQ-PRO-154.4`)
+- **Component**: `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`, `docs/requirements/req_process_stability_part1.md`, `docs/requirements/req_ui_design_system_part4.md`, `docs/requirements/req_aftermath_periods.md`
+- **Jira**: `ATT-10123`
+- **Test Description**:
+  1. *Non-Fail-Fast `verify_governance()` & `verify_retro_write_allowlist()` (`TST-PRO-154.1`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `verify_governance()` collects and surfaces errors from multiple failing checks in a single run without aborting on the first failure, and `verify_retro_write_allowlist()` evaluates all ceremony commits in range and reports all failing commits together. Tag `@tst("TST-PRO-154.1")`.
+  2. *`--weekly` ISO-Week Base Resolution & Fallback (`TST-PRO-154.2`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `--weekly` / `_resolve_weekly_base_ref()` resolves Monday `00:00:00` pre-week commit SHA when prior-week commits exist and falls back cleanly when no pre-week commits exist, and propagates into CLI checks (`--weekly`, `--weekly --check-retro-allowlist`). Tag `@tst("TST-PRO-154.2")`.
+  3. *Working-Tree Enclosing `### REQ-` Heading Attribution (`TST-PRO-154.3`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `parse_diff_requirements()` walks backward to the nearest `### REQ-` heading in the working-tree file even when the diff hunk is >3 lines (e.g., 10–30 lines) below the heading (matching `REQ-STB-019.2`), ignores Change History edits without false REQ attribution, and preserves 1-arg synthetic-diff fallback. Tag `@tst("TST-PRO-154.3")`.
+  4. *KW49 Unbumped REQ Remediation Verification (`TST-PRO-154.4`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `req_process_stability_part1.md`, `req_ui_design_system_part4.md`, and `req_aftermath_periods.md` headers and Change History entries document `ATT-9938` (`334ce444`) and `ATT-10004` (`3ab77399`) and pass `verify_work_product_headers()`. Tag `@tst("TST-PRO-154.4")`.
+
+---
+
+### TST-STB-042: **`repositories/` `BatchMetadataLoader` Symmetry & Chunking, `WorkoutCropExtremaRecomputer` Sanitization, `WorkoutPauseRepository` Projection & `closePause` Integrity Suite (`ATT-10144`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Requirement(s)**: `REQ-STB-042` (`REQ-STB-042.1`–`REQ-STB-042.4`)
+- **Component**: `BatchMetadataLoader.kt`, `WorkoutCropExtremaRecomputer.kt`, `WorkoutPauseRepository.kt`, `WorkoutPauseStore.kt`, `BatchMetadataLoaderTest.kt`, `WorkoutCropExtremaRecomputerTest.kt`, `WorkoutPauseRepositoryTest.kt`
+- **Jira**: `ATT-10144`
+- **Test Description**:
+  1. *`BatchMetadataLoader` 9-Map Parity, `> 999` Chunking, Finite Guards & `safeCall` (`TST-STB-042.1`, `BatchMetadataLoaderTest.kt`)*:
+     • Verify `loadForSingleWorkout()` populates all 9 `BatchMetadata` maps (`extrema`, `stravaData`, `clusterNames`, `laps`, `sportTypes`, `equipmentNames`, `locationNames`, `athleteMetrics`, `cardioPowerDynamics`) and sets `hasEquipmentNames = true`, `hasLocationNames = true`, `hasCardioPowerDynamics = true` identically to `loadForSnapshots()`.
+     • Verify `loadForSnapshots()` with `> 999` (`1,250`) snapshots splits `getExtremaForWorkouts`, `getStravaActivityDataForWorkouts`, `getClusterNamesForIds`, `getLapsForWorkouts`, and `getCardioPowerDynamicsForWorkouts` into `<= 500`-item chunks and merges all results; verify `NaN`/`Infinity`/`1e39` FTP/weight entries fall back cleanly; verify `safeCall` swallows `Exception` while re-throwing `CancellationException` and `Error`. Tag `@Tst("TST-STB-042.1")`.
+  2. *`WorkoutCropExtremaRecomputer` Null-Island & Non-Finite Stream Filtering (`TST-STB-042.2`, `WorkoutCropExtremaRecomputerTest.kt`)*:
+     • Verify `computeRetainedStats()` over sample rows with Null-Island `(0.0, 0.0)` / `NaN` GPS and `NaN` / `±Infinity` `SPEED_mps`, `HR`, and `POWER` filters out non-finite values and Null-Island coordinates cleanly without throwing or propagating `NaN`/`Infinity` into `extremaRecords` or `CardioPowerDynamicsRecord`, while preserving `tsSec` alignment for valid neighbors. Tag `@Tst("TST-STB-042.2")`.
+  3. *`WorkoutPauseRepository` 6-Column Projection & `isFinite()` Guard (`TST-STB-042.3`, `WorkoutPauseRepositoryTest.kt`)*:
+     • Verify `WorkoutPauseRepository.getInstance(context)` retroactive sample loading queries strictly the 6 required existing columns (never `SELECT *` over 30+ columns, and tolerating indoor tables missing GPS columns) and converts `NaN`/`Infinity` `latitude`/`longitude`/`distanceM` to `null`. Tag `@Tst("TST-STB-042.3")`.
+  4. *`WorkoutPauseStore.closePause` Persisted `START_TIME_MS` Duration Integrity (`TST-STB-042.4`, `WorkoutPauseRepositoryTest.kt`)*:
+     • Verify `closePause(pauseId, callerStartTimeMs, endTimeMs)` computes `DURATION_SEC` strictly from the persisted `START_TIME_MS` column (guarded `>= 0`) even when the caller passes an inaccurate/mismatched `callerStartTimeMs` (or negative persisted `START_TIME_MS`), and returns `false` for non-existent or already-closed rows. Tag `@Tst("TST-STB-042.4")`.
+
+---
+
+### TST-STB-043: Repository Persistence Atomicity Suite (`WorkoutSensorMergeRepository`, `RaceResultsStore`, `WorkoutDeletionCoordinator`, `EquipmentRepository`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-043` (`REQ-STB-043.1`–`REQ-STB-043.4`)
+- **Component**: `WorkoutSensorMergeRepository.kt`, `RaceResultsStore.kt`, `WorkoutDeletionCoordinator.kt`, `EquipmentRepository.kt`, `EquipmentDbHelper.java`, `WorkoutSensorMergeRepositoryTest.kt`, `RaceResultsStoreTest.kt`, `WorkoutDeletionCoordinatorTest.kt`, `EquipmentRepositoryWheelPositionTest.kt`, `EquipmentRepositorySyncTest.kt`
+- **Jira**: `ATT-10143`
+- **Test Description**:
+  1. *`WorkoutSensorMergeRepository` Single-Pass Deadlock-Free Transaction, Missing-Table/Empty-Projection Guard, Valid Timestamp Matching, Cluster Lock & Finite Guards (`TST-STB-043.1`, `WorkoutSensorMergeRepositoryTest.kt`, `WorkoutSensorMergeIntegrationTest.kt`)*:
+     • Verify `recomputeMergedSummaries()` computes `MIN`/`MAX`/`AVG` for multiple eligible sensors (incl. `SPEED_mps` distance/time `AVG` and derived `PACE_spm` `1 / speed`) in `<= 1` sample-table aggregate scan, handles missing sample table and empty-projection tables cleanly without SQL errors (still deriving `SPEED_mps` `AVG` & `PACE_spm`), writes `AccumulatedSensors` directly on `txDb` without calling `synchronized` `summariesManager.saveAccumulatedSensorTypes` (deadlock-free), commits summary/extrema/accumulated-sensors inside one `WorkoutSummaries.db` transaction (rolling back completely on mid-transaction failure), rejects non-finite `Double` (`NaN`/`±Infinity` -> `NULL` in `applyMergedSamplesAtomically` and skipped `maxDisp`), skips unparseable timestamps in `queryClosestWindowTarget()` so a valid window match beats a corrupt row (and unparseable target returns `null`), and serializes `assignClusterPreservingMetadata()` under `clusterLock` (checking cluster existence before mutating `CLUSTER_ID`). Tag `@Tst("TST-STB-043.1")`.
+  2. *`RaceResultsStore` Standalone-to-Workout In-Place Linking & Cancellation-Safe Exception Handling (`TST-STB-043.2`, `RaceResultsStoreTest.kt`, `WorkoutSummariesRaceResultsMigrationTest.kt`)*:
+     • Verify linking an existing standalone row (`id = A > 0L, workoutId = null`) to `workoutId = W` updates row `A` in-place (preserving `_id = A`, total row count = `1`, `0` orphan standalone rows); verify linking standalone `A` to `workoutId = W` when `W` already owns row `B` updates `B` and atomically removes orphaned standalone `A` (total row count = `1`, no `SQLiteConstraintException`); verify `upsertRaceResult` catches SQLite exceptions returning `-1L` while propagating `CancellationException`. Tag `@Tst("TST-STB-043.2")`.
+  3. *`WorkoutDeletionCoordinator` Primary Failure Guard, Secondary Step Isolation, Cancellation Safety & Legacy Filename Cleanup (`TST-STB-043.3`, `WorkoutDeletionCoordinatorTest.kt`, `WorkoutDeletionCascadeIntegrationTest.kt`)*:
+     • Verify `deleteWorkoutCascade()` and `deleteOldWorkoutsCascade()` return `false` without purging secondary stores, calling `onRemoveFromAllWorkouts(emptySet())`, or emitting `WorkoutMutationEvent` when `summariesManager.deleteWorkout()` returns `false` or throws; verify throwing `lapsDatabaseManager.deleteWorkout()` or `samplesManager.deleteWorkout()` after summary deletion does NOT abort `ExportStatus`/`StravaUpload`/`PolarRawTelemetryPruner`/cache eviction/cluster sync/`WorkoutMutationEvent.Deleted` emission; verify legacy non-blank `fileBaseName` failing `isValidFileBaseName` still triggers `StravaUpload`/sidecar/sample cleanup attempts cleanly and both `CancellationException` and JVM `Error`s propagate. Tag `@Tst("TST-STB-043.3")`.
+  4. *`EquipmentRepository` / `EquipmentDbHelper` Atomic Non-Throwing Wheel Swap, Dual Post-Commit Notification, Isolated `deleteEquipment` & Clean `resetForTesting()` (`TST-STB-043.4`, `EquipmentRepositoryWheelPositionTest.kt`, `EquipmentRepositorySyncTest.kt`, `EquipmentDbHelperResilienceTest.kt`)*:
+     • Verify `setWheelSensorLink()` / `EquipmentDbHelper.setWheelSensorLinkAtomic()` executes swap + link atomically (zero duplicate `FRONT`/`REAR` slots under concurrent calls, atomic rollback returning `false` on mid-transaction failure without throwing uncaught exceptions, and emitting BOTH `notifyEquipmentLinksChanged(swappedSensorId)` and `notifyEquipmentLinksChanged(sensorId)` strictly post-commit and zero notifications on rollback); verify `deleteEquipment()` isolates throwing `SportTypeEquipmentLinkManager`/`ItpmsCalibrationCarryOverStore` steps and emits `circumferenceHistoryChanged(equipmentId)`; verify `resetForTesting()` cancels the previous instance's `SupervisorJob` (`previous !== newInstance`, preserving same-instance `job`) and resets `_isSyncing` to `false` under lock. Tag `@Tst("TST-STB-043.4")`.
+
 ---
 
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.145` | 2026-12-07 | Lane 2 Author (`ATT-10143`, `--as agent1`) | `ATT-10143` | Added and promoted `TST-STB-043` (`TST-STB-043.1`–`.4`, `@Tst`-linked across `WorkoutSensorMergeRepositoryTest`, `RaceResultsStoreTest`, `WorkoutDeletionCoordinatorTest`, `EquipmentRepositoryWheelPositionTest`, `EquipmentRepositorySyncTest`, rebased onto `c2d2d1bb`) to `[Verified]` after `auto_gate.py` PASS (`2,483` Android + `15` Python tests, `0` Detekt findings) and Stage 6 Cold Review PASS. |
+| `1.0.143` | 2026-12-07 | Lane 3 Author (`ATT-10162`, `--as agent1`) | `ATT-10162` | Updated `[Verified]` `TST-PRO-143` (`TST-PRO-143.1`–`.4`) for Option A local signed AAB staging (`stage-beta-bundle`, `verify_bundle_signature`, `~/.cache/att_beta_bundles/` + `latest` symlink), `pack-sprint` eligibility without premature `human-execution`, retired `android-weekly-beta.yml`, and Option B governance parity. |
+| `1.0.142` | 2026-12-07 | Lane 2 Author (`ATT-10144`, `--as agent1`) | `ATT-10144` | Promoted `TST-STB-042` (`TST-STB-042.1`–`.4`, `@Tst`-linked) to `[Verified]` after `73/73` targeted unit tests PASS across `12` suites (`BatchMetadataLoaderTest` `6/6`, `WorkoutCropExtremaRecomputerTest` `11/11`, `WorkoutPauseRepositoryTest` `5/5`, `WorkoutPauseRecorderTest` `5/5`, `WorkoutSummariesPauseMigrationTest` `6/6`, `WorkoutDataMappingSymmetryTest` `12/12`, `WorkoutDataMapperLocationTest` `5/5`, `WorkoutPauseModelsAndDetectorTest` `5/5`, `WorkoutPauseStatisticsTest` `6/6`, `WorkoutPauseMapUiTest` `9/9`, `RadarLightControllerTest` `2/2`, `RadarSnoozeControllerTest` `1/1`), `0` new compiler warnings, and `verify_requirement_governance.py` exit `0`. |
+| `1.0.141` | 2026-12-07 | Lane 2 Author (`ATT-10144`, `--as agent1`) | `ATT-10144` | Added `[Planned]` `TST-STB-042` (`TST-STB-042.1`–`.4`) covering `BatchMetadataLoader` 9-map single/batch parity & `> 999` SQLite chunking & `Infinity`/`NaN`/`CancellationException` guards, `WorkoutCropExtremaRecomputer` Null-Island/non-finite stream filtering, `WorkoutPauseRepository` 6-column projection + `isFinite()`, and `WorkoutPauseStore.closePause` persisted `START_TIME_MS` duration integrity (`ATT-10092` *G-08*). |
+| `1.0.139` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Added `[Planned]` `TST-PRO-154` (`TST-PRO-154.1`–`.4`) covering non-fail-fast governance/allowlist error aggregation, `--weekly` ISO-week base resolution & fallback, working-tree `### REQ-` heading attribution >3 lines below heading, and KW49 unbumped REQ Change History verification (`C49-01`/`C49-02`). |
+| `1.0.140` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Promoted `TST-PRO-154` (`TST-PRO-154.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`) to `[Verified]` (`204/204` PASS across `test_verify_requirement_governance.py` + `test_jira_util.py`). |
+| `1.0.138` | 2026-12-07 | Lane 2 Author (`ATT-10124`, `--as agent1`) | `ATT-10124` | Promoted `TST-PRO-153` (`TST-PRO-153.1`–`.2`, `@tst`-linked in `tools/test_generate_test_evidence.py`) to `[Verified]` (`18/18` PASS, `0` warnings). |
+| `1.0.137` | 2026-12-07 | Lane 2 Author (`ATT-10124`, `--as agent1`) | `ATT-10124` | Added `[Planned]` `TST-PRO-153` (`TST-PRO-153.1`–`.2`) covering weekly dirty-tree rejection, `--allow-dirty-non-baseline` opt-in, commit reachability, rerun provenance, SHA-256 companion manifest hashing/discovery exclusion, and KW48 `INVALID (worker OOM — ATT-9890)` annotation parity (`C49-03`/`C49-12`). |
 | `1.0.136` | 2026-12-07 | Lane 3 Author (`ATT-10147`, `--as agent1`) | `ATT-10147` | Promoted `TST-STB-041` (`TST-STB-041.1`–`.4`, `@Tst`-linked) to `[Verified]` after `173/173` targeted JVM/Robolectric Compose/contract tests PASS across `15` suites (`TrackingTabsPageResolverTest` `12/12`, `TrackingTabsFallbackAndPurityUiTest` `2/2`, `TrackingTabsScreenWakeupIsolationTest` `1/1`, `ControlTrackingViewModelTest` `27/27`, `LocationCalibrationBadgeUiTest` `1/1`, `LocationCalibrationBadgeTest` `2/2`, `ZoneGaugeAndPedalBalanceResilienceUiTest` `3/3`, `ZoneGaugeMathTest` `10/10`, `PedalPowerBalanceMathTest` `6/6`, `SensorFieldZoneGaugeTest` `13/13`, `LiveSparklineBufferTest` `13/13`, `LiveSparklineBufferSpanTest` `9/9`, `RadarEdgeOverlayTest` `53/53`, `RadarTopDownVehicleMarkerTest` `7/7`, `ArchitectureConformanceContractTest` `14/14`), `:app:detekt` `0` issues, live `emulator-5554` verification (`0` crashes + `Rule 8.5` PNGs), and `verify_requirement_governance.py` PASS. |
 | `1.0.135` | 2026-12-07 | Lane 3 Author (`ATT-10147`, `--as agent1`) | `ATT-10147` | Added `[Planned]` `TST-STB-041` (`TST-STB-041.1`–`.4`) covering `TrackingTabsScreen` snapshot-state composition purity, non-blocking context-safe fallback recovery dialog (`mainActivity == null`), narrow-width & `NaN`/`±Infinity` resilience across `ZoneGaugeBar`/`PedalPowerBalanceBar`/`RadarEdgeOverlay`/`RadarTopDownVehicleMarker`/`LocationCalibrationBadge`, and `LiveSparklineBuffer` non-finite rejection + deadlock-free `transferFrom()` (`ATT-10091` *G-01*/*G-02*). |
 | `1.0.133` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Added `[Planned]` `TST-PRO-152` (`TST-PRO-152.1`–`.4`) covering `SYS.1` stakeholder requirements & `STK <-> SYSREQ` traceability, pure black-box `SYS.2` statements + `BP3` analysis, pruned exact bidirectional `SYS <-> SWE` parity + explicit per-prefix tailoring rationale, and `SYS.3` state model, design rationale & contradiction resolution (`C-07`). |
@@ -2484,3 +2571,4 @@
 | `1.0.129` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Promoted `TST-PRO-150` (`TST-PRO-150.1`–`.5`, `@tst`-linked across `test_host_memory_hygiene.py`, `test_archive_schicht_chats.py`, `test_agent_emulator.py`) to `[Verified]` (`62/62` Python unit tests PASS, `verify_skills.py` `12/12` PASS, `verify_requirement_governance.py` PASS). |
 | `1.0.130` | 2026-12-07 | Lane 1 Author (`ATT-9518`, `--as agent1`) | `ATT-9518` | Added `[Planned]` `TST-PRO-151` (`TST-PRO-151.1`–`.3`) for `auto_gate` dependency-based test selection, un-gated/chore-smuggled fix-up refusal in `verify_requirement_governance.py` & `parallel_sprint_lock.py`, and AC 3 gate-yield parity (`C-04`). |
 | `1.0.131` | 2026-12-07 | Lane 1 Author (`ATT-9518`, `--as agent1`) | `ATT-9518` | Promoted `TST-PRO-151` (`TST-PRO-151.1`–`.3`, `@tst`-linked across `test_auto_gate.py`, `test_verify_requirement_governance.py`, `test_parallel_sprint_lock.py`) to `[Verified]` after `324/324` Python tests PASS across 7 suites (`181/181` in `test_auto_gate`, `test_parallel_sprint_lock`, `test_jira_util`, `test_sprint_metrics`, `test_method_scorecard`, `test_flock_serialization` + `143/143` in `test_verify_requirement_governance`), `verify_requirement_governance.py` exit `0`, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-9518/`). |
+| `1.0.144` | 2026-12-07 | Lane 3 Author (`ATT-10163`, `--as agent1`) | `ATT-10163` | Updated `TST-PRO-145` (`TST-PRO-145.1`–`.3`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `tools/test_po_weekly_session.py`) to `[Verified]` (`364/364` Python tests PASS across 4 suites, `verify_skills.py` `12/12` PASS). |

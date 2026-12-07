@@ -106,6 +106,8 @@ import com.atrainingtracker.trainingtracker.ui.navigation.ATrainingTrackerApp
 import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 import com.atrainingtracker.trainingtracker.ui.navigation.NavigationDrawerController
 import com.atrainingtracker.trainingtracker.ui.navigation.SettingsBottomSheetType
+import com.atrainingtracker.trainingtracker.ui.settings.healthconnect.CATEGORY_HEALTH_CONNECT_PERMISSIONS
+import com.atrainingtracker.trainingtracker.ui.settings.healthconnect.isHealthConnectRationaleIntent
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.batterysaver.DisplayBrightnessMode
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
@@ -145,6 +147,7 @@ class MainActivityWithNavigation :
         const val EXTRA_FILTER_CRITICAL_BATTERY = "EXTRA_FILTER_CRITICAL_BATTERY"
         private const val STATE_SHOW_START_OR_RESUME_DIALOG = "STATE_SHOW_START_OR_RESUME_DIALOG"
         private const val STATE_SHOW_GPS_DISABLED_DIALOG = "STATE_SHOW_GPS_DISABLED_DIALOG"
+        private const val STATE_SHOW_HEALTH_CONNECT_RATIONALE_SHEET = "STATE_SHOW_HEALTH_CONNECT_RATIONALE_SHEET"
 
         private val DEBUG: Boolean
             get() = TrainingApplication.getDebug(true)
@@ -298,6 +301,7 @@ class MainActivityWithNavigation :
     var garageNudgeState: GarageNudgeEvent? by mutableStateOf(null)
     var showStartOrResumeDialogState: Boolean by mutableStateOf(false)
     var showGpsDisabledDialog: Boolean by mutableStateOf(false)
+    var showHealthConnectRationaleSheet: Boolean by mutableStateOf(false)
 
     fun showSpecificInstallANTDialog() {
         if (antDialogState != null || showAntStatusSheet) {
@@ -370,7 +374,7 @@ class MainActivityWithNavigation :
 
     @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
     internal fun handleIntent(intent: Intent?) {
-        if (intent == null) {
+        if (intent == null || consumeHealthConnectRationaleIntent(intent)) {
             return
         }
         if (intent.getBooleanExtra(EXTRA_RESUME_INTERRUPTED_WORKOUT, false)) {
@@ -397,24 +401,7 @@ class MainActivityWithNavigation :
             val selectedName = intent.getStringExtra(SELECTED_FRAGMENT)
             intent.removeExtra(SELECTED_FRAGMENT)
             if (selectedName != null) {
-                try {
-                    val selected = SelectedFragment.valueOf(selectedName)
-                    when (selected) {
-                        SelectedFragment.WORKOUT_LIST -> {
-                            mSelectedFragmentId = R.id.drawer_workouts
-                            navigateToDrawerItem(mSelectedFragmentId)
-                        }
-                        SelectedFragment.START_OR_TRACKING -> {
-                            mSelectedFragmentId = R.id.drawer_start_tracking
-                            navigateToDrawerItem(mSelectedFragmentId)
-                        }
-                        SelectedFragment.SENSORS -> {
-                            mSelectedFragmentId = R.id.drawer_my_sensors
-                            navigateToDrawerItem(mSelectedFragmentId)
-                        }
-                    }
-                } catch (ignored: IllegalArgumentException) {
-                }
+                handleSelectedFragmentExtra(selectedName)
             }
         }
 
@@ -429,6 +416,31 @@ class MainActivityWithNavigation :
         }
 
         setIntent(intent)
+    }
+
+    private fun consumeHealthConnectRationaleIntent(intent: Intent): Boolean {
+        if (!isHealthConnectRationaleIntent(intent)) {
+            return false
+        }
+        intent.action = null
+        intent.removeCategory(CATEGORY_HEALTH_CONNECT_PERMISSIONS)
+        showHealthConnectRationaleSheet = true
+        setIntent(intent)
+        return true
+    }
+
+    private fun handleSelectedFragmentExtra(selectedName: String) {
+        try {
+            val targetId = when (SelectedFragment.valueOf(selectedName)) {
+                SelectedFragment.WORKOUT_LIST -> R.id.drawer_workouts
+                SelectedFragment.START_OR_TRACKING -> R.id.drawer_start_tracking
+                SelectedFragment.SENSORS -> R.id.drawer_my_sensors
+            }
+            mSelectedFragmentId = targetId
+            navigateToDrawerItem(mSelectedFragmentId)
+        } catch (_: IllegalArgumentException) {
+            // Ignore unknown external fragment names safely.
+        }
     }
 
     private lateinit var mStartTrackingFilter: IntentFilter
@@ -489,10 +501,7 @@ class MainActivityWithNavigation :
         }
 
         if (savedInstanceState != null) {
-            mSelectedFragmentId = savedInstanceState.getInt(SELECTED_FRAGMENT_ID, DEFAULT_SELECTED_FRAGMENT_ID)
-            mDrawerController.selectedItemId = mSelectedFragmentId
-            showStartOrResumeDialogState = savedInstanceState.getBoolean(STATE_SHOW_START_OR_RESUME_DIALOG, false)
-            showGpsDisabledDialog = savedInstanceState.getBoolean(STATE_SHOW_GPS_DISABLED_DIALOG, false)
+            restoreSavedInstanceState(savedInstanceState)
         }
 
         try {
@@ -795,13 +804,31 @@ class MainActivityWithNavigation :
         }
     }
 
-    override fun onSaveInstanceState(savedInstanceState: Bundle) {
+    @VisibleForTesting
+    internal fun restoreSavedInstanceState(savedInstanceState: Bundle) {
+        mSelectedFragmentId = savedInstanceState.getInt(SELECTED_FRAGMENT_ID, DEFAULT_SELECTED_FRAGMENT_ID)
+        mDrawerController.selectedItemId = mSelectedFragmentId
+        showStartOrResumeDialogState = savedInstanceState.getBoolean(STATE_SHOW_START_OR_RESUME_DIALOG, false)
+        showGpsDisabledDialog = savedInstanceState.getBoolean(STATE_SHOW_GPS_DISABLED_DIALOG, false)
+        showHealthConnectRationaleSheet = savedInstanceState.getBoolean(
+            STATE_SHOW_HEALTH_CONNECT_RATIONALE_SHEET,
+            false
+        )
+    }
+
+    @VisibleForTesting
+    internal fun saveUiInstanceState(outState: Bundle) {
+        outState.putInt(SELECTED_FRAGMENT_ID, mSelectedFragmentId)
+        outState.putBoolean(STATE_SHOW_START_OR_RESUME_DIALOG, showStartOrResumeDialogState)
+        outState.putBoolean(STATE_SHOW_GPS_DISABLED_DIALOG, showGpsDisabledDialog)
+        outState.putBoolean(STATE_SHOW_HEALTH_CONNECT_RATIONALE_SHEET, showHealthConnectRationaleSheet)
+    }
+
+    public override fun onSaveInstanceState(outState: Bundle) {
         if (DEBUG) Log.i(TAG, "onSaveInstanceState")
 
-        savedInstanceState.putInt(SELECTED_FRAGMENT_ID, mSelectedFragmentId)
-        savedInstanceState.putBoolean(STATE_SHOW_START_OR_RESUME_DIALOG, showStartOrResumeDialogState)
-        savedInstanceState.putBoolean(STATE_SHOW_GPS_DISABLED_DIALOG, showGpsDisabledDialog)
-        super.onSaveInstanceState(savedInstanceState)
+        saveUiInstanceState(outState)
+        super.onSaveInstanceState(outState)
     }
 
     public override fun onPause() {

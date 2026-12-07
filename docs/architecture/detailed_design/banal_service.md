@@ -2,8 +2,10 @@
 
 **Document ID**: `DOC-ARC-DD-BANAL`  
 **Version**: 1.0.25  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Clean  
 
 **Units**: `BANALService` (`app/src/main/java/com/atrainingtracker/banalservice/BANALService.java`, 1,203 LOC), `DeviceManager` (`app/src/main/java/com/atrainingtracker/banalservice/devices/DeviceManager.java`, 1,657 LOC), `MySensorManager` (`MySensorManager.java`, 818 LOC), `ProxySensor` (`ProxySensor.java`, 196 LOC), `FilterManager` (`FilterManager.kt`, 387 LOC), `MyDevice` (`MyDevice.java`, 315 LOC), `MyRemoteDevice` (`MyRemoteDevice.java`, 186 LOC), `MyANTDevice` (`MyANTDevice.java`, 459 LOC), `ClockDevice` (`ClockDevice.java`), `DeviceSearchPeriodicRetryCoordinator` (`DeviceSearchPeriodicRetryCoordinator.kt`), `BTSearchForNewDevicesEngine` (`BTSearchForNewDevicesEngine.java`, 828 LOC)  
 **Collaborators**: `SportTypesRepository`, `BANALServiceComm`, `PrimaryHrSensorArbitrator`, `ClockTickSnapshot`, `ClockTickListener`, `SensorReconnectBackoffPolicy`, `KinematicSportTypeDiscriminator`, `MovingSpeedSummary`, `MultisportTransitionDetector`, `MultisportTransitionBridge`, `VehicleDrivingDetector`, `VehicleDrivingBridge`, `ItpmsLocationBridge`, `WheelDistanceSynchronizer`, `ItpmsCalibrationCarryOverStore`, `AttFusedDevice`, `AttFusedRunningDynamicsController`, `AttFusedStepLengthController`  

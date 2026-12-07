@@ -12,4 +12,15 @@
     <string name="health_connect_hrv_import_title">Importa VFC a riposo da Health Connect</string>
     <string name="health_connect_hrv_import_summary">Importa i dati notturni di VFC a riposo e frequenza cardiaca a riposo dai dispositivi indossabili</string>
     <string name="health_connect_hrv_permissions_needed">I permessi di lettura di Health Connect sono necessari per importare i dati VFC notturni</string>
+
+    <!-- Health Connect Permissions Rationale Sheet (ATT-10167 / REQ-SET-100.2) -->
+    <string name="health_connect_rationale_title">Privacy di Health Connect</string>
+    <string name="health_connect_rationale_intro">aTrainingTracker è un\'app di allenamento locale. L\'accesso a Health Connect è facoltativo e viene utilizzato esclusivamente per le funzioni attivate.</string>
+    <string name="health_connect_rationale_write_heading">Esportazione allenamenti (Scrittura)</string>
+    <string name="health_connect_rationale_write_body">Quando la sincronizzazione è attiva, aTrainingTracker scrive sessioni completate, percorsi GPS, frequenza cardiaca, potenza, velocità, distanza, dislivello, calorie e cadenza in Health Connect.</string>
+    <string name="health_connect_rationale_read_heading">Importazione recupero (Lettura)</string>
+    <string name="health_connect_rationale_read_body">Quando l\'importazione del recupero è attiva, aTrainingTracker legge VFC a riposo, frequenza cardiaca a riposo e sonno per calcolare localmente i trend di prontezza sul tuo dispositivo.</string>
+    <string name="health_connect_rationale_limited_use_heading">Archiviazione locale e uso limitato</string>
+    <string name="health_connect_rationale_limited_use_body">I dati ricevuti da Health Connect restano esclusivamente sul tuo dispositivo, non vengono mai venduti né usati per pubblicità e rispettano le norme sui permessi di Health Connect, inclusi i requisiti di uso limitato.</string>
+    <string name="health_connect_rationale_open_privacy_policy">Apri informativa sulla privacy</string>
 </resources>

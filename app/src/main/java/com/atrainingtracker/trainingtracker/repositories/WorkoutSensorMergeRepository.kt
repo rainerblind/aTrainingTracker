@@ -31,6 +31,7 @@ import com.atrainingtracker.banalservice.sensor.SensorValueType
 import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.database.inTransaction
 import com.atrainingtracker.trainingtracker.database.ExtremaType
+import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
@@ -123,7 +124,10 @@ class WorkoutSensorMergeRepository private constructor(
     private val summariesManagerProvider: () -> WorkoutSummariesDatabaseManager,
     private val samplesManagerProvider: () -> WorkoutSamplesDatabaseManager,
     private val stravaDbProvider: () -> StravaUploadDbHelper,
-    private val exportStatusManagerProvider: () -> ExportStatusDatabaseManager
+    private val exportStatusManagerProvider: () -> ExportStatusDatabaseManager,
+    private val clusterLockProvider: () -> Any = {
+        WorkoutClusterEngine.getInstance(appContext).clusterLock
+    }
 ) {
     private val summariesManager: WorkoutSummariesDatabaseManager
         get() = summariesManagerProvider()
@@ -371,7 +375,14 @@ class WorkoutSensorMergeRepository private constructor(
                         } else {
                             when (sensor.sensorValueType) {
                                 SensorValueType.INTEGER -> stmt.bindLong(bindPos, (value as Number).toLong())
-                                SensorValueType.DOUBLE -> stmt.bindDouble(bindPos, (value as Number).toDouble())
+                                SensorValueType.DOUBLE -> {
+                                    val numeric = (value as Number).toDouble()
+                                    if (numeric.isFinite()) {
+                                        stmt.bindDouble(bindPos, numeric)
+                                    } else {
+                                        stmt.bindNull(bindPos)
+                                    }
+                                }
                                 SensorValueType.STRING -> stmt.bindString(bindPos, value.toString())
                             }
                         }
@@ -553,6 +564,7 @@ class WorkoutSensorMergeRepository private constructor(
         }
 
         // 3. Distance-derived summary fields when previously absent/0 (from explicit DISTANCE_m or GPS geodesic fallback)
+        var effectiveTotalDistanceM = target.totalDistanceM
         val effectiveDistances = when {
             distanceAdded && persistedStreams.distances.isNotEmpty() -> persistedStreams.distances
             gpsAdded && target.totalDistanceM <= 0.0 && persistedStreams.distances.isEmpty() && persistedStreams.points.size >= 2 ->
@@ -561,10 +573,14 @@ class WorkoutSensorMergeRepository private constructor(
         }
         if (effectiveDistances.isNotEmpty() && target.totalDistanceM <= 0.0) {
             val totalDist = effectiveDistances.last()
-            if (totalDist > 0.0) {
+            if (totalDist.isFinite() && totalDist > 0.0) {
+                effectiveTotalDistanceM = totalDist
                 summaryUpdates.put(WorkoutSummaries.DISTANCE_TOTAL_m, totalDist)
                 if (target.activeTimeS > 0) {
-                    summaryUpdates.put(WorkoutSummaries.SPEED_AVERAGE_mps, totalDist / target.activeTimeS)
+                    val avgSpeed = totalDist / target.activeTimeS
+                    if (avgSpeed.isFinite()) {
+                        summaryUpdates.put(WorkoutSummaries.SPEED_AVERAGE_mps, avgSpeed)
+                    }
                 }
                 val distStream = StreamSummaryCalculator.encodeDoubleStream(
                     StreamSummaryCalculator.subsampleLegacyStride(
@@ -605,16 +621,7 @@ class WorkoutSensorMergeRepository private constructor(
             }
         }
 
-        if (summaryUpdates.size() > 0) {
-            summariesManager.database.update(
-                WorkoutSummaries.TABLE,
-                summaryUpdates,
-                "${WorkoutSummaries.C_ID} = ?",
-                arrayOf(target.workoutId.toString())
-            )
-        }
-
-        // 5. Extrema (MIN/AVG/MAX) for newly merged sensors including cycling & running dynamics and radar
+        // 5. Single-pass sample-table aggregate scan BEFORE opening WorkoutSummaries.db write tx (REQ-STB-043.1)
         val extremaSensors = LinkedHashSet<SensorType>()
         for (sensor in mergedSensors) {
             if (sensor in EXTREMA_ELIGIBLE_SENSORS) {
@@ -624,83 +631,181 @@ class WorkoutSensorMergeRepository private constructor(
         if (SensorType.SPEED_mps in mergedSensors) {
             extremaSensors.add(SensorType.PACE_spm)
         }
-        val extremaTypes = listOf(ExtremaType.MIN, ExtremaType.MAX, ExtremaType.AVG)
-        for (sensor in extremaSensors) {
-            for (type in extremaTypes) {
-                val value = samplesManager.calcExtremaValue(summariesManager, target.fileBaseName, type, sensor)
-                if (value != null && !value.isNaN() && value.isFinite()) {
-                    val pos = if (sensor == SensorType.ALTITUDE) {
-                        when (type) {
-                            ExtremaType.MIN -> persistedStreams.minAltPos
-                            ExtremaType.MAX -> persistedStreams.maxAltPos
-                            else -> null
-                        }
-                    } else null
-                    summariesManager.updateExtremaValue(target.workoutId, sensor, type, value, pos)
+        val computedExtrema = computeSinglePassSensorExtrema(
+            target = target,
+            extremaSensors = extremaSensors,
+            effectiveTotalDistanceM = effectiveTotalDistanceM
+        )
+
+        // 6. Commit summaries, sensor extrema, spatial extrema & AccumulatedSensors in ONE WorkoutSummaries.db tx
+        summariesManager.database.inTransaction { txDb ->
+            if (summaryUpdates.size() > 0) {
+                txDb.update(
+                    WorkoutSummaries.TABLE,
+                    summaryUpdates,
+                    "${WorkoutSummaries.C_ID} = ?",
+                    arrayOf(target.workoutId.toString())
+                )
+            }
+
+            for ((key, value) in computedExtrema) {
+                if (!value.isFinite()) continue
+                val (sensor, type) = key
+                val pos = when {
+                    sensor == SensorType.ALTITUDE && type == ExtremaType.MIN -> persistedStreams.minAltPos
+                    sensor == SensorType.ALTITUDE && type == ExtremaType.MAX -> persistedStreams.maxAltPos
+                    else -> null
+                }
+                summariesManager.updateExtremaValue(txDb, target.workoutId, sensor, type, value, pos)
+            }
+
+            if (gpsAdded && persistedStreams.points.isNotEmpty()) {
+                val sm = summariesManager
+                val wId = target.workoutId
+                val start = persistedStreams.points.first()
+                val end = persistedStreams.points.last()
+                sm.updateExtremaValue(txDb, wId, SensorType.LATITUDE, ExtremaType.START, start.latitude, start)
+                sm.updateExtremaValue(txDb, wId, SensorType.LONGITUDE, ExtremaType.START, start.longitude, start)
+                sm.updateExtremaValue(txDb, wId, SensorType.LATITUDE, ExtremaType.END, end.latitude, end)
+                sm.updateExtremaValue(txDb, wId, SensorType.LONGITUDE, ExtremaType.END, end.longitude, end)
+                if (apex != null && maxDisp != null && maxDisp.isFinite()) {
+                    if (!isNullIsland(apex.latitude, apex.longitude)) {
+                        sm.updateExtremaValue(txDb, wId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX, maxDisp, apex)
+                    }
                 }
             }
-        }
 
-        // 6. Spatial extrema when GPS was newly merged
-        if (gpsAdded && persistedStreams.points.isNotEmpty()) {
-            val start = persistedStreams.points.first()
-            val end = persistedStreams.points.last()
-            summariesManager.updateExtremaValue(target.workoutId, SensorType.LATITUDE, ExtremaType.START, start.latitude, start)
-            summariesManager.updateExtremaValue(target.workoutId, SensorType.LONGITUDE, ExtremaType.START, start.longitude, start)
-            summariesManager.updateExtremaValue(target.workoutId, SensorType.LATITUDE, ExtremaType.END, end.latitude, end)
-            summariesManager.updateExtremaValue(target.workoutId, SensorType.LONGITUDE, ExtremaType.END, end.longitude, end)
-            if (apex != null && maxDisp != null) {
-                summariesManager.updateExtremaValue(target.workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX, maxDisp, apex)
+            if (mergedSensors.isNotEmpty()) {
+                upsertAccumulatedSensorTypes(txDb, target.workoutId, mergedSensors)
             }
-        }
-
-        // 7. Upsert newly merged sensors into AccumulatedSensors
-        if (mergedSensors.isNotEmpty()) {
-            summariesManager.saveAccumulatedSensorTypes(target.workoutId, mergedSensors)
         }
 
         return encodedPolyline
     }
 
     /**
-     * Associates [workoutId] with [clusterId] and reconciles cluster hit count / preview paths
-     * while strictly preserving `exportName`, `SPORT_ID`, `B_SPORT`, and `EQUIPMENT_ID`
-     * (`REQ-MIG-063.4`, `+0 LoC` on `WorkoutClusterEngine.kt`).
+     * Single-pass `WorkoutSamples.db` aggregate scan strictly before `WorkoutSummaries.db` write tx
+     * (`REQ-STB-043.1`), preserving `SPEED_mps` distance/time `AVG` and derived `PACE_spm`.
      */
-    fun assignClusterPreservingMetadata(
-        workoutId: Long,
-        clusterId: Long,
-        polyline: String?
+    private fun computeSinglePassSensorExtrema(
+        target: MatchedWorkoutTarget,
+        extremaSensors: Set<SensorType>,
+        effectiveTotalDistanceM: Double
+    ): Map<Pair<SensorType, ExtremaType>, Double> {
+        if (extremaSensors.isEmpty()) return emptyMap()
+        val result = LinkedHashMap<Pair<SensorType, ExtremaType>, Double>()
+        querySampleAggregates(target.fileBaseName, extremaSensors.filter { it != SensorType.PACE_spm }, result)
+
+        val validDist = effectiveTotalDistanceM.isFinite() && effectiveTotalDistanceM >= 0.0
+        if (SensorType.SPEED_mps in extremaSensors && validDist && target.activeTimeS > 0) {
+            val avgSpeed = effectiveTotalDistanceM / target.activeTimeS
+            if (avgSpeed.isFinite()) result[SensorType.SPEED_mps to ExtremaType.AVG] = avgSpeed
+        }
+        if (SensorType.PACE_spm in extremaSensors) {
+            derivePaceExtrema(result)
+        }
+        return result
+    }
+
+    private fun derivePaceExtrema(result: MutableMap<Pair<SensorType, ExtremaType>, Double>) {
+        for (type in EXTREMA_AGGREGATE_TYPES) {
+            val speed = result[SensorType.SPEED_mps to type]
+            val pace = if (speed != null && speed.isFinite() && speed > 0.0) 1.0 / speed else Double.NaN
+            if (pace.isFinite()) result[SensorType.PACE_spm to type] = pace
+        }
+    }
+
+    private fun querySampleAggregates(
+        baseFileName: String,
+        querySensors: List<SensorType>,
+        result: MutableMap<Pair<SensorType, ExtremaType>, Double>
     ) {
+        if (querySensors.isEmpty() || !samplesManager.existsTable(baseFileName)) return
+        val samplesDb = samplesManager.database
+        val table = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        val existingCols = SqliteSchemaUtils.getTableColumnNames(samplesDb, table)
+        val present = querySensors.filter { existingCols.contains(it.name) }
+        if (present.isEmpty()) return
+
+        val selectExprs = present.flatMap { s ->
+            val q = "\"${s.name}\""
+            listOf("MIN($q)", "MAX($q)", "AVG($q)")
+        }
+        samplesDb.rawQuery("SELECT ${selectExprs.joinToString(", ")} FROM $table", null).use { cursor ->
+            if (cursor.moveToFirst()) populateRowExtrema(cursor, present, result)
+        }
+    }
+
+    private fun populateRowExtrema(
+        cursor: Cursor,
+        present: List<SensorType>,
+        result: MutableMap<Pair<SensorType, ExtremaType>, Double>
+    ) {
+        present.forEachIndexed { idx, sensor ->
+            val base = idx * 3
+            readFiniteDouble(cursor, base)?.let { result[sensor to ExtremaType.MIN] = it }
+            readFiniteDouble(cursor, base + 1)?.let { result[sensor to ExtremaType.MAX] = it }
+            if (sensor != SensorType.SPEED_mps) {
+                readFiniteDouble(cursor, base + 2)?.let { result[sensor to ExtremaType.AVG] = it }
+            }
+        }
+    }
+
+    private fun readFiniteDouble(cursor: Cursor, index: Int): Double? =
+        if (!cursor.isNull(index)) cursor.getDouble(index).takeIf { it.isFinite() } else null
+
+    /**
+     * Direct-`txDb` idempotent `AccumulatedSensors` upsert avoiding `synchronized(summariesManager)`
+     * inside an active SQLite transaction (eliminating AB-BA deadlock with `TrackerService`, `REQ-STB-043.1`).
+     */
+    private fun upsertAccumulatedSensorTypes(txDb: SQLiteDatabase, workoutId: Long, sensorTypes: Iterable<SensorType>) {
+        if (workoutId <= 0L) return
+        val existing = HashSet<String>()
+        txDb.query(
+            WorkoutSummaries.TABLE_ACCUMULATED_SENSORS, arrayOf(WorkoutSummaries.SENSOR_TYPE),
+            "${WorkoutSummaries.WORKOUT_ID}=?", arrayOf(workoutId.toString()), null, null, null
+        ).use { cursor ->
+            val colIdx = cursor.getColumnIndex(WorkoutSummaries.SENSOR_TYPE)
+            while (colIdx >= 0 && cursor.moveToNext()) {
+                val name = if (!cursor.isNull(colIdx)) cursor.getString(colIdx) else null
+                if (name != null) existing.add(name)
+            }
+        }
+        val cv = ContentValues().apply { put(WorkoutSummaries.WORKOUT_ID, workoutId) }
+        for (sensor in sensorTypes) {
+            if (existing.add(sensor.name)) {
+                cv.put(WorkoutSummaries.SENSOR_TYPE, sensor.name)
+                txDb.insertOrThrow(WorkoutSummaries.TABLE_ACCUMULATED_SENSORS, null, cv)
+            }
+        }
+    }
+
+    /**
+     * Associates [workoutId] with [clusterId] and reconciles cluster hit count / preview paths
+     * under `WorkoutClusterEngine.clusterLock` (`REQ-MIG-063.4`, `REQ-STB-043.1`, `+0 LoC` on cluster engine).
+     */
+    fun assignClusterPreservingMetadata(workoutId: Long, clusterId: Long, polyline: String?) {
         if (workoutId <= 0L || clusterId <= 0L) return
-        val values = ContentValues().apply {
-            put(WorkoutSummaries.CLUSTER_ID, clusterId)
+        synchronized(clusterLockProvider()) {
+            val clusterRepo = WorkoutClusterRepository.getInstance(appContext)
+            val cluster = clusterRepo.getClusterByIdSync(clusterId) ?: return
+            val realCount = summariesManager.database.inTransaction { txDb ->
+                val values = ContentValues().apply { put(WorkoutSummaries.CLUSTER_ID, clusterId) }
+                val idWhere = "${WorkoutSummaries.C_ID} = ?"
+                txDb.update(WorkoutSummaries.TABLE, values, idWhere, arrayOf(workoutId.toString()))
+                txDb.rawQuery(
+                    "SELECT COUNT(*) FROM ${WorkoutSummaries.TABLE} WHERE ${WorkoutSummaries.CLUSTER_ID} = ?",
+                    arrayOf(clusterId.toString())
+                ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+            }
+            val updatedPreviews = if (!polyline.isNullOrEmpty() && !cluster.previewPaths.contains(polyline)) {
+                (listOf(polyline) + cluster.previewPaths).take(5)
+            } else {
+                cluster.previewPaths
+            }
+            val updated = cluster.copy(hitCount = realCount.coerceAtLeast(1), previewPaths = updatedPreviews)
+            clusterRepo.updateClusterSync(updated)
         }
-        summariesManager.database.update(
-            WorkoutSummaries.TABLE,
-            values,
-            "${WorkoutSummaries.C_ID} = ?",
-            arrayOf(workoutId.toString())
-        )
-
-        val clusterRepo = WorkoutClusterRepository.getInstance(appContext)
-        val cluster = clusterRepo.getClusterByIdSync(clusterId) ?: return
-        val realCount = summariesManager.database.rawQuery(
-            "SELECT COUNT(*) FROM ${WorkoutSummaries.TABLE} WHERE ${WorkoutSummaries.CLUSTER_ID} = ?",
-            arrayOf(clusterId.toString())
-        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
-
-        val updatedPreviews = if (!polyline.isNullOrEmpty() && !cluster.previewPaths.contains(polyline)) {
-            (listOf(polyline) + cluster.previewPaths).take(5)
-        } else {
-            cluster.previewPaths
-        }
-        clusterRepo.updateClusterSync(
-            cluster.copy(
-                hitCount = realCount.coerceAtLeast(1),
-                previewPaths = updatedPreviews
-            )
-        )
     }
 
     /**
@@ -712,60 +817,59 @@ class WorkoutSensorMergeRepository private constructor(
      */
     fun invalidateDerivedFileExportsPreservingCommunityStatus(baseFileName: String) {
         if (!ExportStatusDatabaseManager.isValidFileBaseName(baseFileName)) return
+        deleteDerivedExportFiles(baseFileName)
+        resetLocalDerivedExportRows(baseFileName)
+    }
 
-        // 1. Delete cached derived local files only (never raw sensor sidecars; REQ-EXP-048)
+    @Suppress("TooGenericExceptionCaught")
+    private fun deleteDerivedExportFiles(baseFileName: String) {
         val baseDir = try {
             BaseExporter.getBaseDirFile(appContext)
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed resolving export base dir for $baseFileName: ${e.message}")
             null
         }
-        val basePath = baseDir?.path
-        if (!basePath.isNullOrEmpty()) {
-            for (format in FileFormat.values()) {
-                if (!format.isDerivedExportFile() || format.fileEnding.isEmpty()) continue
-                try {
-                    val targetFile = File(baseDir, "${format.dirName}${File.separator}$baseFileName${format.fileEnding}")
-                    if (targetFile.exists()) {
-                        targetFile.delete()
-                    }
-                    if (format == FileFormat.STRAVA) {
-                        val legacyStravaTcx = File(baseDir, "${format.dirName}${File.separator}$baseFileName.tcx")
-                        if (legacyStravaTcx.exists()) {
-                            legacyStravaTcx.delete()
-                        }
-                    }
-                } catch (t: Throwable) {
-                    Log.w(TAG, "Failed deleting derived export cache for $format / $baseFileName: ${t.message}")
+        if (baseDir == null || baseDir.path.isNullOrEmpty()) return
+        for (format in FileFormat.values()) {
+            if (!format.isDerivedExportFile() || format.fileEnding.isEmpty()) continue
+            try {
+                File(baseDir, "${format.dirName}${File.separator}$baseFileName${format.fileEnding}")
+                    .takeIf { it.exists() }?.delete()
+                if (format == FileFormat.STRAVA) {
+                    File(baseDir, "${format.dirName}${File.separator}$baseFileName.tcx")
+                        .takeIf { it.exists() }?.delete()
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed deleting derived export cache for $format / $baseFileName: ${e.message}")
             }
         }
+    }
 
-        // 2. Reset ONLY previously generated local ExportType.FILE rows (never UNWANTED / COMMUNITY / STRAVA)
-        try {
-            val rows = exportStatusManager.getExportRows(baseFileName)
-            var resetAny = false
-            for (row in rows) {
-                if (row.type == ExportType.FILE &&
-                    row.format.isDerivedExportFile() &&
-                    row.status != ExportStatus.UNWANTED &&
-                    row.status != ExportStatus.WAITING
-                ) {
-                    val values = ContentValues().apply {
-                        put(ExportStatusDatabaseManager.EXPORT_STATUS, ExportStatus.WAITING.name)
-                        put(ExportStatusDatabaseManager.ANSWER, "")
-                    }
-                    exportStatusManager.updateExportStatus(values, baseFileName, ExportType.FILE, row.format)
-                    resetAny = true
-                }
+    @Suppress("TooGenericExceptionCaught")
+    private fun resetLocalDerivedExportRows(baseFileName: String) {
+        val resetAny = try {
+            val eligible = exportStatusManager.getExportRows(baseFileName).filter { row ->
+                val isLocalDerived = row.type == ExportType.FILE && row.format.isDerivedExportFile()
+                val needsReset = row.status != ExportStatus.UNWANTED && row.status != ExportStatus.WAITING
+                isLocalDerived && needsReset
             }
-            if (resetAny) {
-                try {
-                    ExportStatusChangedBroadcaster.broadcastExportStatusChanged(appContext, baseFileName)
-                } catch (_: Throwable) {
-                }
+            for (row in eligible) {
+                val values = ContentValues()
+                values.put(ExportStatusDatabaseManager.EXPORT_STATUS, ExportStatus.WAITING.name)
+                values.put(ExportStatusDatabaseManager.ANSWER, "")
+                exportStatusManager.updateExportStatus(values, baseFileName, ExportType.FILE, row.format)
             }
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed surgical local export status reset for $baseFileName: ${t.message}")
+            eligible.isNotEmpty()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed surgical local export status reset for $baseFileName: ${e.message}")
+            false
+        }
+        if (resetAny) {
+            try {
+                ExportStatusChangedBroadcaster.broadcastExportStatusChanged(appContext, baseFileName)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed broadcasting export status change for $baseFileName: ${e.message}")
+            }
         }
     }
 
@@ -795,7 +899,8 @@ class WorkoutSensorMergeRepository private constructor(
         selectionArgs: Array<String>,
         targetTimeStart: String
     ): MatchedWorkoutTarget? {
-        val targetMs = WorkoutTimestampParser.parseIsoToEpochMillis(targetTimeStart)
+        val targetMs = WorkoutTimestampParser.parseIsoToEpochMillis(targetTimeStart) ?: return null
+        val maxDeltaMs = DUPLICATE_WINDOW_SECONDS * 1000L
         var bestTarget: MatchedWorkoutTarget? = null
         var bestDeltaMs = Long.MAX_VALUE
         db.query(
@@ -808,14 +913,14 @@ class WorkoutSensorMergeRepository private constructor(
             "${WorkoutSummaries.C_ID} ASC"
         ).use { cursor ->
             while (cursor.moveToNext()) {
-                val candidate = mapTargetFromCursor(cursor) ?: continue
-                val candidateMs = candidate.timeStart?.let { WorkoutTimestampParser.parseIsoToEpochMillis(it) }
-                val delta = if (targetMs != null && candidateMs != null) {
+                val candidate = mapTargetFromCursor(cursor)
+                val candidateMs = candidate?.timeStart?.let { WorkoutTimestampParser.parseIsoToEpochMillis(it) }
+                val delta = if (candidate != null && candidateMs != null) {
                     abs(candidateMs - targetMs)
                 } else {
-                    0L
+                    Long.MAX_VALUE
                 }
-                if (delta < bestDeltaMs) {
+                if (delta <= maxDeltaMs && delta < bestDeltaMs) {
                     bestDeltaMs = delta
                     bestTarget = candidate
                 }
@@ -865,6 +970,7 @@ class WorkoutSensorMergeRepository private constructor(
     companion object {
         private const val TAG = "WorkoutSensorMergeRepo"
         private const val DUPLICATE_WINDOW_SECONDS = 180
+        private val EXTREMA_AGGREGATE_TYPES = listOf(ExtremaType.MIN, ExtremaType.MAX, ExtremaType.AVG)
 
         private val TARGET_PROJECTION = arrayOf(
             WorkoutSummaries.C_ID,
@@ -919,7 +1025,7 @@ class WorkoutSensorMergeRepository private constructor(
             testOverride?.let { return it }
             val appCtx = try {
                 context.applicationContext ?: context
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 context
             }
             val current = instance
@@ -951,6 +1057,21 @@ class WorkoutSensorMergeRepository private constructor(
                 instance = newInstance
             }
         }
+
+        @VisibleForTesting
+        internal fun createForTesting(
+            appContext: Context,
+            summariesManagerProvider: () -> WorkoutSummariesDatabaseManager,
+            samplesManagerProvider: () -> WorkoutSamplesDatabaseManager,
+            stravaDbProvider: () -> StravaUploadDbHelper = { StravaUploadDbHelper.getInstance(appContext) },
+            exportStatusManagerProvider: () -> ExportStatusDatabaseManager = {
+                ExportStatusDatabaseManager.getInstance(appContext)
+            },
+            clusterLockProvider: () -> Any = { WorkoutClusterEngine.getInstance(appContext).clusterLock }
+        ): WorkoutSensorMergeRepository = WorkoutSensorMergeRepository(
+            appContext, summariesManagerProvider, samplesManagerProvider,
+            stravaDbProvider, exportStatusManagerProvider, clusterLockProvider
+        )
 
         internal fun sqlTypeFor(sensor: SensorType): String = when (sensor.sensorValueType) {
             SensorValueType.INTEGER -> "int"

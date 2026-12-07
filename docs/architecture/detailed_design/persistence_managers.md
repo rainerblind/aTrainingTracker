@@ -2,8 +2,10 @@
 
 **Document ID**: `DOC-ARC-DD-PERSIST`  
 **Version**: 1.0.11  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Clean  
 
 **Units**: `BaseDatabaseManager` (`app/src/main/java/com/atrainingtracker/database/BaseDatabaseManager.kt`, 131 LOC), `WorkoutSummariesDatabaseManager` (`app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java`, 3,147 LOC), `WorkoutSamplesDatabaseManager` (`WorkoutSamplesDatabaseManager.java`, 1,426 LOC), `WorkoutSamplesHrRrBackfillHelper` (`app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutSamplesHrRrBackfillHelper.kt`, 335 LOC), `ErtsRunningDynamicsRecomputer` (`app/src/main/java/com/atrainingtracker/trainingtracker/database/ErtsRunningDynamicsRecomputer.kt`, 278 LOC), `LapsDatabaseManager` (`LapsDatabaseManager.java`, 738 LOC), `WorkoutClusterDatabaseManager` (`WorkoutClusterDatabaseManager.kt`, 863 LOC), `DevicesDatabaseManager` (`app/src/main/java/com/atrainingtracker/banalservice/database/DevicesDatabaseManager.java`, 1,648 LOC), `DevicesDatabaseMigrationV17Helper` (`app/src/main/java/com/atrainingtracker/banalservice/database/DevicesDatabaseMigrationV17Helper.kt`, 293 LOC), `DevicesDatabaseMigrationV18Helper` (`app/src/main/java/com/atrainingtracker/banalservice/database/DevicesDatabaseMigrationV18Helper.kt`, 227 LOC)  
 **Collaborators**: `DatabaseConnectionManager`, `OpenDatabaseTracker`, `SqliteSchemaUtils`, `DatabaseSchemaRegistry`, `DatabaseExtensions.kt`, `LapRunningDynamics`, `ErtsPostWorkoutRecomputer`, `AttFusedStepLengthEstimator`, `RaceResultsSchema`, `RaceResultsStore`, `WorkoutPauseSchema`, `WorkoutPauseStore`, `WorkoutPauseRepository`, `WorkoutMmpBenchmarkQueries`, `AthleteMmpBenchmarkQueries`, `WorkoutRrDatabaseManager`, `WorkoutRrRepository`, `WorkoutRepository`, `WorkoutClusterRepository`, `DeviceDataRepository`, `ItpmsSessionCoordinator`  

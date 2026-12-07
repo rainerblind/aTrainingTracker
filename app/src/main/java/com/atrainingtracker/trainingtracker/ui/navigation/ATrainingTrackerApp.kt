@@ -131,7 +131,9 @@ import com.atrainingtracker.trainingtracker.ui.segments.segmentlist.SegmentListV
 import com.atrainingtracker.trainingtracker.ui.segments.segmentlist.StarredSegmentsScreen
 import com.atrainingtracker.trainingtracker.ui.settings.display.DisplaySettingsDialog
 import com.atrainingtracker.trainingtracker.ui.settings.dropbox.DropboxSettingsDialog
+import com.atrainingtracker.trainingtracker.ui.settings.healthconnect.HealthConnectRationaleSheet
 import com.atrainingtracker.trainingtracker.ui.settings.healthconnect.HealthConnectSettingsDialog
+import com.atrainingtracker.trainingtracker.ui.settings.healthconnect.openPrivacyPolicySafely
 import com.atrainingtracker.trainingtracker.ui.settings.googledrive.GoogleDriveSettingsDialog
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.trainingtracker.ui.help.TipsGuideScreen
@@ -1088,6 +1090,14 @@ fun ATrainingTrackerApp(
             onDismiss = {
                 activity.showGpsDisabledDialog = false
             }
+        )
+    }
+
+    // Health Connect Permissions Rationale & Privacy Bottom Sheet (REQ-SET-100.2 / ATT-10167)
+    if (activity.showHealthConnectRationaleSheet) {
+        HealthConnectRationaleSheet(
+            onOpenPrivacyPolicy = { openPrivacyPolicySafely(context) },
+            onDismiss = { activity.showHealthConnectRationaleSheet = false }
         )
     }
     // Zero-Popup Cold Start (REQ-PRI-007 / ATT-9638): PermissionOnboardingSheet is no longer auto-launched

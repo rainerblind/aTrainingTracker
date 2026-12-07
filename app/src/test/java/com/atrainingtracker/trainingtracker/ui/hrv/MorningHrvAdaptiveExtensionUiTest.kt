@@ -161,7 +161,7 @@ class MorningHrvAdaptiveExtensionUiTest {
 
         composeTestRule.onNodeWithTag("morning_hrv_pinned_phase_badge").assertIsDisplayed()
         composeTestRule.onNodeWithText(
-            context.getString(R.string.morning_hrv_state_extending, EXTENDING_ELAPSED_SEC)
+            context.getString(R.string.morning_hrv_pinned_phase_extending)
         ).assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_pinned_countdown")
             .assertIsDisplayed()
