@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.11  
+**Version**: 1.0.13  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 6
+**Total Requirements**: 7
 
 ---
 
@@ -151,6 +151,30 @@
 
 ---
 
+### REQ-PRO-150: Schichtwechsel Memory Hygiene, `language_server` RSS Boundary Guard, Master Rotation Telemetry & Opt-In Archived Chat Pruning (`ATT-10241`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-150`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/agent_emulator.py`, `tools/host_memory_hygiene.py`, `tools/archive_schicht_chats.py`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/rules/aspice_governance.md`, `docs/management/tooling_and_doc_inventory.md`
+- **Localization Parity**: `N/A - Python tooling & governance docs only`
+- **Rationale**: During continuous `2026-12-06_03_Nacht` operation, co-resident Gradle/Kotlin daemons (`12.92 GiB`), an idle emulator (`4.10 GiB`), and Antigravity `language_server` (`10.35 GiB` over 6.5 days; `1,635` brain dirs; Master chat `1,564` steps / `6 MiB`) exhausted host memory (`30 GiB RAM + 8 GiB swap`), causing 2h55m thrashing and an overnight OOM kill at `02:40:33 CET` (`ATT-10241`, `Rule 8.10` measured outage).
+- **Description**:
+  1. *Ceremony 2 Gradle Daemon Flush & Emulator Shutdown (`REQ-PRO-150.1`, `tools/agent_emulator.py`, `sprint-planner/SKILL.md`, `schicht-orchestrator/SKILL.md`)*: After Ceremony 2's final `develop` APK build & `archive-apk`, Ceremony 2 SHALL run `./gradlew --stop` (under `/tmp/att_build_merge.lock`) and `python3 tools/agent_emulator.py shutdown` (acquiring `/tmp/att_emulator.lock`, executing `adb -s <emu> emu kill` with graceful fallback strictly on `emulator-*` instances, exiting `0` as no-op when none run, and NEVER touching physical devices) while keeping the emulator warm mid-`Schicht`.
+  2. *`language_server` RSS+Swap Boundary Guard (`REQ-PRO-150.2`, `tools/host_memory_hygiene.py`, `schicht-orchestrator/SKILL.md`)*: `tools/host_memory_hygiene.py` SHALL sum `VmRSS + VmSwap` across all matching `language_server` PIDs from `/proc/<pid>/status` and read host `MemAvailable` from `/proc/meminfo` (gracefully handling missing `/proc`/non-Linux), enforce default threshold `4096 MiB` (configurable, rejecting `<= 0`), and verify an `IDLE` boundary (refusing with non-zero exit & writing NO trigger file if any `sprint/*` branch exists or `schicht_master_state.json` is not `IDLE` or corrupted). When threshold is exceeded at verified `IDLE`: if the external host restart helper is installed, it SHALL atomically write `~/.cache/att_host_hygiene/restart_requested.json` (`requested_at`, `reason`, `language_server_mib`, `host_available_mib`, `develop_sha`, `master_conversation_id`) and signal Phase C to wait; if absent, it SHALL keep `state = "IDLE"` and emit an actionable PO alert with exact RSS/swap figures.
+  3. *Master Chat Rotation & Compaction Telemetry (`REQ-PRO-150.3`, `tools/host_memory_hygiene.py`, `schicht-orchestrator/SKILL.md`, `aspice_governance.md`)*: Master Phase C health checks SHALL record Master transcript step count and byte size and emit a weekly rollover / `> 500`-step advisory to rotate or `/compact` the Master Orchestrator chat.
+  4. *Opt-In Archived Conversation Pruning (`REQ-PRO-150.4`, `tools/archive_schicht_chats.py`)*: Default execution without `--prune-archived-older-than-days` SHALL remain 100% archive-only and NEVER call `DeleteConversation`. Explicit `--prune-archived-older-than-days <N>` (`N >= 1` enforced, supporting `--dry-run`) SHALL invoke `DeleteConversation` strictly on conversations meeting ALL safety invariants (`annotations.archived == true`, `RUN_STATE_IDLE`, strictly `schicht`/`stage6` allowlist, NEVER Master/pinned/starred/`ANTIGRAVITY_CONVERSATION_ID`/unmatched interactive PO chats/non-top-level unless owned by pruned parent, `state.updateTime` older than N days).
+  5. *Governance, Skills & Rule 8.10 Registration (`REQ-PRO-150.5`, `.agents/rules/aspice_governance.md`, `docs/management/tooling_and_doc_inventory.md`)*: `aspice_governance.md` (`v1.0.41`), `sprint-planner/SKILL.md`, `schicht-orchestrator/SKILL.md`, and `docs/management/tooling_and_doc_inventory.md` (registering `tools/host_memory_hygiene.py` citing the 2026-12-06/07 OOM outage under `Rule 8.10`) SHALL remain synchronized.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-150` (`.1`–`.5`) extending `ATT-10062` (`tools/archive_schicht_chats.py`) and `REQ-TST-004` (`tools/agent_emulator.py`) without altering default archive-only safety, physical-phone protection, or mid-`Schicht` warm daemon/emulator reuse.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* Ceremony 2 finishes `develop` APK archiving, *When* `./gradlew --stop` and `agent_emulator.py shutdown` execute, *Then* Gradle daemons stop under build lock and only `emulator-*` instances shut down under `/tmp/att_emulator.lock` (no-op if none).
+  • *Given* Master Phase C runs after `SCHICHT_CLOSED` with `language_server` (`VmRSS + VmSwap`) `< 4096 MiB`, *When* `host_memory_hygiene.py` runs, *Then* it logs metrics, exits `0`, writes no trigger, and allows next `Schicht` spawn; when `>= 4096 MiB` at verified `IDLE`, it atomically writes `restart_requested.json` if helper installed or alerts PO if absent; when `sprint/*` exists or state is non-`IDLE`/corrupted, it exits non-zero and writes no trigger.
+  • *Given* `archive_schicht_chats.py` runs without `--prune-archived-older-than-days`, *Then* `DeleteConversation` is never called; *When* `--prune-archived-older-than-days 14` runs, *Then* only archived, idle, unpinned, unstarred `schicht`/`stage6` chats older than 14 days are deleted (`--dry-run` non-mutating).
+- **Invariants**: Zero `app/src/main/` changes; zero mid-`Schicht` self-kills or emulator shutdowns; physical phones never targeted; `DeleteConversation` strictly unreachable without explicit opt-in flag; `Localization Parity: N/A - Python tooling & governance docs only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -167,3 +191,5 @@
 | `1.0.7` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Promoted `REQ-STB-038` (`.1`–`.5`) to `[Verified]` after `173/173` targeted unit/Compose/contract tests PASS across 28 suites (`@Tst("TST-STB-038.1"`–`.5")`), `:app:detekt` `0` unbaselined issues, `WorkoutRepository.kt` `5,038/5,117` LoC, live `emulator-5554` Aftermath & Periods smoke (`0` crashes + `Rule 8.5` PNGs), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10154/`. |
 | `1.0.10` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Added `[Planned]` `REQ-STB-039` (`REQ-STB-039.1`–`.5`) for `CropWorkoutViewModel` reopen reload & `BSportType` preview, `getCropSamplePoints` Null-Island filtering, `§2.4` crop apex parity (`WorkoutClusterEngine.findApexFromPoints`), `JSONObject` backup escaping, and bounded non-finite numerical guards across histograms, HRV estimator/comparison/card, `CardioPowerDynamicsCard`, `PeriodBarGraph`, and `AltitudeFormatter` (`ATT-10090` *G-01*/*G-02*). |
 | `1.0.11` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Promoted `REQ-STB-039` (`.1`–`.5`) to `[Verified]` after `290/290` targeted unit/Compose/contract tests PASS across `50` suites (`@Tst("TST-STB-039.1"`–`.5")`), `WorkoutRepository.kt` `5,047/5,117` LoC & `WorkoutClusterEngine.kt` `1,581/1,635` LoC, live `emulator-5554` Aftermath & Periods smoke (`0` crashes + `Rule 8.5` PNGs), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10153/`. |
+| `1.0.12` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Added `[Planned]` `REQ-PRO-150` (`REQ-PRO-150.1`–`.5`) for Ceremony 2 `./gradlew --stop` + `agent_emulator.py shutdown`, `host_memory_hygiene.py` `language_server` RSS boundary guard & Master rotation telemetry, opt-in archived chat pruning in `archive_schicht_chats.py`, and Rule 8.10 / skill governance updates. |
+| `1.0.13` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Promoted `REQ-PRO-150` (`REQ-PRO-150.1`–`.5`) to `[Verified]` after `62/62` Python tests PASS (`test_host_memory_hygiene.py`, `test_archive_schicht_chats.py`, `test_agent_emulator.py` with `@tst("TST-PRO-150.1"`–`.5")`), `verify_skills.py` `12/12` PASS, and `verify_requirement_governance.py` PASS. |

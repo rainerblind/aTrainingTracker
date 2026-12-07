@@ -4,11 +4,11 @@ Auto-archive older closed Schicht and Stage 6 Cold Review conversations via
 Antigravity's local ConversationService Connect HTTP+JSON API (ATT-10062).
 
 Safety invariants:
-- Strictly uses ListConversations and UpdateConversation ({"annotations": {"archived": True}}).
-- NEVER calls DeleteConversation.
-- NEVER archives the calling conversation (ANTIGRAVITY_CONVERSATION_ID),
-  non-idle conversations (runState != RUN_STATE_IDLE), pinned/starred chats,
-  or unmatched interactive PO chats.
+- Default execution strictly uses ListConversations and UpdateConversation ({"annotations": {"archived": True}}) and NEVER calls DeleteConversation.
+- Opt-in `--prune-archived-older-than-days <N>` (`N >= 1`, `--dry-run`) calls DeleteConversation strictly on archived, idle, unpinned/unstarred Schicht/Stage-6 chats older than N days (ATT-10241 / REQ-PRO-150.4).
+- NEVER archives or deletes the calling conversation (ANTIGRAVITY_CONVERSATION_ID),
+  Master Orchestrator, non-idle conversations (runState != RUN_STATE_IDLE),
+  pinned/starred chats, or unmatched interactive PO chats.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ DEFAULT_TIMEOUT_SECONDS = 30.0
 MAX_PAGES = 100
 
 ALLOWED_METHODS = frozenset({"ListConversations", "GetConversation", "UpdateConversation"})
+PRUNE_ALLOWED_METHODS = ALLOWED_METHODS | frozenset({"DeleteConversation"})
 API_ERRORS = (
     urllib.error.URLError,
     urllib.error.HTTPError,
@@ -188,14 +189,17 @@ class ConversationServiceClient:
         csrf_token: str,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         urlopen_fn: Optional[Callable[..., Any]] = None,
+        allow_delete: bool = False,
     ) -> None:
         self.ls_address = ls_address.strip().rstrip("/")
         self.csrf_token = csrf_token.strip()
         self.timeout = timeout
         self._urlopen = urlopen_fn or urllib.request.urlopen
+        self.allow_delete = bool(allow_delete)
 
     def call(self, method: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-        if method not in ALLOWED_METHODS:
+        allowed = PRUNE_ALLOWED_METHODS if self.allow_delete else ALLOWED_METHODS
+        if method not in allowed:
             raise ValueError(f"Forbidden ConversationService method: {method}")
         base_url = self.ls_address if self.ls_address.startswith(("http://", "https://")) else f"http://{self.ls_address}"
         url = f"{base_url}/product.v1.ConversationService/{method}"
@@ -302,6 +306,198 @@ class ConversationServiceClient:
                 "annotations": {"archived": True},
             },
         )
+
+    def delete_conversation(self, conversation_id: str) -> Dict[str, Any]:
+        if not self.allow_delete:
+            raise ValueError("DeleteConversation is disabled unless opt-in pruning is enabled.")
+        return self.call("DeleteConversation", {"conversationId": conversation_id})
+
+
+def _is_master_protected(conv: Dict[str, Any]) -> bool:
+    title = effective_title(conv)
+    tags = collect_tags(conv)
+    return bool((title and MASTER_TITLE_RE.match(title)) or (tags & MASTER_PROTECTED_TAGS))
+
+
+def _get_common_prune_block_reason(conv: Dict[str, Any], excluded_ids: Set[str]) -> Optional[str]:
+    conv_id = str(conv.get("id") or "").strip()
+    if not conv_id:
+        return "missing_id"
+    if conv_id in excluded_ids:
+        return "excluded_self_or_master"
+    if _is_master_protected(conv):
+        return "master_protected"
+
+    annotations = conv.get("annotations") or {}
+    if annotations.get("archived") is not True:
+        return "not_archived"
+    if annotations.get("pinned") is True:
+        return "pinned"
+    if annotations.get("starred") is True:
+        return "starred"
+
+    state = conv.get("state") or {}
+    run_state = str(state.get("runState") or "").strip()
+    if run_state != "RUN_STATE_IDLE":
+        return f"non_idle:{run_state or 'UNKNOWN'}"
+
+    return None
+
+
+def plan_prunes(
+    conversations: Sequence[Dict[str, Any]],
+    *,
+    older_than_days: int,
+    excluded_ids: Optional[Iterable[str]] = None,
+    now: Optional[dt.datetime] = None,
+) -> Dict[str, Any]:
+    """
+    Compute which already-archived idle Schicht/Stage-6 conversations are eligible for
+    opt-in DeleteConversation pruning (ATT-10241 / REQ-PRO-150.4).
+    """
+    if isinstance(older_than_days, bool) or int(older_than_days) < 1:
+        raise ValueError("older_than_days must be >= 1")
+    days = int(older_than_days)
+
+    excluded: Set[str] = {str(cid).strip() for cid in (excluded_ids or ()) if str(cid or "").strip()}
+    now_utc = (now or dt.datetime.now(dt.timezone.utc)).astimezone(dt.timezone.utc)
+    prune_cutoff = now_utc - dt.timedelta(days=days)
+
+    to_prune: List[Dict[str, Any]] = []
+    prune_kept: List[Dict[str, Any]] = []
+    pruned_parent_ids: Set[str] = set()
+    deferred_children: List[Dict[str, Any]] = []
+
+    for conv in conversations:
+        conv_id = str(conv.get("id") or "").strip()
+        title = effective_title(conv)
+        if not is_top_level_conversation(conv):
+            deferred_children.append(conv)
+            continue
+
+        category = classify_conversation(conv)
+        if category not in ("schicht", "stage6"):
+            prune_kept.append(
+                {
+                    "id": conv_id or conv.get("id"),
+                    "title": title,
+                    "category": None,
+                    "reason": "unmatched_or_protected",
+                }
+            )
+            continue
+
+        block_reason = _get_common_prune_block_reason(conv, excluded)
+        if block_reason:
+            prune_kept.append(
+                {
+                    "id": conv_id,
+                    "title": title,
+                    "category": category,
+                    "reason": block_reason,
+                }
+            )
+            continue
+
+        state = conv.get("state") or {}
+        update_dt = parse_rfc3339(state.get("updateTime"))
+        if update_dt is None:
+            prune_kept.append(
+                {
+                    "id": conv_id,
+                    "title": title,
+                    "category": category,
+                    "reason": "missing_update_time",
+                }
+            )
+            continue
+
+        if update_dt < prune_cutoff:
+            pruned_parent_ids.add(conv_id)
+            to_prune.append(
+                {
+                    "id": conv_id,
+                    "title": title,
+                    "category": category,
+                    "reason": f"archived_older_than_{days}_days",
+                }
+            )
+        else:
+            prune_kept.append(
+                {
+                    "id": conv_id,
+                    "title": title,
+                    "category": category,
+                    "reason": f"within_{days}_day_retention",
+                }
+            )
+
+    for conv in deferred_children:
+        conv_id = str(conv.get("id") or "").strip()
+        title = effective_title(conv)
+        metadata = conv.get("metadata") or {}
+        parent_id = str(metadata.get("parentConversationId") or "").strip()
+        if parent_id not in pruned_parent_ids:
+            prune_kept.append(
+                {
+                    "id": conv_id or conv.get("id"),
+                    "title": title,
+                    "category": None,
+                    "reason": "non_top_level_parent_not_pruned",
+                }
+            )
+            continue
+
+        block_reason = _get_common_prune_block_reason(conv, excluded)
+        if block_reason:
+            prune_kept.append(
+                {
+                    "id": conv_id,
+                    "title": title,
+                    "category": "child",
+                    "reason": block_reason,
+                }
+            )
+            continue
+
+        state = conv.get("state") or {}
+        update_dt = parse_rfc3339(state.get("updateTime"))
+        if update_dt is None:
+            prune_kept.append(
+                {
+                    "id": conv_id,
+                    "title": title,
+                    "category": "child",
+                    "reason": "missing_update_time",
+                }
+            )
+            continue
+
+        if update_dt < prune_cutoff:
+            to_prune.append(
+                {
+                    "id": conv_id,
+                    "title": title,
+                    "category": "child",
+                    "reason": f"child_of_pruned_parent_older_than_{days}_days",
+                }
+            )
+        else:
+            prune_kept.append(
+                {
+                    "id": conv_id,
+                    "title": title,
+                    "category": "child",
+                    "reason": f"within_{days}_day_retention",
+                }
+            )
+
+    return {
+        "prune_older_than_days": days,
+        "prune_cutoff": prune_cutoff.isoformat(),
+        "to_prune": to_prune,
+        "prune_kept": prune_kept,
+    }
 
 
 def plan_archives(
@@ -467,10 +663,17 @@ def execute_archive_plan(
     dry_run: bool = False,
     strict: bool = False,
     now: Optional[dt.datetime] = None,
+    prune_archived_older_than_days: Optional[int] = None,
 ) -> Dict[str, Any]:
     """List conversations, plan archive actions, and archive eligible chats unless dry_run=True."""
+    prune_enabled = prune_archived_older_than_days is not None
+    if prune_enabled and (
+        isinstance(prune_archived_older_than_days, bool) or int(prune_archived_older_than_days) < 1
+    ):
+        raise ValueError("prune_archived_older_than_days must be >= 1")
+
     conversations, partial_pagination, pagination_warning = client.list_conversations_paged(
-        include_archived=False,
+        include_archived=prune_enabled,
         page_size=page_size,
         max_pages=max_pages,
         project_id=project_id,
@@ -501,6 +704,37 @@ def execute_archive_plan(
                     except Exception:
                         pass
 
+    prune_plan: Dict[str, Any] = {
+        "prune_older_than_days": None,
+        "prune_cutoff": None,
+        "to_prune": [],
+        "prune_kept": [],
+    }
+    pruned: List[Dict[str, Any]] = []
+    prune_errors: List[Dict[str, Any]] = []
+    if prune_enabled:
+        prune_plan = plan_prunes(
+            conversations,
+            older_than_days=int(prune_archived_older_than_days),
+            excluded_ids=excluded_ids,
+            now=now,
+        )
+        if not dry_run:
+            for entry in prune_plan["to_prune"]:
+                conv_id = str(entry["id"])
+                try:
+                    client.delete_conversation(conv_id)
+                    pruned.append(entry)
+                except API_ERRORS as exc:
+                    err_entry = {"id": conv_id, "title": entry.get("title"), "error": str(exc)}
+                    prune_errors.append(err_entry)
+                    errors.append(err_entry)
+                    if hasattr(exc, "close"):
+                        try:
+                            exc.close()
+                        except Exception:
+                            pass
+
     if dry_run:
         status = "dry_run"
     elif errors:
@@ -525,6 +759,15 @@ def execute_archive_plan(
         "errors": errors,
         "stage6_cutoff": plan["stage6_cutoff"],
         "stage6_cutoff_source": plan["stage6_cutoff_source"],
+        "prune_enabled": prune_enabled,
+        "prune_older_than_days": prune_plan["prune_older_than_days"],
+        "prune_cutoff": prune_plan["prune_cutoff"],
+        "planned_prune_count": len(prune_plan["to_prune"]),
+        "pruned_count": len(pruned),
+        "pruned": pruned if not dry_run else [],
+        "to_prune": prune_plan["to_prune"],
+        "prune_kept": prune_plan["prune_kept"],
+        "prune_errors": prune_errors,
     }
 
 
@@ -584,6 +827,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help=f"HTTP request timeout in seconds (default: {DEFAULT_TIMEOUT_SECONDS}).",
     )
     parser.add_argument(
+        "--prune-archived-older-than-days",
+        type=int,
+        default=None,
+        help="Opt-in: delete already-archived idle Schicht/Stage 6 chats whose updateTime is older than N days (N >= 1).",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         help="Emit structured JSON summary.",
@@ -594,12 +843,18 @@ def _build_parser() -> argparse.ArgumentParser:
 def _print_summary(result: Dict[str, Any]) -> None:
     mode = "DRY-RUN" if result.get("dry_run") else "ARCHIVE"
     partial_tag = " partial_pagination=true" if result.get("partial_pagination") else ""
+    prune_tag = (
+        f" planned_prune={result.get('planned_prune_count', 0)} pruned={result.get('pruned_count', 0)}"
+        if result.get("prune_enabled")
+        else ""
+    )
     print(
         f"[{mode}] scanned={result.get('scanned_count', 0)} "
         f"planned={result.get('planned_archive_count', 0)} "
         f"archived={result.get('archived_count', 0)} "
         f"kept={len(result.get('kept', []))} "
         f"skipped={len(result.get('skipped', []))}"
+        f"{prune_tag}"
         f"{partial_tag} "
         f"(stage6_cutoff={result.get('stage6_cutoff_source')})"
     )
@@ -607,6 +862,9 @@ def _print_summary(result: Dict[str, Any]) -> None:
         print(f"  WARNING: {result['pagination_warning']}", file=sys.stderr)
     for item in result.get("to_archive", []):
         verb = "WOULD_ARCHIVE" if result.get("dry_run") else "ARCHIVE"
+        print(f"  {verb}: [{item['category']}] {item['id']} ({item['title']!r}) — {item['reason']}")
+    for item in result.get("to_prune", []):
+        verb = "WOULD_PRUNE" if result.get("dry_run") else "PRUNE"
         print(f"  {verb}: [{item['category']}] {item['id']} ({item['title']!r}) — {item['reason']}")
     for item in result.get("kept", []):
         print(f"  KEEP: [{item['category']}] {item['id']} ({item['title']!r}) — {item['reason']}")
@@ -625,6 +883,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.max_pages < 1:
         print("Error: --max-pages must be >= 1.", file=sys.stderr)
         return 2
+    if args.prune_archived_older_than_days is not None and args.prune_archived_older_than_days < 1:
+        print("Error: --prune-archived-older-than-days must be >= 1.", file=sys.stderr)
+        return 2
 
     ls_address = os.environ.get("ANTIGRAVITY_LS_ADDRESS", "").strip()
     csrf_token = os.environ.get("ANTIGRAVITY_CSRF_TOKEN", "").strip()
@@ -641,7 +902,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if caller_id:
         excluded_ids.append(caller_id)
 
-    client = ConversationServiceClient(ls_address=ls_address, csrf_token=csrf_token, timeout=args.timeout)
+    allow_delete = bool(args.prune_archived_older_than_days is not None and not args.dry_run)
+    client = ConversationServiceClient(
+        ls_address=ls_address,
+        csrf_token=csrf_token,
+        timeout=args.timeout,
+        allow_delete=allow_delete,
+    )
     try:
         result = execute_archive_plan(
             client,
@@ -653,6 +920,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             project_id=args.project_id,
             dry_run=args.dry_run,
             strict=args.strict,
+            prune_archived_older_than_days=args.prune_archived_older_than_days,
         )
     except API_ERRORS + (ValueError,) as exc:
         msg = f"WARNING: ConversationService auto-archive failed: {exc}"

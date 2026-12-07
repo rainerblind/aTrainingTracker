@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.127  
+**Version**: 1.0.129  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 128
+**Total Tests**: 129
 
 ---
 
@@ -2240,6 +2240,28 @@
 
 ---
 
+### TST-PRO-150: **Schichtwechsel Memory Hygiene, `language_server` RSS Boundary Guard, Master Rotation Telemetry & Opt-In Chat Pruning Suite (`ATT-10241`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-150` (`REQ-PRO-150.1`–`REQ-PRO-150.5`)
+- **Component**: `tools/agent_emulator.py`, `tools/host_memory_hygiene.py`, `tools/archive_schicht_chats.py`, `tools/test_agent_emulator.py`, `tools/test_host_memory_hygiene.py`, `tools/test_archive_schicht_chats.py`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/rules/aspice_governance.md`, `docs/management/tooling_and_doc_inventory.md`
+- **Jira**: `ATT-10241`
+- **Test Description**:
+  1. *Emulator Shutdown Subcommand & Physical-Phone Isolation (`TST-PRO-150.1`, `tools/test_agent_emulator.py`)*:
+     • Verify `agent_emulator.py shutdown` acquires `/tmp/att_emulator.lock`, invokes `adb -s <emu> emu kill` only on `emulator-*` serials with graceful fallback when `emu kill` fails/times out, exits `0` cleanly when no emulator is running, and never targets physical USB serials. Tag `@tst("TST-PRO-150.1")`.
+  2. *`language_server` RSS+Swap Boundary Guard & IDLE Safety Gate (`TST-PRO-150.2`, `tools/test_host_memory_hygiene.py`)*:
+     • Verify `/proc/<pid>/status` `VmRSS` + `VmSwap` multi-PID summation, zero swap, missing `/proc` / non-Linux graceful handling, `MemAvailable` parsing from `/proc/meminfo`, invalid threshold (`<= 0`) rejection, below-threshold exit `0` with zero trigger writes, above-threshold atomic `restart_requested.json` write when external helper marker/systemd is detected, PO alert + `IDLE` pause when no helper is installed, and non-zero refusal with zero trigger writes when any `sprint/*` branch exists or `schicht_master_state.json` is non-`IDLE` or corrupted. Tag `@tst("TST-PRO-150.2")`.
+  3. *Master Transcript Rotation & Compaction Telemetry (`TST-PRO-150.3`, `tools/test_host_memory_hygiene.py`)*:
+     • Verify step count and byte-size extraction on sample transcript files (including missing/empty transcripts) and emission of rotation/`/compact` advisory when `steps > 500` or weekly boundary is signaled. Tag `@tst("TST-PRO-150.3")`.
+  4. *Opt-In Archived Conversation Pruning & Safety Invariants (`TST-PRO-150.4`, `tools/test_archive_schicht_chats.py`)*:
+     • Verify default invocation without `--prune-archived-older-than-days` never calls `DeleteConversation`; verify `--prune-archived-older-than-days <N>` rejects `N < 1`, respects `--dry-run` with zero deletes, and deletes strictly `archived == true` + `RUN_STATE_IDLE` + `schicht`/`stage6` allowlisted chats older than `N` days while preserving Master, pinned, starred, current `ANTIGRAVITY_CONVERSATION_ID`, unmatched PO chats, and non-older archived chats (plus unreachable `ConversationService` best-effort handling). Tag `@tst("TST-PRO-150.4")`.
+  5. *Governance, Skills & Rule 8.10 Inventory Contracts (`TST-PRO-150.5`, `tools/test_host_memory_giene.py`, `tools/verify_skills.py`)*:
+     • Verify `sprint-planner/SKILL.md`, `schicht-orchestrator/SKILL.md`, `aspice_governance.md` (`v1.0.41`), and `tooling_and_doc_inventory.md` (`host_memory_hygiene.py` registered citing the 2026-12-06/07 OOM outage) pass skill and governance checks. Tag `@tst("TST-PRO-150.5")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2371,3 +2393,5 @@
 | `1.0.123` | 2026-12-06 | Lane 1 Author (`ATT-10154`, `--as agent1`) | `ATT-10154` | Promoted `TST-STB-038` (`.1`–`.5`, `@Tst`-linked across `EditWorkoutThreadingAndCacheTest`, `WorkoutSummariesViewModelFilterTest`, `SwimWorkoutAdjustCardRollbackUiTest`, `CoroutineSafetyAndCancellationTest`, `PeriodsRepositorySyncTest`, `PeriodsViewModelTest`) to `[Verified]` (`173/173` PASS across 28 targeted suites, `:app:detekt` `0` unbaselined issues, live `emulator-5554` Aftermath & Periods smoke `0` crashes + `Rule 8.5` PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10154/`). |
 | `1.0.126` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Added `[Planned]` `TST-STB-039` (`TST-STB-039.1`–`.5`) covering `CropWorkoutViewModel`/`CropWorkoutScreen` reopen reload & `BSportType` preview, `getCropSamplePoints` Null-Island filtering, `§2.4` bipolar crop apex parity, `JSONObject` backup round-trip, and bounded non-finite numerical tests across `TelemetryHistogramCalculator`, `HrvThresholdEstimator`, `HrvZoneComparisonMath`, `HrvThresholdSummaryCard`, `CardioPowerDynamicsCard`, `PeriodBarGraph`, and `AltitudeFormatter`. |
 | `1.0.127` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Promoted `TST-STB-039` (`.1`–`.5`, `@Tst`-linked across `CropWorkoutViewModelTest`, `CropWorkoutScreenUiTest`, `WorkoutCropExtremaRecomputerTest`, `TelemetryHistogramCalculatorTest`, `HrvThresholdEstimatorTest`, `HrvThresholdSummaryCardNonFiniteUiTest`, `CardioPowerDynamicsCardTest`, `PeriodBarGraphTest`, `PeriodBarGraphNonFiniteUiTest`) to `[Verified]` (`290/290` PASS across `50` targeted suites, `ArchitectureConformanceContractTest` `14/14`, `DetailedDesignParityContractTest` `3/3`, live `emulator-5554` Aftermath & Periods smoke `0` crashes + `Rule 8.5` PNGs, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10153/`). |
+| `1.0.128` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Added `[Planned]` `TST-PRO-150` (`TST-PRO-150.1`–`.5`) covering `agent_emulator.py shutdown`, `host_memory_hygiene.py` RSS+swap boundary guard & Master transcript telemetry, `archive_schicht_chats.py` opt-in pruning invariants, and governance/skill/Rule 8.10 contracts. |
+| `1.0.129` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Promoted `TST-PRO-150` (`TST-PRO-150.1`–`.5`, `@tst`-linked across `test_host_memory_hygiene.py`, `test_archive_schicht_chats.py`, `test_agent_emulator.py`) to `[Verified]` (`62/62` Python unit tests PASS, `verify_skills.py` `12/12` PASS, `verify_requirement_governance.py` PASS). |

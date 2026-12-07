@@ -19,6 +19,7 @@ if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
 import archive_schicht_chats as archiver  # noqa: E402
+from verify_requirement_governance import tst  # noqa: E402
 
 
 def _make_conv(
@@ -75,11 +76,22 @@ class _FakeHTTPResponse:
 class FakeConversationServer:
     """In-memory mock for ConversationService HTTP+JSON calls."""
 
-    def __init__(self, pages, *, fail_update_ids=None, page_errors=None, update_exception_factory=None):
+    def __init__(
+        self,
+        pages,
+        *,
+        fail_update_ids=None,
+        fail_delete_ids=None,
+        page_errors=None,
+        update_exception_factory=None,
+        allow_delete: bool = False,
+    ):
         self.pages = list(pages)
         self.fail_update_ids = set(fail_update_ids or ())
+        self.fail_delete_ids = set(fail_delete_ids or ())
         self.page_errors = dict(page_errors or {})
         self.update_exception_factory = update_exception_factory
+        self.allow_delete = bool(allow_delete)
         self.requests = []
 
     def urlopen(self, req, timeout=30.0):
@@ -98,7 +110,12 @@ class FakeConversationServer:
             }
         )
         if method == "DeleteConversation":
-            raise AssertionError("DeleteConversation MUST NEVER be called!")
+            if not self.allow_delete:
+                raise AssertionError("DeleteConversation MUST NEVER be called!")
+            cid = body.get("conversationId")
+            if cid in self.fail_delete_ids:
+                raise urllib.error.HTTPError(url, 500, "Mock Delete Error", hdrs=None, fp=io.BytesIO(b"mock delete error"))
+            return _FakeHTTPResponse({})
         if method == "ListConversations":
             token = body.get("pageToken")
             idx = int(token) if token is not None else 0
@@ -478,6 +495,126 @@ class TestArchiveSchichtChats(unittest.TestCase):
         skipped_ids = {item["id"] for item in plan["skipped"]}
         self.assertIn("live-master", skipped_ids)
         self.assertIn("alt-master", skipped_ids)
+
+    @tst("TST-PRO-150.4")
+    def test_ac6_default_mode_never_calls_delete_and_opt_in_enforces_safety_invariants(self):
+        now = dt.datetime(2026, 12, 15, 12, 0, 0, tzinfo=dt.timezone.utc)
+        old_ts = "2026-11-25T10:00:00Z"  # 20 days old
+        recent_ts = "2026-12-05T10:00:00Z"  # 10 days old
+
+        convs = [
+            # Eligible for pruning (archived, idle, top-level schicht/stage6, > 14d old)
+            _make_conv("old-arch-s", title="Schicht 2026-11-20_01_Früh", archived=True, create_time="2026-11-20T05:00:00Z", update_time=old_ts),
+            _make_conv("old-arch-st6", title="Stage 6 (Claude): ATT-8001", archived=True, create_time="2026-11-20T06:00:00Z", update_time=old_ts),
+            # Child owned by pruned parent -> eligible
+            _make_conv("old-arch-child", title="Subagent helper", parent_id="old-arch-s", archived=True, create_time="2026-11-20T06:00:00Z", update_time=old_ts),
+            # Protected / ineligible cases:
+            _make_conv("recent-arch-s", title="Schicht 2026-12-05_01_Früh", archived=True, create_time="2026-12-05T05:00:00Z", update_time=recent_ts),
+            _make_conv("unarchived-s", title="Schicht 2026-11-19_01_Früh", archived=False, create_time="2026-11-19T05:00:00Z", update_time=old_ts),
+            _make_conv("pinned-arch-s", title="Schicht 2026-11-18_01_Früh", archived=True, pinned=True, create_time="2026-11-18T05:00:00Z", update_time=old_ts),
+            _make_conv("starred-arch-st6", title="Stage 6 (Claude): ATT-8002", archived=True, starred=True, create_time="2026-11-18T05:00:00Z", update_time=old_ts),
+            _make_conv("running-arch-s", title="Schicht 2026-11-17_01_Früh", archived=True, run_state="RUN_STATE_RUNNING", create_time="2026-11-17T05:00:00Z", update_time=old_ts),
+            _make_conv("master-arch", title="Master Orchestrator", archived=True, create_time="2026-11-15T05:00:00Z", update_time=old_ts),
+            _make_conv("caller-arch-s", title="Schicht 2026-11-16_01_Früh", archived=True, create_time="2026-11-16T05:00:00Z", update_time=old_ts),
+            _make_conv("po-arch", title="PO Review KW46", archived=True, create_time="2026-11-15T05:00:00Z", update_time=old_ts),
+            _make_conv("child-of-kept", title="Stage 6 child", parent_id="recent-arch-s", archived=True, create_time="2026-11-20T06:00:00Z", update_time=old_ts),
+            _make_conv("missing-upd-s", title="Schicht 2026-11-14_01_Früh", archived=True, create_time="2026-11-14T05:00:00Z", update_time=""),
+        ]
+
+        # 1. Default mode (no flag): DeleteConversation MUST NOT be called
+        server_default = FakeConversationServer(pages=[{"conversations": convs}], allow_delete=False)
+        with patch.dict(
+            os.environ,
+            {
+                "ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:43210",
+                "ANTIGRAVITY_CSRF_TOKEN": "tok",
+                "ANTIGRAVITY_CONVERSATION_ID": "caller-arch-s",
+            },
+            clear=False,
+        ), patch("urllib.request.urlopen", side_effect=server_default.urlopen):
+            stdout = io.StringIO()
+            with patch("sys.stdout", stdout):
+                rc = archiver.main(["--json"])
+        self.assertEqual(0, rc)
+        self.assertFalse(any(r["method"] == "DeleteConversation" for r in server_default.requests))
+
+        # 2. Invalid N < 1 rejected
+        stderr_bad = io.StringIO()
+        with patch("sys.stderr", stderr_bad):
+            self.assertEqual(2, archiver.main(["--prune-archived-older-than-days", "0"]))
+            self.assertEqual(2, archiver.main(["--prune-archived-older-than-days", "-3"]))
+        with self.assertRaises(ValueError):
+            archiver.plan_prunes(convs, older_than_days=0, now=now)
+
+        # 3. Dry-run reports candidates without DeleteConversation or UpdateConversation
+        server_dry = FakeConversationServer(pages=[{"conversations": convs}], allow_delete=False)
+        client_dry = archiver.ConversationServiceClient("127.0.0.1:43210", "tok", urlopen_fn=server_dry.urlopen, allow_delete=False)
+        dry_res = archiver.execute_archive_plan(
+            client_dry,
+            excluded_ids={"caller-arch-s"},
+            keep_schichten=3,
+            dry_run=True,
+            now=now,
+            prune_archived_older_than_days=14,
+        )
+        self.assertEqual("dry_run", dry_res["status"])
+        self.assertEqual(3, dry_res["planned_prune_count"])
+        self.assertEqual(0, dry_res["pruned_count"])
+        self.assertEqual({"old-arch-s", "old-arch-st6", "old-arch-child"}, {x["id"] for x in dry_res["to_prune"]})
+        self.assertEqual(["ListConversations"], [r["method"] for r in server_dry.requests])
+
+        # 4. Opt-in execution deletes ONLY eligible archived idle allowlisted chats > 14 days
+        server_prune = FakeConversationServer(pages=[{"conversations": convs}], allow_delete=True)
+        client_prune = archiver.ConversationServiceClient("127.0.0.1:43210", "tok", urlopen_fn=server_prune.urlopen, allow_delete=True)
+        res = archiver.execute_archive_plan(
+            client_prune,
+            excluded_ids={"caller-arch-s"},
+            keep_schichten=3,
+            dry_run=False,
+            now=now,
+            prune_archived_older_than_days=14,
+        )
+        self.assertEqual("ok", res["status"])
+        self.assertEqual(3, res["pruned_count"])
+        self.assertEqual({"old-arch-s", "old-arch-st6", "old-arch-child"}, {x["id"] for x in res["pruned"]})
+        deleted_ids = {
+            r["body"]["conversationId"]
+            for r in server_prune.requests
+            if r["method"] == "DeleteConversation"
+        }
+        self.assertEqual({"old-arch-s", "old-arch-st6", "old-arch-child"}, deleted_ids)
+
+    @tst("TST-PRO-150.4")
+    def test_opt_in_prune_unreachable_and_partial_delete_error_handling(self):
+        now = dt.datetime(2026, 12, 15, 12, 0, 0, tzinfo=dt.timezone.utc)
+        convs = [
+            _make_conv("old-1", title="Schicht 2026-11-20_01_Früh", archived=True, update_time="2026-11-25T10:00:00Z"),
+            _make_conv("old-2", title="Stage 6 (Claude): ATT-8009", archived=True, update_time="2026-11-25T10:00:00Z"),
+        ]
+        server = FakeConversationServer(pages=[{"conversations": convs}], fail_delete_ids={"old-1"}, allow_delete=True)
+        client = archiver.ConversationServiceClient("127.0.0.1:43210", "tok", urlopen_fn=server.urlopen, allow_delete=True)
+        res = archiver.execute_archive_plan(
+            client,
+            keep_schichten=3,
+            now=now,
+            prune_archived_older_than_days=14,
+        )
+        self.assertEqual("partial_error", res["status"])
+        self.assertEqual(["old-2"], [x["id"] for x in res["pruned"]])
+        self.assertEqual(["old-1"], [x["id"] for x in res["prune_errors"]])
+
+        # Unreachable ConversationService under --prune-archived-older-than-days stays best-effort exit 0
+        server_down = FakeConversationServer(pages=[], page_errors={0: TimeoutError("unreachable")})
+        with patch.dict(
+            os.environ,
+            {"ANTIGRAVITY_LS_ADDRESS": "127.0.0.1:43210", "ANTIGRAVITY_CSRF_TOKEN": "tok"},
+            clear=False,
+        ), patch("urllib.request.urlopen", side_effect=server_down.urlopen):
+            stderr = io.StringIO()
+            with patch("sys.stderr", stderr):
+                rc = archiver.main(["--prune-archived-older-than-days", "14"])
+            self.assertEqual(0, rc)
+            self.assertIn("unreachable", stderr.getvalue())
 
 
 if __name__ == "__main__":
