@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.143  
+**Version**: 1.0.144  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
@@ -2124,19 +2124,22 @@
 
 ---
 
-### TST-PRO-145: **Weekly PO Decision Session Pillar Suite (`ATT-10137`)** [Verified]
+### TST-PRO-145: **Unified Rolling `Wochen Review & Retro` + Monday PO Decision Session Suite (`ATT-10137`, `ATT-10163`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-146` (`REQ-PRO-146.1`–`REQ-PRO-146.3`)
-- **Component**: `tools/jira_util.py`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`
-- **Jira**: `ATT-10137`
+- **Component**: `tools/jira_util.py`, `tools/po_weekly_session.py`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `tools/test_po_weekly_session.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`
+- **Jira**: `ATT-10137`, `ATT-10163`
 - **Test Description**:
-  1. *5-Day Overdue Detection on `po_sessions.jsonl` (`TST-PRO-145.1`, `tools/test_jira_util.py`)*:
-     • Verify `is_weekly_po_session_overdue()` returns `True` for missing/empty/malformed/non-session `po_sessions.jsonl`, `False` at `4` days (`< 5`) for both `APPROVED` and `NOT_PERFORMED` ISO timestamps (`Z`, `+00:00`, `+01:00`, naive), `True` at `>= 5` days, and honors explicit `days_threshold` overrides. Tag `@tst("TST-PRO-145.1")`.
-  2. *Deduplicated Creation, Direct `453` + `human` Routing & 8-Pillar Dispatch (`TST-PRO-145.2`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`)*:
-     • Verify `ensure_weekly_po_session_ticket()` skips Jira queries when `< 5` days (`force=False`), creates a `Verbesserung` under Epic `ATT-232` (`tier="tier-c"`, `add_to_sprint=False`, `rank_top=True`, labels `process`, `weekly-review`, `weekly-po-session`, `human-execution`, `tier-c`, instructions for `po_weekly_session.py generate-digest` and `record-session`), routes it via `route_to_po_action_queue()` into `Bereit für PO Abnahme` (`453`) assigned to `human`, does not auto-invoke `subprocess.run`, ignores implementation meta-tickets like `ATT-10137`, deduplicates open tickets by label or canonical summary, honors `force=True`, and dispatches as `"po_session"` in 8-pillar `ensure_weekly_reviews()`. Tag `@tst("TST-PRO-145.2")`.
+  1. *Mon–Sun Backlog Retention & Active Sunday `03_Nacht` Guard (`TST-PRO-145.1`, `tools/test_jira_util.py`)*:
+     • Verify `ensure_weekly_retro_ticket()` embeds the unified PO Decision Session runbook (`po_weekly_session.py generate-digest --week <week_label>` + `record-session --week <week_label>`) in `Wochen Review & Retro - <YYYY>-KW<ww>` without `human-execution` (`add_to_sprint=False`).
+     • Verify `ensure_weekly_po_session_ticket(force=False)` does NOT route the active Mon–Sun week (even on Saturday/Sunday `>= 5` days after prior PO session), does NOT create a second `Weekly PO Decision Session` ticket, and does NOT route `<YYYY>-KW<prev>` while an active sprint belonging to `<YYYY>-KW<prev>` (e.g., Sunday `03_Nacht` prior to Monday `05:00` closeout) is still active. Tag `@tst("TST-PRO-145.1")`.
+  2. *Monday Completed-ISO-Week Routing to `453` + `human` & 8-Pillar Dispatch (`TST-PRO-145.2`, `tools/test_jira_util.py`, `tools/test_jira_accounts.py`)*:
+     • Verify on Monday (`ticket_iso_week < current_iso_week`, Sunday `03_Nacht` closed) or with `force=True`, `ensure_weekly_po_session_ticket()` creates zero second ticket, ensures the `po_weekly_session.py` runbook, idempotently adds `weekly-po-session` + `human-execution` labels, routes `<YYYY>-KW<prev>` via `route_to_po_action_queue()` to `Bereit für PO Abnahme` (`453`) assigned to `human`, does not auto-invoke `subprocess.run`, skips redundant mutations when already routed, allows `ensure_weekly_retro_ticket()` to open `KW<current>` in Product Backlog, and dispatches as `"po_session"` in 8-pillar `ensure_weekly_reviews()`. Tag `@tst("TST-PRO-145.2")`.
+  3. *`pack-sprint` Isolation & `--post-jira` Target-Week Resolution (`TST-PRO-145.3`, `tools/test_jira_util.py`, `tools/test_po_weekly_session.py`)*:
+     • Verify `pack-sprint` (`select_greedy_bin_pack_tickets`) skips `weekly-retro` and `weekly-po-session` tickets regardless of queue placement/labels, and `po_weekly_session.py record-session --week <YYYY>-KW<prev> --post-jira` resolves and posts onto `Wochen Review & Retro - <YYYY>-KW<prev>` rather than `KW<current>`. Tag `@tst("TST-PRO-145.3")`.
 
 ---
 
@@ -2545,3 +2548,4 @@
 | `1.0.129` | 2026-12-07 | Lane 2 Author (`ATT-10241`, `--as agent1`) | `ATT-10241` | Promoted `TST-PRO-150` (`TST-PRO-150.1`–`.5`, `@tst`-linked across `test_host_memory_hygiene.py`, `test_archive_schicht_chats.py`, `test_agent_emulator.py`) to `[Verified]` (`62/62` Python unit tests PASS, `verify_skills.py` `12/12` PASS, `verify_requirement_governance.py` PASS). |
 | `1.0.130` | 2026-12-07 | Lane 1 Author (`ATT-9518`, `--as agent1`) | `ATT-9518` | Added `[Planned]` `TST-PRO-151` (`TST-PRO-151.1`–`.3`) for `auto_gate` dependency-based test selection, un-gated/chore-smuggled fix-up refusal in `verify_requirement_governance.py` & `parallel_sprint_lock.py`, and AC 3 gate-yield parity (`C-04`). |
 | `1.0.131` | 2026-12-07 | Lane 1 Author (`ATT-9518`, `--as agent1`) | `ATT-9518` | Promoted `TST-PRO-151` (`TST-PRO-151.1`–`.3`, `@tst`-linked across `test_auto_gate.py`, `test_verify_requirement_governance.py`, `test_parallel_sprint_lock.py`) to `[Verified]` after `324/324` Python tests PASS across 7 suites (`181/181` in `test_auto_gate`, `test_parallel_sprint_lock`, `test_jira_util`, `test_sprint_metrics`, `test_method_scorecard`, `test_flock_serialization` + `143/143` in `test_verify_requirement_governance`), `verify_requirement_governance.py` exit `0`, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-9518/`). |
+| `1.0.144` | 2026-12-07 | Lane 3 Author (`ATT-10163`, `--as agent1`) | `ATT-10163` | Updated `TST-PRO-145` (`TST-PRO-145.1`–`.3`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `tools/test_po_weekly_session.py`) to `[Verified]` (`364/364` Python tests PASS across 4 suites, `verify_skills.py` `12/12` PASS). |

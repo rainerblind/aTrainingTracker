@@ -1495,10 +1495,15 @@ class TestJiraCliTooling(unittest.TestCase):
     @patch("jira_util.paged_jql_search", return_value=[])
     @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
     def test_ensure_weekly_retro_creates_and_reuses_ticket(self, mock_config, mock_search, mock_create):
-        """ATT-8030: Dual-ticket rolling Wochen Review & Retro creates when missing and reuses when open."""
+        """ATT-8030 / ATT-10163: Dual-ticket rolling Wochen Review & Retro creates with PO runbook (no human-execution) and reuses when open."""
         key1 = jira_util.ensure_weekly_retro_ticket(role="coordinator")
         self.assertEqual(key1, "ATT-9100")
         mock_create.assert_called_once()
+        kw = mock_create.call_args.kwargs
+        self.assertFalse(kw["add_to_sprint"])
+        self.assertNotIn("human-execution", kw["labels"])
+        self.assertIn("po_weekly_session.py generate-digest", kw["description"])
+        self.assertIn("record-session", kw["description"])
 
         mock_create.reset_mock()
         current_week = jira_util.resolve_target_iso_week()

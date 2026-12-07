@@ -4960,7 +4960,8 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
             itype = (fields.get("issuetype") or {}).get("name", "").lower()
             if itype in ("sub-task", "subtask"):
                 continue
-            if is_ceremony_retro_ticket(issue):
+            occ_labels = [str(l).strip().lower() for l in (fields.get("labels") or [])]
+            if is_ceremony_retro_ticket(issue) or "weekly-retro" in occ_labels or "weekly-po-session" in occ_labels:
                 continue
             status_name = ((fields.get("status") or {}).get("name", "") or "").strip().lower()
             if status_name in TERMINAL_LANE_STATUSES:
@@ -5211,11 +5212,11 @@ def select_greedy_bin_pack_tickets(
             itype = fields.get("issuetype", {}).get("name", "").lower()
             if itype in ("sub-task", "subtask"):
                 continue
-            if is_ceremony_retro_ticket(issue):
+            labels = [str(l).strip().lower() for l in (fields.get("labels") or [])]
+            if is_ceremony_retro_ticket(issue) or "weekly-retro" in labels or "weekly-po-session" in labels:
                 continue
             if (fields.get("status", {}).get("name", "") or "").strip().lower() != "zu erledigen":
                 continue
-            labels = [str(l).strip().lower() for l in (fields.get("labels") or [])]
             if "human-execution" in labels:
                 continue
             raw_sp = fields.get(STORY_POINTS_FIELD)
@@ -5263,12 +5264,12 @@ def select_greedy_bin_pack_tickets(
         itype = fields.get("issuetype", {}).get("name", "").lower()
         if itype in ("sub-task", "subtask"):
             continue
-        if is_ceremony_retro_ticket(issue):
+        labels = [str(l).strip().lower() for l in (fields.get("labels") or [])]
+        if is_ceremony_retro_ticket(issue) or "weekly-retro" in labels or "weekly-po-session" in labels:
             continue
         status_name = fields.get("status", {}).get("name", "").strip().lower()
         if status_name != "zu erledigen":
             continue
-        labels = [str(l).strip().lower() for l in (fields.get("labels") or [])]
         if "human-execution" in labels:
             continue
 
@@ -5679,13 +5680,36 @@ def _find_open_weekly_retro_issue(target_week, role="coordinator", config=None, 
     return None
 
 
+def _build_weekly_po_session_runbook(week_label):
+    """Returns the unified Weekly PO Decision Session preparation & recording runbook for `week_label`."""
+    digest_target = f"docs/engineering/reviews/po_digest_{week_label}.md"
+    return (
+        f"h3. Weekly PO Decision Session & Signed Baseline Runbook ({week_label})\n"
+        "*Cadence & Governance*: Conducted on *Monday* after Sunday `03_Nacht` closes (`ATT-9545`, `ATT-9516`, "
+        "`ATT-10163`, `Rule 3.1.3`, `Rule 3.5`), when this completed rolling ticket routes into "
+        "`Bereit für PO Abnahme` (ID `453`) assigned to `human`.\n"
+        f"1. *Generate Weekly PO Digest*: Run `python3 tools/po_weekly_session.py generate-digest --week {week_label}` "
+        f"to produce `{digest_target}` (new/changed `REQ-*`/`SYSREQ-*`, governed `DOC-*` working-tip deltas, "
+        "release scope diff, 2 random audit samples, open deviations, and weekly method scorecard).\n"
+        "2. *Conduct Unified Monday Review, Retro & PO Decision Session (30–60 min)*: Review the week's `Schicht` "
+        "rollups, SPC trends, Risk Register, and digest with the human PO, resolve scope/risk/release decisions, "
+        "and select the candidate `develop` baseline SHA.\n"
+        "3. *Record Authentic Decision*: Persist the signed `Human-Approved` baseline record in "
+        "`docs/engineering/reviews/po_sessions.jsonl` (with optional `--tag` / `--post-jira` / `--stamp-all`):\n"
+        f"   `python3 tools/po_weekly_session.py record-session --week {week_label} --baseline-sha <SHA> --minutes <N> --tag --post-jira --stamp-all --notes \"<Decisions>\"`\n"
+        "4. *Truthfulness Rule (No Synthetic Approvals)*: If the week closes without a PO session, record an explicit "
+        "truthful deviation instead:\n"
+        f"   `python3 tools/po_weekly_session.py record-session --week {week_label} --not-performed --notes \"<Reason>\"`\n"
+    )
+
+
 def ensure_weekly_retro_ticket(role="coordinator", sprint_name=None, target_week=None):
     """
-    Dual-Ticket Retrospective Model (ATT-8030, ATT-9899):
+    Dual-Ticket Retrospective Model (ATT-8030, ATT-9899, ATT-10163):
     Ensures one open rolling 'Wochen Review & Retro - YYYY-KWww' ticket exists under
     Epic ATT-232 matching the target ISO week derived from sprint_name/target_week
-    (falling back to date.today().isocalendar()), auto-creating it if only prior-week
-    tickets are open.
+    (falling back to date.today().isocalendar()), auto-creating it in Product Backlog
+    (without human-execution) with the unified Weekly PO Decision Session runbook embedded.
     """
     config = get_config()
     week_label = resolve_target_iso_week(sprint_name=sprint_name, target_week=target_week)
@@ -5700,9 +5724,13 @@ def ensure_weekly_retro_ticket(role="coordinator", sprint_name=None, target_week
 
     summary = f"Wochen Review & Retro - {week_label}"
     desc = (
-        f"h2. Rolling Weekly Retrospective ({week_label})\n"
-        "*Cadence*: Weekly human review roll-up across 12h autonomous sprints (ATT-8030 Dual-Ticket Retro).\n"
-        "*Scope*: Weekly SPC control trends (PA 4.2), Risk Register updates, ASPICE skill hardening, and cross-vendor review synthesis.\n"
+        f"h2. Rolling Weekly Review, Retro & PO Decision Session ({week_label})\n"
+        "*Cadence*: Collects all 21 autonomous `Schicht` rollups from Monday `01_Früh` through Sunday `03_Nacht` "
+        "(closing Monday `05:00`) in Product Backlog, then routes into `Bereit für PO Abnahme` (ID `453`) on Monday "
+        "for the unified PO review, retro & baseline sign-off (`ATT-8030`, `ATT-10163`).\n"
+        "*Scope*: Weekly SPC control trends (PA 4.2), Risk Register updates, ASPICE skill hardening, "
+        "cross-vendor review synthesis, and Weekly PO Decision Session baseline sign-off.\n\n"
+        + _build_weekly_po_session_runbook(week_label)
     )
     new_key = create_issue(
         summary=summary,
@@ -5717,6 +5745,29 @@ def ensure_weekly_retro_ticket(role="coordinator", sprint_name=None, target_week
     )
     print(f"Created rolling Wochen Review & Retro ticket {new_key} ({week_label}).")
     return new_key
+
+
+def resolve_weekly_retro_ticket_for_post(target_week, role="coordinator"):
+    """
+    Resolves the rolling 'Wochen Review & Retro - <YYYY>-KW<ww>' ticket for `target_week`
+    when posting a signed Weekly PO Decision Session record (--post-jira): prefers an open
+    ticket, falls back to an already-closed matching ticket (avoiding duplicate creation),
+    and calls ensure_weekly_retro_ticket(..., target_week=...) only if none exists.
+    """
+    week_label = resolve_target_iso_week(target_week=target_week)
+    config = get_config()
+    open_issue = _find_open_weekly_retro_issue(
+        week_label, role=role, config=config, require_wochen_prefix=True
+    )
+    if open_issue:
+        return open_issue["key"]
+    jql = 'project = ATT AND parent = ATT-232 AND summary ~ "Wochen Review" ORDER BY created DESC'
+    any_issues = paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config)
+    for issue in any_issues or []:
+        summary = (issue.get("fields") or {}).get("summary", "")
+        if _WEEKLY_RETRO_SUMMARY_PREFIX_RE.search(summary) and _summary_matches_iso_week(summary, week_label):
+            return issue["key"]
+    return ensure_weekly_retro_ticket(role=role, target_week=week_label)
 
 
 def find_weekly_rollup_comment(weekly_key, marker, role="coordinator"):
@@ -7579,82 +7630,203 @@ def is_weekly_po_session_overdue(sessions_path=None, days_threshold=5, repo_root
     return elapsed >= days_threshold
 
 
-def ensure_weekly_po_session_ticket(role="coordinator", force=False):
+def _parse_iso_week_tuple(text):
+    """Parses first 'YYYY-KWww' or 'YYYY-Www' token from text into (year, week) tuple, or None."""
+    m = _ISO_WEEK_TOKEN_RE.search(str(text or ""))
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)))
+
+
+def _extract_sprint_iso_week(sprint_name):
+    """Extracts 'YYYY-KWww' strictly from an explicit Schicht date or ISO-week token in sprint_name, or None."""
+    s_text = str(sprint_name or "").strip()
+    if not s_text:
+        return None
+    m_date = _SCHICHT_DATE_RE.search(s_text)
+    if m_date:
+        try:
+            d = date(int(m_date.group(1)), int(m_date.group(2)), int(m_date.group(3)))
+            iso_year, iso_week, _ = d.isocalendar()
+            return f"{iso_year}-KW{iso_week:02d}"
+        except ValueError:
+            pass
+    m_week = _ISO_WEEK_TOKEN_RE.search(s_text)
+    if m_week:
+        return f"{int(m_week.group(1))}-KW{int(m_week.group(2)):02d}"
+    return None
+
+
+def _get_active_sprint_iso_weeks(base, role="coordinator"):
     """
-    REQ-PRO-146 / ATT-10137 / ATT-10089:
-    Ensures one deduplicated Weekly PO Decision Session (<YYYY>-KW<ww>) ticket exists in project ATT
-    when overdue (>= 5 days since latest APPROVED/NOT_PERFORMED record in po_sessions.jsonl),
-    under Epic ATT-232, routed directly into 'Bereit für PO Abnahme' (ID 453) and assigned to 'human'.
-    Evaluates local overdue status before querying Jira.
+    Returns {iso_week_label: [sprint_name, ...]} for all active non-pseudo sprints on the board
+    whose name embeds a Schicht date or ISO week, or None if active sprints cannot be queried.
+    Guards Monday 00:00-05:00 while Sunday 03_Nacht of the prior ISO week is still active.
     """
-    if not force and not is_weekly_po_session_overdue():
-        print("Weekly PO Decision Session is not overdue (< 5 days).")
+    try:
+        boards = (jira_request(f"{base}/rest/agile/1.0/board", role=role) or {}).get("values") or []
+        if not boards:
+            return {}
+        board_id = boards[0]["id"]
+        sprints = (
+            jira_request(f"{base}/rest/agile/1.0/board/{board_id}/sprint?state=active", role=role) or {}
+        ).get("values") or []
+    except Exception as exc:
+        print(f"Warning: Could not inspect active sprints for ISO-week guard: {exc}", file=sys.stderr)
         return None
 
+    active_weeks = {}
+    for sp in sprints:
+        s_id = sp.get("id")
+        s_name = str(sp.get("name") or "").strip()
+        if s_id in PROTECTED_PSEUDO_SPRINT_IDS or s_name.lower() in PROTECTED_PSEUDO_SPRINT_NAMES:
+            continue
+        wk = _extract_sprint_iso_week(s_name)
+        if wk:
+            active_weeks.setdefault(wk, []).append(s_name)
+    return active_weeks
+
+
+def _issue_in_sprint_id(fields, target_sprint_id):
+    """Returns True if issue customfield_10020 contains target_sprint_id."""
+    sprints = (fields or {}).get("customfield_10020") or []
+    if isinstance(sprints, dict):
+        sprints = [sprints]
+    for sp in sprints:
+        if isinstance(sp, dict):
+            try:
+                if int(sp.get("id")) == int(target_sprint_id):
+                    return True
+            except (TypeError, ValueError):
+                continue
+    return False
+
+
+def ensure_weekly_po_session_ticket(role="coordinator", force=False, now=None):
+    """
+    REQ-PRO-146 / ATT-10137 / ATT-10163:
+    Unified Weekly Review, Retro & PO Decision Session routing (replaces separate
+    Weekly PO Decision Session ticket creation and floating 5-day weekend trigger):
+    - Never creates a second 'Weekly PO Decision Session (<YYYY>-KW<ww>)' ticket.
+    - Keeps the active Mon-Sun 'Wochen Review & Retro - <YYYY>-KW<current>' ticket
+      in Product Backlog without human-execution throughout its active ISO week.
+    - Inspects open 'Wochen Review & Retro - <YYYY>-KW<ww>' tickets under ATT-232
+      whose ISO week is strictly prior to the current ISO week (ticket_iso_week < current_iso_week),
+      guarded (when force=False) so routing is skipped while any active Jira sprint
+      belonging to ticket_iso_week (e.g. Sunday 03_Nacht before Monday 05:00 closeout) is still running.
+    - Idempotently ensures the po_weekly_session.py runbook, adds 'weekly-po-session' +
+      'human-execution', and routes completed <YYYY>-KW<prev> to 'Bereit für PO Abnahme' (453)
+      assigned to 'human' via route_to_po_action_queue (supporting force=True).
+    """
+    if now is None:
+        ref_date = date.today()
+    elif isinstance(now, datetime):
+        ref_date = now.date()
+    else:
+        ref_date = now
+    cur_y, cur_w, _ = ref_date.isocalendar()
+    current_week_tuple = (cur_y, cur_w)
+    current_week_label = f"{cur_y}-KW{cur_w:02d}"
+
     config = get_config()
+    base = (config.get("JIRA_URL") or "").rstrip("/")
     jql = (
-        'project = ATT AND status != "Erledigt" '
-        'AND (labels = "weekly-po-session" OR summary ~ "Weekly PO Decision Session") '
-        'ORDER BY created DESC'
+        'project = ATT AND parent = ATT-232 AND status != "Erledigt" '
+        'AND summary ~ "Wochen Review" ORDER BY created DESC'
     )
-    existing = paged_jql_search(jql, ["summary", "status", "labels", "issuetype"], role=role, config=config)
-    for issue in existing:
+    open_weekly = paged_jql_search(
+        jql,
+        ["summary", "status", "labels", "assignee", "description", "customfield_10020"],
+        role=role,
+        config=config,
+    ) or []
+
+    parsed_weekly = []
+    for issue in open_weekly:
         fields = issue.get("fields", {}) or {}
         summary = str(fields.get("summary") or "").strip()
-        labels = [str(lbl).lower() for lbl in (fields.get("labels") or [])]
-        issuetype_name = str((fields.get("issuetype") or {}).get("name") or "").strip().lower()
-        is_canonical_recurring_summary = (
-            summary.lower().startswith("weekly po decision session")
-            or bool(_WEEKLY_PO_SESSION_SUMMARY_RE.match(summary))
-        )
-        if "weekly-po-session" in labels or (
-            is_canonical_recurring_summary and issuetype_name not in ("feature", "bug")
-        ):
-            status = fields.get("status", {}).get("name", "Unknown")
-            print(f"Weekly PO Decision Session ticket already open: {issue['key']} — {summary} [{status}]")
-            return issue["key"]
+        if not (_WEEKLY_RETRO_SUMMARY_PREFIX_RE.search(summary) or is_weekly_retro_ticket(issue)):
+            continue
+        wk_tuple = _parse_iso_week_tuple(summary)
+        if wk_tuple is None:
+            continue
+        wk_label = f"{wk_tuple[0]}-KW{wk_tuple[1]:02d}"
+        parsed_weekly.append((wk_tuple, wk_label, issue))
 
-    iso_year, iso_week, _ = datetime.now().isocalendar()
-    week_label = f"{iso_year}-KW{iso_week:02d}"
-    digest_target = f"docs/engineering/reviews/po_digest_{week_label}.md"
-    summary = f"Weekly PO Decision Session ({week_label})"
-    desc = (
-        f"h2. Mandatory Weekly PO Decision Session ({week_label})\n"
-        "*Cadence & Governance*: Weekly 30–60 minute PO decision session & signed baseline checkpoint "
-        "(`ATT-9545`, `ATT-9516`, `Rule 3.1.3`, `Rule 3.5`), routed directly into `Bereit für PO Abnahme` (ID `453`) "
-        "and assigned to `human`.\n\n"
-        "h3. Preparation & Execution Protocol\n"
-        f"1. *Generate Weekly PO Digest*: Run `python3 tools/po_weekly_session.py generate-digest --week {week_label}` "
-        f"to produce `{digest_target}` (new/changed `REQ-*`/`SYSREQ-*`, governed `DOC-*` working-tip deltas, "
-        "release scope diff, 2 random audit samples, open deviations, and weekly method scorecard).\n"
-        "2. *Conduct PO Decision Session (30–60 min)*: Review the digest with the human PO, resolve open scope/risk/release "
-        "decisions, and select the candidate `develop` baseline SHA.\n"
-        "3. *Record Authentic Decision*: Persist the signed `Human-Approved` baseline record in "
-        "`docs/engineering/reviews/po_sessions.jsonl` (with optional `--tag` / `--post-jira` / `--stamp-all`):\n"
-        f"   `python3 tools/po_weekly_session.py record-session --week {week_label} --baseline-sha <SHA> --minutes <N> --tag --post-jira --stamp-all --notes \"<Decisions>\"`\n"
-        "4. *Truthfulness Rule (No Synthetic Approvals)*: If the week closes without a PO session, record an explicit "
-        "truthful deviation instead:\n"
-        f"   `python3 tools/po_weekly_session.py record-session --week {week_label} --not-performed --notes \"<Reason>\"`\n"
-    )
-    new_key = create_issue(
-        summary=summary,
-        description=desc,
-        issuetype_id="Verbesserung",
-        parent_key="ATT-232",
-        role=role,
-        add_to_sprint=False,
-        priority="Medium",
-        labels=["process", "weekly-review", "weekly-po-session", "human-execution", "tier-c"],
-        rank_top=True,
-        points=1.0,
-        tier="tier-c",
-    )
-    route_to_po_action_queue(new_key, role=role)
-    print(
-        f"Created Weekly PO Decision Session ticket {new_key} ({week_label}) "
-        f"and routed to '{PO_REVIEW_QUEUE_NAME}' (ID {PO_REVIEW_QUEUE_SPRINT_ID}) assigned to human."
-    )
-    return new_key
+    parsed_weekly.sort(key=lambda item: item[0], reverse=True)
+    prior_candidates = [item for item in parsed_weekly if item[0] < current_week_tuple]
+
+    if prior_candidates:
+        candidates = prior_candidates
+    elif force and parsed_weekly:
+        candidates = [parsed_weekly[0]]
+    else:
+        print(
+            f"No completed prior-week Wochen Review & Retro ticket pending PO routing "
+            f"(active week: {current_week_label})."
+        )
+        return None
+
+    active_sprint_weeks = None
+    if not force:
+        active_sprint_weeks = _get_active_sprint_iso_weeks(base, role=role)
+
+    human_account_id = ROLE_ACCOUNT_IDS["human"]
+    routed_keys = []
+    for _wk_tuple, wk_label, issue in candidates:
+        issue_key = issue["key"]
+        fields = issue.get("fields", {}) or {}
+        labels_lower = {str(lbl).strip().lower() for lbl in (fields.get("labels") or [])}
+        in_453 = _issue_in_sprint_id(fields, PO_REVIEW_QUEUE_SPRINT_ID)
+        assignee_id = str(((fields.get("assignee") or {}).get("accountId")) or "").strip()
+        is_human = assignee_id == human_account_id
+        has_po_lbl = "weekly-po-session" in labels_lower
+        has_human_lbl = "human-execution" in labels_lower
+        desc_raw = fields.get("description")
+        desc_text = "\n".join(_extract_description_lines_for_dependencies(desc_raw))
+        has_runbook = "po_weekly_session.py" in desc_text and "record-session" in desc_text
+
+        needs_routing = not (in_453 and is_human and has_po_lbl and has_human_lbl and has_runbook)
+        if not force and needs_routing:
+            if active_sprint_weeks is None:
+                print(
+                    f"Skipping routing for {issue_key} ({wk_label}): unable to verify active sprint state."
+                )
+                continue
+            if wk_label in active_sprint_weeks:
+                running = ", ".join(active_sprint_weeks[wk_label])
+                print(
+                    f"Skipping routing for {issue_key} ({wk_label}): active sprint '{running}' still running."
+                )
+                continue
+
+        if not has_runbook:
+            runbook = _build_weekly_po_session_runbook(wk_label)
+            if isinstance(desc_raw, str) and desc_raw.strip():
+                updated_desc = f"{desc_raw.rstrip()}\n\n{runbook}"
+            elif desc_text.strip():
+                updated_desc = f"{desc_text.strip()}\n\n{runbook}"
+            else:
+                updated_desc = runbook
+            update_issue_description(issue_key, updated_desc, role=role)
+
+        if not has_po_lbl:
+            add_label(issue_key, ["weekly-po-session"], role=role)
+
+        if not (in_453 and is_human and has_human_lbl):
+            route_to_po_action_queue(issue_key, role=role)
+            print(
+                f"Routed completed Wochen Review & Retro {issue_key} ({wk_label}) "
+                f"to '{PO_REVIEW_QUEUE_NAME}' (ID {PO_REVIEW_QUEUE_SPRINT_ID}) assigned to human."
+            )
+        else:
+            print(
+                f"Completed Wochen Review & Retro {issue_key} ({wk_label}) already routed "
+                f"to '{PO_REVIEW_QUEUE_NAME}' (ID {PO_REVIEW_QUEUE_SPRINT_ID})."
+            )
+        routed_keys.append(issue_key)
+
+    return routed_keys[0] if routed_keys else None
 
 
 def ensure_weekly_reviews(role="coordinator", force=False):

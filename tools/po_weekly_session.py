@@ -452,7 +452,10 @@ def record_po_session(
             subprocess.check_call(["git", "-C", repo_root, "tag", "-a", tag_name, baseline_sha, "-m", msg])
         if post_jira:
             import jira_util
-            weekly_key = jira_util.ensure_weekly_retro_ticket(role=role)
+            if hasattr(jira_util, "resolve_weekly_retro_ticket_for_post"):
+                weekly_key = jira_util.resolve_weekly_retro_ticket_for_post(week_label, role=role)
+            else:
+                weekly_key = jira_util.ensure_weekly_retro_ticket(role=role, target_week=week_label)
             jira_util.add_comment(
                 weekly_key,
                 f"*Weekly PO Decision Session Approved ({week_label})*\n* `{trailer}`\n* Measured PO duration: `{record['minutes']} min`\n* Notes: {notes or 'Baseline approved.'}",
