@@ -2253,9 +2253,17 @@ class TestAtt10094CoverageMatrixConsolidation(unittest.TestCase):
         next_domain, next_path, next_status = jira_util.get_next_review_subsystem(
             matrix_path=matrix_path, repo_root=REPO_ROOT
         )
-        expected_next = next((r["domain"] for r in rows if r["status"] == "UNREVIEWED"), rows[0]["domain"])
-        self.assertEqual(next_domain, expected_next)
-        self.assertEqual(next_status, "UNREVIEWED")
+        unreviewed_rows = [r for r in rows if r["status"] == "UNREVIEWED"]
+        gemini_only_rows = [r for r in rows if r["status"] == "AUDITED_GEMINI_ONLY"]
+        if unreviewed_rows:
+            expected_row = unreviewed_rows[0]
+        elif gemini_only_rows:
+            expected_row = min(gemini_only_rows, key=lambda r: r["last_date"])
+        else:
+            audited_rows = [r for r in rows if r["status"] == "AUDITED"] or rows
+            expected_row = min(audited_rows, key=lambda r: r["last_date"])
+        self.assertEqual(next_domain, expected_row["domain"])
+        self.assertEqual(next_status, expected_row["status"])
         self.assertNotIn("`", next_path)
 
         by_domain = {r["domain"]: r for r in rows}
