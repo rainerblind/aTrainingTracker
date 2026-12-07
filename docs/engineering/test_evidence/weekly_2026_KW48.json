@@ -1,6 +1,8 @@
 {
   "target": "weekly_2026_KW48",
   "type": "generic",
+  "validity_status": "INVALID (worker OOM — ATT-9890)",
+  "invalid_reason": "Kover coverage worker OutOfMemoryError invalidated partial .ic coverage data (ATT-9890 / KW48 E-02 / ATT-10124 C49-12). Original raw coverage numbers are preserved below strictly for auditability.",
   "commit": "48a9e5dca00ee8994d334336203ecde5962e826c",
   "timestamp": "2026-11-29T06:40:51.625215+00:00",
   "unit_tests": {
@@ -13,6 +15,9 @@
   },
   "coverage": {
     "measured": true,
+    "status": "INVALID (worker OOM — ATT-9890)",
+    "validity_status": "INVALID (worker OOM — ATT-9890)",
+    "invalid_reason": "Kover coverage worker OutOfMemoryError invalidated partial .ic coverage data (ATT-9890 / KW48 E-02 / ATT-10124 C49-12). Original raw coverage numbers are preserved below strictly for auditability.",
     "global": {
       "line_percent": 40.2,
       "branch_percent": 29.13

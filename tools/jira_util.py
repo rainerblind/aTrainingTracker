@@ -6733,7 +6733,10 @@ def is_weekly_full_test_suite_overdue(
 
     evidence_files = [
         f for f in os.listdir(evidence_dir)
-        if f.startswith("weekly_") and (f.endswith(".md") or f.endswith(".json")) and not f.startswith("template_")
+        if f.startswith("weekly_")
+        and (f.endswith(".md") or f.endswith(".json"))
+        and not f.endswith(".manifest.json")
+        and not f.startswith("template_")
     ]
     if not evidence_files:
         return True

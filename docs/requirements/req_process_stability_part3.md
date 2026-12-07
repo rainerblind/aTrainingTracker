@@ -1,14 +1,14 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.20  
+**Version**: 1.0.21  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 11
+**Total Requirements**: 12
 
 ---
 
@@ -268,12 +268,35 @@
 
 ---
 
+### REQ-PRO-153: Clean-Tree Post-Integration Commit Binding, Rerun Provenance & SHA-256 Manifest for `weekly_YYYY_KWww` Baselines and KW48 `INVALID` Retro-Annotation (`ATT-10124`, `C49-03`/`C49-12`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-153`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/generate_test_evidence.py`, `tools/verify_requirement_governance.py`, `tools/jira_util.py`, `docs/engineering/test_evidence/weekly_2026_KW48.md`, `docs/engineering/test_evidence/weekly_2026_KW48.json`
+- **Localization Parity**: `N/A - Python tooling & historical test-evidence annotation only`
+- **Rationale**: KW49 Dual-Vendor ASPICE 4.0 Cross-Audit (`ATT-10050`, Findings `C49-03` & `C49-12`) identified that `weekly_2026_KW49.json` bound pre-integration commit `dd707a1f` while fixes landed on dangling commit `bef2045a` and 82 `app/src` files changed to `d1525000`, omitted an initial failing run from JSON, and lacked a SHA-256 manifest; meanwhile historical `weekly_2026_KW48.{md,json}` remained labeled `Measured` (`40.2%` / `29.13%`) despite worker OOM invalidation (`ATT-9890`).
+- **Description**:
+  1. *Clean-Tree Post-Integration Commit Binding, Rerun Provenance & SHA-256 Manifest (`REQ-PRO-153.1`, `tools/generate_test_evidence.py`, `tools/verify_requirement_governance.py`, `tools/jira_util.py`)*: When generating a `weekly_*` target baseline, `generate_test_evidence()` SHALL inspect `git status --porcelain` in `repo_root` and refuse a dirty working tree (raising `ValueError` / non-zero CLI exit) unless `--allow-dirty-non-baseline` (`allow_dirty_non_baseline=True`) is explicitly passed, recording `"non_baseline_dirty_tree": true` in JSON and flagging it in Markdown. It SHALL capture exact `git rev-parse HEAD` alongside branch/reachability metadata (`commit_metadata`: `branch`, `is_detached`, `reachable_branches`, `clean_tree`), persist optional first-run failure & targeted re-run provenance (`--first-run-failures`, `--targeted-rerun-suites`, `--rerun-note`) into `rerun_provenance` in JSON & Markdown so initial failures are never masked as `0 failures`, and write a companion SHA-256 manifest (`<target>.manifest.json`, e.g., `weekly_YYYY_KWww.manifest.json`) hashing both `.json` and `.md` alongside commit SHA and UTC timestamp; downstream `weekly_*.json` discovery in `verify_requirement_governance.load_archived_baseline_test_results()` and `jira_util.is_weekly_full_test_suite_overdue()` SHALL exclude `*.manifest.json`.
+  2. *Retro-Annotation of `weekly_2026_KW48` Kover Report (`REQ-PRO-153.2`, `docs/engineering/test_evidence/weekly_2026_KW48.{md,json}`)*: `weekly_2026_KW48.md` and `weekly_2026_KW48.json` SHALL carry an explicit `INVALID (worker OOM — ATT-9890)` banner/status and `validity_status` / `invalid_reason` metadata while strictly preserving all original raw metrics (`8,806` tests, `40.2%` global line, `29.13%` global branch, critical subsystem percentages) untouched for auditability.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-153` (`.1`–`.2`) extending `REQ-PRO-100` & `ATT-9890` while preserving non-`weekly_*` sprint/release generation behavior, existing `load_archived_baseline_test_results()` baseline schema, and all historical KW48 raw figures.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a `weekly_*` target on a dirty git tree, *When* `generate_test_evidence` executes without `--allow-dirty-non-baseline`, *Then* it exits non-zero / raises `ValueError`; with `--allow-dirty-non-baseline`, it sets `"non_baseline_dirty_tree": true`.
+  • *Given* a clean git tree and optional `--first-run-failures` / `--targeted-rerun-suites` / `--rerun-note`, *When* `weekly_YYYY_KWww` evidence is generated, *Then* JSON binds `git rev-parse HEAD` + reachability metadata + `rerun_provenance`, and `weekly_YYYY_KWww.manifest.json` contains verified SHA-256 digests of `.json` and `.md` without disrupting `load_archived_baseline_test_results()`.
+  • *Given* `docs/engineering/test_evidence/weekly_2026_KW48.{md,json}`, *When* parsed or read, *Then* `INVALID (worker OOM — ATT-9890)` and `invalid_reason` are present while original raw metrics (`40.2%`, `29.13%`, `8,806`) remain intact.
+- **Invariants**: Zero `app/src/main/` production changes; zero modification to KW48 raw numeric values; `*.manifest.json` excluded from `weekly_*.json` baseline discovery.
+
+---
+
 ---
 
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.22` | 2026-12-07 | Lane 2 Author (`ATT-10124`, `--as agent1`) | `ATT-10124` | Promoted `REQ-PRO-153` (`.1`–`.2`) to `[Verified]` after `18/18` `test_generate_test_evidence.py` PASS (`@tst("TST-PRO-153.1")`, `@tst("TST-PRO-153.2")`), `verify_requirement_governance.py` PASS, and `auto_gate.py --write-bundle` PASS. |
+| `1.0.21` | 2026-12-07 | Lane 2 Author (`ATT-10124`, `--as agent1`) | `ATT-10124` | Added `[Planned]` `REQ-PRO-153` (`REQ-PRO-153.1`–`.2`) enforcing clean-tree post-commit binding, rerun provenance, and SHA-256 companion manifests for `weekly_YYYY_KWww` baselines plus KW48 `INVALID (worker OOM — ATT-9890)` retro-annotation (`C49-03`/`C49-12`). |
 | `1.0.20` | 2026-12-07 | Lane 3 Author (`ATT-10147`, `--as agent1`) | `ATT-10147` | Promoted `REQ-STB-041` (`.1`–`.4`) to `[Verified]` after `173/173` targeted unit/Compose/contract tests PASS across `15` suites (`@Tst("TST-STB-041.1"`–`.4")`), `:app:detekt` `0` issues, `:app:compileDebugKotlin` `0` warnings, all `9` modified production files within Gate 3 LoC budgets (`TrackingTabsScreen.kt` `1,486 / 1,495`), live `emulator-5554` verification (`0` crashes + `Rule 8.5` PNGs), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10147/`. |
 | `1.0.19` | 2026-12-07 | Lane 3 Author (`ATT-10147`, `--as agent1`) | `ATT-10147` | Added `[Planned]` `REQ-STB-041` (`REQ-STB-041.1`–`.4`) for `TrackingTabsScreen` snapshot-state purity (`§1.10`), non-blocking context-safe fallback recovery dialog (`mainActivity == null`), narrow-width & `NaN`/`±Infinity` crash guards in gauges/radar/calibration badge, and non-finite rejection + deadlock-free `AtomicLong` lock ordering in `LiveSparklineBuffer` (`ATT-10091` *G-01*/*G-02*). |
 | `1.0.17` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Added `[Planned]` `REQ-PRO-152` (`REQ-PRO-152.1`–`.4`) for `SYS.1` stakeholder requirements (`DOC-SYS-STK`), pure black-box `SYS.2` rewrite with `BP3` analysis, semantically pruned exact bidirectional `SYS <-> SWE` traceability with explicit per-prefix tailoring rationale, and `SYS.3` state model, design rationale & contradiction resolution (`C-07`). |

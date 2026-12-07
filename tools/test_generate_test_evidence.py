@@ -4,8 +4,10 @@ tools/test_generate_test_evidence.py
 Unit test suite for tools/generate_test_evidence.py (REQ-PRO-100 / TST-PRO-100).
 """
 
+import hashlib
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -1031,6 +1033,261 @@ class TestGenerateTestEvidence(unittest.TestCase):
             )
             self.assertFalse(ok_part)
             self.assertTrue(any("TST-PRO-147" in d and "0 passing baseline testcases" in d for d in diag_part), diag_part)
+
+    def _init_git_repo_with_sample_suite(self, tmp_root: str) -> tuple:
+        """Initializes a clean committed git repo with minimal JUnit/Kover/TST fixtures for weekly baseline tests."""
+        def _git(*args):
+            subprocess.run(["git", *args], cwd=tmp_root, check=True, capture_output=True, text=True)
+
+        _git("init", "-b", "develop")
+        _git("config", "user.email", "test@example.com")
+        _git("config", "user.name", "Test User")
+
+        with open(os.path.join(tmp_root, ".gitignore"), "w", encoding="utf-8") as f:
+            f.write("app/build/\n.gradle/\n")
+        tst_dir = os.path.join(tmp_root, "docs", "tests")
+        test_pkg = os.path.join(tmp_root, "app", "src", "test", "java", "com", "example")
+        os.makedirs(tst_dir, exist_ok=True)
+        os.makedirs(test_pkg, exist_ok=True)
+        with open(os.path.join(tst_dir, "tst_pro.md"), "w", encoding="utf-8") as f:
+            f.write("### TST-PRO-900: Sample Verified Spec [Verified]\n- **Requirement(s)**: `REQ-PRO-900`\n")
+        with open(os.path.join(test_pkg, "SampleBaselineTest.kt"), "w", encoding="utf-8") as f:
+            f.write(
+                "package com.example\n"
+                "class SampleBaselineTest {\n"
+                '    @Test @Tst("TST-PRO-900") fun testBaselinePass() {}\n'
+                "}\n"
+            )
+        _git("add", ".")
+        _git("commit", "-m", "ATT-10124: initial committed baseline")
+        head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp_root, text=True).strip()
+
+        results_dir = os.path.join(tmp_root, "app", "build", "test-results", "testDebugUnitTest")
+        os.makedirs(results_dir, exist_ok=True)
+        with open(os.path.join(results_dir, "TEST-com.example.SampleBaselineTest.xml"), "w", encoding="utf-8") as f:
+            f.write(
+                '<testsuite name="com.example.SampleBaselineTest" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                '<testcase classname="com.example.SampleBaselineTest" name="testBaselinePass" time="0.1"/></testsuite>'
+            )
+        out_dir = os.path.join(tmp_root, "docs", "engineering", "test_evidence")
+        return head_sha, results_dir, out_dir
+
+    @tst("TST-PRO-153.1")
+    def test_weekly_dirty_tree_rejection_allow_dirty_override_and_commit_binding(self):
+        """ATT-10124 / C49-03: Refuse dirty tree on weekly_* unless --allow-dirty-non-baseline; bind HEAD + reachability on clean commit."""
+        try:
+            from tools.generate_test_evidence import main as gte_main
+        except ImportError:
+            from generate_test_evidence import main as gte_main  # type: ignore
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            head_sha, results_dir, out_dir = self._init_git_repo_with_sample_suite(tmp_root)
+
+            # 1. Dirty tracked modification + untracked file -> weekly_* must refuse
+            untracked = os.path.join(tmp_root, "uncommitted_fix.txt")
+            with open(untracked, "w", encoding="utf-8") as f:
+                f.write("uncommitted lint fix\n")
+
+            with self.assertRaises(ValueError) as ctx:
+                generate_test_evidence(
+                    target_id="weekly_2026_KW50",
+                    target_type="generic",
+                    repo_root=tmp_root,
+                    results_dir=results_dir,
+                    out_dir=out_dir,
+                    skip_kover=True,
+                    min_tests=1,
+                )
+            self.assertIn("dirty working tree", str(ctx.exception))
+
+            rc_dirty = gte_main([
+                "--target", "weekly_2026_KW50",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--min-tests", "1",
+            ])
+            self.assertEqual(rc_dirty, 1)
+            self.assertFalse(os.path.exists(os.path.join(out_dir, "weekly_2026_KW50.json")))
+
+            # 2. Explicit --allow-dirty-non-baseline succeeds and marks non_baseline_dirty_tree=true
+            rc_override = gte_main([
+                "--target", "weekly_2026_KW50_dirty",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--min-tests", "1",
+                "--allow-dirty-non-baseline",
+            ])
+            self.assertEqual(rc_override, 0)
+            with open(os.path.join(out_dir, "weekly_2026_KW50_dirty.json"), "r", encoding="utf-8") as f:
+                dirty_payload = json.load(f)
+            self.assertTrue(dirty_payload["non_baseline_dirty_tree"])
+            self.assertFalse(dirty_payload["commit_metadata"]["clean_tree"])
+            self.assertTrue(dirty_payload["commit_metadata"]["non_baseline_dirty_tree"])
+            with open(os.path.join(out_dir, "weekly_2026_KW50_dirty.md"), "r", encoding="utf-8") as f:
+                self.assertIn("NON-BASELINE (DIRTY WORKING TREE OVERRIDE", f.read())
+
+            # Clean up dirty/non-baseline files before clean-tree baseline generation
+            os.remove(untracked)
+            for fn in os.listdir(out_dir):
+                os.remove(os.path.join(out_dir, fn))
+
+            # 3. Stale --commit different from HEAD is rejected on clean weekly_* baseline
+            with self.assertRaises(ValueError) as stale_ctx:
+                generate_test_evidence(
+                    target_id="weekly_2026_KW50",
+                    target_type="generic",
+                    repo_root=tmp_root,
+                    results_dir=results_dir,
+                    out_dir=out_dir,
+                    commit_sha="0000000000000000",
+                    skip_kover=True,
+                    min_tests=1,
+                )
+            self.assertIn("stale/mismatched commit", str(stale_ctx.exception))
+
+            # 4. Clean tree binds exact git rev-parse HEAD & branch/reachability metadata
+            rc_clean = gte_main([
+                "--target", "weekly_2026_KW50",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--min-tests", "1",
+            ])
+            self.assertEqual(rc_clean, 0)
+            with open(os.path.join(out_dir, "weekly_2026_KW50.json"), "r", encoding="utf-8") as f:
+                clean_payload = json.load(f)
+            self.assertEqual(clean_payload["commit"], head_sha)
+            self.assertNotIn("non_baseline_dirty_tree", clean_payload)
+            meta = clean_payload["commit_metadata"]
+            self.assertEqual(meta["head_commit"], head_sha)
+            self.assertEqual(meta["branch"], "develop")
+            self.assertFalse(meta["is_detached"])
+            self.assertIn("develop", meta["reachable_branches"])
+            self.assertTrue(meta["is_reachable_on_branch"])
+            self.assertTrue(meta["clean_tree"])
+
+    @tst("TST-PRO-153.1")
+    def test_weekly_rerun_provenance_and_sha256_manifest_verification(self):
+        """ATT-10124 / C49-03: Persist first-run failures & rerun provenance, write verified SHA-256 manifest, and exclude *.manifest.json from baseline discovery."""
+        try:
+            from tools.generate_test_evidence import (
+                main as gte_main,
+                verify_weekly_evidence_manifest,
+            )
+            from tools.verify_requirement_governance import load_archived_baseline_test_results
+        except ImportError:
+            from generate_test_evidence import (  # type: ignore
+                main as gte_main,
+                verify_weekly_evidence_manifest,
+            )
+            from verify_requirement_governance import load_archived_baseline_test_results  # type: ignore
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            head_sha, results_dir, out_dir = self._init_git_repo_with_sample_suite(tmp_root)
+
+            rc = gte_main([
+                "--target", "weekly_2026_KW50",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--min-tests", "1",
+                "--first-run-failures", "2",
+                "--targeted-rerun-suites", "SampleBaselineTest,OtherFlakyTest",
+                "--rerun-note", "Initial full run hit 2 failures; targeted rerun passed after fix commit.",
+            ])
+            self.assertEqual(rc, 0)
+
+            json_path = os.path.join(out_dir, "weekly_2026_KW50.json")
+            md_path = os.path.join(out_dir, "weekly_2026_KW50.md")
+            manifest_path = os.path.join(out_dir, "weekly_2026_KW50.manifest.json")
+            self.assertTrue(os.path.isfile(json_path))
+            self.assertTrue(os.path.isfile(md_path))
+            self.assertTrue(os.path.isfile(manifest_path))
+
+            with open(json_path, "r", encoding="utf-8") as f:
+                payload = json.load(f)
+            prov = payload["rerun_provenance"]
+            self.assertTrue(prov["had_first_run_failures"])
+            self.assertEqual(prov["first_run_failures"], 2)
+            self.assertEqual(prov["targeted_rerun_suites"], ["SampleBaselineTest", "OtherFlakyTest"])
+            self.assertIn("targeted rerun passed", prov["rerun_note"])
+            self.assertEqual(payload["manifest_file"], "weekly_2026_KW50.manifest.json")
+
+            with open(md_path, "r", encoding="utf-8") as f:
+                md_text = f.read()
+            self.assertIn("first-run had 2 failure(s) before targeted re-run", md_text)
+            self.assertIn("- **First-Run Failures (Pre-Rerun)**: 2", md_text)
+            self.assertIn("`SampleBaselineTest`, `OtherFlakyTest`", md_text)
+            self.assertIn("Initial full run hit 2 failures", md_text)
+
+            with open(manifest_path, "r", encoding="utf-8") as mf:
+                manifest = json.load(mf)
+            self.assertEqual(manifest["commit_sha"], head_sha)
+            self.assertEqual(manifest["timestamp_utc"], payload["timestamp"])
+            with open(json_path, "rb") as jf:
+                expected_json_sha = hashlib.sha256(jf.read()).hexdigest()
+            with open(md_path, "rb") as mf_bin:
+                expected_md_sha = hashlib.sha256(mf_bin.read()).hexdigest()
+            self.assertEqual(manifest["files"]["weekly_2026_KW50.json"], expected_json_sha)
+            self.assertEqual(manifest["files"]["weekly_2026_KW50.md"], expected_md_sha)
+
+            ok_manifest, msg_manifest = verify_weekly_evidence_manifest(manifest_path)
+            self.assertTrue(ok_manifest, msg_manifest)
+
+            # Downstream loader must ignore weekly_2026_KW50.manifest.json and load weekly_2026_KW50.json
+            loaded = load_archived_baseline_test_results(repo_root=tmp_root)
+            self.assertIsNotNone(loaded)
+            self.assertTrue(loaded["has_method_granularity"])
+            self.assertEqual(loaded["summary"]["total"], 1)
+
+            # Tampering with weekly_2026_KW50.json must fail manifest verification
+            with open(json_path, "a", encoding="utf-8") as f:
+                f.write(" ")
+            ok_tampered, err_tampered = verify_weekly_evidence_manifest(manifest_path)
+            self.assertFalse(ok_tampered)
+            self.assertTrue(any("SHA-256 mismatch" in e for e in err_tampered), err_tampered)
+
+    @tst("TST-PRO-153.2")
+    def test_kw48_retro_annotated_invalid_worker_oom_while_preserving_raw_numbers(self):
+        """ATT-10124 / C49-12: KW48 report displays explicit INVALID (worker OOM — ATT-9890) banner/fields while keeping raw metrics intact."""
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        kw48_md_path = os.path.join(repo_root, "docs", "engineering", "test_evidence", "weekly_2026_KW48.md")
+        kw48_json_path = os.path.join(repo_root, "docs", "engineering", "test_evidence", "weekly_2026_KW48.json")
+
+        self.assertTrue(os.path.isfile(kw48_md_path))
+        self.assertTrue(os.path.isfile(kw48_json_path))
+
+        with open(kw48_md_path, "r", encoding="utf-8") as f:
+            md_text = f.read()
+        self.assertIn("INVALID (worker OOM — ATT-9890)", md_text)
+        self.assertNotIn("- **Status**: Measured", md_text)
+        self.assertIn("`40.2%`", md_text)
+        self.assertIn("`29.13%`", md_text)
+        self.assertIn("8,806", md_text)
+        self.assertIn("88.05%", md_text)
+        self.assertIn("12.93%", md_text)
+        self.assertIn("30.51%", md_text)
+
+        with open(kw48_json_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        self.assertEqual(data["validity_status"], "INVALID (worker OOM — ATT-9890)")
+        self.assertIn("OutOfMemoryError", data["invalid_reason"])
+        self.assertEqual(data["coverage"]["status"], "INVALID (worker OOM — ATT-9890)")
+        self.assertEqual(data["coverage"]["validity_status"], "INVALID (worker OOM — ATT-9890)")
+        self.assertIn("OutOfMemoryError", data["coverage"]["invalid_reason"])
+        # Original raw numbers preserved untouched
+        self.assertEqual(data["unit_tests"]["total"], 8806)
+        self.assertEqual(data["coverage"]["global"]["line_percent"], 40.2)
+        self.assertEqual(data["coverage"]["global"]["branch_percent"], 29.13)
+        self.assertEqual(data["coverage"]["critical_packages"]["tracking"]["line_percent"], 88.05)
+        self.assertEqual(data["coverage"]["critical_packages"]["filters"]["line_percent"], 12.93)
+        self.assertEqual(data["coverage"]["critical_packages"]["sensors"]["line_percent"], 30.51)
 
 
 if __name__ == "__main__":

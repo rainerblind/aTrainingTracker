@@ -5237,7 +5237,13 @@ def load_archived_baseline_test_results(repo_root=None, baseline_json_path=None)
         ev_dir = os.path.join(repo_root, "docs", "engineering", "test_evidence")
         if os.path.isdir(ev_dir):
             weekly_files = sorted(
-                (f for f in os.listdir(ev_dir) if f.startswith("weekly_") and f.endswith(".json")),
+                (
+                    f
+                    for f in os.listdir(ev_dir)
+                    if f.startswith("weekly_")
+                    and f.endswith(".json")
+                    and not f.endswith(".manifest.json")
+                ),
                 reverse=True,
             )
             if weekly_files:

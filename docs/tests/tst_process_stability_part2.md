@@ -1,14 +1,14 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.136  
+**Version**: 1.0.137  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 133
+**Total Tests**: 134
 
 ---
 
@@ -2340,12 +2340,30 @@
 
 ---
 
+### TST-PRO-153: **Weekly Baseline Clean-Tree Binding, Rerun Provenance, SHA-256 Manifest & KW48 `INVALID` Annotation Suite (`ATT-10124`, `C49-03`/`C49-12`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-153` (`REQ-PRO-153.1`–`REQ-PRO-153.2`)
+- **Component**: `tools/generate_test_evidence.py`, `tools/verify_requirement_governance.py`, `tools/jira_util.py`, `tools/test_generate_test_evidence.py`, `docs/engineering/test_evidence/weekly_2026_KW48.md`, `docs/engineering/test_evidence/weekly_2026_KW48.json`
+- **Jira**: `ATT-10124`
+- **Test Description**:
+  1. *Clean-Tree Guard, Commit Reachability, Rerun Provenance & SHA-256 Manifest (`TST-PRO-153.1`, `tools/test_generate_test_evidence.py`)*:
+     • Verify `generate_test_evidence` / CLI rejects dirty git trees on `weekly_*` targets (non-zero exit / `ValueError`), permits explicit `--allow-dirty-non-baseline` while recording `"non_baseline_dirty_tree": true`, captures `HEAD` SHA + branch/reachability metadata on clean commits, persists `--first-run-failures` / `--targeted-rerun-suites` / `--rerun-note` in JSON (`rerun_provenance`) & Markdown, writes `weekly_YYYY_KWww.manifest.json` with verified SHA-256 digests of `.json` and `.md`, and ensures `load_archived_baseline_test_results()` ignores `*.manifest.json`. Tag `@tst("TST-PRO-153.1")`.
+  2. *KW48 Kover `INVALID` Retro-Annotation Parity (`TST-PRO-153.2`, `tools/test_generate_test_evidence.py`)*:
+     • Verify `docs/engineering/test_evidence/weekly_2026_KW48.md` and `docs/engineering/test_evidence/weekly_2026_KW48.json` both contain explicit `INVALID (worker OOM — ATT-9890)` banner/status and `invalid_reason` while strictly preserving original raw metrics (`40.2%`/`40.2`, `29.13%`/`29.13`, `8,806` tests, critical subsystem percentages). Tag `@tst("TST-PRO-153.2")`.
+
+---
+
 ---
 
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.138` | 2026-12-07 | Lane 2 Author (`ATT-10124`, `--as agent1`) | `ATT-10124` | Promoted `TST-PRO-153` (`TST-PRO-153.1`–`.2`, `@tst`-linked in `tools/test_generate_test_evidence.py`) to `[Verified]` (`18/18` PASS, `0` warnings). |
+| `1.0.137` | 2026-12-07 | Lane 2 Author (`ATT-10124`, `--as agent1`) | `ATT-10124` | Added `[Planned]` `TST-PRO-153` (`TST-PRO-153.1`–`.2`) covering weekly dirty-tree rejection, `--allow-dirty-non-baseline` opt-in, commit reachability, rerun provenance, SHA-256 companion manifest hashing/discovery exclusion, and KW48 `INVALID (worker OOM — ATT-9890)` annotation parity (`C49-03`/`C49-12`). |
 | `1.0.136` | 2026-12-07 | Lane 3 Author (`ATT-10147`, `--as agent1`) | `ATT-10147` | Promoted `TST-STB-041` (`TST-STB-041.1`–`.4`, `@Tst`-linked) to `[Verified]` after `173/173` targeted JVM/Robolectric Compose/contract tests PASS across `15` suites (`TrackingTabsPageResolverTest` `12/12`, `TrackingTabsFallbackAndPurityUiTest` `2/2`, `TrackingTabsScreenWakeupIsolationTest` `1/1`, `ControlTrackingViewModelTest` `27/27`, `LocationCalibrationBadgeUiTest` `1/1`, `LocationCalibrationBadgeTest` `2/2`, `ZoneGaugeAndPedalBalanceResilienceUiTest` `3/3`, `ZoneGaugeMathTest` `10/10`, `PedalPowerBalanceMathTest` `6/6`, `SensorFieldZoneGaugeTest` `13/13`, `LiveSparklineBufferTest` `13/13`, `LiveSparklineBufferSpanTest` `9/9`, `RadarEdgeOverlayTest` `53/53`, `RadarTopDownVehicleMarkerTest` `7/7`, `ArchitectureConformanceContractTest` `14/14`), `:app:detekt` `0` issues, live `emulator-5554` verification (`0` crashes + `Rule 8.5` PNGs), and `verify_requirement_governance.py` PASS. |
 | `1.0.135` | 2026-12-07 | Lane 3 Author (`ATT-10147`, `--as agent1`) | `ATT-10147` | Added `[Planned]` `TST-STB-041` (`TST-STB-041.1`–`.4`) covering `TrackingTabsScreen` snapshot-state composition purity, non-blocking context-safe fallback recovery dialog (`mainActivity == null`), narrow-width & `NaN`/`±Infinity` resilience across `ZoneGaugeBar`/`PedalPowerBalanceBar`/`RadarEdgeOverlay`/`RadarTopDownVehicleMarker`/`LocationCalibrationBadge`, and `LiveSparklineBuffer` non-finite rejection + deadlock-free `transferFrom()` (`ATT-10091` *G-01*/*G-02*). |
 | `1.0.133` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Added `[Planned]` `TST-PRO-152` (`TST-PRO-152.1`–`.4`) covering `SYS.1` stakeholder requirements & `STK <-> SYSREQ` traceability, pure black-box `SYS.2` statements + `BP3` analysis, pruned exact bidirectional `SYS <-> SWE` parity + explicit per-prefix tailoring rationale, and `SYS.3` state model, design rationale & contradiction resolution (`C-07`). |

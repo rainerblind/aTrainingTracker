@@ -1,6 +1,9 @@
 # Test & Coverage Evidence: weekly_2026_KW48
 
+> **STATUS: INVALID (worker OOM — ATT-9890)** — Kover coverage metrics in this report are **INVALID** due to a Kover coverage worker `OutOfMemoryError` during KW48 report generation (`ATT-9890` / KW48 E-02 / `ATT-10124` C49-12). Original raw coverage numbers (`40.2%` / `29.13%`, critical subsystem figures) and unit test counts (`8,806`) are preserved below strictly for auditability and MUST NOT be cited as valid measured coverage.
+
 - **Target**: `weekly_2026_KW48` (Type: `generic`)
+- **Validity Status**: **INVALID (worker OOM — ATT-9890)**
 - **Git Commit**: `48a9e5dca00ee8994d334336203ecde5962e826c`
 - **Timestamp**: `2026-11-29T06:40:51.625215+00:00`
 - **Overall Test Result**: **PASS** (0 failure(s), 0 error(s))
@@ -18,7 +21,7 @@
 ---
 
 ## 2. Code Coverage Metrics (Kover)
-- **Status**: Measured
+- **Status**: **INVALID (worker OOM — ATT-9890)** *(original raw Kover figures preserved below for auditability)*
 - **Global Line Coverage**: `40.2%`
 - **Global Branch Coverage**: `29.13%`
 
