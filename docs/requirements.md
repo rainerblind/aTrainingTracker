@@ -3,7 +3,9 @@
 **Document ID**: `DOC-REQ-INDEX`  
 **Version**: 1.0.337  
 **Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 This master index links to the 19 domain-sharded requirement files under `docs/requirements/`.
 Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Status]`) to eliminate single-line table bloat (ATT-4594, `REQ-PRO-028`) and adhere to the `<= 4,000`-line shard cap (`REQ-PRO-093.3`, `REQ-PRO-127.3`).

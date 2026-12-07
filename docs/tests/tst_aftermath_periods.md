@@ -3,7 +3,9 @@
 **Document ID**: `DOC-TST-PERIODS`  
 **Version**: 1.0.106  
 **Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  

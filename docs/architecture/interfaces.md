@@ -2,8 +2,10 @@
 
 **Document ID**: `DOC-ARC-IF`  
 **Version**: 1.0.5  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Clean  
 
 This document formalizes the software interface specifications of **aTrainingTracker** in accordance with **Automotive SPICE (ASPICE v4.0) SWE.2 Base Practice 1 (Specify static aspects of the software architecture — interfaces of software elements)**.
 

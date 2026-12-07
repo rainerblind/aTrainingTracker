@@ -4,7 +4,9 @@
 **Document Identifier**: `RISK-REG-ATT`  
 **Standard**: ASPICE 4.0 `MAN.5` (Risk Management — `MAN.5.BP1–BP6`, incorporating legacy ASPICE 3.1 `MAN.3.BP5` Define, monitor and adjust project risks)  
 **Target Release**: `V5.0.0` | **Version**: 1.3.45  
-**Status**: Reviewed | **Approver**: Pending PO Sign-Off | **Last Review Date**: 2026-12-07  
+**Status**: Reviewed | **Approver**: Rainer Blind (PO) | **Last Review Date**: 2026-12-07  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 **Governing Ticket**: [ATT-6151](https://rainerblind.atlassian.net/browse/ATT-6151), [ATT-8167](https://rainerblind.atlassian.net/browse/ATT-8167), [ATT-8164](https://rainerblind.atlassian.net/browse/ATT-8164), [ATT-9524](https://rainerblind.atlassian.net/browse/ATT-9524) | **Requirement**: `REQ-STP-010`, `REQ-PRO-120` | **Test**: `TST-STP-010`  
 
 ---

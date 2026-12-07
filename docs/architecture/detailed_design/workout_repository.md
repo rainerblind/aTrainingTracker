@@ -3,7 +3,9 @@
 **Document ID**: `DOC-ARC-DD-WKO`  
 **Version**: 1.0.20  
 **Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,047 LOC)  
 **Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `LapRunningDynamics`, `ErtsRunningDynamicsRecomputer`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutPauseRepository`, `WorkoutPauseStore`, `WorkoutMmpRepositoryHelper`, `WorkoutMmpBenchmarkQueries`, `MultisportLapSamplesRepositoryHelper`, `WorkoutCropExtremaRecomputer`, `VehicleDrivingTrimMath`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `CoroutineSafety`, `tracker.model` (`TrackerBroadcastContracts`, `ResumedWorkoutState`, `ExtremaUpdate`, `StreamIncrement`, `AltitudeStatsSnapshot`, `PostProcessingExportDeferralBridge`, `LiveWorkoutCardStateStore`)  

@@ -7,8 +7,10 @@
 **Requirement Reference**: `REQ-PRO-152` (`REQ-PRO-152.1`)  
 **Test Reference**: `TST-PRO-152` (`TST-PRO-152.1`)  
 **Author**: Antigravity Autonomous Engineering Pair (`ATT-9521`)  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Working-Tip-State**: Clean  
 
 ---
 
