@@ -1,14 +1,14 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.97  
+**Version**: 1.0.99  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Tests**: 131
+**Total Tests**: 132
 
 ---
 
@@ -831,6 +831,20 @@
   7. *Live Emulator Verification (`TST-PRI-006.7`)*:
   • Verify live on `emulator-5554` (`Rule 8.5` / `Rule 9.3`) that cold launch opens directly into the main cockpit with zero blocking permission sheet, Settings *Permissions & Background Reliability* opens `PermissionOnboardingSheet` on demand, `logcat` reports zero crashes, and captured PNG screenshots pass the 4-point Visual Self-Inspection Checklist via `read_file`.
 
+### TST-PRI-007: **V5.0.0 Privacy Policy Completeness & 9-Locale `url_privacy` Verification Suite** [Verified]
+- **Requirement(s)**: `REQ-PRI-008`
+- **Component**: `privacy.md`, `res/values*/strings.xml`, `PrivacyPolicyAndUrlContractTest.kt`, `TranslationParityTest.kt`
+- **Jira**: `ATT-10167`
+- **Status**: Verified
+- **Verification Evidence**: Verified (`ATT-10167` @ `8192729c`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10167/`): `PrivacyPolicyAndUrlContractTest` (`3/3`: `privacyMd_disclosesAllManifestHealthConnectPermissionsAndLimitedUse_tstPri007_1`, `privacyMd_disclosesV5ServicesAndBillingWithoutStaleFreeOnlyClaim_tstPri007_1`, `urlPrivacy_pointsToMasterAcrossAllNineLocalesWithZeroDevelopReferences_tstPri007_2`) and `TranslationParityTest` (`12/12`), `0` failures/errors/skips.
+- **Test Description**:
+  1. *V5.0.0 `privacy.md` Completeness & Truthfulness Contract (`TST-PRI-007.1`, `PrivacyPolicyAndUrlContractTest.kt`)*:
+  • Parse `AndroidManifest.xml` for all `android.permission.health.*` permissions (`12` total: `9 WRITE_*` + `3 READ_*`) and assert every permission/data category is explicitly documented in `privacy.md` with write/read purpose mapping and local-only storage guarantees.
+  • Assert `privacy.md` contains Google's mandatory verbatim Health Connect Limited Use compliance statement (*"The use of information received from Health Connect will adhere to the Health Connect Permissions policy, including the Limited Use requirements."*).
+  • Assert `privacy.md` reflects optional Google Play Billing Supporter tiers (removing sole *"at no cost"* claim) and discloses Strava, Dropbox, Google Drive (`drive.file`), Google Play Services, standalone Firebase Crashlytics (explicitly zero behavioral/marketing analytics or AdServices tracking), Open-Meteo / AWS `skadi` DEM elevation, Mapsforge / Freizeitkarte offline maps, and local System Photo Picker workout photos.
+  2. *9-Locale `url_privacy` Master Unification Contract (`TST-PRI-007.2`, `PrivacyPolicyAndUrlContractTest.kt`, `TranslationParityTest.kt`)*:
+  • Parse all 9 `app/src/main/res/values*/strings.xml` files via XML DOM and assert every locale resolves `url_privacy` identically to `https://github.com/rainerblind/aTrainingTracker/blob/master/privacy.md` with zero residual `blob/develop/privacy.md` references.
+
 ---
 
 ### TST-SET-080: **Dedicated Auto-Pause Settings Cockpit & Navigation Drawer Entry Verification Suite** [Verified]
@@ -1134,19 +1148,26 @@
   5. *Tier 1 Targeted BLE Regression Suite (`TST-SET-099.5`)*:
   • Run targeted test suites (`com.atrainingtracker.banalservice.devices.bluetooth_le.*`, `com.atrainingtracker.trainingtracker.build.*`) asserting 100% pass rate.
 
-### TST-SET-100: **Health Connect Client Availability & Permission Verification Suite** [Verified]
+### TST-SET-100: **Health Connect Client Availability, Permission & Rationale UI Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-100`
-- **Component**: `HealthConnectManager.kt`, `HealthConnectAvailabilityTest.kt`, `AndroidManifest.xml`
-- **Jira**: `ATT-3052`, `ATT-6711`
-- **Status**: Specified
+- **Component**: `HealthConnectManager.kt`, `HealthConnectRationaleSheet.kt`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `AndroidManifest.xml`, `HealthConnectAvailabilityTest.kt`, `MainActivityIntentLifecycleTest.kt`, `HealthConnectRationaleSheetTest.kt`
+- **Jira**: `ATT-3052`, `ATT-6711`, `ATT-10167`
+- **Status**: Verified
+- **Verification Evidence**: Verified (`ATT-10167` @ `8192729c`, `61/61 PASS` across 7 targeted suites, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10167/`): `HealthConnectAvailabilityTest` (`4/4`, incl. `testManifestPermissionsAndAliasDeclaration`), `MainActivityIntentLifecycleTest` (`14/14`, incl. `testColdStart_healthConnectShowPermissionsRationale_opensSheetAndConsumesAction_tstSet100_4`, `testOnNewIntent_healthConnectViewPermissionUsage_opensSheetAndConsumesCategory_tstSet100_4`, `testHandleIntent_viewPermissionUsageWithoutHealthCategory_doesNotOpenSheet_tstSet100_4`, `testSaveInstanceState_preservesHealthConnectRationaleSheetVisibility_tstSet100_4`), `HealthConnectRationaleSheetTest` (`4/4` Robolectric `createComposeRule()` behavioral UI tests in `en` & `de-rDE-w360dp`), `TranslationParityTest` (`12/12`), `ArchitectureConformanceContractTest` (`14/14`), `ManifestAndBuildConfigContractTest` (`10/10`); live `emulator-5554` EN + DE verification (`CRASH_LOGCAT_COUNT=0`, 2 PNGs visually verified via `read_file`).
 - **Test Description**:
-  1. *SDK Status Contract Tests (`TST-SET-100.1`)*:
+  1. *SDK Status Contract Tests (`TST-SET-100.1`, `HealthConnectAvailabilityTest.kt`)*:
   • Verify `HealthConnectClient.getSdkStatus()` correctly routes `SDK_AVAILABLE`, `SDK_UNAVAILABLE`, and `SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED`.
-  2. *Permission Contract & Manifest Verification (`TST-SET-100.2`)*:
-  • Verify required write permissions (`WRITE_EXERCISE`, `WRITE_EXERCISE_ROUTE`, `WRITE_HEART_RATE`, `WRITE_POWER`, `WRITE_SPEED`, `WRITE_DISTANCE`, `WRITE_ELEVATION_GAINED`, `WRITE_TOTAL_CALORIES_BURNED`, `WRITE_STEPS_CADENCE`, `WRITE_CYCLING_PEDALING_CADENCE`) are declared in `AndroidManifest.xml` and included in `REQUIRED_PERMISSIONS`.
-  • Verify `AndroidManifest.xml` declares `VIEW_PERMISSION_USAGE` activity alias targeting `MainActivityWithNavigation` with `android.permission.START_VIEW_PERMISSION_USAGE` and intent filter for `android.intent.action.VIEW_PERMISSION_USAGE` with category `android.intent.category.HEALTH_PERMISSIONS`.
+  2. *Permission Contract & Non-Overlapping Manifest Alias Verification (`TST-SET-100.2`, `HealthConnectAvailabilityTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+  • Verify all 12 Health Connect permissions (`9 WRITE_*` incl. `WRITE_ELEVATION_GAINED`/`WRITE_STEPS` + `3 READ_*`: `READ_HEART_RATE_VARIABILITY`, `READ_RESTING_HEART_RATE`, `READ_SLEEP`) are declared in `AndroidManifest.xml` and match `REQUIRED_PERMISSIONS`, `HRV_READ_PERMISSIONS`, and `SLEEP_READ_PERMISSIONS`.
+  • Verify `AndroidManifest.xml` retains 8 `<activity-alias>` entries total, `.trainingtracker.HealthConnectRationaleActivity` declares strictly `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` without `START_VIEW_PERMISSION_USAGE`, and `ViewPermissionUsageActivity` declares strictly `android.intent.action.VIEW_PERMISSION_USAGE` + `android.intent.category.HEALTH_PERMISSIONS` with `android.permission.START_VIEW_PERMISSION_USAGE`.
   3. *Tier 1 Targeted Unit Tests (`TST-SET-100.3`)*:
-  • Run targeted test suites (`com.atrainingtracker.trainingtracker.cloud.healthconnect.*`, `com.atrainingtracker.trainingtracker.build.*`) asserting 100% pass rate.
+  • Run targeted test suites (`com.atrainingtracker.trainingtracker.cloud.healthconnect.*`, `com.atrainingtracker.trainingtracker.ui.settings.healthconnect.*`, `com.atrainingtracker.trainingtracker.activities.MainActivityIntentLifecycleTest`, `com.atrainingtracker.trainingtracker.build.*`) asserting 100% pass rate.
+  4. *Cold/Warm Rationale Intent Routing & Behavioral Compose Sheet Tests (`TST-SET-100.4`, `MainActivityIntentLifecycleTest.kt`, `HealthConnectRationaleSheetTest.kt`)*:
+  • Verify `MainActivityWithNavigation` handles `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` and `android.intent.action.VIEW_PERMISSION_USAGE` (strictly with category `android.intent.category.HEALTH_PERMISSIONS`) on both cold `onCreate` and warm `onNewIntent`, ignores `VIEW_PERMISSION_USAGE` lacking `HEALTH_PERMISSIONS` and normal `ACTION_MAIN`, consumes the handled rationale action, and preserves `showHealthConnectRationaleSheet` across `onSaveInstanceState`/recreation.
+  • Render `HealthConnectRationaleSheet` via Robolectric `createComposeRule()` in EN and German (`de`, `360dp`) locales: verify write/read/Limited Use content renders, tapping `Open Privacy Policy` dispatches `Intent(ACTION_VIEW, url_privacy)` safely (no crash on `ActivityNotFoundException`), and tapping `Close` invokes `onDismiss`.
+  5. *9-Locale Health Connect Rationale String Parity & Live Emulator Verification (`TST-SET-100.5`, `TranslationParityTest.kt`, `emulator-5554`)*:
+  • Verify all 9 rationale keys in `values*/strings_health_connect.xml` pass `TranslationParityTest` (`0` missing keys, `0` inline emojis).
+  • Verify live on `emulator-5554` (`am start -a androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` and `VIEW_PERMISSION_USAGE` in `en` + `de` locales) with `read_file` PNG visual inspection (Rule 8.5) and `0` crashes in `logcat`.
 
 ### TST-SET-101: **Exercise Session & Telemetry Record Mapping Unit Test Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-101`
@@ -2085,3 +2106,5 @@
 | `1.0.95` | 2026-12-04 | Lane 3 Author (`ATT-10008`, `--as agent1`) | `ATT-10008` | Promoted `TST-SET-143` to `[Verified]` with all `6/6` verbatim `TestClass#testMethod` citations (`289/289 PASS` across `25` targeted Polar/Exporter/Post-Processing/Contract suites incl. `PolarRawTelemetryReaderTest` `9/9`, `PolarRawTelemetryRecorderTest` `17/17`, `PolarH10OfflineControllerTest` `31/31`, `ArchitectureConformanceContractTest` `14/14`, `InterfaceSignatureDriftContractTest` `3/3`, `DetailedDesignParityContractTest` `3/3`, `0` fail/err/skip, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10008/`). |
 | `1.0.96` | 2026-12-05 | Lane 1 Author (`ATT-10018`, `--as agent1`) | `ATT-10018` | Updated `TST-SET-086` (`TST-SET-086.12`, `[Verified]`): added exhaustive `(GarageLeague, SupporterTier)` mutual-exclusivity unit test (`SupporterPlanCardHierarchyTest#testMutuallyExclusivePrimaryRecommendationHighlightAcrossAllLeaguesAndTiers`, `9/9`) and 4 behavioral Compose UI tests (`SupporterScreenLayoutUiTest`, `9/9`: Gold/Diamond Fuhrpark promotion suppressing Silver *Empfehlung*/*Recommended*, `NONE` default Silver preservation, `GOLD`/`GOLD` dual suppression), verified `48/48 PASS` across 5 targeted suites (`GarageLeagueDetectorTest` `16/16`, `SupporterCopyContractTest` `9/9`, `SupporterPlanCardHierarchyTest` `9/9`, `SupporterScreenLayoutUiTest` `9/9`, `SupporterTrialUiTest` `5/5`), inspected 3 Robolectric `de-rDE-w360dp` + 4 live `emulator-5554` DE Light & EN Dark top/bottom PNGs via `read_file` (`CRASH_LOGCAT_COUNT=0`), and wrote evidence bundle `docs/engineering/test_evidence/tickets/ATT-10018/`. |
 | `1.0.97` | 2026-12-05 | Lane 3 Author (`ATT-10037`, `--as agent1`) | `ATT-10037` | Updated `TST-SET-140.2` (`[Verified]`): added `AthleteMmpCurveCardTest#athleteProfileContent_horizontalSwipeOnMmpCanvasSlidesHorizontalPager_TST_SET_140_2`, `AthleteMmpCurveCardTest#athleteProfileContent_mmpCanvasTapTogglesAndLongPressDragScrubsWithoutPaging_TST_SET_140_2`, and `AthleteMmpMathTest#resolveNextTapDuration_selectsNewDurationAndTogglesOffOnRepeatTap_TST_SET_140_2`, verified `68/68 PASS` across 9 targeted MMP/AthleteProfile suites + `:app:detekt` `0` findings + `0` new Kotlin warnings, live `emulator-5554` `de` + `en` tap/repeat-tap-toggle/swipe-left/swipe-right verified (`CRASH_COUNT=0`, 3 PNGs inspected via `read_file`), and generated evidence bundle `docs/engineering/test_evidence/tickets/ATT-10037/`. |
+| `1.0.98` | 2026-12-07 | Lane 1 Author (`ATT-10167`, `--as agent1`) | `ATT-10167` | Added `TST-PRI-007` (`[Planned]`, `.1`–`.2`, linked to `REQ-PRI-008`) for `privacy.md` completeness/Limited Use/V5.0.0 integration contract and 9-locale `url_privacy` `master` XML DOM verification (`PrivacyPolicyAndUrlContractTest`); updated `TST-SET-100` (`[Planned]`, `.2`, added `.4`–`.5`) for 12 Health Connect manifest permissions, non-overlapping manifest aliases, cold/warm `MainActivityWithNavigation` intent routing, Robolectric `createComposeRule()` `HealthConnectRationaleSheet` tests (`en` + `de`), 9-locale `strings_health_connect.xml` parity, and `emulator-5554` verification. |
+| `1.0.99` | 2026-12-07 | Lane 1 Author (`ATT-10167`, `--as agent1`) | `ATT-10167` | Promoted `TST-PRI-007` and `TST-SET-100` to `[Verified]` with verbatim method citations (`61/61 PASS` across 7 targeted suites incl. `PrivacyPolicyAndUrlContractTest` `3/3`, `HealthConnectAvailabilityTest` `4/4`, `MainActivityIntentLifecycleTest` `14/14`, `HealthConnectRationaleSheetTest` `4/4` `createComposeRule()`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`, `ManifestAndBuildConfigContractTest` `10/10`, `0` fail/err/skip), live `emulator-5554` EN + DE rationale verification (`CRASH_LOGCAT_COUNT=0`, 2 PNGs visually verified via `read_file`), and evidence bundle `docs/engineering/test_evidence/tickets/ATT-10167/`. |

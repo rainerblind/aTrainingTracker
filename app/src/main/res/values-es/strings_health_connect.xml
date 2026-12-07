@@ -12,4 +12,15 @@
     <string name="health_connect_hrv_import_title">Importar VFC en reposo desde Health Connect</string>
     <string name="health_connect_hrv_import_summary">Importar datos nocturnos de VFC en reposo y frecuencia cardíaca en reposo de dispositivos wearables</string>
     <string name="health_connect_hrv_permissions_needed">Se requieren permisos de lectura de Health Connect para importar datos de VFC nocturnos</string>
+
+    <!-- Health Connect Permissions Rationale Sheet (ATT-10167 / REQ-SET-100.2) -->
+    <string name="health_connect_rationale_title">Privacidad de Health Connect</string>
+    <string name="health_connect_rationale_intro">aTrainingTracker es una aplicación de entrenamiento local. El acceso a Health Connect es opcional y se utiliza estrictamente para las funciones que actives.</string>
+    <string name="health_connect_rationale_write_heading">Exportación de entrenamientos (Escritura)</string>
+    <string name="health_connect_rationale_write_body">Cuando la sincronización está activada, aTrainingTracker escribe sesiones completadas, rutas GPS, frecuencia cardíaca, potencia, velocidad, distancia, desnivel, calorías y cadencia en Health Connect.</string>
+    <string name="health_connect_rationale_read_heading">Importación de recuperación (Lectura)</string>
+    <string name="health_connect_rationale_read_body">Cuando la importación de recuperación está activada, aTrainingTracker lee VFC en reposo, frecuencia cardíaca en reposo y sesiones de sueño para calcular tendencias locales de preparación en tu dispositivo.</string>
+    <string name="health_connect_rationale_limited_use_heading">Almacenamiento local y uso limitado</string>
+    <string name="health_connect_rationale_limited_use_body">Los datos recibidos de Health Connect permanecen estrictamente en tu dispositivo, nunca se venden ni se usan para publicidad y cumplen la política de permisos de Health Connect, incluidos los requisitos de uso limitado.</string>
+    <string name="health_connect_rationale_open_privacy_policy">Abrir política de privacidad</string>
 </resources>

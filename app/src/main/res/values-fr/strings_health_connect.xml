@@ -12,4 +12,15 @@
     <string name="health_connect_hrv_import_title">Importer la VRC au repos depuis Health Connect</string>
     <string name="health_connect_hrv_import_summary">Importer les données nocturnes de VRC au repos et de fréquence cardiaque au repos des appareils portables</string>
     <string name="health_connect_hrv_permissions_needed">Les autorisations de lecture Health Connect sont requises pour importer les données de VRC nocturne</string>
+
+    <!-- Health Connect Permissions Rationale Sheet (ATT-10167 / REQ-SET-100.2) -->
+    <string name="health_connect_rationale_title">Confidentialité Health Connect</string>
+    <string name="health_connect_rationale_intro">aTrainingTracker est une application d\'entraînement locale. L\'accès à Health Connect est facultatif et strictement limité aux fonctionnalités que vous activez.</string>
+    <string name="health_connect_rationale_write_heading">Export des séances et télémétrie (Écriture)</string>
+    <string name="health_connect_rationale_write_body">Lorsque la synchronisation est activée, aTrainingTracker écrit les séances terminées, parcours GPS, fréquence cardiaque, puissance, vitesse, distance, dénivelé, calories et cadence dans Health Connect.</string>
+    <string name="health_connect_rationale_read_heading">Import de récupération (Lecture)</string>
+    <string name="health_connect_rationale_read_body">Lorsque l\'import de récupération est activé, aTrainingTracker lit la VRC au repos, la fréquence cardiaque au repos et le sommeil pour calculer localement vos tendances de récupération sur votre appareil.</string>
+    <string name="health_connect_rationale_limited_use_heading">Stockage local et utilisation limitée</string>
+    <string name="health_connect_rationale_limited_use_body">Les données reçues de Health Connect restent strictement sur votre appareil, ne sont jamais vendues ni utilisées à des fins publicitaires et respectent la politique d\'autorisations Health Connect, y compris les exigences d\'utilisation limitée.</string>
+    <string name="health_connect_rationale_open_privacy_policy">Politique de confidentialité</string>
 </resources>

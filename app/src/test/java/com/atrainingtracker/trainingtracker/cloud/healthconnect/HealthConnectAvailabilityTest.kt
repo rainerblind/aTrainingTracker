@@ -32,6 +32,7 @@ import androidx.health.connect.client.records.SpeedRecord
 import androidx.health.connect.client.records.StepsCadenceRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
@@ -104,6 +105,7 @@ class HealthConnectAvailabilityTest {
         assertEquals(9, permissions.size)
     }
 
+    @Tst("TST-SET-100.2")
     @Test
     fun testManifestPermissionsAndAliasDeclaration() {
         val candidates = listOf(
@@ -122,20 +124,50 @@ class HealthConnectAvailabilityTest {
         val permissions = (0 until usesPermissions.length).map {
             (usesPermissions.item(it) as org.w3c.dom.Element).getAttribute("android:name")
         }.toSet()
-        assertTrue(permissions.contains("android.permission.health.WRITE_ELEVATION_GAINED"))
-        assertTrue(permissions.contains("android.permission.health.WRITE_STEPS"))
-
-        val actions = root.getElementsByTagName("action")
-        val actionNames = (0 until actions.length).map {
-            (actions.item(it) as org.w3c.dom.Element).getAttribute("android:name")
-        }.toSet()
-        assertTrue(actionNames.contains("android.intent.action.VIEW_PERMISSION_USAGE"))
+        val expectedHealthPermissions = setOf(
+            "android.permission.health.WRITE_EXERCISE",
+            "android.permission.health.WRITE_EXERCISE_ROUTE",
+            "android.permission.health.WRITE_HEART_RATE",
+            "android.permission.health.WRITE_POWER",
+            "android.permission.health.WRITE_SPEED",
+            "android.permission.health.WRITE_DISTANCE",
+            "android.permission.health.WRITE_ELEVATION_GAINED",
+            "android.permission.health.WRITE_TOTAL_CALORIES_BURNED",
+            "android.permission.health.WRITE_STEPS",
+            "android.permission.health.READ_HEART_RATE_VARIABILITY",
+            "android.permission.health.READ_RESTING_HEART_RATE",
+            "android.permission.health.READ_SLEEP"
+        )
+        assertEquals(
+            expectedHealthPermissions,
+            permissions.filter { it.startsWith("android.permission.health.") }.toSet()
+        )
 
         val activityAliases = root.getElementsByTagName("activity-alias")
-        val aliasPermissions = (0 until activityAliases.length).map {
-            (activityAliases.item(it) as org.w3c.dom.Element).getAttribute("android:permission")
-        }.toSet()
-        assertTrue(aliasPermissions.contains("android.permission.START_VIEW_PERMISSION_USAGE"))
+        val aliasByName = (0 until activityAliases.length).associate { idx ->
+            val elem = activityAliases.item(idx) as org.w3c.dom.Element
+            elem.getAttribute("android:name") to elem
+        }
+
+        val rationaleAlias = aliasByName[".trainingtracker.HealthConnectRationaleActivity"]
+            ?: throw AssertionError("Missing .trainingtracker.HealthConnectRationaleActivity alias")
+        assertEquals("", rationaleAlias.getAttribute("android:permission"))
+        val rationaleActions = rationaleAlias.getElementsByTagName("action").let { nodes ->
+            (0 until nodes.length).map { (nodes.item(it) as org.w3c.dom.Element).getAttribute("android:name") }.toSet()
+        }
+        assertEquals(setOf("androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"), rationaleActions)
+
+        val usageAlias = aliasByName["ViewPermissionUsageActivity"]
+            ?: throw AssertionError("Missing ViewPermissionUsageActivity alias")
+        assertEquals("android.permission.START_VIEW_PERMISSION_USAGE", usageAlias.getAttribute("android:permission"))
+        val usageActions = usageAlias.getElementsByTagName("action").let { nodes ->
+            (0 until nodes.length).map { (nodes.item(it) as org.w3c.dom.Element).getAttribute("android:name") }.toSet()
+        }
+        assertEquals(setOf("android.intent.action.VIEW_PERMISSION_USAGE"), usageActions)
+        val usageCategories = usageAlias.getElementsByTagName("category").let { nodes ->
+            (0 until nodes.length).map { (nodes.item(it) as org.w3c.dom.Element).getAttribute("android:name") }.toSet()
+        }
+        assertEquals(setOf("android.intent.category.HEALTH_PERMISSIONS"), usageCategories)
     }
 
     @Test

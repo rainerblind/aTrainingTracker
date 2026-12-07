@@ -12,4 +12,15 @@
     <string name="health_connect_hrv_import_title">Ruhe-HRV aus Health Connect importieren</string>
     <string name="health_connect_hrv_import_summary">Nächtliche Ruhe-HRV- und Ruhepulsdaten von Wearables importieren</string>
     <string name="health_connect_hrv_permissions_needed">Health Connect-Leseberechtigungen sind erforderlich, um nächtliche HRV-Daten zu importieren</string>
+
+    <!-- Health Connect Permissions Rationale Sheet (ATT-10167 / REQ-SET-100.2) -->
+    <string name="health_connect_rationale_title">Health Connect Datenschutz</string>
+    <string name="health_connect_rationale_intro">aTrainingTracker speichert deine Trainings lokal auf deinem Gerät. Der Zugriff auf Health Connect ist optional und dient ausschließlich den von dir aktivierten Funktionen.</string>
+    <string name="health_connect_rationale_write_heading">Workout- &amp; Telemetrie-Export (Schreiben)</string>
+    <string name="health_connect_rationale_write_body">Bei aktivierter Synchronisation schreibt aTrainingTracker abgeschlossene Trainings, GPS-Routen, Herzfrequenz, Leistung, Geschwindigkeit, Distanz, Höhenmeter, Kalorien und Tritt-/Schrittfrequenz in Health Connect.</string>
+    <string name="health_connect_rationale_read_heading">Erholungs- &amp; Bereitschafts-Import (Lesen)</string>
+    <string name="health_connect_rationale_read_body">Bei aktiviertem Erholungs-Import liest aTrainingTracker Ruhe-HRV, Ruhepuls und Schlafdaten, um lokale Erholungs- und Bereitschaftstrends auf deinem Gerät zu berechnen.</string>
+    <string name="health_connect_rationale_limited_use_heading">Lokal &amp; Eingeschränkte Nutzung</string>
+    <string name="health_connect_rationale_limited_use_body">Aus Health Connect empfangene Daten bleiben ausschließlich lokal auf deinem Gerät, werden niemals verkauft oder für Werbung genutzt und unterliegen der Health-Connect-Berechtigungsrichtlinie einschließlich der Anforderungen zur eingeschränkten Nutzung (Limited Use).</string>
+    <string name="health_connect_rationale_open_privacy_policy">Datenschutzerklärung öffnen</string>
 </resources>
