@@ -129,11 +129,15 @@ class MorningHrvAutoStartAndProgressUiTest {
         composeTestRule.onNodeWithTag("morning_hrv_pinned_progress")
             .assertRangeInfoEquals(ProgressBarRangeInfo(5f / 135f, 0f..1f))
 
-        // Transition to MEASURING locks & hides posture/duration card while progress continues seamlessly
+        // Transition to MEASURING auto-collapses & locks posture/duration card in place (zero vertical jump)
         phase = MorningHrvPhase.MEASURING
         remainingSec = 100
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("morning_hrv_posture_duration_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("morning_hrv_posture_duration_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_posture_duration_expanded").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("morning_hrv_posture_duration_locked_icon").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_posture_duration_summary").performClick()
+        composeTestRule.onNodeWithTag("morning_hrv_posture_duration_expanded").assertDoesNotExist()
         composeTestRule.onNodeWithTag("morning_hrv_pinned_countdown")
             .assertTextContains("100s", substring = false)
         composeTestRule.onNodeWithTag("morning_hrv_pinned_progress")
@@ -181,11 +185,15 @@ class MorningHrvAutoStartAndProgressUiTest {
         composeTestRule.onNodeWithTag("morning_hrv_pacing_countdown")
             .assertTextContains("130s", substring = false)
 
-        // Transition to MEASURING locks controls and keeps continuous progress bar advancing
+        // Transition to MEASURING auto-collapses & locks controls while keeping summary visible and progress advancing
         phase = MorningHrvPhase.MEASURING
         remainingSec = 60
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("morning_hrv_posture_duration_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("morning_hrv_posture_duration_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_posture_duration_expanded").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("morning_hrv_posture_duration_locked_icon").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_posture_duration_summary").performClick()
+        composeTestRule.onNodeWithTag("morning_hrv_posture_duration_expanded").assertDoesNotExist()
         composeTestRule.onNodeWithTag("morning_hrv_pacing_countdown")
             .assertTextContains("60s", substring = false)
         composeTestRule.onNodeWithTag("morning_hrv_pacing_progress")

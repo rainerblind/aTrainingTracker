@@ -408,6 +408,14 @@
     <string name="morning_hrv_btn_finish_now">Finish now</string>
     <string name="morning_hrv_extension_aborted_dropout">Sensor signal lost during extension. Check heart rate sensor contact and try again.</string>
 
+    <!-- Fixed-Height Pinned Live Bar In-Place Overrides & Locked Posture Summary (ATT-10165 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_extending">Extending</string>
+    <string name="morning_hrv_pinned_phase_high_artifacts">High artifacts</string>
+    <string name="morning_hrv_pinned_phase_signal_lost">Signal lost</string>
+    <string name="morning_hrv_pinned_artifact_strap_hint">%1$.1f%% · Check strap</string>
+    <string name="morning_hrv_pinned_artifact_optical_hint">%1$.1f%% · Hold still</string>
+    <string name="morning_hrv_posture_duration_locked_cd">Posture and duration locked during measurement</string>
+
     <!-- Morning HRV History Edit Dialog (ATT-10005 / REQ-HRV-040, REQ-HRV-041) -->
     <string name="hrv_history_edit_dialog_title">Edit Morning Check</string>
     <string name="hrv_history_edit_measured_readonly_hint">Measured HRV metrics are read-only</string>

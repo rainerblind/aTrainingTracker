@@ -407,6 +407,14 @@
     <string name="morning_hrv_btn_finish_now">Nu voltooien</string>
     <string name="morning_hrv_extension_aborted_dropout">Sensorsignaal verloren tijdens verlenging. Controleer het contact van de hartslagsensor en probeer het opnieuw.</string>
 
+    <!-- Fixed-Height Pinned Live Bar In-Place Overrides & Locked Posture Summary (ATT-10165 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_extending">Verlengen</string>
+    <string name="morning_hrv_pinned_phase_high_artifacts">Hoge artefacten</string>
+    <string name="morning_hrv_pinned_phase_signal_lost">Geen signaal</string>
+    <string name="morning_hrv_pinned_artifact_strap_hint">%1$.1f%% · Band controleren</string>
+    <string name="morning_hrv_pinned_artifact_optical_hint">%1$.1f%% · Stil blijven</string>
+    <string name="morning_hrv_posture_duration_locked_cd">Houding en duur vergrendeld tijdens meting</string>
+
     <!-- Morning HRV History Edit Dialog (ATT-10005 / REQ-HRV-040, REQ-HRV-041) -->
     <string name="hrv_history_edit_dialog_title">Ochtendcheck bewerken</string>
     <string name="hrv_history_edit_measured_readonly_hint">Gemeten HRV-waarden zijn alleen-lezen</string>
