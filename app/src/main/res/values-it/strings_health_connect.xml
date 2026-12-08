@@ -23,4 +23,5 @@
     <string name="health_connect_rationale_limited_use_heading">Archiviazione locale e uso limitato</string>
     <string name="health_connect_rationale_limited_use_body">I dati ricevuti da Health Connect restano esclusivamente sul tuo dispositivo, non vengono mai venduti né usati per pubblicità e rispettano le norme sui permessi di Health Connect, inclusi i requisiti di uso limitato.</string>
     <string name="health_connect_rationale_open_privacy_policy">Apri informativa sulla privacy</string>
+    <string name="health_connect_privacy_info_cta">Privacy e uso dati</string>
 </resources>

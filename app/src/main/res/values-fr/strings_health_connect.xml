@@ -23,4 +23,5 @@
     <string name="health_connect_rationale_limited_use_heading">Stockage local et utilisation limitée</string>
     <string name="health_connect_rationale_limited_use_body">Les données reçues de Health Connect restent strictement sur votre appareil, ne sont jamais vendues ni utilisées à des fins publicitaires et respectent la politique d\'autorisations Health Connect, y compris les exigences d\'utilisation limitée.</string>
     <string name="health_connect_rationale_open_privacy_policy">Politique de confidentialité</string>
+    <string name="health_connect_privacy_info_cta">Confidentialité et usage</string>
 </resources>

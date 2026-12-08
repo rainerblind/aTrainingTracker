@@ -941,7 +941,8 @@ fun ATrainingTrackerApp(
                     onDismiss = { drawerController.activeBottomSheet = null }
                 )
                 SettingsBottomSheetType.HEALTH_CONNECT -> HealthConnectSettingsDialog(
-                    onDismiss = { drawerController.activeBottomSheet = null }
+                    onDismiss = { drawerController.activeBottomSheet = null },
+                    onShowRationale = { activity.showHealthConnectRationaleSheet = true }
                 )
             }
         }

@@ -18,20 +18,29 @@
 
 package com.atrainingtracker.trainingtracker.ui.settings.healthconnect
 
+import android.content.res.Configuration
 import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,7 +55,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
@@ -56,68 +70,29 @@ import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrv
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectManager
 import com.atrainingtracker.trainingtracker.ui.components.core.AppBottomSheetContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.Date
 
+private const val HRV_BACKFILL_DAYS = 60
+private const val DIVIDER_ALPHA = 0.5f
+
 /**
- * Settings bottom sheet dialog for configuring Android Health Connect integration (REQ-SET-103).
+ * Settings bottom sheet dialog for configuring Android Health Connect integration (`REQ-SET-103`)
+ * and opening [HealthConnectRationaleSheet] directly (`REQ-SET-100.2`).
+ *
+ * @param onDismiss Callback invoked when the settings sheet is dismissed or saved.
+ * @param onShowRationale Callback invoked when the user taps the Privacy & Data Usage action.
  */
 @Composable
 fun HealthConnectSettingsDialog(
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onShowRationale: () -> Unit
 ) {
-    val context = LocalContext.current
-    var syncEnabled by remember { mutableStateOf(TrainingApplication.syncToHealthConnect()) }
-    var hasPermissions by remember { mutableStateOf(false) }
-
-    var hrvImportEnabled by remember { mutableStateOf(TrainingApplication.isHealthConnectHrvImportEnabled()) }
-    var hasHrvPermissions by remember { mutableStateOf(false) }
-    val coroutineScope = rememberCoroutineScope()
-
-    val isAvailable = remember { HealthConnectManager.isAvailable(context) }
-    val sdkStatus = remember { HealthConnectManager.getSdkStatus(context) }
-
-    val lastSyncTimestamp = remember { TrainingApplication.getHealthConnectLastSyncTimestamp() }
-    val lastSyncText = if (lastSyncTimestamp > 0) {
-        val dateStr = DateFormat.getMediumDateFormat(context).format(Date(lastSyncTimestamp))
-        val timeStr = DateFormat.getTimeFormat(context).format(Date(lastSyncTimestamp))
-        stringResource(R.string.google_drive_last_sync, "$dateStr $timeStr")
-    } else {
-        stringResource(R.string.google_drive_never_synced)
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = PermissionController.createRequestPermissionResultContract()
-    ) { granted ->
-        hasPermissions = HealthConnectManager.REQUIRED_PERMISSIONS.all { it in granted }
-        if (!hasPermissions) {
-            syncEnabled = false
-        }
-    }
-
-    val hrvPermissionLauncher = rememberLauncherForActivityResult(
-        contract = PermissionController.createRequestPermissionResultContract()
-    ) { granted ->
-        hasHrvPermissions = HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class) in granted
-        if (!hasHrvPermissions) {
-            hrvImportEnabled = false
-            TrainingApplication.setHealthConnectHrvImportEnabled(false)
-        } else if (hrvImportEnabled) {
-            TrainingApplication.setHealthConnectHrvImportEnabled(true)
-            coroutineScope.launch(Dispatchers.IO) {
-                HealthConnectHrvImporter.importRecentHrv(context.applicationContext, daysBack = 60)
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) {
-        if (isAvailable) {
-            hasPermissions = HealthConnectManager.hasAllPermissions(context)
-            hasHrvPermissions = HealthConnectManager.hasHrvReadPermissions(context)
-        }
-    }
+    val state = rememberHealthConnectDialogState()
+    val lastSyncText = rememberLastSyncLabel(TrainingApplication.getHealthConnectLastSyncTimestamp())
 
     AppBottomSheetContent(
         title = stringResource(R.string.health_connect_title),
@@ -127,8 +102,7 @@ fun HealthConnectSettingsDialog(
         actions = {
             AppDialogActions.SaveCancel(
                 onSave = {
-                    TrainingApplication.setSyncToHealthConnect(syncEnabled && isAvailable)
-                    TrainingApplication.setHealthConnectHrvImportEnabled(hrvImportEnabled && isAvailable)
+                    state.savePreferences()
                     onDismiss()
                 },
                 onCancel = onDismiss,
@@ -136,132 +110,351 @@ fun HealthConnectSettingsDialog(
             )
         }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            if (!isAvailable) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = if (sdkStatus == 3) {
-                            stringResource(R.string.health_connect_update_required)
-                        } else {
-                            stringResource(R.string.health_connect_not_available)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
+        HealthConnectSettingsBody(
+            isAvailable = state.isAvailable,
+            sdkStatus = state.sdkStatus,
+            syncEnabled = state.syncEnabled,
+            hasPermissions = state.hasPermissions,
+            lastSyncText = lastSyncText,
+            hrvImportEnabled = state.hrvImportEnabled,
+            hasHrvPermissions = state.hasHrvPermissions,
+            onSyncCheckedChange = state::onSyncCheckedChange,
+            onRequestSyncPermissions = state::requestSyncPermissions,
+            onHrvCheckedChange = state::onHrvCheckedChange,
+            onRequestHrvPermissions = state::requestHrvPermissions,
+            onShowRationale = onShowRationale
+        )
+    }
+}
+
+private class HealthConnectDialogState(
+    val isAvailable: Boolean,
+    val sdkStatus: Int
+) {
+    var syncEnabled by mutableStateOf(TrainingApplication.syncToHealthConnect())
+    var hasPermissions by mutableStateOf(false)
+    var hrvImportEnabled by mutableStateOf(TrainingApplication.isHealthConnectHrvImportEnabled())
+    var hasHrvPermissions by mutableStateOf(false)
+
+    var launchSyncPermissions: () -> Unit = {}
+    var launchHrvPermissions: () -> Unit = {}
+    var triggerHrvBackfill: () -> Unit = {}
+
+    fun onSyncCheckedChange(checked: Boolean) {
+        syncEnabled = checked
+        if (checked && !hasPermissions) {
+            launchSyncPermissions()
+        }
+    }
+
+    fun requestSyncPermissions() {
+        launchSyncPermissions()
+    }
+
+    fun onHrvCheckedChange(checked: Boolean) {
+        hrvImportEnabled = checked
+        if (checked) {
+            if (!hasHrvPermissions) {
+                launchHrvPermissions()
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.health_connect_sync_title),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = stringResource(R.string.health_connect_sync_summary),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = lastSyncText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = syncEnabled,
-                        onCheckedChange = { checked ->
-                            syncEnabled = checked
-                            if (checked && !hasPermissions) {
-                                permissionLauncher.launch(HealthConnectManager.REQUIRED_PERMISSIONS)
-                            }
-                        }
-                    )
-                }
+                TrainingApplication.setHealthConnectHrvImportEnabled(true)
+                triggerHrvBackfill()
+            }
+        } else {
+            TrainingApplication.setHealthConnectHrvImportEnabled(false)
+        }
+    }
 
-                if (syncEnabled && !hasPermissions) {
-                    Text(
-                        text = stringResource(R.string.health_connect_permissions_needed),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                    Button(
-                        onClick = {
-                            permissionLauncher.launch(HealthConnectManager.REQUIRED_PERMISSIONS)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.health_connect_sync_title))
-                    }
-                }
+    fun requestHrvPermissions() {
+        launchHrvPermissions()
+    }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    fun savePreferences() {
+        TrainingApplication.setSyncToHealthConnect(syncEnabled && isAvailable)
+        TrainingApplication.setHealthConnectHrvImportEnabled(hrvImportEnabled && isAvailable)
+    }
+}
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.health_connect_hrv_import_title),
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = stringResource(R.string.health_connect_hrv_import_summary),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = hrvImportEnabled,
-                        onCheckedChange = { checked ->
-                            hrvImportEnabled = checked
-                            if (checked) {
-                                if (!hasHrvPermissions) {
-                                    hrvPermissionLauncher.launch(HealthConnectManager.HRV_READ_PERMISSIONS)
-                                } else {
-                                    TrainingApplication.setHealthConnectHrvImportEnabled(true)
-                                    coroutineScope.launch(Dispatchers.IO) {
-                                        HealthConnectHrvImporter.importRecentHrv(
-                                            context = context.applicationContext,
-                                            daysBack = 60
-                                        )
-                                    }
-                                }
-                            } else {
-                                TrainingApplication.setHealthConnectHrvImportEnabled(false)
-                            }
-                        }
-                    )
-                }
+@Composable
+private fun rememberHealthConnectDialogState(): HealthConnectDialogState {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val isAvailable = remember { HealthConnectManager.isAvailable(context) }
+    val sdkStatus = remember { HealthConnectManager.getSdkStatus(context) }
+    val state = remember(isAvailable, sdkStatus) { HealthConnectDialogState(isAvailable, sdkStatus) }
 
-                if (hrvImportEnabled && !hasHrvPermissions) {
-                    Text(
-                        text = stringResource(R.string.health_connect_hrv_permissions_needed),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                    Button(
-                        onClick = {
-                            hrvPermissionLauncher.launch(HealthConnectManager.HRV_READ_PERMISSIONS)
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(stringResource(R.string.health_connect_hrv_import_title))
-                    }
-                }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = PermissionController.createRequestPermissionResultContract()
+    ) { granted ->
+        state.hasPermissions = HealthConnectManager.REQUIRED_PERMISSIONS.all { it in granted }
+        if (!state.hasPermissions) state.syncEnabled = false
+    }
+    val hrvPermissionLauncher = rememberLauncherForActivityResult(
+        contract = PermissionController.createRequestPermissionResultContract()
+    ) { granted ->
+        state.hasHrvPermissions = HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class) in granted
+        if (!state.hasHrvPermissions) {
+            state.hrvImportEnabled = false
+            TrainingApplication.setHealthConnectHrvImportEnabled(false)
+        } else if (state.hrvImportEnabled) {
+            TrainingApplication.setHealthConnectHrvImportEnabled(true)
+            coroutineScope.launch(Dispatchers.IO) {
+                HealthConnectHrvImporter.importRecentHrv(context.applicationContext, daysBack = HRV_BACKFILL_DAYS)
             }
         }
+    }
+
+    state.launchSyncPermissions = { permissionLauncher.launch(HealthConnectManager.REQUIRED_PERMISSIONS) }
+    state.launchHrvPermissions = { hrvPermissionLauncher.launch(HealthConnectManager.HRV_READ_PERMISSIONS) }
+    state.triggerHrvBackfill = {
+        coroutineScope.launch(Dispatchers.IO) {
+            HealthConnectHrvImporter.importRecentHrv(context.applicationContext, daysBack = HRV_BACKFILL_DAYS)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (isAvailable) {
+            state.hasPermissions = HealthConnectManager.hasAllPermissions(context)
+            state.hasHrvPermissions = HealthConnectManager.hasHrvReadPermissions(context)
+        }
+    }
+    return state
+}
+
+@Composable
+private fun rememberLastSyncLabel(lastSyncTimestamp: Long): String {
+    val context = LocalContext.current
+    return if (lastSyncTimestamp > 0L) {
+        val dateStr = DateFormat.getMediumDateFormat(context).format(Date(lastSyncTimestamp))
+        val timeStr = DateFormat.getTimeFormat(context).format(Date(lastSyncTimestamp))
+        stringResource(R.string.google_drive_last_sync, "$dateStr $timeStr")
+    } else {
+        stringResource(R.string.google_drive_never_synced)
+    }
+}
+
+@Suppress("LongParameterList")
+@Composable
+internal fun HealthConnectSettingsBody(
+    isAvailable: Boolean,
+    sdkStatus: Int,
+    syncEnabled: Boolean,
+    hasPermissions: Boolean,
+    lastSyncText: String,
+    hrvImportEnabled: Boolean,
+    hasHrvPermissions: Boolean,
+    onSyncCheckedChange: (Boolean) -> Unit,
+    onRequestSyncPermissions: () -> Unit,
+    onHrvCheckedChange: (Boolean) -> Unit,
+    onRequestHrvPermissions: () -> Unit,
+    onShowRationale: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        if (!isAvailable) {
+            HealthConnectUnavailableBanner(sdkStatus = sdkStatus)
+        } else {
+            HealthConnectWorkoutSyncSection(
+                syncEnabled = syncEnabled,
+                hasPermissions = hasPermissions,
+                lastSyncText = lastSyncText,
+                onCheckedChange = onSyncCheckedChange,
+                onRequestPermissions = onRequestSyncPermissions
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DIVIDER_ALPHA))
+            HealthConnectHrvImportSection(
+                hrvImportEnabled = hrvImportEnabled,
+                hasHrvPermissions = hasHrvPermissions,
+                onCheckedChange = onHrvCheckedChange,
+                onRequestPermissions = onRequestHrvPermissions
+            )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DIVIDER_ALPHA))
+        HealthConnectPrivacyRationaleButton(onShowRationale = onShowRationale)
+    }
+}
+
+@Composable
+private fun HealthConnectUnavailableBanner(sdkStatus: Int) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = if (sdkStatus == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED) {
+                stringResource(R.string.health_connect_update_required)
+            } else {
+                stringResource(R.string.health_connect_not_available)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.padding(16.dp)
+        )
+    }
+}
+
+@Composable
+private fun HealthConnectWorkoutSyncSection(
+    syncEnabled: Boolean,
+    hasPermissions: Boolean,
+    lastSyncText: String,
+    onCheckedChange: (Boolean) -> Unit,
+    onRequestPermissions: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.health_connect_sync_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = stringResource(R.string.health_connect_sync_summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = lastSyncText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = syncEnabled,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.semantics { testTag = "health_connect_sync_switch" }
+        )
+    }
+
+    if (syncEnabled && !hasPermissions) {
+        Text(
+            text = stringResource(R.string.health_connect_permissions_needed),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+        Button(
+            onClick = onRequestPermissions,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.health_connect_sync_title))
+        }
+    }
+}
+
+@Composable
+private fun HealthConnectHrvImportSection(
+    hrvImportEnabled: Boolean,
+    hasHrvPermissions: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    onRequestPermissions: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.health_connect_hrv_import_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = stringResource(R.string.health_connect_hrv_import_summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = hrvImportEnabled,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.semantics { testTag = "health_connect_hrv_switch" }
+        )
+    }
+
+    if (hrvImportEnabled && !hasHrvPermissions) {
+        Text(
+            text = stringResource(R.string.health_connect_hrv_permissions_needed),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+        Button(
+            onClick = onRequestPermissions,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(stringResource(R.string.health_connect_hrv_import_title))
+        }
+    }
+}
+
+@Composable
+private fun HealthConnectPrivacyRationaleButton(onShowRationale: () -> Unit) {
+    OutlinedButton(
+        onClick = onShowRationale,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .semantics { testTag = "health_connect_show_rationale_button" }
+    ) {
+        Icon(
+            imageVector = Icons.Default.Shield,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.health_connect_privacy_info_cta),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_NO)
+@Composable
+private fun HealthConnectSettingsBodyLightPreview() {
+    ATrainingTrackerTheme {
+        HealthConnectSettingsBody(
+            isAvailable = true,
+            sdkStatus = HealthConnectClient.SDK_AVAILABLE,
+            syncEnabled = true,
+            hasPermissions = true,
+            lastSyncText = "Last synced: Today 10:00",
+            hrvImportEnabled = false,
+            hasHrvPermissions = false,
+            onSyncCheckedChange = {},
+            onRequestSyncPermissions = {},
+            onHrvCheckedChange = {},
+            onRequestHrvPermissions = {},
+            onShowRationale = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun HealthConnectSettingsBodyDarkPreview() {
+    ATrainingTrackerTheme {
+        HealthConnectSettingsBody(
+            isAvailable = false,
+            sdkStatus = HealthConnectClient.SDK_UNAVAILABLE,
+            syncEnabled = false,
+            hasPermissions = false,
+            lastSyncText = "Never synced",
+            hrvImportEnabled = false,
+            hasHrvPermissions = false,
+            onSyncCheckedChange = {},
+            onRequestSyncPermissions = {},
+            onHrvCheckedChange = {},
+            onRequestHrvPermissions = {},
+            onShowRationale = {}
+        )
     }
 }

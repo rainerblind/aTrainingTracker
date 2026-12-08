@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "a5e8d228f2662874f17bd71293538297c3df6e9b",
+  "files": {
+    "evidence_summary.json": "6b5ad8db754ce9f009962db3b4355e7076e23595e15676261b70f1aba834fac0",
+    "junit_summary.json": "3c60331db66f777cb8dabd325ed92ba47ebfb11a7e89d12d11559e6b90f7e275",
+    "screenshots/01_health_connect_settings_en.png": "3517eb5438c45573fd63fd4b12cccc66ede96e1edbdd9235cab6635fc4023fa4",
+    "screenshots/02_health_connect_rationale_from_settings_en.png": "352782fd4bd8fc4b99d2a22c83c427da6849f0d140f50520cf65e6155b40830e",
+    "screenshots/03_health_connect_settings_de.png": "541d967ecf0629663aeb6f78a5764ec6ddb0b965596bf8383ab5a327661efb5f",
+    "screenshots/04_health_connect_rationale_from_settings_de.png": "e7ffe6931e1e8422d6b45b7ceaee6f2033ee0523edd5ad0e9342f607e4e37301"
+  },
+  "generated_by": {
+    "script_sha256": "408887e62859d58f05b3dec42c9ae2799293916a56dff8fb13eb2362c1eff32c",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-08T11:33:25.919796+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10324"
+}

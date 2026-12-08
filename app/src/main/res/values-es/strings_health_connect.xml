@@ -23,4 +23,5 @@
     <string name="health_connect_rationale_limited_use_heading">Almacenamiento local y uso limitado</string>
     <string name="health_connect_rationale_limited_use_body">Los datos recibidos de Health Connect permanecen estrictamente en tu dispositivo, nunca se venden ni se usan para publicidad y cumplen la política de permisos de Health Connect, incluidos los requisitos de uso limitado.</string>
     <string name="health_connect_rationale_open_privacy_policy">Abrir política de privacidad</string>
+    <string name="health_connect_privacy_info_cta">Privacidad y uso</string>
 </resources>
