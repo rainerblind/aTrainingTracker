@@ -1157,45 +1157,31 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      */
     public List<ExtremaRecord> getExtremaForWorkouts(java.util.Collection<Long> workoutIds) {
         List<ExtremaRecord> records = new ArrayList<>();
-        if (workoutIds.isEmpty()) return records;
+        if (workoutIds == null || workoutIds.isEmpty()) return records;
+        SQLiteDatabase db = getDatabase();
+        for (String[] chunkArgs : SqliteSchemaUtils.chunkLongIdsAsStrings(workoutIds)) {
+            String selection = WorkoutSummaries.WORKOUT_ID + " IN (" + SqliteSchemaUtils.buildInPlaceholders(chunkArgs.length) + ")";
+            try (Cursor cursor = db.query(WorkoutSummaries.TABLE_EXTREMA_VALUES, null, selection, chunkArgs, null, null, null)) {
+                int wIdIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.WORKOUT_ID);
+                int sensorIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.SENSOR_TYPE);
+                int typeIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.EXTREMA_TYPE);
+                int valIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.VALUE);
+                int latIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.LATITUDE);
+                int lonIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.LONGITUDE);
+                int countIdx = cursor.getColumnIndex(WorkoutSummaries.COUNT);
 
-        StringBuilder inClause = new StringBuilder();
-        for (Long id : workoutIds) {
-            if (inClause.length() > 0) inClause.append(",");
-            inClause.append(id);
-        }
-
-        String selection = WorkoutSummaries.WORKOUT_ID + " IN (" + inClause + ")";
-        
-        try (Cursor cursor = getDatabase().query(WorkoutSummaries.TABLE_EXTREMA_VALUES, null, selection, null, null, null, null)) {
-            int wIdIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.WORKOUT_ID);
-            int sensorIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.SENSOR_TYPE);
-            int typeIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.EXTREMA_TYPE);
-            int valIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.VALUE);
-            int latIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.LATITUDE);
-            int lonIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.LONGITUDE);
-            int countIdx = cursor.getColumnIndex(WorkoutSummaries.COUNT);
-
-            while (cursor.moveToNext()) {
-                LatLng pos = null;
-                if (!cursor.isNull(latIdx) && !cursor.isNull(lonIdx)) {
-                    pos = new LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx));
+                while (cursor.moveToNext()) {
+                    LatLng pos = (!cursor.isNull(latIdx) && !cursor.isNull(lonIdx))
+                            ? new LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx)) : null;
+                    Integer count = (countIdx != -1 && !cursor.isNull(countIdx)) ? cursor.getInt(countIdx) : null;
+                    SensorType sensorType = EnumUtils.safeValueOfOrNull(SensorType.class, cursor.getString(sensorIdx), TAG);
+                    ExtremaType extremaType = EnumUtils.safeValueOfOrNull(ExtremaType.class, cursor.getString(typeIdx), TAG);
+                    if (sensorType == null || extremaType == null) {
+                        Log.w(TAG, "Skipping corrupted or unrecognized extrema record at cursor pos " + cursor.getPosition());
+                        continue;
+                    }
+                    records.add(new ExtremaRecord(cursor.getLong(wIdIdx), sensorType, extremaType, cursor.getDouble(valIdx), pos, count));
                 }
-                Integer count = (countIdx != -1 && !cursor.isNull(countIdx)) ? cursor.getInt(countIdx) : null;
-                SensorType sensorType = EnumUtils.safeValueOfOrNull(SensorType.class, cursor.getString(sensorIdx), TAG);
-                ExtremaType extremaType = EnumUtils.safeValueOfOrNull(ExtremaType.class, cursor.getString(typeIdx), TAG);
-                if (sensorType == null || extremaType == null) {
-                    Log.w(TAG, "Skipping corrupted or unrecognized extrema record at cursor pos " + cursor.getPosition());
-                    continue;
-                }
-                records.add(new ExtremaRecord(
-                        cursor.getLong(wIdIdx),
-                        sensorType,
-                        extremaType,
-                        cursor.getDouble(valIdx),
-                        pos,
-                        count
-                ));
             }
         }
         return records;
@@ -2133,22 +2119,18 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
     public java.util.Map<Long, CardioPowerDynamicsRecord> getCardioPowerDynamicsForWorkouts(@NonNull java.util.Collection<Long> workoutIds) {
         java.util.Map<Long, CardioPowerDynamicsRecord> result = new java.util.HashMap<>();
         if (workoutIds.isEmpty()) return result;
-
-        StringBuilder inClause = new StringBuilder();
-        for (Long id : workoutIds) {
-            if (inClause.length() > 0) inClause.append(",");
-            inClause.append(id);
-        }
-
-        String selection = WorkoutSummaries.CPD_WORKOUT_ID + " IN (" + inClause + ")";
-        try (Cursor cursor = getDatabase().query(WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, null,
-                selection, null, null, null, null)) {
-            while (cursor != null && cursor.moveToNext()) {
-                long workoutId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_WORKOUT_ID));
-                result.put(workoutId, parseCardioPowerDynamicsRecord(cursor, workoutId));
+        SQLiteDatabase db = getDatabase();
+        for (String[] chunkArgs : SqliteSchemaUtils.chunkLongIdsAsStrings(workoutIds)) {
+            String selection = WorkoutSummaries.CPD_WORKOUT_ID + " IN (" + SqliteSchemaUtils.buildInPlaceholders(chunkArgs.length) + ")";
+            try (Cursor cursor = db.query(WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS, null,
+                    selection, chunkArgs, null, null, null)) {
+                while (cursor != null && cursor.moveToNext()) {
+                    long workoutId = cursor.getLong(cursor.getColumnIndexOrThrow(WorkoutSummaries.CPD_WORKOUT_ID));
+                    result.put(workoutId, parseCardioPowerDynamicsRecord(cursor, workoutId));
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "Error querying batch cardio_power_dynamics", e);
             }
-        } catch (Exception e) {
-            Log.e(TAG, "Error querying batch cardio_power_dynamics", e);
         }
         return result;
     }

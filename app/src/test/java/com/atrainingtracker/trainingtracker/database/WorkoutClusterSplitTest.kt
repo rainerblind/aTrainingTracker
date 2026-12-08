@@ -245,18 +245,7 @@ class WorkoutClusterSplitTest {
         every { mockClusterDb.insertCluster(any()) } returns newClusterId
 
         every { mockSummariesManager.getWorkoutCountForCluster(primaryId) } returns 1
-        val mockCursor = mockk<Cursor>(relaxed = true)
-        every { mockSummariesDb.query(any(), any(), any(), any(), any(), any(), any()) } returns mockCursor
-        every { mockCursor.moveToNext() } returnsMany listOf(true, false)
-        every { mockCursor.getColumnIndexOrThrow(any()) } returns 0
-        every { mockCursor.getLong(any()) } returns remainingId
-        every { mockCursor.getDouble(any()) } returns 10000.0
-
-        every { mockSummariesManager.getExtremaPosition(remainingId, any(), any()) } returns LatLng(48.7000, 9.0000)
-        every { mockSummariesManager.getDouble(remainingId, WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LAT) } returns 48.6900
-        every { mockSummariesManager.getDouble(remainingId, WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LNG) } returns 8.9900
-        every { mockSummariesManager.getDouble(remainingId, WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LAT) } returns 48.7100
-        every { mockSummariesManager.getDouble(remainingId, WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LNG) } returns 9.1100
+        stubRemainingWorkoutWithTypedBounds(remainingId)
 
         val variantToSplit = listOf("Commute var 2" to listOf(wSplit.toClusterWorkoutSnapshot()))
         clusterEngine.splitCluster(mockContext, primaryId, variantToSplit, renameWorkouts = false)
@@ -267,6 +256,66 @@ class WorkoutClusterSplitTest {
         assertEquals(8.9900, updatedPrimarySlot.captured.minLng!!, 1e-4)
         assertEquals(48.7100, updatedPrimarySlot.captured.maxLat!!, 1e-4)
         assertEquals(9.1100, updatedPrimarySlot.captured.maxLng!!, 1e-4)
+    }
+
+    private fun stubRemainingWorkoutWithTypedBounds(remainingId: Long) {
+        val mockCursor = mockk<Cursor>(relaxed = true)
+        every {
+            mockSummariesDb.query(
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+                any(), any(), any(), any(), any(), any()
+            )
+        } returns mockCursor
+        every { mockCursor.moveToNext() } returnsMany listOf(true, false)
+        every { mockCursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID) } returns 0
+        every { mockCursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.SPORT_ID) } returns 1
+        every {
+            mockCursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_TOTAL_m)
+        } returns 2
+        every { mockCursor.getColumnIndex(WorkoutSummariesDatabaseManager.WorkoutSummaries.MAP_POLYLINE) } returns 3
+        every { mockCursor.getColumnIndex(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LAT) } returns 4
+        every { mockCursor.getColumnIndex(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LNG) } returns 5
+        every { mockCursor.getColumnIndex(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LAT) } returns 6
+        every { mockCursor.getColumnIndex(WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LNG) } returns 7
+        every { mockCursor.isNull(any()) } returns false
+        every { mockCursor.getLong(0) } returns remainingId
+        every { mockCursor.getLong(1) } returns 1L
+        every { mockCursor.getDouble(2) } returns 10000.0
+        every { mockCursor.getString(3) } returns "dummy_poly_1"
+        every { mockCursor.getDouble(4) } returns 48.6900
+        every { mockCursor.getDouble(5) } returns 8.9900
+        every { mockCursor.getDouble(6) } returns 48.7100
+        every { mockCursor.getDouble(7) } returns 9.1100
+
+        val mockExtremaCursor = mockk<Cursor>(relaxed = true)
+        every {
+            mockSummariesDb.query(
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE_EXTREMA_VALUES,
+                any(), any(), any(), any(), any(), any()
+            )
+        } returns mockExtremaCursor
+        every { mockExtremaCursor.moveToNext() } returnsMany listOf(true, true, false)
+        every {
+            mockExtremaCursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_ID)
+        } returns 0
+        every {
+            mockExtremaCursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.SENSOR_TYPE)
+        } returns 1
+        every {
+            mockExtremaCursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.EXTREMA_TYPE)
+        } returns 2
+        every {
+            mockExtremaCursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.LATITUDE)
+        } returns 3
+        every {
+            mockExtremaCursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.LONGITUDE)
+        } returns 4
+        every { mockExtremaCursor.isNull(any()) } returns false
+        every { mockExtremaCursor.getLong(0) } returns remainingId
+        every { mockExtremaCursor.getString(1) } returns "LATITUDE"
+        every { mockExtremaCursor.getString(2) } returnsMany listOf("START", "END")
+        every { mockExtremaCursor.getDouble(3) } returns 48.7000
+        every { mockExtremaCursor.getDouble(4) } returns 9.0000
     }
 
     @Test

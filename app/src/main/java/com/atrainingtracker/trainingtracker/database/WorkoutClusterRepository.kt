@@ -22,7 +22,10 @@ import android.content.Context
 import android.database.Cursor
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.database.inTransaction
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
@@ -43,6 +46,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -73,8 +77,12 @@ sealed class ClusterMutationEvent {
 class WorkoutClusterRepository internal constructor(
     private val context: Context,
     private val repositoryScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val ownsRepositoryScope: Boolean = false
 ) {
+
+    @androidx.annotation.VisibleForTesting
+    internal fun getRepositoryScopeForTesting(): CoroutineScope = repositoryScope
 
     private val clusterDb get() = WorkoutClusterDatabaseManager.getInstance(context)
     private val summariesManager get() = WorkoutSummariesDatabaseManager.getInstance(context)
@@ -123,6 +131,7 @@ class WorkoutClusterRepository internal constructor(
         try {
             action(WorkoutRepository.getInstance(context))
         } catch (t: Throwable) {
+            t.rethrowIfCancellation()
             if (DEBUG) {
                 runCatching {
                     android.util.Log.w("WorkoutClusterRepo", "Failed to notify WorkoutRepository: ${t.message}")
@@ -135,6 +144,7 @@ class WorkoutClusterRepository internal constructor(
         try {
             action(RoutesRepository.getInstance(context))
         } catch (t: Throwable) {
+            t.rethrowIfCancellation()
             if (DEBUG) {
                 runCatching {
                     android.util.Log.w("WorkoutClusterRepo", "Failed to notify RoutesRepository: ${t.message}")
@@ -152,6 +162,7 @@ class WorkoutClusterRepository internal constructor(
                     loadAllClustersLightweight()
                 }
             } catch (t: Throwable) {
+                t.rethrowIfCancellation()
                 if (DEBUG) runCatching { android.util.Log.w("WorkoutClusterRepo", "Failed initial lightweight clusters load: ${t.message}") }
             }
         }
@@ -199,6 +210,7 @@ class WorkoutClusterRepository internal constructor(
                             }
                         }
                     } catch (t: Throwable) {
+                        t.rethrowIfCancellation()
                         if (DEBUG) runCatching { android.util.Log.w("WorkoutClusterRepo", "Failed to hydrate cluster stats in lightweight load: ${t.message}") }
                         emptyMap()
                     }
@@ -220,6 +232,7 @@ class WorkoutClusterRepository internal constructor(
                         try {
                             clusterDb.updateCluster(updated)
                         } catch (t: Throwable) {
+                            t.rethrowIfCancellation()
                             if (DEBUG) runCatching { android.util.Log.w("WorkoutClusterRepo", "Failed to heal cluster hitCount: ${t.message}") }
                         }
                         healed.add(updated)
@@ -266,19 +279,37 @@ class WorkoutClusterRepository internal constructor(
 
         @JvmStatic
         fun getInstance(context: Context): WorkoutClusterRepository {
-            return getInstance(context, CoroutineScope(SupervisorJob() + Dispatchers.Default))
+            return instance ?: synchronized(this) {
+                instance ?: WorkoutClusterRepository(
+                    context = context.applicationContext,
+                    repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+                    ownsRepositoryScope = true
+                ).also { instance = it }
+            }
         }
 
         @JvmStatic
         fun getInstance(context: Context, scope: CoroutineScope): WorkoutClusterRepository {
             return instance ?: synchronized(this) {
-                instance ?: WorkoutClusterRepository(context.applicationContext, scope).also { instance = it }
+                instance ?: WorkoutClusterRepository(
+                    context = context.applicationContext,
+                    repositoryScope = scope,
+                    ownsRepositoryScope = false
+                ).also { instance = it }
             }
         }
 
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(testInstance: WorkoutClusterRepository? = null) {
-            instance = testInstance
+            val prev = synchronized(this) {
+                instance.also { instance = testInstance }
+            }
+            val sameScope = testInstance != null && runCatching {
+                prev?.repositoryScope === testInstance.repositoryScope
+            }.getOrDefault(false)
+            if (prev != null && !sameScope && prev.ownsRepositoryScope) {
+                prev.repositoryScope.cancel()
+            }
         }
 
         /**
@@ -385,7 +416,12 @@ class WorkoutClusterRepository internal constructor(
             // Phase 1 Complete
             val phase1Finished = ProgressPhase(1, msgHealing, 1.0f)
 
-            // --- PHASE 2: PREVIEW PREPARATION ---
+            // --- PHASE 2: PREVIEW PREPARATION (batched outside loop, REQ-STB-046.4) ---
+            val phase2Batch = loadPhase2RefreshBatch(rawClusters, actualCounts, routesDb, summariesManager.database)
+            val linkedClusterIds = phase2Batch.linkedClusterIds
+            val linkedRoutePathsByCluster = phase2Batch.linkedRoutePathsByCluster
+            val recentPreviewsByCluster = phase2Batch.recentPreviewsByCluster
+
             val total = rawClusters.size
             val enriched = rawClusters.mapIndexed { index, cluster ->
                 if (showProgress && index % 5 == 0) {
@@ -402,10 +438,9 @@ class WorkoutClusterRepository internal constructor(
 
                 // Check actual counts from WorkoutSummaries (surviving workouts)
                 val realCount = actualCounts[cluster.id] ?: 0
-                
+
                 // Check for explicit route link to preserve imported/created routes (REQ-SET-062 Invariant)
-                val linkedRoute = routesDb.getRouteByClusterId(cluster.id)
-                val isRouteLinked = linkedRoute != null || !cluster.routePolyline.isNullOrEmpty()
+                val isRouteLinked = cluster.id in linkedClusterIds || !cluster.routePolyline.isNullOrEmpty()
 
                 if (realCount == 0 && !isRouteLinked) {
                     if (DEBUG) android.util.Log.i("WorkoutClusterRepo", "Purging unlinked zero-workout orphan cluster: ${cluster.name} (id: ${cluster.id})")
@@ -427,33 +462,15 @@ class WorkoutClusterRepository internal constructor(
                 } else cluster
 
                 // --- POPULATE PREVIEW PATHS (SCRUM-224 / ATT-441) ---
-                var previewPaths = updatedCluster.previewPaths.toMutableList()
+                val previewPaths = updatedCluster.previewPaths.toMutableList()
                 var routePolyline = updatedCluster.routePolyline
-                
-                if (previewPaths.isEmpty() && updatedCluster.hitCount > 0) {
-                    // 1. Check for linked route
-                    routePolyline = if (linkedRoute != null && linkedRoute.path.isNotEmpty()) {
-                        PolyUtil.encode(linkedRoute.path.map { it.latLng })
-                    } else null
 
-                    // 2. Fetch 5 most recent workout paths
-                    val selection = "${WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID} = ?"
-                    val args = arrayOf(updatedCluster.id.toString())
-                    val projection = arrayOf(WorkoutSummariesDatabaseManager.WorkoutSummaries.MAP_POLYLINE)
-                
-                    summariesManager.database.query(
-                        WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
-                        projection, selection, args, null, null,
-                        "${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START} DESC",
-                        "5" // Limit to 5
-                    ).use { cursor ->
-                        while (cursor.moveToNext()) {
-                            val polyline = cursor.getString(0)
-                            if (!polyline.isNullOrEmpty()) {
-                                previewPaths.add(polyline)
-                            }
-                        }
-                    }
+                if (previewPaths.isEmpty() && updatedCluster.hitCount > 0) {
+                    val linkedPath = linkedRoutePathsByCluster[updatedCluster.id]
+                    routePolyline = if (!linkedPath.isNullOrEmpty()) {
+                        PolyUtil.encode(linkedPath.map { it.latLng })
+                    } else null
+                    recentPreviewsByCluster[updatedCluster.id]?.let { previewPaths.addAll(it) }
                 }
 
                 val finalCluster = updatedCluster.copy(
@@ -633,7 +650,7 @@ class WorkoutClusterRepository internal constructor(
             }
             val updated = cluster.copy(name = uniqueName)
             if (shouldAbortWrite()) return working
-            runCatching { clusterDb.updateCluster(updated) }
+            runCatchingCancellable { clusterDb.updateCluster(updated) }
                 .onFailure { t ->
                     if (DEBUG) {
                         val msg = "Failed to heal cluster name: ${t.message}"
@@ -822,6 +839,7 @@ class WorkoutClusterRepository internal constructor(
                 }
                 recalculateClustersWithProgress()
             } catch (t: Throwable) {
+                t.rethrowIfCancellation()
                 android.util.Log.e("WorkoutClusterRepo", "Error during cluster recalculation", t)
             } finally {
                 isRecalculatingLock.set(false)
@@ -1100,5 +1118,75 @@ class WorkoutClusterRepository internal constructor(
 
     fun <T> runInTransaction(block: () -> T): T {
         return clusterDb.getDatabase().inTransaction { block() }
+    }
+}
+
+private class Phase2ClusterRefreshBatch(
+    val linkedClusterIds: Set<Long>,
+    val linkedRoutePathsByCluster: Map<Long, List<PathPoint>>,
+    val recentPreviewsByCluster: Map<Long, List<String>>
+)
+
+private fun loadPhase2RefreshBatch(
+    rawClusters: List<WorkoutCluster>,
+    actualCounts: Map<Long, Int>,
+    routesDb: RoutesDatabaseManager,
+    summariesDb: android.database.sqlite.SQLiteDatabase
+): Phase2ClusterRefreshBatch {
+    val linkedClusterIds = routesDb.getLinkedClusterIds()
+    val clusterIdsNeedingPreviews = rawClusters.mapNotNull { cluster ->
+        val realCount = actualCounts[cluster.id] ?: 0
+        val preservedHitCount = if (realCount > 0) maxOf(cluster.hitCount, realCount) else 0
+        val hasPreviews = realCount > 0 && cluster.previewPaths.isNotEmpty()
+        if (!hasPreviews && preservedHitCount > 0) cluster.id else null
+    }
+    val linkedNeedingPaths = clusterIdsNeedingPreviews.filter { it in linkedClusterIds }
+    val linkedRoutePaths = if (linkedNeedingPaths.isNotEmpty()) {
+        routesDb.getRoutePathsForClusterIds(linkedNeedingPaths)
+    } else {
+        emptyMap()
+    }
+    val recentPreviews = loadBatchPreviewPolylines(summariesDb, clusterIdsNeedingPreviews)
+    return Phase2ClusterRefreshBatch(linkedClusterIds, linkedRoutePaths, recentPreviews)
+}
+
+private fun loadBatchPreviewPolylines(
+    db: android.database.sqlite.SQLiteDatabase,
+    clusterIds: List<Long>
+): Map<Long, List<String>> {
+    if (clusterIds.isEmpty()) return emptyMap()
+    val result = LinkedHashMap<Long, MutableList<String>>(clusterIds.size)
+    val clusterCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID
+    val polyCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.MAP_POLYLINE
+    val projection = arrayOf(clusterCol, polyCol)
+    val orderBy = "${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START} DESC"
+    for (chunkArgs in SqliteSchemaUtils.chunkLongIdsAsStrings(clusterIds)) {
+        val placeholders = SqliteSchemaUtils.buildInPlaceholders(chunkArgs.size)
+        val selection = "$clusterCol IN ($placeholders) AND $polyCol IS NOT NULL AND $polyCol != ''"
+        db.query(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            projection,
+            selection,
+            chunkArgs,
+            null,
+            null,
+            orderBy,
+            null
+        ).use { cursor -> collectClusterPreviewRows(cursor, result) }
+    }
+    return result
+}
+
+private fun collectClusterPreviewRows(
+    cursor: Cursor,
+    result: MutableMap<Long, MutableList<String>>
+) {
+    while (cursor.moveToNext()) {
+        val clusterId = cursor.getLong(0)
+        val list = result.getOrPut(clusterId) { ArrayList(WorkoutClusterReconciler.MAX_PREVIEW_PATHS) }
+        val polyline = if (list.size < WorkoutClusterReconciler.MAX_PREVIEW_PATHS) cursor.getString(1) else null
+        if (!polyline.isNullOrEmpty()) {
+            list.add(polyline)
+        }
     }
 }

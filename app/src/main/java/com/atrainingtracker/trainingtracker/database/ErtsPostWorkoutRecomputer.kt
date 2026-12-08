@@ -47,9 +47,9 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -155,13 +155,6 @@ object ErtsPostWorkoutRecomputer {
     const val MAX_PLAUSIBLE_ALTITUDE_M = 9000.0
     const val MAX_PLAUSIBLE_ASCENT_M = 20_000.0
 
-    @JvmStatic
-    fun recomputeWorkoutBlocking(context: Context, workoutId: Long): Boolean {
-        return runBlocking(Dispatchers.IO) {
-            recomputeWorkout(context, workoutId)
-        }
-    }
-
     suspend fun recomputeWorkout(context: Context, workoutId: Long): Boolean = withContext(Dispatchers.IO) {
         try {
             val summariesDbManager = WorkoutSummariesDatabaseManager.getInstance(context)
@@ -236,6 +229,7 @@ object ErtsPostWorkoutRecomputer {
             Log.i(TAG, "Successfully completed ERTS post-workout recomputation for workout $workoutId ($baseFileName)")
             return@withContext true
         } catch (t: Throwable) {
+            t.rethrowIfCancellation()
             Log.e(TAG, "Error during ERTS post-workout recomputation for workout $workoutId", t)
             return@withContext false
         }

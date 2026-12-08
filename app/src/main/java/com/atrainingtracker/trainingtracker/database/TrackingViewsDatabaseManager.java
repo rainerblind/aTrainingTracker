@@ -30,6 +30,7 @@ import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.annotation.WorkerThread;
 
 import com.atrainingtracker.R;
@@ -63,6 +64,33 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
     // singleton pattern
     private static volatile TrackingViewsDatabaseManager cInstance;
 
+    private static final class RowsSchemaCapabilities {
+        final SQLiteDatabase db;
+        final int dbVersion;
+        final boolean hasShowColumns;
+        final boolean hasColWeightColumn;
+        final boolean hasGraphColumns;
+        final boolean hasGraphColorColumn;
+
+        RowsSchemaCapabilities(
+                SQLiteDatabase db,
+                int dbVersion,
+                boolean hasShowColumns,
+                boolean hasColWeightColumn,
+                boolean hasGraphColumns,
+                boolean hasGraphColorColumn
+        ) {
+            this.db = db;
+            this.dbVersion = dbVersion;
+            this.hasShowColumns = hasShowColumns;
+            this.hasColWeightColumn = hasColWeightColumn;
+            this.hasGraphColumns = hasGraphColumns;
+            this.hasGraphColorColumn = hasGraphColorColumn;
+        }
+    }
+
+    private volatile RowsSchemaCapabilities mCachedRowsSchema;
+
     private TrackingViewsDatabaseManager(@NonNull Context context) {
         super(new TrackingViewsDbHelper(context.getApplicationContext()));
     }
@@ -77,6 +105,64 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
             }
         }
         return cInstance;
+    }
+
+    @VisibleForTesting
+    public static void resetForTesting() {
+        TrackingViewsDatabaseManager prev;
+        synchronized (TrackingViewsDatabaseManager.class) {
+            prev = cInstance;
+            cInstance = null;
+        }
+        if (prev != null) {
+            prev.mCachedRowsSchema = null;
+            prev.closeDatabase();
+        }
+    }
+
+    @Override
+    public synchronized void closeDatabase() {
+        mCachedRowsSchema = null;
+        super.closeDatabase();
+    }
+
+    @Override
+    public synchronized void setDatabaseForTesting(@Nullable SQLiteDatabase database) {
+        mCachedRowsSchema = null;
+        super.setDatabaseForTesting(database);
+    }
+
+    private static int safeGetVersion(@NonNull SQLiteDatabase db) {
+        try {
+            return db.getVersion();
+        } catch (RuntimeException e) {
+            return -1;
+        }
+    }
+
+    private RowsSchemaCapabilities getRowsSchemaCapabilities(@NonNull SQLiteDatabase db) {
+        int version = safeGetVersion(db);
+        RowsSchemaCapabilities cached = mCachedRowsSchema;
+        if (cached != null && cached.db == db && cached.dbVersion == version) {
+            return cached;
+        }
+        java.util.Set<String> cols = SqliteSchemaUtils.getTableColumnNames(db, TrackingViewsDbHelper.ROWS_TABLE);
+        RowsSchemaCapabilities fresh = new RowsSchemaCapabilities(
+                db,
+                version,
+                cols.contains(TrackingViewsDbHelper.SHOW_VALUE),
+                cols.contains(TrackingViewsDbHelper.COL_WEIGHT),
+                cols.contains(TrackingViewsDbHelper.SHOW_GRAPH),
+                cols.contains(TrackingViewsDbHelper.GRAPH_COLOR)
+        );
+        boolean allCapabilitiesPresent = fresh.hasShowColumns
+                && fresh.hasColWeightColumn
+                && fresh.hasGraphColumns
+                && fresh.hasGraphColorColumn;
+        if (!cols.isEmpty() && (version > 0 || allCapabilitiesPresent)) {
+            mCachedRowsSchema = fresh;
+        }
+        return fresh;
     }
 
 
@@ -221,22 +307,24 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
         }
         values.put(TrackingViewsDbHelper.FILTER_TYPE, filterType.name());
         values.put(TrackingViewsDbHelper.FILTER_CONSTANT, filterConstant);
-        if (hasShowColumns(getDatabase())) {
+        SQLiteDatabase db = getDatabase();
+        RowsSchemaCapabilities caps = getRowsSchemaCapabilities(db);
+        if (caps.hasShowColumns) {
             values.put(TrackingViewsDbHelper.SHOW_VALUE, showValue ? 1 : 0);
             values.put(TrackingViewsDbHelper.SHOW_BAR, showBar ? 1 : 0);
         }
-        if (hasColWeightColumn(getDatabase())) {
+        if (caps.hasColWeightColumn) {
             values.put(TrackingViewsDbHelper.COL_WEIGHT, colWeight > 0f ? colWeight : 1.0f);
         }
-        if (hasGraphColumns(getDatabase())) {
+        if (caps.hasGraphColumns) {
             values.put(TrackingViewsDbHelper.SHOW_GRAPH, showGraph ? 1 : 0);
             values.put(TrackingViewsDbHelper.GRAPH_HORIZON_S, graphHorizonSeconds);
         }
-        if (hasGraphColorColumn(getDatabase())) {
+        if (caps.hasGraphColorColumn) {
             values.put(TrackingViewsDbHelper.GRAPH_COLOR, graphColor != null ? graphColor : TrackingViewsDbHelper.DEFAULT_GRAPH_COLOR);
         }
 
-        getDatabase().update(TrackingViewsDbHelper.ROWS_TABLE,
+        db.update(TrackingViewsDbHelper.ROWS_TABLE,
                 values,
                 TrackingViewsDbHelper.ROW_ID + "=?",
                 new String[]{sensorFieldId + ""});
@@ -273,19 +361,19 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
     }
 
     private boolean hasShowColumns(SQLiteDatabase db) {
-        return SqliteSchemaUtils.hasColumn(db, TrackingViewsDbHelper.ROWS_TABLE, TrackingViewsDbHelper.SHOW_VALUE);
+        return getRowsSchemaCapabilities(db).hasShowColumns;
     }
 
     private boolean hasColWeightColumn(SQLiteDatabase db) {
-        return SqliteSchemaUtils.hasColumn(db, TrackingViewsDbHelper.ROWS_TABLE, TrackingViewsDbHelper.COL_WEIGHT);
+        return getRowsSchemaCapabilities(db).hasColWeightColumn;
     }
 
     private boolean hasGraphColumns(SQLiteDatabase db) {
-        return SqliteSchemaUtils.hasColumn(db, TrackingViewsDbHelper.ROWS_TABLE, TrackingViewsDbHelper.SHOW_GRAPH);
+        return getRowsSchemaCapabilities(db).hasGraphColumns;
     }
 
     private boolean hasGraphColorColumn(SQLiteDatabase db) {
-        return SqliteSchemaUtils.hasColumn(db, TrackingViewsDbHelper.ROWS_TABLE, TrackingViewsDbHelper.GRAPH_COLOR);
+        return getRowsSchemaCapabilities(db).hasGraphColorColumn;
     }
 
     public void insertSensorFieldAt(
@@ -460,18 +548,19 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
             }
             values.put(TrackingViewsDbHelper.FILTER_TYPE, filterType.name());
             values.put(TrackingViewsDbHelper.FILTER_CONSTANT, filterConstant);
-            if (hasShowColumns(db)) {
+            RowsSchemaCapabilities caps = getRowsSchemaCapabilities(db);
+            if (caps.hasShowColumns) {
                 values.put(TrackingViewsDbHelper.SHOW_VALUE, showValue ? 1 : 0);
                 values.put(TrackingViewsDbHelper.SHOW_BAR, showBar ? 1 : 0);
             }
-            if (hasColWeightColumn(db)) {
+            if (caps.hasColWeightColumn) {
                 values.put(TrackingViewsDbHelper.COL_WEIGHT, colWeight > 0f ? colWeight : 1.0f);
             }
-            if (hasGraphColumns(db)) {
+            if (caps.hasGraphColumns) {
                 values.put(TrackingViewsDbHelper.SHOW_GRAPH, showGraph ? 1 : 0);
                 values.put(TrackingViewsDbHelper.GRAPH_HORIZON_S, graphHorizonSeconds);
             }
-            if (hasGraphColorColumn(db)) {
+            if (caps.hasGraphColorColumn) {
                 values.put(TrackingViewsDbHelper.GRAPH_COLOR, graphColor != null ? graphColor : TrackingViewsDbHelper.DEFAULT_GRAPH_COLOR);
             }
 

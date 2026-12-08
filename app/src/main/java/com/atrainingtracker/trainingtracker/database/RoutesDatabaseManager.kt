@@ -25,6 +25,7 @@ import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.database.inTransaction
 import com.atrainingtracker.database.mapRows
 import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
+import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.database.TrackingSQLiteOpenHelper
 import android.util.Log
 import com.atrainingtracker.R
@@ -538,6 +539,127 @@ class RoutesDatabaseManager private constructor(context: Context) {
             syncedAt = 0L
         )
         return insertRoute(duplicatedSummary, route.path, route.waypoints)
+    }
+
+    /**
+     * Returns the set of all distinct cluster IDs linked to at least one route in a single SQL query
+     * (`REQ-STB-046.4`), eliminating N+1 `getRouteByClusterId` lookups during cluster refresh.
+     */
+    fun getLinkedClusterIds(): Set<Long> {
+        val linked = HashSet<Long>()
+        val db = getDatabase()
+        db.query(
+            true,
+            RouteContract.TABLE_ROUTES,
+            arrayOf(RouteContract.COLUMN_CLUSTER_ID),
+            "${RouteContract.COLUMN_CLUSTER_ID} IS NOT NULL AND ${RouteContract.COLUMN_CLUSTER_ID} != -1",
+            null,
+            null,
+            null,
+            null,
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                if (!cursor.isNull(0)) {
+                    linked.add(cursor.getLong(0))
+                }
+            }
+        }
+        return linked
+    }
+
+    /**
+     * Batch-loads ordered route path points for [clusterIds] in chunked (`<= 500` args) SQL queries,
+     * skipping waypoint tables (`REQ-STB-046.4`). When multiple routes share a cluster ID, the first
+     * route encountered per cluster ID is selected consistently with [getRouteByClusterId].
+     */
+    fun getRoutePathsForClusterIds(clusterIds: Collection<Long>): Map<Long, List<PathPoint>> {
+        val db = getDatabase()
+        val routeIdToClusterId = loadFirstRouteIdPerCluster(db, clusterIds)
+        if (routeIdToClusterId.isEmpty()) return emptyMap()
+        return loadRoutePathsByRouteIds(db, routeIdToClusterId)
+    }
+
+    private fun loadFirstRouteIdPerCluster(
+        db: SQLiteDatabase,
+        clusterIds: Collection<Long>
+    ): Map<Long, Long> {
+        val routeIdToClusterId = LinkedHashMap<Long, Long>()
+        val seenClusterIds = HashSet<Long>()
+        for (chunkArgs in SqliteSchemaUtils.chunkLongIdsAsStrings(clusterIds)) {
+            val placeholders = SqliteSchemaUtils.buildInPlaceholders(chunkArgs.size)
+            val selection = "${RouteContract.COLUMN_CLUSTER_ID} IN ($placeholders)"
+            db.query(
+                RouteContract.TABLE_ROUTES,
+                arrayOf(RouteContract.COLUMN_ID, RouteContract.COLUMN_CLUSTER_ID),
+                selection,
+                chunkArgs,
+                null,
+                null,
+                null
+            ).use { cursor ->
+                collectFirstRouteIdPerCluster(cursor, seenClusterIds, routeIdToClusterId)
+            }
+        }
+        return routeIdToClusterId
+    }
+
+    private fun collectFirstRouteIdPerCluster(
+        cursor: android.database.Cursor,
+        seenClusterIds: MutableSet<Long>,
+        routeIdToClusterId: MutableMap<Long, Long>
+    ) {
+        while (cursor.moveToNext()) {
+            val routeId = cursor.getLong(0)
+            val clusterId = cursor.getLong(1)
+            if (seenClusterIds.add(clusterId)) {
+                routeIdToClusterId[routeId] = clusterId
+            }
+        }
+    }
+
+    private fun loadRoutePathsByRouteIds(
+        db: SQLiteDatabase,
+        routeIdToClusterId: Map<Long, Long>
+    ): Map<Long, List<PathPoint>> {
+        val pathsByCluster = LinkedHashMap<Long, MutableList<PathPoint>>(routeIdToClusterId.size)
+        val projection = arrayOf(
+            RouteContract.COLUMN_ROUTE_ID_FK,
+            RouteContract.COLUMN_LAT,
+            RouteContract.COLUMN_LNG,
+            RouteContract.COLUMN_DIST_FROM_START,
+            RouteContract.COLUMN_ALTITUDE
+        )
+        val orderBy = "${RouteContract.COLUMN_ROUTE_ID_FK} ASC, ${RouteContract.COLUMN_POINT_ID} ASC"
+        for (chunkArgs in SqliteSchemaUtils.chunkLongIdsAsStrings(routeIdToClusterId.keys)) {
+            val placeholders = SqliteSchemaUtils.buildInPlaceholders(chunkArgs.size)
+            val selection = "${RouteContract.COLUMN_ROUTE_ID_FK} IN ($placeholders)"
+            db.query(
+                RouteContract.TABLE_ROUTE_POINTS,
+                projection,
+                selection,
+                chunkArgs,
+                null,
+                null,
+                orderBy
+            ).use { cursor ->
+                collectRoutePathPointsByCluster(cursor, routeIdToClusterId, pathsByCluster)
+            }
+        }
+        return pathsByCluster
+    }
+
+    private fun collectRoutePathPointsByCluster(
+        cursor: android.database.Cursor,
+        routeIdToClusterId: Map<Long, Long>,
+        pathsByCluster: MutableMap<Long, MutableList<PathPoint>>
+    ) {
+        val routeFkIdx = cursor.getColumnIndexOrThrow(RouteContract.COLUMN_ROUTE_ID_FK)
+        val indices = PathPointIndices(cursor)
+        while (cursor.moveToNext()) {
+            val clusterId = routeIdToClusterId[cursor.getLong(routeFkIdx)] ?: continue
+            pathsByCluster.getOrPut(clusterId) { ArrayList() }.add(mapCursorToPathPoint(cursor, indices))
+        }
     }
 
     /**

@@ -47,8 +47,8 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityCalculator
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityStatus
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
@@ -79,18 +79,6 @@ object HrvPostWorkoutRecomputer {
     const val ARTIFACT_GATE_THRESHOLD_PERCENT = 5.0
     const val MIN_DFA_BEATS = 32
     const val MIN_RMSSD_PAIRS = HrvRmssdCalculator.POST_WORKOUT_MIN_VALID_PAIRS
-
-    @JvmStatic
-    @JvmOverloads
-    fun recomputeWorkoutBlocking(
-        context: Context,
-        workoutId: Long,
-        artifactGateThresholdPercent: Double? = null
-    ): Boolean {
-        return runBlocking(Dispatchers.IO) {
-            recomputeWorkout(context, workoutId, artifactGateThresholdPercent)
-        }
-    }
 
     suspend fun recomputeWorkout(
         context: Context,
@@ -179,6 +167,7 @@ object HrvPostWorkoutRecomputer {
                     }
                 }
             } catch (t: Throwable) {
+                t.rethrowIfCancellation()
                 Log.w(TAG, "Table $tableName not available or query failed: ${t.message}")
                 return@withContext false
             }
@@ -354,6 +343,7 @@ object HrvPostWorkoutRecomputer {
                 }
                 WorkoutRepository.getInstance(context).addAccumulatedSensorTypes(workoutId, hrvAccumulated)
             } catch (t: Throwable) {
+                t.rethrowIfCancellation()
                 Log.w(TAG, "Could not upsert HRV accumulated sensor types for workout $workoutId: ${t.message}")
             }
 
@@ -377,18 +367,21 @@ object HrvPostWorkoutRecomputer {
                     }
                 }
             } catch (t: Throwable) {
+                t.rethrowIfCancellation()
                 Log.w(TAG, "Autonomic durability calculation skipped or failed: ${t.message}")
             }
 
             try {
                 WorkoutRepository.getInstance(context).refreshWorkout(workoutId)
             } catch (t: Throwable) {
+                t.rethrowIfCancellation()
                 Log.w(TAG, "Could not refresh WorkoutRepository after HRV recomputation: ${t.message}")
             }
 
             Log.i(TAG, "Recomputed centered HRV streams for workout $workoutId ($baseFileName): ${dfaValues.size} DFA, ${rmssdValues.size} rMSSD samples")
             return@withContext true
         } catch (t: Throwable) {
+            t.rethrowIfCancellation()
             Log.e(TAG, "Error recomputing centered HRV streams for workout $workoutId: ${t.message}", t)
             return@withContext false
         }

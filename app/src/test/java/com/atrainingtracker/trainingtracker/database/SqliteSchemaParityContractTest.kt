@@ -30,6 +30,7 @@ import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager.LapsDbH
 import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager.RoutesDbHelper
 import com.atrainingtracker.trainingtracker.database.TrackingViewsDatabaseManager.TrackingViewsDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -322,6 +323,41 @@ class SqliteSchemaParityContractTest {
             targetVersion = TrackingViewsDbHelper.DB_VERSION
         ) { db ->
             helper.onCreate(db)
+        }
+    }
+
+    @Tst("TST-STB-046.4")
+    @Test
+    fun testSportTypeEquipmentLinkDbHelper_onCreateAndOnUpgradeV1ToV2Parity_TST_DAT_032() {
+        val helper = SportTypeEquipmentLinkManager.LinkDbHelper(context)
+        createdDbNames.add(SportTypeEquipmentLinkManager.DB_NAME)
+        assertSchemaParity(
+            label = "sport_type_equipment_links",
+            helper = helper,
+            initialVersion = 1,
+            targetVersion = SportTypeEquipmentLinkManager.DB_VERSION
+        ) { db ->
+            db.execSQL(
+                """
+                CREATE TABLE ${SportTypeEquipmentLinkManager.TABLE_NAME} (
+                    ${SportTypeEquipmentLinkManager.COLUMN_SPORT_ID} INTEGER,
+                    ${SportTypeEquipmentLinkManager.COLUMN_EQUIP_ID} INTEGER,
+                    PRIMARY KEY (${SportTypeEquipmentLinkManager.COLUMN_SPORT_ID}, ${SportTypeEquipmentLinkManager.COLUMN_EQUIP_ID})
+                )
+                """.trimIndent()
+            )
+        }
+        // Explicitly assert the equipment_id index exists on fresh DB
+        val verifyDb = openEmptyDb("verify_sport_type_links_idx.db")
+        try {
+            helper.onCreate(verifyDb)
+            val indexes = collectIndexes(verifyDb)
+            assertTrue(
+                "Fresh SportTypeLinks.db must include ${SportTypeEquipmentLinkManager.INDEX_EQUIP_ID}: $indexes",
+                indexes.contains(SportTypeEquipmentLinkManager.INDEX_EQUIP_ID)
+            )
+        } finally {
+            verifyDb.close()
         }
     }
 }

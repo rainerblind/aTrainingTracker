@@ -897,7 +897,8 @@ class WorkoutClusterRepositoryTest {
             every { countsCursor.getInt(1) } returns 2
             val polyCursor = mockk<Cursor>(relaxed = true)
             every { polyCursor.moveToNext() } returnsMany listOf(true, false)
-            every { polyCursor.getString(0) } returns "poly_retry"
+            every { polyCursor.getLong(0) } returns 88L
+            every { polyCursor.getString(1) } returns "poly_retry"
             every { mockSummariesDb.query(any(), any(), any(), any(), any(), any(), any()) } returns countsCursor
             every { mockSummariesDb.query(any(), any(), any(), any(), any(), any(), any(), any()) } returns polyCursor
 

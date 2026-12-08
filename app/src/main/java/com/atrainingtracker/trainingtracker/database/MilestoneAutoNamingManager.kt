@@ -26,8 +26,6 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 
 /**
  * Manages milestone workout detection, automatic title augmentation,
@@ -134,13 +132,11 @@ object MilestoneAutoNamingManager {
                 arrayOf(workoutId.toString())
             )
 
-            // Check single-prompt invariant: show celebration dialog strictly once in lifetime (REQ-REV-004)
-            val hasShown = runBlocking {
-                try {
-                    settingsDataStore.hasShownFirstJubileePrompt.first()
-                } catch (e: Exception) {
-                    false
-                }
+            // Check single-prompt invariant without blocking DataStore I/O (REQ-REV-004, REQ-STB-046.1)
+            val hasShown = try {
+                settingsDataStore.hasShownFirstJubileePromptSync()
+            } catch (_: Exception) {
+                false
             }
 
             return if (!hasShown) {

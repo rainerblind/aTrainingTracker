@@ -77,7 +77,8 @@ data class SettingsSnapshot(
     val lthrBike: Int? = null,
     val lt1HrRun: Int? = null,
     val lt1HrBike: Int? = null,
-    val lt1PwrBike: Int? = null
+    val lt1PwrBike: Int? = null,
+    val hasShownFirstJubileePrompt: Boolean = false
 ) {
     companion object {
         val DEFAULT = SettingsSnapshot(
@@ -992,7 +993,8 @@ class SettingsDataStore private constructor(
             lthrBike = prefs[KEY_LTHR_BIKE]?.takeIf { it > 0 },
             lt1HrRun = prefs[KEY_LT1_HR_RUN]?.takeIf { it > 0 },
             lt1HrBike = prefs[KEY_LT1_HR_BIKE]?.takeIf { it > 0 },
-            lt1PwrBike = prefs[KEY_LT1_PWR_BIKE]?.takeIf { it > 0 }
+            lt1PwrBike = prefs[KEY_LT1_PWR_BIKE]?.takeIf { it > 0 },
+            hasShownFirstJubileePrompt = prefs[KEY_HAS_SHOWN_FIRST_JUBILEE_PROMPT] ?: false
         )
     }
 
@@ -1050,6 +1052,7 @@ class SettingsDataStore private constructor(
     fun getLt1HrBikeSync(): Int? = snapshotStateFlow.value.lt1HrBike
     fun getLt1PwrBikeSync(): Int? = snapshotStateFlow.value.lt1PwrBike
     fun isRadarV1OnlyOverrideEnabledSync(): Boolean = snapshotStateFlow.value.isRadarV1OnlyOverrideEnabled
+    fun hasShownFirstJubileePromptSync(): Boolean = snapshotStateFlow.value.hasShownFirstJubileePrompt
 
     fun launchSetAthleteWeightKg(weightKg: Float) {
         appScope.launch {
