@@ -77,6 +77,27 @@ class MapPolylineMemoryStabilityTest {
             route1.pattern,
             route2.pattern
         )
+
+        assertSame(
+            "CLIMB_DASH_PATTERN must reuse singleton CLIMB_DASH_PATTERN_SINGLETON",
+            CLIMB_DASH_PATTERN_SINGLETON,
+            MapVisualization.CLIMB_DASH_PATTERN
+        )
+        assertSame(
+            "CLIMB_INVERSE_DASH_PATTERN must reuse singleton CLIMB_INVERSE_DASH_PATTERN_SINGLETON",
+            CLIMB_INVERSE_DASH_PATTERN_SINGLETON,
+            MapVisualization.CLIMB_INVERSE_DASH_PATTERN
+        )
+        assertSame(
+            "resolveClimbHighlightStrokeStyle overlayPattern must return singleton CLIMB_DASH_PATTERN_SINGLETON",
+            CLIMB_DASH_PATTERN_SINGLETON,
+            resolveClimbHighlightStrokeStyle(isDashed = true, alpha = 1.0f).overlayPattern
+        )
+        assertSame(
+            "resolveClimbHighlightStrokeStyle basePattern (alpha < 1f) must return singleton CLIMB_INVERSE_DASH_PATTERN_SINGLETON",
+            CLIMB_INVERSE_DASH_PATTERN_SINGLETON,
+            resolveClimbHighlightStrokeStyle(isDashed = true, alpha = 0.5f).basePattern
+        )
     }
 
     @Test

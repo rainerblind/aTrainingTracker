@@ -28,6 +28,7 @@ import com.atrainingtracker.trainingtracker.ui.map.MapTrack
 import com.atrainingtracker.trainingtracker.ui.map.MapVisualization
 import com.atrainingtracker.trainingtracker.ui.map.OFFLINE_BASE_TILE_Z_INDEX
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.atrainingtracker.trainingtracker.ui.map.resolveClimbHighlightStrokeStyle
 import com.atrainingtracker.trainingtracker.ui.map.resolveMappablePathStrokeStyle
 import com.google.android.gms.maps.model.Dash
 import com.google.android.gms.maps.model.Gap
@@ -43,9 +44,9 @@ import java.lang.reflect.Modifier
 
 /**
  * Architectural and behavioral contract tests for multi-tier map polyline layering:
- * solid climb overlay above route line and two-layer X-Ray z-index sandwich for Strava segments
+ * two-layer X-Ray z-index sandwiches for both Climbs (`4.5f`/`28f`) and Strava Segments (`4.0f`/`30f`)
  * across Google Maps & Offline OpenStreetMap with anti-double-darkening alpha handling
- * (`REQ-UI-319`, `TST-UI-279`, `ATT-2864`, `ATT-10019`).
+ * (`REQ-UI-319`, `TST-UI-279`, `ATT-2864`, `ATT-10019`, `ATT-10078`).
  */
 class RouteClimbSegmentLayeringContractTest {
 
@@ -64,8 +65,12 @@ class RouteClimbSegmentLayeringContractTest {
             0f < MapVisualization.SEGMENT_BASE_Z_INDEX
         )
         assertTrue(
-            "SEGMENT_BASE_Z_INDEX (${MapVisualization.SEGMENT_BASE_Z_INDEX}) must be strictly less than ROUTE_UNSELECTED_Z_INDEX (${MapVisualization.ROUTE_UNSELECTED_Z_INDEX})",
-            MapVisualization.SEGMENT_BASE_Z_INDEX < MapVisualization.ROUTE_UNSELECTED_Z_INDEX
+            "SEGMENT_BASE_Z_INDEX (${MapVisualization.SEGMENT_BASE_Z_INDEX}) must be strictly less than CLIMB_BASE_Z_INDEX (${MapVisualization.CLIMB_BASE_Z_INDEX})",
+            MapVisualization.SEGMENT_BASE_Z_INDEX < MapVisualization.CLIMB_BASE_Z_INDEX
+        )
+        assertTrue(
+            "CLIMB_BASE_Z_INDEX (${MapVisualization.CLIMB_BASE_Z_INDEX}) must be strictly less than ROUTE_UNSELECTED_Z_INDEX (${MapVisualization.ROUTE_UNSELECTED_Z_INDEX})",
+            MapVisualization.CLIMB_BASE_Z_INDEX < MapVisualization.ROUTE_UNSELECTED_Z_INDEX
         )
         assertTrue(
             "ROUTE_UNSELECTED_Z_INDEX (${MapVisualization.ROUTE_UNSELECTED_Z_INDEX}) must be strictly less than TRACK_BASE_Z_INDEX (${MapVisualization.TRACK_BASE_Z_INDEX})",
@@ -109,12 +114,15 @@ class RouteClimbSegmentLayeringContractTest {
         )
 
         assertEquals("SEGMENT_BASE_Z_INDEX must be 4.0f", 4.0f, MapVisualization.SEGMENT_BASE_Z_INDEX, 0.001f)
+        assertEquals("CLIMB_BASE_Z_INDEX must be 4.5f", 4.5f, MapVisualization.CLIMB_BASE_Z_INDEX, 0.001f)
         assertEquals("ROUTE_BASE_Z_INDEX must be 20.0f", 20.0f, MapVisualization.ROUTE_BASE_Z_INDEX, 0.001f)
         assertEquals("ROUTE_OVERLAY_Z_INDEX must be 22.0f", 22.0f, MapVisualization.ROUTE_OVERLAY_Z_INDEX, 0.001f)
         assertEquals("ROUTE_ACTIVE_BASE_Z_INDEX must be 24.0f", 24.0f, MapVisualization.ROUTE_ACTIVE_BASE_Z_INDEX, 0.001f)
         assertEquals("ROUTE_ACTIVE_OVERLAY_Z_INDEX must be 26.0f", 26.0f, MapVisualization.ROUTE_ACTIVE_OVERLAY_Z_INDEX, 0.001f)
         assertEquals("CLIMB_Z_INDEX must be 28.0f", 28.0f, MapVisualization.CLIMB_Z_INDEX, 0.001f)
         assertEquals("CLIMB_WIDTH must be 10.0f", 10.0f, MapVisualization.CLIMB_WIDTH, 0.001f)
+        assertEquals("CLIMB_DASH_LENGTH must be 20.0f", 20.0f, MapVisualization.CLIMB_DASH_LENGTH, 0.001f)
+        assertEquals("CLIMB_GAP_LENGTH must be 20.0f", 20.0f, MapVisualization.CLIMB_GAP_LENGTH, 0.001f)
         assertEquals("SEGMENT_Z_INDEX must be 30.0f", 30.0f, MapVisualization.SEGMENT_Z_INDEX, 0.001f)
         assertEquals("SEGMENT_DASH_LENGTH must be 20.0f", 20.0f, MapVisualization.SEGMENT_DASH_LENGTH, 0.001f)
         assertEquals("SEGMENT_GAP_LENGTH must be 15.0f", 15.0f, MapVisualization.SEGMENT_GAP_LENGTH, 0.001f)
@@ -122,11 +130,14 @@ class RouteClimbSegmentLayeringContractTest {
         // MapStyle defaults
         val defaultStyle = MapStyle()
         assertEquals("MapStyle segmentBaseZIndex must be 4f", 4f, defaultStyle.segmentBaseZIndex, 0.001f)
+        assertEquals("MapStyle climbBaseZIndex must be 4.5f", 4.5f, defaultStyle.climbBaseZIndex, 0.001f)
         assertEquals("MapStyle routeOverlayZIndex must be 22f", 22f, defaultStyle.routeOverlayZIndex, 0.001f)
         assertEquals("MapStyle routeActiveBaseZIndex must be 24f", 24f, defaultStyle.routeActiveBaseZIndex, 0.001f)
         assertEquals("MapStyle routeActiveOverlayZIndex must be 26f", 26f, defaultStyle.routeActiveOverlayZIndex, 0.001f)
         assertEquals("MapStyle climbZIndex must be 28f", 28f, defaultStyle.climbZIndex, 0.001f)
         assertEquals("MapStyle climbWidth must be 10f", 10f, defaultStyle.climbWidth, 0.001f)
+        assertEquals("MapStyle climbDashLength must be 20f", 20f, defaultStyle.climbDashLength, 0.001f)
+        assertEquals("MapStyle climbGapLength must be 20f", 20f, defaultStyle.climbGapLength, 0.001f)
         assertEquals("MapStyle segmentZIndex must be 30f", 30f, defaultStyle.segmentZIndex, 0.001f)
         assertEquals("MapStyle segmentDashLength must be 20f", 20f, defaultStyle.segmentDashLength, 0.001f)
         assertEquals("MapStyle segmentGapLength must be 15f", 15f, defaultStyle.segmentGapLength, 0.001f)
@@ -189,21 +200,136 @@ class RouteClimbSegmentLayeringContractTest {
     }
 
     /**
-     * TST-UI-279.3: ClimbHighlightData z-index and MapContentScope climb rendering.
+     * TST-UI-279.3: ClimbHighlightData two-layer X-Ray sandwich contract (`baseZ = 4.5f`,
+     * `overlayZ = 28f`), singleton climb dash & inverse-dash patterns, and `ClimbHighlightLayer`.
      */
+    @Tst("TST-UI-279")
     @Test
     fun testClimbHighlightData_zIndexAndMapContentScopeContract() {
         val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapContentScopeImpl\$ClimbHighlightData")
         assertNotNull("MapContentScopeImpl\$ClimbHighlightData class must exist", clazz)
 
         val fieldNames = clazz.declaredFields.map { it.name }
+        assertTrue("ClimbHighlightData must declare baseZIndex field", fieldNames.contains("baseZIndex"))
         assertTrue("ClimbHighlightData must declare zIndex field", fieldNames.contains("zIndex"))
         assertTrue("ClimbHighlightData must declare width field", fieldNames.contains("width"))
+        assertTrue("ClimbHighlightData must declare isDashed field", fieldNames.contains("isDashed"))
         assertTrue("ClimbHighlightData must declare path field", fieldNames.contains("path"))
         assertTrue("ClimbHighlightData must declare color field", fieldNames.contains("color"))
 
+        val mapLayersClass = Class.forName("com.atrainingtracker.trainingtracker.ui.map.MapLayersKt")
+        assertNotNull(
+            "ClimbHighlightLayer composable must be declared in MapLayersKt",
+            mapLayersClass.declaredMethods.find { it.name.startsWith("ClimbHighlightLayer") }
+        )
+
+        assertEquals("CLIMB_BASE_Z_INDEX must be 4.5f", 4.5f, MapVisualization.CLIMB_BASE_Z_INDEX, 0.001f)
         assertEquals("CLIMB_Z_INDEX must be 28.0f", 28.0f, MapVisualization.CLIMB_Z_INDEX, 0.001f)
         assertEquals("CLIMB_WIDTH must be 10.0f", 10.0f, MapVisualization.CLIMB_WIDTH, 0.001f)
+
+        val climbPattern = MapVisualization.CLIMB_DASH_PATTERN
+        assertEquals(2, climbPattern.size)
+        assertEquals(MapVisualization.CLIMB_DASH_LENGTH, (climbPattern[0] as Dash).length, 0.001f)
+        assertEquals(MapVisualization.CLIMB_GAP_LENGTH, (climbPattern[1] as Gap).length, 0.001f)
+
+        val climbInverse = MapVisualization.CLIMB_INVERSE_DASH_PATTERN
+        assertEquals(2, climbInverse.size)
+        assertEquals(MapVisualization.CLIMB_DASH_LENGTH, (climbInverse[0] as Gap).length, 0.001f)
+        assertEquals(MapVisualization.CLIMB_GAP_LENGTH, (climbInverse[1] as Dash).length, 0.001f)
+    }
+
+    /**
+     * TST-UI-279.3b: Two-layer X-Ray climb sandwich anti-double-darkening pixel compositing proof,
+     * bare Climb + Segment ordering (`4.0f < 4.5f`), and triple Route + Climb + Segment overlap
+     * visibility across LCM `280px` (`ATT-10078`).
+     */
+    @Tst("TST-UI-279")
+    @Test
+    fun testClimbTwoLayerXRaySandwich_antiDoubleDarkeningAndTripleOverlapVisibility() {
+        // 1. Opaque X-Ray climb (alpha = 1.0f): solid base (4.5f) + dashed overlay (28f)
+        val opaqueClimb = resolveClimbHighlightStrokeStyle(isDashed = true, alpha = 1.0f)
+        assertTrue("Opaque X-Ray climb must render solid base layer", opaqueClimb.hasSolidBase)
+        assertNull("Opaque X-Ray climb must use continuous solid base (null pattern) for zero seams", opaqueClimb.basePattern)
+        assertSame(MapVisualization.CLIMB_DASH_PATTERN, opaqueClimb.overlayPattern)
+
+        // 2. Semi-transparent X-Ray climbs (alpha = 0.5f, 0.2f): complementary inverse-dash base + dashed overlay
+        val climbPeriodPx = (MapVisualization.CLIMB_DASH_LENGTH + MapVisualization.CLIMB_GAP_LENGTH).toInt()
+        assertEquals(40, climbPeriodPx)
+        for (alpha in listOf(0.5f, 0.2f)) {
+            val semiClimb = resolveClimbHighlightStrokeStyle(isDashed = true, alpha = alpha)
+            assertTrue("Semi-transparent climb must render base layer", semiClimb.hasSolidBase)
+            assertSame(
+                "Semi-transparent climb (alpha=$alpha) must use CLIMB_INVERSE_DASH_PATTERN on base",
+                MapVisualization.CLIMB_INVERSE_DASH_PATTERN,
+                semiClimb.basePattern
+            )
+            assertSame(
+                "Semi-transparent climb (alpha=$alpha) must use CLIMB_DASH_PATTERN on overlay",
+                MapVisualization.CLIMB_DASH_PATTERN,
+                semiClimb.overlayPattern
+            )
+
+            for (px in 0 until climbPeriodPx) {
+                val basePainted = isPixelPainted(semiClimb.basePattern, px.toFloat() + 0.5f)
+                val overlayPainted = isPixelPainted(semiClimb.overlayPattern, px.toFloat() + 0.5f)
+                assertTrue("Climb base and overlay must be strictly complementary (XOR) at px=$px", basePainted xor overlayPainted)
+
+                var bareAlpha = 0f
+                if (basePainted) bareAlpha = srcOverAlpha(alpha, bareAlpha)
+                if (overlayPainted) bareAlpha = srcOverAlpha(alpha, bareAlpha)
+                assertEquals(
+                    "Bare climb pixel px=$px must composite to exact uniform opacity $alpha",
+                    alpha,
+                    bareAlpha,
+                    1e-5f
+                )
+
+                // Over an opaque Route (20f) or Track (10f..15f): base (4.5f) is occluded; gap exposes pure underlying path
+                val overlapClimbAlpha = if (overlayPainted) alpha else 0f
+                if (px < MapVisualization.CLIMB_DASH_LENGTH.toInt()) {
+                    assertEquals("Climb dash px=$px over route/track must show climb overlay", alpha, overlapClimbAlpha, 1e-5f)
+                } else {
+                    assertEquals("Climb gap px=$px over route/track must expose 100% pure route/track", 0f, overlapClimbAlpha, 1e-5f)
+                }
+            }
+        }
+
+        // 3. Explicit solid-only climb fallback (`isDashed = false`)
+        val solidFallback = resolveClimbHighlightStrokeStyle(isDashed = false, alpha = 1.0f)
+        assertTrue(solidFallback.hasSolidBase)
+        assertNull(solidFallback.basePattern)
+        assertNull(solidFallback.overlayPattern)
+
+        // 4. Bare Climb (4.5f/28f) + Segment (4.0f/30f) with NO route: Climb base (4.5f) occludes Segment base (4.0f)
+        // so Segment renders dashed (20px orange, 15px solid climb) across full 35px period
+        var bareSegVisible = 0
+        var bareClimbVisible = 0
+        for (px in 0 until 35) {
+            val pos = px.toFloat() + 0.5f
+            val segOverlay = isPixelPainted(MapVisualization.SEGMENT_DASH_PATTERN, pos)
+            if (segOverlay) bareSegVisible++ else bareClimbVisible++
+        }
+        assertEquals("Segment overlay must paint 20/35 px over bare climb", 20, bareSegVisible)
+        assertEquals("Climb base (4.5f > 4.0f) must stay 100% visible in all 15/35 Segment gaps", 15, bareClimbVisible)
+
+        // 5. Triple overlap (Route 20f + Climb 4.5f/28f + Segment 4.0f/30f) starting at identical vertex:
+        // Route occludes both bases (4.0f, 4.5f); LCM(35, 40) = 280px guarantees all three layers remain visible
+        var tripleSegPx = 0
+        var tripleClimbPx = 0
+        var tripleRoutePx = 0
+        for (px in 0 until 280) {
+            val pos = px.toFloat() + 0.5f
+            val segOverlay = isPixelPainted(MapVisualization.SEGMENT_DASH_PATTERN, pos)
+            val climbOverlay = isPixelPainted(MapVisualization.CLIMB_DASH_PATTERN, pos)
+            when {
+                segOverlay -> tripleSegPx++
+                climbOverlay -> tripleClimbPx++
+                else -> tripleRoutePx++
+            }
+        }
+        assertEquals("Triple overlap must show Segment on 160/280 px (57.1%)", 160, tripleSegPx)
+        assertEquals("Triple overlap must show Climb on 60/280 px (21.4%)", 60, tripleClimbPx)
+        assertEquals("Triple overlap must show Route on 60/280 px (21.4%)", 60, tripleRoutePx)
     }
 
     /**

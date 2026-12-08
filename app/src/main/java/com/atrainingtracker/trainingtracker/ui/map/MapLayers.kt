@@ -103,6 +103,70 @@ internal fun resolveMappablePathStrokeStyle(
 }
 
 /**
+ * Pure stroke-style resolver implementing the two-layer X-Ray z-index sandwich for climbs
+ * with anti-double-darkening alpha handling (`REQ-UI-319`, `ATT-10078`):
+ * - Opaque X-Ray climb (`isDashed == true`, `alpha >= 1.0f`): continuous solid base
+ *   (`basePattern = null`) at [DEFAULT_CLIMB_BASE_Z_INDEX] (`4.5f`, strictly above
+ *   `SEGMENT_BASE_Z_INDEX` `4.0f` and below all routes `>= 5.0f` / tracks `>= 10.0f` / clusters
+ *   `12.0f`) + dashed overlay [CLIMB_DASH_PATTERN_SINGLETON] (`[Dash(20f), Gap(20f)]`) at
+ *   [DEFAULT_CLIMB_Z_INDEX] (`28.0f`), combining seamlessly into a solid line on bare map
+ *   terrain while exposing underlying routes/tracks pixel-for-pixel in every `20f` gap.
+ * - Semi-transparent X-Ray climb (`isDashed == true`, `alpha < 1.0f`): complementary inverse-dash
+ *   base [CLIMB_INVERSE_DASH_PATTERN_SINGLETON] (`[Gap(20f), Dash(20f)]`) at `4.5f` + dashed
+ *   overlay `[Dash(20f), Gap(20f)]` at `28.0f` so every bare pixel paints once at exact opacity
+ *   `alpha` with zero double-darkening.
+ * - Explicit solid-only fallback (`isDashed == false`): single solid layer at `28.0f`.
+ */
+internal fun resolveClimbHighlightStrokeStyle(
+    isDashed: Boolean,
+    alpha: Float
+): ResolvedPathStrokeStyle = if (isDashed) {
+    ResolvedPathStrokeStyle(
+        basePattern = if (alpha < 1.0f) CLIMB_INVERSE_DASH_PATTERN_SINGLETON else null,
+        overlayPattern = CLIMB_DASH_PATTERN_SINGLETON,
+        hasSolidBase = true
+    )
+} else {
+    ResolvedPathStrokeStyle(
+        basePattern = null,
+        overlayPattern = null,
+        hasSolidBase = true
+    )
+}
+
+/**
+ * Renders a climb span polyline using the two-layer X-Ray z-index sandwich (`REQ-UI-319`,
+ * `ATT-10078`) via [XRayPolyline], keeping climbs 100% solid on bare map terrain while letting
+ * underlying routes, tracks, and clusters remain clearly visible on overlapping stretches.
+ */
+@Composable
+internal fun ClimbHighlightLayer(
+    points: List<LatLng>,
+    color: Color,
+    width: Float,
+    baseZIndex: Float,
+    overlayZIndex: Float,
+    isDashed: Boolean = true,
+    clickable: Boolean = false,
+    onClick: () -> Unit = {}
+) {
+    val strokeStyle = resolveClimbHighlightStrokeStyle(isDashed = isDashed, alpha = color.alpha)
+    XRayPolyline(
+        points = points,
+        color = color,
+        width = width,
+        baseZIndex = if (isDashed) baseZIndex else overlayZIndex,
+        overlayZIndex = overlayZIndex,
+        basePattern = strokeStyle.basePattern,
+        pattern = strokeStyle.overlayPattern,
+        hasSolidBase = strokeStyle.hasSolidBase,
+        jointType = JointType.ROUND,
+        clickable = clickable,
+        onClick = onClick
+    )
+}
+
+/**
  * A unified layer that can render any MappablePath (Track, Route, or Segment).
  * It automatically applies the correct styling (Solid vs X-Ray) and
  * adds specialized decorations like segment arrows or start/finish markers.
@@ -745,12 +809,13 @@ fun ScrubMarkerLayer(
  * Shared helper to render a dual-polyline with a patterned overlay for high visibility.
  *
  * Supports an optional [basePattern] (used by semi-transparent [MapSegment]s with
- * [MapVisualization.SEGMENT_INVERSE_DASH_PATTERN] to eliminate alpha double-darkening) and
- * propagates [clickable] to both base and overlay polylines so segments remain tappable when
- * sandwiched around routes or climbs (`REQ-UI-319`, `ATT-10019`).
+ * [SEGMENT_INVERSE_DASH_PATTERN_SINGLETON] and semi-transparent climbs with
+ * [CLIMB_INVERSE_DASH_PATTERN_SINGLETON] to eliminate alpha double-darkening) and
+ * propagates [clickable] to both base and overlay polylines so segments and climbs remain
+ * tappable when sandwiched around routes or tracks (`REQ-UI-319`, `ATT-10019`, `ATT-10078`).
  */
 @Composable
-private fun XRayPolyline(
+internal fun XRayPolyline(
     points: List<LatLng>,
     color: Color,
     width: Float,
