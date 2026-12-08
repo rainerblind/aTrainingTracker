@@ -293,17 +293,32 @@ class TestPoWeeklySession(unittest.TestCase):
             self.assertEqual(weeks["2026-KW48"]["status"], "NOT_PERFORMED")
 
     def test_att_10108_kw48_truthfulness_recorded_and_skills_wired(self):
-        """ATT-10108 (Q49-08): 2026-KW48 NOT_PERFORMED deviation is persisted and Ceremony 1 / rollover skills wire ensure-truthfulness."""
+        """ATT-10108 (Q49-08) / ATT-10133: 2026-KW48 is persisted cleanly (APPROVED with authentic PO baseline or NOT_PERFORMED deviation) and skills wire ensure-truthfulness."""
         rows = {
             r["iso_week"]: r
             for r in po_weekly_session.load_po_sessions(po_weekly_session.DEFAULT_PO_SESSIONS_PATH)
         }
         self.assertIn("2026-KW48", rows)
-        self.assertEqual(rows["2026-KW48"]["status"], "NOT_PERFORMED")
-        self.assertEqual(rows["2026-KW48"]["deviation"], "PO session not performed")
-        self.assertIsNone(rows["2026-KW48"]["human_approved_trailer"])
+        kw48 = rows["2026-KW48"]
         dev_md = os.path.join(po_weekly_session.DEFAULT_REVIEWS_DIR, "po_deviation_2026-KW48.md")
-        self.assertTrue(os.path.isfile(dev_md), f"Missing {dev_md}")
+        self.assertIn(kw48["status"], ("APPROVED", "NOT_PERFORMED"))
+        if kw48["status"] == "APPROVED":
+            import verify_requirement_governance as vrg
+
+            self.assertTrue(
+                vrg._is_authentic_po_session_record(kw48),
+                f"2026-KW48 APPROVED record failed authenticity invariants: {kw48}",
+            )
+            self.assertIsNone(kw48.get("deviation"))
+            self.assertEqual(kw48.get("schema_version"), "1.0.0")
+            self.assertFalse(
+                os.path.exists(dev_md),
+                f"Approved 2026-KW48 session should not retain stale deviation file {dev_md}",
+            )
+        else:
+            self.assertEqual(kw48["deviation"], "PO session not performed")
+            self.assertIsNone(kw48["human_approved_trailer"])
+            self.assertTrue(os.path.isfile(dev_md), f"Missing {dev_md}")
 
         for rel in (
             os.path.join(".agents", "skills", "sprint-planner", "SKILL.md"),

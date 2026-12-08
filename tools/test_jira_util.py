@@ -2783,8 +2783,26 @@ class TestATT10186LeanAaaV2Adjustments(unittest.TestCase):
 
         with open(os.path.join(repo_root, "docs", "management", "qa_plan.md"), encoding="utf-8") as f:
             qa_plan = f.read()
-        self.assertIn("Status**: Reviewed", qa_plan)
-        self.assertIn("Approver**: Pending PO Sign-Off", qa_plan)
+        import verify_requirement_governance as vrg
+
+        hdr = vrg.parse_work_product_header(qa_plan)
+        self.assertEqual(hdr["document_id"], "DOC-MGT-QA")
+        self.assertIn(hdr["status"], ("Approved", "Reviewed"))
+        if hdr["status"] == "Approved":
+            self.assertTrue(
+                vrg._is_human_approver(hdr["approver"]),
+                f"DOC-MGT-QA Approved status requires authentic human approver, got {hdr['approver']!r}",
+            )
+            self.assertIsNotNone(
+                vrg.parse_last_approved_baseline(hdr["last_approved_baseline"]),
+                f"DOC-MGT-QA missing valid Last-Approved-Baseline: {hdr['last_approved_baseline']!r}",
+            )
+            self.assertIsNotNone(
+                vrg.parse_working_tip_state(hdr["working_tip_state"]),
+                f"DOC-MGT-QA missing valid Working-Tip-State: {hdr['working_tip_state']!r}",
+            )
+        else:
+            self.assertEqual(hdr["approver"], "Pending PO Sign-Off")
         self.assertIn("stratified", qa_plan.lower())
         self.assertIn("0.05", qa_plan)
         self.assertIn("tier-c", qa_plan)
