@@ -1653,4 +1653,117 @@ class ExtendedRtsOdometrySmootherTest {
         val wheelT0NorthErrM = abs((smoothedWheelCold[0].latitude - baseLat) / degLat)
         assertTrue("effectiveSamples wheelStoppedConfirmed must suppress poor cold-start South pull (< 1.5 m, was $wheelT0NorthErrM m)", wheelT0NorthErrM < 1.5)
     }
+
+    // REQ-FIL-076.2 / TST-FIL-076.2: Curved 90-deg-turn cycling + GNSS dropout preserves calibrated wheel arc length <= 0.8%.
+    @Test
+    @Tst("TST-FIL-076.2")
+    fun cyclingCurvesAndGnssDropoutWithCalibratedWheelSensor_preservesArcLengthWithin08Pct_tstFil076_2() {
+        val baseLat = 48.70
+        val baseLon = 9.10
+        val baseTs = 240_000_000L
+        val samples = mutableListOf<RawOdometrySample>()
+
+        // Simulate a ~990 m urban errand with 4x sharp 90-deg turns (R = 8 m, v = 5.5 m/s) + a 10 s GNSS dropout.
+        // Advance true position along fine 10 ms sub-steps so 1-Hz GNSS fixes lie on true circular arcs (chord < arc).
+        var east = 0.0
+        var north = 0.0
+        var heading = PI / 2.0 // North
+        var trueWheelDist = 0.0
+        val totalSec = 180
+        val turnStarts = setOf(25, 65, 105, 145)
+        for (t in 0 until totalSec) {
+            val vTrue = when {
+                t < 3 -> 1.8 * (t + 1)
+                t >= totalSec - 3 -> 1.8 * (totalSec - 1 - t)
+                else -> 5.5
+            }
+            val inTurn = turnStarts.any { t in it until (it + 3) }
+            val omega = if (inTurn) -(PI / 2.0) / 3.0 else 0.0 // 90 deg right turn over 3 s (R ≈ 10.5 m)
+            if (t > 0) {
+                val subSteps = 100
+                val subDt = 1.0 / subSteps
+                for (s in 0 until subSteps) {
+                    val hMid = heading + 0.5 * omega * subDt
+                    east += vTrue * cos(hMid) * subDt
+                    north += vTrue * sin(hMid) * subDt
+                    heading += omega * subDt
+                    trueWheelDist += vTrue * subDt
+                }
+            }
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(east, north, baseLat, baseLon)
+            val gnssDropout = t in 80 until 90
+            // Slight corner-cutting GNSS jitter (~1.5 m inward) simulating urban smartphone fixes
+            val (jLat, jLon) = if (inTurn) {
+                ExtendedRtsOdometrySmoother.enuToLatLng(east - 1.5 * cos(heading), north - 1.5 * sin(heading), baseLat, baseLon)
+            } else lat to lon
+            samples += RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L,
+                latitude = if (gnssDropout) null else jLat,
+                longitude = if (gnssDropout) null else jLon,
+                speedMps = if (gnssDropout) null else vTrue * 0.96,
+                bearingDeg = if (gnssDropout) null else ExtendedRtsOdometrySmoother.headingToBearingDeg(heading),
+                accuracyMeters = if (gnssDropout) null else 4.5,
+                worldYawRateRadPerSec = omega,
+                wheelSpeedMps = vTrue,
+                wheelDistanceM = trueWheelDist,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+
+        val smoothed = ExtendedRtsOdometrySmoother.smoothSamples(samples)
+        val ertsDist = smoothed.sumOf { it.deltaDistanceMeters }
+        val relErr = abs(ertsDist - trueWheelDist) / trueWheelDist
+        assertTrue(
+            "ERTS wheel-anchored distance ($ertsDist m) must stay within <= 0.8% of calibrated wheel arc length ($trueWheelDist m; err=${"%.2f".format(relErr * 100)}%)",
+            relErr <= 0.008
+        )
+        assertEquals("Final stationary sample must emit 0.0 m", 0.0, smoothed.last().deltaDistanceMeters, 1e-9)
+    }
+
+    // REQ-FIL-076.2 / TST-FIL-076.2: Moderate +10 m/s (2x) wheel-slip spike stays Huber-gated under 0.05 var; stops emit 0.0 m.
+    @Test
+    @Tst("TST-FIL-076.2")
+    fun activeWheelSensorWithModerate2xSlipSpikeAndStaleStop_preservesHuberAndZeroStopInvariants_tstFil076_2() {
+        val baseLat = 48.70
+        val baseLon = 9.10
+        val baseTs = 250_000_000L
+        val samples = mutableListOf<RawOdometrySample>()
+        var east = 0.0
+        var wheelDist = 0.0
+        for (t in 0 until 45) {
+            val stopped = t >= 30
+            val vTrue = if (stopped) 0.0 else 5.5
+            if (t > 0 && !stopped) {
+                east += vTrue
+                wheelDist += vTrue
+            }
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(east, 0.0, baseLat, baseLon)
+            // Single-tick realistic moderate 2x slip spike (+5.5 -> 11.0 m/s) at t=15 & stale held 2.2 m/s at t=30..34
+            val rawWheel = when {
+                t == 15 -> 11.0
+                t in 30..34 -> 2.2 // Stale held with flat wheelDist, terminating at 0.0 at t=35
+                stopped -> 0.0
+                else -> vTrue
+            }
+            samples += RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = vTrue,
+                bearingDeg = 90.0,
+                accuracyMeters = 4.0,
+                worldYawRateRadPerSec = 0.0,
+                wheelSpeedMps = rawWheel,
+                wheelDistanceM = wheelDist,
+                carriageMode = if (stopped) PhoneCarriageMode.STATIONARY else PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val smoothed = ExtendedRtsOdometrySmoother.smoothSamples(samples)
+        assertTrue(
+            "Moderate 2x wheel-slip spike (11.0 m/s) must be Huber-damped well below raw spike (was ${smoothed[15].speedMps} m/s)",
+            smoothed[15].speedMps < 8.5
+        )
+        val stopDist = (30 until 45).sumOf { smoothed[it].deltaDistanceMeters }
+        assertEquals("Stale held stop & stationary rows must emit 0.0 m distance", 0.0, stopDist, 1e-9)
+    }
 }

@@ -36,7 +36,6 @@ import android.os.Build
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
-import androidx.core.location.LocationCompat
 import androidx.preference.PreferenceManager
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.trainingtracker.TrainingApplication
@@ -307,19 +306,9 @@ internal object AttFusedDeviceHardwareHelper {
         location.accuracy = result.fusedAccuracy.toFloat()
     }
 
-    fun extractRawAltitudeMeters(location: Location): Double? {
-        if (!location.hasAltitude()) return null
-        val alt = try {
-            if (LocationCompat.hasMslAltitude(location)) {
-                LocationCompat.getMslAltitudeMeters(location)
-            } else {
-                location.altitude
-            }
-        } catch (_: Throwable) {
-            location.altitude
-        }
-        return if (alt.isFinite()) alt else null
-    }
+    @JvmOverloads
+    fun extractRawAltitudeMeters(location: Location, context: Context? = null): Double? =
+        MslAltitudeResolver.resolveMslAltitudeMeters(location, context)
 
     fun deactivateAndUnregister(
         sensors: Iterable<MySensor<*>>,

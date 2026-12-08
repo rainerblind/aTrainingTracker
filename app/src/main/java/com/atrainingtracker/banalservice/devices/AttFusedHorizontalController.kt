@@ -286,7 +286,7 @@ class AttFusedHorizontalController(
         val acc = if (location.hasAccuracy() && !location.accuracy.isNaN()) location.accuracy.toDouble() else 10.0
         val locElapsedNs = try { location.elapsedRealtimeNanos } catch (_: Throwable) { 0L }
         val timestampMs = timestampNormalizer.resolveLocationTimestampMs(locElapsedNs, location.time)
-        val rawAltitudeM = AttFusedDeviceHardwareHelper.extractRawAltitudeMeters(location)
+        val rawAltitudeM = AttFusedDeviceHardwareHelper.extractRawAltitudeMeters(location, context)
         val hasGpsSpeed = location.hasSpeed() && !location.speed.isNaN() && location.speed >= 0.0f
         val gpsSpeed = if (hasGpsSpeed) location.speed.toDouble() else Double.NaN
         val gnssDispSpeed = directedBaselineEstimator.computeRawGnssDisplacementSpeedMps(lat, lon, acc, timestampMs)

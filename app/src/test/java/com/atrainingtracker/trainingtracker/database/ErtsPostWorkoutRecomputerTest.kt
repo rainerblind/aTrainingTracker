@@ -29,6 +29,7 @@ import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
 import com.atrainingtracker.banalservice.odometry.RawAltitudeSample
 import com.atrainingtracker.banalservice.odometry.SmoothedAltitudeSlopePoint
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
 import com.google.android.gms.maps.model.LatLng
@@ -3295,6 +3296,112 @@ class ErtsPostWorkoutRecomputerTest {
             }
             assertEquals(40, idx)
             assertEquals("Zero phantom stop distance across rows 20..39", 0.0, distAt39 - distAt19, 1e-6)
+        }
+    }
+
+    @Test
+    @Tst("TST-FIL-076.1")
+    fun coldStartGpsFallbackAndPause_populatesReferenceSourceAndAccuracyWithoutCliff_tstFil076_1(): Unit = runBlocking {
+        val baseFileName = "2026-12-08_060525_att10321"
+        val workoutId = createWorkout(baseFileName)
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        val baroCol = "ALTITUDE (Altitude from Pressure)"
+        val demCol = "ALTITUDE (Topografische Höhe (DEM))"
+        val gpsAltCol = "ALTITUDE (GPS)"
+
+        samplesDbManager.createNewTable(
+            baseFileName,
+            listOf(
+                SensorType.TIME_TOTAL, SensorType.TIME_ACTIVE, SensorType.LATITUDE, SensorType.LONGITUDE,
+                SensorType.SPEED_mps, SensorType.BEARING, SensorType.ACCURACY, SensorType.DISTANCE_m,
+                SensorType.DISTANCE_m_LAP, SensorType.ALTITUDE, SensorType.SLOPE, SensorType.VERTICAL_SPEED,
+                SensorType.ASCENT, SensorType.DESCENT
+            )
+        )
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"$baroCol\" REAL")
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"$demCol\" REAL")
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"$gpsAltCol\" REAL")
+
+        val baseTimeMs = 1_796_706_325_000L
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val baseLat = 48.70
+        val baseLon = 9.10
+        // Segment 0: 10 s cold-start at home with NULL DEM, coarse GPS acc=22 m, biased GPS alt 444.4 m, flat baro 259.2 m
+        for (i in 0 until 10) {
+            val cv = ContentValues().apply {
+                put("time", fmt.format(java.util.Date(baseTimeMs + i * 1_000L)))
+                put("TIME_TOTAL", i + 2)
+                put("TIME_ACTIVE", i + 2)
+                put("LATITUDE", baseLat + i * 0.00001)
+                put("LONGITUDE", baseLon)
+                put("SPEED_mps", if (i >= 5) 0.0 else 3.0)
+                put("BEARING", 0.0)
+                put("ACCURACY", 22.0)
+                put("DISTANCE_m", i * 2.0)
+                put("DISTANCE_m_LAP", i * 2.0)
+                put("ALTITUDE", 444.4)
+                put("SLOPE", 0.0)
+                put("VERTICAL_SPEED", 0)
+                put("ASCENT", 0.0)
+                put("DESCENT", 0.0)
+                put("\"$baroCol\"", 259.2)
+                putNull("\"$demCol\"")
+                put("\"$gpsAltCol\"", 444.4)
+            }
+            samplesDb.insert(tableName, null, cv)
+        }
+        // 331 s pause gap -> Segment 1: 80 s converged DEM 434.2 m, tight acc=4.5 m, flat baro 259.2 m
+        val seg1Ms = baseTimeMs + 9_000L + 331_000L
+        for (i in 0 until 80) {
+            val cv = ContentValues().apply {
+                put("time", fmt.format(java.util.Date(seg1Ms + i * 1_000L)))
+                put("TIME_TOTAL", 344 + i)
+                put("TIME_ACTIVE", 13 + i)
+                put("LATITUDE", baseLat + (10 + i) * 0.00004)
+                put("LONGITUDE", baseLon)
+                put("SPEED_mps", 5.0)
+                put("BEARING", 0.0)
+                put("ACCURACY", 4.5)
+                put("DISTANCE_m", 20.0 + i * 5.0)
+                put("DISTANCE_m_LAP", 20.0 + i * 5.0)
+                put("ALTITUDE", 434.2)
+                put("SLOPE", 0.0)
+                put("VERTICAL_SPEED", 0)
+                put("ASCENT", 0.0)
+                put("DESCENT", 0.0)
+                put("\"$baroCol\"", 259.2)
+                put("\"$demCol\"", 434.2)
+                put("\"$gpsAltCol\"", 436.5)
+            }
+            samplesDb.insert(tableName, null, cv)
+        }
+
+        val ok = ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId)
+        assertTrue("ERTS recompute must succeed", ok)
+
+        samplesDb.query(
+            tableName,
+            arrayOf("ALTITUDE", "\"$baroCol\"", "\"$gpsAltCol\""),
+            null, null, null, null, "_id ASC"
+        ).use { cursor ->
+            val alts = mutableListOf<Double>()
+            var idx = 0
+            while (cursor.moveToNext()) {
+                alts += cursor.getDouble(0)
+                assertEquals("Baro device column immutable", 259.2, cursor.getDouble(1), 0.0)
+                assertEquals("GPS device column immutable", if (idx < 10) 444.4 else 436.5, cursor.getDouble(2), 0.0)
+                idx++
+            }
+            assertEquals(90, alts.size)
+            assertTrue(
+                "Cold-start row 0 (${alts.first()} m) must align <= 2.0 m with finish (${alts.last()} m)",
+                kotlin.math.abs(alts.first() - alts.last()) <= 2.0
+            )
+            assertTrue(
+                "Cross-pause cliff row 9->10 (${alts[9]} -> ${alts[10]} m) must be <= 2.0 m",
+                kotlin.math.abs(alts[10] - alts[9]) <= 2.0
+            )
         }
     }
 }

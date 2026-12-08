@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.banalservice.odometry
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -1262,5 +1263,220 @@ class ExtendedRtsAltitudeSlopeSmootherTest {
             "BIKE_JERSEY_BACK clothing pumping flat ride ascent <= 2.0 m (was $totalAscent m)",
             totalAscent <= 2.0
         )
+    }
+
+    // REQ-FIL-076.1 / TST-FIL-076.1: Replay 2026-12-08_060525 cold-start coarse GPS + 331 s pause -> zero cliff.
+    @Test
+    @Tst("TST-FIL-076.1")
+    fun coldStartCoarseGpsBeforePause_propagatesConvergedBaroBiasBackwardWithoutCliff_tstFil076_1() {
+        val baseTs = 200_000_000L
+        val samples = mutableListOf<RawAltitudeSample>()
+        // Segment 0: 10 s cold-start at home (flat baro ~259.2 m ISA, coarse GPS acc=18..23 m biased +10 m to 444.4 m)
+        for (i in 0 until 10) {
+            samples += RawAltitudeSample(
+                timestampMs = baseTs + i * 1_000L,
+                rawAltitudeM = 259.2 + (i % 2) * 0.05,
+                referenceAltitudeM = 444.4,
+                smoothedSpeedMps = 4.0,
+                isStandstill = false,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                referenceIsGps = true,
+                referenceAccuracyMeters = 18.0 + (i % 6)
+            )
+        }
+        // 331 s pause gap -> Segment 1: 173 s return leg with converged DEM 434.2 m & flat baro ~259.1 m ISA
+        val seg1StartTs = baseTs + 9_000L + 331_000L
+        for (i in 0 until 173) {
+            val isFirst = i == 0
+            samples += RawAltitudeSample(
+                timestampMs = seg1StartTs + i * 1_000L,
+                rawAltitudeM = 259.1 + (i % 3) * 0.05,
+                referenceAltitudeM = 434.2,
+                smoothedSpeedMps = if (i < 168) 5.5 else 0.0,
+                isStandstill = i >= 168,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                isPauseGap = isFirst,
+                pauseDisplacementMeters = if (isFirst) 12.0 else null,
+                referenceIsGps = false,
+                referenceAccuracyMeters = 4.5
+            )
+        }
+        val smoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(samples)
+        val startAlt = smoothed.first().altitudeM
+        val prePauseAlt = smoothed[9].altitudeM
+        val postPauseAlt = smoothed[10].altitudeM
+        val finishAlt = smoothed.last().altitudeM
+        assertTrue(
+            "Pre-pause startup ($startAlt m) must align <= 2.0 m with finish ($finishAlt m)",
+            abs(startAlt - finishAlt) <= 2.0
+        )
+        assertTrue(
+            "Cross-pause cliff |${postPauseAlt - prePauseAlt}| must be <= 2.0 m (was $prePauseAlt -> $postPauseAlt m)",
+            abs(postPauseAlt - prePauseAlt) <= 2.0
+        )
+        assertEquals("Resume verticalSpeedMps must remain 0.0", 0.0, smoothed[10].verticalSpeedMps, 1e-12)
+        assertTrue("Flat ride ascent must remain <= 2.0 m (was ${smoothed.last().ascentM})", smoothed.last().ascentM <= 2.0)
+    }
+
+    // REQ-FIL-076.1 / TST-FIL-076.1: Standstill-ending Segment 0 defeats P_b collapse via max(P_h, P_b).
+    @Test
+    @Tst("TST-FIL-076.1")
+    fun standstillEndingColdStartSegment_usesMaxPhPbDatumVarianceWithoutCliff_tstFil076_1() {
+        val baseTs = 210_000_000L
+        val samples = mutableListOf<RawAltitudeSample>()
+        // Segment 0: 10 s cold-start ending in 6 s of standstill (hVec=[0,0,1] crushes P_b, while P_h stays ~100 m^2)
+        for (i in 0 until 10) {
+            val stopped = i >= 4
+            samples += RawAltitudeSample(
+                timestampMs = baseTs + i * 1_000L,
+                rawAltitudeM = 259.2,
+                referenceAltitudeM = 444.4,
+                smoothedSpeedMps = if (stopped) 0.0 else 2.5,
+                isStandstill = stopped,
+                carriageMode = if (stopped) PhoneCarriageMode.STATIONARY else PhoneCarriageMode.BIKE_HANDLEBAR,
+                referenceIsGps = true,
+                referenceAccuracyMeters = 22.0
+            )
+        }
+        val seg1StartTs = baseTs + 9_000L + 331_000L
+        for (i in 0 until 120) {
+            samples += RawAltitudeSample(
+                timestampMs = seg1StartTs + i * 1_000L,
+                rawAltitudeM = 259.2,
+                referenceAltitudeM = 434.2,
+                smoothedSpeedMps = 5.5,
+                isStandstill = false,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                isPauseGap = i == 0,
+                pauseDisplacementMeters = if (i == 0) 8.0 else null,
+                referenceIsGps = false,
+                referenceAccuracyMeters = 5.0
+            )
+        }
+        val smoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(samples)
+        val cliffM = abs(smoothed[10].altitudeM - smoothed[9].altitudeM)
+        val startFinishDiffM = abs(smoothed.first().altitudeM - smoothed.last().altitudeM)
+        assertTrue(
+            "Standstill-ending Segment 0 must use max(P_h, P_b) to eliminate cliff <= 1.0 m (was $cliffM m)",
+            cliffM <= 1.0
+        )
+        assertTrue(
+            "Start (${smoothed.first().altitudeM}) vs finish (${smoothed.last().altitudeM}) must agree <= 1.0 m",
+            startFinishDiffM <= 1.0
+        )
+    }
+
+    // REQ-FIL-076.1 / TST-FIL-076.1: Unanchored baro start, trailing n==1 segment, and isSameLocationPause guard.
+    @Test
+    @Tst("TST-FIL-076.1")
+    fun unanchoredBaroStartAndSingleSamplePause_propagateDatumSafelyWithoutDoubleCounting_tstFil076_1() {
+        val baseTs = 220_000_000L
+        val samples = mutableListOf<RawAltitudeSample>()
+        // Seg 0: 10 s unanchored baro-only startup (no DEM/GPS ref yet, raw ISA 259.2 m)
+        for (i in 0 until 10) {
+            samples += RawAltitudeSample(
+                timestampMs = baseTs + i * 1_000L,
+                rawAltitudeM = 259.2,
+                referenceAltitudeM = null,
+                smoothedSpeedMps = 4.0,
+                isStandstill = false,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        // 180 s pause -> Seg 1: 80 s converged DEM 434.2 m + baro 259.2 m
+        val seg1Start = baseTs + 9_000L + 180_000L
+        for (i in 0 until 80) {
+            samples += RawAltitudeSample(
+                timestampMs = seg1Start + i * 1_000L,
+                rawAltitudeM = 259.2,
+                referenceAltitudeM = 434.2,
+                smoothedSpeedMps = 5.0,
+                isStandstill = false,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                isPauseGap = i == 0
+            )
+        }
+        // 20 s pause -> Seg 2: trailing 1-sample segment (n == 1 metadata must stay finite & preserve ascent/descent)
+        samples += RawAltitudeSample(
+            timestampMs = seg1Start + 79_000L + 20_000L,
+            rawAltitudeM = 259.2,
+            referenceAltitudeM = 434.2,
+            smoothedSpeedMps = 0.0,
+            isStandstill = true,
+            isPauseGap = true
+        )
+        val smoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(samples)
+        assertEquals(samples.size, smoothed.size)
+        assertTrue(
+            "Unanchored baro Seg 0 must inherit converged post-pause datum ~434.2 m (was ${smoothed[0].altitudeM})",
+            abs(smoothed[0].altitudeM - 434.2) <= 1.5
+        )
+        assertEquals(434.2, smoothed.last().altitudeM, 1.0)
+        assertEquals(smoothed[smoothed.lastIndex - 1].ascentM, smoothed.last().ascentM, 1e-9)
+    }
+
+    // REQ-FIL-076.1 / TST-FIL-076.1: Baro-only n==1 Segment 0 must emit finite biasM=0.0 and couple backward across pause.
+    @Test
+    @Tst("TST-FIL-076.1")
+    fun singleSampleBaroOnlySegment0BeforePause_propagatesConvergedDatumBackward_tstFil076_1() {
+        val baseTs = 225_000_000L
+        val samples = mutableListOf<RawAltitudeSample>()
+        // Seg 0: single baro-only sample (n == 1, no reference, inheritedBaroBias = NaN -> raw ISA 259.2 m)
+        samples += RawAltitudeSample(
+            timestampMs = baseTs,
+            rawAltitudeM = 259.2,
+            referenceAltitudeM = null,
+            smoothedSpeedMps = 0.0,
+            isStandstill = true,
+            carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+        )
+        // 331 s pause -> Seg 1: converged 434.2 m DEM datum with same raw ISA pressure (true b_baro = -175.0 m)
+        val seg1Start = baseTs + 331_000L
+        for (i in 0 until 80) {
+            samples += RawAltitudeSample(
+                timestampMs = seg1Start + i * 1_000L,
+                rawAltitudeM = 259.2,
+                referenceAltitudeM = 434.2,
+                referenceIsGps = false,
+                smoothedSpeedMps = 5.0,
+                isStandstill = false,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                isPauseGap = i == 0
+            )
+        }
+        val smoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(samples)
+        assertEquals(samples.size, smoothed.size)
+        assertTrue(
+            "Baro-only n==1 Seg 0 must inherit converged 434.2 m datum backward (was ${smoothed[0].altitudeM})",
+            abs(smoothed[0].altitudeM - 434.2) <= 1.5
+        )
+        assertEquals(0.0, smoothed[1].verticalSpeedMps, 1e-9)
+        assertEquals(434.2, smoothed[1].altitudeM, 1.5)
+    }
+
+    // REQ-FIL-076.1 / TST-FIL-076.1: Multi-pause 610 s +12 m weather front & same-location shop rebound remain preserved.
+    @Test
+    @Tst("TST-FIL-076.1")
+    fun multiPauseWeatherFrontAndShopRebound_remainPreservedUnderCrossPauseBiasCoupling_tstFil076_1() {
+        val baseTs = 230_000_000L
+        val weatherSamples = mutableListOf<RawAltitudeSample>()
+        for (i in 0 until 60) {
+            weatherSamples += RawAltitudeSample(baseTs + i * 1_000L, 510.0, 510.0, 5.0, false)
+        }
+        val postWeatherTs = baseTs + 59_000L + 610_000L
+        for (i in 0 until 40) {
+            weatherSamples += RawAltitudeSample(postWeatherTs + i * 1_000L, 522.0, 510.0, 5.0, false, isPauseGap = i == 0)
+        }
+        val weatherSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(weatherSamples)
+        assertTrue(
+            "Pre-pause well-anchored 510 m must resist 610 s +12 m weather front (was ${weatherSmoothed[59].altitudeM})",
+            abs(weatherSmoothed[59].altitudeM - 510.0) <= 1.5
+        )
+        assertTrue(
+            "Post-pause well-anchored 510 m must stay near 510 m (was ${weatherSmoothed[60].altitudeM})",
+            abs(weatherSmoothed[60].altitudeM - 510.0) <= 1.5
+        )
+        val (shopSamples, shopPauseIdx) = buildClosedLoopShopPause(49L, 8.5, 35, PhoneCarriageMode.BIKE_HANDLEBAR)
+        assertShopPauseContinuity("[ATT-10321 regression] shop-pause", shopSamples, shopPauseIdx)
     }
 }

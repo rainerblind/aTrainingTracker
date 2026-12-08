@@ -369,8 +369,9 @@ object ErtsPostWorkoutRecomputer {
                 val rawDist = if (distIdx >= 0 && !cursor.isNull(distIdx)) cursor.getDouble(distIdx).takeIf { it.isFinite() } else null
                 val lapNr = if (lapNrIdx >= 0 && !cursor.isNull(lapNrIdx)) cursor.getLong(lapNrIdx) else null
 
+                val hasDemRef = demIdx >= 0 && !cursor.isNull(demIdx)
                 val refAlt = when {
-                    demIdx >= 0 && !cursor.isNull(demIdx) -> cursor.getDouble(demIdx).takeIf { it.isFinite() }
+                    hasDemRef -> cursor.getDouble(demIdx).takeIf { it.isFinite() }
                     gpsAltIdx >= 0 && !cursor.isNull(gpsAltIdx) -> cursor.getDouble(gpsAltIdx).takeIf { it.isFinite() }
                     else -> null
                 }
@@ -397,6 +398,7 @@ object ErtsPostWorkoutRecomputer {
                         yawRateRadPerSec = yawRate,
                         rawAltitude = canonicalAlt,
                         referenceAltitude = refAlt,
+                        referenceIsGps = !hasDemRef && refAlt != null,
                         wheelSpeedMps = null,
                         rawDistanceM = rawDist,
                         lapNr = lapNr,
@@ -924,8 +926,8 @@ object ErtsPostWorkoutRecomputer {
             } else null
             RawAltitudeSample(
                 timestampMs = row.timestampMs,
-                rawAltitudeM = row.rawAltitude ?: Double.NaN,
-                referenceAltitudeM = row.referenceAltitude,
+                rawAltitudeM = row.rawAltitude ?: Double.NaN, referenceAltitudeM = row.referenceAltitude,
+                referenceIsGps = row.referenceIsGps, referenceAccuracyMeters = row.accuracyM,
                 smoothedSpeedMps = speed,
                 carriageMode = row.effectiveCarriageMode,
                 baroResetStep = row.baroResetStep,
@@ -1487,6 +1489,7 @@ object ErtsPostWorkoutRecomputer {
         val rawBaroAltitude: Double? = null,
         val baroResetStep: Boolean = false,
         val isPauseGap: Boolean = false,
-        val wheelStoppedConfirmed: Boolean = false
+        val wheelStoppedConfirmed: Boolean = false,
+        val referenceIsGps: Boolean = false
     )
 }

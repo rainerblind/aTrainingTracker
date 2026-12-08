@@ -56,7 +56,9 @@ data class RawAltitudeSample(
     val carriageMode: PhoneCarriageMode = PhoneCarriageMode.UNKNOWN,
     val baroResetStep: Boolean = false,
     val isPauseGap: Boolean = false,
-    val pauseDisplacementMeters: Double? = null
+    val pauseDisplacementMeters: Double? = null,
+    val referenceIsGps: Boolean = false,
+    val referenceAccuracyMeters: Double? = null
 )
 
 /**
@@ -91,10 +93,19 @@ object ExtendedRtsAltitudeSlopeSmoother {
     const val SAME_LOCATION_REF_LOOKAHEAD_MS = 10_000L // Symmetric 10 s boundary window for pause DEM
     const val POST_PAUSE_DRIFT_WINDOW_MS = 180_000L // 180 s = 4*tau_qBias post-pause bias-drift window
     const val POST_PAUSE_DRIFT_ACTIVATION_M = 2.0 // Min 5-sample-median bias drift span for equilibration
+    const val GPS_REF_BASE_VAR_M2 = 64.0 // Baseline GPS altitude variance floor m^2 (REQ-FIL-076.1)
+    const val GPS_REF_DEFAULT_ACC_M = 8.0
+    const val GPS_REF_MIN_ACC_M = 5.0
+    const val GPS_REF_MAX_ACC_M = 50.0
+    const val GPS_VDOP_SCALE = 1.5
+    const val SAME_LOCATION_PRIOR_MAX_ALT_VAR_M2 = 9.0 // Max pre-pause alt variance eligible for forward pinning
+    const val PAUSE_BIAS_WEATHER_DRIFT_VAR_PER_SEC = 1e-3 // Weather pressure bias drift m^2/s (~0.3 m^2 / 5 min)
+    const val PAUSE_BIAS_MIN_VAR_M2 = 1e-3
+    const val PAUSE_BIAS_MAX_VAR_M2 = 100.0
+    const val PAUSE_BIAS_HUBER_K = 3.0
 
     private const val BRAKING_ACCEL_MIN_DT_SEC = 0.1
     private const val BRAKING_ACCEL_MAX_DT_SEC = 5.0
-    private const val POST_PAUSE_BIAS_DRIFT_MEDIAN_WINDOW = 5
     private const val POST_PAUSE_Q_BIAS_COEFF = 0.015
     private const val POST_PAUSE_Q_BIAS_MAX = 1.5
     private const val POST_PAUSE_Q_BIAS_TAU_SEC = 45.0
@@ -113,7 +124,6 @@ object ExtendedRtsAltitudeSlopeSmoother {
     private const val BARO_RESET_MIN_SUSTAINED_SAMPLES = 3
     private const val DEFAULT_VAR_DEM = 4.0    // Barometer-free DEM anchor variance m^2
     private const val BARO_EQUIPPED_VAR_DEM = 16.0 // Barometer-armed DEM anchor variance m^2 (REQ-FIL-048.2)
-    private const val DEM_STEP_GATE_THRESHOLD_M = 3.0 // |deltaRef - deltaBaro| DEM step-discrepancy gate (REQ-FIL-048.2)
     private const val HUBER_K = 2.5
     private const val STANDSTILL_SPEED_THRESHOLD_MPS = 0.3
 
@@ -152,23 +162,14 @@ object ExtendedRtsAltitudeSlopeSmoother {
         return rawSlope.coerceIn(-MAX_PHYSICAL_SLOPE, MAX_PHYSICAL_SLOPE)
     }
 
-    private data class AltitudeSegmentResult(
-        val points: List<SmoothedAltitudeSlopePoint>,
-        val endAltitudeM: Double,
-        val endBaroBiasM: Double,
-        val endRefAltM: Double,
-        val endAnchorAltM: Double,
-        val endAscentM: Double,
-        val endDescentM: Double
-    )
-
-    private data class SegmentContinuityPrior(
-        val hasPriorSegment: Boolean,
-        val fallbackInitialAlt: Double,
-        val inheritedBaroBias: Double,
-        val prevEndRefAltM: Double,
-        val prevEndAnchorAltM: Double
-    )
+    internal fun referenceVarianceM2(sample: RawAltitudeSample, hasBaroData: Boolean): Double {
+        if (!sample.referenceIsGps) {
+            return if (hasBaroData) BARO_EQUIPPED_VAR_DEM else DEFAULT_VAR_DEM
+        }
+        val acc = sample.referenceAccuracyMeters?.takeIf { it.isFinite() && it > 0.0 } ?: GPS_REF_DEFAULT_ACC_M
+        val vSigma = GPS_VDOP_SCALE * acc.coerceIn(GPS_REF_MIN_ACC_M, GPS_REF_MAX_ACC_M)
+        return max(GPS_REF_BASE_VAR_M2, vSigma * vSigma)
+    }
 
     /**
      * Overflow-safe check for whether two consecutive altitude sample timestamps span a pause gap
@@ -199,10 +200,11 @@ object ExtendedRtsAltitudeSlopeSmoother {
             }
         }
 
-        val result = ArrayList<SmoothedAltitudeSlopePoint>(n)
+        val segments = ArrayList<AltitudeSegmentResult>()
         var segStart = 0
         var hasPriorSegment = false
         var fallbackAlt = globalFallbackAlt
+        var prevEndAltVar = Double.POSITIVE_INFINITY
         var inheritedBaroBias = Double.NaN
         var prevEndRefAlt = Double.NaN
         var prevEndAnchorAlt = Double.NaN
@@ -221,7 +223,7 @@ object ExtendedRtsAltitudeSlopeSmoother {
             }
 
             val prior = SegmentContinuityPrior(
-                hasPriorSegment, fallbackAlt, inheritedBaroBias, prevEndRefAlt, prevEndAnchorAlt
+                hasPriorSegment, fallbackAlt, prevEndAltVar, inheritedBaroBias, prevEndRefAlt, prevEndAnchorAlt
             )
             val segResult = smoothContiguousSegment(
                 samples = samples.subList(segStart, segEnd),
@@ -229,9 +231,10 @@ object ExtendedRtsAltitudeSlopeSmoother {
                 ascentOffset = runningAscent,
                 descentOffset = runningDescent
             )
-            result.addAll(segResult.points)
+            segments.add(segResult)
             hasPriorSegment = true
             fallbackAlt = segResult.endAltitudeM
+            prevEndAltVar = segResult.endAltVarM2
             inheritedBaroBias = segResult.endBaroBiasM
             prevEndRefAlt = segResult.endRefAltM
             prevEndAnchorAlt = segResult.endAnchorAltM
@@ -240,26 +243,13 @@ object ExtendedRtsAltitudeSlopeSmoother {
             segStart = segEnd
         }
 
+        propagateBaroBiasBackwardAcrossPauses(segments)
+
+        val result = ArrayList<SmoothedAltitudeSlopePoint>(n)
+        for (seg in segments) {
+            result.addAll(seg.points)
+        }
         return result
-    }
-
-    private fun exceedsWindowMs(earlierTsMs: Long, laterTsMs: Long, windowMs: Long): Boolean =
-        laterTsMs > earlierTsMs && earlierTsMs <= Long.MAX_VALUE - windowMs && laterTsMs > earlierTsMs + windowMs
-
-    private fun resolveInitialSegmentReference(samples: List<RawAltitudeSample>): Double? {
-        val startTsMs = samples.firstOrNull()?.timestampMs ?: return null
-        return samples.asSequence()
-            .takeWhile { !exceedsWindowMs(startTsMs, it.timestampMs, SAME_LOCATION_REF_LOOKAHEAD_MS) }
-            .mapNotNull { it.referenceAltitudeM?.takeIf(Double::isFinite) }
-            .firstOrNull()
-    }
-
-    private fun resolveTrailingSegmentReference(samples: List<RawAltitudeSample>): Double {
-        val endTsMs = samples.lastOrNull()?.timestampMs ?: return Double.NaN
-        return samples.asReversed().asSequence()
-            .takeWhile { !exceedsWindowMs(it.timestampMs, endTsMs, SAME_LOCATION_REF_LOOKAHEAD_MS) }
-            .mapNotNull { it.referenceAltitudeM?.takeIf(Double::isFinite) }
-            .firstOrNull() ?: Double.NaN
     }
 
     private fun isSameLocationPauseSegment(
@@ -268,8 +258,11 @@ object ExtendedRtsAltitudeSlopeSmoother {
         hasReference: Boolean,
         prior: SegmentContinuityPrior
     ): Boolean {
-        val eligible = prior.hasPriorSegment && hasBaroData && hasReference
-        if (!eligible || !prior.fallbackInitialAlt.isFinite()) return false
+        val priorReady = prior.hasPriorSegment && hasBaroData && hasReference &&
+            prior.fallbackInitialAlt.isFinite() &&
+            prior.prevEndAltVarM2.isFinite() &&
+            prior.prevEndAltVarM2 <= SAME_LOCATION_PRIOR_MAX_ALT_VAR_M2
+        if (!priorReady) return false
         val pauseDispM = samples.first().pauseDisplacementMeters?.takeIf { it.isFinite() && it >= 0.0 }
         val dispOk = pauseDispM == null || pauseDispM <= MAX_STATIONARY_PAUSE_DISPLACEMENT_M
         val initialRef = resolveInitialSegmentReference(samples)
@@ -281,13 +274,6 @@ object ExtendedRtsAltitudeSlopeSmoother {
             pauseDispM != null && pauseDispM <= MAX_STATIONARY_PAUSE_DISPLACEMENT_M
         }
         return dispOk && refOk
-    }
-
-    private fun pairedBiasDeltaM(dRef: Double, dBaro: Double): Double {
-        val isDemCliff = abs(dRef) > DEM_STEP_GATE_THRESHOLD_M &&
-            abs(dRef - dBaro) > DEM_STEP_GATE_THRESHOLD_M &&
-            abs(dBaro) < abs(dRef)
-        return if (isDemCliff) 0.0 else dBaro - dRef
     }
 
     /**
@@ -333,21 +319,6 @@ object ExtendedRtsAltitudeSlopeSmoother {
         return slidingMedianSpan(cumulativeDrift)
     }
 
-    private fun slidingMedianSpan(values: List<Double>): Double {
-        if (values.size < POST_PAUSE_BIAS_DRIFT_MEDIAN_WINDOW) return 0.0
-        var minMedian = Double.POSITIVE_INFINITY
-        var maxMedian = Double.NEGATIVE_INFINITY
-        val win = DoubleArray(POST_PAUSE_BIAS_DRIFT_MEDIAN_WINDOW)
-        for (i in 0..(values.size - POST_PAUSE_BIAS_DRIFT_MEDIAN_WINDOW)) {
-            for (j in win.indices) win[j] = values[i + j]
-            win.sort()
-            val median = win[POST_PAUSE_BIAS_DRIFT_MEDIAN_WINDOW / 2]
-            minMedian = min(minMedian, median)
-            maxMedian = max(maxMedian, median)
-        }
-        return max(0.0, maxMedian - minMedian)
-    }
-
     private fun smoothContiguousSegment(
         samples: List<RawAltitudeSample>,
         prior: SegmentContinuityPrior,
@@ -359,6 +330,8 @@ object ExtendedRtsAltitudeSlopeSmoother {
         val n = samples.size
         if (n == 1) {
             val s0 = samples[0]
+            val hasBaroSingle = s0.rawAltitudeM.isFinite()
+            val hasRefSingle = s0.referenceAltitudeM?.isFinite() == true
             val alt = s0.referenceAltitudeM?.takeIf { it.isFinite() }
                 ?: s0.rawAltitudeM.takeIf { it.isFinite() }?.let { raw ->
                     if (inheritedBaroBias.isFinite()) raw - inheritedBaroBias else raw
@@ -366,7 +339,16 @@ object ExtendedRtsAltitudeSlopeSmoother {
                 ?: fallbackInitialAlt
             val pt = SmoothedAltitudeSlopePoint(s0.timestampMs, alt, 0.0, 0.0, ascentOffset, descentOffset)
             val endRef = resolveTrailingSegmentReference(samples)
-            return AltitudeSegmentResult(listOf(pt), alt, inheritedBaroBias, endRef, alt, ascentOffset, descentOffset)
+            val altVar = if (hasRefSingle) referenceVarianceM2(s0, hasBaroSingle) else 400.0
+            val biasM = if (hasBaroSingle) s0.rawAltitudeM - alt else inheritedBaroBias
+            val biasVar = if (hasBaroSingle && hasRefSingle) altVar else UNANCHORED_BIAS_VAR_M2
+            return AltitudeSegmentResult(
+                points = listOf(pt), endAltitudeM = alt, endAltVarM2 = altVar,
+                startBiasM = biasM, startBiasVarM2 = biasVar, endBaroBiasM = biasM, endBiasVarM2 = biasVar,
+                endRefAltM = endRef, endAnchorAltM = alt, endAscentM = ascentOffset, endDescentM = descentOffset,
+                startTsMs = s0.timestampMs, endTsMs = s0.timestampMs, hasBaroData = hasBaroSingle,
+                hasBaroResetStep = false, isSameLocationPause = false, postPauseEquilibrationActive = false
+            )
         }
 
         // Determine sensor availability across samples (REQ-FIL-033.1, REQ-FIL-033.3)
@@ -415,8 +397,8 @@ object ExtendedRtsAltitudeSlopeSmoother {
                 val seedQnh = hasInitialRef && firstSample.rawAltitudeM.isFinite()
                 x[2] = if (seedQnh) firstSample.rawAltitudeM - initialAlt else 0.0
             }
-            // Gate 3 Watchpoint 1: match tick-0 baro-armed DEM variance to BARO_EQUIPPED_VAR_DEM (16.0 m^2)
-            p[0][0] = if (hasInitialRef) (if (hasBaroData) BARO_EQUIPPED_VAR_DEM else DEFAULT_VAR_DEM) else 400.0
+            // Match tick-0 variance to source- and accuracy-weighted reference variance (REQ-FIL-048.2, REQ-FIL-076.1)
+            p[0][0] = if (hasInitialRef) referenceVarianceM2(firstSample, hasBaroData) else 400.0
             p[1][1] = DEFAULT_INITIAL_SLOPE_VAR
             p[2][2] = if (hasReference) 400.0 else 1e-4
         }
@@ -605,7 +587,7 @@ object ExtendedRtsAltitudeSlopeSmoother {
             // and step-gate genuine urban DEM jumps without vetoing flat DEM on baro spikes; REQ-FIL-033.1/.3, REQ-FIL-048.2)
             val refAlt = sample.referenceAltitudeM
             if (refAlt != null && refAlt.isFinite()) {
-                val baseVarDem = if (hasBaroData) BARO_EQUIPPED_VAR_DEM else DEFAULT_VAR_DEM
+                val baseVarDem = referenceVarianceM2(sample, hasBaroData)
                 var varRef = baseVarDem
                 // Gate 3 Watchpoint 2: guard step-discrepancy gating on !isBaroResetStep, finite baro,
                 // and genuine reference jump (|deltaRef| > threshold && |deltaBaro| < |deltaRef|) so
@@ -773,19 +755,30 @@ object ExtendedRtsAltitudeSlopeSmoother {
         }
 
         val endAlt = result.last().altitudeM.takeIf { it.isFinite() } ?: fallbackInitialAlt
+        val startBias = if (hasBaroData && smoothedStates.first()[2].isFinite()) {
+            smoothedStates.first()[2]
+        } else inheritedBaroBias
         val endBias = if (hasBaroData && smoothedStates.last()[2].isFinite()) {
             smoothedStates.last()[2]
-        } else {
-            inheritedBaroBias
-        }
+        } else inheritedBaroBias
+        // Use max(P_h, P_b) so standstill hVec=[0,0,1] P_b collapse never hides high datum variance P_h (REQ-FIL-076.1)
+        val startBiasVar = if (hasBaroData && hasReference) {
+            max(smoothedCovs.first()[0][0], smoothedCovs.first()[2][2])
+        } else UNANCHORED_BIAS_VAR_M2
+        val endBiasVar = if (hasBaroData && hasReference) {
+            max(smoothedCovs.last()[0][0], smoothedCovs.last()[2][2])
+        } else UNANCHORED_BIAS_VAR_M2
+        val endAltVar = if (hasReference) smoothedCovs.last()[0][0] else 400.0
+        val hasResetStep = directResetSteps.isNotEmpty() || samples.any { it.baroResetStep }
         return AltitudeSegmentResult(
-            points = result,
-            endAltitudeM = endAlt,
-            endBaroBiasM = endBias,
+            points = result, endAltitudeM = endAlt, endAltVarM2 = endAltVar,
+            startBiasM = startBias, startBiasVarM2 = startBiasVar, endBaroBiasM = endBias, endBiasVarM2 = endBiasVar,
             endRefAltM = resolveTrailingSegmentReference(samples),
             endAnchorAltM = anchorAlt.takeIf { it.isFinite() } ?: endAlt,
-            endAscentM = cumulativeAscent,
-            endDescentM = cumulativeDescent
+            endAscentM = cumulativeAscent, endDescentM = cumulativeDescent,
+            startTsMs = samples.first().timestampMs, endTsMs = samples.last().timestampMs,
+            hasBaroData = hasBaroData, hasBaroResetStep = hasResetStep,
+            isSameLocationPause = isSameLocationPause, postPauseEquilibrationActive = postPauseEquilibrationActive
         )
     }
 
@@ -972,4 +965,132 @@ object ExtendedRtsAltitudeSlopeSmoother {
             }
         }
     }
+}
+
+private const val UNANCHORED_BIAS_VAR_M2 = 1e4
+private const val POST_PAUSE_BIAS_DRIFT_MEDIAN_WINDOW = 5
+private const val DEM_STEP_GATE_THRESHOLD_M = 3.0
+private const val MS_PER_SECOND = 1000.0
+private const val BIAS_EPSILON = 1e-9
+private const val MIN_BIAS_VAR_FLOOR_M2 = 1e-6
+
+private data class AltitudeSegmentResult(
+    val points: List<SmoothedAltitudeSlopePoint>,
+    val endAltitudeM: Double,
+    val endAltVarM2: Double,
+    val startBiasM: Double, val startBiasVarM2: Double,
+    val endBaroBiasM: Double, val endBiasVarM2: Double,
+    val endRefAltM: Double, val endAnchorAltM: Double,
+    val endAscentM: Double, val endDescentM: Double,
+    val startTsMs: Long, val endTsMs: Long,
+    val hasBaroData: Boolean, val hasBaroResetStep: Boolean,
+    val isSameLocationPause: Boolean, val postPauseEquilibrationActive: Boolean
+)
+
+private data class SegmentContinuityPrior(
+    val hasPriorSegment: Boolean,
+    val fallbackInitialAlt: Double,
+    val prevEndAltVarM2: Double,
+    val inheritedBaroBias: Double,
+    val prevEndRefAltM: Double,
+    val prevEndAnchorAltM: Double
+)
+
+private fun isBackwardBiasCouplingEligible(curr: AltitudeSegmentResult, next: AltitudeSegmentResult): Boolean {
+    val flagsOk = curr.hasBaroData && next.hasBaroData &&
+        !curr.hasBaroResetStep && !next.isSameLocationPause && !next.postPauseEquilibrationActive
+    val varsOk = curr.endBaroBiasM.isFinite() && next.startBiasM.isFinite() &&
+        curr.endBiasVarM2.isFinite() && next.startBiasVarM2.isFinite() &&
+        next.startBiasVarM2 < UNANCHORED_BIAS_VAR_M2
+    return flagsOk && varsOk
+}
+
+private fun applyBackwardBiasStep(curr: AltitudeSegmentResult, next: AltitudeSegmentResult): AltitudeSegmentResult {
+    val dtPauseSec = if (next.startTsMs > curr.endTsMs) (next.startTsMs - curr.endTsMs) / MS_PER_SECOND else 0.0
+    val qPause = (dtPauseSec * ExtendedRtsAltitudeSlopeSmoother.PAUSE_BIAS_WEATHER_DRIFT_VAR_PER_SEC).coerceIn(
+        ExtendedRtsAltitudeSlopeSmoother.PAUSE_BIAS_MIN_VAR_M2,
+        ExtendedRtsAltitudeSlopeSmoother.PAUSE_BIAS_MAX_VAR_M2
+    )
+    val yBias = next.startBiasM - curr.endBaroBiasM
+    val sBase = curr.endBiasVarM2 + qPause + next.startBiasVarM2
+    var updated = curr
+    if (sBase.isFinite() && sBase >= BIAS_EPSILON) {
+        val mahal = abs(yBias) / sqrt(sBase)
+        val huberK = ExtendedRtsAltitudeSlopeSmoother.PAUSE_BIAS_HUBER_K
+        val qEff = if (mahal > huberK) {
+            val scale = mahal / huberK
+            qPause + sBase * (scale * scale - 1.0)
+        } else qPause
+        val kBias = (curr.endBiasVarM2 / (curr.endBiasVarM2 + qEff + next.startBiasVarM2)).coerceIn(0.0, 1.0)
+        val deltaBias = kBias * yBias
+        if (deltaBias.isFinite()) {
+            val shifted = if (abs(deltaBias) > BIAS_EPSILON) {
+                curr.points.map { it.copy(altitudeM = it.altitudeM - deltaBias) }
+            } else curr.points
+            val newStartBias = if (curr.startBiasM.isFinite()) curr.startBiasM + deltaBias else curr.startBiasM
+            val newStartVar = if (curr.startBiasVarM2.isFinite()) {
+                max(MIN_BIAS_VAR_FLOOR_M2, (1.0 - kBias) * curr.startBiasVarM2)
+            } else curr.startBiasVarM2
+            val newEndVar = max(MIN_BIAS_VAR_FLOOR_M2, (1.0 - kBias) * curr.endBiasVarM2)
+            updated = curr.copy(
+                points = shifted, endAltitudeM = curr.endAltitudeM - deltaBias,
+                startBiasM = newStartBias, startBiasVarM2 = newStartVar,
+                endBaroBiasM = curr.endBaroBiasM + deltaBias, endBiasVarM2 = newEndVar
+            )
+        }
+    }
+    return updated
+}
+
+/**
+ * Propagates converged barometric bias backward across pause gaps via Huber-gated scalar RTS (`REQ-FIL-076.1`),
+ * translating uncertain pre-pause segments rigidly onto the converged datum while preserving slope,
+ * `verticalSpeedMps`, ascent/descent, weather shifts (`TST-FIL-045.3`), and pause priors (`REQ-FIL-060`).
+ */
+private fun propagateBaroBiasBackwardAcrossPauses(segments: MutableList<AltitudeSegmentResult>) {
+    for (m in segments.size - 2 downTo 0) {
+        val curr = segments[m]
+        val next = segments[m + 1]
+        if (isBackwardBiasCouplingEligible(curr, next)) {
+            segments[m] = applyBackwardBiasStep(curr, next)
+        }
+    }
+}
+
+private fun exceedsWindowMs(earlierTsMs: Long, laterTsMs: Long, windowMs: Long): Boolean =
+    laterTsMs > earlierTsMs && earlierTsMs <= Long.MAX_VALUE - windowMs && laterTsMs > earlierTsMs + windowMs
+
+private fun resolveInitialSegmentReference(samples: List<RawAltitudeSample>): Double? {
+    val startTsMs = samples.firstOrNull()?.timestampMs ?: return null
+    val win = ExtendedRtsAltitudeSlopeSmoother.SAME_LOCATION_REF_LOOKAHEAD_MS
+    return samples.asSequence().takeWhile { !exceedsWindowMs(startTsMs, it.timestampMs, win) }
+        .mapNotNull { it.referenceAltitudeM?.takeIf(Double::isFinite) }.firstOrNull()
+}
+
+private fun resolveTrailingSegmentReference(samples: List<RawAltitudeSample>): Double {
+    val endTsMs = samples.lastOrNull()?.timestampMs ?: return Double.NaN
+    val win = ExtendedRtsAltitudeSlopeSmoother.SAME_LOCATION_REF_LOOKAHEAD_MS
+    return samples.asReversed().asSequence().takeWhile { !exceedsWindowMs(it.timestampMs, endTsMs, win) }
+        .mapNotNull { it.referenceAltitudeM?.takeIf(Double::isFinite) }.firstOrNull() ?: Double.NaN
+}
+
+private fun pairedBiasDeltaM(dRef: Double, dBaro: Double): Double {
+    val isDemCliff = abs(dRef) > DEM_STEP_GATE_THRESHOLD_M &&
+        abs(dRef - dBaro) > DEM_STEP_GATE_THRESHOLD_M && abs(dBaro) < abs(dRef)
+    return if (isDemCliff) 0.0 else dBaro - dRef
+}
+
+private fun slidingMedianSpan(values: List<Double>): Double {
+    if (values.size < POST_PAUSE_BIAS_DRIFT_MEDIAN_WINDOW) return 0.0
+    var minMedian = Double.POSITIVE_INFINITY
+    var maxMedian = Double.NEGATIVE_INFINITY
+    val win = DoubleArray(POST_PAUSE_BIAS_DRIFT_MEDIAN_WINDOW)
+    for (i in 0..(values.size - POST_PAUSE_BIAS_DRIFT_MEDIAN_WINDOW)) {
+        for (j in win.indices) win[j] = values[i + j]
+        win.sort()
+        val median = win[POST_PAUSE_BIAS_DRIFT_MEDIAN_WINDOW / 2]
+        minMedian = min(minMedian, median)
+        maxMedian = max(maxMedian, median)
+    }
+    return max(0.0, maxMedian - minMedian)
 }

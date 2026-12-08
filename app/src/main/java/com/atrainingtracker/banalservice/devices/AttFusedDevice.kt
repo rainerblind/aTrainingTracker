@@ -492,7 +492,7 @@ open class AttFusedDevice @JvmOverloads constructor(
     private fun handleLocationVerticalOnly(location: Location) {
         val elapsedNs = try { location.elapsedRealtimeNanos } catch (_: Throwable) { 0L }
         val monoMs = timestampNormalizer.resolveLocationTimestampMs(elapsedNs, location.time)
-        AttFusedDeviceHardwareHelper.extractRawAltitudeMeters(location)?.let {
+        AttFusedDeviceHardwareHelper.extractRawAltitudeMeters(location, mContext)?.let {
             verticalController.bufferDirectGpsReference(it, monoMs)
         }
         if (verticalController.isEffectiveDem) {
