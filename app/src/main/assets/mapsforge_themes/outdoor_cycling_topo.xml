@@ -70,23 +70,25 @@
 
     <!-- Subdued Topographic Contour Lines (Freizeitkarte name + OpenAndroMaps/OSM ele labels) -->
     <rule e="way" k="contour_ext" v="elevation_minor" zoom-min="15">
-        <line stroke="#48A88D6E" stroke-width="0.28" scale="none" />
+        <line stroke="#48A88D6E" stroke-width="0.28" scale="none" curve="cubic" stroke-linejoin="round" />
     </rule>
     <rule e="way" k="contour_ext" v="elevation_medium" zoom-min="14">
-        <line stroke="#669E7F5E" stroke-width="0.42" scale="none" />
+        <line stroke="#669E7F5E" stroke-width="0.42" scale="none" curve="cubic" stroke-linejoin="round" />
     </rule>
     <rule e="way" k="contour_ext" v="elevation_major" zoom-min="12">
-        <line stroke="#8A926D49" stroke-width="0.65" scale="none" />
+        <line stroke="#8A926D49" stroke-width="0.65" scale="none" curve="cubic" stroke-linejoin="round" />
         <rule e="way" k="*" v="*" zoom-min="14">
             <pathText k="ele" font-size="7.5" fill="#A0856444" stroke="#CCF6F7F4" stroke-width="1.2" priority="-20" repeat-gap="280" repeat-start="65" />
             <pathText k="name" font-size="7.5" fill="#A0856444" stroke="#CCF6F7F4" stroke-width="1.2" priority="-20" repeat-gap="280" repeat-start="65" />
         </rule>
     </rule>
     <rule e="way" k="contour" v="elevation" zoom-min="14">
-        <line stroke="#58A28666" stroke-width="0.35" scale="none" />
-        <rule e="way" k="*" v="*" zoom-min="15">
-            <pathText k="ele" font-size="7" fill="#90856444" stroke="#CCF6F7F4" stroke-width="1.2" priority="-20" repeat-gap="280" repeat-start="65" />
-            <pathText k="name" font-size="7" fill="#90856444" stroke="#CCF6F7F4" stroke-width="1.2" priority="-20" repeat-gap="280" repeat-start="65" />
+        <rule e="way" k="contour_ext" v="~">
+            <line stroke="#58A28666" stroke-width="0.35" scale="none" curve="cubic" stroke-linejoin="round" />
+            <rule e="way" k="*" v="*" zoom-min="15">
+                <pathText k="ele" font-size="7" fill="#90856444" stroke="#CCF6F7F4" stroke-width="1.2" priority="-20" repeat-gap="280" repeat-start="65" />
+                <pathText k="name" font-size="7" fill="#90856444" stroke="#CCF6F7F4" stroke-width="1.2" priority="-20" repeat-gap="280" repeat-start="65" />
+            </rule>
         </rule>
     </rule>
 
