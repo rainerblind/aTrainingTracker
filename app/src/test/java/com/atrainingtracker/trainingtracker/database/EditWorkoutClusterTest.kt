@@ -691,6 +691,42 @@ class EditWorkoutClusterTest {
      * TST-REV-018.2: moveWorkoutToCluster updates altitude extrema on both clusters,
      * expands target bounds from getWorkoutBounds, and recalculates source bounds via recalculateClusterAnchors.
      */
+    private fun stubWorkoutBoundsRow(
+        workoutId: Long,
+        minLat: Double?,
+        minLng: Double?,
+        maxLat: Double?,
+        maxLng: Double?
+    ) {
+        val cursor = mockk<android.database.Cursor>(relaxed = true)
+        val hasRow = minLat != null || minLng != null || maxLat != null || maxLng != null
+        every { cursor.moveToFirst() } returns hasRow
+        every { cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MIN_LAT) } returns 0
+        every { cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MIN_LNG) } returns 1
+        every { cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MAX_LAT) } returns 2
+        every { cursor.getColumnIndexOrThrow(WorkoutSummaries.BOUND_MAX_LNG) } returns 3
+        every { cursor.isNull(0) } returns (minLat == null)
+        every { cursor.isNull(1) } returns (minLng == null)
+        every { cursor.isNull(2) } returns (maxLat == null)
+        every { cursor.isNull(3) } returns (maxLng == null)
+        if (minLat != null) every { cursor.getDouble(0) } returns minLat
+        if (minLng != null) every { cursor.getDouble(1) } returns minLng
+        if (maxLat != null) every { cursor.getDouble(2) } returns maxLat
+        if (maxLng != null) every { cursor.getDouble(3) } returns maxLng
+        every {
+            mockSummariesDb.query(
+                WorkoutSummaries.TABLE,
+                match { it.size == 4 && it[0] == WorkoutSummaries.BOUND_MIN_LAT },
+                any(),
+                match { it.size == 1 && it[0] == workoutId.toString() },
+                null,
+                null,
+                null,
+                "1"
+            )
+        } returns cursor
+    }
+
     @Test
     fun testMoveWorkoutToCluster_updatesAltitudeExtremaAndRecalculatesBounds() {
         val workoutId = 109L
@@ -703,10 +739,7 @@ class EditWorkoutClusterTest {
         every { mockSummariesManager.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MIN) } returns LatLng(12.04, 12.04)
         every { mockSummariesManager.getExtremaPosition(workoutId, SensorType.ALTITUDE, ExtremaType.MAX) } returns LatLng(12.18, 12.18)
         every { mockSummariesManager.getDouble(workoutId, WorkoutSummaries.DISTANCE_TOTAL_m) } returns 6000.0
-        every { mockSummariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MIN_LAT) } returns 9.8
-        every { mockSummariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MIN_LNG) } returns 9.8
-        every { mockSummariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MAX_LAT) } returns 12.5
-        every { mockSummariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MAX_LNG) } returns 12.6
+        stubWorkoutBoundsRow(workoutId, 9.8, 9.8, 12.5, 12.6)
 
         val oldCluster = WorkoutCluster(
             id = oldClusterId,
@@ -783,10 +816,7 @@ class EditWorkoutClusterTest {
         every {
             mockSummariesManager.getExtremaPosition(survivingId, SensorType.ALTITUDE, ExtremaType.MAX)
         } returns LatLng(10.10, 10.10)
-        every { mockSummariesManager.getDouble(survivingId, WorkoutSummaries.BOUND_MIN_LAT) } returns 10.0
-        every { mockSummariesManager.getDouble(survivingId, WorkoutSummaries.BOUND_MIN_LNG) } returns 10.1
-        every { mockSummariesManager.getDouble(survivingId, WorkoutSummaries.BOUND_MAX_LAT) } returns 10.4
-        every { mockSummariesManager.getDouble(survivingId, WorkoutSummaries.BOUND_MAX_LNG) } returns 10.5
+        stubWorkoutBoundsRow(survivingId, 10.0, 10.1, 10.4, 10.5)
 
         val portSpy = spyk(SummariesManagerClusterWorkoutDataPort(mockContext))
         every { portSpy.forEachRemainingWorkoutForClusterDesc(oldClusterId, any()) } answers {
@@ -835,10 +865,7 @@ class EditWorkoutClusterTest {
         assertEquals(WorkoutSummaries.BOUND_MAX_LNG, ClusterWorkoutDataPort.BOUND_MAX_LNG)
 
         val port = SummariesManagerClusterWorkoutDataPort(mockContext)
-        every { mockSummariesManager.getDouble(42L, WorkoutSummaries.BOUND_MIN_LAT) } returns 47.1
-        every { mockSummariesManager.getDouble(42L, WorkoutSummaries.BOUND_MIN_LNG) } returns 11.2
-        every { mockSummariesManager.getDouble(42L, WorkoutSummaries.BOUND_MAX_LAT) } returns 47.3
-        every { mockSummariesManager.getDouble(42L, WorkoutSummaries.BOUND_MAX_LNG) } returns 11.4
+        stubWorkoutBoundsRow(42L, 47.1, 11.2, 47.3, 11.4)
 
         val populated = port.getWorkoutRouteBounds(42L)
         assertEquals(WorkoutBoundsDto(47.1, 11.2, 47.3, 11.4), populated)
@@ -851,7 +878,7 @@ class EditWorkoutClusterTest {
         }
         assertEquals(WorkoutBoundsDto(47.1, 11.2, 47.3, 11.4), delegatePort.getWorkoutRouteBounds(42L))
 
-        every { mockSummariesManager.getDouble(43L, any()) } returns null
+        stubWorkoutBoundsRow(43L, null, null, null, null)
         val empty = port.getWorkoutRouteBounds(43L)
         assertEquals(WorkoutBoundsDto(null, null, null, null), empty)
         assertFalse(empty.hasPoints)
@@ -865,10 +892,7 @@ class EditWorkoutClusterTest {
         every { mockSummariesManager.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns LatLng(48.15, 11.55)
         every { mockSummariesManager.getDouble(workoutId, WorkoutSummaries.DISTANCE_TOTAL_m) } returns 8500.0
         every { mockSummariesManager.getLong(workoutId, WorkoutSummaries.SPORT_ID) } returns 1L
-        every { mockSummariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MIN_LAT) } returns 48.05
-        every { mockSummariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MIN_LNG) } returns 11.45
-        every { mockSummariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MAX_LAT) } returns 48.25
-        every { mockSummariesManager.getDouble(workoutId, WorkoutSummaries.BOUND_MAX_LNG) } returns 11.65
+        stubWorkoutBoundsRow(workoutId, 48.05, 11.45, 48.25, 11.65)
         every { mockSummariesManager.getString(workoutId, WorkoutSummaries.WORKOUT_NAME) } returns "Morning Loop"
         every { mockSummariesManager.getString(workoutId, WorkoutSummaries.FILE_BASE_NAME) } returns "loop_205"
         every { mockSummariesManager.getLong(workoutId, WorkoutSummaries.CLUSTER_ID) } returns -1L

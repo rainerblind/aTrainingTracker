@@ -36,6 +36,58 @@ object SqliteSchemaUtils {
     private val SIMPLE_IDENTIFIER_REGEX = Regex("^[A-Za-z_][A-Za-z0-9_]*$")
 
     /**
+     * Maximum number of `?` bind parameters per SQLite `IN (?, ?, ...)` clause (`REQ-STB-046.2`).
+     * Stays well below SQLite's legacy 999-parameter ceiling (`SQLITE_MAX_VARIABLE_NUMBER`).
+     */
+    const val MAX_SQL_IN_CLAUSE_ARGS: Int = 500
+
+    /**
+     * Builds a comma-separated placeholder string of [count] `?` tokens (e.g. `"?,?,?"`) for
+     * parameterized SQLite `IN (...)` queries (`REQ-STB-046.2`).
+     */
+    @JvmStatic
+    fun buildInPlaceholders(count: Int): String {
+        if (count <= 0) return ""
+        return buildString(count * 2 - 1) {
+            for (i in 0 until count) {
+                if (i > 0) append(',')
+                append('?')
+            }
+        }
+    }
+
+    /**
+     * Deduplicates [ids] (preserving insertion order, ignoring nulls) and partitions them into
+     * `Array<String>` chunks of at most [chunkSize] elements for parameterized SQLite `IN (?, ...)`
+     * queries (`REQ-STB-046.2`). Deduplication guarantees each ID appears in at most one chunk so
+     * callers aggregating rows into a `List` never receive duplicate rows across chunk boundaries.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun chunkLongIdsAsStrings(
+        ids: Collection<Long?>?,
+        chunkSize: Int = MAX_SQL_IN_CLAUSE_ARGS
+    ): List<Array<String>> {
+        val uniqueIds = LinkedHashSet<Long>(ids?.size ?: 0)
+        if (ids != null) {
+            for (id in ids) {
+                if (id != null) uniqueIds.add(id)
+            }
+        }
+        if (uniqueIds.isEmpty()) return emptyList()
+        val effectiveChunkSize = chunkSize.coerceAtLeast(1)
+        val ordered = uniqueIds.toList()
+        val chunks = ArrayList<Array<String>>((ordered.size + effectiveChunkSize - 1) / effectiveChunkSize)
+        var offset = 0
+        while (offset < ordered.size) {
+            val end = minOf(offset + effectiveChunkSize, ordered.size)
+            chunks.add(Array(end - offset) { idx -> ordered[offset + idx].toString() })
+            offset = end
+        }
+        return chunks
+    }
+
+    /**
      * Structured metadata for a single column returned by {@code PRAGMA table_info}.
      */
     data class ColumnInfo(

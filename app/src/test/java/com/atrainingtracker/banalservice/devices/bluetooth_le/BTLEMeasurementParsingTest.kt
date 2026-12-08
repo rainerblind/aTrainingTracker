@@ -31,6 +31,7 @@ import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -76,11 +77,20 @@ class BTLEMeasurementParsingTest {
             super.unregisterSensors()
         }
 
+        public override fun newLap() {
+            super.newLap()
+        }
+
+        fun setCalibrationFactorForTest(factor: Double) {
+            mCalibrationFactor = factor
+        }
+
         fun getPowerSensor() = mPowerSensor
         fun getCadenceSensor() = mCadenceSensor
         fun getSpeedSensor() = mSpeedSensor
         fun getPaceSensor() = mPaceSensor
         fun getDistanceSensor() = mDistanceSensor
+        fun getLapDistanceSensor() = mLapDistanceSensor
         fun getPowerBalanceSensor() = mPowerBalanceSensor
     }
 
@@ -105,10 +115,19 @@ class BTLEMeasurementParsingTest {
             super.unregisterSensors()
         }
 
+        public override fun newLap() {
+            super.newLap()
+        }
+
+        fun setCalibrationFactorForTest(factor: Double) {
+            mCalibrationFactor = factor
+        }
+
         fun getCadenceSensor() = mCadenceSensor
         fun getSpeedSensor() = mSpeedSensor
         fun getPaceSensor() = mPaceSensor
         fun getDistanceSensor() = mDistanceSensor
+        fun getLapDistanceSensor() = mLapDistanceSensor
     }
 
     private class TestBikeSpeedDevice(
@@ -124,7 +143,26 @@ class BTLEMeasurementParsingTest {
             super.measurementCharacteristicUpdate(gatt, characteristic)
         }
 
+        public override fun registerSensors() {
+            super.registerSensors()
+        }
+
+        public override fun unregisterSensors() {
+            super.unregisterSensors()
+        }
+
+        public override fun newLap() {
+            super.newLap()
+        }
+
+        fun setCalibrationFactorForTest(factor: Double) {
+            mCalibrationFactor = factor
+        }
+
         fun getSpeedSensor() = mSpeedSensor
+        fun getPaceSensor() = mPaceSensor
+        fun getDistanceSensor() = mDistanceSensor
+        fun getLapDistanceSensor() = mLapDistanceSensor
         fun getCadenceSensor() = mCadenceSensor
     }
 
@@ -777,7 +815,7 @@ class BTLEMeasurementParsingTest {
         assertNull(device.getSpeedSensor().value)
         assertNull(device.getCadenceSensor().value)
 
-        // Second packet seeds MyAccumulatorSensor.mLastAbsoluteValue at 2.096 m
+        // Second packet increments +1 rev (2.096 m) directly without dropping the first moving packet (REQ-SEN-042.1)
         device.measurementCharacteristicUpdate(
             mockGatt,
             createMockCharacteristic(buildCscWheelAndCrankPacket(101L, 65000, 10, 65000))
@@ -793,7 +831,7 @@ class BTLEMeasurementParsingTest {
         val expectedCadence = (60.0 * 2 * 1024.0) / 1036.0
         assertEquals(expectedSpeed, device.getSpeedSensor().value, 0.001)
         assertEquals(1.0 / expectedSpeed, device.getPaceSensor().value, 0.001)
-        assertEquals(2.096 * 2, device.getDistanceSensor().value, 0.001)
+        assertEquals(2.096 * 3, device.getDistanceSensor().value, 0.001)
         assertEquals(expectedCadence, device.getCadenceSensor().value, 0.001)
         verify(exactly = 1) { mockSensorManager.notifyWheelRevolutions(118L, 2.0, 103.0, any()) }
     }
@@ -819,7 +857,7 @@ class BTLEMeasurementParsingTest {
         assertNull(device.getSpeedSensor().value)
         assertNull(device.getCadenceSensor().value)
 
-        // Second packet seeds MyAccumulatorSensor.mLastAbsoluteValue at 2.096 m
+        // Second packet increments +1 rev (2.096 m) directly without dropping the first moving packet (REQ-SEN-042.1)
         device.measurementCharacteristicUpdate(
             mockGatt,
             createMockCharacteristic(buildCpsWheelAndCrankPacket(222, 101L, 65000, 10, 65000))
@@ -836,7 +874,7 @@ class BTLEMeasurementParsingTest {
         assertEquals(225, device.getPowerSensor().value)
         assertEquals(expectedSpeed, device.getSpeedSensor().value, 0.001)
         assertEquals(1.0 / expectedSpeed, device.getPaceSensor().value, 0.001)
-        assertEquals(2.096 * 2, device.getDistanceSensor().value, 0.001)
+        assertEquals(2.096 * 3, device.getDistanceSensor().value, 0.001)
         assertEquals(expectedCadence, device.getCadenceSensor().value, 0.001)
         verify(exactly = 0) { mockSensorManager.notifyWheelRevolutions(any(), any(), any()) }
         verify(exactly = 0) { mockSensorManager.notifyWheelRevolutions(any(), any(), any(), any()) }
@@ -905,6 +943,326 @@ class BTLEMeasurementParsingTest {
         cadenceOnly.measurementCharacteristicUpdate(mockGatt, packet2)
         assertEquals(120.0, cadenceOnly.getCadenceSensor().value, 0.001)
         assertNull(cadenceOnly.getSpeedSensor())
+    }
+
+    private fun buildCscWheelOnlyPacket(wheelRevs: Long, wheelTime: Int): ByteArray = byteArrayOf(
+        0x01.toByte(),
+        (wheelRevs and 0xFF).toByte(),
+        ((wheelRevs ushr 8) and 0xFF).toByte(),
+        ((wheelRevs ushr 16) and 0xFF).toByte(),
+        ((wheelRevs ushr 24) and 0xFF).toByte(),
+        (wheelTime and 0xFF).toByte(),
+        ((wheelTime ushr 8) and 0xFF).toByte()
+    )
+
+    private fun mockActiveTracking(
+        tracking: Boolean = true,
+        paused: Boolean = false,
+        autoPaused: Boolean = false
+    ) {
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.isTracking() } returns tracking
+        every { TrainingApplication.isPaused() } returns paused
+        every { TrainingApplication.isAutoPaused() } returns autoPaused
+    }
+
+    @Tst("TST-SEN-042.1")
+    @Test
+    fun testAllThreeBleWheelDrivers_midWorkoutDisconnectReconnect_preservesDistanceAndLapWithoutNegativeIncrementWarning_tstSen042_1() {
+        mockActiveTracking()
+        val cal = 2.136
+
+        val speedDevice = TestBikeSpeedDevice(mockContext, mockSensorManager, 201L, "AA:BB:CC:DD:FE:01").apply {
+            setCalibrationFactorForTest(cal)
+        }
+        val scDevice = TestBikeSpeedAndCadenceDevice(mockContext, mockSensorManager, 202L, "AA:BB:CC:DD:FE:02").apply {
+            setCalibrationFactorForTest(cal)
+        }
+        val powerDevice = TestBikePowerDevice(mockContext, mockSensorManager, 203L, "AA:BB:CC:DD:FE:03").apply {
+            setCalibrationFactorForTest(cal)
+        }
+
+        // Accumulate 444 revs (948.384 m) in plausible batches (37 * 12 revs = 444 revs at ~25.6 m/s)
+        var timeCsc = 1000
+        var timeCps = 1000
+        speedDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(0L, timeCsc)))
+        scDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(0L, timeCsc, 0, timeCsc)))
+        powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 0L, timeCps, 0, timeCsc)))
+
+        for (step in 1..37) {
+            val revs = step * 12L
+            timeCsc = (timeCsc + 1024) and 0xFFFF
+            timeCps = (timeCps + 2048) and 0xFFFF
+            speedDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(revs, timeCsc)))
+            scDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(revs, timeCsc, step, timeCsc)))
+            powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, revs, timeCps, step, timeCsc)))
+        }
+        assertEquals(948.384, speedDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(948.384, scDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(948.384, powerDevice.getDistanceSensor().value, 1e-6)
+
+        // Mid-workout GATT disconnect (bakery stop) and reconnect
+        speedDevice.unregisterSensors()
+        scDevice.unregisterSensors()
+        powerDevice.unregisterSensors()
+        speedDevice.registerSensors()
+        scDevice.registerSensors()
+        powerDevice.registerSensors()
+
+        // Reconnect packet #1: INITIAL_BASELINE at rev = 444
+        speedDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(444L, 5000)))
+        scDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(444L, 5000, 37, 5000)))
+        powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(180, 444L, 5000, 37, 5000)))
+
+        // Reconnect packet #2: rev = 445 MUST accumulate +2.136 m immediately without negative-increment drop
+        speedDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(445L, 6024)))
+        scDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(445L, 6024, 38, 6024)))
+        powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(190, 445L, 7048, 38, 6024)))
+
+        assertEquals(948.384 + cal, speedDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(948.384 + cal, scDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(948.384 + cal, powerDevice.getDistanceSensor().value, 1e-6)
+
+        // Reconnect packets #3 and #4: rev = 446, 447
+        for ((idx, rev) in listOf(446L, 447L).withIndex()) {
+            val tCsc = 7048 + idx * 1024
+            val tCps = 9096 + idx * 2048
+            speedDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(rev, tCsc)))
+            scDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(rev, tCsc, 39 + idx, tCsc)))
+            powerDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, rev, tCps, 39 + idx, tCsc)))
+        }
+
+        val expectedTotal = 948.384 + 3.0 * cal // 954.792 m
+        assertEquals(expectedTotal, speedDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(expectedTotal, speedDevice.getLapDistanceSensor().value, 1e-6)
+        assertEquals(expectedTotal, scDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(expectedTotal, scDevice.getLapDistanceSensor().value, 1e-6)
+        assertEquals(expectedTotal, powerDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(expectedTotal, powerDevice.getLapDistanceSensor().value, 1e-6)
+
+        // Zero negative-increment warnings logged by MyAccumulatorSensor
+        verify(exactly = 0) { Log.w("MyAccumulatorSensor", any<String>()) }
+        // CSC devices notify wheel revolutions on post-reconnect packets; CPS omits notifyWheelRevolutions
+        verify(exactly = 1) { mockSensorManager.notifyWheelRevolutions(201L, 1.0, 445.0, any()) }
+        verify(exactly = 1) { mockSensorManager.notifyWheelRevolutions(202L, 1.0, 445.0, any()) }
+        verify(exactly = 0) { mockSensorManager.notifyWheelRevolutions(203L, any(), any(), any()) }
+    }
+
+    @Tst("TST-SEN-042.2")
+    @Test
+    fun testBleWheelDrivers_over64sCscAnd32sCpsDisconnect_reanchorsWithoutAliasedSpeedSpikeAndPreservesDistance_tstSen042_2() {
+        mockActiveTracking()
+        val cal = 2.136
+
+        val cscDevice = TestBikeSpeedDevice(mockContext, mockSensorManager, 204L, "AA:BB:CC:DD:FE:04").apply {
+            setCalibrationFactorForTest(cal)
+        }
+        val cpsDevice = TestBikePowerDevice(mockContext, mockSensorManager, 205L, "AA:BB:CC:DD:FE:05").apply {
+            setCalibrationFactorForTest(cal)
+        }
+
+        // Pre-disconnect active state: 10 revs -> 21.36 m at event time 10_000
+        cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(0L, 8976)))
+        cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(10L, 10000)))
+        cpsDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 0L, 7952, 0, 8976)))
+        cpsDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 10L, 10000, 2, 10000)))
+        assertEquals(10.0 * cal, cscDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(10.0 * cal, cpsDevice.getDistanceSensor().value, 1e-6)
+
+        // Multi-minute disconnect (> 64 s CSC / > 32 s CPS): wheelEventTime aliases to 10_001 (+1 tick mod 65536)
+        cscDevice.unregisterSensors()
+        cpsDevice.unregisterSensors()
+        cscDevice.registerSensors()
+        cpsDevice.registerSensors()
+
+        // Reconnect packet #1: rev = 15, aliased time = 10_001 -> INITIAL_BASELINE (NO aliased speed spike!)
+        cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(15L, 10001)))
+        cpsDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 15L, 10001, 5, 10001)))
+        assertNull("CSC reconnect packet #1 across >64s rollover must NOT emit aliased speed", cscDevice.getSpeedSensor().value)
+        assertNull("CPS reconnect packet #1 across >32s rollover must NOT emit aliased speed", cpsDevice.getSpeedSensor().value)
+
+        // Reconnect packet #2: rev = 16, +1.0 s -> accurate 2.136 m/s and preserved total + 2.136 m
+        cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(16L, 11025)))
+        cpsDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 16L, 12049, 6, 11025)))
+        assertEquals(cal, cscDevice.getSpeedSensor().value, 1e-6)
+        assertEquals(cal, cpsDevice.getSpeedSensor().value, 1e-6)
+        assertEquals(11.0 * cal, cscDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(11.0 * cal, cpsDevice.getDistanceSensor().value, 1e-6)
+        verify(exactly = 0) { Log.w("MyAccumulatorSensor", any<String>()) }
+    }
+
+    @Tst("TST-SEN-042.2")
+    @Test
+    fun testBleWheelDrivers_batteryPullCounterResetToZero_acrossDisconnectAndMidConnection_noUint32SpikeAndRecovers_tstSen042_2() {
+        mockActiveTracking()
+        val cal = 2.136
+
+        val cscDevice = TestBikeSpeedDevice(mockContext, mockSensorManager, 206L, "AA:BB:CC:DD:FE:06").apply {
+            setCalibrationFactorForTest(cal)
+        }
+        val cpsDevice = TestBikePowerDevice(mockContext, mockSensorManager, 207L, "AA:BB:CC:DD:FE:07").apply {
+            setCalibrationFactorForTest(cal)
+        }
+
+        // Seed 20 revs (42.72 m)
+        cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(0L, 1000)))
+        cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(20L, 3048)))
+        cpsDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 0L, 1000, 0, 1000)))
+        cpsDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 20L, 5096, 4, 3048)))
+        assertEquals(20.0 * cal, cscDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(20.0 * cal, cpsDevice.getDistanceSensor().value, 1e-6)
+
+        // Case A: Mid-connection battery-pull reset 20 -> 0 WITHOUT disconnect -> IGNORED_OUT_OF_RANGE, zero spike
+        cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(0L, 4072)))
+        cpsDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 0L, 7144, 5, 4072)))
+        assertEquals(20.0 * cal, cscDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(20.0 * cal, cpsDevice.getDistanceSensor().value, 1e-6)
+        verify(exactly = 0) { mockSensorManager.notifyWheelRevolutions(206L, any(), 0.0, any()) }
+
+        // Next valid moving packet (rev = 1) recovers seamlessly -> 21 * cal
+        cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(1L, 5096)))
+        cpsDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 1L, 9192, 6, 5096)))
+        assertEquals(21.0 * cal, cscDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(21.0 * cal, cpsDevice.getDistanceSensor().value, 1e-6)
+
+        // Case B: Battery-pull counter reset to 0 ACROSS disconnect/reconnect -> rev 0 baseline, rev 1 adds +cal
+        cscDevice.unregisterSensors()
+        cpsDevice.unregisterSensors()
+        cscDevice.registerSensors()
+        cpsDevice.registerSensors()
+        cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(0L, 1000)))
+        cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(1L, 2024)))
+        cpsDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 0L, 1000, 0, 1000)))
+        cpsDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 1L, 3048, 1, 2024)))
+
+        assertEquals(22.0 * cal, cscDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(22.0 * cal, cpsDevice.getDistanceSensor().value, 1e-6)
+        verify(exactly = 0) { Log.w("MyAccumulatorSensor", any<String>()) }
+    }
+
+    @Tst("TST-SEN-042.2")
+    @Test
+    fun testBleWheelDrivers_uint32RevolutionWrapAcrossReconnect_preservesExactDistance_tstSen042_2() {
+        mockActiveTracking()
+        val cal = 2.136
+
+        val cscDevice = TestBikeSpeedDevice(mockContext, mockSensorManager, 208L, "AA:BB:CC:DD:FE:08").apply {
+            setCalibrationFactorForTest(cal)
+        }
+        val cpsDevice = TestBikePowerDevice(mockContext, mockSensorManager, 209L, "AA:BB:CC:DD:FE:09").apply {
+            setCalibrationFactorForTest(cal)
+        }
+
+        // Accumulate 5 revs before disconnect, then reconnect near UINT32 max (0xFFFFFFFE) and wrap to 2 (+4 revs)
+        cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(10L, 1000)))
+        cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(15L, 2024)))
+        cpsDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 10L, 1000, 0, 1000)))
+        cpsDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 15L, 3048, 2, 2024)))
+
+        cscDevice.unregisterSensors()
+        cpsDevice.unregisterSensors()
+        cscDevice.registerSensors()
+        cpsDevice.registerSensors()
+
+        cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(0xFFFFFFFEL, 5000)))
+        cscDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(2L, 6024)))
+        cpsDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 0xFFFFFFFEL, 5000, 2, 5000)))
+        cpsDevice.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCpsWheelAndCrankPacket(200, 2L, 7048, 4, 6024)))
+
+        assertEquals(9.0 * cal, cscDevice.getDistanceSensor().value, 1e-6)
+        assertEquals(9.0 * cal, cpsDevice.getDistanceSensor().value, 1e-6)
+        verify(exactly = 1) { mockSensorManager.notifyWheelRevolutions(208L, 4.0, 2.0, any()) }
+        verify(exactly = 0) { Log.w("MyAccumulatorSensor", any<String>()) }
+    }
+
+    @Tst("TST-SEN-042.3")
+    @Test
+    fun testBleWheelDrivers_pausedNotTrackingAndAutoPausedGating_onlyAccumulatesActivePostReconnectPackets_tstSen042_3() {
+        val cal = 2.136
+        // 1. Pre-disconnect revolutions occur while PAUSED -> must accumulate 0.0 m
+        mockActiveTracking(tracking = true, paused = true, autoPaused = false)
+
+        val device = TestBikeSpeedAndCadenceDevice(mockContext, mockSensorManager, 210L, "AA:BB:CC:DD:FE:10").apply {
+            setCalibrationFactorForTest(cal)
+        }
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(0L, 1000, 0, 1000)))
+        var t = 1000
+        for (step in 1..37) {
+            t = (t + 1024) and 0xFFFF
+            device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(step * 12L, t, step, t)))
+        }
+        assertEquals(0.0, device.getDistanceSensor().value, 1e-6)
+        assertEquals(0.0, device.getLapDistanceSensor().value, 1e-6)
+
+        // Disconnect/reconnect and resume active tracking
+        device.unregisterSensors()
+        device.registerSensors()
+        every { TrainingApplication.isPaused() } returns false
+
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(444L, 5000, 37, 5000)))
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(445L, 6024, 38, 6024)))
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(446L, 7048, 39, 7048)))
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(447L, 8072, 40, 8072)))
+
+        assertEquals(3.0 * cal, device.getDistanceSensor().value, 1e-6) // 6.408 m
+        assertEquals(3.0 * cal, device.getLapDistanceSensor().value, 1e-6)
+
+        // 2. Auto-paused blocks increment; not-tracking blocks increment; resuming adds next delta cleanly
+        every { TrainingApplication.isAutoPaused() } returns true
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(448L, 9096, 41, 9096)))
+        assertEquals(3.0 * cal, device.getDistanceSensor().value, 1e-6)
+
+        every { TrainingApplication.isAutoPaused() } returns false
+        every { TrainingApplication.isTracking() } returns false
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(449L, 10120, 42, 10120)))
+        assertEquals(3.0 * cal, device.getDistanceSensor().value, 1e-6)
+
+        every { TrainingApplication.isTracking() } returns true
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelAndCrankPacket(450L, 11144, 43, 11144)))
+        assertEquals(4.0 * cal, device.getDistanceSensor().value, 1e-6)
+        assertEquals(4.0 * cal, device.getLapDistanceSensor().value, 1e-6)
+        verify(exactly = 0) { Log.w("MyAccumulatorSensor", any<String>()) }
+    }
+
+    @Tst("TST-SEN-042.3")
+    @Test
+    fun testBleWheelDrivers_newLapBeforeAndAfterDisconnect_resetsLapIndependentlyWithoutDroppingFirstPacket_tstSen042_3() {
+        mockActiveTracking()
+        val cal = 2.136
+
+        val device = TestBikeSpeedDevice(mockContext, mockSensorManager, 211L, "AA:BB:CC:DD:FE:11").apply {
+            setCalibrationFactorForTest(cal)
+        }
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(0L, 1000)))
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(10L, 2024)))
+        assertEquals(10.0 * cal, device.getDistanceSensor().value, 1e-6)
+        assertEquals(10.0 * cal, device.getLapDistanceSensor().value, 1e-6)
+
+        // Lap reset before disconnect -> first post-lap packet MUST NOT be dropped
+        device.newLap()
+        assertEquals(10.0 * cal, device.getDistanceSensor().value, 1e-6)
+        assertEquals(0.0, device.getLapDistanceSensor().value, 1e-6)
+
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(11L, 3048)))
+        assertEquals(11.0 * cal, device.getDistanceSensor().value, 1e-6)
+        assertEquals(1.0 * cal, device.getLapDistanceSensor().value, 1e-6)
+
+        // Disconnect/reconnect preserves both independent totals
+        device.unregisterSensors()
+        device.registerSensors()
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(11L, 5000)))
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(12L, 6024)))
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(13L, 7048)))
+        assertEquals(13.0 * cal, device.getDistanceSensor().value, 1e-6)
+        assertEquals(3.0 * cal, device.getLapDistanceSensor().value, 1e-6)
+
+        // Lap reset after reconnect -> first moving packet accumulates immediately
+        device.newLap()
+        assertEquals(0.0, device.getLapDistanceSensor().value, 1e-6)
+        device.measurementCharacteristicUpdate(mockGatt, createMockCharacteristic(buildCscWheelOnlyPacket(15L, 8072)))
+        assertEquals(15.0 * cal, device.getDistanceSensor().value, 1e-6)
+        assertEquals(2.0 * cal, device.getLapDistanceSensor().value, 1e-6)
+        verify(exactly = 0) { Log.w("MyAccumulatorSensor", any<String>()) }
     }
 }
 

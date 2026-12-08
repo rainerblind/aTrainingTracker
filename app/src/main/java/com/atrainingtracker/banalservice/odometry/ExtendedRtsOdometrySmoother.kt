@@ -90,6 +90,8 @@ object ExtendedRtsOdometrySmoother {
     const val STATE_DIM = 5
     const val EARTH_RADIUS_METERS = 6371000.0
     const val MAX_ACTIVE_SAMPLE_GAP_MS = 5_000L
+    const val WHEEL_SPEED_VARIANCE_MPS2 = 0.05 // Matches live ATT Fused calibrated wheel variance (REQ-FIL-076.2)
+    private const val ISOLATED_WHEEL_SPIKE_VARIANCE_MPS2 = 25.0 // Damping for uncorroborated 1-tick wheel slip spikes
     private const val MIN_CHORD_DISPLACEMENT_METERS = 5.0
     private const val MIN_RUNNING_HEADING_SPEED_MPS = 0.8
     private const val MIN_BEARING_HEADING_SPEED_MPS = 1.2
@@ -204,195 +206,201 @@ object ExtendedRtsOdometrySmoother {
         stationaryMask: BooleanArray? = null,
         discontinuityMask: BooleanArray? = null,
         maxSpeedEnvelope: DoubleArray? = null,
-        pauseGapMask: BooleanArray? = null
+        pauseGapMask: BooleanArray? = null,
+        wheelSpeedActiveMask: BooleanArray? = null
     ): List<SmoothedOdometryPoint> {
         val n = snapshots.size
-        if (n == 0) return emptyList()
-        if (n == 1) {
-            val s0 = snapshots[0]
-            val x0 = s0.statePosterior
-            val (lat, lon) = enuToLatLng(x0[0], x0[1], refLat, refLon)
-            val env0 = maxSpeedEnvelope?.getOrNull(0)
-            var speed0 = if (stationaryMask?.getOrNull(0) == true) 0.0 else sanitizeNonNegativeFinite(x0[2])
-            if (stationaryMask?.getOrNull(0) != true && env0 != null && env0.isFinite()) {
-                speed0 = min(speed0, env0)
-            }
-            return listOf(
-                SmoothedOdometryPoint(
-                    timestampMs = s0.timestampMs,
-                    eastMeters = x0[0],
-                    northMeters = x0[1],
-                    speedMps = speed0,
-                    headingRad = x0[3],
-                    gyroBiasRadPerSec = x0[4],
-                    latitude = lat,
-                    longitude = lon,
-                    bearingDeg = headingToBearingDeg(x0[3]),
-                    deltaDistanceMeters = 0.0
+        val result = when (n) {
+            0 -> emptyList()
+            1 -> listOf(buildSingleSnapshotPoint(snapshots[0], refLat, refLon, stationaryMask, maxSpeedEnvelope))
+            else -> {
+                val masks = RtsBackwardMasks(
+                    stationaryMask, discontinuityMask, maxSpeedEnvelope, pauseGapMask, wheelSpeedActiveMask
                 )
-            )
-        }
-
-        fun isPauseBoundary(idx: Int): Boolean {
-            if (idx <= 0) return false
-            if (pauseGapMask != null && idx < pauseGapMask.size && pauseGapMask[idx]) return true
-            return isTimestampPauseGap(snapshots[idx - 1].timestampMs, snapshots[idx].timestampMs)
-        }
-
-        // Smoothed state arrays
-        val smoothedStates = Array(n) { DoubleArray(STATE_DIM) }
-        val smoothedCovs = Array(n) { Array(STATE_DIM) { DoubleArray(STATE_DIM) } }
-
-        // Step N-1 initialization: x^s_{N-1} = x_{N-1|N-1}, P^s_{N-1} = P_{N-1|N-1}
-        val lastIdx = n - 1
-        for (i in 0 until STATE_DIM) {
-            smoothedStates[lastIdx][i] = snapshots[lastIdx].statePosterior[i]
-            for (j in 0 until STATE_DIM) {
-                smoothedCovs[lastIdx][i][j] = snapshots[lastIdx].covariancePosterior[i][j]
+                val smoothedStates = Array(n) { DoubleArray(STATE_DIM) }
+                val smoothedCovs = Array(n) { Array(STATE_DIM) { DoubleArray(STATE_DIM) } }
+                runBackwardRtsPass(snapshots, masks, smoothedStates, smoothedCovs)
+                buildSmoothedPoints(snapshots, smoothedStates, refLat, refLon, pauseGapMask)
             }
         }
-        if (stationaryMask?.getOrNull(lastIdx) == true) {
-            smoothedStates[lastIdx][2] = 0.0
-        } else {
-            var lastSpeed = sanitizeNonNegativeFinite(smoothedStates[lastIdx][2])
-            val envLast = maxSpeedEnvelope?.getOrNull(lastIdx)
-            if (envLast != null && envLast.isFinite()) {
-                lastSpeed = min(lastSpeed, envLast)
-            }
-            smoothedStates[lastIdx][2] = lastSpeed
-        }
+        return result
+    }
 
-        // Pre-allocate scratch buffers to guarantee zero heap allocations in backward pass
+    private class RtsBackwardMasks(
+        val stationary: BooleanArray?, val discontinuity: BooleanArray?,
+        val maxSpeedEnvelope: DoubleArray?, val pauseGap: BooleanArray?, val wheelActive: BooleanArray?
+    )
+
+    private class RtsBackwardScratch {
         val aug = Array(STATE_DIM) { DoubleArray(2 * STATE_DIM) }
         val invPNextPrior = Array(STATE_DIM) { DoubleArray(STATE_DIM) }
+        val pCurrPostWork = Array(STATE_DIM) { DoubleArray(STATE_DIM) }
         val fNextWork = Array(STATE_DIM) { DoubleArray(STATE_DIM) }
         val pNextPriorWork = Array(STATE_DIM) { DoubleArray(STATE_DIM) }
         val fNextTransposed = Array(STATE_DIM) { DoubleArray(STATE_DIM) }
         val pFt = Array(STATE_DIM) { DoubleArray(STATE_DIM) }
         val ck = Array(STATE_DIM) { DoubleArray(STATE_DIM) }
-        val deltaX = DoubleArray(STATE_DIM)
-        val cDeltaX = DoubleArray(STATE_DIM)
+        val deltaX = DoubleArray(STATE_DIM); val cDeltaX = DoubleArray(STATE_DIM)
         val deltaCov = Array(STATE_DIM) { DoubleArray(STATE_DIM) }
         val cDeltaCov = Array(STATE_DIM) { DoubleArray(STATE_DIM) }
         val ckTransposed = Array(STATE_DIM) { DoubleArray(STATE_DIM) }
         val cDeltaCovCt = Array(STATE_DIM) { DoubleArray(STATE_DIM) }
+    }
 
-        // Backward recursion from N-2 down to 0
-        for (k in n - 2 downTo 0) {
-            val curr = snapshots[k]
-            val next = snapshots[k + 1]
-            val currStationary = stationaryMask != null && k < stationaryMask.size && stationaryMask[k]
+    private fun maskFlag(mask: BooleanArray?, idx: Int): Boolean = mask != null && idx in mask.indices && mask[idx]
 
-            // REQ-FIL-045.2: Decouple backward RTS completely across pause boundaries (C_k = 0)
-            if (isPauseBoundary(k + 1)) {
-                for (i in 0 until STATE_DIM) {
-                    smoothedStates[k][i] = curr.statePosterior[i]
-                    for (j in 0 until STATE_DIM) {
-                        smoothedCovs[k][i][j] = curr.covariancePosterior[i][j]
-                    }
-                }
-                smoothedStates[k][3] = UnicycleOdometryEkf.normalizeAngle(smoothedStates[k][3])
-                var decoupledSpeed = if (currStationary) 0.0 else sanitizeNonNegativeFinite(smoothedStates[k][2])
-                val envLimit = maxSpeedEnvelope?.getOrNull(k)
-                if (!currStationary && envLimit != null && envLimit.isFinite()) {
-                    decoupledSpeed = min(decoupledSpeed, envLimit)
-                }
-                smoothedStates[k][2] = decoupledSpeed
-                continue
-            }
+    private fun isSnapshotPauseBoundary(snapshots: List<OdometrySnapshot>, pauseGapMask: BooleanArray?, idx: Int):
+        Boolean = idx > 0 && (
+            maskFlag(pauseGapMask, idx) ||
+                isTimestampPauseGap(snapshots[idx - 1].timestampMs, snapshots[idx].timestampMs)
+        )
 
-            val nextStationary = stationaryMask != null && (k + 1) < stationaryMask.size && stationaryMask[k + 1]
-            val currDiscontinuity = discontinuityMask != null && k < discontinuityMask.size && discontinuityMask[k]
-            val nextDiscontinuity = discontinuityMask != null && (k + 1) < discontinuityMask.size && discontinuityMask[k + 1]
-            val isDecoupledBoundary = currStationary || nextStationary || currDiscontinuity || nextDiscontinuity
+    private fun clampSmoothedSpeed(rawSpeed: Double, isStationary: Boolean, maxSpeedEnvelope: DoubleArray?, idx: Int):
+        Double {
+        if (isStationary) return 0.0
+        var speed = sanitizeNonNegativeFinite(rawSpeed)
+        val envLimit = maxSpeedEnvelope?.getOrNull(idx)
+        if (envLimit != null && envLimit.isFinite()) speed = min(speed, envLimit)
+        return speed
+    }
 
-            val pCurrPost = curr.covariancePosterior
-            val fNext = if (isDecoupledBoundary) {
-                copyAndDecoupleVelocityPosition(next.transitionJacobian, fNextWork, symmetric = false)
-                fNextWork
-            } else {
-                next.transitionJacobian
-            }
-            val pNextPrior = if (isDecoupledBoundary) {
-                copyAndDecoupleVelocityPosition(next.covariancePrior, pNextPriorWork, symmetric = true)
-                pNextPriorWork
-            } else {
-                next.covariancePrior
-            }
+    private fun buildSingleSnapshotPoint(
+        s0: OdometrySnapshot, refLat: Double, refLon: Double, stationaryMask: BooleanArray?, env: DoubleArray?
+    ): SmoothedOdometryPoint {
+        val x0 = s0.statePosterior
+        val (lat, lon) = enuToLatLng(x0[0], x0[1], refLat, refLon)
+        val speed0 = clampSmoothedSpeed(x0[2], maskFlag(stationaryMask, 0), env, 0)
+        return SmoothedOdometryPoint(
+            timestampMs = s0.timestampMs, eastMeters = x0[0], northMeters = x0[1], speedMps = speed0,
+            headingRad = x0[3], gyroBiasRadPerSec = x0[4], latitude = lat, longitude = lon,
+            bearingDeg = headingToBearingDeg(x0[3]), deltaDistanceMeters = 0.0
+        )
+    }
 
-            // Invert P_{k+1|k} into scratch buffer
-            invert5x5(pNextPrior, invPNextPrior, aug)
-
-            // C_k = P_{k|k} * F_k^T * (P_{k+1|k})^{-1}
-            transpose5x5(fNext, fNextTransposed)
-            matMul5x5(pCurrPost, fNextTransposed, pFt)
-            matMul5x5(pFt, invPNextPrior, ck)
-
-            // deltaX = x^s_{k+1} - x_{k+1|k}
-            for (i in 0 until STATE_DIM) {
-                deltaX[i] = smoothedStates[k + 1][i] - next.statePrior[i]
-            }
-            // Normalize heading angle difference
-            deltaX[3] = UnicycleOdometryEkf.normalizeAngle(deltaX[3])
-
-            // x^s_k = x_{k|k} + C_k * deltaX
-            matVecMul5x5(ck, deltaX, cDeltaX)
-            for (i in 0 until STATE_DIM) {
-                smoothedStates[k][i] = curr.statePosterior[i] + cDeltaX[i]
-            }
-            if (currStationary && nextStationary) {
-                // REQ-FIL-032.3: Pin [E, N] identically across consecutive stationary epochs (0.00 m Haversine drift)
-                smoothedStates[k][0] = smoothedStates[k + 1][0]
-                smoothedStates[k][1] = smoothedStates[k + 1][1]
-            }
-            smoothedStates[k][3] = UnicycleOdometryEkf.normalizeAngle(smoothedStates[k][3])
-            var smoothedSpeed = if (currStationary) 0.0 else sanitizeNonNegativeFinite(smoothedStates[k][2])
-            val envLimit = maxSpeedEnvelope?.getOrNull(k)
-            if (!currStationary && envLimit != null && envLimit.isFinite()) {
-                smoothedSpeed = min(smoothedSpeed, envLimit)
-            }
-            smoothedStates[k][2] = smoothedSpeed // Pin stationary speed & bound discontinuity catch-up overshoot
-
-            // P^s_k = P_{k|k} + C_k * (P^s_{k+1} - P_{k+1|k}) * C_k^T
-            matSub5x5(smoothedCovs[k + 1], pNextPrior, deltaCov)
-            matMul5x5(ck, deltaCov, cDeltaCov)
-            transpose5x5(ck, ckTransposed)
-            matMul5x5(cDeltaCov, ckTransposed, cDeltaCovCt)
-
-            for (i in 0 until STATE_DIM) {
-                for (j in 0 until STATE_DIM) {
-                    smoothedCovs[k][i][j] = pCurrPost[i][j] + cDeltaCovCt[i][j]
-                }
-            }
-            symmetrize5x5(smoothedCovs[k])
+    private fun copyStateAndCov(
+        srcState: DoubleArray, srcCov: Array<DoubleArray>, dstState: DoubleArray, dstCov: Array<DoubleArray>
+    ) {
+        for (i in 0 until STATE_DIM) {
+            dstState[i] = srcState[i]
+            for (j in 0 until STATE_DIM) dstCov[i][j] = srcCov[i][j]
         }
+    }
 
-        // Build smoothed points with geographic coordinates and distance increments
-        val result = ArrayList<SmoothedOdometryPoint>(n)
-        for (k in 0 until n) {
+    private class RtsBackwardContext(
+        val snapshots: List<OdometrySnapshot>, val masks: RtsBackwardMasks,
+        val smoothedStates: Array<DoubleArray>, val smoothedCovs: Array<Array<DoubleArray>>,
+        val scratch: RtsBackwardScratch
+    )
+
+    private fun isBoundaryDecoupled(masks: RtsBackwardMasks, k: Int): Boolean {
+        val stat = maskFlag(masks.stationary, k) || maskFlag(masks.stationary, k + 1)
+        val disc = maskFlag(masks.discontinuity, k) || maskFlag(masks.discontinuity, k + 1)
+        val wheel = maskFlag(masks.wheelActive, k) || maskFlag(masks.wheelActive, k + 1)
+        return stat || disc || wheel
+    }
+
+    private fun runBackwardRtsPass(
+        snapshots: List<OdometrySnapshot>,
+        masks: RtsBackwardMasks,
+        smoothedStates: Array<DoubleArray>,
+        smoothedCovs: Array<Array<DoubleArray>>
+    ) {
+        val lastIdx = snapshots.lastIndex
+        copyStateAndCov(
+            snapshots[lastIdx].statePosterior, snapshots[lastIdx].covariancePosterior,
+            smoothedStates[lastIdx], smoothedCovs[lastIdx]
+        )
+        smoothedStates[lastIdx][2] = clampSmoothedSpeed(
+            smoothedStates[lastIdx][2], maskFlag(masks.stationary, lastIdx), masks.maxSpeedEnvelope, lastIdx
+        )
+        val ctx = RtsBackwardContext(snapshots, masks, smoothedStates, smoothedCovs, RtsBackwardScratch())
+        for (k in snapshots.size - 2 downTo 0) {
+            val curr = snapshots[k]
+            val currStationary = maskFlag(masks.stationary, k)
+            if (isSnapshotPauseBoundary(snapshots, masks.pauseGap, k + 1)) {
+                copyStateAndCov(curr.statePosterior, curr.covariancePosterior, smoothedStates[k], smoothedCovs[k])
+                smoothedStates[k][3] = UnicycleOdometryEkf.normalizeAngle(smoothedStates[k][3])
+                smoothedStates[k][2] = clampSmoothedSpeed(
+                    smoothedStates[k][2], currStationary, masks.maxSpeedEnvelope, k
+                )
+            } else {
+                stepBackwardRts(k, currStationary, ctx)
+            }
+        }
+    }
+
+    private fun stepBackwardRts(k: Int, currStationary: Boolean, ctx: RtsBackwardContext) {
+        val curr = ctx.snapshots[k]
+        val next = ctx.snapshots[k + 1]
+        val s = ctx.scratch
+        val decoupled = isBoundaryDecoupled(ctx.masks, k)
+        val pCurrPost = if (decoupled) {
+            copyAndDecoupleVelocityPosition(curr.covariancePosterior, s.pCurrPostWork, symmetric = true)
+            s.pCurrPostWork
+        } else curr.covariancePosterior
+        val fNext = if (decoupled) {
+            copyAndDecoupleVelocityPosition(next.transitionJacobian, s.fNextWork, symmetric = false)
+            s.fNextWork
+        } else next.transitionJacobian
+        val pNextPrior = if (decoupled) {
+            copyAndDecoupleVelocityPosition(next.covariancePrior, s.pNextPriorWork, symmetric = true)
+            s.pNextPriorWork
+        } else next.covariancePrior
+
+        invert5x5(pNextPrior, s.invPNextPrior, s.aug)
+        transpose5x5(fNext, s.fNextTransposed)
+        matMul5x5(pCurrPost, s.fNextTransposed, s.pFt)
+        matMul5x5(s.pFt, s.invPNextPrior, s.ck)
+        for (i in 0 until STATE_DIM) s.deltaX[i] = ctx.smoothedStates[k + 1][i] - next.statePrior[i]
+        s.deltaX[3] = UnicycleOdometryEkf.normalizeAngle(s.deltaX[3])
+        matVecMul5x5(s.ck, s.deltaX, s.cDeltaX)
+        for (i in 0 until STATE_DIM) ctx.smoothedStates[k][i] = curr.statePosterior[i] + s.cDeltaX[i]
+        if (currStationary && maskFlag(ctx.masks.stationary, k + 1)) {
+            ctx.smoothedStates[k][0] = ctx.smoothedStates[k + 1][0]
+            ctx.smoothedStates[k][1] = ctx.smoothedStates[k + 1][1]
+        }
+        ctx.smoothedStates[k][3] = UnicycleOdometryEkf.normalizeAngle(ctx.smoothedStates[k][3])
+        ctx.smoothedStates[k][2] = clampSmoothedSpeed(
+            ctx.smoothedStates[k][2], currStationary, ctx.masks.maxSpeedEnvelope, k
+        )
+        updateSmoothedCovariance(k, pCurrPost, pNextPrior, ctx)
+    }
+
+    private fun updateSmoothedCovariance(
+        k: Int, pCurrPost: Array<DoubleArray>, pNextPrior: Array<DoubleArray>, ctx: RtsBackwardContext
+    ) {
+        val s = ctx.scratch
+        matSub5x5(ctx.smoothedCovs[k + 1], pNextPrior, s.deltaCov)
+        matMul5x5(s.ck, s.deltaCov, s.cDeltaCov); transpose5x5(s.ck, s.ckTransposed)
+        matMul5x5(s.cDeltaCov, s.ckTransposed, s.cDeltaCovCt)
+        for (i in 0 until STATE_DIM) {
+            for (j in 0 until STATE_DIM) ctx.smoothedCovs[k][i][j] = pCurrPost[i][j] + s.cDeltaCovCt[i][j]
+        }
+        symmetrize5x5(ctx.smoothedCovs[k])
+    }
+
+    private fun buildSmoothedPoints(
+        snapshots: List<OdometrySnapshot>,
+        smoothedStates: Array<DoubleArray>,
+        refLat: Double,
+        refLon: Double,
+        pauseGapMask: BooleanArray?
+    ): List<SmoothedOdometryPoint> {
+        val result = ArrayList<SmoothedOdometryPoint>(snapshots.size)
+        for (k in snapshots.indices) {
             val xk = smoothedStates[k]
             val (lat, lon) = enuToLatLng(xk[0], xk[1], refLat, refLon)
-            val bearing = headingToBearingDeg(xk[3])
-
-            // REQ-FIL-045.2: Never integrate distance across a pause gap
-            val deltaDist = if (k == 0 || isPauseBoundary(k)) {
+            val deltaDist = if (k == 0 || isSnapshotPauseBoundary(snapshots, pauseGapMask, k)) {
                 0.0
             } else {
                 val dt = (snapshots[k].timestampMs - snapshots[k - 1].timestampMs) / 1000.0
                 if (dt > 0.0) sanitizeNonNegativeFinite(xk[2] * dt) else 0.0
             }
-
             result.add(
                 SmoothedOdometryPoint(
-                    timestampMs = snapshots[k].timestampMs,
-                    eastMeters = xk[0],
-                    northMeters = xk[1],
-                    speedMps = xk[2],
-                    headingRad = xk[3],
-                    gyroBiasRadPerSec = xk[4],
-                    latitude = lat,
-                    longitude = lon,
-                    bearingDeg = bearing,
+                    timestampMs = snapshots[k].timestampMs, eastMeters = xk[0], northMeters = xk[1],
+                    speedMps = xk[2], headingRad = xk[3], gyroBiasRadPerSec = xk[4],
+                    latitude = lat, longitude = lon, bearingDeg = headingToBearingDeg(xk[3]),
                     deltaDistanceMeters = deltaDist
                 )
             )
@@ -505,6 +513,7 @@ object ExtendedRtsOdometrySmoother {
         val stationaryMask = BooleanArray(effectiveSamples.size) { i -> isStationarySample(effectiveSamples[i]) }
         val gatedSpeeds = preGateIsolatedSpeedGlitches(effectiveSamples, stationaryMask)
         val discontinuityMask = BooleanArray(samples.size)
+        val wheelSpeedActiveMask = BooleanArray(samples.size)
 
         val segFirstValidIdx = samples.indexOfFirst { it.hasValidGnssFix() }
         val initSeedIdx = resolveCleanStartSeedIdx(effectiveSamples, stationaryMask, segFirstValidIdx)
@@ -569,6 +578,9 @@ object ExtendedRtsOdometrySmoother {
                         validSpeed != null && validSpeed > WheelSpeedFreshnessTracker.WHEEL_STOPPED_MAX_GNSS_SPEED_MPS)
                 )
             val validWheelSpeed = if (dismountOverride) null else rawSanWheel
+            val wheelActive = !isStationary && validWheelSpeed != null &&
+                validWheelSpeed > STATIONARY_SPEED_THRESHOLD_MPS
+            wheelSpeedActiveMask[i] = wheelActive
             val useAntiAliasedYaw = dtSec >= ONE_HZ_REPLAY_MIN_DT_SEC && validWheelSpeed == null
             val rawYawRate = sample.worldYawRateRadPerSec?.takeIf { it.isFinite() } ?: 0.0
             val yawRate = if (useAntiAliasedYaw) filteredYawRates[i] else rawYawRate
@@ -659,12 +671,17 @@ object ExtendedRtsOdometrySmoother {
                 }
             }
 
-            // 3. Apply ZUPT / speed BEFORE GNSS position update to block cross-covariance spikes (REQ-FIL-036.3)
+            // 3. Apply ZUPT / speed BEFORE GNSS position update (REQ-FIL-036.3, REQ-FIL-076.2)
             if (isStationary) {
                 ekf.applyZeroVelocityUpdate(sample.timestampMs)
             } else {
                 validWheelSpeed?.let { ws ->
-                    ekf.updateSpeed(ws, 0.5, sample.timestampMs)
+                    val wVar = if (isIsolatedWheelSpeedSpike(effectiveSamples, stationaryMask, i, ws)) {
+                        ISOLATED_WHEEL_SPIKE_VARIANCE_MPS2
+                    } else {
+                        WHEEL_SPEED_VARIANCE_MPS2
+                    }
+                    ekf.updateSpeed(ws, wVar, sample.timestampMs)
                 } ?: validSpeed?.let { s ->
                     val sVar = AttFusedColdStartHelper.calibratedDopplerSpeedVariance(acc)
                     ekf.updateSpeed(s, sVar, sample.timestampMs)
@@ -679,7 +696,7 @@ object ExtendedRtsOdometrySmoother {
                     accuracyMeters = acc,
                     timestampMs = sample.timestampMs,
                     isStationary = isStationary,
-                    decoupleVelocity = isDiscontinuity
+                    decoupleVelocity = isDiscontinuity || wheelActive
                 )
             }
             if (!isStationary && !isDiscontinuity) {
@@ -724,7 +741,10 @@ object ExtendedRtsOdometrySmoother {
         val maxSpeedEnvelope = computeTransitionSpeedEnvelope(
             effectiveSamples, stationaryMask, discontinuityMask, gatedSpeeds
         )
-        return smoothSnapshots(snapshots, refLat, refLon, stationaryMask, discontinuityMask, maxSpeedEnvelope)
+        return smoothSnapshots(
+            snapshots, refLat, refLon, stationaryMask, discontinuityMask, maxSpeedEnvelope,
+            wheelSpeedActiveMask = wheelSpeedActiveMask
+        )
     }
 
     /**
@@ -799,6 +819,30 @@ object ExtendedRtsOdometrySmoother {
             }
         }
         return gated
+    }
+
+    private fun isIsolatedWheelSpeedSpike(
+        samples: List<RawOdometrySample>,
+        stationaryMask: BooleanArray,
+        idx: Int,
+        ws: Double
+    ): Boolean {
+        var spike = false
+        val hasMovingNeighbors = idx > 0 && idx < samples.lastIndex && !stationaryMask[idx - 1]
+        if (hasMovingNeighbors && !stationaryMask[idx + 1]) {
+            val centerTs = samples[idx].timestampMs
+            val prev = samples[idx - 1]
+            val next = samples[idx + 1]
+            val gapsOk = abs(centerTs - prev.timestampMs) <= GLITCH_IMMEDIATE_MAX_GAP_MS &&
+                abs(next.timestampMs - centerTs) <= GLITCH_IMMEDIATE_MAX_GAP_MS
+            val prevW = prev.wheelSpeedMps?.takeIf { it.isFinite() && it >= 0.0 }
+            val nextW = next.wheelSpeedMps?.takeIf { it.isFinite() && it >= 0.0 }
+            if (gapsOk && prevW != null && nextW != null) {
+                val ref = max(prevW, nextW)
+                spike = ws > max(1.8 * ref, ref + 2.5)
+            }
+        }
+        return spike
     }
 
     private fun computeTransitionSpeedEnvelope(

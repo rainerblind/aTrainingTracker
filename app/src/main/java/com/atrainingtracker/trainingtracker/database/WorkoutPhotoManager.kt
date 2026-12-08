@@ -27,6 +27,7 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.ui.aftermath.StravaActivityPhoto
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -237,6 +238,7 @@ object WorkoutPhotoManager {
                 caption = caption
             )
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.e(TAG, "Error adding photo from $sourceUri for workout $workoutId", e)
             null
         }
@@ -298,6 +300,7 @@ object WorkoutPhotoManager {
                             longitude = interpolated.longitude
                         }
                     } catch (e: Exception) {
+                        e.rethrowIfCancellation()
                         Log.w(TAG, "Failed to interpolate coordinates for ${photoFile.name}", e)
                     }
                 }
@@ -305,18 +308,16 @@ object WorkoutPhotoManager {
 
             // Ensure invalid coordinates (e.g. Null Island 0.0, 0.0) are never persisted
             if (!GeoUtils.isValidGpsCoordinate(latitude, longitude)) {
-                latitude = null
-                longitude = null
+                latitude = null; longitude = null
             }
-
             val id = summariesDb.insertPhoto(workoutId, photoFile.absolutePath, takenAtMs, latitude, longitude, caption)
             if (id > 0) {
                 WorkoutPhotoEntry(id, workoutId, photoFile.absolutePath, takenAtMs, latitude, longitude, caption)
             } else {
-                photoFile.delete()
-                null
+                photoFile.delete(); null
             }
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.e(TAG, "Error registering photo ${photoFile.name} for workout $workoutId", e)
             null
         }

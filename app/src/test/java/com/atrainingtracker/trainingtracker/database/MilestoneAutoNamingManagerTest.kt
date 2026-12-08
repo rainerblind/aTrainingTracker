@@ -30,7 +30,6 @@ import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
-import kotlinx.coroutines.flow.flowOf
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -169,7 +168,7 @@ class MilestoneAutoNamingManagerTest {
         every { mockSummariesDb.getFinishedWorkoutCountForSport(1L) } returns 100
         every { mockSportDb.getUIName(1L) } returns "Radfahrt"
         every { mockSummariesDb.getString(123L, WorkoutSummaries.WORKOUT_NAME) } returns "Hausrunde"
-        every { mockSettingsDataStore.hasShownFirstJubileePrompt } returns flowOf(false)
+        every { mockSettingsDataStore.hasShownFirstJubileePromptSync() } returns false
 
         val valuesSlot = slot<ContentValues>()
         every {
@@ -198,7 +197,7 @@ class MilestoneAutoNamingManagerTest {
         every { mockSportDb.getUIName(1L) } returns "Radfahrt"
         every { mockSummariesDb.getString(124L, WorkoutSummaries.WORKOUT_NAME) } returns "Hausrunde"
         // Athlete has already seen the first jubilee prompt
-        every { mockSettingsDataStore.hasShownFirstJubileePrompt } returns flowOf(true)
+        every { mockSettingsDataStore.hasShownFirstJubileePromptSync() } returns true
 
         val valuesSlot = slot<ContentValues>()
         every {

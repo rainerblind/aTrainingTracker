@@ -19,8 +19,11 @@ import android.text.TextUtils
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationCompat
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.sensor.MySensorManager
+import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.api.GoogleApiClient
 import com.google.android.gms.location.FusedLocationProviderApi
@@ -53,6 +56,7 @@ class SpeedAndLocationDeviceGoogleFusedTest {
 
     @Before
     fun setUp() {
+        MslAltitudeResolver.resetCacheForTest()
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
@@ -313,6 +317,73 @@ class SpeedAndLocationDeviceGoogleFusedTest {
             org.junit.Assert.assertEquals(493.4, fusedRows[0].v2, 1e-4)
         } finally {
             tempFile.delete()
+        }
+    }
+
+    @Test
+    @Tst("TST-FIL-076.3")
+    fun googleFusedWithoutMslAltitude_convertsToMslAndPreservesRawSidecar_tstFil076_3() {
+        MslAltitudeResolver.resetCacheForTest()
+        mockkStatic(LocationCompat::class)
+        every { LocationCompat.hasMslAltitude(any()) } returns false
+
+        val device = createDevice()
+        try {
+            // 1. Baden-Wuerttemberg Google Fused fix (hasMslAltitude=false, raw WGS84 486.3 m -> ~438.7 m MSL via EGM96)
+            val fusedBw = mockk<android.location.Location>(relaxed = true) {
+                every { provider } returns "fused"
+                every { latitude } returns 48.70
+                every { longitude } returns 9.10
+                every { hasAltitude() } returns true
+                every { altitude } returns 486.3
+                every { hasSpeed() } returns true
+                every { speed } returns 5.0f
+                every { hasBearing() } returns true
+                every { bearing } returns 90.0f
+                every { hasAccuracy() } returns true
+                every { accuracy } returns 5.0f
+                every { time } returns 1_796_706_325_000L
+                every { elapsedRealtimeNanos } returns 685_756_090_900_000L
+            }
+            device.onLocationChanged(fusedBw)
+            val publishedMsl = (device.getSensor(SensorType.ALTITUDE)?.value as? Number)?.toDouble()
+            assertTrue(
+                "Google Fused ALTITUDE sensor must publish EGM96-converted MSL (~438 m, not raw 486.3 m; was $publishedMsl)",
+                publishedMsl != null && publishedMsl in 436.0..441.0
+            )
+
+            // 2. Subsequent GPS MSL fix caches exact +48.0 m undulation -> next Google Fused fix uses exact 438.3 m
+            val gpsMsl = mockk<android.location.Location>(relaxed = true) {
+                every { latitude } returns 48.70
+                every { longitude } returns 9.10
+                every { hasAltitude() } returns true
+                every { altitude } returns 484.5
+            }
+            every { LocationCompat.hasMslAltitude(gpsMsl) } returns true
+            every { LocationCompat.getMslAltitudeMeters(gpsMsl) } returns 436.5
+            MslAltitudeResolver.resolveMslAltitudeMeters(gpsMsl)
+
+            val fusedBw2 = mockk<android.location.Location>(relaxed = true) {
+                every { provider } returns "fused"
+                every { latitude } returns 48.701
+                every { longitude } returns 9.101
+                every { hasAltitude() } returns true
+                every { altitude } returns 486.3
+                every { hasSpeed() } returns true
+                every { speed } returns 5.0f
+                every { hasBearing() } returns true
+                every { bearing } returns 90.0f
+                every { hasAccuracy() } returns true
+                every { accuracy } returns 5.0f
+                every { time } returns 1_796_706_326_000L
+                every { elapsedRealtimeNanos } returns 685_757_090_900_000L
+            }
+            device.onLocationChanged(fusedBw2)
+            val publishedExact = (device.getSensor(SensorType.ALTITUDE)?.value as? Number)?.toDouble()
+            org.junit.Assert.assertEquals(438.3, publishedExact!!, 1e-4)
+        } finally {
+            MslAltitudeResolver.resetCacheForTest()
+            device.shutDown()
         }
     }
 }

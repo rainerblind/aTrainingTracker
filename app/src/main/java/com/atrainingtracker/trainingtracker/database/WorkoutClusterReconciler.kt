@@ -22,6 +22,8 @@ import com.google.android.gms.maps.model.LatLng
  */
 internal object WorkoutClusterReconciler {
     const val MAX_PREVIEW_PATHS = 5
+    private const val WORKOUT_REPOSITORY_FQCN =
+        "com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository"
 
     data class RecomputeResult(val cluster: WorkoutCluster, val memberCount: Int, val hasSurvivingRows: Boolean)
 
@@ -42,15 +44,24 @@ internal object WorkoutClusterReconciler {
         context: Context, workoutRepo: ClusterWorkoutDataPort, cluster: WorkoutCluster,
         preserveLifetimeHitCount: Boolean = false, removedCount: Int = 1
     ): RecomputeResult {
-        val acc = MemberAccumulator()
-        workoutRepo.forEachRemainingWorkoutForClusterDesc(cluster.id) { accumulateMember(workoutRepo, it, acc) }
-        return if (acc.memberCount == 0) {
-            buildZeroRowResult(workoutRepo, cluster, preserveLifetimeHitCount, removedCount)
-        } else {
-            val hit = if (preserveLifetimeHitCount) maxOf(cluster.hitCount, acc.memberCount)
-            else maxOf(acc.memberCount, cluster.hitCount - removedCount)
-            RecomputeResult(buildCluster(context, workoutRepo, cluster, acc, hit), acc.memberCount, true)
+        val candidates = ArrayList<ClusterWorkoutCandidateDto>()
+        workoutRepo.forEachRemainingWorkoutForClusterDesc(cluster.id) { candidates.add(it) }
+        if (candidates.isEmpty()) {
+            return buildZeroRowResult(workoutRepo, cluster, preserveLifetimeHitCount, removedCount)
         }
+        val allInline = candidates.all { it.hasInlineMetadata }
+        val batchedExtrema = if (allInline) {
+            resolveBatchedExtrema(context, workoutRepo, candidates.map { it.workoutId })
+        } else {
+            null
+        }
+        val acc = MemberAccumulator()
+        for (candidate in candidates) {
+            accumulateMember(workoutRepo, candidate, batchedExtrema, acc)
+        }
+        val hit = if (preserveLifetimeHitCount) maxOf(cluster.hitCount, acc.memberCount)
+        else maxOf(acc.memberCount, cluster.hitCount - removedCount)
+        return RecomputeResult(buildCluster(context, workoutRepo, cluster, acc, hit), acc.memberCount, true)
     }
 
     /** Reconciles [targetCluster] after assigning [workoutId], preserving `ATT-296` & `TST-SET-026`. */
@@ -170,16 +181,63 @@ internal object WorkoutClusterReconciler {
         }
     }
 
-    private fun accumulateMember(repo: ClusterWorkoutDataPort, c: ClusterWorkoutCandidateDto, acc: MemberAccumulator) {
+    private fun resolveBatchedExtrema(
+        context: Context,
+        workoutRepo: ClusterWorkoutDataPort,
+        workoutIds: List<Long>
+    ): Map<Long, WorkoutClusterExtremaPositions>? = when {
+        workoutRepo is BatchedClusterWorkoutDataPort ->
+            workoutRepo.getClusterExtremaPositionsForWorkouts(workoutIds)
+        workoutRepo.javaClass.name == WORKOUT_REPOSITORY_FQCN ->
+            SummariesManagerClusterWorkoutDataPort(context).getClusterExtremaPositionsForWorkouts(workoutIds)
+        else -> null
+    }
+
+    private fun accumulateMember(
+        repo: ClusterWorkoutDataPort,
+        c: ClusterWorkoutCandidateDto,
+        batchedExtrema: Map<Long, WorkoutClusterExtremaPositions>?,
+        acc: MemberAccumulator
+    ) {
         acc.memberCount++
         if (c.sportId > 0L) acc.sportCounts[c.sportId] = (acc.sportCounts[c.sportId] ?: 0) + 1
         if (c.distance.isFinite() && c.distance > 0.0) acc.distancesDesc.add(c.distance)
-        val poly = repo.getWorkoutPolyline(c.workoutId)
+        val poly = if (c.hasInlineMetadata) c.mapPolyline else repo.getWorkoutPolyline(c.workoutId)
         if (!poly.isNullOrEmpty() && acc.previews.size < MAX_PREVIEW_PATHS && !acc.previews.contains(poly)) {
             acc.previews.add(poly)
         }
-        accumulateSpatial(repo, c.workoutId, acc)
-        accumulateAltitudeAndBounds(repo, c.workoutId, acc)
+        val extrema = batchedExtrema?.get(c.workoutId)
+        if (batchedExtrema != null) {
+            accumulateSpatialFromBatch(extrema, acc)
+            accumulateAltitudeAndBoundsFromBatch(extrema, c.bounds ?: WorkoutBoundsDto(null, null, null, null), acc)
+        } else {
+            accumulateSpatial(repo, c.workoutId, acc)
+            accumulateAltitudeAndBounds(repo, c.workoutId, c.bounds, c.hasInlineMetadata, acc)
+        }
+    }
+
+    private fun accumulateSpatialFromBatch(extrema: WorkoutClusterExtremaPositions?, acc: MemberAccumulator) {
+        val start = extrema?.start
+        val end = extrema?.end
+        if (start != null && end != null) {
+            val apex = extrema.apex ?: end
+            acc.sumStartLat += start.latitude; acc.sumStartLng += start.longitude
+            acc.sumEndLat += end.latitude; acc.sumEndLng += end.longitude
+            acc.sumApexLat += apex.latitude; acc.sumApexLng += apex.longitude; acc.spatialCount++
+        }
+    }
+
+    private fun accumulateAltitudeAndBoundsFromBatch(
+        extrema: WorkoutClusterExtremaPositions?,
+        b: WorkoutBoundsDto,
+        acc: MemberAccumulator
+    ) {
+        extrema?.minAlt?.let { acc.sumMinAltLat += it.latitude; acc.sumMinAltLng += it.longitude; acc.minAltCount++ }
+        extrema?.maxAlt?.let { acc.sumMaxAltLat += it.latitude; acc.sumMaxAltLng += it.longitude; acc.maxAltCount++ }
+        acc.minLat = mergeBound(acc.minLat, b.minLat, ::minOf)
+        acc.maxLat = mergeBound(acc.maxLat, b.maxLat, ::maxOf)
+        acc.minLng = mergeBound(acc.minLng, b.minLng, ::minOf)
+        acc.maxLng = mergeBound(acc.maxLng, b.maxLng, ::maxOf)
     }
 
     private fun accumulateSpatial(repo: ClusterWorkoutDataPort, wId: Long, acc: MemberAccumulator) {
@@ -193,14 +251,20 @@ internal object WorkoutClusterReconciler {
         }
     }
 
-    private fun accumulateAltitudeAndBounds(repo: ClusterWorkoutDataPort, wId: Long, acc: MemberAccumulator) {
+    private fun accumulateAltitudeAndBounds(
+        repo: ClusterWorkoutDataPort,
+        wId: Long,
+        inlineBounds: WorkoutBoundsDto?,
+        hasInlineMetadata: Boolean,
+        acc: MemberAccumulator
+    ) {
         repo.getExtremaPosition(wId, SensorType.ALTITUDE, ExtremaType.MIN)?.let {
             acc.sumMinAltLat += it.latitude; acc.sumMinAltLng += it.longitude; acc.minAltCount++
         }
         repo.getExtremaPosition(wId, SensorType.ALTITUDE, ExtremaType.MAX)?.let {
             acc.sumMaxAltLat += it.latitude; acc.sumMaxAltLng += it.longitude; acc.maxAltCount++
         }
-        val b = repo.getWorkoutRouteBounds(wId)
+        val b = if (hasInlineMetadata && inlineBounds != null) inlineBounds else repo.getWorkoutRouteBounds(wId)
         acc.minLat = mergeBound(acc.minLat, b.minLat, ::minOf)
         acc.maxLat = mergeBound(acc.maxLat, b.maxLat, ::maxOf)
         acc.minLng = mergeBound(acc.minLng, b.minLng, ::minOf)

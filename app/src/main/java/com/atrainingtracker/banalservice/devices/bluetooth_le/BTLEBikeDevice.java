@@ -200,12 +200,15 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
                 if (paceSpm != null && paceSensor != null) {
                     paceSensor.newValue(paceSpm);
                 }
-                if (debug) Log.i(tag, "got new distance: " + update.getDistanceMeters());
-                if (distanceSensor != null) {
-                    distanceSensor.accumulate(update.getDistanceMeters());
-                }
-                if (lapDistanceSensor != null) {
-                    lapDistanceSensor.accumulate(update.getDistanceMeters());
+                double deltaDistanceMeters = update.getDeltaDistanceMeters();
+                if (debug) Log.i(tag, "got new distance delta: " + deltaDistanceMeters);
+                if (Double.isFinite(deltaDistanceMeters) && deltaDistanceMeters >= 0.0) {
+                    if (distanceSensor != null) {
+                        distanceSensor.increment(deltaDistanceMeters);
+                    }
+                    if (lapDistanceSensor != null) {
+                        lapDistanceSensor.increment(deltaDistanceMeters);
+                    }
                 }
                 if (wheelNotificationTarget != null) {
                     long sensorId = MySensorManager.resolveWheelSensorId(speedSensor);
@@ -219,6 +222,10 @@ abstract public class BTLEBikeDevice extends MyBTLEDevice {
                 if (paceSensor != null) {
                     paceSensor.newValue(null);
                 }
+                break;
+            case IGNORED_OUT_OF_RANGE:
+                Log.w(tag, "Discarded unplausible wheel sample: speed=" + update.getSpeedMps()
+                        + " m/s (revDiff=" + update.getRevDiff() + ", timeDiff=" + update.getTimeDiff() + ")");
                 break;
             case INITIAL_BASELINE:
             case NO_UPDATE:

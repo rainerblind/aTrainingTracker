@@ -12,6 +12,7 @@ import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import java.io.File
 import java.io.FileOutputStream
 import java.util.TreeMap
@@ -234,6 +235,7 @@ object DatabaseBackfillManager {
 
             Log.i(TAG, "Database backfill execution completed successfully.")
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.e(TAG, "Error during backfill execution", e)
         }
     }

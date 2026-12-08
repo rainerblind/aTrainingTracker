@@ -19,8 +19,10 @@
 package com.atrainingtracker.trainingtracker.database
 
 import android.content.ContentValues
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
@@ -28,6 +30,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
+import java.util.WeakHashMap
 
 private const val SECONDS_PER_DAY: Long = 86_400L
 private const val MILLIS_PER_SECOND: Long = 1000L
@@ -88,6 +91,56 @@ object WorkoutMmpBenchmarkQueries {
     private const val POWER_PEAK_SENSORS_SQL =
         "'POWER_PEAK_5S', 'POWER_PEAK_1M', 'POWER_PEAK_5M', 'POWER_PEAK_20M'"
 
+    private const val COL_MAX_ALL = "max_all"
+    private const val COL_MAX_42D = "max_42d"
+    private const val COL_MAX_90D = "max_90d"
+    private const val COL_MAX_12M = "max_12m"
+    private const val BENCHMARK_MAP_CAPACITY = 4
+
+    private data class CachedExcludeColState(val dbVersion: Int, val hasExcludeCol: Boolean)
+
+    private val excludeColCacheLock = Any()
+    private val excludeColCache = WeakHashMap<SQLiteDatabase, CachedExcludeColState>()
+
+    /**
+     * Clears the per-DB-instance `excludeFromPrs` schema cache (`REQ-STB-046.3`).
+     */
+    @JvmStatic
+    @VisibleForTesting
+    fun clearSchemaCacheForTesting() {
+        synchronized(excludeColCacheLock) {
+            excludeColCache.clear()
+        }
+    }
+
+    private fun safeDbVersion(db: SQLiteDatabase): Int = try {
+        db.version
+    } catch (_: RuntimeException) {
+        -1
+    }
+
+    private fun hasExcludeFromPrsColumn(summariesDb: SQLiteDatabase): Boolean {
+        val version = safeDbVersion(summariesDb)
+        synchronized(excludeColCacheLock) {
+            val cached = excludeColCache[summariesDb]
+            if (cached != null && cached.dbVersion == version) {
+                return cached.hasExcludeCol
+            }
+        }
+        val present = SqliteSchemaUtils.hasColumn(
+            summariesDb,
+            WorkoutSummaries.TABLE,
+            WorkoutSummaries.EXCLUDE_FROM_PRS
+        )
+        // Cache `true` always (SQLite never drops columns on live DBs) and cache `false` when DB is versioned.
+        if (present || version > 0) {
+            synchronized(excludeColCacheLock) {
+                excludeColCache[summariesDb] = CachedExcludeColState(version, present)
+            }
+        }
+        return present
+    }
+
     /**
      * Builds the canonical SQL duration-dependent physiological PR ceiling predicate (`REQ-DAT-053.1`):
      * `5s <= 2,500 W`, `1m <= 1,200 W`, `5m <= 700 W`, `20m <= 600 W`.
@@ -143,11 +196,7 @@ object WorkoutMmpBenchmarkQueries {
         nowEpochSec: Long = System.currentTimeMillis() / MILLIS_PER_SECOND
     ): Map<Int, Double> {
         if (summariesDb == null || !summariesDb.isOpen) return emptyMap()
-        val hasExcludeCol = SqliteSchemaUtils.hasColumn(
-            summariesDb,
-            WorkoutSummaries.TABLE,
-            WorkoutSummaries.EXCLUDE_FROM_PRS
-        )
+        val hasExcludeCol = hasExcludeFromPrsColumn(summariesDb)
         val ceilingSql = buildDurationCeilingSql("e.${WorkoutSummaries.SENSOR_TYPE}", "e.${WorkoutSummaries.VALUE}")
         val excludeClause = if (hasExcludeCol) "AND COALESCE(w.${WorkoutSummaries.EXCLUDE_FROM_PRS}, 0) = 0 " else ""
         val windowSec = window.rollingSeconds
@@ -205,7 +254,7 @@ object WorkoutMmpBenchmarkQueries {
      */
     @JvmStatic
     fun queryWorkoutExcludedFromPrs(summariesDb: SQLiteDatabase, workoutId: Long): Boolean {
-        if (!SqliteSchemaUtils.hasColumn(summariesDb, WorkoutSummaries.TABLE, WorkoutSummaries.EXCLUDE_FROM_PRS)) {
+        if (!hasExcludeFromPrsColumn(summariesDb)) {
             return false
         }
         return try {
@@ -240,8 +289,10 @@ object WorkoutMmpBenchmarkQueries {
             return Snapshot(workoutId = workoutId)
         }
 
+        val hasExcludeCol = hasExcludeFromPrsColumn(summariesDb)
+        val workoutMeta = queryWorkoutSnapshotMetadata(summariesDb, workoutId, hasExcludeCol)
         val persistedPeaks = querySessionPersistedPeaks(summariesDb, workoutId)
-        val loadedSamples = loadWorkoutPowerSamples(summariesDb, samplesDb, workoutId)
+        val loadedSamples = loadWorkoutPowerSamplesByName(samplesDb, workoutId, workoutMeta.fileBaseName)
 
         val missingComputedPeaks: Map<Int, Double>
         val sessionPeaks: Map<Int, Double>
@@ -287,37 +338,23 @@ object WorkoutMmpBenchmarkQueries {
             null
         }
 
-        val isExcluded = queryWorkoutExcludedFromPrs(summariesDb, workoutId)
-        val allTimeExcluding = queryAllTimeBenchmarksExcludingWorkout(summariesDb, workoutId)
-        val workoutStartEpochSec = queryWorkoutStartEpochSec(summariesDb, workoutId) ?: nowEpochSec
-        val rolling42dExcluding = queryRollingBenchmarksExcludingWorkout(
+        val workoutStartEpochSec = workoutMeta.startEpochSec ?: nowEpochSec
+        val benchmarks = queryCombinedBenchmarksExcludingWorkout(
             summariesDb = summariesDb,
             excludedWorkoutId = workoutId,
-            window = MmpPrReferenceWindow.LAST_42_DAYS,
-            windowEndEpochSec = workoutStartEpochSec
-        )
-        val rolling90dExcluding = queryRollingBenchmarksExcludingWorkout(
-            summariesDb = summariesDb,
-            excludedWorkoutId = workoutId,
-            window = MmpPrReferenceWindow.LAST_90_DAYS,
-            windowEndEpochSec = workoutStartEpochSec
-        )
-        val rolling12mExcluding = queryRollingBenchmarksExcludingWorkout(
-            summariesDb = summariesDb,
-            excludedWorkoutId = workoutId,
-            window = MmpPrReferenceWindow.LAST_12_MONTHS,
-            windowEndEpochSec = workoutStartEpochSec
+            windowEndEpochSec = workoutStartEpochSec,
+            hasExcludeCol = hasExcludeCol
         )
 
         return Snapshot(
             workoutId = workoutId,
             sessionPeaks = sessionPeaks,
-            allTimePrExcludingCurrent = allTimeExcluding,
-            rolling42DayPrExcludingCurrent = rolling42dExcluding,
+            allTimePrExcludingCurrent = benchmarks.allTime,
+            rolling42DayPrExcludingCurrent = benchmarks.rolling42d,
             densityGrid = densityGrid,
-            rolling90DayPrExcludingCurrent = rolling90dExcluding,
-            rolling12MonthPrExcludingCurrent = rolling12mExcluding,
-            isExcludedFromPrs = isExcluded,
+            rolling90DayPrExcludingCurrent = benchmarks.rolling90d,
+            rolling12MonthPrExcludingCurrent = benchmarks.rolling12m,
+            isExcludedFromPrs = workoutMeta.isExcludedFromPrs,
             healedPersistedPeaks = healedPersistedPeaks
         )
     }
@@ -354,11 +391,7 @@ object WorkoutMmpBenchmarkQueries {
         summariesDb: SQLiteDatabase,
         excludedWorkoutId: Long
     ): Map<Int, Double> {
-        val hasExcludeCol = SqliteSchemaUtils.hasColumn(
-            summariesDb,
-            WorkoutSummaries.TABLE,
-            WorkoutSummaries.EXCLUDE_FROM_PRS
-        )
+        val hasExcludeCol = hasExcludeFromPrsColumn(summariesDb)
         val ceilingSql = buildDurationCeilingSql("e.${WorkoutSummaries.SENSOR_TYPE}", "e.${WorkoutSummaries.VALUE}")
         val excludeClause = if (hasExcludeCol) "AND COALESCE(w.${WorkoutSummaries.EXCLUDE_FROM_PRS}, 0) = 0 " else ""
         val sql = "SELECT e.${WorkoutSummaries.SENSOR_TYPE}, " +
@@ -412,11 +445,7 @@ object WorkoutMmpBenchmarkQueries {
             summariesDb,
             excludedWorkoutId
         )
-        val hasExcludeCol = SqliteSchemaUtils.hasColumn(
-            summariesDb,
-            WorkoutSummaries.TABLE,
-            WorkoutSummaries.EXCLUDE_FROM_PRS
-        )
+        val hasExcludeCol = hasExcludeFromPrsColumn(summariesDb)
         val ceilingSql = buildDurationCeilingSql("e.${WorkoutSummaries.SENSOR_TYPE}", "e.${WorkoutSummaries.VALUE}")
         val excludeClause = if (hasExcludeCol) "AND COALESCE(w.${WorkoutSummaries.EXCLUDE_FROM_PRS}, 0) = 0 " else ""
         val windowStartEpochSec = (windowEndEpochSec - windowSeconds).coerceAtLeast(0L)
@@ -459,6 +488,123 @@ object WorkoutMmpBenchmarkQueries {
         return computePeaksFromLoadedSamples(loaded.powerSamples, loaded.timestampsSec)
     }
 
+    private class WorkoutSnapshotMetadata(
+        val fileBaseName: String?,
+        val startEpochSec: Long?,
+        val isExcludedFromPrs: Boolean
+    )
+
+    private class CombinedBenchmarks(
+        val allTime: Map<Int, Double> = emptyMap(),
+        val rolling42d: Map<Int, Double> = emptyMap(),
+        val rolling90d: Map<Int, Double> = emptyMap(),
+        val rolling12m: Map<Int, Double> = emptyMap()
+    )
+
+    private fun queryWorkoutSnapshotMetadata(
+        summariesDb: SQLiteDatabase,
+        workoutId: Long,
+        hasExcludeCol: Boolean
+    ): WorkoutSnapshotMetadata {
+        val excludeExpr = if (hasExcludeCol) "COALESCE(${WorkoutSummaries.EXCLUDE_FROM_PRS}, 0)" else "0"
+        val sql = "SELECT ${WorkoutSummaries.FILE_BASE_NAME}, " +
+            "CAST(strftime('%s', TRIM(${WorkoutSummaries.TIME_START})) AS INTEGER), " +
+            "$excludeExpr FROM ${WorkoutSummaries.TABLE} WHERE ${WorkoutSummaries.C_ID} = ? LIMIT 1"
+        return try {
+            summariesDb.rawQuery(sql, arrayOf(workoutId.toString())).use { readWorkoutSnapshotMetadataRow(it) }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed querying workout metadata for $workoutId", e)
+            WorkoutSnapshotMetadata(null, null, false)
+        }
+    }
+
+    private fun readWorkoutSnapshotMetadataRow(cursor: Cursor): WorkoutSnapshotMetadata {
+        if (!cursor.moveToFirst()) return WorkoutSnapshotMetadata(null, null, false)
+        val fileBaseName = if (!cursor.isNull(0)) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
+        val startEpochSec = if (!cursor.isNull(1)) cursor.getLong(1).takeIf { it > 0L } else null
+        val excluded = !cursor.isNull(2) && cursor.getInt(2) == 1
+        return WorkoutSnapshotMetadata(fileBaseName, startEpochSec, excluded)
+    }
+
+    private fun queryCombinedBenchmarksExcludingWorkout(
+        summariesDb: SQLiteDatabase,
+        excludedWorkoutId: Long,
+        windowEndEpochSec: Long,
+        hasExcludeCol: Boolean
+    ): CombinedBenchmarks {
+        val ceilingSql = buildDurationCeilingSql("e.${WorkoutSummaries.SENSOR_TYPE}", "e.${WorkoutSummaries.VALUE}")
+        val excludeClause = if (hasExcludeCol) "AND COALESCE(w.${WorkoutSummaries.EXCLUDE_FROM_PRS}, 0) = 0 " else ""
+        val tsExpr = "CAST(strftime('%s', TRIM(w.${WorkoutSummaries.TIME_START})) AS INTEGER)"
+        val valExpr = "CAST(e.${WorkoutSummaries.VALUE} AS REAL)"
+        val start42d = (windowEndEpochSec - WINDOW_42_DAYS * SECONDS_PER_DAY).coerceAtLeast(0L)
+        val start90d = (windowEndEpochSec - WINDOW_90_DAYS * SECONDS_PER_DAY).coerceAtLeast(0L)
+        val start12m = (windowEndEpochSec - WINDOW_12_MONTHS_DAYS * SECONDS_PER_DAY).coerceAtLeast(0L)
+        val sql = "SELECT e.${WorkoutSummaries.SENSOR_TYPE}, " +
+            "MAX($valExpr) AS $COL_MAX_ALL, " +
+            "MAX(CASE WHEN $tsExpr >= ? AND $tsExpr <= ? THEN $valExpr END) AS $COL_MAX_42D, " +
+            "MAX(CASE WHEN $tsExpr >= ? AND $tsExpr <= ? THEN $valExpr END) AS $COL_MAX_90D, " +
+            "MAX(CASE WHEN $tsExpr >= ? AND $tsExpr <= ? THEN $valExpr END) AS $COL_MAX_12M " +
+            "FROM ${WorkoutSummaries.TABLE_EXTREMA_VALUES} e " +
+            "INNER JOIN ${WorkoutSummaries.TABLE} w ON w.${WorkoutSummaries.C_ID} = e.${WorkoutSummaries.WORKOUT_ID} " +
+            "WHERE e.${WorkoutSummaries.WORKOUT_ID} != ? " +
+            "AND e.${WorkoutSummaries.SENSOR_TYPE} IN ($POWER_PEAK_SENSORS_SQL) " +
+            "AND e.${WorkoutSummaries.EXTREMA_TYPE} = '${ExtremaType.MAX.name}' " +
+            "AND $ceilingSql " +
+            excludeClause +
+            "GROUP BY e.${WorkoutSummaries.SENSOR_TYPE}"
+        val args = arrayOf(
+            start42d.toString(), windowEndEpochSec.toString(),
+            start90d.toString(), windowEndEpochSec.toString(),
+            start12m.toString(), windowEndEpochSec.toString(),
+            excludedWorkoutId.toString()
+        )
+        return readCombinedBenchmarks(summariesDb, sql, args)
+    }
+
+    private fun readCombinedBenchmarks(
+        summariesDb: SQLiteDatabase,
+        sql: String,
+        args: Array<String>
+    ): CombinedBenchmarks {
+        val allTime = LinkedHashMap<Int, Double>(BENCHMARK_MAP_CAPACITY)
+        val r42d = LinkedHashMap<Int, Double>(BENCHMARK_MAP_CAPACITY)
+        val r90d = LinkedHashMap<Int, Double>(BENCHMARK_MAP_CAPACITY)
+        val r12m = LinkedHashMap<Int, Double>(BENCHMARK_MAP_CAPACITY)
+        try {
+            summariesDb.rawQuery(sql, args).use { cursor ->
+                val typeIdx = cursor.getColumnIndex(WorkoutSummaries.SENSOR_TYPE)
+                val allIdx = cursor.getColumnIndex(COL_MAX_ALL)
+                val w42Idx = cursor.getColumnIndex(COL_MAX_42D)
+                val w90Idx = cursor.getColumnIndex(COL_MAX_90D)
+                val w12Idx = cursor.getColumnIndex(COL_MAX_12M)
+                if (typeIdx < 0 || allIdx < 0) return CombinedBenchmarks()
+                while (cursor.moveToNext()) {
+                    val durationSec = SENSOR_TO_DURATION_SEC[cursor.getString(typeIdx)] ?: continue
+                    recordPlausiblePr(cursor, allIdx, durationSec, allTime)
+                    recordPlausiblePr(cursor, w42Idx, durationSec, r42d)
+                    recordPlausiblePr(cursor, w90Idx, durationSec, r90d)
+                    recordPlausiblePr(cursor, w12Idx, durationSec, r12m)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed executing combined MMP benchmark query", e)
+        }
+        return CombinedBenchmarks(allTime, r42d, r90d, r12m)
+    }
+
+    private fun recordPlausiblePr(
+        cursor: Cursor,
+        colIdx: Int,
+        durationSec: Int,
+        target: MutableMap<Int, Double>
+    ) {
+        if (colIdx < 0 || cursor.isNull(colIdx)) return
+        val value = cursor.getDouble(colIdx)
+        if (PowerPhysiologyCalculator.isPlausiblePrPower(durationSec, value)) {
+            target[durationSec] = value
+        }
+    }
+
     private class LoadedPowerSamples(
         val powerSamples: List<Double?>,
         val timestampsSec: List<Long?>
@@ -470,23 +616,44 @@ object WorkoutMmpBenchmarkQueries {
         workoutId: Long
     ): LoadedPowerSamples? {
         if (samplesDb == null || !samplesDb.isOpen) return null
+        return loadWorkoutPowerSamplesByName(samplesDb, workoutId, queryBaseFileName(summariesDb, workoutId))
+    }
 
-        val baseFileName = queryBaseFileName(summariesDb, workoutId) ?: return null
+    private fun loadWorkoutPowerSamplesByName(
+        samplesDb: SQLiteDatabase?,
+        workoutId: Long,
+        baseFileName: String?
+    ): LoadedPowerSamples? {
+        if (samplesDb == null || !samplesDb.isOpen || baseFileName == null) return null
+        return resolveValidatedSampleTableName(samplesDb, workoutId, baseFileName)?.let { tableName ->
+            val sampleCols = SqliteSchemaUtils.getTableColumnNames(samplesDb, tableName)
+            val hasPower = sampleCols.contains(SensorType.POWER.name) &&
+                hasPositivePowerSamples(samplesDb, tableName)
+            if (hasPower) {
+                readWorkoutPowerSamples(samplesDb, tableName, sampleCols.contains(WorkoutSamplesDbHelper.TIME))
+            } else {
+                null
+            }
+        }
+    }
+
+    private fun resolveValidatedSampleTableName(
+        samplesDb: SQLiteDatabase,
+        workoutId: Long,
+        baseFileName: String
+    ): String? {
         val actualTableName = resolveSampleTableName(samplesDb, baseFileName) ?: return null
-
-        val tableName = try {
+        return try {
             WorkoutSamplesDatabaseManager.getTableName(actualTableName)
         } catch (e: IllegalArgumentException) {
             Log.w(TAG, "Invalid sample table name for workout $workoutId: $actualTableName", e)
-            return null
+            null
         }
-        if (!SqliteSchemaUtils.hasColumn(samplesDb, tableName, SensorType.POWER.name)) {
-            return null
-        }
+    }
 
-        // Fast short-circuit for non-power workouts where the POWER column exists but holds no valid watts
+    private fun hasPositivePowerSamples(samplesDb: SQLiteDatabase, tableName: String): Boolean {
         val maxWattsInt = PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS.toInt()
-        val hasPositivePower = try {
+        return try {
             samplesDb.rawQuery(
                 "SELECT 1 FROM $tableName WHERE \"${SensorType.POWER.name}\" > 0 " +
                     "AND \"${SensorType.POWER.name}\" <= $maxWattsInt LIMIT 1",
@@ -494,42 +661,53 @@ object WorkoutMmpBenchmarkQueries {
             ).use { cursor -> cursor.moveToFirst() }
         } catch (e: Exception) {
             Log.w(TAG, "Failed probing power column for $tableName", e)
-            return null
+            false
         }
-        if (!hasPositivePower) return null
+    }
 
-        val hasTimeCol = SqliteSchemaUtils.hasColumn(samplesDb, tableName, WorkoutSamplesDbHelper.TIME)
+    private fun readWorkoutPowerSamples(
+        samplesDb: SQLiteDatabase,
+        tableName: String,
+        hasTimeCol: Boolean
+    ): LoadedPowerSamples? {
         val powerSamples = ArrayList<Double?>()
         val timestampsSec = if (hasTimeCol) ArrayList<Long?>() else emptyList<Long?>()
-
         val sql = if (hasTimeCol) {
             "SELECT CAST(strftime('%s', TRIM(${WorkoutSamplesDbHelper.TIME})) AS INTEGER), " +
                 "\"${SensorType.POWER.name}\" FROM $tableName ORDER BY ${WorkoutSamplesDbHelper.C_ID} ASC"
         } else {
             "SELECT \"${SensorType.POWER.name}\" FROM $tableName ORDER BY ${WorkoutSamplesDbHelper.C_ID} ASC"
         }
-
-        try {
+        val readOk = try {
             samplesDb.rawQuery(sql, null).use { cursor ->
-                while (cursor.moveToNext()) {
-                    if (hasTimeCol) {
-                        val ts = if (!cursor.isNull(0)) cursor.getLong(0) else null
-                        val power = if (!cursor.isNull(1)) cursor.getDouble(1) else null
-                        (timestampsSec as ArrayList<Long?>).add(ts)
-                        powerSamples.add(power)
-                    } else {
-                        val power = if (!cursor.isNull(0)) cursor.getDouble(0) else null
-                        powerSamples.add(power)
-                    }
-                }
+                collectPowerSampleRows(cursor, hasTimeCol, powerSamples, timestampsSec as? MutableList<Long?>)
             }
+            true
         } catch (e: Exception) {
             Log.w(TAG, "Failed scanning samples table $tableName for MMP samples", e)
-            return null
+            false
         }
+        return if (readOk && powerSamples.size >= MmpDensityCalculator.MIN_DURATION_SEC) {
+            LoadedPowerSamples(powerSamples = powerSamples, timestampsSec = timestampsSec)
+        } else {
+            null
+        }
+    }
 
-        if (powerSamples.size < MmpDensityCalculator.MIN_DURATION_SEC) return null
-        return LoadedPowerSamples(powerSamples = powerSamples, timestampsSec = timestampsSec)
+    private fun collectPowerSampleRows(
+        cursor: Cursor,
+        hasTimeCol: Boolean,
+        powerSamples: MutableList<Double?>,
+        timestampsSec: MutableList<Long?>?
+    ) {
+        while (cursor.moveToNext()) {
+            if (hasTimeCol) {
+                timestampsSec?.add(if (!cursor.isNull(0)) cursor.getLong(0) else null)
+                powerSamples.add(if (!cursor.isNull(1)) cursor.getDouble(1) else null)
+            } else {
+                powerSamples.add(if (!cursor.isNull(0)) cursor.getDouble(0) else null)
+            }
+        }
     }
 
     private fun computePeaksFromLoadedSamples(
@@ -584,25 +762,6 @@ object WorkoutMmpBenchmarkQueries {
             Log.w(TAG, "Failed executing MMP benchmark query", e)
         }
         return result
-    }
-
-    private fun queryWorkoutStartEpochSec(summariesDb: SQLiteDatabase, workoutId: Long): Long? {
-        return try {
-            summariesDb.rawQuery(
-                "SELECT CAST(strftime('%s', TRIM(${WorkoutSummaries.TIME_START})) AS INTEGER) " +
-                    "FROM ${WorkoutSummaries.TABLE} WHERE ${WorkoutSummaries.C_ID} = ? LIMIT 1",
-                arrayOf(workoutId.toString())
-            ).use { cursor ->
-                if (cursor.moveToFirst() && !cursor.isNull(0)) {
-                    cursor.getLong(0).takeIf { it > 0L }
-                } else {
-                    null
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed resolving workout start timestamp for $workoutId", e)
-            null
-        }
     }
 
     private fun queryBaseFileName(summariesDb: SQLiteDatabase, workoutId: Long): String? {

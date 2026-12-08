@@ -151,6 +151,7 @@ class AttFusedDeviceTest {
             (44330.0 * (1.0 - (p / 1013.25).pow(0.19029495718363465))).toFloat()
         }
 
+        MslAltitudeResolver.resetCacheForTest()
         mockkStatic(LocationCompat::class)
         every { LocationCompat.hasMslAltitude(any()) } returns false
     }
@@ -199,6 +200,7 @@ class AttFusedDeviceTest {
 
     @After
     fun tearDown() {
+        MslAltitudeResolver.resetCacheForTest()
         unmockkAll()
     }
 
@@ -325,9 +327,12 @@ class AttFusedDeviceTest {
         every { TrainingApplication.isTracking() } returns false
 
         val device = TestableAttFusedDevice()
-        // Pre-start wait: barometer + GPS arrive while not tracking -> MUST NOT publish unanchored ISA altitude.
+        // Pre-start wait: barometer + MSL GPS arrive while not tracking -> MUST NOT publish unanchored ISA altitude.
         device.onSensorChanged(pressureEvent(985.0f, 10_000L))
-        device.onLocationChanged(gpsLocation(48.7758, 9.1829, altM = 310.0, monoMs = 10_000L))
+        val preStartMsl = gpsLocation(48.7758, 9.1829, altM = 358.0, monoMs = 10_000L)
+        every { LocationCompat.hasMslAltitude(preStartMsl) } returns true
+        every { LocationCompat.getMslAltitudeMeters(preStartMsl) } returns 310.0
+        device.onLocationChanged(preStartMsl)
         device.calculateVerticalMetrics(10_000L)
         assertNull(device.mVerticalAltitudeSensor?.value)
         assertFalse(device.verticalEkf.hasReferenceAnchor)
@@ -336,15 +341,21 @@ class AttFusedDeviceTest {
         every { TrainingApplication.isTracking() } returns true
         fakeMonoMs = 12_000L
         device.onSensorChanged(pressureEvent(985.0f, 12_000L))
-        device.onLocationChanged(gpsLocation(48.7759, 9.1829, altM = 310.0, monoMs = 12_000L))
+        val graceMsl = gpsLocation(48.7759, 9.1829, altM = 358.0, monoMs = 12_000L)
+        every { LocationCompat.hasMslAltitude(graceMsl) } returns true
+        every { LocationCompat.getMslAltitudeMeters(graceMsl) } returns 310.0
+        device.onLocationChanged(graceMsl)
         device.calculateVerticalMetrics(12_000L)
         assertFalse(device.verticalEkf.hasReferenceAnchor)
         assertNull(device.mVerticalAltitudeSensor?.value)
 
-        // After 5s startup DEM grace expires (12_000 -> 17_500 = 5.5s >= 5s), buffered GPS anchors cleanly.
+        // After 5s startup DEM grace expires (12_000 -> 17_500 = 5.5s >= 5s), buffered MSL GPS anchors cleanly.
         fakeMonoMs = 17_500L
         device.onSensorChanged(pressureEvent(985.0f, 17_500L))
-        device.onLocationChanged(gpsLocation(48.7760, 9.1829, altM = 310.0, monoMs = 17_500L))
+        val mslFix = gpsLocation(48.7760, 9.1829, altM = 358.0, monoMs = 17_500L)
+        every { LocationCompat.hasMslAltitude(mslFix) } returns true
+        every { LocationCompat.getMslAltitudeMeters(mslFix) } returns 310.0
+        device.onLocationChanged(mslFix)
         device.calculateVerticalMetrics(17_500L)
         assertTrue(device.verticalEkf.hasReferenceAnchor)
         assertEquals(310.0, device.mVerticalAltitudeSensor?.value?.toDouble()!!, 2.0)
@@ -867,6 +878,36 @@ class AttFusedDeviceTest {
             device.onLocationChanged(mkLoc(40.0, 2.5f, 15.0f, 11_300L))
             val afterIndoor = (distSensor.value as? Number)?.toDouble() ?: 0.0
             assertEquals("Indoor mode must emit 0.0 m distance", beforeIndoor, afterIndoor, 1e-6)
+        } finally {
+            device.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-FIL-076.3")
+    fun wgs84WithoutMslAltitude_convertsViaEgm96AndRejectsNullIslandFromVerticalFusion_tstFil076_3() {
+        AttFusedAltitudePreferences.setDemEnabled(mockContext, false)
+        AttFusedAltitudePreferences.setGpsEnabled(mockContext, true)
+        every { TrainingApplication.isTracking() } returns true
+        val device = TestableAttFusedDevice()
+        try {
+            // 1. Null-Island (0.0, 0.0) raw WGS84 without MSL MUST be rejected (never anchors EKF at 486.3 m)
+            device.onSensorChanged(pressureEvent(985.0f, 10_000L))
+            device.onLocationChanged(gpsLocation(0.0, 0.0, altM = 486.3, monoMs = 10_000L))
+            device.calculateVerticalMetrics(10_000L)
+            assertFalse("Null-Island raw WGS84 must not anchor vertical EKF", device.verticalEkf.hasReferenceAnchor)
+
+            // 2. Valid Baden-Wuerttemberg fix with hasMslAltitude=false & raw WGS84 486.3 m converts via EGM96 (~438.7 m MSL)
+            fakeMonoMs = 11_000L
+            device.onSensorChanged(pressureEvent(985.0f, 11_000L))
+            device.onLocationChanged(gpsLocation(48.70, 9.10, altM = 486.3, monoMs = 11_000L))
+            device.calculateVerticalMetrics(11_000L)
+            assertTrue("Valid WGS84 fix must convert via EGM96 and anchor vertical EKF", device.verticalEkf.hasReferenceAnchor)
+            val emittedAlt = device.mVerticalAltitudeSensor?.value?.toDouble()!!
+            assertTrue(
+                "EGM96-converted MSL anchor must be ~438 m (not raw 486.3 m WGS84; was $emittedAlt m)",
+                emittedAlt in 435.0..443.0
+            )
         } finally {
             device.shutDown()
         }

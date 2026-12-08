@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.banalservice.devices.bluetooth_le
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -216,5 +217,128 @@ class CscRevolutionTrackerTest {
     @Test(expected = IllegalArgumentException::class)
     fun testConstructorValidation_rejectsNonPositiveMaxIdenticalTicks() {
         CscRevolutionTracker(wheelTimeResolution = 1024, maxIdenticalTicks = 0)
+    }
+
+    @Tst("TST-SEN-042.2")
+    @Test
+    fun testWheel_deltaDistanceMeters_andUint32Wrap_computedPerPacket_tstSen042_2() {
+        val tracker = CscRevolutionTracker(wheelTimeResolution = 1024)
+        tracker.processWheel(cumulativeWheelRevolutions = 0xFFFFFFFEL, wheelEventTime = 65000L, calibrationFactor = 2.0)
+
+        // Wrap both UINT32 wheel revs (0xFFFFFFFE -> 2, +4 revs) and UINT16 event time (65000 -> 500, +1036 ticks)
+        val wrapped = tracker.processWheel(cumulativeWheelRevolutions = 2L, wheelEventTime = 500L, calibrationFactor = 2.0)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, wrapped.status)
+        assertEquals(4L, wrapped.revDiff)
+        assertEquals(1036L, wrapped.timeDiff)
+        assertEquals(8.0, wrapped.deltaDistanceMeters, 1e-6)
+        assertEquals(8.0, wrapped.distanceMeters, 1e-6)
+
+        val next = tracker.processWheel(cumulativeWheelRevolutions = 5L, wheelEventTime = 1524L, calibrationFactor = 2.0)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, next.status)
+        assertEquals(3L, next.revDiff)
+        assertEquals(1024L, next.timeDiff)
+        assertEquals(6.0, next.deltaDistanceMeters, 1e-6)
+        assertEquals(14.0, next.distanceMeters, 1e-6)
+    }
+
+    @Tst("TST-SEN-042.2")
+    @Test
+    fun testWheel_batteryPullRollbackToZero_returnsIgnoredOutOfRangeAndReanchorsCleanly_tstSen042_2() {
+        val tracker = CscRevolutionTracker(wheelTimeResolution = 1024)
+        tracker.processWheel(cumulativeWheelRevolutions = 440L, wheelEventTime = 1000L, calibrationFactor = 2.136)
+        val normal = tracker.processWheel(cumulativeWheelRevolutions = 444L, wheelEventTime = 2024L, calibrationFactor = 2.136)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, normal.status)
+        assertEquals(4L * 2.136, normal.deltaDistanceMeters, 1e-6)
+
+        // Mid-connection hardware battery-pull reset 444 -> 0 wraps UINT32 to 4_294_966_852 revs
+        val rollback = tracker.processWheel(cumulativeWheelRevolutions = 0L, wheelEventTime = 3048L, calibrationFactor = 2.136)
+        assertEquals(CscRevolutionTracker.WheelStatus.IGNORED_OUT_OF_RANGE, rollback.status)
+        assertEquals(0.0, rollback.deltaDistanceMeters, 0.0)
+        assertEquals(1024L, rollback.timeDiff)
+
+        // Baseline and initWheelRevolutions re-anchored to 0; next packet rev=1 recovers immediately
+        val recovered = tracker.processWheel(cumulativeWheelRevolutions = 1L, wheelEventTime = 4072L, calibrationFactor = 2.136)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, recovered.status)
+        assertEquals(1L, recovered.revDiff)
+        assertEquals(2.136, recovered.deltaDistanceMeters, 1e-6)
+        assertEquals(2.136, recovered.distanceMeters, 1e-6)
+        assertEquals(2.136, recovered.speedMps, 1e-6)
+
+        // Rollback 1 -> 0 even with calibrationFactor == 0.0 must still be caught by MAX_PLAUSIBLE_WHEEL_REV_DIFF
+        val zeroCalRollback = tracker.processWheel(cumulativeWheelRevolutions = 0L, wheelEventTime = 5096L, calibrationFactor = 0.0)
+        assertEquals(CscRevolutionTracker.WheelStatus.IGNORED_OUT_OF_RANGE, zeroCalRollback.status)
+        assertEquals(0.0, zeroCalRollback.deltaDistanceMeters, 0.0)
+    }
+
+    @Tst("TST-SEN-042.2")
+    @Test
+    fun testWheel_implausibleSpeedOver70Mps_ignoredWhileExactBoundaryAccepted_tstSen042_2() {
+        val tracker = CscRevolutionTracker(wheelTimeResolution = 1024)
+        tracker.processWheel(cumulativeWheelRevolutions = 100L, wheelEventTime = 1000L, calibrationFactor = 2.0)
+
+        // Exact inclusive upper boundary: 35 revs * 2.0 m / 1.0 s = 70.0 m/s -> COMPUTED
+        val boundary = tracker.processWheel(cumulativeWheelRevolutions = 135L, wheelEventTime = 2024L, calibrationFactor = 2.0)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, boundary.status)
+        assertEquals(70.0, boundary.speedMps, 1e-6)
+        assertEquals(70.0, boundary.deltaDistanceMeters, 1e-6)
+
+        // Above boundary: 36 revs * 2.0 m / 1.0 s = 72.0 m/s > 70.0 m/s -> IGNORED_OUT_OF_RANGE
+        val spike = tracker.processWheel(cumulativeWheelRevolutions = 171L, wheelEventTime = 3048L, calibrationFactor = 2.0)
+        assertEquals(CscRevolutionTracker.WheelStatus.IGNORED_OUT_OF_RANGE, spike.status)
+        assertEquals(0.0, spike.deltaDistanceMeters, 0.0)
+
+        // Baseline updated unconditionally to (171, 3048) -> next packet (+2 revs in 1 s = 4.0 m/s) computes normally
+        val subsequent = tracker.processWheel(cumulativeWheelRevolutions = 173L, wheelEventTime = 4072L, calibrationFactor = 2.0)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, subsequent.status)
+        assertEquals(4.0, subsequent.speedMps, 1e-6)
+        assertEquals(4.0, subsequent.deltaDistanceMeters, 1e-6)
+    }
+
+    @Tst("TST-SEN-042.2")
+    @Test
+    fun testWheel_invalidCalibrationFactor_includingNegativeWithZeroRevDiff_returnsIgnoredOutOfRange_tstSen042_2() {
+        val tracker = CscRevolutionTracker(wheelTimeResolution = 1024)
+        tracker.processWheel(cumulativeWheelRevolutions = 100L, wheelEventTime = 1000L, calibrationFactor = 2.0)
+
+        // Negative calibrationFactor with revDiff == 0L must NOT produce IEEE-754 -0.0 and slip through as COMPUTED
+        val negZeroRev = tracker.processWheel(cumulativeWheelRevolutions = 100L, wheelEventTime = 2024L, calibrationFactor = -2.0)
+        assertEquals(CscRevolutionTracker.WheelStatus.IGNORED_OUT_OF_RANGE, negZeroRev.status)
+        assertEquals(0.0, negZeroRev.deltaDistanceMeters, 0.0)
+
+        val negMoving = tracker.processWheel(cumulativeWheelRevolutions = 101L, wheelEventTime = 3048L, calibrationFactor = -2.0)
+        assertEquals(CscRevolutionTracker.WheelStatus.IGNORED_OUT_OF_RANGE, negMoving.status)
+        assertEquals(0.0, negMoving.deltaDistanceMeters, 0.0)
+
+        val nanCal = tracker.processWheel(cumulativeWheelRevolutions = 101L, wheelEventTime = 4072L, calibrationFactor = Double.NaN)
+        assertEquals(CscRevolutionTracker.WheelStatus.IGNORED_OUT_OF_RANGE, nanCal.status)
+        assertEquals(0.0, nanCal.deltaDistanceMeters, 0.0)
+
+        val infCal = tracker.processWheel(
+            cumulativeWheelRevolutions = 101L,
+            wheelEventTime = 5096L,
+            calibrationFactor = Double.POSITIVE_INFINITY
+        )
+        assertEquals(CscRevolutionTracker.WheelStatus.IGNORED_OUT_OF_RANGE, infCal.status)
+        assertEquals(0.0, infCal.deltaDistanceMeters, 0.0)
+    }
+
+    @Tst("TST-SEN-042.2")
+    @Test
+    fun testWheel_duplicateTimestampWithAdvancingRevolutions_returnsNoUpdateWithoutDivisionByZero_tstSen042_2() {
+        val tracker = CscRevolutionTracker(wheelTimeResolution = 1024)
+        tracker.processWheel(cumulativeWheelRevolutions = 50L, wheelEventTime = 2000L, calibrationFactor = 2.136)
+
+        // Duplicate timestamp (timeDiff == 0L) with advancing revDiff > 0L -> NO_UPDATE, no NaN/Infinity/div-by-zero
+        val burst = tracker.processWheel(cumulativeWheelRevolutions = 52L, wheelEventTime = 2000L, calibrationFactor = 2.136)
+        assertEquals(CscRevolutionTracker.WheelStatus.NO_UPDATE, burst.status)
+        assertEquals(0.0, burst.deltaDistanceMeters, 0.0)
+        assertEquals(0.0, burst.speedMps, 0.0)
+
+        // Subsequent packet with advancing timestamp uses updated baseline (52, 2000) -> +1 rev in 1.0 s
+        val next = tracker.processWheel(cumulativeWheelRevolutions = 53L, wheelEventTime = 3024L, calibrationFactor = 2.136)
+        assertEquals(CscRevolutionTracker.WheelStatus.COMPUTED, next.status)
+        assertEquals(1L, next.revDiff)
+        assertEquals(2.136, next.deltaDistanceMeters, 1e-6)
+        assertEquals(2.136, next.speedMps, 1e-6)
     }
 }

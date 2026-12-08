@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.database
 import android.content.ContentValues
 import android.content.Context
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.database.inTransaction
 import com.google.android.gms.maps.model.LatLng
 
@@ -103,12 +104,32 @@ interface ClusterWorkoutDataPort {
 }
 
 /**
+ * Spatial extrema positions for a single workout member loaded in batch (`REQ-STB-046.4`).
+ */
+data class WorkoutClusterExtremaPositions(
+    val start: LatLng? = null,
+    val end: LatLng? = null,
+    val apex: LatLng? = null,
+    val minAlt: LatLng? = null,
+    val maxAlt: LatLng? = null
+)
+
+/**
+ * Batch-query extension of [ClusterWorkoutDataPort] allowing [WorkoutClusterReconciler]
+ * to resolve member extrema positions in a single chunked SQL query (`<= 500` args) while keeping
+ * [ClusterWorkoutDataPort] binary-compatible (`REQ-STB-046.4`).
+ */
+interface BatchedClusterWorkoutDataPort : ClusterWorkoutDataPort {
+    fun getClusterExtremaPositionsForWorkouts(workoutIds: Collection<Long>): Map<Long, WorkoutClusterExtremaPositions>
+}
+
+/**
  * SQLite-backed fallback implementation of [ClusterWorkoutDataPort] delegating directly to
  * [WorkoutSummariesDatabaseManager] inside the `database/` layer.
  */
 class SummariesManagerClusterWorkoutDataPort(
     private val context: Context
-) : ClusterWorkoutDataPort {
+) : BatchedClusterWorkoutDataPort {
 
     private val summariesManager get() = WorkoutSummariesDatabaseManager.getInstance(context)
 
@@ -130,24 +151,111 @@ class SummariesManagerClusterWorkoutDataPort(
     }
 
     override fun getWorkoutBounds(workoutId: Long): Map<String, Double> {
+        val bounds = getWorkoutRouteBounds(workoutId)
         val map = mutableMapOf<String, Double>()
-        summariesManager.getDouble(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LAT)
-            ?.let { map[WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LAT] = it }
-        summariesManager.getDouble(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LNG)
-            ?.let { map[WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LNG] = it }
-        summariesManager.getDouble(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LAT)
-            ?.let { map[WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LAT] = it }
-        summariesManager.getDouble(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LNG)
-            ?.let { map[WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LNG] = it }
+        bounds.minLat?.let { map[WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LAT] = it }
+        bounds.minLng?.let { map[WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LNG] = it }
+        bounds.maxLat?.let { map[WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LAT] = it }
+        bounds.maxLng?.let { map[WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LNG] = it }
         return map
     }
 
-    override fun getWorkoutRouteBounds(workoutId: Long): WorkoutBoundsDto = WorkoutBoundsDto(
-        minLat = summariesManager.getDouble(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LAT),
-        minLng = summariesManager.getDouble(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LNG),
-        maxLat = summariesManager.getDouble(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LAT),
-        maxLng = summariesManager.getDouble(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LNG)
-    )
+    override fun getWorkoutRouteBounds(workoutId: Long): WorkoutBoundsDto {
+        summariesManager.database.query(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+            arrayOf(
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LAT,
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MIN_LNG,
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LAT,
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.BOUND_MAX_LNG
+            ),
+            "${WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID} = ?",
+            arrayOf(workoutId.toString()),
+            null,
+            null,
+            null,
+            "1"
+        ).use { cursor ->
+            if (cursor.moveToFirst()) {
+                return WorkoutBoundsDto.fromCursor(cursor)
+            }
+        }
+        return WorkoutBoundsDto(null, null, null, null)
+    }
+
+    override fun getClusterExtremaPositionsForWorkouts(
+        workoutIds: Collection<Long>
+    ): Map<Long, WorkoutClusterExtremaPositions> {
+        if (workoutIds.isEmpty()) return emptyMap()
+        val result = HashMap<Long, WorkoutClusterExtremaPositions>(workoutIds.size)
+        val db = summariesManager.database
+        val wIdCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_ID
+        val sensorCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.SENSOR_TYPE
+        val typeCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.EXTREMA_TYPE
+        val latCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.LATITUDE
+        val lonCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.LONGITUDE
+        val projection = arrayOf(wIdCol, sensorCol, typeCol, latCol, lonCol)
+        val filterClause = buildClusterExtremaFilterClause(sensorCol, typeCol)
+        for (chunkArgs in SqliteSchemaUtils.chunkLongIdsAsStrings(workoutIds)) {
+            val placeholders = SqliteSchemaUtils.buildInPlaceholders(chunkArgs.size)
+            val selection = "$wIdCol IN ($placeholders) AND $filterClause"
+            db.query(
+                WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE_EXTREMA_VALUES,
+                projection,
+                selection,
+                chunkArgs,
+                null,
+                null,
+                null
+            ).use { cursor -> collectClusterExtremaRows(cursor, result) }
+        }
+        return result
+    }
+
+    private fun buildClusterExtremaFilterClause(sensorCol: String, typeCol: String): String {
+        val latBounds = "($sensorCol = '${SensorType.LATITUDE.name}' " +
+            "AND $typeCol IN ('${ExtremaType.START.name}','${ExtremaType.END.name}'))"
+        val apex = "($sensorCol = '${SensorType.LINE_DISTANCE_m.name}' AND $typeCol = '${ExtremaType.MAX.name}')"
+        val altBounds = "($sensorCol = '${SensorType.ALTITUDE.name}' " +
+            "AND $typeCol IN ('${ExtremaType.MIN.name}','${ExtremaType.MAX.name}'))"
+        return "($latBounds OR $apex OR $altBounds)"
+    }
+
+    private fun collectClusterExtremaRows(
+        cursor: android.database.Cursor,
+        result: MutableMap<Long, WorkoutClusterExtremaPositions>
+    ) {
+        val wIdIdx = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_ID)
+        val sensorIdx = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.SENSOR_TYPE)
+        val typeIdx = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.EXTREMA_TYPE)
+        val latIdx = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.LATITUDE)
+        val lonIdx = cursor.getColumnIndexOrThrow(WorkoutSummariesDatabaseManager.WorkoutSummaries.LONGITUDE)
+        while (cursor.moveToNext()) {
+            val hasCoords = !cursor.isNull(latIdx) && !cursor.isNull(lonIdx)
+            val sensor = if (hasCoords) cursor.getString(sensorIdx) else null
+            val extremaType = if (sensor != null) cursor.getString(typeIdx) else null
+            if (sensor != null && extremaType != null) {
+                val wId = cursor.getLong(wIdIdx)
+                val pos = LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx))
+                val cur = result[wId] ?: WorkoutClusterExtremaPositions()
+                result[wId] = mergeClusterExtremaPosition(cur, sensor, extremaType, pos)
+            }
+        }
+    }
+
+    private fun mergeClusterExtremaPosition(
+        cur: WorkoutClusterExtremaPositions,
+        sensor: String,
+        extremaType: String,
+        pos: LatLng
+    ): WorkoutClusterExtremaPositions = when {
+        sensor == SensorType.LATITUDE.name && extremaType == ExtremaType.START.name -> cur.copy(start = pos)
+        sensor == SensorType.LATITUDE.name && extremaType == ExtremaType.END.name -> cur.copy(end = pos)
+        sensor == SensorType.LINE_DISTANCE_m.name && extremaType == ExtremaType.MAX.name -> cur.copy(apex = pos)
+        sensor == SensorType.ALTITUDE.name && extremaType == ExtremaType.MIN.name -> cur.copy(minAlt = pos)
+        sensor == SensorType.ALTITUDE.name && extremaType == ExtremaType.MAX.name -> cur.copy(maxAlt = pos)
+        else -> cur
+    }
 
     override fun getWorkoutClusterId(workoutId: Long): Long =
         summariesManager.getLong(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.CLUSTER_ID) ?: -1L

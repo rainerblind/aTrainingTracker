@@ -23,6 +23,7 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -120,6 +121,7 @@ open class WorkoutSamplesRepository(
                 }
             }
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.w(TAG, "Error querying samples table '$tableName': ${e.message}")
         }
 

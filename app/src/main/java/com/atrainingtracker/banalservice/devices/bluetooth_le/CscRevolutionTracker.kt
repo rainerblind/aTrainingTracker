@@ -20,12 +20,15 @@ package com.atrainingtracker.banalservice.devices.bluetooth_le
 
 /**
  * Pure-JVM stateful tracker for BLE Cycling Speed and Cadence (0x2A5B) and Cycling Power (0x2A63)
- * wheel and crank revolution notifications.
+ * wheel and crank revolution notifications (`REQ-SET-124`, `REQ-SEN-042`).
  *
  * Encapsulates unsigned counter deltas (`UINT32` wheel revolutions, `UINT16` crank revolutions),
  * unsigned `UINT16` event-time rollover arithmetic `(eventTime - lastEventTime) and 0xFFFFL`,
- * identical-timestamp coasting zeroing after [maxIdenticalTicks] packets, and crank cadence
- * plausibility filtering (`0.0..250.0` rpm).
+ * identical-timestamp coasting zeroing after [maxIdenticalTicks] packets, per-packet incremental
+ * wheel distance deltas with physical plausibility filtering (`0.0..70.0` m/s, `revDiff <= 10_000`),
+ * and crank cadence plausibility filtering (`0.0..250.0` rpm). Public state transitions are
+ * serialized under a leaf-only monitor (`@Synchronized`) so Binder-thread `unregisterSensors()`
+ * resets cannot race with Main-Looper notification callbacks.
  */
 class CscRevolutionTracker @JvmOverloads constructor(
     private val wheelTimeResolution: Int,
@@ -43,6 +46,7 @@ class CscRevolutionTracker @JvmOverloads constructor(
         INITIAL_BASELINE,
         COMPUTED,
         IDENTICAL_TICK_ZEROED,
+        IGNORED_OUT_OF_RANGE,
         NO_UPDATE
     }
 
@@ -51,7 +55,9 @@ class CscRevolutionTracker @JvmOverloads constructor(
         val speedMps: Double = 0.0,
         val paceSpm: Double? = null,
         val distanceMeters: Double = 0.0,
-        val revDiff: Long = 0L
+        val revDiff: Long = 0L,
+        val deltaDistanceMeters: Double = 0.0,
+        val timeDiff: Long = 0L
     )
 
     enum class CrankStatus {
@@ -82,6 +88,7 @@ class CscRevolutionTracker @JvmOverloads constructor(
     /**
      * Evaluates a wheel revolution notification sample and updates baseline state unconditionally.
      */
+    @Synchronized
     fun processWheel(
         cumulativeWheelRevolutions: Long,
         wheelEventTime: Long,
@@ -99,29 +106,9 @@ class CscRevolutionTracker @JvmOverloads constructor(
             val timeDiff = (maskedTime - lastWheelEventTime) and UINT16_MASK
             if (timeDiff > 0L) {
                 identicalWheelTime = 0
-                val revDiff = (maskedRevs - lastWheelRevolutions) and UINT32_MASK
-                val speedMps = calibrationFactor * revDiff * wheelTimeResolution / timeDiff
-                val paceSpm = if (revDiff != 0L && speedMps > 0.0) 1.0 / speedMps else null
-                val totalRevs = (maskedRevs - initWheelRevolutions) and UINT32_MASK
-                val distanceMeters = calibrationFactor * totalRevs
-                WheelUpdate(
-                    status = WheelStatus.COMPUTED,
-                    speedMps = speedMps,
-                    paceSpm = paceSpm,
-                    distanceMeters = distanceMeters,
-                    revDiff = revDiff
-                )
+                computeWheelDelta(maskedRevs, timeDiff, calibrationFactor)
             } else {
-                identicalWheelTime++
-                if (identicalWheelTime >= maxIdenticalTicks) {
-                    WheelUpdate(
-                        status = WheelStatus.IDENTICAL_TICK_ZEROED,
-                        speedMps = 0.0,
-                        paceSpm = null
-                    )
-                } else {
-                    WheelUpdate(status = WheelStatus.NO_UPDATE)
-                }
+                handleIdenticalWheelTime()
             }
         }
 
@@ -131,9 +118,61 @@ class CscRevolutionTracker @JvmOverloads constructor(
         return result
     }
 
+    private fun computeWheelDelta(
+        maskedRevs: Long,
+        timeDiff: Long,
+        calibrationFactor: Double
+    ): WheelUpdate {
+        val revDiff = (maskedRevs - lastWheelRevolutions) and UINT32_MASK
+        val deltaDistanceMeters = if (revDiff == 0L) 0.0 else calibrationFactor * revDiff
+        val speedMps = deltaDistanceMeters * wheelTimeResolution / timeDiff
+        if (!isWheelSamplePlausible(calibrationFactor, revDiff, deltaDistanceMeters, speedMps)) {
+            initWheelRevolutions = maskedRevs
+            return WheelUpdate(
+                status = WheelStatus.IGNORED_OUT_OF_RANGE,
+                speedMps = speedMps,
+                deltaDistanceMeters = 0.0,
+                revDiff = revDiff,
+                timeDiff = timeDiff
+            )
+        }
+        val paceSpm = if (revDiff != 0L && speedMps > 0.0) 1.0 / speedMps else null
+        val totalRevs = (maskedRevs - initWheelRevolutions) and UINT32_MASK
+        val distanceMeters = if (totalRevs == 0L) 0.0 else calibrationFactor * totalRevs
+        return WheelUpdate(
+            status = WheelStatus.COMPUTED,
+            speedMps = speedMps,
+            paceSpm = paceSpm,
+            distanceMeters = distanceMeters,
+            revDiff = revDiff,
+            deltaDistanceMeters = deltaDistanceMeters,
+            timeDiff = timeDiff
+        )
+    }
+
+    private fun handleIdenticalWheelTime(): WheelUpdate {
+        identicalWheelTime++
+        return if (identicalWheelTime >= maxIdenticalTicks) {
+            WheelUpdate(status = WheelStatus.IDENTICAL_TICK_ZEROED, speedMps = 0.0, paceSpm = null)
+        } else {
+            WheelUpdate(status = WheelStatus.NO_UPDATE)
+        }
+    }
+
+    private fun isWheelSamplePlausible(
+        calibrationFactor: Double,
+        revDiff: Long,
+        deltaDistanceMeters: Double,
+        speedMps: Double
+    ): Boolean = calibrationFactor.isFinite() && calibrationFactor >= 0.0 &&
+        revDiff <= MAX_PLAUSIBLE_WHEEL_REV_DIFF &&
+        deltaDistanceMeters.isFinite() && deltaDistanceMeters >= 0.0 &&
+        speedMps.isFinite() && speedMps >= 0.0 && speedMps <= MAX_PLAUSIBLE_WHEEL_SPEED_MPS
+
     /**
      * Evaluates a crank revolution notification sample and updates baseline state unconditionally.
      */
+    @Synchronized
     fun processCrank(
         cumulativeCrankRevolutions: Long,
         crankEventTime: Long
@@ -187,6 +226,7 @@ class CscRevolutionTracker @JvmOverloads constructor(
     /**
      * Clears all wheel and crank baseline timestamps, cumulative initial offsets, and identical counters.
      */
+    @Synchronized
     fun reset() {
         lastWheelRevolutionsValid = false
         lastCrankRevolutionsValid = false
@@ -203,6 +243,8 @@ class CscRevolutionTracker @JvmOverloads constructor(
         const val DEFAULT_CRANK_TIME_RESOLUTION = 1024
         const val DEFAULT_MAX_IDENTICAL_TICKS = 4
         const val MAX_PLAUSIBLE_CADENCE_RPM = 250.0
+        const val MAX_PLAUSIBLE_WHEEL_SPEED_MPS = 70.0
+        const val MAX_PLAUSIBLE_WHEEL_REV_DIFF = 10_000L
         private const val UINT16_MASK = 0xFFFFL
         private const val UINT32_MASK = 0xFFFFFFFFL
     }

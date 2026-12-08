@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.154  
+**Version**: 1.0.156  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 139
+**Total Tests**: 140
 
 ---
 
@@ -2475,10 +2475,36 @@
 
 ---
 
+### TST-STB-046: `database/` Coroutine Cancellation Safety, Chunked SQLite `IN`-Clauses & Hot-Path `PRAGMA`/N+1 Regression Suite (`ATT-10138`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-046` (`REQ-STB-046.1`–`REQ-STB-046.4`)
+- **Component**: `SqliteSchemaUtils.kt`, `SettingsDataStore.kt`, `MilestoneAutoNamingManager.kt`, `WorkoutSamplesRepository.kt`, `WorkoutPhotoManager.kt`, `WorkoutClusterRepository.kt`, `ErtsPostWorkoutRecomputer.kt`, `HrvPostWorkoutRecomputer.kt`, `DatabaseBackfillManager.kt`, `RoutesDatabaseManager.kt`, `WorkoutSummariesDatabaseManager.java`, `WorkoutClusterDatabaseManager.kt`, `TrackingViewsDatabaseManager.java`, `WorkoutMmpBenchmarkQueries.kt`, `ClusterWorkoutDataPort.kt`, `WorkoutClusterReconciler.kt`, `SportTypeEquipmentLinkManager.kt`, `DatabaseStabilityAndBatchQueryTest.kt`, `SqliteSchemaParityContractTest.kt`, `MilestoneAutoNamingManagerTest.kt`, `EditWorkoutClusterTest.kt`, `WorkoutClusterRepositoryTest.kt`, `WorkoutClusterSplitTest.kt`
+- **Jira**: `ATT-10138`
+- **Test Description**:
+  1. *Cancellation Propagation, Zero Dead `runBlocking` & Singleton `CoroutineScope` Reuse (`TST-STB-046.1`, `DatabaseStabilityAndBatchQueryTest.kt`, `MilestoneAutoNamingManagerTest.kt`)*:
+     • Verify `CancellationException` propagates unswallowed from `WorkoutSamplesRepository.getSamples`, `WorkoutPhotoManager.addPhoto`, `WorkoutClusterRepository` (`loadAllClustersLightweight`, `notifyWorkoutRepository`/`notifyRoutesRepository`, `recalculateClustersAsync`), `ErtsPostWorkoutRecomputer.recomputeWorkout`, and `HrvPostWorkoutRecomputer.recomputeWorkout`.
+     • Verify `ErtsPostWorkoutRecomputer` and `HrvPostWorkoutRecomputer` no longer declare `recomputeWorkoutBlocking` via reflection, `MilestoneAutoNamingManager.evaluateAndApplyMilestone` reads `hasShownFirstJubileePromptSync()` cleanly without `runBlocking`, and repeated `WorkoutClusterRepository.getInstance(context)` calls reuse the identical singleton `CoroutineScope` while `resetForTesting()` cancels owned scopes cleanly. Tag `@Tst("TST-STB-046.1")`.
+  2. *Chunked `<= 500`-Arg SQLite `IN (?, ...)` Queries for `> 1,000` IDs (`TST-STB-046.2`, `DatabaseStabilityAndBatchQueryTest.kt`)*:
+     • Seed real Robolectric SQLite tables with `1,250` IDs (spanning 3 chunks of `<= 500` plus duplicate IDs and empty collections) and execute `WorkoutSummariesDatabaseManager.getExtremaForWorkouts`, `WorkoutSummariesDatabaseManager.getCardioPowerDynamicsForWorkouts`, and `WorkoutClusterDatabaseManager.getClusterNamesForIds`.
+     • Assert zero `SQLiteException`, exact row/map completeness across all 3 chunks, zero duplicate `ExtremaRecord` rows, empty-input fast-path returning empty collections with `0` queries, and `SqliteSchemaUtils.chunkLongIdsAsStrings` bounding every chunk to `<= 500`. Tag `@Tst("TST-STB-046.2")`.
+  3. *Hot-Path `PRAGMA table_info` Caching & Collapsed MMP Snapshot Query Count (`TST-STB-046.3`, `DatabaseStabilityAndBatchQueryTest.kt`, `WorkoutMmpBenchmarkQueriesTest.kt`)*:
+     • Spy/count `PRAGMA table_info` queries across repeated `TrackingViewsDatabaseManager.updateSensorView` / `insertSensorFieldAt` calls and verify at most 1 `PRAGMA table_info(Rows)` per `(db, version)` with clean invalidation on `resetForTesting()` / DB version change.
+     • Verify `WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot` caches `excludeFromPrs` column checks per `(db, version)` (0 repeat `PRAGMA`s on second call), produces identical All-Time / 42d / 90d / 12m PR maps, and reduces `ExtremumValues JOIN WorkoutSummaries` scans from 4 to 1. Tag `@Tst("TST-STB-046.3")`.
+  4. *Batched Cluster Queries & `SportTypeEquipmentLinkManager` `v2` Index + `CONFLICT_IGNORE` (`TST-STB-046.4`, `DatabaseStabilityAndBatchQueryTest.kt`, `SqliteSchemaParityContractTest.kt`, `EditWorkoutClusterTest.kt`)*:
+     • Verify `SummariesManagerClusterWorkoutDataPort.getWorkoutRouteBounds` executes 1 SQL query (not 4), `WorkoutClusterReconciler.recomputeClusterFromMembers` on multi-member clusters executes `<= 2` SQL queries total (not `7 * N`) with exact centroid/altitude/bounds/preview parity, and `WorkoutClusterRepository.refreshClusters` Phase 2 batches route-link & preview lookups cleanly.
+     • Verify `SportTypeEquipmentLinkManager` creates `idx_sport_type_equipment_link_equipment_id` symmetrically in `onCreate` and `onUpgrade(1 -> 2)` (`SqliteSchemaParityContractTest`), matches `DatabaseSchemaRegistry` (`DB_VERSION = 2`), and handles duplicate IDs in `updateLinksForSportType` / `updateLinksForEquipment` without constraint errors under `CONFLICT_IGNORE`. Tag `@Tst("TST-STB-046.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.156` | 2026-12-08 | Lane 3 Author (`ATT-10138`, `--as agent1`) | `ATT-10138` | Promoted `TST-STB-046` (`TST-STB-046.1`–`.4`, `@Tst`-linked in `DatabaseStabilityAndBatchQueryTest.kt` & `SqliteSchemaParityContractTest.kt`) to `[Verified]` after `190/190` targeted tests PASS across 18 suites, `:app:detekt` `0` unbaselined issues, and `auto_gate.py --write-bundle`. |
+| `1.0.155` | 2026-12-08 | Lane 3 Author (`ATT-10138`, `--as agent1`) | `ATT-10138` | Added `[Planned]` `TST-STB-046` (`TST-STB-046.1`–`.4`) covering `database/` `CancellationException` propagation, singleton scope reuse, `> 1,000`-ID chunked `IN` queries, `PRAGMA table_info` caching + collapsed MMP scans, batched cluster refresh/reconciler/bounds queries, and `SportTypeEquipmentLinkManager` `v2` `equipment_id` index parity + `CONFLICT_IGNORE` (`ATT-10093` *G-09*/*G-14*). |
 | `1.0.152` | 2026-12-08 | Lane 2 Author (`ATT-10319`, `--as agent1`) | `ATT-10319` | Rebased onto `sprint/2026-12-08_01_Früh` (`9c364163`) and promoted `TST-PRO-151` (`TST-PRO-151.1`–`.4`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `auto_gate.py` (`272/272` Python tests PASS) and `verify_requirement_governance.py` `100%` PASS. |
 | `1.0.153` | 2026-12-08 | Lane 2 Author (`ATT-10320`, `--as agent1`) | `ATT-10320` | Refined `[Planned]` `TST-PRO-143` (`TST-PRO-143.1`–`.2`) covering fail-closed `secrets.properties` / `google-services.json` / `release.properties` / `keyStore` validation, linked secondary `git worktree` `0600` hydration + `finally:` cleanup on success & failure, and worktree-safe `develop` + `parallel_sprint_lock.py` runbook checks. |
 | `1.0.154` | 2026-12-08 | Lane 2 Author (`ATT-10320`, `--as agent1`) | `ATT-10320` | Promoted `TST-PRO-143` (`TST-PRO-143.1`–`.2`, `@tst`-linked in `tools/test_baseline_manager.py` and `tools/test_jira_util.py`) to `[Verified]` after `85/85` Python unit tests PASS (`26/26` + `59/59`), `check_secrets_hygiene.py` PASS, and `verify_requirement_governance.py` exit `0`. |

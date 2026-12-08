@@ -65,7 +65,10 @@ data class ClusterWorkoutCandidateDto(
     val workoutName: String?,
     val fileBaseName: String?,
     val sportId: Long,
-    val distance: Double
+    val distance: Double,
+    val mapPolyline: String? = null,
+    val bounds: WorkoutBoundsDto? = null,
+    val hasInlineMetadata: Boolean = false
 ) {
     companion object {
         fun fromCursor(cursor: Cursor): ClusterWorkoutCandidateDto {
@@ -74,13 +77,33 @@ data class ClusterWorkoutCandidateDto(
             val fileIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.FILE_BASE_NAME)
             val sportIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.SPORT_ID)
             val distIdx = cursor.getColumnIndexOrThrow(WorkoutSummaries.DISTANCE_TOTAL_m)
+            val polyIdx = cursor.getColumnIndex(WorkoutSummaries.MAP_POLYLINE)
+            val minLatIdx = cursor.getColumnIndex(WorkoutSummaries.BOUND_MIN_LAT)
+            val minLngIdx = cursor.getColumnIndex(WorkoutSummaries.BOUND_MIN_LNG)
+            val maxLatIdx = cursor.getColumnIndex(WorkoutSummaries.BOUND_MAX_LAT)
+            val maxLngIdx = cursor.getColumnIndex(WorkoutSummaries.BOUND_MAX_LNG)
+            val hasBoundsCols = minLatIdx >= 0 && minLngIdx >= 0 && maxLatIdx >= 0 && maxLngIdx >= 0
+            val inlineBounds = if (hasBoundsCols) {
+                WorkoutBoundsDto(
+                    minLat = if (cursor.isNull(minLatIdx)) null else cursor.getDouble(minLatIdx),
+                    minLng = if (cursor.isNull(minLngIdx)) null else cursor.getDouble(minLngIdx),
+                    maxLat = if (cursor.isNull(maxLatIdx)) null else cursor.getDouble(maxLatIdx),
+                    maxLng = if (cursor.isNull(maxLngIdx)) null else cursor.getDouble(maxLngIdx)
+                )
+            } else {
+                null
+            }
+            val inlinePolyline = if (polyIdx >= 0 && !cursor.isNull(polyIdx)) cursor.getString(polyIdx) else null
 
             return ClusterWorkoutCandidateDto(
                 workoutId = cursor.getLong(idIdx),
                 workoutName = if (!cursor.isNull(nameIdx)) cursor.getString(nameIdx) else null,
                 fileBaseName = if (!cursor.isNull(fileIdx)) cursor.getString(fileIdx) else null,
                 sportId = cursor.getLong(sportIdx),
-                distance = cursor.getDouble(distIdx)
+                distance = cursor.getDouble(distIdx),
+                mapPolyline = inlinePolyline,
+                bounds = inlineBounds,
+                hasInlineMetadata = polyIdx >= 0 && hasBoundsCols
             )
         }
     }
@@ -664,22 +687,24 @@ class WorkoutClusterDatabaseManager private constructor(context: Context) {
     }
 
     /**
-     * Fast lookup of cluster names for a batch of IDs (ATT-388).
+     * Fast chunked lookup of cluster names for a batch of IDs (`ATT-388`, `REQ-STB-046.2`).
+     * Chunks parameterized `IN (?, ...)` queries at `<= 500` args to avoid SQLite's 999-parameter limit.
      */
     fun getClusterNamesForIds(ids: Collection<Long>): Map<Long, String> {
         val results = mutableMapOf<Long, String>()
         if (ids.isEmpty()) return results
 
-        val inClause = ids.joinToString(",")
-        val selection = "${BaseColumns._ID} IN ($inClause)"
-        
-        getDatabase().query(
-            WorkoutClusterContract.TABLE_NAME, 
-            arrayOf(BaseColumns._ID, WorkoutClusterContract.COLUMN_NAME), 
-            selection, null, null, null, null
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                results[cursor.getLong(0)] = cursor.getString(1)
+        val db = getDatabase()
+        for (chunkArgs in SqliteSchemaUtils.chunkLongIdsAsStrings(ids)) {
+            val selection = "${BaseColumns._ID} IN (${SqliteSchemaUtils.buildInPlaceholders(chunkArgs.size)})"
+            db.query(
+                WorkoutClusterContract.TABLE_NAME,
+                arrayOf(BaseColumns._ID, WorkoutClusterContract.COLUMN_NAME),
+                selection, chunkArgs, null, null, null
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    results[cursor.getLong(0)] = cursor.getString(1)
+                }
             }
         }
         return results

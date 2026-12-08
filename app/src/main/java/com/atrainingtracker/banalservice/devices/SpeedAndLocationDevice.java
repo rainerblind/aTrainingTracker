@@ -29,8 +29,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 
-import androidx.core.location.LocationCompat;
-
 import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.sensor.MyDoubleAccumulatorSensor;
 import com.atrainingtracker.banalservice.sensor.MySensor;
@@ -877,10 +875,10 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                 mLatitudeSensor.newValue(latToPublish);
                 mAccuracySensor.newValue(location.getAccuracy() + 0.0);
                 if (!managesOwnAltitudeSensor() && mAltitudeSensor != null) {
-                    double altToPublish = LocationCompat.hasMslAltitude(location)
-                            ? LocationCompat.getMslAltitudeMeters(location)
-                            : location.getAltitude();
-                    mAltitudeSensor.newValue(altToPublish);
+                    Double altToPublish = MslAltitudeResolver.resolveMslAltitudeMeters(location, mContext);
+                    if (altToPublish != null) {
+                        mAltitudeSensor.newValue(altToPublish);
+                    }
                 }
 
                 if (mIsStationaryPinned && mStationaryAnchor != null) {

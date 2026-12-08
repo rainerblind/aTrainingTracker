@@ -47,9 +47,9 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -155,13 +155,6 @@ object ErtsPostWorkoutRecomputer {
     const val MAX_PLAUSIBLE_ALTITUDE_M = 9000.0
     const val MAX_PLAUSIBLE_ASCENT_M = 20_000.0
 
-    @JvmStatic
-    fun recomputeWorkoutBlocking(context: Context, workoutId: Long): Boolean {
-        return runBlocking(Dispatchers.IO) {
-            recomputeWorkout(context, workoutId)
-        }
-    }
-
     suspend fun recomputeWorkout(context: Context, workoutId: Long): Boolean = withContext(Dispatchers.IO) {
         try {
             val summariesDbManager = WorkoutSummariesDatabaseManager.getInstance(context)
@@ -236,6 +229,7 @@ object ErtsPostWorkoutRecomputer {
             Log.i(TAG, "Successfully completed ERTS post-workout recomputation for workout $workoutId ($baseFileName)")
             return@withContext true
         } catch (t: Throwable) {
+            t.rethrowIfCancellation()
             Log.e(TAG, "Error during ERTS post-workout recomputation for workout $workoutId", t)
             return@withContext false
         }
@@ -369,8 +363,9 @@ object ErtsPostWorkoutRecomputer {
                 val rawDist = if (distIdx >= 0 && !cursor.isNull(distIdx)) cursor.getDouble(distIdx).takeIf { it.isFinite() } else null
                 val lapNr = if (lapNrIdx >= 0 && !cursor.isNull(lapNrIdx)) cursor.getLong(lapNrIdx) else null
 
+                val hasDemRef = demIdx >= 0 && !cursor.isNull(demIdx)
                 val refAlt = when {
-                    demIdx >= 0 && !cursor.isNull(demIdx) -> cursor.getDouble(demIdx).takeIf { it.isFinite() }
+                    hasDemRef -> cursor.getDouble(demIdx).takeIf { it.isFinite() }
                     gpsAltIdx >= 0 && !cursor.isNull(gpsAltIdx) -> cursor.getDouble(gpsAltIdx).takeIf { it.isFinite() }
                     else -> null
                 }
@@ -397,6 +392,7 @@ object ErtsPostWorkoutRecomputer {
                         yawRateRadPerSec = yawRate,
                         rawAltitude = canonicalAlt,
                         referenceAltitude = refAlt,
+                        referenceIsGps = !hasDemRef && refAlt != null,
                         wheelSpeedMps = null,
                         rawDistanceM = rawDist,
                         lapNr = lapNr,
@@ -924,8 +920,8 @@ object ErtsPostWorkoutRecomputer {
             } else null
             RawAltitudeSample(
                 timestampMs = row.timestampMs,
-                rawAltitudeM = row.rawAltitude ?: Double.NaN,
-                referenceAltitudeM = row.referenceAltitude,
+                rawAltitudeM = row.rawAltitude ?: Double.NaN, referenceAltitudeM = row.referenceAltitude,
+                referenceIsGps = row.referenceIsGps, referenceAccuracyMeters = row.accuracyM,
                 smoothedSpeedMps = speed,
                 carriageMode = row.effectiveCarriageMode,
                 baroResetStep = row.baroResetStep,
@@ -1487,6 +1483,7 @@ object ErtsPostWorkoutRecomputer {
         val rawBaroAltitude: Double? = null,
         val baroResetStep: Boolean = false,
         val isPauseGap: Boolean = false,
-        val wheelStoppedConfirmed: Boolean = false
+        val wheelStoppedConfirmed: Boolean = false,
+        val referenceIsGps: Boolean = false
     )
 }
