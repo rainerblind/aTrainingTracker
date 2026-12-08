@@ -1,11 +1,11 @@
 # Software Architecture: aTrainingTracker (ASPICE 4.0 SWE.2)
 
 **Document ID**: `DOC-ARC-MAIN`  
-**Version**: 1.0.97  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.98  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 This document establishes the comprehensive software architectural design and component interfaces of **aTrainingTracker**, fulfilling the **Automotive SPICE (ASPICE v4.0) SWE.2** standard across Base Practices `BP1` through `BP5`.
 
@@ -519,3 +519,4 @@ In accordance with **ASPICE SUP.8 (Configuration and Release Management)**, **SW
 | `1.0.95` | 2026-12-05 | Lane 1 Author (`ATT-10047`, `--as agent1`) | `ATT-10047` | Registered pure-JVM `OfflineDemTilePlanner` (`trainingtracker/elevation/`) and `WorkManager` `OfflineDemDownloadWorker` (`ui/map/offline/`, `dataSync` foreground notification `8051`) in §2 (`Maps, Polylines & Navigation`) for automatic & 1-tap AWS Open Data / Mapzen Skadi SRTM1 `.hgt.gz` tile downloads matching installed `.map` bounding boxes, GZIP-bomb-hardened streaming decompression & atomic install (`OfflineDemImporter`), HTTP `404` ocean-tile tolerance persisted in `OfflineMapPreferences`, auto-fetch on `.map` download completion / 3D Hillshading toggle ON, and immediate `OfflineMapTileProviderManager` cache invalidation (`REQ-MAP-081.6`, `Rule 8.8`). |
 | `1.0.96` | 2026-12-05 | Lane 2 Author (`ATT-10032`, `--as agent1`) | `ATT-10032` | Updated `RaceResults` (`WorkoutSummaries.db` v37, `RaceResultsSchema.migrateToV37`, 8 nullable Swim/T1/Bike/T2/Run split columns, `RaceSportType` isolated from `BSportType`, `TriathlonSplits`, `FitRaceResultCodec` optional fields `20..28`) and registered reusable `TriathlonSplitsComponents` (`ui/aftermath/editworkout/`) in §2 (`REQ-REV-027`, `Rule 8.8`). |
 | `1.0.97` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated §1.1 (3 declared `<service>` entries: `TrackerService` `location`-only, `WorkoutPostProcessingService` `shortService`, `BANALService` non-FGS bound; removed `SystemForegroundService` `dataSync` merge), §2 (removed retired `WorkoutTimePhotoPickerSheet` and `FOREGROUND_SERVICE_TYPE_DATA_SYNC`), and §4.6 (zero-permission direct System Photo Picker & 2-tier share cascade) (`REQ-UI-455`, `REQ-UI-447.6`, `REQ-TRK-022`, `REQ-MAP-072.5`, `REQ-MAP-081.6`, `REQ-BLD-003.6`, `Rule 8.8`). |
+| `1.0.98` | 2026-12-07 | Lane 2 Author (`ATT-10166`, `--as agent1`) | `ATT-10166` | Refined `.map` $\leftrightarrow$ `.hgt` DEM lifecycle coupling in `Maps, Polylines & Navigation` (`OfflineDemTilePlanner`, `OfflineDemStorage`, `OfflineMapRepository`, `OfflineMapDownloadWorker`, `OfflineDemDownloadWorker`, `OfflineMapsViewModel`, `OfflineMapsScreen`, `OfflineDemSection`): unconditional automatic SRTM1 DEM download on `.map` install/update and ViewModel load/refresh regardless of `hillshadingEnabled`, shared-border-safe `.hgt` garbage collection inside `OfflineMapRepository.deleteInstalledMap` (`runWithClosedHandles`), retirement of standalone DEM import/tile-list/Delete All UI, relocation of **3D Hillshading** toggle + compact inline active/retry status into `StorageAndControlsCard`, combined storage breakdown, and SRTM1 attribution alongside catalog attribution (`REQ-MAP-080`, `REQ-MAP-081`, `Rule 8.8`). |

@@ -19,6 +19,9 @@
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
 import android.content.Context
+import com.atrainingtracker.trainingtracker.elevation.DemGeoBounds
+import com.atrainingtracker.trainingtracker.elevation.OfflineDemStorage
+import com.atrainingtracker.trainingtracker.elevation.OfflineDemTilePlanner
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -114,8 +117,63 @@ object OfflineMapRepository {
                     allDeleted = false
                 }
             }
+            if (allDeleted) {
+                garbageCollectOrphanDemTiles(context)
+            }
             allDeleted
         }
+    }
+
+    /**
+     * Garbage-collects `.hgt` DEM tiles no longer covered by any remaining installed `.map` pack
+     * (`REQ-MAP-080.2`, `REQ-MAP-081.6`, `ATT-10166`).
+     *
+     * Preserves shared border tiles still covered by another installed `.map`. When the last `.map`
+     * is removed, deletes all `.hgt` files, cancels active DEM downloads, and clears cached ocean-404 IDs.
+     */
+    internal fun garbageCollectOrphanDemTiles(context: Context): Int {
+        val remainingMaps = listInstalledMaps(context)
+        return if (remainingMaps.isEmpty()) {
+            clearAllDemStateOnLastMapDeleted(context)
+        } else {
+            val validBounds = remainingMaps.mapNotNull { map ->
+                map.boundingBox?.takeIf { it.isValid() }?.let { b ->
+                    DemGeoBounds(b.minLat, b.minLon, b.maxLat, b.maxLon)
+                }
+            }
+            if (validBounds.size < remainingMaps.size) {
+                0
+            } else {
+                val hadActiveDownload = OfflineDemDownloadWorker.cancelActiveDownloadForReconcile(context)
+                val pruned = OfflineDemStorage.pruneUnneededTiles(context) { tileId ->
+                    OfflineDemTilePlanner.isTileCoveredByAnyBounds(tileId, validBounds)
+                }
+                if (hadActiveDownload) {
+                    OfflineDemDownloadWorker.enqueueForInstalledMaps(
+                        context = context,
+                        wifiOnly = OfflineMapPreferences.isWifiOnlyDownloads(context),
+                        replaceExisting = true
+                    )
+                }
+                pruned
+            }
+        }
+    }
+
+    private fun clearAllDemStateOnLastMapDeleted(context: Context): Int {
+        // Cancel any active DEM download BEFORE pruning disk/prefs to eliminate TOCTOU resurrection
+        try {
+            OfflineDemDownloadWorker.cancelDownload(context)
+        } catch (_: Throwable) {
+            // Best-effort; WorkManager may be uninitialized in isolated unit tests
+        }
+        val deletedCount = OfflineDemStorage.deleteAllTiles(context)
+        try {
+            OfflineMapPreferences.clearUnavailableDemTiles(context)
+        } catch (_: Throwable) {
+            // Non-fatal in plain-JVM contexts
+        }
+        return deletedCount
     }
 
     /**

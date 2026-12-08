@@ -275,6 +275,35 @@ object OfflineDemStorage {
         return deletedCount
     }
 
+    /**
+     * Containment-checked garbage collection deleting any installed `.hgt` tile in [context]'s DEM
+     * directory for which [shouldKeepTileId] returns `false` (`REQ-MAP-080.2`, `ATT-10166`).
+     */
+    @JvmStatic
+    fun pruneUnneededTiles(context: Context?, shouldKeepTileId: (String) -> Boolean): Int =
+        getDemDirectory(context, createIfMissing = false)
+            ?.let { pruneUnneededTilesFromDirectory(it, shouldKeepTileId) }
+            ?: 0
+
+    /**
+     * Pure-JVM containment-checked garbage collection deleting `.hgt` tiles (incl. case variants)
+     * inside [demDir] whose canonical tile ID (e.g. `N48E009`) fails [shouldKeepTileId].
+     */
+    @JvmStatic
+    fun pruneUnneededTilesFromDirectory(demDir: File, shouldKeepTileId: (String) -> Boolean): Int {
+        if (!demDir.isDirectory) return 0
+        var deletedCount = 0
+        for (file in demDir.listFiles().orEmpty()) {
+            val canonicalFileName = if (file.isFile) canonicalizeHgtFileName(file.name) else null
+            val tileId = canonicalFileName?.removeSuffix(HGT_EXTENSION)
+            if (tileId != null && !shouldKeepTileId(tileId) && deleteContainedFile(file, demDir)) {
+                deletedCount++
+            }
+        }
+        if (deletedCount > 0) notifyDemStorageChanged()
+        return deletedCount
+    }
+
     private fun deleteContainedFile(file: File, demDir: File): Boolean =
         isInsideDirectory(file, demDir) && (file.delete() || !file.exists())
 

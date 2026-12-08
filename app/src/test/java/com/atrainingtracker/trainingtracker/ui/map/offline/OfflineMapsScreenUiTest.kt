@@ -962,17 +962,28 @@ class OfflineMapsScreenUiTest {
 
     @Tst("TST-MAP-080.5")
     @Test
-    fun offlineMapsScreen_demSectionSupportsImportSingleDeleteAndDeleteAllDialogs() {
+    fun offlineMapsScreen_omitsManualDemPlumbingAccountsForDemStorageAndPreservesSrtm1Attribution() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val monaco = InstalledOfflineMap(
+            fileName = "monaco.map",
+            absolutePath = "/files/maps/monaco.map",
+            displayName = "Monaco",
+            catalogRegionId = "eu_monaco",
+            fileSizeBytes = 100L * 1024L * 1024L,
+            creationDateMs = 1764028800000L,
+            boundingBox = OfflineMapBounds(43.72, 7.40, 43.76, 7.45)
+        )
         val tile1 = InstalledDemTile("N47E011.hgt", "/dem/N47E011.hgt", HgtDemReader.SRTM1_FILE_SIZE_BYTES, HgtDemReader.HgtResolution.SRTM1, 0L)
-        val tile2 = InstalledDemTile("N48E009.hgt", "/dem/N48E009.hgt", HgtDemReader.SRTM3_FILE_SIZE_BYTES, HgtDemReader.HgtResolution.SRTM3, 0L)
-        var importClicked = false
-        var deletedTileName: String? = null
-        var deletedAll = false
+        val tile2 = InstalledDemTile("N48E009.hgt", "/dem/N48E009.hgt", HgtDemReader.SRTM1_FILE_SIZE_BYTES, HgtDemReader.HgtResolution.SRTM1, 0L)
+        val demBytes = tile1.fileSizeBytes + tile2.fileSizeBytes
+
         var uiState by mutableStateOf(
             OfflineMapsUiState(
-                installedMaps = emptyList(),
+                installedMaps = listOf(monaco),
                 installedDemTiles = listOf(tile1, tile2),
-                totalDemBytes = tile1.fileSizeBytes + tile2.fileSizeBytes,
+                totalInstalledBytes = monaco.fileSizeBytes,
+                totalDemBytes = demBytes,
+                availableStorageBytes = 4L * 1024L * 1024L * 1024L,
                 recommendedRegions = emptyList(),
                 filteredCatalogRegions = emptyList()
             )
@@ -991,20 +1002,7 @@ class OfflineMapsScreenUiTest {
                     onConfirmDelete = {},
                     onDismissDelete = {},
                     onSearchQueryChange = {},
-                    onSelectContinent = {},
-                    onImportDemClick = { importClicked = true },
-                    onRequestDeleteDemTile = { uiState = uiState.copy(pendingDeleteDemTile = it) },
-                    onConfirmDeleteDemTile = {
-                        deletedTileName = uiState.pendingDeleteDemTile?.fileName
-                        uiState = uiState.copy(pendingDeleteDemTile = null)
-                    },
-                    onDismissDeleteDemTile = { uiState = uiState.copy(pendingDeleteDemTile = null) },
-                    onRequestDeleteAllDem = { uiState = uiState.copy(pendingDeleteAllDem = true) },
-                    onConfirmDeleteAllDem = {
-                        deletedAll = true
-                        uiState = uiState.copy(pendingDeleteAllDem = false, installedDemTiles = emptyList(), totalDemBytes = 0L)
-                    },
-                    onDismissDeleteAllDem = { uiState = uiState.copy(pendingDeleteAllDem = false) }
+                    onSelectContinent = {}
                 )
             }
         }
@@ -1013,106 +1011,47 @@ class OfflineMapsScreenUiTest {
         composeRule.onNodeWithTag("offline_maps_import_button").assertDoesNotExist()
         composeRule.onNodeWithTag("offline_maps_import_theme_button").assertDoesNotExist()
 
-        composeRule.onNodeWithTag("offline_maps_list").performScrollToNode(hasTestTag("offline_dem_import_button"))
-        composeRule.onNodeWithTag("offline_dem_import_button").performClick()
-        assertTrue(importClicked)
+        // ATT-10166 retired standalone DEM card, SAF import CTA, tile list, and Delete All controls stay absent
+        composeRule.onNodeWithTag("offline_dem_section_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_dem_import_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_dem_toggle_tiles").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_dem_delete_all_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_dem_download_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("installed_dem_N47E011.hgt").assertDoesNotExist()
 
-        composeRule.onNodeWithTag("offline_maps_list").performScrollToNode(hasTestTag("installed_dem_N47E011.hgt"))
-        composeRule.onNodeWithTag("delete_dem_N47E011.hgt").performClick()
-        composeRule.onNodeWithTag("offline_dem_confirm_delete").assertIsDisplayed().performClick()
-        assertEquals("N47E011.hgt", deletedTileName)
-
-        composeRule.onNodeWithTag("offline_maps_list").performScrollToNode(hasTestTag("offline_dem_delete_all_button"))
-        composeRule.onNodeWithTag("offline_dem_delete_all_button").performClick()
-        composeRule.onNodeWithTag("offline_dem_confirm_delete_all").assertIsDisplayed().performClick()
-        assertTrue(deletedAll)
-    }
-
-    @Tst("TST-MAP-080.5")
-    @Test
-    fun offlineMapsScreen_demSectionCollapsesPacksOverFiveTilesAndExpandsOnTap() {
-        val tiles = (45..52).map { lat ->
-            InstalledDemTile("N${lat}E009.hgt", "/dem/N${lat}E009.hgt", HgtDemReader.SRTM3_FILE_SIZE_BYTES, HgtDemReader.HgtResolution.SRTM3, 0L)
-        }
-        var uiState by mutableStateOf(
-            OfflineMapsUiState(
-                installedMaps = emptyList(),
-                installedDemTiles = tiles,
-                totalDemBytes = tiles.sumOf { it.fileSizeBytes },
-                isDemTileListExpanded = false,
-                recommendedRegions = emptyList(),
-                filteredCatalogRegions = emptyList()
+        // Storage header accounts transparently for combined maps + DEM bytes and displays breakdown when DEM > 0
+        composeRule.onNodeWithTag("offline_maps_storage_summary")
+            .assertIsDisplayed()
+            .assertTextEquals(
+                ctx.getString(
+                    R.string.offline_maps_storage_summary_format,
+                    formatByteSize(monaco.fileSizeBytes + demBytes),
+                    formatByteSize(4L * 1024L * 1024L * 1024L)
+                )
             )
-        )
-
-        composeRule.setContent {
-            ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
-                OfflineMapsScreenContent(
-                    uiState = uiState,
-                    onNavigateBack = {},
-                    onSelectBaseSource = {},
-                    onToggleWifiOnly = {},
-                    onDownloadRegion = {},
-                    onCancelDownload = {},
-                    onRequestDelete = {},
-                    onConfirmDelete = {},
-                    onDismissDelete = {},
-                    onSearchQueryChange = {},
-                    onSelectContinent = {},
-                    onToggleDemTilesExpanded = { uiState = uiState.copy(isDemTileListExpanded = !uiState.isDemTileListExpanded) }
+        composeRule.onNodeWithTag("offline_maps_storage_breakdown")
+            .assertIsDisplayed()
+            .assertTextEquals(
+                ctx.getString(
+                    R.string.offline_maps_storage_breakdown_format,
+                    formatByteSize(monaco.fileSizeBytes),
+                    formatByteSize(demBytes)
                 )
-            }
+            )
+
+        // When DEM bytes == 0 (0 installed maps), breakdown row hides cleanly
+        composeRule.runOnIdle {
+            uiState = uiState.copy(installedMaps = emptyList(), installedDemTiles = emptyList(), totalInstalledBytes = 0L, totalDemBytes = 0L)
         }
-
-        // > 5 tiles collapsed by default
-        composeRule.onNodeWithTag("installed_dem_N45E009.hgt").assertDoesNotExist()
-        composeRule.onNodeWithTag("offline_maps_list").performScrollToNode(hasTestTag("offline_dem_toggle_tiles"))
-        composeRule.onNodeWithTag("offline_dem_toggle_tiles").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("offline_maps_storage_breakdown").assertDoesNotExist()
 
-        // Expanded renders tiles via LazyColumn virtualization
-        composeRule.onNodeWithTag("offline_maps_list").performScrollToNode(hasTestTag("installed_dem_N45E009.hgt"))
-        composeRule.onNodeWithTag("installed_dem_N45E009.hgt").assertIsDisplayed()
-    }
-
-    @Tst("TST-MAP-080.5")
-    @Test
-    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-xxhdpi")
-    fun offlineMapsScreen_demSectionGermanStressLocaleRendersWithoutOverflow() {
-        val baseContext = ApplicationProvider.getApplicationContext<android.content.Context>()
-        StressLocaleComposeTestHelper.runAcrossStressLocales(
-            composeRule = composeRule,
-            baseContext = baseContext,
-            content = { _, _ ->
-                ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
-                    OfflineDemSummaryCard(
-                        tiles = listOf(
-                            InstalledDemTile("N47E011.hgt", "/dem/N47E011.hgt", HgtDemReader.SRTM1_FILE_SIZE_BYTES, HgtDemReader.HgtResolution.SRTM1, 0L),
-                            InstalledDemTile("N48E009.hgt", "/dem/N48E009.hgt", HgtDemReader.SRTM3_FILE_SIZE_BYTES, HgtDemReader.HgtResolution.SRTM3, 0L)
-                        ),
-                        totalDemBytes = HgtDemReader.SRTM1_FILE_SIZE_BYTES + HgtDemReader.SRTM3_FILE_SIZE_BYTES,
-                        isImporting = false,
-                        isExpanded = false,
-                        callbacks = OfflineDemCallbacks({}, {}, {}, {})
-                    )
-                }
-            },
-            verify = { localeTag, localizedContext ->
-                val cardBounds = composeRule.onNodeWithTag("offline_dem_section_card").getUnclippedBoundsInRoot()
-                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
-                    node = composeRule.onNodeWithTag("offline_dem_import_button"),
-                    label = "$localeTag/demImportButton",
-                    expectedText = localizedContext.getString(R.string.offline_dem_action_import),
-                    containerBounds = cardBounds
-                )
-                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
-                    node = composeRule.onNodeWithTag("offline_dem_delete_all_button"),
-                    label = "$localeTag/demDeleteAllButton",
-                    expectedText = localizedContext.getString(R.string.offline_dem_action_delete_all),
-                    containerBounds = cardBounds
-                )
-            }
-        )
+        // SRTM1 1-line attribution is preserved right alongside the catalog attribution
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("offline_dem_attribution"))
+        composeRule.onNodeWithTag("offline_dem_attribution")
+            .assertIsDisplayed()
+            .assertTextEquals(ctx.getString(R.string.offline_dem_attribution))
     }
 
     @Test
@@ -1156,16 +1095,20 @@ class OfflineMapsScreenUiTest {
             .performScrollToNode(hasTestTag("recommended_region_de_bayern"))
         composeRule.onAllNodesWithText("Höhenlinien", substring = true).onFirst().assertIsDisplayed()
 
-        // Catalog header displays CC-BY-3.0 / Freizeitkarte / OpenStreetMap attribution
+        // Catalog header displays CC-BY-3.0 / Freizeitkarte / OpenStreetMap + SRTM1 attribution
         composeRule.onNodeWithTag("offline_maps_list")
             .performScrollToNode(hasTestTag("offline_maps_catalog_attribution"))
         composeRule.onNodeWithTag("offline_maps_catalog_attribution").assertIsDisplayed()
         composeRule.onNodeWithText("Freizeitkarte (CC-BY-3.0)", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("offline_maps_list")
+            .performScrollToNode(hasTestTag("offline_dem_attribution"))
+        composeRule.onNodeWithTag("offline_dem_attribution").assertIsDisplayed()
+        composeRule.onNodeWithText("AWS Open Data / Mapzen Terrain Tiles (SRTM1)", substring = true).assertIsDisplayed()
     }
 
     @Tst("TST-MAP-081.4")
     @Test
-    fun offlineDemSection_rendersHillshadingToggleWithDynamicDemSubtitlesAndDispatchesCallback() {
+    fun storageControlsCard_rendersRelocatedHillshadingToggleWithDynamicSubtitlesAndDispatchesCallback() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val tile = InstalledDemTile(
             "N48E009.hgt",
@@ -1204,10 +1147,14 @@ class OfflineMapsScreenUiTest {
             }
         }
 
-        // 0 DEM tiles -> displays no-DEM requirement hint
-        composeRule.onNodeWithTag("offline_maps_list")
-            .performScrollToNode(hasTestTag("offline_dem_section_card"))
-        composeRule.onNodeWithTag("offline_dem_hillshading_row").assertIsDisplayed()
+        // Hillshading switch lives inside StorageAndControlsCard right beneath Render Theme
+        val cardBounds = composeRule.onNodeWithTag("offline_maps_storage_card").getUnclippedBoundsInRoot()
+        val themeBounds = composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD).getUnclippedBoundsInRoot()
+        val hillshadingBounds = composeRule.onNodeWithTag("offline_dem_hillshading_row").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("3D Hillshading toggle must be placed below Render Theme inside StorageAndControlsCard", hillshadingBounds.top >= themeBounds.bottom)
+        assertTrue("3D Hillshading toggle must stay inside StorageAndControlsCard bounds", hillshadingBounds.bottom <= cardBounds.bottom)
+
+        // 0 DEM tiles -> displays automatic download subtitle
         composeRule.onNodeWithTag("offline_dem_hillshading_subtitle")
             .assertTextEquals(ctx.getString(R.string.offline_map_hillshading_summary_no_dem))
 
@@ -1286,9 +1233,9 @@ class OfflineMapsScreenUiTest {
         composeRule.onNodeWithText(deHikingSubtitle).assertIsDisplayed()
     }
 
-    @Tst("TST-MAP-081.6")
+    @Tst("TST-MAP-081.4", "TST-MAP-081.6")
     @Test
-    fun offlineDemSection_renders1TapDownloadCtaLiveProgressCancelCompleteAndErrorStates() {
+    fun storageControlsCard_rendersCompactInlineDemProgressAndRetryOnlyWhenActiveOrFailed() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val monaco = InstalledOfflineMap(
             fileName = "monaco.map",
@@ -1306,14 +1253,15 @@ class OfflineMapsScreenUiTest {
             HgtDemReader.HgtResolution.SRTM1,
             0L
         )
-        var downloadClicks = 0
+        var retryClicks = 0
         var cancelClicks = 0
         var uiState by mutableStateOf(
             OfflineMapsUiState(
                 installedMaps = listOf(monaco),
-                installedDemTiles = emptyList(),
-                missingDemTileCount = 12,
-                estimatedDemDownloadBytes = 84L * 1024L * 1024L,
+                installedDemTiles = listOf(tile),
+                totalInstalledBytes = monaco.fileSizeBytes,
+                totalDemBytes = tile.fileSizeBytes,
+                missingDemTileCount = 0,
                 hillshadingEnabled = true
             )
         )
@@ -1332,22 +1280,20 @@ class OfflineMapsScreenUiTest {
                     onDismissDelete = {},
                     onSearchQueryChange = {},
                     onSelectContinent = {},
-                    onDownloadDemClick = { downloadClicks++ },
+                    onRetryDemDownload = { retryClicks++ },
                     onCancelDemDownloadClick = { cancelClicks++ }
                 )
             }
         }
 
-        // 1. Installed maps + missing DEM tiles -> prominent 1-tap Download CTA + info line
-        composeRule.onNodeWithTag("offline_maps_list")
-            .performScrollToNode(hasTestTag("offline_dem_download_button"))
-        composeRule.onNodeWithTag("offline_dem_missing_info").assertIsDisplayed()
-        composeRule.onNodeWithTag("offline_dem_download_button").assertIsDisplayed().performClick()
-        assertEquals(1, downloadClicks)
+        // 1. Idle / complete state -> ZERO inline progress or retry clutter
+        composeRule.onNodeWithTag("offline_dem_download_progress_container").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_dem_retry_container").assertDoesNotExist()
 
-        // 2. Active RUNNING download -> progress bar, tile counter, and Cancel button
+        // 2. Active RUNNING download -> compact inline progress bar, tile counter, and Cancel action
         composeRule.runOnIdle {
             uiState = uiState.copy(
+                missingDemTileCount = 12,
                 demDownloadState = OfflineDemDownloadState(
                     status = OfflineDemDownloadStatus.RUNNING,
                     completedTiles = 3,
@@ -1364,7 +1310,24 @@ class OfflineMapsScreenUiTest {
         composeRule.onNodeWithTag("offline_dem_cancel_download_button").assertIsDisplayed().performClick()
         assertEquals(1, cancelClicks)
 
-        // 3. Failed state -> surfaces localized error message and allows 1-tap retry
+        // 3. Cancelled state with missing tiles -> neutral status copy (no error tag) + Retry action
+        composeRule.runOnIdle {
+            uiState = uiState.copy(
+                demDownloadState = OfflineDemDownloadState(
+                    status = OfflineDemDownloadStatus.CANCELLED
+                )
+            )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("offline_dem_download_progress_container").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_dem_download_error").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_dem_download_cancelled")
+            .assertIsDisplayed()
+            .assertTextEquals(ctx.getString(R.string.offline_map_hillshading_no_dem_short))
+        composeRule.onNodeWithTag("offline_dem_retry_button").assertIsDisplayed().performClick()
+        assertEquals(1, retryClicks)
+
+        // 4. Failed state with missing tiles -> compact inline error + Retry action
         composeRule.runOnIdle {
             uiState = uiState.copy(
                 demDownloadState = OfflineDemDownloadState(
@@ -1374,60 +1337,83 @@ class OfflineMapsScreenUiTest {
             )
         }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("offline_dem_download_progress_container").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_dem_download_cancelled").assertDoesNotExist()
         composeRule.onNodeWithTag("offline_dem_download_error")
             .assertIsDisplayed()
             .assertTextEquals(ctx.getString(R.string.offline_maps_status_failed_space))
-        composeRule.onNodeWithTag("offline_dem_download_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("offline_dem_retry_button").assertIsDisplayed().performClick()
+        assertEquals(2, retryClicks)
 
-        // 4. Complete state -> hides Download button and shows complete confirmation row
+        // 5. Complete state -> hides both progress and retry rows cleanly
         composeRule.runOnIdle {
             uiState = uiState.copy(
-                installedDemTiles = listOf(tile),
-                totalDemBytes = tile.fileSizeBytes,
                 missingDemTileCount = 0,
                 demDownloadState = OfflineDemDownloadState(status = OfflineDemDownloadStatus.SUCCEEDED, downloadedTiles = 1)
             )
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("offline_dem_complete_status").assertIsDisplayed()
-        composeRule.onNodeWithTag("offline_dem_download_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_dem_download_progress_container").assertDoesNotExist()
+        composeRule.onNodeWithTag("offline_dem_retry_container").assertDoesNotExist()
     }
 
-    @Tst("TST-MAP-081.5", "TST-MAP-081.6")
+    @Tst("TST-MAP-080.5", "TST-MAP-081.5")
     @Test
     @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h800dp-xxhdpi")
-    fun offlineDemDownloadCta_rendersSingleLineZeroOverflowAcrossStressLocales() {
+    fun relocatedHillshadingAndInlineStatus_renderZeroOverflowAcrossStressLocales() {
         val baseContext = ApplicationProvider.getApplicationContext<android.content.Context>()
         StressLocaleComposeTestHelper.runAcrossStressLocales(
             composeRule = composeRule,
             baseContext = baseContext,
             content = { _, _ ->
                 ATrainingTrackerTheme(darkTheme = true, setWindowColors = false) {
-                    OfflineDemSummaryCard(
-                        tiles = emptyList(),
-                        totalDemBytes = 0L,
-                        isImporting = false,
-                        isExpanded = false,
-                        hasInstalledMaps = true,
-                        missingDemTileCount = 12,
-                        estimatedDemDownloadBytes = 84L * 1024L * 1024L,
-                        callbacks = OfflineDemCallbacks({}, {}, {}, {})
-                    )
+                    Column {
+                        OfflineDemHillshadingControls(
+                            hillshadingEnabled = true,
+                            hasDemTiles = false,
+                            hasInstalledMaps = true,
+                            missingDemTileCount = 12,
+                            demDownloadState = OfflineDemDownloadState(
+                                status = OfflineDemDownloadStatus.RUNNING,
+                                completedTiles = 3,
+                                totalTiles = 12
+                            ),
+                            onToggleHillshading = {},
+                            onRetryDemDownload = {},
+                            onCancelDemDownload = {}
+                        )
+                        OfflineDemHillshadingControls(
+                            hillshadingEnabled = true,
+                            hasDemTiles = false,
+                            hasInstalledMaps = true,
+                            missingDemTileCount = 12,
+                            demDownloadState = OfflineDemDownloadState(
+                                status = OfflineDemDownloadStatus.FAILED,
+                                errorCode = OfflineDemDownloadWorker.ERR_IO_ERROR
+                            ),
+                            onToggleHillshading = {},
+                            onRetryDemDownload = {},
+                            onCancelDemDownload = {}
+                        )
+                    }
                 }
             },
             verify = { localeTag, localizedContext ->
-                val cardBounds = composeRule.onNodeWithTag("offline_dem_section_card").getUnclippedBoundsInRoot()
+                val activeContainerBounds = composeRule.onNodeWithTag("offline_dem_download_progress_container")
+                    .getUnclippedBoundsInRoot()
                 StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
-                    node = composeRule.onNodeWithTag("offline_dem_download_button"),
-                    label = "$localeTag/demDownloadButton",
-                    expectedText = localizedContext.getString(R.string.offline_dem_action_download),
-                    containerBounds = cardBounds
+                    node = composeRule.onNodeWithTag("offline_dem_cancel_download_button"),
+                    label = "$localeTag/demInlineCancelButton",
+                    expectedText = localizedContext.getString(R.string.offline_maps_action_cancel),
+                    containerBounds = activeContainerBounds
                 )
+                val retryContainerBounds = composeRule.onNodeWithTag("offline_dem_retry_container")
+                    .getUnclippedBoundsInRoot()
                 StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
-                    node = composeRule.onNodeWithTag("offline_dem_import_button"),
-                    label = "$localeTag/demImportSecondaryButton",
-                    expectedText = localizedContext.getString(R.string.offline_dem_action_import),
-                    containerBounds = cardBounds
+                    node = composeRule.onNodeWithTag("offline_dem_retry_button"),
+                    label = "$localeTag/demInlineRetryButton",
+                    expectedText = localizedContext.getString(R.string.offline_maps_action_retry),
+                    containerBounds = retryContainerBounds
                 )
             }
         )

@@ -205,13 +205,17 @@ class OfflineDemDownloadWorker(
             },
             isCancelled = isCancelledCheck,
             isStopped = isStoppedCheck,
+            isTileStillNeeded = { tileId -> isTileRequiredByInstalledMaps(applicationContext, tileId) },
             onStorageChanged = {
                 OfflineDemStorage.notifyDemStorageChanged()
                 OfflineMapTileProviderManager.syncRenderTheme(applicationContext)
             }
         )
-        if (outcome.newlyDiscoveredOceanTileIds.isNotEmpty()) {
-            OfflineMapPreferences.addUnavailableDemTiles(applicationContext, outcome.newlyDiscoveredOceanTileIds)
+        val stillNeededOceanIds = outcome.newlyDiscoveredOceanTileIds
+            .filter { isTileRequiredByInstalledMaps(applicationContext, it) }
+            .toSet()
+        if (stillNeededOceanIds.isNotEmpty()) {
+            OfflineMapPreferences.addUnavailableDemTiles(applicationContext, stillNeededOceanIds)
         }
         return mapOutcomeToWorkResult(outcome, rawTileIds.size)
     }
@@ -363,13 +367,14 @@ class OfflineDemDownloadWorker(
         fun enqueueForInstalledMaps(
             context: Context,
             wifiOnly: Boolean,
-            replaceExisting: Boolean = false
+            replaceExisting: Boolean = false,
+            keepIfActive: Boolean = false
         ): Int {
             val plan = planForInstalledMaps(context)
             val enqueued = if (plan.isEmpty) {
                 false
             } else {
-                enqueueForTileIds(context, plan.tileIds, wifiOnly, replaceExisting)
+                enqueueForTileIds(context, plan.tileIds, wifiOnly, replaceExisting, keepIfActive)
             }
             return if (enqueued) plan.tileIds.size else 0
         }
@@ -422,7 +427,8 @@ class OfflineDemDownloadWorker(
             context: Context,
             tileIds: List<String>,
             wifiOnly: Boolean,
-            replaceExisting: Boolean = false
+            replaceExisting: Boolean = false,
+            keepIfActive: Boolean = false
         ): Boolean {
             val canonical = tileIds.mapNotNull(OfflineDemTilePlanner::canonicalizeTileId)
                 .distinct()
@@ -443,10 +449,10 @@ class OfflineDemDownloadWorker(
                     .addTag(TAG_OFFLINE_DEM_DOWNLOAD)
                     .addTag(timestampTag(nextMonotonicTimestampMs()))
                     .build()
-                val policy = if (replaceExisting) {
-                    ExistingWorkPolicy.REPLACE
-                } else {
-                    ExistingWorkPolicy.APPEND_OR_REPLACE
+                val policy = when {
+                    replaceExisting -> ExistingWorkPolicy.REPLACE
+                    keepIfActive -> ExistingWorkPolicy.KEEP
+                    else -> ExistingWorkPolicy.APPEND_OR_REPLACE
                 }
                 WorkManager.getInstance(context).enqueueUniqueWork(UNIQUE_WORK_NAME, policy, request)
                 true
@@ -469,6 +475,46 @@ class OfflineDemDownloadWorker(
         } catch (t: Throwable) {
             Log.w(TAG, "Unable to cancel DEM download", t)
             false
+        }
+
+        /**
+         * Cancels the unique DEM batch strictly if a batch is currently running or queued so a
+         * partial `.map` deletion can prune orphan tiles and re-enqueue only remaining regions.
+         * Returns `true` iff active/queued DEM work existed and was cancelled.
+         */
+        internal fun cancelActiveDownloadForReconcile(context: Context): Boolean = try {
+            val hasActiveWork = activeWorkId != null || WorkManager.getInstance(context)
+                .getWorkInfosForUniqueWork(UNIQUE_WORK_NAME)
+                .get()
+                .any { !it.state.isFinished }
+            if (hasActiveWork) {
+                cancelDownload(context)
+                true
+            } else {
+                false
+            }
+        } catch (_: Throwable) {
+            false
+        }
+
+        /**
+         * Live installed-map coverage check used by [OfflineDemDownloadWorker] before opening a
+         * network stream, after installing a tile, and before persisting ocean-404 IDs so a
+         * concurrently deleted `.map` cannot resurrect orphan `.hgt` tiles (`REQ-MAP-080.2`).
+         */
+        internal fun isTileRequiredByInstalledMaps(context: Context, tileId: String): Boolean {
+            val installedMaps = OfflineMapRepository.listInstalledMaps(context)
+            return if (installedMaps.isEmpty()) {
+                false
+            } else {
+                val validBounds = installedMaps.mapNotNull { map ->
+                    map.boundingBox?.takeIf { it.isValid() }?.let { b ->
+                        DemGeoBounds(b.minLat, b.minLon, b.maxLat, b.maxLon)
+                    }
+                }
+                validBounds.size < installedMaps.size ||
+                    OfflineDemTilePlanner.isTileCoveredByAnyBounds(tileId, validBounds)
+            }
         }
 
         /** Observes live WorkManager DEM batch download state (plain-JVM/uninitialized safe). */
@@ -526,6 +572,7 @@ class OfflineDemDownloadWorker(
             onProgress: (completed: Int, total: Int, currentTileId: String) -> Unit = { _, _, _ -> },
             isCancelled: () -> Boolean = { false },
             isStopped: () -> Boolean = { false },
+            isTileStillNeeded: (String) -> Boolean = { true },
             onStorageChanged: () -> Unit = {}
         ): DemBatchDownloadOutcome {
             val canonicalIds = tileIds.mapNotNull(OfflineDemTilePlanner::canonicalizeTileId)
@@ -547,6 +594,7 @@ class OfflineDemDownloadWorker(
                             onProgress = onProgress,
                             isCancelled = isCancelled,
                             isStopped = isStopped,
+                            isTileStillNeeded = isTileStillNeeded,
                             state = state
                         )
                     } finally {
@@ -560,9 +608,10 @@ class OfflineDemDownloadWorker(
             var downloaded: Int = 0,
             var skipped: Int = 0,
             var ocean: Int = 0,
+            var dropped: Int = 0,
             val oceanIds: LinkedHashSet<String> = LinkedHashSet()
         ) {
-            fun completed(): Int = downloaded + skipped + ocean
+            fun completed(): Int = downloaded + skipped + ocean + dropped
             fun toOutcome(
                 status: DemBatchOutcomeStatus,
                 errorCode: String? = null,
@@ -587,6 +636,7 @@ class OfflineDemDownloadWorker(
             onProgress: (completed: Int, total: Int, currentTileId: String) -> Unit,
             isCancelled: () -> Boolean,
             isStopped: () -> Boolean,
+            isTileStillNeeded: (String) -> Boolean,
             state: BatchRunState
         ): DemBatchDownloadOutcome {
             val total = canonicalIds.size
@@ -602,6 +652,7 @@ class OfflineDemDownloadWorker(
                     streamOpener = streamOpener,
                     isCancelled = isCancelled,
                     isStopped = isStopped,
+                    isTileStillNeeded = isTileStillNeeded,
                     state = state
                 )
                 if (earlyStop == null) {
@@ -620,6 +671,7 @@ class OfflineDemDownloadWorker(
             streamOpener: (String) -> DemTileStreamResponse,
             isCancelled: () -> Boolean,
             isStopped: () -> Boolean,
+            isTileStillNeeded: (String) -> Boolean,
             state: BatchRunState
         ): DemBatchDownloadOutcome? {
             val fileName = "$tileId${OfflineDemStorage.HGT_EXTENSION}"
@@ -628,6 +680,10 @@ class OfflineDemDownloadWorker(
             return when {
                 isCancelled() -> state.toOutcome(DemBatchOutcomeStatus.CANCELLED, ERR_CANCELLED)
                 isStopped() -> state.toOutcome(DemBatchOutcomeStatus.INTERRUPTED, ERR_IO_ERROR, retriable = true)
+                !isTileStillNeeded(tileId) -> {
+                    state.dropped++
+                    null
+                }
                 url == null || !OfflineDemTilePlanner.isTrustedSkadiUrl(url) ->
                     state.toOutcome(DemBatchOutcomeStatus.FAILURE, ERR_INVALID_TILE)
                 alreadyPresent -> {
@@ -637,7 +693,16 @@ class OfflineDemDownloadWorker(
                 !hasEnoughSpaceForSrtm1(demDir, availableBytesProvider) ->
                     state.toOutcome(DemBatchOutcomeStatus.FAILURE, ERR_INSUFFICIENT_SPACE)
                 else -> fetchAndInstallTile(
-                    tileId, fileName, url, demDir, availableBytesProvider, streamOpener, isCancelled, isStopped, state
+                    tileId,
+                    fileName,
+                    url,
+                    demDir,
+                    availableBytesProvider,
+                    streamOpener,
+                    isCancelled,
+                    isStopped,
+                    isTileStillNeeded,
+                    state
                 )
             }
         }
@@ -652,17 +717,30 @@ class OfflineDemDownloadWorker(
             streamOpener: (String) -> DemTileStreamResponse,
             isCancelled: () -> Boolean,
             isStopped: () -> Boolean,
+            isTileStillNeeded: (String) -> Boolean,
             state: BatchRunState
         ): DemBatchDownloadOutcome? = try {
             when (val response = streamOpener(url)) {
                 DemTileStreamResponse.NotFound -> {
-                    state.ocean++
-                    state.oceanIds.add(tileId)
+                    if (isTileStillNeeded(tileId)) {
+                        state.ocean++
+                        state.oceanIds.add(tileId)
+                    } else {
+                        state.dropped++
+                    }
                     null
                 }
                 is DemTileStreamResponse.HttpError -> mapHttpError(response.statusCode, state)
                 is DemTileStreamResponse.Ok -> installTileStream(
-                    fileName, demDir, response.inputStream, availableBytesProvider, isCancelled, isStopped, state
+                    tileId,
+                    fileName,
+                    demDir,
+                    response.inputStream,
+                    availableBytesProvider,
+                    isCancelled,
+                    isStopped,
+                    isTileStillNeeded,
+                    state
                 )
             }
         } catch (_: IOException) {
@@ -681,13 +759,16 @@ class OfflineDemDownloadWorker(
             state.toOutcome(DemBatchOutcomeStatus.FAILURE, ERR_IO_ERROR)
         }
 
+        @Suppress("LongParameterList")
         private fun installTileStream(
+            tileId: String,
             fileName: String,
             demDir: File,
             inputStream: InputStream,
             availableBytesProvider: (File) -> Long,
             isCancelled: () -> Boolean,
             isStopped: () -> Boolean,
+            isTileStillNeeded: (String) -> Boolean,
             state: BatchRunState
         ): DemBatchDownloadOutcome? {
             val status = inputStream.use { raw ->
@@ -702,7 +783,12 @@ class OfflineDemDownloadWorker(
             }
             return when (status) {
                 DemTileStreamInstallStatus.SUCCESS -> {
-                    state.downloaded++
+                    if (isTileStillNeeded(tileId)) {
+                        state.downloaded++
+                    } else {
+                        OfflineDemStorage.deleteTileFromDirectory(demDir, fileName)
+                        state.dropped++
+                    }
                     null
                 }
                 DemTileStreamInstallStatus.INSUFFICIENT_SPACE ->
