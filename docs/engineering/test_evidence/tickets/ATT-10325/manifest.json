@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "17605a71fc1fb51b8d16b52985d8a5573562102d",
+  "files": {
+    "evidence_summary.json": "af0a7d7d0a89249d33c649d539bd9100c5d0d6bd5c9696325d925e470925770f",
+    "junit_summary.json": "6f3566c149777319d5e1b51eef9a66ffb73ccd0e46460bd1e63e983afbc3942e",
+    "screenshots/01_robolectric_nominal_vs_warning_en.png": "d5fe8f6bfc9220e2cb743bb046547321209fe80926a27e2e5fa10d6f970341ca",
+    "screenshots/02_robolectric_nominal_vs_warning_de.png": "a0c2818af6fde59830711283ae7f7352596d0690bc124f7315b6508044a9b6cf",
+    "screenshots/03_robolectric_pl_stress_1_3x.png": "1e12445b2d6629db6db906e62245bfbae76c0eedbc886966a709adc504291ed2",
+    "screenshots/04_emulator_morning_hrv_live.png": "02d42b5bab5dc6743adbcb5f762ec8b1ef4f3b4c9913d392ac902d4a9b136e5f"
+  },
+  "generated_by": {
+    "script_sha256": "408887e62859d58f05b3dec42c9ae2799293916a56dff8fb13eb2362c1eff32c",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-08T10:49:27.260678+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10325"
+}

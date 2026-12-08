@@ -454,4 +454,18 @@
     <string name="hrv_zone_comparison_adjustment_ramp">MRT-correctie (-45 s)</string>
     <string name="hrv_zone_comparison_adjustment_step">Stabiele stappentoestand</string>
     <string name="hrv_zone_comparison_adjustment_free">Consensusmediaan</string>
+
+    <!-- Fixed-Height Active Info/Warning Slot Above Wellness (ATT-10325 / REQ-PER-032) -->
+    <string name="morning_hrv_active_slot_stabilizing_title">Tot rust komen</string>
+    <string name="morning_hrv_active_slot_stabilizing_body">Blijf stil en adem rustig. Houding en duur kun je hierboven nog aanpassen.</string>
+    <string name="morning_hrv_active_slot_measuring_title">Stabiele meting</string>
+    <string name="morning_hrv_active_slot_measuring_body">Blijf stil en adem natuurlijk. Je kunt hieronder slaap en welzijn invullen.</string>
+    <string name="morning_hrv_active_slot_optical_body">Houd je arm stil met strak huidcontact. Opgeslagen in aparte optische baseline.</string>
+    <string name="morning_hrv_active_slot_extending_title">Meting wordt verlengd</string>
+    <string name="morning_hrv_active_slot_extending_body" formatted="false">Blijf stil om artefacten onder 4% te brengen, of tik op Nu beëindigen.</string>
+    <string name="morning_hrv_active_slot_strap_artifact_body">Artefacten %1$.1f%% (&gt;5%%). Bevochtig elektroden en controleer de borstband.</string>
+    <string name="morning_hrv_active_slot_optical_artifact_body">Artefacten %1$.1f%% (&gt;5%%). Houd je arm stil en controleer de armband.</string>
+    <string name="morning_hrv_active_slot_dropout_title">RR/PPI-signaal gepauzeerd</string>
+    <string name="morning_hrv_active_slot_dropout_body">Blijf stil en controleer het huidcontact, of annuleer voor een stabiel signaal.</string>
+    <string name="morning_hrv_active_slot_error_title">Meetfout</string>
 </resources>

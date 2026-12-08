@@ -566,3 +566,24 @@ private fun MorningHrvCheckMeasuringDropoutPinnedPreviewDark() {
         )
     }
 }
+
+@Preview(name = "Measuring Optical PPI Active Slot - Light Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckMeasuringOpticalPinnedPreviewLight() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                phase = MorningHrvPhase.MEASURING,
+                durationSec = 60,
+                remainingSec = 36,
+                currentHeartRateBpm = 54,
+                beatCount = 24,
+                isOpticalPpiSession = true,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true
+            ),
+            onNavigateBack = {}
+        )
+    }
+}

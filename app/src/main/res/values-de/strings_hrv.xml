@@ -454,4 +454,18 @@
     <string name="hrv_zone_comparison_adjustment_ramp">MRT-Korrektur (-45 s)</string>
     <string name="hrv_zone_comparison_adjustment_step">Stufen-Steady-State</string>
     <string name="hrv_zone_comparison_adjustment_free">Konsens-Median</string>
+
+    <!-- Fixed-Height Active Info/Warning Slot Above Wellness (ATT-10325 / REQ-PER-032) -->
+    <string name="morning_hrv_active_slot_stabilizing_title">Ruhepuls stabilisieren</string>
+    <string name="morning_hrv_active_slot_stabilizing_body">Ruhig bleiben und normal atmen. Haltung &amp; Dauer lassen sich oben noch ändern.</string>
+    <string name="morning_hrv_active_slot_measuring_title">Ruhige Messung</string>
+    <string name="morning_hrv_active_slot_measuring_body">Ruhig bleiben und normal atmen. Schlaf &amp; Wohlbefinden kannst du unten erfassen.</string>
+    <string name="morning_hrv_active_slot_optical_body">Arm ruhig halten mit engem Hautkontakt. Eigene optische Baseline bleibt sauber.</string>
+    <string name="morning_hrv_active_slot_extending_title">Messung wird verlängert</string>
+    <string name="morning_hrv_active_slot_extending_body" formatted="false">Bleibe ruhig für Artefakte unter 4 %, oder tippe auf Jetzt beenden.</string>
+    <string name="morning_hrv_active_slot_strap_artifact_body">Artefakte %1$.1f%% (&gt;5%%). Gurt-Elektroden anfeuchten und Sitz prüfen.</string>
+    <string name="morning_hrv_active_slot_optical_artifact_body">Artefakte %1$.1f%% (&gt;5%%). Arm stillhalten und engen Armband-Sitz prüfen.</string>
+    <string name="morning_hrv_active_slot_dropout_title">RR/PPI-Signal pausiert</string>
+    <string name="morning_hrv_active_slot_dropout_body">Bleibe ruhig und prüfe den Hautkontakt, oder brich ab für ein stabiles Signal.</string>
+    <string name="morning_hrv_active_slot_error_title">Messfehler</string>
 </resources>

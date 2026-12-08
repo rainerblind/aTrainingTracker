@@ -454,4 +454,18 @@
     <string name="hrv_zone_comparison_adjustment_ramp">Corrección MRT (-45 s)</string>
     <string name="hrv_zone_comparison_adjustment_step">Estado estable por escalón</string>
     <string name="hrv_zone_comparison_adjustment_free">Mediana de consenso</string>
+
+    <!-- Fixed-Height Active Info/Warning Slot Above Wellness (ATT-10325 / REQ-PER-032) -->
+    <string name="morning_hrv_active_slot_stabilizing_title">Estabilizando en reposo</string>
+    <string name="morning_hrv_active_slot_stabilizing_body">Quédate quieto y respira normal. Aún puedes cambiar postura y duración arriba.</string>
+    <string name="morning_hrv_active_slot_measuring_title">Medición estable</string>
+    <string name="morning_hrv_active_slot_measuring_body">Quédate quieto y respira normal. Puedes registrar sueño y bienestar abajo.</string>
+    <string name="morning_hrv_active_slot_optical_body">Mantén el brazo quieto y bien ajustado. Guardado en base óptica separada.</string>
+    <string name="morning_hrv_active_slot_extending_title">Ampliando medición</string>
+    <string name="morning_hrv_active_slot_extending_body" formatted="false">Quédate quieto para bajar del 4% de artefactos o pulsa Finalizar ahora.</string>
+    <string name="morning_hrv_active_slot_strap_artifact_body">Artefactos %1$.1f%% (&gt;5%%). Humedece los electrodos y ajusta la banda pectoral.</string>
+    <string name="morning_hrv_active_slot_optical_artifact_body">Artefactos %1$.1f%% (&gt;5%%). Mantén el brazo quieto y ajusta el brazalete.</string>
+    <string name="morning_hrv_active_slot_dropout_title">Señal RR/PPI pausada</string>
+    <string name="morning_hrv_active_slot_dropout_body">Quédate quieto y revisa el contacto, o cancela hasta tener señal VFC estable.</string>
+    <string name="morning_hrv_active_slot_error_title">Error de medición</string>
 </resources>
