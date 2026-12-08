@@ -44,6 +44,7 @@ class SourceTextReadingAuditContractTest {
             "com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt",
             "com/atrainingtracker/trainingtracker/build/DeadCodeEliminationContractTest.kt",
             "com/atrainingtracker/trainingtracker/build/ExceptionHandlingHygieneTest.kt",
+            "com/atrainingtracker/trainingtracker/build/PrivacyPolicyAndUrlContractTest.kt",
             "com/atrainingtracker/trainingtracker/security/BackupRulesXmlValidationTest.kt",
             "com/atrainingtracker/trainingtracker/security/FileProviderHardeningContractTest.kt",
             "com/atrainingtracker/trainingtracker/security/LogcatPrivacySecurityTest.kt",
@@ -383,8 +384,8 @@ class SourceTextReadingAuditContractTest {
     @Test
     fun testGovernanceGuards_allExplicitlyAllowed() {
         assertTrue(
-            "Expected <= 22 approved architectural governance guards (REQ-PRO-049.2, REQ-PRO-050.4): current=${LEGITIMATE_GOVERNANCE_GUARDS.size}",
-            LEGITIMATE_GOVERNANCE_GUARDS.size <= 22
+            "Expected <= 23 approved architectural governance guards (REQ-PRO-049.2, REQ-PRO-050.4, ATT-10314): current=${LEGITIMATE_GOVERNANCE_GUARDS.size}",
+            LEGITIMATE_GOVERNANCE_GUARDS.size <= 23
         )
         val testDir = findTestDir()
         LEGITIMATE_GOVERNANCE_GUARDS.forEach { guard ->
