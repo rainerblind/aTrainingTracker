@@ -34,9 +34,12 @@ import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
+import com.atrainingtracker.trainingtracker.repositories.KnownLocationVisibilityPolicy
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -64,7 +67,8 @@ class MapFragmentWithTrackViewModel @JvmOverloads constructor(
     workoutClusterRepo: WorkoutClusterRepository? = null,
     liveClimbsRepo: LiveClimbsRepository? = null,
     prefs: SharedPreferences? = null,
-    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    knownLocationsMinStartsFlow: Flow<Int>? = null
 ) : AndroidViewModel(application) {
 
     private val banalRepository = banalRepo ?: BANALServiceRepository.getInstance(application)
@@ -76,6 +80,23 @@ class MapFragmentWithTrackViewModel @JvmOverloads constructor(
 
     private val _enabledLayers = MutableStateFlow(loadEnabledLayers())
     val enabledLayers: StateFlow<Set<GeneralMapLayer>> = _enabledLayers.asStateFlow()
+
+    private val _focusedLocationId = MutableStateFlow<Long?>(null)
+
+    private val minStartsFlow: Flow<Int> = knownLocationsMinStartsFlow ?: runCatching {
+        TuningPreferencesDataStore.getInstance(application).knownLocationsMinStartsFlow
+    }.getOrElse {
+        flowOf(TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS)
+    }
+
+    /**
+     * Registers or clears the currently focused/deep-linked known location ID (e.g. opened via
+     * "Show on Map" or tapped into [MapPeekSelection.Location]) so it remains visible on the
+     * Main Map even when its hit count is below the configured minimum-starts threshold (`ATT-10326`).
+     */
+    fun setFocusedLocationId(locationId: Long?) {
+        _focusedLocationId.value = locationId?.takeIf { it > 0L }
+    }
 
     init {
         if (GeneralMapLayer.CLUSTERS in _enabledLayers.value && workoutClusterRepository.allClusters.value.isEmpty()) {
@@ -150,12 +171,24 @@ class MapFragmentWithTrackViewModel @JvmOverloads constructor(
         val knownLocations: List<KnownLocationItem>
     )
 
+    private val filteredKnownLocationsFlow: Flow<List<KnownLocationItem>> = combine(
+        knownLocationsRepository.locationsFlow,
+        minStartsFlow.distinctUntilChanged(),
+        _focusedLocationId
+    ) { locations, minStarts, focusedId ->
+        KnownLocationVisibilityPolicy.filterForMainMap(
+            locations = locations,
+            minStarts = minStarts,
+            focusedLocationId = focusedId
+        )
+    }.flowOn(defaultDispatcher).distinctUntilChanged()
+
     private val staticMapLayersFlow = combine(
         segmentsRepository.allSegmentsWithPath,
         mapRoutesFlow,
         mapClustersFlow,
         mapClimbsFlow,
-        knownLocationsRepository.locationsFlow
+        filteredKnownLocationsFlow
     ) { segments, routes, clusters, climbs, knownLocations ->
         StaticMapLayers(
             segments = segments.map { liveSegment ->

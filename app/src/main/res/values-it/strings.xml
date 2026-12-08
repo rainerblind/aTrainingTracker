@@ -1348,7 +1348,7 @@
     <string name="filter_no_matching_locations">Nessuna posizione preferita corrisponde ai filtri attivi</string>
     <!-- Favorite Locations Filtering in Filter Sheets (ATT-5822) -->
     <string name="filter_locations_show_all">Mostra tutti</string>
-    <string name="filter_locations_show_frequent">Solo ≥ 5 partenze</string>
+    <string name="filter_locations_show_frequent">Solo ≥ %1$d partenze</string>
     <string name="filter_sensors_title">Filtra sensori</string>
     <string name="filter_section_protocol">Protocollo</string>
     <string name="filter_section_category">Categoria sensore</string>
@@ -1597,7 +1597,7 @@
     <string name="tuning_cat_sensors_gps">Sensori, GPS e filtri</string>
     <string name="tuning_cat_workout_masks_cards">Schede e dettagli allenamento</string>
     <string name="tuning_cat_navigation">Navigazione</string>
-    <string name="tuning_cat_route_clustering">Raggruppamento percorsi e allenamenti</string>
+    <string name="tuning_cat_route_clustering">Raggruppamento percorsi e luoghi</string>
     <string name="tuning_route_selection_radius_title">Raggio di selezione percorso</string>
     <string name="tuning_route_selection_radius_desc">Distanza massima dal punto di partenza per la selezione dei percorsi vicini</string>
     <string name="tuning_nav_cue_dismiss_duration_title">Durata visualizzazione indicazioni</string>

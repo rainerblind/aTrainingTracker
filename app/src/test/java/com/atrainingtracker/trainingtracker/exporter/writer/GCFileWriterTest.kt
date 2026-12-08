@@ -33,7 +33,9 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo
 import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -81,6 +83,7 @@ class GCFileWriterTest {
 
         tempDir = Files.createTempDirectory("gc_export_test").toFile()
         mockContext = mockk(relaxed = true)
+        every { mockContext.applicationContext } returns mockContext
         every { mockContext.filesDir } returns tempDir
 
         mockSqlDb = mockk(relaxed = true)
@@ -106,11 +109,15 @@ class GCFileWriterTest {
         every { SportTypeDatabaseManager.getInstance(any()) } returns mockSportTypeDb
         every { mockSportTypeDb.getGcName(any()) } returns "Bike"
         every { mockSportTypeDb.getBSportType(any()) } returns BSportType.BIKE
+        SportTypesRepository.resetForTesting(null)
+        WorkoutRepository.resetForTesting(null)
     }
 
     @After
     fun tearDown() {
         Locale.setDefault(originalLocale)
+        SportTypesRepository.resetForTesting(null)
+        WorkoutRepository.resetForTesting(null)
         unmockkAll()
         tempDir.deleteRecursively()
     }
@@ -468,5 +475,67 @@ class GCFileWriterTest {
 
         // Verify throwingCursor was closed
         io.mockk.verify { throwingCursor.close() }
+    }
+
+    @Test
+    fun testGCFileWriter_canonicalSportAndSubSportTags_forBuiltInIndoorAndCustomSports() {
+        data class SportCase(
+            val label: String,
+            val bSport: BSportType,
+            val gcName: String,
+            val stravaName: String?,
+            val tcxName: String,
+            val uiName: String,
+            val isTrainer: Int,
+            val expectedSport: String,
+            val expectedSubSport: String?
+        )
+
+        val cases = listOf(
+            SportCase("bike_outdoor", BSportType.BIKE, "bike", "Ride", "Biking", "Bike", 0, "Bike", null),
+            SportCase("mtb_outdoor", BSportType.BIKE, "mtb", "MountainBikeRide", "Biking", "MTB", 0, "Bike", "Mountain"),
+            SportCase("gravel_outdoor", BSportType.BIKE, "gravel", "GravelRide", "Biking", "Gravel", 0, "Bike", "Gravel Cycling"),
+            SportCase("gravel_indoor", BSportType.BIKE, "gravel", "GravelRide", "Biking", "Gravel", 1, "Bike", "Indoor Cycling"),
+            SportCase("run_outdoor", BSportType.RUN, "run", "Run", "Running", "Run", 0, "Run", null),
+            SportCase("run_indoor", BSportType.RUN, "run", "Run", "Running", "Run", 1, "Run", "Treadmill"),
+            SportCase("walk_outdoor", BSportType.RUN, "walk", "Walk", "Walking", "Walk", 0, "Walk", null),
+            SportCase("hike_outdoor", BSportType.RUN, "hike", "Hike", "Walking", "Hike", 0, "Walk", "Hiking"),
+            SportCase("swim_indoor", BSportType.UNKNOWN, "swim", "Swim", "Other", "Swimming", 1, "Swim", "Lap Swimming"),
+            SportCase("custom_rowing", BSportType.UNKNOWN, "Rowing", null, "Other", "Rowing", 0, "Rowing", null),
+            SportCase("other_empty", BSportType.UNKNOWN, "", null, "Other", "Other", 0, "", null)
+        )
+
+        cases.forEachIndexed { index, tc ->
+            val sportId = 10L + index
+            every { mockSportTypeDb.getBSportType(sportId) } returns tc.bSport
+            every { mockSportTypeDb.getGcName(sportId) } returns tc.gcName
+            every { mockSportTypeDb.getStravaName(sportId) } returns tc.stravaName
+            every { mockSportTypeDb.getTcxName(sportId) } returns tc.tcxName
+            every { mockSportTypeDb.getUIName(sportId) } returns tc.uiName
+
+            val summaryCursor = createMockSummaryCursor(sportId = sportId, isTrainer = tc.isTrainer)
+            every {
+                mockSqlDb.query(WorkoutSummaries.TABLE, any(), any(), any(), any(), any(), any())
+            } returns summaryCursor
+
+            val samplesCursor = createMockSamplesCursor(listOf(mapOf(SensorType.TIME_TOTAL.name to 1)))
+            every {
+                mockSqlDb.query(match { it.startsWith("samples_") }, any(), any(), any(), any(), any(), any())
+            } returns samplesCursor
+            every { mockLapsDb.getLaps(any()) } returns emptyList()
+
+            val exportInfo = ExportInfo("workout_gc_${tc.label}", FileFormat.GC, ExportType.FILE)
+            val result = GCFileWriter(mockContext).doExport(exportInfo)
+            assertTrue("${tc.label}: doExport must succeed", result.success())
+
+            val root = JSONObject(File(tempDir, exportInfo.shortPath).readText())
+            val tags = root.getJSONObject("RIDE").getJSONObject("TAGS")
+            assertEquals("${tc.label}: Sport mismatch", tc.expectedSport, tags.getString("Sport"))
+            if (tc.expectedSubSport == null) {
+                assertFalse("${tc.label}: SubSport must be omitted", tags.has("SubSport"))
+            } else {
+                assertEquals("${tc.label}: SubSport mismatch", tc.expectedSubSport, tags.getString("SubSport"))
+            }
+        }
     }
 }

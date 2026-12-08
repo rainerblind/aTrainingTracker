@@ -433,8 +433,11 @@ class TrackingRobustnessTest {
         every { mockBanal.packageName } returns "com.atrainingtracker"
 
         val deviceManager = DeviceManager(mockBanal, mockSensorManager)
-        deviceManager.createPairedRemoteDevices(Protocol.BLUETOOTH_LE)
-
-        verify(exactly = 1) { mockCursor.close() }
+        try {
+            deviceManager.createPairedRemoteDevices(Protocol.BLUETOOTH_LE)
+            verify(exactly = 1) { mockCursor.close() }
+        } finally {
+            deviceManager.shutDown()
+        }
     }
 }

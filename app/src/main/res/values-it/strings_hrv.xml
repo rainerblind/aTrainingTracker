@@ -454,4 +454,18 @@
     <string name="hrv_zone_comparison_adjustment_ramp">Correzione MRT (-45 s)</string>
     <string name="hrv_zone_comparison_adjustment_step">Stato stazionario per gradino</string>
     <string name="hrv_zone_comparison_adjustment_free">Mediana di consenso</string>
+
+    <!-- Fixed-Height Active Info/Warning Slot Above Wellness (ATT-10325 / REQ-PER-032) -->
+    <string name="morning_hrv_active_slot_stabilizing_title">Stabilizzazione a riposo</string>
+    <string name="morning_hrv_active_slot_stabilizing_body">Resta fermo e respira normalmente. Puoi ancora cambiare postura e durata sopra.</string>
+    <string name="morning_hrv_active_slot_measuring_title">Misurazione stabile</string>
+    <string name="morning_hrv_active_slot_measuring_body">Resta fermo e respira normalmente. Puoi compilare sonno e benessere sotto.</string>
+    <string name="morning_hrv_active_slot_optical_body">Tieni il braccio fermo con fascia aderente. Salvato su baseline ottica separata.</string>
+    <string name="morning_hrv_active_slot_extending_title">Estensione misurazione</string>
+    <string name="morning_hrv_active_slot_extending_body" formatted="false">Resta fermo per scendere sotto il 4% di artefatti, o tocca Termina ora.</string>
+    <string name="morning_hrv_active_slot_strap_artifact_body">Artefatti %1$.1f%% (&gt;5%%). Inumidisci gli elettrodi e controlla la fascia cardio.</string>
+    <string name="morning_hrv_active_slot_optical_artifact_body">Artefatti %1$.1f%% (&gt;5%%). Tieni il braccio fermo e verifica la fascia ottica.</string>
+    <string name="morning_hrv_active_slot_dropout_title">Segnale RR/PPI in pausa</string>
+    <string name="morning_hrv_active_slot_dropout_body">Resta fermo e controlla il contatto, o annulla in attesa di segnale VFC stabile.</string>
+    <string name="morning_hrv_active_slot_error_title">Errore di misurazione</string>
 </resources>

@@ -15,7 +15,14 @@ import json
 import os
 import re
 import subprocess
+import sys
 import unittest
+
+TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
+if TOOLS_DIR not in sys.path:
+    sys.path.insert(0, TOOLS_DIR)
+
+import verify_requirement_governance as vrg
 
 
 def tst(*ids):
@@ -329,16 +336,31 @@ class TestSystemAndReleaseDocContracts(unittest.TestCase):
             self.assertIn("SYS-VRF-", row, f"SYSREQ row missing SYS-VRF- measure: {row}")
             self.assertNotIn("RequirementsContractTest", row, f"SYSREQ row still cites doc-lint: {row}")
 
-        # TST-PRO-152.1 / TST-PRO-152.2: Stakeholder baseline exists (Pending PO Sign-Off) & summaries are black-box
+        # TST-PRO-152.1 / TST-PRO-152.2: Stakeholder baseline exists (Reviewed or PO-Approved) & summaries are black-box
         self.assertIn("system/stakeholder_requirements.md", content)
         sec2_3 = content.split("## 2. Live Tracking", 1)[1].split("## 4. Complete System", 1)[0]
         for leak in ("mDbExecutor", "TrackerService", "ATTFused", "SmartBrakeLightDetector", "DfaCalculator", "ElevationService"):
             self.assertNotIn(leak, sec2_3, f"docs/system_requirements.md summary leaks internal class '{leak}'")
 
         stk = _read_repo_file("docs/system/stakeholder_requirements.md")
-        self.assertIn("**Document ID**: `DOC-SYS-STK`", stk)
-        self.assertIn("**Status**: Reviewed", stk)
-        self.assertIn("**Approver**: Pending PO Sign-Off", stk)
+        hdr = vrg.parse_work_product_header(stk)
+        self.assertEqual(hdr["document_id"], "DOC-SYS-STK")
+        self.assertIn(hdr["status"], ("Approved", "Reviewed"))
+        if hdr["status"] == "Approved":
+            self.assertTrue(
+                vrg._is_human_approver(hdr["approver"]),
+                f"DOC-SYS-STK Approved status requires authentic human approver, got {hdr['approver']!r}",
+            )
+            self.assertIsNotNone(
+                vrg.parse_last_approved_baseline(hdr["last_approved_baseline"]),
+                f"DOC-SYS-STK missing valid Last-Approved-Baseline: {hdr['last_approved_baseline']!r}",
+            )
+            self.assertIsNotNone(
+                vrg.parse_working_tip_state(hdr["working_tip_state"]),
+                f"DOC-SYS-STK missing valid Working-Tip-State: {hdr['working_tip_state']!r}",
+            )
+        else:
+            self.assertEqual(hdr["approver"], "Pending PO Sign-Off")
         for i in range(1, 13):
             self.assertIn(f"STK-{i:03d}", stk)
 

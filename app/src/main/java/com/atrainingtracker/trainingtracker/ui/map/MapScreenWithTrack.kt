@@ -220,6 +220,17 @@ fun MapScreenWithTrack(
     )
 }
 
+private fun resolveKnownLocationById(
+    viewModel: MapFragmentWithTrackViewModel,
+    visibleLocations: List<KnownLocationItem>,
+    locationId: Long
+): KnownLocationItem? = visibleLocations.find { it.id == locationId }
+    ?: runCatching {
+        (viewModel.knownLocations.value as? List<*>)
+            ?.filterIsInstance<KnownLocationItem>()
+            ?.find { it.id == locationId }
+    }.getOrNull()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MapScreenWithTrackContent(
@@ -262,6 +273,13 @@ internal fun MapScreenWithTrackContent(
         if (targetLocationId != null && targetLocationId > 0) {
             peekSelection = MapPeekSelection.Location(targetLocationId)
         }
+    }
+
+    val activeFocusedLocationId = (peekSelection as? MapPeekSelection.Location)?.id
+        ?: targetLocationId?.takeIf { it > 0L }
+
+    LaunchedEffect(activeFocusedLocationId) {
+        viewModel.setFocusedLocationId(activeFocusedLocationId)
     }
 
     val scaffoldState = scaffoldStateOverride ?: rememberBottomSheetScaffoldState(
@@ -324,7 +342,7 @@ internal fun MapScreenWithTrackContent(
 
     val initialBounds = remember(targetLocationId, uiState.knownLocations) {
         if (targetLocationId != null && targetLocationId > 0) {
-            val loc = uiState.knownLocations.find { it.id == targetLocationId }
+            val loc = resolveKnownLocationById(viewModel, uiState.knownLocations, targetLocationId)
             if (loc != null) {
                 val delta = 0.005 // ~500m window
                 LatLngBounds(
@@ -411,8 +429,11 @@ internal fun MapScreenWithTrackContent(
                                 }
                             }
                             is MapPeekSelection.Location -> {
-                                val selectedLocation =
-                                    uiState.knownLocations.find { it.id == selection.id }
+                                val selectedLocation = resolveKnownLocationById(
+                                    viewModel = viewModel,
+                                    visibleLocations = uiState.knownLocations,
+                                    locationId = selection.id
+                                )
 
                                 if (selectedLocation != null) {
                                     val isMetric = remember { TrainingApplication.getUnit() == MyUnits.METRIC }
@@ -502,6 +523,13 @@ internal fun MapScreenWithTrackContent(
                         knownLocations(displayLocations, onLocationClick = { id ->
                             peekSelection = MapPeekSelection.Location(id)
                         })
+                    } else if (activeFocusedLocationId != null) {
+                        val focusedOnly = displayLocations.filter { it.id == activeFocusedLocationId }
+                        if (focusedOnly.isNotEmpty()) {
+                            knownLocations(focusedOnly, onLocationClick = { id ->
+                                peekSelection = MapPeekSelection.Location(id)
+                            })
+                        }
                     }
                     if (GeneralMapLayer.SEGMENTS in enabledLayers) {
                         segments(uiState.segments, onSegmentClick = { id ->

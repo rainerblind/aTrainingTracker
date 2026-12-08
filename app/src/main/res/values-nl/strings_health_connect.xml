@@ -23,4 +23,5 @@
     <string name="health_connect_rationale_limited_use_heading">Lokaal &amp; beperkt gebruik</string>
     <string name="health_connect_rationale_limited_use_body">Gegevens uit Health Connect blijven strikt op je apparaat, worden nooit verkocht of voor advertenties gebruikt en voldoen aan het Health Connect-machtigingsbeleid inclusief de vereisten voor beperkt gebruik (Limited Use).</string>
     <string name="health_connect_rationale_open_privacy_policy">Privacybeleid openen</string>
+    <string name="health_connect_privacy_info_cta">Privacy en gegevens</string>
 </resources>

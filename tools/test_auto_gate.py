@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -2269,6 +2270,374 @@ class TestAutoGate(unittest.TestCase):
         self.assertEqual(card["gates_1_to_5"]["revision_rate_percent"], 50.0)
         self.assertEqual(card["stage_6_cold_review"]["ticket_bounce_rate_percent"], 50.0)
         self.assertEqual(card["escapes"]["process_escape_bugs_count"], 1)
+
+    @tst("TST-PRO-151.1")
+    def test_tst_pro_151_1_hub_transitive_cap_prioritization_and_direct_preservation(self):
+        """ATT-10319 AC-1/AC-2: Cap 1-hop transitive suites at 80 (same-pkg -> subpkg -> lexical FQCN) while preserving direct suites 100%."""
+        with tempfile.TemporaryDirectory() as tmp:
+            hub_main = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "hub")
+            sub_main = os.path.join(hub_main, "sub")
+            other_main = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "other")
+            hub_test = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "hub")
+            sub_test = os.path.join(hub_test, "sub")
+            other_test = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "other")
+            for d in (hub_main, sub_main, other_main, hub_test, sub_test, other_test):
+                os.makedirs(d, exist_ok=True)
+
+            with open(os.path.join(hub_main, "RoutesHub.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.hub\nclass RoutesHub { fun load() = 1 }\n")
+
+            # 2 direct tests (stem + direct reference)
+            with open(os.path.join(hub_test, "RoutesHubTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.hub\nclass RoutesHubTest\n")
+            with open(os.path.join(other_test, "DirectRoutesCallerTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.other\nimport com.example.hub.RoutesHub\nclass DirectRoutesCallerTest { val r = RoutesHub() }\n")
+
+            # 3 same-package 1-hop callers + tests
+            for idx in range(3):
+                cname = f"SamePkgCaller{idx:02d}"
+                with open(os.path.join(hub_main, f"{cname}.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.hub\nclass {cname} {{ val r = RoutesHub() }}\n")
+                with open(os.path.join(hub_test, f"{cname}BehaviorTest.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.hub\nclass {cname}BehaviorTest {{ val c = {cname}() }}\n")
+
+            # 3 subpackage 1-hop callers + tests
+            for idx in range(3):
+                cname = f"SubPkgCaller{idx:02d}"
+                with open(os.path.join(sub_main, f"{cname}.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.hub.sub\nimport com.example.hub.RoutesHub\nclass {cname} {{ val r = RoutesHub() }}\n")
+                with open(os.path.join(sub_test, f"{cname}BehaviorTest.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.hub.sub\nclass {cname}BehaviorTest {{ val c = {cname}() }}\n")
+
+            # 95 cross-package 1-hop callers + tests (total transitive = 101, total suites = 103)
+            for idx in range(95):
+                cname = f"OtherCaller{idx:03d}"
+                with open(os.path.join(other_main, f"{cname}.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.other\nimport com.example.hub.RoutesHub\nclass {cname} {{ val r = RoutesHub() }}\n")
+                with open(os.path.join(other_test, f"{cname}BehaviorTest.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.other\nclass {cname}BehaviorTest {{ val c = {cname}() }}\n")
+
+            changed = ["app/src/main/java/com/example/hub/RoutesHub.kt"]
+            sel = auto_gate.select_dependent_tests(changed, repo_root=tmp)
+            self.assertEqual(len(sel["android_tests"]), 80)
+            self.assertTrue(sel["transitive_suites_capped"])
+            self.assertEqual(sel["max_android_suites"], 80)
+            self.assertEqual(sel["direct_android_tests_count"], 2)
+            self.assertEqual(sel["transitive_only_candidates_count"], 101)
+            self.assertEqual(sel["deferred_transitive_suites_count"], 23)
+            self.assertIn("com.example.hub.RoutesHubTest", sel["android_tests"])
+            self.assertIn("com.example.other.DirectRoutesCallerTest", sel["android_tests"])
+            for idx in range(3):
+                self.assertIn(f"com.example.hub.SamePkgCaller{idx:02d}BehaviorTest", sel["android_tests"])
+                self.assertIn(f"com.example.hub.sub.SubPkgCaller{idx:02d}BehaviorTest", sel["android_tests"])
+            # Remaining 72 slots must be lexical OtherCaller000..071
+            self.assertIn("com.example.other.OtherCaller071BehaviorTest", sel["android_tests"])
+            self.assertNotIn("com.example.other.OtherCaller072BehaviorTest", sel["android_tests"])
+
+            # Custom --max-android-suites=10 keeps 2 direct + 3 same-pkg + 3 subpkg + 2 lexical cross-pkg
+            sel_10 = auto_gate.select_dependent_tests(changed, repo_root=tmp, max_android_suites=10)
+            self.assertEqual(len(sel_10["android_tests"]), 10)
+            self.assertTrue(sel_10["transitive_suites_capped"])
+            self.assertEqual(sel_10["deferred_transitive_suites_count"], 93)
+            self.assertIn("com.example.other.OtherCaller001BehaviorTest", sel_10["android_tests"])
+            self.assertNotIn("com.example.other.OtherCaller002BehaviorTest", sel_10["android_tests"])
+
+            # Unbounded via 0 or None
+            for unb in (0, None):
+                sel_unb = auto_gate.select_dependent_tests(changed, repo_root=tmp, max_android_suites=unb)
+                self.assertEqual(len(sel_unb["android_tests"]), 103)
+                self.assertFalse(sel_unb["transitive_suites_capped"])
+                self.assertEqual(sel_unb["deferred_transitive_suites_count"], 0)
+                self.assertIsNone(sel_unb["max_android_suites"])
+
+            with self.assertRaises(ValueError):
+                auto_gate.select_dependent_tests(changed, repo_root=tmp, max_android_suites=-1)
+
+    @tst("TST-PRO-151.1")
+    def test_tst_pro_151_1_direct_and_escalated_suites_never_truncated_above_cap(self):
+        """ATT-10319 AC-1: Direct modified/caller suites > 80 and mandatory escalations are never truncated."""
+        with tempfile.TemporaryDirectory() as tmp:
+            main_dir = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "core")
+            test_dir = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "core")
+            build_test = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "build")
+            integ_test = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "integration")
+            loc_test = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "localization")
+            res_de = os.path.join(tmp, "app", "src", "main", "res", "values-de")
+            for d in (main_dir, test_dir, build_test, integ_test, loc_test, res_de):
+                os.makedirs(d, exist_ok=True)
+
+            with open(os.path.join(main_dir, "CoreEngine.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.core\nclass CoreEngine\n")
+            # 85 direct tests referencing CoreEngine
+            for idx in range(85):
+                with open(os.path.join(test_dir, f"DirectCore{idx:03d}Test.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.core\nclass DirectCore{idx:03d}Test {{ val e = CoreEngine() }}\n")
+            # 10 1-hop transitive callers + tests
+            for idx in range(10):
+                cname = f"TransCore{idx:02d}"
+                with open(os.path.join(main_dir, f"{cname}.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.core\nclass {cname} {{ val e = CoreEngine() }}\n")
+                with open(os.path.join(test_dir, f"{cname}BehaviorTest.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.core\nclass {cname}BehaviorTest {{ val c = {cname}() }}\n")
+
+            sel = auto_gate.select_dependent_tests(
+                ["app/src/main/java/com/example/core/CoreEngine.kt"],
+                repo_root=tmp,
+            )
+            self.assertEqual(len(sel["android_tests"]), 85)
+            self.assertEqual(sel["direct_android_tests_count"], 85)
+            self.assertEqual(sel["transitive_only_candidates_count"], 10)
+            self.assertTrue(sel["transitive_suites_capped"])
+            self.assertEqual(sel["deferred_transitive_suites_count"], 10)
+            self.assertIn("com.example.core.DirectCore084Test", sel["android_tests"])
+            self.assertNotIn("com.example.core.TransCore00BehaviorTest", sel["android_tests"])
+
+            # Mandatory escalations (SHARED_INFRA_STEMS, SensorType, strings.xml, build.gradle) are never truncated even at cap=1
+            with open(os.path.join(main_dir, "TrainingApplication.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.core\nclass TrainingApplication\n")
+            with open(os.path.join(main_dir, "SensorType.java"), "w", encoding="utf-8") as f:
+                f.write("package com.example.core;\npublic enum SensorType { HR }\n")
+            with open(os.path.join(res_de, "strings.xml"), "w", encoding="utf-8") as f:
+                f.write("<resources/>\n")
+            with open(os.path.join(tmp, "app", "build.gradle"), "w", encoding="utf-8") as f:
+                f.write("// gradle\n")
+            for bname in (
+                "ArchitectureConformanceContractTest.kt",
+                "DetailedDesignParityContractTest.kt",
+                "InterfaceSignatureDriftContractTest.kt",
+                "ExceptionHandlingHygieneTest.kt",
+                "ManifestAndBuildConfigContractTest.kt",
+                "ReleaseCiAndLintConfigContractTest.kt",
+            ):
+                with open(os.path.join(build_test, bname), "w", encoding="utf-8") as f:
+                    f.write("class ContractTest\n")
+            with open(os.path.join(integ_test, "SampleIntegrationTest.kt"), "w", encoding="utf-8") as f:
+                f.write("class SampleIntegrationTest\n")
+            with open(os.path.join(loc_test, "TranslationParityTest.kt"), "w", encoding="utf-8") as f:
+                f.write("class TranslationParityTest\n")
+
+            sel_esc = auto_gate.select_dependent_tests(
+                [
+                    "app/src/main/java/com/example/core/TrainingApplication.kt",
+                    "app/src/main/java/com/example/core/SensorType.java",
+                    "app/src/main/res/values-de/strings.xml",
+                    "app/build.gradle",
+                ],
+                repo_root=tmp,
+                max_android_suites=1,
+            )
+            self.assertIn("com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest", sel_esc["android_tests"])
+            self.assertIn("com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest", sel_esc["android_tests"])
+            self.assertIn("com.atrainingtracker.trainingtracker.integration.SampleIntegrationTest", sel_esc["android_tests"])
+            self.assertIn("com.atrainingtracker.trainingtracker.localization.TranslationParityTest", sel_esc["android_tests"])
+            self.assertFalse(sel_esc["transitive_suites_capped"])
+
+    @tst("TST-PRO-151.1")
+    def test_tst_pro_151_1_evidence_bundle_and_gate_report_record_cap_metadata(self):
+        """ATT-10319 AC-2: evidence_summary.json, gate report markdown, and CLI flags record transitive cap telemetry."""
+        with tempfile.TemporaryDirectory() as tmp:
+            hub_main = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "hub")
+            hub_test = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "hub")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(hub_main, exist_ok=True)
+            os.makedirs(hub_test, exist_ok=True)
+            os.makedirs(xml_dir, exist_ok=True)
+
+            with open(os.path.join(hub_main, "HubRepo.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.hub\nclass HubRepo\n")
+            with open(os.path.join(hub_test, "HubRepoTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.hub\nclass HubRepoTest\n")
+            for idx in range(7):
+                cname = f"HubConsumer{idx:02d}"
+                with open(os.path.join(hub_main, f"{cname}.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.hub\nclass {cname} {{ val r = HubRepo() }}\n")
+                with open(os.path.join(hub_test, f"{cname}BehaviorTest.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.hub\nclass {cname}BehaviorTest {{ val c = {cname}() }}\n")
+
+            def fake_gradle(cmd, cwd, timeout=900):
+                batch_tests = [cmd[i + 1] for i, tok in enumerate(cmd) if tok == "--tests"]
+                for tc in batch_tests:
+                    with open(os.path.join(xml_dir, f"TEST-{tc}.xml"), "w", encoding="utf-8") as xf:
+                        xf.write(
+                            f'<testsuite name="{tc}" tests="1" failures="0" errors="0">'
+                            f'<testcase classname="{tc}" name="ok"/></testsuite>'
+                        )
+                return 0, "", ""
+
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle), patch("auto_gate.get_head_sha", return_value="abc123def456"):
+                res = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10319",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/main/java/com/example/hub/HubRepo.kt"],
+                    max_android_suites=4,
+                    run_detekt=False,
+                    write_bundle=True,
+                )
+            self.assertEqual(res["verdict"], "PASS", res)
+            self.assertTrue(res["transitive_suites_capped"])
+            self.assertEqual(res["deferred_transitive_suites_count"], 4)
+            self.assertEqual(res["max_android_suites"], 4)
+            self.assertEqual(res["direct_android_tests_count"], 1)
+            self.assertEqual(res["transitive_only_candidates_count"], 7)
+
+            b_ok, bundle_rel, _ = auto_gate.build_evidence_bundle(res, repo_root=tmp)
+            self.assertTrue(b_ok)
+            with open(os.path.join(tmp, bundle_rel, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                es = json.load(sf)
+            self.assertIs(es["transitive_suites_capped"], True)
+            self.assertEqual(es["deferred_transitive_suites_count"], 4)
+            self.assertEqual(es["max_android_suites"], 4)
+            self.assertEqual(es["direct_android_tests_count"], 1)
+            self.assertEqual(es["transitive_only_candidates_count"], 7)
+
+            md = auto_gate.render_gate_report_markdown(res, bundle_rel_dir=bundle_rel)
+            self.assertIn("Transitive Hub Fan-Out Cap", md)
+            self.assertIn("deferred", md)
+
+        # CLI forwarding for --max-android-suites and --no-suite-cap + negative validation
+        with self.assertRaises(SystemExit) as cm_neg:
+            auto_gate.main(["--ticket", "ATT-10319", "--tier", "tier-c", "--max-android-suites", "-1"])
+        self.assertNotEqual(cm_neg.exception.code, 0)
+
+        fake_pass = {
+            "schema_version": "2.0.0",
+            "ticket_key": "ATT-10319",
+            "risk_tier": "tier-c",
+            "commit_sha": "deadbeef1234",
+            "run_started_utc": "2026-12-08T07:00:00+00:00",
+            "ui_touching": False,
+            "checks": [],
+            "verdict": "PASS",
+            "failing_tests": [],
+        }
+        with patch("auto_gate.run_automated_gates", return_value=fake_pass) as mock_gates:
+            rc = auto_gate.main(["--ticket", "ATT-10319", "--tier", "tier-c", "--max-android-suites", "25"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(mock_gates.call_args.kwargs["max_android_suites"], 25)
+
+        with patch("auto_gate.run_automated_gates", return_value=fake_pass) as mock_gates_unb:
+            rc2 = auto_gate.main(["--ticket", "ATT-10319", "--tier", "tier-c", "--no-suite-cap"])
+        self.assertEqual(rc2, 0)
+        self.assertEqual(mock_gates_unb.call_args.kwargs["max_android_suites"], 0)
+
+    @tst("TST-PRO-151.4")
+    def test_tst_pro_151_4_reuse_junit_xmls_rejects_pre_head_commit_timestamp_and_prior_sha(self):
+        """ATT-10319: --reuse-junit-xmls rejects XMLs predating HEAD commit timestamp, modified source mtime, or recorded commit SHA."""
+        with tempfile.TemporaryDirectory() as tmp:
+            src_dir = os.path.join(tmp, "app", "src", "main", "java", "com", "example")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(src_dir, exist_ok=True)
+            os.makedirs(xml_dir, exist_ok=True)
+
+            src_file = os.path.join(src_dir, "BounceTarget.kt")
+            with open(src_file, "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nclass BounceTarget { fun v() = 1 }\n")
+
+            subprocess.run(["git", "-C", tmp, "init"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "-C", tmp, "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", tmp, "config", "user.name", "Tester"], check=True)
+            subprocess.run(["git", "-C", tmp, "add", "."], check=True)
+            subprocess.run(
+                ["git", "-C", tmp, "commit", "-m", "ATT-10319: commit C1"],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            sha_c1 = auto_gate.get_head_sha(repo_root=tmp)
+            tc = "com.example.BounceTargetTest"
+
+            executed = []
+
+            def fake_run(cmd, cwd, timeout=900):
+                batch_tests = [cmd[idx + 1] for idx, tok in enumerate(cmd) if tok == "--tests"]
+                executed.extend(batch_tests)
+                for item in batch_tests:
+                    xp = os.path.join(xml_dir, f"TEST-{item}.xml")
+                    with open(xp, "w", encoding="utf-8") as xf:
+                        xf.write(
+                            f'<testsuite name="{item}" tests="1" failures="0" errors="0">'
+                            f'<testcase classname="{item}" name="ok"/></testsuite>'
+                        )
+                return 0, "", ""
+
+            # 1. Run tests on C1 -> stamps sha_c1
+            with patch("auto_gate._run_cmd", side_effect=fake_run):
+                res1 = auto_gate.run_android_tests([tc], repo_root=tmp, batch_size=45)
+            self.assertTrue(res1["passed"])
+            self.assertEqual(executed, [tc])
+            stamps = auto_gate._load_junit_freshness_stamps(repo_root=tmp)
+            self.assertEqual(stamps[tc]["commit_sha"], sha_c1)
+
+            # 2. Commit bounce fix C2 at a strictly newer timestamp while XML remains older
+            xml_path = os.path.join(xml_dir, f"TEST-{tc}.xml")
+            old_xml_mtime = os.path.getmtime(xml_path) - 200
+            os.utime(xml_path, (old_xml_mtime, old_xml_mtime))
+            # Update stamp xml_mtime to match old_xml_mtime (simulating C1 run at old_xml_mtime)
+            stamps[tc]["xml_mtime"] = old_xml_mtime
+            stamp_path = os.path.join(tmp, auto_gate.JUNIT_FRESHNESS_STAMP_REL_PATH)
+            with open(stamp_path, "w", encoding="utf-8") as sf:
+                json.dump({"schema_version": "1.0.0", "suites": stamps}, sf)
+
+            with open(src_file, "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nclass BounceTarget { fun v() = 2 }\n")
+            subprocess.run(["git", "-C", tmp, "add", "."], check=True)
+            subprocess.run(
+                ["git", "-C", tmp, "commit", "-m", "ATT-10319: bounce commit C2"],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            sha_c2 = auto_gate.get_head_sha(repo_root=tmp)
+            self.assertNotEqual(sha_c1, sha_c2)
+
+            # Even with changed_files=None, predating HEAD commit timestamp must fail collect_reused_junit_xmls
+            col_stale_ts = auto_gate.collect_reused_junit_xmls([tc], repo_root=tmp)
+            self.assertFalse(col_stale_ts["passed"])
+            self.assertEqual(col_stale_ts["reused_xml_count"], 0)
+            self.assertIn("predates HEAD commit timestamp", col_stale_ts["stale_reasons"].get(tc, ""))
+
+            # 3. Same-second tie: even if xml_mtime == commit_ts (clock tie), prior commit_sha stamp rejects stale C1 XML
+            commit_ts = auto_gate._get_head_commit_timestamp(repo_root=tmp)
+            os.utime(xml_path, (commit_ts, commit_ts))
+            stamps[tc]["xml_mtime"] = commit_ts
+            with open(stamp_path, "w", encoding="utf-8") as sf:
+                json.dump({"schema_version": "1.0.0", "suites": stamps}, sf)
+
+            col_stale_sha = auto_gate.collect_reused_junit_xmls([tc], repo_root=tmp)
+            self.assertFalse(col_stale_sha["passed"])
+            self.assertIn("recorded for prior commit", col_stale_sha["stale_reasons"].get(tc, ""))
+
+            # run_android_tests(reuse_junit_xmls=True) falls back cleanly to Gradle execution & updates stamp to C2
+            executed.clear()
+            with patch("auto_gate._run_cmd", side_effect=fake_run):
+                res2 = auto_gate.run_android_tests([tc], repo_root=tmp, batch_size=45, reuse_junit_xmls=True)
+            self.assertTrue(res2["passed"])
+            self.assertEqual(executed, [tc])
+            self.assertEqual(res2["reused_xml_count"], 0)
+            self.assertEqual(res2["stale_xml_rejected_count"], 1)
+            self.assertEqual(auto_gate._load_junit_freshness_stamps(repo_root=tmp)[tc]["commit_sha"], sha_c2)
+
+            # 4. Now that XML was freshly generated after C2, reuse succeeds without running Gradle
+            executed.clear()
+            fresh_ts = max(time.time(), commit_ts + 5)
+            os.utime(xml_path, (fresh_ts, fresh_ts))
+            with patch("auto_gate._run_cmd", side_effect=fake_run):
+                res3 = auto_gate.run_android_tests([tc], repo_root=tmp, batch_size=45, reuse_junit_xmls=True)
+            self.assertTrue(res3["passed"])
+            self.assertEqual(executed, [])
+            self.assertEqual(res3["reused_xml_count"], 1)
+
+            # 5. Uncommitted edit on C2 newer than fresh_ts invalidates XML again
+            with open(src_file, "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nclass BounceTarget { fun v() = 3 }\n")
+            edit_ts = fresh_ts + 5
+            os.utime(src_file, (edit_ts, edit_ts))
+            col_dirty = auto_gate.collect_reused_junit_xmls(
+                [tc], repo_root=tmp, changed_files=["app/src/main/java/com/example/BounceTarget.kt"]
+            )
+            self.assertFalse(col_dirty["passed"])
+            self.assertIn("predates modified source/test file mtime", col_dirty["stale_reasons"].get(tc, ""))
 
 
 if __name__ == "__main__":

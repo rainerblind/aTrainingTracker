@@ -63,4 +63,8 @@
     <string name="filter_unit_sec">Sek.</string>
     <string name="filter_unit_min">Min.</string>
     <string name="filter_unit_samples">Messwerte</string>
+
+    <!-- Favorite Locations Minimum-Starts Threshold (REQ-SET-075 / ATT-10326) -->
+    <string name="tuning_known_locations_min_starts_label">Mindestanzahl Starts</string>
+    <string name="tuning_known_locations_min_starts_helper">Gilt für Hauptkarte, Lieblingsorte &amp; Filter-Chips (1 = alle anzeigen · höher = nur häufige). Zuhause &amp; manuelle Orte bleiben immer sichtbar.</string>
 </resources>

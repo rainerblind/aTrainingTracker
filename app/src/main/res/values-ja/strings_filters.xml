@@ -63,4 +63,8 @@
     <string name="filter_unit_sec">秒</string>
     <string name="filter_unit_min">分</string>
     <string name="filter_unit_samples">サンプル</string>
+
+    <!-- Favorite Locations Minimum-Starts Threshold (REQ-SET-075 / ATT-10326) -->
+    <string name="tuning_known_locations_min_starts_label">最小開始回数</string>
+    <string name="tuning_known_locations_min_starts_helper">メインマップ、お気に入りの場所、フィルターに適用されます（1 = すべて表示・高いほど頻繁な場所のみ）。自宅と手動追加の場所は常に表示されます。</string>
 </resources>

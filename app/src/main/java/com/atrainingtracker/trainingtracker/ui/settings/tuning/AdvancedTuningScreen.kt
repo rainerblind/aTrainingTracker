@@ -138,7 +138,7 @@ fun AdvancedTuningScreen(
     var climbScoringFormula by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_CLIMB_SCORING_FORMULA) }
     var clusterTolEndpoints by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_TOL_ENDPOINTS) }; var clusterTolApex by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_TOL_APEX) }
     var clusterTolDistance by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_TOL_DISTANCE) }; var clusterTolAltitudePos by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_TOL_ALTITUDE_POS) }
-    var clusterUseSportType by remember { mutableStateOf(TuningPreferencesDefaults.CLUSTER_USE_SPORT_TYPE) }; var clusterUseAltitudePos by remember { mutableStateOf(TuningPreferencesDefaults.CLUSTER_USE_ALTITUDE_POS) }; var clusterScoreThreshold by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD) }; var askOnNewClusterDuringImport by remember { mutableStateOf(TuningPreferencesDefaults.CLUSTER_ASK_ON_NEW_DURING_IMPORT) }
+    var clusterUseSportType by remember { mutableStateOf(TuningPreferencesDefaults.CLUSTER_USE_SPORT_TYPE) }; var clusterUseAltitudePos by remember { mutableStateOf(TuningPreferencesDefaults.CLUSTER_USE_ALTITUDE_POS) }; var clusterScoreThreshold by remember { mutableFloatStateOf(TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD) }; var askOnNewClusterDuringImport by remember { mutableStateOf(TuningPreferencesDefaults.CLUSTER_ASK_ON_NEW_DURING_IMPORT) }; var knownLocationsMinStarts by remember { mutableIntStateOf(TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS) }
     var enableCogganPowerMetrics by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_COGGAN_POWER_METRICS) }; var showCogganPowerInWorkoutSummary by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_COGGAN_POWER_IN_WORKOUT_SUMMARY) }; var enablePmcModel by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_PMC_MODEL) }
     var enableAerobicEfficiencyModel by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_AEROBIC_EFFICIENCY_MODEL) }; var showAerobicEfficiencyInWorkoutSummary by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_AEROBIC_EFFICIENCY_IN_WORKOUT_SUMMARY) }
     var enableCriticalPowerModel by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_ENABLE_CRITICAL_POWER_MODEL) }; var showCriticalPowerInWorkoutSummary by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_CRITICAL_POWER_IN_WORKOUT_SUMMARY) }
@@ -217,7 +217,7 @@ fun AdvancedTuningScreen(
         climbScoringFormula = config.climbScoringFormula
         clusterTolEndpoints = config.clusterTolEndpoints; clusterTolApex = config.clusterTolApex
         clusterTolDistance = config.clusterTolDistance; clusterTolAltitudePos = config.clusterTolAltitudePos
-        clusterUseSportType = config.clusterUseSportType; clusterUseAltitudePos = config.clusterUseAltitudePos; clusterScoreThreshold = config.clusterScoreThreshold; askOnNewClusterDuringImport = config.askOnNewClusterDuringImport
+        clusterUseSportType = config.clusterUseSportType; clusterUseAltitudePos = config.clusterUseAltitudePos; clusterScoreThreshold = config.clusterScoreThreshold; askOnNewClusterDuringImport = config.askOnNewClusterDuringImport; knownLocationsMinStarts = config.knownLocationsMinStarts
         enablePmcModel = config.enablePmcModel
         enableCogganPowerMetrics = config.enableCogganPowerMetrics; showCogganPowerInWorkoutSummary = config.showCogganPowerInWorkoutSummary
         enableAerobicEfficiencyModel = config.enableAerobicEfficiencyModel; showAerobicEfficiencyInWorkoutSummary = config.showAerobicEfficiencyInWorkoutSummary
@@ -282,7 +282,7 @@ fun AdvancedTuningScreen(
             climbScoringFormula = climbScoringFormula,
             clusterTolEndpoints = clusterTolEndpoints, clusterTolApex = clusterTolApex,
             clusterTolDistance = clusterTolDistance, clusterTolAltitudePos = clusterTolAltitudePos,
-            clusterUseSportType = clusterUseSportType, clusterUseAltitudePos = clusterUseAltitudePos, clusterScoreThreshold = clusterScoreThreshold, askOnNewClusterDuringImport = askOnNewClusterDuringImport,
+            clusterUseSportType = clusterUseSportType, clusterUseAltitudePos = clusterUseAltitudePos, clusterScoreThreshold = clusterScoreThreshold, askOnNewClusterDuringImport = askOnNewClusterDuringImport, knownLocationsMinStarts = knownLocationsMinStarts,
             enableCogganPowerMetrics = enableCogganPowerMetrics, showCogganPowerInWorkoutSummary = showCogganPowerInWorkoutSummary, enablePmcModel = enablePmcModel,
             enableAerobicEfficiencyModel = enableAerobicEfficiencyModel, showAerobicEfficiencyInWorkoutSummary = showAerobicEfficiencyInWorkoutSummary,
             enableCriticalPowerModel = enableCriticalPowerModel, showCriticalPowerInWorkoutSummary = showCriticalPowerInWorkoutSummary,
@@ -615,9 +615,13 @@ fun AdvancedTuningScreen(
             val isImperial = TrainingApplication.getUnit() == MyUnits.IMPERIAL
             TuningAccordionSection(
                 icon = Icons.Default.Hub, title = stringResource(R.string.tuning_cat_route_clustering),
-                subtitle = TuningSubtitleFormatter.formatClusterTuningSubtitle(
-                    clusterTolEndpoints, clusterTolApex, clusterTolDistance, clusterTolAltitudePos,
-                    clusterUseSportType, clusterUseAltitudePos, isImperial, context
+                subtitle = TuningSubtitleFormatter.appendKnownLocationsMinStartsSubtitle(
+                    base = TuningSubtitleFormatter.formatClusterTuningSubtitle(
+                        clusterTolEndpoints, clusterTolApex, clusterTolDistance, clusterTolAltitudePos,
+                        clusterUseSportType, clusterUseAltitudePos, isImperial, context
+                    ),
+                    minStarts = knownLocationsMinStarts,
+                    context = context
                 ),
                 isExpanded = isSectionExpanded(TuningSection.ROUTE_CLUSTERING), onToggle = { toggleSection(TuningSection.ROUTE_CLUSTERING) }
             ) {
@@ -629,7 +633,10 @@ fun AdvancedTuningScreen(
                     useSportTypeForClustering = clusterUseSportType, onUseSportTypeChange = { clusterUseSportType = it },
                     useAltitudePosForClustering = clusterUseAltitudePos, onUseAltitudePosChange = { clusterUseAltitudePos = it },
                     clusterScoreThreshold = clusterScoreThreshold, onClusterScoreThresholdChange = { clusterScoreThreshold = it },
-                    askOnNewClusterDuringImport = askOnNewClusterDuringImport, onAskOnNewClusterDuringImportChange = { askOnNewClusterDuringImport = it }
+                    askOnNewClusterDuringImport = askOnNewClusterDuringImport,
+                    onAskOnNewClusterDuringImportChange = { askOnNewClusterDuringImport = it },
+                    knownLocationsMinStarts = knownLocationsMinStarts,
+                    onKnownLocationsMinStartsChange = { knownLocationsMinStarts = it }
                 )
             }
 

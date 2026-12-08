@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.99  
+**Version**: 1.0.102  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -632,10 +632,10 @@
   5. *Clean-Room Full Suite Regression Execution*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with zero regressions.
 
-### TST-SET-077: **Standardized Route Clustering Form Controls & Configurable Score Threshold Verification** [Verified]
+### TST-SET-077: **Standardized Route Clustering Form Controls, Score Threshold & Favorite-Locations Minimum-Starts Verification** [Verified]
 - **Requirement(s)**: `REQ-SET-075`, `REQ-SET-077`
 - **Component**: **Standardized Route Clustering Form Controls via TuningFormControls Verification**
-- **Jira**: `ATT-3365`, `ATT-5559`
+- **Jira**: `ATT-3365`, `ATT-5559`, `ATT-10326`
 - **Test Description**:
   1. *Unit & Parameter Tests (`TuningFormControlsTest.kt`)*:
   • Verify `TuningSliderItem` accepts optional `enabled: Boolean` and `onValueChangeFinished: (() -> Unit)?`.
@@ -658,7 +658,11 @@
   • Verify defensive fallback `runCatching { TrainingApplication.getClusterScoreThreshold().toDouble() }.getOrDefault(1.2)` executes safely under un-stubbed static mocks.
   • Verify `ClusterTuningContent.kt` incorporates score threshold into derived master sensitivity average and renders a dedicated `TuningSliderItem`.
   • Verify 100% 9-language translation parity for `cluster_tuning_score_threshold_label` and `cluster_tuning_score_threshold_helper` across EN, DE, ES, FR, IT, JA, NL, PL, PT.
-  5. *Clean-Room Full Suite Regression Execution*:
+  5. *Shared Favorite-Locations Minimum-Starts Threshold & Slider Verification (`ATT-10326`, `TuningPreferencesDataStoreClusterTest.kt`, `ClusterTuningContractTest.kt`, `ClusterTuningUiBehaviorTest.kt`, `TranslationParityTest.kt`)*:
+  • Verify `TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS == 5`, clamping `1..20`, `KEY_KNOWN_LOCATIONS_MIN_STARTS` in `ALL_KEYS`, persistence via `updateKnownLocationsMinStarts` / `saveTuningConfig`, and atomic restoration to `5` on `resetToDefaults()`.
+  • Verify via Robolectric `createComposeRule()` in `ClusterTuningUiBehaviorTest` that `ClusterTuningSection` renders the `TuningSliderItem` (`1..20`, step `1`), updates integer value cleanly on slider semantics action, and displays localized labels with zero clipping/orphan breaks in `en` & `de`/`pl`.
+  • Verify `TranslationParityTest` passes 100% across all 9 locales with zero inline emojis for all new/updated strings.
+  6. *Clean-Room Full Suite Regression Execution*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with zero regressions.
 
 ### TST-PRI-002: **Contextual Just-in-Time Permission Flow, Zero-Friction Cold Start, Background Location Escalation & Battery Optimization Verification** [Verified]
@@ -1152,10 +1156,10 @@
 
 ### TST-SET-100: **Health Connect Client Availability, Permission & Rationale UI Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-100`
-- **Component**: `HealthConnectManager.kt`, `HealthConnectRationaleSheet.kt`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `AndroidManifest.xml`, `HealthConnectAvailabilityTest.kt`, `MainActivityIntentLifecycleTest.kt`, `HealthConnectRationaleSheetTest.kt`
-- **Jira**: `ATT-3052`, `ATT-6711`, `ATT-10167`
+- **Component**: `HealthConnectManager.kt`, `HealthConnectSettingsDialog.kt`, `HealthConnectRationaleSheet.kt`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `AndroidManifest.xml`, `HealthConnectAvailabilityTest.kt`, `HealthConnectSettingsDialogTest.kt`, `MainActivityIntentLifecycleTest.kt`, `HealthConnectRationaleSheetTest.kt`
+- **Jira**: `ATT-3052`, `ATT-6711`, `ATT-10167`, `ATT-10324`
 - **Status**: Verified
-- **Verification Evidence**: Verified (`ATT-10167` @ `8192729c`, `61/61 PASS` across 7 targeted suites, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10167/`): `HealthConnectAvailabilityTest` (`4/4`, incl. `testManifestPermissionsAndAliasDeclaration`), `MainActivityIntentLifecycleTest` (`14/14`, incl. `testColdStart_healthConnectShowPermissionsRationale_opensSheetAndConsumesAction_tstSet100_4`, `testOnNewIntent_healthConnectViewPermissionUsage_opensSheetAndConsumesCategory_tstSet100_4`, `testHandleIntent_viewPermissionUsageWithoutHealthCategory_doesNotOpenSheet_tstSet100_4`, `testSaveInstanceState_preservesHealthConnectRationaleSheetVisibility_tstSet100_4`), `HealthConnectRationaleSheetTest` (`4/4` Robolectric `createComposeRule()` behavioral UI tests in `en` & `de-rDE-w360dp`), `TranslationParityTest` (`12/12`), `ArchitectureConformanceContractTest` (`14/14`), `ManifestAndBuildConfigContractTest` (`10/10`); live `emulator-5554` EN + DE verification (`CRASH_LOGCAT_COUNT=0`, 2 PNGs visually verified via `read_file`).
+- **Verification Evidence**: Verified (`ATT-10324`, `59/59 PASS` across 8 targeted suites + `:app:detekt` `0` unbaselined issues, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10324/`): `HealthConnectSettingsDialogTest` (`6/6`, incl. `HealthConnectSettingsDialogTest#healthConnectSettingsDialog_available_displaysPrivacyTriggerAndDispatchesCallback_tstSet100_6`, `HealthConnectSettingsDialogTest#healthConnectSettingsDialog_unavailable_displaysPrivacyTriggerAndDispatchesCallback_tstSet100_6`, `HealthConnectSettingsDialogTest#healthConnectSettingsDialog_tappingTriggerOpensRationaleSheetAndDismissReturnsCleanly_tstSet100_6`, `HealthConnectSettingsDialogTest#healthConnectSettingsDialog_allNineLocalesAt360dpAnd130PercentFontScale_noWrapOrClip_tstSet100_6`), `HealthConnectRationaleSheetTest` (`4/4`), `HealthConnectAvailabilityTest` (`4/4`), `HealthConnectHrvImporterTest` (`8/8`), `HealthConnectRecordMapperTest` (`10/10`), `HealthConnectSyncTest` (`8/8`), `HealthConnectWorkoutSyncWorkerTest` (`7/7`), `TranslationParityTest` (`12/12`); live `emulator-5554` EN + DE drawer-to-rationale round-trip (`CRASH_LOGCAT_COUNT=0`, 4 PNGs visually verified via `read_file`). Prior OS intent routing verified in `ATT-10167` @ `8192729c` (`MainActivityIntentLifecycleTest` `14/14`).
 - **Test Description**:
   1. *SDK Status Contract Tests (`TST-SET-100.1`, `HealthConnectAvailabilityTest.kt`)*:
   • Verify `HealthConnectClient.getSdkStatus()` correctly routes `SDK_AVAILABLE`, `SDK_UNAVAILABLE`, and `SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED`.
@@ -1168,8 +1172,11 @@
   • Verify `MainActivityWithNavigation` handles `androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` and `android.intent.action.VIEW_PERMISSION_USAGE` (strictly with category `android.intent.category.HEALTH_PERMISSIONS`) on both cold `onCreate` and warm `onNewIntent`, ignores `VIEW_PERMISSION_USAGE` lacking `HEALTH_PERMISSIONS` and normal `ACTION_MAIN`, consumes the handled rationale action, and preserves `showHealthConnectRationaleSheet` across `onSaveInstanceState`/recreation.
   • Render `HealthConnectRationaleSheet` via Robolectric `createComposeRule()` in EN and German (`de`, `360dp`) locales: verify write/read/Limited Use content renders, tapping `Open Privacy Policy` dispatches `Intent(ACTION_VIEW, url_privacy)` safely (no crash on `ActivityNotFoundException`), and tapping `Close` invokes `onDismiss`.
   5. *9-Locale Health Connect Rationale String Parity & Live Emulator Verification (`TST-SET-100.5`, `TranslationParityTest.kt`, `emulator-5554`)*:
-  • Verify all 9 rationale keys in `values*/strings_health_connect.xml` pass `TranslationParityTest` (`0` missing keys, `0` inline emojis).
-  • Verify live on `emulator-5554` (`am start -a androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE` and `VIEW_PERMISSION_USAGE` in `en` + `de` locales) with `read_file` PNG visual inspection (Rule 8.5) and `0` crashes in `logcat`.
+  • Verify all rationale and trigger keys in `values*/strings_health_connect.xml` pass `TranslationParityTest` (`0` missing keys, `0` inline emojis).
+  • Verify live on `emulator-5554` (`Navigation Drawer -> Synchronisation -> Health Connect -> Privacy & Data Usage -> HealthConnectRationaleSheet -> Close` in `en` + `de` stress locale) with `read_file` PNG visual inspection (Rule 8.5) and `0` crashes in `logcat`.
+  6. *In-App Rationale Trigger & Stress-Locale Compose UI Verification (`TST-SET-100.6`, `HealthConnectSettingsDialogTest.kt`)*:
+  • Render `HealthConnectSettingsDialog` via Robolectric `createComposeRule()` in both `SDK_AVAILABLE` and `SDK_UNAVAILABLE` states: verify the Privacy & Data Usage `OutlinedButton` (`health_connect_show_rationale_button`) is displayed with `>= 48.dp` height, tapping it invokes `onShowRationale` and opens `HealthConnectRationaleSheet` without unmounting `HealthConnectSettingsDialog`, and dismissing `HealthConnectRationaleSheet` returns cleanly with unsaved toggle state intact.
+  • Verify single-line non-wrapping, zero clipping, and zero ellipsizing across all 9 locales (explicitly including `en`, `de`, `pl`) at `360.dp` width and `1.3x` font scale using `StressLocaleComposeTestHelper`.
 
 ### TST-SET-101: **Exercise Session & Telemetry Record Mapping Unit Test Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-101`
@@ -2110,3 +2117,6 @@
 | `1.0.97` | 2026-12-05 | Lane 3 Author (`ATT-10037`, `--as agent1`) | `ATT-10037` | Updated `TST-SET-140.2` (`[Verified]`): added `AthleteMmpCurveCardTest#athleteProfileContent_horizontalSwipeOnMmpCanvasSlidesHorizontalPager_TST_SET_140_2`, `AthleteMmpCurveCardTest#athleteProfileContent_mmpCanvasTapTogglesAndLongPressDragScrubsWithoutPaging_TST_SET_140_2`, and `AthleteMmpMathTest#resolveNextTapDuration_selectsNewDurationAndTogglesOffOnRepeatTap_TST_SET_140_2`, verified `68/68 PASS` across 9 targeted MMP/AthleteProfile suites + `:app:detekt` `0` findings + `0` new Kotlin warnings, live `emulator-5554` `de` + `en` tap/repeat-tap-toggle/swipe-left/swipe-right verified (`CRASH_COUNT=0`, 3 PNGs inspected via `read_file`), and generated evidence bundle `docs/engineering/test_evidence/tickets/ATT-10037/`. |
 | `1.0.98` | 2026-12-07 | Lane 1 Author (`ATT-10167`, `--as agent1`) | `ATT-10167` | Added `TST-PRI-007` (`[Planned]`, `.1`–`.2`, linked to `REQ-PRI-008`) for `privacy.md` completeness/Limited Use/V5.0.0 integration contract and 9-locale `url_privacy` `master` XML DOM verification (`PrivacyPolicyAndUrlContractTest`); updated `TST-SET-100` (`[Planned]`, `.2`, added `.4`–`.5`) for 12 Health Connect manifest permissions, non-overlapping manifest aliases, cold/warm `MainActivityWithNavigation` intent routing, Robolectric `createComposeRule()` `HealthConnectRationaleSheet` tests (`en` + `de`), 9-locale `strings_health_connect.xml` parity, and `emulator-5554` verification. |
 | `1.0.99` | 2026-12-07 | Lane 1 Author (`ATT-10167`, `--as agent1`) | `ATT-10167` | Promoted `TST-PRI-007` and `TST-SET-100` to `[Verified]` with verbatim method citations (`61/61 PASS` across 7 targeted suites incl. `PrivacyPolicyAndUrlContractTest` `3/3`, `HealthConnectAvailabilityTest` `4/4`, `MainActivityIntentLifecycleTest` `14/14`, `HealthConnectRationaleSheetTest` `4/4` `createComposeRule()`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`, `ManifestAndBuildConfigContractTest` `10/10`, `0` fail/err/skip), live `emulator-5554` EN + DE rationale verification (`CRASH_LOGCAT_COUNT=0`, 2 PNGs visually verified via `read_file`), and evidence bundle `docs/engineering/test_evidence/tickets/ATT-10167/`. |
+| `1.0.100` | 2026-12-08 | Lane 2 Author (`ATT-10324`, `--as agent1`) | `ATT-10324` | Updated `TST-SET-100` (`[Planned]`, extended `.5`, added `.6`) with behavioral `createComposeRule()` verification of the in-app `HealthConnectSettingsDialog` rationale trigger (available & unavailable states, round-trip open/dismiss preserving host & unsaved state, 9-locale `360.dp`/`1.3x` overflow checks via `StressLocaleComposeTestHelper`) and live `emulator-5554` EN + DE drawer-to-rationale verification. |
+| `1.0.101` | 2026-12-08 | Lane 2 Author (`ATT-10324`, `--as agent1`) | `ATT-10324` | Promoted `TST-SET-100` to `[Verified]` with verbatim method citations (`59/59 PASS` across 8 targeted suites incl. `HealthConnectSettingsDialogTest` `6/6` `createComposeRule()` across all 9 locales at `360.dp`/`1.3x`, `HealthConnectRationaleSheetTest` `4/4`, `HealthConnectAvailabilityTest` `4/4`, `HealthConnectHrvImporterTest` `8/8`, `HealthConnectRecordMapperTest` `10/10`, `HealthConnectSyncTest` `8/8`, `HealthConnectWorkoutSyncWorkerTest` `7/7`, `TranslationParityTest` `12/12`, `:app:detekt` `0` unbaselined issues), live `emulator-5554` EN + DE drawer-to-rationale round-trip (`CRASH_LOGCAT_COUNT=0`, 4 PNGs visually inspected via `read_file`), and evidence bundle `docs/engineering/test_evidence/tickets/ATT-10324/`. |
+| `1.0.102` | 2026-12-08 | Lane 1 Author (`ATT-10326`, `--as agent1`) | `ATT-10326` | Refined and verified `TST-SET-077` (`[Verified]`): `TuningPreferencesDataStoreClusterTest#knownLocationsMinStarts_persistsClampsAndResetsToDefault` (`5/5`), `ClusterTuningContractTest` (`11/11`), `ClusterTuningUiBehaviorTest#clusterTuningSection_knownLocationsMinStartsSliderUpdatesIntegerThreshold` (`2/2` `createComposeRule()`), `TranslationParityTest` (`12/12`), `:app:detekt` `0` issues, live `emulator-5554` DE & EN PNGs inspected via `read_file` (`CRASH_LOGCAT_COUNT=0`), evidence bundle `docs/engineering/test_evidence/tickets/ATT-10326/`. |

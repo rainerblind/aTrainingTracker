@@ -66,4 +66,8 @@
     <string name="filter_unit_sec">sec</string>
     <string name="filter_unit_min">min</string>
     <string name="filter_unit_samples">samples</string>
+
+    <!-- Favorite Locations Minimum-Starts Threshold (REQ-SET-075 / ATT-10326) -->
+    <string name="tuning_known_locations_min_starts_label">Minimum starts</string>
+    <string name="tuning_known_locations_min_starts_helper">Applies to Main Map, Favorite Locations &amp; filter chips (1 = show all · higher = frequent only). Home &amp; manual locations stay visible.</string>
 </resources>

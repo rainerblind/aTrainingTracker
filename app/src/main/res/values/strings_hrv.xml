@@ -455,4 +455,18 @@
     <string name="hrv_zone_comparison_adjustment_ramp">MRT (-45 s)</string>
     <string name="hrv_zone_comparison_adjustment_step">Step Steady-State</string>
     <string name="hrv_zone_comparison_adjustment_free">Consensus Median</string>
+
+    <!-- Fixed-Height Active Info/Warning Slot Above Wellness (ATT-10325 / REQ-PER-032) -->
+    <string name="morning_hrv_active_slot_stabilizing_title">Settling Into Rest</string>
+    <string name="morning_hrv_active_slot_stabilizing_body">Stay still and breathe naturally. Posture &amp; duration can still be changed above.</string>
+    <string name="morning_hrv_active_slot_measuring_title">Steady Measurement</string>
+    <string name="morning_hrv_active_slot_measuring_body">Remain still and breathe naturally. You can log Sleep &amp; Wellness below.</string>
+    <string name="morning_hrv_active_slot_optical_body">Keep your arm still with snug contact. Saved under a separate optical baseline.</string>
+    <string name="morning_hrv_active_slot_extending_title">Extending Measurement</string>
+    <string name="morning_hrv_active_slot_extending_body" formatted="false">Stay still to bring artifacts below 4%, or tap Finish now to end early.</string>
+    <string name="morning_hrv_active_slot_strap_artifact_body">Artifacts %1$.1f%% (&gt;5%%). Moisten chest strap electrodes and check firm contact.</string>
+    <string name="morning_hrv_active_slot_optical_artifact_body">Artifacts %1$.1f%% (&gt;5%%). Keep your arm still and check snug armband contact.</string>
+    <string name="morning_hrv_active_slot_dropout_title">RR/PPI Signal Paused</string>
+    <string name="morning_hrv_active_slot_dropout_body">Hold still and check sensor contact, or cancel and wait for a steady HRV signal.</string>
+    <string name="morning_hrv_active_slot_error_title">Measurement Error</string>
 </resources>

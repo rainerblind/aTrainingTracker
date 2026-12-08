@@ -23,4 +23,5 @@
     <string name="health_connect_rationale_limited_use_heading">Lokal &amp; Eingeschränkte Nutzung</string>
     <string name="health_connect_rationale_limited_use_body">Aus Health Connect empfangene Daten bleiben ausschließlich lokal auf deinem Gerät, werden niemals verkauft oder für Werbung genutzt und unterliegen der Health-Connect-Berechtigungsrichtlinie einschließlich der Anforderungen zur eingeschränkten Nutzung (Limited Use).</string>
     <string name="health_connect_rationale_open_privacy_policy">Datenschutzerklärung öffnen</string>
+    <string name="health_connect_privacy_info_cta">Datenschutz &amp; Nutzung</string>
 </resources>

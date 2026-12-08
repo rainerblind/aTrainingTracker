@@ -1,11 +1,11 @@
 # Living Requirements: UI Components & Design System (Part 5 of 6)
 
 **Document ID**: `DOC-REQ-UI-P5`  
-**Version**: 1.0.40  
-**Status**: Approved  
+**Version**: 1.0.41  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `ui_design_system_part5`  
 **Prefixes**: `UI`, `UNT`  
@@ -1458,16 +1458,19 @@
 
 **Invariants**: Single-tap edit, long-press menu, badge drill-down click listeners, Google Maps Lite Mode, test tags (`location_starts_badge_*`, `location_map_preview_*`), and zoom calculation MUST NOT be degraded.
 
-### REQ-UI-466: KnownLocationsScreen Multi-Dimensional Filter UI & Default Threshold [Verified]
+### REQ-UI-466: KnownLocationsScreen Multi-Dimensional Filter UI & Shared Configurable Minimum-Starts Threshold (List & Main Map) [Verified]
 - **Tests**: `TST-UI-466`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `KnownLocationsViewModel.kt`, `KnownLocationsScreen.kt`, `KnownLocationsFilterBottomSheet.kt`, `ActiveKnownLocationsFilterChipsRow.kt`, `KnownLocationsViewModelTest.kt`
-- **Rationale**: To prevent visual clutter from incidental GPS start coordinates (1–4 starts) while keeping all locations accessible on demand, the system SHALL filter known locations on screen entry to $\ge 5$ starts by default (`minStarts = 5`) and provide Material 3 filter controls (header action button with badge, active filter chip strip with 1-tap removal, and modal bottom sheet with keyword search and starts presets) rendering filtered locations in the main list (Sprint 2026-45.11, ATT-5823, extending `REQ-UI-165`, `REQ-UI-180`, `REQ-UI-186`, `REQ-DAT-011`):
-1. *Default Start Count Filter Contract (`REQ-UI-466.1`)*:
-• On initialization of `KnownLocationsViewModel` / entry to `KnownLocationsScreen`, the filter criteria SHALL always default to `minStarts = 5` (`KnownLocationsFilterCriteria(query = "", minStarts = 5)`).
+- **Tickets**: `ATT-5823`, `ATT-10326`
+- **Implementation**: `KnownLocationsViewModel.kt`, `KnownLocationsScreen.kt`, `KnownLocationsFilterBottomSheet.kt`, `ActiveKnownLocationsFilterChipsRow.kt`, `KnownLocationVisibilityPolicy.kt`, `MapFragmentWithTrackViewModel.kt`, `MapScreenWithTrack.kt`, `KnownLocationsViewModelTest.kt`, `MapFragmentWithTrackViewModelTest.kt`
+- **Rationale**: To prevent visual clutter from incidental GPS start coordinates (`< N` starts, default `5`) while keeping all locations accessible on demand and ensuring cross-surface consistency with Expert Settings (`REQ-SET-075`), the system SHALL filter known locations on `Lieblingsorte` screen entry and on the Main Map against the shared `TuningPreferencesDataStore.knownLocationsMinStarts` threshold (`1..20`, default `5`), preserving Home, manual (`hitCount == 0` / `ElevationSource.MANUAL_USER`), and explicitly focused *"Show on Map"* locations on the Main Map, and providing clearable Material 3 filter controls in `Lieblingsorte` (Sprint 2026-45.11 `ATT-5823`, refined by `ATT-10326`, extending `REQ-UI-165`, `REQ-UI-180`, `REQ-UI-186`, `REQ-DAT-011`):
+1. *Shared Default Start Count Filter Contract & Main Map Visibility Policy (`REQ-UI-466.1`)*:
+• On initialization of `KnownLocationsViewModel` / fresh entry to `KnownLocationsScreen`, the default `minStarts` filter SHALL be sourced reactively from `TuningPreferencesDataStore.knownLocationsMinStartsFlow` (factory default `5`, clamped `1..20`) while updating reactively only while untouched by user filter edits/clear actions (`hasUserEditedMinStartsFilter == false`).
 • The starts threshold predicate SHALL evaluate against the authoritative effective start count (`startsByLocationId[item.id] ?: item.hitCount`) to maintain 1:1 consistency with the card badges.
+• On the Main Map (`MapFragmentWithTrackViewModel` & `MapScreenWithTrack`), `uiState.knownLocations` SHALL filter `knownLocationsRepository.locationsFlow` reactively against `knownLocationsMinStarts` (`N`) via `KnownLocationVisibilityPolicy.isVisibleOnMainMap`: include `item` iff `item.hitCount >= N || item.isHome || item.hitCount == 0 || item.source == ElevationSource.MANUAL_USER || item.id == focusedLocationId` (where `focusedLocationId` reflects deep-linked `targetLocationId` / active `MapPeekSelection.Location(id)`).
+• `KnownLocations.db` rows with `< N` starts SHALL NOT be deleted or prevented from accumulating hits, and `MapInitialLocationResolver` / `HomeLocationResolver` camera fallback rules MUST NOT be altered.
 2. *Header Filter Action Button with Active Badge (`REQ-UI-466.2`)*:
 • In the top header of `KnownLocationsScreen`, a `FilterActionButton` SHALL be positioned adjacent to the sort button.
 • When any filter dimension is active (`isFilterActive == true`), the button SHALL display a `BadgedBox` badge indicating `activeFilterCount`.
@@ -2466,3 +2469,4 @@
 | `1.0.36` | 2026-11-22 | Lane 3 Author (`ATT-8126`, `--as agent1`) | `ATT-8126` | Promoted `REQ-UI-2800` to `[Verified]` after Stage 4–5 implementation & verification (`128/128` PASS across 20 targeted suites, `0` new compiler warnings, `DeviceManager.java` `1,679 <= 1,708`, live `emulator-5554` smoke & cockpit grid PNGs verified `0` crashes, `docs/engineering/test_evidence/tickets/ATT-8126/`). |
 | `1.0.39` | 2026-11-26 | Lane 3 Author (`ATT-9744`, `--as agent1`) | `ATT-9744` | Refined `REQ-UI-2797.2` (`[Verified]`) to insert a single space between `Ø` and the formatted average value (`"$AVERAGE_SYMBOL $formatted"`, e.g. `Ø 155`, `Ø 8:15`, `Ø 0,83`, `Ø 235`, `Ø 1%`) per `ATT-9170` PO review follow-up. |
 | `1.0.40` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `REQ-UI-455` and `REQ-UI-447.6` (`[Planned]`) for Google Play Photo & Video policy compliance: removed `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, and `READ_EXTERNAL_STORAGE`, retired `WorkoutTimePhotoPickerSheet.kt` / `MediaStore` time-window query and 5 orphaned strings across 9 locales, and switched directly to Android's zero-permission System Photo Picker (`PickMultipleVisualMedia` / `PickVisualMedia`). |
+| `1.0.41` | 2026-12-08 | Lane 1 Author (`ATT-10326`, `--as agent1`) | `ATT-10326` | Refined and verified `REQ-UI-466` (`REQ-UI-466.1`, `[Verified]`): wired `KnownLocationsViewModel` default `minStarts` reactively to `TuningPreferencesDataStore.knownLocationsMinStartsFlow` (preserving manual edits/clear) and added reactive Main Map `KnownLocations` filtering (`KnownLocationVisibilityPolicy.isVisibleOnMainMap`) preserving `isHome`, `hitCount == 0` / `MANUAL_USER`, and focused *"Show on Map"* `locationId` (`MapFragmentWithTrackViewModelTest` `9/9`, `KnownLocationsViewModelTest` `21/21`, live `emulator-5554` Main Map & Favorite Locations PNGs verified `CRASH_LOGCAT_COUNT=0`). |

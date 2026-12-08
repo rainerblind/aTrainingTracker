@@ -23,4 +23,5 @@
     <string name="health_connect_rationale_limited_use_heading">Local-First &amp; Limited Use</string>
     <string name="health_connect_rationale_limited_use_body">Data received from Health Connect stays strictly on your device, is never sold or used for advertising, and adheres to the Health Connect Permissions policy, including the Limited Use requirements.</string>
     <string name="health_connect_rationale_open_privacy_policy">Open Privacy Policy</string>
+    <string name="health_connect_privacy_info_cta">Privacy &amp; Data Usage</string>
 </resources>

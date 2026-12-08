@@ -110,4 +110,24 @@ class ClusterTuningContractTest {
         assertNotNull("cluster_tuning_score_threshold_label must exist", strings["cluster_tuning_score_threshold_label"])
         assertNotNull("cluster_tuning_score_threshold_helper must exist", strings["cluster_tuning_score_threshold_helper"])
     }
+
+    @Test
+    fun clusterTuning_includesKnownLocationsMinStartsStringsAndParameterizedFrequentChip() {
+        val filterStrings = LocalizationTestCache.getStrings("values", "strings_filters.xml")
+        assertNotNull(
+            "tuning_known_locations_min_starts_label must exist",
+            filterStrings["tuning_known_locations_min_starts_label"]
+        )
+        assertNotNull(
+            "tuning_known_locations_min_starts_helper must exist",
+            filterStrings["tuning_known_locations_min_starts_helper"]
+        )
+        val strings = LocalizationTestCache.getStrings("values", "strings.xml")
+        val frequentChip = strings["filter_locations_show_frequent"]
+        assertNotNull("filter_locations_show_frequent must exist", frequentChip)
+        assertTrue(
+            "filter_locations_show_frequent must accept %1\$d threshold placeholder",
+            frequentChip!!.contains("%1\$d")
+        )
+    }
 }

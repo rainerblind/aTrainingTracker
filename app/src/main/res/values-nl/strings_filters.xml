@@ -63,4 +63,8 @@
     <string name="filter_unit_sec">sec</string>
     <string name="filter_unit_min">min</string>
     <string name="filter_unit_samples">metingen</string>
+
+    <!-- Favorite Locations Minimum-Starts Threshold (REQ-SET-075 / ATT-10326) -->
+    <string name="tuning_known_locations_min_starts_label">Minimumaantal starts</string>
+    <string name="tuning_known_locations_min_starts_helper">Geldt voor hoofdkaart, favoriete locaties en filterchips (1 = alles tonen · hoger = alleen frequente). Thuis en handmatige locaties blijven zichtbaar.</string>
 </resources>

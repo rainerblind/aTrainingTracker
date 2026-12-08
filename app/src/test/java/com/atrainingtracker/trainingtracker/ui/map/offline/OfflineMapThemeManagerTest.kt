@@ -518,15 +518,17 @@ class OfflineMapThemeManagerTest {
             asset: String,
             tier: String,
             rule: Element,
-            expectedMinZoom: Int,
+            expectedMinZoom: Int?,
             maxStrokeWidth: Float
         ) {
-            val zoomMin = rule.getAttribute("zoom-min").toIntOrNull()
-            assertNotNull("$asset $tier must specify zoom-min", zoomMin)
-            assertTrue(
-                "$asset $tier zoom-min=$zoomMin must be >= $expectedMinZoom",
-                zoomMin!! >= expectedMinZoom
-            )
+            if (expectedMinZoom != null) {
+                val zoomMin = rule.getAttribute("zoom-min").toIntOrNull()
+                assertNotNull("$asset $tier must specify zoom-min", zoomMin)
+                assertTrue(
+                    "$asset $tier zoom-min=$zoomMin must be >= $expectedMinZoom",
+                    zoomMin!! >= expectedMinZoom
+                )
+            }
             val lines = directChildElements(rule, "line")
             assertEquals("$asset $tier must declare exactly one <line>", 1, lines.size)
             val line = lines.single()
@@ -534,6 +536,16 @@ class OfflineMapThemeManagerTest {
                 "$asset $tier contour <line> must set scale=\"none\" to avoid zoom stroke bloat",
                 "none",
                 line.getAttribute("scale")
+            )
+            assertEquals(
+                "$asset $tier contour <line> must set curve=\"cubic\" to smooth DEM staircases",
+                "cubic",
+                line.getAttribute("curve")
+            )
+            assertEquals(
+                "$asset $tier contour <line> must set stroke-linejoin=\"round\"",
+                "round",
+                line.getAttribute("stroke-linejoin")
             )
             val width = line.getAttribute("stroke-width").toFloatOrNull()
             assertNotNull("$asset $tier must declare numeric stroke-width", width)
@@ -653,8 +665,46 @@ class OfflineMapThemeManagerTest {
             assertContourLine(budget.asset, "elevation_major", major, budget.minZoomMajor, budget.maxStrokeMajor)
             assertSparseZoomGatedLabels(budget.asset, "elevation_major", major, budget.minLabelZoomMajor, budget.minRepeatGap, budget.minRepeatStart)
 
-            assertContourLine(budget.asset, "contour=elevation", generic, budget.minZoomGeneric, budget.maxStrokeGeneric)
-            assertSparseZoomGatedLabels(budget.asset, "contour=elevation", generic, 15, budget.minRepeatGap, budget.minRepeatStart)
+            val genericZoomMin = generic.getAttribute("zoom-min").toIntOrNull()
+            assertNotNull("${budget.asset} contour=elevation must specify zoom-min", genericZoomMin)
+            assertTrue(
+                "${budget.asset} contour=elevation zoom-min=$genericZoomMin must be >= ${budget.minZoomGeneric}",
+                genericZoomMin!! >= budget.minZoomGeneric
+            )
+            assertTrue(
+                "${budget.asset} contour=elevation must guard fallback behind k=\"contour_ext\" v=\"~\" (no direct <line>)",
+                directChildElements(generic, "line").isEmpty()
+            )
+            val guardRules = directChildElements(generic, "rule")
+            assertEquals("${budget.asset} contour=elevation must wrap fallback in one contour_ext=~ guard rule", 1, guardRules.size)
+            val guardRule = guardRules.single()
+            assertEquals("contour_ext", guardRule.getAttribute("k"))
+            assertEquals("~", guardRule.getAttribute("v"))
+            assertContourLine(budget.asset, "contour=elevation[contour_ext=~]", guardRule, expectedMinZoom = null, maxStrokeWidth = budget.maxStrokeGeneric)
+            assertSparseZoomGatedLabels(budget.asset, "contour=elevation[contour_ext=~]", guardRule, 15, budget.minRepeatGap, budget.minRepeatStart)
+        }
+
+        // Minimal Course Light/AMOLED major contour lines must also smooth DEM staircases
+        for (minimalAsset in listOf(
+            OfflineMapThemeManager.ASSET_MINIMAL_COURSE_LIGHT,
+            OfflineMapThemeManager.ASSET_MINIMAL_COURSE_AMOLED
+        )) {
+            val bytes = context.assets
+                .open("${OfflineMapThemeManager.ASSETS_THEMES_PREFIX}$minimalAsset")
+                .use { it.readBytes() }
+            val doc = dbf.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
+            val rules = doc.getElementsByTagName("rule")
+            var foundMajor = false
+            for (i in 0 until rules.length) {
+                val el = rules.item(i) as Element
+                if (el.getAttribute("k") == "contour_ext" && el.getAttribute("v") == "elevation_major") {
+                    foundMajor = true
+                    val line = directChildElements(el, "line").single()
+                    assertEquals("$minimalAsset major contour must use curve=\"cubic\"", "cubic", line.getAttribute("curve"))
+                    assertEquals("$minimalAsset major contour must use stroke-linejoin=\"round\"", "round", line.getAttribute("stroke-linejoin"))
+                }
+            }
+            assertTrue("$minimalAsset must declare contour_ext=elevation_major", foundMajor)
         }
     }
 
@@ -910,6 +960,152 @@ class OfflineMapThemeManagerTest {
                 themeFuture.decrementRefCount()
             }
         }
+        emptyStore.close()
+    }
+
+    @Tst("TST-MAP-076.1")
+    @Test
+    fun mapsforgeRenderTheme_rendersContoursOnceWithCubicCurveAndNoDoubleDraw() {
+        val app = context.applicationContext as Application
+        AndroidGraphicFactory.createInstance(app)
+
+        val tile14 = Tile(8261, 6047, 14.toByte(), 256)
+        val tile16 = Tile(33045, 24189, 16.toByte(), 256)
+        val staircaseCoords = arrayOf(
+            Point(20.0, 220.0),
+            Point(50.0, 220.0),
+            Point(50.0, 190.0),
+            Point(80.0, 190.0),
+            Point(80.0, 160.0),
+            Point(110.0, 160.0),
+            Point(110.0, 130.0),
+            Point(140.0, 130.0)
+        )
+        val emptyStore = MultiMapDataStore(MultiMapDataStore.DataPolicy.RETURN_ALL)
+        val displayModel = DisplayModel().apply {
+            setUserScaleFactor(1.0f)
+            setFixedTileSize(256)
+        }
+
+        data class RenderCapture(
+            val curves: MutableList<Curve> = mutableListOf(),
+            val strokeWidths: MutableList<Float> = mutableListOf(),
+            val texts: MutableList<String> = mutableListOf()
+        )
+
+        fun captureContourMatch(
+            preset: OfflineMapRenderTheme,
+            isDark: Boolean,
+            tile: Tile,
+            tags: List<Tag>
+        ): RenderCapture {
+            val resolved = OfflineMapThemeManager.resolveTheme(context, preset, isDark)
+            val themeFuture = RenderThemeFuture(AndroidGraphicFactory.INSTANCE, resolved.xmlRenderTheme, displayModel)
+            themeFuture.run()
+            val job = RendererJob(tile, emptyStore, themeFuture, displayModel, 1.0f, false, false)
+            val renderContext = RenderContext(job, AndroidGraphicFactory.INSTANCE)
+            val capture = RenderCapture()
+            try {
+                val callback = object : RenderCallback {
+                    override fun renderArea(rc: RenderContext, fill: Paint?, stroke: Paint?, level: Int, way: PolylineContainer) = Unit
+                    override fun renderAreaCaption(rc: RenderContext, display: Display, priority: Int, caption: String, horizontalOffset: Float, verticalOffset: Float, fill: Paint, stroke: Paint, position: Position, maxTextWidth: Int, way: PolylineContainer) = Unit
+                    override fun renderAreaSymbol(rc: RenderContext, display: Display, priority: Int, symbol: Bitmap, way: PolylineContainer) = Unit
+                    override fun renderPointOfInterestCaption(rc: RenderContext, display: Display, priority: Int, caption: String, horizontalOffset: Float, verticalOffset: Float, fill: Paint, stroke: Paint, position: Position, maxTextWidth: Int, poi: PointOfInterest) = Unit
+                    override fun renderPointOfInterestCircle(rc: RenderContext, radius: Float, fill: Paint?, stroke: Paint?, level: Int, poi: PointOfInterest) = Unit
+                    override fun renderPointOfInterestSymbol(rc: RenderContext, display: Display, priority: Int, boundary: Rectangle, symbol: Bitmap, poi: PointOfInterest) = Unit
+                    override fun renderWay(rc: RenderContext, stroke: Paint, dy: Float, curveStyle: Curve, level: Int, way: PolylineContainer) {
+                        capture.curves.add(curveStyle)
+                        capture.strokeWidths.add(stroke.strokeWidth)
+                    }
+                    override fun renderWaySymbol(rc: RenderContext, display: Display, priority: Int, symbol: Bitmap, dy: Float, boundary: Rectangle, repeat: Boolean, repeatGap: Float, repeatStart: Float, symbolOrientation: SymbolOrientation, way: PolylineContainer) = Unit
+                    override fun renderWayText(rc: RenderContext, display: Display, priority: Int, text: String, dy: Float, fill: Paint, stroke: Paint, repeat: Boolean, repeatGap: Float, repeatStart: Float, textOrientation: TextOrientation, way: PolylineContainer) {
+                        capture.texts.add(text)
+                    }
+                }
+                val polyline = PolylineContainer(staircaseCoords, tile, tile, tags)
+                renderContext.renderTheme.matchLinearWay(callback, renderContext, polyline)
+            } finally {
+                renderContext.destroy()
+                themeFuture.decrementRefCount()
+            }
+            return capture
+        }
+
+        val topoPresets = listOf(
+            OfflineMapRenderTheme.HIKING_TRAIL to false,
+            OfflineMapRenderTheme.HIKING_TRAIL to true,
+            OfflineMapRenderTheme.CYCLING_GRAVEL to false,
+            OfflineMapRenderTheme.CYCLING_GRAVEL to true
+        )
+
+        for ((preset, isDark) in topoPresets) {
+            // 1. Freizeitkarte major contour carries BOTH contour=elevation and contour_ext=elevation_major -> strictly 1 stroke & 1 label
+            val fzkMajor = captureContourMatch(
+                preset, isDark, tile16,
+                listOf(Tag("contour", "elevation"), Tag("contour_ext", "elevation_major"), Tag("name", "500"))
+            )
+            assertEquals("$preset (isDark=$isDark) Freizeitkarte major contour must stroke exactly once (no double-draw)", 1, fzkMajor.curves.size)
+            assertEquals("$preset (isDark=$isDark) Freizeitkarte major contour must use Curve.CUBIC", Curve.CUBIC, fzkMajor.curves.single())
+            assertEquals("$preset (isDark=$isDark) Freizeitkarte major contour must emit exactly one '500' pathText", listOf("500"), fzkMajor.texts)
+
+            // 2. Freizeitkarte medium contour -> strictly 1 cubic stroke; labeled in Hiking at z16, unlabeled in Cycling
+            val fzkMedium = captureContourMatch(
+                preset, isDark, tile16,
+                listOf(Tag("contour", "elevation"), Tag("contour_ext", "elevation_medium"), Tag("name", "450"))
+            )
+            assertEquals("$preset (isDark=$isDark) Freizeitkarte medium contour must stroke exactly once", 1, fzkMedium.curves.size)
+            assertEquals(Curve.CUBIC, fzkMedium.curves.single())
+            val expectedMediumTexts = if (preset == OfflineMapRenderTheme.HIKING_TRAIL) listOf("450") else emptyList()
+            assertEquals("$preset (isDark=$isDark) Freizeitkarte medium contour label count mismatch", expectedMediumTexts, fzkMedium.texts)
+
+            // 3. Freizeitkarte minor contour at z16 -> strictly 1 cubic stroke and ZERO labels (never leaked from contour=elevation)
+            val fzkMinorZ16 = captureContourMatch(
+                preset, isDark, tile16,
+                listOf(Tag("contour", "elevation"), Tag("contour_ext", "elevation_minor"), Tag("name", "410"))
+            )
+            assertEquals("$preset (isDark=$isDark) Freizeitkarte minor contour must stroke exactly once at z16", 1, fzkMinorZ16.curves.size)
+            assertEquals(Curve.CUBIC, fzkMinorZ16.curves.single())
+            assertTrue("$preset (isDark=$isDark) Freizeitkarte minor contour must stay unlabeled", fzkMinorZ16.texts.isEmpty())
+
+            // 4. Cycling minor contour has zoom-min=15 -> must NOT draw prematurely at z14 via contour=elevation fallback
+            if (preset == OfflineMapRenderTheme.CYCLING_GRAVEL) {
+                val fzkMinorZ14 = captureContourMatch(
+                    preset, isDark, tile14,
+                    listOf(Tag("contour", "elevation"), Tag("contour_ext", "elevation_minor"), Tag("name", "410"))
+                )
+                assertTrue("$preset (isDark=$isDark) minor contour must stay hidden at z14", fzkMinorZ14.curves.isEmpty())
+                assertTrue("$preset (isDark=$isDark) minor contour must emit no labels at z14", fzkMinorZ14.texts.isEmpty())
+            }
+
+            // 5. OpenAndroMaps major contour without contour=elevation -> strictly 1 cubic stroke & 1 ele label
+            val oamMajor = captureContourMatch(
+                preset, isDark, tile16,
+                listOf(Tag("contour_ext", "elevation_major"), Tag("ele", "500"))
+            )
+            assertEquals("$preset (isDark=$isDark) OAM major contour must stroke exactly once", 1, oamMajor.curves.size)
+            assertEquals(Curve.CUBIC, oamMajor.curves.single())
+            assertEquals(listOf("500"), oamMajor.texts)
+
+            // 6. Generic OSM fallback contour without contour_ext -> strictly 1 cubic stroke & 1 ele label
+            val osmFallback = captureContourMatch(
+                preset, isDark, tile16,
+                listOf(Tag("contour", "elevation"), Tag("ele", "500"))
+            )
+            assertEquals("$preset (isDark=$isDark) generic contour=elevation fallback must stroke once", 1, osmFallback.curves.size)
+            assertEquals(Curve.CUBIC, osmFallback.curves.single())
+            assertEquals(listOf("500"), osmFallback.texts)
+        }
+
+        // 7. Minimal Course Light & AMOLED major contour uses Curve.CUBIC with single stroke
+        for (isDark in listOf(false, true)) {
+            val minimalMajor = captureContourMatch(
+                OfflineMapRenderTheme.MINIMAL_COURSE, isDark, tile16,
+                listOf(Tag("contour", "elevation"), Tag("contour_ext", "elevation_major"), Tag("name", "500"))
+            )
+            assertEquals("MINIMAL_COURSE (isDark=$isDark) major contour must stroke exactly once", 1, minimalMajor.curves.size)
+            assertEquals(Curve.CUBIC, minimalMajor.curves.single())
+        }
+
         emptyStore.close()
     }
 }

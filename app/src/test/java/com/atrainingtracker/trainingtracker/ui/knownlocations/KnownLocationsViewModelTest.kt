@@ -25,6 +25,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.LatLng
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
@@ -599,5 +600,47 @@ class KnownLocationsViewModelTest {
         assertEquals(KnownLocationSortOrder.DISTANCE_TO_USER, locVm.sortOrder.value)
         assertTrue(locVm.uiState.value.isLocationAvailable)
         assertEquals(2L, locVm.uiState.value.locations.first().id)
+    }
+
+    @Tst("TST-UI-466")
+    @Test
+    fun testMinStartsThreshold_initializesAndUpdatesReactivelyUntilUserEditsOrClears() = runTest {
+        val loc10 = KnownLocationItem(1L, "Home", 510.0, 200, LatLng(48.10, 11.50), 10, false, ElevationSource.INTERNET_DEM)
+        val loc6 = KnownLocationItem(2L, "Park", 505.0, 200, LatLng(48.11, 11.51), 6, false, ElevationSource.INTERNET_DEM)
+        val loc2 = KnownLocationItem(3L, "Cafe", 500.0, 200, LatLng(48.12, 11.52), 2, false, ElevationSource.GPS_FALLBACK)
+        fakeLocationsFlow.value = listOf(loc10, loc6, loc2)
+
+        val configuredMinStarts = MutableStateFlow(8)
+        val vm = KnownLocationsViewModel(
+            application = mockApplication,
+            repository = mockRepository,
+            initialIsMetric = true,
+            clusterRepository = mockClusterRepository,
+            workoutRepository = mockWorkoutRepository,
+            defaultDispatcher = testDispatcher,
+            knownLocationsMinStartsFlow = configuredMinStarts
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Fresh open uses configured threshold 8
+        assertEquals(8, vm.uiState.value.filterCriteria.minStarts)
+        assertEquals(listOf(1L), vm.uiState.value.filteredLocations.map { it.id })
+
+        // Reactive update while untouched (e.g. Expert Settings changed to 1)
+        configuredMinStarts.value = 1
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.filterCriteria.minStarts)
+        assertEquals(setOf(1L, 2L, 3L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
+
+        // User clears filter -> minStarts becomes null and subsequent preference changes do NOT overwrite it
+        vm.clearFilters()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertNull(vm.uiState.value.filterCriteria.minStarts)
+        assertEquals(setOf(1L, 2L, 3L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
+
+        configuredMinStarts.value = 10
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertNull("User-cleared filter must not be overwritten by later DataStore updates", vm.uiState.value.filterCriteria.minStarts)
+        assertEquals(setOf(1L, 2L, 3L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
     }
 }

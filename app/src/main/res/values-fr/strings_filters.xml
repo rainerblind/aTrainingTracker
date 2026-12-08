@@ -63,4 +63,8 @@
     <string name="filter_unit_sec">sec</string>
     <string name="filter_unit_min">min</string>
     <string name="filter_unit_samples">mesures</string>
+
+    <!-- Favorite Locations Minimum-Starts Threshold (REQ-SET-075 / ATT-10326) -->
+    <string name="tuning_known_locations_min_starts_label">Départs minimum</string>
+    <string name="tuning_known_locations_min_starts_helper">S\'applique à la carte principale, aux lieux favoris et aux filtres (1 = tout afficher · plus élevé = fréquents uniquement). Domicile et lieux manuels restent visibles.</string>
 </resources>

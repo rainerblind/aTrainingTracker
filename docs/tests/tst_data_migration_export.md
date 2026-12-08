@@ -1,9 +1,9 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.85  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.86  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Clean  
 
@@ -1039,17 +1039,17 @@
 ### TST-DAT-013: **Full-Telemetry FIT Workout Exporter via Garmin FIT SDK Verification** [Verified]
 - **Requirement(s)**: `REQ-DAT-018`
 - **Component**: **Full-Telemetry FIT Workout Exporter via Garmin FIT SDK Verification**
-- **Jira**: ``ATT-1827``
+- **Jira**: ``ATT-1827``, ``ATT-10079``
 - **Test Description**:
   1. *Binary FIT File Structure & Header Unit Tests (`FitFileWriterTest.kt`)*:
   • Initialize mock workout database with full sensor stream (GPS, altitude, HR, speed, distance, cadence, power, temperature).
   • Execute `FitFileWriter.writeFile()`.
   • Verify file exists in export directory, starts with valid 14-byte FIT header, contains ".FIT" signature, and valid 2-byte CRC.
   • Decode file via official `com.garmin.fit.Decode` parser verifying 0 decoding errors.
-  2. *FIT Message Hierarchy & Telemetry Accuracy Unit Tests (`FitFileWriterTest.kt`)*:
+  2. *FIT Message Hierarchy, Telemetry & Sport/SubSport Mapping Unit Tests (`FitFileWriterTest.kt`, `ExportSportMapperTest.kt`)*:
   • `FileIdMesg`: Verify `type == File.ACTIVITY`, `manufacturer == Manufacturer.DEVELOPMENT`, `product == 1`, `serialNumber == 1L`.
   • `ActivityMesg`: Verify `timestamp` matches workout end time, `totalTimerTime` matches elapsed active seconds, `numSessions == 1`.
-  • `SessionMesg`: Verify `startTime`, `totalElapsedTime`, `totalDistance`, sport mapped correctly (`Sport.CYCLING` / `Sport.RUNNING`), summary averages and extrema (avg HR, max HR, avg cadence, max cadence, avg power, max power, ascent, descent) match workout summary.
+  • `SessionMesg` & `LapMesg`: Verify `startTime`, `totalElapsedTime`, `totalDistance`, canonical `sport`/`subSport` (`Sport.CYCLING` + `SubSport.GRAVEL_CYCLING` for Gravel, `SubSport.MOUNTAIN` for MTB, `SubSport.INDOOR_CYCLING` for indoor cycling, `SubSport.GENERIC` for Bike; `Sport.HIKING` + `SubSport.GENERIC` for Hike; `Sport.WALKING` + `SubSport.GENERIC`/`INDOOR_WALKING` for Walk; `Sport.RUNNING` + `SubSport.TREADMILL`/`GENERIC` for Run; `Sport.SWIMMING` + `SubSport.LAP_SWIMMING`/`GENERIC` for Swim), summary averages and extrema match workout summary.
   • `LapMesg`: Verify sequential laps match `Laps.db` entries with correct start times, durations, distances, and averages.
   • `RecordMesg`: Verify sequential records match `samplesTable` entries. Verify latitude/longitude are accurately converted to semicircles ($\text{round}(\text{deg} \times 2^{31} / 180)$).
   • Indoor / Missing GPS Fallback: Verify that for indoor workouts or records with NaN/missing coordinates, `positionLat` and `positionLong` fields are omitted while HR, cadence, and power are encoded without interruption.
@@ -1066,7 +1066,7 @@
 ### TST-DAT-014: **External FIT Workout Importer with Duplicate Detection & Sport Mapping Verification** [Verified]
 - **Requirement(s)**: `REQ-DAT-019`
 - **Component**: **External FIT Workout Importer with Duplicate Detection & Sport Mapping Verification**
-- **Jira**: ``ATT-1828``
+- **Jira**: ``ATT-1828``, ``ATT-10079``
 - **Test Description**:
   1. *Binary FIT Decoding & Telemetry Ingestion Unit Tests (`LegacyImportEngineFitTest.kt`)*:
   • Initialize mock binary FIT file with `FileEncoder` containing `FileIdMesg`, `SessionMesg` (`Sport.CYCLING`), 2 `LapMesg` intervals, and 10 `RecordMesg` trackpoints with GPS, barometric altitude, speed, distance, HR, cadence, power, and temperature.
@@ -1081,7 +1081,7 @@
   • Verify import succeeds (`ImportStatus.SUCCESS`) without throwing SQLite constraint errors; verify HR, cadence, and power are persisted.
   3. *Sport & Subsport Mapping Unit Tests (`FitSportMappingTest.kt`)*:
   • Verify `Sport.CYCLING` -> `BSportType.BIKE`.
-  • Verify `Sport.RUNNING` / `WALKING` -> `BSportType.RUN`.
+  • Verify `Sport.RUNNING` / `WALKING` / `HIKING` -> `BSportType.RUN`.
   • Verify `Sport.FITNESS_EQUIPMENT` with `SubSport.INDOOR_CYCLING` -> `BSportType.BIKE`, `INDOOR_RUNNING` -> `BSportType.RUN`.
   • Verify `Sport.SWIMMING` / other -> `BSportType.OTHER` or `UNKNOWN`.
   4. *Multi-Dimensional Deduplication Unit Tests (`LegacyImportEngineFitTest.kt`)*:
@@ -1380,7 +1380,7 @@
 ### TST-DAT-022: **GoldenCheetah JSON File Export Format and Data Integrity Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-DAT-027`
 - **Component**: **GoldenCheetah JSON File Export Format and Data Integrity Verification Suite**
-- **Jira**: ``ATT-2169``
+- **Jira**: ``ATT-2169``, ``ATT-10079``
 - **Test Description**:
   1. *Valid JSON Syntax & Numeric Primitives Unit Test (`TST-DAT-022.1`, `GCFileWriterTest.kt`)*:
   • Verify that `GCFileWriter.doExport` generates syntactically valid JSON parseable by `org.json.JSONObject`.
@@ -1392,8 +1392,8 @@
   • Verify that longitude coordinate extraction uses 64-bit IEEE 754 double precision without float truncation jitter.
   4. *Workout Laps & `INTERVALS` Array Generation Test (`TST-DAT-022.4`, `GCFileWriterTest.kt`)*:
   • Configure mock `LapsDatabaseManager` with multiple recorded laps; verify `GCFileWriter` serializes an `"INTERVALS"` array with exact `START` (elapsed seconds), `STOP` (elapsed seconds), and `NAME` attributes.
-  5. *Metadata & Tags Alignment Test (`TST-DAT-022.5`, `GCFileWriterTest.kt`)*:
-  • Verify `"TAGS"` object correctly populates `"Sport"`, `"Workout Title"`, `"Notes"`, `"Workout Code"`, `"Device"`, and `"Data"`.
+  5. *Metadata & Canonical Sport/SubSport Tags Alignment Test (`TST-DAT-022.5`, `GCFileWriterTest.kt`, `ExportSportMapperTest.kt`)*:
+  • Verify `"TAGS"` object correctly populates canonical `"Sport"` (`"Bike"`, `"Run"`, `"Walk"`, `"Swim"`, custom `gcName`, or `""` for `OTHER`), conditional `"SubSport"` (`"Mountain"`, `"Gravel Cycling"`, `"Hiking"`, `"Indoor Cycling"`, `"Treadmill"`, `"Indoor Walking"`, `"Lap Swimming"`), `"Workout Title"`, `"Notes"`, `"Workout Code"`, `"Device"`, and `"Data"`.
   6. *Resource & Stream Safety Test (`TST-DAT-022.6`, `GCFileWriterTest.kt`)*:
   • Verify that SQLite `Cursor` and `BufferedWriter` are safely closed via `try-with-resources` under both successful completion and exceptions.
   7. *9-Language Localization & Clean-Room Full Suite Regression (`TST-DAT-022.7`, `TST-DAT-022.8`)*:
@@ -2869,6 +2869,7 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.86` | 2026-12-08 | Lane 3 Author (`ATT-10079`, `--as agent1`) | `ATT-10079` | Updated and verified `TST-DAT-022`, `TST-DAT-013`, and `TST-DAT-014` (`[Verified]`) for canonical GoldenCheetah `Sport`/`SubSport` tags, FIT Gravel/MTB/Hike/Walk sport/subsport mapping, `Sport.HIKING` FIT import symmetry, 9-locale aliases, and `VirtualRide`/`VirtualRun` indoor precedence (`ExportSportMapperTest` `6/6`, `GCFileWriterTest` `6/6`, `FitFileWriterTest` `21/21`, `FitSportMappingTest` `6/6`, `RepositoryEngineCleanlinessContractTest` `9/9` = `48/48` targeted PASS; `:app:detekt` `0` findings; `auto_gate.py` dependent regression gate & SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10079/`). |
 | `1.0.83` | 2026-12-01 | Lane 3 Author (`ATT-8191`, `--as agent1`) | `ATT-8191` | Stage 6 Bounce 1/5 & 2/5 heal on `TST-EXP-054`: added `TCXFileWriterLapTest.kt` (`5/5`, 0-based single/multi-lap TCX XML) and `TrackerServiceMultiSensorSummaryTest.kt` (`4/4`, derived/explicit/invalid VR fallback) to `Test Code`, added 3-lap empty-middle-lap non-stealing + multi-lap walking/partial-RD isolation regression tests in `FitRunningDynamicsRoundTripTest.kt` (`5/5`), and refreshed SHA-256 `auto_gate.py` bundle (`3,110/3,110` Android tests across `415` suites + `15/15` Python tests PASS). |
 | `1.0.82` | 2026-12-01 | Lane 1 Author (`ATT-8191`, `--as agent1`) | `ATT-8191` | Promoted `TST-EXP-054` (`.1`–`.5`) to `[Verified]` (`148/148` PASS across `22` suites incl. `RunningDynamicsFormattersAndMathTest` `5/5`, `LapsDbRunningDynamicsMigrationTest` `3/3`, `FitRunningDynamicsRoundTripTest` `3/3`, `LapsDatabaseManagerTest` `11/11`, `DatabaseMigrationIndexTest` `7/7`, `SqliteSchemaParityContractTest` `6/6`, `SensorCategoryAndSelectorContractTest` `4/4`, `SensorTypeUnitsContractTest` `2/2`, `ActivityTypeTest` `7/7`, `FitFileWriterTest` `20/20`, `FitWorkoutParserTest` `10/10`, `FitLosslessRoundTripTest` `9/9`, `WorkoutRepositoryProjectionTest` `5/5`, `TrackerServiceLapTest` `7/7`, `TrackerServiceMainThreadSqlOffloadTest` `5/5`, `DatabaseSchemaRegistryParityContractTest` `2/2`, `BackupMigrationCycleTest` `5/5`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`, `DetailedDesignParityContractTest` `3/3`, `InterfaceSignatureDriftContractTest` `3/3`, `TryWithResourcesCursorAuditTest` `5/5`; `0` fail/err/skip; `:app:detekt` `0` unbaselined findings; `:app:pmdMain` `0` new findings; live `emulator-5554` boot smoke `CRASH_LOGCAT_CLEAN` + `Rule 8.5` PNG inspected; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-8191/`). |
 | `1.0.81` | 2026-12-01 | Lane 1 Author (`ATT-8191`, `--as agent1`) | `ATT-8191` | Gate 3 (`ATT-9985`) Rev 2 test-spec alignment on `[Planned]` `TST-EXP-054`: added `DatabaseMigrationIndexTest`, `LapsDatabaseManagerTest` (v4 + stubbed `AVG_*` cols), `SqliteSchemaParityContractTest`, `TrackerServiceLapTest`, `TrackerServiceMainThreadSqlOffloadTest`, distinct 0-based multi-lap (`lap 0` vs `lap 1`) FIT round-trip assertion, `GCTB` `> 100.0` rejection & `formatDominant` checks, `SensorType.getIconResId()` check, zero `.ui.*` import contract on `LapsDatabaseManager.java`, and `tracker_service.md` sync. |

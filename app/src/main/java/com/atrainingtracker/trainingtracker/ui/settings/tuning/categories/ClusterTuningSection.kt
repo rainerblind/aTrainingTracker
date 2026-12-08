@@ -24,13 +24,18 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.clusters.ClusterTuningContent
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
+import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
+import kotlin.math.roundToInt
 
 /**
  * Workout route clustering tuning category composable (REQ-SET-075, Rule 36, ATT-3452).
@@ -72,10 +77,12 @@ fun ClusterTuningSection(
     onUseSportTypeChange: (Boolean) -> Unit,
     useAltitudePosForClustering: Boolean,
     onUseAltitudePosChange: (Boolean) -> Unit,
-    clusterScoreThreshold: Float = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD,
+    clusterScoreThreshold: Float = TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD,
     onClusterScoreThresholdChange: (Float) -> Unit = {},
-    askOnNewClusterDuringImport: Boolean = com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults.CLUSTER_ASK_ON_NEW_DURING_IMPORT,
+    askOnNewClusterDuringImport: Boolean = TuningPreferencesDefaults.CLUSTER_ASK_ON_NEW_DURING_IMPORT,
     onAskOnNewClusterDuringImportChange: (Boolean) -> Unit = {},
+    knownLocationsMinStarts: Int = TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS,
+    onKnownLocationsMinStartsChange: (Int) -> Unit = {},
     onValueChangeFinished: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -90,87 +97,145 @@ fun ClusterTuningSection(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         ClusterTuningContent(
-            endpointTolerance = endpointTolerance,
-            onEndpointToleranceChange = onEndpointToleranceChange,
-            apexTolerance = apexTolerance,
-            onApexToleranceChange = onApexToleranceChange,
-            distanceTolerance = distanceTolerance,
-            onDistanceToleranceChange = onDistanceToleranceChange,
+            endpointTolerance = endpointTolerance, onEndpointToleranceChange = onEndpointToleranceChange,
+            apexTolerance = apexTolerance, onApexToleranceChange = onApexToleranceChange,
+            distanceTolerance = distanceTolerance, onDistanceToleranceChange = onDistanceToleranceChange,
             altitudePositionTolerance = altitudePositionTolerance,
             onAltitudePositionToleranceChange = onAltitudePositionToleranceChange,
-            useSportTypeForClustering = useSportTypeForClustering,
-            onUseSportTypeChange = onUseSportTypeChange,
-            useAltitudePosForClustering = useAltitudePosForClustering,
-            onUseAltitudePosChange = onUseAltitudePosChange,
+            useSportTypeForClustering = useSportTypeForClustering, onUseSportTypeChange = onUseSportTypeChange,
+            useAltitudePosForClustering = useAltitudePosForClustering, onUseAltitudePosChange = onUseAltitudePosChange,
             clusterScoreThreshold = clusterScoreThreshold,
             onClusterScoreThresholdChange = onClusterScoreThresholdChange,
             askOnNewClusterDuringImport = askOnNewClusterDuringImport,
             onAskOnNewClusterDuringImportChange = onAskOnNewClusterDuringImportChange,
-            onValueChangeFinished = onValueChangeFinished,
-            isDialog = false,
-            enabled = !isRecalculating
+            onValueChangeFinished = onValueChangeFinished, isDialog = false, enabled = !isRecalculating
         )
-
-        Button(
-            onClick = { showConfirmDialog = true },
-            enabled = !isRecalculating,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.error,
-                contentColor = MaterialTheme.colorScheme.onError,
-                disabledContainerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
-                disabledContentColor = MaterialTheme.colorScheme.onError
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            if (isRecalculating) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onError
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(text = stringResource(R.string.cluster_tuning_recalculating))
-            } else {
-                Text(text = stringResource(R.string.cluster_tuning_recalculate_button))
-            }
-        }
+        ClusterRecalculateActionButton(isRecalculating = isRecalculating, onClick = { showConfirmDialog = true })
+        KnownLocationsMinStartsSubSection(
+            knownLocationsMinStarts = knownLocationsMinStarts,
+            onKnownLocationsMinStartsChange = onKnownLocationsMinStartsChange,
+            onValueChangeFinished = onValueChangeFinished
+        )
     }
 
     if (showConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showConfirmDialog = false },
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            title = {
-                Text(text = stringResource(R.string.cluster_tuning_recalculate_button))
-            },
-            text = {
-                Text(text = stringResource(R.string.cluster_tuning_warning))
-            },
-            confirmButton = {
-                AppDialogActions.DestructiveConfirmButton(
-                    onClick = {
-                        showConfirmDialog = false
-                        repository.recalculateClustersAsync(
-                            endpointTol = endpointTolerance,
-                            apexTol = apexTolerance,
-                            distTol = distanceTolerance,
-                            altPosTol = altitudePositionTolerance,
-                            useSport = useSportTypeForClustering,
-                            useAlt = useAltitudePosForClustering,
-                            scoreThreshold = clusterScoreThreshold
-                        )
-                        onValueChangeFinished()
-                    },
-                    text = stringResource(R.string.cluster_tuning_recalculate_button),
-                    maxLines = 2
+        ClusterRecalculateConfirmDialog(
+            onConfirm = {
+                showConfirmDialog = false
+                repository.recalculateClustersAsync(
+                    endpointTol = endpointTolerance, apexTol = apexTolerance, distTol = distanceTolerance,
+                    altPosTol = altitudePositionTolerance, useSport = useSportTypeForClustering,
+                    useAlt = useAltitudePosForClustering, scoreThreshold = clusterScoreThreshold
                 )
+                onValueChangeFinished()
             },
-            dismissButton = {
-                TextButton(onClick = { showConfirmDialog = false }) {
-                    Text(text = stringResource(R.string.cancel))
-                }
-            }
+            onDismiss = { showConfirmDialog = false }
         )
     }
+}
+
+@Composable
+private fun ClusterRecalculateActionButton(
+    isRecalculating: Boolean,
+    onClick: () -> Unit
+) {
+    Button(
+        onClick = onClick,
+        enabled = !isRecalculating,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError,
+            disabledContainerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
+            disabledContentColor = MaterialTheme.colorScheme.onError
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        if (isRecalculating) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.onError
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(text = stringResource(R.string.cluster_tuning_recalculating))
+        } else {
+            Text(text = stringResource(R.string.cluster_tuning_recalculate_button))
+        }
+    }
+}
+
+@Composable
+private fun KnownLocationsMinStartsSubSection(
+    knownLocationsMinStarts: Int,
+    onKnownLocationsMinStartsChange: (Int) -> Unit,
+    onValueChangeFinished: () -> Unit
+) {
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    )
+
+    Text(
+        text = stringResource(R.string.known_locations_title),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+
+    TuningSliderItem(
+        title = stringResource(R.string.tuning_known_locations_min_starts_label),
+        valueText = stringResource(R.string.filter_min_starts_chip_format, knownLocationsMinStarts),
+        helperText = stringResource(R.string.tuning_known_locations_min_starts_helper),
+        defaultText = stringResource(
+            R.string.tuning_default_format,
+            stringResource(
+                R.string.filter_min_starts_chip_format,
+                TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS
+            )
+        ),
+        value = knownLocationsMinStarts.toFloat(),
+        onValueChange = { raw ->
+            onKnownLocationsMinStartsChange(
+                raw.roundToInt().coerceIn(
+                    TuningPreferencesDefaults.MIN_KNOWN_LOCATIONS_MIN_STARTS,
+                    TuningPreferencesDefaults.MAX_KNOWN_LOCATIONS_MIN_STARTS
+                )
+            )
+        },
+        valueRange = TuningPreferencesDefaults.MIN_KNOWN_LOCATIONS_MIN_STARTS.toFloat()..
+            TuningPreferencesDefaults.MAX_KNOWN_LOCATIONS_MIN_STARTS.toFloat(),
+        steps = TuningPreferencesDefaults.MAX_KNOWN_LOCATIONS_MIN_STARTS -
+            TuningPreferencesDefaults.MIN_KNOWN_LOCATIONS_MIN_STARTS - 1,
+        onValueChangeFinished = onValueChangeFinished,
+        modifier = Modifier.testTag("tuning_known_locations_min_starts_slider")
+    )
+}
+
+@Composable
+private fun ClusterRecalculateConfirmDialog(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        title = {
+            Text(text = stringResource(R.string.cluster_tuning_recalculate_button))
+        },
+        text = {
+            Text(text = stringResource(R.string.cluster_tuning_warning))
+        },
+        confirmButton = {
+            AppDialogActions.DestructiveConfirmButton(
+                onClick = onConfirm,
+                text = stringResource(R.string.cluster_tuning_recalculate_button),
+                maxLines = 2
+            )
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = stringResource(R.string.cancel))
+            }
+        }
+    )
 }

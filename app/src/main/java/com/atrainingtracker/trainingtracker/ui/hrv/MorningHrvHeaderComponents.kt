@@ -34,6 +34,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -75,13 +77,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -95,6 +101,13 @@ private const val PINNED_PULSE_MAX_SCALE = 1.2f
 private const val PINNED_PULSE_DURATION_MS = 600
 private const val PINNED_WARNING_BORDER_ALPHA = 0.7f
 private const val PINNED_ERROR_BORDER_ALPHA = 0.65f
+private const val ACTIVE_INFO_SLOT_VERTICAL_PADDING_DP = 22
+private const val ACTIVE_INFO_SLOT_LARGE_FONT_SCALE_THRESHOLD = 1.15f
+private const val ACTIVE_INFO_SLOT_TITLE_LINE_HEIGHT_SP = 18
+private const val ACTIVE_INFO_SLOT_BODY_LINE_HEIGHT_SP = 16
+private const val ACTIVE_INFO_SLOT_BODY_LINES_STANDARD = 3
+private const val ACTIVE_INFO_SLOT_BODY_LINES_LARGE_FONT = 4
+private const val ACTIVE_INFO_SLOT_TEXT_SAFETY_MARGIN_SP = 4
 
 /**
  * Compact 1-line collapsible and dismissible waking protocol hint (`REQ-PER-032.1`, `ATT-10003`).
@@ -819,4 +832,218 @@ internal fun WellnessAutoSavedBanner(
             )
         }
     }
+}
+
+private data class ActiveInfoSlotStyle(
+    val containerColor: Color,
+    val borderColor: Color,
+    val icon: ImageVector,
+    val iconTint: Color,
+    val titleColor: Color,
+    val bodyColor: Color,
+    val title: String,
+    val body: String
+)
+
+/**
+ * Dedicated fixed-height active measurement info/warning slot rendered directly above
+ * `MorningWellnessSection` during `STABILIZING`, `MEASURING`, and `EXTENDING` when
+ * `enableMorningSleepAndWellness == true` (`REQ-PER-032.1`, `REQ-PER-032.6`, `ATT-10325`).
+ *
+ * Reserves a strictly constant font-scale-aware height (`18.dp + 70.sp`) across every active state
+ * (nominal stabilizing/measuring guidance, optical PPI guidance, high-artifact warning, RR/PPI
+ * dropout, measurement error, and adaptive extension) so live feedback stays visible above manual
+ * wellness controls without ever shifting `MorningWellnessSection` vertically (`0 dp` shift).
+ */
+@Composable
+internal fun ActiveMeasurementInfoSlot(
+    uiState: MorningHrvUiState,
+    palette: PacingWarningPalette,
+    modifier: Modifier = Modifier
+) {
+    val style = resolveActiveInfoSlotStyle(uiState = uiState, palette = palette)
+    val density = LocalDensity.current
+    val bodyMaxLines = if (density.fontScale > ACTIVE_INFO_SLOT_LARGE_FONT_SCALE_THRESHOLD) {
+        ACTIVE_INFO_SLOT_BODY_LINES_LARGE_FONT
+    } else {
+        ACTIVE_INFO_SLOT_BODY_LINES_STANDARD
+    }
+    val textBudgetSp = ACTIVE_INFO_SLOT_TITLE_LINE_HEIGHT_SP +
+        bodyMaxLines * ACTIVE_INFO_SLOT_BODY_LINE_HEIGHT_SP +
+        ACTIVE_INFO_SLOT_TEXT_SAFETY_MARGIN_SP
+    val slotHeight = with(density) {
+        ACTIVE_INFO_SLOT_VERTICAL_PADDING_DP.dp + textBudgetSp.sp.toDp()
+    }
+
+    Card(
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = style.containerColor),
+        border = BorderStroke(1.dp, style.borderColor),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(slotHeight)
+    ) {
+        ActiveMeasurementInfoSlotContent(style = style, bodyMaxLines = bodyMaxLines)
+    }
+}
+
+@Composable
+private fun ActiveMeasurementInfoSlotContent(
+    style: ActiveInfoSlotStyle,
+    bodyMaxLines: Int
+) {
+    val noFontPad = PlatformTextStyle(includeFontPadding = false)
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = style.icon,
+            contentDescription = null,
+            tint = style.iconTint,
+            modifier = Modifier.size(20.dp)
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = style.title,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    lineHeight = ACTIVE_INFO_SLOT_TITLE_LINE_HEIGHT_SP.sp,
+                    platformStyle = noFontPad
+                ),
+                fontWeight = FontWeight.Bold,
+                color = style.titleColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("morning_hrv_active_info_slot_title")
+            )
+            Text(
+                text = style.body,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    lineHeight = ACTIVE_INFO_SLOT_BODY_LINE_HEIGHT_SP.sp,
+                    platformStyle = noFontPad
+                ),
+                color = style.bodyColor,
+                maxLines = bodyMaxLines,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("morning_hrv_active_info_slot_body")
+            )
+        }
+    }
+}
+
+@Composable
+private fun resolveActiveInfoSlotStyle(
+    uiState: MorningHrvUiState,
+    palette: PacingWarningPalette
+): ActiveInfoSlotStyle {
+    val errorText = uiState.errorMessageResId?.let { stringResource(it) } ?: uiState.errorMessage
+    return resolveActiveWarningSlotStyle(uiState = uiState, errorText = errorText, palette = palette)
+        ?: resolveActiveNominalSlotStyle(uiState = uiState, palette = palette)
+}
+
+@Composable
+private fun resolveActiveWarningSlotStyle(
+    uiState: MorningHrvUiState,
+    errorText: String?,
+    palette: PacingWarningPalette
+): ActiveInfoSlotStyle? = when {
+    errorText != null -> ActiveInfoSlotStyle(
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        borderColor = MaterialTheme.colorScheme.error.copy(alpha = PINNED_ERROR_BORDER_ALPHA),
+        icon = Icons.Default.WarningAmber,
+        iconTint = MaterialTheme.colorScheme.error,
+        titleColor = MaterialTheme.colorScheme.onErrorContainer,
+        bodyColor = MaterialTheme.colorScheme.onErrorContainer,
+        title = stringResource(R.string.morning_hrv_active_slot_error_title),
+        body = errorText
+    )
+    uiState.isRrSignalLostDuringMeasurement -> {
+        val isDisconnected = uiState.sensorReadiness == MorningHrvSensorReadiness.NO_HR_SENSOR
+        ActiveInfoSlotStyle(
+            containerColor = if (isDisconnected) MaterialTheme.colorScheme.errorContainer else palette.container,
+            borderColor = if (isDisconnected) {
+                MaterialTheme.colorScheme.error.copy(alpha = PINNED_ERROR_BORDER_ALPHA)
+            } else {
+                palette.border.copy(alpha = PINNED_WARNING_BORDER_ALPHA)
+            },
+            icon = Icons.Default.WarningAmber,
+            iconTint = if (isDisconnected) MaterialTheme.colorScheme.error else palette.text,
+            titleColor = if (isDisconnected) MaterialTheme.colorScheme.onErrorContainer else palette.onContainer,
+            bodyColor = if (isDisconnected) MaterialTheme.colorScheme.onErrorContainer else palette.onContainer,
+            title = stringResource(R.string.morning_hrv_active_slot_dropout_title),
+            body = stringResource(R.string.morning_hrv_active_slot_dropout_body)
+        )
+    }
+    uiState.highArtifactWarning && uiState.phase == MorningHrvPhase.MEASURING -> ActiveInfoSlotStyle(
+        containerColor = palette.container,
+        borderColor = palette.border.copy(alpha = PINNED_WARNING_BORDER_ALPHA),
+        icon = Icons.Default.WarningAmber,
+        iconTint = palette.text,
+        titleColor = palette.onContainer,
+        bodyColor = palette.onContainer,
+        title = stringResource(R.string.morning_hrv_artifact_warning_title),
+        body = stringResource(
+            if (uiState.isOpticalPpiSession) {
+                R.string.morning_hrv_active_slot_optical_artifact_body
+            } else {
+                R.string.morning_hrv_active_slot_strap_artifact_body
+            },
+            uiState.artifactRatePct ?: 0.0
+        )
+    )
+    uiState.phase == MorningHrvPhase.EXTENDING -> ActiveInfoSlotStyle(
+        containerColor = palette.container,
+        borderColor = palette.border.copy(alpha = PINNED_WARNING_BORDER_ALPHA),
+        icon = Icons.Default.Info,
+        iconTint = palette.text,
+        titleColor = palette.onContainer,
+        bodyColor = palette.onContainer,
+        title = stringResource(R.string.morning_hrv_active_slot_extending_title),
+        body = stringResource(R.string.morning_hrv_active_slot_extending_body)
+    )
+    else -> null
+}
+
+@Composable
+private fun resolveActiveNominalSlotStyle(
+    uiState: MorningHrvUiState,
+    palette: PacingWarningPalette
+): ActiveInfoSlotStyle = when {
+    uiState.isOpticalPpiSession -> ActiveInfoSlotStyle(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        borderColor = MaterialTheme.colorScheme.outlineVariant,
+        icon = Icons.Default.Sensors,
+        iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+        titleColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        bodyColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        title = stringResource(R.string.morning_hrv_optical_guidance_title),
+        body = stringResource(R.string.morning_hrv_active_slot_optical_body)
+    )
+    uiState.phase == MorningHrvPhase.STABILIZING -> ActiveInfoSlotStyle(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        borderColor = MaterialTheme.colorScheme.outlineVariant,
+        icon = Icons.Default.Info,
+        iconTint = if (palette.isDarkSurface) TTColor.HrvStabilizationDark else TTColor.HrvStabilizationLight,
+        titleColor = MaterialTheme.colorScheme.onSurface,
+        bodyColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = stringResource(R.string.morning_hrv_active_slot_stabilizing_title),
+        body = stringResource(R.string.morning_hrv_active_slot_stabilizing_body)
+    )
+    else -> ActiveInfoSlotStyle(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        borderColor = MaterialTheme.colorScheme.outlineVariant,
+        icon = Icons.Default.Info,
+        iconTint = MaterialTheme.colorScheme.primary,
+        titleColor = MaterialTheme.colorScheme.onSurface,
+        bodyColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = stringResource(R.string.morning_hrv_active_slot_measuring_title),
+        body = stringResource(R.string.morning_hrv_active_slot_measuring_body)
+    )
 }

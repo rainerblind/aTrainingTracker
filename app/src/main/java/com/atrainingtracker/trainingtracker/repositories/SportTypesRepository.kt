@@ -58,7 +58,8 @@ class SportTypesRepository private constructor(private val context: Context) :
     /**
      * Resolves localized UI display name for sport type id (REQ-UI-507.5).
      */
-    fun getUIName(sportId: Long): String = sportTypeDatabaseManager.getUIName(sportId)
+    fun getUIName(sportId: Long): String =
+        sportTypeDatabaseManager.getUIName(sportId) ?: ""
 
     /**
      * Resolves base sport type for sport type id (REQ-UI-507.5).

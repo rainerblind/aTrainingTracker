@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,6 +44,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.ClusterTuningSection
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import io.mockk.every
@@ -179,5 +181,75 @@ class ClusterTuningUiBehaviorTest {
         verify(exactly = 1) {
             mockClusterRepo.recalculateClustersAsync(any(), any(), any(), any(), any(), any(), any())
         }
+    }
+
+    @Tst("TST-SET-077")
+    @Test
+    fun clusterTuningSection_knownLocationsMinStartsSliderUpdatesIntegerThreshold() {
+        var observedMinStarts = 5
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                var minStarts by remember { mutableIntStateOf(5) }
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    ClusterTuningSection(
+                        endpointTolerance = 200f,
+                        onEndpointToleranceChange = {},
+                        apexTolerance = 400f,
+                        onApexToleranceChange = {},
+                        distanceTolerance = 0.20f,
+                        onDistanceToleranceChange = {},
+                        altitudePositionTolerance = 400f,
+                        onAltitudePositionToleranceChange = {},
+                        useSportTypeForClustering = true,
+                        onUseSportTypeChange = {},
+                        useAltitudePosForClustering = true,
+                        onUseAltitudePosChange = {},
+                        knownLocationsMinStarts = minStarts,
+                        onKnownLocationsMinStartsChange = {
+                            minStarts = it
+                            observedMinStarts = it
+                        }
+                    )
+                }
+            }
+        }
+
+        // Subheader, title, directional helper, and default value text visible
+        composeTestRule.onNodeWithText(context.getString(R.string.known_locations_title))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.tuning_known_locations_min_starts_label))
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.filter_min_starts_chip_format, 5))
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // Adjust integer slider to 8 via accessibility semantics
+        val minStartsSlider = composeTestRule.onNode(
+            hasProgressBarRangeInfo(ProgressBarRangeInfo(5f, 1f..20f, steps = 18)) and
+                hasAnyAncestor(hasTestTag("tuning_known_locations_min_starts_slider"))
+        )
+        minStartsSlider.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { setProgress ->
+            setProgress(8f)
+        }
+        composeTestRule.waitForIdle()
+        org.junit.Assert.assertEquals(8, observedMinStarts)
+        composeTestRule.onNodeWithText(context.getString(R.string.filter_min_starts_chip_format, 8))
+            .performScrollTo()
+            .assertIsDisplayed()
+
+        // Adjust down to 1 (show all)
+        composeTestRule.onNode(
+            hasProgressBarRangeInfo(ProgressBarRangeInfo(8f, 1f..20f, steps = 18)) and
+                hasAnyAncestor(hasTestTag("tuning_known_locations_min_starts_slider"))
+        ).performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { setProgress ->
+            setProgress(1f)
+        }
+        composeTestRule.waitForIdle()
+        org.junit.Assert.assertEquals(1, observedMinStarts)
+        composeTestRule.onNodeWithText(context.getString(R.string.filter_min_starts_chip_format, 1))
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }

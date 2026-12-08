@@ -88,6 +88,7 @@ class MapFragmentWithTrackViewModelTest {
     private val fakeClustersFlow = MutableStateFlow<List<WorkoutCluster>>(emptyList())
     private val fakeClusterStatsFlow = MutableStateFlow<Map<Long, WorkoutClusterStats>>(emptyMap())
     private val fakeStoredClimbsFlow = MutableStateFlow<List<Climb>>(emptyList())
+    private val fakeMinStartsFlow = MutableStateFlow(5)
 
     @Before
     fun setUp() {
@@ -120,7 +121,8 @@ class MapFragmentWithTrackViewModelTest {
 
     private fun createViewModel(
         prefs: SharedPreferences? = null,
-        liveClimbsRepo: LiveClimbsRepository? = mockLiveClimbsRepo
+        liveClimbsRepo: LiveClimbsRepository? = mockLiveClimbsRepo,
+        minStartsFlow: MutableStateFlow<Int> = fakeMinStartsFlow
     ): MapFragmentWithTrackViewModel {
         return MapFragmentWithTrackViewModel(
             application = mockApplication,
@@ -131,7 +133,8 @@ class MapFragmentWithTrackViewModelTest {
             workoutClusterRepo = mockWorkoutClusterRepository,
             liveClimbsRepo = liveClimbsRepo,
             prefs = prefs,
-            defaultDispatcher = testDispatcher
+            defaultDispatcher = testDispatcher,
+            knownLocationsMinStartsFlow = minStartsFlow
         )
     }
 
@@ -495,6 +498,82 @@ class MapFragmentWithTrackViewModelTest {
             "Overlapping 1-Hz live track update must still preserve exact uiState.segments list identity",
             initialSegments,
             viewModel.uiState.value.segments
+        )
+    }
+
+    @Tst("TST-UI-466")
+    @Test
+    fun testUiState_filtersInfrequentAutoLearnedLocationsWhilePreservingHomeManualAndFocused() = runTest {
+        val frequentAuto = KnownLocationItem(
+            id = 1L, name = "Frequent Trailhead", altitude = 500.0, radius = 200,
+            latLng = LatLng(48.10, 11.50), hitCount = 6, isLocked = false,
+            source = ElevationSource.INTERNET_DEM, isHome = false
+        )
+        val infrequentAuto = KnownLocationItem(
+            id = 2L, name = "One-Off Cafe", altitude = 505.0, radius = 200,
+            latLng = LatLng(48.11, 11.51), hitCount = 2, isLocked = false,
+            source = ElevationSource.GPS_FALLBACK, isHome = false
+        )
+        val homeLowHits = KnownLocationItem(
+            id = 3L, name = "Home Base", altitude = 510.0, radius = 200,
+            latLng = LatLng(48.12, 11.52), hitCount = 2, isLocked = false,
+            source = ElevationSource.GPS_FALLBACK, isHome = true
+        )
+        val manualZeroHits = KnownLocationItem(
+            id = 4L, name = "Manual Pin", altitude = 520.0, radius = 200,
+            latLng = LatLng(48.13, 11.53), hitCount = 0, isLocked = true,
+            source = ElevationSource.MANUAL_USER, isHome = false
+        )
+        val manualLowHits = KnownLocationItem(
+            id = 5L, name = "Manual Edited", altitude = 525.0, radius = 200,
+            latLng = LatLng(48.14, 11.54), hitCount = 3, isLocked = true,
+            source = ElevationSource.MANUAL_USER, isHome = false
+        )
+        fakeLocationsFlow.value = listOf(frequentAuto, infrequentAuto, homeLowHits, manualZeroHits, manualLowHits)
+        fakeMinStartsFlow.value = 5
+
+        val viewModel = createViewModel()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect()
+        }
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // AC-1: hitCount=2 auto-learned is hidden; >=5, Home, hitCount==0, and MANUAL_USER are shown
+        assertEquals(
+            setOf(1L, 3L, 4L, 5L),
+            viewModel.uiState.value.knownLocations.map { it.id }.toSet()
+        )
+
+        // AC-2: Focusing infrequentAuto via "Show on Map" temporarily includes it
+        viewModel.setFocusedLocationId(2L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            setOf(1L, 2L, 3L, 4L, 5L),
+            viewModel.uiState.value.knownLocations.map { it.id }.toSet()
+        )
+
+        // Clearing focus hides infrequentAuto again
+        viewModel.setFocusedLocationId(null)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            setOf(1L, 3L, 4L, 5L),
+            viewModel.uiState.value.knownLocations.map { it.id }.toSet()
+        )
+
+        // AC-3: Raising threshold to 8 hides hitCount=6 auto-learned while retaining Home & Manual
+        fakeMinStartsFlow.value = 8
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            setOf(3L, 4L, 5L),
+            viewModel.uiState.value.knownLocations.map { it.id }.toSet()
+        )
+
+        // Lowering threshold to 1 shows all locations
+        fakeMinStartsFlow.value = 1
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            setOf(1L, 2L, 3L, 4L, 5L),
+            viewModel.uiState.value.knownLocations.map { it.id }.toSet()
         )
     }
 }

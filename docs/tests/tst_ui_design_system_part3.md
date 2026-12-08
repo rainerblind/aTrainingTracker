@@ -1,11 +1,11 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.64  
-**Status**: Approved  
+**Version**: 1.0.65  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
@@ -476,10 +476,10 @@
   4. *Clean-Room Targeted Regression Execution (`TST-UI-465.4`)*:
   • Execute targeted unit test suites (`com.atrainingtracker.trainingtracker.ui.knownlocations.*`, `com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest`, `com.atrainingtracker.trainingtracker.build.*`) asserting 100% pass rate.
 
-### TST-UI-466: **KnownLocationsScreen Multi-Dimensional Filter Verification Suite** [Verified]
+### TST-UI-466: **KnownLocationsScreen Multi-Dimensional Filter & Main Map Threshold Visibility Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-466`
-- **Component**: `KnownLocationsViewModel.kt`, `KnownLocationsScreen.kt`, `KnownLocationsFilterBottomSheet.kt`, `ActiveKnownLocationsFilterChipsRow.kt`, `KnownLocationsViewModelTest.kt`
-- **Jira**: `ATT-5823`
+- **Component**: `KnownLocationsViewModel.kt`, `KnownLocationsScreen.kt`, `KnownLocationsFilterBottomSheet.kt`, `ActiveKnownLocationsFilterChipsRow.kt`, `KnownLocationVisibilityPolicy.kt`, `MapFragmentWithTrackViewModel.kt`, `MapScreenWithTrack.kt`, `KnownLocationsViewModelTest.kt`, `MapFragmentWithTrackViewModelTest.kt`
+- **Jira**: `ATT-5823`, `ATT-10326`
 - **Test Description**:
   1. *Default Starts Threshold & Query Unit Tests (`TST-UI-466.1`, `KnownLocationsViewModelTest.kt`)*:
   • Verify `KnownLocationsViewModel` initializes with `minStarts = 5`.
@@ -494,7 +494,10 @@
   • Verify tapping remove dismisses the threshold and updates `filteredLocations`.
   4. *9-Language Localization Audit (`TST-UI-466.4`, `TranslationParityTest.kt`)*:
   • Verify `filter_known_locations_title`, `filter_min_starts_label`, `filter_min_starts_chip_format`, and `filter_no_matching_locations` exist across all 9 locales with zero format specifier mismatches.
-  5. *Targeted Regression Execution (`TST-UI-466.5`)*:
+  5. *Main Map Visibility Filter & Shared Threshold Reactivity (`TST-UI-466.5`, `MapFragmentWithTrackViewModelTest.kt`, `KnownLocationsViewModelTest.kt`, `ATT-10326`)*:
+  • Verify `MapFragmentWithTrackViewModel` filters `uiState.knownLocations` reactively against `knownLocationsMinStarts`: excludes auto-learned `hitCount = 1..4` locations at default `5`, retains `hitCount >= N`, `isHome == true`, `hitCount == 0`, `ElevationSource.MANUAL_USER`, and any explicitly focused `locationId` (*"Show on Map"* / `setFocusedLocationId`).
+  • Verify `KnownLocationsViewModel` initializes `minStarts` from `knownLocationsMinStartsFlow` (`8`, `1`, `5`), updates reactively while untouched, and preserves manual edits / `clearFilters()` (`minStarts = null`).
+  6. *Targeted Regression Execution (`TST-UI-466.6`)*:
   • Execute targeted unit test suites (`com.atrainingtracker.trainingtracker.ui.knownlocations.*`, `com.atrainingtracker.trainingtracker.localization.TranslationParityTest`, `com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest`, `com.atrainingtracker.trainingtracker.build.*`) asserting 100% pass rate.
 
 ### TST-UI-467: **Workout Clusters & Filter Sheets Starts and Hit Count Default Filtering Verification Suite** [Verified]
@@ -1084,12 +1087,12 @@
 - **Target Release**: `V5.0.0`
 - **Requirement(s)**: `REQ-UI-509`, `REQ-UI-157`, `REQ-UI-187`, `REQ-UI-425`, `REQ-UI-468`, `REQ-UI-508`
 - **Component**: `FilterSearchField.kt`, `NumericIntervalFilterSection.kt`, `StartLocationFilterSection.kt`, `WorkoutFilterBottomSheet.kt`, `ClusterFilterBottomSheet.kt`, `RouteFilterBottomSheet.kt`, `SegmentFilterBottomSheet.kt`, `KnownLocationsFilterBottomSheet.kt`, `ActiveFilterChipsRow.kt`
-- **Jira**: `ATT-6043`
+- **Jira**: `ATT-6043`, `ATT-10326`
 - **Test Description**:
   1. *Shared Filter Components Unit & Composable Contract Tests (`TST-UI-509.1`, `FilterSearchFieldTest.kt`, `NumericIntervalFilterSectionTest.kt`, `StartLocationFilterSectionTest.kt`)*:
   • Verify `FilterSearchField` handles query emission and clears text on close icon click.
   • Verify `NumericIntervalFilterSection` emits updated bounds on preset selection and manual text changes without losing partial text ("1.").
-  • Verify `StartLocationFilterSection` filters infrequent locations (`hitCount < 5`) and toggles "Show all".
+  • Verify via Robolectric `createComposeRule()` (`StartLocationFilterSectionTest.kt`) that `StartLocationFilterSection` filters infrequent locations against configured `minStartsThreshold` (`5`, `8`, `1`), always retains the selected location chip, toggles *"Show all"* / formatted *"Only ≥ N starts"*, and reflects `TuningPreferencesDataStore.knownLocationsMinStartsFlow` (`ATT-10326`).
   2. *Filter Bottom Sheets Draft State & Reset Contract Tests (`TST-UI-509.2`, `WorkoutFilterBottomSheetTest.kt`, `ClusterFilterBottomSheetTest.kt`, `RouteFilterBottomSheetTest.kt`)*:
   • Verify `draft` criteria state captures modifications and applies them on OK click.
   • Verify `onClearAll` resets draft state to default criteria and clears text buffers.
@@ -2144,3 +2147,4 @@
 | `1.0.62` | 2026-12-06 | Lane 2 Author (`ATT-10151`, `--as agent1`) | `ATT-10151` | Added and verified `TST-UI-2810` (`[Verified]`, `.1`–`.3`) covering `TrackingDesignGuidelineComplianceUiTest`, `TrackingViewsDatabaseManagerTest`, `StatsAndSensorStatusUiTest`, `RadarEdgeOverlayTest`, `RadarTopDownVehicleMarkerTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `GlobalDeleteContextMenuAuditTest`. |
 | `1.0.63` | 2026-12-06 | Lane 2 Author (`ATT-10151`, `--as agent1`) | `ATT-10151` | Stage 6 Bounce 1/5 heal on `TST-UI-2810`: added `TrackingViewsDatabaseManagerTest` atomic `verifyOrder` & mid-transaction rollback tests (`34/34`) and `TrackingDesignGuidelineComplianceUiTest` behavioral tests for `ElevationProfileScopeConfigControls` (`de` `130%` `360dp`), `EditSensorFieldDialog` `>= 48.dp` swatches + `kg`/`lbs`/`FTP`, and `PermissionRationaleSheet` (`AppModalBottomSheet`) (`11/11`); refreshed `Rule 8.5` evidence bundle to 11 screenshots (`5` Robolectric + `6` live `emulator-5554` `en`/`de`, `0` crashes in `logcat -b crash`). |
 | `1.0.64` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `TST-UI-455` and `TST-UI-447.6` (`[Planned]`) for zero-permission direct System Photo Picker behavioral Compose UI verification, excision of `WorkoutTimePhotoPickerSheetKt`/`queryWorkoutTimePhotos`, manifest omission of media storage permissions, and 9-locale cleanup parity. |
+| `1.0.65` | 2026-12-08 | Lane 1 Author (`ATT-10326`, `--as agent1`) | `ATT-10326` | Refined and verified `TST-UI-466` and `TST-UI-509` (`[Verified]`): `MapFragmentWithTrackViewModelTest#testUiState_filtersInfrequentAutoLearnedLocationsWhilePreservingHomeManualAndFocused` (`9/9`), `KnownLocationsViewModelTest#testMinStartsThreshold_initializesAndUpdatesReactivelyUntilUserEditsOrClears` (`21/21`), `StartLocationFilterSectionTest` (`4/4` `createComposeRule()`), `TranslationParityTest` (`12/12`), live `emulator-5554` Main Map & Favorite Locations PNGs verified (`CRASH_LOGCAT_COUNT=0`), evidence bundle `docs/engineering/test_evidence/tickets/ATT-10326/`. |

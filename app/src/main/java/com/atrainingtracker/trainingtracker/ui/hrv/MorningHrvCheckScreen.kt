@@ -435,6 +435,11 @@ private fun PinnedActiveMeasurementScaffoldBody(
                 onDurationSelected = onDurationSelected,
                 modifier = Modifier.testTag("morning_hrv_posture_duration_card")
             )
+            ActiveMeasurementInfoSlot(
+                uiState = uiState,
+                palette = palette,
+                modifier = Modifier.testTag("morning_hrv_active_info_slot")
+            )
             MorningWellnessSection(
                 uiState = uiState,
                 showLeadingDivider = false,
@@ -449,34 +454,7 @@ private fun PinnedActiveMeasurementScaffoldBody(
                 onStructuredTagDetailsChange = onStructuredTagDetailsChange,
                 onSaveStandaloneWellness = onSaveStandaloneWellness
             )
-            PinnedActiveBelowWellnessBanners(
-                uiState = uiState,
-                palette = palette
-            )
         }
-    }
-}
-
-@Composable
-private fun PinnedActiveBelowWellnessBanners(
-    uiState: MorningHrvUiState,
-    palette: PacingWarningPalette
-) {
-    val errorText = uiState.errorMessageResId?.let { stringResource(it) } ?: uiState.errorMessage
-    if (errorText != null) {
-        MorningHrvErrorBanner(errorText = errorText)
-    }
-    if (uiState.isRrSignalLostDuringMeasurement) {
-        PacingSensorGuidanceBanner(
-            uiState = uiState,
-            isSensorMissingInReady = false,
-            isHrConnectedNoRrInReady = false,
-            palette = palette
-        )
-    }
-    CompletedWarningsAndResult(uiState = uiState)
-    if (uiState.isOpticalPpiSession) {
-        OpticalPpiGuidanceCard()
     }
 }
 

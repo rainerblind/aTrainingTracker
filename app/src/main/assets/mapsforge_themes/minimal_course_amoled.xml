@@ -37,7 +37,7 @@
 
     <!-- Subtle Contours Only at Major Intervals -->
     <rule e="way" k="contour_ext" v="elevation_major" zoom-min="12">
-        <line stroke="#25221E" stroke-width="0.5" />
+        <line stroke="#25221E" stroke-width="0.5" curve="cubic" stroke-linejoin="round" />
     </rule>
 
     <!-- Railways (Minimal) -->

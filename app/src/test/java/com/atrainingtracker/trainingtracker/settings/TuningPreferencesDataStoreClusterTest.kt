@@ -10,6 +10,19 @@
 
 package com.atrainingtracker.trainingtracker.settings
 
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import com.atrainingtracker.trainingtracker.testing.Tst
+import io.mockk.mockk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -52,6 +65,15 @@ class TuningPreferencesDataStoreClusterTest {
                 TuningPreferencesDataStore.KEY_CLUSTER_ASK_ON_NEW_DURING_IMPORT
             )
         )
+        assertEquals(5, TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS)
+        assertEquals(1, TuningPreferencesDefaults.MIN_KNOWN_LOCATIONS_MIN_STARTS)
+        assertEquals(20, TuningPreferencesDefaults.MAX_KNOWN_LOCATIONS_MIN_STARTS)
+        assertEquals(1, TuningPreferencesDefaults.STEP_KNOWN_LOCATIONS_MIN_STARTS)
+        assertTrue(
+            TuningPreferencesDataStore.ALL_KEYS.contains(
+                TuningPreferencesDataStore.KEY_KNOWN_LOCATIONS_MIN_STARTS
+            )
+        )
     }
 
     @Test
@@ -65,6 +87,7 @@ class TuningPreferencesDataStoreClusterTest {
         assertTrue(config.clusterUseSportType)
         assertTrue(config.clusterUseAltitudePos)
         assertFalse(config.askOnNewClusterDuringImport)
+        assertEquals(5, config.knownLocationsMinStarts)
     }
 
     @Test
@@ -77,7 +100,8 @@ class TuningPreferencesDataStoreClusterTest {
             clusterUseSportType = false,
             clusterUseAltitudePos = false,
             clusterScoreThreshold = 1.8f,
-            askOnNewClusterDuringImport = true
+            askOnNewClusterDuringImport = true,
+            knownLocationsMinStarts = 8
         )
         assertEquals(150.0f, config.clusterTolEndpoints, 0.001f)
         assertEquals(350.0f, config.clusterTolApex, 0.001f)
@@ -87,6 +111,7 @@ class TuningPreferencesDataStoreClusterTest {
         assertEquals(false, config.clusterUseSportType)
         assertEquals(false, config.clusterUseAltitudePos)
         assertTrue(config.askOnNewClusterDuringImport)
+        assertEquals(8, config.knownLocationsMinStarts)
     }
 
     @Test
@@ -126,5 +151,50 @@ class TuningPreferencesDataStoreClusterTest {
             TuningPreferencesDefaults.MAX_CLUSTER_SCORE_THRESHOLD
         )
         assertEquals(0.5f, clampedScoreLow, 0.001f)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Tst("TST-SET-077")
+    @Test
+    fun knownLocationsMinStarts_persistsClampsAndResetsToDefault() = runTest {
+        val backingState = MutableStateFlow(emptyPreferences())
+        val fakeStore = object : DataStore<Preferences> {
+            override val data: Flow<Preferences> = backingState
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                val updated = transform(backingState.value)
+                backingState.value = updated
+                return updated
+            }
+        }
+        val mockContext = mockk<Context>(relaxed = true)
+        val ds = TuningPreferencesDataStore.createForTesting(
+            context = mockContext,
+            testScope = TestScope(UnconfinedTestDispatcher(testScheduler)),
+            dataStoreOverride = fakeStore
+        )
+
+        // Default is 5
+        assertEquals(5, ds.knownLocationsMinStartsFlow.first())
+        assertEquals(5, ds.tuningConfigFlow.first().knownLocationsMinStarts)
+
+        // Update to 8
+        ds.updateKnownLocationsMinStarts(8)
+        assertEquals(8, ds.knownLocationsMinStartsFlow.first())
+        assertEquals(8, ds.getTuningConfig().knownLocationsMinStarts)
+
+        // Clamps below 1 -> 1 and above 20 -> 20
+        ds.updateKnownLocationsMinStarts(0)
+        assertEquals(1, ds.knownLocationsMinStartsFlow.first())
+        ds.updateKnownLocationsMinStarts(42)
+        assertEquals(20, ds.knownLocationsMinStartsFlow.first())
+
+        // Persists via saveTuningConfig
+        ds.saveTuningConfig(TuningConfig(knownLocationsMinStarts = 11))
+        assertEquals(11, ds.knownLocationsMinStartsFlow.first())
+
+        // Reset to Defaults restores 5
+        ds.resetToDefaults()
+        assertEquals(5, ds.knownLocationsMinStartsFlow.first())
+        assertEquals(5, ds.getTuningConfig().knownLocationsMinStarts)
     }
 }

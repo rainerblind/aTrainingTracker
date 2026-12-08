@@ -63,4 +63,8 @@
     <string name="filter_unit_sec">seg</string>
     <string name="filter_unit_min">min</string>
     <string name="filter_unit_samples">amostras</string>
+
+    <!-- Favorite Locations Minimum-Starts Threshold (REQ-SET-075 / ATT-10326) -->
+    <string name="tuning_known_locations_min_starts_label">Partidas mínimas</string>
+    <string name="tuning_known_locations_min_starts_helper">Aplica-se ao mapa principal, locais favoritos e filtros (1 = mostrar todos · maior = apenas frequentes). Casa e locais manuais permanecem visíveis.</string>
 </resources>

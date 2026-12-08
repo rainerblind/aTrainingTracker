@@ -57,13 +57,19 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutTelemetrySample
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.LiveSparklineBuffer
 import com.atrainingtracker.trainingtracker.ui.util.SingleLiveEvent
 import com.atrainingtracker.trainingtracker.util.SnapshotChunkedList
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
+import com.atrainingtracker.util.LifecycleUtils
 import com.google.android.gms.maps.model.LatLng
 import java.util.Objects
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,12 +110,21 @@ class BANALServiceRepository private constructor(context: Context) {
     private var workoutSamplesRepo: WorkoutSamplesRepository = WorkoutSamplesRepository.getInstance(context)
     private val trackLock = Any()
     private val connectionLock = Any()
+    private val wheelCacheLock = Any()
+    private val trackSessionGeneration = AtomicLong(0L)
+    private val wheelPositionsRefreshGeneration = AtomicLong(0L)
+    private val activeSportTypeRefreshGeneration = AtomicLong(0L)
+    private val pathPointTimestampByDistance = HashMap<Double, Long>()
+    private val registeredReceivers = mutableListOf<BroadcastReceiver>()
+
+    @VisibleForTesting
+    @Volatile
+    internal var wallClockMsProvider: () -> Long = System::currentTimeMillis
 
     @Volatile
     private var cachedRehydrationSamples: List<WorkoutTelemetrySample>? = null
 
-    @Volatile
-    private var isRehydrating = false
+    private val isRehydrating = AtomicBoolean(false)
 
     @VisibleForTesting
     fun setWorkoutSamplesRepositoryForTesting(repo: WorkoutSamplesRepository) {
@@ -252,9 +267,11 @@ class BANALServiceRepository private constructor(context: Context) {
         )
     }
 
-    // --- Cached Wheel Positions & Active Equipment (REQ-SEN-030.2, ATT-7753 Finding 1 & 2) ---
-    private val cachedActiveWheelPositions = ConcurrentHashMap<Long, WheelPosition>()
-    private val cachedScopedWheelPositions = ConcurrentHashMap<Pair<Long, Long>, WheelPosition>()
+    // --- Cached Wheel Positions & Active Equipment (REQ-SEN-030.2, ATT-7753 Finding 1 & 2, REQ-STB-045.3) ---
+    @Volatile
+    private var cachedActiveWheelPositions: Map<Long, WheelPosition> = emptyMap()
+    @Volatile
+    private var cachedScopedWheelPositions: Map<Pair<Long, Long>, WheelPosition> = emptyMap()
     @Volatile
     private var activeEquipmentId: Long? = null
     @Volatile
@@ -304,6 +321,7 @@ class BANALServiceRepository private constructor(context: Context) {
             val wasIdle = previousMode == TrackingMode.READY
             val isActive = newTrackingMode == TrackingMode.TRACKING || newTrackingMode == TrackingMode.PAUSED
             if (wasIdle && isActive) {
+                synchronized(trackLock) { trackSessionGeneration.incrementAndGet() }
                 clearSparklineBuffers()
                 refreshWheelPositionsCache()
                 itpmsCoordinator.onTrackingStarted()
@@ -346,7 +364,7 @@ class BANALServiceRepository private constructor(context: Context) {
     }
 
     fun clearLapEvent() {
-        _lapEvent.value = null
+        _lapEvent.postValue(null)
     }
 
     // Listens for barometric altitude correction broadcasts to adjust live path points (REQ-TRK-047.2, REQ-FIL-072.3)
@@ -398,16 +416,23 @@ class BANALServiceRepository private constructor(context: Context) {
     }
 
     private fun registerInternalReceiver(receiver: BroadcastReceiver, filter: IntentFilter) {
-        if (android.os.Build.VERSION.SDK_INT == 0) {
-            // Plain JVM unit test stub where Process.myPid() inside ContextCompat is not mocked
-            return
-        }
+        if (android.os.Build.VERSION.SDK_INT == 0) return
         androidx.core.content.ContextCompat.registerReceiver(
             appContext,
             receiver,
             filter,
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        synchronized(registeredReceivers) { registeredReceivers.add(receiver) }
+    }
+
+    internal fun unregisterAllReceivers() {
+        val list: MutableList<BroadcastReceiver>? = registeredReceivers
+        if (list == null) return
+        val toUnregister = synchronized(list) { list.toList().also { list.clear() } }
+        for (receiver in toUnregister) {
+            LifecycleUtils.safeUnregisterReceiver(appContext, receiver, TAG)
+        }
     }
 
     init {
@@ -482,26 +507,24 @@ class BANALServiceRepository private constructor(context: Context) {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             val binder = service as? BANALService.BANALServiceComm
             if (DEBUG) Log.i(TAG, "onServiceConnected - binder=$binder")
-            val shouldUnbindLate = synchronized(connectionLock) {
+            val accepted = synchronized(connectionLock) {
                 isBinding = false
                 if (bindReferenceCount <= 0) {
                     isBoundToBanalService = false
                     _serviceBinder.value = null
-                    true
+                    try {
+                        appContext.unbindService(this)
+                    } catch (e: IllegalArgumentException) {
+                        runCatching { Log.e(TAG, "Late unbindService skipped: ${e.message}") }
+                    }
+                    false
                 } else {
                     isBoundToBanalService = true
                     _serviceBinder.value = binder // This "wakes up" the observation loop
-                    false
+                    true
                 }
             }
-            if (shouldUnbindLate) {
-                try {
-                    appContext.unbindService(this)
-                } catch (e: IllegalArgumentException) {
-                    Log.e(TAG, "Late unbindService skipped: ${e.message}")
-                }
-                return
-            }
+            if (!accepted) return
             if (binder != null) {
                 registeredRrBeatListeners.forEach { binder.addRrBeatListener(it) }
             }
@@ -519,32 +542,24 @@ class BANALServiceRepository private constructor(context: Context) {
     }
 
     /**
-     * Binds the repository to the BANALService. 
+     * Binds the repository to the BANALService.
      * Uses startService first to ensure the service remains alive even if the Activity unbinds.
      */
     fun bindToBANALService() {
-        val shouldBind = synchronized(connectionLock) {
+        synchronized(connectionLock) {
             bindReferenceCount++
             if (DEBUG) Log.i(TAG, "bindToBANALService() - count=$bindReferenceCount, isBound=$isBoundToBanalService")
             if (!isBoundToBanalService && !isBinding) {
                 isBinding = true
-                true
-            } else {
-                false
-            }
-        }
-        if (shouldBind) {
-            val intent = Intent(appContext, BANALService::class.java)
-            var bound = false
-            try {
-                appContext.safeStartService(intent, TAG)
-                bound = appContext.bindService(intent, banalServiceConnection, Context.BIND_AUTO_CREATE)
-            } finally {
-                if (!bound) {
-                    synchronized(connectionLock) {
-                        if (!isBoundToBanalService) {
-                            isBinding = false
-                        }
+                val intent = Intent(appContext, BANALService::class.java)
+                var bound = false
+                try {
+                    appContext.safeStartService(intent, TAG)
+                    bound = appContext.bindService(intent, banalServiceConnection, Context.BIND_AUTO_CREATE)
+                } finally {
+                    if (!bound && !isBoundToBanalService) {
+                        isBinding = false
+                        if (bindReferenceCount > 0) bindReferenceCount--
                     }
                 }
             }
@@ -555,23 +570,18 @@ class BANALServiceRepository private constructor(context: Context) {
      * Unbinds from the service. The observation loop will automatically stop.
      */
     fun unbindFromBANALService() {
-        val shouldUnbind = synchronized(connectionLock) {
+        synchronized(connectionLock) {
             if (bindReferenceCount > 0) bindReferenceCount--
             if (DEBUG) Log.i(TAG, "unbindFromBANALService() - count=$bindReferenceCount")
             if (bindReferenceCount == 0 && (isBoundToBanalService || isBinding)) {
                 _serviceBinder.value = null
                 isBoundToBanalService = false
                 isBinding = false
-                true
-            } else {
-                false
-            }
-        }
-        if (shouldUnbind) {
-            try {
-                appContext.unbindService(banalServiceConnection)
-            } catch (e: IllegalArgumentException) {
-                Log.e(TAG, "Service not registered or already unbound: ${e.message}")
+                try {
+                    appContext.unbindService(banalServiceConnection)
+                } catch (e: IllegalArgumentException) {
+                    runCatching { Log.e(TAG, "Service not registered or already unbound: ${e.message}") }
+                }
             }
         }
     }
@@ -581,23 +591,20 @@ class BANALServiceRepository private constructor(context: Context) {
      * and releasing the service connection when idle (REQ-TRK-049.2).
      */
     fun forceUnbindFromBANALService() {
-        val shouldUnbind = synchronized(connectionLock) {
-            if (DEBUG) Log.i(TAG, "forceUnbindFromBANALService() - resetting count=$bindReferenceCount, isBound=$isBoundToBanalService, isBinding=$isBinding")
+        synchronized(connectionLock) {
+            if (DEBUG) {
+                Log.i(TAG, "forceUnbindFromBANALService() - count=$bindReferenceCount, isBound=$isBoundToBanalService")
+            }
             bindReferenceCount = 0
             if (isBoundToBanalService || isBinding) {
                 _serviceBinder.value = null
                 isBoundToBanalService = false
                 isBinding = false
-                true
-            } else {
-                false
-            }
-        }
-        if (shouldUnbind) {
-            try {
-                appContext.unbindService(banalServiceConnection)
-            } catch (e: IllegalArgumentException) {
-                Log.e(TAG, "Service not registered or already unbound: ${e.message}")
+                try {
+                    appContext.unbindService(banalServiceConnection)
+                } catch (e: IllegalArgumentException) {
+                    runCatching { Log.e(TAG, "Service not registered or already unbound: ${e.message}") }
+                }
             }
         }
     }
@@ -608,6 +615,22 @@ class BANALServiceRepository private constructor(context: Context) {
      * 2. The loop is automatically cancelled if the binder becomes null (unbinding).
      * 3. We avoid "zombie" loops logging in the background after app shutdown.
      */
+    @Suppress("TooGenericExceptionCaught")
+    private fun drainPendingFilters(binder: BANALService.BANALServiceComm) {
+        if (pendingFilters.isEmpty()) return
+        for (key in pendingFilters.keys.toList()) {
+            val filter = pendingFilters[key] ?: continue
+            try {
+                binder.createFilter(filter)
+                pendingFilters.remove(key, filter)
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                runCatching { Log.w(TAG, "Failed to register pending filter $key (will retry): ${e.message}") }
+            }
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
     private fun startObservingBANALService() {
         if (DEBUG) Log.i(TAG, "startObservingBANALService()")
 
@@ -616,152 +639,15 @@ class BANALServiceRepository private constructor(context: Context) {
                 _isServiceConnected.value = (binder != null)
                 if (binder != null) {
                     if (DEBUG) Log.i(TAG, "Starting observation loop for binder: $binder")
-                    for (key in pendingFilters.keys.toList()) {
-                        pendingFilters.remove(key)?.let { binder.createFilter(it) }
-                    }
                     while (true) {
-                        // --- ACTIVITY TYPE ---
-                        val activityType = binder.activityType
-                        if (_activityType.value != activityType) {
-                            _activityType.value = activityType
+                        try {
+                            drainPendingFilters(binder)
+                            pollBinderTick(binder)
+                        } catch (e: Exception) {
+                            e.rethrowIfCancellation()
+                            runCatching { Log.w(TAG, "Observation loop tick error (will retry): ${e.message}") }
                         }
-
-                        // --- FILTERED SENSOR DATA ---
-                        val newSensorData = binder.allFilteredSensorData
-                        if (newSensorData != null) {
-                            val sparklineUpdated = updateSparklineBuffers(newSensorData)
-                            _allFilteredSensorData.value = newSensorData
-                            if (sparklineUpdated) {
-                                _sparklineTick.value += 1L
-                            }
-                            if (newSensorData.any { it.sensorType == SensorType.W_PRIME_BAL && it.value is Number }) {
-                                _wPrimeTelemetryHeartbeat.value += 1L
-                            }
-                        }
-
-                        // --- DEVICE AND SENSOR STATUS ---
-                        _searchingForDevice.value = binder.nameOfSearchingDevice
-                        _isSearchingForNewDevices.value = binder.isSearchingForNewRemoteDevices()
-                        _bSportType.value = binder.bSportType
-                        val currentActiveIds = binder.databaseIdsOfActiveRemoteDevices ?: emptyList()
-                        if (_activeRemoteDevicesIds.value != currentActiveIds) {
-                            _activeRemoteDevicesIds.value = currentActiveIds
-                            refreshWheelPositionsCache()
-                            refreshAllItpmsBaselines()
-                        }
-                        refreshActiveSportTypeId(binder, force = false)
-                        _newlyFoundDevicesIds.value = binder.getIdsOfNewlyFoundDevices()
-
-                        val activeSensors = binder.availableSensorTypeSet?.toSet() ?: emptySet()
-                        _activeSensors.value = activeSensors
-
-                        // Update source device mapping for active sensors
-                        val sourceMapping = mutableMapOf<SensorType, Long>()
-                        activeSensors.forEach { type ->
-                            sourceMapping[type] = binder.getSourceDeviceId(type)
-                        }
-                        _sensorSourceDeviceIds.value = sourceMapping
-
-                        _allActiveDevicesTelemetry.value = binder.activeDevicesIncludingSpeedAndLocationDevices?.map { device ->
-                            val (hrHealthTier, hrModality) = PrimaryHrSensorArbitrator.resolveDeviceHrTelemetryMetadata(device)
-                            DeviceTelemetry(
-                                deviceId = device.deviceId,
-                                mainValue = device.mainSensorData,
-                                allValues = device.allSensorData ?: emptyList(),
-                                batteryPercentage = device.batteryPercentage,
-                                hrHealthTier = hrHealthTier,
-                                hrModality = hrModality
-                            )
-                        } ?: emptyList()
-
-                        // --- LOCATION AND NAVIGATION ---
-                        val latData = binder.getBestSensorData(SensorType.LATITUDE)
-                        val lonData = binder.getBestSensorData(SensorType.LONGITUDE)
-
-                        var locationChanged = false
-                        if (latData?.value is Double && lonData?.value is Double) {
-                            val newLocation = LatLng(latData.value as Double, lonData.value as Double)
-                            if (_currentLocation.value != newLocation) {
-                                _currentLocation.value = newLocation
-                                locationChanged = true
-                            }
-                        }
-
-                        val currentAccuracy = (binder.getBestSensorData(SensorType.ACCURACY)?.value as? Number)?.toDouble()
-                        _currentLocationAccuracy.value = currentAccuracy
-
-                        // --- PRIMARY METRICS ---
-                        val currentSpeed = binder.getBestSensorData(SensorType.SPEED_mps)?.value as? Double
-                        val currentAltitude = binder.getBestSensorData(SensorType.ALTITUDE)?.value as? Double
-                        val currentDistance = binder.getBestSensorData(SensorType.DISTANCE_m)?.value as? Double
-
-                        val distanceChanged = (currentDistance != null && currentDistance != _currentDistance.value)
-
-                        _currentSpeed.value = currentSpeed
-                        _currentAltitude.value = currentAltitude
-                        val bearingData = binder.getBestSensorData(SensorType.BEARING)
-                        _currentBearing.value = bearingData?.value as? Double
-                        _currentDistance.value = currentDistance
-                        _isAltimeterCalibrated.value = binder.isAltimeterCalibrated()
-
-                        // REQ-TRK-048.5: Suppress appending redundant track breadcrumbs when stationary and within deadband (3.0m)
-                        val location = _currentLocation.value
-                        val isStationary = (currentSpeed ?: 0.0) <= SpeedAndLocationDevice.SPEED_ZERO_THRESHOLD
-                        if (location != null && locationChanged) {
-                            val lastTrackPoint = _currentTrack.value.lastOrNull()
-                            var isSpiderJitter = false
-                            if (isStationary && lastTrackPoint != null) {
-                                val distanceResults = FloatArray(1)
-                                Location.distanceBetween(
-                                    lastTrackPoint.latitude, lastTrackPoint.longitude,
-                                    location.latitude, location.longitude,
-                                    distanceResults
-                                )
-                                if (distanceResults[0] <= 3.0f) {
-                                    isSpiderJitter = true
-                                }
-                            }
-
-                            if (!isSpiderJitter && TrainingApplication.getTrackingMode() == TrackingMode.TRACKING) {
-                                synchronized(trackLock) {
-                                    _currentTrack.value = appendToTrack(_currentTrack.value, location)
-                                }
-                            }
-                        }
-
-                        // REQ-TRK-042.1 & REQ-TRK-048.5: Only append PathPoint when location is valid and not stationary spider jitter
-                        if (TrainingApplication.getTrackingMode() == TrackingMode.TRACKING && location != null && (locationChanged || distanceChanged)) {
-                            val lastPathPoint = _currentPathPoints.value.lastOrNull()?.latLng
-                            var isPathJitter = false
-                            if (isStationary && !distanceChanged && lastPathPoint != null) {
-                                val distanceResults = FloatArray(1)
-                                Location.distanceBetween(
-                                    lastPathPoint.latitude, lastPathPoint.longitude,
-                                    location.latitude, location.longitude,
-                                    distanceResults
-                                )
-                                if (distanceResults[0] <= 3.0f) {
-                                    isPathJitter = true
-                                }
-                            }
-
-                            if (!isPathJitter) {
-                                val resolvedDistance = currentDistance ?: if (_currentPathPoints.value.isEmpty()) 0.0 else null
-                                if (resolvedDistance != null && resolvedDistance.isFinite() && resolvedDistance >= 0.0) {
-                                    val newPathPoint = com.atrainingtracker.trainingtracker.ui.map.PathPoint(
-                                        distance = resolvedDistance, latLng = location, altitude = currentAltitude
-                                    )
-                                    synchronized(trackLock) {
-                                        _currentPathPoints.value = com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizer
-                                            .appendMonotonicLivePathPoint(_currentPathPoints.value, newPathPoint, ::appendToTrack)
-                                    }
-                                }
-                            }
-                        }
-
-                        if (DEBUG) Log.i(TAG, "BANALService update loop - binder=$binder")
-
-                        delay(1000) // Pulse every second
+                        delay(1000) // Pulse every second — strictly outside try/catch so errors never spin
                     }
                 } else {
                     if (DEBUG) Log.i(TAG, "Binder is null, observation loop is suspended")
@@ -770,28 +656,153 @@ class BANALServiceRepository private constructor(context: Context) {
         }
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod")
+    private fun pollBinderTick(binder: BANALService.BANALServiceComm) {
+        // --- ACTIVITY TYPE ---
+        val activityType = binder.activityType
+        if (_activityType.value != activityType) _activityType.value = activityType
+
+        // --- FILTERED SENSOR DATA ---
+        val newSensorData = binder.allFilteredSensorData
+        if (newSensorData != null) {
+            val sparklineUpdated = updateSparklineBuffers(newSensorData)
+            _allFilteredSensorData.value = newSensorData
+            if (sparklineUpdated) _sparklineTick.value += 1L
+            if (newSensorData.any { it.sensorType == SensorType.W_PRIME_BAL && it.value is Number }) {
+                _wPrimeTelemetryHeartbeat.value += 1L
+            }
+        }
+
+        // --- DEVICE AND SENSOR STATUS ---
+        _searchingForDevice.value = binder.nameOfSearchingDevice
+        _isSearchingForNewDevices.value = binder.isSearchingForNewRemoteDevices()
+        _bSportType.value = binder.bSportType
+        val currentActiveIds = binder.databaseIdsOfActiveRemoteDevices ?: emptyList()
+        if (_activeRemoteDevicesIds.value != currentActiveIds) {
+            _activeRemoteDevicesIds.value = currentActiveIds
+            refreshWheelPositionsCache()
+            refreshAllItpmsBaselines()
+        }
+        refreshActiveSportTypeId(binder, force = false)
+        _newlyFoundDevicesIds.value = binder.getIdsOfNewlyFoundDevices()
+
+        val activeSensors = binder.availableSensorTypeSet?.toSet() ?: emptySet()
+        _activeSensors.value = activeSensors
+
+        val sourceMapping = mutableMapOf<SensorType, Long>()
+        activeSensors.forEach { type -> sourceMapping[type] = binder.getSourceDeviceId(type) }
+        _sensorSourceDeviceIds.value = sourceMapping
+
+        _allActiveDevicesTelemetry.value = binder.activeDevicesIncludingSpeedAndLocationDevices?.map { device ->
+            val (hrHealthTier, hrModality) = PrimaryHrSensorArbitrator.resolveDeviceHrTelemetryMetadata(device)
+            DeviceTelemetry(
+                deviceId = device.deviceId,
+                mainValue = device.mainSensorData,
+                allValues = device.allSensorData ?: emptyList(),
+                batteryPercentage = device.batteryPercentage,
+                hrHealthTier = hrHealthTier,
+                hrModality = hrModality
+            )
+        } ?: emptyList()
+
+        // --- LOCATION AND NAVIGATION ---
+        val lat = binder.getBestSensorData(SensorType.LATITUDE)?.value as? Double
+        val lon = binder.getBestSensorData(SensorType.LONGITUDE)?.value as? Double
+        var locationChanged = false
+        if (lat != null && lon != null && GeoUtils.isValidGpsCoordinate(lat, lon)) {
+            val newLocation = LatLng(lat, lon)
+            if (_currentLocation.value != newLocation) {
+                _currentLocation.value = newLocation
+                locationChanged = true
+            }
+        }
+        _currentLocationAccuracy.value = (binder.getBestSensorData(SensorType.ACCURACY)?.value as? Number)?.toDouble()
+
+        // --- PRIMARY METRICS ---
+        val currentSpeed = binder.getBestSensorData(SensorType.SPEED_mps)?.value as? Double
+        val currentAltitude = binder.getBestSensorData(SensorType.ALTITUDE)?.value as? Double
+        val currentDistance = binder.getBestSensorData(SensorType.DISTANCE_m)?.value as? Double
+        val distanceChanged = (currentDistance != null && currentDistance != _currentDistance.value)
+
+        _currentSpeed.value = currentSpeed
+        _currentAltitude.value = currentAltitude
+        _currentBearing.value = binder.getBestSensorData(SensorType.BEARING)?.value as? Double
+        _currentDistance.value = currentDistance
+        _isAltimeterCalibrated.value = binder.isAltimeterCalibrated()
+
+        appendLiveTrackAndPathPoint(currentSpeed, currentAltitude, currentDistance, locationChanged, distanceChanged)
+        if (DEBUG) Log.i(TAG, "BANALService update loop - binder=$binder")
+    }
+
+    private fun appendLiveTrackAndPathPoint(
+        currentSpeed: Double?, currentAltitude: Double?, currentDistance: Double?,
+        locationChanged: Boolean, distanceChanged: Boolean
+    ) {
+        val location = _currentLocation.value ?: return
+        if (TrainingApplication.getTrackingMode() != TrackingMode.TRACKING) return
+        val isStationary = (currentSpeed ?: 0.0) <= SpeedAndLocationDevice.SPEED_ZERO_THRESHOLD
+        if (locationChanged && !isWithinSpiderDeadband(isStationary, _currentTrack.value.lastOrNull(), location)) {
+            synchronized(trackLock) { _currentTrack.value = appendToTrack(_currentTrack.value, location) }
+        }
+        if (locationChanged || distanceChanged) {
+            appendLivePathPoint(location, isStationary, currentAltitude, currentDistance, distanceChanged)
+        }
+    }
+
+    private fun appendLivePathPoint(
+        location: LatLng, isStationary: Boolean, currentAltitude: Double?,
+        currentDistance: Double?, distanceChanged: Boolean
+    ) {
+        val lastPathPoint = _currentPathPoints.value.lastOrNull()?.latLng
+        if (!distanceChanged && isWithinSpiderDeadband(isStationary, lastPathPoint, location)) return
+        val resolvedDistance = currentDistance ?: if (_currentPathPoints.value.isEmpty()) 0.0 else null
+        if (resolvedDistance == null || !resolvedDistance.isFinite() || resolvedDistance < 0.0) return
+        val newPathPoint = com.atrainingtracker.trainingtracker.ui.map.PathPoint(
+            distance = resolvedDistance,
+            latLng = location,
+            altitude = currentAltitude?.takeIf { it.isFinite() }
+        )
+        val nowMs = wallClockMsProvider()
+        synchronized(trackLock) {
+            val prev = _currentPathPoints.value
+            val updated = com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizer
+                .appendMonotonicLivePathPoint(prev, newPathPoint, ::appendToTrack)
+            if (updated !== prev) pathPointTimestampByDistance[resolvedDistance] = nowMs
+            _currentPathPoints.value = updated
+        }
+    }
+
+    private fun isWithinSpiderDeadband(isStationary: Boolean, previous: LatLng?, current: LatLng): Boolean {
+        if (!isStationary || previous == null) return false
+        val results = FloatArray(1)
+        Location.distanceBetween(previous.latitude, previous.longitude, current.latitude, current.longitude, results)
+        return results[0] <= SPIDER_JITTER_DEADBAND_METERS
+    }
+
     private fun refreshActiveSportTypeId(binder: BANALService.BANALServiceComm, force: Boolean) {
-        val userLocked = runCatching { binder.userSelectedBSportType != null }.getOrDefault(false)
-        val userSportId = if (userLocked) runCatching { binder.sportTypeId }.getOrDefault(-1L) else -1L
-        val activeIds = (runCatching { binder.databaseIdsOfActiveRemoteDevices }.getOrNull() ?: emptyList()).toSet()
-        val currentBSport = runCatching { binder.bSportType }.getOrDefault(BSportType.UNKNOWN)
+        val userLocked = runCatchingCancellable { binder.userSelectedBSportType != null }.getOrDefault(false)
+        val userSportId = if (userLocked) runCatchingCancellable { binder.sportTypeId }.getOrDefault(-1L) else -1L
+        val activeIds = (runCatchingCancellable { binder.databaseIdsOfActiveRemoteDevices }
+            .getOrNull() ?: emptyList()).toSet()
+        val currentBSport = runCatchingCancellable { binder.bSportType }.getOrDefault(BSportType.UNKNOWN)
         val input = LiveSportTypeDetectionInput(userLocked, userSportId, activeIds, currentBSport)
         if (!force && input == lastSportDetectionInput) return
         lastSportDetectionInput = input
+        val generation = activeSportTypeRefreshGeneration.incrementAndGet()
 
         if (userLocked || activeIds.isEmpty()) {
             _activeSportTypeId.value = LiveSportTypeDetector.resolveLiveSportTypeId(input) { _, _ -> null }
             return
         }
         val job = repositoryScope.launch(Dispatchers.IO) {
-            val resolved = runCatching {
+            val resolved = runCatchingCancellable {
                 val discovery = com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
                     .getInstance(appContext)
                 LiveSportTypeDetector.resolveLiveSportTypeId(input) { ids, bSport ->
                     discovery.resolveLiveLinkedSportTypeId(ids, bSport)
                 }
             }.getOrNull()
-            if (lastSportDetectionInput == input) {
+            if (activeSportTypeRefreshGeneration.get() == generation) {
                 _activeSportTypeId.value = resolved
             }
         }
@@ -892,7 +903,10 @@ class BANALServiceRepository private constructor(context: Context) {
         activeDeviceIds: List<Long>? = null
     ) {
         if (activeDeviceIds != null) _activeRemoteDevicesIds.value = activeDeviceIds
-        activeEquipmentId = equipmentId
+        synchronized(wheelCacheLock) {
+            wheelPositionsRefreshGeneration.incrementAndGet()
+            activeEquipmentId = equipmentId
+        }
         itpmsCoordinator.onActiveEquipmentResolved(equipmentId)
     }
 
@@ -902,14 +916,16 @@ class BANALServiceRepository private constructor(context: Context) {
     fun clearBreadcrumbs() {
         if (DEBUG) Log.i(TAG, "clearBreadcrumbs()")
         synchronized(trackLock) {
+            trackSessionGeneration.incrementAndGet()
             _currentTrack.value = emptyList()
             _currentPathPoints.value = emptyList()
+            pathPointTimestampByDistance.clear()
+            cachedRehydrationSamples = null
         }
         ItpmsLocationBridge.resetSessionState()
         lastObservedItpmsWheelIds = emptySet()
         itpmsCoordinator.clearSession()
         clearSparklineBuffers()
-        cachedRehydrationSamples = null
     }
 
     /** Discards any unconsumed pending iTPMS circumference snapshot (REQ-SEN-038.2, REQ-SEN-041.3). */
@@ -924,7 +940,9 @@ class BANALServiceRepository private constructor(context: Context) {
         itpmsCoordinator.onEquipmentCarryOverCleared(equipmentId)
 
     /** Refreshes in-memory wheel position mappings off the main thread (`REQ-SEN-030.2`, `REQ-SEN-040.2`, `.4`). */
+    @Suppress("TooGenericExceptionCaught")
     fun refreshWheelPositionsCache() {
+        val generation = wheelPositionsRefreshGeneration.incrementAndGet()
         trackBackgroundIoJob(repositoryScope.launch(Dispatchers.IO) {
             try {
                 val eqRepo = EquipmentRepository.getInstance(appContext)
@@ -938,13 +956,7 @@ class BANALServiceRepository private constructor(context: Context) {
                         newScopedMap[Pair(eq.id, devId)] = pos
                     }
                 }
-                cachedScopedWheelPositions.clear()
-                cachedScopedWheelPositions.putAll(newScopedMap)
-
                 val resolvedEqId = resolveUniqueBikeIdForDevices(activeDeviceIds, eqRepo, equipmentList)
-                activeEquipmentId = resolvedEqId
-                itpmsCoordinator.onActiveEquipmentResolved(resolvedEqId)
-
                 val newActiveDeviceMap = mutableMapOf<Long, WheelPosition>()
                 if (resolvedEqId != null) {
                     for ((key, pos) in newScopedMap) {
@@ -953,10 +965,23 @@ class BANALServiceRepository private constructor(context: Context) {
                 } else {
                     for ((key, pos) in newScopedMap) newActiveDeviceMap.putIfAbsent(key.second, pos)
                 }
-                cachedActiveWheelPositions.clear()
-                cachedActiveWheelPositions.putAll(newActiveDeviceMap)
-            } catch (t: Throwable) {
-                runCatching { if (DEBUG) Log.w(TAG, "Failed to refresh wheel positions cache: ${t.message}") }
+
+                val committed = synchronized(wheelCacheLock) {
+                    if (wheelPositionsRefreshGeneration.get() != generation) {
+                        false
+                    } else {
+                        cachedScopedWheelPositions = newScopedMap.toMap()
+                        activeEquipmentId = resolvedEqId
+                        cachedActiveWheelPositions = newActiveDeviceMap.toMap()
+                        true
+                    }
+                }
+                if (committed && wheelPositionsRefreshGeneration.get() == generation) {
+                    itpmsCoordinator.onActiveEquipmentResolved(resolvedEqId)
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                runCatching { if (DEBUG) Log.w(TAG, "Failed to refresh wheel positions cache: ${e.message}") }
             }
         })
     }
@@ -991,10 +1016,13 @@ class BANALServiceRepository private constructor(context: Context) {
 
     @androidx.annotation.VisibleForTesting
     fun setCachedWheelPosition(deviceId: Long, position: WheelPosition, equipmentId: Long? = null) {
-        cachedActiveWheelPositions[deviceId] = position
-        if (equipmentId != null) {
-            cachedScopedWheelPositions[Pair(equipmentId, deviceId)] = position
-            activeEquipmentId = equipmentId
+        synchronized(wheelCacheLock) {
+            wheelPositionsRefreshGeneration.incrementAndGet()
+            cachedActiveWheelPositions = cachedActiveWheelPositions + (deviceId to position)
+            if (equipmentId != null) {
+                cachedScopedWheelPositions = cachedScopedWheelPositions + (Pair(equipmentId, deviceId) to position)
+                activeEquipmentId = equipmentId
+            }
         }
     }
 
@@ -1036,8 +1064,7 @@ class BANALServiceRepository private constructor(context: Context) {
             Objects.hash(sensorType, filterType, filterConstant, sourceDeviceId)
         } else 0
         val matchingExisting = sparklineBuffers[sensorFieldId]?.takeIf {
-            (sourceDeviceId > 0L && it.sourceDeviceId == sourceDeviceId && it.deviceIdHash == deviceIdHash) ||
-                (sourceDeviceId <= 0L && it.sourceDeviceId <= 0L && it.configHash == configHash)
+            it.matchesRegistration(sensorType, filterType, filterConstant, sourceDeviceName, sourceDeviceId)
         }
         if (matchingExisting != null && matchingExisting.horizonSeconds == horizonSeconds) {
             return matchingExisting.buffer
@@ -1046,10 +1073,12 @@ class BANALServiceRepository private constructor(context: Context) {
         if (matchingExisting != null) {
             buffer.transferFrom(matchingExisting.buffer)
         } else {
-            cachedRehydrationSamples?.let { cached ->
-                val metricValues = cached.mapNotNull { extractSampleValueForSensorType(it, sensorType) }
-                if (metricValues.isNotEmpty()) {
-                    buffer.backfillHistoricalSamples(metricValues)
+            synchronized(trackLock) {
+                cachedRehydrationSamples?.let { cached ->
+                    val metricValues = cached.mapNotNull { extractSampleValueForSensorType(it, sensorType) }
+                    if (metricValues.isNotEmpty()) {
+                        buffer.backfillHistoricalSamples(metricValues)
+                    }
                 }
             }
         }
@@ -1100,8 +1129,10 @@ class BANALServiceRepository private constructor(context: Context) {
      * Resets all registered sparkline buffers (REQ-TRK-059.6, ATT-6710).
      */
     fun clearSparklineBuffers() {
-        sparklineBuffers.values.forEach { it.buffer.clear() }
-        cachedRehydrationSamples = null
+        synchronized(trackLock) {
+            sparklineBuffers.values.forEach { it.buffer.clear() }
+            cachedRehydrationSamples = null
+        }
     }
 
     /**
@@ -1113,18 +1144,9 @@ class BANALServiceRepository private constructor(context: Context) {
         if (sparklineBuffers.isEmpty() || sensorDataList.isEmpty()) return false
         var updated = false
         for (sensorData in sensorDataList) {
-            val numericVal = (sensorData.value as? Number)?.toFloat() ?: continue
-            val nameHash = Objects.hash(sensorData.sensorType, sensorData.filterType, sensorData.filterConstant, sensorData.deviceName)
-            val idHash = if (sensorData.deviceId > 0L) {
-                Objects.hash(sensorData.sensorType, sensorData.filterType, sensorData.filterConstant, sensorData.deviceId)
-            } else 0
+            val numericVal = (sensorData.value as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: continue
             for (reg in sparklineBuffers.values) {
-                val matched = if (sensorData.deviceId > 0L && reg.sourceDeviceId > 0L) {
-                    reg.deviceIdHash == idHash
-                } else {
-                    reg.configHash == nameHash
-                }
-                if (matched) {
+                if (reg.matchesSensorData(sensorData)) {
                     reg.buffer.addSample(numericVal)
                     updated = true
                 }
@@ -1133,33 +1155,26 @@ class BANALServiceRepository private constructor(context: Context) {
         return updated
     }
 
+    @VisibleForTesting
+    internal fun recordPathPointTimestampForTesting(distance: Double, timestampMs: Long) {
+        synchronized(trackLock) { pathPointTimestampByDistance[distance] = timestampMs }
+    }
+
     /**
      * REQ-TRK-047.2: Retroactively adjusts recorded path points for the live cockpit elevation profile.
      * When t0Ms <= 0, applies uniform shift (Case A).
      * When t0Ms > 0, applies piecewise-linear drift interpolation across [t0, t1] (Case B).
      */
     fun applyRetroactiveAltitudeCorrection(deltaOffset: Double, t0Ms: Long = -1L, t1Ms: Long = -1L) {
-        if (Math.abs(deltaOffset) < 0.001) return
         synchronized(trackLock) {
             val currentPoints = _currentPathPoints.value
             if (currentPoints.isEmpty()) return
-
-            val count = currentPoints.size
-            val updatedPoints = if (t0Ms <= 0L || t1Ms <= t0Ms) {
-                // Case A: Uniform shift
-                currentPoints.map { point ->
-                    val alt = point.altitude?.let { it + deltaOffset }
-                    point.copy(altitude = alt)
-                }
-            } else {
-                // Case B: Piecewise-linear drift across path points
-                currentPoints.mapIndexed { index, point ->
-                    val fraction = if (count > 1) index.toDouble() / (count - 1) else 1.0
-                    val alt = point.altitude?.let { it + deltaOffset * fraction }
-                    point.copy(altitude = alt)
-                }
+            val updatedPoints = applyRetroactiveAltitudeDrift(
+                currentPoints, pathPointTimestampByDistance, deltaOffset, t0Ms, t1Ms
+            )
+            if (updatedPoints !== currentPoints) {
+                _currentPathPoints.value = SnapshotChunkedList.from(updatedPoints)
             }
-            _currentPathPoints.value = SnapshotChunkedList.from(updatedPoints)
         }
     }
 
@@ -1171,18 +1186,24 @@ class BANALServiceRepository private constructor(context: Context) {
         }
     }
 
+    private fun isActiveTrackingMode(): Boolean {
+        val mode = TrainingApplication.getTrackingMode()
+        return mode == TrackingMode.TRACKING || mode == TrackingMode.PAUSED
+    }
+
     /**
      * Checks if active session requires telemetry rehydration on process restart / reconnect (REQ-TRK-080.1, ATT-7877).
      */
+    @Suppress("TooGenericExceptionCaught")
     fun checkAndTriggerRehydration() {
         val mode = TrainingApplication.getTrackingMode()
-        if (mode != TrackingMode.TRACKING && mode != TrackingMode.PAUSED) return
-        if (_currentTrack.value.isNotEmpty()) return
-        if (isRehydrating) return
+        val skip = (mode != TrackingMode.TRACKING && mode != TrackingMode.PAUSED) || _currentTrack.value.isNotEmpty()
+        if (skip || !isRehydrating.compareAndSet(false, true)) return
 
-        isRehydrating = true
+        val expectedGeneration = trackSessionGeneration.get()
         trackBackgroundIoJob(repositoryScope.launch(Dispatchers.IO) {
             try {
+                if (trackSessionGeneration.get() != expectedGeneration || !isActiveTrackingMode()) return@launch
                 val activeWorkoutId = TrainingApplication.getActiveWorkoutID()
                 val baseFileName = if (activeWorkoutId > 0) {
                     WorkoutSummariesDatabaseManager.getInstance(appContext).getBaseFileName(activeWorkoutId)
@@ -1191,12 +1212,13 @@ class BANALServiceRepository private constructor(context: Context) {
                 }
 
                 if (!baseFileName.isNullOrBlank()) {
-                    rehydrateActiveWorkoutTelemetry(baseFileName)
+                    rehydrateActiveWorkoutTelemetryInternal(baseFileName, expectedGeneration)
                 }
-            } catch (e: RuntimeException) {
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 runCatching { if (DEBUG) Log.w(TAG, "Telemetry rehydration skipped", e) }
             } finally {
-                isRehydrating = false
+                isRehydrating.set(false)
             }
         })
     }
@@ -1208,39 +1230,56 @@ class BANALServiceRepository private constructor(context: Context) {
      * @param baseFileName SQLite table base file name for active workout.
      */
     suspend fun rehydrateActiveWorkoutTelemetry(baseFileName: String) = withContext(Dispatchers.IO) {
-        if (baseFileName.isBlank()) return@withContext
+        rehydrateActiveWorkoutTelemetryInternal(baseFileName, trackSessionGeneration.get())
+    }
+
+    private fun toValidHistoricalPathPoint(
+        s: WorkoutTelemetrySample,
+        historicalTimestamps: MutableMap<Double, Long>
+    ): com.atrainingtracker.trainingtracker.ui.map.PathPoint? =
+        if (s.latitude == null || s.longitude == null || !GeoUtils.isValidGpsCoordinate(s.latitude, s.longitude)) {
+            null
+        } else if (s.distanceMeters == null || !s.distanceMeters.isFinite()) {
+            null
+        } else {
+            val tsMs = parseWorkoutSampleTimeMs(s.timeString)
+            if (tsMs > 0L) historicalTimestamps.putIfAbsent(s.distanceMeters, tsMs)
+            com.atrainingtracker.trainingtracker.ui.map.PathPoint(
+                distance = s.distanceMeters,
+                latLng = LatLng(s.latitude, s.longitude),
+                altitude = s.altitude?.takeIf { it.isFinite() }
+            )
+        }
+
+    private suspend fun rehydrateActiveWorkoutTelemetryInternal(baseFileName: String, expectedGeneration: Long) {
+        if (baseFileName.isBlank()) return
         val samples = workoutSamplesRepo.getSamples(baseFileName)
-        if (samples.isEmpty()) return@withContext
+        if (samples.isEmpty()) return
 
-        cachedRehydrationSamples = samples
-
-        // 1. Rehydrate map track and path points
         val historicalTrack = samples.mapNotNull { s ->
-            if (s.latitude != null && s.longitude != null) {
+            if (s.latitude != null && s.longitude != null && GeoUtils.isValidGpsCoordinate(s.latitude, s.longitude)) {
                 LatLng(s.latitude, s.longitude)
             } else null
         }
-        val historicalPathPoints = samples.mapNotNull { s ->
-            if (s.latitude != null && s.longitude != null && s.distanceMeters != null) {
-                com.atrainingtracker.trainingtracker.ui.map.PathPoint(
-                    distance = s.distanceMeters, latLng = LatLng(s.latitude, s.longitude), altitude = s.altitude
-                )
-            } else null
-        }
+        val historicalTimestamps = HashMap<Double, Long>()
+        val historicalPathPoints = samples.mapNotNull { toValidHistoricalPathPoint(it, historicalTimestamps) }
 
         synchronized(trackLock) {
-            _currentTrack.value = SnapshotChunkedList.from(historicalTrack + _currentTrack.value)
+            if (trackSessionGeneration.get() != expectedGeneration || !isActiveTrackingMode()) return@synchronized
+            cachedRehydrationSamples = samples
+            _currentTrack.value = SnapshotChunkedList.from(mergeRehydratedTrack(historicalTrack, _currentTrack.value))
             val mergedPathPoints = com.atrainingtracker.trainingtracker.ui.map.ElevationProfilePathSanitizer
                 .mergeRehydratedPathPoints(historicalPathPoints, _currentPathPoints.value)
             _currentPathPoints.value = SnapshotChunkedList.from(mergedPathPoints)
+            for ((dist, tsMs) in historicalTimestamps) pathPointTimestampByDistance.putIfAbsent(dist, tsMs)
+            backfillSparklinesLocked(samples)
         }
+    }
 
-        // 2. Backfill registered sparkline buffers
+    private fun backfillSparklinesLocked(samples: List<WorkoutTelemetrySample>) {
         for (reg in sparklineBuffers.values) {
             val metricValues = samples.mapNotNull { extractSampleValueForSensorType(it, reg.sensorType) }
-            if (metricValues.isNotEmpty()) {
-                reg.buffer.backfillHistoricalSamples(metricValues)
-            }
+            if (metricValues.isNotEmpty()) reg.buffer.backfillHistoricalSamples(metricValues)
         }
     }
 
@@ -1253,7 +1292,7 @@ class BANALServiceRepository private constructor(context: Context) {
             SensorType.ALTITUDE -> sample.altitude?.toFloat()
             SensorType.DISTANCE_m -> sample.distanceMeters?.toFloat()
             else -> null
-        }
+        }?.takeIf { it.isFinite() }
     }
 
     // --- Helper methods to communicate with BANALService via Binder ---
@@ -1364,6 +1403,7 @@ class BANALServiceRepository private constructor(context: Context) {
 
     companion object {
         private const val TAG = "BANALServiceRepository"
+        private const val SPIDER_JITTER_DEADBAND_METERS = 3.0f
         private val DEBUG = BANALService.getDebug(true)
 
         @Volatile
@@ -1403,7 +1443,9 @@ class BANALServiceRepository private constructor(context: Context) {
             }
             if (previous != null && previous !== newInstance) {
                 runCatching {
-                    previous.pendingFilters.clear()
+                    previous.unregisterAllReceivers()
+                    @Suppress("USELESS_CAST")
+                    (previous.pendingFilters as MutableMap<*, *>?)?.clear()
                     val scope: CoroutineScope? = previous.repositoryScope
                     val scopeJob = scope?.coroutineContext?.get(Job)
                     val shouldJoinScope = scopeJob != null && previous.repositoryDispatcher === Dispatchers.Default

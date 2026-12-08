@@ -1331,6 +1331,268 @@ def _atomic_copy_file(src_path: str, dest_path: str) -> None:
     os.replace(tmp_path, dest_path)
 
 
+def resolve_primary_repo_root(repo_root: str = ".") -> Tuple[str, str, bool]:
+    """
+    REQ-PRO-144.2: Resolves (current_worktree_root, primary_worktree_root, is_linked_worktree)
+    using `git rev-parse --path-format=absolute --git-common-dir`.
+    """
+    abs_fallback = os.path.abspath(repo_root)
+    top_res = _run_git(["rev-parse", "--path-format=absolute", "--show-toplevel"], abs_fallback, check=False)
+    current_root = (
+        os.path.abspath(top_res.stdout.strip())
+        if top_res.returncode == 0 and top_res.stdout.strip()
+        else abs_fallback
+    )
+    common_res = _run_git(["rev-parse", "--path-format=absolute", "--git-common-dir"], abs_fallback, check=False)
+    primary_root = current_root
+    if common_res.returncode == 0 and common_res.stdout.strip():
+        common_dir = os.path.abspath(common_res.stdout.strip())
+        if os.path.basename(common_dir) == ".git":
+            primary_root = os.path.dirname(common_dir)
+    is_linked = os.path.realpath(current_root) != os.path.realpath(primary_root)
+    return current_root, primary_root, is_linked
+
+
+def _parse_properties_map(path: str) -> Dict[str, str]:
+    """Parses active key=value entries from a Java .properties file."""
+    props: Dict[str, str] = {}
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        for raw_line in f:
+            stripped = raw_line.strip()
+            if not stripped or stripped.startswith("#") or stripped.startswith("!"):
+                continue
+            m = re.match(r"^([^=:\s][^=:]*?)\s*[=:]\s*(.*)$", stripped)
+            if m:
+                props[m.group(1).strip()] = m.group(2).strip()
+    return props
+
+
+def _rewrite_keystore_property(release_bytes: bytes, resolved_keystore: str) -> bytes:
+    """Rewrites relative keyStore property lines in release.properties bytes to resolved_keystore."""
+    text = release_bytes.decode("utf-8", errors="replace")
+    out_lines: List[str] = []
+    replaced = False
+    for line in text.splitlines(keepends=True):
+        m = re.match(r"^(\s*keyStore\s*[=:]\s*)(.*?)(\r?\n?)$", line)
+        if m and not line.lstrip().startswith(("#", "!")):
+            out_lines.append(f"{m.group(1)}{resolved_keystore}{m.group(3)}")
+            replaced = True
+        else:
+            out_lines.append(line)
+    if not replaced:
+        sep = "" if not text or text.endswith(("\n", "\r")) else "\n"
+        out_lines.append(f"{sep}keyStore={resolved_keystore}\n")
+    return "".join(out_lines).encode("utf-8")
+
+
+def _write_private_file_bytes(dest_path: str, data: bytes) -> None:
+    """Atomically writes data to dest_path with strict 0o600 permissions."""
+    parent = os.path.dirname(os.path.abspath(dest_path))
+    os.makedirs(parent, exist_ok=True)
+    tmp_path = f"{dest_path}.tmp.{os.getpid()}"
+    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    f_obj = None
+    try:
+        os.chmod(tmp_path, 0o600)
+        f_obj = os.fdopen(fd, "wb")
+        with f_obj:
+            f_obj.write(data)
+    except Exception:
+        if f_obj is None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if os.path.lexists(tmp_path):
+            os.unlink(tmp_path)
+        raise
+    os.chmod(tmp_path, 0o600)
+    os.replace(tmp_path, dest_path)
+    os.chmod(dest_path, 0o600)
+
+
+def _prepare_beta_local_configs(
+    current_root: str,
+    primary_root: str,
+    is_linked: bool,
+    dry_run: bool = False,
+) -> Tuple[bool, List[str], List[str], str]:
+    """
+    REQ-PRO-144.2: Validates real non-empty secrets.properties (failing closed if missing, empty,
+    or identical/default-only vs secrets.defaults.properties), app/google-services.json,
+    release.properties, and referenced keyStore (resolved relative to source worktree).
+    When running in a linked secondary worktree where any of those gitignored files are absent
+    locally and dry_run=False, hydrates them ephemerally with 0o600 permissions and returns
+    (True, staged_cleanup_paths, hydrated_rel_paths, "OK").
+    """
+    def _pick_source(rel_path: str) -> Tuple[Optional[str], bool]:
+        local_p = os.path.join(current_root, rel_path)
+        if os.path.lexists(local_p):
+            return local_p, False
+        if is_linked:
+            primary_p = os.path.join(primary_root, rel_path)
+            if os.path.lexists(primary_p):
+                return primary_p, True
+        return None, False
+
+    # 1. Validate secrets.properties (fail closed on missing, empty, or matching secrets.defaults.properties)
+    secrets_src, secrets_from_primary = _pick_source("secrets.properties")
+    if not secrets_src or not os.path.isfile(secrets_src):
+        return (
+            False,
+            [],
+            [],
+            f"ERROR: Missing real secrets.properties in worktree '{current_root}'"
+            + (f" and primary worktree '{primary_root}'" if is_linked else "")
+            + ". Refusing silent fallback to secrets.defaults.properties.",
+        )
+    with open(secrets_src, "rb") as sf:
+        secrets_bytes = sf.read()
+    secrets_text = secrets_bytes.decode("utf-8", errors="replace")
+    if not secrets_bytes or not secrets_text.strip():
+        return (
+            False,
+            [],
+            [],
+            f"ERROR: secrets.properties at '{secrets_src}' is empty. Refusing silent fallback to secrets.defaults.properties.",
+        )
+    secrets_map = _parse_properties_map(secrets_src)
+    non_empty_secrets = {k: v for k, v in secrets_map.items() if v}
+    if not non_empty_secrets:
+        return (
+            False,
+            [],
+            [],
+            f"ERROR: secrets.properties at '{secrets_src}' contains no active non-empty key=value pairs. "
+            "Refusing silent fallback to secrets.defaults.properties.",
+        )
+
+    defaults_src, _ = _pick_source("secrets.defaults.properties")
+    if defaults_src and os.path.isfile(defaults_src):
+        with open(defaults_src, "rb") as df:
+            defaults_bytes = df.read()
+        defaults_text = defaults_bytes.decode("utf-8", errors="replace")
+        if secrets_bytes == defaults_bytes or secrets_text.strip() == defaults_text.strip():
+            return (
+                False,
+                [],
+                [],
+                f"ERROR: secrets.properties at '{secrets_src}' is identical to secrets.defaults.properties. "
+                "Refusing Play Store Beta build with dummy/default secrets.",
+            )
+        defaults_map = _parse_properties_map(defaults_src)
+        if defaults_map and all(v == defaults_map.get(k) for k, v in non_empty_secrets.items()):
+            return (
+                False,
+                [],
+                [],
+                f"ERROR: secrets.properties at '{secrets_src}' only contains default placeholder values "
+                "matching secrets.defaults.properties. Refusing Play Store Beta build with dummy/default secrets.",
+            )
+
+    # 2. Validate app/google-services.json
+    gs_rel = os.path.join("app", "google-services.json")
+    gs_src, gs_from_primary = _pick_source(gs_rel)
+    if not gs_src or not os.path.isfile(gs_src):
+        return (
+            False,
+            [],
+            [],
+            f"ERROR: Missing app/google-services.json in worktree '{current_root}'"
+            + (f" and primary worktree '{primary_root}'" if is_linked else "")
+            + ".",
+        )
+    with open(gs_src, "rb") as gf:
+        gs_bytes = gf.read()
+    if not gs_bytes or not gs_bytes.decode("utf-8", errors="replace").strip():
+        return False, [], [], f"ERROR: app/google-services.json at '{gs_src}' is empty."
+
+    # 3. Validate release.properties and referenced keyStore
+    rel_src, rel_from_primary = _pick_source("release.properties")
+    if not rel_src or not os.path.isfile(rel_src):
+        return (
+            False,
+            [],
+            [],
+            f"ERROR: Missing release.properties in worktree '{current_root}'"
+            + (f" and primary worktree '{primary_root}'" if is_linked else "")
+            + ".",
+        )
+    with open(rel_src, "rb") as rf:
+        rel_bytes = rf.read()
+    if not rel_bytes or not rel_bytes.decode("utf-8", errors="replace").strip():
+        return False, [], [], f"ERROR: release.properties at '{rel_src}' is empty."
+    rel_props = _parse_properties_map(rel_src)
+    key_alias = rel_props.get("keyAlias", "").strip()
+    raw_keystore = rel_props.get("keyStore", "").strip()
+    if not key_alias or not raw_keystore:
+        return (
+            False,
+            [],
+            [],
+            f"ERROR: release.properties at '{rel_src}' must define non-empty keyStore and keyAlias.",
+        )
+
+    rel_base_dir = primary_root if rel_from_primary else current_root
+    if os.path.isabs(raw_keystore):
+        resolved_keystore = raw_keystore
+    else:
+        resolved_keystore = os.path.abspath(os.path.join(rel_base_dir, raw_keystore))
+        if not os.path.isfile(resolved_keystore) and not rel_from_primary and is_linked:
+            resolved_keystore = os.path.abspath(os.path.join(primary_root, raw_keystore))
+
+    if not os.path.isfile(resolved_keystore) or os.path.getsize(resolved_keystore) <= 0:
+        return (
+            False,
+            [],
+            [],
+            f"ERROR: Referenced release keyStore '{raw_keystore}' (resolved: '{resolved_keystore}') "
+            "is missing or empty.",
+        )
+
+    # 4. Hydrate absent gitignored files into linked secondary worktree with 0o600 permissions
+    planned_stages: List[Tuple[str, str, bytes]] = []
+    if secrets_from_primary:
+        planned_stages.append(("secrets.properties", os.path.join(current_root, "secrets.properties"), secrets_bytes))
+    if gs_from_primary:
+        planned_stages.append(("app/google-services.json", os.path.join(current_root, gs_rel), gs_bytes))
+    if rel_from_primary:
+        hydrated_rel_bytes = (
+            rel_bytes
+            if os.path.isabs(raw_keystore)
+            else _rewrite_keystore_property(rel_bytes, resolved_keystore)
+        )
+        planned_stages.append(("release.properties", os.path.join(current_root, "release.properties"), hydrated_rel_bytes))
+    elif not os.path.isabs(raw_keystore) and is_linked:
+        local_ks = os.path.abspath(os.path.join(current_root, raw_keystore))
+        cur_real = os.path.realpath(current_root)
+        local_ks_real = os.path.realpath(local_ks)
+        if not os.path.lexists(local_ks) and (local_ks_real.startswith(cur_real + os.sep)):
+            with open(resolved_keystore, "rb") as kf:
+                planned_stages.append((raw_keystore, local_ks, kf.read()))
+
+    if dry_run:
+        return True, [], [rel_name for rel_name, _, _ in planned_stages], "OK"
+
+    staged_paths: List[str] = []
+    hydrated_rels: List[str] = []
+    try:
+        for rel_name, dest_path, data in planned_stages:
+            _write_private_file_bytes(dest_path, data)
+            staged_paths.append(dest_path)
+            hydrated_rels.append(rel_name)
+    except Exception:
+        for p in reversed(staged_paths):
+            if os.path.lexists(p):
+                try:
+                    os.unlink(p)
+                except OSError:
+                    pass
+        raise
+
+    return True, staged_paths, hydrated_rels, "OK"
+
+
 def stage_beta_bundle(
     schicht_name: str,
     ticket_key: Optional[str] = None,
@@ -1348,9 +1610,11 @@ def stage_beta_bundle(
     secrets_checker: Optional[Callable[[str], Tuple[bool, str]]] = None,
 ) -> Tuple[bool, Dict[str, Any], str]:
     """
-    REQ-PRO-144.2 / ATT-10162 (Option A):
+    REQ-PRO-144.2 / ATT-10162 / ATT-10320 (Option A):
     Locally builds, signature-verifies, tags, and archives a signed Play Store Open Testing (.aab)
     bundle + R8 mapping.txt + <=500-char whatsnew-en-US + beta_release_evidence.json without gh CLI.
+    Hardened for linked secondary git worktrees with fail-closed secrets.properties validation,
+    0600 ephemeral config hydration, and guaranteed finally cleanup.
     """
     clean_ticket = (ticket_key or "").strip() or None
     if clean_ticket and not re.match(r"^ATT-\d+$", clean_ticket):
@@ -1382,164 +1646,193 @@ def stage_beta_bundle(
     if plan.get("should_skip"):
         return True, {**plan, "skipped": True, "dry_run": bool(dry_run)}, f"BETA_STAGE: SKIPPED (no substantive commits since {plan.get('latest_beta_tag')})"
 
-    beta_tag = plan["beta_tag"]
-    next_vc = plan["next_version_code"]
-    beta_version_name = plan["beta_version_name"]
-    bundle_dirname = sanitize_baseline_dirname(beta_tag)
-    eff_cache_dir = os.path.abspath(os.path.expanduser(cache_dir or get_default_beta_bundle_dir()))
-    bundle_dir = os.path.join(eff_cache_dir, bundle_dirname)
-    latest_symlink = os.path.join(eff_cache_dir, "latest")
-    commit_msg = (
-        f"{clean_ticket}: bump versionCode to {next_vc} for {beta_tag}"
-        if clean_ticket
-        else f"chore(baseline): bump versionCode to {next_vc} for {beta_tag}"
+    current_root, primary_root, is_linked = resolve_primary_repo_root(repo_root)
+    cfg_ok, staged_cleanup_paths, hydrated_rels, cfg_msg = _prepare_beta_local_configs(
+        current_root=current_root,
+        primary_root=primary_root,
+        is_linked=is_linked,
+        dry_run=dry_run,
     )
+    if not cfg_ok:
+        return False, plan, cfg_msg
 
-    with tempfile.TemporaryDirectory() as tmp_notes_dir:
-        ok_notes, notes_rep, notes_msg = generate_beta_release_notes(
-            schicht_name=plan["schicht_name"],
-            release_date=plan["release_date"],
-            since_tag=plan.get("latest_beta_tag"),
-            out_dir=tmp_notes_dir,
-            max_chars=500,
-            target_ref="HEAD",
-            repo_root=repo_root,
+    try:
+        beta_tag = plan["beta_tag"]
+        next_vc = plan["next_version_code"]
+        beta_version_name = plan["beta_version_name"]
+        bundle_dirname = sanitize_baseline_dirname(beta_tag)
+        eff_cache_dir = os.path.abspath(os.path.expanduser(cache_dir or get_default_beta_bundle_dir()))
+        bundle_dir = os.path.join(eff_cache_dir, bundle_dirname)
+        latest_symlink = os.path.join(eff_cache_dir, "latest")
+        commit_msg = (
+            f"{clean_ticket}: bump versionCode to {next_vc} for {beta_tag}"
+            if clean_ticket
+            else f"chore(baseline): bump versionCode to {next_vc} for {beta_tag}"
         )
-        if not ok_notes:
-            return False, plan, notes_msg
-        notes_text = notes_rep["notes"]
-        tmp_whatsnew = notes_rep["whatsnew_path"]
 
-        if dry_run:
-            dry_evidence = {
-                "dry_run": True,
+        with tempfile.TemporaryDirectory() as tmp_notes_dir:
+            ok_notes, notes_rep, notes_msg = generate_beta_release_notes(
+                schicht_name=plan["schicht_name"],
+                release_date=plan["release_date"],
+                since_tag=plan.get("latest_beta_tag"),
+                out_dir=tmp_notes_dir,
+                max_chars=500,
+                target_ref="HEAD",
+                repo_root=repo_root,
+            )
+            if not ok_notes:
+                return False, plan, notes_msg
+            notes_text = notes_rep["notes"]
+            tmp_whatsnew = notes_rep["whatsnew_path"]
+
+            if dry_run:
+                dry_evidence = {
+                    "dry_run": True,
+                    "skipped": False,
+                    "ticket_key": clean_ticket,
+                    "schicht_name": plan["schicht_name"],
+                    "schicht_slug": plan["schicht_slug"],
+                    "commit_sha": _resolve_git_sha_pair("HEAD", repo_root)[0],
+                    "version_code": next_vc,
+                    "version_name": beta_version_name,
+                    "beta_tag": beta_tag,
+                    "play_store_release_name": plan["play_store_release_name"],
+                    "tracks": "beta",
+                    "commit_message": commit_msg,
+                    "primary_worktree": primary_root,
+                    "is_linked_worktree": is_linked,
+                    "hydrated_configs": hydrated_rels,
+                    "archive_dir": bundle_dir,
+                    "latest_symlink": latest_symlink,
+                    "aab_path": os.path.join(bundle_dir, "app-release.aab"),
+                    "mapping_path": os.path.join(bundle_dir, "mapping.txt"),
+                    "whatsnew_path": os.path.join(bundle_dir, "whatsnew-en-US"),
+                    "evidence_path": os.path.join(bundle_dir, "beta_release_evidence.json"),
+                    "release_notes": notes_text,
+                }
+                dry_evidence["jira_handoff_comment"] = format_beta_handoff_comment(dry_evidence)
+                return True, dry_evidence, f"BETA_STAGE (dry-run): READY {beta_tag} (v{beta_version_name} / {next_vc}) -> {bundle_dir}"
+
+            gradle_path = os.path.join(repo_root, "app", "build.gradle")
+            with open(gradle_path, "r", encoding="utf-8") as f:
+                orig_gradle = f.read()
+
+            def _restore_gradle() -> None:
+                with open(gradle_path, "w", encoding="utf-8") as gf:
+                    gf.write(orig_gradle)
+
+            pre_bump_sha, _ = _resolve_git_sha_pair("HEAD", repo_root)
+            ok_bump, _, bump_msg = bump_gradle_version_code(next_vc, build_gradle_path=gradle_path, repo_root=repo_root)
+            if not ok_bump:
+                _restore_gradle()
+                return False, plan, bump_msg
+
+            gradle_cmd = ["./gradlew", ":app:bundleRelease", f"-PbetaVersionName={beta_version_name}"]
+            try:
+                if build_runner is not None:
+                    build_res = build_runner(gradle_cmd, repo_root)
+                else:
+                    build_res = subprocess.run(gradle_cmd, cwd=repo_root, capture_output=True, text=True, check=False)
+            except Exception as exc:
+                _restore_gradle()
+                return False, plan, f"ERROR: Gradle bundleRelease raised exception: {exc}"
+
+            if build_res.returncode != 0:
+                _restore_gradle()
+                detail = (build_res.stderr or build_res.stdout or "").strip()[-800:]
+                return False, plan, f"ERROR: Gradle bundleRelease failed (exit {build_res.returncode}): {detail}"
+
+            src_aab = aab_rel_path if os.path.isabs(aab_rel_path) else os.path.join(repo_root, aab_rel_path)
+            sig_ok, sig_entries, sig_msg = verify_bundle_signature(src_aab)
+            if not sig_ok:
+                _restore_gradle()
+                return False, plan, sig_msg
+
+            src_mapping = mapping_rel_path if os.path.isabs(mapping_rel_path) else os.path.join(repo_root, mapping_rel_path)
+            if not os.path.isfile(src_mapping):
+                _restore_gradle()
+                return False, plan, f"ERROR: R8 mapping.txt not found at '{src_mapping}'."
+
+            add_res = _run_git(["add", "app/build.gradle"], repo_root, check=False)
+            if add_res.returncode != 0:
+                _restore_gradle()
+                return False, plan, f"ERROR: git add app/build.gradle failed: {add_res.stderr.strip()}"
+            commit_res = _run_git(["commit", "-m", commit_msg], repo_root, check=False)
+            if commit_res.returncode != 0:
+                _run_git(["reset", "HEAD", "app/build.gradle"], repo_root, check=False)
+                _restore_gradle()
+                return False, plan, f"ERROR: git commit failed: {(commit_res.stderr or commit_res.stdout).strip()}"
+
+            final_sha, short_sha = _resolve_git_sha_pair("HEAD", repo_root)
+            tag_msg = f"Play Store Open Testing (beta) {beta_tag} ({plan['schicht_name']}, v{beta_version_name} / {next_vc})"
+            try:
+                tag_ok, tag_msg_out = create_annotated_tag(beta_tag, target_ref=final_sha, message=tag_msg, repo_root=repo_root)
+            except Exception as exc:
+                _run_git(["reset", "--hard", pre_bump_sha], repo_root, check=False)
+                return False, plan, f"ERROR: Tag creation raised exception ({exc}); rolled back bump commit to {pre_bump_sha}."
+            if not tag_ok:
+                _run_git(["reset", "--hard", pre_bump_sha], repo_root, check=False)
+                return False, plan, tag_msg_out
+
+            os.makedirs(bundle_dir, exist_ok=True)
+            dest_aab = os.path.join(bundle_dir, "app-release.aab")
+            dest_mapping = os.path.join(bundle_dir, "mapping.txt")
+            dest_whatsnew = os.path.join(bundle_dir, "whatsnew-en-US")
+            dest_evidence = os.path.join(bundle_dir, "beta_release_evidence.json")
+            _atomic_copy_file(src_aab, dest_aab)
+            _atomic_copy_file(src_mapping, dest_mapping)
+            _atomic_copy_file(tmp_whatsnew, dest_whatsnew)
+
+            evidence: Dict[str, Any] = {
+                "dry_run": False,
                 "skipped": False,
                 "ticket_key": clean_ticket,
                 "schicht_name": plan["schicht_name"],
                 "schicht_slug": plan["schicht_slug"],
-                "commit_sha": _resolve_git_sha_pair("HEAD", repo_root)[0],
+                "pre_bump_sha": pre_bump_sha,
+                "commit_sha": final_sha,
+                "short_sha": short_sha,
                 "version_code": next_vc,
                 "version_name": beta_version_name,
                 "beta_tag": beta_tag,
+                "bundle_dirname": bundle_dirname,
                 "play_store_release_name": plan["play_store_release_name"],
                 "tracks": "beta",
                 "commit_message": commit_msg,
+                "primary_worktree": primary_root,
+                "is_linked_worktree": is_linked,
+                "hydrated_configs": hydrated_rels,
                 "archive_dir": bundle_dir,
                 "latest_symlink": latest_symlink,
-                "aab_path": os.path.join(bundle_dir, "app-release.aab"),
-                "mapping_path": os.path.join(bundle_dir, "mapping.txt"),
-                "whatsnew_path": os.path.join(bundle_dir, "whatsnew-en-US"),
-                "evidence_path": os.path.join(bundle_dir, "beta_release_evidence.json"),
+                "aab_path": dest_aab,
+                "aab_sha256": _sha256_file(dest_aab),
+                "aab_size_bytes": os.path.getsize(dest_aab),
+                "mapping_path": dest_mapping,
+                "mapping_sha256": _sha256_file(dest_mapping),
+                "whatsnew_path": dest_whatsnew,
+                "whatsnew_char_count": notes_rep["char_count"],
+                "evidence_path": dest_evidence,
+                "signature_verified": True,
+                "signature_entries": sig_entries,
                 "release_notes": notes_text,
+                "staged_at_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
             }
-            dry_evidence["jira_handoff_comment"] = format_beta_handoff_comment(dry_evidence)
-            return True, dry_evidence, f"BETA_STAGE (dry-run): READY {beta_tag} (v{beta_version_name} / {next_vc}) -> {bundle_dir}"
-
-        gradle_path = os.path.join(repo_root, "app", "build.gradle")
-        with open(gradle_path, "r", encoding="utf-8") as f:
-            orig_gradle = f.read()
-
-        def _restore_gradle() -> None:
-            with open(gradle_path, "w", encoding="utf-8") as gf:
-                gf.write(orig_gradle)
-
-        pre_bump_sha, _ = _resolve_git_sha_pair("HEAD", repo_root)
-        ok_bump, _, bump_msg = bump_gradle_version_code(next_vc, build_gradle_path=gradle_path, repo_root=repo_root)
-        if not ok_bump:
-            _restore_gradle()
-            return False, plan, bump_msg
-
-        gradle_cmd = ["./gradlew", ":app:bundleRelease", f"-PbetaVersionName={beta_version_name}"]
-        if build_runner is not None:
-            build_res = build_runner(gradle_cmd, repo_root)
-        else:
-            build_res = subprocess.run(gradle_cmd, cwd=repo_root, capture_output=True, text=True, check=False)
-        if build_res.returncode != 0:
-            _restore_gradle()
-            detail = (build_res.stderr or build_res.stdout or "").strip()[-800:]
-            return False, plan, f"ERROR: Gradle bundleRelease failed (exit {build_res.returncode}): {detail}"
-
-        src_aab = aab_rel_path if os.path.isabs(aab_rel_path) else os.path.join(repo_root, aab_rel_path)
-        sig_ok, sig_entries, sig_msg = verify_bundle_signature(src_aab)
-        if not sig_ok:
-            _restore_gradle()
-            return False, plan, sig_msg
-
-        src_mapping = mapping_rel_path if os.path.isabs(mapping_rel_path) else os.path.join(repo_root, mapping_rel_path)
-        if not os.path.isfile(src_mapping):
-            _restore_gradle()
-            return False, plan, f"ERROR: R8 mapping.txt not found at '{src_mapping}'."
-
-        add_res = _run_git(["add", "app/build.gradle"], repo_root, check=False)
-        if add_res.returncode != 0:
-            _restore_gradle()
-            return False, plan, f"ERROR: git add app/build.gradle failed: {add_res.stderr.strip()}"
-        commit_res = _run_git(["commit", "-m", commit_msg], repo_root, check=False)
-        if commit_res.returncode != 0:
-            _run_git(["reset", "HEAD", "app/build.gradle"], repo_root, check=False)
-            _restore_gradle()
-            return False, plan, f"ERROR: git commit failed: {(commit_res.stderr or commit_res.stdout).strip()}"
-
-        final_sha, short_sha = _resolve_git_sha_pair("HEAD", repo_root)
-        tag_msg = f"Play Store Open Testing (beta) {beta_tag} ({plan['schicht_name']}, v{beta_version_name} / {next_vc})"
-        try:
-            tag_ok, tag_msg_out = create_annotated_tag(beta_tag, target_ref=final_sha, message=tag_msg, repo_root=repo_root)
-        except Exception as exc:
-            _run_git(["reset", "--hard", pre_bump_sha], repo_root, check=False)
-            return False, plan, f"ERROR: Tag creation raised exception ({exc}); rolled back bump commit to {pre_bump_sha}."
-        if not tag_ok:
-            _run_git(["reset", "--hard", pre_bump_sha], repo_root, check=False)
-            return False, plan, tag_msg_out
-
-        os.makedirs(bundle_dir, exist_ok=True)
-        dest_aab = os.path.join(bundle_dir, "app-release.aab")
-        dest_mapping = os.path.join(bundle_dir, "mapping.txt")
-        dest_whatsnew = os.path.join(bundle_dir, "whatsnew-en-US")
-        dest_evidence = os.path.join(bundle_dir, "beta_release_evidence.json")
-        _atomic_copy_file(src_aab, dest_aab)
-        _atomic_copy_file(src_mapping, dest_mapping)
-        _atomic_copy_file(tmp_whatsnew, dest_whatsnew)
-
-        evidence: Dict[str, Any] = {
-            "dry_run": False,
-            "skipped": False,
-            "ticket_key": clean_ticket,
-            "schicht_name": plan["schicht_name"],
-            "schicht_slug": plan["schicht_slug"],
-            "pre_bump_sha": pre_bump_sha,
-            "commit_sha": final_sha,
-            "short_sha": short_sha,
-            "version_code": next_vc,
-            "version_name": beta_version_name,
-            "beta_tag": beta_tag,
-            "bundle_dirname": bundle_dirname,
-            "play_store_release_name": plan["play_store_release_name"],
-            "tracks": "beta",
-            "commit_message": commit_msg,
-            "archive_dir": bundle_dir,
-            "latest_symlink": latest_symlink,
-            "aab_path": dest_aab,
-            "aab_sha256": _sha256_file(dest_aab),
-            "aab_size_bytes": os.path.getsize(dest_aab),
-            "mapping_path": dest_mapping,
-            "mapping_sha256": _sha256_file(dest_mapping),
-            "whatsnew_path": dest_whatsnew,
-            "whatsnew_char_count": notes_rep["char_count"],
-            "evidence_path": dest_evidence,
-            "signature_verified": True,
-            "signature_entries": sig_entries,
-            "release_notes": notes_text,
-            "staged_at_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        }
-        evidence["jira_handoff_comment"] = format_beta_handoff_comment(evidence)
-        _atomic_write_json(dest_evidence, evidence)
-        _atomic_update_symlink(bundle_dirname, latest_symlink)
-        _atomic_write_json(os.path.join(eff_cache_dir, "latest.json"), evidence)
-        pruned = _prune_beta_bundle_archives(eff_cache_dir, keep_count=max_keep, protected_dirname=bundle_dirname)
-        evidence["pruned_bundles"] = pruned
-        _atomic_write_json(dest_evidence, evidence)
-        _atomic_write_json(os.path.join(eff_cache_dir, "latest.json"), evidence)
-        return True, evidence, f"BETA_STAGE: STAGED {beta_tag} (v{beta_version_name} / {next_vc}) -> {bundle_dir} (pruned={len(pruned)})"
+            evidence["jira_handoff_comment"] = format_beta_handoff_comment(evidence)
+            _atomic_write_json(dest_evidence, evidence)
+            _atomic_update_symlink(bundle_dirname, latest_symlink)
+            _atomic_write_json(os.path.join(eff_cache_dir, "latest.json"), evidence)
+            pruned = _prune_beta_bundle_archives(eff_cache_dir, keep_count=max_keep, protected_dirname=bundle_dirname)
+            evidence["pruned_bundles"] = pruned
+            _atomic_write_json(dest_evidence, evidence)
+            _atomic_write_json(os.path.join(eff_cache_dir, "latest.json"), evidence)
+            return True, evidence, f"BETA_STAGE: STAGED {beta_tag} (v{beta_version_name} / {next_vc}) -> {bundle_dir} (pruned={len(pruned)})"
+    finally:
+        for staged_path in reversed(staged_cleanup_paths):
+            if os.path.lexists(staged_path):
+                try:
+                    os.unlink(staged_path)
+                except OSError:
+                    pass
 
 
 def main(argv: Optional[List[str]] = None) -> int:

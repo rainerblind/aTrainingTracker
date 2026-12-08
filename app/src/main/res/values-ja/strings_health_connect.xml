@@ -23,4 +23,5 @@
     <string name="health_connect_rationale_limited_use_heading">ローカル保存と制限付き使用</string>
     <string name="health_connect_rationale_limited_use_body">Health Connect から取得したデータは端末内にのみ保存され、販売や広告目的には一切使用されません。制限付き使用（Limited Use）要件を含む Health Connect 権限ポリシーを遵守します。</string>
     <string name="health_connect_rationale_open_privacy_policy">プライバシーポリシーを開く</string>
+    <string name="health_connect_privacy_info_cta">プライバシーとデータ利用</string>
 </resources>
