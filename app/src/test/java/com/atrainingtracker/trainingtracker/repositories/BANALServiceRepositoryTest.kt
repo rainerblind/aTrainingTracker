@@ -167,8 +167,8 @@ class BANALServiceRepositoryTest {
             content.contains("altitude = s.altitude")
         )
         assertTrue(
-            "rehydrateActiveWorkoutTelemetry must use SnapshotChunkedList.from() for track",
-            content.contains("SnapshotChunkedList.from(historicalTrack + _currentTrack.value)")
+            "rehydrateActiveWorkoutTelemetry must use SnapshotChunkedList.from() with deduplicating mergeRehydratedTrack()",
+            content.contains("SnapshotChunkedList.from(mergeRehydratedTrack(historicalTrack, _currentTrack.value))")
         )
         assertTrue(
             "rehydrateActiveWorkoutTelemetry must merge path points monotonically via ElevationProfilePathSanitizer (ATT-9816)",

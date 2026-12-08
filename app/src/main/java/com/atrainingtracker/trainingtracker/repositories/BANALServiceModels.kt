@@ -19,27 +19,37 @@
 package com.atrainingtracker.trainingtracker.repositories
 
 import com.atrainingtracker.banalservice.filters.FilterType
+import com.atrainingtracker.banalservice.filters.FilteredSensorData
 import com.atrainingtracker.banalservice.sensor.HrHealthTier
 import com.atrainingtracker.banalservice.sensor.HrModality
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
+import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.tracking.LiveSparklineBuffer
+import com.google.android.gms.maps.model.LatLng
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.Objects
+import kotlin.math.abs
 
-/**
- * Represents a single lap event, holding the data needed for the summary dialog.
- * Using a data class makes the event self-contained and easy to pass around.
- */
-data class LapEvent(
-    val lapNumber: Int,
-    val lapTime: String?,
-    val lapDistance: String?,
-    val lapSpeed: String?
+private const val MAX_TRACK_OVERLAP_WINDOW = 64
+private const val TRACK_COORD_EPSILON_DEG = 1e-7
+private const val MIN_ALTITUDE_DELTA_M = 0.001
+private const val MAX_ALTITUDE_DELTA_M = 500.0
+
+private val WORKOUT_SAMPLE_TIME_FORMATTERS: List<DateTimeFormatter> = listOf(
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US),
+    DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss", Locale.US),
+    DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US),
+    DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss", Locale.US)
 )
 
-/**
- * Represents the real-time telemetry state of a device.
- * Using data classes ensures that StateFlow correctly detects value changes.
- */
+/** Represents a single lap event holding the data needed for the summary dialog. */
+data class LapEvent(val lapNumber: Int, val lapTime: String?, val lapDistance: String?, val lapSpeed: String?)
+
+/** Represents the real-time telemetry state of a device for StateFlow diffing. */
 data class DeviceTelemetry(
     val deviceId: Long,
     val mainValue: com.atrainingtracker.banalservice.devices.SimpleSensorData?,
@@ -65,4 +75,105 @@ data class SparklineRegistration(
     val deviceIdHash: Int = if (sourceDeviceId > 0L) {
         Objects.hash(sensorType, filterType, filterConstant, sourceDeviceId)
     } else 0
-)
+) {
+    /** Verifies exact structural equality for re-registration matching (`REQ-STB-045.3`). */
+    fun matchesRegistration(
+        sensorType: SensorType, filterType: FilterType, filterConstant: Double,
+        sourceDeviceName: String?, sourceDeviceId: Long
+    ): Boolean {
+        val core = this.sensorType == sensorType && this.filterType == filterType &&
+            filterConstantEquals(this.filterConstant, filterConstant)
+        val source = if (sourceDeviceId > 0L) this.sourceDeviceId == sourceDeviceId
+        else this.sourceDeviceId <= 0L && this.sourceDeviceName == sourceDeviceName
+        return core && source
+    }
+
+    /** Verifies exact structural equality against incoming filtered sensor data (`REQ-STB-045.3`). */
+    fun matchesSensorData(sensorData: FilteredSensorData<*>): Boolean {
+        val core = this.sensorType == sensorData.sensorType && this.filterType == sensorData.filterType &&
+            filterConstantEquals(this.filterConstant, sensorData.filterConstant)
+        val source = if (sensorData.deviceId > 0L && this.sourceDeviceId > 0L) {
+            this.sourceDeviceId == sensorData.deviceId
+        } else {
+            this.sourceDeviceName == sensorData.deviceName
+        }
+        return core && source
+    }
+}
+
+private fun filterConstantEquals(a: Double, b: Double): Boolean =
+    a == b || (a.isNaN() && b.isNaN())
+
+private fun latLngClose(a: LatLng, b: LatLng): Boolean =
+    abs(a.latitude - b.latitude) < TRACK_COORD_EPSILON_DEG &&
+        abs(a.longitude - b.longitude) < TRACK_COORD_EPSILON_DEG
+
+private fun findSuffixPrefixOverlap(historical: List<LatLng>, live: List<LatLng>): Int {
+    val maxOverlap = minOf(historical.size, live.size, MAX_TRACK_OVERLAP_WINDOW)
+    for (k in maxOverlap downTo 1) {
+        val startIdx = historical.size - k
+        if ((0 until k).all { i -> latLngClose(historical[startIdx + i], live[i]) }) return k
+    }
+    return 0
+}
+
+/**
+ * Merges asynchronously rehydrated [historical] track coordinates with concurrently collected [live]
+ * coordinates, rejecting Null-Island/non-finite points and deduplicating suffix-prefix overlap (`REQ-STB-045.1`).
+ */
+internal fun mergeRehydratedTrack(historical: List<LatLng>, live: List<LatLng>): List<LatLng> {
+    val cleanHistorical = historical.filter { GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude) }
+    val cleanLive = live.filter { GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude) }
+    return when {
+        cleanHistorical.isEmpty() -> cleanLive
+        cleanLive.isEmpty() -> cleanHistorical
+        else -> {
+            val overlap = findSuffixPrefixOverlap(cleanHistorical, cleanLive)
+            val lastHistorical = cleanHistorical.last()
+            val tail = cleanLive.drop(overlap).dropWhile { latLngClose(it, lastHistorical) }
+            if (tail.isEmpty()) cleanHistorical else cleanHistorical + tail
+        }
+    }
+}
+
+/** Applies Case A shift or Case B linear drift over `[t0Ms, t1Ms]` (`REQ-TRK-047.2`, `REQ-STB-045.3`). */
+internal fun applyRetroactiveAltitudeDrift(
+    points: List<PathPoint>, timestampsByDistance: Map<Double, Long>, deltaOffset: Double, t0Ms: Long, t1Ms: Long
+): List<PathPoint> {
+    val validDelta = deltaOffset.isFinite() && abs(deltaOffset) in MIN_ALTITUDE_DELTA_M..MAX_ALTITUDE_DELTA_M
+    if (!validDelta || points.isEmpty()) return points
+    val isCaseA = t0Ms <= 0L || t1Ms <= t0Ms
+    val hasWallTimestamps = !isCaseA && points.any { (timestampsByDistance[it.distance] ?: 0L) > 0L }
+    val duration = (t1Ms - t0Ms).toDouble()
+    val count = points.size
+    return points.mapIndexed { index, point ->
+        val fraction = resolveAltitudeDriftFraction(
+            isCaseA, hasWallTimestamps, timestampsByDistance[point.distance] ?: 0L, t0Ms, t1Ms, duration, index, count
+        )
+        point.copy(altitude = point.altitude?.let { if (it.isFinite()) it + deltaOffset * fraction else it })
+    }
+}
+
+@Suppress("LongParameterList")
+private fun resolveAltitudeDriftFraction(
+    isCaseA: Boolean, hasWallTimestamps: Boolean, ts: Long,
+    t0Ms: Long, t1Ms: Long, duration: Double, index: Int, count: Int
+): Double = when {
+    isCaseA -> 1.0
+    hasWallTimestamps && (ts <= 0L || ts <= t0Ms) -> 0.0
+    hasWallTimestamps && ts >= t1Ms -> 1.0
+    hasWallTimestamps -> (ts - t0Ms).toDouble() / duration
+    count > 1 -> index.toDouble() / (count - 1)
+    else -> 1.0
+}
+
+/** Parses SQLite UTC sample timestamps to epoch milliseconds, returning `0L` if absent or invalid. */
+internal fun parseWorkoutSampleTimeMs(timeStr: String?): Long {
+    val trimmed = timeStr?.trim().orEmpty()
+    if (trimmed.isEmpty()) return 0L
+    return WORKOUT_SAMPLE_TIME_FORMATTERS.firstNotNullOfOrNull { formatter ->
+        runCatching {
+            LocalDateTime.parse(trimmed, formatter).toInstant(ZoneOffset.UTC).toEpochMilli()
+        }.getOrNull()
+    } ?: 0L
+}

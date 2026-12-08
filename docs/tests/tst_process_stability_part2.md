@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.147  
+**Version**: 1.0.150  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 138
+**Total Tests**: 139
 
 ---
 
@@ -2447,10 +2447,38 @@
 
 ---
 
+### TST-STB-045: `BANALServiceRepository` & `ItpmsSessionCoordinator` Concurrency, Resilience & Numerical Integrity Suite (`ATT-10141`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-045` (`REQ-STB-045.1`–`REQ-STB-045.4`)
+- **Component**: `BANALServiceRepository.kt`, `BANALServiceModels.kt`, `ItpmsSessionCoordinator.kt`, `BANALServiceRepositoryResilienceTest.kt`, `BANALServiceRepositoryReceiverCleanupRobolectricTest.kt`, `ItpmsSessionCoordinatorResilienceTest.kt`, `BANALServiceRepositoryTest.kt`, `BANALServiceRepositoryHotpathTest.kt`, `BANALServiceRepositorySparklineTest.kt`, `BANALServiceRepositoryItpmsWiringTest.kt`, `BANALServiceRepositoryMultiWheelTpmsTest.kt`
+- **Jira**: `ATT-10141`
+- **Test Description**:
+  1. *1-Hz Observation Loop Isolation & Generation-Fenced Deduplicated Rehydration (`TST-STB-045.1`, `BANALServiceRepositoryResilienceTest.kt`, `BANALServiceRepositoryTest.kt`)*:
+     • Verify a runtime exception thrown by `binder.allFilteredSensorData` or `binder.createFilter` on tick 1 is isolated without killing `_serviceBinder.collectLatest`, failed `pendingFilters` entries retry and succeed at the top of tick 2, `delay(1000)` executes strictly outside `try/catch` (zero CPU spin on persistent error), subsequent disconnect/reconnect sessions resume telemetry normally, and unbind cancels immediately.
+     • Verify concurrent `checkAndTriggerRehydration()` calls execute strictly once via `AtomicBoolean.compareAndSet`, `clearBreadcrumbs()` / `TrackingMode.READY` occurring either between `checkAndTriggerRehydration()` launch and IO start or during IO / sparkline backfill (`trackLock`-synchronized with `clearSparklineBuffers()`) resurrects zero `_currentTrack` / `_currentPathPoints` / `sparklineBuffers` / `cachedRehydrationSamples` entries, and overlapping historical + live tracks deduplicate cleanly via `mergeRehydratedTrack()` while filtering Null-Island samples. Tag `@Tst("TST-STB-045.1")`.
+  2. *`connectionLock` Bind/Unbind Rollback & 6-Receiver Cleanup (`TST-STB-045.2`, `BANALServiceRepositoryResilienceTest.kt`, `BANALServiceRepositoryReceiverCleanupRobolectricTest.kt`, `BANALServiceRepositoryHotpathTest.kt`)*:
+     • Verify `bindToBANALService()` decrements `bindReferenceCount` and clears `isBinding` (`if (!bound && !isBoundToBanalService)`) when `bindService()` returns `false` or throws `SecurityException`, enabling subsequent binds and clean unbind-to-zero; verify concurrent `unbindFromBANALService()` and `bindToBANALService()` serialize strictly under `connectionLock` so late `unbindService()` never detaches a newly established binding.
+     • Verify under Robolectric (`SDK_INT >= 34`) that `BANALServiceRepository.getInstance(app)` registers all 6 `BroadcastReceiver`s and `resetForTesting(null)` unregisters all 6 cleanly via `LifecycleUtils.safeUnregisterReceiver` (and remains null-safe on Objenesis/MockK instances). Tag `@Tst("TST-STB-045.2")`.
+  3. *Atomic Wheel-Cache Swap, Generation-Fenced Refreshes, GPS/Sparkline/Altitude Guards & Thread-Safe `clearLapEvent` (`TST-STB-045.3`, `BANALServiceRepositoryResilienceTest.kt`, `BANALServiceRepositorySparklineTest.kt`, `BANALServiceRepositoryHotpathTest.kt`)*:
+     • Verify concurrent `refreshWheelPositionsCache()` never exposes an empty map to `onDualWheelClockTick()` / `resolveCachedWheelPosition()`, `setCachedWheelPosition()` under `wheelCacheLock` bumps `wheelPositionsRefreshGeneration` so an in-flight `init` refresh cannot wipe seeded positions, older out-of-order `refreshWheelPositionsCache()` and `refreshActiveSportTypeId()` (including `force = true` ABA AND synchronous `userLocked` / `activeIds.isEmpty()` fast-path transitions) completions cannot overwrite newer results, and `CancellationException` propagates out of both refresh paths.
+     • Verify live GPS rejects `NaN`, `±Infinity`, out-of-range, and Null-Island `(0.0, 0.0)` without mutating `_currentLocation`/`_currentTrack`/`_currentPathPoints`; verify `updateSparklineBuffers()` and `registerSparklineBuffer()` reject `NaN`/`±Infinity` (zero spurious `_sparklineTick`) and never cross-route samples on crafted 32-bit `Objects.hash` collisions; verify `applyRetroactiveAltitudeCorrection()` Case B leaves points `<= t0Ms` untouched, interpolates linearly inside `(t0Ms, t1Ms)`, shifts points `>= t1Ms` by `deltaOffset`, and rejects non-finite/`> 500m` offsets; verify `clearLapEvent()` succeeds from a background thread via `postValue(null)`. Tag `@Tst("TST-STB-045.3")`.
+  4. *`ItpmsSessionCoordinator` Cancellation, Post-Persist Snapshot Clearing & Finite Telemetry Guards (`TST-STB-045.4`, `ItpmsSessionCoordinatorResilienceTest.kt`, `BANALServiceRepositoryItpmsWiringTest.kt`, `BANALServiceRepositoryMultiWheelTpmsTest.kt`)*:
+     • Verify cancelling `loadAndApplyBaseline()` while suspended in `carryOverClearDevice` propagates `CancellationException` unswallowed.
+     • Verify `persistConvergedCircumferences()` preserves pending locked/partial/fallback snapshots when `equipmentId == null` (persisting on subsequent retry with resolved equipment), on DB exception, or on `-1L` insert return; verify partial failure (device 1 succeeds, device 2 throws) clears strictly device 1 so retry persists only device 2 with zero duplicates; verify when BOTH per-device estimator and fallback `itpmsEstimator` are locked prior to `clearBreadcrumbs()`, first `persistConvergedCircumferences(eqId)` persists per-device rows and clears the superseded `pendingPersistFallbackMeters` so a repeat call returns `emptyList()` with zero duplicate `UNSPECIFIED` fallback insert; verify a newer `sessionGeneration` is never clobbered.
+     • Verify `NaN`/`±Infinity` in `dist`/`fDist`/`rDist` (and Null-Island GPS) are rejected in single-wheel ticks and break the dual-wheel segment cleanly without corrupting estimator state. Tag `@Tst("TST-STB-045.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.150` | 2026-12-08 | Lane 1 Author (`ATT-10141`, `--as agent1`) | `ATT-10141` | Promoted `TST-STB-045` (`TST-STB-045.1`–`.4`, `@Tst`-linked across `BANALServiceRepositoryResilienceTest` `14/14`, `BANALServiceRepositoryReceiverCleanupRobolectricTest` `1/1`, `ItpmsSessionCoordinatorResilienceTest` `5/5`, plus `82/82` across 10 adjacent repository & contract suites) to `[Verified]` after `102/102` PASS, `:app:detekt` `0` issues, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-10141/`). |
+| `1.0.149` | 2026-12-08 | Lane 1 Author (`ATT-10141`, `--as agent1`) | `ATT-10141` | Gate 3 (`ATT-10316`) Rev 2 hardening of `[Planned]` `TST-STB-045` (`.1`–`.4`): added superseded-fallback zero-duplicate repeat test, top-of-loop `pendingFilters` retry + no-spin `delay(1000)` test, pre-launch `expectedGen` + `trackLock`-synchronized `clearSparklineBuffers()`/backfill test, `userLocked`/empty-IDs fast-path & `setCachedWheelPosition()` generation-fence tests, and `LifecycleUtils.safeUnregisterReceiver` verification. |
+| `1.0.148` | 2026-12-08 | Lane 1 Author (`ATT-10141`, `--as agent1`) | `ATT-10141` | Added `[Planned]` `TST-STB-045` (`TST-STB-045.1`–`.4`) covering `BANALServiceRepository` 1-Hz loop/filter error isolation, atomic/generation-fenced dedup rehydration, `connectionLock` bind/unbind rollback & 6-receiver cleanup, atomic wheel-cache swap & generation guards, Null-Island GPS, sparkline hash-collision immunity + `isFinite()`, Case B `[t0Ms, t1Ms]` altitude drift, off-Main `clearLapEvent()`, and `ItpmsSessionCoordinator` cancellation, post-persist snapshot clearing & `isFinite()` guards (`ATT-10092` *G-01*/*G-04*). |
 | `1.0.147` | 2026-12-07 | Lane 2 Author (`ATT-10142`, `--as agent1`) | `ATT-10142` | Promoted `TST-STB-044` (`TST-STB-044.1`–`.4`, `@Tst`-linked across `KnownLocationsRepositoryTest`, `PersistenceSqliteIntegrationTest`, `RoutesRepositorySyncTest`, `RoutesRepositoryActiveNavigationTest`, `ClimbsDatabaseManagerTest`) to `[Verified]` after `123/123` Tier-1 tests PASS across 13 suites, `:app:detekt` `0` issues, `:app:pmdMain` `0` new violations, and `auto_gate.py --write-bundle` PASS. |
 | `1.0.146` | 2026-12-07 | Lane 2 Author (`ATT-10142`, `--as agent1`) | `ATT-10142` | Added `[Planned]` `TST-STB-044` (`TST-STB-044.1`–`.4`) covering `KnownLocationsRepository` non-starving DB thread, owned-executor shutdown, cancellation & guarded `mergeLocations`, and `RoutesRepository` multi-page Strava sync + fail-closed orphan pruning, `-1L` insert guard, active-nav/climb cleanup, safe stream JSON + `null` altitude, off-Main `init`/`pruneExpiredRoutes`, injected `ioDispatcher`/`climbsDb`, and serialized `refreshRoutes()` (`ATT-10092` *G-02*/*G-03*). |
 | `1.0.145` | 2026-12-07 | Lane 2 Author (`ATT-10143`, `--as agent1`) | `ATT-10143` | Added and promoted `TST-STB-043` (`TST-STB-043.1`–`.4`, `@Tst`-linked across `WorkoutSensorMergeRepositoryTest`, `RaceResultsStoreTest`, `WorkoutDeletionCoordinatorTest`, `EquipmentRepositoryWheelPositionTest`, `EquipmentRepositorySyncTest`, rebased onto `c2d2d1bb`) to `[Verified]` after `auto_gate.py` PASS (`2,483` Android + `15` Python tests, `0` Detekt findings) and Stage 6 Cold Review PASS. |
