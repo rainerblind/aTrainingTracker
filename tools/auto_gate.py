@@ -30,6 +30,7 @@ _MODULE_REPO_ROOT = REPO_ROOT
 AUTO_GATE_TOOL_ID = "tools/auto_gate.py"
 AUTO_GATE_TOOL_VERSION = "2.0.0"
 DEFAULT_BATCH_SIZE = 45
+MAX_ANDROID_SUITES_PER_TICKET = 80
 SCREENSHOT_MAX_WIDTH_PX = 720
 SCREENSHOT_MAX_BYTES = 250 * 1024
 SCREENSHOT_FALLBACK_WIDTHS = (540, 480, 360)
@@ -44,6 +45,7 @@ LINT_XML_REL_PATH = os.path.join("app", "build", "reports", "lint-results-debug.
 CONNECTED_ANDROID_TEST_RESULTS_REL_DIR = os.path.join("app", "build", "outputs", "androidTest-results", "connected")
 FLAKE_REGISTER_REL_PATH = os.path.join("docs", "engineering", "metrics", "flake_register.jsonl")
 GATE_RUN_HISTORY_REL_PATH = os.path.join("app", "build", "auto_gate_runs.jsonl")
+JUNIT_FRESHNESS_STAMP_REL_PATH = os.path.join("app", "build", "test-results", "auto_gate_junit_stamp.json")
 
 
 def get_tool_provenance():
@@ -400,17 +402,27 @@ def _discover_python_reverse_dependencies(changed_py_files, repo_root, max_non_t
     return selected
 
 
-def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
+def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suites=MAX_ANDROID_SUITES_PER_TICKET):
     """
     Dependency-based regression test selection:
-      - Directly modified app/src/test/ files
-      - Direct & 1-hop transitive Kotlin/Java callers via explicit/wildcard imports, qualified
-        references, and same-package symbol references without explicit imports
+      - Directly modified app/src/test/ files (preserved 100%)
+      - Direct Kotlin/Java callers via explicit/wildcard imports, qualified references,
+        and same-package symbol references without explicit imports (preserved 100%)
       - Escalations for shared-infrastructure classes, SensorType.java, docs/architecture*,
-        docs/system/*.md, build/lint/manifest configs, and strings*.xml localization resources
-      - Transitive AST reverse-dependency discovery across tools/*.py -> tools/test_*.py
+        docs/system/*.md, build/lint/manifest configs, and strings*.xml localization resources (preserved 100%)
+      - 1-hop main -> main transitive callers capped at max_android_suites (default 80;
+        0 or None = unbounded), prioritized same-package -> subpackage -> lexical FQCN
+      - Transitive AST reverse-dependency discovery across tools/*.py -> tools/test_*.py (preserved 100%)
     """
-    android_tests = set()
+    if max_android_suites is not None:
+        if max_android_suites < 0:
+            raise ValueError(f"max_android_suites must be >= 0, got {max_android_suites}")
+        effective_cap = None if max_android_suites == 0 else int(max_android_suites)
+    else:
+        effective_cap = None
+
+    direct_android_tests = set()
+    transitive_only_tests = set()
     python_tests = set()
     changed_py_files = set()
     direct_prod_specs = []
@@ -445,7 +457,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
         if f.startswith("app/src/test/java/") and f.endswith((".kt", ".java")):
             fqcn = _path_to_fqcn(f)
             if fqcn:
-                android_tests.add(fqcn)
+                direct_android_tests.add(fqcn)
         elif f.startswith("app/src/main/java/") and f.endswith((".kt", ".java")):
             full = os.path.join(repo_root, f)
             stem = os.path.splitext(os.path.basename(f))[0]
@@ -499,7 +511,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
             "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
             "com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest",
         ):
-            _add_android_test_if_exists(fqcn, repo_root, android_tests)
+            _add_android_test_if_exists(fqcn, repo_root, direct_android_tests)
         swe_audit = "tools/test_aspice_swe_audit.py"
         if os.path.isfile(os.path.join(repo_root, swe_audit)):
             python_tests.add(swe_audit)
@@ -512,7 +524,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
                     rel = os.path.relpath(os.path.join(build_dir, fname), repo_root).replace(os.sep, "/")
                     fqcn = _path_to_fqcn(rel)
                     if fqcn:
-                        android_tests.add(fqcn)
+                        direct_android_tests.add(fqcn)
         doc_sys_py = "tools/test_doc_and_system_contracts.py"
         if os.path.isfile(os.path.join(repo_root, doc_sys_py)):
             python_tests.add(doc_sys_py)
@@ -522,7 +534,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
             "com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest",
             "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest",
         ):
-            _add_android_test_if_exists(fqcn, repo_root, android_tests)
+            _add_android_test_if_exists(fqcn, repo_root, direct_android_tests)
         if baseline_config_touched:
             base_py = "tools/test_check_static_analysis_baselines.py"
             if os.path.isfile(os.path.join(repo_root, base_py)):
@@ -534,21 +546,21 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
             "com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest",
             "com.atrainingtracker.trainingtracker.localization.LocalizationPercentIntegrityTest",
         ):
-            _add_android_test_if_exists(fqcn, repo_root, android_tests)
+            _add_android_test_if_exists(fqcn, repo_root, direct_android_tests)
 
     if sensor_type_touched:
         for fqcn in (
             "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest",
             "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
         ):
-            _add_android_test_if_exists(fqcn, repo_root, android_tests)
+            _add_android_test_if_exists(fqcn, repo_root, direct_android_tests)
         gov_py = "tools/test_verify_requirement_governance.py"
         if os.path.isfile(os.path.join(repo_root, gov_py)):
             python_tests.add(gov_py)
 
     if shared_infra_touched:
         for fqcn in SHARED_INFRA_CONTRACT_TESTS:
-            _add_android_test_if_exists(fqcn, repo_root, android_tests)
+            _add_android_test_if_exists(fqcn, repo_root, direct_android_tests)
         integ_dir = os.path.join(repo_root, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "integration")
         if os.path.isdir(integ_dir):
             for fname in sorted(os.listdir(integ_dir)):
@@ -556,7 +568,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
                     rel = os.path.relpath(os.path.join(integ_dir, fname), repo_root).replace(os.sep, "/")
                     fqcn = _path_to_fqcn(rel)
                     if fqcn:
-                        android_tests.add(fqcn)
+                        direct_android_tests.add(fqcn)
 
     # Discover 1-hop transitive production dependents in app/src/main/java/
     transitive_specs = []
@@ -598,7 +610,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
             if direct_prod_stems
             else None
         )
-        all_target_stems = direct_prod_stems | {s["stem"] for s in transitive_specs if len(s["stem"]) >= 3}
+        transitive_only_stems = {s["stem"] for s in transitive_specs if len(s["stem"]) >= 3} - direct_prod_stems
         all_syms = sorted(
             {sym for s in direct_prod_specs for sym in s["symbols"]}
             | {sym for s in transitive_specs for sym in s["symbols"]}
@@ -619,27 +631,31 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
                     if not fqcn:
                         continue
 
-                    # 1. Shared-infrastructure subtree & DB escalation
+                    # 1. Shared-infrastructure subtree & DB escalation (always direct/escalated)
                     if shared_infra_touched:
                         pkg_dir = os.path.dirname(rel)
                         pkg_dot = pkg_dir[len("app/src/test/java/"):].replace("/", ".") if len(pkg_dir) > len("app/src/test/java/") else ""
                         if any(pkg_dot == sp or pkg_dot.startswith(sp + ".") for sp in shared_infra_pkgs):
-                            android_tests.add(fqcn)
+                            direct_android_tests.add(fqcn)
                             continue
                         if db_infra_touched and (
                             "DatabaseManager" in fname
                             or "Migration" in fname
                             or "/database/" in rel
                         ):
-                            android_tests.add(fqcn)
+                            direct_android_tests.add(fqcn)
                             continue
 
-                    # 2. Test class filename prefix matches modified or 1-hop dependent stem
-                    if any(fname.startswith(s) for s in all_target_stems):
-                        android_tests.add(fqcn)
+                    # 2. Direct modified stem filename prefix
+                    if any(fname.startswith(s) for s in direct_prod_stems):
+                        direct_android_tests.add(fqcn)
                         continue
 
-                    if test_prefilter is None and stem_pat is None:
+                    if fqcn in direct_android_tests:
+                        continue
+
+                    has_transitive_stem = any(fname.startswith(s) for s in transitive_only_stems)
+                    if test_prefilter is None and stem_pat is None and not has_transitive_stem:
                         continue
 
                     try:
@@ -650,21 +666,57 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT):
 
                     # 3. Direct stem reference (covers same-package & synthetic tests without package header)
                     if stem_pat is not None and stem_pat.search(text):
-                        android_tests.add(fqcn)
+                        direct_android_tests.add(fqcn)
                         continue
 
-                    if test_prefilter is not None and not test_prefilter.search(text):
-                        continue
+                    # 4. Package/import-aware matching: check direct_prod_specs BEFORE transitive_specs
+                    if test_prefilter is not None and test_prefilter.search(text):
+                        meta = _extract_jvm_metadata(text, rel, extract_declarations=False)
+                        if any(_jvm_source_matches_spec(text, meta, spec) for spec in direct_prod_specs):
+                            direct_android_tests.add(fqcn)
+                            continue
+                        if any(_jvm_source_matches_spec(text, meta, spec) for spec in transitive_specs):
+                            transitive_only_tests.add(fqcn)
+                            continue
 
-                    # 4. Package/import-aware matching for top-level declarations & 1-hop transitive callers
-                    meta = _extract_jvm_metadata(text, rel, extract_declarations=False)
-                    if any(_jvm_source_matches_spec(text, meta, spec) for spec in direct_prod_specs):
-                        android_tests.add(fqcn)
-                        continue
-                    if any(_jvm_source_matches_spec(text, meta, spec) for spec in transitive_specs):
-                        android_tests.add(fqcn)
+                    # 5. Transitive-only stem filename prefix (strictly after all direct checks)
+                    if has_transitive_stem:
+                        transitive_only_tests.add(fqcn)
 
-    return {"android_tests": sorted(android_tests), "python_tests": sorted(python_tests)}
+    transitive_only_tests.difference_update(direct_android_tests)
+    direct_prod_pkgs = {s["pkg"] for s in direct_prod_specs if s.get("pkg")}
+
+    def _transitive_priority_key(fqcn):
+        test_pkg = fqcn.rpartition(".")[0]
+        if test_pkg in direct_prod_pkgs:
+            tier = 0
+        elif any(test_pkg.startswith(p + ".") for p in direct_prod_pkgs):
+            tier = 1
+        else:
+            tier = 2
+        return (tier, fqcn)
+
+    sorted_transitive = sorted(transitive_only_tests, key=_transitive_priority_key)
+    if effective_cap is None:
+        kept_transitive = sorted_transitive
+        deferred_count = 0
+        capped = False
+    else:
+        remaining_budget = max(0, effective_cap - len(direct_android_tests))
+        kept_transitive = sorted_transitive[:remaining_budget]
+        deferred_count = len(sorted_transitive) - len(kept_transitive)
+        capped = deferred_count > 0
+
+    android_tests = sorted(direct_android_tests | set(kept_transitive))
+    return {
+        "android_tests": android_tests,
+        "python_tests": sorted(python_tests),
+        "max_android_suites": effective_cap,
+        "direct_android_tests_count": len(direct_android_tests),
+        "transitive_only_candidates_count": len(sorted_transitive),
+        "transitive_suites_capped": capped,
+        "deferred_transitive_suites_count": deferred_count,
+    }
 
 
 def _load_monolith_loc_baseline(repo_root=REPO_ROOT):
@@ -1424,14 +1476,74 @@ def _stage_xml_file(src_path, stage_dir):
     return dst_path
 
 
-def _find_reusable_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=None, allow_failing=False):
+def _load_junit_freshness_stamps(repo_root=REPO_ROOT):
+    """Load per-suite commit-SHA freshness stamps from gitignored app/build/test-results/."""
+    stamp_path = os.path.join(repo_root, JUNIT_FRESHNESS_STAMP_REL_PATH)
+    if not os.path.isfile(stamp_path):
+        return {}
+    try:
+        with open(stamp_path, "r", encoding="utf-8", errors="replace") as fh:
+            data = json.load(fh)
+        suites = data.get("suites") if isinstance(data, dict) else None
+        return dict(suites) if isinstance(suites, dict) else {}
+    except Exception:
+        return {}
+
+
+def _record_junit_freshness_stamps(test_classes, xml_dir, commit_sha, repo_root=REPO_ROOT):
+    """Atomically record commit_sha + xml_mtime for freshly produced JUnit XMLs."""
+    if not commit_sha or commit_sha == "UNKNOWN" or not test_classes or not os.path.isdir(xml_dir):
+        return
+    stamp_path = os.path.join(repo_root, JUNIT_FRESHNESS_STAMP_REL_PATH)
+    os.makedirs(os.path.dirname(stamp_path), exist_ok=True)
+    suites = _load_junit_freshness_stamps(repo_root=repo_root)
+    now_utc = dt.datetime.now(dt.timezone.utc).isoformat()
+    updated = False
+    for tc in test_classes:
+        cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
+        if os.path.isfile(cand):
+            try:
+                suites[tc] = {
+                    "commit_sha": commit_sha,
+                    "xml_mtime": os.path.getmtime(cand),
+                    "recorded_at_utc": now_utc,
+                }
+                updated = True
+            except OSError:
+                pass
+    if not updated:
+        return
+    payload = {"schema_version": "1.0.0", "suites": suites}
+    tmp_path = f"{stamp_path}.{os.getpid()}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, indent=2, sort_keys=True)
+    os.replace(tmp_path, stamp_path)
+
+
+def _find_reusable_junit_xmls(
+    test_classes,
+    repo_root=REPO_ROOT,
+    changed_files=None,
+    allow_failing=False,
+    stale_reasons=None,
+):
     """
     Identify existing JUnit XMLs in app/build/test-results/testDebugUnitTest/ that are fresh
-    (not older than any changed source/test file) and valid.
+    (not older than any changed source/test file OR HEAD commit timestamp, and not stamped
+    against an older commit SHA) and valid.
     Returns (reusable_map {tc: xml_path}, missing_or_stale_list, failing_xmls).
     """
     xml_dir = os.path.join(repo_root, "app", "build", "test-results", "testDebugUnitTest")
-    min_mtime = _max_changed_source_mtime(changed_files, repo_root=repo_root)
+    head_sha = get_head_sha(repo_root=repo_root)
+    has_git_head = bool(head_sha and head_sha != "UNKNOWN")
+    effective_changed = (
+        changed_files
+        if changed_files is not None
+        else (discover_changed_files(repo_root=repo_root, base_ref="HEAD") if has_git_head else None)
+    )
+    min_mtime = _max_changed_source_mtime(effective_changed, repo_root=repo_root)
+    commit_ts = _get_head_commit_timestamp(repo_root=repo_root)
+    stamps = _load_junit_freshness_stamps(repo_root=repo_root) if has_git_head else {}
     reusable = {}
     missing_or_stale = []
     failing_xmls = []
@@ -1440,17 +1552,41 @@ def _find_reusable_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=N
         cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
         if not os.path.isfile(cand):
             missing_or_stale.append(tc)
+            if stale_reasons is not None:
+                stale_reasons[tc] = "missing JUnit XML"
             continue
         try:
-            if min_mtime is not None and os.path.getmtime(cand) < min_mtime:
-                missing_or_stale.append(tc)
-                continue
+            xml_mtime = os.path.getmtime(cand)
         except OSError:
             missing_or_stale.append(tc)
+            if stale_reasons is not None:
+                stale_reasons[tc] = "unreadable JUnit XML mtime"
             continue
+        if min_mtime is not None and xml_mtime < min_mtime:
+            missing_or_stale.append(tc)
+            if stale_reasons is not None:
+                stale_reasons[tc] = "predates modified source/test file mtime"
+            continue
+        if commit_ts is not None and xml_mtime < commit_ts:
+            missing_or_stale.append(tc)
+            if stale_reasons is not None:
+                stale_reasons[tc] = "predates HEAD commit timestamp"
+            continue
+        stamp = stamps.get(tc)
+        if has_git_head and isinstance(stamp, dict):
+            stamped_sha = stamp.get("commit_sha")
+            stamped_mtime = stamp.get("xml_mtime")
+            if stamped_sha and stamped_sha != head_sha:
+                if stamped_mtime is None or xml_mtime <= float(stamped_mtime):
+                    missing_or_stale.append(tc)
+                    if stale_reasons is not None:
+                        stale_reasons[tc] = f"recorded for prior commit {str(stamped_sha)[:12]} != HEAD {head_sha[:12]}"
+                    continue
         parsed = parse_junit_xml_files([cand])
         if parsed["total"] <= 0:
             missing_or_stale.append(tc)
+            if stale_reasons is not None:
+                stale_reasons[tc] = "empty or malformed JUnit XML"
             continue
         if parsed["failures"] > 0 or parsed["errors"] > 0:
             if allow_failing:
@@ -1458,6 +1594,8 @@ def _find_reusable_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=N
                 failing_xmls.extend(parsed["failing_tests"])
             else:
                 missing_or_stale.append(tc)
+                if stale_reasons is not None:
+                    stale_reasons[tc] = "prior failing/error JUnit XML"
             continue
         reusable[tc] = cand
 
@@ -1715,7 +1853,8 @@ def record_same_commit_flakes_if_passed(result, prior_failing_xml_tests=None, re
 def collect_reused_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=None):
     """
     Collect and verify existing fresh JUnit XMLs for --skip-tests --reuse-junit-xmls.
-    Fails cleanly if any selected test lacks a fresh XML or if any collected XML reports failures.
+    Fails cleanly if any selected test lacks a fresh XML (matching HEAD commit SHA/timestamp
+    and modified source mtime) or if any collected XML reports failures.
     """
     if not test_classes:
         return {
@@ -1726,17 +1865,27 @@ def collect_reused_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=N
             "batches_executed": 0,
             "batches_total": 0,
             "reused_xml_count": 0,
+            "stale_reasons": {},
             "details": "Skipped (--skip-tests); no Android tests selected.",
         }
+    stale_reasons = {}
     reusable, missing_or_stale, _ = _find_reusable_junit_xmls(
-        test_classes, repo_root=repo_root, changed_files=changed_files, allow_failing=True
+        test_classes,
+        repo_root=repo_root,
+        changed_files=changed_files,
+        allow_failing=True,
+        stale_reasons=stale_reasons,
     )
     xml_files = [reusable[tc] for tc in test_classes if tc in reusable]
     parsed = parse_junit_xml_files(xml_files)
     failing = list(parsed["failing_tests"])
     if missing_or_stale:
+        sample = [
+            f"{tc} ({stale_reasons[tc]})" if tc in stale_reasons else tc
+            for tc in missing_or_stale[:5]
+        ]
         failing.append(
-            f"Missing or stale JUnit XML for {len(missing_or_stale)} suite(s): {', '.join(missing_or_stale[:5])}"
+            f"Missing or stale JUnit XML for {len(missing_or_stale)} suite(s): {', '.join(sample)}"
             + (" ..." if len(missing_or_stale) > 5 else "")
         )
     passed = (not missing_or_stale) and parsed["failures"] == 0 and parsed["errors"] == 0
@@ -1748,6 +1897,7 @@ def collect_reused_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=N
         "batches_executed": 0,
         "batches_total": 0,
         "reused_xml_count": len(xml_files),
+        "stale_reasons": stale_reasons,
         "details": (
             f"Reused {parsed['total']} Android unit test results ({len(xml_files)} fresh JUnit XML)."
             if passed
@@ -1793,10 +1943,28 @@ def run_android_tests(
 
     reused_sources = {}
     pending_tests = list(test_classes)
+    stale_reasons = {}
     if reuse_junit_xmls:
         reused_sources, pending_tests, _ = _find_reusable_junit_xmls(
-            test_classes, repo_root=repo_root, changed_files=changed_files, allow_failing=False
+            test_classes,
+            repo_root=repo_root,
+            changed_files=changed_files,
+            allow_failing=False,
+            stale_reasons=stale_reasons,
         )
+        rejected_stale = {
+            tc: reason
+            for tc, reason in stale_reasons.items()
+            if reason != "missing JUnit XML"
+        }
+        if rejected_stale:
+            sample = ", ".join(f"{tc} ({reason})" for tc, reason in list(rejected_stale.items())[:3])
+            more = f" (+{len(rejected_stale) - 3} more)" if len(rejected_stale) > 3 else ""
+            print(
+                f"REUSE_JUNIT_STALE: Rejected {len(rejected_stale)} stale cached JUnit XML(s); "
+                f"re-running via Gradle: {sample}{more}",
+                file=sys.stderr,
+            )
 
     if os.path.isdir(stage_root):
         shutil.rmtree(stage_root)
@@ -1805,6 +1973,7 @@ def run_android_tests(
     for tc, src in reused_sources.items():
         staged_xml_by_tc[tc] = _stage_xml_file(src, os.path.join(stage_root, "reused"))
 
+    head_sha = get_head_sha(repo_root=repo_root)
     batches = partition_test_batches(pending_tests, batch_size=batch_size)
     batches_executed = 0
     failed_batch_idx = None
@@ -1827,6 +1996,7 @@ def run_android_tests(
                     staged = _stage_xml_file(cand, batch_stage_dir)
                     staged_xml_by_tc[tc] = staged
                     batch_xmls.append(staged)
+            _record_junit_freshness_stamps(batch, xml_dir, head_sha, repo_root=repo_root)
 
         batch_parsed = parse_junit_xml_files(batch_xmls)
         batch_failing = list(batch_parsed["failing_tests"])
@@ -1848,8 +2018,14 @@ def run_android_tests(
 
     passed = (failed_batch_idx is None) and parsed["failures"] == 0 and parsed["errors"] == 0
     reused_count = len(reused_sources)
+    stale_rejected_count = sum(1 for r in stale_reasons.values() if r != "missing JUnit XML")
     if passed:
-        extra = f", {reused_count} reused" if reused_count else ""
+        notes = []
+        if reused_count:
+            notes.append(f"{reused_count} reused")
+        if stale_rejected_count:
+            notes.append(f"{stale_rejected_count} stale re-run")
+        extra = f", {', '.join(notes)}" if notes else ""
         details = (
             f"{parsed['total']} Android unit tests passed "
             f"({len(xml_files)} JUnit XML, {batches_executed} batch(es){extra})."
@@ -1867,6 +2043,8 @@ def run_android_tests(
         "batches_total": len(batches),
         "batch_size": batch_size,
         "reused_xml_count": reused_count,
+        "stale_xml_rejected_count": stale_rejected_count,
+        "stale_reasons": stale_reasons,
         "prior_failing_xml_tests": prior_failing_xml_tests,
         "details": details,
     }
@@ -2310,6 +2488,7 @@ def run_automated_gates(
     batch_size=DEFAULT_BATCH_SIZE,
     reuse_junit_xmls=False,
     max_dependent_suites=None,
+    max_android_suites=MAX_ANDROID_SUITES_PER_TICKET,
     run_detekt=True,
     run_lint=False,
     write_bundle=False,
@@ -2325,11 +2504,13 @@ def run_automated_gates(
         raise ValueError(f"batch_size must be >= 1, got {batch_size}")
     if max_dependent_suites is not None and max_dependent_suites < 1:
         raise ValueError(f"max_dependent_suites must be >= 1, got {max_dependent_suites}")
+    if max_android_suites is not None and max_android_suites < 0:
+        raise ValueError(f"max_android_suites must be >= 0, got {max_android_suites}")
 
     run_started_utc = dt.datetime.now(dt.timezone.utc).isoformat()
     commit_sha = get_head_sha(repo_root)
     files = changed_files if changed_files is not None else discover_changed_files(repo_root, base_ref)
-    selected = select_dependent_tests(files, repo_root=repo_root)
+    selected = select_dependent_tests(files, repo_root=repo_root, max_android_suites=max_android_suites)
     ui_changed = is_ui_touching(files)
     python_changed = has_python_changes(files, repo_root=repo_root)
     android_changed = has_android_prod_or_test_changes(files, repo_root=repo_root)
@@ -2443,10 +2624,16 @@ def run_automated_gates(
             }
 
     all_failing = py_res["failing_tests"] + and_res["failing_tests"]
+    cap_suffix = ""
+    if selected.get("transitive_suites_capped"):
+        cap_suffix = (
+            f" | Transitive cap: {selected.get('max_android_suites')} "
+            f"(deferred {selected.get('deferred_transitive_suites_count')} transitive suite(s))"
+        )
     checks.append({
         "name": "dependent_unit_tests",
         "passed": py_res["passed"] and and_res["passed"],
-        "details": f"Android: {and_res['details']} | Python: {py_res['details']}",
+        "details": f"Android: {and_res['details']} | Python: {py_res['details']}{cap_suffix}",
         "failing_tests": all_failing,
     })
 
@@ -2567,6 +2754,11 @@ def run_automated_gates(
         "skip_tests_blocked": skip_tests_blocked,
         "changed_files_count": len(files),
         "selected_tests": selected,
+        "max_android_suites": selected.get("max_android_suites"),
+        "direct_android_tests_count": int(selected.get("direct_android_tests_count", len(selected["android_tests"]))),
+        "transitive_only_candidates_count": int(selected.get("transitive_only_candidates_count", 0)),
+        "transitive_suites_capped": bool(selected.get("transitive_suites_capped", False)),
+        "deferred_transitive_suites_count": int(selected.get("deferred_transitive_suites_count", 0)),
         "android_xml_files": and_res.get("xml_files", []),
         "connected_xml_files": conn_res.get("xml_files", []),
         "python_testcases": list(py_res.get("testcases") or []),
@@ -3108,6 +3300,11 @@ def build_evidence_bundle(
         "ui_touching": bool(result.get("ui_touching")),
         "run_tests": bool(result["run_tests"]) if "run_tests" in result else True,
         "reuse_junit_xmls": bool(result.get("reuse_junit_xmls", False)),
+        "max_android_suites": result.get("max_android_suites"),
+        "direct_android_tests_count": int(result.get("direct_android_tests_count", 0)),
+        "transitive_only_candidates_count": int(result.get("transitive_only_candidates_count", 0)),
+        "transitive_suites_capped": bool(result.get("transitive_suites_capped", False)),
+        "deferred_transitive_suites_count": int(result.get("deferred_transitive_suites_count", 0)),
         "prod_or_test_changed": bool(result.get("prod_or_test_changed", False)),
         "android_prod_or_test_changed": bool(result.get("android_prod_or_test_changed", False)),
         "python_prod_or_test_changed": bool(result.get("python_prod_or_test_changed", False)),
@@ -3203,6 +3400,13 @@ def render_gate_report_markdown(result, bundle_rel_dir=None):
         lines.append(
             f"**Flake Notice (non-blocking, logged to `{FLAKE_REGISTER_REL_PATH}`)**: {flake_ids}"
         )
+    if result.get("transitive_suites_capped"):
+        lines.append("")
+        lines.append(
+            f"**Transitive Hub Fan-Out Cap**: Capped 1-hop transitive suites at `{result.get('max_android_suites')}` total Android suites "
+            f"(`{result.get('deferred_transitive_suites_count', 0)}` transitive-only suite(s) deferred to Lean Tier-2 / Weekly Full Suite; "
+            f"`{result.get('direct_android_tests_count', 0)}` direct/escalated suite(s) preserved 100%)."
+        )
     if bundle_rel_dir:
         lines.append(f"**Evidence Bundle**: `{bundle_rel_dir}`")
     return "\n".join(lines)
@@ -3251,6 +3455,17 @@ def main(argv=None):
         default=None,
         help="Optional safety ceiling on selected Android test suites (fails loudly if exceeded)",
     )
+    parser.add_argument(
+        "--max-android-suites",
+        type=int,
+        default=None,
+        help=f"Cap 1-hop transitive Android test suite expansion at N total suites (default: {MAX_ANDROID_SUITES_PER_TICKET}; 0 = unbounded)",
+    )
+    parser.add_argument(
+        "--no-suite-cap",
+        action="store_true",
+        help="Disable the 80-suite 1-hop transitive hub fan-out cap (unbounded)",
+    )
     parser.add_argument("--write-bundle", action="store_true", help="Generate docs/engineering/test_evidence/tickets/<KEY>/ bundle with SHA-256 manifest (ATT-9544)")
     parser.add_argument(
         "--android-test-results-dir",
@@ -3268,6 +3483,8 @@ def main(argv=None):
         parser.error("--batch-size must be >= 1")
     if args.max_dependent_suites is not None and args.max_dependent_suites < 1:
         parser.error("--max-dependent-suites must be >= 1")
+    if args.max_android_suites is not None and args.max_android_suites < 0:
+        parser.error("--max-android-suites must be >= 0")
 
     gate_kwargs = dict(
         ticket_key=args.ticket,
@@ -3279,6 +3496,10 @@ def main(argv=None):
         reuse_junit_xmls=args.reuse_junit_xmls,
         max_dependent_suites=args.max_dependent_suites,
     )
+    if args.no_suite_cap:
+        gate_kwargs["max_android_suites"] = 0
+    elif args.max_android_suites is not None:
+        gate_kwargs["max_android_suites"] = args.max_android_suites
     if args.skip_detekt:
         gate_kwargs["run_detekt"] = False
     if args.lint:

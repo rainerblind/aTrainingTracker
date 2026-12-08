@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.150  
+**Version**: 1.0.152  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -2287,21 +2287,24 @@
 
 ---
 
-### TST-PRO-151: **Dependency-Based Regression Test Selection & Un-Gated Sprint-Branch Fix-Up Guard Suite (`ATT-9518`, `C-04`)** [Verified]
+### TST-PRO-151: **Dependency-Based Regression Test Selection, Bounded 1-Hop Hub Fan-Out, `--reuse-junit-xmls` Freshness & Un-Gated Fix-Up Guard Suite (`ATT-9518`, `ATT-10319`, `C-04`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Requirement(s)**: `REQ-PRO-151` (`REQ-PRO-151.1`–`REQ-PRO-151.3`)
+- **Requirement(s)**: `REQ-PRO-151` (`REQ-PRO-151.1`–`REQ-PRO-151.4`)
 - **Component**: `tools/auto_gate.py`, `tools/verify_requirement_governance.py`, `tools/parallel_sprint_lock.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_parallel_sprint_lock.py`, `tools/sprint_metrics.py`, `tools/method_scorecard.py`
-- **Jira**: `ATT-9518`
+- **Jira**: `ATT-9518`, `ATT-10319`
 - **Test Description**:
-  1. *Dependency-Based Regression Test Selection (`TST-PRO-151.1`, `tools/test_auto_gate.py`)*:
-     • Verify `select_dependent_tests()` discovers Kotlin/Java tests referencing modified top-level declarations, same-package callers without explicit imports, explicit/wildcard imports across packages, 1-hop `main -> main` transitive callers, shared-infrastructure (`TrainingApplication`, `TrackerService`, `BANALService`, `BaseDatabaseManager`, `DatabaseSchemaRegistry`, `SensorType.java`), `docs/system/*.md`, `app/build.gradle`/`AndroidManifest.xml`, and `strings*.xml` escalations, and transitive AST reverse-dependency Python tests (`tools/*.py` -> `tools/test_*.py`). Tag `@tst("TST-PRO-151.1")`.
+  1. *Dependency-Based Regression Test Selection & Bounded 1-Hop Hub Fan-Out (`TST-PRO-151.1`, `tools/test_auto_gate.py`)*:
+     • Verify `select_dependent_tests()` discovers Kotlin/Java tests referencing modified top-level declarations, same-package callers without explicit imports, explicit/wildcard imports across packages, 1-hop `main -> main` transitive callers, shared-infrastructure (`TrainingApplication`, `TrackerService`, `BANALService`, `BaseDatabaseManager`, `DatabaseSchemaRegistry`, `SensorType.java`), `docs/system/*.md`, `app/build.gradle`/`AndroidManifest.xml`, and `strings*.xml` escalations, and transitive AST reverse-dependency Python tests (`tools/*.py` -> `tools/test_*.py`).
+     • Verify hub-file 1-hop `transitive_specs` expansion is capped at `MAX_ANDROID_SUITES_PER_TICKET = 80` by default while 100% of direct/escalated suites remain untruncated (even when direct suites `> 80`), verify same-package -> subpackage -> lexical FQCN prioritization, verify `--max-android-suites`, `--no-suite-cap`, and `0` unbounded overrides, and verify `transitive_suites_capped` & `deferred_transitive_suites_count` in `evidence_summary.json` and gate report markdown. Tag `@tst("TST-PRO-151.1")`.
   2. *Un-Gated Fix-Up & `chore(...)` Smuggling Refusal (`TST-PRO-151.2`, `tools/test_verify_requirement_governance.py`, `tools/test_parallel_sprint_lock.py`)*:
      • Verify `verify_commit_hygiene()` rejects un-ticketed fix-ups and `chore(...)` commits smuggling `app/src/`, `tools/`, `app/build.gradle`, or test files (even when `chore(baseline):` or mentioning a ceremony `ATT-*` key) while preserving legitimate `chore(ceremony1|ceremony2|metrics|baseline)` non-code commits and `Interactive-PO:` overrides; verify `parallel_sprint_lock.py --merge-ticket` refuses non-`ATT-*` keys, `chore(...)` code/test merges, and non-numeric `ATT-*` Stage-6 bypasses when Jira env is present. Tag `@tst("TST-PRO-151.2")`.
   3. *Gate Defect Yield Metric Parity (`TST-PRO-151.3`, `tools/test_auto_gate.py`, `tools/test_method_scorecard.py`, `tools/test_sprint_metrics.py`)*:
      • Verify `sprint_metrics.py` & `method_scorecard.py` gate-yield metrics (`gate_3` revision rate, Stage 6 bounce rate, `process-escape` count) pass without regression. Tag `@tst("TST-PRO-151.3")`.
+  4. *`--reuse-junit-xmls` Commit-SHA & Mtime Freshness (`TST-PRO-151.4`, `tools/test_auto_gate.py`)*:
+     • Verify `_find_reusable_junit_xmls()`, `collect_reused_junit_xmls()`, and `run_android_tests(..., reuse_junit_xmls=True)` reject cached JUnit XMLs predating `HEAD` commit timestamp, modified source/test `mtime`, or recorded `auto_gate_junit_stamp.json` commit SHA (including same-second commit advances), falling back cleanly to Gradle execution or failing loudly under `--skip-tests`, while reusing genuinely fresh XMLs written after the current `HEAD` commit & edits. Tag `@tst("TST-PRO-151.4")`.
 
 ---
 
@@ -2476,6 +2479,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.152` | 2026-12-08 | Lane 2 Author (`ATT-10319`, `--as agent1`) | `ATT-10319` | Rebased onto `sprint/2026-12-08_01_Früh` (`9c364163`) and promoted `TST-PRO-151` (`TST-PRO-151.1`–`.4`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `auto_gate.py` (`272/272` Python tests PASS) and `verify_requirement_governance.py` `100%` PASS. |
+| `1.0.151` | 2026-12-08 | Lane 2 Author (`ATT-10319`, `--as agent1`) | `ATT-10319` | Refined `[Planned]` `TST-PRO-151` (`TST-PRO-151.1` & `TST-PRO-151.4`) covering hub-file 1-hop transitive cap (`MAX_ANDROID_SUITES_PER_TICKET = 80`), 100% direct/escalated preservation (including direct `> 80`), same-package -> subpackage -> lexical FQCN priority, `--max-android-suites` / `--no-suite-cap` / `0`, `evidence_summary.json` & gate report telemetry, and `--reuse-junit-xmls` commit-SHA/`HEAD`/`mtime` freshness. |
 | `1.0.150` | 2026-12-08 | Lane 1 Author (`ATT-10141`, `--as agent1`) | `ATT-10141` | Promoted `TST-STB-045` (`TST-STB-045.1`–`.4`, `@Tst`-linked across `BANALServiceRepositoryResilienceTest` `14/14`, `BANALServiceRepositoryReceiverCleanupRobolectricTest` `1/1`, `ItpmsSessionCoordinatorResilienceTest` `5/5`, plus `82/82` across 10 adjacent repository & contract suites) to `[Verified]` after `102/102` PASS, `:app:detekt` `0` issues, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-10141/`). |
 | `1.0.149` | 2026-12-08 | Lane 1 Author (`ATT-10141`, `--as agent1`) | `ATT-10141` | Gate 3 (`ATT-10316`) Rev 2 hardening of `[Planned]` `TST-STB-045` (`.1`–`.4`): added superseded-fallback zero-duplicate repeat test, top-of-loop `pendingFilters` retry + no-spin `delay(1000)` test, pre-launch `expectedGen` + `trackLock`-synchronized `clearSparklineBuffers()`/backfill test, `userLocked`/empty-IDs fast-path & `setCachedWheelPosition()` generation-fence tests, and `LifecycleUtils.safeUnregisterReceiver` verification. |
 | `1.0.148` | 2026-12-08 | Lane 1 Author (`ATT-10141`, `--as agent1`) | `ATT-10141` | Added `[Planned]` `TST-STB-045` (`TST-STB-045.1`–`.4`) covering `BANALServiceRepository` 1-Hz loop/filter error isolation, atomic/generation-fenced dedup rehydration, `connectionLock` bind/unbind rollback & 6-receiver cleanup, atomic wheel-cache swap & generation guards, Null-Island GPS, sparkline hash-collision immunity + `isFinite()`, Case B `[t0Ms, t1Ms]` altitude drift, off-Main `clearLapEvent()`, and `ItpmsSessionCoordinator` cancellation, post-persist snapshot clearing & `isFinite()` guards (`ATT-10092` *G-01*/*G-04*). |
