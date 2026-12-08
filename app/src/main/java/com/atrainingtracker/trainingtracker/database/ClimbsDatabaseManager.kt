@@ -320,6 +320,14 @@ class ClimbsDatabaseManager(
     }
 
     /**
+     * Deletes all climbs associated with a specific route ID (`REQ-STB-044.3`).
+     */
+    suspend fun deleteClimbsForRoute(routeId: Long): Int = withContext(dbDispatcher) {
+        val db = dbHelper.writableDatabase
+        db.delete(ClimbsDbHelper.TABLE_CLIMBS, "${ClimbsDbHelper.COLUMN_ROUTE_ID} = ?", arrayOf(routeId.toString()))
+    }
+
+    /**
      * Deletes all climbs.
      */
     suspend fun deleteAll(): Int = withContext(dbDispatcher) {

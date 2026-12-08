@@ -1,11 +1,11 @@
 # Living Requirements: UI Components & Design System (Part 3 of 5)
 
 **Document ID**: `DOC-REQ-UI-P3`  
-**Version**: 1.0.6  
-**Status**: Approved  
+**Version**: 1.0.7  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
@@ -1692,52 +1692,66 @@ c. Span distance consistency: $
 4. *Segments Layer Menu Availability Refinement*:
 • In the route map layers dropdown menu, the Segments layer entry SHALL be enabled if `matchedSegments.isNotEmpty()
 
-### REQ-UI-319: Multi-Tier Map Polyline Layering: Solid Climb Overlay and Two-Layer X-Ray Segment Sandwich Synergy [Verified]
+### REQ-UI-319: Multi-Tier Map Polyline Layering: Two-Layer X-Ray Climb and Segment Sandwich Synergy [Verified]
 - **Tests**: `TST-UI-279`
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `MapModels.kt`, `MapContentScope.kt`, `MapLayers.kt`, `RouteOnMapScreen.kt`, `TrackOnMapAftermathViewModel.kt`, `MapFragmentWithTrackViewModel.kt`, `TrackingMapStateFlowBuilder.kt`, `SegmentOnMapScreen.kt`
-- **Rationale**: The system SHALL establish an unambiguous multi-tier polyline layering hierarchy across all interactive map surfaces (in both Google Maps and Offline OpenStreetMap / Mapsforge modes), rendering climbs as a continuous solid polyline above both layers of the route line and rendering Strava segments as a **two-layer X-Ray z-index sandwich** so that stretches overlapping any displayed Planned Route, Climb, Cluster, Tracked Workout, or Live Track appear **dashed pixel-for-pixel** while non-overlapping stretches of the same segment appear **100% solid** with zero geometry-matching overhead and zero semi-transparent alpha double-darkening (`ATT-2864`, amended by `ATT-10019`):
-1. *Strict Z-Ordering Hierarchy Across Offline OSM Tiles, Segment Base, Tracks, Routes, Climbs, and Segment Overlay (`MapVisualization`, `MapStyle`, `MapModels.kt`, `MapContentScope.kt`, `OfflineBaseMapHelper.kt`)*:
+- **Implementation**: `MapModels.kt`, `MapContentScope.kt`, `MapLayers.kt`, `ATrainingTrackerMap.kt`, `RouteOnMapScreen.kt`, `MapScreenWithTrack.kt`, `ClimbOnMapScreen.kt`, `TrackOnMapAftermathViewModel.kt`, `MapFragmentWithTrackViewModel.kt`, `TrackingMapStateFlowBuilder.kt`, `SegmentOnMapScreen.kt`
+- **Rationale**: The system SHALL establish an unambiguous multi-tier polyline layering hierarchy across all interactive map surfaces (in both Google Maps and Offline OpenStreetMap / Mapsforge modes), rendering both **Climbs** and **Strava Segments** as **two-layer X-Ray z-index sandwiches** so that stretches overlapping any displayed Planned Route, Tracked Workout, Live Track, Cluster, or Lap Highlight appear **dashed pixel-for-pixel** (never overriding the underlying path) while non-overlapping stretches on bare map terrain appear **100% solid** with zero geometry-matching overhead and zero semi-transparent alpha double-darkening (`ATT-2864`, amended by `ATT-10019` and `ATT-10078`):
+1. *Strict Z-Ordering Hierarchy Across Offline OSM Tiles, Segment Base, Climb Base, Tracks, Routes, Climbs, and Segment Overlay (`MapVisualization`, `MapStyle`, `MapModels.kt`, `MapContentScope.kt`, `OfflineBaseMapHelper.kt`)*:
 • Offline OpenStreetMap Base Tiles: `OFFLINE_BASE_TILE_Z_INDEX = -100.0f` (strictly below heatmaps `0.0f` and all polylines).
-• Segment Base Layer: `MapVisualization.SEGMENT_BASE_Z_INDEX = 4.0f` (`MapStyle.segmentBaseZIndex = 4f`), positioned strictly above Offline OSM tiles (`-100.0f`), Heatmaps (`0.0f`), and Known Location geofence circles (`0.0f`), and strictly below Unselected Routes (`5.0f`), Live Tracks (`10.0f`), Workout Tracks (`12.0f–15.0f`), Clusters (`12.0f`), Selected Routes (`20.0f–22.0f`), Active Navigation Routes (`24.0f–26.0f`), Lap Highlights (`25.0f`), and Climbs (`28.0f`).
+• Segment Base Layer: `MapVisualization.SEGMENT_BASE_Z_INDEX = 4.0f` (`MapStyle.segmentBaseZIndex = 4f`), positioned strictly above Offline OSM tiles (`-100.0f`), Heatmaps (`0.0f`), and Known Location geofence circles (`0.0f`), and strictly below `CLIMB_BASE_Z_INDEX` (`4.5f`) and all routes/tracks/clusters.
+• Climb Base Layer: `MapVisualization.CLIMB_BASE_Z_INDEX = 4.5f` (`MapStyle.climbBaseZIndex = 4.5f`), positioned strictly above `SEGMENT_BASE_Z_INDEX` (`4.0f`, so climbs remain visible in segment gaps on bare maps) and strictly below Unselected Routes (`5.0f`), Live Tracks (`10.0f`), Workout Tracks (`12.0f–15.0f`), Clusters (`12.0f`), Selected Routes (`20.0f–22.0f`), Active Navigation Routes (`24.0f–26.0f`), and Lap Highlights (`25.0f`).
 • Selected Route Base Line: `zIndex = MapVisualization.ROUTE_BASE_Z_INDEX = 20.0f` (or `24.0f` for active navigation), rendered as a solid royal blue ribbon (`TTColor.RouteSelected`, width = 10f).
-• Selected Route Patterned Overlay: `overlayZIndex = MapVisualization.ROUTE_OVERLAY_Z_INDEX = 22.0f` (or `26.0f` for active navigation), rendered strictly below the climb tier ($22.0\text{f} < 28.0\text{f}$).
-• Climb Span Overlay: `zIndex = MapVisualization.CLIMB_Z_INDEX = 28.0f`, rendered as a continuous solid polyline (width = 10f, `jointType = JointType.ROUND`) in its UCI category color (`getClimbCategoryColors`), positioned strictly above both route layers.
+• Selected Route Patterned Overlay: `overlayZIndex = MapVisualization.ROUTE_OVERLAY_Z_INDEX = 22.0f` (or `26.0f` for active navigation), rendered strictly below the climb overlay tier ($22.0\text{f} < 26.0\text{f} < 28.0\text{f}$).
+• Climb Dashed Overlay Layer: `overlayZIndex = MapVisualization.CLIMB_Z_INDEX = 28.0f` (`MapStyle.climbZIndex = 28f`), rendered with `width = 10f`, `jointType = JointType.ROUND`, in its UCI category color (`getClimbCategoryColors`), positioned strictly above all routes, tracks, clusters, and lap highlights, and strictly below `SEGMENT_Z_INDEX` (`30.0f`).
 • Segment Dashed Overlay Layer: `overlayZIndex = MapVisualization.SEGMENT_Z_INDEX = 30.0f` (`MapStyle.segmentZIndex = 30f`), rendered strictly above all routes, tracks, clusters, lap highlights, and climbs.
-2. *Two-Layer X-Ray Segment Sandwich & Anti-Double-Darkening Alpha Compositing (`MapModels.kt`, `MapLayers.kt`)*:
+2. *Two-Layer X-Ray Climb Sandwich & Anti-Double-Darkening Alpha Compositing (`MapModels.kt`, `MapLayers.kt`, `MapContentScope.kt`)*:
+• `MapVisualization` SHALL declare `CLIMB_BASE_Z_INDEX = 4.5f`, `CLIMB_Z_INDEX = 28.0f`, `CLIMB_WIDTH = 10f`, `CLIMB_DASH_LENGTH = 20f`, `CLIMB_GAP_LENGTH = 20f`, referentially stable singleton `CLIMB_DASH_PATTERN = listOf(Dash(20f), Gap(20f))` (period `40f`, coprime-ratio with `SEGMENT_DASH_PATTERN` period `35f` so triple Route+Climb+Segment overlaps keep all three layers simultaneously visible), and complementary singleton `CLIMB_INVERSE_DASH_PATTERN = listOf(Gap(20f), Dash(20f))` (mirrored in `MapStyle`).
+• `MapContentScopeImpl.ClimbHighlightData` SHALL default `baseZIndex = CLIMB_BASE_Z_INDEX` (`4.5f`), `zIndex = CLIMB_Z_INDEX` (`28.0f`), `width = CLIMB_WIDTH` (`10f`), and `isDashed = true`, rendering via `XRayPolyline` (`JointType.ROUND`, `clickable` propagated to both base and overlay).
+• `resolveClimbHighlightStrokeStyle(isDashed, alpha)` in `MapLayers.kt` SHALL resolve:
+  – For opaque X-Ray climbs (`isDashed == true && alpha >= 1.0f`): `basePattern = null` (solid base at `4.5f`) and `overlayPattern = CLIMB_DASH_PATTERN` (`[Dash(20f), Gap(20f)]` at `28.0f`), guaranteeing zero anti-aliasing seams on bare stretches while exposing underlying routes/tracks in every `20f` gap.
+  – For semi-transparent X-Ray climbs (`isDashed == true && alpha < 1.0f`): `basePattern = CLIMB_INVERSE_DASH_PATTERN` (`[Gap(20f), Dash(20f)]` at `4.5f`) and `overlayPattern = CLIMB_DASH_PATTERN` (`[Dash(20f), Gap(20f)]` at `28.0f`), guaranteeing disjoint XOR pixel coverage at exact uniform opacity `alpha` with zero double-darkening.
+  – For explicit solid-only climbs (`isDashed == false`): single solid polyline at `zIndex = 28.0f` (`basePattern = null`, `overlayPattern = null`).
+3. *Two-Layer X-Ray Segment Sandwich & Anti-Double-Darkening Alpha Compositing (`MapModels.kt`, `MapLayers.kt`)*:
 • `MapVisualization` SHALL declare `SEGMENT_BASE_Z_INDEX = 4.0f`, `SEGMENT_Z_INDEX = 30.0f`, `SEGMENT_DASH_LENGTH = 20f`, `SEGMENT_GAP_LENGTH = 15f`, referentially stable singleton `SEGMENT_DASH_PATTERN = listOf(Dash(20f), Gap(15f))`, and complementary singleton `SEGMENT_INVERSE_DASH_PATTERN = listOf(Gap(20f), Dash(15f))`.
 • `MapSegment` SHALL default `isDashed: Boolean = true`. When `isDashed == true`, `zIndex` SHALL evaluate to `SEGMENT_BASE_Z_INDEX` (`4.0f`), `overlayZIndex` to `SEGMENT_Z_INDEX` (`30.0f`), and `pattern` to `SEGMENT_DASH_PATTERN`. When `isDashed == false`, `pattern` SHALL evaluate to `null`, `zIndex` to `SEGMENT_Z_INDEX` (`30.0f`), and `overlayZIndex` to `null`.
 • `resolveMappablePathStrokeStyle(path, alpha)` in `MapLayers.kt` SHALL resolve:
   – For opaque X-Ray segments (`path is MapSegment && path.isDashed && alpha >= 1.0f`): `basePattern = null` (solid base at `4.0f`) and `overlayPattern = SEGMENT_DASH_PATTERN` (dashed overlay at `30.0f`), guaranteeing zero anti-aliasing seams on bare stretches.
   – For semi-transparent contextual X-Ray segments (`path is MapSegment && path.isDashed && alpha < 1.0f`, e.g., `0.5f` / `0.2f`): `basePattern = SEGMENT_INVERSE_DASH_PATTERN` (`[Gap(20f), Dash(15f)]` at `4.0f`) and `overlayPattern = SEGMENT_DASH_PATTERN` (`[Dash(20f), Gap(15f)]` at `30.0f`), guaranteeing disjoint dash intervals so every bare pixel paints once at exact opacity `alpha` with zero double-darkening zebra artifacts.
-• `XRayPolyline` SHALL propagate `clickable` to both the base polyline and foreground overlay polyline so tapping a segment over a route or climb still resolves segment clicks at `zIndex = 30.0f`.
-3. *Universal Zero-Overhead Surface Parity (`RouteOnMapScreen`, `TrackOnMapScreen`, `FullScreenWorkoutMapOverlay`, `MapScreenWithTrack`, `SensorGridScreen`, `SegmentOnMapScreen`)*:
-• All 6 interactive map surfaces SHALL render `MapSegment`s using the unified two-layer X-Ray sandwich without whole-segment boolean geometry overlap matching (`SegmentOverlapMatcher` reverted/removed), guaranteeing identical pixel-exact partial-overlap behavior across both Google Maps and Offline OpenStreetMap renderers with zero per-frame 1-Hz CPU overhead.
-4. *Preservation of System Invariants*:
+• `XRayPolyline` SHALL propagate `clickable` to both the base polyline and foreground overlay polyline so tapping a climb or segment over a route or track still resolves clicks at `28.0f` / `30.0f`.
+4. *Universal Zero-Overhead Surface Parity (`MapScreenWithTrack`, `RouteOnMapScreen`, `ClimbOnMapScreen`, `TrackOnMapScreen`, `FullScreenWorkoutMapOverlay`, `SensorGridScreen`, `SegmentOnMapScreen`)*:
+• All interactive map surfaces SHALL render both climbs (`MapContentScope.climbs`) and `MapSegment`s using their unified two-layer X-Ray sandwiches without boolean geometry overlap matching, guaranteeing identical pixel-exact partial-overlap behavior across Google Maps and Offline OpenStreetMap renderers with zero per-frame 1-Hz CPU overhead.
+5. *Preservation of System Invariants*:
 • Selected route line (`TTColor.RouteSelected`) remains permanently anchored at the base (`REQ-UI-308.1`).
 • Start (`control_start`) and End (`control_stop`) navigation markers remain visible at all times (`REQ-UI-308.3`).
 • UCI climb category colors, Strava Orange, singleton `PatternItem` referential identity (`REQ-MAP-051`), and 100% test pass rate MUST NOT be broken.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-UI-319` (*Multi-Tier Map Polyline Layering: Solid Climb Overlay and Dashed Segment Overlay Synergy*).
-2. *Historical Origin & Commit Trace*: Originally authored in `ATT-2864` (Sprint `2026-41.5` -> `2026-41.6`, `V4.9.40`, Epic `ATT-66`); initially amended in `d1b3c8fd` (`ATT-10019`, 2026-12-03) with whole-segment boolean `SegmentOverlapMatcher`; reverted & redesigned per PO Review (2026-12-03, Pixel 10 screenshot `pixel10_att10019.png`) in `ATT-10019` (Sprint `2026-12-04_01_Früh`, `V5.0.0`, Epic `ATT-66`).
-3. *Root Reason for Existing Formulation*: `ATT-2864` omitted the solid segment base (`hasSolidBase = false`) to expose climbs/routes through dash gaps, forcing whole segments to be either fully dashed or fully solid. `d1b3c8fd` added `SegmentOverlapMatcher` boolean dashing, which still dashed entire partially overlapping segments over bare Offline OSM tiles (e.g., *In Den Weinbergen 4 Climb*).
-4. *Preservation of Core Invariants*: Splitting `MapSegment` into a `4.0f` base layer (above Offline OSM `-100f`/heatmaps `0f`, below all routes/tracks/climbs) and `30.0f` dashed overlay layer with complementary inverse-dash base (`[Gap(20f), Dash(15f)]`) for `alpha < 1.0f` preserves every `ATT-2864` z-index and pattern invariant while achieving pixel-exact partial-overlap dashing and zero alpha double-darkening at zero geometry CPU cost.
+1. *Original Requirement ID & Target*: Amends `REQ-UI-319` (*Multi-Tier Map Polyline Layering: Solid Climb Overlay and Two-Layer X-Ray Segment Sandwich Synergy*).
+2. *Historical Origin & Commit Trace*: Originally authored in `ATT-2864` (Sprint `2026-41.5` -> `2026-41.6`, `V4.9.40`, Epic `ATT-66`); amended in `ATT-10019` (`e73d5cdc`, 2026-12-04, `V5.0.0`) with the two-layer X-Ray z-index sandwich for Strava segments; extended to Climbs in `ATT-10078` (Sprint `2026-12-07_02_Spät`, `V5.0.0`, Epic `ATT-66`).
+3. *Root Reason for Existing Formulation*: `ATT-2864` rendered climbs as a single solid `28.0f` polyline before the two-layer X-Ray sandwich pattern existed, and `ATT-10019` scoped the X-Ray sandwich exclusively to Strava segments, leaving climbs as single-layer opaque lines that erased underlying routes and tracks on `RouteOnMapScreen` and `MapScreenWithTrack`.
+4. *Preservation of Core Invariants*: Splitting Climbs into a `4.5f` base layer (strictly above Offline OSM `-100f`, heatmaps `0f`, and `SEGMENT_BASE_Z_INDEX` `4.0f`, and strictly below all routes `>= 5f`, tracks `>= 10f`, clusters `12f`, and lap highlights `25f`) plus a `28.0f` dashed overlay (`[Dash(20f), Gap(20f)]`, period `40f`) with complementary inverse-dash base (`[Gap(20f), Dash(20f)]`) for `alpha < 1.0f` preserves solid bare-map climbs, dashed segments over climbs, triple-overlap visibility, and zero alpha double-darkening at zero CPU overhead.
 
 **Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete viewing any map surface (`RouteOnMapScreen`, `TrackOnMapScreen`, `FullScreenWorkoutMapOverlay`, `MapScreenWithTrack`, `SensorGridScreen`, or `SegmentOnMapScreen`) in Google Maps or Offline OpenStreetMap mode,
-• *When* a Strava segment partially overlaps a displayed Route (`>= 5f`), Track (`>= 10f`), Cluster (`12f`), or Climb (`28f`) and extends onto bare map terrain,
-• *Then* the overlapping stretch SHALL render **dashed** (`overlayZIndex = 30.0f` revealing the underlying path in every `15f` gap) while the non-overlapping bare stretch of the **same segment** SHALL render **100% solid** via the `4.0f` base layer.
-• *Given* a semi-transparent contextual Strava segment (`alpha < 1.0f`, e.g., `0.5f` on `RouteOnMapScreen` or `TrackOnMapScreen`),
-• *When* rendered over bare map terrain,
-• *Then* `resolveMappablePathStrokeStyle` SHALL pair `basePattern = [Gap(20f), Dash(15f)]` (`4.0f`) with `overlayPattern = [Dash(20f), Gap(15f)]` (`30.0f`) so every bare pixel composites at exact opacity `alpha` with zero double-darkening zebra banding.
-• *Given* an athlete inspecting a standalone segment on `SegmentOnMapScreen` with no underlying route/track displayed,
-• *When* the map renders at `alpha = 1.0f`,
-• *Then* the solid `4.0f` base and `30.0f` overlay SHALL combine seamlessly into a continuous 100% solid Strava Orange polyline.
+• *Given* an athlete viewing any map surface rendering climbs (`MapScreenWithTrack`, `RouteOnMapScreen`, or `ClimbOnMapScreen`) in Google Maps or Offline OpenStreetMap mode,
+• *When* a Climb runs over bare map terrain (no underlying route, track, cluster, or lap highlight),
+• *Then* the `4.5f` base layer and `28.0f` dashed overlay SHALL combine seamlessly into a continuous **100% solid** UCI-colored polyline with zero anti-aliasing seams.
+• *Given* a Climb partially or fully overlapping a displayed Route (`>= 5f`), Live/Workout Track (`>= 10f`), Cluster (`12f`), or Lap Highlight (`25f`),
+• *When* the map renders,
+• *Then* the overlapping stretch SHALL render **dashed** (`overlayZIndex = 28.0f`, `[Dash(20f), Gap(20f)]`) so the underlying route or track remains clearly visible in every `20f` gap while any non-overlapping bare stretch of the **same climb** remains **100% solid**.
+• *Given* a semi-transparent Climb (`alpha < 1.0f`) rendered over bare map terrain,
+• *When* `resolveClimbHighlightStrokeStyle` resolves its stroke style,
+• *Then* it SHALL pair `basePattern = [Gap(20f), Dash(20f)]` (`4.5f`) with `overlayPattern = [Dash(20f), Gap(20f)]` (`28.0f`) so every bare pixel composites at exact uniform opacity `alpha` with zero double-darkening.
+• *Given* a Climb, Planned Route (`20f`), and Strava Segment (`4.0f` / `30.0f`, `[Dash(20f), Gap(15f)]`) overlapping on the same road,
+• *When* the map renders,
+• *Then* `SEGMENT_BASE_Z_INDEX (4.0f) < CLIMB_BASE_Z_INDEX (4.5f) < ROUTE_BASE_Z_INDEX (20.0f) < CLIMB_Z_INDEX (28.0f) < SEGMENT_Z_INDEX (30.0f)` and coprime-ratio periods (`40f` vs `35f`) SHALL keep Segment, Climb, and Route simultaneously distinguishable (and on bare map without a Route, Segment renders dashed revealing solid Climb in every `15f` gap).
+• *Given* an athlete viewing any map surface rendering Strava segments (`RouteOnMapScreen`, `TrackOnMapScreen`, `FullScreenWorkoutMapOverlay`, `MapScreenWithTrack`, `SensorGridScreen`, or `SegmentOnMapScreen`),
+• *When* a Strava segment partially overlaps a Route, Track, Cluster, or Climb or renders semi-transparently (`alpha < 1.0f`) on bare map,
+• *Then* all `ATT-10019` two-layer X-Ray segment sandwich and anti-double-darkening contracts SHALL remain 100% intact.
 
-**Invariants**: Route line anchor, start/end markers, climb colors, singleton `PatternItem` identity, Offline OSM `-100f` base ordering, and 100% unit test pass rate MUST NOT be broken.
+**Invariants**: Route line anchor, start/end markers, climb colors, `JointType.ROUND`, singleton `PatternItem` identity, Offline OSM `-100f` base ordering, and 100% unit test pass rate MUST NOT be broken.
 
 ### REQ-UI-320: Preservation of Authentic Sport Type Icon Colors in Quick Route Selector [Verified]
 - **Tests**: `TST-UI-280`
@@ -3354,3 +3368,4 @@ c. Smoothly auto-scroll the `LazyListState` to index 0 (`scrollState.animateScro
 | `1.0.4` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Reinforced `REQ-UI-355` (`[Verified]`): sanitized recorded live `pathPoints` via `ElevationProfilePathSanitizer.sanitizeMonotonicPathPoints` in `TrackingElevationProfileResolver` & `ElevationProfile` and increased `SensorGridScreen` portrait floating-button clearance to `FLOATING_ACTION_BUTTON_BOTTOM_CLEARANCE = 88.dp`, verified by `59/59` targeted unit/Compose tests + Light/Dark `411.dp` & live `emulator-5554` screenshots (`docs/engineering/test_evidence/tickets/ATT-9816/`). |
 | `1.0.5` | 2026-12-03 | Lane 1 Author (`ATT-10019`, `--as agent1`) | `ATT-10019` | Amended `REQ-UI-319` (`[Verified]`): unified overlap-aware Strava segment dashing (`isDashed = true`, `hasSolidBase = false` strictly when overlapping a displayed Planned Route, Climb, Tracked Workout, or Live Track; solid everywhere else) via `SegmentOverlapMatcher.kt` across `RouteOnMapScreen`, `TrackOnMapAftermathViewModel`, `MapFragmentWithTrackViewModel`, `TrackingMapStateFlowBuilder`, `SegmentOnMapScreen`, and `MapLayers.kt`, verified by `41/41 PASS` targeted unit tests + `:app:detekt` `0` issues + live `emulator-5554` Monaco Offline OSM Light/Dark screenshots (`docs/engineering/test_evidence/tickets/ATT-10019/`). |
 | `1.0.6` | 2026-12-04 | Lane 2 Author (`ATT-10019`, `--as agent1`) | `ATT-10019` | Reworked `REQ-UI-319` (`[Verified]`) per PO Review (2026-12-03): reverted whole-segment boolean `SegmentOverlapMatcher.kt` (`d1b3c8fd`) and restored the zero-overhead two-layer X-Ray z-index sandwich (`SEGMENT_BASE_Z_INDEX = 4.0f` strictly above Offline OSM `-100f`/heatmaps `0f` and below all routes `>= 5f`, tracks `>= 10f`, clusters `12f`, and climbs `28f`; `SEGMENT_Z_INDEX = 30.0f` dashed `[Dash(20f), Gap(15f)]`) with complementary inverse-dash base (`SEGMENT_INVERSE_DASH_PATTERN = [Gap(20f), Dash(15f)]`) for semi-transparent `alpha < 1.0f` segments eliminating alpha double-darkening; verified by `56/56 PASS` targeted unit/contract tests + `:app:detekt` `0` issues + 2x-inspected live `emulator-5554` Monaco Offline OSM Light/Dark partial-overlap & contextual screenshots (`docs/engineering/test_evidence/tickets/ATT-10019/`). |
+| `1.0.7` | 2026-12-07 | Lane 3 Author (`ATT-10078`, `--as agent1`) | `ATT-10078` | Amended `REQ-UI-319` (`[Verified]`): extended the two-layer X-Ray z-index sandwich to Climbs (`CLIMB_BASE_Z_INDEX = 4.5f` strictly above `SEGMENT_BASE_Z_INDEX = 4.0f` and below all routes `>= 5f`/tracks `>= 10f`/clusters `12f`; `CLIMB_Z_INDEX = 28.0f` dashed `[Dash(20f), Gap(20f)]` with complementary inverse-dash `[Gap(20f), Dash(20f)]` anti-double-darkening for `alpha < 1.0f`) so climbs remain solid on bare maps while exposing underlying routes/tracks on overlapping stretches; verified by `52/52 PASS` across 9 targeted suites + `:app:detekt` `0` issues + live `emulator-5554` Light & Dark screenshots inspected via `read_file` (`docs/engineering/test_evidence/tickets/ATT-10078/`). |

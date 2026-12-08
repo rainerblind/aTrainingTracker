@@ -244,6 +244,9 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
     public void mergeLocations(long targetId, long sourceId, double newLat, double newLng,
                                int newRadius, double newAltitude, boolean newIsLocked,
                                @NonNull ElevationSource newSource, boolean newIsHome) {
+        if (targetId == sourceId || targetId <= 0 || sourceId <= 0) {
+            return;
+        }
         SQLiteDatabase db = getDatabase();
         db.beginTransaction();
         try {

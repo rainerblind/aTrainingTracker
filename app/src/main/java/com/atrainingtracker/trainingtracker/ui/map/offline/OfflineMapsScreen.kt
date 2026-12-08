@@ -18,8 +18,6 @@
 
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -83,7 +81,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
-import com.atrainingtracker.trainingtracker.elevation.InstalledDemTile
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import java.text.DateFormat
@@ -113,9 +110,6 @@ fun OfflineMapsScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val resources = LocalResources.current
-    val demImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        if (uris.isNotEmpty()) viewModel.importDemUris(uris)
-    }
 
     LaunchedEffect(uiState.feedback) {
         val feedback = uiState.feedback ?: return@LaunchedEffect
@@ -143,16 +137,8 @@ fun OfflineMapsScreen(
         onRefreshCatalog = viewModel::refreshRemoteCatalog,
         onSelectRenderTheme = viewModel::setRenderTheme,
         onToggleHillshading = viewModel::setHillshadingEnabled,
-        onDownloadDemClick = viewModel::downloadMissingDemTiles,
-        onCancelDemDownloadClick = viewModel::cancelDemDownload,
-        onImportDemClick = { demImportLauncher.launch(arrayOf("*/*")) },
-        onToggleDemTilesExpanded = viewModel::toggleDemTileListExpanded,
-        onRequestDeleteDemTile = viewModel::requestDeleteDemTile,
-        onConfirmDeleteDemTile = viewModel::confirmDeleteDemTile,
-        onDismissDeleteDemTile = viewModel::dismissDeleteDemTileDialog,
-        onRequestDeleteAllDem = viewModel::requestDeleteAllDemTiles,
-        onConfirmDeleteAllDem = viewModel::confirmDeleteAllDemTiles,
-        onDismissDeleteAllDem = viewModel::dismissDeleteAllDemDialog
+        onRetryDemDownload = viewModel::retryDemDownload,
+        onCancelDemDownloadClick = viewModel::cancelDemDownload
     )
 }
 
@@ -168,27 +154,6 @@ private fun formatFeedbackMessage(
         resources.getString(R.string.offline_maps_feedback_download_started, feedback.regionName)
     OfflineMapsFeedback.DownloadUnavailable ->
         resources.getString(R.string.offline_maps_feedback_download_unavailable)
-    is OfflineMapsFeedback.DemImportSucceeded -> when {
-        feedback.skippedCount > 0 -> resources.getString(
-            R.string.offline_dem_feedback_import_partial,
-            feedback.importedCount,
-            feedback.skippedCount
-        )
-        feedback.importedCount == 1 ->
-            resources.getString(R.string.offline_dem_feedback_import_success_single)
-        else ->
-            resources.getString(R.string.offline_dem_feedback_import_success_plural, feedback.importedCount)
-    }
-    OfflineMapsFeedback.DemImportInvalid ->
-        resources.getString(R.string.offline_dem_feedback_import_invalid)
-    OfflineMapsFeedback.DemImportInsufficientSpace ->
-        resources.getString(R.string.offline_dem_feedback_import_no_space)
-    is OfflineMapsFeedback.DemDeleteSucceeded ->
-        resources.getString(R.string.offline_maps_feedback_delete_success, feedback.tileName)
-    is OfflineMapsFeedback.DemDeleteAllSucceeded ->
-        resources.getString(R.string.offline_dem_feedback_delete_all_success, feedback.deletedCount)
-    OfflineMapsFeedback.DemDeleteFailed ->
-        resources.getString(R.string.offline_maps_feedback_delete_failed)
     is OfflineMapsFeedback.DemDownloadStarted -> if (feedback.tileCount == 1) {
         resources.getString(R.string.offline_dem_feedback_download_started_single)
     } else {
@@ -227,16 +192,8 @@ internal fun OfflineMapsScreenContent(
     onRefreshCatalog: () -> Unit = {},
     onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit = {},
     onToggleHillshading: (Boolean) -> Unit = {},
-    onDownloadDemClick: () -> Unit = {},
-    onCancelDemDownloadClick: () -> Unit = {},
-    onImportDemClick: () -> Unit = {},
-    onToggleDemTilesExpanded: () -> Unit = {},
-    onRequestDeleteDemTile: (InstalledDemTile) -> Unit = {},
-    onConfirmDeleteDemTile: () -> Unit = {},
-    onDismissDeleteDemTile: () -> Unit = {},
-    onRequestDeleteAllDem: () -> Unit = {},
-    onConfirmDeleteAllDem: () -> Unit = {},
-    onDismissDeleteAllDem: () -> Unit = {}
+    onRetryDemDownload: () -> Unit = {},
+    onCancelDemDownloadClick: () -> Unit = {}
 ) {
     val installedByFileName = remember(uiState.installedMaps) {
         uiState.installedMaps.associateBy { it.fileName.lowercase(Locale.ROOT) }
@@ -246,15 +203,6 @@ internal fun OfflineMapsScreenContent(
     val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val catalogCallbacks = remember(onDownloadRegion, onCancelDownload, onToggleCountryExpanded, onRetryLoadCountry) {
         CatalogListCallbacks(onDownloadRegion, onCancelDownload, onToggleCountryExpanded, onRetryLoadCountry)
-    }
-    val demCallbacks = remember(
-        onImportDemClick, onToggleDemTilesExpanded, onRequestDeleteDemTile,
-        onRequestDeleteAllDem, onToggleHillshading, onDownloadDemClick, onCancelDemDownloadClick
-    ) {
-        OfflineDemCallbacks(
-            onImportDemClick, onToggleDemTilesExpanded, onRequestDeleteDemTile,
-            onRequestDeleteAllDem, onToggleHillshading, onDownloadDemClick, onCancelDemDownloadClick
-        )
     }
 
     Scaffold(
@@ -276,11 +224,13 @@ internal fun OfflineMapsScreenContent(
                     uiState = uiState,
                     onSelectBaseSource = onSelectBaseSource,
                     onToggleWifiOnly = onToggleWifiOnly,
-                    onSelectRenderTheme = onSelectRenderTheme
+                    onSelectRenderTheme = onSelectRenderTheme,
+                    onToggleHillshading = onToggleHillshading,
+                    onRetryDemDownload = onRetryDemDownload,
+                    onCancelDemDownload = onCancelDemDownloadClick
                 )
             }
             installedMapsSection(uiState, onDownloadRegion, onCancelDownload, onRequestDelete)
-            offlineDemSection(uiState, demCallbacks)
             recommendedRegionsSection(uiState, installedByFileName, currentLocale, onDownloadRegion, onCancelDownload)
             catalogHeaderAndFilters(
                 uiState, effectiveCountryGroups.size, onRefreshCatalog, onSearchQueryChange, onSelectContinent
@@ -289,32 +239,7 @@ internal fun OfflineMapsScreenContent(
         }
     }
 
-    OfflineMapsConfirmationDialogs(
-        uiState, onConfirmDelete, onDismissDelete, onConfirmDeleteDemTile,
-        onDismissDeleteDemTile, onConfirmDeleteAllDem, onDismissDeleteAllDem
-    )
-}
-
-@Composable
-private fun OfflineMapsConfirmationDialogs(
-    uiState: OfflineMapsUiState,
-    onConfirmDelete: () -> Unit,
-    onDismissDelete: () -> Unit,
-    onConfirmDeleteDemTile: () -> Unit,
-    onDismissDeleteDemTile: () -> Unit,
-    onConfirmDeleteAllDem: () -> Unit,
-    onDismissDeleteAllDem: () -> Unit
-) {
     uiState.pendingDeleteMap?.let { DeleteOfflineMapDialog(it, onConfirmDelete, onDismissDelete) }
-    uiState.pendingDeleteDemTile?.let { DeleteDemTileDialog(it, onConfirmDeleteDemTile, onDismissDeleteDemTile) }
-    if (uiState.pendingDeleteAllDem) {
-        DeleteAllDemDialog(
-            tileCount = uiState.installedDemTiles.size,
-            totalDemBytes = uiState.totalDemBytes,
-            onConfirm = onConfirmDeleteAllDem,
-            onDismiss = onDismissDeleteAllDem
-        )
-    }
 }
 
 @Composable
@@ -512,6 +437,12 @@ private fun LazyListScope.catalogHeaderAndFilters(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("offline_maps_catalog_attribution")
+            )
+            Text(
+                text = stringResource(R.string.offline_dem_attribution),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("offline_dem_attribution")
             )
         }
     }
@@ -825,7 +756,10 @@ private fun StorageAndControlsCard(
     uiState: OfflineMapsUiState,
     onSelectBaseSource: (MapBaseSource) -> Unit,
     onToggleWifiOnly: (Boolean) -> Unit,
-    onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit
+    onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit,
+    onToggleHillshading: (Boolean) -> Unit,
+    onRetryDemDownload: () -> Unit,
+    onCancelDemDownload: () -> Unit
 ) {
     OutlinedCard(
         modifier = Modifier
@@ -838,6 +772,7 @@ private fun StorageAndControlsCard(
         ) {
             StorageSummaryHeader(
                 totalInstalledBytes = uiState.totalInstalledBytes,
+                totalDemBytes = uiState.totalDemBytes,
                 availableStorageBytes = uiState.availableStorageBytes
             )
             BaseMapSourceSelector(
@@ -854,6 +789,17 @@ private fun StorageAndControlsCard(
                 selectedTheme = uiState.renderTheme,
                 onSelectTheme = onSelectRenderTheme
             )
+            HorizontalDivider()
+            OfflineDemHillshadingControls(
+                hillshadingEnabled = uiState.hillshadingEnabled,
+                hasDemTiles = uiState.installedDemTiles.isNotEmpty(),
+                hasInstalledMaps = uiState.installedMaps.isNotEmpty(),
+                missingDemTileCount = uiState.missingDemTileCount,
+                demDownloadState = uiState.demDownloadState,
+                onToggleHillshading = onToggleHillshading,
+                onRetryDemDownload = onRetryDemDownload,
+                onCancelDemDownload = onCancelDemDownload
+            )
         }
     }
 }
@@ -861,8 +807,10 @@ private fun StorageAndControlsCard(
 @Composable
 private fun StorageSummaryHeader(
     totalInstalledBytes: Long,
+    totalDemBytes: Long,
     availableStorageBytes: Long
 ) {
+    val combinedUsedBytes = totalInstalledBytes.coerceAtLeast(0L) + totalDemBytes.coerceAtLeast(0L)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -878,7 +826,7 @@ private fun StorageSummaryHeader(
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold
             )
-            val usedStr = formatByteSize(totalInstalledBytes)
+            val usedStr = formatByteSize(combinedUsedBytes)
             val storageSummary = if (availableStorageBytes >= 0L) {
                 stringResource(
                     R.string.offline_maps_storage_summary_format,
@@ -891,8 +839,21 @@ private fun StorageSummaryHeader(
             Text(
                 text = storageSummary,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("offline_maps_storage_summary")
             )
+            if (totalDemBytes > 0L) {
+                Text(
+                    text = stringResource(
+                        R.string.offline_maps_storage_breakdown_format,
+                        formatByteSize(totalInstalledBytes),
+                        formatByteSize(totalDemBytes)
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("offline_maps_storage_breakdown")
+                )
+            }
         }
     }
 }

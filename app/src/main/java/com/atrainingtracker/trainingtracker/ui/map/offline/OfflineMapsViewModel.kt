@@ -19,10 +19,10 @@
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
 import android.app.Application
-import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.trainingtracker.elevation.InstalledDemTile
+import com.atrainingtracker.trainingtracker.elevation.OfflineDemDownloadPlan
 import com.atrainingtracker.trainingtracker.elevation.OfflineDemStorage
 import com.atrainingtracker.trainingtracker.ui.map.MapInitialLocationResolver
 import com.google.android.gms.maps.model.LatLng
@@ -39,19 +39,13 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Localized feedback events surfaced as Snackbars in [OfflineMapsScreen] (`REQ-MAP-072.4`,
- * `ATT-10048`).
+ * `ATT-10048`, `ATT-10166`).
  */
 sealed interface OfflineMapsFeedback {
     data class DeleteSucceeded(val mapName: String) : OfflineMapsFeedback
     data object DeleteFailed : OfflineMapsFeedback
     data class DownloadStarted(val regionName: String) : OfflineMapsFeedback
     data object DownloadUnavailable : OfflineMapsFeedback
-    data class DemImportSucceeded(val importedCount: Int, val skippedCount: Int) : OfflineMapsFeedback
-    data object DemImportInvalid : OfflineMapsFeedback
-    data object DemImportInsufficientSpace : OfflineMapsFeedback
-    data class DemDeleteSucceeded(val tileName: String) : OfflineMapsFeedback
-    data class DemDeleteAllSucceeded(val deletedCount: Int) : OfflineMapsFeedback
-    data object DemDeleteFailed : OfflineMapsFeedback
     data class DemDownloadStarted(val tileCount: Int) : OfflineMapsFeedback
     data class DemDownloadSucceeded(val downloadedCount: Int) : OfflineMapsFeedback
     data object DemDownloadAlreadyComplete : OfflineMapsFeedback
@@ -61,19 +55,15 @@ sealed interface OfflineMapsFeedback {
 
 /**
  * Immutable UI state for the Offline Maps Manager screen (`REQ-MAP-072.2`, `REQ-MAP-072.4`,
- * `REQ-MAP-073.2`, `REQ-MAP-080.5`, `REQ-MAP-081.6`, `ATT-9771`, `ATT-10046`, `ATT-10047`, `ATT-10048`).
+ * `REQ-MAP-073.2`, `REQ-MAP-080.5`, `REQ-MAP-081.6`, `ATT-9771`, `ATT-10046`, `ATT-10047`,
+ * `ATT-10048`, `ATT-10166`).
  */
 data class OfflineMapsUiState(
     val installedMaps: List<InstalledOfflineMap> = emptyList(),
     val installedDemTiles: List<InstalledDemTile> = emptyList(),
     val totalDemBytes: Long = 0L,
     val missingDemTileCount: Int = 0,
-    val estimatedDemDownloadBytes: Long = 0L,
     val demDownloadState: OfflineDemDownloadState = OfflineDemDownloadState(),
-    val isImportingDem: Boolean = false,
-    val isDemTileListExpanded: Boolean = false,
-    val pendingDeleteDemTile: InstalledDemTile? = null,
-    val pendingDeleteAllDem: Boolean = false,
     val totalInstalledBytes: Long = 0L,
     val availableStorageBytes: Long = -1L,
     val recommendedRegions: List<OfflineMapRegion> = emptyList(),
@@ -155,7 +145,16 @@ class OfflineMapsViewModel @JvmOverloads constructor(
 
     private val seenSucceededWorkIds = HashSet<String>()
     private val seenDemTerminalWorkIds = HashSet<String>()
+    private val demAutoEnqueueLock = Any()
+
+    @Volatile
     private var hasObservedInitialDemSnapshot: Boolean = false
+
+    @Volatile
+    private var latestDemSyncInputs: Pair<List<InstalledOfflineMap>, OfflineDemDownloadPlan>? = null
+
+    @Volatile
+    private var lastAutoEnqueuedDemTiles: List<String>? = null
 
     init {
         observePreferences()
@@ -209,13 +208,26 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         val app = getApplication<Application>()
         viewModelScope.launch {
             OfflineDemDownloadWorker.observeDownloadState(app).collect { demState ->
-                val isInitial = !hasObservedInitialDemSnapshot
-                hasObservedInitialDemSnapshot = true
-                val newlyFinished = applyDemDownloadState(demState, isInitialSnapshot = isInitial)
-                if (newlyFinished) {
-                    refresh()
+                handleDemDownloadSnapshot(demState)
+            }
+        }
+    }
+
+    internal fun handleDemDownloadSnapshot(demState: OfflineDemDownloadState) {
+        val isInitial = !hasObservedInitialDemSnapshot
+        val newlyFinished = applyDemDownloadState(demState, isInitialSnapshot = isInitial)
+        if (isInitial) {
+            hasObservedInitialDemSnapshot = true
+            val pendingInputs = latestDemSyncInputs
+            if (observeWorkManager && pendingInputs != null) {
+                val app = getApplication<Application>()
+                viewModelScope.launch(ioDispatcher) {
+                    maybeAutoEnqueueMissingDem(app, pendingInputs.first, pendingInputs.second)
                 }
             }
+        }
+        if (newlyFinished) {
+            refresh()
         }
     }
 
@@ -320,7 +332,6 @@ class OfflineMapsViewModel @JvmOverloads constructor(
                         installedDemTiles = installedDem,
                         totalDemBytes = totalDem,
                         missingDemTileCount = demPlan.tileIds.size,
-                        estimatedDemDownloadBytes = demPlan.estimatedDownloadBytes,
                         totalInstalledBytes = totalBytes,
                         availableStorageBytes = availableBytes,
                         recommendedRegions = recommendation.regions,
@@ -330,6 +341,53 @@ class OfflineMapsViewModel @JvmOverloads constructor(
                     snapshot = snapshot,
                     locale = locale
                 )
+            }
+            latestDemSyncInputs = installed to demPlan
+            if (observeWorkManager && hasObservedInitialDemSnapshot) {
+                maybeAutoEnqueueMissingDem(app, installed, demPlan)
+            }
+        }
+    }
+
+    /**
+     * Automatically enqueues missing non-ocean SRTM1 `.hgt.gz` tiles for installed `.map` regions
+     * regardless of `hillshadingEnabled` (`REQ-MAP-081.6`, `ATT-10166`), while preventing redundant
+     * or infinite re-enqueue loops when a batch is active, failed, or cancelled in the current session.
+     *
+     * When [observeWorkManager] is enabled, waits until [hasObservedInitialDemSnapshot] is `true` so
+     * a concurrent `refresh()` on screen re-entry cannot race ahead of a terminal `FAILED`/`CANCELLED`
+     * WorkManager snapshot and unintentionally restart a failed/cancelled batch.
+     */
+    internal fun maybeAutoEnqueueMissingDem(
+        app: Application,
+        installedMaps: List<InstalledOfflineMap>,
+        demPlan: OfflineDemDownloadPlan
+    ): Boolean = synchronized(demAutoEnqueueLock) {
+        val currentStatus = _uiState.value.demDownloadState.status
+        val awaitingInitialSnapshot = observeWorkManager && !hasObservedInitialDemSnapshot
+        val blockedBySessionState = awaitingInitialSnapshot ||
+            currentStatus == OfflineDemDownloadStatus.ENQUEUED ||
+            currentStatus == OfflineDemDownloadStatus.RUNNING ||
+            currentStatus == OfflineDemDownloadStatus.FAILED ||
+            currentStatus == OfflineDemDownloadStatus.CANCELLED
+        when {
+            installedMaps.isEmpty() || demPlan.isEmpty -> {
+                lastAutoEnqueuedDemTiles = null
+                false
+            }
+            blockedBySessionState || demPlan.tileIds == lastAutoEnqueuedDemTiles -> false
+            else -> {
+                val enqueued = OfflineDemDownloadWorker.enqueueForTileIds(
+                    context = app,
+                    tileIds = demPlan.tileIds,
+                    wifiOnly = OfflineMapPreferences.isWifiOnlyDownloads(app),
+                    replaceExisting = false,
+                    keepIfActive = true
+                )
+                if (enqueued) {
+                    lastAutoEnqueuedDemTiles = demPlan.tileIds
+                }
+                enqueued
             }
         }
     }
@@ -637,7 +695,7 @@ class OfflineMapsViewModel @JvmOverloads constructor(
 
     /**
      * Persists the 3D hillshading toggle, invalidates mounted offline tile caches (`REQ-MAP-081.3`),
-     * and auto-enqueues missing Skadi SRTM1 tiles when toggled ON with installed maps (`REQ-MAP-081.6`).
+     * and ensures missing Skadi SRTM1 tiles are enqueued if installed maps still need them (`REQ-MAP-081.6`).
      */
     fun setHillshadingEnabled(enabled: Boolean) {
         val app = getApplication<Application>()
@@ -649,7 +707,8 @@ class OfflineMapsViewModel @JvmOverloads constructor(
                 val count = OfflineDemDownloadWorker.enqueueForInstalledMaps(
                     context = app,
                     wifiOnly = wifiOnly,
-                    replaceExisting = false
+                    replaceExisting = false,
+                    keepIfActive = true
                 )
                 if (count > 0) {
                     _uiState.update { it.copy(feedback = OfflineMapsFeedback.DemDownloadStarted(count)) }
@@ -658,10 +717,11 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         }
     }
 
-    /** 1-tap online Skadi SRTM1 DEM tile download matching installed offline `.map` regions (`REQ-MAP-081.6`). */
-    fun downloadMissingDemTiles() {
+    /** Retries downloading missing Skadi SRTM1 DEM tiles for installed `.map` regions (`REQ-MAP-081.6`). */
+    fun retryDemDownload() {
         val app = getApplication<Application>()
         val wifiOnly = _uiState.value.wifiOnlyDownloads
+        lastAutoEnqueuedDemTiles = null
         viewModelScope.launch(ioDispatcher) {
             val plan = OfflineDemDownloadWorker.planForInstalledMaps(app)
             val feedback = if (plan.isEmpty) {
@@ -674,6 +734,7 @@ class OfflineMapsViewModel @JvmOverloads constructor(
                     replaceExisting = true
                 )
                 if (enqueued) {
+                    lastAutoEnqueuedDemTiles = plan.tileIds
                     OfflineMapsFeedback.DemDownloadStarted(plan.tileIds.size)
                 } else {
                     OfflineMapsFeedback.DownloadUnavailable
@@ -682,7 +743,6 @@ class OfflineMapsViewModel @JvmOverloads constructor(
             _uiState.update {
                 it.copy(
                     missingDemTileCount = plan.tileIds.size,
-                    estimatedDemDownloadBytes = plan.estimatedDownloadBytes,
                     feedback = feedback
                 )
             }
@@ -753,119 +813,6 @@ class OfflineMapsViewModel @JvmOverloads constructor(
     fun clearFeedback() {
         _uiState.update { it.copy(feedback = null) }
     }
-
-    /** Toggles expanded visibility of the installed `.hgt` tile list when `> 5` tiles exist. */
-    fun toggleDemTileListExpanded() {
-        _uiState.update { it.copy(isDemTileListExpanded = !it.isDemTileListExpanded) }
-    }
-
-    /** Imports one or more `.hgt` or `.hgt.zip`/`.zip` DEM documents on [ioDispatcher]. */
-    fun importDemUris(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-        val app = getApplication<Application>()
-        _uiState.update { it.copy(isImportingDem = true) }
-        viewModelScope.launch(ioDispatcher) {
-            try {
-                val result = OfflineDemStorage.importFromUris(app, uris)
-                val feedback = when {
-                    result.insufficientSpace && result.importedCount == 0 ->
-                        OfflineMapsFeedback.DemImportInsufficientSpace
-                    result.importedCount > 0 ->
-                        OfflineMapsFeedback.DemImportSucceeded(result.importedCount, result.skippedCount)
-                    else -> OfflineMapsFeedback.DemImportInvalid
-                }
-                val updatedTiles = OfflineDemStorage.listInstalledTiles(app)
-                val demPlan = computeDemPlan(app, updatedTiles)
-                if (result.importedCount > 0) {
-                    OfflineMapTileProviderManager.syncRenderTheme(app)
-                }
-                _uiState.update { state ->
-                    state.copy(
-                        isImportingDem = false,
-                        installedDemTiles = updatedTiles,
-                        totalDemBytes = OfflineDemStorage.totalInstalledBytes(updatedTiles),
-                        missingDemTileCount = demPlan.tileIds.size,
-                        estimatedDemDownloadBytes = demPlan.estimatedDownloadBytes,
-                        availableStorageBytes = resolveAvailableStorageBytes(app),
-                        feedback = feedback
-                    )
-                }
-            } finally {
-                _uiState.update { if (it.isImportingDem) it.copy(isImportingDem = false) else it }
-            }
-        }
-    }
-
-    fun requestDeleteDemTile(tile: InstalledDemTile) { _uiState.update { it.copy(pendingDeleteDemTile = tile) } }
-    fun dismissDeleteDemTileDialog() { _uiState.update { it.copy(pendingDeleteDemTile = null) } }
-
-    fun confirmDeleteDemTile() {
-        val target = _uiState.value.pendingDeleteDemTile ?: return
-        _uiState.update { it.copy(pendingDeleteDemTile = null) }
-        val app = getApplication<Application>()
-        viewModelScope.launch(ioDispatcher) {
-            val deleted = OfflineDemStorage.deleteTile(app, target.fileName)
-            if (deleted) {
-                OfflineMapTileProviderManager.syncRenderTheme(app)
-            }
-            val updatedTiles = OfflineDemStorage.listInstalledTiles(app)
-            val demPlan = computeDemPlan(app, updatedTiles)
-            val fb = if (deleted) OfflineMapsFeedback.DemDeleteSucceeded(target.fileName)
-            else OfflineMapsFeedback.DemDeleteFailed
-            _uiState.update { state ->
-                state.copy(
-                    installedDemTiles = updatedTiles,
-                    totalDemBytes = OfflineDemStorage.totalInstalledBytes(updatedTiles),
-                    missingDemTileCount = demPlan.tileIds.size,
-                    estimatedDemDownloadBytes = demPlan.estimatedDownloadBytes,
-                    availableStorageBytes = resolveAvailableStorageBytes(app),
-                    feedback = fb
-                )
-            }
-        }
-    }
-
-    fun requestDeleteAllDemTiles() {
-        if (_uiState.value.installedDemTiles.isNotEmpty()) _uiState.update { it.copy(pendingDeleteAllDem = true) }
-    }
-
-    fun dismissDeleteAllDemDialog() { _uiState.update { it.copy(pendingDeleteAllDem = false) } }
-
-    fun confirmDeleteAllDemTiles() {
-        _uiState.update { it.copy(pendingDeleteAllDem = false) }
-        val app = getApplication<Application>()
-        viewModelScope.launch(ioDispatcher) {
-            val count = OfflineDemStorage.deleteAllTiles(app)
-            OfflineMapPreferences.clearUnavailableDemTiles(app)
-            if (count > 0) {
-                OfflineMapTileProviderManager.syncRenderTheme(app)
-            }
-            val updatedTiles = OfflineDemStorage.listInstalledTiles(app)
-            val demPlan = computeDemPlan(app, updatedTiles)
-            val fb = if (count > 0) OfflineMapsFeedback.DemDeleteAllSucceeded(count)
-            else OfflineMapsFeedback.DemDeleteFailed
-            _uiState.update { state ->
-                state.copy(
-                    installedDemTiles = updatedTiles,
-                    totalDemBytes = OfflineDemStorage.totalInstalledBytes(updatedTiles),
-                    missingDemTileCount = demPlan.tileIds.size,
-                    estimatedDemDownloadBytes = demPlan.estimatedDownloadBytes,
-                    availableStorageBytes = resolveAvailableStorageBytes(app),
-                    isDemTileListExpanded = false,
-                    feedback = fb
-                )
-            }
-        }
-    }
-
-    private fun computeDemPlan(
-        app: Application,
-        installedDemTiles: List<InstalledDemTile>
-    ) = OfflineDemDownloadWorker.planForMapsAndDem(
-        installedMaps = _uiState.value.installedMaps,
-        installedDemFileNames = installedDemTiles.map { it.fileName }.toSet(),
-        unavailableTileIds = OfflineMapPreferences.getUnavailableDemTiles(app)
-    )
 
     private fun resolveAvailableStorageBytes(app: Application): Long = OfflineMapStorage.getAvailableBytes(
         OfflineMapStorage.getMapsDirectory(app, createIfMissing = false) ?: app.filesDir

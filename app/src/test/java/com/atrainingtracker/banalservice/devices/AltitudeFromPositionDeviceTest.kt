@@ -48,6 +48,7 @@ import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Unit verification suite for [AltitudeFromPositionDevice] (TST-SEN-025.1, TST-SEN-025.3, TST-SEN-025.4).
@@ -114,6 +115,13 @@ class AltitudeFromPositionDeviceTest {
     fun tearDown() {
         if (::device.isInitialized) {
             device.shutDown()
+        }
+        if (::executor.isInitialized) {
+            executor.shutdown()
+            if (!executor.awaitTermination(2, TimeUnit.SECONDS)) {
+                executor.shutdownNow()
+                executor.awaitTermination(2, TimeUnit.SECONDS)
+            }
         }
         RoutesDatabaseManager.resetForTesting(null)
         SegmentsDatabaseManager.resetForTesting(null)

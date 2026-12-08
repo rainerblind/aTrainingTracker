@@ -284,4 +284,43 @@ class OfflineDemStorageTest {
         assertTrue("All case variants must be removed (deleted=$deleted)", demDir.listFiles()!!.isEmpty())
         assertTrue(deleted >= 1)
     }
+
+    @Tst("TST-MAP-080.2")
+    @Test
+    fun pruneUnneededTiles_retainsCoveredAndSharedTilesEvenBeyondBatchCapAndBumpsRevision() {
+        val demDir = tempFolder.newFolder("dem_prune")
+        val tileBytes = buildUniformTileBytes(HgtDemReader.HgtResolution.SRTM3, 520)
+        // Region A covers [48.1, 8.1]..[48.9, 9.9] -> N48E008 (exclusive), N48E009 (shared)
+        // Region B covers [48.1, 9.1]..[48.9, 10.9] -> N48E009 (shared), N48E010 (exclusive)
+        File(demDir, "N48E008.hgt").writeBytes(tileBytes)
+        File(demDir, "N48E009.hgt").writeBytes(tileBytes)
+        File(demDir, "n48e010.hgt").writeBytes(tileBytes)
+        // Non-HGT side file should stay untouched by tile pruning
+        File(demDir, "readme.txt").writeText("keep")
+
+        val remainingBounds = listOf(DemGeoBounds(48.1, 9.1, 48.9, 10.9))
+        val revBefore = OfflineDemStorage.revisionFlow.value
+        val pruned = OfflineDemStorage.pruneUnneededTilesFromDirectory(demDir) { tileId ->
+            OfflineDemTilePlanner.isTileCoveredByAnyBounds(tileId, remainingBounds)
+        }
+        assertEquals(1, pruned)
+        assertTrue("Revision flow must bump when orphan tiles are pruned", OfflineDemStorage.revisionFlow.value > revBefore)
+        assertFalse("Exclusive tile N48E008 must be deleted", File(demDir, "N48E008.hgt").exists())
+        assertTrue("Shared border tile N48E009 must be retained", File(demDir, "N48E009.hgt").exists())
+        assertTrue("Remaining tile n48e010 must be retained", File(demDir, "n48e010.hgt").exists())
+        assertTrue("Non-HGT file must remain untouched", File(demDir, "readme.txt").exists())
+
+        // Oversized bounding box (> 64 cells) must still recognize far corner tiles without batch-cap truncation
+        val hugeBounds = listOf(DemGeoBounds(40.1, 0.1, 55.9, 20.9)) // 16 x 21 = 336 tiles >> MAX_TILES_PER_BATCH (64)
+        assertTrue(OfflineDemTilePlanner.isTileCoveredByAnyBounds("N40E000", hugeBounds))
+        assertTrue(OfflineDemTilePlanner.isTileCoveredByAnyBounds("N55E020", hugeBounds))
+        assertFalse(OfflineDemTilePlanner.isTileCoveredByAnyBounds("N56E020", hugeBounds))
+        assertFalse(OfflineDemTilePlanner.isTileCoveredByAnyBounds("N39E000", hugeBounds))
+
+        // Southern/Western quadrant parsing parity
+        val swBounds = listOf(DemGeoBounds(-1.5, -79.4, -0.2, -78.1))
+        assertTrue(OfflineDemTilePlanner.isTileCoveredByAnyBounds("S02W080.hgt", swBounds))
+        assertTrue(OfflineDemTilePlanner.isTileCoveredByAnyBounds("S01W079", swBounds))
+        assertFalse(OfflineDemTilePlanner.isTileCoveredByAnyBounds("N00W079", swBounds))
+    }
 }

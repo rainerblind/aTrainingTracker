@@ -1,0 +1,21 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "14e0b25cc0e7e4f63bc72fc2464dccf936445ebd",
+  "files": {
+    "evidence_summary.json": "d3d895f43eb6fce47b027c38edeef5ef50acd0e1b5abb51580a3b8e2c3a69f1a",
+    "junit_summary.json": "44d71e3ed173f2b95e34aa0e48733579fd32f5da7ab5b4ea90a85cbdf9592200",
+    "python_junit_summary.json": "ce896e31cd68862fc8e44037484aa2685a1ad2b5a9287a3ed545337b166ced0e",
+    "screenshots/01_offline_maps_top_en.png": "cb7faa73b9ce803e28f3e4a0081b71d274161994ba7a794939f4a14c03048c05",
+    "screenshots/02_offline_maps_scrolled_en.png": "95c6f549322a6f747c46d4ad11e8fddafaa1eb7ac8e019b54d85e24cc9121593",
+    "screenshots/03_offline_maps_top_de.png": "ab27d71ef29f554fddf71615d6c8b5a3a37e6cb1bf395533eeace1ed9bc68d29",
+    "screenshots/04_offline_maps_scrolled_de.png": "9120f63bbd2d32e11ed281d5ad3e6712e0df4380f213c5cbbe84dd60ecbc4818"
+  },
+  "generated_by": {
+    "script_sha256": "759f715f8d9a4b1ca41b3b9f3dc0c15602382f604f5d4140f21066e8fd4f3088",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-08T01:57:48.554136+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10166"
+}

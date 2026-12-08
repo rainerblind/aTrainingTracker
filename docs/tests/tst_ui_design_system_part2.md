@@ -1,11 +1,11 @@
 # Living Test Specification: UI Components & Design System (Part 2 of 3)
 
 **Document ID**: `DOC-TST-UI-P2`  
-**Version**: 1.0.16  
-**Status**: Approved  
+**Version**: 1.0.17  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `ui_design_system_part2`  
 **Prefixes**: `UI`, `UNT`  
@@ -454,28 +454,26 @@
   2. *Full Clean-Room Regression Suite*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with 0 regressions.
 
-### TST-UI-279: **Multi-Tier Map Polyline Layering: Solid Climb Overlay and Two-Layer X-Ray Segment Sandwich Synergy Verification** [Verified]
+### TST-UI-279: **Multi-Tier Map Polyline Layering: Two-Layer X-Ray Climb and Segment Sandwich Synergy Verification** [Verified]
 - **Requirement(s)**: `REQ-UI-319`
-- **Component**: **Multi-Tier Map Polyline Layering: Solid Climb Overlay and Two-Layer X-Ray Segment Sandwich Synergy Verification**
-- **Jira**: `ATT-2864`, `ATT-10019`
+- **Component**: **Multi-Tier Map Polyline Layering: Two-Layer X-Ray Climb and Segment Sandwich Synergy Verification**
+- **Jira**: `ATT-2864`, `ATT-10019`, `ATT-10078`
 - **Test Description**:
   1. *Two-Layer X-Ray Z-Index Sandwich Hierarchy Contract (`RouteClimbSegmentLayeringContractTest.kt`, `ATrainingTrackerMapOfflineModeTest.kt`, `MapRouteActiveNavigationTest.kt`)*:
-  • Assert `OFFLINE_BASE_TILE_Z_INDEX` (-100.0f) < `0.0f` (Heatmaps/Geofences) < `SEGMENT_BASE_Z_INDEX` (4.0f) < `ROUTE_UNSELECTED_Z_INDEX` (5.0f) < `TRACK_BASE_Z_INDEX` (10.0f) < `CLUSTER_Z_INDEX` (12.0f) < `ROUTE_BASE_Z_INDEX` (20.0f) < `ROUTE_OVERLAY_Z_INDEX` (22.0f) < `ROUTE_ACTIVE_BASE_Z_INDEX` (24.0f) < `ROUTE_ACTIVE_OVERLAY_Z_INDEX` (26.0f) < `CLIMB_Z_INDEX` (28.0f) < `SEGMENT_Z_INDEX` (30.0f) < `TRACK_OVERLAY_Z_INDEX` (50.0f) < `USER_LOCATION_Z_INDEX` (100.0f).
-  • Assert `MapStyle.segmentBaseZIndex == 4f`, `MapStyle.segmentZIndex == 30f`, `SEGMENT_DASH_LENGTH == 20f`, `SEGMENT_GAP_LENGTH == 15f`, and `CLIMB_WIDTH == 10f`.
-  2. *MapSegment Two-Layer X-Ray Contract & Referential Pattern Stability (`RouteClimbSegmentLayeringContractTest.kt`, `MapPolylineMemoryStabilityTest.kt`)*:
-  • Assert `MapSegment.isDashed` defaults to `true`, yielding `zIndex == SEGMENT_BASE_Z_INDEX (4.0f)`, `overlayZIndex == SEGMENT_Z_INDEX (30.0f)`, and singleton `pattern === SEGMENT_DASH_PATTERN` (`[Dash(20f), Gap(15f)]`).
-  • Assert explicit `MapSegment(isDashed = false)` yields `zIndex == SEGMENT_Z_INDEX (30.0f)`, `overlayZIndex == null`, and `pattern == null`.
-  • Assert `SEGMENT_INVERSE_DASH_PATTERN` is a referentially stable singleton `[Gap(20f), Dash(15f)]` whose period matches `SEGMENT_DASH_PATTERN` (`35.0f`).
-  3. *ClimbHighlightData Z-Index Contract (`RouteClimbSegmentLayeringContractTest.kt`)*:
-  • Assert `MapContentScope.ClimbHighlightData` default `zIndex` equals `MapVisualization.CLIMB_Z_INDEX` (28f) and renders solid polylines with `JointType.ROUND`.
-  4. *Anti-Double-Darkening Alpha Compositing & Stroke Style Resolution (`RouteClimbSegmentLayeringContractTest.kt`)*:
-  • Assert `resolveMappablePathStrokeStyle` for opaque `MapSegment(isDashed = true)` (`alpha = 1.0f`) returns `hasBase = true`, `basePattern = null` (solid base at `4.0f`), and `overlayPattern === SEGMENT_DASH_PATTERN` (`30.0f`).
-  • Assert `resolveMappablePathStrokeStyle` for semi-transparent `MapSegment(isDashed = true)` (`alpha = 0.5f` and `0.2f`) returns `hasBase = true`, `basePattern === SEGMENT_INVERSE_DASH_PATTERN` (`[Gap(20f), Dash(15f)]` at `4.0f`), and `overlayPattern === SEGMENT_DASH_PATTERN` (`[Dash(20f), Gap(15f)]` at `30.0f`), mathematically proving disjoint pixel coverage and exact uniform opacity `alpha` (zero double-darkening) on bare stretches while revealing underlying routes/tracks/climbs in every `15f` gap on overlapping stretches.
-  • Assert non-segment paths (`MapRoute`, `MapTrack`, `MapCluster`) retain solid base (`basePattern = null`) and alpha-gated overlay pattern (`alpha >= 1.0f`).
-  5. *Universal Map Surface Parity & 1-Hz Stability (`TrackOnMapAftermathViewModelTest.kt`, `MapFragmentWithTrackViewModelTest.kt`, `TrackingMapIsolationContractTest.kt`, `RouteClimbSegmentLayeringContractTest.kt`)*:
-  • Verify `TrackOnMapAftermathViewModel`, `MapFragmentWithTrackViewModel`, `TrackingMapStateFlowBuilder`, `RouteOnMapScreen`, and `SegmentOnMapScreen` construct `MapSegment`s using the two-layer X-Ray sandwich (`baseZIndex = 4.0f`, `overlayZIndex = 30.0f`) without whole-segment boolean overlap matching, preserving `uiState.segments` list identity on 1-Hz live tracking ticks.
-  6. *Live Emulator Visual Verification & Targeted Regression Suite*:
-  • Execute targeted unit tests + `:app:detekt` + `verify_requirement_governance.py` and verify Light & Dark Offline OSM screenshots on `emulator-5554` via `read_file` (`Rule 8.5`) demonstrating a partially overlapping segment rendering **dashed** strictly on the overlapping stretch and **100% solid** on the bare stretch, with zero semi-transparent alpha double-darkening.
+  • Assert `OFFLINE_BASE_TILE_Z_INDEX` (-100.0f) < `0.0f` (Heatmaps/Geofences) < `SEGMENT_BASE_Z_INDEX` (4.0f) < `CLIMB_BASE_Z_INDEX` (4.5f) < `ROUTE_UNSELECTED_Z_INDEX` (5.0f) < `TRACK_BASE_Z_INDEX` (10.0f) < `CLUSTER_Z_INDEX` (12.0f) < `ROUTE_BASE_Z_INDEX` (20.0f) < `ROUTE_OVERLAY_Z_INDEX` (22.0f) < `ROUTE_ACTIVE_BASE_Z_INDEX` (24.0f) < `ROUTE_ACTIVE_OVERLAY_Z_INDEX` (26.0f) < `CLIMB_Z_INDEX` (28.0f) < `SEGMENT_Z_INDEX` (30.0f) < `TRACK_OVERLAY_Z_INDEX` (50.0f) < `USER_LOCATION_Z_INDEX` (100.0f).
+  • Assert `MapStyle.segmentBaseZIndex == 4f`, `MapStyle.climbBaseZIndex == 4.5f`, `MapStyle.climbZIndex == 28f`, `MapStyle.climbWidth == 10f`, `MapStyle.climbDashLength == 20f`, `MapStyle.climbGapLength == 20f`, `MapStyle.segmentZIndex == 30f`, `SEGMENT_DASH_LENGTH == 20f`, and `SEGMENT_GAP_LENGTH == 15f`.
+  2. *Climb Two-Layer X-Ray Sandwich, Anti-Double-Darkening & Triple-Overlap Proof (`RouteClimbSegmentLayeringContractTest.kt`, `ClimbPolylineContractTest.kt`, `MapPolylineMemoryStabilityTest.kt`)*:
+  • Assert `MapContentScopeImpl.ClimbHighlightData` defaults `baseZIndex == CLIMB_BASE_Z_INDEX (4.5f)`, `zIndex == CLIMB_Z_INDEX (28.0f)`, `width == 10f`, and `isDashed == true` across all UCI categories (`UC`, `CAT_4..CAT_1`, `HC`), and renders via `XRayPolyline` (`JointType.ROUND`, clickable propagated to base & overlay).
+  • Assert `CLIMB_DASH_PATTERN` (`[Dash(20f), Gap(20f)]`) and `CLIMB_INVERSE_DASH_PATTERN` (`[Gap(20f), Dash(20f)]`) are referentially stable singletons (`===`) with equal `40.0f` period.
+  • Assert `resolveClimbHighlightStrokeStyle(isDashed = true, alpha = 1.0f)` returns `hasSolidBase = true`, `basePattern = null` (solid base at `4.5f`), and `overlayPattern === CLIMB_DASH_PATTERN` (`28.0f`); for `alpha < 1.0f` (`0.5f`, `0.2f`), returns `basePattern === CLIMB_INVERSE_DASH_PATTERN` + `overlayPattern === CLIMB_DASH_PATTERN`, proving XOR pixel coverage and exact uniform opacity `alpha` (zero double-darkening) on bare stretches while exposing underlying routes/tracks in every `20f` gap.
+  • Assert `resolveClimbHighlightStrokeStyle(isDashed = false, alpha = 1.0f)` returns single solid layer (`basePattern = null`, `overlayPattern = null`).
+  • Assert across full LCM `280px` (`lcm(35, 40)`) that triple overlap (Route `20f` + Climb `4.5f/28f` + Segment `4.0f/30f`) exposes all three layers simultaneously (Segment `57.1%`, Climb `21.4%`, Route `21.4%`), and that bare Climb + Segment keeps Climb visible in every `15f` Segment gap via `4.0f < 4.5f`.
+  3. *MapSegment Two-Layer X-Ray Contract & Referential Pattern Stability (`RouteClimbSegmentLayeringContractTest.kt`, `MapPolylineMemoryStabilityTest.kt`)*:
+  • Assert `MapSegment.isDashed` defaults to `true`, yielding `zIndex == SEGMENT_BASE_Z_INDEX (4.0f)`, `overlayZIndex == SEGMENT_Z_INDEX (30.0f)`, and singleton `pattern === SEGMENT_DASH_PATTERN` (`[Dash(20f), Gap(15f)]`), with complementary `SEGMENT_INVERSE_DASH_PATTERN` (`[Gap(20f), Dash(15f)]`) for `alpha < 1.0f`, and non-segment paths (`MapRoute`, `MapTrack`, `MapCluster`) unchanged.
+  4. *Universal Map Surface Parity & 1-Hz Stability (`TrackOnMapAftermathViewModelTest.kt`, `MapFragmentWithTrackViewModelTest.kt`, `TrackingMapIsolationContractTest.kt`, `RouteOnMapScreenClimbContractTest.kt`)*:
+  • Verify zero regression across `MapScreenWithTrack`, `RouteOnMapScreen`, `ClimbOnMapScreen`, `TrackOnMapAftermathViewModel`, `MapFragmentWithTrackViewModel`, and `TrackingMapStateFlowBuilder`.
+  5. *Live Emulator Visual Verification & Targeted Regression Suite*:
+  • Execute targeted unit tests + `:app:detekt` + `verify_requirement_governance.py` and verify Light & Dark Offline OSM screenshots on `emulator-5554` via `read_file` (`Rule 8.5`) demonstrating a climb rendering **100% solid** on bare map terrain and **dashed** strictly where overlapping a displayed Route/Track (plus simultaneous triple overlap with a Strava Segment).
 
 ### TST-UI-280: **Preservation of Authentic Sport Type Icon Colors in Quick Route Selector Verification** [Verified]
 - **Requirement(s)**: `REQ-UI-320`
@@ -3198,3 +3196,4 @@
 | `1.0.14` | 2026-12-01 | Lane 3 Author (`ATT-9981`, `--as agent1`) | `ATT-9981` | Updated `TST-UI-371` (`[Verified]`) with `WorkoutDetailTabsConfigRenameUiTest` (`7/7` JVM + Robolectric Compose UI tests simulating delayed/out-of-order async DataStore round-trips, rapid typing/backspace, German Unicode, whitespace, IME `Done`, sibling edits, and Reset to defaults; `39/39` total across adjacent tab suites + `:app:detekt` `0` issues) and live `emulator-5554` EN+DE interactive rename/persistence screenshots (`docs/engineering/test_evidence/tickets/ATT-9981/screenshots/`, `Rule 8.5`). |
 | `1.0.15` | 2026-12-03 | Lane 1 Author (`ATT-10019`, `--as agent1`) | `ATT-10019` | Updated `TST-UI-279` (`[Verified]`) with `SegmentOverlapMatcherTest` (`7/7`), expanded `RouteClimbSegmentLayeringContractTest` (`4/4`), `TrackOnMapAftermathViewModelTest` (`14/14`), and `MapFragmentWithTrackViewModelTest` (`8/8`) (`41/41 PASS` across 7 targeted suites + `:app:detekt` `0` issues) plus live `emulator-5554` Monaco Offline OSM Light & Dark screenshots inspected via `read_file` (`docs/engineering/test_evidence/tickets/ATT-10019/screenshots/`, `Rule 8.5`). |
 | `1.0.16` | 2026-12-04 | Lane 2 Author (`ATT-10019`, `--as agent1`) | `ATT-10019` | Updated `TST-UI-279` (`[Verified]`) for PO-bounced two-layer X-Ray z-index sandwich rework: removed obsolete `SegmentOverlapMatcherTest`, expanded `RouteClimbSegmentLayeringContractTest` (`5/5` including Porter-Duff `SrcOver` anti-double-darkening pixel proof across 35px period) & `ATrainingTrackerMapOfflineModeTest` (`4/4`), updated `MapFragmentWithTrackViewModelTest` (`8/8`) & `TrackOnMapAftermathViewModelTest` (`14/14`) (`56/56 PASS` across 11 targeted suites + `:app:detekt` `0` issues), plus live `emulator-5554` Monaco Offline OSM Light & Dark partial-overlap and `50%` contextual screenshots verified at 2x magnification via `read_file` (`docs/engineering/test_evidence/tickets/ATT-10019/screenshots/`, `Rule 8.5`). |
+| `1.0.17` | 2026-12-07 | Lane 3 Author (`ATT-10078`, `--as agent1`) | `ATT-10078` | Updated `TST-UI-279` (`[Verified]`) for Climb Two-Layer X-Ray z-index sandwich verification: `CLIMB_BASE_Z_INDEX = 4.5f` (`4.0f < 4.5f < 5.0f`), `CLIMB_Z_INDEX = 28.0f`, `CLIMB_DASH_PATTERN` (`[Dash(20f), Gap(20f)]`), `CLIMB_INVERSE_DASH_PATTERN` (`[Gap(20f), Dash(20f)]`), `resolveClimbHighlightStrokeStyle` anti-double-darkening proof, triple-overlap LCM `280px` visibility proof (`52/52 PASS` across 9 targeted suites + `:app:detekt` `0` issues), and 4 live `emulator-5554` Light & Dark screenshots inspected via `read_file` (`docs/engineering/test_evidence/tickets/ATT-10078/screenshots/`, `Rule 8.5`). |

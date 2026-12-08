@@ -24,29 +24,41 @@ import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManag
 import com.atrainingtracker.trainingtracker.elevation.ElevationResult
 import com.atrainingtracker.trainingtracker.elevation.ElevationService
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
+import com.atrainingtracker.trainingtracker.location.LocationNameResolver
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.LatLng
 import android.util.Log
 import io.mockk.clearAllMocks
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Unit test suite for [KnownLocationsRepository].
@@ -112,6 +124,7 @@ class KnownLocationsRepositoryTest {
         clearAllMocks()
         unmockkStatic(Log::class)
         KnownLocationsRepository.resetForTesting(null)
+        testDispatcher.close()
     }
 
     @Test
@@ -308,5 +321,232 @@ class KnownLocationsRepositoryTest {
 
         assertTrue("Item 10 should be home due to explicit designation", item1.isHome)
         assertFalse("Item 20 should not be home despite higher start count", item2.isHome)
+    }
+
+    @Test
+    @Tst("TST-STB-044.1")
+    fun testRefreshDem_runsNetworkOffDbDispatcher_andHandlesConcurrentRenameAndDeletion() = runBlocking {
+        val ioExec = Executors.newSingleThreadExecutor { r -> Thread(r, "Test-KL-IO") }.asCoroutineDispatcher()
+        val fetchEntered = CountDownLatch(1)
+        val releaseFetch = CountDownLatch(1)
+        val latLng = LatLng(48.13715, 11.57612)
+        val existingLoc = KnownLocationsDatabaseManager.MyLocation(
+            10L, latLng.latitude, latLng.longitude, "Odeonsplatz", 500.0, 200, 3, false, ElevationSource.LEGACY_RAW
+        )
+        every { mockDbManager.getMyLocation(10L) } returns existingLoc
+        every { mockElevationService.fetchElevation(latLng.latitude, latLng.longitude) } answers {
+            assertTrue(Thread.currentThread().name.startsWith("Test-KL-IO"))
+            fetchEntered.countDown()
+            assertTrue(releaseFetch.await(5, TimeUnit.SECONDS))
+            ElevationResult.Success(523.4, latLng.latitude, latLng.longitude)
+        }
+
+        val repo = KnownLocationsRepository(
+            context = mockContext,
+            databaseManager = mockDbManager,
+            elevationService = mockElevationService,
+            dbDispatcher = testDispatcher,
+            ioDispatcher = ioExec
+        )
+        try {
+            val demJob = async(Dispatchers.Default) { repo.refreshDem(10L, latLng) }
+            assertTrue("fetchElevation must start on ioDispatcher", fetchEntered.await(5, TimeUnit.SECONDS))
+            // DB thread MUST NOT be blocked while Open-Meteo HTTP call is in flight
+            val loaded = repo.loadLocations()
+            assertEquals(0, loaded.size)
+            releaseFetch.countDown()
+            assertTrue(demJob.await() is ElevationResult.Success)
+            verify(exactly = 1) {
+                mockDbManager.updateLocation(10L, "Odeonsplatz", 523.4, ElevationSource.INTERNET_DEM, false)
+            }
+
+            // TOCTOU check: placeholder location renamed concurrently while Geocoder runs -> preserves custom name
+            mockkObject(LocationNameResolver)
+            try {
+                val placeholder = KnownLocationsDatabaseManager.MyLocation(
+                    11L, latLng.latitude, latLng.longitude, "Auto-learned start", 500.0, 200, 1, false, ElevationSource.LEGACY_RAW
+                )
+                val renamedByUser = KnownLocationsDatabaseManager.MyLocation(
+                    11L, latLng.latitude, latLng.longitude, "User Custom Name", 500.0, 200, 1, false, ElevationSource.LEGACY_RAW
+                )
+                every { mockElevationService.fetchElevation(latLng.latitude, latLng.longitude) } returns
+                    ElevationResult.Success(530.0, latLng.latitude, latLng.longitude)
+                every { mockDbManager.getMyLocation(11L) } returnsMany listOf(placeholder, renamedByUser)
+                coEvery { LocationNameResolver.resolveLocationName(mockContext, latLng.latitude, latLng.longitude) } returns
+                    "Geocoded Street"
+
+                repo.refreshDem(11L, latLng)
+                verify(exactly = 1) {
+                    mockDbManager.updateLocation(11L, "User Custom Name", 530.0, ElevationSource.INTERNET_DEM, false)
+                }
+
+                // TOCTOU check: placeholder location deleted concurrently while Geocoder runs -> skips update
+                every { mockDbManager.getMyLocation(12L) } returnsMany listOf(placeholder, null)
+                repo.refreshDem(12L, latLng)
+                verify(exactly = 0) {
+                    mockDbManager.updateLocation(eq(12L), any(), any(), any(), any())
+                }
+            } finally {
+                unmockkObject(LocationNameResolver)
+            }
+        } finally {
+            repo.cancelScopeForTesting()
+            ioExec.close()
+        }
+    }
+
+    @Test
+    @Tst("TST-STB-044.1")
+    fun testHealLegacyNames_runsOffDbDispatcher_andUsesLatestDbFieldsWithoutClobberingEdits() = runBlocking {
+        val ioExec = Executors.newSingleThreadExecutor { r -> Thread(r, "Test-KL-Heal-IO") }.asCoroutineDispatcher()
+        val geocodeEntered = CountDownLatch(1)
+        val releaseGeocode = CountDownLatch(1)
+        val locEdited = KnownLocationsDatabaseManager.MyLocation(
+            21L, 48.10, 11.50, "Auto-learned start", 500.0, 200, 1, false, ElevationSource.LEGACY_RAW
+        )
+        val locUpdatedMeta = KnownLocationsDatabaseManager.MyLocation(
+            22L, 48.20, 11.60, "Start location (48.2, 11.6)", 500.0, 200, 1, false, ElevationSource.LEGACY_RAW
+        )
+        val latestEdited = KnownLocationsDatabaseManager.MyLocation(
+            21L, 48.10, 11.50, "My Favorite Trail", 500.0, 200, 1, true, ElevationSource.MANUAL_USER
+        )
+        val latestUpdatedMeta = KnownLocationsDatabaseManager.MyLocation(
+            22L, 48.20, 11.60, "Start location (48.2, 11.6)", 612.0, 200, 5, true, ElevationSource.MANUAL_USER
+        )
+
+        mockkObject(LocationNameResolver)
+        val repo = KnownLocationsRepository(
+            context = mockContext,
+            databaseManager = mockDbManager,
+            elevationService = mockElevationService,
+            dbDispatcher = testDispatcher,
+            ioDispatcher = ioExec
+        )
+        try {
+            withContext(testDispatcher) {}
+            every { mockDbManager.allLocations } returns listOf(locEdited, locUpdatedMeta)
+            every { mockDbManager.getMyLocation(21L) } returns latestEdited
+            every { mockDbManager.getMyLocation(22L) } returns latestUpdatedMeta
+            coEvery { LocationNameResolver.resolveLocationName(mockContext, 48.10, 11.50) } coAnswers {
+                geocodeEntered.countDown()
+                assertTrue(releaseGeocode.await(5, TimeUnit.SECONDS))
+                "Geocoded Place 1"
+            }
+            coEvery { LocationNameResolver.resolveLocationName(mockContext, 48.20, 11.60) } returns "Geocoded Place 2"
+
+            val healJob = async(Dispatchers.Default) { repo.healLegacyNames() }
+            assertTrue(geocodeEntered.await(5, TimeUnit.SECONDS))
+            // DB thread remains responsive during Geocoder call
+            assertEquals(2, repo.loadLocations().size)
+            releaseGeocode.countDown()
+            healJob.await()
+
+            verify(exactly = 0) { mockDbManager.updateLocation(eq(21L), any(), any(), any(), any()) }
+            verify(exactly = 1) {
+                mockDbManager.updateLocation(22L, "Geocoded Place 2", 612.0, ElevationSource.MANUAL_USER, true)
+            }
+        } finally {
+            unmockkObject(LocationNameResolver)
+            repo.cancelScopeForTesting()
+            ioExec.close()
+        }
+    }
+
+    @Test
+    @Tst("TST-STB-044.1")
+    fun testOwnedExecutor_closesOnCancelAndReset_whileInjectedDispatcherStaysOpen_andMockkResetSafe() = runBlocking {
+        // 1. Default-created repository allocates owned KnownLocationsDB-Thread, stays active on same-instance reset,
+        //    and shuts down executor + cancels repositoryScope on resetForTesting(null)
+        val ownedRepo = KnownLocationsRepository(
+            context = mockContext,
+            databaseManager = mockDbManager,
+            elevationService = mockElevationService
+        )
+        val ownedDispatcher = ownedRepo.ownedDbDispatcher
+        assertNotNull("Default repository must allocate an owned dbDispatcher", ownedDispatcher)
+        val ownedExecutor = ownedDispatcher!!.executor as ExecutorService
+        ownedRepo.loadLocations()
+        assertFalse("Owned executor must be active before reset", ownedExecutor.isShutdown)
+        assertTrue("repositoryScope must be active before reset", ownedRepo.repositoryScope.isActive)
+
+        KnownLocationsRepository.resetForTesting(ownedRepo)
+        KnownLocationsRepository.resetForTesting(ownedRepo)
+        assertFalse("resetForTesting(sameInstance) must keep owned executor active", ownedExecutor.isShutdown)
+        assertTrue("resetForTesting(sameInstance) must keep repositoryScope active", ownedRepo.repositoryScope.isActive)
+
+        KnownLocationsRepository.resetForTesting(null)
+        assertTrue("resetForTesting(null) must shut down owned executor", ownedExecutor.isShutdown)
+        assertTrue("Owned executor must terminate cleanly", ownedExecutor.awaitTermination(5, TimeUnit.SECONDS))
+        assertFalse("resetForTesting(null) must cancel repositoryScope", ownedRepo.repositoryScope.isActive)
+        // Idempotent second cancel must not throw
+        ownedRepo.cancelScopeForTesting()
+
+        // 2. Direct cancelScopeForTesting() shuts down owned executor and cancels repositoryScope
+        val directCancelRepo = KnownLocationsRepository(
+            context = mockContext,
+            databaseManager = mockDbManager,
+            elevationService = mockElevationService
+        )
+        val directExecutor = directCancelRepo.ownedDbDispatcher!!.executor as ExecutorService
+        directCancelRepo.loadLocations()
+        directCancelRepo.cancelScopeForTesting()
+        assertTrue("cancelScopeForTesting() must shut down owned executor", directExecutor.isShutdown)
+        assertTrue("Directly cancelled executor must terminate cleanly", directExecutor.awaitTermination(5, TimeUnit.SECONDS))
+        assertFalse("cancelScopeForTesting() must cancel repositoryScope", directCancelRepo.repositoryScope.isActive)
+
+        // 3. MockK/Objenesis instance in resetForTesting must not throw
+        val mockRepo = mockk<KnownLocationsRepository>(relaxed = true)
+        KnownLocationsRepository.resetForTesting(mockRepo)
+        KnownLocationsRepository.resetForTesting(null)
+
+        // 4. Caller-injected dbDispatcher has no owned executor and stays usable after cancelScopeForTesting()
+        assertNull("Injected dbDispatcher must not allocate an owned executor", repository.ownedDbDispatcher)
+        repository.cancelScopeForTesting()
+        assertFalse("cancelScopeForTesting() must cancel repositoryScope on injected-dispatcher repo", repository.repositoryScope.isActive)
+        val ranOnInjected = withContext(testDispatcher) { Thread.currentThread().name }
+        assertTrue(ranOnInjected.startsWith("Test-KnownLocationsDB-Thread"))
+    }
+
+    @Test
+    @Tst("TST-STB-044.1")
+    fun testMergeLocations_guardsInvalidIdsAndDbFailures_andPropagatesCancellation() = runBlocking {
+        val loc1 = KnownLocationItem(1L, "A", 500.0, 200, LatLng(48.1, 11.5), 2, false, ElevationSource.LEGACY_RAW)
+        val loc2 = KnownLocationItem(2L, "B", 510.0, 200, LatLng(48.101, 11.501), 3, false, ElevationSource.LEGACY_RAW)
+        val invalidLoc = loc1.copy(id = 0L)
+
+        assertFalse(repository.mergeLocations(loc1, loc1))
+        assertFalse(repository.mergeLocations(invalidLoc, loc2))
+        assertFalse(repository.mergeLocations(loc1, invalidLoc))
+        verify(exactly = 0) {
+            mockDbManager.mergeLocations(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        }
+
+        every {
+            mockDbManager.mergeLocations(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } throws IllegalStateException("SQLite busy")
+        assertFalse(repository.mergeLocations(loc1, loc2))
+
+        every {
+            mockDbManager.mergeLocations(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } throws CancellationException("cancelled")
+        try {
+            repository.mergeLocations(loc1, loc2)
+            fail("Expected CancellationException to propagate from mergeLocations")
+        } catch (_: CancellationException) {
+            // Expected
+        }
+
+        every {
+            mockDbManager.mergeLocations(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } returns Unit
+        assertTrue(repository.mergeLocations(loc1, loc2))
+
+        every { mockDbManager.allLocations } throws CancellationException("heal cancelled")
+        try {
+            repository.healLegacyNames()
+            fail("Expected CancellationException to propagate from healLegacyNames")
+        } catch (_: CancellationException) {
+            // Expected
+        }
     }
 }

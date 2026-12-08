@@ -102,8 +102,11 @@ data class MapStyle(
     val segmentDashLength: Float = 20f,
     val segmentGapLength: Float = 15f,
     val segmentUnselectedAlpha: Float = 0.3f,
-    val climbWidth: Float = 10f,
-    val climbZIndex: Float = 28f,
+    val climbWidth: Float = DEFAULT_CLIMB_WIDTH,
+    val climbBaseZIndex: Float = DEFAULT_CLIMB_BASE_Z_INDEX,
+    val climbZIndex: Float = DEFAULT_CLIMB_Z_INDEX,
+    val climbDashLength: Float = DEFAULT_CLIMB_DASH_LENGTH,
+    val climbGapLength: Float = DEFAULT_CLIMB_GAP_LENGTH,
     val clusterWidth: Float = 10f,
     val clusterZIndex: Float = 12f,
     val isDark: Boolean = false,
@@ -114,6 +117,11 @@ val LocalMapStyle = androidx.compose.runtime.staticCompositionLocalOf { MapStyle
 
 private const val DEFAULT_SEGMENT_DASH_LENGTH = 20f
 private const val DEFAULT_SEGMENT_GAP_LENGTH = 15f
+internal const val DEFAULT_CLIMB_WIDTH = 10f
+internal const val DEFAULT_CLIMB_BASE_Z_INDEX = 4.5f
+internal const val DEFAULT_CLIMB_Z_INDEX = 28.0f
+internal const val DEFAULT_CLIMB_DASH_LENGTH = 20f
+internal const val DEFAULT_CLIMB_GAP_LENGTH = 20f
 
 /**
  * Referentially stable complementary inverse-dash pattern (`[Gap(20f), Dash(15f)]`) for
@@ -123,6 +131,27 @@ private const val DEFAULT_SEGMENT_GAP_LENGTH = 15f
 internal val SEGMENT_INVERSE_DASH_PATTERN_SINGLETON: List<com.google.android.gms.maps.model.PatternItem> = listOf(
     com.google.android.gms.maps.model.Gap(DEFAULT_SEGMENT_DASH_LENGTH),
     com.google.android.gms.maps.model.Dash(DEFAULT_SEGMENT_GAP_LENGTH)
+)
+
+/**
+ * Referentially stable foreground dash pattern (`[Dash(20f), Gap(20f)]`, period `40f`) for
+ * two-layer X-Ray climb overlays (`REQ-UI-319`, `ATT-10078`). The `40f` period beats cleanly
+ * against [MapVisualization.SEGMENT_DASH_PATTERN] (`35f`, LCM `280f`) so Route + Climb + Segment
+ * triple overlaps keep all three layers simultaneously distinguishable.
+ */
+internal val CLIMB_DASH_PATTERN_SINGLETON: List<com.google.android.gms.maps.model.PatternItem> = listOf(
+    com.google.android.gms.maps.model.Dash(DEFAULT_CLIMB_DASH_LENGTH),
+    com.google.android.gms.maps.model.Gap(DEFAULT_CLIMB_GAP_LENGTH)
+)
+
+/**
+ * Referentially stable complementary inverse-dash pattern (`[Gap(20f), Dash(20f)]`) for
+ * semi-transparent two-layer X-Ray climb background layers (`REQ-UI-319`, `ATT-10078`),
+ * guaranteeing disjoint XOR pixel coverage with zero alpha double-darkening on bare terrain.
+ */
+internal val CLIMB_INVERSE_DASH_PATTERN_SINGLETON: List<com.google.android.gms.maps.model.PatternItem> = listOf(
+    com.google.android.gms.maps.model.Gap(DEFAULT_CLIMB_DASH_LENGTH),
+    com.google.android.gms.maps.model.Dash(DEFAULT_CLIMB_GAP_LENGTH)
 )
 
 @Deprecated("Use LocalMapStyle.current instead", replaceWith = ReplaceWith("LocalMapStyle.current"))
@@ -152,8 +181,11 @@ object MapVisualization {
     const val SEGMENT_DASH_LENGTH = 20f
     const val SEGMENT_GAP_LENGTH = 15f
     const val SEGMENT_UNSELECTED_ALPHA = TTAlpha.Disabled
-    const val CLIMB_WIDTH = 10f
-    const val CLIMB_Z_INDEX = 28.0f
+    const val CLIMB_WIDTH = DEFAULT_CLIMB_WIDTH
+    const val CLIMB_BASE_Z_INDEX = DEFAULT_CLIMB_BASE_Z_INDEX
+    const val CLIMB_Z_INDEX = DEFAULT_CLIMB_Z_INDEX
+    const val CLIMB_DASH_LENGTH = DEFAULT_CLIMB_DASH_LENGTH
+    const val CLIMB_GAP_LENGTH = DEFAULT_CLIMB_GAP_LENGTH
     const val CLUSTER_WIDTH = 10f
     const val CLUSTER_Z_INDEX = 12.0f
 
@@ -167,6 +199,10 @@ object MapVisualization {
     )
     val SEGMENT_INVERSE_DASH_PATTERN: List<com.google.android.gms.maps.model.PatternItem> =
         SEGMENT_INVERSE_DASH_PATTERN_SINGLETON
+    val CLIMB_DASH_PATTERN: List<com.google.android.gms.maps.model.PatternItem> =
+        CLIMB_DASH_PATTERN_SINGLETON
+    val CLIMB_INVERSE_DASH_PATTERN: List<com.google.android.gms.maps.model.PatternItem> =
+        CLIMB_INVERSE_DASH_PATTERN_SINGLETON
     val ROUTE_DASH_PATTERN: List<com.google.android.gms.maps.model.PatternItem> = listOf(
         com.google.android.gms.maps.model.Dash(ROUTE_DASH_LENGTH),
         com.google.android.gms.maps.model.Gap(ROUTE_GAP_LENGTH)

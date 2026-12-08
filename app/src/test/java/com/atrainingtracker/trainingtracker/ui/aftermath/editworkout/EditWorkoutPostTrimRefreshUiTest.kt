@@ -28,6 +28,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.testing.GoldenScreenshotOutput
@@ -44,6 +45,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertTrue
@@ -79,6 +81,7 @@ class EditWorkoutPostTrimRefreshUiTest {
 
     private lateinit var initialWorkoutLoadedLiveData: MutableLiveData<WorkoutData>
     private lateinit var allWorkoutsFlow: MutableStateFlow<List<WorkoutData>>
+    private var activeViewModel: EditWorkoutViewModel? = null
 
     @Before
     fun setUp() {
@@ -117,6 +120,8 @@ class EditWorkoutPostTrimRefreshUiTest {
 
     @After
     fun tearDown() {
+        activeViewModel?.viewModelScope?.cancel()
+        activeViewModel = null
         WorkoutRepository.resetForTesting(null)
         EquipmentRepository.resetForTesting(null)
         SportTypesRepository.resetForTesting(null)
@@ -185,7 +190,7 @@ class EditWorkoutPostTrimRefreshUiTest {
         coEvery { mockWorkoutRepository.loadWorkout(workoutId) } coAnswers {
             initialWorkoutLoadedLiveData.postValue(preTrim)
         }
-        val viewModel = EditWorkoutViewModel(application, workoutId)
+        val viewModel = EditWorkoutViewModel(application, workoutId).also { activeViewModel = it }
 
         composeTestRule.setContent {
             ATrainingTrackerTheme(setWindowColors = false) {

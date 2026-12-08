@@ -84,8 +84,51 @@ object OfflineDemTilePlanner {
     private const val MAX_LON_FLOOR = 179
     private const val MAX_ENUMERATED_GRID_TILES = 4096
     private const val LAT_BAND_LENGTH = 3
+    private const val LON_DEG_START_INDEX = 4
     private const val TILE_CENTER_OFFSET = 0.5
     private val SKADI_PATH_REGEX = Regex("^/skadi/([NS]\\d{2})/([NS]\\d{2}[EW]\\d{3})\\.hgt\\.gz$")
+
+    /** Parses a canonical tile ID or `.hgt` filename into signed `(latFloor, lonFloor)` degrees. */
+    @JvmStatic
+    fun parseTileIdDegrees(rawTileIdOrFileName: String?): Pair<Int, Int>? =
+        canonicalizeTileId(rawTileIdOrFileName)?.let { canonical ->
+            val latMag = canonical.substring(1, LAT_BAND_LENGTH).toIntOrNull()
+            val lonMag = canonical.substring(LON_DEG_START_INDEX).toIntOrNull()
+            if (latMag != null && lonMag != null) {
+                val lat = if (canonical[0] == 'N') latMag else -latMag
+                val lon = if (canonical[LAT_BAND_LENGTH] == 'E') lonMag else -lonMag
+                lat to lon
+            } else {
+                null
+            }
+        }
+
+    /**
+     * Returns `true` iff the 1°×1° SRTM tile [tileIdOrFileName] overlaps [bounds] using the exact
+     * same integer floor/ceil boundary semantics as [tilesForBounds] (unbounded, zero grid allocation)
+     * for shared-border-safe `.hgt` garbage collection (`REQ-MAP-080.2`, `REQ-MAP-081.6`, `ATT-10166`).
+     */
+    @JvmStatic
+    fun isTileCoveredByBounds(tileIdOrFileName: String?, bounds: DemGeoBounds): Boolean {
+        val coords = if (bounds.isValid()) parseTileIdDegrees(tileIdOrFileName) else null
+        return if (coords == null) {
+            false
+        } else {
+            val startLat = floor(bounds.minLat).toInt().coerceIn(MIN_LAT_FLOOR, MAX_LAT_FLOOR)
+            val endLat = (ceil(bounds.maxLat).toInt() - 1).coerceIn(startLat, MAX_LAT_FLOOR)
+            val startLon = floor(bounds.minLon).toInt().coerceIn(MIN_LON_FLOOR, MAX_LON_FLOOR)
+            val endLon = (ceil(bounds.maxLon).toInt() - 1).coerceIn(startLon, MAX_LON_FLOOR)
+            coords.first in startLat..endLat && coords.second in startLon..endLon
+        }
+    }
+
+    /**
+     * Returns `true` iff [tileIdOrFileName] is required by at least one valid bounding box in
+     * [boundsList] (`REQ-MAP-080.2`, `REQ-MAP-081.6`, `ATT-10166`).
+     */
+    @JvmStatic
+    fun isTileCoveredByAnyBounds(tileIdOrFileName: String?, boundsList: List<DemGeoBounds>): Boolean =
+        boundsList.any { isTileCoveredByBounds(tileIdOrFileName, it) }
 
     /** Formats canonical tile ID without extension (e.g. `48, 9 -> "N48E009"`, `-1, -79 -> "S01W079"`). */
     @JvmStatic

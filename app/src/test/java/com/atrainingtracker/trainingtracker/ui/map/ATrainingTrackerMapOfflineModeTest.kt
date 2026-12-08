@@ -135,8 +135,13 @@ class ATrainingTrackerMapOfflineModeTest {
             OFFLINE_BASE_TILE_Z_INDEX < defaultStyle.segmentBaseZIndex
         )
         assertTrue(
-            "Segment X-Ray base (z=4f) must sit strictly above heatmaps (z=0f) and below unselected routes (z=5f)",
-            0f < defaultStyle.segmentBaseZIndex && defaultStyle.segmentBaseZIndex < defaultStyle.routeUnselectedZIndex
+            "Segment X-Ray base (z=4f) must sit strictly above heatmaps (z=0f) and below climb X-Ray base (z=4.5f)",
+            0f < defaultStyle.segmentBaseZIndex && defaultStyle.segmentBaseZIndex < defaultStyle.climbBaseZIndex
+        )
+        assertTrue(
+            "Climb X-Ray base (z=4.5f) must sit strictly above segment base (z=4f) and below unselected routes (z=5f)",
+            defaultStyle.segmentBaseZIndex < defaultStyle.climbBaseZIndex &&
+                defaultStyle.climbBaseZIndex < defaultStyle.routeUnselectedZIndex
         )
         assertTrue("Offline tiles must render below live track (z=5f)", OFFLINE_BASE_TILE_Z_INDEX < 5f)
         assertTrue("Offline tiles must render below tracks", OFFLINE_BASE_TILE_Z_INDEX < defaultStyle.trackBaseZIndex)

@@ -28,6 +28,7 @@ import androidx.work.ForegroundUpdater
 import androidx.work.ListenableWorker
 import androidx.work.ProgressUpdater
 import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.atrainingtracker.trainingtracker.elevation.DemGeoBounds
 import com.atrainingtracker.trainingtracker.elevation.DemTileStreamInstallStatus
@@ -92,6 +93,12 @@ class OfflineDemDownloaderTest {
         OfflineMapTileProviderManager.resetForTesting()
         OfflineOsmPreviewTileCache.resetForTesting()
         OfflineDemDownloadWorker.resetForTesting()
+        try {
+            WorkManager.getInstance(context).cancelAllWork().result.get()
+            WorkManager.getInstance(context).pruneWork().result.get()
+        } catch (_: Throwable) {
+            // WorkManager may be uninitialized in isolated contexts
+        }
         OfflineMapStorage.getMapsDirectory(context, createIfMissing = false)?.deleteRecursively()
         OfflineDemStorage.getDemDirectory(context, createIfMissing = false)?.deleteRecursively()
         OfflineDemStorage.notifyDemStorageChanged()
@@ -101,6 +108,12 @@ class OfflineDemDownloaderTest {
     fun tearDown() {
         ShadowStatFs.reset()
         OfflineDemDownloadWorker.resetForTesting()
+        try {
+            WorkManager.getInstance(context).cancelAllWork().result.get()
+            WorkManager.getInstance(context).pruneWork().result.get()
+        } catch (_: Throwable) {
+            // Ignore
+        }
         OfflineMapPreferences.resetForTesting()
         OfflineMapTileProviderManager.resetForTesting()
         OfflineOsmPreviewTileCache.resetForTesting()
@@ -346,9 +359,16 @@ class OfflineDemDownloaderTest {
     @Tst("TST-MAP-081.3", "TST-MAP-081.6")
     @Test
     fun workerDoWork_installsTilesPersistsOcean404AndInvalidatesTileProviderAndPreviewCache() = runBlocking {
-        // Install synthetic .map file + mount test provider with warmed PNG LRU & preview cache
+        // Install synthetic .map file covering both N48E009 (Alps) and N42E005 (Med sea) + mount test provider
         val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
-        File(mapsDir, "alps.map").writeBytes(OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader())
+        File(mapsDir, "alps.map").writeBytes(
+            OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(
+                minLat = 42.0,
+                minLon = 5.0,
+                maxLat = 50.56,
+                maxLon = 13.84
+            )
+        )
 
         val receivedHillsConfigs = mutableListOf<OfflineHillshadingConfig?>()
         val provider = MapsforgeOfflineTileProvider(
@@ -522,6 +542,8 @@ class OfflineDemDownloaderTest {
         assertTrue("No .tmp residue may remain", demDir.listFiles().orEmpty().none { it.name.endsWith(".tmp") })
 
         // 2. Worker doWork() converts mid-stream IOException into WorkManager Result.Retry
+        val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
+        File(mapsDir, "alps.map").writeBytes(OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader())
         val appDemDir = OfflineDemStorage.getDemDirectory(context, createIfMissing = true)!!
         ShadowStatFs.registerStats(appDemDir.absolutePath, 1_000_000, 500_000, 500_000)
         OfflineDemDownloadWorker.streamOpenerOverrideForTesting = {
@@ -642,6 +664,299 @@ class OfflineDemDownloaderTest {
             vm.applyDemDownloadState(liveSucceeded, isInitialSnapshot = false)
         )
         assertEquals(OfflineMapsFeedback.DemDownloadSucceeded(4), vm.uiState.value.feedback)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Tst("TST-MAP-081.6")
+    @Test
+    fun autoSync_enqueuesMissingDemOnRefreshEvenWithHillshadingOffAndStopsLoopAfterFailure() {
+        val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
+        File(mapsDir, "region_a.map").writeBytes(
+            OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(
+                minLat = 48.1,
+                minLon = 8.1,
+                maxLat = 48.9,
+                maxLon = 8.9
+            )
+        )
+        // Explicitly turn 3D Hillshading OFF: DEM tiles must STILL auto-enqueue for ATT Fused & route profiles!
+        OfflineMapPreferences.setHillshadingEnabled(context, false)
+        assertFalse(OfflineMapPreferences.isHillshadingEnabled(context))
+
+        val app = context.applicationContext as Application
+        val vm = OfflineMapsViewModel(
+            application = app,
+            ioDispatcher = UnconfinedTestDispatcher(),
+            observeWorkManager = false,
+            autoSyncRemoteCatalog = false
+        )
+        val installed = OfflineMapRepository.listInstalledMaps(app)
+        val plan = OfflineDemDownloadWorker.planForInstalledMaps(app)
+        assertEquals(listOf("N48E008"), plan.tileIds)
+
+        // 1. First load/refresh auto-enqueues missing DEM tile even when hillshadingEnabled == false
+        assertTrue("Missing DEM tiles must auto-enqueue when hillshading is OFF", vm.maybeAutoEnqueueMissingDem(app, installed, plan))
+        val enqueuedWork = WorkManager.getInstance(context)
+            .getWorkInfosForUniqueWork(OfflineDemDownloadWorker.UNIQUE_WORK_NAME)
+            .get()
+        assertTrue("DEM WorkManager job must be enqueued", enqueuedWork.any { !it.state.isFinished })
+
+        // 2. Identical repeat refresh must deduplicate and NOT double-enqueue
+        assertFalse("Repeat refresh with identical missing plan must not re-enqueue", vm.maybeAutoEnqueueMissingDem(app, installed, plan))
+
+        // 3. After FAILED or CANCELLED terminal state, refresh must NOT auto-loop endlessly
+        vm.applyDemDownloadState(
+            OfflineDemDownloadState(
+                status = OfflineDemDownloadStatus.FAILED,
+                workId = "failed-1",
+                errorCode = OfflineDemDownloadWorker.ERR_IO_ERROR
+            ),
+            isInitialSnapshot = false
+        )
+        assertFalse("Failed DEM batch must pause auto-sync until explicit retry", vm.maybeAutoEnqueueMissingDem(app, installed, plan))
+
+        vm.applyDemDownloadState(
+            OfflineDemDownloadState(
+                status = OfflineDemDownloadStatus.CANCELLED,
+                workId = "cancelled-1"
+            ),
+            isInitialSnapshot = false
+        )
+        assertFalse("Cancelled DEM batch must pause auto-sync until explicit retry", vm.maybeAutoEnqueueMissingDem(app, installed, plan))
+
+        // 4. Explicit retryDemDownload() re-enqueues cleanly with REPLACE policy
+        vm.retryDemDownload()
+        assertEquals(OfflineMapsFeedback.DemDownloadStarted(1), vm.uiState.value.feedback)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Tst("TST-MAP-081.6")
+    @Test
+    fun initRace_refreshBeforeInitialDemSnapshotDoesNotRestartFailedOrCancelledWork() {
+        val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
+        File(mapsDir, "region_a.map").writeBytes(
+            OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(
+                minLat = 48.1,
+                minLon = 8.1,
+                maxLat = 48.9,
+                maxLon = 8.9
+            )
+        )
+        val app = context.applicationContext as Application
+        val wm = WorkManager.getInstance(context)
+
+        // 1. Re-entry with FAILED terminal WorkManager state: refresh() completes BEFORE initial snapshot
+        val vmFailed = OfflineMapsViewModel(
+            application = app,
+            ioDispatcher = UnconfinedTestDispatcher(),
+            observeWorkManager = true,
+            autoSyncRemoteCatalog = false
+        )
+        assertTrue(
+            "refresh() before initial DEM snapshot must NOT enqueue work prematurely",
+            wm.getWorkInfosForUniqueWork(OfflineDemDownloadWorker.UNIQUE_WORK_NAME).get().isEmpty()
+        )
+        vmFailed.handleDemDownloadSnapshot(
+            OfflineDemDownloadState(
+                status = OfflineDemDownloadStatus.FAILED,
+                workId = "prev-failed-1",
+                errorCode = OfflineDemDownloadWorker.ERR_IO_ERROR
+            )
+        )
+        assertTrue(
+            "Initial FAILED snapshot must NOT auto-restart DEM download",
+            wm.getWorkInfosForUniqueWork(OfflineDemDownloadWorker.UNIQUE_WORK_NAME).get().isEmpty()
+        )
+
+        // 2. Re-entry with CANCELLED terminal WorkManager state
+        val vmCancelled = OfflineMapsViewModel(
+            application = app,
+            ioDispatcher = UnconfinedTestDispatcher(),
+            observeWorkManager = true,
+            autoSyncRemoteCatalog = false
+        )
+        vmCancelled.handleDemDownloadSnapshot(
+            OfflineDemDownloadState(
+                status = OfflineDemDownloadStatus.CANCELLED,
+                workId = "prev-cancelled-1"
+            )
+        )
+        assertTrue(
+            "Initial CANCELLED snapshot must NOT auto-restart DEM download",
+            wm.getWorkInfosForUniqueWork(OfflineDemDownloadWorker.UNIQUE_WORK_NAME).get().isEmpty()
+        )
+
+        // 3. Re-entry with IDLE WorkManager state -> initial snapshot MUST auto-enqueue missing DEM
+        val vmIdle = OfflineMapsViewModel(
+            application = app,
+            ioDispatcher = UnconfinedTestDispatcher(),
+            observeWorkManager = true,
+            autoSyncRemoteCatalog = false
+        )
+        vmIdle.handleDemDownloadSnapshot(OfflineDemDownloadState(status = OfflineDemDownloadStatus.IDLE))
+        val infos = wm.getWorkInfosForUniqueWork(OfflineDemDownloadWorker.UNIQUE_WORK_NAME).get()
+        assertTrue(
+            "Initial IDLE snapshot with missing DEM tiles must auto-enqueue batch",
+            infos.any { !it.state.isFinished }
+        )
+    }
+
+    @Tst("TST-MAP-080.2", "TST-MAP-081.6")
+    @Test
+    fun midDownloadMapDeletion_dropsDeletedRegionTilesAndPreventsOrphanResurrection() = runBlocking {
+        val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
+        val mapA = File(mapsDir, "region_a.map").apply {
+            writeBytes(
+                OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(
+                    minLat = 48.1,
+                    minLon = 8.1,
+                    maxLat = 48.9,
+                    maxLon = 9.9
+                )
+            )
+        }
+        File(mapsDir, "region_b.map").writeBytes(
+            OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(
+                minLat = 46.1,
+                minLon = 10.1,
+                maxLat = 46.9,
+                maxLon = 10.9
+            )
+        )
+        val demDir = OfflineDemStorage.getDemDirectory(context, createIfMissing = true)!!
+        ShadowStatFs.registerStats(demDir.absolutePath, 1_000_000, 500_000, 500_000)
+
+        val gzipPayload = gzipBytes(buildConstantSrtm3Bytes(elevationMeters = 777))
+        val requestedUrls = mutableListOf<String>()
+        OfflineDemDownloadWorker.streamOpenerOverrideForTesting = { url ->
+            requestedUrls.add(url)
+            when {
+                url.endsWith("/N48/N48E008.hgt.gz") -> {
+                    // Simulate region_a.map being deleted right while N48E008 is in flight!
+                    assertTrue(mapA.delete())
+                    DemTileStreamResponse.Ok(ByteArrayInputStream(gzipPayload))
+                }
+                url.endsWith("/N48/N48E009.hgt.gz") -> error("Orphan tile N48E009 must be skipped without HTTP fetch")
+                url.endsWith("/N46/N46E010.hgt.gz") -> DemTileStreamResponse.Ok(ByteArrayInputStream(gzipPayload))
+                else -> error("Unexpected URL: $url")
+            }
+        }
+
+        val result = createTestDemWorker(arrayOf("N48E008", "N48E009", "N46E010")).doWork()
+        assertTrue("Worker must finish cleanly for remaining region_b, got $result", result is ListenableWorker.Result.Success)
+        val out = (result as ListenableWorker.Result.Success).outputData
+        assertEquals("Only remaining region_b tile counts as downloaded", 1, out.getInt(OfflineDemDownloadWorker.KEY_DOWNLOADED_TILES, -1))
+        assertNull("Mid-flight deleted region_a tile N48E008 must NOT resurrect on disk", OfflineDemStorage.findTileFile(context, "N48E008.hgt"))
+        assertNull("Skipped region_a tile N48E009 must NOT exist on disk", OfflineDemStorage.findTileFile(context, "N48E009.hgt"))
+        assertNotNull("Remaining region_b tile N46E010 must be installed cleanly", OfflineDemStorage.findTileFile(context, "N46E010.hgt"))
+        assertFalse("N48E009 must not even be requested over HTTP", requestedUrls.any { it.contains("N48E009") })
+    }
+
+    @Tst("TST-MAP-080.2", "TST-MAP-081.6")
+    @Test
+    fun repositoryDeleteInstalledMap_reconcilesActiveDemBatchAndCancelsBeforePurgeOnLastMap() {
+        val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
+        File(mapsDir, "region_a.map").writeBytes(
+            OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(
+                minLat = 48.1,
+                minLon = 8.1,
+                maxLat = 48.9,
+                maxLon = 8.9
+            )
+        )
+        File(mapsDir, "region_b.map").writeBytes(
+            OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(
+                minLat = 46.1,
+                minLon = 10.1,
+                maxLat = 46.9,
+                maxLon = 10.9
+            )
+        )
+        val demDir = OfflineDemStorage.getDemDirectory(context, createIfMissing = true)!!
+        File(demDir, "N48E008.hgt").writeBytes(ByteArray(HgtDemReader.SRTM3_FILE_SIZE_BYTES.toInt()))
+        OfflineMapPreferences.addUnavailableDemTiles(context, setOf("N42E005"))
+
+        // Enqueue an active DEM download batch covering both maps
+        assertTrue(
+            OfflineDemDownloadWorker.enqueueForTileIds(
+                context = context,
+                tileIds = listOf("N48E008", "N46E010"),
+                wifiOnly = true
+            )
+        )
+        val wm = WorkManager.getInstance(context)
+        val initialActiveId = wm.getWorkInfosForUniqueWork(OfflineDemDownloadWorker.UNIQUE_WORK_NAME)
+            .get()
+            .first { !it.state.isFinished }
+            .id
+
+        // 1. Delete region_a while region_b remains -> prunes N48E008 & reconciles active batch to region_b
+        assertTrue(OfflineMapRepository.deleteInstalledMap(context, "region_a.map"))
+        assertNull("Orphan N48E008.hgt must be pruned", OfflineDemStorage.findTileFile(context, "N48E008.hgt"))
+        val reconciledInfos = wm.getWorkInfosForUniqueWork(OfflineDemDownloadWorker.UNIQUE_WORK_NAME).get()
+        assertTrue(
+            "Stale batch including deleted region_a must be replaced by a reconciled batch for region_b",
+            reconciledInfos.any { !it.state.isFinished && it.id != initialActiveId }
+        )
+
+        // 2. Delete last remaining map region_b -> cancels active DEM download, deletes tiles & clears ocean cache
+        File(demDir, "N46E010.hgt").writeBytes(ByteArray(HgtDemReader.SRTM3_FILE_SIZE_BYTES.toInt()))
+        assertTrue(OfflineMapRepository.deleteInstalledMap(context, "region_b.map"))
+        val afterLastInfos = wm.getWorkInfosForUniqueWork(OfflineDemDownloadWorker.UNIQUE_WORK_NAME).get()
+        assertTrue(
+            "Active DEM download must be cancelled when last map is deleted",
+            afterLastInfos.all { it.state.isFinished }
+        )
+        assertTrue("All .hgt tiles must be deleted", OfflineDemStorage.listInstalledTiles(context).isEmpty())
+        assertTrue("Ocean-404 cache must be cleared", OfflineMapPreferences.getUnavailableDemTiles(context).isEmpty())
+    }
+
+    @Tst("TST-MAP-081.6")
+    @Test
+    fun mapDownloadSuccess_enqueuesDemAutomaticallyEvenWhenHillshadingIsDisabled() = runBlocking {
+        val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
+        ShadowStatFs.registerStats(mapsDir.absolutePath, 500_000, 500_000, 500_000)
+        // Turn hillshading OFF before downloading .map
+        OfflineMapPreferences.setHillshadingEnabled(context, false)
+
+        val monaco = OfflineMapCatalog.findById("eu_monaco")!!
+        val mapBytes = OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(
+            minLat = 43.72,
+            minLon = 7.40,
+            maxLat = 43.76,
+            maxLon = 7.45
+        )
+        OfflineMapDownloadWorker.streamOpenerOverrideForTesting = {
+            OfflineMapDownloadStream(ByteArrayInputStream(mapBytes), mapBytes.size.toLong())
+        }
+        val params = mockk<WorkerParameters>(relaxed = true) {
+            every { id } returns UUID.randomUUID()
+            every { inputData } returns Data.Builder()
+                .putString(OfflineMapDownloadWorker.KEY_REGION_ID, monaco.id)
+                .putString(OfflineMapDownloadWorker.KEY_REGION_NAME, monaco.displayName)
+                .putString(OfflineMapDownloadWorker.KEY_DOWNLOAD_URL, monaco.downloadUrl)
+                .putString(OfflineMapDownloadWorker.KEY_FILE_NAME, monaco.fileName)
+                .putLong(OfflineMapDownloadWorker.KEY_EXPECTED_BYTES, mapBytes.size.toLong())
+                .build()
+            every { runAttemptCount } returns 0
+            every { backgroundExecutor } returns Executor { it.run() }
+            every { progressUpdater } returns ProgressUpdater { _, _, _ -> Futures.immediateFuture(null) }
+            every { foregroundUpdater } returns ForegroundUpdater { _, _, _ -> Futures.immediateFuture(null) }
+        }
+
+        try {
+            val result = OfflineMapDownloadWorker(context, params).doWork()
+            assertTrue("Map download must succeed, got $result", result is ListenableWorker.Result.Success)
+            val demWorkInfos = WorkManager.getInstance(context)
+                .getWorkInfosForUniqueWork(OfflineDemDownloadWorker.UNIQUE_WORK_NAME)
+                .get()
+            assertTrue(
+                "OfflineDemDownloadWorker must be enqueued unconditionally after .map install even with hillshading OFF",
+                demWorkInfos.any { !it.state.isFinished }
+            )
+        } finally {
+            OfflineMapDownloadWorker.resetForTesting(context)
+        }
     }
 
     private fun createTestDemWorker(tileIds: Array<String?>): OfflineDemDownloadWorker {

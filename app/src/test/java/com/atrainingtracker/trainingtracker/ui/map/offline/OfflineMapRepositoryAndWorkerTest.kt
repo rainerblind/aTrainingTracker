@@ -22,6 +22,8 @@ import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.elevation.HgtDemReader
+import com.atrainingtracker.trainingtracker.elevation.OfflineDemStorage
 import com.atrainingtracker.trainingtracker.testing.Tst
 import androidx.work.Data
 import androidx.work.ForegroundUpdater
@@ -123,6 +125,8 @@ class OfflineMapRepositoryAndWorkerTest {
     private fun cleanMapsDirs() {
         OfflineMapStorage.getMapsDirectory(context, createIfMissing = false)?.deleteRecursively()
         OfflineMapStorage.getLegacyMapsDirectory(context)?.deleteRecursively()
+        OfflineDemStorage.getDemDirectory(context, createIfMissing = false)?.deleteRecursively()
+        OfflineDemStorage.notifyDemStorageChanged()
     }
 
     @Test
@@ -1407,6 +1411,60 @@ class OfflineMapRepositoryAndWorkerTest {
             "doWork() finally block MUST cancel progress notification 8049",
             org.robolectric.Shadows.shadowOf(notifManager).getNotification(OfflineMapDownloadWorker.NOTIFICATION_ID_OFFLINE_MAP_DOWNLOAD)
         )
+    }
+
+    @Tst("TST-MAP-080.2", "TST-MAP-081.6")
+    @Test
+    fun repository_deleteMapGarbageCollectsOrphanHgtTilesWhilePreservingSharedBorderAndClearingAllOnLastMap() {
+        val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
+        val demDir = OfflineDemStorage.getDemDirectory(context, createIfMissing = true)!!
+        val validTileBytes = ByteArray(HgtDemReader.SRTM3_FILE_SIZE_BYTES.toInt())
+
+        // Map A covers [48.1, 8.1]..[48.9, 9.9] -> N48E008 (T_A) + N48E009 (T_shared)
+        // Map B covers [48.1, 9.1]..[48.9, 10.9] -> N48E009 (T_shared) + N48E010 (T_B)
+        File(mapsDir, "region_a.map").writeBytes(
+            OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(
+                minLat = 48.1, minLon = 8.1, maxLat = 48.9, maxLon = 9.9
+            )
+        )
+        File(mapsDir, "region_b.map").writeBytes(
+            OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(
+                minLat = 48.1, minLon = 9.1, maxLat = 48.9, maxLon = 10.9
+            )
+        )
+        File(demDir, "N48E008.hgt").writeBytes(validTileBytes)
+        File(demDir, "N48E009.hgt").writeBytes(validTileBytes)
+        File(demDir, "N48E010.hgt").writeBytes(validTileBytes)
+        OfflineDemStorage.notifyDemStorageChanged()
+        OfflineMapPreferences.addUnavailableDemTiles(context, setOf("N42E005"))
+
+        // 1. Delete Map A -> T_A (N48E008) MUST be deleted; T_shared (N48E009) and T_B (N48E010) MUST remain!
+        val revBeforeFirstDelete = OfflineDemStorage.revisionFlow.value
+        assertTrue(
+            OfflineMapRepository.deleteInstalledMap(
+                context = context,
+                fileName = "region_a.map",
+                runWithClosedHandles = { op -> op() }
+            )
+        )
+        assertFalse("Exclusive tile N48E008 for deleted region A must be GC'd", File(demDir, "N48E008.hgt").exists())
+        assertTrue("Shared border tile N48E009 must be retained for remaining region B", File(demDir, "N48E009.hgt").exists())
+        assertTrue("Exclusive tile N48E010 for remaining region B must be retained", File(demDir, "N48E010.hgt").exists())
+        assertTrue("DEM revisionFlow must bump after GC", OfflineDemStorage.revisionFlow.value > revBeforeFirstDelete)
+
+        // 2. Delete Map B (last map) -> T_shared and T_B MUST be deleted (0 B left) and unavailable ocean tiles cleared!
+        val revBeforeSecondDelete = OfflineDemStorage.revisionFlow.value
+        assertTrue(
+            OfflineMapRepository.deleteInstalledMap(
+                context = context,
+                fileName = "region_b.map",
+                runWithClosedHandles = { op -> op() }
+            )
+        )
+        assertTrue("All .hgt tiles must be removed when the last .map is deleted", OfflineDemStorage.listInstalledTiles(context).isEmpty())
+        assertEquals(0L, OfflineDemStorage.totalInstalledBytes(OfflineDemStorage.listInstalledTiles(context)))
+        assertTrue("Unavailable ocean tile cache must clear when 0 maps remain", OfflineMapPreferences.getUnavailableDemTiles(context).isEmpty())
+        assertTrue("DEM revisionFlow must bump when last tiles are cleared", OfflineDemStorage.revisionFlow.value > revBeforeSecondDelete)
     }
 
     private fun buildSyntheticPayloadWithExtraBytes(extraCount: Int): ByteArray {

@@ -33,11 +33,14 @@ import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.routes.RouteWaypoint
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaRoute
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaStream
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.util.AppHttpClient
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.PolyUtil
 import kotlinx.coroutines.CoroutineDispatcher
@@ -57,10 +60,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.double
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonPrimitive
-import com.atrainingtracker.trainingtracker.util.AppHttpClient
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import okhttp3.OkHttpClient
 import okhttp3.Request
 
 /**
@@ -71,7 +76,9 @@ class RoutesRepository internal constructor(
     private val context: Context,
     private val routesDb: RoutesDatabaseManager,
     private val climbsDb: ClimbsDatabaseManager,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val httpClient: OkHttpClient = AppHttpClient.shared,
+    private val stravaApiBaseUrl: String = STRAVA_API_BASE_URL
 ) {
     internal constructor(
         context: Context,
@@ -92,6 +99,7 @@ class RoutesRepository internal constructor(
 
     private val repositoryScope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val syncMutex = Mutex()
+    private val refreshMutex = Mutex()
 
     // StateFlow for the UI to observe the list of routes
     private val _allRoutes = MutableStateFlow<List<RouteWithPath>>(emptyList())
@@ -120,17 +128,40 @@ class RoutesRepository internal constructor(
     }
 
     init {
-        // Prune any expired cached Strava routes on initialization (Section 6.2 compliance)
-        routesDb.pruneExpiredStravaRoutes()
-        // Initial load of route summaries from the database
-        refreshRoutes()
-
-        // Auto-sync Strava routes if user is connected and cache has no Strava routes
-        if (TrainingApplication.getStravaAccessToken() != null) {
-            repositoryScope.launch {
-                val hasStravaRoutes = routesDb.getAllRouteSummaries().any { it.source == RouteSource.STRAVA }
+        // Sequence startup TTL pruning, initial load, and Strava auto-sync strictly off caller/Main thread
+        repositoryScope.launch {
+            try {
+                routesDb.pruneExpiredStravaRoutes()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                Log.w(TAG, "Failed to prune expired Strava routes during init", e)
+            }
+            try {
+                refreshRoutesInternal()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                Log.w(TAG, "Failed initial route load during init", e)
+            }
+            val hasStravaToken = try {
+                TrainingApplication.getStravaAccessToken() != null
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                false
+            }
+            if (hasStravaToken) {
+                val hasStravaRoutes = try {
+                    routesDb.getAllRouteSummaries().any { it.source == RouteSource.STRAVA }
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    true
+                }
                 if (!hasStravaRoutes) {
-                    syncRoutesFromStrava()
+                    try {
+                        syncRoutesFromStrava()
+                    } catch (e: Exception) {
+                        e.rethrowIfCancellation()
+                        Log.w(TAG, "Failed initial Strava routes auto-sync", e)
+                    }
                 }
             }
         }
@@ -143,26 +174,30 @@ class RoutesRepository internal constructor(
                     .distinctUntilChanged()
                     .drop(1)
                     .collect {
-                        refreshRoutes()
+                        refreshRoutesInternal()
                     }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Throwable) {
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
                 // Ignore in headless / test environments
             }
         }
+    }
+
+    private suspend fun resolveClimbScoringFormula(): ClimbScoringFormula = try {
+        TuningPreferencesDataStore.getInstance(context).getTuningConfig().climbScoringFormula
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        ClimbScoringFormula.FIETS
     }
 
     /**
      * Enriches a route with its climbs from ClimbsDatabaseManager, falling back
      * to on-the-fly detection via ClimbDetector if no climbs are stored (REQ-UI-274).
      */
-    private suspend fun enrichRouteWithClimbs(route: RouteWithPath): RouteWithPath {
-        val formula = try {
-            TuningPreferencesDataStore.getInstance(context).getTuningConfig().climbScoringFormula
-        } catch (_: Throwable) {
-            ClimbScoringFormula.FIETS
-        }
+    private suspend fun enrichRouteWithClimbs(
+        route: RouteWithPath,
+        formula: ClimbScoringFormula
+    ): RouteWithPath {
         var climbs = climbsDb.getClimbsForRoute(route.summary.id)
         if (climbs.isEmpty() && route.path.size >= 2) {
             val detected = ClimbDetector.detectClimbs(route.path, routeId = route.summary.id)
@@ -175,60 +210,67 @@ class RoutesRepository internal constructor(
         return route.copy(climbs = resolved)
     }
 
+    private suspend fun refreshRoutesInternal() = refreshMutex.withLock {
+        withContext(ioDispatcher) {
+            val formula = resolveClimbScoringFormula()
+            val routes = routesDb.getAllRoutes()
+            val enriched = routes.map { enrichRouteWithClimbs(it, formula) }
+            _allRoutes.value = enriched
+        }
+    }
+
     /**
-     * Refreshes both flows from the database.
-     * This is called automatically after any DB modification.
+     * Refreshes routes asynchronously from the database, serialized via [refreshMutex] (REQ-STB-044.4).
      */
     fun refreshRoutes() {
         repositoryScope.launch {
-            // Fetch summaries for the list view and enrich with climbs (REQ-UI-274)
-            val routes = routesDb.getAllRoutes()
-            val enriched = routes.map { enrichRouteWithClimbs(it) }
-            _allRoutes.value = enriched
+            refreshRoutesInternal()
         }
     }
 
     /**
      * Fetches the full high-resolution path with distance and altitude for a specific route.
      */
-    suspend fun getRoutePath(routeId: Long): List<PathPoint> = withContext(Dispatchers.IO) {
+    suspend fun getRoutePath(routeId: Long): List<PathPoint> = withContext(ioDispatcher) {
         routesDb.getRoutePath(routeId)
     }
 
     /**
      * Fetches a route by its linked cluster ID.
      */
-    suspend fun getRouteByClusterId(clusterId: Long): RouteWithPath? = withContext(Dispatchers.IO) {
-        routesDb.getRouteByClusterId(clusterId)?.let { enrichRouteWithClimbs(it) }
+    suspend fun getRouteByClusterId(clusterId: Long): RouteWithPath? = withContext(ioDispatcher) {
+        val route = routesDb.getRouteByClusterId(clusterId) ?: return@withContext null
+        enrichRouteWithClimbs(route, resolveClimbScoringFormula())
     }
 
     /**
      * Fetches a route by its database ID.
      */
-    suspend fun getRouteById(routeId: Long): RouteWithPath? = withContext(Dispatchers.IO) {
-        routesDb.getRouteById(routeId)?.let { enrichRouteWithClimbs(it) }
+    suspend fun getRouteById(routeId: Long): RouteWithPath? = withContext(ioDispatcher) {
+        val route = routesDb.getRouteById(routeId) ?: return@withContext null
+        enrichRouteWithClimbs(route, resolveClimbScoringFormula())
     }
 
     /**
      * Duplicates a cached Strava route into an athlete-owned local GPX route.
      */
-    suspend fun duplicateRouteAsLocal(routeId: Long): Long = withContext(Dispatchers.IO) {
+    suspend fun duplicateRouteAsLocal(routeId: Long): Long = withContext(ioDispatcher) {
         val newId = routesDb.duplicateRouteAsLocal(routeId)
         if (newId != -1L) {
-            refreshRoutes()
+            refreshRoutesInternal()
         }
         newId
     }
 
     /**
-     * Executes manual or periodic TTL pruning of expired cached Strava routes.
+     * Executes manual or periodic TTL pruning of expired cached Strava routes off the caller thread (REQ-STB-044.4).
      */
-    fun pruneExpiredRoutes(maxAgeMs: Long = 7 * 24 * 60 * 60 * 1000L): Int {
+    suspend fun pruneExpiredRoutes(maxAgeMs: Long = DEFAULT_STRAVA_TTL_MS): Int = withContext(ioDispatcher) {
         val pruned = routesDb.pruneExpiredStravaRoutes(maxAgeMs)
         if (pruned > 0) {
-            refreshRoutes()
+            refreshRoutesInternal()
         }
-        return pruned
+        pruned
     }
 
     /**
@@ -238,9 +280,12 @@ class RoutesRepository internal constructor(
         summary: RouteSummary,
         path: List<PathPoint>,
         waypoints: List<RouteWaypoint> = emptyList()
-    ): Long = withContext(Dispatchers.IO) {
+    ): Long = withContext(ioDispatcher) {
         val newId = routesDb.insertRoute(summary, path, waypoints)
-        
+        if (newId == -1L) {
+            return@withContext -1L
+        }
+
         // Seed the cluster database (SCRUM-207)
         val routeWithPath = RouteWithPath(summary.copy(id = newId), path, waypoints)
         val clusterId = WorkoutClusterEngine.getInstance(context)
@@ -251,36 +296,33 @@ class RoutesRepository internal constructor(
             routesDb.updateRouteSummary(summary.copy(id = newId, clusterId = clusterId))
         }
 
-        // Detect and persist climbs (ATT-1281 / REQ-MAP-027)
+        // Detect and persist climbs (ATT-1281 / REQ-MAP-027 / REQ-STB-044.3)
         try {
             val detectedClimbs = ClimbDetector.detectClimbs(path, routeId = newId)
             if (detectedClimbs.isNotEmpty()) {
-                ClimbsDatabaseManager.getInstance(context).insertClimbsWithDeduplicationBatch(detectedClimbs)
+                climbsDb.insertClimbsWithDeduplicationBatch(detectedClimbs)
             }
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.w(TAG, "Failed to extract climbs for route $newId", e)
         }
 
-        refreshRoutes() // Notify observers that a new route is available
+        refreshRoutesInternal()
         newId
     }
 
     /**
      * Retrieves all waypoints for a specific route ID.
      */
-    suspend fun getWaypointsForRoute(routeId: Long): List<RouteWaypoint> = withContext(Dispatchers.IO) {
+    suspend fun getWaypointsForRoute(routeId: Long): List<RouteWaypoint> = withContext(ioDispatcher) {
         routesDb.getWaypointsForRoute(routeId)
     }
 
     /**
      * Retrieves all climbs for a specific route ID (REQ-MAP-027, REQ-UI-274).
      */
-    suspend fun getClimbsForRoute(routeId: Long): List<Climb> = withContext(Dispatchers.IO) {
-        val formula = try {
-            TuningPreferencesDataStore.getInstance(context).getTuningConfig().climbScoringFormula
-        } catch (_: Throwable) {
-            ClimbScoringFormula.FIETS
-        }
+    suspend fun getClimbsForRoute(routeId: Long): List<Climb> = withContext(ioDispatcher) {
+        val formula = resolveClimbScoringFormula()
         var climbs = climbsDb.getClimbsForRoute(routeId)
         if (climbs.isEmpty()) {
             val path = routesDb.getRoutePath(routeId)
@@ -330,12 +372,12 @@ class RoutesRepository internal constructor(
 
         // 3. Propagate route-synced cluster rename to WorkoutClusterRepository in-memory observers
         if (summary.clusterId != -1L) {
-            @Suppress("TooGenericExceptionCaught")
             try {
                 WorkoutClusterRepository.getInstance(context)
                     .onRouteSyncedClusterRename(summary.clusterId)
-            } catch (t: Throwable) {
-                runCatching { Log.w(TAG, "Failed to propagate route-synced cluster rename", t) }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                runCatching { Log.w(TAG, "Failed to propagate route-synced cluster rename", e) }
             }
         }
 
@@ -374,23 +416,37 @@ class RoutesRepository internal constructor(
     /**
      * Toggles the visibility/selection of a route on the map.
      */
-    suspend fun toggleRouteSelection(routeId: Long, isSelected: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun toggleRouteSelection(routeId: Long, isSelected: Boolean) = withContext(ioDispatcher) {
         routesDb.setRouteSelected(routeId, isSelected)
-        refreshRoutes() // Refresh so the UI shows the new "Selected" state
+        refreshRoutesInternal()
     }
 
     /**
-     * Deletes a route and updates the list.
+     * Deletes a route, cleans up associated climbs, clears active navigation if matching, and refreshes flows.
      */
-    suspend fun deleteRoute(routeId: Long) = withContext(Dispatchers.IO) {
+    suspend fun deleteRoute(routeId: Long) = withContext(ioDispatcher) {
         routesDb.deleteRoute(routeId)
-        refreshRoutes()
+        try {
+            climbsDb.deleteClimbsForRoute(routeId)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.w(TAG, "Failed to delete climbs for route $routeId", e)
+        }
+        if (_activeNavigatedRouteId.compareAndSet(routeId, null)) {
+            _isRouteAutoSelected.value = false
+        }
+        refreshRoutesInternal()
     }
 
     private val json = Json {
         ignoreUnknownKeys = true
         coerceInputValues = true
     }
+
+    private class TokenHolder(
+        var token: String,
+        var hasRefreshedOn401: Boolean = false
+    )
 
     /**
      * Asynchronously triggers synchronization of routes from Strava.
@@ -403,24 +459,25 @@ class RoutesRepository internal constructor(
     }
 
     /**
-     * Synchronizes starred routes from Strava.
+     * Synchronizes starred routes from Strava across all pages (REQ-STB-044.2).
      * Protected by [syncMutex] to prevent race conditions during concurrent sync triggers (ATT-1078).
      * @return true if synchronization succeeded, false otherwise.
      */
     suspend fun syncRoutesFromStrava(): Boolean = syncMutex.withLock {
         _isSyncing.value = true
         try {
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 val accessToken = StravaHelper.getRefreshedAccessToken()
                 if (accessToken.isNullOrEmpty()) {
                     Log.e(TAG, "Strava Access Token is null or empty")
                     return@withContext false
                 }
+                val tokenHolder = TokenHolder(accessToken)
 
                 var athleteId = TrainingApplication.getStravaAthleteId()
                 if (athleteId == 0) {
                     Log.i(TAG, "Strava Athlete ID is not set. Fetching authenticated athlete...")
-                    athleteId = fetchAuthenticatedAthleteId(accessToken)
+                    athleteId = fetchAuthenticatedAthleteId(tokenHolder)
                     if (athleteId == 0) {
                         Log.e(TAG, "Strava Athlete ID could not be resolved")
                         return@withContext false
@@ -428,130 +485,191 @@ class RoutesRepository internal constructor(
                     TrainingApplication.setStravaAthleteId(athleteId)
                 }
 
-                // 1. Fetch all routes from Strava
-                // Strava API: GET /athletes/{id}/routes
-                val url = "https://www.strava.com/api/v3/athletes/$athleteId/routes?per_page=100"
-
-                val client = AppHttpClient.shared
-                val request = Request.Builder()
-                    .url(url)
-                    .addHeader("Authorization", "Bearer $accessToken")
-                    .build()
-
-                val routesResponse = try {
-                    client.newCall(request).execute().use { response ->
-                        if (!response.isSuccessful) {
-                            Log.e(TAG, "Failed to fetch Strava routes: ${response.code}")
-                            return@withContext false
-                        }
-                        response.body?.string() ?: "[]"
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Exception fetching Strava routes", e)
-                    return@withContext false
-                }
-
-                val stravaRoutes = try {
-                    json.decodeFromString<List<StravaRoute>>(routesResponse)
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error decoding Strava routes JSON", e)
-                    return@withContext false
-                }
+                // 1. Paginate all routes from Strava before any orphan pruning
+                val fetched = fetchAllStravaRoutes(athleteId, tokenHolder) ?: return@withContext false
+                val (stravaRoutes, paginationComplete) = fetched
 
                 // 2. Identify which routes are already in the DB
                 val activeExtIds = stravaRoutes.map { it.idStr }.toSet()
-                val existingRoutes = routesDb.getAllRouteSummaries()
-                val existingRoutesByExtId = existingRoutes
+                val existingRoutesByExtId = routesDb.getAllRouteSummaries()
                     .filter { it.source == RouteSource.STRAVA && it.externalId.isNotBlank() }
                     .associateBy { it.externalId }
 
                 for (stravaRoute in stravaRoutes) {
                     val existing = existingRoutesByExtId[stravaRoute.idStr]
                     if (existing != null) {
-                        // Route already imported: refresh its synced_at timestamp to extend cache validity
                         routesDb.updateRouteSyncedAt(existing.id, System.currentTimeMillis())
-                        continue
-                    }
-
-                    // 3. Transform StravaRoute to RouteSummary & Path
-                    val sportType = when (stravaRoute.type) {
-                        1 -> BSportType.BIKE
-                        2 -> BSportType.RUN
-                        else -> BSportType.UNKNOWN
-                    }
-
-                    // TRY TO GET DETAILED STREAM FIRST
-                    val pathPoints = fetchRouteStreams(stravaRoute.id) ?: run {
-                        // Fallback to polyline if stream fails
-                        val polyline = stravaRoute.map.polyline ?: stravaRoute.map.summaryPolyline
-                        if (polyline == null) return@run emptyList<PathPoint>()
-                        
-                        val decodedPoints = PolyUtil.decode(polyline)
-                        var accumulatedDistance = 0.0
-                        decodedPoints.mapIndexed { index, latLng ->
-                            if (index > 0) {
-                                val results = FloatArray(1)
-                                android.location.Location.distanceBetween(
-                                    decodedPoints[index - 1].latitude, decodedPoints[index - 1].longitude,
-                                    latLng.latitude, latLng.longitude,
-                                    results
-                                )
-                                accumulatedDistance += results[0]
-                            }
-                            PathPoint(accumulatedDistance, latLng, 0.0)
-                        }
-                    }
-
-                    if (pathPoints.isEmpty()) continue
-
-                    val summary = RouteSummary(
-                        id = 0,
-                        externalId = stravaRoute.idStr,
-                        name = stravaRoute.name,
-                        description = stravaRoute.description ?: "",
-                        isSelected = false,
-                        distance = stravaRoute.distance,
-                        elevationGain = stravaRoute.elevationGain,
-                        bSportType = sportType,
-                        source = RouteSource.STRAVA,
-                        syncedAt = System.currentTimeMillis()
-                    )
-
-                    // 4. Insert into DB
-                    val newId = routesDb.insertRoute(summary, pathPoints)
-                    
-                    // Seed the cluster database (SCRUM-207)
-                    val clusterId = WorkoutClusterEngine.getInstance(context)
-                        .learnFromRoute(RouteWithPath(summary.copy(id = newId), pathPoints))
-
-                    // Store the persistent link
-                    if (clusterId != -1L) {
-                        routesDb.updateRouteSummary(summary.copy(id = newId, clusterId = clusterId))
-                    }
-
-                    // Detect and persist climbs for Strava route (ATT-1281 / REQ-MAP-027)
-                    try {
-                        val detectedClimbs = ClimbDetector.detectClimbs(pathPoints, routeId = newId)
-                        if (detectedClimbs.isNotEmpty()) {
-                            ClimbsDatabaseManager.getInstance(context).insertClimbsWithDeduplicationBatch(detectedClimbs)
-                        }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to extract climbs for Strava route $newId", e)
+                    } else {
+                        importNewStravaRoute(stravaRoute, tokenHolder)
                     }
                 }
 
-                // 4b. Prune orphan Strava routes that were deleted or unstarred on Strava
-                routesDb.pruneOrphanStravaRoutes(activeExtIds)
+                // 4b. Prune orphan Strava routes strictly when pagination completed cleanly
+                if (paginationComplete) {
+                    routesDb.pruneOrphanStravaRoutes(activeExtIds)
+                } else {
+                    Log.w(TAG, "Strava route pagination hit safety cap ($MAX_STRAVA_ROUTE_PAGES pages); skipping prune")
+                }
 
                 // 5. Update timestamp & notify observers
                 val timestamp = java.text.DateFormat.getDateTimeInstance().format(java.util.Date())
                 TrainingApplication.setLastUpdateTimeOfStravaRoutes(timestamp)
 
-                refreshRoutes()
+                refreshRoutesInternal()
                 true
             }
         } finally {
             _isSyncing.value = false
+        }
+    }
+
+    private fun executeStravaGet(url: String, tokenHolder: TokenHolder): String? {
+        var responseBody: String? = null
+        var shouldRetry = false
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("Authorization", "Bearer ${tokenHolder.token}")
+            .build()
+
+        httpClient.newCall(request).execute().use { response ->
+            if (response.isSuccessful) {
+                responseBody = response.body.string()
+            } else if (response.code == HTTP_UNAUTHORIZED && !tokenHolder.hasRefreshedOn401) {
+                tokenHolder.hasRefreshedOn401 = true
+                val refreshed = StravaHelper.getRefreshedAccessToken()
+                if (!refreshed.isNullOrEmpty() && refreshed != tokenHolder.token) {
+                    tokenHolder.token = refreshed
+                    shouldRetry = true
+                } else {
+                    Log.e(TAG, "Strava request returned 401 without a new refreshed token: $url")
+                }
+            } else {
+                Log.e(TAG, "Failed Strava GET (${response.code}): $url")
+            }
+        }
+        if (!shouldRetry) return responseBody
+
+        val retryRequest = Request.Builder()
+            .url(url)
+            .addHeader("Authorization", "Bearer ${tokenHolder.token}")
+            .build()
+        return httpClient.newCall(retryRequest).execute().use { retryResponse ->
+            if (!retryResponse.isSuccessful) {
+                Log.e(TAG, "Failed Strava GET retry (${retryResponse.code}): $url")
+                null
+            } else {
+                retryResponse.body.string()
+            }
+        }
+    }
+
+    private fun fetchAllStravaRoutes(
+        athleteId: Int,
+        tokenHolder: TokenHolder
+    ): Pair<List<StravaRoute>, Boolean>? {
+        val seen = LinkedHashMap<String, StravaRoute>()
+        var paginationComplete = false
+        var failed = false
+        var page = 1
+
+        while (page <= MAX_STRAVA_ROUTE_PAGES && !failed && !paginationComplete) {
+            val pageRoutes = fetchStravaRoutesPage(athleteId, page, tokenHolder)
+            if (pageRoutes == null) {
+                failed = true
+            } else {
+                for (route in pageRoutes) {
+                    seen.putIfAbsent(route.idStr, route)
+                }
+                if (pageRoutes.size < STRAVA_ROUTES_PER_PAGE) {
+                    paginationComplete = true
+                }
+            }
+            page++
+        }
+        return if (failed) null else (seen.values.toList() to paginationComplete)
+    }
+
+    private fun fetchStravaRoutesPage(
+        athleteId: Int,
+        page: Int,
+        tokenHolder: TokenHolder
+    ): List<StravaRoute>? {
+        val url = "$stravaApiBaseUrl/athletes/$athleteId/routes?per_page=$STRAVA_ROUTES_PER_PAGE&page=$page"
+        return try {
+            val body = executeStravaGet(url, tokenHolder)
+            body?.let { json.decodeFromString<List<StravaRoute>>(it) }
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.e(TAG, "Error fetching/decoding Strava routes page $page", e)
+            null
+        }
+    }
+
+    private suspend fun importNewStravaRoute(stravaRoute: StravaRoute, tokenHolder: TokenHolder) {
+        val sportType = when (stravaRoute.type) {
+            1 -> BSportType.BIKE
+            2 -> BSportType.RUN
+            else -> BSportType.UNKNOWN
+        }
+
+        val pathPoints = fetchRouteStreams(stravaRoute.id, tokenHolder)
+            ?: decodeStravaPolylineFallback(stravaRoute.map.polyline ?: stravaRoute.map.summaryPolyline)
+        if (pathPoints.isEmpty()) return
+
+        val summary = RouteSummary(
+            id = 0,
+            externalId = stravaRoute.idStr,
+            name = stravaRoute.name,
+            description = stravaRoute.description ?: "",
+            isSelected = false,
+            distance = stravaRoute.distance,
+            elevationGain = stravaRoute.elevationGain,
+            bSportType = sportType,
+            source = RouteSource.STRAVA,
+            syncedAt = System.currentTimeMillis()
+        )
+
+        val newId = routesDb.insertRoute(summary, pathPoints)
+        if (newId == -1L) {
+            Log.w(TAG, "Failed to insert Strava route ${stravaRoute.idStr}; skipping cluster and climb persistence")
+            return
+        }
+
+        val clusterId = WorkoutClusterEngine.getInstance(context)
+            .learnFromRoute(RouteWithPath(summary.copy(id = newId), pathPoints))
+        if (clusterId != -1L) {
+            routesDb.updateRouteSummary(summary.copy(id = newId, clusterId = clusterId))
+        }
+
+        try {
+            val detectedClimbs = ClimbDetector.detectClimbs(pathPoints, routeId = newId)
+            if (detectedClimbs.isNotEmpty()) {
+                climbsDb.insertClimbsWithDeduplicationBatch(detectedClimbs)
+            }
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            Log.w(TAG, "Failed to extract climbs for Strava route $newId", e)
+        }
+    }
+
+    private fun decodeStravaPolylineFallback(polyline: String?): List<PathPoint> {
+        val decodedPoints = if (polyline.isNullOrEmpty()) {
+            emptyList()
+        } else {
+            runCatching { PolyUtil.decode(polyline) }
+                .onFailure { Log.w(TAG, "Failed to decode Strava route polyline", it) }
+                .getOrDefault(emptyList())
+        }
+        val validPoints = decodedPoints.filter { GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude) }
+        var accumulatedDistance = 0.0
+        return validPoints.mapIndexed { index, latLng ->
+            if (index > 0) {
+                val prev = validPoints[index - 1]
+                accumulatedDistance += GeoUtils.haversineDistanceMeters(
+                    prev.latitude, prev.longitude, latLng.latitude, latLng.longitude
+                )
+            }
+            PathPoint(accumulatedDistance, latLng, null)
         }
     }
 
@@ -561,48 +679,31 @@ class RoutesRepository internal constructor(
     /**
      * Resolves authenticated athlete ID if not yet cached.
      */
-    private fun fetchAuthenticatedAthleteId(accessToken: String): Int {
-        val client = AppHttpClient.shared
-        val request = Request.Builder()
-            .url("https://www.strava.com/api/v3/athlete")
-            .addHeader("Authorization", "Bearer $accessToken")
-            .build()
-
+    private fun fetchAuthenticatedAthleteId(tokenHolder: TokenHolder): Int {
+        val url = "$stravaApiBaseUrl/athlete"
         return try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return 0
-                val body = response.body?.string() ?: return 0
-                val athlete = json.decodeFromString<StravaAthleteProfile>(body)
-                athlete.id
-            }
+            val body = executeStravaGet(url, tokenHolder) ?: return 0
+            val athlete = json.decodeFromString<StravaAthleteProfile>(body)
+            athlete.id
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.e(TAG, "Error resolving authenticated athlete ID", e)
             0
         }
     }
 
     /**
-     * Fetches the detailed stream for a Strava route (latlng, altitude, distance).
+     * Fetches the detailed stream for a Strava route (latlng, altitude, distance) reusing [tokenHolder].
      */
-    private suspend fun fetchRouteStreams(routeId: Long): List<PathPoint>? = withContext(Dispatchers.IO) {
-        val accessToken = StravaHelper.getRefreshedAccessToken() ?: return@withContext null
-        val url = "https://www.strava.com/api/v3/routes/$routeId/streams?keys=latlng,distance,altitude"
-
-        val client = AppHttpClient.shared
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("Authorization", "Bearer $accessToken")
-            .build()
-
+    private suspend fun fetchRouteStreams(
+        routeId: Long,
+        tokenHolder: TokenHolder
+    ): List<PathPoint>? = withContext(ioDispatcher) {
+        val url = "$stravaApiBaseUrl/routes/$routeId/streams?keys=latlng,distance,altitude"
         val responseBody = try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    Log.e(TAG, "Error fetching route streams: ${response.code}")
-                    return@withContext null
-                }
-                response.body?.string()
-            }
+            executeStravaGet(url, tokenHolder)
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.e(TAG, "Exception fetching route streams", e)
             null
         } ?: return@withContext null
@@ -610,31 +711,12 @@ class RoutesRepository internal constructor(
         val streams = try {
             json.decodeFromString<List<StravaStream>>(responseBody)
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.e(TAG, "Error decoding route stream JSON", e)
             return@withContext null
         }
 
-        if (streams.isEmpty()) return@withContext null
-
-        val latLngStream = streams.find { it.type == "latlng" } ?: return@withContext null
-        val distanceStream = streams.find { it.type == "distance" }
-        val altitudeStream = streams.find { it.type == "altitude" }
-
-        val size = latLngStream.data.size
-        val pathPoints = mutableListOf<PathPoint>()
-
-        for (i in 0 until size) {
-            val coords = latLngStream.data[i].jsonArray
-            val lat = coords[0].jsonPrimitive.double
-            val lng = coords[1].jsonPrimitive.double
-            
-            val dist = distanceStream?.data?.getOrNull(i)?.jsonPrimitive?.double ?: 0.0
-            val alt = altitudeStream?.data?.getOrNull(i)?.jsonPrimitive?.double ?: 0.0
-            
-            pathPoints.add(PathPoint(dist, LatLng(lat, lng), alt))
-        }
-
-        return@withContext pathPoints
+        parseStravaRouteStreams(streams)
     }
 
     @androidx.annotation.VisibleForTesting
@@ -659,6 +741,11 @@ class RoutesRepository internal constructor(
 
     companion object {
         private val TAG = RoutesRepository::class.java.simpleName
+        internal const val STRAVA_API_BASE_URL = "https://www.strava.com/api/v3"
+        internal const val STRAVA_ROUTES_PER_PAGE = 100
+        internal const val MAX_STRAVA_ROUTE_PAGES = 50
+        private const val HTTP_UNAUTHORIZED = 401
+        private const val DEFAULT_STRAVA_TTL_MS = 7L * 24L * 60L * 60L * 1000L
 
         @Volatile
         private var instance: RoutesRepository? = null
@@ -671,8 +758,63 @@ class RoutesRepository internal constructor(
 
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: RoutesRepository? = null) {
-            instance?.repositoryScope?.cancel()
-            instance = newInstance
+            val previous = synchronized(this) {
+                val old = instance
+                instance = newInstance
+                old
+            }
+            if (previous != null && previous !== newInstance) {
+                runCatching { previous.repositoryScope.cancel() }
+            }
+        }
+
+        private fun JsonElement.safeFiniteDoubleOrNull(): Double? =
+            (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.doubleOrNull?.takeIf { it.isFinite() }
+
+        private fun parseValidLatLng(element: JsonElement): LatLng? {
+            val coords = (element as? JsonArray)?.takeIf { it.size >= 2 }
+            val lat = coords?.get(0)?.safeFiniteDoubleOrNull()
+            val lng = coords?.get(1)?.safeFiniteDoubleOrNull()
+            return if (lat != null && lng != null && GeoUtils.isValidGpsCoordinate(lat, lng)) {
+                LatLng(lat, lng)
+            } else {
+                null
+            }
+        }
+
+        /**
+         * Safely parses Strava route streams into valid [PathPoint]s, skipping malformed JSON elements,
+         * non-finite values, and Null-Island coordinates while preserving `null` altitude (REQ-STB-044.3).
+         */
+        internal fun parseStravaRouteStreams(streams: List<StravaStream>): List<PathPoint>? {
+            val latLngStream = streams.find { it.type == "latlng" } ?: return null
+            val distanceStream = streams.find { it.type == "distance" }
+            val altitudeStream = streams.find { it.type == "altitude" }
+
+            val pathPoints = ArrayList<PathPoint>(latLngStream.data.size)
+            var prevValidLatLng: LatLng? = null
+            var lastDistance = 0.0
+
+            for (i in 0 until latLngStream.data.size) {
+                val currentLatLng = parseValidLatLng(latLngStream.data[i]) ?: continue
+
+                val rawDist = distanceStream?.data?.getOrNull(i)?.safeFiniteDoubleOrNull()?.takeIf { it >= 0.0 }
+                val dist = when {
+                    rawDist != null -> maxOf(lastDistance, rawDist)
+                    prevValidLatLng != null -> lastDistance + GeoUtils.haversineDistanceMeters(
+                        prevValidLatLng.latitude, prevValidLatLng.longitude,
+                        currentLatLng.latitude, currentLatLng.longitude
+                    )
+                    else -> lastDistance
+                }
+                lastDistance = dist
+                prevValidLatLng = currentLatLng
+
+                val alt = altitudeStream?.data?.getOrNull(i)?.safeFiniteDoubleOrNull()
+                pathPoints.add(PathPoint(dist, currentLatLng, alt))
+            }
+
+            return pathPoints.takeIf { it.isNotEmpty() }
         }
     }
 }

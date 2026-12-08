@@ -267,18 +267,14 @@ class OfflineMapDownloadWorker(
                 when (outcome) {
                     is OfflineMapDownloadOutcome.Success -> {
                         Log.i(TAG, "Downloaded offline map ${outcome.file.name} (${outcome.file.length()} bytes)")
-                        if (OfflineMapPreferences.isHillshadingEnabled(applicationContext) &&
-                            outcome.header.boundingBox.isValid()
-                        ) {
-                            try {
-                                OfflineDemDownloadWorker.enqueueForBounds(
-                                    context = applicationContext,
-                                    bounds = outcome.header.boundingBox,
-                                    wifiOnly = OfflineMapPreferences.isWifiOnlyDownloads(applicationContext)
-                                )
-                            } catch (_: Throwable) {
-                                // Non-fatal; user can also trigger 1-tap DEM download in OfflineMapsScreen
-                            }
+                        try {
+                            OfflineDemDownloadWorker.enqueueForInstalledMaps(
+                                context = applicationContext,
+                                wifiOnly = OfflineMapPreferences.isWifiOnlyDownloads(applicationContext),
+                                replaceExisting = false
+                            )
+                        } catch (_: Throwable) {
+                            // Non-fatal; OfflineMapsViewModel refresh also ensures DEM sync
                         }
                         Result.success(
                             workDataOf(

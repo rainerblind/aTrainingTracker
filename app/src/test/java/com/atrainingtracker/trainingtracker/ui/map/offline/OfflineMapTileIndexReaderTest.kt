@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import org.junit.After
@@ -80,7 +81,7 @@ class OfflineMapTileIndexReaderTest {
                 zoomMax = 21,
                 populatedBlocks = mapOf(
                     munich to SyntheticBlockContent.ways(listOf(listOf(2))),
-                    selb to SyntheticBlockContent.ways(listOf(listOf(3)))
+                    selb to SyntheticBlockContent.ways(listOf(listOf(2), listOf(3)))
                 )
             )
             .writeTo(File(tempFolder.root, "bayern.map"))
@@ -161,12 +162,14 @@ class OfflineMapTileIndexReaderTest {
         assertEquals(false, OfflineMapTileIndexReader.hasTileData(mapFile, basel.lat, basel.lon))
     }
 
+    @Tst("TST-MAP-077.1")
     @Test
-    fun sparseRuralForestLakeAndPoiOnlyTiles_areNeverFalseNegatived() {
+    fun navigableWayTypesPoiOnlyAndInteriorClearing_areCoveredWhileBareBleedOverIsRejected() {
         val bounds = OfflineMapBounds(47.70, 11.20, 48.20, 12.60)
-        val chiemseeLake = OfflineRouteGeoPoint(47.8800, 12.4500)
-        val ruralForest = OfflineRouteGeoPoint(47.9500, 11.7000)
+        val chiemseeFerry = OfflineRouteGeoPoint(47.8800, 12.4500)
+        val bareForestBleedOver = OfflineRouteGeoPoint(47.9500, 11.7000)
         val dirtTrack = OfflineRouteGeoPoint(48.0500, 11.9000)
+        val cableCar = OfflineRouteGeoPoint(47.7800, 12.1000)
         val poiOnlyPeak = OfflineRouteGeoPoint(47.7500, 11.5000)
         val outsidePolyEmpty = OfflineRouteGeoPoint(48.1800, 12.5500)
 
@@ -175,9 +178,10 @@ class OfflineMapTileIndexReaderTest {
             fileVersion = 5,
             wayTags = listOf(
                 "natural=sea",
-                "natural=water",
+                "route=ferry",
                 "natural=wood",
-                "highway=track"
+                "highway=track",
+                "aerialway=gondola"
             )
         )
             .addSubFile(
@@ -185,20 +189,247 @@ class OfflineMapTileIndexReaderTest {
                 zoomMin = 12,
                 zoomMax = 21,
                 populatedBlocks = mapOf(
-                    chiemseeLake to SyntheticBlockContent.ways(listOf(listOf(1))),
-                    ruralForest to SyntheticBlockContent.ways(listOf(listOf(2))),
+                    chiemseeFerry to SyntheticBlockContent.ways(listOf(listOf(1))),
+                    bareForestBleedOver to SyntheticBlockContent.ways(listOf(listOf(2))),
                     dirtTrack to SyntheticBlockContent.ways(listOf(listOf(3))),
+                    cableCar to SyntheticBlockContent.ways(listOf(listOf(4))),
                     poiOnlyPeak to SyntheticBlockContent.poisOnly(poiCount = 1),
                     outsidePolyEmpty to SyntheticBlockContent.ways(listOf(listOf(0)))
                 )
             )
             .writeTo(File(tempFolder.root, "alpine_sparse.map"))
 
-        assertEquals(true, OfflineMapTileIndexReader.hasTileData(mapFile, chiemseeLake.lat, chiemseeLake.lon))
-        assertEquals(true, OfflineMapTileIndexReader.hasTileData(mapFile, ruralForest.lat, ruralForest.lon))
+        assertEquals(true, OfflineMapTileIndexReader.hasTileData(mapFile, chiemseeFerry.lat, chiemseeFerry.lon))
+        assertEquals(false, OfflineMapTileIndexReader.hasTileData(mapFile, bareForestBleedOver.lat, bareForestBleedOver.lon))
         assertEquals(true, OfflineMapTileIndexReader.hasTileData(mapFile, dirtTrack.lat, dirtTrack.lon))
+        assertEquals(true, OfflineMapTileIndexReader.hasTileData(mapFile, cableCar.lat, cableCar.lon))
         assertEquals(true, OfflineMapTileIndexReader.hasTileData(mapFile, poiOnlyPeak.lat, poiOnlyPeak.lon))
         assertEquals(false, OfflineMapTileIndexReader.hasTileData(mapFile, outsidePolyEmpty.lat, outsidePolyEmpty.lon))
+    }
+
+    @Tst("TST-MAP-077.1")
+    @Test
+    fun wayTileBitmask_decodesAll16SubTileCellsAccurately() {
+        val bounds = OfflineMapBounds(50.30, 12.40, 50.45, 12.60)
+        val anchor = OfflineRouteGeoPoint(50.3739, 12.5031)
+        val txBase = MercatorProjection.longitudeToTileX(anchor.lon, 14).toLong()
+        val tyBase = MercatorProjection.latitudeToTileY(anchor.lat, 14).toLong()
+
+        assertEquals(0x8000, OfflineMapTileIndexReader.subTileBitFor(0, 0))
+        assertEquals(0x4000, OfflineMapTileIndexReader.subTileBitFor(1, 0))
+        assertEquals(0x2000, OfflineMapTileIndexReader.subTileBitFor(2, 0))
+        assertEquals(0x1000, OfflineMapTileIndexReader.subTileBitFor(3, 0))
+        assertEquals(0x0020, OfflineMapTileIndexReader.subTileBitFor(2, 2))
+        assertEquals(0x0001, OfflineMapTileIndexReader.subTileBitFor(3, 3))
+
+        val all16Centers = ArrayList<OfflineRouteGeoPoint>(16)
+        for (subY in 0..3) {
+            for (subX in 0..3) {
+                all16Centers.add(subTileCenterPoint(txBase, tyBase, baseZoom = 14, subX = subX, subY = subY))
+            }
+        }
+
+        for (targetY in 0..3) {
+            for (targetX in 0..3) {
+                val targetBit = OfflineMapTileIndexReader.subTileBitFor(targetX, targetY)
+                val mapFile = SyntheticMapsforgeMapBuilder(
+                    bounds = bounds,
+                    fileVersion = 5,
+                    wayTags = listOf("natural=sea", "highway=track")
+                )
+                    .addSubFile(
+                        baseZoom = 14,
+                        zoomMin = 12,
+                        zoomMax = 21,
+                        populatedBlocks = mapOf(
+                            anchor to SyntheticBlockContent.maskedWays(
+                                ways = listOf(SyntheticWay(tagIds = listOf(1), wayTileBitmask = targetBit))
+                            )
+                        )
+                    )
+                    .writeTo(File(tempFolder.root, "cell_${targetX}_${targetY}.map"))
+
+                val verdicts = OfflineMapTileIndexReader.evaluatePointsCovered(mapFile, all16Centers)!!
+                val expectedIdx = targetY * 4 + targetX
+                for (i in 0 until 16) {
+                    assertEquals(
+                        "Mask 0x${targetBit.toString(16)} for ($targetX,$targetY) failed at cell $i",
+                        i == expectedIdx,
+                        verdicts[i]
+                    )
+                }
+            }
+        }
+    }
+
+    @Tst("TST-MAP-077.1")
+    @Test
+    fun clippedCornerTile0x8000_coversTopLeftSubTileAndRejectsBottomRightAndForestNeighbors() {
+        val bounds = OfflineMapBounds(50.30, 12.40, 50.45, 12.60)
+        val anchor = OfflineRouteGeoPoint(50.3739, 12.5031)
+        val txBase = MercatorProjection.longitudeToTileX(anchor.lon, 14).toLong()
+        val tyBase = MercatorProjection.latitudeToTileY(anchor.lat, 14).toLong()
+
+        val topLeft = subTileCenterPoint(txBase, tyBase, baseZoom = 14, subX = 0, subY = 0)
+        val adjacentForestRight = subTileCenterPoint(txBase, tyBase, baseZoom = 14, subX = 1, subY = 0)
+        val adjacentForestDiag = subTileCenterPoint(txBase, tyBase, baseZoom = 14, subX = 1, subY = 1)
+        val bottomRight = subTileCenterPoint(txBase, tyBase, baseZoom = 14, subX = 3, subY = 3)
+
+        val mapFile = SyntheticMapsforgeMapBuilder(
+            bounds = bounds,
+            fileVersion = 5,
+            wayTags = listOf("highway=secondary", "landuse=forest")
+        )
+            .addSubFile(
+                baseZoom = 14,
+                zoomMin = 12,
+                zoomMax = 21,
+                populatedBlocks = mapOf(
+                    anchor to SyntheticBlockContent.maskedWays(
+                        ways = listOf(
+                            SyntheticWay(tagIds = listOf(0), wayTileBitmask = 0x8000),
+                            SyntheticWay(tagIds = listOf(1), wayTileBitmask = 0xFFFF)
+                        ),
+                        // Even with 1 POI on the German corner, ways must still govern z16 masks
+                        poiCount = 1
+                    )
+                )
+            )
+            .writeTo(File(tempFolder.root, "clipped_corner_0x8000.map"))
+
+        val verdicts = OfflineMapTileIndexReader.evaluatePointsCovered(
+            mapFile,
+            listOf(topLeft, adjacentForestRight, adjacentForestDiag, bottomRight)
+        )!!
+        assertTrue("(0,0) with 0x8000 highway must be covered", verdicts[0])
+        assertFalse("(1,0) with only 1 navigable neighbor (< 2) must stay uncovered", verdicts[1])
+        assertFalse("(1,1) with only 1 navigable neighbor (< 2) must stay uncovered", verdicts[2])
+        assertFalse("(3,3) opposite corner must be uncovered", verdicts[3])
+    }
+
+    @Tst("TST-MAP-077.1")
+    @Test
+    fun bleedOverForestAndPowerlineTile_isRejectedWhileInteriorClearing0xffdfAndCrossBlockClearingAreAccepted() {
+        val bounds = OfflineMapBounds(50.25, 12.35, 50.50, 12.70)
+        val germanWestPt = OfflineRouteGeoPoint(50.3600, 12.4800)
+        val txWest = MercatorProjection.longitudeToTileX(germanWestPt.lon, 14).toLong()
+        val tyMid = MercatorProjection.latitudeToTileY(germanWestPt.lat, 14).toLong()
+
+        // East tile immediately adjacent to German full-road tile: forest + power=minor_line only (navigableMask == 0)
+        val bleedOverBlockCenter = subTileCenterPoint(txWest + 1L, tyMid, baseZoom = 14, subX = 2, subY = 2)
+        val bleedOverWestEdge = subTileCenterPoint(txWest + 1L, tyMid, baseZoom = 14, subX = 0, subY = 2)
+
+        // Interior Saxon forest clearing (Erz_24_Arnsfeld): highway=track sets 0xffdf (missing (2,2)), forest sets 0xFFFF
+        val clearingBlockCenter = subTileCenterPoint(txWest, tyMid - 1L, baseZoom = 14, subX = 2, subY = 2)
+
+        // Cross-z14-boundary interior clearing on east tile (txWest + 1, tyMid - 1) west edge (0,2):
+        // own block has only 1 adjacent road cell (1,2 -> 0x0040), while west tile (txWest, tyMid - 1) has 0xffdf
+        // providing 3 adjacent road cells along subX=3 -> total 4 >= 2 navigable neighbors!
+        val crossBoundaryClearing = subTileCenterPoint(txWest + 1L, tyMid - 1L, baseZoom = 14, subX = 0, subY = 2)
+
+        val mapFile = SyntheticMapsforgeMapBuilder(
+            bounds = bounds,
+            fileVersion = 5,
+            wayTags = listOf("highway=track", "landuse=forest", "power=minor_line")
+        )
+            .addSubFile(
+                baseZoom = 14,
+                zoomMin = 12,
+                zoomMax = 21,
+                populatedBlocks = mapOf(
+                    germanWestPt to SyntheticBlockContent.maskedWays(
+                        listOf(SyntheticWay(tagIds = listOf(0), wayTileBitmask = 0xFFFF))
+                    ),
+                    bleedOverBlockCenter to SyntheticBlockContent.maskedWays(
+                        listOf(
+                            SyntheticWay(tagIds = listOf(1), wayTileBitmask = 0xFFFF),
+                            SyntheticWay(tagIds = listOf(2), wayTileBitmask = 0xFFFF)
+                        )
+                    ),
+                    clearingBlockCenter to SyntheticBlockContent.maskedWays(
+                        listOf(
+                            SyntheticWay(tagIds = listOf(0), wayTileBitmask = 0xFFDF),
+                            SyntheticWay(tagIds = listOf(1), wayTileBitmask = 0xFFFF)
+                        )
+                    ),
+                    crossBoundaryClearing to SyntheticBlockContent.maskedWays(
+                        listOf(
+                            SyntheticWay(tagIds = listOf(0), wayTileBitmask = 0x0040),
+                            SyntheticWay(tagIds = listOf(1), wayTileBitmask = 0xFFFF)
+                        )
+                    )
+                )
+            )
+            .writeTo(File(tempFolder.root, "bleedover_vs_clearing.map"))
+
+        val verdicts = OfflineMapTileIndexReader.evaluatePointsCovered(
+            mapFile,
+            listOf(bleedOverBlockCenter, bleedOverWestEdge, clearingBlockCenter, crossBoundaryClearing)
+        )!!
+        assertFalse("Cross-border forest+powerline bleed-over center must be uncovered", verdicts[0])
+        assertFalse(
+            "Cross-border bleed-over west edge (navigableMask == 0) must stay uncovered even next to German roads",
+            verdicts[1]
+        )
+        assertTrue("Interior Saxon clearing surrounded by 0xffdf roads must be covered", verdicts[2])
+        assertTrue("Interior clearing straddling z14 boundary with >= 2 road neighbors must be covered", verdicts[3])
+    }
+
+    @Tst("TST-MAP-077.1")
+    @Test
+    fun denseTruncatedBlockOver64Kb_upgradesToFullSubTileCoverage() {
+        val bounds = OfflineMapBounds(50.30, 12.40, 50.45, 12.60)
+        val anchor = OfflineRouteGeoPoint(50.3739, 12.5031)
+        val txBase = MercatorProjection.longitudeToTileX(anchor.lon, 14).toLong()
+        val tyBase = MercatorProjection.latitudeToTileY(anchor.lat, 14).toLong()
+        val bottomRight = subTileCenterPoint(txBase, tyBase, baseZoom = 14, subX = 3, subY = 3)
+
+        val mapFile = SyntheticMapsforgeMapBuilder(
+            bounds = bounds,
+            fileVersion = 5,
+            wayTags = listOf("natural=sea", "highway=secondary")
+        )
+            .addSubFile(
+                baseZoom = 14,
+                zoomMin = 12,
+                zoomMax = 21,
+                populatedBlocks = mapOf(
+                    anchor to SyntheticBlockContent.maskedWays(
+                        ways = listOf(
+                            SyntheticWay(tagIds = listOf(0), wayTileBitmask = 0x8000),
+                            SyntheticWay(tagIds = listOf(1), wayTileBitmask = 0xFFFF)
+                        ),
+                        extraPaddingBytes = 66_000
+                    )
+                )
+            )
+            .writeTo(File(tempFolder.root, "dense_truncated.map"))
+
+        assertEquals(
+            true,
+            OfflineMapTileIndexReader.hasTileData(mapFile, bottomRight.lat, bottomRight.lon)
+        )
+    }
+
+    @Tst("TST-MAP-077.1")
+    @Test
+    fun navigableWayTagClassifier_recognizesNavigablePrefixesAndRejectsNonNavigableTags() {
+        assertTrue(OfflineMapTileIndexReader.isNavigableWayTag("highway=track"))
+        assertTrue(OfflineMapTileIndexReader.isNavigableWayTag("highway=feldweg1"))
+        assertTrue(OfflineMapTileIndexReader.isNavigableWayTag("highway=bergweg3"))
+        assertTrue(OfflineMapTileIndexReader.isNavigableWayTag("highway=routehiking"))
+        assertTrue(OfflineMapTileIndexReader.isNavigableWayTag("railway=rail"))
+        assertTrue(OfflineMapTileIndexReader.isNavigableWayTag("route=ferry"))
+        assertTrue(OfflineMapTileIndexReader.isNavigableWayTag("aerialway=cable_car"))
+        assertTrue(OfflineMapTileIndexReader.isNavigableWayTag("ferry=yes"))
+
+        assertFalse(OfflineMapTileIndexReader.isNavigableWayTag("landuse=forest"))
+        assertFalse(OfflineMapTileIndexReader.isNavigableWayTag("natural=wood"))
+        assertFalse(OfflineMapTileIndexReader.isNavigableWayTag("natural=water"))
+        assertFalse(OfflineMapTileIndexReader.isNavigableWayTag("power=minor_line"))
+        assertFalse(OfflineMapTileIndexReader.isNavigableWayTag("natural=sea"))
+        assertFalse(OfflineMapTileIndexReader.isNavigableWayTag("boundary=administrative"))
+        assertFalse(OfflineMapTileIndexReader.isNavigableWayTag("contour_ext=elevation_major"))
     }
 
     @Test
@@ -400,28 +631,32 @@ class OfflineMapTileIndexReaderTest {
         )
     }
 
+    @Tst("TST-MAP-077.1")
     @Test
-    fun mapsforgeV4ContourMapFile_parsesAndMarksContourTilesCoveredWhileEmptyTilesStayUncovered() {
+    fun mapsforgeV4ContourMapFile_parsesAndMarksRoadBearingContourTilesCoveredWhileContourOnlyAndEmptyStayUncovered() {
         val bounds = OfflineMapBounds(42.42, 1.41, 42.66, 1.79)
         val populatedPt = OfflineRouteGeoPoint(42.51, 1.52)
+        val contourOnlyPt = OfflineRouteGeoPoint(42.57, 1.62)
         val emptyPt = OfflineRouteGeoPoint(42.63, 1.75)
 
         val v4ContourFile = SyntheticMapsforgeMapBuilder(
             bounds = bounds,
             fileVersion = 4,
-            wayTags = listOf("natural=sea", "contour_ext=elevation_major", "contour_ext=elevation_minor")
+            wayTags = listOf("natural=sea", "contour_ext=elevation_major", "highway=feldweg1")
         ).addSubFile(
             baseZoom = 14,
             zoomMin = 12,
             zoomMax = 21,
             populatedBlocks = mapOf(
-                populatedPt to SyntheticBlockContent(poiCount = 0, wayTagIdGroups = listOf(listOf(1)))
+                populatedPt to SyntheticBlockContent(poiCount = 0, wayTagIdGroups = listOf(listOf(1), listOf(2))),
+                contourOnlyPt to SyntheticBlockContent(poiCount = 0, wayTagIdGroups = listOf(listOf(1)))
             )
         ).writeTo(File(tempFolder.root, "freizeitkarte_and_v4.map"))
 
         val header = OfflineMapHeaderParser.parse(v4ContourFile)
         assertEquals(4, header?.fileVersion)
         assertEquals(true, OfflineMapTileIndexReader.hasTileData(v4ContourFile, populatedPt.lat, populatedPt.lon))
+        assertEquals(false, OfflineMapTileIndexReader.hasTileData(v4ContourFile, contourOnlyPt.lat, contourOnlyPt.lon))
         assertEquals(false, OfflineMapTileIndexReader.hasTileData(v4ContourFile, emptyPt.lat, emptyPt.lon))
     }
 
@@ -542,11 +777,19 @@ class OfflineMapTileIndexReaderTest {
         return target
     }
 
+    /** Synthetic way entry with explicit 16-bit `wayTileBitmask` for [SyntheticBlockContent]. */
+    data class SyntheticWay(
+        val tagIds: List<Int>,
+        val wayTileBitmask: Int = 0xFFFF
+    )
+
     /** Specification of a synthetic tile block for [SyntheticMapsforgeMapBuilder]. */
     data class SyntheticBlockContent(
         val poiCount: Int = 0,
         val wayTagIdGroups: List<List<Int>> = emptyList(),
-        val waterFlag: Boolean = false
+        val waterFlag: Boolean = false,
+        val waysWithBitmasks: List<SyntheticWay>? = null,
+        val extraPaddingBytes: Int = 0
     ) {
         companion object {
             fun ways(
@@ -558,11 +801,43 @@ class OfflineMapTileIndexReaderTest {
                 waterFlag = waterFlag
             )
 
+            fun maskedWays(
+                ways: List<SyntheticWay>,
+                poiCount: Int = 0,
+                waterFlag: Boolean = false,
+                extraPaddingBytes: Int = 0
+            ): SyntheticBlockContent = SyntheticBlockContent(
+                poiCount = poiCount,
+                waysWithBitmasks = ways,
+                waterFlag = waterFlag,
+                extraPaddingBytes = extraPaddingBytes
+            )
+
             fun poisOnly(poiCount: Int): SyntheticBlockContent = SyntheticBlockContent(
                 poiCount = poiCount,
                 wayTagIdGroups = emptyList(),
                 waterFlag = false
             )
+        }
+    }
+
+    companion object {
+        /** Computes the geographic center of `baseZoom + 2` sub-tile `(subX, subY)` inside `(txBase, tyBase)`. */
+        fun subTileCenterPoint(
+            txBase: Long,
+            tyBase: Long,
+            baseZoom: Int = 14,
+            subX: Int,
+            subY: Int
+        ): OfflineRouteGeoPoint {
+            val subZoom = (baseZoom + 2).toByte()
+            val txSub = txBase * 4L + subX.toLong()
+            val tySub = tyBase * 4L + subY.toLong()
+            val lonLeft = MercatorProjection.tileXToLongitude(txSub, subZoom)
+            val lonRight = MercatorProjection.tileXToLongitude(txSub + 1L, subZoom)
+            val latTop = MercatorProjection.tileYToLatitude(tySub, subZoom)
+            val latBottom = MercatorProjection.tileYToLatitude(tySub + 1L, subZoom)
+            return OfflineRouteGeoPoint((latTop + latBottom) / 2.0, (lonLeft + lonRight) / 2.0)
         }
     }
 
@@ -733,6 +1008,8 @@ class OfflineMapTileIndexReaderTest {
         }
 
         private fun encodeBlockPayload(content: SyntheticBlockContent, zoomRows: Int): ByteArray {
+            val effectiveWays = content.waysWithBitmasks
+                ?: content.wayTagIdGroups.map { SyntheticWay(tagIds = it, wayTileBitmask = 0xFFFF) }
             val out = ByteArrayOutputStream()
             if (debugFile) {
                 out.write("###TileStart00000000000000000000".toByteArray(Charsets.US_ASCII))
@@ -740,22 +1017,22 @@ class OfflineMapTileIndexReaderTest {
             // Zoom table: place all POIs and ways in the first zoom row
             for (row in 0 until zoomRows) {
                 writeVbeUInt(out, if (row == 0) content.poiCount else 0)
-                writeVbeUInt(out, if (row == 0) content.wayTagIdGroups.size else 0)
+                writeVbeUInt(out, if (row == 0) effectiveWays.size else 0)
             }
             // Minimal dummy POI bytes (so firstWayOffset points cleanly past them)
             val poiBytes = ByteArray(content.poiCount * 4)
             writeVbeUInt(out, poiBytes.size)
             out.write(poiBytes)
 
-            for (tagIds in content.wayTagIdGroups) {
+            for ((idx, way) in effectiveWays.withIndex()) {
                 if (debugFile) {
                     out.write("---WayStart000000000000000000000".toByteArray(Charsets.US_ASCII))
                 }
                 val wayBody = ByteArrayOutputStream()
-                wayBody.write(0xFF) // sub-tile bitmap hi
-                wayBody.write(0xFF) // sub-tile bitmap lo
-                wayBody.write((5 shl 4) or (tagIds.size and 0x0F)) // layer 0 + tag count
-                for (tid in tagIds) {
+                wayBody.write((way.wayTileBitmask ushr 8) and 0xFF) // sub-tile bitmap hi
+                wayBody.write(way.wayTileBitmask and 0xFF) // sub-tile bitmap lo
+                wayBody.write((5 shl 4) or (way.tagIds.size and 0x0F)) // layer 0 + tag count
+                for (tid in way.tagIds) {
                     writeVbeUInt(wayBody, tid)
                 }
                 wayBody.write(0x00) // feature flags (none)
@@ -765,6 +1042,9 @@ class OfflineMapTileIndexReaderTest {
                 wayBody.write(0x00) // delta lon 0
                 wayBody.write(0x01) // delta lat 1
                 wayBody.write(0x01) // delta lon 1
+                if (idx == 0 && content.extraPaddingBytes > 0) {
+                    wayBody.write(ByteArray(content.extraPaddingBytes))
+                }
                 val wayBytes = wayBody.toByteArray()
                 writeVbeUInt(out, wayBytes.size)
                 out.write(wayBytes)

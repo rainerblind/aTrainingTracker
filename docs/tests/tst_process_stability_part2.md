@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.145  
+**Version**: 1.0.147  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 137
+**Total Tests**: 138
 
 ---
 
@@ -2421,10 +2421,38 @@
 
 ---
 
+### TST-STB-044: `KnownLocationsRepository` Concurrency/Executor Ownership & `RoutesRepository` Paginated Strava Sync, Safe Persistence, Stream Parsing & Off-Main-Thread Lifecycle Suite (`ATT-10142`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-044` (`REQ-STB-044.1`–`REQ-STB-044.4`)
+- **Component**: `KnownLocationsRepository.kt`, `KnownLocationsDatabaseManager.java`, `RoutesRepository.kt`, `ClimbsDatabaseManager.kt`, `KnownLocationsRepositoryTest.kt`, `RoutesRepositorySyncTest.kt`, `RoutesRepositoryActiveNavigationTest.kt`, `ClimbsDatabaseManagerTest.kt`, `StravaRoutesSyncWorkerTest.kt`
+- **Jira**: `ATT-10142`
+- **Test Description**:
+  1. *`KnownLocationsRepository` Non-Starving DB Thread, Owned-Executor Cleanup, Cancellation & Guarded `mergeLocations` (`TST-STB-044.1`, `KnownLocationsRepositoryTest.kt`, `PersistenceSqliteIntegrationTest.kt`)*:
+     • Verify `refreshDem()` blocked inside `elevationService.fetchElevation()` on `ioDispatcher` allows concurrent `loadLocations()` / `updateLocation()` on `dbDispatcher` to complete without blocking; verify `healLegacyNames()` runs `LocationNameResolver.resolveLocationName` on `ioDispatcher` and skips overwriting a location edited or deleted concurrently on `dbDispatcher`.
+     • Verify default-constructed `KnownLocationsRepository` (`dbDispatcher = null`) shuts down its owned `"KnownLocationsDB-Thread"` executor on `cancelScopeForTesting()` and `resetForTesting()`, while caller-injected `dbDispatcher` remains open after `cancelScopeForTesting()`; verify `CancellationException` propagates out of `reconcileHitCounts()` / `healLegacyNames()` / `mergeLocations()`; verify `mergeLocations()` returns `false` without DB mutation on `source.id == target.id` / non-positive IDs / DB exception, and `true` on valid merge. Tag `@Tst("TST-STB-044.1")`.
+  2. *`RoutesRepository` Multi-Page Strava Pagination, Fail-Closed Orphan Pruning & Reused Token with 401 Retry (`TST-STB-044.2`, `RoutesRepositorySyncTest.kt`, `StravaRouteSyncTest.kt`)*:
+     • Verify `syncRoutesFromStrava()` with 150 Strava routes across 2 pages (`page=1` 100 items, `page=2` 50 items) fetches both pages, preserves all 150 IDs in `pruneOrphanStravaRoutes(activeExtIds)`, and calls `StravaHelper.getRefreshedAccessToken()` strictly once across pagination + stream fetches; verify exact-100 boundary fetches `page=2` (`[]`) before pruning.
+     • Verify mid-pagination failure (`page=1` 100 items, `page=2` HTTP 500 or `IOException`) returns `false` with `0` calls to `pruneOrphanStravaRoutes(...)`; verify safety-cap hit (`MAX_STRAVA_ROUTE_PAGES` full pages) skips `pruneOrphanStravaRoutes(...)`; verify HTTP `401` triggers at most 1 token refresh + retry when a distinct token is returned. Tag `@Tst("TST-STB-044.2")`.
+  3. *`RoutesRepository` `-1L` Insert Guard, Active-Nav & Climb Cleanup on `deleteRoute`, Safe Stream JSON & `null` Polyline Altitude (`TST-STB-044.3`, `RoutesRepositorySyncTest.kt`, `RoutesRepositoryActiveNavigationTest.kt`, `ClimbsDatabaseManagerTest.kt`)*:
+     • Verify `insertRoute()` and `syncRoutesFromStrava()` returning `-1L` from `routesDb.insertRoute()` never invoke `WorkoutClusterEngine.learnFromRoute`, `routesDb.updateRouteSummary`, `ClimbDetector.detectClimbs`, or `climbsDb.insertClimbsWithDeduplicationBatch`; verify successful paths use injected `climbsDb`.
+     • Verify `deleteRoute(routeId)` calls `climbsDb.deleteClimbsForRoute(routeId)` (with `ClimbsDatabaseManagerTest` real-SQLite test), clears `_activeNavigatedRouteId` and `_isRouteAutoSelected` when deleting the active route while preserving unrelated active routes, and remains resilient if climb deletion throws.
+     • Verify `parseStravaRouteStreams()` / `fetchRouteStreams()` skips `JsonNull`, non-array entries, `< 2`-element coords, non-numeric/`NaN`/`Infinity` values, and Null-Island `(0.0, 0.0)` without throwing, retains valid points with `null` altitude when altitude is missing/malformed, and falls back to polyline with `altitude = null` (never `0.0`) when streams are absent or empty. Tag `@Tst("TST-STB-044.3")`.
+  4. *`RoutesRepository` Off-Main-Thread `init`/`pruneExpiredRoutes`, Injected `ioDispatcher`, Serialized `refreshRoutes()` with Hoisted DataStore Read & Cancellation (`TST-STB-044.4`, `RoutesRepositorySyncTest.kt`, `RouteClimbsRepositoryTest.kt`, `StravaRoutesSyncWorkerTest.kt`)*:
+     • Verify constructing `RoutesRepository` performs `0` synchronous `routesDb.pruneExpiredStravaRoutes()` calls on the caller thread and runs `pruneExpiredStravaRoutes()` strictly on `ioDispatcher` before initial `getAllRoutes()`; verify `suspend pruneExpiredRoutes()` runs on `ioDispatcher` and `StravaRoutesSyncWorkerTest` verifies via `coVerify`.
+     • Verify `getRoutePath`, `getRouteById`, `getRouteByClusterId`, `duplicateRouteAsLocal`, `insertRoute`, `getWaypointsForRoute`, `getClimbsForRoute`, `toggleRouteSelection`, `deleteRoute`, and `syncRoutesFromStrava` all execute on injected `ioDispatcher` (zero hardcoded `Dispatchers.IO`).
+     • Verify concurrent `refreshRoutes()` calls serialize cleanly under `refreshMutex` without stale `_allRoutes` overwrites, read `TuningPreferencesDataStore.getTuningConfig()` strictly once per refresh across multi-route lists (not N+1), and propagate `CancellationException` unswallowed. Tag `@Tst("TST-STB-044.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.147` | 2026-12-07 | Lane 2 Author (`ATT-10142`, `--as agent1`) | `ATT-10142` | Promoted `TST-STB-044` (`TST-STB-044.1`–`.4`, `@Tst`-linked across `KnownLocationsRepositoryTest`, `PersistenceSqliteIntegrationTest`, `RoutesRepositorySyncTest`, `RoutesRepositoryActiveNavigationTest`, `ClimbsDatabaseManagerTest`) to `[Verified]` after `123/123` Tier-1 tests PASS across 13 suites, `:app:detekt` `0` issues, `:app:pmdMain` `0` new violations, and `auto_gate.py --write-bundle` PASS. |
+| `1.0.146` | 2026-12-07 | Lane 2 Author (`ATT-10142`, `--as agent1`) | `ATT-10142` | Added `[Planned]` `TST-STB-044` (`TST-STB-044.1`–`.4`) covering `KnownLocationsRepository` non-starving DB thread, owned-executor shutdown, cancellation & guarded `mergeLocations`, and `RoutesRepository` multi-page Strava sync + fail-closed orphan pruning, `-1L` insert guard, active-nav/climb cleanup, safe stream JSON + `null` altitude, off-Main `init`/`pruneExpiredRoutes`, injected `ioDispatcher`/`climbsDb`, and serialized `refreshRoutes()` (`ATT-10092` *G-02*/*G-03*). |
 | `1.0.145` | 2026-12-07 | Lane 2 Author (`ATT-10143`, `--as agent1`) | `ATT-10143` | Added and promoted `TST-STB-043` (`TST-STB-043.1`–`.4`, `@Tst`-linked across `WorkoutSensorMergeRepositoryTest`, `RaceResultsStoreTest`, `WorkoutDeletionCoordinatorTest`, `EquipmentRepositoryWheelPositionTest`, `EquipmentRepositorySyncTest`, rebased onto `c2d2d1bb`) to `[Verified]` after `auto_gate.py` PASS (`2,483` Android + `15` Python tests, `0` Detekt findings) and Stage 6 Cold Review PASS. |
 | `1.0.143` | 2026-12-07 | Lane 3 Author (`ATT-10162`, `--as agent1`) | `ATT-10162` | Updated `[Verified]` `TST-PRO-143` (`TST-PRO-143.1`–`.4`) for Option A local signed AAB staging (`stage-beta-bundle`, `verify_bundle_signature`, `~/.cache/att_beta_bundles/` + `latest` symlink), `pack-sprint` eligibility without premature `human-execution`, retired `android-weekly-beta.yml`, and Option B governance parity. |
 | `1.0.142` | 2026-12-07 | Lane 2 Author (`ATT-10144`, `--as agent1`) | `ATT-10144` | Promoted `TST-STB-042` (`TST-STB-042.1`–`.4`, `@Tst`-linked) to `[Verified]` after `73/73` targeted unit tests PASS across `12` suites (`BatchMetadataLoaderTest` `6/6`, `WorkoutCropExtremaRecomputerTest` `11/11`, `WorkoutPauseRepositoryTest` `5/5`, `WorkoutPauseRecorderTest` `5/5`, `WorkoutSummariesPauseMigrationTest` `6/6`, `WorkoutDataMappingSymmetryTest` `12/12`, `WorkoutDataMapperLocationTest` `5/5`, `WorkoutPauseModelsAndDetectorTest` `5/5`, `WorkoutPauseStatisticsTest` `6/6`, `WorkoutPauseMapUiTest` `9/9`, `RadarLightControllerTest` `2/2`, `RadarSnoozeControllerTest` `1/1`), `0` new compiler warnings, and `verify_requirement_governance.py` exit `0`. |

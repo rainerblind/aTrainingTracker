@@ -34,7 +34,6 @@ import com.google.android.gms.maps.model.TileProvider
 import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.domain.pauses.WorkoutPause
 import com.atrainingtracker.trainingtracker.ui.climbs.getClimbCategoryColors
-import com.google.android.gms.maps.model.JointType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -313,8 +312,10 @@ internal class MapContentScopeImpl(
     internal data class ClimbHighlightData(
         val path: List<LatLng>,
         val color: Color,
-        val zIndex: Float = MapVisualization.CLIMB_Z_INDEX,
-        val width: Float = MapVisualization.CLIMB_WIDTH,
+        val baseZIndex: Float = DEFAULT_CLIMB_BASE_Z_INDEX,
+        val zIndex: Float = DEFAULT_CLIMB_Z_INDEX,
+        val width: Float = DEFAULT_CLIMB_WIDTH,
+        val isDashed: Boolean = true,
         val climbId: Long? = null,
         val onClick: ((Long) -> Unit)? = null
     )
@@ -564,16 +565,17 @@ internal class MapContentScopeImpl(
             )
         }
 
-        // 6c. Climb Span Highlights (REQ-UI-298 / ATT-2509, REQ-MAP-064, viewport-culled per REQ-STB-028.2)
+        // 6c. Climb Span Highlights (REQ-UI-298 / REQ-UI-319 / ATT-10078, viewport-culled per REQ-STB-028.2)
         climbHighlights.forEach { highlight ->
             if (shouldRenderClimbHighlightInViewport(highlight.path, visibleBounds)) {
                 androidx.compose.runtime.key(highlight.climbId ?: highlight) {
-                    Polyline(
+                    ClimbHighlightLayer(
                         points = highlight.path,
                         color = highlight.color,
                         width = highlight.width,
-                        zIndex = highlight.zIndex,
-                        jointType = JointType.ROUND,
+                        baseZIndex = highlight.baseZIndex,
+                        overlayZIndex = highlight.zIndex,
+                        isDashed = highlight.isDashed,
                         clickable = highlight.onClick != null,
                         onClick = {
                             highlight.climbId?.let { id -> highlight.onClick?.invoke(id) }

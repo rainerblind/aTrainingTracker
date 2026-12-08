@@ -25,6 +25,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.location.Location
 import com.atrainingtracker.trainingtracker.climbs.Climb
 import com.atrainingtracker.trainingtracker.climbs.ClimbCategory
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.*
@@ -527,6 +528,25 @@ class ClimbsDatabaseManagerTest {
             mockDb.query(ClimbsDbHelper.TABLE_CLIMBS, ClimbsDatabaseManager.POLYLINE_ONLY_COLUMN, "${ClimbsDbHelper.COLUMN_ID} = ?", arrayOf("202"), null, null, null)
         }
         verify(exactly = 1) { mockDb.delete(ClimbsDbHelper.TABLE_CLIMBS, "${ClimbsDbHelper.COLUMN_ID} = ?", arrayOf("203")) }
+    }
+
+    @Test
+    @Tst("TST-STB-044.3")
+    fun deleteClimbsForRoute_deletesByRouteIdAndReturnsCount() = runBlocking {
+        every {
+            mockDb.delete(ClimbsDbHelper.TABLE_CLIMBS, "${ClimbsDbHelper.COLUMN_ROUTE_ID} = ?", any())
+        } returns 3
+
+        val deleted = manager.deleteClimbsForRoute(42L)
+
+        assertEquals(3, deleted)
+        verify(exactly = 1) {
+            mockDb.delete(
+                ClimbsDbHelper.TABLE_CLIMBS,
+                "${ClimbsDbHelper.COLUMN_ROUTE_ID} = ?",
+                match { it.contentEquals(arrayOf("42")) }
+            )
+        }
     }
 
     private fun createMetadataCursor(rows: List<Array<Any?>>): Cursor {

@@ -23,6 +23,7 @@ import android.util.Log
 import androidx.arch.core.executor.ArchTaskExecutor
 import androidx.arch.core.executor.TaskExecutor
 import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
@@ -51,6 +52,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -86,6 +88,7 @@ class EditWorkoutThreadingAndCacheTest {
     private lateinit var mockDiscoveryManager: EquipmentAndSportTypeDiscoveryManager
     private lateinit var mockClusterEngine: WorkoutClusterEngine
     private val initialWorkoutLoaded = MutableLiveData<WorkoutData>()
+    private val createdViewModels = mutableListOf<EditWorkoutViewModel>()
 
     private val bike1 = EquipmentData(1L, "Canyon Ultimate", BSportType.BIKE, 3, "Canyon", "c1")
     private val bike2 = EquipmentData(2L, "Trek Emonda", BSportType.BIKE, 3, "Trek", "t2")
@@ -105,7 +108,9 @@ class EditWorkoutThreadingAndCacheTest {
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
         every { Log.e(any<String>(), any<String>()) } returns 0
+        every { Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
 
         mockkStatic(TrainingApplication::class)
         every { TrainingApplication.syncToHealthConnect() } returns false
@@ -145,6 +150,8 @@ class EditWorkoutThreadingAndCacheTest {
 
     @After
     fun tearDown() {
+        createdViewModels.forEach { it.viewModelScope.cancel() }
+        createdViewModels.clear()
         TuningPreferencesDataStore.setInstanceForTesting(null)
         SettingsDataStore.setInstanceForTesting(null)
         MyPreferenceManager.setInstanceForTesting(null)
@@ -207,13 +214,17 @@ class EditWorkoutThreadingAndCacheTest {
     @Tst("TST-STB-038.1")
     fun testDbAndClusterScoring_executeStrictlyOffMainThread_andPreserveEquipmentUnderDelayedSnapshots() = runTest(testDispatcher) {
         val dbCallThreads = Collections.synchronizedList(mutableListOf<String>())
+        val snapshotEntered = CountDownLatch(1)
         val snapshotGate = CountDownLatch(1)
+        val clusterScoreCalled = CountDownLatch(1)
         val ioExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "edit-io-worker") }
         val ioDispatcher = ioExecutor.asCoroutineDispatcher()
+        var vm: EditWorkoutViewModel? = null
         try {
             every { mockEquipmentRepository.equipmentList } answers {
                 dbCallThreads.add("equipmentList:${Thread.currentThread().name}")
-                snapshotGate.await(2, TimeUnit.SECONDS)
+                snapshotEntered.countDown()
+                snapshotGate.await(5, TimeUnit.SECONDS)
                 listOf(bike1)
             }
             every { mockSportTypesRepository.sportTypesList } answers {
@@ -231,6 +242,7 @@ class EditWorkoutThreadingAndCacheTest {
                 )
             } answers {
                 dbCallThreads.add("getClusterScores:${Thread.currentThread().name}")
+                clusterScoreCalled.countDown()
                 emptyList()
             }
 
@@ -240,35 +252,40 @@ class EditWorkoutThreadingAndCacheTest {
             }
 
             // Constructor must NOT call equipmentRepository.equipmentList synchronously on Main
-            val vm = EditWorkoutViewModel(mockApplication, workout.id, ioDispatcher)
+            val createdVm = EditWorkoutViewModel(mockApplication, workout.id, ioDispatcher)
+            vm = createdVm
+            createdViewModels.add(createdVm)
             assertTrue("Constructor must perform 0 synchronous DB calls", dbCallThreads.isEmpty())
 
             // Trigger init coroutines while IO snapshot is still gated -> valid equipment must NOT be wiped
             advanceUntilIdle()
+            assertTrue("IO snapshot must start on edit-io-worker before gate release", snapshotEntered.await(5, TimeUnit.SECONDS))
             snapshotGate.countDown()
-            val deadline = System.currentTimeMillis() + 3_000L
-            while (vm.workoutData.value == null && System.currentTimeMillis() < deadline) {
+            val deadline = System.currentTimeMillis() + 10_000L
+            while (createdVm.workoutData.value == null && System.currentTimeMillis() < deadline) {
                 Thread.sleep(10)
                 advanceUntilIdle()
             }
             advanceTimeBy(600)
             advanceUntilIdle()
-            val scoreDeadline = System.currentTimeMillis() + 3_000L
-            while (dbCallThreads.none { it.startsWith("getClusterScores:") } && System.currentTimeMillis() < scoreDeadline) {
+            val scoreDeadline = System.currentTimeMillis() + 10_000L
+            while (clusterScoreCalled.count > 0L && System.currentTimeMillis() < scoreDeadline) {
                 Thread.sleep(10)
                 advanceUntilIdle()
             }
 
-            assertEquals("Canyon Ultimate", vm.workoutData.value?.equipmentName)
-            assertEquals(1L, vm.workoutData.value?.equipmentId)
-            assertEquals("Road Cycling", vm.getSportName(100L))
-            assertEquals(BSportType.RUN, vm.getBSportType(200L))
+            assertTrue("Cluster scoring must execute off Main", clusterScoreCalled.count == 0L)
+            assertEquals("Canyon Ultimate", createdVm.workoutData.value?.equipmentName)
+            assertEquals(1L, createdVm.workoutData.value?.equipmentId)
+            assertEquals("Road Cycling", createdVm.getSportName(100L))
+            assertEquals(BSportType.RUN, createdVm.getBSportType(200L))
             assertTrue(
                 "All DB and spatial calls must execute on edit-io-worker, saw: $dbCallThreads",
                 dbCallThreads.isNotEmpty() && dbCallThreads.all { it.contains(":edit-io-worker") }
             )
         } finally {
             snapshotGate.countDown()
+            vm?.viewModelScope?.cancel()
             ioDispatcher.close()
             ioExecutor.shutdownNow()
         }
@@ -297,7 +314,7 @@ class EditWorkoutThreadingAndCacheTest {
             listOf(cluster to 0.95)
         }
 
-        val vm = EditWorkoutViewModel(mockApplication, workout.id, testDispatcher)
+        val vm = EditWorkoutViewModel(mockApplication, workout.id, testDispatcher).also { createdViewModels.add(it) }
         advanceUntilIdle()
 
         // Hydrated showAllBikes runs synchronously (REQ-STB-038.1)

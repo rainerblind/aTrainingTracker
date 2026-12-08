@@ -36,6 +36,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.viewModelScope
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
@@ -58,6 +59,7 @@ import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -98,6 +100,7 @@ class EditWorkoutPolarRetrySyncUiTest {
 
     private lateinit var initialWorkoutLoadedLiveData: MutableLiveData<WorkoutData>
     private lateinit var allWorkoutsFlow: MutableStateFlow<List<WorkoutData>>
+    private val createdViewModels = mutableListOf<EditWorkoutViewModel>()
 
     @Before
     fun setUp() {
@@ -138,6 +141,8 @@ class EditWorkoutPolarRetrySyncUiTest {
 
     @After
     fun tearDown() {
+        createdViewModels.forEach { it.viewModelScope.cancel() }
+        createdViewModels.clear()
         PolarRetrySyncCoordinator.resetForTesting()
         WorkoutRepository.resetForTesting(null)
         EquipmentRepository.resetForTesting(null)
@@ -223,7 +228,7 @@ class EditWorkoutPolarRetrySyncUiTest {
         coEvery { mockWorkoutRepository.loadWorkout(initialWorkout.id) } coAnswers {
             initialWorkoutLoadedLiveData.postValue(initialWorkout)
         }
-        return EditWorkoutViewModel(application, initialWorkout.id)
+        return EditWorkoutViewModel(application, initialWorkout.id).also { createdViewModels.add(it) }
     }
 
     @Test

@@ -106,8 +106,8 @@ fun resolveMapProperties(
 
 /**
  * Z-index for the Mapsforge offline base-map `TileOverlay`, strictly beneath all heatmaps (`0f`),
- * tracks (`>= 5f`), climbs (`28f`), segments (`30f`), markers (`50f`), and user location (`100f`)
- * (`REQ-MAP-071.4`).
+ * segment base (`4f`), climb base (`4.5f`), routes/tracks (`>= 5f`), climb overlays (`28f`),
+ * segment overlays (`30f`), markers (`50f`), and user location (`100f`) (`REQ-MAP-071.4`, `REQ-UI-319`).
  */
 const val OFFLINE_BASE_TILE_Z_INDEX: Float =
     com.atrainingtracker.trainingtracker.ui.map.offline.OFFLINE_BASE_TILE_Z_INDEX

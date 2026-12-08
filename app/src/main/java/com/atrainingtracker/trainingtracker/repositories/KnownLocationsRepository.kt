@@ -30,20 +30,22 @@ import com.atrainingtracker.trainingtracker.elevation.ElevationService
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.location.LocationNameResolver
 import com.atrainingtracker.trainingtracker.routes.HomeLocationResolver
+import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Immutable domain representation of a known workout start location.
@@ -85,30 +87,41 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
     private val context: Context,
     private val databaseManager: KnownLocationsDatabaseManager,
     private val elevationService: ElevationService = ElevationService.getInstance(),
-    private val dbDispatcher: CoroutineDispatcher = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "KnownLocationsDB-Thread").apply { isDaemon = true }
-    }.asCoroutineDispatcher(),
-    workoutSummariesDatabaseManager: WorkoutSummariesDatabaseManager? = null
+    dbDispatcher: CoroutineDispatcher? = null,
+    workoutSummariesDatabaseManager: WorkoutSummariesDatabaseManager? = null,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
+    @VisibleForTesting
+    internal val ownedDbDispatcher: ExecutorCoroutineDispatcher? = if (dbDispatcher == null) {
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "KnownLocationsDB-Thread").apply { isDaemon = true }
+        }.asCoroutineDispatcher()
+    } else {
+        null
+    }
+
+    private val ownedDispatcherClosed = AtomicBoolean(false)
+
+    private val effectiveDbDispatcher: CoroutineDispatcher = dbDispatcher ?: ownedDbDispatcher!!
+
     private val summariesDbManager: WorkoutSummariesDatabaseManager? = workoutSummariesDatabaseManager ?: try {
         WorkoutSummariesDatabaseManager.getInstance(context)
     } catch (_: Throwable) {
         null
     }
 
-    private val repositoryScope = CoroutineScope(SupervisorJob() + dbDispatcher)
+    @VisibleForTesting
+    internal val repositoryScope = CoroutineScope(SupervisorJob() + effectiveDbDispatcher)
 
     private val _locations = MutableStateFlow<List<KnownLocationItem>>(emptyList())
     open val locationsFlow: StateFlow<List<KnownLocationItem>> = _locations.asStateFlow()
 
     init {
         repositoryScope.launch {
-            try {
+            runCatchingCancellable {
                 reconcileHitCounts()
                 loadLocations()
                 healLegacyNames()
-            } catch (_: Throwable) {
-                // Guard background initialization against unmocked SQLiteOpenHelper in JVM unit tests
             }
         }
     }
@@ -117,12 +130,10 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
      * ATT-1734 / REQ-DAT-016: Reconciles hitCount for all known locations against authoritative
      * workout start records in SQLite. Self-heals historical bloated start counts.
      */
-    open suspend fun reconcileHitCounts(): Int = withContext(dbDispatcher) {
-        val startLocations = try {
+    open suspend fun reconcileHitCounts(): Int = withContext(effectiveDbDispatcher) {
+        val startLocations = runCatchingCancellable {
             summariesDbManager?.allWorkoutStartLocations ?: emptyList()
-        } catch (_: Throwable) {
-            emptyList()
-        }
+        }.getOrDefault(emptyList())
         val reconciled = databaseManager.reconcileHitCountsWithWorkoutSummaries(startLocations)
         if (reconciled > 0) {
             loadLocations()
@@ -131,9 +142,9 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
     }
 
     /**
-     * Reads all locations from the database on [dbDispatcher] and updates [locationsFlow].
+     * Reads all locations from the database on [effectiveDbDispatcher] and updates [locationsFlow].
      */
-    open suspend fun loadLocations(): List<KnownLocationItem> = withContext(dbDispatcher) {
+    open suspend fun loadLocations(): List<KnownLocationItem> = withContext(effectiveDbDispatcher) {
         val rawLocations = databaseManager.allLocations
         val effectiveHomeId = HomeLocationResolver.resolveHomeLocationId(rawLocations)
         val items = rawLocations.map { loc ->
@@ -170,7 +181,7 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
         altitude: Double,
         source: ElevationSource,
         isLocked: Boolean
-    ) = withContext(dbDispatcher) {
+    ) = withContext(effectiveDbDispatcher) {
         databaseManager.updateLocation(id, name, altitude, source, isLocked)
         loadLocations()
     }
@@ -185,7 +196,7 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
         altitude: Double,
         radius: Int,
         source: ElevationSource
-    ) = withContext(dbDispatcher) {
+    ) = withContext(effectiveDbDispatcher) {
         val isLocked = (source == ElevationSource.MANUAL_USER)
         databaseManager.updateLocation(id, name, altitude, radius, source, isLocked)
         loadLocations()
@@ -201,7 +212,7 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
         latLng: LatLng,
         source: ElevationSource = ElevationSource.MANUAL_USER,
         isHome: Boolean = false
-    ): KnownLocationItem? = withContext(dbDispatcher) {
+    ): KnownLocationItem? = withContext(effectiveDbDispatcher) {
         val isLocked = (source == ElevationSource.MANUAL_USER)
         val created = databaseManager.addNewLocation(
             name, altitude, radius, latLng.latitude, latLng.longitude,
@@ -228,17 +239,20 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
     /**
      * Deletes a location by id and refreshes reactive state.
      */
-    open suspend fun deleteLocation(id: Long) = withContext(dbDispatcher) {
+    open suspend fun deleteLocation(id: Long) = withContext(effectiveDbDispatcher) {
         databaseManager.deleteId(id)
         loadLocations()
     }
 
     /**
-     * ATT-5889 / REQ-SET-095.5: Merges [source] into [target] on [dbDispatcher].
-     * Computes the merged geofence geometry, consolidates altitude, locked, and home status,
-     * executes atomic SQLite merge, reconciles authoritative start counts, and refreshes locations.
+     * ATT-5889 / REQ-SET-095.5 / REQ-STB-044.1: Merges [source] into [target] on [effectiveDbDispatcher].
+     * Guards against self-merge / invalid IDs, returns false on failure, and reconciles hit counts on success.
      */
-    open suspend fun mergeLocations(source: KnownLocationItem, target: KnownLocationItem): Boolean = withContext(dbDispatcher) {
+    open suspend fun mergeLocations(
+        source: KnownLocationItem,
+        target: KnownLocationItem
+    ): Boolean = withContext(effectiveDbDispatcher) {
+        if (source.id == target.id || source.id <= 0L || target.id <= 0L) return@withContext false
         val geofence = KnownLocationsGeometryMath.calculateMergedGeofence(source, target)
         val newIsHome = target.isHome || source.isHome
         val (newAltitude, newIsLocked, newSource) = when {
@@ -246,93 +260,114 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
             source.isLocked -> Triple(source.altitude, true, source.source)
             else -> Triple(target.altitude, false, target.source)
         }
-
-        databaseManager.mergeLocations(
-            target.id,
-            source.id,
-            geofence.center.latitude,
-            geofence.center.longitude,
-            geofence.radius,
-            newAltitude,
-            newIsLocked,
-            newSource,
-            newIsHome
-        )
-
+        val merged = runCatchingCancellable {
+            databaseManager.mergeLocations(
+                target.id, source.id, geofence.center.latitude, geofence.center.longitude,
+                geofence.radius, newAltitude, newIsLocked, newSource, newIsHome
+            )
+        }.onFailure { e ->
+            Log.w(TAG, "Failed to merge location ${source.id} into ${target.id}", e)
+        }.isSuccess
+        if (!merged) return@withContext false
         reconcileHitCounts()
         loadLocations()
         true
     }
 
-    /**
-     * Atomically sets the designated home location for return navigation (REQ-MAP-034).
-     */
-    open suspend fun setHomeLocation(id: Long) = withContext(dbDispatcher) {
+    /** Atomically sets the designated home location for return navigation (REQ-MAP-034). */
+    open suspend fun setHomeLocation(id: Long) = withContext(effectiveDbDispatcher) {
         databaseManager.setHomeLocation(id)
         loadLocations()
     }
 
-    /**
-     * Clears the designated home location across all saved locations (REQ-MAP-034).
-     */
-    open suspend fun clearHomeLocation() = withContext(dbDispatcher) {
+    /** Clears the designated home location across all saved locations (REQ-MAP-034). */
+    open suspend fun clearHomeLocation() = withContext(effectiveDbDispatcher) {
         databaseManager.clearHomeLocation()
         loadLocations()
     }
 
-    /**
-     * Queries Open-Meteo DEM elevation for the specified location coordinates.
-     * On success, persists the DEM elevation with [ElevationSource.INTERNET_DEM] and [isLocked] = false.
-     */
-    open suspend fun refreshDem(id: Long, latLng: LatLng): ElevationResult = withContext(dbDispatcher) {
-        val result = elevationService.fetchElevation(latLng.latitude, latLng.longitude)
-        if (result is ElevationResult.Success) {
+    /** Queries Open-Meteo DEM elevation on [ioDispatcher] and commits on [effectiveDbDispatcher] (REQ-STB-044.1). */
+    open suspend fun refreshDem(id: Long, latLng: LatLng): ElevationResult {
+        val result = withContext(ioDispatcher) { elevationService.fetchElevation(latLng.latitude, latLng.longitude) }
+        if (result !is ElevationResult.Success) return result
+
+        val needsGeocoding = withContext(effectiveDbDispatcher) {
             val existing = databaseManager.getMyLocation(id)
-            val name = if (existing != null && !LocationNameResolver.isPlaceholderName(existing.name)) {
-                existing.name
+            if (existing != null && !LocationNameResolver.isPlaceholderName(existing.name)) {
+                databaseManager.updateLocation(
+                    id, existing.name, result.elevationMeters, ElevationSource.INTERNET_DEM, false
+                )
+                loadLocations()
+                false
             } else {
+                existing != null
+            }
+        }
+        if (needsGeocoding) {
+            val resolvedName = withContext(ioDispatcher) {
                 LocationNameResolver.resolveLocationName(context, latLng.latitude, latLng.longitude)
             }
-            databaseManager.updateLocation(id, name, result.elevationMeters, ElevationSource.INTERNET_DEM, false)
-            loadLocations()
-        }
-        result
-    }
-
-    /**
-     * Upgrades any placeholder location names (e.g. "Auto-learned start", "Internet DEM start")
-     * to human-readable names resolved via [LocationNameResolver].
-     * Custom names (edited by user) are strictly preserved.
-     */
-    open suspend fun healLegacyNames() = withContext(dbDispatcher) {
-        val rawLocations = try {
-            databaseManager.allLocations
-        } catch (t: Throwable) {
-            Log.w(TAG, "Failed to load locations for healing", t)
-            return@withContext
-        }
-        var changed = false
-        for (loc in rawLocations) {
-            if (LocationNameResolver.isPlaceholderName(loc.name)) {
-                val resolvedName = LocationNameResolver.resolveLocationName(context, loc.latLng.latitude, loc.latLng.longitude)
-                if (!LocationNameResolver.isPlaceholderName(resolvedName) && resolvedName != loc.name) {
-                    try {
-                        databaseManager.updateLocation(loc.id, resolvedName, loc.altitude, loc.source, loc.isLocked)
-                        changed = true
-                    } catch (t: Throwable) {
-                        Log.w(TAG, "Failed to update location name for healing", t)
-                    }
-                }
+            withContext(effectiveDbDispatcher) {
+                val latest = databaseManager.getMyLocation(id) ?: return@withContext
+                val finalName = if (!LocationNameResolver.isPlaceholderName(latest.name)) latest.name else resolvedName
+                databaseManager.updateLocation(
+                    id, finalName, result.elevationMeters, ElevationSource.INTERNET_DEM, false
+                )
+                loadLocations()
             }
         }
-        if (changed) {
-            loadLocations()
+        return result
+    }
+
+    /** Upgrades placeholder names on [ioDispatcher] with TOCTOU re-check on [effectiveDbDispatcher] (REQ-STB-044.1). */
+    open suspend fun healLegacyNames() {
+        val candidates = withContext(effectiveDbDispatcher) {
+            val rawLocations = runCatchingCancellable { databaseManager.allLocations }
+                .onFailure { Log.w(TAG, "Failed to load locations for healing", it) }
+                .getOrDefault(emptyList())
+            rawLocations.filter { LocationNameResolver.isPlaceholderName(it.name) }
+        }
+        if (candidates.isEmpty()) return
+
+        val resolvedUpdates = resolveLegacyNamesOffDb(candidates)
+        if (resolvedUpdates.isEmpty()) return
+
+        withContext(effectiveDbDispatcher) {
+            var changed = false
+            for ((locId, resolvedName) in resolvedUpdates) {
+                runCatchingCancellable {
+                    val latest = databaseManager.getMyLocation(locId)
+                    if (latest != null && LocationNameResolver.isPlaceholderName(latest.name)) {
+                        databaseManager.updateLocation(
+                            latest.id, resolvedName, latest.altitude, latest.source, latest.isLocked
+                        )
+                        changed = true
+                    }
+                }.onFailure { Log.w(TAG, "Failed to update location name for healing", it) }
+            }
+            if (changed) loadLocations()
+        }
+    }
+
+    private suspend fun resolveLegacyNamesOffDb(
+        candidates: List<KnownLocationsDatabaseManager.MyLocation>
+    ): List<Pair<Long, String>> = withContext(ioDispatcher) {
+        buildList {
+            for (loc in candidates) {
+                val resolved = runCatchingCancellable {
+                    LocationNameResolver.resolveLocationName(context, loc.latLng.latitude, loc.latLng.longitude)
+                }.onFailure { Log.w(TAG, "Failed to resolve location name for healing", it) }.getOrNull()
+                if (resolved != null && !LocationNameResolver.isPlaceholderName(resolved) && resolved != loc.name) {
+                    add(loc.id to resolved)
+                }
+            }
         }
     }
 
     @VisibleForTesting
     fun cancelScopeForTesting() {
-        repositoryScope.cancel()
+        runCatching { repositoryScope.cancel() }
+        runCatching { if (ownedDispatcherClosed.compareAndSet(false, true)) ownedDbDispatcher?.close() }
     }
 
     open fun getMyLocation(latLng: LatLng?): KnownLocationsDatabaseManager.MyLocation? =
@@ -351,7 +386,7 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
         extremaType: ExtremaType,
         source: ElevationSource,
         isLocked: Boolean
-    ): KnownLocationsDatabaseManager.MyLocation? = withContext(dbDispatcher) {
+    ): KnownLocationsDatabaseManager.MyLocation? = withContext(effectiveDbDispatcher) {
         val res = databaseManager.upsertLocationByGeofence(latLng, altitude, name, extremaType, source, isLocked)
         loadLocations()
         res
@@ -384,7 +419,14 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
 
         @VisibleForTesting
         fun resetForTesting(repository: KnownLocationsRepository? = null) {
-            INSTANCE = repository
+            val previous = synchronized(this) {
+                val old = INSTANCE
+                INSTANCE = repository
+                old
+            }
+            if (previous != null && previous !== repository) {
+                runCatching { previous.cancelScopeForTesting() }
+            }
         }
     }
 }
