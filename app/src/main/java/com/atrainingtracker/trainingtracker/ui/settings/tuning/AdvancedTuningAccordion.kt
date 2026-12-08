@@ -247,6 +247,9 @@ object TuningSubtitleFormatter {
         }
     }
 
+    fun appendKnownLocationsMinStartsSubtitle(base: String, minStarts: Int, context: Context): String =
+        "$base · ${context.getString(R.string.filter_min_starts_chip_format, minStarts)}"
+
     fun formatAutoPauseSubtitle(
         speedThreshold: Int, speedUnit: String, debounceSec: Int, resumeDebounceSec: Int, context: Context
     ): String = context.getString(

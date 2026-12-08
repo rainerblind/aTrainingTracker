@@ -1549,7 +1549,7 @@
     <string name="filter_no_matching_locations">No favorite locations match the active filters</string>
     <!-- Favorite Locations Filtering in Filter Sheets (ATT-5822) -->
     <string name="filter_locations_show_all">Show all</string>
-    <string name="filter_locations_show_frequent">Only ≥ 5 starts</string>
+    <string name="filter_locations_show_frequent">Only ≥ %1$d starts</string>
     <string name="filter_sensors_title">Filter Sensors</string>
     <string name="filter_section_protocol">Protocol</string>
     <string name="filter_section_category">Sensor Category</string>
@@ -1800,7 +1800,7 @@
     <string name="tuning_cat_sensors_gps">Sensors, GPS &amp; Filtering</string>
     <string name="tuning_cat_workout_masks_cards">Workout Cards &amp; Details</string>
     <string name="tuning_cat_navigation">Navigation</string>
-    <string name="tuning_cat_route_clustering">Route &amp; Workout Clustering</string>
+    <string name="tuning_cat_route_clustering">Route Clustering &amp; Locations</string>
     <string name="tuning_route_selection_radius_title">Route Selection Radius</string>
     <string name="tuning_route_selection_radius_desc">Maximum distance to route start point for nearby route selection</string>
     <string name="tuning_nav_cue_dismiss_duration_title">Navigation Cue Dismiss Duration</string>

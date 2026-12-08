@@ -76,7 +76,7 @@ fun KnownLocationsFilterBottomSheet(
         title = stringResource(R.string.filter_known_locations_title),
         onDismissRequest = onDismissRequest,
         onClearAll = {
-            draft = KnownLocationsFilterCriteria()
+            draft = KnownLocationsFilterCriteria(query = "", minStarts = null)
             onClearAll()
         },
         onApply = {
@@ -101,11 +101,14 @@ fun KnownLocationsFilterBottomSheet(
                 color = MaterialTheme.colorScheme.primary
             )
             Spacer(modifier = Modifier.height(6.dp))
+            val startPresets = remember(criteria.minStarts) {
+                (listOf(3, 5, 10, 25) + listOfNotNull(criteria.minStarts)).distinct().sorted()
+            }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                listOf(3, 5, 10, 25).forEach { count ->
+                startPresets.forEach { count ->
                     FilterChip(
                         selected = (draft.minStarts == count),
                         onClick = {

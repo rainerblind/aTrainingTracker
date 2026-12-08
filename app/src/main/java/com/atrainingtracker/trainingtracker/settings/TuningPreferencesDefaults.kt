@@ -209,6 +209,15 @@ object TuningPreferencesDefaults {
 
     const val CLUSTER_ASK_ON_NEW_DURING_IMPORT = false
 
+    /**
+     * Shared minimum-starts visibility threshold for Favorite Locations (Lieblingsorte)
+     * across Main Map, list & filters (ATT-10326 / REQ-SET-075).
+     */
+    const val DEFAULT_KNOWN_LOCATIONS_MIN_STARTS = 5
+    const val MIN_KNOWN_LOCATIONS_MIN_STARTS = 1
+    const val MAX_KNOWN_LOCATIONS_MIN_STARTS = 20
+    const val STEP_KNOWN_LOCATIONS_MIN_STARTS = 1
+
     /** First-time stop tracking coachmark banner acknowledgement default (REQ-UI-367 / ATT-3387). */
     const val DEFAULT_HAS_SEEN_STOP_TRACKING_HINT = false
 

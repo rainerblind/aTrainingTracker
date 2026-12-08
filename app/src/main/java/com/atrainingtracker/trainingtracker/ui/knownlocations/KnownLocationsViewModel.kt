@@ -34,6 +34,8 @@ import com.atrainingtracker.trainingtracker.database.KnownLocationsGeometryMath
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.util.BaseMappableListViewModel
@@ -46,6 +48,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -99,7 +102,8 @@ class KnownLocationsViewModel @JvmOverloads constructor(
     banalServiceRepository: BANALServiceRepository? = null,
     private val clusterRepository: WorkoutClusterRepository = WorkoutClusterRepository.getInstance(application),
     workoutRepository: WorkoutRepository? = null,
-    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default
+    private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    knownLocationsMinStartsFlow: Flow<Int>? = null
 ) : BaseMappableListViewModel<KnownLocationItem, KnownLocationSortOrder>(
     application = application,
     initialSortOrder = KnownLocationSortOrder.STARTS,
@@ -136,7 +140,26 @@ class KnownLocationsViewModel @JvmOverloads constructor(
         true
     }
 
-    private val _filterCriteria = MutableStateFlow(KnownLocationsFilterCriteria())
+    private val tuningDataStore: TuningPreferencesDataStore? = if (knownLocationsMinStartsFlow == null) {
+        runCatching { TuningPreferencesDataStore.getInstance(application) }.getOrNull()
+    } else {
+        null
+    }
+
+    private val initialConfiguredMinStarts: Int =
+        tuningDataStore?.getTuningConfig()?.knownLocationsMinStarts
+            ?: TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS
+
+    private val minStartsFlow: Flow<Int> = knownLocationsMinStartsFlow
+        ?: tuningDataStore?.knownLocationsMinStartsFlow
+        ?: flowOf(TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS)
+
+    @Volatile
+    private var hasUserEditedMinStartsFilter: Boolean = false
+
+    private val _filterCriteria = MutableStateFlow(
+        KnownLocationsFilterCriteria(minStarts = initialConfiguredMinStarts)
+    )
     private val _editDialogState = MutableStateFlow(EditDialogState())
 
     private val locationFlow: Flow<LatLng?> = banalRepo?.currentLocation ?: flowOf(null)
@@ -151,6 +174,7 @@ class KnownLocationsViewModel @JvmOverloads constructor(
 
     private val _uiState = MutableStateFlow(
         KnownLocationsUiState(
+            filterCriteria = _filterCriteria.value,
             isMetric = isMetricSetting,
             isLoading = true
         )
@@ -227,6 +251,22 @@ class KnownLocationsViewModel @JvmOverloads constructor(
         }
 
         viewModelScope.launch {
+            minStartsFlow.distinctUntilChanged().collect { configuredMinStarts ->
+                if (!hasUserEditedMinStartsFilter && _filterCriteria.value.minStarts != configuredMinStarts) {
+                    val updated = _filterCriteria.value.copy(minStarts = configuredMinStarts)
+                    _filterCriteria.value = updated
+                    _uiState.update { state ->
+                        val filtered = applyFilter(state.locations, updated, state.startsByLocationId)
+                        state.copy(
+                            filterCriteria = updated,
+                            filteredLocations = filtered
+                        )
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch {
             repository.reconcileHitCounts()
             repository.healLegacyNames()
             workoutRepo?.loadAllWorkouts()
@@ -270,6 +310,9 @@ class KnownLocationsViewModel @JvmOverloads constructor(
      * Applies new multi-dimensional filter criteria (REQ-UI-466).
      */
     fun setFilterCriteria(criteria: KnownLocationsFilterCriteria) {
+        if (criteria.minStarts != _filterCriteria.value.minStarts) {
+            hasUserEditedMinStartsFilter = true
+        }
         _filterCriteria.value = criteria
         _uiState.update { state ->
             val filtered = applyFilter(state.locations, criteria, state.startsByLocationId)
@@ -285,6 +328,7 @@ class KnownLocationsViewModel @JvmOverloads constructor(
      * Updates minimum starts threshold without affecting active query (REQ-UI-466.1, REQ-UI-466.3).
      */
     fun setMinStarts(minStarts: Int?) {
+        hasUserEditedMinStartsFilter = true
         val updatedCriteria = _filterCriteria.value.copy(minStarts = minStarts)
         _filterCriteria.value = updatedCriteria
         _uiState.update { state ->
@@ -301,6 +345,7 @@ class KnownLocationsViewModel @JvmOverloads constructor(
      * Resets all filter criteria to empty (minStarts = null, query = "").
      */
     fun clearFilters() {
+        hasUserEditedMinStartsFilter = true
         setFilterCriteria(KnownLocationsFilterCriteria(query = "", minStarts = null))
     }
 

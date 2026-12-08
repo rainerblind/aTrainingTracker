@@ -1348,7 +1348,7 @@
     <string name="filter_no_matching_locations">Geen favoriete locaties komen overeen met de actieve filters</string>
     <!-- Favorite Locations Filtering in Filter Sheets (ATT-5822) -->
     <string name="filter_locations_show_all">Alles tonen</string>
-    <string name="filter_locations_show_frequent">Alleen ≥ 5 starts</string>
+    <string name="filter_locations_show_frequent">Alleen ≥ %1$d starts</string>
     <string name="filter_sensors_title">Sensoren filteren</string>
     <string name="filter_section_protocol">Protocol</string>
     <string name="filter_section_category">Sensorcategorie</string>
@@ -1597,7 +1597,7 @@
     <string name="tuning_cat_sensors_gps">Sensoren, gps en filtering</string>
     <string name="tuning_cat_workout_masks_cards">Workout-kaarten en details</string>
     <string name="tuning_cat_navigation">Navigatie</string>
-    <string name="tuning_cat_route_clustering">Route- en workout-clustering</string>
+    <string name="tuning_cat_route_clustering">Route-clustering en locaties</string>
     <string name="tuning_route_selection_radius_title">Straal voor routeselectie</string>
     <string name="tuning_route_selection_radius_desc">Maximale afstand tot het startpunt voor selectie van routes in de buurt</string>
     <string name="tuning_nav_cue_dismiss_duration_title">Weergaveduur navigatieaanwijzingen</string>

@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.101  
+**Version**: 1.0.102  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -632,10 +632,10 @@
   5. *Clean-Room Full Suite Regression Execution*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with zero regressions.
 
-### TST-SET-077: **Standardized Route Clustering Form Controls & Configurable Score Threshold Verification** [Verified]
+### TST-SET-077: **Standardized Route Clustering Form Controls, Score Threshold & Favorite-Locations Minimum-Starts Verification** [Verified]
 - **Requirement(s)**: `REQ-SET-075`, `REQ-SET-077`
 - **Component**: **Standardized Route Clustering Form Controls via TuningFormControls Verification**
-- **Jira**: `ATT-3365`, `ATT-5559`
+- **Jira**: `ATT-3365`, `ATT-5559`, `ATT-10326`
 - **Test Description**:
   1. *Unit & Parameter Tests (`TuningFormControlsTest.kt`)*:
   • Verify `TuningSliderItem` accepts optional `enabled: Boolean` and `onValueChangeFinished: (() -> Unit)?`.
@@ -658,7 +658,11 @@
   • Verify defensive fallback `runCatching { TrainingApplication.getClusterScoreThreshold().toDouble() }.getOrDefault(1.2)` executes safely under un-stubbed static mocks.
   • Verify `ClusterTuningContent.kt` incorporates score threshold into derived master sensitivity average and renders a dedicated `TuningSliderItem`.
   • Verify 100% 9-language translation parity for `cluster_tuning_score_threshold_label` and `cluster_tuning_score_threshold_helper` across EN, DE, ES, FR, IT, JA, NL, PL, PT.
-  5. *Clean-Room Full Suite Regression Execution*:
+  5. *Shared Favorite-Locations Minimum-Starts Threshold & Slider Verification (`ATT-10326`, `TuningPreferencesDataStoreClusterTest.kt`, `ClusterTuningContractTest.kt`, `ClusterTuningUiBehaviorTest.kt`, `TranslationParityTest.kt`)*:
+  • Verify `TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS == 5`, clamping `1..20`, `KEY_KNOWN_LOCATIONS_MIN_STARTS` in `ALL_KEYS`, persistence via `updateKnownLocationsMinStarts` / `saveTuningConfig`, and atomic restoration to `5` on `resetToDefaults()`.
+  • Verify via Robolectric `createComposeRule()` in `ClusterTuningUiBehaviorTest` that `ClusterTuningSection` renders the `TuningSliderItem` (`1..20`, step `1`), updates integer value cleanly on slider semantics action, and displays localized labels with zero clipping/orphan breaks in `en` & `de`/`pl`.
+  • Verify `TranslationParityTest` passes 100% across all 9 locales with zero inline emojis for all new/updated strings.
+  6. *Clean-Room Full Suite Regression Execution*:
   • Execute `./gradlew testDebugUnitTest` asserting 100% test pass rate with zero regressions.
 
 ### TST-PRI-002: **Contextual Just-in-Time Permission Flow, Zero-Friction Cold Start, Background Location Escalation & Battery Optimization Verification** [Verified]
@@ -2115,3 +2119,4 @@
 | `1.0.99` | 2026-12-07 | Lane 1 Author (`ATT-10167`, `--as agent1`) | `ATT-10167` | Promoted `TST-PRI-007` and `TST-SET-100` to `[Verified]` with verbatim method citations (`61/61 PASS` across 7 targeted suites incl. `PrivacyPolicyAndUrlContractTest` `3/3`, `HealthConnectAvailabilityTest` `4/4`, `MainActivityIntentLifecycleTest` `14/14`, `HealthConnectRationaleSheetTest` `4/4` `createComposeRule()`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`, `ManifestAndBuildConfigContractTest` `10/10`, `0` fail/err/skip), live `emulator-5554` EN + DE rationale verification (`CRASH_LOGCAT_COUNT=0`, 2 PNGs visually verified via `read_file`), and evidence bundle `docs/engineering/test_evidence/tickets/ATT-10167/`. |
 | `1.0.100` | 2026-12-08 | Lane 2 Author (`ATT-10324`, `--as agent1`) | `ATT-10324` | Updated `TST-SET-100` (`[Planned]`, extended `.5`, added `.6`) with behavioral `createComposeRule()` verification of the in-app `HealthConnectSettingsDialog` rationale trigger (available & unavailable states, round-trip open/dismiss preserving host & unsaved state, 9-locale `360.dp`/`1.3x` overflow checks via `StressLocaleComposeTestHelper`) and live `emulator-5554` EN + DE drawer-to-rationale verification. |
 | `1.0.101` | 2026-12-08 | Lane 2 Author (`ATT-10324`, `--as agent1`) | `ATT-10324` | Promoted `TST-SET-100` to `[Verified]` with verbatim method citations (`59/59 PASS` across 8 targeted suites incl. `HealthConnectSettingsDialogTest` `6/6` `createComposeRule()` across all 9 locales at `360.dp`/`1.3x`, `HealthConnectRationaleSheetTest` `4/4`, `HealthConnectAvailabilityTest` `4/4`, `HealthConnectHrvImporterTest` `8/8`, `HealthConnectRecordMapperTest` `10/10`, `HealthConnectSyncTest` `8/8`, `HealthConnectWorkoutSyncWorkerTest` `7/7`, `TranslationParityTest` `12/12`, `:app:detekt` `0` unbaselined issues), live `emulator-5554` EN + DE drawer-to-rationale round-trip (`CRASH_LOGCAT_COUNT=0`, 4 PNGs visually inspected via `read_file`), and evidence bundle `docs/engineering/test_evidence/tickets/ATT-10324/`. |
+| `1.0.102` | 2026-12-08 | Lane 1 Author (`ATT-10326`, `--as agent1`) | `ATT-10326` | Refined and verified `TST-SET-077` (`[Verified]`): `TuningPreferencesDataStoreClusterTest#knownLocationsMinStarts_persistsClampsAndResetsToDefault` (`5/5`), `ClusterTuningContractTest` (`11/11`), `ClusterTuningUiBehaviorTest#clusterTuningSection_knownLocationsMinStartsSliderUpdatesIntegerThreshold` (`2/2` `createComposeRule()`), `TranslationParityTest` (`12/12`), `:app:detekt` `0` issues, live `emulator-5554` DE & EN PNGs inspected via `read_file` (`CRASH_LOGCAT_COUNT=0`), evidence bundle `docs/engineering/test_evidence/tickets/ATT-10326/`. |

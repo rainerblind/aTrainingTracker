@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.knownlocations
 
 import androidx.compose.runtime.Immutable
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 
 /**
  * Immutable domain model representing multi-dimensional filter criteria for Known Locations (Lieblingsorte) (REQ-UI-466).
@@ -31,7 +32,7 @@ import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 @Immutable
 data class KnownLocationsFilterCriteria(
     val query: String = "",
-    val minStarts: Int? = 5
+    val minStarts: Int? = TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS
 ) {
     /**
      * Total count of distinct active filter dimensions.

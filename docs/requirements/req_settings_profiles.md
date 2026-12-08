@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.100  
+**Version**: 1.0.101  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -950,13 +950,13 @@ Normalization (`WorkoutClusterEngine.normalizeName`) and hit count stripping (`W
 
 **Invariants**: Navigation route mapping, DataStore keys, slider clamping, and factory reset behavior MUST be preserved.
 
-### REQ-SET-075: Dedicated Workout Route Clustering Section in Advanced Settings, Configurable Score Threshold, Single Source of Truth, and Modularity Preservation [Verified]
+### REQ-SET-075: Dedicated Workout Route Clustering & Locations Section in Advanced Settings, Configurable Score & Favorite-Locations Thresholds, Single Source of Truth, and Modularity Preservation [Verified]
 - **Tests**: `TST-SET-077`, `TST-UI-318`, `TST-UI-321`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Tickets**: `ATT-3355`, `ATT-3452`, `ATT-5559`
-- **Implementation**: `ClusterTuningSection.kt`, `WorkoutClustersTabsScreen.kt`, `WorkoutClustersScreen.kt`, `ClusterTuningContent.kt`, `AdvancedTuningAccordion.kt`, `AdvancedTuningScreen.kt`, `TuningPreferencesDataStore.kt`
+- **Tickets**: `ATT-3355`, `ATT-3452`, `ATT-5559`, `ATT-10326`
+- **Implementation**: `ClusterTuningSection.kt`, `WorkoutClustersTabsScreen.kt`, `WorkoutClustersScreen.kt`, `ClusterTuningContent.kt`, `AdvancedTuningAccordion.kt`, `AdvancedTuningScreen.kt`, `TuningPreferencesDataStore.kt`, `TuningPreferencesDefaults.kt`
 - **Rationale**: The system SHALL consolidate the canonical configuration of workout route clustering algorithmic parameters into Advanced Settings (`AdvancedTuningScreen.kt` / `AdvancedTuningDialog.kt`) as a dedicated modular accordion section, adhering to the Single Source of Truth and DRY principles (Rule 36), and SHALL provide a user-configurable cluster assignment score threshold (default 1.2f, range 0.5f..2.5f, step 0.1f) in `ClusterTuningContent.kt` and `PreImportTuningBottomSheet` (ATT-3355, amended by ATT-3452 and ATT-5559, amending `REQ-SET-010` and `REQ-SET-065`, superseding `REQ-SET-014`, referencing `REQ-UI-357`):
 1. *Modular Accordion Section Architecture (`ClusterTuningSection.kt`, `AdvancedTuningAccordion.kt`)*:
 • The system SHALL add `ROUTE_CLUSTERING` to `TuningSection` enum in `AdvancedTuningAccordion.kt`, positioned in Phase C (History, Routes & Post-Workout) between `WORKOUT_MASKS_CARDS` and `AFTERMATH_ANALYSIS`.
@@ -983,7 +983,11 @@ Normalization (`WorkoutClusterEngine.normalizeName`) and hit count stripping (`W
 • `ClusterTuningContent.kt` SHALL incorporate `clusterScoreThreshold` into the derived master sensitivity slider calculation, mapping the threshold across its `0.5f..2.5f` range to normalize sensitivity.
 • `ClusterTuningContent.kt` SHALL render a dedicated `TuningSliderItem` for `clusterScoreThreshold` with localized title `R.string.cluster_tuning_score_threshold_label`, step `0.1f`, formatted value `String.format(locale, "%.1f", scoreThreshold)`, and helper text `R.string.cluster_tuning_score_threshold_helper` ("Lower = stricter matching · Higher = more tolerant").
 • `WorkoutClusterRepository.recalculateClustersAsync` SHALL accept and persist `scoreThreshold: Float? = null` alongside spatial tolerances prior to recalculation.
-6. *Preservation of Invariants & Modularity*:
+6. *Shared Favorite-Locations Minimum-Starts Threshold (`ATT-10326`)*:
+• `TuningPreferencesDefaults` SHALL define `DEFAULT_KNOWN_LOCATIONS_MIN_STARTS = 5`, `MIN_KNOWN_LOCATIONS_MIN_STARTS = 1`, `MAX_KNOWN_LOCATIONS_MIN_STARTS = 20`, and `STEP_KNOWN_LOCATIONS_MIN_STARTS = 1`.
+• `TuningConfig` and `TuningPreferencesDataStore` SHALL persist `knownLocationsMinStarts` (`KEY_KNOWN_LOCATIONS_MIN_STARTS = intPreferencesKey("tuning_known_locations_min_starts")`, clamped to `1..20`, registered in `ALL_KEYS` so *Reset to Defaults* atomically restores `5`, and exposed via reactive `knownLocationsMinStartsFlow` and `updateKnownLocationsMinStarts(Int)`).
+• `ClusterTuningSection.kt` SHALL host a canonical integer `TuningSliderItem` (`1..20`, `steps = 18`, default `5`) separated from clustering controls by a `HorizontalDivider` and localized `R.string.known_locations_title` subheader, displaying the current integer threshold (`R.string.filter_min_starts_chip_format`), directional helper copy (`R.string.tuning_known_locations_min_starts_helper`), and default label (`R.string.tuning_default_format`), with 100% 9-locale parity and zero inline emojis.
+7. *Preservation of Invariants & Modularity*:
 • All 7 parameters, SharedPreferences keys (`clusterTolEndpoints`, `clusterTolApex`, `clusterTolDistance`, `clusterTolAltitudePos`, `clusterUseSportType`, `clusterUseAltitudePos`, `cluster_score_threshold`), default values, and range validations MUST NOT be altered.
 • Modularity invariant: Every source file in `ui.settings.tuning` MUST remain strictly < 400 lines of code (`AdvancedTuningModularityTest`).
 • 100% 9-language translation parity maintained across EN, DE, ES, FR, IT, JA, NL, PL, PT.
@@ -3620,3 +3624,4 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 | `1.0.98` | 2026-12-07 | Lane 1 Author (`ATT-10167`, `--as agent1`) | `ATT-10167` | Promoted `REQ-PRI-008` and `REQ-SET-100` (`REQ-SET-100.2`) to `[Verified]` following Stage 4/5 construction & verification (`privacy.md`, `AndroidManifest.xml`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `HealthConnectRationaleSheet.kt` `196/220` LoC, `values/strings.xml`, `9/9` `values*/strings_health_connect.xml`; `61/61 PASS` across 7 targeted suites incl. `PrivacyPolicyAndUrlContractTest` `3/3`, `HealthConnectAvailabilityTest` `4/4`, `MainActivityIntentLifecycleTest` `14/14`, `HealthConnectRationaleSheetTest` `4/4` `createComposeRule()`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`, `ManifestAndBuildConfigContractTest` `10/10`; live `emulator-5554` EN + DE verification with `CRASH_LOGCAT_COUNT=0` and 2 PNGs visually verified via `read_file`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10167/`). |
 | `1.0.99` | 2026-12-08 | Lane 2 Author (`ATT-10324`, `--as agent1`) | `ATT-10324` | Refined `REQ-SET-100` (`REQ-SET-100.2`, `[Planned]`) to require a direct in-app full-width Material 3 `OutlinedButton` (`Icons.Default.Shield`, 9-locale `health_connect_privacy_info_cta`, `>= 48.dp` height, single-line non-wrapping at `360.dp`/`1.3x`) inside `HealthConnectSettingsDialog.kt` wired via required `onShowRationale: () -> Unit` in `ATrainingTrackerApp.kt` to open `HealthConnectRationaleSheet` without unmounting the host screen or discarding unsaved toggle state. |
 | `1.0.100` | 2026-12-08 | Lane 2 Author (`ATT-10324`, `--as agent1`) | `ATT-10324` | Promoted `REQ-SET-100` (`REQ-SET-100.2`) to `[Verified]` following Stage 4/5 construction & verification (`HealthConnectSettingsDialog.kt` `460/480` LoC, `ATrainingTrackerApp.kt` `1,176/1,180` LoC, `9/9` `values*/strings_health_connect.xml`; `59/59 PASS` across 8 targeted suites incl. `HealthConnectSettingsDialogTest` `6/6` `createComposeRule()` across all 9 locales at `360.dp`/`1.3x`, `HealthConnectRationaleSheetTest` `4/4`, `HealthConnectAvailabilityTest` `4/4`, `TranslationParityTest` `12/12`, `:app:detekt` `0` unbaselined issues; live `emulator-5554` EN + DE drawer-to-rationale round-trip with `CRASH_LOGCAT_COUNT=0` and 4 PNGs visually verified via `read_file`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10324/`). |
+| `1.0.101` | 2026-12-08 | Lane 1 Author (`ATT-10326`, `--as agent1`) | `ATT-10326` | Refined and verified `REQ-SET-075` (`[Verified]`): added shared configurable `knownLocationsMinStarts` (`DEFAULT_KNOWN_LOCATIONS_MIN_STARTS = 5`, clamped `1..20`, reset on *Reset to Defaults*) in `TuningPreferencesDefaults`/`TuningConfig`/`TuningPreferencesDataStore` and canonical integer `TuningSliderItem` inside `ClusterTuningSection` (`112/112` targeted tests PASS across 13 suites incl. `TuningPreferencesDataStoreClusterTest`, `ClusterTuningContractTest`, `ClusterTuningUiBehaviorTest`, `TranslationParityTest`; `:app:detekt` `0` issues; live `emulator-5554` DE & EN PNGs inspected via `read_file`, `CRASH_LOGCAT_COUNT=0`). |

@@ -63,4 +63,8 @@
     <string name="filter_unit_sec">sec</string>
     <string name="filter_unit_min">min</string>
     <string name="filter_unit_samples">campioni</string>
+
+    <!-- Favorite Locations Minimum-Starts Threshold (REQ-SET-075 / ATT-10326) -->
+    <string name="tuning_known_locations_min_starts_label">Partenze minime</string>
+    <string name="tuning_known_locations_min_starts_helper">Si applica alla mappa principale, ai luoghi preferiti e ai filtri (1 = mostra tutti · più alto = solo frequenti). Casa e luoghi manuali restano visibili.</string>
 </resources>

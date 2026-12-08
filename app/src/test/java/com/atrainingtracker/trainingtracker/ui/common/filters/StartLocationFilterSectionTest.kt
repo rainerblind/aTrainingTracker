@@ -18,88 +18,188 @@
 
 package com.atrainingtracker.trainingtracker.ui.common.filters
 
+import android.app.Application
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.elevation.ElevationSource
+import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.google.android.gms.maps.model.LatLng
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
- * Unit & Contract test suite for [StartLocationFilterSection] (REQ-UI-509.3, TST-UI-509.1).
+ * Robolectric `createComposeRule()` behavioral UI test suite for [StartLocationFilterSection]
+ * (`REQ-UI-509.1`, `TST-UI-509`, `REQ-PRO-132`, `ATT-10326`).
  */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], application = Application::class, qualifiers = "w412dp-h915dp-xxhdpi")
 class StartLocationFilterSectionTest {
 
-    private fun loadSourceFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app", relativePath),
-            File("..", relativePath),
-            File("../app", relativePath)
-        )
-        return candidates.firstOrNull { it.exists() } ?: File(relativePath)
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
-    data class MockLocation(
-        val name: String,
-        val lat: Double,
-        val lng: Double,
-        val hitCount: Int
+    private lateinit var context: Context
+
+    private val sampleLocations = listOf(
+        KnownLocationItem(1L, "Home", 500.0, 200, LatLng(48.1, 11.5), hitCount = 10, isLocked = false, source = ElevationSource.INTERNET_DEM),
+        KnownLocationItem(2L, "Work", 505.0, 200, LatLng(48.2, 11.6), hitCount = 6, isLocked = false, source = ElevationSource.INTERNET_DEM),
+        KnownLocationItem(3L, "Cabin", 510.0, 200, LatLng(47.5, 12.0), hitCount = 2, isLocked = false, source = ElevationSource.GPS_FALLBACK)
     )
 
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+    }
+
+    @After
+    fun tearDown() {
+        TuningPreferencesDataStore.setInstanceForTesting(null)
+    }
+
+    @Tst("TST-UI-509")
     @Test
-    fun testFrequentLocationFiltering_excludesInfrequentByDefault_unlessSelected() {
-        val locations = listOf(
-            MockLocation("Home", 48.1, 11.5, hitCount = 10),
-            MockLocation("Work", 48.2, 11.6, hitCount = 5),
-            MockLocation("Cabin", 47.5, 12.0, hitCount = 2),
-            MockLocation("Lake", 47.8, 11.2, hitCount = 1)
-        )
-
-        // Default filter logic when showAllLocations = false and no selection
-        val frequentOnly = locations.filter { it.hitCount >= 5 }
-        assertEquals(2, frequentOnly.size)
-        assertTrue(frequentOnly.any { it.name == "Home" })
-        assertTrue(frequentOnly.any { it.name == "Work" })
-        assertFalse(frequentOnly.any { it.name == "Cabin" })
-
-        // When Cabin is selected, it must be included even if hitCount < 5
-        val selectedLat = 47.5
-        val selectedLng = 12.0
-        val displayedWithSelection = locations.filter {
-            it.hitCount >= 5 || (it.lat == selectedLat && it.lng == selectedLng)
+    fun testConfigurableThreshold_filtersInfrequentAndFormatsToggleChip() {
+        var selectedName: String? = null
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                StartLocationFilterSection(
+                    knownLocations = sampleLocations,
+                    selectedLat = null,
+                    selectedLng = null,
+                    onLocationSelected = { name, _, _, _ -> selectedName = name },
+                    minStartsThreshold = 8
+                )
+            }
         }
-        assertEquals(3, displayedWithSelection.size)
-        assertTrue(displayedWithSelection.any { it.name == "Cabin" })
+
+        // At threshold 8, only Home (10) is shown; Work (6) & Cabin (2) are hidden until "Show all"
+        composeTestRule.onNodeWithText("Home").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Work").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Cabin").assertDoesNotExist()
+
+        val showAllText = context.getString(R.string.filter_locations_show_all)
+        val showFrequentText = context.getString(R.string.filter_locations_show_frequent, 8)
+        composeTestRule.onNodeWithText(showAllText).assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+
+        // Expanded: all 3 locations shown & toggle displays formatted threshold "Only ≥ 8 starts"
+        composeTestRule.onNodeWithText("Work").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cabin").assertIsDisplayed().performClick()
+        assertEquals("Cabin", selectedName)
+        composeTestRule.onNodeWithText(showFrequentText).assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+
+        // Collapsed again: infrequent hidden
+        composeTestRule.onNodeWithText("Work").assertDoesNotExist()
+        composeTestRule.onNodeWithText(showAllText).assertIsDisplayed()
     }
 
+    @Tst("TST-UI-509")
     @Test
-    fun testToggleShowAll_includesAllLocations() {
-        val locations = listOf(
-            MockLocation("Home", 48.1, 11.5, hitCount = 10),
-            MockLocation("Work", 48.2, 11.6, hitCount = 5),
-            MockLocation("Cabin", 47.5, 12.0, hitCount = 2)
+    fun testSelectedInfrequentLocation_remainsVisibleWhenCollapsed() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                StartLocationFilterSection(
+                    knownLocations = sampleLocations,
+                    selectedLat = 47.5,
+                    selectedLng = 12.0,
+                    onLocationSelected = { _, _, _, _ -> },
+                    minStartsThreshold = 8
+                )
+            }
+        }
+
+        // Home (>= 8) and currently selected Cabin (hitCount = 2) are both shown; Work (6, unselected) is hidden
+        composeTestRule.onNodeWithText("Home").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cabin").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Work").assertDoesNotExist()
+    }
+
+    @Tst("TST-UI-509")
+    @Test
+    fun testThresholdOne_showsAllLocationsWithoutToggleChip() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                StartLocationFilterSection(
+                    knownLocations = sampleLocations,
+                    selectedLat = null,
+                    selectedLng = null,
+                    onLocationSelected = { _, _, _, _ -> },
+                    minStartsThreshold = 1
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Home").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Work").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cabin").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.filter_locations_show_all)).assertDoesNotExist()
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Tst("TST-UI-509")
+    @Test
+    fun testDefaultNullOverride_reactsToTuningPreferencesDataStoreUpdates() {
+        val backingState = MutableStateFlow(emptyPreferences())
+        val fakeStore = object : DataStore<Preferences> {
+            override val data: Flow<Preferences> = backingState
+            override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences {
+                val updated = transform(backingState.value)
+                backingState.value = updated
+                return updated
+            }
+        }
+        val ds = TuningPreferencesDataStore.createForTesting(
+            context = context,
+            testScope = TestScope(UnconfinedTestDispatcher()),
+            dataStoreOverride = fakeStore
         )
+        runBlocking { ds.updateKnownLocationsMinStarts(8) }
+        TuningPreferencesDataStore.setInstanceForTesting(ds)
 
-        var showAll = false
-        val hasInfrequent = locations.any { it.hitCount < 5 }
-        assertTrue(hasInfrequent)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                StartLocationFilterSection(
+                    knownLocations = sampleLocations,
+                    selectedLat = null,
+                    selectedLng = null,
+                    onLocationSelected = { _, _, _, _ -> }
+                )
+            }
+        }
 
-        // Toggle to true
-        showAll = !showAll
-        val displayed = if (showAll) locations else locations.filter { it.hitCount >= 5 }
-        assertEquals(3, displayed.size)
-    }
+        // With DataStore threshold = 8, Work (hitCount = 6) is hidden
+        composeTestRule.onNodeWithText("Home").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Work").assertDoesNotExist()
 
-    @Test
-    fun testStartLocationFilterSection_structuralContract() {
-        val file = loadSourceFile("src/main/java/com/atrainingtracker/trainingtracker/ui/common/filters/StartLocationFilterSection.kt")
-        assertTrue("StartLocationFilterSection source must exist", file.exists())
-        val src = file.readText()
-
-        assertTrue("Must support customizable title with filter_section_start_at default", src.contains("filter_section_start_at"))
-        assertTrue("Must use FlowRow for location chips", src.contains("FlowRow"))
-        assertTrue("Must reference filter_locations_show_frequent", src.contains("filter_locations_show_frequent"))
-        assertTrue("Must reference filter_locations_show_all", src.contains("filter_locations_show_all"))
-        assertTrue("Must check hitCount >= 5 for frequent location boundary", src.contains("hitCount >= 5"))
+        // Reset to Defaults restores 5 -> Work (hitCount = 6) immediately becomes visible
+        runBlocking { ds.resetToDefaults() }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Work").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Cabin").assertDoesNotExist()
     }
 }

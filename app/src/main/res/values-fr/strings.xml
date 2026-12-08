@@ -1349,7 +1349,7 @@
     <string name="filter_no_matching_locations">Aucun lieu favori ne correspond aux filtres actifs</string>
     <!-- Favorite Locations Filtering in Filter Sheets (ATT-5822) -->
     <string name="filter_locations_show_all">Tout afficher</string>
-    <string name="filter_locations_show_frequent">Seulement ≥ 5 départs</string>
+    <string name="filter_locations_show_frequent">Seulement ≥ %1$d départs</string>
     <string name="filter_sensors_title">Filtrer les capteurs</string>
     <string name="filter_section_protocol">Protocole</string>
     <string name="filter_section_category">Catégorie de capteur</string>
@@ -1600,7 +1600,7 @@
     <string name="tuning_cat_sensors_gps">Capteurs, GPS et filtrage</string>
     <string name="tuning_cat_workout_masks_cards">Cartes et détails d\'entraînement</string>
     <string name="tuning_cat_navigation">Navigation</string>
-    <string name="tuning_cat_route_clustering">Regroupement des parcours et entraînements</string>
+    <string name="tuning_cat_route_clustering">Regroupement des parcours et lieux</string>
     <string name="tuning_route_selection_radius_title">Rayon de sélection d\'itinéraire</string>
     <string name="tuning_route_selection_radius_desc">Distance maximale au point de départ pour la sélection d\'itinéraires proches</string>
     <string name="tuning_nav_cue_dismiss_duration_title">Durée d\'affichage des indications</string>

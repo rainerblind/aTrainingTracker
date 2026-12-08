@@ -187,6 +187,7 @@ data class TuningConfig(
     val clusterUseAltitudePos: Boolean = TuningPreferencesDefaults.CLUSTER_USE_ALTITUDE_POS,
     val clusterScoreThreshold: Float = TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD,
     val askOnNewClusterDuringImport: Boolean = TuningPreferencesDefaults.CLUSTER_ASK_ON_NEW_DURING_IMPORT,
+    val knownLocationsMinStarts: Int = TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS,
     val autoPauseBikeEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_BIKE_ENABLED,
     val autoPauseRunEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_RUN_ENABLED,
     val autoPauseOtherEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_OTHER_ENABLED,
@@ -404,6 +405,8 @@ class TuningPreferencesDataStore private constructor(
         val KEY_CLUSTER_USE_ALTITUDE_POS: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_cluster_use_altitude_pos")
         val KEY_CLUSTER_SCORE_THRESHOLD: Preferences.Key<Float> = floatPreferencesKey("tuning_cluster_score_threshold")
         val KEY_CLUSTER_ASK_ON_NEW_DURING_IMPORT: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_cluster_ask_on_new_during_import")
+        val KEY_KNOWN_LOCATIONS_MIN_STARTS: Preferences.Key<Int> =
+            intPreferencesKey("tuning_known_locations_min_starts")
         val KEY_HAS_SEEN_STOP_TRACKING_HINT: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_has_seen_stop_tracking_hint")
         val KEY_HAS_COMPLETED_PERMISSION_ONBOARDING: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_has_completed_permission_onboarding")
         val KEY_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_has_dismissed_background_reliability_prompt")
@@ -510,6 +513,12 @@ class TuningPreferencesDataStore private constructor(
         internal val PREF_CLUSTER_TOL_DISTANCE = BoundedPref(KEY_CLUSTER_TOL_DISTANCE, TuningPreferencesDefaults.CLUSTER_TOL_DISTANCE, TuningPreferencesDefaults.MIN_CLUSTER_TOL_DISTANCE, TuningPreferencesDefaults.MAX_CLUSTER_TOL_DISTANCE)
         internal val PREF_CLUSTER_TOL_ALTITUDE_POS = BoundedPref(KEY_CLUSTER_TOL_ALTITUDE_POS, TuningPreferencesDefaults.CLUSTER_TOL_ALTITUDE_POS, TuningPreferencesDefaults.MIN_CLUSTER_TOL_ALTITUDE_POS, TuningPreferencesDefaults.MAX_CLUSTER_TOL_ALTITUDE_POS)
         internal val PREF_CLUSTER_SCORE_THRESHOLD = BoundedPref(KEY_CLUSTER_SCORE_THRESHOLD, TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD, TuningPreferencesDefaults.MIN_CLUSTER_SCORE_THRESHOLD, TuningPreferencesDefaults.MAX_CLUSTER_SCORE_THRESHOLD)
+        internal val PREF_KNOWN_LOCATIONS_MIN_STARTS = BoundedPref(
+            KEY_KNOWN_LOCATIONS_MIN_STARTS,
+            TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS,
+            TuningPreferencesDefaults.MIN_KNOWN_LOCATIONS_MIN_STARTS,
+            TuningPreferencesDefaults.MAX_KNOWN_LOCATIONS_MIN_STARTS
+        )
         internal val PREF_MORNING_CHECK_CUTOFF_HOUR = BoundedPref(KEY_MORNING_CHECK_CUTOFF_HOUR, TuningPreferencesDefaults.DEFAULT_MORNING_CHECK_CUTOFF_HOUR, TuningPreferencesDefaults.MIN_MORNING_CHECK_CUTOFF_HOUR, TuningPreferencesDefaults.MAX_MORNING_CHECK_CUTOFF_HOUR)
         internal val PREF_DFA_A1_THRESHOLD_T1 = BoundedPref(KEY_DFA_A1_THRESHOLD_T1, TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T1, TuningPreferencesDefaults.MIN_DFA_A1_THRESHOLD, TuningPreferencesDefaults.MAX_DFA_A1_THRESHOLD)
         internal val PREF_DFA_A1_THRESHOLD_T2 = BoundedPref(KEY_DFA_A1_THRESHOLD_T2, TuningPreferencesDefaults.DEFAULT_DFA_A1_THRESHOLD_T2, TuningPreferencesDefaults.MIN_DFA_A1_THRESHOLD, TuningPreferencesDefaults.MAX_DFA_A1_THRESHOLD)
@@ -602,6 +611,7 @@ class TuningPreferencesDataStore private constructor(
             KEY_CLUSTER_USE_ALTITUDE_POS,
             KEY_CLUSTER_SCORE_THRESHOLD,
             KEY_CLUSTER_ASK_ON_NEW_DURING_IMPORT,
+            KEY_KNOWN_LOCATIONS_MIN_STARTS,
             KEY_HAS_SEEN_STOP_TRACKING_HINT,
             KEY_HAS_COMPLETED_PERMISSION_ONBOARDING,
             KEY_HAS_DISMISSED_BACKGROUND_RELIABILITY_PROMPT,
@@ -1178,6 +1188,7 @@ data class AutoPausePreferences(
             clusterUseAltitudePos = prefs[KEY_CLUSTER_USE_ALTITUDE_POS] ?: TuningPreferencesDefaults.CLUSTER_USE_ALTITUDE_POS,
             clusterScoreThreshold = PREF_CLUSTER_SCORE_THRESHOLD.read(prefs, TuningPreferencesDefaults.CLUSTER_SCORE_THRESHOLD),
             askOnNewClusterDuringImport = prefs[KEY_CLUSTER_ASK_ON_NEW_DURING_IMPORT] ?: TuningPreferencesDefaults.CLUSTER_ASK_ON_NEW_DURING_IMPORT,
+            knownLocationsMinStarts = PREF_KNOWN_LOCATIONS_MIN_STARTS.read(prefs),
             autoPauseBikeEnabled = autoPausePrefs.bikeEnabled,
             autoPauseRunEnabled = autoPausePrefs.runEnabled,
             autoPauseOtherEnabled = autoPausePrefs.otherEnabled,
@@ -1464,6 +1475,7 @@ data class AutoPausePreferences(
             prefs[KEY_CLUSTER_USE_ALTITUDE_POS] = config.clusterUseAltitudePos
             prefs[KEY_CLUSTER_SCORE_THRESHOLD] = clampedClusterScoreThreshold
             prefs[KEY_CLUSTER_ASK_ON_NEW_DURING_IMPORT] = config.askOnNewClusterDuringImport
+            PREF_KNOWN_LOCATIONS_MIN_STARTS.write(prefs, config.knownLocationsMinStarts)
             prefs[KEY_AUTO_PAUSE_BIKE_ENABLED] = config.autoPauseBikeEnabled
             prefs[KEY_AUTO_PAUSE_RUN_ENABLED] = config.autoPauseRunEnabled
             prefs[KEY_AUTO_PAUSE_OTHER_ENABLED] = config.autoPauseOtherEnabled
@@ -1533,6 +1545,24 @@ data class AutoPausePreferences(
     /** Persists the Car-Driving Reminder audio/TTS prompt toggle (`REQ-TRK-100.4`). */
     suspend fun updateCarDrivingReminderAudioEnabled(enabled: Boolean) {
         editAndSync { prefs -> prefs[KEY_CAR_DRIVING_REMINDER_AUDIO_ENABLED] = enabled }
+    }
+
+    /**
+     * Reactive flow emitting the shared minimum-starts threshold (`1..20`, default `5`)
+     * for Favorite Locations (Lieblingsorte) across Main Map, list, and filter chips (ATT-10326 / REQ-SET-075).
+     */
+    val knownLocationsMinStartsFlow: Flow<Int> = dataStore.data.map { prefs ->
+        PREF_KNOWN_LOCATIONS_MIN_STARTS.read(prefs)
+    }
+
+    /**
+     * Atomically updates the shared Favorite Locations minimum-starts threshold (clamped `1..20`)
+     * and synchronizes the in-memory [tuningConfigStateFlow] (ATT-10326 / REQ-SET-075).
+     */
+    suspend fun updateKnownLocationsMinStarts(minStarts: Int) {
+        editAndSync { prefs ->
+            PREF_KNOWN_LOCATIONS_MIN_STARTS.write(prefs, minStarts)
+        }
     }
 
     /**
