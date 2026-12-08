@@ -7,6 +7,7 @@ Uses isolated temporary Git repositories; never mutates the live workspace or Ji
 
 import json
 import os
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -837,6 +838,56 @@ class TestWeeklyBetaReleaseHelpers(unittest.TestCase):
             cwd=repo_dir, env=_git_env(), stdout=subprocess.DEVNULL,
         )
 
+    def _seed_beta_local_configs(
+        self,
+        repo_dir: str,
+        commit_tracked: bool = True,
+        keystore_rel: str = "release.keystore",
+    ) -> None:
+        gitignore_path = os.path.join(repo_dir, ".gitignore")
+        gitignore_lines = [
+            "/app/build/",
+            "secrets.properties",
+            "release.properties",
+            "release.keystore",
+            "app/google-services.json",
+        ]
+        with open(gitignore_path, "w", encoding="utf-8") as gf:
+            gf.write("\n".join(gitignore_lines) + "\n")
+
+        defaults_path = os.path.join(repo_dir, "secrets.defaults.properties")
+        with open(defaults_path, "w", encoding="utf-8") as df:
+            df.write(
+                "MAPS_API_KEY=placeholder_default_maps_key\n"
+                "STRAVA_CLIENT_ID=00000\n"
+                "STRAVA_CLIENT_SECRET=placeholder_default_strava_secret\n"
+                "DROPBOX_APP_KEY=placeholder_default_dropbox_key\n"
+            )
+        if commit_tracked:
+            subprocess.check_call(["git", "add", ".gitignore", "secrets.defaults.properties"], cwd=repo_dir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(
+                ["git", "commit", "-m", "ATT-10320: add gitignore and defaults"],
+                cwd=repo_dir, env=_git_env(), stdout=subprocess.DEVNULL,
+            )
+
+        with open(os.path.join(repo_dir, "secrets.properties"), "w", encoding="utf-8") as sf:
+            sf.write(
+                "MAPS_API_KEY=local_dummy_real_maps_override_key\n"
+                "STRAVA_CLIENT_ID=98765\n"
+                "STRAVA_CLIENT_SECRET=local_dummy_real_strava_override\n"
+                "DROPBOX_APP_KEY=local_dummy_real_dropbox_override\n"
+            )
+        os.makedirs(os.path.join(repo_dir, "app"), exist_ok=True)
+        with open(os.path.join(repo_dir, "app", "google-services.json"), "w", encoding="utf-8") as gsf:
+            gsf.write('{"project_info": {"project_id": "att-test"}}\n')
+
+        ks_full = os.path.join(repo_dir, keystore_rel)
+        os.makedirs(os.path.dirname(ks_full) or repo_dir, exist_ok=True)
+        with open(ks_full, "wb") as kf:
+            kf.write(b"fake-keystore-bytes")
+        with open(os.path.join(repo_dir, "release.properties"), "w", encoding="utf-8") as rf:
+            rf.write(f"keyStore={keystore_rel}\nkeyAlias=atrainingtracker\n")
+
     def test_plan_beta_release_first_drop_skip_guard_force_and_collision(self):
         from baseline_manager import (
             bump_gradle_version_code,
@@ -989,6 +1040,7 @@ class TestWeeklyBetaReleaseHelpers(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             self._init_beta_repo(tmpdir, version_code=275)
+            self._seed_beta_local_configs(tmpdir, commit_tracked=True)
             # Ensure initial branch is develop
             subprocess.check_call(["git", "checkout", "-B", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             cache_dir = os.path.join(tmpdir, "beta_cache")
@@ -1082,10 +1134,7 @@ class TestWeeklyBetaReleaseHelpers(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir, tempfile.TemporaryDirectory() as cache_dir:
             self._init_beta_repo(tmpdir, version_code=275)
-            with open(os.path.join(tmpdir, ".gitignore"), "w", encoding="utf-8") as gf:
-                gf.write("/app/build/\n")
-            subprocess.check_call(["git", "add", ".gitignore"], cwd=tmpdir, stdout=subprocess.DEVNULL)
-            subprocess.check_call(["git", "commit", "-m", "ATT-10162: add gitignore"], cwd=tmpdir, env=_git_env(), stdout=subprocess.DEVNULL)
+            self._seed_beta_local_configs(tmpdir, commit_tracked=True)
             subprocess.check_call(["git", "checkout", "-B", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             # Configure git identity in repo config so _run_git(["commit", ...]) works without env overrides
             subprocess.check_call(["git", "config", "user.name", "Test Bot"], cwd=tmpdir)
@@ -1215,6 +1264,234 @@ class TestWeeklyBetaReleaseHelpers(unittest.TestCase):
             self.assertEqual(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip(), pre_fail_sha)
             with open(os.path.join(tmpdir, "app", "build.gradle"), "r", encoding="utf-8") as f:
                 self.assertIn("versionCode = 276", f.read())
+
+    @tst("TST-PRO-143.2")
+    def test_stage_beta_bundle_fails_closed_on_missing_empty_or_default_secrets(self):
+        """AC-1 (ATT-10320): stage_beta_bundle fails closed before Gradle if secrets/google-services/release/keystore are missing, empty, or identical to defaults."""
+        from baseline_manager import stage_beta_bundle
+
+        with tempfile.TemporaryDirectory() as tmpdir, tempfile.TemporaryDirectory() as cache_dir:
+            self._init_beta_repo(tmpdir, version_code=275)
+            self._seed_beta_local_configs(tmpdir, commit_tracked=True)
+            subprocess.check_call(["git", "checkout", "-B", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            gradle_invoked = []
+
+            def _trap_build(cmd, cwd):
+                gradle_invoked.append(cmd)
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+            secrets_path = os.path.join(tmpdir, "secrets.properties")
+            defaults_path = os.path.join(tmpdir, "secrets.defaults.properties")
+
+            # 1. Missing secrets.properties
+            os.unlink(secrets_path)
+            ok, _, msg = stage_beta_bundle(
+                schicht_name="01_Früh", release_date="2026-12-08", cache_dir=cache_dir,
+                repo_root=tmpdir, build_runner=_trap_build, secrets_checker=lambda _: (True, "clean"),
+            )
+            self.assertFalse(ok)
+            self.assertIn("secrets.properties", msg)
+            self.assertIn("secrets.defaults.properties", msg)
+            self.assertEqual(gradle_invoked, [])
+
+            # 2. Empty / whitespace-only secrets.properties
+            with open(secrets_path, "w", encoding="utf-8") as sf:
+                sf.write("   \n# comment only\n")
+            ok_empty, _, msg_empty = stage_beta_bundle(
+                schicht_name="01_Früh", release_date="2026-12-08", cache_dir=cache_dir,
+                repo_root=tmpdir, build_runner=_trap_build, secrets_checker=lambda _: (True, "clean"),
+            )
+            self.assertFalse(ok_empty)
+            self.assertIn("secrets.properties", msg_empty)
+            self.assertEqual(gradle_invoked, [])
+
+            # 3. Byte-identical to secrets.defaults.properties
+            with open(defaults_path, "rb") as df, open(secrets_path, "wb") as sf:
+                sf.write(df.read())
+            ok_ident, _, msg_ident = stage_beta_bundle(
+                schicht_name="01_Früh", release_date="2026-12-08", cache_dir=cache_dir,
+                repo_root=tmpdir, build_runner=_trap_build, secrets_checker=lambda _: (True, "clean"),
+            )
+            self.assertFalse(ok_ident)
+            self.assertIn("identical to secrets.defaults.properties", msg_ident)
+            self.assertEqual(gradle_invoked, [])
+
+            # 4. Different comments/spacing, but all values match secrets.defaults.properties
+            with open(secrets_path, "w", encoding="utf-8") as sf:
+                sf.write(
+                    "# copied defaults\n"
+                    "MAPS_API_KEY=placeholder_default_maps_key\n"
+                    "STRAVA_CLIENT_ID=00000\n"
+                )
+            ok_def_vals, _, msg_def_vals = stage_beta_bundle(
+                schicht_name="01_Früh", release_date="2026-12-08", cache_dir=cache_dir,
+                repo_root=tmpdir, build_runner=_trap_build, secrets_checker=lambda _: (True, "clean"),
+            )
+            self.assertFalse(ok_def_vals)
+            self.assertIn("default placeholder values", msg_def_vals)
+            self.assertEqual(gradle_invoked, [])
+
+            # Restore real secrets.properties and verify google-services.json, release.properties, and keyStore guards
+            with open(secrets_path, "w", encoding="utf-8") as sf:
+                sf.write("MAPS_API_KEY=local_dummy_real_maps_override_key\n")
+
+            gs_path = os.path.join(tmpdir, "app", "google-services.json")
+            os.unlink(gs_path)
+            ok_gs, _, msg_gs = stage_beta_bundle(
+                schicht_name="01_Früh", release_date="2026-12-08", cache_dir=cache_dir,
+                repo_root=tmpdir, build_runner=_trap_build, secrets_checker=lambda _: (True, "clean"),
+            )
+            self.assertFalse(ok_gs)
+            self.assertIn("google-services.json", msg_gs)
+            self.assertEqual(gradle_invoked, [])
+            with open(gs_path, "w", encoding="utf-8") as gsf:
+                gsf.write('{"project_info": {"project_id": "att-test"}}\n')
+
+            os.unlink(os.path.join(tmpdir, "release.keystore"))
+            ok_ks, _, msg_ks = stage_beta_bundle(
+                schicht_name="01_Früh", release_date="2026-12-08", cache_dir=cache_dir,
+                repo_root=tmpdir, build_runner=_trap_build, secrets_checker=lambda _: (True, "clean"),
+            )
+            self.assertFalse(ok_ks)
+            self.assertIn("keyStore", msg_ks)
+            self.assertEqual(gradle_invoked, [])
+
+            with open(os.path.join(tmpdir, "app", "build.gradle"), "r", encoding="utf-8") as gf:
+                self.assertIn("versionCode = 275", gf.read())
+
+    @tst("TST-PRO-143.2")
+    def test_stage_beta_bundle_secondary_worktree_hydration_and_cleanup(self):
+        """AC-2 (ATT-10320): Linked secondary git worktree hydrates 0600 configs + relative keyStore from primary worktree and cleans up in finally on both failure and success."""
+        import zipfile
+        from baseline_manager import resolve_primary_repo_root, stage_beta_bundle
+
+        with tempfile.TemporaryDirectory() as root_tmp, tempfile.TemporaryDirectory() as cache_dir:
+            primary_dir = os.path.join(root_tmp, "primary")
+            secondary_dir = os.path.join(root_tmp, "secondary_wt")
+            os.makedirs(primary_dir)
+
+            self._init_beta_repo(primary_dir, version_code=275)
+            # Keep keystore at relative path keys/upload.jks (not even listed in .gitignore)
+            self._seed_beta_local_configs(primary_dir, commit_tracked=True, keystore_rel="keys/upload.jks")
+            subprocess.check_call(["git", "config", "user.name", "Test Bot"], cwd=primary_dir)
+            subprocess.check_call(["git", "config", "user.email", "bot@example.com"], cwd=primary_dir)
+
+            # Primary checkout holds sprint/test_schicht while linked secondary worktree holds develop
+            subprocess.check_call(["git", "checkout", "-b", "sprint/test_schicht"], cwd=primary_dir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.check_call(["git", "worktree", "add", secondary_dir, "develop"], cwd=primary_dir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            try:
+                cur_wt, prim_wt, is_linked = resolve_primary_repo_root(secondary_dir)
+                self.assertTrue(is_linked)
+                self.assertEqual(os.path.realpath(cur_wt), os.path.realpath(secondary_dir))
+                self.assertEqual(os.path.realpath(prim_wt), os.path.realpath(primary_dir))
+                self.assertFalse(os.path.exists(os.path.join(secondary_dir, "secrets.properties")))
+                self.assertFalse(os.path.exists(os.path.join(secondary_dir, "app", "google-services.json")))
+                self.assertFalse(os.path.exists(os.path.join(secondary_dir, "release.properties")))
+
+                # 1. Dry-run validates from primary without writing into secondary worktree
+                ok_dry, dry_rep, msg_dry = stage_beta_bundle(
+                    schicht_name="01_Früh", ticket_key="ATT-10320", release_date="2026-12-08",
+                    dry_run=True, cache_dir=cache_dir, repo_root=secondary_dir,
+                    secrets_checker=lambda _: (True, "clean"),
+                )
+                self.assertTrue(ok_dry, msg_dry)
+                self.assertTrue(dry_rep["is_linked_worktree"])
+                self.assertFalse(os.path.exists(os.path.join(secondary_dir, "secrets.properties")))
+                self.assertFalse(os.path.exists(os.path.join(secondary_dir, "release.properties")))
+
+                observed_modes = {}
+                observed_keystore_prop = []
+
+                def _assert_hydrated_state(cwd: str) -> None:
+                    for rel in ("secrets.properties", os.path.join("app", "google-services.json"), "release.properties"):
+                        full = os.path.join(cwd, rel)
+                        self.assertTrue(os.path.isfile(full), f"Expected hydrated file '{full}'")
+                        observed_modes[rel] = stat.S_IMODE(os.stat(full).st_mode)
+                    with open(os.path.join(cwd, "release.properties"), "r", encoding="utf-8") as rf:
+                        observed_keystore_prop.append(rf.read())
+
+                # 2. Failed Gradle build cleans up all hydrated files and restores app/build.gradle
+                def _failing_gradle(cmd, cwd):
+                    _assert_hydrated_state(cwd)
+                    return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="simulated release build error")
+
+                ok_fail, _, _ = stage_beta_bundle(
+                    schicht_name="01_Früh", ticket_key="ATT-10320", release_date="2026-12-08",
+                    cache_dir=cache_dir, repo_root=secondary_dir,
+                    build_runner=_failing_gradle, secrets_checker=lambda _: (True, "clean"),
+                )
+                self.assertFalse(ok_fail)
+                for rel, mode in observed_modes.items():
+                    self.assertEqual(mode, 0o600, f"{rel} should have 0o600 permissions")
+                    self.assertFalse(os.path.exists(os.path.join(secondary_dir, rel)), f"{rel} should be cleaned up on failure")
+                expected_abs_ks = os.path.abspath(os.path.join(primary_dir, "keys", "upload.jks"))
+                self.assertIn(f"keyStore={expected_abs_ks}", observed_keystore_prop[-1])
+                self.assertEqual(subprocess.check_output(["git", "status", "--porcelain"], cwd=secondary_dir, text=True).strip(), "")
+                with open(os.path.join(secondary_dir, "app", "build.gradle"), "r", encoding="utf-8") as gf:
+                    self.assertIn("versionCode = 275", gf.read())
+
+                # 3. Successful Gradle build verifies ATRAININ.(RSA|SF), cleans up hydrated files, and leaves primary configs intact
+                def _passing_gradle(cmd, cwd):
+                    _assert_hydrated_state(cwd)
+                    aab_out = os.path.join(cwd, "app", "build", "outputs", "bundle", "release", "app-release.aab")
+                    map_out = os.path.join(cwd, "app", "build", "outputs", "mapping", "release", "mapping.txt")
+                    os.makedirs(os.path.dirname(aab_out), exist_ok=True)
+                    os.makedirs(os.path.dirname(map_out), exist_ok=True)
+                    with zipfile.ZipFile(aab_out, "w") as zf:
+                        zf.writestr("BundleConfig.pb", b"bundle")
+                        zf.writestr("META-INF/ATRAININ.SF", b"sf")
+                        zf.writestr("META-INF/ATRAININ.RSA", b"rsa")
+                    with open(map_out, "w", encoding="utf-8") as mf:
+                        mf.write("a -> b:\n")
+                    return subprocess.CompletedProcess(cmd, 0, stdout="BUILD SUCCESSFUL", stderr="")
+
+                ok_pass, rep_pass, msg_pass = stage_beta_bundle(
+                    schicht_name="01_Früh", ticket_key="ATT-10320", release_date="2026-12-08",
+                    cache_dir=cache_dir, repo_root=secondary_dir,
+                    build_runner=_passing_gradle, secrets_checker=lambda _: (True, "clean"),
+                )
+                self.assertTrue(ok_pass, msg_pass)
+                self.assertTrue(rep_pass["signature_verified"])
+                self.assertTrue(rep_pass["is_linked_worktree"])
+                for rel in ("secrets.properties", os.path.join("app", "google-services.json"), "release.properties"):
+                    self.assertFalse(os.path.exists(os.path.join(secondary_dir, rel)), f"{rel} should be cleaned up on success")
+                self.assertEqual(subprocess.check_output(["git", "status", "--porcelain"], cwd=secondary_dir, text=True).strip(), "")
+                self.assertTrue(os.path.isfile(os.path.join(primary_dir, "secrets.properties")))
+                self.assertTrue(os.path.isfile(os.path.join(primary_dir, "release.properties")))
+
+                # 4. Scenario B: local release.properties exists in secondary_dir referencing relative release.keystore in primary_dir
+                with open(os.path.join(primary_dir, "release.keystore"), "wb") as kf:
+                    kf.write(b"primary-ks")
+                with open(os.path.join(secondary_dir, "release.properties"), "w", encoding="utf-8") as rf:
+                    rf.write("keyStore=release.keystore\nkeyAlias=atrainingtracker\n")
+                # Add a substantive commit so beta stage runs again
+                with open(os.path.join(secondary_dir, "work.txt"), "w", encoding="utf-8") as wf:
+                    wf.write("change\n")
+                subprocess.check_call(["git", "add", "work.txt"], cwd=secondary_dir, stdout=subprocess.DEVNULL)
+                subprocess.check_call(["git", "commit", "-m", "ATT-10320: substantive change"], cwd=secondary_dir, env=_git_env(), stdout=subprocess.DEVNULL)
+
+                ks_seen_in_build = []
+
+                def _scenario_b_build(cmd, cwd):
+                    ks_local = os.path.join(cwd, "release.keystore")
+                    self.assertTrue(os.path.isfile(ks_local))
+                    ks_seen_in_build.append(stat.S_IMODE(os.stat(ks_local).st_mode))
+                    return _passing_gradle(cmd, cwd)
+
+                ok_b, _, msg_b = stage_beta_bundle(
+                    schicht_name="02_Spät", ticket_key="ATT-10320", release_date="2026-12-08",
+                    cache_dir=cache_dir, repo_root=secondary_dir,
+                    build_runner=_scenario_b_build, secrets_checker=lambda _: (True, "clean"),
+                )
+                self.assertTrue(ok_b, msg_b)
+                self.assertEqual(ks_seen_in_build, [0o600])
+                self.assertFalse(os.path.exists(os.path.join(secondary_dir, "release.keystore")))
+                self.assertTrue(os.path.isfile(os.path.join(secondary_dir, "release.properties")))
+                self.assertEqual(subprocess.check_output(["git", "status", "--porcelain"], cwd=secondary_dir, text=True).strip(), "")
+            finally:
+                subprocess.check_call(["git", "worktree", "remove", "--force", secondary_dir], cwd=primary_dir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 if __name__ == "__main__":

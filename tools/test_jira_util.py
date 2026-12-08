@@ -2960,6 +2960,8 @@ class TestWeeklyPlayStoreBetaOptionA(unittest.TestCase):
         self.assertNotIn("human-execution", kw["labels"])
         self.assertIn("weekly-play-store-beta", kw["labels"])
         self.assertIn("stage-beta-bundle", kw["description"])
+        self.assertIn("parallel_sprint_lock.py", kw["description"])
+        self.assertIn('Workspace: "share"', kw["description"])
         self.assertIn("route-po-action", kw["description"])
         self.assertIn("453", kw["description"])
         self.assertIn("app-release.aab", kw["description"])
