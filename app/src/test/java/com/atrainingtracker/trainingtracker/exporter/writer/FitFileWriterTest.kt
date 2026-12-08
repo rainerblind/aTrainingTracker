@@ -63,6 +63,7 @@ import com.garmin.fit.RecordMesgListener
 import com.garmin.fit.SessionMesg
 import com.garmin.fit.SessionMesgListener
 import com.garmin.fit.Sport
+import com.garmin.fit.SubSport
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -1311,6 +1312,78 @@ class FitFileWriterTest {
         assertEquals("primary block error", thrownPrimary?.message)
         assertEquals(1, thrownPrimary?.suppressed?.size)
         assertEquals("secondary close error", thrownPrimary?.suppressed?.firstOrNull()?.message)
+    }
+
+    @Test
+    fun testFitFileWriter_gravelMtbHikeWalkAndIndoorSubSports_decodeCleanlyInSessionAndLap() {
+        data class FitSportCase(
+            val label: String,
+            val bSport: BSportType,
+            val gcName: String,
+            val stravaName: String,
+            val tcxName: String,
+            val uiName: String,
+            val isTrainer: Int,
+            val expectedSport: Sport,
+            val expectedSubSport: SubSport
+        )
+
+        val cases = listOf(
+            FitSportCase("gravel", BSportType.BIKE, "gravel", "GravelRide", "Biking", "Gravel", 0, Sport.CYCLING, SubSport.GRAVEL_CYCLING),
+            FitSportCase("mtb", BSportType.BIKE, "mtb", "MountainBikeRide", "Biking", "MTB", 0, Sport.CYCLING, SubSport.MOUNTAIN),
+            FitSportCase("gravel_indoor", BSportType.BIKE, "gravel", "GravelRide", "Biking", "Gravel", 1, Sport.CYCLING, SubSport.INDOOR_CYCLING),
+            FitSportCase("bike_outdoor", BSportType.BIKE, "bike", "Ride", "Biking", "Bike", 0, Sport.CYCLING, SubSport.GENERIC),
+            FitSportCase("hike", BSportType.RUN, "hike", "Hike", "Walking", "Hike", 0, Sport.HIKING, SubSport.GENERIC),
+            FitSportCase("walk", BSportType.RUN, "walk", "Walk", "Walking", "Walk", 0, Sport.WALKING, SubSport.GENERIC),
+            FitSportCase("walk_indoor", BSportType.RUN, "walk", "Walk", "Walking", "Walk", 1, Sport.WALKING, SubSport.INDOOR_WALKING)
+        )
+
+        cases.forEach { tc ->
+            val summaryCursor = createMockSummaryCursor(isTrainer = tc.isTrainer)
+            every {
+                mockSqlDb.query(WorkoutSummaries.TABLE, any(), any(), any(), any(), any(), any())
+            } returns summaryCursor
+
+            val samplesCursor = createMockSamplesCursor(
+                listOf(
+                    mapOf(
+                        WorkoutSamplesDbHelper.TIME to "2026-10-03 10:00:00",
+                        SensorType.HR.name to 135
+                    )
+                )
+            )
+            every {
+                mockSqlDb.query(match { it.startsWith("samples_") }, any(), any(), any(), any(), any(), any())
+            } returns samplesCursor
+
+            every { mockSportTypeDb.getBSportType(1L) } returns tc.bSport
+            every { mockSportTypeDb.getGcName(1L) } returns tc.gcName
+            every { mockSportTypeDb.getStravaName(1L) } returns tc.stravaName
+            every { mockSportTypeDb.getTcxName(1L) } returns tc.tcxName
+            every { mockSportTypeDb.getUIName(1L) } returns tc.uiName
+            every { mockLapsDb.getLaps(101L) } returns emptyList()
+
+            val exportInfo = ExportInfo("workout_fit_${tc.label}", FileFormat.FIT, ExportType.FILE)
+            val result = FitFileWriter(mockContext).doExport(exportInfo)
+            assertTrue("${tc.label}: FIT export must succeed", result.success())
+
+            val sessions = mutableListOf<SessionMesg>()
+            val laps = mutableListOf<LapMesg>()
+            val decode = Decode()
+            val broadcaster = MesgBroadcaster(decode)
+            broadcaster.addListener(SessionMesgListener { sessions.add(it) })
+            broadcaster.addListener(LapMesgListener { laps.add(it) })
+            FileInputStream(File(tempDir, exportInfo.shortPath)).use {
+                assertTrue("${tc.label}: FIT file must decode", decode.read(it, broadcaster))
+            }
+
+            assertEquals("${tc.label}: expected 1 SessionMesg", 1, sessions.size)
+            assertEquals("${tc.label}: Session Sport mismatch", tc.expectedSport, sessions[0].sport)
+            assertEquals("${tc.label}: Session SubSport mismatch", tc.expectedSubSport, sessions[0].subSport)
+            assertEquals("${tc.label}: expected 1 LapMesg", 1, laps.size)
+            assertEquals("${tc.label}: Lap Sport mismatch", tc.expectedSport, laps[0].sport)
+            assertEquals("${tc.label}: Lap SubSport mismatch", tc.expectedSubSport, laps[0].subSport)
+        }
     }
 }
 

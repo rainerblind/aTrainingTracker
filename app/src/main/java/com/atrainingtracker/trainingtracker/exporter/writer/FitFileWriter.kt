@@ -21,7 +21,6 @@ package com.atrainingtracker.trainingtracker.exporter.writer
 import android.content.Context
 import android.util.Log
 import com.atrainingtracker.BuildConfig
-import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.database.DatabaseConstants
 import com.atrainingtracker.trainingtracker.database.ExtremaType
@@ -30,8 +29,6 @@ import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
 import com.atrainingtracker.trainingtracker.exporter.ExportInfo
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
-import com.atrainingtracker.trainingtracker.settings.PoolLengthUnit
-import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSampleRecord
@@ -42,7 +39,6 @@ import com.garmin.fit.DeveloperDataIdMesg
 import com.garmin.fit.DeveloperField
 import com.garmin.fit.DeviceIndex
 import com.garmin.fit.DeviceInfoMesg
-import com.garmin.fit.DisplayMeasure
 import com.garmin.fit.Event
 import com.garmin.fit.EventMesg
 import com.garmin.fit.EventType
@@ -59,8 +55,6 @@ import com.garmin.fit.Manufacturer
 import com.garmin.fit.RadarThreatLevelType
 import com.garmin.fit.RecordMesg
 import com.garmin.fit.SessionMesg
-import com.garmin.fit.Sport
-import com.garmin.fit.SubSport
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -346,56 +340,18 @@ class FitFileWriter(context: Context) : BaseFileWriter(context.applicationContex
             val includeCadenceData = !isStravaExport || haveCadence
             val includeAltitudeData = !isStravaExport || haveAltitude
 
-            // Determine sport mapping
-            var sport = Sport.GENERIC
-            var subSport = SubSport.GENERIC
-
+            // Determine canonical FIT Sport & SubSport mapping (REQ-DAT-018, REQ-DAT-041.4)
             val sportTypesRepo = SportTypesRepository.getInstance(mContext)
-            val bSport = sportTypesRepo.getBSportType(sportTypeId)
-            val tcxName = sportTypesRepo.getTcxName(sportTypeId) ?: ""
-            val stravaName = sportTypesRepo.getStravaName(sportTypeId) ?: ""
-            val gcName = sportTypesRepo.getGcName(sportTypeId) ?: ""
-            val tcxLower = tcxName.lowercase(Locale.US)
-            val isSwimmingSport = tcxLower.contains("swim")
-                || "Swim".equals(stravaName.trim(), ignoreCase = true)
-                || "swim".equals(gcName.trim(), ignoreCase = true)
-
-            var sessionPoolLengthMeters: Float? = null
-            var sessionPoolLengthUnit: DisplayMeasure? = null
-
-            if (isSwimmingSport) {
-                sport = Sport.SWIMMING
-                val isIndoorSwim = indoorTrainerSession || sportTypesRepo.isIndoorSportType(sportTypeId)
-                val configuredPoolLengthMeters = SettingsDataStoreJavaHelper.getDefaultPoolLengthMeters(mContext)
-                if (isIndoorSwim || configuredPoolLengthMeters > 0.0f) {
-                    subSport = SubSport.LAP_SWIMMING
-                    if (configuredPoolLengthMeters > 0.0f) {
-                        sessionPoolLengthMeters = configuredPoolLengthMeters
-                        val unit = SettingsDataStoreJavaHelper.getDefaultPoolLengthUnit(mContext)
-                        sessionPoolLengthUnit = if (unit == PoolLengthUnit.YARDS) {
-                            DisplayMeasure.STATUTE
-                        } else {
-                            DisplayMeasure.METRIC
-                        }
-                    }
-                }
-            } else if (bSport == BSportType.BIKE) {
-                sport = Sport.CYCLING
-                if (indoorTrainerSession) {
-                    subSport = SubSport.INDOOR_CYCLING
-                }
-            } else if (bSport == BSportType.RUN) {
-                if (tcxLower.contains("walk") || tcxLower.contains("hike")) {
-                    sport = Sport.WALKING
-                } else {
-                    sport = Sport.RUNNING
-                    if (indoorTrainerSession) {
-                        subSport = SubSport.TREADMILL
-                    }
-                }
-            } else if (indoorTrainerSession) {
-                sport = Sport.FITNESS_EQUIPMENT
-            }
+            val resolvedSport = ExportSportMapper.resolveFitSport(
+                context = mContext,
+                sportTypesRepo = sportTypesRepo,
+                sportTypeId = sportTypeId,
+                indoorTrainerSession = indoorTrainerSession
+            )
+            val sport = resolvedSport.sport
+            val subSport = resolvedSport.subSport
+            val sessionPoolLengthMeters = resolvedSport.sessionPoolLengthMeters
+            val sessionPoolLengthUnit = resolvedSport.sessionPoolLengthUnit
 
             // 2. Iterate samples and write RecordMesg entries
             var resolvedWorkoutId = this.workoutID

@@ -1,9 +1,9 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 1 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P1`  
-**Version**: 1.0.5  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.6  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Clean  
 
@@ -1192,14 +1192,14 @@
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `FitFileWriter.java`, `FileFormat.java`, `ExportManager.java`, `TrainingApplication.java`, `ExportSettingsDialog.kt`
+- **Implementation**: `FitFileWriter.kt`, `ExportSportMapper.kt`, `FileFormat.java`, `ExportManager.java`, `TrainingApplication.java`, `ExportSettingsDialog.kt`
 - **Rationale**: The system SHALL export workout sessions to binary Garmin FIT format (`.fit`) utilizing the official Garmin FIT SDK (`com.garmin:fit`):
 1. *FIT Protocol & SDK Integration*: The system SHALL utilize `com.garmin.fit.FileEncoder` with protocol `Fit.ProtocolVersion.V2_0` to encode valid, CRC-protected binary `.fit` activity files.
 2. *FIT Message Pipeline Hierarchy (`FitFileWriter`)*:
 • `FileIdMesg`: Set `type = File.ACTIVITY`, `manufacturer = Manufacturer.DEVELOPMENT`, `product = 1`, `serialNumber = 1L`, and `timeCreated` matching the workout start time.
 • `ActivityMesg`: Set `timestamp` matching workout end time, `totalTimerTime` matching elapsed duration in seconds, `numSessions = 1`, and `type = Activity.MANUAL`.
-• `SessionMesg`: Set `startTime`, `timestamp` (end time), `totalElapsedTime`, `totalTimerTime`, `totalDistance` in meters, `sport` mapped from `SportType` (`Sport.CYCLING`, `Sport.RUNNING`, `Sport.WALKING`, `Sport.SWIMMING`, `Sport.TRANSITION`, `Sport.FITNESS_EQUIPMENT`, or `Sport.GENERIC`), `subSport = SubSport.GENERIC`, `totalCycles` (total steps/pedal revolutions if available), `totalCalories`, and session summary statistics (`avgSpeed`, `maxSpeed`, `avgHeartRate`, `maxHeartRate`, `avgCadence`, `maxCadence`, `avgPower`, `maxPower`, `totalAscent`, `totalDescent`) extracted from `WorkoutData` and `extrema_values`.
-• `LapMesg`: For workouts with laps/intervals in `Laps.db`, the system SHALL encode a `LapMesg` for each lap, setting `startTime`, `timestamp`, `totalElapsedTime`, `totalTimerTime`, `totalDistance`, lap averages/extrema, and `intensity`.
+• `SessionMesg`: Set `startTime`, `timestamp` (end time), `totalElapsedTime`, `totalTimerTime`, `totalDistance` in meters, `sport` and `subSport` mapped canonically via `ExportSportMapper` from `SportTypesRepository` metadata and `indoorTrainerSession` (`Sport.SWIMMING` + `SubSport.LAP_SWIMMING`/`GENERIC`; `Sport.CYCLING` + `SubSport.INDOOR_CYCLING` when indoor, else `SubSport.GRAVEL_CYCLING` for Gravel, `SubSport.MOUNTAIN` for MTB, `SubSport.GENERIC` otherwise; `Sport.HIKING` + `SubSport.GENERIC` for Hike; `Sport.WALKING` + `SubSport.INDOOR_WALKING`/`GENERIC` for Walk; `Sport.RUNNING` + `SubSport.TREADMILL`/`GENERIC` for Run; `Sport.FITNESS_EQUIPMENT` for indoor unknown or `Sport.GENERIC`), `totalCycles` (total steps/pedal revolutions if available), `totalCalories`, and session summary statistics (`avgSpeed`, `maxSpeed`, `avgHeartRate`, `maxHeartRate`, `avgCadence`, `maxCadence`, `avgPower`, `maxPower`, `totalAscent`, `totalDescent`) extracted from `WorkoutData` and `extrema_values`.
+• `LapMesg`: For workouts with laps/intervals in `Laps.db`, the system SHALL encode a `LapMesg` for each lap, setting `startTime`, `timestamp`, `totalElapsedTime`, `totalTimerTime`, `totalDistance`, `sport`, `subSport`, lap averages/extrema, and `intensity`.
 • `RecordMesg`: The system SHALL iterate all recorded sample points (`samplesTable`), encoding sequential `RecordMesg` entries containing: `timestamp`, `positionLat` (degrees converted to semicircles: `degrees * (2^31 / 180.0)`), `positionLong` (semicircles), barometric/calibrated `altitude` (meters), `distance` (cumulative meters), `speed` (m/s), `heartRate` (bpm), `cadence` (rpm), `power` (watts), and ambient `temperature` (Celsius) when present in the sample record.
 3. *Export Architecture Integration (`FileFormat`, `ExportManager`, `TrainingApplication`, `ExportSettingsDialog`)*:
 • `FileFormat.java` SHALL define `FIT("FIT", ".fit", R.string.FIT)` and include `FIT` in `STANDARD_FILE_FORMATS`.
@@ -1234,7 +1234,7 @@
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `LegacyImportEngine.kt`, `BackupRestoreViewModel.kt`, `ImportBackupTabsScreen.kt`, `strings.xml` (9 locales)
+- **Implementation**: `LegacyImportEngine.kt`, `FitSportMapper.kt`, `BackupRestoreViewModel.kt`, `ImportBackupTabsScreen.kt`, `strings.xml` (9 locales)
 - **Rationale**: The system SHALL import external binary Garmin FIT activity files (`.fit`) into the application's local workout database utilizing the official Garmin FIT SDK (`com.garmin:fit`):
 1. *FIT Stream Decoding (`LegacyImportEngine.importFromFit`)*:
 • The system SHALL utilize `com.garmin.fit.Decode` and `com.garmin.fit.MesgBroadcaster` to parse `.fit` input streams with CRC and header integrity checks.
@@ -1242,7 +1242,7 @@
 • `LapMesg`: The system SHALL extract lap intervals and persist them into `LapsDatabaseManager`.
 • `SessionMesg` / `ActivityMesg`: The system SHALL extract workout timing (`TIME_START`, elapsed time, timer time), total distance, calories, and averages/extrema for HR, speed, cadence, and power.
 2. *Intelligent Sport Mapping*:
-• The system SHALL map FIT `Sport` and `SubSport` enums to `BSportType` (`Sport.CYCLING` -> `BIKE`, `Sport.RUNNING` / `WALKING` -> `RUN`, `Sport.SWIMMING` / other -> `OTHER` / `UNKNOWN`) and resolve `SPORT_ID` via `SportTypeDatabaseManager`.
+• The system SHALL map FIT `Sport` and `SubSport` enums to `BSportType` (`Sport.CYCLING` -> `BIKE`, `Sport.RUNNING` / `WALKING` / `HIKING` -> `RUN`, `Sport.SWIMMING` / other -> `OTHER` / `UNKNOWN`) and resolve `SPORT_ID` via `SportTypeDatabaseManager`.
 3. *Multi-Dimensional Duplicate Detection & Mutex Confinement*:
 • Within `importMutex.withLock`, the system SHALL evaluate `isWorkoutExisting(summaryDb, fileBaseName, timeStart, bSportType)`. If a duplicate exists (exact file name, exact start time, or $\le 180$s epoch proximity with matching sport), the importer SHALL return `ImportStatus.DUPLICATE_SKIPPED` without throwing errors or interrupting batch imports.
 4. *Provenance Attribution*:
@@ -2543,8 +2543,8 @@
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `GCFileWriter.java`, `GCFileWriterTest.kt`
-- **Rationale**: The system SHALL modernize and harden `GCFileWriter.java` conforming to the GoldenCheetah Ride JSON specification (ATT-2169):
+- **Implementation**: `GCFileWriter.java`, `ExportSportMapper.kt`, `GCFileWriterTest.kt`
+- **Rationale**: The system SHALL modernize and harden `GCFileWriter.java` conforming to the GoldenCheetah Ride JSON specification (JsonRideFile.y, ATT-2169, ATT-10079):
 1. *Pure Numeric JSON Sample Metrics (Locale-Independent)*:
 • All sample telemetry metrics in GoldenCheetah JSON export (`KM`, `KPH`, `WATTS`, `CAD`, `NM`, `ALT`, `LRBALANCE`, `LTE`, `RTE`, `LPS`, `RPS`, `LAT`, `LON`) SHALL be serialized into the JSON `SAMPLES` array as raw JSON numeric literals (`Double` or `Int`).
 • String formatting with `Locale.getDefault()` and decimal commas (e.g. `"12,345"`) SHALL be completely eliminated.
@@ -2556,17 +2556,17 @@
 • When recorded laps exist for the workout (`LapsDatabaseManager.getInstance(mContext).getLaps(workoutID)`), `GCFileWriter` SHALL serialize an `"INTERVALS"` JSON array nested under `"RIDE"`.
 • Each interval item SHALL contain `NAME` (string, e.g. `"Lap 1"`), `START` (elapsed seconds integer), and `STOP` (elapsed seconds integer).
 4. *Metadata Tags Alignment*:
-• The `"TAGS"` block SHALL populate `"Sport"` (via `SportTypeDatabaseManager.getGcName`), `"Workout Code"` (trimmed), `"Workout Title"` (when present and non-empty), `"Notes"` (when present and non-empty), `"Device"` (`TrainingApplication.getAppName()`), and `"Data"` (sensor capabilities string).
+• The `"TAGS"` block SHALL populate canonical GoldenCheetah `"Sport"` (e.g., `"Bike"`, `"Run"`, `"Walk"`, `"Swim"`, preserving custom non-built-in `gcName` values and `""` for `OTHER`) and conditional non-blank `"SubSport"` (`"Mountain"`, `"Gravel Cycling"`, `"Hiking"`, `"Indoor Cycling"`, `"Treadmill"`, `"Indoor Walking"`, `"Lap Swimming"`) via `ExportSportMapper` + `SportTypesRepository`, alongside `"Workout Code"` (trimmed), `"Workout Title"` (when present and non-empty), `"Notes"` (when present and non-empty), `"Device"` (`TrainingApplication.getAppName()`), and `"Data"` (sensor capabilities string).
 5. *Thread-Safe, UTC-Anchored Start Time*:
 • `STARTTIME` conversion SHALL execute using thread-safe date formatters configured with `TimeZone.getTimeZone("UTC")` and `Locale.US`, generating `"yyyy/MM/dd HH:mm:ss UTC"`.
 6. *Resource Safety*:
 • `BufferedWriter` and SQLite `Cursor` SHALL be managed within `try-with-resources` blocks to ensure unconditional cleanup upon normal exit or exceptional failure.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement `REQ-DAT-027` (*GoldenCheetah JSON File Export Format and Data Integrity Verification*). Targets `GCFileWriter.java` and `GCFileWriterTest.kt`.
-2. *Historical Origin & Commit Trace*: Early prototype in `GCFileWriter.java` (`FileFormat.GOLDEN_CHEETAH`).
-3. *Root Reason for Existing Formulation*: Early implementation relied on `String.format(Locale.getDefault(), ...)` and basic tag structures.
-4. *Preservation of Core Invariants*: The output file extension remains `.json`. Exporter contract with `BaseFileWriter`, `ExportManager`, and `ExportInfo` is strictly preserved.
+1. *Original Requirement ID & Target*: Evolves `REQ-DAT-027` (*GoldenCheetah JSON File Export Format and Data Integrity Verification*, `ATT-2169`), `REQ-DAT-018`, and `REQ-DAT-019` across `GCFileWriter.java`, `FitFileWriter.kt`, `ExportSportMapper.kt`, and `FitSportMapper.kt` (`ATT-10079`, PO Review follow-up of `ATT-10052`).
+2. *Historical Origin & Commit Trace*: `ATT-2169` modernized numeric JSON & `TAGS` in `GCFileWriter.java`; `ATT-10052` added built-in `GRAVEL` (`gcName="gravel"`, `stravaName="GravelRide"`) and `HIKE` (`gcName="hike"`, `stravaName="Hike"`) defaults.
+3. *Root Reason for Existing Formulation*: Early `GCFileWriter` passed raw lowercase `SportTypeDatabaseManager.getGcName()` directly into `"Sport"` without emitting `"SubSport"`.
+4. *Preservation of Core Invariants*: Output file extension `.json`, numeric JSON literals, `INTERVALS`, UTC `STARTTIME`, empty `""` for `OTHER`, verbatim custom non-built-in `gcName` values, and `BaseFileWriter`/`ExportManager` contracts remain strictly preserved without DB schema or UI changes (`ATT-10080`).
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* a workout recorded on a device operating in German locale (`Locale.GERMANY`),
@@ -2578,6 +2578,9 @@
 • *Given* a workout with 2 or more recorded laps in `LapsDatabaseManager`,
 • *When* exported to GoldenCheetah JSON,
 • *Then* the JSON contains an `"INTERVALS"` array with exact start/stop seconds and lap titles matching the recorded laps.
+• *Given* built-in or inferred Gravel, MTB, Bike, Run, Walk, Hike, Swim, indoor trainer, or custom sport types,
+• *When* exported to GoldenCheetah JSON via `GCFileWriter`,
+• *Then* `"TAGS"."Sport"` emits canonical Title-Case `"Bike"`/`"Run"`/`"Walk"`/`"Swim"` (or custom `gcName`) and `"TAGS"."SubSport"` emits `"Gravel Cycling"`, `"Mountain"`, `"Hiking"`, `"Indoor Cycling"`, `"Treadmill"`, `"Indoor Walking"`, or `"Lap Swimming"` when applicable.
 • *Given* the complete unit test suite,
 • *When* executing `./gradlew testDebugUnitTest`,
 • *Then* 100% of tests pass without regression.
@@ -3294,3 +3297,4 @@
 | `1.0.2` | 2026-11-19 | AI Agent (`ATT-8325`) | `ATT-8325` | Promoted 24 eligible Data Migration & Export requirements to `[Verified]` after Stage 4 deterministic test verification (holding `REQ-EXP-001` & `REQ-MIG-014` at `[Implemented]` per multi-TST guard). |
 | `1.0.3` | 2026-11-20 | Lane A Flash (`ATT-8330`, `--as agent1`) | `ATT-8330` | Promoted `REQ-DAT-008` to `[Verified]` (`TST-UNT-014`, Gate 4 `3e20473b`); preserved `REQ-EXP-006` (`[Verified]`). |
 | `1.0.5` | 2026-11-30 | Lane 2 (`ATT-9890`, `--as agent1`) | `ATT-9890` | Aligned `REQ-MIG-045.1` worker `maxHeapSize` reference (`768m` -> `1536m`) with `REQ-PRO-025`. |
+| `1.0.6` | 2026-12-08 | Lane 3 Author (`ATT-10079`, `--as agent1`) | `ATT-10079` | Refined and verified `REQ-DAT-027`, `REQ-DAT-018`, and `REQ-DAT-019` (`[Verified]`) for canonical GoldenCheetah `Sport`/`SubSport` tags, FIT Gravel/MTB/Hike sport/subsport mapping, `Sport.HIKING` FIT import symmetry, 9-locale `GC_Sport_Types`/`TCX_Sport_Types`/UI aliases, and `VirtualRide`/`VirtualRun` indoor precedence (`ExportSportMapper.kt`, `48/48` targeted tests PASS across 5 suites, `:app:detekt` `0` findings, plus `auto_gate.py` dependent regression gate). |
