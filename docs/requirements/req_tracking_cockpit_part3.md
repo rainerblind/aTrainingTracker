@@ -1,16 +1,16 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.185  
-**Status**: Approved  
+**Version**: 1.0.187  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 104
+**Total Requirements**: 105
 
 ---
 
@@ -3190,6 +3190,32 @@
 • *Given* an active navigated `MapRoute` whose points have all-`null` or non-finite (`NaN`/`Infinity`) altitudes alongside `recordedPathPoints`, or a valid route with mixed `NaN` + finite boundary endpoints in `slicePath()`, *When* `TrackingElevationProfileResolver.resolve()` / `slicePath()` executes, *Then* all-null/non-finite routes fall back (`isRouteElevation == false`) and `slicePath()` never emits `NaN`/`Infinity`.
 • *Given* every `SensorType` in `SensorType.entries` and a legacy persisted `POWER_TO_WEIGHT` tile with `graphColor = "DYNAMIC_ZONE"`, *When* loading via `loadInitialState()`, switching via `onSensorTypeChanged()`, or invoking `onGraphColorChanged("DYNAMIC_ZONE")` / `saveChanges()`, *Then* UI/resolver/preview agree 100% (`POWER_TO_WEIGHT` -> `false`/`null`) and `"DYNAMIC_ZONE"` is normalized to `"GLOBAL_DEFAULT"` (never persisted and never disabling `ALL_METRIC`).
 
+### REQ-SEN-042: Incremental BLE Wheel Distance Continuity Across Mid-Workout GATT Disconnects & Wheel Plausibility Guard (`ATT-10322`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SEN-042`
+- **System Requirement(s)**: `SYSREQ-TRK-002` — Preserves monotonic BLE CSC (`0x2A5B`) and CPS (`0x2A63`) wheel session/lap distance accumulation across mid-workout GATT disconnects/reconnects without negative-increment drops or battery-pull `UINT32` wrap spikes (refining `REQ-SET-124` and `REQ-CON-024.4`, harmonizing with `REQ-FIL-038.1`; zero new GATT profiles or external interfaces).
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `CscRevolutionTracker.kt`, `BTLEBikeDevice.java`, `BTLEBikePowerDevice.java`
+- **Localization Parity**: `N/A - 0 string changes (pure BLE wheel revolution & accumulator telemetry fix)`
+- **Rationale**: `BTLEBikeDevice.unregisterSensors()` and `BTLEBikePowerDevice.unregisterSensors()` call `mCscRevolutionTracker.reset()` on transient GATT disconnects (`REQ-CON-024.4`), while `MyAccumulatorSensor.deactivateSensor()` silently preserves pre-disconnect totals and `mLastAbsoluteValue` (`REQ-FIL-038.1`). Feeding post-reconnect relative `distanceMeters` into `MyAccumulatorSensor.accumulate()` produces a large negative diff (`-946.248 m`), logs `"Negative increment detected"`, and drops moving wheel packets on every reconnect, initial start, and lap reset (`ATT-10322`).
+- **Description**:
+  1. *Per-Packet Incremental Wheel Delta & Reconnect Continuity (`REQ-SEN-042.1`)*: `CscRevolutionTracker.WheelUpdate` SHALL expose per-packet `deltaDistanceMeters = calibrationFactor * revDiff` (and `timeDiff`) alongside cumulative `distanceMeters` on `WheelStatus.COMPUTED`. `BTLEBikeDevice.applyWheelSample()` (shared by `BTLEBikeSpeedDevice`, `BTLEBikeSpeedAndCadenceDevice`, and `BTLEBikePowerDevice`) SHALL feed `deltaDistanceMeters` via `distanceSensor.increment(deltaDistanceMeters)` and `lapDistanceSensor.increment(deltaDistanceMeters)` (guarded by `Double.isFinite(deltaDistanceMeters) && deltaDistanceMeters >= 0.0`, including `0.0` when `revDiff == 0` with advancing time for `WheelDistanceSynchronizer` freshness) instead of `accumulate(update.getDistanceMeters())`, eliminating `"Negative increment detected"` warnings and dropped revolutions on reconnect, initial start, and `newLap()`.
+  2. *Disconnect Speed Re-Anchoring & `> 64 s` / `> 32 s` Timer Rollover Safety (`REQ-SEN-042.2`)*: `BTLEBikeDevice.unregisterSensors()` and `BTLEBikePowerDevice.unregisterSensors()` SHALL continue invoking `mCscRevolutionTracker.reset()` so disconnects exceeding the `UINT16` `wheelEventTime` rollover period (`64 s` CSC `1024 Hz` / `32 s` CPS `2048 Hz`) re-anchor on packet #1 (`WheelStatus.INITIAL_BASELINE`) without emitting aliased `speedMps` spikes, while packet #2 immediately increments preserved `mDistanceSensor` and `mLapDistanceSensor` totals.
+  3. *Wheel Plausibility Guard Against Battery-Pull Rollbacks & Speed Spikes (`REQ-SEN-042.3`)*: `CscRevolutionTracker.processWheel()` SHALL enforce physical plausibility bounds (`revDiff <= MAX_PLAUSIBLE_WHEEL_REV_DIFF` [`10_000L`], finite `deltaDistanceMeters >= 0.0`, finite `speedMps in 0.0..MAX_PLAUSIBLE_WHEEL_SPEED_MPS` [`70.0` m/s]). Samples violating these bounds (e.g., mid-connection hardware counter rollback `444 -> 0` yielding `UINT32` wrap `4_294_966_852` revs, or implausible speed spikes) MUST return `WheelStatus.IGNORED_OUT_OF_RANGE` (`deltaDistanceMeters = 0.0`), re-anchor `initWheelRevolutions = maskedRevs`, unconditionally update `lastWheelRevolutions` and `lastWheelEventTime`, and MUST NOT update `speedSensor`, `paceSensor`, `distanceSensor`, `lapDistanceSensor`, or `wheelNotificationTarget.notifyWheelRevolutions(...)`. Legitimate `UINT32` revolution wraps (`0xFFFFFFFE -> 2`, `revDiff = 4`) and `UINT16` event-time rollovers (`65000 -> 500`) SHALL continue computing normally.
+  4. *Pause/Tracking Gating, Lap Parity & Preserved Contracts (`REQ-SEN-042.4`)*: `MyAccumulatorSensor` `mRespectPause = true` gating (`!isTracking() || isPaused() || isAutoPaused()`) and `newLap()` independent lap-distance reset MUST remain fully intact via `increment()`. `BTLEBikeDevice` (`notifyWheelRevolutions` emitted on `COMPUTED` only), `BTLEBikePowerDevice` (`notifyWheelRevolutions` omitted), `BTLEBikeCadenceDevice` null-sensor safety, `CscRevolutionTracker` crank cadence (`0.0..250.0` rpm) & `MAX_IDENTICAL = 4` zeroing, `MyAccumulatorSensor.java`, `MyBTLEDevice.java`, and 9-locale strings (`0` edits) MUST remain intact; `CscRevolutionTracker.kt <= 260` LoC and `BTLEBikeDevice.java <= 275` LoC.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Net-new `REQ-SEN-042`, refining `REQ-SET-124` (`req_settings_profiles.md:2993`) and `REQ-CON-024.4` (`req_tracking_cockpit_part1.md:3059`), harmonizing with `REQ-FIL-038.1` (`req_tracking_cockpit_part3.md:1285`).
+2. *Historical Origin & Commit Trace*: `18d6297d` (`ATT-6162` disconnect reset), `db8d50c1` (`ATT-6042` shared `CscRevolutionTracker`), `4da787be` (`ATT-9955` per-sensor `notifyWheelRevolutions`), `ATT-8994` (`REQ-FIL-038.1` silent accumulator deactivation).
+3. *Root Reason for Existing Formulation*: `ATT-6162`/`ATT-6042` reset `CscRevolutionTracker` on disconnect to block aliased `UINT16` deltas and retained legacy `accumulate(distanceMeters)` before `ATT-8994` preserved `MyAccumulatorSensor` totals across disconnects.
+4. *Preservation of Core Invariants*: Keeps `mCscRevolutionTracker.reset()` in `unregisterSensors()`, `1024`/`2048 Hz` wheel resolutions, `MAX_IDENTICAL = 4`, crank `0..250 rpm` guard, `UINT16`/`UINT32` wraps, `mRespectPause` gating, `BTLEBikeDevice`-only `notifyWheelRevolutions`, and zero changes to `MyAccumulatorSensor`/`MyBTLEDevice`/ANT+/UI.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `BTLEBikeSpeedDevice`, `BTLEBikeSpeedAndCadenceDevice`, or `BTLEBikePowerDevice` accumulating `948.384 m` (`444` revs at `2.136 m`), disconnecting (`unregisterSensors()`), reconnecting (`registerSensors()`, `INITIAL_BASELINE` at `rev = 444`), and emitting `rev = 445, 446, 447` during active tracking, *When* `applyWheelSample` runs, *Then* `0` `"Negative increment detected"` warnings are logged, packet `rev = 445` increments immediately (`+2.136 m`), total distance equals `954.792 m` (or `6.408 m` if pre-disconnect revs occurred while paused), and `mLapDistanceSensor` increments identically (and accumulates from packet #1 after `newLap()`).
+• *Given* a `> 64 s` (CSC) / `> 32 s` (CPS) disconnect or a sensor battery-pull counter reset to `0` (both across disconnect and mid-connection without disconnect), *When* packets resume, *Then* packet #1 post-disconnect emits no aliased `speedMps` spike, a mid-connection rollback to `0` returns `IGNORED_OUT_OF_RANGE` (`0` distance/speed/`notifyWheelRevolutions` corruption) and re-anchors cleanly for the next moving packet, and legitimate `UINT32` wrap (`0xFFFFFFFE -> 2`) computes accurately.
+
 ---
 
 ## Change History
@@ -3487,3 +3513,5 @@
 | `1.0.183` | 2026-12-06 | Lane 2 Author (`ATT-10148`, `--as agent1`) | `ATT-10148` | Gate 3 (`ATT-10187`) Rev 1 hardening on `[Planned]` `REQ-TRK-101.1`–`.4`: normalized legacy `"DYNAMIC_ZONE"` -> `"GLOBAL_DEFAULT"` across `loadInitialState()`, `onSensorTypeChanged()`, `onGraphColorChanged()`, and `saveChanges()`; aligned `EXPONENTIAL_SMOOTHING` strictly to `0.01..1.0` with unconditional resync on mode/type switches and explicit `saveEnabled = true` on non-numeric/preset modes; pre-sanitized `slicePath()` endpoints (`takeIf { it.isFinite() }`); hardened clean `NonNull -> null` `matchedLocation` flicker, shared post-`METER_PER_FOOT` `parsedAltitudeMeters`, and ASCII `[0-9]` regex. |
 | `1.0.184` | 2026-12-06 | Lane 2 Author (`ATT-10148`, `--as agent1`) | `ATT-10148` | Promoted `REQ-TRK-101` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-10187`) PASS, Stage 4/5 implementation (`LocaleNumberParser.kt` `45/60`, `SensorSourceDialog.kt` `648/655`, `ConfigureFilterDialog.kt` `468/470`, `TrackingElevationProfileResolver.kt` `182/190`, `EditSensorFieldViewModel.kt` `917/930`, `TrackingSparklineResolver.kt` `279/285`, `SensorSparklineView.kt` `753/755` LoC; `0` Detekt findings; `0` production compiler warnings), Tier-1 targeted `168/168` PASS across `18` suites + `:app:assembleDebug`, `Rule 8.5` German (`de`) Robolectric PNGs + live `emulator-5554` `SensorSourceDialog` verification (`APP_PID=21252`, `CRASHES=NONE`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10148/`. |
 | `1.0.185` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |
+| `1.0.186` | 2026-12-08 | Lane 2 Author (`ATT-10322`, `--as agent1`) | `ATT-10322` | Added `[Planned]` `REQ-SEN-042` (`.1`–`.4`, linked to `SYSREQ-TRK-002`, refining `REQ-SET-124` and `REQ-CON-024.4`) for incremental BLE CSC/CPS wheel distance continuity across mid-workout GATT disconnects, preserved `> 64 s`/`> 32 s` reconnect speed re-anchoring, and `WheelStatus.IGNORED_OUT_OF_RANGE` battery-pull / speed-spike plausibility guard (`N/A - 0 string changes`). |
+| `1.0.187` | 2026-12-08 | Lane 2 Author (`ATT-10322`, `--as agent1`) | `ATT-10322` | Promoted `REQ-SEN-042` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-10327`) PASS, Stage 4/5 implementation (`CscRevolutionTracker.kt` `251/260` LoC, `BTLEBikeDevice.java` `266/275` LoC; `BTLEBikePowerDevice.java` `425`, `MyAccumulatorSensor.java` `235`, `MyBTLEDevice.java` `1,498` untouched; `my_btle_device.md` `v1.0.25`; `0` UI/string/DB edits), Tier-1 targeted `78/78` PASS across `8` suites (`CscRevolutionTrackerTest 16/16`, `BTLEMeasurementParsingTest 25/25`, `MyAccumulatorSensorTest 7/7`, `AccumulatorTest 5/5`, `HardwareHalIngestionIntegrationTest 5/5`, `ArchitectureConformanceContractTest 14/14`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`), SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10322/`, and `docs/engineering/walkthroughs/ATT-10322_walkthrough.md`. |

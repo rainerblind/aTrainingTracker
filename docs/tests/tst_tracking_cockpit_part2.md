@@ -1,16 +1,16 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.200  
-**Status**: Approved  
+**Version**: 1.0.202  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 155
+**Total Tests**: 156
 
 ---
 
@@ -3188,6 +3188,25 @@
      • Exhaustively iterate `SensorType.entries` asserting 100% agreement between `TrackingSparklineResolver.isDynamicZoneSupported(type)`, `EditDialogUiState(selectedSensorType = type).isDynamicZoneSupported`, `resolvePreviewSparklineZoneThresholds(type, "DYNAMIC_ZONE") != null`, and `resolveSparklineZoneThresholds` capability for `BIKE`, explicitly asserting `SensorType.POWER_TO_WEIGHT` returns `false` / `null` everywhere.
      • Verify legacy persisted `POWER_TO_WEIGHT` config with `graphColor = "DYNAMIC_ZONE"` normalizes to `"GLOBAL_DEFAULT"` in `loadInitialState()` (keeping `ALL_METRIC` scope enabled), switching `POWER` (`"DYNAMIC_ZONE"`) -> `POWER_TO_WEIGHT` normalizes to `"GLOBAL_DEFAULT"`, and `onGraphColorChanged("DYNAMIC_ZONE")` / `saveChanges()` never persists `"DYNAMIC_ZONE"` on unsupported sensors.
 
+### TST-SEN-042: **Incremental BLE Wheel Distance Reconnect Continuity & Wheel Plausibility Guard Verification Suite (`ATT-10322`)** [Verified]
+- **Requirement(s)**: `REQ-SEN-042` (`REQ-SEN-042.1`–`REQ-SEN-042.4`)
+- **Component**: `CscRevolutionTracker.kt`, `BTLEBikeDevice.java`, `BTLEBikePowerDevice.java`, `CscRevolutionTrackerTest.kt`, `BTLEMeasurementParsingTest.kt`, `MyAccumulatorSensorTest.kt`, `AccumulatorTest.kt`, `HardwareHalIngestionIntegrationTest.kt`
+- **Jira**: `ATT-10322` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *Mid-Workout Disconnect/Reconnect Continuity Across All 3 BLE Wheel Drivers (`TST-SEN-042.1` — `BTLEMeasurementParsingTest`)*:
+     • Exercise `BTLEBikeSpeedDevice`, `BTLEBikeSpeedAndCadenceDevice`, and `BTLEBikePowerDevice` accumulating `444` revolutions (`948.384 m` at `2.136 m`), calling `unregisterSensors()` -> `registerSensors()`, emitting post-reconnect `INITIAL_BASELINE` (`rev = 444`) followed by `rev = 445, 446, 447`.
+     • Assert `0` `Log.w("MyAccumulatorSensor", ...)` negative-increment warnings, immediate `+2.136 m` accumulation on packet `rev = 445`, exact session total `948.384 + 3 * 2.136 = 954.792 m`, and identical `mLapDistanceSensor` parity across all 3 drivers.
+     • Verify initial workout start (`100 -> 101 -> 103`, `+3` revs) accumulates exact `2.096 * 3` without dropping packet #2 (`TST-SET-126.2` assertions updated from legacy dropped-packet `2.096 * 2`).
+  2. *`> 64 s` / `> 32 s` Timer Rollover Reconnect & Battery-Pull Rollback Protection (`TST-SEN-042.2` — `CscRevolutionTrackerTest`, `BTLEMeasurementParsingTest`)*:
+     • Verify post-disconnect reconnect with aliased `> 64 s` (CSC `1024 Hz`) / `> 32 s` (CPS `2048 Hz`) `wheelEventTime` returns `INITIAL_BASELINE` on packet #1 (zero `speedMps` spike) and accumulates packet #2 normally.
+     • Verify genuine hardware battery-pull counter reset to `0`: (a) across disconnect (`444 -> disconnect -> 0 -> 1`) accumulates `+2.136 m` cleanly without negative-increment drop; (b) mid-connection without disconnect (`444 -> 0`, `1 -> 0`, and `calibrationFactor = 0.0` rollback) returns `WheelStatus.IGNORED_OUT_OF_RANGE`, emits `0` speed/distance/`notifyWheelRevolutions` corruption, re-anchors `lastWheelRevolutions` & `initWheelRevolutions` to `0`, and computes `+2.136 m` on the very next moving packet (`rev = 1`).
+     • Verify speed spikes `> 70.0 m/s` return `IGNORED_OUT_OF_RANGE` while exact boundary `70.0 m/s`, `revDiff == 0` (`deltaDistanceMeters = 0.0`, `paceSpm = null`), and legitimate `UINT32` wrap (`0xFFFFFFFE -> 2`, `revDiff = 4`, `deltaDistanceMeters = 8.0`) compute accurately.
+  3. *Pause / Auto-Pause / Not-Tracking Gating & Independent Lap Distance Parity (`TST-SEN-042.3` — `BTLEMeasurementParsingTest`)*:
+     • Verify pre-disconnect revolutions occurring while paused (`isPaused() == true`) or not tracking (`isTracking() == false`) accumulate `0.0 m`, and post-reconnect active packets `rev = 445, 446, 447` yield exact `3 * 2.136 = 6.408 m` for both `mDistanceSensor` and `mLapDistanceSensor`.
+     • Verify `isAutoPaused() == true` blocks post-reconnect increments until resumed, and `newLap()` resets `mLapDistanceSensor` independently (accumulating from the very first post-lap moving packet without dropping 1 revolution, both before and after a GATT disconnect).
+  4. *Regression, Downstream Parity & Contract Hygiene (`TST-SEN-042.4` — `CscRevolutionTrackerTest`, `BTLEMeasurementParsingTest`, `MyAccumulatorSensorTest`, `AccumulatorTest`, `HardwareHalIngestionIntegrationTest`, Governance Contracts)*:
+     • Verify all existing `TST-CON-005`, `TST-CON-024`, `TST-SET-126`, `MyAccumulatorSensorTest`, `AccumulatorTest`, `HardwareHalIngestionIntegrationTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest`, and `verify_requirement_governance.py` pass 100% (`CscRevolutionTracker.kt <= 260` LoC, `BTLEBikeDevice.java <= 275` LoC, `:app:detekt` `0` findings, `Localization Parity: N/A - 0 string changes`).
+
 ---
 
 ## Change History
@@ -3514,3 +3533,5 @@
 | `1.0.198` | 2026-12-06 | Lane 2 Author (`ATT-10148`, `--as agent1`) | `ATT-10148` | Added `[Planned]` `TST-TRK-101` (`.1`–`.4`, linked to `REQ-TRK-101`) covering Robolectric Compose 1-Hz altitude calibration persistence & comma-decimal parsing, `LocaleNumberParser` + `ConfigureFilterDialog` backspace/no-snap/Save-disablement, null/non-finite route elevation fallback, and exhaustive `SensorType.entries` `DYNAMIC_ZONE` parity (`N/A - 0 string changes`). |
 | `1.0.199` | 2026-12-06 | Lane 2 Author (`ATT-10148`, `--as agent1`) | `ATT-10148` | Gate 3 (`ATT-10187`) Rev 1 hardening on `[Planned]` `TST-TRK-101.1`–`.4`: added legacy `loadInitialState()` + `onGraphColorChanged()`/`saveChanges()` `"DYNAMIC_ZONE"` normalization tests, `EXPONENTIAL_SMOOTHING` `0.01..1.0` (`"0,005"` rejected, mode/type unconditional resync, non-numeric Save-enabled) tests, mixed `NaN`/`Infinity` + finite `slicePath()` endpoint test, clean `NonNull -> null` `matchedLocation` flicker test, and ASCII `[0-9]` parser test. |
 | `1.0.200` | 2026-12-06 | Lane 2 Author (`ATT-10148`, `--as agent1`) | `ATT-10148` | Promoted `TST-TRK-101` (`.1`–`.4`, symmetric with `REQ-TRK-101`) to `[Verified]` with 16 verbatim `@Tst("TST-TRK-101.*")` citations (`168/168` Tier-1 targeted JVM + Robolectric Compose PASS across `18` suites, `:app:detekt` `0` findings, `:app:assembleDebug` PASS, `Rule 8.5` German PNGs + live `emulator-5554` `SensorSourceDialog` verification `APP_PID=21252` `CRASHES=NONE`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10148/`). |
+| `1.0.201` | 2026-12-08 | Lane 2 Author (`ATT-10322`, `--as agent1`) | `ATT-10322` | Added `[Planned]` `TST-SEN-042` (`.1`–`.4`, strictly symmetric with `REQ-SEN-042`) covering `BTLEBikeSpeedDevice`, `BTLEBikeSpeedAndCadenceDevice`, and `BTLEBikePowerDevice` reconnect distance continuity, `> 64 s`/`> 32 s` timer rollover, hardware battery-pull rollback (`0`) & `70 m/s` plausibility guard, paused/auto-paused/lap parity, and `UINT32` wrap (`N/A - 0 string changes`). |
+| `1.0.202` | 2026-12-08 | Lane 2 Author (`ATT-10322`, `--as agent1`) | `ATT-10322` | Promoted `TST-SEN-042` (`.1`–`.4`, symmetric with `REQ-SEN-042`) to `[Verified]` with 11 verbatim `@Tst("TST-SEN-042.*")` method citations (`CscRevolutionTrackerTest#testWheel_deltaDistanceMeters_andUint32Wrap_computedPerPacket_tstSen042_2`, `testWheel_batteryPullRollbackToZero_returnsIgnoredOutOfRangeAndReanchorsCleanly_tstSen042_2`, `testWheel_implausibleSpeedOver70Mps_ignoredWhileExactBoundaryAccepted_tstSen042_2`, `testWheel_invalidCalibrationFactor_includingNegativeWithZeroRevDiff_returnsIgnoredOutOfRange_tstSen042_2`, `testWheel_duplicateTimestampWithAdvancingRevolutions_returnsNoUpdateWithoutDivisionByZero_tstSen042_2`; `BTLEMeasurementParsingTest#testAllThreeBleWheelDrivers_midWorkoutDisconnectReconnect_preservesDistanceAndLapWithoutNegativeIncrementWarning_tstSen042_1`, `testBleWheelDrivers_over64sCscAnd32sCpsDisconnect_reanchorsWithoutAliasedSpeedSpikeAndPreservesDistance_tstSen042_2`, `testBleWheelDrivers_batteryPullCounterResetToZero_acrossDisconnectAndMidConnection_noUint32SpikeAndRecovers_tstSen042_2`, `testBleWheelDrivers_uint32RevolutionWrapAcrossReconnect_preservesExactDistance_tstSen042_2`, `testBleWheelDrivers_pausedNotTrackingAndAutoPausedGating_onlyAccumulatesActivePostReconnectPackets_tstSen042_3`, `testBleWheelDrivers_newLapBeforeAndAfterDisconnect_resetsLapIndependentlyWithoutDroppingFirstPacket_tstSen042_3`; `78/78` Tier-1 targeted PASS across `8` suites: `BTLEMeasurementParsingTest 25/25`, `CscRevolutionTrackerTest 16/16`, `MyAccumulatorSensorTest 7/7`, `AccumulatorTest 5/5`, `HardwareHalIngestionIntegrationTest 5/5`, `ArchitectureConformanceContractTest 14/14`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10322/`). |
