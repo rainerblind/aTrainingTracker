@@ -685,7 +685,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
                 cursor.getDouble(indices.lngIdx)
             ),
             distance = cursor.getDouble(indices.distIdx),
-            altitude = cursor.getDouble(indices.altIdx)
+            altitude = if (cursor.isNull(indices.altIdx)) null else cursor.getDouble(indices.altIdx)
         )
     }
 

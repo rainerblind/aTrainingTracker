@@ -150,7 +150,7 @@ class StravaRoutesSyncWorkerTest {
         val result = worker.doWork()
 
         assertEquals(Result.success(), result)
-        verify(exactly = 1) { mockRoutesRepository.pruneExpiredRoutes() }
+        coVerify(exactly = 1) { mockRoutesRepository.pruneExpiredRoutes() }
         coVerify(exactly = 0) { mockRoutesRepository.syncRoutesFromStrava() }
     }
 
@@ -163,7 +163,7 @@ class StravaRoutesSyncWorkerTest {
         val result = worker.doWork()
 
         assertEquals(Result.success(), result)
-        verify(exactly = 1) { mockRoutesRepository.pruneExpiredRoutes() }
+        coVerify(exactly = 1) { mockRoutesRepository.pruneExpiredRoutes() }
         coVerify(exactly = 1) { mockRoutesRepository.syncRoutesFromStrava() }
     }
 
@@ -176,7 +176,7 @@ class StravaRoutesSyncWorkerTest {
         val result = worker.doWork()
 
         assertEquals(Result.retry(), result)
-        verify(exactly = 1) { mockRoutesRepository.pruneExpiredRoutes() }
+        coVerify(exactly = 1) { mockRoutesRepository.pruneExpiredRoutes() }
         coVerify(exactly = 1) { mockRoutesRepository.syncRoutesFromStrava() }
     }
 
@@ -189,7 +189,7 @@ class StravaRoutesSyncWorkerTest {
         val result = worker.doWork()
 
         assertEquals(Result.retry(), result)
-        verify(exactly = 1) { mockRoutesRepository.pruneExpiredRoutes() }
+        coVerify(exactly = 1) { mockRoutesRepository.pruneExpiredRoutes() }
         coVerify(exactly = 1) { mockRoutesRepository.syncRoutesFromStrava() }
     }
 
@@ -241,7 +241,7 @@ class StravaRoutesSyncWorkerTest {
         val result = worker.doWork()
 
         assertEquals(Result.success(), result)
-        verify(exactly = 1) { mockRoutesRepository.pruneExpiredRoutes() }
+        coVerify(exactly = 1) { mockRoutesRepository.pruneExpiredRoutes() }
         coVerify(exactly = 0) { mockRoutesRepository.syncRoutesFromStrava() }
     }
 
@@ -255,7 +255,7 @@ class StravaRoutesSyncWorkerTest {
         val result = worker.doWork()
 
         assertEquals(Result.success(), result)
-        verify(exactly = 1) { mockRoutesRepository.pruneExpiredRoutes() }
+        coVerify(exactly = 1) { mockRoutesRepository.pruneExpiredRoutes() }
         coVerify(exactly = 0) { mockRoutesRepository.syncRoutesFromStrava() }
     }
 }
