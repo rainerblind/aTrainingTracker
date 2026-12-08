@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail
 
 import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionType
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabConfig
@@ -262,5 +263,65 @@ class HrvThresholdSummaryCardTest {
             assertNotNull("settings_workout_card_hrv must exist in $loc", cardHrv)
             assertTrue("settings_workout_card_hrv must not be blank in $loc", cardHrv!!.isNotBlank())
         }
+    }
+
+    @Test
+    @Tst("TST-PER-044.8")
+    fun `TST-PER-044_8 9-locale HRV string hygiene for artifact percent, provenance, tooltip, and non-splitting threshold labels`() {
+        val locales = listOf("values", "values-de", "values-es", "values-fr", "values-it", "values-ja", "values-nl", "values-pl", "values-pt")
+        val newKeys = listOf(
+            "hrv_scatter_card_subtitle_hr_pace",
+            "hrv_scatter_card_subtitle_hr_power_pace",
+            "hrv_scatter_card_subtitle_hr_only",
+            "hrv_scatter_card_subtitle_power_pace",
+            "hrv_scatter_card_subtitle_power_only",
+            "hrv_scatter_card_subtitle_pace_only",
+            "hrv_threshold_power_t1_label",
+            "hrv_threshold_power_t2_label",
+            "hrv_threshold_pace_t1_label",
+            "hrv_threshold_pace_t2_label",
+            "hrv_zone_comparison_subtitle_hr_only",
+            "hrv_zone_comparison_subtitle_power_only"
+        )
+
+        for (loc in locales) {
+            val strings = LocalizationTestCache.getStrings(loc, "strings_hrv.xml")
+            for (key in newKeys) {
+                assertTrue("Key '$key' must exist in $loc/strings_hrv.xml", !strings[key].isNullOrBlank())
+            }
+
+            // Artifact footnote must show single 5% (never literal 5%%)
+            val artifactText = strings["hrv_scatter_artifact_suppressed"]!!
+            assertFalse("$loc hrv_scatter_artifact_suppressed must not contain literal %%: $artifactText", artifactText.contains("%%"))
+            assertTrue("$loc hrv_scatter_artifact_suppressed must contain 5%: $artifactText", artifactText.contains("5%"))
+
+            // Threshold format labels keep (α1 = X.XX) on its own unbroken line with non-breaking spaces
+            val t1Fmt = strings["hrv_scatter_aerobic_threshold_fmt"]!!
+            val t2Fmt = strings["hrv_scatter_anaerobic_threshold_fmt"]!!
+            val expectedNbspRaw = "\\n(α1&#160;=&#160;%1\$.2f)"
+            val expectedNbspDecoded = "\\n(α1\u00A0=\u00A0%1\$.2f)"
+            assertTrue(
+                "$loc T1 fmt must place (α1 = ...) on a new line with non-breaking spaces: $t1Fmt",
+                t1Fmt.contains(expectedNbspRaw) || t1Fmt.contains(expectedNbspDecoded)
+            )
+            assertTrue(
+                "$loc T2 fmt must place (α1 = ...) on a new line with non-breaking spaces: $t2Fmt",
+                t2Fmt.contains(expectedNbspRaw) || t2Fmt.contains(expectedNbspDecoded)
+            )
+
+            // HR tooltip must align with Update HR Zones (never claim cannot overwrite)
+            val tooltip = strings["hrv_zone_comparison_hr_tooltip"]!!
+            assertFalse("$loc tooltip must not claim cannot overwrite HR zones", tooltip.contains("cannot overwrite", ignoreCase = true))
+            assertFalse("$loc tooltip must not claim nicht überschreiben", tooltip.contains("nicht überschreiben", ignoreCase = true))
+            assertFalse("$loc tooltip must not claim nie mogą nadpisywać", tooltip.contains("nie mogą nadpisywać", ignoreCase = true))
+        }
+
+        // German & Polish fresh-window provenance accuracy
+        val deProv = LocalizationTestCache.getStrings("values-de", "strings_hrv.xml")["hrv_threshold_provenance_free"]!!
+        assertTrue("values-de provenance must use Frischefenster, got: $deProv", deProv.contains("Frischefenster"))
+        assertFalse("values-de provenance must not use Erholungsfenster, got: $deProv", deProv.contains("Erholungsfenster"))
+
+        val plProv = LocalizationTestCache.getStrings("values-pl", "strings_hrv.xml")["hrv_threshold_provenance_free"]!!
+        assertTrue("values-pl provenance must contain świeże okno 10–60 min, got: $plProv", plProv.contains("świeże okno 10–60 min"))
     }
 }

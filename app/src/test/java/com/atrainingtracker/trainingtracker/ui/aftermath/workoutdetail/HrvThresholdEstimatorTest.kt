@@ -339,4 +339,44 @@ class HrvThresholdEstimatorTest {
         )
         assertEquals(ThresholdConfidence.INSUFFICIENT_SPAN, nanTargetRes.overallConfidence)
     }
+
+    @Test
+    @Tst("TST-PER-044.8")
+    fun testNoisyFlatScatterWithLowR2_suppressesThresholdsInHrAndPaceModes_TST_PER_044_8() {
+        val points = mutableListOf<PathPoint>()
+        // 20 minutes of noisy uncorrelated scatter (alternating high/low alpha1 with tiny drift)
+        for (min in 10 until 30) {
+            val isEven = min % 2 == 0
+            val hr = 135 + (min - 10) * 2
+            val speedMps = 1.85 + (min - 10) * 0.03
+            val a1 = if (isEven) 0.94 - (min - 10) * 0.002 else 0.42 - (min - 10) * 0.001
+            for (offsetSec in 0L until 60L step 5L) {
+                points.add(
+                    createPoint(
+                        timeSec = min * 60L + offsetSec,
+                        hr = hr,
+                        power = null,
+                        speedMps = speedMps,
+                        a1 = a1,
+                        art = 0.7
+                    )
+                )
+            }
+        }
+
+        val hrRes = HrvThresholdEstimator.estimateThresholds(points, mode = HrvScatterIntensityMode.HEART_RATE)
+        assertNotNull(hrRes.rSquared)
+        assertTrue("Expected noisy HR R² < 0.10, got ${hrRes.rSquared}", hrRes.rSquared!! < 0.10)
+        assertNull("Low-R² HR HRVT1 must be suppressed", hrRes.hrvt1.intensity)
+        assertNull("Low-R² HR HRVT2 must be suppressed", hrRes.hrvt2.intensity)
+        assertEquals(ThresholdConfidence.LOW, hrRes.overallConfidence)
+        assertEquals(R.string.hrv_threshold_diag_low_r2, hrRes.hrvt1.diagnosticReasonRes)
+
+        val paceRes = HrvThresholdEstimator.estimateThresholds(points, mode = HrvScatterIntensityMode.PACE)
+        assertNotNull(paceRes.rSquared)
+        assertTrue("Expected noisy Pace R² < 0.10, got ${paceRes.rSquared}", paceRes.rSquared!! < 0.10)
+        assertNull("Low-R² Pace T1 must be suppressed", paceRes.hrvt1.intensity)
+        assertNull("Low-R² Pace T2 must be suppressed", paceRes.hrvt2.intensity)
+        assertEquals(ThresholdConfidence.LOW, paceRes.overallConfidence)
+    }
 }

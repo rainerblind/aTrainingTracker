@@ -67,6 +67,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitChartDat
 import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitVisualizerCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvAlpha1ScatterCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityCard
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvScatterMath
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvThresholdSummaryCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.OfficialRaceResultSummaryCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.SwimWorkoutAdjustCard
@@ -1205,15 +1206,40 @@ private fun RenderWorkoutDetailCardSections(
             }
             WorkoutDetailSectionType.HRV -> {
                 if (TelemetryMetricUtils.hasHrvData(activeScrubPath)) {
+                    val hrvPoints = activeScrubPath ?: emptyList()
+                    val hrvHasHr = remember(hrvPoints) { hrvPoints.any { it.hr != null && it.hr > 0 } }
+                    val hrvHasPower = remember(hrvPoints) { hrvPoints.any { it.power != null && it.power > 0 } }
+                    val hrvHasPace = remember(hrvPoints) {
+                        hrvPoints.any {
+                            val speed = it.speedMps
+                            speed != null && speed.isFinite() && speed >= HrvScatterMath.MIN_PACE_SPEED_MPS
+                        }
+                    }
+                    var selectedHrvIntensityMode by rememberSaveable(
+                        workoutData.id,
+                        hrvHasHr,
+                        hrvHasPower,
+                        hrvHasPace
+                    ) {
+                        mutableStateOf(
+                            HrvScatterMath.defaultIntensityMode(
+                                hasHr = hrvHasHr,
+                                hasPower = hrvHasPower,
+                                hasPace = hrvHasPace
+                            )
+                        )
+                    }
                     Column(
                         modifier = sectionWrapperModifier(section),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         HrvAlpha1ScatterCard(
-                            points = activeScrubPath ?: emptyList(),
+                            points = hrvPoints,
                             isSmoothedStream = isSmoothedStream,
                             dfaA1ThresholdT1 = tuningConfig.dfaA1ThresholdT1,
                             dfaA1ThresholdT2 = tuningConfig.dfaA1ThresholdT2,
+                            selectedMode = selectedHrvIntensityMode,
+                            onSelectMode = { selectedHrvIntensityMode = it },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -1221,7 +1247,7 @@ private fun RenderWorkoutDetailCardSections(
                         val resolvedFtp = configuredFtp ?: powerZoneThresholds?.let { kotlin.math.round(it.z2Max / 0.75).toInt() }
                         val resolvedHrMax = configuredHrMax ?: hrZoneThresholds?.let { kotlin.math.round(it.z2Max / 0.69).toInt() }
                         HrvThresholdSummaryCard(
-                            points = activeScrubPath ?: emptyList(),
+                            points = hrvPoints,
                             protocolType = workoutData.protocolType,
                             dfaA1ThresholdT1 = tuningConfig.dfaA1ThresholdT1,
                             dfaA1ThresholdT2 = tuningConfig.dfaA1ThresholdT2,
@@ -1233,12 +1259,14 @@ private fun RenderWorkoutDetailCardSections(
                             onUpdatePowerThresholds = onUpdatePowerThresholds,
                             onUpdateHrZones = onUpdateHrZones,
                             onCalibrateMader = onCalibrateMader,
+                            selectedMode = selectedHrvIntensityMode,
+                            onSelectMode = { selectedHrvIntensityMode = it },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
                         )
                         HrvDurabilityCard(
-                            points = activeScrubPath ?: emptyList(),
+                            points = hrvPoints,
                             freshBaseline = workoutData.dfaA1FreshBaseline,
                             lateMean = workoutData.dfaA1LateMean,
                             durabilityDriftPct = workoutData.dfaA1DurabilityDriftPct,

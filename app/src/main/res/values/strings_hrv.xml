@@ -122,16 +122,22 @@
     <!-- Interactive DFA α1 / rMSSD Charts & Scatter Plot in Workout Details (ATT-3544 / REQ-PER-035) -->
     <string name="hrv_scatter_card_title">DFA α1 Aerobic Threshold Dynamics</string>
     <string name="hrv_scatter_card_subtitle">α1 vs. Heart Rate &amp; Cycling Power</string>
+    <string name="hrv_scatter_card_subtitle_hr_pace">α1 vs. Heart Rate &amp; Pace</string>
+    <string name="hrv_scatter_card_subtitle_hr_power_pace">α1 vs. Heart Rate, Power &amp; Pace</string>
+    <string name="hrv_scatter_card_subtitle_hr_only">α1 vs. Heart Rate</string>
+    <string name="hrv_scatter_card_subtitle_power_pace">α1 vs. Cycling Power &amp; Pace</string>
+    <string name="hrv_scatter_card_subtitle_power_only">α1 vs. Cycling Power</string>
+    <string name="hrv_scatter_card_subtitle_pace_only">α1 vs. Pace</string>
     <string name="hrv_scatter_aerobic_threshold">Aerobic Threshold (α1 = 0.75)</string>
     <string name="hrv_scatter_anaerobic_threshold">Anaerobic Threshold (α1 = 0.50)</string>
-    <string name="hrv_scatter_aerobic_threshold_fmt">Aerobic Threshold (α1 = %1$.2f)</string>
-    <string name="hrv_scatter_anaerobic_threshold_fmt">Anaerobic Threshold (α1 = %1$.2f)</string>
+    <string name="hrv_scatter_aerobic_threshold_fmt">Aerobic Threshold\n(α1&#160;=&#160;%1$.2f)</string>
+    <string name="hrv_scatter_anaerobic_threshold_fmt">Anaerobic Threshold\n(α1&#160;=&#160;%1$.2f)</string>
     <string name="hrv_scatter_toggle_hr">Heart Rate</string>
     <string name="hrv_scatter_toggle_power">Power</string>
     <string name="hrv_scatter_toggle_pace">Pace</string>
     <string name="hrv_scatter_smoothed_warning_title">Smoothed Sensor Stream</string>
     <string name="hrv_scatter_smoothed_warning_desc">Recorded RR intervals exhibit firmware smoothing or synthetic quantization. Aerobic threshold estimates (α1 = 0.75 / 0.50) may be distorted.</string>
-    <string name="hrv_scatter_artifact_suppressed">High-artifact intervals (&gt;5%%) suppressed</string>
+    <string name="hrv_scatter_artifact_suppressed">High-artifact intervals (&gt;5%) suppressed</string>
     <string name="hrv_scatter_no_data">No HRV data available for this workout</string>
     <string name="hrv_chart_artifact_gap_label">Artifact Gap</string>
 
@@ -161,6 +167,10 @@
     <string name="hrv_threshold_card_subtitle">Lag-aligned, confidence-gated physiological thresholds</string>
     <string name="hrv_threshold_hrvt1_label">Aerobic Threshold (HRVT1)</string>
     <string name="hrv_threshold_hrvt2_label">Anaerobic Threshold (HRVT2)</string>
+    <string name="hrv_threshold_power_t1_label">Aerobic Power (T1)</string>
+    <string name="hrv_threshold_power_t2_label">Anaerobic Power (T2)</string>
+    <string name="hrv_threshold_pace_t1_label">Aerobic Pace (T1)</string>
+    <string name="hrv_threshold_pace_t2_label">Anaerobic Pace (T2)</string>
     <string name="hrv_threshold_confidence_high">High Confidence</string>
     <string name="hrv_threshold_confidence_medium">Medium Confidence</string>
     <string name="hrv_threshold_confidence_low">Low Confidence</string>
@@ -252,6 +262,8 @@
     <!-- Training Zone Comparison & Multi-Session Consensus (ATT-3555 / REQ-PER-037) -->
     <string name="hrv_zone_comparison_title">Training Zone Comparison</string>
     <string name="hrv_zone_comparison_subtitle">Comparison against configured Coggan Power &amp; HR Zones</string>
+    <string name="hrv_zone_comparison_subtitle_hr_only">Comparison against configured Heart Rate Zones</string>
+    <string name="hrv_zone_comparison_subtitle_power_only">Comparison against configured Coggan Power Zones</string>
     <string name="hrv_zone_comparison_power_header">Cycling Power (Coggan)</string>
     <string name="hrv_zone_comparison_hrvt1_power_delta">HRVT1 vs. Z2 Max (%1$s W)</string>
     <string name="hrv_zone_comparison_hrvt2_power_delta">HRVT2 vs. FTP (%1$s W)</string>
@@ -261,7 +273,7 @@
     <string name="hrv_zone_comparison_hrvt2_hr_delta">HRVT2 vs. Z4 Max (%1$s bpm)</string>
     <string name="hrv_zone_comparison_hrvt1_pct_hrmax">HRVT1: %1$d%% HRmax</string>
     <string name="hrv_zone_comparison_hrvt2_pct_hrmax">HRVT2: %1$d%% HRmax</string>
-    <string name="hrv_zone_comparison_hr_tooltip" formatted="false">Heart Rate zones in Settings are anchored to HRmax. In trained athletes, aerobic threshold HRVT1 typically occurs at 75–82% HRmax. Submaximal HRV thresholds do not observe HRmax and cannot overwrite HR zones.</string>
+    <string name="hrv_zone_comparison_hr_tooltip" formatted="false">Heart Rate zones in Settings are anchored to HRmax by default, where aerobic threshold HRVT1 typically occurs at 75–82% HRmax. Once consensus is unlocked, you can apply validated HRVT1/HRVT2 anchors via \"Update HR Zones\".</string>
     <string name="hrv_consensus_badge_unlocked">Consensus Unlocked</string>
     <string name="hrv_consensus_badge_locked">Consensus Locked</string>
     <string name="hrv_consensus_reason_guided_high">High-confidence guided test protocol verified.</string>

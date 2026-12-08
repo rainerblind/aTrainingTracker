@@ -94,6 +94,9 @@ object HrvThresholdEstimator {
     const val MAX_ALPHA1 = 1.15
     const val DECIMATION_BIN_SEC = 60L // 60 seconds
     const val RAMP_MRT_LAG_SEC = 45L // 45 seconds Mean Response Time
+    const val MIN_VALID_R_SQUARED = 0.10 // Noise-floor gate matching HrvScatterMath
+    private const val MIN_PLAUSIBLE_PACE_SPM = 0.125 // 2:05 min/km
+    private const val MAX_PLAUSIBLE_PACE_SPM = 1.0 // 16:40 min/km
 
     /**
      * Estimates lag-aligned, confidence-gated HRVT1 and HRVT2 thresholds from workout trackpoints.
@@ -261,12 +264,13 @@ object HrvThresholdEstimator {
                 )
             }
 
-            val rawIntensity = if (isSlopeDirectionValid) (target - intercept) / slope else null
+            val hasValidRegression = isSlopeDirectionValid && rSquared >= MIN_VALID_R_SQUARED
+            val rawIntensity = if (hasValidRegression) (target - intercept) / slope else null
             val intensityValid = rawIntensity?.let { isIntensityPlausible(it, mode) } == true
             val intensity = if (intensityValid) rawIntensity else null
 
             val confidence = when {
-                intensity == null || !isSlopeDirectionValid -> ThresholdConfidence.LOW
+                intensity == null || !hasValidRegression -> ThresholdConfidence.LOW
                 rSquared >= 0.70 && meanArtifactRate <= 3.0 && effectiveSampleSize >= minHighN -> ThresholdConfidence.HIGH
                 rSquared >= 0.55 && meanArtifactRate <= 5.0 && effectiveSampleSize >= minMedN -> ThresholdConfidence.MEDIUM
                 else -> ThresholdConfidence.LOW
@@ -275,7 +279,7 @@ object HrvThresholdEstimator {
             val diagnostic = when (confidence) {
                 ThresholdConfidence.HIGH, ThresholdConfidence.MEDIUM -> null
                 ThresholdConfidence.LOW -> when {
-                    !isSlopeDirectionValid -> R.string.hrv_threshold_diag_low_r2
+                    !hasValidRegression -> R.string.hrv_threshold_diag_low_r2
                     meanArtifactRate > 5.0 -> R.string.hrv_threshold_diag_high_artifact
                     effectiveSampleSize < minMedN -> R.string.hrv_threshold_diag_short_duration
                     rSquared < 0.55 -> R.string.hrv_threshold_diag_low_r2
@@ -336,7 +340,7 @@ object HrvThresholdEstimator {
     private fun isIntensityPlausible(intensity: Double, mode: HrvScatterIntensityMode): Boolean {
         if (!intensity.isFinite()) return false
         return when (mode) {
-            HrvScatterIntensityMode.PACE -> intensity in 0.05..2.0 // 0.83 min/km to 33.3 min/km
+            HrvScatterIntensityMode.PACE -> intensity in MIN_PLAUSIBLE_PACE_SPM..MAX_PLAUSIBLE_PACE_SPM
             else -> intensity in 30.0..600.0 // bpm or Watts
         }
     }

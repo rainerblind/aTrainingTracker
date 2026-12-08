@@ -122,16 +122,22 @@
     <!-- Interactive DFA α1 / rMSSD Charts & Scatter Plot in Workout Details (ATT-3544 / REQ-PER-035) -->
     <string name="hrv_scatter_card_title">DFA α1 有酸素閾値ダイナミクス</string>
     <string name="hrv_scatter_card_subtitle">α1 vs 心拍数・サイクリングパワー</string>
+    <string name="hrv_scatter_card_subtitle_hr_pace">α1 vs 心拍数・ペース</string>
+    <string name="hrv_scatter_card_subtitle_hr_power_pace">α1 vs 心拍数・パワー・ペース</string>
+    <string name="hrv_scatter_card_subtitle_hr_only">α1 vs 心拍数</string>
+    <string name="hrv_scatter_card_subtitle_power_pace">α1 vs パワー・ペース</string>
+    <string name="hrv_scatter_card_subtitle_power_only">α1 vs サイクリングパワー</string>
+    <string name="hrv_scatter_card_subtitle_pace_only">α1 vs ペース</string>
     <string name="hrv_scatter_aerobic_threshold">有酸素閾値 (α1 = 0.75)</string>
     <string name="hrv_scatter_anaerobic_threshold">無酸素閾値 (α1 = 0.50)</string>
-    <string name="hrv_scatter_aerobic_threshold_fmt">有酸素閾値 (α1 = %1$.2f)</string>
-    <string name="hrv_scatter_anaerobic_threshold_fmt">無酸素閾値 (α1 = %1$.2f)</string>
+    <string name="hrv_scatter_aerobic_threshold_fmt">有酸素閾値\n(α1&#160;=&#160;%1$.2f)</string>
+    <string name="hrv_scatter_anaerobic_threshold_fmt">無酸素閾値\n(α1&#160;=&#160;%1$.2f)</string>
     <string name="hrv_scatter_toggle_hr">心拍数</string>
     <string name="hrv_scatter_toggle_power">パワー</string>
     <string name="hrv_scatter_toggle_pace">ペース</string>
     <string name="hrv_scatter_smoothed_warning_title">平滑化されたセンサーストリーム</string>
     <string name="hrv_scatter_smoothed_warning_desc">記録されたRR間隔にファームウェアによる平滑化または合成量子化が確認されました。有酸素閾値の推定値（α1 = 0.75 / 0.50）が歪んでいる可能性があります。</string>
-    <string name="hrv_scatter_artifact_suppressed">アーティファクト率5%%超の区間を除外</string>
+    <string name="hrv_scatter_artifact_suppressed">アーティファクト率5%超の区間を除外</string>
     <string name="hrv_scatter_no_data">このトレーニングのHRVデータはありません</string>
     <string name="hrv_chart_artifact_gap_label">アーティファクトギャップ</string>
 
@@ -161,6 +167,10 @@
     <string name="hrv_threshold_card_subtitle">遅延補正・信頼性検証済み生理的閾値</string>
     <string name="hrv_threshold_hrvt1_label">有酸素性作業閾値（HRVT1）</string>
     <string name="hrv_threshold_hrvt2_label">無酸素性作業閾値（HRVT2）</string>
+    <string name="hrv_threshold_power_t1_label">有酸素パワー（T1）</string>
+    <string name="hrv_threshold_power_t2_label">無酸素パワー（T2）</string>
+    <string name="hrv_threshold_pace_t1_label">有酸素ペース（T1）</string>
+    <string name="hrv_threshold_pace_t2_label">無酸素ペース（T2）</string>
     <string name="hrv_threshold_confidence_high">高い信頼性</string>
     <string name="hrv_threshold_confidence_medium">中程度の信頼性</string>
     <string name="hrv_threshold_confidence_low">低い信頼性</string>
@@ -252,6 +262,8 @@
     <!-- Training Zone Comparison & Multi-Session Consensus (ATT-3555 / REQ-PER-037) -->
     <string name="hrv_zone_comparison_title">トレーニングゾーン比較</string>
     <string name="hrv_zone_comparison_subtitle">設定されたコガンパワーおよび心拍ゾーンとの比較</string>
+    <string name="hrv_zone_comparison_subtitle_hr_only">設定された心拍ゾーンとの比較</string>
+    <string name="hrv_zone_comparison_subtitle_power_only">設定されたコガンパワーゾーンとの比較</string>
     <string name="hrv_zone_comparison_power_header">サイクリングパワー (コガン)</string>
     <string name="hrv_zone_comparison_hrvt1_power_delta">HRVT1 vs. Z2最大 (%1$s W)</string>
     <string name="hrv_zone_comparison_hrvt2_power_delta">HRVT2 vs. FTP (%1$s W)</string>
@@ -261,7 +273,7 @@
     <string name="hrv_zone_comparison_hrvt2_hr_delta">HRVT2 vs. Z4最大 (%1$s bpm)</string>
     <string name="hrv_zone_comparison_hrvt1_pct_hrmax">HRVT1: %1$d%% 最大心拍数</string>
     <string name="hrv_zone_comparison_hrvt2_pct_hrmax">HRVT2: %1$d%% 最大心拍数</string>
-    <string name="hrv_zone_comparison_hr_tooltip" formatted="false">設定の心拍ゾーンは最大心拍数に基づいています。訓練されたアスリートでは有酸素閾値HRVT1は通常最大心拍数の75〜82%で発生します。最大下HRV閾値では最大心拍数を観測できないため、心拍ゾーンを上書きすることはできません。</string>
+    <string name="hrv_zone_comparison_hr_tooltip" formatted="false">設定の心拍ゾーンは既定で最大心拍数に基づいており、有酸素閾値HRVT1は通常最大心拍数の75〜82%で発生します。コンセンサスが解除されると、「心拍ゾーンを更新」から検証済みのHRVT1/HRVT2アンカーを適用できます。</string>
     <string name="hrv_consensus_badge_unlocked">合意ロック解除</string>
     <string name="hrv_consensus_badge_locked">合意ロック中</string>
     <string name="hrv_consensus_reason_guided_high">高信頼度のガイド付きテストプロトコルが検証されました。</string>

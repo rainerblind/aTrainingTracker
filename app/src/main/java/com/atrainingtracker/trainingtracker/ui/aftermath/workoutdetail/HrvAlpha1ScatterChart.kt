@@ -49,7 +49,6 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.tracking.HrvZoneIndicator
 import com.google.android.gms.maps.model.LatLng
 import java.util.Locale
-import kotlin.math.abs
 
 /**
  * Intensity mode for the DFA alpha 1 scatter plot (REQ-PER-035.4).
@@ -59,6 +58,15 @@ enum class HrvScatterIntensityMode {
     POWER,
     PACE
 }
+
+/**
+ * Horizontal X-axis bounds for [HrvAlpha1ScatterChart] in native increasing-workload units
+ * (`bpm` for Heart Rate, `W` for Power, `m/s` for Pace) (REQ-PER-035.4).
+ */
+data class HrvScatterAxisDomain(
+    val minIntensity: Double,
+    val maxIntensity: Double
+)
 
 /**
  * Represents a single artifact-free telemetry sample plotted on the scatter canvas.
@@ -91,11 +99,60 @@ object HrvScatterMath {
     const val MIN_ALPHA1 = 0.35
     const val MAX_ALPHA1 = 1.15
     const val MAX_ARTIFACT_RATE = 5.0
+    const val MIN_PACE_SPEED_MPS = 0.55
+    const val RUNNING_PACE_AXIS_FLOOR_MPS = 1.0
+    const val MAX_PLAUSIBLE_PACE_SPEED_MPS = 8.0
+    const val MIN_VALID_R_SQUARED = 0.10
+    const val HR_AXIS_PADDING = 5.0
+    const val HR_MIN_AXIS_SPAN = 15.0
+    const val POWER_AXIS_PADDING = 10.0
+    const val POWER_MIN_AXIS_SPAN = 25.0
+    const val PACE_SPEED_AXIS_PADDING = 0.25
+    const val PACE_SPEED_MIN_AXIS_SPAN = 0.80
+
+    private const val VARIANCE_EPSILON = 1e-6
+    private const val DEFAULT_HR_MIN = 100.0
+    private const val DEFAULT_HR_MAX = 180.0
+    private const val DEFAULT_POWER_MIN = 100.0
+    private const val DEFAULT_POWER_MAX = 300.0
+    private const val DEFAULT_PACE_MIN = 1.5
+    private const val DEFAULT_PACE_MAX = 3.5
+    private const val SPAN_MARGIN_ABOVE = 0.10
+    private const val SPAN_MARGIN_T1_BELOW = 0.10
+    private const val SPAN_MARGIN_T2_BELOW = 0.05
+    private const val EXTRAPOLATION_SPAN_FACTOR = 0.25
+    private const val MIN_PLAUSIBLE_HR_POWER = 30.0
+    private const val MAX_PLAUSIBLE_HR_POWER = 600.0
+
+    /**
+     * Returns the ordered list of telemetry intensity modalities available for the workout.
+     */
+    fun availableModes(hasHr: Boolean, hasPower: Boolean, hasPace: Boolean): List<HrvScatterIntensityMode> =
+        listOfNotNull(
+            if (hasHr) HrvScatterIntensityMode.HEART_RATE else null,
+            if (hasPower) HrvScatterIntensityMode.POWER else null,
+            if (hasPace) HrvScatterIntensityMode.PACE else null
+        )
+
+    /**
+     * Unified default modality selection shared by [HrvAlpha1ScatterCard] and
+     * [HrvThresholdSummaryCard] (REQ-PER-035.4 / REQ-PER-036.5).
+     */
+    fun defaultIntensityMode(hasHr: Boolean, hasPower: Boolean, hasPace: Boolean): HrvScatterIntensityMode =
+        when {
+            hasHr -> HrvScatterIntensityMode.HEART_RATE
+            hasPower -> HrvScatterIntensityMode.POWER
+            hasPace -> HrvScatterIntensityMode.PACE
+            else -> HrvScatterIntensityMode.HEART_RATE
+        }
 
     /**
      * Filters track points strictly within valid physiological transition bounds
-     * (alpha1 in [0.35, 1.15], artifact rate <= 5.0%, non-null intensity)
+     * (alpha1 in [0.35, 1.15], artifact rate <= 5.0%, non-null finite intensity)
      * and decimates samples to 5s steps when chronological timestamps are present.
+     *
+     * In [HrvScatterIntensityMode.PACE] mode, intensity is horizontal running speed (`speedMps`, m/s)
+     * so slower pace maps to the left and faster pace maps to the right (matching HR & Power).
      */
     fun filterScatterPoints(
         points: List<PathPoint>,
@@ -107,14 +164,14 @@ object HrvScatterMath {
 
         for (pt in points) {
             val a1 = pt.hrvDfaA1 ?: continue
-            if (a1 < MIN_ALPHA1 || a1 > MAX_ALPHA1) continue
+            if (!a1.isFinite() || a1 < MIN_ALPHA1 || a1 > MAX_ALPHA1) continue
             val artifact = pt.hrvArtifactRate
-            if (artifact != null && artifact > MAX_ARTIFACT_RATE) continue
+            if (artifact != null && (!artifact.isFinite() || artifact > MAX_ARTIFACT_RATE)) continue
 
             val intensity = when (mode) {
                 HrvScatterIntensityMode.HEART_RATE -> pt.hr?.takeIf { it > 0 }?.toDouble()
                 HrvScatterIntensityMode.POWER -> pt.power?.takeIf { it > 0 }?.toDouble()
-                HrvScatterIntensityMode.PACE -> pt.speedMps?.takeIf { it >= 0.55 }?.let { 1.0 / it }
+                HrvScatterIntensityMode.PACE -> pt.speedMps?.takeIf { it.isFinite() && it >= MIN_PACE_SPEED_MPS }
             } ?: continue
 
             if (hasTimestamps) {
@@ -130,23 +187,116 @@ object HrvScatterMath {
     }
 
     /**
-     * Computes Ordinary Least Squares (OLS) linear regression and threshold crossing estimates.
+     * Calculates modality-specific X-axis domain bounds with unit-appropriate padding and minimum
+     * span so scatter points fill the full chart width without extreme `0:00`/`166:39 min/km` bounds.
+     */
+    fun calculateAxisDomain(
+        points: List<HrvScatterPoint>,
+        mode: HrvScatterIntensityMode
+    ): HrvScatterAxisDomain {
+        if (points.isEmpty()) {
+            return when (mode) {
+                HrvScatterIntensityMode.HEART_RATE -> HrvScatterAxisDomain(DEFAULT_HR_MIN, DEFAULT_HR_MAX)
+                HrvScatterIntensityMode.POWER -> HrvScatterAxisDomain(DEFAULT_POWER_MIN, DEFAULT_POWER_MAX)
+                HrvScatterIntensityMode.PACE -> HrvScatterAxisDomain(DEFAULT_PACE_MIN, DEFAULT_PACE_MAX)
+            }
+        }
+
+        val obsMin = points.minOf { it.intensity }
+        val obsMax = points.maxOf { it.intensity }
+
+        val padding: Double
+        val minSpan: Double
+        val floor: Double
+        when (mode) {
+            HrvScatterIntensityMode.HEART_RATE -> {
+                padding = HR_AXIS_PADDING
+                minSpan = HR_MIN_AXIS_SPAN
+                floor = 0.0
+            }
+            HrvScatterIntensityMode.POWER -> {
+                padding = POWER_AXIS_PADDING
+                minSpan = POWER_MIN_AXIS_SPAN
+                floor = 0.0
+            }
+            HrvScatterIntensityMode.PACE -> {
+                padding = PACE_SPEED_AXIS_PADDING
+                minSpan = PACE_SPEED_MIN_AXIS_SPAN
+                floor = minOf(RUNNING_PACE_AXIS_FLOOR_MPS, obsMin).coerceAtLeast(MIN_PACE_SPEED_MPS)
+            }
+        }
+
+        var minX = (obsMin - padding).coerceAtLeast(floor)
+        var maxX = obsMax + padding
+        if (maxX - minX < minSpan) {
+            val center = (obsMin + obsMax) / 2.0
+            minX = (center - minSpan / 2.0).coerceAtLeast(floor)
+            maxX = (minX + minSpan).coerceAtLeast(obsMax + padding)
+        }
+        return HrvScatterAxisDomain(minIntensity = minX, maxIntensity = maxX)
+    }
+
+    /**
+     * Computes Ordinary Least Squares (OLS) linear regression and physiologically gated threshold
+     * crossing estimates consistent with [HrvThresholdEstimator] (`REQ-PER-035.4` / `REQ-PER-036.3`).
+     *
+     * Threshold crossings are emitted strictly when:
+     * 1. Slope is physiologically negative (`slope < -1e-6`) against increasing workload,
+     * 2. Fit quality passes the noise floor (`rSquared >= 0.10`),
+     * 3. Observed `alpha1` spans the respective threshold (`T1`: `±0.10`; `T2`: `-0.05..+0.10`),
+     * 4. Predicted intensity lies within plausible bounded non-extrapolated range with `T1 < T2`.
      */
     fun calculateLinearRegression(
         points: List<HrvScatterPoint>,
         t1: Double = 0.75,
-        t2: Double = 0.50
+        t2: Double = 0.50,
+        mode: HrvScatterIntensityMode = HrvScatterIntensityMode.HEART_RATE
     ): HrvScatterRegression? {
-        if (points.size < 2) return null
+        val ols = computeOlsFit(points, t1, t2) ?: return null
 
+        val hasValidFit = ols.slope < -VARIANCE_EPSILON && ols.rSquared >= MIN_VALID_R_SQUARED
+        val minAlpha1 = points.minOf { it.alpha1 }
+        val maxAlpha1 = points.maxOf { it.alpha1 }
+        val t1SpanOk = maxAlpha1 >= t1 + SPAN_MARGIN_ABOVE && minAlpha1 <= t1 - SPAN_MARGIN_T1_BELOW
+        val t2SpanOk = maxAlpha1 >= t2 + SPAN_MARGIN_ABOVE && minAlpha1 <= t2 - SPAN_MARGIN_T2_BELOW
+
+        val obsMinX = points.minOf { it.intensity }
+        val obsMaxX = points.maxOf { it.intensity }
+        val extraMargin = computeExtrapolationMargin(obsMaxX - obsMinX, mode)
+
+        var intensityT1 = if (hasValidFit && t1SpanOk) {
+            resolveGatedThreshold(t1, ols, mode, obsMinX - extraMargin, obsMaxX + extraMargin)
+        } else null
+        var intensityT2 = if (hasValidFit && t2SpanOk) {
+            resolveGatedThreshold(t2, ols, mode, obsMinX - extraMargin, obsMaxX + extraMargin)
+        } else null
+
+        if (intensityT1 != null && intensityT2 != null && intensityT1 >= intensityT2) {
+            intensityT1 = null
+            intensityT2 = null
+        }
+
+        return HrvScatterRegression(
+            slope = ols.slope,
+            intercept = ols.intercept,
+            rSquared = ols.rSquared,
+            intensityAt075 = intensityT1,
+            intensityAt050 = intensityT2,
+            intensityAtT1 = intensityT1,
+            intensityAtT2 = intensityT2
+        )
+    }
+
+    private data class OlsFit(val slope: Double, val intercept: Double, val rSquared: Double)
+
+    private fun computeOlsFit(points: List<HrvScatterPoint>, t1: Double, t2: Double): OlsFit? {
+        if (points.size < 2 || !t1.isFinite() || !t2.isFinite()) return null
         val n = points.size.toDouble()
         val meanX = points.sumOf { it.intensity } / n
         val meanY = points.sumOf { it.alpha1 } / n
-
         var ssXx = 0.0
         var ssYy = 0.0
         var ssXy = 0.0
-
         for (p in points) {
             val dx = p.intensity - meanX
             val dy = p.alpha1 - meanY
@@ -154,28 +304,70 @@ object HrvScatterMath {
             ssYy += dy * dy
             ssXy += dx * dy
         }
+        return buildOlsFit(meanX, meanY, ssXx, ssYy, ssXy)
+    }
 
-        if (ssXx < 1e-6) return null
-
+    private fun buildOlsFit(
+        meanX: Double,
+        meanY: Double,
+        ssXx: Double,
+        ssYy: Double,
+        ssXy: Double
+    ): OlsFit? {
+        if (!isFiniteVariance(meanX, meanY, ssXx, ssYy, ssXy)) return null
         val slope = ssXy / ssXx
         val intercept = meanY - slope * meanX
-        val rSquared = if (ssYy > 1e-6) {
-            ((ssXy * ssXy) / (ssXx * ssYy)).coerceIn(0.0, 1.0)
+        val rSquared = if (ssYy > VARIANCE_EPSILON) {
+            ((ssXy * ssXy) / (ssXx * ssYy)).takeIf { it.isFinite() }?.coerceIn(0.0, 1.0) ?: 0.0
         } else 0.0
-
-        val intensityT1 = if (abs(slope) > 1e-6) (t1 - intercept) / slope else null
-        val intensityT2 = if (abs(slope) > 1e-6) (t2 - intercept) / slope else null
-
-        return HrvScatterRegression(
-            slope = slope,
-            intercept = intercept,
-            rSquared = rSquared,
-            intensityAt075 = intensityT1,
-            intensityAt050 = intensityT2,
-            intensityAtT1 = intensityT1,
-            intensityAtT2 = intensityT2
-        )
+        return if (slope.isFinite() && intercept.isFinite()) OlsFit(slope, intercept, rSquared) else null
     }
+
+    private fun isFiniteVariance(
+        meanX: Double,
+        meanY: Double,
+        ssXx: Double,
+        ssYy: Double,
+        ssXy: Double
+    ): Boolean = meanX.isFinite() && meanY.isFinite() &&
+        ssXx.isFinite() && ssXx >= VARIANCE_EPSILON && ssXy.isFinite() && ssYy.isFinite()
+
+    private fun computeExtrapolationMargin(obsSpan: Double, mode: HrvScatterIntensityMode): Double {
+        val minPadding = when (mode) {
+            HrvScatterIntensityMode.HEART_RATE -> HR_AXIS_PADDING
+            HrvScatterIntensityMode.POWER -> POWER_AXIS_PADDING
+            HrvScatterIntensityMode.PACE -> PACE_SPEED_AXIS_PADDING
+        }
+        return (obsSpan.coerceAtLeast(0.0) * EXTRAPOLATION_SPAN_FACTOR).coerceAtLeast(minPadding)
+    }
+
+    private fun resolveGatedThreshold(
+        target: Double,
+        ols: OlsFit,
+        mode: HrvScatterIntensityMode,
+        minAllowed: Double,
+        maxAllowed: Double
+    ): Double? {
+        val candidate = (target - ols.intercept) / ols.slope
+        val plausible = candidate.isFinite() && when (mode) {
+            HrvScatterIntensityMode.PACE -> candidate in RUNNING_PACE_AXIS_FLOOR_MPS..MAX_PLAUSIBLE_PACE_SPEED_MPS
+            HrvScatterIntensityMode.HEART_RATE, HrvScatterIntensityMode.POWER ->
+                candidate in MIN_PLAUSIBLE_HR_POWER..MAX_PLAUSIBLE_HR_POWER
+        }
+        return candidate.takeIf { plausible && candidate in minAllowed..maxAllowed }
+    }
+}
+
+private const val GATED_REGRESSION_ALPHA = 0.35f
+
+private fun formatScatterAxisLabel(
+    intensity: Double,
+    mode: HrvScatterIntensityMode,
+    paceFormatter: PaceFormatter
+): String = when (mode) {
+    HrvScatterIntensityMode.HEART_RATE -> "${intensity.toInt()} bpm"
+    HrvScatterIntensityMode.POWER -> "${intensity.toInt()} W"
+    HrvScatterIntensityMode.PACE -> paceFormatter.format_with_units(1.0 / intensity)
 }
 
 /**
@@ -194,8 +386,8 @@ fun HrvAlpha1ScatterChart(
         HrvScatterMath.filterScatterPoints(points, intensityMode)
     }
 
-    val regression = remember(scatterPoints, t1, t2) {
-        HrvScatterMath.calculateLinearRegression(scatterPoints, t1.toDouble(), t2.toDouble())
+    val regression = remember(scatterPoints, t1, t2, intensityMode) {
+        HrvScatterMath.calculateLinearRegression(scatterPoints, t1.toDouble(), t2.toDouble(), intensityMode)
     }
 
     val colorScheme = MaterialTheme.colorScheme
@@ -233,12 +425,11 @@ fun HrvAlpha1ScatterChart(
         return
     }
 
-    val minIntensity = remember(scatterPoints) {
-        (scatterPoints.minOf { it.intensity } - 5.0).coerceAtLeast(0.0)
+    val axisDomain = remember(scatterPoints, intensityMode) {
+        HrvScatterMath.calculateAxisDomain(scatterPoints, intensityMode)
     }
-    val maxIntensity = remember(scatterPoints) {
-        (scatterPoints.maxOf { it.intensity } + 5.0).coerceAtLeast(minIntensity + 10.0)
-    }
+    val minIntensity = axisDomain.minIntensity
+    val maxIntensity = axisDomain.maxIntensity
 
     val minAlpha1 = 0.30
     val maxAlpha1 = 1.20
@@ -311,17 +502,9 @@ fun HrvAlpha1ScatterChart(
             strokeWidth = 1f
         )
 
-        // 3. Draw X-axis labels
-        val minXLabel = when (intensityMode) {
-            HrvScatterIntensityMode.HEART_RATE -> "${minIntensity.toInt()} bpm"
-            HrvScatterIntensityMode.POWER -> "${minIntensity.toInt()} W"
-            HrvScatterIntensityMode.PACE -> paceFormatter.format_with_units(minIntensity)
-        }
-        val maxXLabel = when (intensityMode) {
-            HrvScatterIntensityMode.HEART_RATE -> "${maxIntensity.toInt()} bpm"
-            HrvScatterIntensityMode.POWER -> "${maxIntensity.toInt()} W"
-            HrvScatterIntensityMode.PACE -> paceFormatter.format_with_units(maxIntensity)
-        }
+        // 3. Draw X-axis labels (slow-to-fast left-to-right in PACE mode via speedMps -> 1/speedMps)
+        val minXLabel = formatScatterAxisLabel(minIntensity, intensityMode, paceFormatter)
+        val maxXLabel = formatScatterAxisLabel(maxIntensity, intensityMode, paceFormatter)
         val maxXLabelWidth = axisTextPaint.measureText(maxXLabel)
 
         nativeCanvas.drawText(minXLabel, startPaddingPx, size.height - 4.dp.toPx(), axisTextPaint)
@@ -334,15 +517,16 @@ fun HrvAlpha1ScatterChart(
             right = startPaddingPx + chartWidthPx,
             bottom = topPaddingPx + chartHeightPx
         ) {
-            // Regression line
+            // Regression line (muted when physiologically gated so raw scatter remains inspectable)
             if (regression != null) {
+                val hasGatedThreshold = regression.intensityAtT1 != null || regression.intensityAtT2 != null
                 val x1 = minIntensity
                 val y1Val = regression.slope * x1 + regression.intercept
                 val x2 = maxIntensity
                 val y2Val = regression.slope * x2 + regression.intercept
 
                 drawLine(
-                    color = colorScheme.primary,
+                    color = colorScheme.primary.copy(alpha = if (hasGatedThreshold) 1.0f else GATED_REGRESSION_ALPHA),
                     start = Offset(intensityToX(x1), alpha1ToY(y1Val)),
                     end = Offset(intensityToX(x2), alpha1ToY(y2Val)),
                     strokeWidth = 2.dp.toPx()

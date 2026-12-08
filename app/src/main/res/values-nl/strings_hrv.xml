@@ -122,16 +122,22 @@
     <!-- Interactive DFA α1 / rMSSD Charts & Scatter Plot in Workout Details (ATT-3544 / REQ-PER-035) -->
     <string name="hrv_scatter_card_title">DFA α1 Aërobe drempelwaardedynamiek</string>
     <string name="hrv_scatter_card_subtitle">α1 vs. hartslag &amp; fietsvermogen</string>
+    <string name="hrv_scatter_card_subtitle_hr_pace">α1 vs. hartslag &amp; tempo</string>
+    <string name="hrv_scatter_card_subtitle_hr_power_pace">α1 vs. hartslag, vermogen &amp; tempo</string>
+    <string name="hrv_scatter_card_subtitle_hr_only">α1 vs. hartslag</string>
+    <string name="hrv_scatter_card_subtitle_power_pace">α1 vs. fietsvermogen &amp; tempo</string>
+    <string name="hrv_scatter_card_subtitle_power_only">α1 vs. fietsvermogen</string>
+    <string name="hrv_scatter_card_subtitle_pace_only">α1 vs. tempo</string>
     <string name="hrv_scatter_aerobic_threshold">Aërobe drempel (α1 = 0,75)</string>
     <string name="hrv_scatter_anaerobic_threshold">Anaërobe drempel (α1 = 0,50)</string>
-    <string name="hrv_scatter_aerobic_threshold_fmt">Aërobe drempel (α1 = %1$.2f)</string>
-    <string name="hrv_scatter_anaerobic_threshold_fmt">Anaërobe drempel (α1 = %1$.2f)</string>
+    <string name="hrv_scatter_aerobic_threshold_fmt">Aërobe drempel\n(α1&#160;=&#160;%1$.2f)</string>
+    <string name="hrv_scatter_anaerobic_threshold_fmt">Anaërobe drempel\n(α1&#160;=&#160;%1$.2f)</string>
     <string name="hrv_scatter_toggle_hr">Hartslag</string>
     <string name="hrv_scatter_toggle_power">Vermogen</string>
     <string name="hrv_scatter_toggle_pace">Tempo</string>
     <string name="hrv_scatter_smoothed_warning_title">Afgevlakte sensorstroom</string>
     <string name="hrv_scatter_smoothed_warning_desc">Opgenomen RR-intervallen vertonen firmware-afvlakking of synthetische kwantisatie. Aerobe drempelschattingen (α1 = 0,75 / 0,50) kunnen vervormd zijn.</string>
-    <string name="hrv_scatter_artifact_suppressed">Intervallen met hoge artefacten (&gt;5%%) onderdrukt</string>
+    <string name="hrv_scatter_artifact_suppressed">Intervallen met hoge artefacten (&gt;5%) onderdrukt</string>
     <string name="hrv_scatter_no_data">Geen HRV-gegevens beschikbaar voor deze training</string>
     <string name="hrv_chart_artifact_gap_label">Artefactkloof</string>
 
@@ -161,6 +167,10 @@
     <string name="hrv_threshold_card_subtitle">Vertragingsgecorrigeerde, betrouwbaarheidsgevalideerde fysiologische drempels</string>
     <string name="hrv_threshold_hrvt1_label">Aërobe drempel (HRVT1)</string>
     <string name="hrv_threshold_hrvt2_label">Anaërobe drempel (HRVT2)</string>
+    <string name="hrv_threshold_power_t1_label">Aëroob vermogen (T1)</string>
+    <string name="hrv_threshold_power_t2_label">Anaëroob vermogen (T2)</string>
+    <string name="hrv_threshold_pace_t1_label">Aëroob tempo (T1)</string>
+    <string name="hrv_threshold_pace_t2_label">Anaëroob tempo (T2)</string>
     <string name="hrv_threshold_confidence_high">Hoge betrouwbaarheid</string>
     <string name="hrv_threshold_confidence_medium">Gemiddelde betrouwbaarheid</string>
     <string name="hrv_threshold_confidence_low">Lage betrouwbaarheid</string>
@@ -252,6 +262,8 @@
     <!-- Training Zone Comparison & Multi-Session Consensus (ATT-3555 / REQ-PER-037) -->
     <string name="hrv_zone_comparison_title">Trainingszones vergelijken</string>
     <string name="hrv_zone_comparison_subtitle">Vergelijking met geconfigureerde Coggan-vermogens- &amp; HF-zones</string>
+    <string name="hrv_zone_comparison_subtitle_hr_only">Vergelijking met geconfigureerde hartslagzones</string>
+    <string name="hrv_zone_comparison_subtitle_power_only">Vergelijking met geconfigureerde Coggan-vermogenszones</string>
     <string name="hrv_zone_comparison_power_header">Fietsvermogen (Coggan)</string>
     <string name="hrv_zone_comparison_hrvt1_power_delta">HRVT1 vs. Z2 Max (%1$s W)</string>
     <string name="hrv_zone_comparison_hrvt2_power_delta">HRVT2 vs. FTP (%1$s W)</string>
@@ -261,7 +273,7 @@
     <string name="hrv_zone_comparison_hrvt2_hr_delta">HRVT2 vs. Z4 Max (%1$s bpm)</string>
     <string name="hrv_zone_comparison_hrvt1_pct_hrmax">HRVT1: %1$d%% HFmax</string>
     <string name="hrv_zone_comparison_hrvt2_pct_hrmax">HRVT2: %1$d%% HFmax</string>
-    <string name="hrv_zone_comparison_hr_tooltip" formatted="false">Hartslagzones in Instellingen zijn verankerd aan HFmax. Bij getrainde atleten ligt de aerobe drempel HRVT1 typisch rond 75–82% HFmax. Submaximale HRV-drempels observeren HFmax niet en kunnen hartslagzones niet overschrijven.</string>
+    <string name="hrv_zone_comparison_hr_tooltip" formatted="false">Hartslagzones in Instellingen zijn standaard verankerd aan HFmax, waar de aerobe drempel HRVT1 typisch rond 75–82% HFmax ligt. Zodra de consensus is ontgrendeld, kun je gevalideerde HRVT1/HRVT2-ankers toepassen via \"Hartslagzones bijwerken\".</string>
     <string name="hrv_consensus_badge_unlocked">Consensus ontgrendeld</string>
     <string name="hrv_consensus_badge_locked">Consensus vergrendeld</string>
     <string name="hrv_consensus_reason_guided_high">Begeleid testprotocol met hoge betrouwbaarheid geverifieerd.</string>

@@ -18,9 +18,13 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
@@ -77,11 +82,27 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
+ * Resolves the modality-accurate subtitle for the Training Zone Comparison block in
+ * [HrvThresholdSummaryCard] so non-power workouts never display `"Coggan Power"` copy (`REQ-PER-037.4`).
+ */
+@StringRes
+internal fun resolveZoneComparisonSubtitleRes(
+    showPowerComparison: Boolean,
+    showHrComparison: Boolean
+): Int = when {
+    showPowerComparison && showHrComparison -> R.string.hrv_zone_comparison_subtitle
+    showPowerComparison -> R.string.hrv_zone_comparison_subtitle_power_only
+    else -> R.string.hrv_zone_comparison_subtitle_hr_only
+}
+
+/**
  * Workout Details card displaying lag-aligned, confidence-gated physiological thresholds
  * (HRVT1 aerobic, HRVT2 anaerobic) derived from centered post-workout DFA alpha 1 telemetry
  * and comparing them against configured Coggan Power and Heart Rate training zones
  * pursuant to REQ-PER-036, REQ-PER-037, Rule 23, and Rule 81.
  */
+@Suppress("LongMethod", "CyclomaticComplexMethod")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HrvThresholdSummaryCard(
     points: List<PathPoint>,
@@ -96,6 +117,8 @@ fun HrvThresholdSummaryCard(
     onUpdatePowerThresholds: ((newFtp: Int, lt1PowerWatts: Int?) -> Unit)? = null,
     onUpdateHrZones: ((newHrvt1: Int, newHrvt2: Int) -> Unit)? = null,
     onCalibrateMader: ((pT1: Int?, pT2: Int?) -> Unit)? = null,
+    selectedMode: HrvScatterIntensityMode? = null,
+    onSelectMode: ((HrvScatterIntensityMode) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     // Graceful omission for workouts without valid HRV data (REQ-PER-036.6)
@@ -113,23 +136,20 @@ fun HrvThresholdSummaryCard(
         points.any { it.power != null && it.power > 0 }
     }
     val hasPace = remember(points) {
-        points.any { it.speedMps != null && it.speedMps >= 0.55 }
+        points.any { it.speedMps != null && it.speedMps.isFinite() && it.speedMps >= HrvScatterMath.MIN_PACE_SPEED_MPS }
     }
 
     val availableModes = remember(hasHr, hasPower, hasPace) {
-        listOfNotNull(
-            if (hasHr) HrvScatterIntensityMode.HEART_RATE else null,
-            if (hasPower) HrvScatterIntensityMode.POWER else null,
-            if (hasPace) HrvScatterIntensityMode.PACE else null
-        )
+        HrvScatterMath.availableModes(hasHr = hasHr, hasPower = hasPower, hasPace = hasPace)
     }
 
-    var selectedMode by rememberSaveable(hasHr, hasPower, hasPace) {
-        mutableStateOf(availableModes.firstOrNull() ?: HrvScatterIntensityMode.HEART_RATE)
+    var internalSelectedMode by rememberSaveable(hasHr, hasPower, hasPace) {
+        mutableStateOf(HrvScatterMath.defaultIntensityMode(hasHr = hasHr, hasPower = hasPower, hasPace = hasPace))
     }
 
-    val effectiveMode = if (selectedMode in availableModes) {
-        selectedMode
+    val requestedMode = selectedMode ?: internalSelectedMode
+    val effectiveMode = if (requestedMode in availableModes) {
+        requestedMode
     } else {
         availableModes.firstOrNull() ?: HrvScatterIntensityMode.HEART_RATE
     }
@@ -286,6 +306,7 @@ fun HrvThresholdSummaryCard(
                 SingleChoiceSegmentedButtonRow(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(32.dp)
                         .testTag("hrv_threshold_mode_selector")
                 ) {
                     availableModes.forEachIndexed { index, mode ->
@@ -294,24 +315,54 @@ fun HrvThresholdSummaryCard(
                             HrvScatterIntensityMode.POWER -> R.string.hrv_scatter_toggle_power
                             HrvScatterIntensityMode.PACE -> R.string.hrv_scatter_toggle_pace
                         }
+                        val tag = when (mode) {
+                            HrvScatterIntensityMode.HEART_RATE -> "hrv_threshold_mode_hr_chip"
+                            HrvScatterIntensityMode.POWER -> "hrv_threshold_mode_power_chip"
+                            HrvScatterIntensityMode.PACE -> "hrv_threshold_mode_pace_chip"
+                        }
                         SegmentedButton(
                             shape = SegmentedButtonDefaults.itemShape(index = index, count = availableModes.size),
-                            onClick = { selectedMode = mode },
+                            onClick = {
+                                internalSelectedMode = mode
+                                onSelectMode?.invoke(mode)
+                            },
                             selected = effectiveMode == mode,
-                            label = { Text(stringResource(labelRes)) }
+                            icon = {},
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                            modifier = Modifier.testTag(tag),
+                            label = {
+                                Text(
+                                    text = stringResource(labelRes),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (effectiveMode == mode) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         )
                     }
                 }
             }
 
-            // Metrics Row: HRVT1, HRVT2, R²
+            // Metrics Row: modality-appropriate T1, T2, R²
+            val t1LabelRes = when (effectiveMode) {
+                HrvScatterIntensityMode.HEART_RATE -> R.string.hrv_threshold_hrvt1_label
+                HrvScatterIntensityMode.POWER -> R.string.hrv_threshold_power_t1_label
+                HrvScatterIntensityMode.PACE -> R.string.hrv_threshold_pace_t1_label
+            }
+            val t2LabelRes = when (effectiveMode) {
+                HrvScatterIntensityMode.HEART_RATE -> R.string.hrv_threshold_hrvt2_label
+                HrvScatterIntensityMode.POWER -> R.string.hrv_threshold_power_t2_label
+                HrvScatterIntensityMode.PACE -> R.string.hrv_threshold_pace_t2_label
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 MetricItem(
                     iconRes = null,
-                    label = stringResource(R.string.hrv_threshold_hrvt1_label),
+                    label = stringResource(t1LabelRes),
                     value = hrvt1Formatted,
                     layout = MetricLayout.VERTICAL,
                     modifier = Modifier
@@ -320,7 +371,7 @@ fun HrvThresholdSummaryCard(
                 )
                 MetricItem(
                     iconRes = null,
-                    label = stringResource(R.string.hrv_threshold_hrvt2_label),
+                    label = stringResource(t2LabelRes),
                     value = hrvt2Formatted,
                     layout = MetricLayout.VERTICAL,
                     modifier = Modifier
@@ -340,11 +391,14 @@ fun HrvThresholdSummaryCard(
 
             HorizontalDivider()
 
-            // Confidence & Quality Statistics Row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            // Confidence & Quality Statistics FlowRow (guarantees >= 8 dp clearance & clean wrap)
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("hrv_threshold_confidence_row"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 // Confidence Chip
                 val badgeStyle = when (estimate.overallConfidence) {
@@ -386,14 +440,17 @@ fun HrvThresholdSummaryCard(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = badgeStyle.second,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                     )
                 }
 
                 // Sample count & Mean artifact percentage
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.testTag("hrv_threshold_stats_group")
                 ) {
                     val nLabel = if (protocolType == HrvProtocolType.GUIDED_STEP) {
                         stringResource(R.string.hrv_threshold_stat_neff_steps, estimate.effectiveSampleSize)
@@ -403,7 +460,9 @@ fun HrvThresholdSummaryCard(
                     Text(
                         text = nLabel,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Text(
                         text = "•",
@@ -413,7 +472,9 @@ fun HrvThresholdSummaryCard(
                     Text(
                         text = stringResource(R.string.hrv_threshold_stat_artifact, estimate.meanArtifactRate),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -458,11 +519,19 @@ fun HrvThresholdSummaryCard(
             }
 
             // Training Zone Comparison & Multi-Session Consensus Section (REQ-PER-037 / REQ-UI-527.5)
-            val showPowerComparison = hasPower && configuredFtp != null && configuredFtp > 0
-            val showHrComparison = hasHr && configuredHrMax != null && configuredHrMax > 0
+            // Scoped off in PACE mode where HR/Power zone comparisons do not apply.
+            val showPowerComparison = effectiveMode != HrvScatterIntensityMode.PACE &&
+                hasPower && configuredFtp != null && configuredFtp > 0
+            val showHrComparison = effectiveMode != HrvScatterIntensityMode.PACE &&
+                hasHr && configuredHrMax != null && configuredHrMax > 0
             val hasZoneData = showPowerComparison || showHrComparison
             if (hasZoneData) {
                 HorizontalDivider()
+
+                val zoneComparisonSubtitleRes = resolveZoneComparisonSubtitleRes(
+                    showPowerComparison = showPowerComparison,
+                    showHrComparison = showHrComparison
+                )
 
                 Column(
                     modifier = Modifier
@@ -490,9 +559,10 @@ fun HrvThresholdSummaryCard(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = stringResource(R.string.hrv_zone_comparison_subtitle),
+                                text = stringResource(zoneComparisonSubtitleRes),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("hrv_zone_comparison_subtitle")
                             )
                         }
                     }
@@ -518,9 +588,10 @@ fun HrvThresholdSummaryCard(
                                 )
                             }
 
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 comparison.powerT1Delta?.let { delta ->
                                     val sign = if (delta.deltaWatts >= 0) "+${delta.deltaWatts}" else "${delta.deltaWatts}"
@@ -604,9 +675,10 @@ fun HrvThresholdSummaryCard(
                                 color = MaterialTheme.colorScheme.primary
                             )
 
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 comparison.hrT1Delta?.let { delta ->
                                     val sign = if (delta.deltaBpm >= 0) "+${delta.deltaBpm}" else "${delta.deltaBpm}"
@@ -895,10 +967,10 @@ fun HrvThresholdSummaryCard(
 
 private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
-@Preview
+@Preview(name = "HRV Threshold Summary Card — Light", showBackground = true)
 @Composable
 private fun HrvThresholdSummaryCardPreview() {
-    ATrainingTrackerTheme {
+    ATrainingTrackerTheme(darkTheme = false, amoled = false) {
         val dummyPoints = listOf(
             PathPoint(
                 distance = 0.0,
@@ -907,6 +979,7 @@ private fun HrvThresholdSummaryCardPreview() {
                 timeSec = 600L,
                 hr = 135,
                 power = 180,
+                speedMps = 2.0,
                 hrvDfaA1 = 0.90,
                 hrvArtifactRate = 1.2
             ),
@@ -917,8 +990,43 @@ private fun HrvThresholdSummaryCardPreview() {
                 timeSec = 1800L,
                 hr = 170,
                 power = 260,
-                hrvDfaA1 = 0.55,
+                speedMps = 2.7,
+                hrvDfaA1 = 0.44,
                 hrvArtifactRate = 1.5
+            )
+        )
+        HrvThresholdSummaryCard(
+            points = dummyPoints,
+            configuredFtp = 250,
+            configuredHrMax = 190
+        )
+    }
+}
+
+@Preview(name = "HRV Threshold Summary Card — Running AMOLED", showBackground = true)
+@Composable
+private fun HrvThresholdSummaryCardRunningAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        val dummyPoints = listOf(
+            PathPoint(
+                distance = 0.0,
+                latLng = LatLng(48.0, 11.0),
+                altitude = 500.0,
+                timeSec = 600L,
+                hr = 135,
+                speedMps = 1.9,
+                hrvDfaA1 = 0.90,
+                hrvArtifactRate = 0.7
+            ),
+            PathPoint(
+                distance = 1000.0,
+                latLng = LatLng(48.01, 11.01),
+                altitude = 500.0,
+                timeSec = 1800L,
+                hr = 165,
+                speedMps = 2.5,
+                hrvDfaA1 = 0.62,
+                hrvArtifactRate = 0.8
             )
         )
         HrvThresholdSummaryCard(

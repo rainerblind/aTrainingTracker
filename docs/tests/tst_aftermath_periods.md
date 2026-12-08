@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.107  
+**Version**: 1.0.108  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -735,7 +735,7 @@
 ### TST-PER-043: **Interactive DFA a1/rMSSD Charts & a1 Scatter Plot Suite** [Verified]
 - **Requirement(s)**: `REQ-PER-035` (`REQ-PER-035.1`..`REQ-PER-035.6`)
 - **Component**: `TelemetryMetricGraphHrvTest.kt`, `HrvAlpha1ScatterChartTest.kt`, `HrvPathPointEnrichmentTest.kt`, `ThemeColorCentralizationAuditTest`, `TranslationParityTest`
-- **Jira**: `ATT-3544`, `ATT-6717`
+- **Jira**: `ATT-3544`, `ATT-6717`, `ATT-10311`
 - **Test Description**:
   1. *PathPoint HRV Enrichment Unit Test (`TST-PER-043.1`, `HrvPathPointEnrichmentTest.kt`)*:
   • Verify `WorkoutRepository` enriches `PathPoint` instances with `hrvDfaA1`, `hrvRmssd`, and `hrvArtifactRate` from `WorkoutSamples.db`.
@@ -759,11 +759,15 @@
   • Execute targeted unit tests `./gradlew testDebugUnitTest --tests "com.atrainingtracker.trainingtracker.ui.map.*" --tests "com.atrainingtracker.trainingtracker.ui.aftermath.*" --tests "com.atrainingtracker.trainingtracker.localization.TranslationParityTest" --tests "com.atrainingtracker.trainingtracker.ui.theme.ThemeColorCentralizationAuditTest" --tests "com.atrainingtracker.trainingtracker.build.*"` verifying 100% clean-room test pass rate.
   7. *Deduplicated Rendering & Wrapper Cleanliness (`TST-PER-043.7`)*:
   • Verify canonical invocation in `WorkoutDetailTabbedContent.kt`, removal from `MapDetailLayout.kt`, and zero references to `ui.aftermath.hrv.*`.
+  8. *Slow-to-Fast Pace X-Axis Auto-Scaling, Physiological Gating, Dynamic Subtitles & Non-Breaking Tile Layout (`TST-PER-043.8`, `HrvAlpha1ScatterChartTest.kt`, `HrvAlpha1ScatterChartUiTest.kt`)*:
+  • Verify `HrvScatterMath.filterScatterPoints(..., PACE)` emits `speedMps` (`m/s`) so slower pace maps left and faster pace maps right, and `HrvScatterMath.calculateAxisDomain` applies modality-specific padding/minimum span (`HR: ±5 / 15 bpm`, `Power: ±10 / 25 W`, `Pace: ±0.25 m/s / 0.8 m/s`, running floor preventing `0:00` or `166:39 min/km`) in Metric and Imperial units.
+  • Verify `HrvScatterMath.calculateLinearRegression` enforces negative slope (`slope < -1e-6`), `R² >= 0.10`, observed $\alpha_1$ span gating (`T1: [T1-0.10, T1+0.10]`, `T2: [T2-0.05, T2+0.10]`), and plausible non-extrapolated bounds, emitting `null` (`--`) and suppressing vertical marker lines when gated while preserving raw scatter points.
+  • Verify `HrvAlpha1ScatterCard` displays modality-accurate subtitles (no `"Cycling Power"` on power-free runs), single `>5%` artifact footnote across all 9 locales, unbroken `(α1 = 0.75)` / `(α1 = 0.50)` labels, and synchronized mode switching via hoisted `selectedMode`/`onSelectMode`.
 
 ### TST-PER-044: **Confidence-Gated HRVT1/HRVT2 Threshold Estimation & Summary Card Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-PER-036` (`REQ-PER-036.1`..`REQ-PER-036.6`)
 - **Component**: `HrvThresholdEstimatorTest.kt`, `HrvThresholdSummaryCardTest.kt`, `TranslationParityTest`
-- **Jira**: `ATT-3554`
+- **Jira**: `ATT-3554`, `ATT-10311`
 - **Test Description**:
   1. *Fresh-Window Telemetry Filtering Test (`TST-PER-044.1`, `HrvThresholdEstimatorTest.kt`)*:
   • Verify `HrvThresholdEstimator` ignores samples before $t = 600\text{ s}$ and after $t = 3600\text{ s}$ for free workouts.
@@ -788,6 +792,10 @@
   • Verify all new strings in `strings_hrv.xml` exist across all 9 language directories with identical XML keys, parameter specifiers, and literal `\n` linebreaks.
   7. *Tier 1 Clean-Room Targeted Regression Execution (`TST-PER-044.7`)*:
   • Execute targeted unit tests `./gradlew testDebugUnitTest --tests "com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.*" --tests "com.atrainingtracker.trainingtracker.localization.TranslationParityTest" --tests "com.atrainingtracker.trainingtracker.build.*"` verifying 100% clean-room test pass rate.
+  8. *Low-`R²` Noise Gating, Synchronized Modality State, Stress-Locale Clearance & Provenance Copy (`TST-PER-044.8`, `HrvThresholdEstimatorTest.kt`, `HrvAlpha1ScatterChartUiTest.kt`, `HrvThresholdSummaryCardTest.kt`)*:
+  • Verify `HrvThresholdEstimator` suppresses threshold intensities (`null`) with `ThresholdConfidence.LOW` whenever `R² < 0.10` or Pace exceeds `1.0 s/m` (`16:40 min/km`), matching Card 1 `--` output on noisy flat scatter.
+  • Verify hoisted `selectedMode` / `onSelectMode` keeps `HrvAlpha1ScatterCard` and `HrvThresholdSummaryCard` synchronized in lockstep with unified default modality and modality-appropriate threshold labels.
+  • Verify `FlowRow` confidence row maintains `>= 8.dp` clearance between confidence badge and `N: ...` stats across `en`, `de`, `pl` at `360.dp @ 1.3x` via `StressLocaleComposeTestHelper`, and verify `values-de` renders `"Frischefenster"` and `values-pl` renders `"świeże okno 10–60 min"`.
 
 ### TST-RAD-005: **Workout Traffic Persistence, Summary Model & Card Rendering Contract Test** [Verified]
 - **Requirement(s)**: `REQ-RAD-005`
@@ -816,7 +824,7 @@
 ### TST-PER-045: **HRV Threshold Training Zone Comparison, Consensus Gating & Power Zone Update Suite** [Verified]
 - **Requirement(s)**: `REQ-PER-037` (`REQ-PER-037.1`..`REQ-PER-037.6`)
 - **Component**: `HrvZoneComparisonMathTest.kt`, `HrvThresholdSummaryCardTest.kt`, `TranslationParityTest`
-- **Jira**: `ATT-3555`
+- **Jira**: `ATT-3555`, `ATT-7310`, `ATT-10311`
 - **Test Description**:
   1. *Power Zone Delta & Ceiling Calculation Test (`TST-PER-045.1`, `HrvZoneComparisonMathTest.kt`)*:
   • Verify `HrvZoneComparisonMath` computes $\Delta P_{\text{T1}} = P_{\text{HRVT1,ss}} - z2Max$ where $z2Max = \text{round}(0.75 \times FTP)$.
@@ -855,6 +863,9 @@
   • Verify `TrackOnMapAftermathViewModel.updateHrZones` saves zones via `SettingsDataStore.saveCalculatedHeartRateZones(method = "HRVT_ANCHORS")`.
   11. *9-Language Localization Parity for HR Consensus & Confirmation Dialog Test (`TST-PER-045.11`, `TranslationParityTest`)*:
   • Verify all newly added HR zone comparison, consensus gating, and confirmation dialog string keys exist with 100% parity across all 9 `strings_hrv.xml` files.
+  12. *Modality-Scoped Zone Comparison Subtitle/Visibility & Aligned HR Tooltip Test (`TST-PER-045.12`, `HrvAlpha1ScatterChartUiTest.kt`, `HrvThresholdSummaryCardTest.kt`, `TranslationParityTest`)*:
+  • Verify `HrvThresholdSummaryCard` displays the HR-only zone comparison subtitle (zero `"Coggan Power"` mention) when `!showPowerComparison`, displays the Power-only subtitle when `!showHrComparison`, and omits the HR/Power zone comparison block while inspecting `PACE` mode.
+  • Verify `hrv_zone_comparison_hr_tooltip` across all 9 locales aligns with `onUpdateHrZones` / `"Update HR Zones"` and no longer claims HR zones cannot be updated/overwritten.
  (ATT-3555: [Verbesserung] Compare estimated HRVT1/HRVT2 against configured training zones with multi-session consensus and anchor-based updates (ZoneCalculationMath))
  (ATT-7310: [Feature] Enable anchor-based Heart Rate training zone updates from HRVT1/HRVT2 consensus)
 
@@ -1996,3 +2007,4 @@
 | `1.0.105` | 2026-12-06 | Lane 1 Author (`ATT-10074`, `--as agent1`) | `ATT-10074` | Expanded and verified (`[Verified]`) `TST-WKO-041` (appended `TST-WKO-041.7`) with verbatim `@Tst("TST-WKO-041.7")` method citations across `PathPreviewMapBoundsTest` (`10/10`), `PathPreviewMapOfflineInvariantTest` (`1/1`), `OfflineOsmPreviewCanvasComposeTest` (`10/10`, `tileZoom 11 -> 14`, `Rule 8.5` Before/After PNG `ATT-10074_post_trim_preview_reframe.png` audited via `read_file`), `WorkoutSummaryMapMemoizationTest` (`2/2`), `WorkoutCropExtremaRecomputerTest` (`8/8`), `WorkoutRepositoryCropTest` (`8/8`), and `ArchitectureConformanceContractTest` (`14/14`) — `53/53` PASS (`0` fail, `0` skip, `:app:detekt` `0` issues, `0` new Kotlin warnings) and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10074/`. |
 | `1.0.106` | 2026-12-07 | Lane 3 Author (`ATT-10165`, `--as agent1`) | `ATT-10165` | Updated and verified (`[Verified]`) `TST-PER-040` (`.1`, `.6`) with verbatim `@Tst("TST-PER-040.1")` / `@Tst("TST-PER-040.6")` citations in `MorningHrvLayoutStabilityUiTest` (`7/7`), `MorningHrvAutoStartAndProgressUiTest` (`6/6`), `MorningHrvAdaptiveExtensionUiTest` (`6/6`), `MorningHrvCompactHeaderAndPinnedBarUiTest` (`6/6`), `MorningHrvCheckScreenTest` (`27/27`), `TranslationParityTest` (`12/12`), and all sibling `ui.hrv.*` suites (`193/193` PASS, `0` fail, `0` err, `0` skip, `0` production Kotlin warnings), 3 `Rule 8.5` audited EN/DE Light/Dark & scrolled below-wellness PNGs, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10165/`). |
 | `1.0.107` | 2026-12-08 | Lane 3 Author (`ATT-10325`, `--as agent1`) | `ATT-10325` | Updated and verified (`[Verified]`) `TST-PER-040` (`.1`, `.6`) with verbatim `@Tst("TST-PER-040.1")` / `@Tst("TST-PER-040.6")` citations in `MorningHrvLayoutStabilityUiTest` (`7/7`), `MorningHrvAutoStartAndProgressUiTest` (`6/6`), `MorningHrvAdaptiveExtensionUiTest` (`6/6`), `MorningHrvCompactHeaderAndPinnedBarUiTest` (`6/6`), `MorningHrvCheckScreenTest` (`27/27`), `TranslationParityTest` (`12/12`), and all sibling `ui.hrv.*` suites (`193/193` PASS across 20 suites, `0` fail, `0` err, `0` skip, `0` Kotlin warnings in `ui/hrv/`), live `emulator-5554` verification (`CRASH_LOG_LEN=0`), 4 `Rule 8.5` audited PNGs (`en`, `de`, `pl @ 1.3x`, live emulator), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10325/`). |
+| `1.0.108` | 2026-12-08 | Lane 3 Author (`ATT-10311`, `--as agent1`) | `ATT-10311` | Refined and verified (`[Verified]`) `TST-PER-043` (`.8`), `TST-PER-044` (`.8`), and `TST-PER-045` (`.12`) with verbatim `@Tst` method citations across `HrvAlpha1ScatterChartTest` (`6/6`), `HrvAlpha1ScatterChartUiTest` (`5/5`), `HrvThresholdEstimatorTest` (`12/12`), `HrvThresholdSummaryCardTest` (`12/12`), `HrvThresholdSummaryCardNonFiniteUiTest` (`1/1`), `HrvZoneComparisonMathTest` (`18/18`), `TranslationParityTest` (`12/12`), and `ChipRowWrappingAuditContractTest` (`4/4`) — `70/70` PASS (`0` fail, `0` err, `0` skip; `:app:detekt` `0` issues), 5 `Rule 8.5` audited Light/Dark/AMOLED `en`/`de`/`pl` Metric/Imperial PNGs, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10311/`). |
