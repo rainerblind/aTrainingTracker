@@ -67,4 +67,9 @@
     <!-- Favorite Locations Minimum-Starts Threshold (REQ-SET-075 / ATT-10326) -->
     <string name="tuning_known_locations_min_starts_label">Minimalna liczba startów</string>
     <string name="tuning_known_locations_min_starts_helper">Dotyczy głównej mapy, ulubionych lokalizacji i filtrów (1 = pokaż wszystkie · wyżej = tylko częste). Dom i ręczne lokalizacje pozostają widoczne.</string>
+
+    <!-- Favorite Locations Manual Filter Toggle (REQ-UI-466 / ATT-10333) -->
+    <string name="filter_always_show_manual_locations">Zawsze pokazuj ręcznie dodane lokalizacje</string>
+    <string name="filter_always_show_manual_locations_desc">Uwzględnia ręczne lokalizacje także poniżej minimalnej liczby startów</string>
+    <string name="filter_always_show_manual_chip">Zawsze ręczne</string>
 </resources>

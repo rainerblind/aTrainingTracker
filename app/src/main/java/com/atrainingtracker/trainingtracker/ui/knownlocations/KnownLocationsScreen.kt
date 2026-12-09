@@ -281,6 +281,7 @@ fun KnownLocationsScreen(
                     criteria = uiState.filterCriteria,
                     onRemoveQuery = { viewModel.setSearchQuery("") },
                     onRemoveMinStarts = { viewModel.setMinStarts(null) },
+                    onRemoveAlwaysShowManual = { viewModel.setAlwaysShowManualLocations(false) },
                     onClearAll = { viewModel.clearFilters() }
                 )
             }
@@ -325,6 +326,7 @@ fun KnownLocationsScreen(
     if (showFilterSheet) {
         KnownLocationsFilterBottomSheet(
             criteria = uiState.filterCriteria,
+            configuredMinStarts = uiState.configuredMinStarts,
             onApplyCriteria = { viewModel.setFilterCriteria(it) },
             onClearAll = { viewModel.clearFilters() },
             onDismissRequest = { showFilterSheet = false }

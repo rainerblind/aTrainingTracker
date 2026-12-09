@@ -67,4 +67,9 @@
     <!-- Favorite Locations Minimum-Starts Threshold (REQ-SET-075 / ATT-10326) -->
     <string name="tuning_known_locations_min_starts_label">Minimumaantal starts</string>
     <string name="tuning_known_locations_min_starts_helper">Geldt voor hoofdkaart, favoriete locaties en filterchips (1 = alles tonen · hoger = alleen frequente). Thuis en handmatige locaties blijven zichtbaar.</string>
+
+    <!-- Favorite Locations Manual Filter Toggle (REQ-UI-466 / ATT-10333) -->
+    <string name="filter_always_show_manual_locations">Handmatig toegevoegde locaties altijd tonen</string>
+    <string name="filter_always_show_manual_locations_desc">Toont handmatige locaties ook onder de drempel voor minimale starts</string>
+    <string name="filter_always_show_manual_chip">Handmatige altijd tonen</string>
 </resources>

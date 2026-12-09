@@ -67,4 +67,9 @@
     <!-- Favorite Locations Minimum-Starts Threshold (REQ-SET-075 / ATT-10326) -->
     <string name="tuning_known_locations_min_starts_label">最小開始回数</string>
     <string name="tuning_known_locations_min_starts_helper">メインマップ、お気に入りの場所、フィルターに適用されます（1 = すべて表示・高いほど頻繁な場所のみ）。自宅と手動追加の場所は常に表示されます。</string>
+
+    <!-- Favorite Locations Manual Filter Toggle (REQ-UI-466 / ATT-10333) -->
+    <string name="filter_always_show_manual_locations">手動で追加した場所を常に表示</string>
+    <string name="filter_always_show_manual_locations_desc">最小開始回数未満でも手動で追加した場所を表示します</string>
+    <string name="filter_always_show_manual_chip">手動を常に表示</string>
 </resources>

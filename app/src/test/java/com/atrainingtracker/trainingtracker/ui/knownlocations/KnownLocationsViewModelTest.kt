@@ -604,11 +604,12 @@ class KnownLocationsViewModelTest {
 
     @Tst("TST-UI-466")
     @Test
-    fun testMinStartsThreshold_initializesAndUpdatesReactivelyUntilUserEditsOrClears() = runTest {
+    fun testMinStartsThreshold_initializesAndResyncsReliablyOnExpertSettingsChange() = runTest {
         val loc10 = KnownLocationItem(1L, "Home", 510.0, 200, LatLng(48.10, 11.50), 10, false, ElevationSource.INTERNET_DEM)
         val loc6 = KnownLocationItem(2L, "Park", 505.0, 200, LatLng(48.11, 11.51), 6, false, ElevationSource.INTERNET_DEM)
         val loc2 = KnownLocationItem(3L, "Cafe", 500.0, 200, LatLng(48.12, 11.52), 2, false, ElevationSource.GPS_FALLBACK)
-        fakeLocationsFlow.value = listOf(loc10, loc6, loc2)
+        val manualLow = KnownLocationItem(4L, "Manual Hut", 530.0, 200, LatLng(48.13, 11.53), 1, true, ElevationSource.MANUAL_USER)
+        fakeLocationsFlow.value = listOf(loc10, loc6, loc2, manualLow)
 
         val configuredMinStarts = MutableStateFlow(8)
         val vm = KnownLocationsViewModel(
@@ -622,25 +623,105 @@ class KnownLocationsViewModelTest {
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
-        // Fresh open uses configured threshold 8
+        // Fresh open uses configured threshold 8 with strict starts >= N default (manualLow hidden)
+        assertEquals(8, vm.uiState.value.configuredMinStarts)
         assertEquals(8, vm.uiState.value.filterCriteria.minStarts)
+        assertFalse(vm.uiState.value.filterCriteria.alwaysShowManualLocations)
         assertEquals(listOf(1L), vm.uiState.value.filteredLocations.map { it.id })
 
         // Reactive update while untouched (e.g. Expert Settings changed to 1)
         configuredMinStarts.value = 1
         testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.configuredMinStarts)
         assertEquals(1, vm.uiState.value.filterCriteria.minStarts)
-        assertEquals(setOf(1L, 2L, 3L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
+        assertEquals(setOf(1L, 2L, 3L, 4L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
 
-        // User clears filter -> minStarts becomes null and subsequent preference changes do NOT overwrite it
+        // User clears filter -> minStarts becomes null temporarily
         vm.clearFilters()
         testDispatcher.scheduler.advanceUntilIdle()
         assertNull(vm.uiState.value.filterCriteria.minStarts)
-        assertEquals(setOf(1L, 2L, 3L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
+        assertEquals(1, vm.uiState.value.configuredMinStarts)
+        assertEquals(setOf(1L, 2L, 3L, 4L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
 
+        // ATT-10333: Subsequent explicit Expert Settings change (1 -> 10) MUST re-sync minStarts even after clearFilters()
+        vm.setSearchQuery("")
+        vm.setAlwaysShowManualLocations(true)
         configuredMinStarts.value = 10
         testDispatcher.scheduler.advanceUntilIdle()
-        assertNull("User-cleared filter must not be overwritten by later DataStore updates", vm.uiState.value.filterCriteria.minStarts)
-        assertEquals(setOf(1L, 2L, 3L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
+        assertEquals(10, vm.uiState.value.configuredMinStarts)
+        assertEquals(10, vm.uiState.value.filterCriteria.minStarts)
+        assertTrue(
+            "Expert Settings re-sync must preserve user's alwaysShowManualLocations toggle",
+            vm.uiState.value.filterCriteria.alwaysShowManualLocations
+        )
+        assertEquals(setOf(1L, 4L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
+
+        // User temporarily overrides minStarts to 3 in the filter sheet; duplicate 10 emission is suppressed
+        vm.setMinStarts(3)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(3, vm.uiState.value.filterCriteria.minStarts)
+        configuredMinStarts.value = 10
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(3, vm.uiState.value.filterCriteria.minStarts)
+
+        // Changing Expert Settings again (10 -> 5) re-syncs minStarts to 5
+        configuredMinStarts.value = 5
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(5, vm.uiState.value.configuredMinStarts)
+        assertEquals(5, vm.uiState.value.filterCriteria.minStarts)
+        assertEquals(setOf(1L, 2L, 4L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
+    }
+
+    @Tst("TST-UI-466")
+    @Test
+    fun testAlwaysShowManualLocationsToggle_exemptsManualAndZeroStartLocationsWhileRespectingQuery() = runTest {
+        val frequentAuto = KnownLocationItem(1L, "City Park", 510.0, 200, LatLng(48.10, 11.50), 8, false, ElevationSource.INTERNET_DEM)
+        val infrequentAuto = KnownLocationItem(2L, "One-Off Cafe", 505.0, 200, LatLng(48.11, 11.51), 2, false, ElevationSource.AUTO_LEARNED)
+        val manualUser = KnownLocationItem(3L, "Manual Summit", 920.0, 200, LatLng(48.12, 11.52), 2, true, ElevationSource.MANUAL_USER)
+        val manualZeroDem = KnownLocationItem(4L, "Manual Camp", 600.0, 200, LatLng(48.13, 11.53), 0, false, ElevationSource.INTERNET_DEM)
+        fakeLocationsFlow.value = listOf(frequentAuto, infrequentAuto, manualUser, manualZeroDem)
+
+        val vm = KnownLocationsViewModel(
+            application = mockApplication,
+            repository = mockRepository,
+            initialIsMetric = true,
+            clusterRepository = mockClusterRepository,
+            workoutRepository = mockWorkoutRepository,
+            defaultDispatcher = testDispatcher,
+            knownLocationsMinStartsFlow = MutableStateFlow(5)
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        // Strict starts >= 5 default hides both manual locations and infrequentAuto
+        assertEquals(listOf(1L), vm.uiState.value.filteredLocations.map { it.id })
+        assertEquals(1, vm.uiState.value.activeFilterCount)
+
+        // Enable toggle -> includes manualUser and manualZeroDem, keeps infrequentAuto hidden
+        vm.setAlwaysShowManualLocations(true)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(setOf(1L, 3L, 4L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
+        assertEquals(2, vm.uiState.value.activeFilterCount)
+
+        // Query search still applies on top of alwaysShowManualLocations
+        vm.setSearchQuery("Summit")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(listOf(3L), vm.uiState.value.filteredLocations.map { it.id })
+        assertEquals(3, vm.uiState.value.activeFilterCount)
+
+        // Turning toggle back off removes manualUser (< 5 starts)
+        vm.setAlwaysShowManualLocations(false)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.filteredLocations.isEmpty())
+        assertEquals(2, vm.uiState.value.activeFilterCount)
+
+        // Clear all resets query, minStarts, and alwaysShowManualLocations
+        vm.setAlwaysShowManualLocations(true)
+        vm.clearFilters()
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.filterCriteria.alwaysShowManualLocations)
+        assertNull(vm.uiState.value.filterCriteria.minStarts)
+        assertEquals("", vm.uiState.value.filterCriteria.query)
+        assertEquals(0, vm.uiState.value.activeFilterCount)
+        assertEquals(setOf(1L, 2L, 3L, 4L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
     }
 }

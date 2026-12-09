@@ -67,4 +67,9 @@
     <!-- Favorite Locations Minimum-Starts Threshold (REQ-SET-075 / ATT-10326) -->
     <string name="tuning_known_locations_min_starts_label">Partenze minime</string>
     <string name="tuning_known_locations_min_starts_helper">Si applica alla mappa principale, ai luoghi preferiti e ai filtri (1 = mostra tutti · più alto = solo frequenti). Casa e luoghi manuali restano visibili.</string>
+
+    <!-- Favorite Locations Manual Filter Toggle (REQ-UI-466 / ATT-10333) -->
+    <string name="filter_always_show_manual_locations">Mostra sempre i luoghi aggiunti manualmente</string>
+    <string name="filter_always_show_manual_locations_desc">Include i luoghi manuali anche sotto la soglia minima di partenze</string>
+    <string name="filter_always_show_manual_chip">Mostra manuali</string>
 </resources>

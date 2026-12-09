@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 5 of 6)
 
 **Document ID**: `DOC-REQ-UI-P5`  
-**Version**: 1.0.41  
+**Version**: 1.0.42  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -1463,43 +1463,47 @@
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Tickets**: `ATT-5823`, `ATT-10326`
-- **Implementation**: `KnownLocationsViewModel.kt`, `KnownLocationsScreen.kt`, `KnownLocationsFilterBottomSheet.kt`, `ActiveKnownLocationsFilterChipsRow.kt`, `KnownLocationVisibilityPolicy.kt`, `MapFragmentWithTrackViewModel.kt`, `MapScreenWithTrack.kt`, `KnownLocationsViewModelTest.kt`, `MapFragmentWithTrackViewModelTest.kt`
-- **Rationale**: To prevent visual clutter from incidental GPS start coordinates (`< N` starts, default `5`) while keeping all locations accessible on demand and ensuring cross-surface consistency with Expert Settings (`REQ-SET-075`), the system SHALL filter known locations on `Lieblingsorte` screen entry and on the Main Map against the shared `TuningPreferencesDataStore.knownLocationsMinStarts` threshold (`1..20`, default `5`), preserving Home, manual (`hitCount == 0` / `ElevationSource.MANUAL_USER`), and explicitly focused *"Show on Map"* locations on the Main Map, and providing clearable Material 3 filter controls in `Lieblingsorte` (Sprint 2026-45.11 `ATT-5823`, refined by `ATT-10326`, extending `REQ-UI-165`, `REQ-UI-180`, `REQ-UI-186`, `REQ-DAT-011`):
-1. *Shared Default Start Count Filter Contract & Main Map Visibility Policy (`REQ-UI-466.1`)*:
-• On initialization of `KnownLocationsViewModel` / fresh entry to `KnownLocationsScreen`, the default `minStarts` filter SHALL be sourced reactively from `TuningPreferencesDataStore.knownLocationsMinStartsFlow` (factory default `5`, clamped `1..20`) while updating reactively only while untouched by user filter edits/clear actions (`hasUserEditedMinStartsFilter == false`).
-• The starts threshold predicate SHALL evaluate against the authoritative effective start count (`startsByLocationId[item.id] ?: item.hitCount`) to maintain 1:1 consistency with the card badges.
-• On the Main Map (`MapFragmentWithTrackViewModel` & `MapScreenWithTrack`), `uiState.knownLocations` SHALL filter `knownLocationsRepository.locationsFlow` reactively against `knownLocationsMinStarts` (`N`) via `KnownLocationVisibilityPolicy.isVisibleOnMainMap`: include `item` iff `item.hitCount >= N || item.isHome || item.hitCount == 0 || item.source == ElevationSource.MANUAL_USER || item.id == focusedLocationId` (where `focusedLocationId` reflects deep-linked `targetLocationId` / active `MapPeekSelection.Location(id)`).
+- **Tickets**: `ATT-5823`, `ATT-10326`, `ATT-10333`
+- **Implementation**: `KnownLocationsViewModel.kt`, `KnownLocationsFilterCriteria.kt`, `KnownLocationsScreen.kt`, `KnownLocationsFilterBottomSheet.kt`, `ActiveKnownLocationsFilterChipsRow.kt`, `KnownLocationVisibilityPolicy.kt`, `MapFragmentWithTrackViewModel.kt`, `MapScreenWithTrack.kt`, `KnownLocationsFilterCriteriaTest.kt`, `KnownLocationsViewModelTest.kt`, `KnownLocationsFilterUiTest.kt`, `MapFragmentWithTrackViewModelTest.kt`
+- **Rationale**: To prevent visual clutter from incidental GPS start coordinates (`< N` starts, default `5`) while keeping all locations accessible on demand and ensuring cross-surface consistency with Expert Settings (`REQ-SET-075`), the system SHALL filter known locations on `Lieblingsorte` screen entry and on the Main Map against the shared `TuningPreferencesDataStore.knownLocationsMinStarts` threshold (`1..20`, default `5`), keeping `Lieblingsorte` strictly synced with Expert Settings changes (strict `starts >= N` default) while providing an opt-in user filter toggle to always include manually added locations (`ElevationSource.MANUAL_USER` or `0` starts) and preserving Home, manual (`hitCount == 0` / `ElevationSource.MANUAL_USER`), and explicitly focused *"Show on Map"* locations on the Main Map (Sprint 2026-45.11 `ATT-5823`, refined by `ATT-10326` and `ATT-10333`, extending `REQ-UI-165`, `REQ-UI-180`, `REQ-UI-186`, `REQ-DAT-011`):
+1. *Shared Default Start Count Filter Contract, Reliable Expert Settings Sync & Main Map Visibility Policy (`REQ-UI-466.1`)*:
+• On initialization of `KnownLocationsViewModel` / fresh entry to `KnownLocationsScreen`, the default `minStarts` filter SHALL be sourced reactively from `TuningPreferencesDataStore.knownLocationsMinStartsFlow` (factory default `5`, clamped `1..20`) with `alwaysShowManualLocations = false` (strict `starts >= N` default).
+• Whenever `knownLocationsMinStarts` changes in Expert Settings (`configuredMinStarts != lastObservedConfiguredMinStarts`), `KnownLocationsViewModel` SHALL immediately re-sync `filterCriteria.minStarts = configuredMinStarts` (clearing any prior temporary in-session list override while preserving `query` and `alwaysShowManualLocations`); temporary in-session overrides (`setMinStarts`, `clearFilters`) SHALL remain intact as long as `knownLocationsMinStarts` does not change (`distinctUntilChanged()`).
+• The starts threshold predicate SHALL evaluate against the authoritative effective start count (`startsByLocationId[item.id] ?: item.hitCount`) to maintain 1:1 consistency with the card badges. When `alwaysShowManualLocations == true`, manually added or user-maintained locations identified by `KnownLocationVisibilityPolicy.isManualLocation(item, effectiveStarts)` (`item.hitCount == 0 || effectiveStarts == 0 || item.source == ElevationSource.MANUAL_USER`) SHALL bypass the `minStarts` cutoff while still obeying any active text `query`.
+• On the Main Map (`MapFragmentWithTrackViewModel` & `MapScreenWithTrack`), `uiState.knownLocations` SHALL filter `knownLocationsRepository.locationsFlow` reactively against `knownLocationsMinStarts` (`N`) via `KnownLocationVisibilityPolicy.isVisibleOnMainMap`: include `item` iff `item.hitCount >= N || item.isHome || KnownLocationVisibilityPolicy.isManualLocation(item) || item.id == focusedLocationId` (where `focusedLocationId` reflects deep-linked `targetLocationId` / active `MapPeekSelection.Location(id)`).
 • `KnownLocations.db` rows with `< N` starts SHALL NOT be deleted or prevented from accumulating hits, and `MapInitialLocationResolver` / `HomeLocationResolver` camera fallback rules MUST NOT be altered.
 2. *Header Filter Action Button with Active Badge (`REQ-UI-466.2`)*:
 • In the top header of `KnownLocationsScreen`, a `FilterActionButton` SHALL be positioned adjacent to the sort button.
-• When any filter dimension is active (`isFilterActive == true`), the button SHALL display a `BadgedBox` badge indicating `activeFilterCount`.
+• When any filter dimension (`query`, `minStarts`, or `alwaysShowManualLocations == true`) is active (`isFilterActive == true`), the button SHALL display a `BadgedBox` badge indicating `activeFilterCount`.
 3. *Active Filter Chips Row (`REQ-UI-466.3`)*:
-• Directly beneath the header, when filters are active, an `ActiveKnownLocationsFilterChipsRow` SHALL display removable chips (`RemovableFilterChip`) for active dimensions (e.g., `"≥ 5 Starts"`, keyword query) and a "Clear all" button.
-• Tapping a chip's remove icon (`×`) SHALL immediately clear that criterion without opening the bottom sheet. Clearing starts threshold resets `minStarts = null`, showing all locations (including 1–4 starts).
+• Directly beneath the header, when filters are active, an `ActiveKnownLocationsFilterChipsRow` SHALL display removable chips (`RemovableFilterChip`) for active dimensions (keyword query, `"≥ N Starts"`, and `"Always show manual"` when `alwaysShowManualLocations == true`) and a "Clear all" button.
+• Tapping a chip's remove icon (`×`) SHALL immediately clear that criterion without opening the bottom sheet (`query = ""`, `minStarts = null`, or `alwaysShowManualLocations = false`). Tapping "Clear all" SHALL reset all criteria (`query = ""`, `minStarts = null`, `alwaysShowManualLocations = false`), showing all locations.
 4. *Modal Filter Bottom Sheet (`REQ-UI-466.4`)*:
 • Tapping the filter action button SHALL open `KnownLocationsFilterBottomSheet` (built on `FilterBottomSheetScaffold`).
-• The sheet SHALL include text search for location name/coordinates and filter chip presets for minimum starts: $\ge 3$, $\ge 5$, $\ge 10$, $\ge 25$, plus "Reset all" and "OK" actions.
+• The sheet SHALL include text search for location name/coordinates, filter chip presets for minimum starts ($\ge 3$, $\ge 5$, $\ge 10$, $\ge 25$, plus the active Expert Settings `configuredMinStarts` and `criteria.minStarts` if distinct so the configured threshold never disappears after clearing), a Material 3 `Switch` toggle row for *"Always show manually added locations"* (`filter_always_show_manual_locations` / `filter_always_show_manual_locations_desc`, 9-locale parity in `values*/strings_filters.xml`, zero inline emojis), plus "Reset all" and "OK" actions.
 5. *Filtered List Content & Fallback (`REQ-UI-466.5`)*:
 • `KnownLocationsListContent` SHALL render `uiState.filteredLocations` rather than unfiltered `uiState.locations`.
 • When `filteredLocations` is empty while filters are active, an informative empty-state message (`filter_no_matching_locations`) with a reset button SHALL be displayed.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Extending `REQ-UI-165` (Locations Management), `REQ-UI-180` (Streamlined management & search), `REQ-DAT-011` (Dynamic starts count).
-2. *Historical Origin & Commit Trace*: `ATT-1382` (`REQ-UI-165`), `ATT-1871`/`ATT-2051` (`REQ-UI-180`), `ATT-2134` (`REQ-DAT-011`).
-3. *Root Reason for Existing Formulation*: Originally designed as an administrative table displaying all detected locations without thresholding. Clutter from 1–4 starts was unaddressed.
-4. *Preservation of Core Invariants*: Stored SQLite locations are never permanently removed or mutated; clearing filter reveals all records; authoritative starts formula (`startsByLocationId[item.id] ?: item.hitCount`) and all item click/edit/context-menu handlers are strictly preserved.
+1. *Original Requirement ID & Target*: Extending `REQ-UI-165` (Locations Management), `REQ-UI-180` (Streamlined management & search), `REQ-DAT-011` (Dynamic starts count); refining `REQ-UI-466` (`REQ-UI-466.1`–`.4`, `ATT-5823` / `ATT-10326`).
+2. *Historical Origin & Commit Trace*: `ATT-1382` (`REQ-UI-165`), `ATT-1871`/`ATT-2051` (`REQ-UI-180`), `ATT-2134` (`REQ-DAT-011`), `ATT-5823` (`3b1f3b33`), `ATT-10326` (`efc44726`).
+3. *Root Reason for Existing Formulation*: `ATT-10326` latched `hasUserEditedMinStartsFilter = true` permanently on the Activity-scoped `KnownLocationsViewModel` to avoid clobbering manual edits, which inadvertently blocked subsequent intentional Expert Settings changes from syncing to the `Lieblingsorte` list; meanwhile, strict `starts >= N` offered no opt-in way to retain manually added `< N` locations without clearing the threshold entirely.
+4. *Preservation of Core Invariants*: Stored SQLite locations are never permanently removed or mutated; strict `starts >= N` (`alwaysShowManualLocations = false`) remains the default; clearing filter reveals all records; unrelated Expert Settings edits never overwrite temporary list overrides; authoritative starts formula (`startsByLocationId[item.id] ?: item.hitCount`), Main Map visibility rules (`isVisibleOnMainMap`), and all item click/edit/context-menu handlers are strictly preserved.
 
 **Acceptance Criteria (Given-When-Then)**:
-• *Given* the athlete opens the "Lieblingsorte" screen,
+• *Given* the athlete opens the "Lieblingsorte" screen with Expert Settings `knownLocationsMinStarts = N`,
 • *When* the list renders initially,
-• *Then* only locations with $\ge 5$ effective starts are displayed, and an active filter chip `"≥ 5 Starts"` is visible.
+• *Then* only locations with $\ge N$ effective starts are displayed (strict `starts >= N` default, `alwaysShowManualLocations = false`), and an active filter chip `"≥ N Starts"` is visible.
+• *Given* the athlete previously cleared or temporarily changed the `Lieblingsorte` starts filter in the same session,
+• *When* the athlete changes `knownLocationsMinStarts` in Expert Settings from `N` to `M` (`M != N`),
+• *Then* `KnownLocationsViewModel` immediately re-syncs `filterCriteria.minStarts = M` and updates `filteredLocations` and the active chip to `"≥ M Starts"`.
+• *Given* active `minStarts = N` filtering and a manually added location (`MANUAL_USER` or `0` starts) alongside an auto-learned location with `2` starts,
+• *When* the athlete enables *"Always show manually added locations"* in `KnownLocationsFilterBottomSheet` and taps OK,
+• *Then* the manually added location is shown, the auto-learned `2`-start location remains hidden, `activeFilterCount` increments by 1, and a removable `"Always show manual"` chip appears in `ActiveKnownLocationsFilterChipsRow`.
 • *Given* active filters on "Lieblingsorte",
-• *When* the athlete taps the `×` on the `"≥ 5 Starts"` chip or chooses "Reset all",
-• *Then* `minStarts` is cleared to `null` and all locations (including 1–4 starts) are displayed.
-• *Given* the athlete tapping the filter button in the header,
-• *When* the bottom sheet opens,
-• *Then* it displays `FilterBottomSheetScaffold` with search query input and presets for $\ge 3$, $\ge 5$, $\ge 10$, $\ge 25$ starts.
+• *When* the athlete taps `×` on an individual chip or chooses "Reset all" / "Clear all",
+• *Then* the corresponding dimension (or all dimensions including `minStarts = null` and `alwaysShowManualLocations = false`) is cleared cleanly.
 
 **Invariants**: SQLite database schema, location records, click handlers, delete dialog, and unit conversion invariants MUST NOT be degraded.
 
@@ -2470,3 +2474,4 @@
 | `1.0.39` | 2026-11-26 | Lane 3 Author (`ATT-9744`, `--as agent1`) | `ATT-9744` | Refined `REQ-UI-2797.2` (`[Verified]`) to insert a single space between `Ø` and the formatted average value (`"$AVERAGE_SYMBOL $formatted"`, e.g. `Ø 155`, `Ø 8:15`, `Ø 0,83`, `Ø 235`, `Ø 1%`) per `ATT-9170` PO review follow-up. |
 | `1.0.40` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `REQ-UI-455` and `REQ-UI-447.6` (`[Planned]`) for Google Play Photo & Video policy compliance: removed `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED`, and `READ_EXTERNAL_STORAGE`, retired `WorkoutTimePhotoPickerSheet.kt` / `MediaStore` time-window query and 5 orphaned strings across 9 locales, and switched directly to Android's zero-permission System Photo Picker (`PickMultipleVisualMedia` / `PickVisualMedia`). |
 | `1.0.41` | 2026-12-08 | Lane 1 Author (`ATT-10326`, `--as agent1`) | `ATT-10326` | Refined and verified `REQ-UI-466` (`REQ-UI-466.1`, `[Verified]`): wired `KnownLocationsViewModel` default `minStarts` reactively to `TuningPreferencesDataStore.knownLocationsMinStartsFlow` (preserving manual edits/clear) and added reactive Main Map `KnownLocations` filtering (`KnownLocationVisibilityPolicy.isVisibleOnMainMap`) preserving `isHome`, `hitCount == 0` / `MANUAL_USER`, and focused *"Show on Map"* `locationId` (`MapFragmentWithTrackViewModelTest` `9/9`, `KnownLocationsViewModelTest` `21/21`, live `emulator-5554` Main Map & Favorite Locations PNGs verified `CRASH_LOGCAT_COUNT=0`). |
+| `1.0.42` | 2026-12-09 | Lane 3 Author (`ATT-10333`, `--as agent1`) | `ATT-10333` | Refined and verified `REQ-UI-466` (`REQ-UI-466.1`–`.4`, `[Verified]`): fixed `KnownLocationsViewModel` to re-sync `minStarts` whenever Expert Settings `knownLocationsMinStarts` changes (preserving strict `starts >= N` default and unrelated saves), preserved `configuredMinStarts` in `KnownLocationsFilterBottomSheet` presets, added M3 Switch toggle *"Always show manually added locations"* (`KnownLocationVisibilityPolicy.isManualLocation`), removable chip, badge count, and 9-locale `strings_filters.xml` parity (`128/128` PASS across 18 suites incl. `KnownLocationsFilterUiTest` `5/5`, `TranslationParityTest` `12/12`, `MapFragmentWithTrackViewModelTest` `9/9`; `en` & `de` `360dp` Light/Dark PNGs verified via `read_file`). |

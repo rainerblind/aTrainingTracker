@@ -70,4 +70,9 @@
     <!-- Favorite Locations Minimum-Starts Threshold (REQ-SET-075 / ATT-10326) -->
     <string name="tuning_known_locations_min_starts_label">Minimum starts</string>
     <string name="tuning_known_locations_min_starts_helper">Applies to Main Map, Favorite Locations &amp; filter chips (1 = show all · higher = frequent only). Home &amp; manual locations stay visible.</string>
+
+    <!-- Favorite Locations Manual Filter Toggle (REQ-UI-466 / ATT-10333) -->
+    <string name="filter_always_show_manual_locations">Always show manually added locations</string>
+    <string name="filter_always_show_manual_locations_desc">Include manual locations even below the minimum starts threshold</string>
+    <string name="filter_always_show_manual_chip">Always show manual</string>
 </resources>

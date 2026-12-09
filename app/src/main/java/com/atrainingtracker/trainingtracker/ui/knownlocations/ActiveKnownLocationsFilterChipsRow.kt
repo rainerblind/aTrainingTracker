@@ -49,6 +49,7 @@ fun ActiveKnownLocationsFilterChipsRow(
     criteria: KnownLocationsFilterCriteria,
     onRemoveQuery: () -> Unit,
     onRemoveMinStarts: () -> Unit,
+    onRemoveAlwaysShowManual: () -> Unit,
     onClearAll: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -81,6 +82,16 @@ fun ActiveKnownLocationsFilterChipsRow(
             }
         }
 
+        if (criteria.alwaysShowManualLocations) {
+            item("always_show_manual") {
+                RemovableFilterChip(
+                    label = stringResource(R.string.filter_always_show_manual_chip),
+                    onRemove = onRemoveAlwaysShowManual,
+                    modifier = Modifier.testTag("known_locations_filter_chip_manual")
+                )
+            }
+        }
+
         item("clear_all") {
             TextButton(
                 onClick = onClearAll,
@@ -102,9 +113,14 @@ private fun ActiveKnownLocationsFilterChipsRowLightPreview() {
     ATrainingTrackerTheme(darkTheme = false) {
         Surface {
             ActiveKnownLocationsFilterChipsRow(
-                criteria = KnownLocationsFilterCriteria(query = "Marienplatz", minStarts = 5),
+                criteria = KnownLocationsFilterCriteria(
+                    query = "Marienplatz",
+                    minStarts = 5,
+                    alwaysShowManualLocations = true
+                ),
                 onRemoveQuery = {},
                 onRemoveMinStarts = {},
+                onRemoveAlwaysShowManual = {},
                 onClearAll = {}
             )
         }
@@ -117,9 +133,14 @@ private fun ActiveKnownLocationsFilterChipsRowDarkPreview() {
     ATrainingTrackerTheme(darkTheme = true) {
         Surface {
             ActiveKnownLocationsFilterChipsRow(
-                criteria = KnownLocationsFilterCriteria(query = "Marienplatz", minStarts = 5),
+                criteria = KnownLocationsFilterCriteria(
+                    query = "Marienplatz",
+                    minStarts = 5,
+                    alwaysShowManualLocations = true
+                ),
                 onRemoveQuery = {},
                 onRemoveMinStarts = {},
+                onRemoveAlwaysShowManual = {},
                 onClearAll = {}
             )
         }

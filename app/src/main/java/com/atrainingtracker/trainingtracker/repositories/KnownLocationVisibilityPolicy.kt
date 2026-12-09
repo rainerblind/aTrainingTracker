@@ -34,6 +34,18 @@ import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 object KnownLocationVisibilityPolicy {
 
     /**
+     * Returns `true` if [item] is a manually created or user-maintained location
+     * (`item.hitCount == 0`, `effectiveStarts == 0`, or `item.source == ElevationSource.MANUAL_USER`)
+     * (`REQ-UI-466.1`, `ATT-10326`, `ATT-10333`).
+     */
+    fun isManualLocation(
+        item: KnownLocationItem,
+        effectiveStarts: Int = item.hitCount
+    ): Boolean = item.hitCount == 0 ||
+        effectiveStarts == 0 ||
+        item.source == ElevationSource.MANUAL_USER
+
+    /**
      * Evaluates whether [item] should be shown on the Main Map for threshold [minStarts]
      * and optional explicitly focused [focusedLocationId].
      */
@@ -43,8 +55,7 @@ object KnownLocationVisibilityPolicy {
         focusedLocationId: Long? = null
     ): Boolean = (focusedLocationId != null && focusedLocationId > 0L && item.id == focusedLocationId) ||
         item.isHome ||
-        item.hitCount == 0 ||
-        item.source == ElevationSource.MANUAL_USER ||
+        isManualLocation(item) ||
         item.hitCount >= minStarts
 
     /**
