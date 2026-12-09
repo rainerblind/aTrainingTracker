@@ -21,6 +21,10 @@ package com.atrainingtracker.trainingtracker.ui.map
 import androidx.compose.runtime.Immutable
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.sensor.formater.GroundContactBalanceFormatter
+import com.atrainingtracker.banalservice.sensor.formater.StepLengthFormatter
+import com.atrainingtracker.banalservice.sensor.formater.VerticalOscillationFormatter
+import com.atrainingtracker.banalservice.sensor.formater.VerticalRatioFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
@@ -43,7 +47,13 @@ enum class FullScreenScrubberMetric {
     SLOPE,
     W_PRIME_BAL,
     HRV_DFA_A1,
-    HRV_RMSSD
+    HRV_RMSSD,
+    VERTICAL_OSCILLATION,
+    GROUND_CONTACT_TIME,
+    STEP_LENGTH,
+    VERTICAL_RATIO,
+    GROUND_CONTACT_BALANCE,
+    TEMPERATURE
 }
 
 /**
@@ -65,6 +75,35 @@ data class FullScreenScrubReadout(
     val secondaryContextItems: List<String> = emptyList()
 )
 
+private val SCRUBBER_METRIC_PREDICATES:
+    List<Pair<FullScreenScrubberMetric, (List<PathPoint>, Boolean) -> Boolean>> = listOf(
+    FullScreenScrubberMetric.ELEVATION to { path, _ ->
+        path.any { it.altitude != null && it.altitude.isFinite() }
+    },
+    FullScreenScrubberMetric.HEART_RATE to { path, _ -> TelemetryMetricUtils.hasHeartRateData(path) },
+    FullScreenScrubberMetric.POWER to { path, _ -> TelemetryMetricUtils.hasPowerData(path) },
+    FullScreenScrubberMetric.SPEED_PACE to { path, _ -> TelemetryMetricUtils.hasSpeedData(path) },
+    FullScreenScrubberMetric.CADENCE to { path, _ -> TelemetryMetricUtils.hasCadenceData(path) },
+    FullScreenScrubberMetric.SLOPE to { path, _ -> TelemetryMetricUtils.hasSlopeData(path) },
+    FullScreenScrubberMetric.W_PRIME_BAL to { path, cpEnabled ->
+        cpEnabled && TelemetryMetricUtils.hasWPrimeBalData(path)
+    },
+    FullScreenScrubberMetric.HRV_DFA_A1 to { path, _ -> TelemetryMetricUtils.hasHrvDfaA1Data(path) },
+    FullScreenScrubberMetric.HRV_RMSSD to { path, _ -> TelemetryMetricUtils.hasHrvRmssdData(path) },
+    FullScreenScrubberMetric.VERTICAL_OSCILLATION to { path, _ ->
+        TelemetryMetricUtils.hasVerticalOscillationData(path)
+    },
+    FullScreenScrubberMetric.GROUND_CONTACT_TIME to { path, _ ->
+        TelemetryMetricUtils.hasGroundContactTimeData(path)
+    },
+    FullScreenScrubberMetric.STEP_LENGTH to { path, _ -> TelemetryMetricUtils.hasStepLengthData(path) },
+    FullScreenScrubberMetric.VERTICAL_RATIO to { path, _ -> TelemetryMetricUtils.hasVerticalRatioData(path) },
+    FullScreenScrubberMetric.GROUND_CONTACT_BALANCE to { path, _ ->
+        TelemetryMetricUtils.hasGroundContactBalanceData(path)
+    },
+    FullScreenScrubberMetric.TEMPERATURE to { path, _ -> TelemetryMetricUtils.hasTemperatureData(path) }
+)
+
 /**
  * Returns all [FullScreenScrubberMetric] streams actually present in [path] with valid recorded
  * values (`REQ-MAP-070.2`). Requires at least 2 points to plot a scrubbable profile.
@@ -74,34 +113,8 @@ fun resolveAvailableScrubberMetrics(
     enableCriticalPowerModel: Boolean = false
 ): List<FullScreenScrubberMetric> {
     if (path == null || path.size < 2) return emptyList()
-    return buildList {
-        if (path.any { it.altitude != null && it.altitude.isFinite() }) {
-            add(FullScreenScrubberMetric.ELEVATION)
-        }
-        if (TelemetryMetricUtils.hasHeartRateData(path)) {
-            add(FullScreenScrubberMetric.HEART_RATE)
-        }
-        if (TelemetryMetricUtils.hasPowerData(path)) {
-            add(FullScreenScrubberMetric.POWER)
-        }
-        if (TelemetryMetricUtils.hasSpeedData(path)) {
-            add(FullScreenScrubberMetric.SPEED_PACE)
-        }
-        if (TelemetryMetricUtils.hasCadenceData(path)) {
-            add(FullScreenScrubberMetric.CADENCE)
-        }
-        if (TelemetryMetricUtils.hasSlopeData(path)) {
-            add(FullScreenScrubberMetric.SLOPE)
-        }
-        if (enableCriticalPowerModel && TelemetryMetricUtils.hasWPrimeBalData(path)) {
-            add(FullScreenScrubberMetric.W_PRIME_BAL)
-        }
-        if (TelemetryMetricUtils.hasHrvDfaA1Data(path)) {
-            add(FullScreenScrubberMetric.HRV_DFA_A1)
-        }
-        if (TelemetryMetricUtils.hasHrvRmssdData(path)) {
-            add(FullScreenScrubberMetric.HRV_RMSSD)
-        }
+    return SCRUBBER_METRIC_PREDICATES.mapNotNull { (metric, predicate) ->
+        metric.takeIf { predicate(path, enableCriticalPowerModel) }
     }
 }
 
@@ -138,6 +151,12 @@ fun FullScreenScrubberMetric.toTelemetryMetricType(bSportType: BSportType): Tele
     FullScreenScrubberMetric.W_PRIME_BAL -> TelemetryMetricType.W_PRIME_BAL
     FullScreenScrubberMetric.HRV_DFA_A1 -> TelemetryMetricType.HRV_DFA_A1
     FullScreenScrubberMetric.HRV_RMSSD -> TelemetryMetricType.HRV_RMSSD
+    FullScreenScrubberMetric.VERTICAL_OSCILLATION -> TelemetryMetricType.VERTICAL_OSCILLATION
+    FullScreenScrubberMetric.GROUND_CONTACT_TIME -> TelemetryMetricType.GROUND_CONTACT_TIME
+    FullScreenScrubberMetric.STEP_LENGTH -> TelemetryMetricType.STEP_LENGTH
+    FullScreenScrubberMetric.VERTICAL_RATIO -> TelemetryMetricType.VERTICAL_RATIO
+    FullScreenScrubberMetric.GROUND_CONTACT_BALANCE -> TelemetryMetricType.GROUND_CONTACT_BALANCE
+    FullScreenScrubberMetric.TEMPERATURE -> TelemetryMetricType.TEMPERATURE
 }
 
 /**
@@ -169,6 +188,188 @@ fun interpolateScrubAltitude(
     }
 }
 
+private const val MAX_SECONDARY_CONTEXT_ITEMS = 4
+
+private data class ScrubCoreTexts(
+    val altitudeValue: Double?,
+    val elevationWithSlopeText: String?,
+    val hrValue: Int?,
+    val hrText: String?,
+    val powerValue: Int?,
+    val powerText: String?,
+    val speedPaceText: String?,
+    val cadenceText: String?,
+    val slopeOnlyText: String?
+)
+
+private fun formatElevationWithSlope(
+    altitudeValue: Double?,
+    slopeValue: Double?,
+    unit: MyUnits,
+    locale: Locale
+): String? = altitudeValue?.let { alt ->
+    val altStr = formatScrubAltitude(alt, unit, locale)
+    val slopeSuffix = slopeValue?.let { " (${formatScrubSlope(it, locale)})" }.orEmpty()
+    "$altStr$slopeSuffix"
+}
+
+private fun Double?.takePositiveFinite(): Double? = this?.takeIf { it.isFinite() && it > 0.0 }
+
+private fun Double?.takeNonNegativeFinite(): Double? = this?.takeIf { it.isFinite() && it >= 0.0 }
+
+private fun buildScrubCoreTexts(
+    point: PathPoint,
+    bSportType: BSportType,
+    unit: MyUnits,
+    interpolatedAltitude: Double?,
+    locale: Locale
+): ScrubCoreTexts {
+    val altitudeValue = interpolatedAltitude?.takeIf { it.isFinite() } ?: point.altitude?.takeIf { it.isFinite() }
+    val slopeValue = point.slope?.takeIf { it.isFinite() }
+    val hrValue = point.hr?.takeIf { it > 0 }
+    val powerValue = point.power?.takeIf { it >= 0 }
+    val speedValue = point.speedMps.takePositiveFinite()
+    val cadenceValue = point.cadence?.takeIf { it > 0 }
+    return ScrubCoreTexts(
+        altitudeValue = altitudeValue,
+        elevationWithSlopeText = formatElevationWithSlope(altitudeValue, slopeValue, unit, locale),
+        hrValue = hrValue,
+        hrText = hrValue?.let { "$it bpm" },
+        powerValue = powerValue,
+        powerText = powerValue?.let { "$it W" },
+        speedPaceText = speedValue?.let { formatScrubSpeedOrPace(it, bSportType, unit, locale) },
+        cadenceText = cadenceValue?.let { "$it rpm" },
+        slopeOnlyText = slopeValue?.let { formatScrubSlope(it, locale) }
+    )
+}
+
+private fun resolveSelectedScrubberZone(
+    selectedMetric: FullScreenScrubberMetric,
+    core: ScrubCoreTexts,
+    hrZoneThresholds: HeartRateZoneThresholds?,
+    powerZoneThresholds: PowerZoneThresholds?
+): Int? = when (selectedMetric) {
+    FullScreenScrubberMetric.HEART_RATE -> core.hrValue?.let { hr ->
+        hrZoneThresholds?.takeIf { TelemetryZoneMath.isValidHeartRateThresholds(it) }?.let { thresholds ->
+            TelemetryZoneMath.determineHeartRateZone(hr.toDouble(), thresholds)
+        }
+    }
+    FullScreenScrubberMetric.POWER -> core.powerValue?.let { watts ->
+        powerZoneThresholds?.takeIf { TelemetryZoneMath.isValidPowerThresholds(it) }?.let { thresholds ->
+            TelemetryZoneMath.determinePowerZone(watts.toDouble(), thresholds)
+        }
+    }
+    else -> null
+}
+
+private fun formatSelectedScrubberMetricText(
+    point: PathPoint,
+    selectedMetric: FullScreenScrubberMetric,
+    core: ScrubCoreTexts,
+    unit: MyUnits,
+    locale: Locale,
+    gctLeftLabel: String,
+    gctRightLabel: String
+): String {
+    val value: String? = when (selectedMetric) {
+        FullScreenScrubberMetric.ELEVATION -> core.elevationWithSlopeText
+        FullScreenScrubberMetric.HEART_RATE -> core.hrText
+        FullScreenScrubberMetric.POWER -> core.powerText
+        FullScreenScrubberMetric.SPEED_PACE -> core.speedPaceText
+        FullScreenScrubberMetric.CADENCE -> core.cadenceText
+        FullScreenScrubberMetric.SLOPE -> core.slopeOnlyText
+        FullScreenScrubberMetric.W_PRIME_BAL,
+        FullScreenScrubberMetric.HRV_DFA_A1,
+        FullScreenScrubberMetric.HRV_RMSSD -> formatPhysiologyScrubberMetric(point, selectedMetric, locale)
+        FullScreenScrubberMetric.VERTICAL_OSCILLATION,
+        FullScreenScrubberMetric.GROUND_CONTACT_TIME,
+        FullScreenScrubberMetric.STEP_LENGTH -> formatStrideScrubberMetric(point, selectedMetric, unit, locale)
+        FullScreenScrubberMetric.VERTICAL_RATIO,
+        FullScreenScrubberMetric.GROUND_CONTACT_BALANCE,
+        FullScreenScrubberMetric.TEMPERATURE ->
+            formatFormAndTempScrubberMetric(point, selectedMetric, unit, locale, gctLeftLabel, gctRightLabel)
+    }
+    return value ?: "--"
+}
+
+private fun formatPhysiologyScrubberMetric(
+    point: PathPoint,
+    selectedMetric: FullScreenScrubberMetric,
+    locale: Locale
+): String? = when (selectedMetric) {
+    FullScreenScrubberMetric.W_PRIME_BAL -> point.wPrimeBalKj.takeNonNegativeFinite()
+        ?.let { String.format(locale, "%.1f kJ", it) }
+    FullScreenScrubberMetric.HRV_DFA_A1 -> point.hrvDfaA1?.takeIf { it.isFinite() }
+        ?.let { String.format(locale, "%.2f", it) }
+    FullScreenScrubberMetric.HRV_RMSSD -> point.hrvRmssd.takeNonNegativeFinite()
+        ?.let { String.format(locale, "%.1f ms", it) }
+    else -> null
+}
+
+private fun formatStrideScrubberMetric(
+    point: PathPoint,
+    selectedMetric: FullScreenScrubberMetric,
+    unit: MyUnits,
+    locale: Locale
+): String? = when (selectedMetric) {
+    FullScreenScrubberMetric.VERTICAL_OSCILLATION -> point.verticalOscillationCm.takePositiveFinite()
+        ?.let { VerticalOscillationFormatter().formatWithUnits(it, unit, locale) }
+    FullScreenScrubberMetric.GROUND_CONTACT_TIME -> point.groundContactTimeMs.takePositiveFinite()
+        ?.let { "${it.roundToInt()} ms" }
+    FullScreenScrubberMetric.STEP_LENGTH -> point.stepLengthM.takePositiveFinite()
+        ?.let { StepLengthFormatter().formatWithUnits(it, unit, locale) }
+    else -> null
+}
+
+private fun formatFormAndTempScrubberMetric(
+    point: PathPoint,
+    selectedMetric: FullScreenScrubberMetric,
+    unit: MyUnits,
+    locale: Locale,
+    gctLeftLabel: String,
+    gctRightLabel: String
+): String? = when (selectedMetric) {
+    FullScreenScrubberMetric.VERTICAL_RATIO -> point.verticalRatioPct.takePositiveFinite()
+        ?.let { VerticalRatioFormatter().formatWithUnits(it, locale) }
+    FullScreenScrubberMetric.GROUND_CONTACT_BALANCE -> point.groundContactBalancePct
+        .takePositiveFinite()
+        ?.takeIf { it <= RunningDynamicsChartMath.GCT_BALANCE_MAX_PCT }
+        ?.let { GroundContactBalanceFormatter().format(it, locale, gctLeftLabel, gctRightLabel) }
+    FullScreenScrubberMetric.TEMPERATURE -> point.temperatureC?.takeIf { it.isFinite() }
+        ?.let { RunningDynamicsChartMath.formatTemperatureWithUnits(it, unit, locale) }
+    else -> null
+}
+
+private fun resolveElevationSecondaryItem(
+    selectedMetric: FullScreenScrubberMetric,
+    core: ScrubCoreTexts,
+    unit: MyUnits,
+    locale: Locale
+): String? = when {
+    selectedMetric == FullScreenScrubberMetric.ELEVATION -> null
+    core.altitudeValue != null && selectedMetric == FullScreenScrubberMetric.SLOPE ->
+        formatScrubAltitude(core.altitudeValue, unit, locale)
+    core.altitudeValue != null -> core.elevationWithSlopeText
+    selectedMetric != FullScreenScrubberMetric.SLOPE -> core.slopeOnlyText
+    else -> null
+}
+
+private fun buildSecondaryScrubContext(
+    selectedMetric: FullScreenScrubberMetric,
+    core: ScrubCoreTexts,
+    unit: MyUnits,
+    locale: Locale
+): List<String> {
+    val candidates = listOf(
+        resolveElevationSecondaryItem(selectedMetric, core, unit, locale),
+        core.hrText.takeIf { selectedMetric != FullScreenScrubberMetric.HEART_RATE },
+        core.powerText.takeIf { selectedMetric != FullScreenScrubberMetric.POWER },
+        core.speedPaceText.takeIf { selectedMetric != FullScreenScrubberMetric.SPEED_PACE },
+        core.cadenceText.takeIf { selectedMetric != FullScreenScrubberMetric.CADENCE }
+    )
+    return candidates.filterNotNull().take(MAX_SECONDARY_CONTEXT_ITEMS)
+}
+
 /**
  * Pure formatter constructing the live floating scrub readout payload (`Distance · Time · Selected Metric`
  * plus non-duplicating available secondary context) for [point] (`REQ-MAP-070.3`).
@@ -181,85 +382,29 @@ fun formatFullScreenScrubReadout(
     interpolatedAltitude: Double? = point.altitude,
     hrZoneThresholds: HeartRateZoneThresholds? = null,
     powerZoneThresholds: PowerZoneThresholds? = null,
-    locale: Locale = Locale.getDefault()
+    locale: Locale = Locale.getDefault(),
+    gctLeftLabel: String = "L",
+    gctRightLabel: String = "R"
 ): FullScreenScrubReadout {
     val distanceText = formatScrubDistance(point.distance, unit, locale)
     val timeText = point.timeSec.takeIf { it > 0L }?.let { ElevationProfileZoomMath.formatTimeTick(it) }
-
-    val altitudeValue = interpolatedAltitude?.takeIf { it.isFinite() } ?: point.altitude?.takeIf { it.isFinite() }
-    val slopeValue = point.slope?.takeIf { it.isFinite() }
-    val hrValue = point.hr?.takeIf { it > 0 }
-    val powerValue = point.power?.takeIf { it >= 0 }
-    val speedValue = point.speedMps?.takeIf { it.isFinite() && it > 0.0 }
-    val cadenceValue = point.cadence?.takeIf { it > 0 }
-
-    val elevationWithSlopeText = altitudeValue?.let { alt ->
-        val altStr = formatScrubAltitude(alt, unit, locale)
-        val slopeSuffix = slopeValue?.let { " (${formatScrubSlope(it, locale)})" }.orEmpty()
-        "$altStr$slopeSuffix"
-    }
-    val hrText = hrValue?.let { "$it bpm" }
-    val powerText = powerValue?.let { "$it W" }
-    val speedPaceText = speedValue?.let { formatScrubSpeedOrPace(it, bSportType, unit, locale) }
-    val cadenceText = cadenceValue?.let { "$it rpm" }
-    val slopeOnlyText = slopeValue?.let { formatScrubSlope(it, locale) }
-
-    val selectedZoneNumber: Int? = when (selectedMetric) {
-        FullScreenScrubberMetric.HEART_RATE -> hrValue?.let { hr ->
-            hrZoneThresholds?.takeIf { TelemetryZoneMath.isValidHeartRateThresholds(it) }?.let { thresholds ->
-                TelemetryZoneMath.determineHeartRateZone(hr.toDouble(), thresholds)
-            }
-        }
-        FullScreenScrubberMetric.POWER -> powerValue?.let { watts ->
-            powerZoneThresholds?.takeIf { TelemetryZoneMath.isValidPowerThresholds(it) }?.let { thresholds ->
-                TelemetryZoneMath.determinePowerZone(watts.toDouble(), thresholds)
-            }
-        }
-        else -> null
-    }
-
-    val selectedMetricText = when (selectedMetric) {
-        FullScreenScrubberMetric.ELEVATION -> elevationWithSlopeText ?: "--"
-        FullScreenScrubberMetric.HEART_RATE -> hrText ?: "--"
-        FullScreenScrubberMetric.POWER -> powerText ?: "--"
-        FullScreenScrubberMetric.SPEED_PACE -> speedPaceText ?: "--"
-        FullScreenScrubberMetric.CADENCE -> cadenceText ?: "--"
-        FullScreenScrubberMetric.SLOPE -> slopeOnlyText ?: "--"
-        FullScreenScrubberMetric.W_PRIME_BAL -> point.wPrimeBalKj?.takeIf { it.isFinite() && it >= 0.0 }
-            ?.let { String.format(locale, "%.1f kJ", it) } ?: "--"
-        FullScreenScrubberMetric.HRV_DFA_A1 -> point.hrvDfaA1?.takeIf { it.isFinite() }
-            ?.let { String.format(locale, "%.2f", it) } ?: "--"
-        FullScreenScrubberMetric.HRV_RMSSD -> point.hrvRmssd?.takeIf { it.isFinite() && it >= 0.0 }
-            ?.let { String.format(locale, "%.1f ms", it) } ?: "--"
-    }
-
-    val secondaryContext = buildList {
-        if (selectedMetric != FullScreenScrubberMetric.ELEVATION && altitudeValue != null) {
-            if (selectedMetric == FullScreenScrubberMetric.SLOPE) {
-                add(formatScrubAltitude(altitudeValue, unit, locale))
-            } else if (elevationWithSlopeText != null) {
-                add(elevationWithSlopeText)
-            }
-        } else if (selectedMetric != FullScreenScrubberMetric.ELEVATION &&
-            selectedMetric != FullScreenScrubberMetric.SLOPE &&
-            slopeOnlyText != null
-        ) {
-            add(slopeOnlyText)
-        }
-        if (selectedMetric != FullScreenScrubberMetric.HEART_RATE && hrText != null) {
-            add(hrText)
-        }
-        if (selectedMetric != FullScreenScrubberMetric.POWER && powerText != null) {
-            add(powerText)
-        }
-        if (selectedMetric != FullScreenScrubberMetric.SPEED_PACE && speedPaceText != null) {
-            add(speedPaceText)
-        }
-        if (selectedMetric != FullScreenScrubberMetric.CADENCE && cadenceText != null && size < 4) {
-            add(cadenceText)
-        }
-    }.take(4)
-
+    val core = buildScrubCoreTexts(point, bSportType, unit, interpolatedAltitude, locale)
+    val selectedZoneNumber = resolveSelectedScrubberZone(
+        selectedMetric = selectedMetric,
+        core = core,
+        hrZoneThresholds = hrZoneThresholds,
+        powerZoneThresholds = powerZoneThresholds
+    )
+    val selectedMetricText = formatSelectedScrubberMetricText(
+        point = point,
+        selectedMetric = selectedMetric,
+        core = core,
+        unit = unit,
+        locale = locale,
+        gctLeftLabel = gctLeftLabel,
+        gctRightLabel = gctRightLabel
+    )
+    val secondaryContext = buildSecondaryScrubContext(selectedMetric, core, unit, locale)
     return FullScreenScrubReadout(
         distanceText = distanceText,
         timeText = timeText,

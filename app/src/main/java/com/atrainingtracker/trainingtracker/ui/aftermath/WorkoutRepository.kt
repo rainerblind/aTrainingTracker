@@ -2536,7 +2536,11 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             SensorType.SLOPE.name in existingColumns ||
             SensorType.ALTITUDE.name in existingColumns ||
             SensorType.VERTICAL_OSCILLATION.name in existingColumns ||
-            SensorType.GROUND_CONTACT_TIME.name in existingColumns
+            SensorType.GROUND_CONTACT_TIME.name in existingColumns ||
+            SensorType.STEP_LENGTH.name in existingColumns ||
+            SensorType.VERTICAL_RATIO.name in existingColumns ||
+            SensorType.GROUND_CONTACT_BALANCE.name in existingColumns ||
+            SensorType.TEMPERATURE.name in existingColumns
         val hasCarriageMode = SensorType.ACTIVITY_AND_CARRIAGE_MODE.name in existingColumns
         val overlayColumnsByMetric = discoverMultiSourceOverlayColumns(existingColumns)
 

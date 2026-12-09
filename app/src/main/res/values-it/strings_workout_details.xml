@@ -20,6 +20,7 @@
 <resources>
     <string name="track_type_att_fused">ATT Fused</string>
     <string name="graph_heading_slope">Pendenza</string>
+    <string name="graph_heading_temperature">Temperatura</string>
     <string name="charts_visibility_button">Grafici visibili</string>
     <string name="charts_visibility_summary">Grafici visibili (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">Seleziona i grafici visibili</string>

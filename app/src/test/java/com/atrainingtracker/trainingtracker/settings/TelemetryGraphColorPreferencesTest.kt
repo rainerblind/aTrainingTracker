@@ -64,7 +64,11 @@ class TelemetryGraphColorPreferencesTest {
             TelemetryMetricType.HRV_DFA_A1 to TelemetryGraphColor.AMBER,
             TelemetryMetricType.HRV_RMSSD to TelemetryGraphColor.TEAL,
             TelemetryMetricType.SPEED to TelemetryGraphColor.THEME_DEFAULT,
-            TelemetryMetricType.PACE to TelemetryGraphColor.THEME_DEFAULT
+            TelemetryMetricType.PACE to TelemetryGraphColor.THEME_DEFAULT,
+            TelemetryMetricType.STEP_LENGTH to TelemetryGraphColor.TEAL,
+            TelemetryMetricType.VERTICAL_RATIO to TelemetryGraphColor.VIOLET,
+            TelemetryMetricType.GROUND_CONTACT_BALANCE to TelemetryGraphColor.THEME_DEFAULT,
+            TelemetryMetricType.TEMPERATURE to TelemetryGraphColor.AMBER
         )
         expectedMetrics.forEach { (metric, expected) ->
             assertEquals(expected, TelemetryGraphColorPreferences.getDefaultColor(metric))
@@ -83,7 +87,10 @@ class TelemetryGraphColorPreferencesTest {
             SensorType.CADENCE to TelemetryGraphColor.THEME_DEFAULT,
             SensorType.ALTITUDE to TelemetryGraphColor.THEME_DEFAULT,
             SensorType.SLOPE to TelemetryGraphColor.THEME_DEFAULT,
-            SensorType.TEMPERATURE to TelemetryGraphColor.THEME_DEFAULT
+            SensorType.STEP_LENGTH to TelemetryGraphColor.TEAL,
+            SensorType.VERTICAL_RATIO to TelemetryGraphColor.VIOLET,
+            SensorType.GROUND_CONTACT_BALANCE to TelemetryGraphColor.THEME_DEFAULT,
+            SensorType.TEMPERATURE to TelemetryGraphColor.AMBER
         )
         expectedSensors.forEach { (sensor, expected) ->
             assertEquals(expected, TelemetryGraphColorPreferences.getDefaultColor(sensor))
@@ -245,5 +252,27 @@ class TelemetryGraphColorPreferencesTest {
             .putString(TelemetryGraphColorPreferences.preferenceKey(TelemetryMetricType.GROUND_CONTACT_TIME), "INVALID_TOKEN")
             .commit()
         assertFalse(TelemetryGraphColorPreferences.hasCustomColorOverride(prefs, TelemetryMetricType.GROUND_CONTACT_TIME))
+
+        // Shared keys and override tracking for STEP_LENGTH, VERTICAL_RATIO, GROUND_CONTACT_BALANCE & TEMPERATURE (ATT-10308)
+        assertEquals(
+            TelemetryGraphColorPreferences.preferenceKey(SensorType.STEP_LENGTH),
+            TelemetryGraphColorPreferences.preferenceKey(TelemetryMetricType.STEP_LENGTH)
+        )
+        assertEquals(
+            TelemetryGraphColorPreferences.preferenceKey(SensorType.VERTICAL_RATIO),
+            TelemetryGraphColorPreferences.preferenceKey(TelemetryMetricType.VERTICAL_RATIO)
+        )
+        assertEquals(
+            TelemetryGraphColorPreferences.preferenceKey(SensorType.GROUND_CONTACT_BALANCE),
+            TelemetryGraphColorPreferences.preferenceKey(TelemetryMetricType.GROUND_CONTACT_BALANCE)
+        )
+        assertEquals(
+            TelemetryGraphColorPreferences.preferenceKey(SensorType.TEMPERATURE),
+            TelemetryGraphColorPreferences.preferenceKey(TelemetryMetricType.TEMPERATURE)
+        )
+        TelemetryGraphColorPreferences.setGraphColor(prefs, TelemetryMetricType.VERTICAL_RATIO, TelemetryGraphColor.CYAN)
+        assertTrue(TelemetryGraphColorPreferences.hasCustomColorOverride(prefs, TelemetryMetricType.VERTICAL_RATIO))
+        TelemetryGraphColorPreferences.resetGraphColor(prefs, TelemetryMetricType.VERTICAL_RATIO)
+        assertFalse(TelemetryGraphColorPreferences.hasCustomColorOverride(prefs, TelemetryMetricType.VERTICAL_RATIO))
     }
 }

@@ -20,6 +20,8 @@
 <resources>
     <string name="track_type_att_fused">ATT Fused</string>
     <string name="graph_heading_slope">Slope</string>
+    <string name="graph_heading_temperature">Temperature</string>
+    <string name="units_temperature_fahrenheit" translatable="false">°F</string>
     <string name="charts_visibility_button">Visible Charts</string>
     <string name="charts_visibility_summary">Visible Charts (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">Select visible charts</string>

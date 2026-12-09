@@ -64,6 +64,10 @@ object TelemetryGraphColorPreferences {
         TelemetryMetricType.HRV_RMSSD -> "${KEY_PREFIX}HRV_RMSSD"
         TelemetryMetricType.VERTICAL_OSCILLATION -> "${KEY_PREFIX}VERTICAL_OSCILLATION"
         TelemetryMetricType.GROUND_CONTACT_TIME -> "${KEY_PREFIX}GROUND_CONTACT_TIME"
+        TelemetryMetricType.STEP_LENGTH -> "${KEY_PREFIX}STEP_LENGTH"
+        TelemetryMetricType.VERTICAL_RATIO -> "${KEY_PREFIX}VERTICAL_RATIO"
+        TelemetryMetricType.GROUND_CONTACT_BALANCE -> "${KEY_PREFIX}GROUND_CONTACT_BALANCE"
+        TelemetryMetricType.TEMPERATURE -> "${KEY_PREFIX}SENSOR_${SensorType.TEMPERATURE.name}"
     }
 
     /**
@@ -90,6 +94,9 @@ object TelemetryGraphColorPreferences {
         SensorType.HRV_RMSSD -> "${KEY_PREFIX}HRV_RMSSD"
         SensorType.VERTICAL_OSCILLATION -> "${KEY_PREFIX}VERTICAL_OSCILLATION"
         SensorType.GROUND_CONTACT_TIME -> "${KEY_PREFIX}GROUND_CONTACT_TIME"
+        SensorType.STEP_LENGTH -> "${KEY_PREFIX}STEP_LENGTH"
+        SensorType.VERTICAL_RATIO -> "${KEY_PREFIX}VERTICAL_RATIO"
+        SensorType.GROUND_CONTACT_BALANCE -> "${KEY_PREFIX}GROUND_CONTACT_BALANCE"
         else -> "${KEY_PREFIX}SENSOR_${sensorType.name}"
     }
 
@@ -104,6 +111,10 @@ object TelemetryGraphColorPreferences {
         TelemetryMetricType.HRV_RMSSD -> TelemetryGraphColor.TEAL
         TelemetryMetricType.VERTICAL_OSCILLATION -> TelemetryGraphColor.CYAN
         TelemetryMetricType.GROUND_CONTACT_TIME -> TelemetryGraphColor.CORAL
+        TelemetryMetricType.STEP_LENGTH -> TelemetryGraphColor.TEAL
+        TelemetryMetricType.VERTICAL_RATIO -> TelemetryGraphColor.VIOLET
+        TelemetryMetricType.TEMPERATURE -> TelemetryGraphColor.AMBER
+        TelemetryMetricType.GROUND_CONTACT_BALANCE,
         TelemetryMetricType.CADENCE,
         TelemetryMetricType.SLOPE,
         TelemetryMetricType.ALTITUDE,
@@ -132,6 +143,10 @@ object TelemetryGraphColorPreferences {
         SensorType.HRV_RMSSD -> TelemetryGraphColor.TEAL
         SensorType.VERTICAL_OSCILLATION -> TelemetryGraphColor.CYAN
         SensorType.GROUND_CONTACT_TIME -> TelemetryGraphColor.CORAL
+        SensorType.STEP_LENGTH -> TelemetryGraphColor.TEAL
+        SensorType.VERTICAL_RATIO -> TelemetryGraphColor.VIOLET
+        SensorType.TEMPERATURE -> TelemetryGraphColor.AMBER
+        SensorType.GROUND_CONTACT_BALANCE -> TelemetryGraphColor.THEME_DEFAULT
         else -> TelemetryGraphColor.THEME_DEFAULT
     }
 

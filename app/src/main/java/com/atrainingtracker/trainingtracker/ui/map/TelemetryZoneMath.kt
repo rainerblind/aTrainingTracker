@@ -392,8 +392,9 @@ object TelemetryZoneMath {
 
     /**
      * Maps a metric [value] within `[dataMin, dataMax]` onto canvas Y coordinates in
-     * `[topPaddingPx, topPaddingPx + chartHeightPx]`, preserving `(dataMax - dataMin).coerceAtLeast(1.0)`
-     * range safety across all telemetry metrics (`REQ-HRV-046.1`).
+     * `[topPaddingPx, topPaddingPx + chartHeightPx]`, preserving exact scaling for positive finite
+     * spans (including sub-1.0 Metric Step Length spans) with a safe `1.0` fallback when degenerate
+     * (`REQ-HRV-046.1`, `REQ-REV-028.3`).
      *
      * When [isInverted] is true (`PACE`, `HRV_DFA_A1`), `dataMin` maps to `topPaddingPx` (top) and
      * `dataMax` maps to `topPaddingPx + chartHeightPx` (bottom).
@@ -406,7 +407,8 @@ object TelemetryZoneMath {
         chartHeightPx: Float,
         isInverted: Boolean
     ): Float {
-        val valRange = (dataMax - dataMin).coerceAtLeast(1.0)
+        val rawRange = dataMax - dataMin
+        val valRange = if (rawRange.isFinite() && rawRange > 1e-6) rawRange else 1.0
         val ratio = ((value - dataMin) / valRange).coerceIn(0.0, 1.0)
         return if (isInverted) {
             (topPaddingPx + ratio * chartHeightPx).toFloat()
@@ -640,7 +642,8 @@ object TelemetryZoneMath {
             buildZoneBandsVerticalGradientStops(zoneBands, dataMin, dataMax, isDarkSurface, topAlpha, bottomAlpha)
         } else emptyList()
         TelemetryMetricType.VERTICAL_OSCILLATION,
-        TelemetryMetricType.GROUND_CONTACT_TIME -> if (!hasCustomColorOverride && zoneBands.isNotEmpty()) {
+        TelemetryMetricType.GROUND_CONTACT_TIME,
+        TelemetryMetricType.VERTICAL_RATIO -> if (!hasCustomColorOverride && zoneBands.isNotEmpty()) {
             buildZoneBandsVerticalGradientStops(
                 zoneBands = zoneBands,
                 dataMin = dataMin,
@@ -691,6 +694,12 @@ object TelemetryZoneMath {
         TelemetryMetricType.GROUND_CONTACT_TIME -> if (!hasCustomColorOverride) {
             RunningDynamicsChartMath.resolveGroundContactTimeFormColor(
                 gctMs = value,
+                isDarkTheme = isDarkSurface
+            )
+        } else null
+        TelemetryMetricType.VERTICAL_RATIO -> if (!hasCustomColorOverride) {
+            RunningDynamicsChartMath.resolveVerticalRatioFormColor(
+                ratioPct = value,
                 isDarkTheme = isDarkSurface
             )
         } else null

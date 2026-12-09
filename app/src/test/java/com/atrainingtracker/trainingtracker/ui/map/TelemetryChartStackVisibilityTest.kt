@@ -210,7 +210,11 @@ class TelemetryChartStackVisibilityTest {
             TelemetryChartKind.HRV_DFA_A1,
             TelemetryChartKind.HRV_RMSSD,
             TelemetryChartKind.VERTICAL_OSCILLATION,
-            TelemetryChartKind.GROUND_CONTACT_TIME
+            TelemetryChartKind.GROUND_CONTACT_TIME,
+            TelemetryChartKind.STEP_LENGTH,
+            TelemetryChartKind.VERTICAL_RATIO,
+            TelemetryChartKind.GROUND_CONTACT_BALANCE,
+            TelemetryChartKind.TEMPERATURE
         )
         assertEquals(expectedOrder, TelemetryChartKind.entries)
 
@@ -220,7 +224,11 @@ class TelemetryChartStackVisibilityTest {
                 hrvDfaA1 = 0.85 - idx * 0.002,
                 hrvRmssd = 48.0 - idx * 0.2,
                 verticalOscillationCm = 8.4 + idx * 0.05,
-                groundContactTimeMs = 242.0 + idx * 0.8
+                groundContactTimeMs = 242.0 + idx * 0.8,
+                stepLengthM = 1.08 + idx * 0.004,
+                verticalRatioPct = 7.8 + idx * 0.03,
+                groundContactBalancePct = 49.6 + (idx % 5) * 0.2,
+                temperatureC = 14.5 + idx * 0.05
             )
         }
         assertEquals(
@@ -239,7 +247,11 @@ class TelemetryChartStackVisibilityTest {
                 TelemetryChartKind.HRV_DFA_A1,
                 TelemetryChartKind.HRV_RMSSD,
                 TelemetryChartKind.VERTICAL_OSCILLATION,
-                TelemetryChartKind.GROUND_CONTACT_TIME
+                TelemetryChartKind.GROUND_CONTACT_TIME,
+                TelemetryChartKind.STEP_LENGTH,
+                TelemetryChartKind.VERTICAL_RATIO,
+                TelemetryChartKind.GROUND_CONTACT_BALANCE,
+                TelemetryChartKind.TEMPERATURE
             ),
             availableTelemetryChartKinds(noCadenceNoPower, enableCriticalPowerModel = true)
         )

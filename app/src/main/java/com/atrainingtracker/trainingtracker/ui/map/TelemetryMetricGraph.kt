@@ -110,7 +110,11 @@ enum class TelemetryMetricType {
     HRV_DFA_A1,
     HRV_RMSSD,
     VERTICAL_OSCILLATION,
-    GROUND_CONTACT_TIME
+    GROUND_CONTACT_TIME,
+    STEP_LENGTH,
+    VERTICAL_RATIO,
+    GROUND_CONTACT_BALANCE,
+    TEMPERATURE
 }
 
 
@@ -388,6 +392,18 @@ fun TelemetryMetricGraph(
             TelemetryMetricType.GROUND_CONTACT_TIME -> {
                 RunningDynamicsChartMath.calculateGroundContactTimeYAxisBounds(effectiveValues)
             }
+            TelemetryMetricType.STEP_LENGTH -> {
+                RunningDynamicsChartMath.calculateStepLengthYAxisBounds(effectiveValues, unit)
+            }
+            TelemetryMetricType.VERTICAL_RATIO -> {
+                RunningDynamicsChartMath.calculateVerticalRatioYAxisBounds(effectiveValues)
+            }
+            TelemetryMetricType.GROUND_CONTACT_BALANCE -> {
+                RunningDynamicsChartMath.calculateGroundContactBalanceYAxisBounds(effectiveValues)
+            }
+            TelemetryMetricType.TEMPERATURE -> {
+                RunningDynamicsChartMath.calculateTemperatureYAxisBounds(effectiveValues, unit)
+            }
         }
     }
 
@@ -451,6 +467,17 @@ fun TelemetryMetricGraph(
                 dataMax = dataMax,
                 isDarkTheme = isDarkSurface
             )
+            TelemetryMetricType.VERTICAL_RATIO -> RunningDynamicsChartMath.calculateVerticalRatioFormBands(
+                dataMin = dataMin,
+                dataMax = dataMax,
+                isDarkTheme = isDarkSurface
+            )
+            TelemetryMetricType.GROUND_CONTACT_BALANCE ->
+                RunningDynamicsChartMath.calculateGroundContactBalanceSymmetryBands(
+                    dataMin = dataMin,
+                    dataMax = dataMax,
+                    isDarkTheme = isDarkSurface
+                )
             else -> emptyList()
         }
     }
@@ -515,6 +542,16 @@ fun TelemetryMetricGraph(
                     dataMin = dataMin,
                     dataMax = dataMax
                 )
+            TelemetryMetricType.VERTICAL_RATIO ->
+                RunningDynamicsChartMath.calculateVerticalRatioThresholdDashes(
+                    dataMin = dataMin,
+                    dataMax = dataMax
+                )
+            TelemetryMetricType.GROUND_CONTACT_BALANCE ->
+                RunningDynamicsChartMath.calculateGroundContactBalanceThresholdDashes(
+                    dataMin = dataMin,
+                    dataMax = dataMax
+                )
             else -> emptyList()
         }
     }
@@ -563,6 +600,7 @@ fun TelemetryMetricGraph(
         dataMin,
         dataMax,
         accentColor,
+        hasCustomGraphColorOverride,
         zoneDistribution,
         metricType,
         dfaA1ThresholdT1,
@@ -582,8 +620,8 @@ fun TelemetryMetricGraph(
                 numBins = 20,
                 color = accentColor
             )
-            when (metricType) {
-                TelemetryMetricType.HRV_DFA_A1 -> rawBins.map { bin ->
+            when {
+                metricType == TelemetryMetricType.HRV_DFA_A1 -> rawBins.map { bin ->
                     val midAlpha1 = (bin.rangeMin + bin.rangeMax) / 2.0
                     bin.copy(
                         color = TelemetryZoneMath.resolveHrvDfaA1ZoneColor(
@@ -593,7 +631,8 @@ fun TelemetryMetricGraph(
                         )
                     )
                 }
-                TelemetryMetricType.VERTICAL_OSCILLATION -> rawBins.map { bin ->
+                !hasCustomGraphColorOverride &&
+                    metricType == TelemetryMetricType.VERTICAL_OSCILLATION -> rawBins.map { bin ->
                     val mid = (bin.rangeMin + bin.rangeMax) / 2.0
                     bin.copy(
                         color = RunningDynamicsChartMath.resolveVerticalOscillationFormColor(
@@ -603,11 +642,22 @@ fun TelemetryMetricGraph(
                         )
                     )
                 }
-                TelemetryMetricType.GROUND_CONTACT_TIME -> rawBins.map { bin ->
+                !hasCustomGraphColorOverride &&
+                    metricType == TelemetryMetricType.GROUND_CONTACT_TIME -> rawBins.map { bin ->
                     val mid = (bin.rangeMin + bin.rangeMax) / 2.0
                     bin.copy(
                         color = RunningDynamicsChartMath.resolveGroundContactTimeFormColor(
                             gctMs = mid,
+                            isDarkTheme = isDarkSurface
+                        )
+                    )
+                }
+                !hasCustomGraphColorOverride &&
+                    metricType == TelemetryMetricType.VERTICAL_RATIO -> rawBins.map { bin ->
+                    val mid = (bin.rangeMin + bin.rangeMax) / 2.0
+                    bin.copy(
+                        color = RunningDynamicsChartMath.resolveVerticalRatioFormColor(
+                            ratioPct = mid,
                             isDarkTheme = isDarkSurface
                         )
                     )
@@ -857,6 +907,18 @@ fun TelemetryMetricGraph(
                         strokeWidth = 1f,
                         pathEffect = cachedCurves.thresholdDashEffect
                     )
+                } else if (metricType == TelemetryMetricType.TEMPERATURE) {
+                    val freezing = RunningDynamicsChartMath.freezingPointInDisplayUnit(unit)
+                    if (freezing > dataMin && freezing < dataMax) {
+                        val freezeY = valueToY(freezing)
+                        drawLine(
+                            color = colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            start = Offset(startPaddingPx, freezeY),
+                            end = Offset(startPaddingPx + chartWidthPx, freezeY),
+                            strokeWidth = 1f,
+                            pathEffect = cachedCurves.thresholdDashEffect
+                        )
+                    }
                 }
 
                 // Draw Y-axis labels with priority-based collision avoidance (Ø > zone/threshold/nice ticks > extrema; REQ-HRV-046.3, REQ-UI-2797.2, REQ-UI-2798.3)
@@ -873,7 +935,9 @@ fun TelemetryMetricGraph(
                         metricType == TelemetryMetricType.HEART_RATE ||
                         metricType == TelemetryMetricType.POWER ||
                         metricType == TelemetryMetricType.VERTICAL_OSCILLATION ||
-                        metricType == TelemetryMetricType.GROUND_CONTACT_TIME ->
+                        metricType == TelemetryMetricType.GROUND_CONTACT_TIME ||
+                        metricType == TelemetryMetricType.VERTICAL_RATIO ||
+                        metricType == TelemetryMetricType.GROUND_CONTACT_BALANCE ->
                         if (thresholdDashes.isNotEmpty()) thresholdDashes else fallbackNiceTicks
                     else -> emptyList()
                 }

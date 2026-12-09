@@ -20,6 +20,7 @@
 <resources>
     <string name="track_type_att_fused">ATT Fused</string>
     <string name="graph_heading_slope">勾配</string>
+    <string name="graph_heading_temperature">温度</string>
     <string name="charts_visibility_button">表示するグラフ</string>
     <string name="charts_visibility_summary">表示するグラフ (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">表示するグラフを選択</string>
