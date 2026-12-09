@@ -176,23 +176,30 @@ object ErtsRunningDynamicsRecomputer {
         if (v != null && v.isFinite()) stmt.bindDouble(bindIdx, v) else stmt.bindNull(bindIdx)
         return true
     }
-    internal fun updateSummariesAndLaps(
-        context: Context, mgr: WorkoutSummariesDatabaseManager, db: SQLiteDatabase,
-        workoutId: Long, rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>, plan: ErtsRunningDynamicsPlan
+    internal fun persistSummaryExtrema(
+        mgr: WorkoutSummariesDatabaseManager,
+        db: SQLiteDatabase,
+        workoutId: Long,
+        plan: ErtsRunningDynamicsPlan
     ) {
-        if (plan.shouldUpdateStepLength || plan.shouldUpdateVerticalRatio) {
-            db.inTransaction {
-                val updated = mutableSetOf<SensorType>()
-                val sl = SensorType.STEP_LENGTH; val vr = SensorType.VERTICAL_RATIO
-                if (plan.shouldUpdateStepLength && persistExtrema(mgr, db, workoutId, sl, plan.stepLengthSeries)) {
-                    updated.add(sl)
-                }
-                if (plan.shouldUpdateVerticalRatio &&
-                    persistExtrema(mgr, db, workoutId, vr, plan.verticalRatioSeries)
-                ) updated.add(vr)
-                if (updated.isNotEmpty()) mgr.saveAccumulatedSensorTypes(db, workoutId, updated)
-            }
+        if (!plan.shouldUpdateStepLength && !plan.shouldUpdateVerticalRatio) return
+        val updated = mutableSetOf<SensorType>()
+        val sl = SensorType.STEP_LENGTH; val vr = SensorType.VERTICAL_RATIO
+        if (plan.shouldUpdateStepLength && persistExtrema(mgr, db, workoutId, sl, plan.stepLengthSeries)) {
+            updated.add(sl)
         }
+        if (plan.shouldUpdateVerticalRatio && persistExtrema(mgr, db, workoutId, vr, plan.verticalRatioSeries)) {
+            updated.add(vr)
+        }
+        if (updated.isNotEmpty()) mgr.saveAccumulatedSensorTypes(db, workoutId, updated)
+    }
+
+    internal fun syncLaps(
+        context: Context,
+        workoutId: Long,
+        rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>,
+        plan: ErtsRunningDynamicsPlan
+    ) {
         val slOrVrUpdated = plan.shouldUpdateStepLength || plan.shouldUpdateVerticalRatio
         if (!plan.hasAnyRdData && !slOrVrUpdated) return
         val perLap = LinkedHashMap<Long, RdAccumulator>(); val session = RdAccumulator()
@@ -212,6 +219,16 @@ object ErtsRunningDynamicsRecomputer {
                 .also { if (observedLaps.isEmpty() && session.toLapRdOrNull() == null) it.add(1L) }
         } else emptySet()
         syncAccToLapsDb(context, workoutId, perLap, session, clearedLaps)
+    }
+
+    internal fun updateSummariesAndLaps(
+        context: Context, mgr: WorkoutSummariesDatabaseManager, db: SQLiteDatabase,
+        workoutId: Long, rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>, plan: ErtsRunningDynamicsPlan
+    ) {
+        if (plan.shouldUpdateStepLength || plan.shouldUpdateVerticalRatio) {
+            db.inTransaction { persistSummaryExtrema(mgr, db, workoutId, plan) }
+        }
+        syncLaps(context, workoutId, rawRows, plan)
     }
 
     /** Recomputes per-lap [LapRunningDynamics] from `WorkoutSamples.db` and syncs `Laps.db` v4 (`REQ-FIL-075.3`). */

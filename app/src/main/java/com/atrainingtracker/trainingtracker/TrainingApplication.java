@@ -1554,6 +1554,9 @@ public class TrainingApplication extends Application {
 
         runWorkoutClusterMigration();
         KnownLocationsDatabaseManager.getInstance(this).healLegacyLocationsAsync();
+        if (com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager.hasPendingEquipmentReconciliation(this)) {
+            com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager.reconcileEquipmentDuplicatesAsync(this);
+        }
         if (cSharedPreferences != null && !cSharedPreferences.getBoolean(
                 com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository.PREF_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED,
                 false)) {

@@ -84,17 +84,18 @@ class WorkoutRrDatabaseManager private constructor(context: Context) {
                     ${WorkoutRrDbHelper.COLUMN_GAP_BEATS}
                 ) VALUES (?, ?, ?, ?, ?, ?)
             """.trimIndent()
-            val stmt = db.compileStatement(sql)
             var count = 0
-            for (interval in intervals) {
-                stmt.bindLong(1, interval.workoutId)
-                stmt.bindLong(2, interval.beatIndex.toLong())
-                stmt.bindLong(3, interval.beatTimestampMs)
-                stmt.bindDouble(4, interval.rrMs.toDouble())
-                stmt.bindLong(5, interval.artifactFlag.toLong())
-                stmt.bindLong(6, interval.gapBeats.toLong())
-                stmt.executeInsert()
-                count++
+            db.compileStatement(sql).use { stmt ->
+                for (interval in intervals) {
+                    stmt.bindLong(1, interval.workoutId)
+                    stmt.bindLong(2, interval.beatIndex.toLong())
+                    stmt.bindLong(3, interval.beatTimestampMs)
+                    stmt.bindDouble(4, interval.rrMs.toDouble())
+                    stmt.bindLong(5, interval.artifactFlag.toLong())
+                    stmt.bindLong(6, interval.gapBeats.toLong())
+                    stmt.executeInsert()
+                    count++
+                }
             }
             count
         }

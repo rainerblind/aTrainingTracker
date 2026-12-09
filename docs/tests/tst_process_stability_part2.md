@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.159  
+**Version**: 1.0.162  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 141
+**Total Tests**: 142
 
 ---
 
@@ -2528,10 +2528,35 @@
 
 ---
 
+### TST-STB-048: **`database/` SQLiteStatement Closure, Lock-Free Geocoder, Off-Upgrade Equipment Reconciliation & Cross-DB Cluster/ERTS Atomicity Suite** [Verified]
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-048` (`REQ-STB-048.1`–`REQ-STB-048.4`)
+- **Component**: `WorkoutSamplesDatabaseManager.java`, `ErtsPostWorkoutRecomputer.kt`, `ErtsRunningDynamicsRecomputer.kt`, `WorkoutRrDatabaseManager.kt`, `KnownLocationsDatabaseManager.java`, `WorkoutClusterEngine.kt`, `EquipmentDbHelper.java`, `EquipmentReconciliationHelper.kt`, `DatabaseBackfillManager.kt`, `TrainingApplication.java`
+- **Jira**: `ATT-10135`
+- **Test Description**:
+  1. *Deterministic `SQLiteStatement` Closure Across All 7 Sites (`TST-STB-048.1`, `DatabaseResourceLockAndAtomicityTest.kt`)*:
+     • Verify `stmt.close()` executes `exactly = 1` time on both success and thrown-exception paths in `WorkoutSamplesDatabaseManager` (`incrementLapNumbersFromSample`, `decrementLapNumbersAbove`, `updateLapNumberForSampleRange`, `applySwimKinematicsIntervals` update & insert branches), `ErtsPostWorkoutRecomputer.writeStreamsToSamplesDb`, and `WorkoutRrDatabaseManager.insertIntervals`. Tag `@Tst("TST-STB-048.1")`.
+  2. *Lock-Free & Transaction-Free Geocoder RPCs and Deferred Cluster Start Anchors (`TST-STB-048.2`, `DatabaseResourceLockAndAtomicityTest.kt`, `KnownLocationsDatabaseManagerTest.kt`, `WorkoutClusterEngineLocationSeedTest.kt`)*:
+     • Assert `!Thread.holdsLock(manager)` and `!db.inTransaction()` inside `LocationNameResolver.resolveLocationNameBlocking` during `learnLocation` (new & placeholder), `recordWorkoutStart` (new & placeholder), and `healLegacyLocations`, verify 0 Geocoder RPCs for existing named locations (single-read fast path), and verify `healLegacyLocationsAsync` dispatches outside lock/tx.
+     • Assert `WorkoutClusterEngine.migrateHistory`, `recalculateHistory`, `learnFromWorkout`, and `createAutoClusterFromImport` invoke `ensureStartingLocationAnchor(start)` strictly after `clusterLock` and all DB transactions commit (never nested inside `WorkoutSummaries.db`/`Routes.db`/`RouteClusters.db` transactions). Tag `@Tst("TST-STB-048.2")`.
+  3. *Off-Upgrade Equipment Reconciliation, `WHEEL_POSITION` & `WheelCircumferenceHistory` Migration & Referencing-First Cross-DB Compensation (`TST-STB-048.3`, `DatabaseResourceLockAndAtomicityTest.kt`, `EquipmentDeduplicationMigrationTest.kt`, `DatabaseBackfillManagerTest.kt`)*:
+     • Verify `EquipmentDbHelper.onUpgrade(db, 2, 6)` opens zero external DBs (`WorkoutSummaries.db`/`SportTypeLinks.db`) and writes the durable pending backfill marker via `DatabaseBackfillManager.markEquipmentReconciliationRequired` (plus null/empty `filesDir` JVM safety per `§5.9`).
+     • Verify `DatabaseBackfillManager.reconcileEquipmentDuplicatesIfPending` enforces `isEquipmentReconciliationRunning` + `equipmentReconciliationGeneration` under `markerLock`, preserves `WHEEL_POSITION` (including upgrading canonical `UNSPECIFIED` when a duplicate holds `FRONT`/`REAR`, plus legacy v2 schema compatibility), migrates `WheelCircumferenceHistory.equipment_id` to `canonicalId`, emits `EquipmentRepository.notifyCircumferenceHistoryChanged(null)`, aborts with `hadFailures = true` when a secondary DB fails to open, clears the marker strictly on error-free completion, and executes Referencing-First order (`SportTypeLinks.db` Phase 1a $\rightarrow$ `WorkoutSummaries.db` Phase 1b $\rightarrow$ `Equipment.db` Phase 2 FINAL COMMIT) compensating cleanly (leaving `dupIds` alive in `Equipment.db`, zero orphan pointers, and retry marker retained) when Phase 1a, 1b, or 2 throws. Tag `@Tst("TST-STB-048.3")`.
+  4. *Atomic Cluster Rebuild/Merge/Split, `insertCluster > 0` Guards & ERTS Summary Transaction (`TST-STB-048.4`, `DatabaseResourceLockAndAtomicityTest.kt`, `WorkoutClusterMergeTest.kt`, `WorkoutClusterSplitTest.kt`, `ErtsPostWorkoutRecomputerTest.kt`, `ErtsRunningDynamicsRecomputerTest.kt`)*:
+     • Verify `WorkoutClusterEngine.recalculateHistory` executes `deleteAllClusters()` inside `clusterLock` + canonical transactions so a mid-rebuild exception restores all prior clusters; verify `mergeClusters` rejects `sourceId == targetId` and rolls back all 3 DBs on mid-merge failure (keeping `RoutesRepository.runInTransaction(block: () -> Unit)` ABI); verify `splitCluster` rolls back both `WorkoutSummaries.db` and `RouteClusters.db` on `insertCluster <= 0L` or mid-split failure; verify `learnFromWorkout`, `createNewClusterFromWorkout` (`createClusterFromMetadata`), and `createAutoClusterFromImport` never call `assignClusterToWorkout` or mutate caches when `insertCluster <= 0L`.
+     • Verify `ErtsPostWorkoutRecomputer.updateWorkoutSummary` commits `updateMapAndStreams`, scalar summary updates, `updateExtrema`, and `ErtsRunningDynamicsRecomputer.persistSummaryExtrema` in one `summariesDb.inTransaction`, rolling back all summary changes without mutating `Laps.db` on failure. Tag `@Tst("TST-STB-048.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.162` | 2026-12-09 | Lane 1 Author (`ATT-10135`, `--as agent1`) | `ATT-10135` | Promoted `TST-STB-048` (`TST-STB-048.1`–`.4`, `@Tst`-linked in `DatabaseResourceLockAndAtomicityTest.kt` `9/9` PASS) to `[Verified]` after `164/164` Tier-1 targeted tests PASS across `18` suites (including `WorkoutSamplesDatabaseManagerTest` `12/12`, `WorkoutRrDatabaseManagerTest` `8/8`, `ErtsPostWorkoutRecomputerTest` `30/30`, `ErtsRunningDynamicsRecomputerTest` `7/7`, `KnownLocationsDatabaseManagerTest` `18/18`, `WorkoutClusterMergeTest` `2/2`, `WorkoutClusterSplitTest` `4/4`, `WorkoutClusterEngineLocationSeedTest` `2/2`, `WorkoutClusterEngineOptimizationTest` `4/4`, `WorkoutClusterRepositoryTest` `14/14`, `EquipmentDeduplicationMigrationTest` `3/3`, `DatabaseBackfillManagerTest` `9/9`, `DatabaseIntegrityConcurrencyAndLocaleTest` `13/13`, `SqliteSchemaParityContractTest` `9/9`, `ArchitectureConformanceContractTest` `14/14`, `DetailedDesignParityContractTest` `3/3`, `InterfaceSignatureDriftContractTest` `3/3`), `:app:detekt` `0` findings, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10135/`). |
+| `1.0.161` | 2026-12-09 | Lane 1 Author (`ATT-10135`, `--as agent1`) | `ATT-10135` | Gate 3 (`ATT-10336`) Rev 2 hardening of `[Planned]` `TST-STB-048` (`.3`–`.4`): added verification for Referencing-First ordering (`sDb` Phase 1a $\rightarrow$ `wDb` Phase 1b $\rightarrow$ `eDb` Phase 2 FINAL), pre-flight secondary-DB open failure abort, `DatabaseBackfillManager` `markerLock` generation fencing & null/empty-`filesDir` JVM guard, and corrected `createNewClusterFromWorkout` (`createClusterFromMetadata`) + `RoutesRepository.runInTransaction` ABI preservation. |
+| `1.0.160` | 2026-12-09 | Lane 1 Author (`ATT-10135`, `--as agent1`) | `ATT-10135` | Added `[Planned]` `TST-STB-048` (`TST-STB-048.1`–`.4`) covering deterministic `SQLiteStatement` closure across 7 sites, lock/tx-free Geocoder & deferred cluster start-anchor seeding, off-upgrade equipment reconciliation with `WHEEL_POSITION`/`WheelCircumferenceHistory` preservation & non-nested cross-DB compensation, and atomic cluster rebuild/merge/split + ERTS summary persistence with `insertCluster > 0` guards (`ATT-10093` *G-03*/*G-04*/*G-06*/*G-10*). |
 | `1.0.159` | 2026-12-08 | Lane 1 Author (`ATT-10136`, `--as agent1`) | `ATT-10136` | Promoted `TST-STB-047` (`TST-STB-047.1`–`.4`, `@Tst`-linked in `DatabaseIntegrityConcurrencyAndLocaleTest.kt` `13/13` PASS) to `[Verified]` after `140/140` Tier-1 targeted tests PASS across `19` suites (including `SqliteSchemaParityContractTest` `9/9`, `DatabaseMigrationIndexTest` `7/7`, `EquipmentDeduplicationMigrationTest` `3/3`, `ItpmsCalibrationCarryOverStoreTest` `4/4`, `EquipmentViewModelRetiredTest` `5/5`, `DatabaseBackfillManagerTest` `9/9`, `ElevationCacheDatabaseManagerTest` `14/14`, `ClimbsDatabaseManagerTest` `11/11`, `HrvReadinessCalculatorTest` `7/7`, `ArchitectureConformanceContractTest` `14/14`, `DetailedDesignParityContractTest` `3/3`, `DatabaseSchemaRegistryParityContractTest` `2/2`), and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10136/`). |
 | `1.0.158` | 2026-12-08 | Lane 1 Author (`ATT-10136`, `--as agent1`) | `ATT-10136` | Gate 3 (`ATT-10332`) Rev 2 hardening of `[Planned]` `TST-STB-047` (`.3`–`.4`): added verification for v6 `EquipmentReconciliationHelper.reconcileDuplicates` delete-before-update, multi-unlinked-row `addOrUpdateStravaGear`, `CONFLICT_REPLACE` `LINKS` & `ImportEngine.copyRelatedRows` pre-v38 duplicate extrema merge, `EquipmentViewModel.updateEquipment` failure containment, `deleteWorkout` pre-`getBaseFileName` closed-DB guard, `toE5` `IllegalArgumentException` vs caller pre-validation, SQLite 3.19-safe `putBatchElevations`, and atomic `markerLock` release/re-check in `DatabaseBackfillManager`. |
 | `1.0.157` | 2026-12-08 | Lane 1 Author (`ATT-10136`, `--as agent1`) | `ATT-10136` | Added `[Planned]` `TST-STB-047` (`TST-STB-047.1`–`.4`) covering SQLite numeric epoch comparisons & SQL allowlisting/binding, thread-safe `DateTimeFormatter` + `destFile` rollback cleanup, `@Volatile`/transactional/`v37->v38` & `v5->v6` `UNIQUE` index migrations + `DatabaseBackfillManager` marker-race fencing, and `ElevationCache`/`shiftAltitudeData`/`migrateOneWorkout`/`deleteWorkout`/`KnownLocations`/`HrvReadinessCalculator`/`EquipmentAndSportTypeDiscoveryManager`/`Locale("tr", "TR")` regression tests (`ATT-10093` *G-07*/*G-08*/*G-11*/*G-12*). |

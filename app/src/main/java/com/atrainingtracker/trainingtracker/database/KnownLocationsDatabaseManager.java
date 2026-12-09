@@ -384,10 +384,38 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
      * Increments the hit count without altering the reference altitude, preserving
      * authoritative DEM elevations, user-locked values, and established baselines.
      */
+    private boolean tryIncrementExistingNamedLocation(@NonNull LatLng pos) {
+        synchronized (this) {
+            MyLocation existing = getMyLocation(pos);
+            if (existing == null || com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(existing.name)) {
+                return false;
+            }
+            SQLiteDatabase db = getDatabase();
+            db.beginTransaction();
+            try {
+                ContentValues values = new ContentValues();
+                values.put(KnownLocationsDbHelper.HIT_COUNT, existing.hitCount + 1);
+                updateId(existing.id, values);
+                if (DEBUG) Log.d(TAG, "Incremented hitCount for '" + existing.name + "' to " + (existing.hitCount + 1));
+                db.setTransactionSuccessful();
+            } finally {
+                db.endTransaction();
+            }
+            return true;
+        }
+    }
+
     public void learnLocation(@Nullable LatLng pos, @Nullable Double altitude, @NonNull ExtremaType type) {
         if (pos == null || altitude == null || !Double.isFinite(altitude)
                 || !Double.isFinite(pos.latitude) || !Double.isFinite(pos.longitude)) return;
 
+        // Phase 1: Single-read fast path under monitor for existing named locations (REQ-STB-048.2).
+        if (tryIncrementExistingNamedLocation(pos)) return;
+
+        // Phase 2: Resolve human-readable name strictly outside synchronized(this) and outside SQLite transactions.
+        String resolvedName = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, pos.latitude, pos.longitude);
+
+        // Phase 3: Re-check under monitor + fast write transaction to defeat TOCTOU without blocking I/O.
         synchronized (this) {
             SQLiteDatabase db = getDatabase();
             db.beginTransaction();
@@ -396,18 +424,14 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
                 if (existing != null) {
                     ContentValues values = new ContentValues();
                     values.put(KnownLocationsDbHelper.HIT_COUNT, existing.hitCount + 1);
-                    if (com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(existing.name)) {
-                        String resolvedName = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, pos.latitude, pos.longitude);
-                        if (!com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(resolvedName)) {
-                            values.put(KnownLocationsDbHelper.NAME, resolvedName);
-                        }
+                    if (com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(existing.name)
+                            && !com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(resolvedName)) {
+                        values.put(KnownLocationsDbHelper.NAME, resolvedName);
                     }
                     updateId(existing.id, values);
                     if (DEBUG) Log.d(TAG, "Incremented hitCount for '" + existing.name + "' to " + (existing.hitCount + 1) + " (isLocked=" + existing.isLocked + ")");
                 } else {
-                    // New discovery: resolve human-readable location name
-                    String name = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, pos.latitude, pos.longitude);
-                    addNewLocation(name, (double) Math.round(altitude), DEFAULT_RADIUS, pos.latitude, pos.longitude, type, false, ElevationSource.AUTO_LEARNED);
+                    addNewLocation(resolvedName, (double) Math.round(altitude), DEFAULT_RADIUS, pos.latitude, pos.longitude, type, false, ElevationSource.AUTO_LEARNED);
                     if (DEBUG) Log.d(TAG, "Discovered new location at " + pos + " with altitude " + altitude + "m");
                 }
                 db.setTransactionSuccessful();
@@ -429,6 +453,14 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
     public void recordWorkoutStart(@Nullable LatLng pos, @Nullable Double altitude) {
         if (pos == null || !Double.isFinite(pos.latitude) || !Double.isFinite(pos.longitude)) return;
 
+        // Phase 1: Single-read fast path under monitor for existing named locations (REQ-STB-048.2).
+        if (tryIncrementExistingNamedLocation(pos)) return;
+
+        // Phase 2: Resolve human-readable name strictly outside synchronized(this) and outside SQLite transactions.
+        String resolvedName = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, pos.latitude, pos.longitude);
+
+        // Phase 3: Re-check under monitor + fast write transaction; dispatch async healing strictly outside lock/tx.
+        boolean shouldHealAsync = false;
         synchronized (this) {
             SQLiteDatabase db = getDatabase();
             db.beginTransaction();
@@ -437,29 +469,29 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
                 if (existing != null) {
                     ContentValues values = new ContentValues();
                     values.put(KnownLocationsDbHelper.HIT_COUNT, existing.hitCount + 1);
-                    if (com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(existing.name)) {
-                        String resolvedName = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, pos.latitude, pos.longitude);
-                        if (!com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(resolvedName)) {
-                            values.put(KnownLocationsDbHelper.NAME, resolvedName);
-                        }
+                    if (com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(existing.name)
+                            && !com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(resolvedName)) {
+                        values.put(KnownLocationsDbHelper.NAME, resolvedName);
                     }
                     updateId(existing.id, values);
                     if (DEBUG) Log.d(TAG, "Recorded workout start for '" + existing.name + "': hitCount incremented to " + (existing.hitCount + 1));
                 } else {
-                    String name = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, pos.latitude, pos.longitude);
                     boolean hasValidAlt = altitude != null && Double.isFinite(altitude);
                     double altToStore = hasValidAlt ? Math.round(altitude) : 0.0;
                     ElevationSource source = hasValidAlt ? ElevationSource.AUTO_LEARNED : ElevationSource.LEGACY_RAW;
-                    MyLocation created = addNewLocation(name, altToStore, DEFAULT_RADIUS, pos.latitude, pos.longitude, ExtremaType.START, false, source);
+                    MyLocation created = addNewLocation(resolvedName, altToStore, DEFAULT_RADIUS, pos.latitude, pos.longitude, ExtremaType.START, false, source);
                     if (created != null && source == ElevationSource.LEGACY_RAW) {
-                        healLegacyLocationsAsync();
+                        shouldHealAsync = true;
                     }
-                    if (DEBUG) Log.d(TAG, "Recorded workout start at new location: " + name + " (hitCount = 1)");
+                    if (DEBUG) Log.d(TAG, "Recorded workout start at new location: " + resolvedName + " (hitCount = 1)");
                 }
                 db.setTransactionSuccessful();
             } finally {
                 db.endTransaction();
             }
+        }
+        if (shouldHealAsync) {
+            healLegacyLocationsAsync();
         }
     }
 
@@ -613,24 +645,51 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
             ElevationResult result = elevationService.fetchBatchElevations(coordinates);
             if (result instanceof ElevationResult.BatchSuccess batchSuccess) {
                 List<Double> elevations = batchSuccess.getElevations();
-                synchronized (this) {
-                    for (int j = 0; j < chunk.size() && j < elevations.size(); j++) {
-                        Double elevation = elevations.get(j);
-                        if (elevation != null) {
-                            MyLocation loc = chunk.get(j);
-                            ContentValues values = new ContentValues();
-                            values.put(KnownLocationsDbHelper.ALTITUDE, elevation);
-                            values.put(KnownLocationsDbHelper.SOURCE, ElevationSource.INTERNET_DEM.name());
-                            if (com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(loc.name)) {
-                                String resolvedName = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, loc.latLng.latitude, loc.latLng.longitude);
-                                if (!com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(resolvedName)) {
-                                    values.put(KnownLocationsDbHelper.NAME, resolvedName);
-                                }
+                int count = Math.min(chunk.size(), elevations.size());
+                // Resolve placeholder names strictly outside synchronized(this) and SQLite transactions (REQ-STB-048.2).
+                String[] resolvedNames = new String[count];
+                for (int j = 0; j < count; j++) {
+                    if (elevations.get(j) != null) {
+                        MyLocation loc = chunk.get(j);
+                        if (com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(loc.name)) {
+                            String candidate = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(
+                                    mContext, loc.latLng.latitude, loc.latLng.longitude);
+                            if (!com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(candidate)) {
+                                resolvedNames[j] = candidate;
                             }
-                            updateId(loc.id, values);
-                            totalHealed++;
                         }
                     }
+                }
+                synchronized (this) {
+                    SQLiteDatabase db = getDatabase();
+                    db.beginTransaction();
+                    int chunkHealed = 0;
+                    try {
+                        for (int j = 0; j < count; j++) {
+                            Double elevation = elevations.get(j);
+                            if (elevation != null) {
+                                MyLocation loc = chunk.get(j);
+                                // REQ-STB-048.2: Re-read under monitor + tx to defeat TOCTOU against concurrent lock/rename/delete.
+                                MyLocation current = getMyLocation(loc.id);
+                                if (current == null || current.isLocked) {
+                                    continue;
+                                }
+                                ContentValues values = new ContentValues();
+                                values.put(KnownLocationsDbHelper.ALTITUDE, elevation);
+                                values.put(KnownLocationsDbHelper.SOURCE, ElevationSource.INTERNET_DEM.name());
+                                if (resolvedNames[j] != null
+                                        && com.atrainingtracker.trainingtracker.location.LocationNameResolver.isPlaceholderName(current.name)) {
+                                    values.put(KnownLocationsDbHelper.NAME, resolvedNames[j]);
+                                }
+                                updateId(loc.id, values);
+                                chunkHealed++;
+                            }
+                        }
+                        db.setTransactionSuccessful();
+                    } finally {
+                        db.endTransaction();
+                    }
+                    totalHealed += chunkHealed;
                 }
             } else {
                 Log.w(TAG, "Failed to batch heal legacy location chunk: " + result);
