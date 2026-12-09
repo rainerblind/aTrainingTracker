@@ -304,11 +304,19 @@
     <string name="hrv_durability_drift">Autonomic Drift (Δα1)</string>
     <string name="hrv_durability_drift_fmt">%1$+.1f%%</string>
     <string name="hrv_durability_insufficient_data">Insufficient matched-intensity data (&lt;10 min)</string>
+    <string name="hrv_durability_fresh_window_fmt">Fresh (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_range_fmt">Late (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_gt_fmt">Late (&gt;%1$dm)</string>
+    <string name="hrv_durability_drift_short">Drift (Δα1)</string>
+    <string name="hrv_durability_badge_stable">Stable (&lt;10%)</string>
+    <string name="hrv_durability_badge_moderate">Moderate Drift (10–20%)</string>
+    <string name="hrv_durability_badge_high">High Drift (&gt;20%)</string>
     <string name="hrv_durability_matched_intensity">Matched Intensity: %1$d W (±10%%)</string>
-    <string name="hrv_durability_matched_speed">Matched Speed: %1$s (±10%%)</string>
+    <string name="hrv_durability_matched_pace">Matched Pace: %1$s (±10%%)</string>
     <string name="hrv_durability_trajectory_title">15-Minute Slice Trajectory</string>
     <string name="hrv_durability_slice_label">%1$d–%2$dm</string>
-    <string name="hrv_durability_description">Compares DFA α1 during the fresh baseline (15–45 min) against late-workout segments (>60 min) at matched workload to quantify autonomic fatigue and vagal withdrawal resistance.</string>
+    <string name="hrv_durability_description">Compares DFA α1 during the fresh baseline (15–45 min) against late-workout segments (&gt;60 min) at matched workload to quantify autonomic fatigue and vagal withdrawal resistance.</string>
+    <string name="hrv_durability_description_range_fmt">Compares DFA α1 during the fresh window (%1$d–%2$d min) against the late window (%3$d–%4$d min) at matched workload to quantify autonomic fatigue and vagal withdrawal resistance.</string>
 
     <!-- Morning Sleep & Wellness Tracking (ATT-7034 / REQ-HRV-038..042) -->
     <string name="tuning_morning_sleep_wellness_title">Morning Sleep &amp; Wellness</string>

@@ -304,11 +304,19 @@
     <string name="hrv_durability_drift">Dryf autonomiczny (Δα1)</string>
     <string name="hrv_durability_drift_fmt">%1$+.1f%%</string>
     <string name="hrv_durability_insufficient_data">Niewystarczająca ilość danych o dopasowanej intensywności (&lt;10 min)</string>
+    <string name="hrv_durability_fresh_window_fmt">Świeży (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_range_fmt">Późny (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_gt_fmt">Późny (&gt;%1$dm)</string>
+    <string name="hrv_durability_drift_short">Dryf (Δα1)</string>
+    <string name="hrv_durability_badge_stable">Stabilny (&lt;10%)</string>
+    <string name="hrv_durability_badge_moderate">Umiarkowany dryf (10–20%)</string>
+    <string name="hrv_durability_badge_high">Wysoki dryf (&gt;20%)</string>
     <string name="hrv_durability_matched_intensity">Dopasowana intensywność: %1$d W (±10%%)</string>
-    <string name="hrv_durability_matched_speed">Dopasowana prędkość: %1$s (±10%%)</string>
+    <string name="hrv_durability_matched_pace">Dopasowane tempo: %1$s (±10%%)</string>
     <string name="hrv_durability_trajectory_title">Trajektoria 15-minutowych wycinków</string>
     <string name="hrv_durability_slice_label">%1$d–%2$d min</string>
-    <string name="hrv_durability_description">Porównuje DFA α1 ze świeżej linii bazowej (15–45 min) z późnymi segmentami (>60 min) przy dopasowanej intensywności w celu oceny zmęczenia autonomicznego i odporności na spadek napięcia nerwu błędnego.</string>
+    <string name="hrv_durability_description">Porównuje DFA α1 ze świeżej linii bazowej (15–45 min) z późnymi segmentami (&gt;60 min) przy dopasowanej intensywności w celu oceny zmęczenia autonomicznego i odporności na spadek napięcia nerwu błędnego.</string>
+    <string name="hrv_durability_description_range_fmt">Porównuje DFA α1 ze świeżego okna (%1$d–%2$d min) z późnym oknem (%3$d–%4$d min) przy dopasowanej intensywności w celu oceny zmęczenia autonomicznego i odporności na spadek napięcia nerwu błędnego.</string>
 
     <!-- Morning Sleep & Wellness Tracking (ATT-7034 / REQ-HRV-038..042) -->
     <string name="tuning_morning_sleep_wellness_title">Poranny sen i samopoczucie</string>

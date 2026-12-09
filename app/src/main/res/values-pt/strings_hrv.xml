@@ -304,11 +304,19 @@
     <string name="hrv_durability_drift">Deriva autonômica (Δα1)</string>
     <string name="hrv_durability_drift_fmt">%1$+.1f%%</string>
     <string name="hrv_durability_insufficient_data">Dados insuficientes de intensidade compatível (&lt;10 min)</string>
+    <string name="hrv_durability_fresh_window_fmt">Fresco (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_range_fmt">Tardio (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_gt_fmt">Tardio (&gt;%1$dm)</string>
+    <string name="hrv_durability_drift_short">Deriva (Δα1)</string>
+    <string name="hrv_durability_badge_stable">Estável (&lt;10%)</string>
+    <string name="hrv_durability_badge_moderate">Deriva moderada (10–20%)</string>
+    <string name="hrv_durability_badge_high">Deriva alta (&gt;20%)</string>
     <string name="hrv_durability_matched_intensity">Intensidade compatível: %1$d W (±10%%)</string>
-    <string name="hrv_durability_matched_speed">Velocidade compatível: %1$s (±10%%)</string>
+    <string name="hrv_durability_matched_pace">Ritmo compatível: %1$s (±10%%)</string>
     <string name="hrv_durability_trajectory_title">Trajetória de fatias de 15 minutos</string>
     <string name="hrv_durability_slice_label">%1$d–%2$d min</string>
-    <string name="hrv_durability_description">Compara o DFA α1 da linha de base descansada (15–45 min) com segmentos tardios (>60 min) em intensidade compatível para quantificar a fadiga autonômica e a resistência vagal.</string>
+    <string name="hrv_durability_description">Compara o DFA α1 da linha de base descansada (15–45 min) com segmentos tardios (&gt;60 min) em intensidade compatível para quantificar a fadiga autonômica e a resistência vagal.</string>
+    <string name="hrv_durability_description_range_fmt">Compara o DFA α1 da janela inicial (%1$d–%2$d min) com a janela tardia (%3$d–%4$d min) em intensidade compatível para quantificar a fadiga autonômica e a resistência vagal.</string>
 
     <!-- Morning Sleep & Wellness Tracking (ATT-7034 / REQ-HRV-038..042) -->
     <string name="tuning_morning_sleep_wellness_title">Sono e bem-estar matinal</string>

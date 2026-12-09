@@ -304,11 +304,19 @@
     <string name="hrv_durability_drift">Deriva autonómica (Δα1)</string>
     <string name="hrv_durability_drift_fmt">%1$+.1f%%</string>
     <string name="hrv_durability_insufficient_data">Datos de intensidad coincidente insuficientes (&lt;10 min)</string>
+    <string name="hrv_durability_fresh_window_fmt">Fresco (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_range_fmt">Tardío (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_gt_fmt">Tardío (&gt;%1$dm)</string>
+    <string name="hrv_durability_drift_short">Deriva (Δα1)</string>
+    <string name="hrv_durability_badge_stable">Estable (&lt;10%)</string>
+    <string name="hrv_durability_badge_moderate">Deriva moderada (10–20%)</string>
+    <string name="hrv_durability_badge_high">Deriva alta (&gt;20%)</string>
     <string name="hrv_durability_matched_intensity">Intensidad coincidente: %1$d W (±10%%)</string>
-    <string name="hrv_durability_matched_speed">Velocidad coincidente: %1$s (±10%%)</string>
+    <string name="hrv_durability_matched_pace">Ritmo coincidente: %1$s (±10%%)</string>
     <string name="hrv_durability_trajectory_title">Trayectoria de tramos de 15 minutos</string>
     <string name="hrv_durability_slice_label">%1$d–%2$d min</string>
-    <string name="hrv_durability_description">Compara DFA α1 de la línea base fresca (15–45 min) con tramos posteriores (>60 min) a intensidad coincidente para cuantificar fatiga autonómica y resistencia vagal.</string>
+    <string name="hrv_durability_description">Compara DFA α1 de la línea base fresca (15–45 min) con tramos posteriores (&gt;60 min) a intensidad coincidente para cuantificar fatiga autonómica y resistencia vagal.</string>
+    <string name="hrv_durability_description_range_fmt">Compara DFA α1 de la ventana fresca (%1$d–%2$d min) con la ventana tardía (%3$d–%4$d min) a intensidad coincidente para cuantificar fatiga autonómica y resistencia vagal.</string>
 
     <!-- Morning Sleep & Wellness Tracking (ATT-7034 / REQ-HRV-038..042) -->
     <string name="tuning_morning_sleep_wellness_title">Sueño y bienestar matutino</string>

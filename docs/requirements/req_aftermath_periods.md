@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.99  
+**Version**: 1.0.100  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -1246,52 +1246,61 @@
 **Invariants**: Pure mathematical comparison and non-destructive UI action; Power and HR anchor updates with explicit confirmation; no automated silent overwrites; 100% 9-language localization parity.
 
 
-### REQ-PER-038: Model DFA a1 Autonomic Durability, Drift & Iso-Intensity Bins Across Multi-Hour Workouts [Verified]
+### REQ-PER-038: Model DFA a1 Autonomic Durability, Two-Tier Duration Regimes, Drift & Iso-Intensity Pace/Power Bins [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-PER-046`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `HrvDurabilityCalculator.kt`, `HrvDurabilityResult.kt`, `ExtremaType.java`, `HrvPostWorkoutRecomputer.kt`, `WorkoutData.kt`, `WorkoutDataMapper.kt`, `HrvDurabilityCard.kt`, `WorkoutDetailTabbedContent.kt`, `strings_hrv.xml`
-- **Rationale**: During multi-hour endurance workouts ($\ge 90\text{ min}$), `DFA a1` progressively declines at a given external workload due to autonomic fatigue, vagal withdrawal, and cardiovascular drift (*Rogers et al. 2021; Gronwald et al. 2021*). While `REQ-PER-036` truncates threshold estimation at 60 minutes to prevent fatigue distortion, quantifying the rate of `DFA a1` decline at matched intensity provides an actionable Autonomic Durability metric ($\Delta\alpha_{1,\%}$) that complements cardiovascular stroke-volume Heart Efficiency drift ($\Delta C_{\text{O}_2}\%$) in `ATT-4842`. The system SHALL compute, persist, and visualize autonomic durability:
+- **Implementation**: `HrvDurabilityCalculator.kt`, `ExtremaType.java`, `HrvPostWorkoutRecomputer.kt`, `WorkoutData.kt`, `WorkoutDataMapper.kt`, `HrvDurabilityCard.kt`, `WorkoutDetailTabbedContent.kt`, `strings_hrv.xml`
+- **Rationale**: During sustained endurance workouts (`>= 40 min`), `DFA a1` progressively declines at a given external workload due to autonomic fatigue, vagal withdrawal, and cardiovascular drift (*Rogers et al. 2021; Gronwald et al. 2021*). While `REQ-PER-036` truncates threshold estimation at 60 minutes to prevent fatigue distortion, quantifying the rate of `DFA a1` decline at matched intensity across both standard (`40–70 min`) and long (`>= 70 min`) endurance sessions provides an actionable Autonomic Durability metric ($\Delta\alpha_{1,\%}$) that complements cardiovascular stroke-volume Heart Efficiency drift ($\Delta C_{\text{O}_2}\%$) in `ATT-4842`, formatted in unit-aware running Pace (`min/km` or `min/mile`) when power is absent. The system SHALL compute, persist, and visualize autonomic durability:
 - **Description**:
-  1. *Fresh Baseline & Late Segment Partitioning (`REQ-PER-038.1`)*:
-     - The fresh baseline window SHALL span elapsed workout time $t \in [900, 2700]\text{ s}$ (`15–45 min`), excluding warm-up stabilization and early transients.
-     - The late fatigue segment SHALL evaluate all valid elapsed workout time $t > 3600\text{ s}$ (`> 60 min`).
-     - Telemetry samples SHALL be evaluated from valid 5s-stepped centered-window trackpoints where `HRV_ARTIFACT_RATE <= 5.0%`.
+  1. *Two-Tier Duration Regime Partitioning (`REQ-PER-038.1`)*:
+     - **Long Endurance Regime (`workoutDurationSec >= 4,200 s` / `>= 70 min`)**: Preserve existing windows unchanged — fresh baseline $t \in [900, 2700]\text{ s}$ (`15–45 min`) vs. late fatigue segment $t > 3600\text{ s}$ (`> 60 min`), requiring $\ge 600\text{ s}$ (`10 min`) of valid matched-intensity data in both windows.
+     - **Medium Endurance Regime (`2,400 s <= workoutDurationSec < 4,200 s` / `40–70 min`)**: Exclude the initial `10 min` (`600 s`) warmup transient and compare fresh post-warmup window $t \in [600, 1500]\text{ s}$ (`10–25 min`) against the strictly non-overlapping final `15 min` window $t \in (T - 900, T]\text{ s}$ (where $T = \text{workoutDurationSec}$, guaranteed $T - 900 \ge 1500\text{ s}$ whenever $T \ge 2400\text{ s}$), requiring a proportional minimum of $\ge 300\text{ s}$ (`5 min`) of valid matched-intensity data in both windows.
+     - **Short Workouts (`workoutDurationSec < 2,400 s` / `< 40 min`)**: Return `INSUFFICIENT_DURATION` with `null` drift metrics (`freshBaselineMean`, `lateMean`, `durabilityDriftPct`).
+     - Telemetry samples SHALL be evaluated from valid centered-window trackpoints where `HRV_ARTIFACT_RATE <= 5.0%`.
+     - `HrvDurabilityResult` SHALL expose active regime metadata (`regime: HrvDurabilityRegime`, `freshWindowStartMin`, `freshWindowEndMin`, `lateWindowStartMin`, `lateWindowEndMin`).
   2. *Iso-Intensity Matched-Power & Matched-Pace Binning (`REQ-PER-038.2`)*:
-     - The system SHALL determine the athlete's median aerobic reference intensity during the fresh baseline: reference power $P_{\text{ref}}$ (for cycling / power workouts) or reference speed $v_{\text{ref}}$ (for running / non-power workouts).
-     - The system SHALL filter both the fresh baseline ($15\text{--}45\text{ min}$) and the late segment ($> 60\text{ min}$) to samples falling strictly within the iso-intensity band $[0.90 \cdot I_{\text{ref}}, 1.10 \cdot I_{\text{ref}}]$.
+     - The system SHALL determine the athlete's median aerobic reference intensity during the active fresh baseline: reference power $P_{\text{ref}}$ (for cycling / power workouts) or reference speed $v_{\text{ref}}$ (for running / non-power workouts).
+     - The system SHALL filter both the fresh baseline and the late segment to samples falling strictly within the iso-intensity band $[0.90 \cdot I_{\text{ref}}, 1.10 \cdot I_{\text{ref}}]$.
      - Minor intra-bin workload variations SHALL be normalized via the autonomic efficiency ratio $\alpha_{1,\text{norm}} = \alpha_1 \cdot (I / I_{\text{ref}})$.
-  3. *Autonomic Durability Drift Calculation & Minimum Data Guard (`REQ-PER-038.3`)*:
+  3. *Autonomic Durability Drift Calculation, Minimum Data Guard & Classification (`REQ-PER-038.3`)*:
      - Autonomic Durability Drift SHALL be calculated as:
        $$\Delta\alpha_{1,\%} = \frac{\overline{\alpha}_{1,\text{late,norm}} - \overline{\alpha}_{1,\text{fresh,norm}}}{\overline{\alpha}_{1,\text{fresh,norm}}} \times 100\%$$
-     - The system SHALL require at least 10 minutes (600 s / 120 5s trackpoints) of valid matched-intensity data in both the fresh baseline and the late segment. If either window has $< 10\text{ min}$ of matched data, the calculator SHALL return `null` / `INSUFFICIENT_MATCHED_DATA`.
+     - If either window has fewer matched seconds than the active regime minimum (`600 s` for `>= 70 min`; `300 s` for `40–70 min`), the calculator SHALL return `null` drift metrics with status `INSUFFICIENT_MATCHED_DATA`.
+     - Decoupling severity (`HrvDurabilityDriftClass`, evaluated on decline $-\Delta\alpha_{1,\%}$) SHALL classify as: **Stable** (`< 10%` decline), **Moderate Drift** (`10–20%` decline, inclusive), and **High Drift** (`> 20%` decline).
   4. *15-Minute Slice Trajectory Analysis (`REQ-PER-038.4`)*:
-     - The calculator SHALL aggregate mean normalized $\alpha_1$ across consecutive 15-minute workout slices (`15–30m`, `30–45m`, `45–60m`, `60–75m`, `75–90m`, ...) where valid matched samples exist, detailing the progressive autonomic fatigue curve.
+     - The calculator SHALL aggregate mean normalized $\alpha_1$ across consecutive 15-minute workout slices (`0–15m`, `15–30m`, `30–45m`, `45–60m`, ... for Medium Endurance `40–70 min`; `15–30m`, `30–45m`, `45–60m`, `60–75m`, ... preserved for Long Endurance `>= 70 min`) where valid matched samples exist, detailing the progressive autonomic fatigue curve.
   5. *Zero-Schema-Migration Extrema Persistence (`REQ-PER-038.5`)*:
-     - `ExtremaType` SHALL define `DFA_A1_FRESH_BASELINE`, `DFA_A1_LATE_MEAN`, and `DFA_A1_DRIFT_PCT`.
+     - `ExtremaType` SHALL define `DFA_A1_FRESH_BASELINE`, `DFA_A1_LATE_MEAN`, and `DFA_A1_DRIFT_PCT` (keeping parameterless `R.string.hrv_durability_fresh_baseline`, `hrv_durability_late_mean`, and `hrv_durability_drift`).
      - Upon post-workout centered HRV recomputation, `HrvPostWorkoutRecomputer` SHALL evaluate `HrvDurabilityCalculator` and persist non-null results into `WorkoutSummaries.TABLE_EXTREMA_VALUES` via `WorkoutSummariesDatabaseManager.updateExtremaValue` without SQLite schema version bump.
      - `WorkoutData` and `WorkoutDataMapper` SHALL expose `dfaA1FreshBaseline: Double?`, `dfaA1LateMean: Double?`, and `dfaA1DurabilityDriftPct: Double?`.
-  6. *Presentation via `HrvDurabilityCard` & Localization Parity (`REQ-PER-038.6`)*:
-     - `HrvDurabilityCard` SHALL render in `WorkoutDetailTabbedContent.kt` under `WorkoutDetailSectionType.ZONES` when autonomic durability metrics exist.
-     - The card SHALL display fresh baseline $\alpha_1$, late mean $\alpha_1$, drift percentage $\Delta\alpha_1\%$, matched workload range, and 15-minute slice trajectory.
-     - For non-HRV workouts or workouts $< 60\text{ min}$, the card SHALL be gracefully omitted with zero layout shift.
-     - All labels and status diagnostics SHALL maintain 100% localization parity across all 9 supported locales in `strings_hrv.xml`.
-  (ATT-4970: [Feature] Model DFA a1 autonomic durability and drift across multi-hour workouts (paired with ATT-4842 Heart Efficiency))
+  6. *Presentation via `HrvDurabilityCard`, Dynamic Window Labels, Unit-Aware Pace & Localization Parity (`REQ-PER-038.6`)*:
+     - `HrvDurabilityCard` SHALL render in `WorkoutDetailTabbedContent.kt` under `WorkoutDetailSectionType.ZONES` whenever valid autonomic durability metrics exist.
+     - The card SHALL display dynamic localized window headers matching the active regime (e.g., `Fresh (15–45m)` vs. `Late (>60m)` for `>= 70 min`; `Fresh (10–25m)` vs. `Late (46–61m)` for a `61 min` run), a decoupling classification badge (`Stable (<10%)`, `Moderate Drift (10–20%)`, `High Drift (>20%)`), drift percentage $\Delta\alpha_1\%$, matched reference intensity, dynamic regime description, and 15-minute slice trajectory.
+     - When `!result.isPowerBased`, matched reference intensity SHALL be formatted via canonical `PaceFormatter().format_with_units(1.0 / refInt)` (`min/km` Metric, `min/mile` Imperial, guarding `refInt > 0.0 && refInt.isFinite()`, never raw `m/s`) with pace-appropriate 9-locale labels; cycling workouts with power SHALL continue displaying `W`.
+     - For non-HRV workouts, `< 40 min` workouts, or unmatched variable sessions, the card SHALL be gracefully omitted with zero layout shift.
+     - All labels, dynamic window templates, decoupling badges, and pace/power strings SHALL maintain 100% localization parity across all 9 supported locales in `strings_hrv.xml` and wrap cleanly across Light, Dark, and AMOLED themes (`Rule 8.5`).
+  7. *Chesterton's Fence Audit (`REQ-PER-038`, `ATT-10309`)*:
+     - *Original Requirement ID & Target*: `REQ-PER-038` (`REQ-PER-038.1`–`REQ-PER-038.6`).
+     - *Historical Origin & Commit Trace*: `ATT-4970` (commit `50ffedc6`).
+     - *Root Reason for Existing Formulation*: Enforced `> 60 min` late windows and `>= 10 min` matched samples to guard multi-hour vagal withdrawal estimates against early warmup transients and variable-effort noise, while reusing `TABLE_EXTREMA_VALUES` to avoid SQLite schema migrations.
+     - *Preservation of Core Invariants*: All `>= 70 min` long workouts preserve identical `15–45 min` vs. `> 60 min` windows, `>= 10 min` matched guard, `<= 5%` artifact gate, `±10%` iso-intensity band, and `15–30m..` slices; `< 40 min` workouts and unmatched variable sessions continue returning `null` and suppressing `HrvDurabilityCard`; zero DB schema migration; `ExtremaType` string contracts and cycling `W` formatting remain unchanged.
+  (ATT-4970: [Feature] Model DFA a1 autonomic durability and drift across multi-hour workouts; refined by ATT-10309: [Verbesserung] Support 40-70 min workouts in HRV Autonomic Durability card and format running reference intensity as Pace)
 
 **Acceptance Criteria (Given-When-Then)**:
-• *Given* an endurance workout lasting $\ge 90\text{ min}$ with valid centered-window DFA $\alpha_1$ and steady cycling power,
-• *When* `HrvPostWorkoutRecomputer` processes the workout,
-• *Then* `HrvDurabilityCalculator` establishes $P_{\text{ref}}$ over `15–45 min`, matches $\pm 10\%$ power windows in fresh and $>60\text{ min}$ segments, and emits $\Delta\alpha_{1,\%}$, fresh baseline mean, and late mean.
-• *Given* a workout with $< 10\text{ min}$ of matched-intensity data in the late segment,
-• *When* `HrvDurabilityCalculator` executes,
-• *Then* it returns `null` (`INSUFFICIENT_MATCHED_DATA`) and preserves null in summary extrema.
-• *Given* a completed workout displayed in Workout Details,
-• *When* `WorkoutDetailTabbedContent` renders,
-• *Then* `HrvDurabilityCard` displays the durability drift percentage and 15-minute slice trajectory in the user's active locale across all 9 supported languages.
+• *Given* an RR-enabled steady endurance workout between `40` and `70` minutes (e.g., `61 min` run) with `>= 5 min` of artifact-clean (`<= 5%`) iso-intensity (`±10%`) samples in both `10–25 min` and the final `15 min` (`46–61 min`),
+• *When* `HrvDurabilityCalculator` and `HrvDurabilityCard` evaluate and render the workout,
+• *Then* `HrvDurabilityCalculator` returns `VALID` (`MEDIUM_ENDURANCE`) with `freshWindowStartMin = 10`, `freshWindowEndMin = 25`, `lateWindowStartMin = 46`, `lateWindowEndMin = 61`, and `HrvDurabilityCard` displays dynamic window headers (`Fresh (10–25m)` vs. `Late (46–61m)`), decoupling classification badge (`Stable < 10%` / `Moderate Drift 10–20%` / `High Drift > 20%`), unit-aware running pace (`min/km` Metric, `min/mile` Imperial, never raw `m/s`), and 15-minute `α1` trajectory slices.
+• *Given* a `>= 70 min` workout vs. a `< 40 min` workout,
+• *When* `HrvDurabilityCalculator.calculateDurability(...)` evaluates both sessions,
+• *Then* the `>= 70 min` workout preserves `15–45 min` vs. `> 60 min` (`>= 10 min` matched minimum, `LONG_ENDURANCE`), while the `< 40 min` workout returns `INSUFFICIENT_DURATION` with `null` drift and suppresses `HrvDurabilityCard` cleanly.
+• *Given* a cycling workout with power telemetry vs. a running workout without power in Metric and Imperial settings across `en`, `de`, `pl` (and all 9 locales),
+• *When* inspecting `HrvDurabilityCard` across Light, Dark, and AMOLED themes,
+• *Then* cycling displays `W`, running displays unit-aware `Pace` (`min/km` / `min/mile`), and all headers/badges wrap cleanly with zero mid-word breaks or clipping.
 
-**Invariants**: Zero SQLite schema migration; strict 10-minute matched data guard; 100% 9-language localization parity; graceful omission for non-HRV or short workouts.
+**Invariants**: Zero SQLite schema migration; `>= 70 min` long-workout windows (`15–45m` vs. `>60m`, `>= 10 min`) unchanged; non-overlapping windows at exact `40 min` boundary; `<= 5%` artifact gate and `±10%` iso-intensity band preserved; `refInt > 0.0 && refInt.isFinite()` pace guard; 100% 9-language localization parity; graceful omission for non-HRV, `< 40 min`, or unmatched sessions.
 
 
 ### REQ-PER-039: Lazy Decoded Path Resolution, Bounded Period Mini-Map Caching and Lite Mode Rendering [Verified]
@@ -2788,3 +2797,4 @@
 | `1.0.97` | 2026-12-07 | Lane 3 Author (`ATT-10165`, `--as agent1`) | `ATT-10165` | Refined and verified (`[Verified]`) `REQ-PER-032` (`.1`, `.2`, `.6`): fixed-height 2-row + progress bar `PinnedLiveHrvBar` with inline `Cancel`/`Finish now` and in-place amber/error warning/dropout overrides, persistent locked 1-line `CollapsiblePostureDurationCard` across `MEASURING`/`EXTENDING` (auto-collapsing from `STABILIZING`), below-wellness placement of active multi-line warnings and `WellnessAutoSavedBanner`, and 9-locale parity at `360.dp @ 1.0x/1.3x` (`193/193` targeted HRV + `TranslationParityTest` PASS, `0` production Kotlin warnings, 3 `Rule 8.5` audited PNGs). |
 | `1.0.98` | 2026-12-08 | Lane 3 Author (`ATT-10325`, `--as agent1`) | `ATT-10325` | Refined and verified (`[Verified]`) `REQ-PER-032` (`.1`, `.6`): moved active Morning HRV info/warning block into a dedicated font-scale-aware constant-height `ActiveMeasurementInfoSlot` (`92.dp @ 1.0x`, `133.8.dp @ 1.3x`, `includeFontPadding = false`) directly above `MorningWellnessSection` (removing duplicated below-the-fold active warning banners) with `0 dp` (`<= 2.dp`) vertical shift across all 8 active states and 9-locale parity (`193/193` targeted HRV + `TranslationParityTest` PASS, `0` Kotlin warnings in `ui/hrv/`, live `emulator-5554` `CRASH_LOG_LEN=0`, 4 `Rule 8.5` audited PNGs). |
 | `1.0.99` | 2026-12-08 | Lane 3 Author (`ATT-10311`, `--as agent1`) | `ATT-10311` | Refined and verified (`[Verified]`) `REQ-PER-035` (`.4`), `REQ-PER-036` (`.3`, `.5`), and `REQ-PER-037` (`.2`, `.4`): slow-to-fast `speedMps` Pace X-axis auto-scaling & running floor (`±0.25 m/s`, min span `0.8 m/s`, Metric/Imperial `PaceFormatter`), HR/Power domain padding (`±5/15 bpm`, `±10/25 W`), hoisted synchronized `selectedMode`/`onSelectMode` in `WorkoutDetailTabbedContent.kt` with unified default across `HrvAlpha1ScatterCard` & `HrvThresholdSummaryCard`, aligned physiological slope/`R² >= 0.10`/$\alpha_1$-span/extrapolation gating, dynamic modality-aware scatter & Zone Comparison subtitles/visibility/labels, `ATT-9625`-aligned HR zone tooltip, 9-locale string hygiene (`>5%`, `de` `"Frischefenster"`, `pl` `"świeże okno 10–60 min"`, `de` non-splitting `"DFA-α1-Schwellenwerte"`), unbroken `(α1 = 0.75)`/`(α1 = 0.50)` tiles, and `FlowRow` confidence & zone-delta rows (`70/70` targeted/UI/parity/contract PASS, `:app:detekt` `0` issues, 5 `Rule 8.5` audited Light/Dark/AMOLED `en`/`de`/`pl` PNGs). |
+| `1.0.100` | 2026-12-09 | Lane 2 Author (`ATT-10309`, `--as agent1`) | `ATT-10309` | Refined and verified (`[Verified]`) `REQ-PER-038` (`.1`–`.6`) with two-tier duration regimes (`>= 70 min` `15–45m` vs. `>60m` `>= 10 min` matched unchanged; `40–70 min` `10–25m` vs. non-overlapping final `15m` `>= 5 min` matched; `< 40 min` suppressed), structured regime/window metadata, decoupling classification badge (`Stable < 10%`, `Moderate Drift 10–20%`, `High Drift > 20%` using WCAG amber/error tokens), dynamic localized headers & descriptions, unit-aware `PaceFormatter` running reference intensity (`min/km` Metric, `min/mile` Imperial; `W` cycling), and 9-locale `strings_hrv.xml` parity (`34/34` targeted/UI/parity PASS, `:app:detekt` `0` issues, `0` Kotlin warnings on modified files, 5 `Rule 8.5` audited Light/Dark/AMOLED `en`/`de`/`pl` PNGs). |

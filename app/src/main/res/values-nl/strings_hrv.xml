@@ -304,11 +304,19 @@
     <string name="hrv_durability_drift">Autonome drift (Δα1)</string>
     <string name="hrv_durability_drift_fmt">%1$+.1f%%</string>
     <string name="hrv_durability_insufficient_data">Onvoldoende gegevens met gelijke intensiteit (&lt;10 min)</string>
+    <string name="hrv_durability_fresh_window_fmt">Fris (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_range_fmt">Laat (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_gt_fmt">Laat (&gt;%1$dm)</string>
+    <string name="hrv_durability_drift_short">Drift (Δα1)</string>
+    <string name="hrv_durability_badge_stable">Stabiel (&lt;10%)</string>
+    <string name="hrv_durability_badge_moderate">Matige drift (10–20%)</string>
+    <string name="hrv_durability_badge_high">Hoge drift (&gt;20%)</string>
     <string name="hrv_durability_matched_intensity">Gelijke intensiteit: %1$d W (±10%%)</string>
-    <string name="hrv_durability_matched_speed">Gelijke snelheid: %1$s (±10%%)</string>
+    <string name="hrv_durability_matched_pace">Gelijk tempo: %1$s (±10%%)</string>
     <string name="hrv_durability_trajectory_title">15-minuten segmentverloop</string>
     <string name="hrv_durability_slice_label">%1$d–%2$d min</string>
-    <string name="hrv_durability_description">Vergelijkt DFA α1 in de frisse basislijn (15–45 min) met latere trainingssegmenten (>60 min) bij gelijke intensiteit om autonome vermoeidheid en vagale weerstand te kwantificeren.</string>
+    <string name="hrv_durability_description">Vergelijkt DFA α1 in de frisse basislijn (15–45 min) met latere trainingssegmenten (&gt;60 min) bij gelijke intensiteit om autonome vermoeidheid en vagale weerstand te kwantificeren.</string>
+    <string name="hrv_durability_description_range_fmt">Vergelijkt DFA α1 in het frisse venster (%1$d–%2$d min) met het late venster (%3$d–%4$d min) bij gelijke intensiteit om autonome vermoeidheid en vagale weerstand te kwantificeren.</string>
 
     <!-- Morning Sleep & Wellness Tracking (ATT-7034 / REQ-HRV-038..042) -->
     <string name="tuning_morning_sleep_wellness_title">Ochtendslaap &amp; welzijn</string>

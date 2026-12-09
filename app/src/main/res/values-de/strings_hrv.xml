@@ -304,11 +304,19 @@
     <string name="hrv_durability_drift">Autonome Drift (Δα1)</string>
     <string name="hrv_durability_drift_fmt">%1$+.1f%%</string>
     <string name="hrv_durability_insufficient_data">Unzureichende Daten mit angeglichener Intensität (&lt;10 Min.)</string>
+    <string name="hrv_durability_fresh_window_fmt">Frisch (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_range_fmt">Spät (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_gt_fmt">Spät (&gt;%1$dm)</string>
+    <string name="hrv_durability_drift_short">Drift (Δα1)</string>
+    <string name="hrv_durability_badge_stable">Stabil (&lt;10%)</string>
+    <string name="hrv_durability_badge_moderate">Mäßiger Drift (10–20%)</string>
+    <string name="hrv_durability_badge_high">Hoher Drift (&gt;20%)</string>
     <string name="hrv_durability_matched_intensity">Angeglichene Intensität: %1$d W (±10%%)</string>
-    <string name="hrv_durability_matched_speed">Angeglichene Geschwindigkeit: %1$s (±10%%)</string>
+    <string name="hrv_durability_matched_pace">Angeglichene Pace: %1$s (±10%%)</string>
     <string name="hrv_durability_trajectory_title">15-Minuten-Abschnittsverlauf</string>
     <string name="hrv_durability_slice_label">%1$d–%2$d Min.</string>
-    <string name="hrv_durability_description">Vergleicht DFA α1 in der frischen Basislinie (15–45 Min.) mit späteren Einheitenabschnitten (>60 Min.) bei angeglichener Belastung zur Quantifizierung von autonomer Ermüdung und vagaler Resistenz.</string>
+    <string name="hrv_durability_description">Vergleicht DFA α1 in der frischen Basislinie (15–45 Min.) mit späteren Einheitenabschnitten (&gt;60 Min.) bei angeglichener Belastung zur Quantifizierung von autonomer Ermüdung und vagaler Resistenz.</string>
+    <string name="hrv_durability_description_range_fmt">Vergleicht DFA α1 im Frischfenster (%1$d–%2$d Min.) mit dem Spätfenster (%3$d–%4$d Min.) bei angeglichener Belastung zur Quantifizierung von autonomer Ermüdung und vagaler Resistenz.</string>
 
     <!-- Morning Sleep & Wellness Tracking (ATT-7034 / REQ-HRV-038..042) -->
     <string name="tuning_morning_sleep_wellness_title">Morgenschlaf &amp; Wohlbefinden</string>

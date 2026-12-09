@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.108  
+**Version**: 1.0.109  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -869,35 +869,35 @@
  (ATT-3555: [Verbesserung] Compare estimated HRVT1/HRVT2 against configured training zones with multi-session consensus and anchor-based updates (ZoneCalculationMath))
  (ATT-7310: [Feature] Enable anchor-based Heart Rate training zone updates from HRVT1/HRVT2 consensus)
 
-### TST-PER-046: **DFA a1 Autonomic Durability, Drift & Iso-Intensity Bins Verification Suite** [Verified]
+### TST-PER-046: **DFA a1 Autonomic Durability, Two-Tier Regimes, Pace Formatting & Drift Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-PER-038` (`REQ-PER-038.1`..`REQ-PER-038.6`)
-- **Component**: `HrvDurabilityCalculatorTest.kt`, `HrvDurabilityCardTest.kt`, `HrvPostWorkoutRecomputerTest.kt`, `WorkoutDataMapperTest.kt`, `TranslationParityTest`
-- **Jira**: `ATT-4970`
+- **Component**: `HrvDurabilityCalculatorTest.kt`, `HrvDurabilityCardTest.kt`, `WorkoutDataMapperDurabilityTest.kt`, `TranslationParityTest`
+- **Jira**: `ATT-4970`, `ATT-10309`
 - **Test Description**:
-  1. *Fresh Baseline & Late Segment Window Selection Test (`TST-PER-046.1`, `HrvDurabilityCalculatorTest.kt`)*:
-  • Verify fresh baseline window strictly bounds samples to $t \in [900, 2700]\text{ s}$ (`15–45 min`).
-  • Verify late fatigue segment strictly bounds samples to $t > 3600\text{ s}$ (`> 60 min`).
-  • Verify artifact rate gate excludes samples with artifact rate $> 5.0\%$.
+  1. *Two-Tier Duration Regime Window Selection & Non-Overlap Test (`TST-PER-046.1`, `HrvDurabilityCalculatorTest.kt`)*:
+  • Verify Long Endurance (`>= 70 min` / `>= 4,200 s`) bounds fresh baseline to `[900, 2700] s` (`15–45m`), late segment to `> 3600 s` (`>60m`), exposes `LONG_ENDURANCE` metadata (`15..45`, `60..null`), and rejects artifact rate `> 5.0%`.
+  • Verify Medium Endurance (`40–70 min` / `2,400..4,199 s`, including `40 min`, `45 min`, `61 min`, `69m55s`) excludes `0–10 min` warmup, compares `10–25m` (`[600, 1500] s`) against strictly non-overlapping final `15 min` `(T - 900, T]`, and exposes `MEDIUM_ENDURANCE` metadata (`10..25`, `46..61` for `61 min`).
+  • Verify `< 40 min` (`35 min`, `39m55s`) returns `INSUFFICIENT_DURATION` with `null` drift metrics.
   2. *Iso-Intensity Matched-Power & Pace Bin Filtering Test (`TST-PER-046.2`, `HrvDurabilityCalculatorTest.kt`)*:
-  • Verify median reference intensity ($P_{\text{ref}}$ or $v_{\text{ref}}$) computation over the fresh baseline.
-  • Verify sample filtering strictly matches $[0.90 \cdot I_{\text{ref}}, 1.10 \cdot I_{\text{ref}}]$.
-  • Verify autonomic efficiency ratio normalization: $\alpha_{1,\text{norm}} = \alpha_1 \cdot (I / I_{\text{ref}})$.
-  3. *Autonomic Durability Drift & 10-Minute Minimum Guard Test (`TST-PER-046.3`, `HrvDurabilityCalculatorTest.kt`)*:
-  • Verify drift calculation: $\Delta\alpha_{1,\%} = ((\overline{\alpha}_{1,\text{late}} - \overline{\alpha}_{1,\text{fresh}}) / \overline{\alpha}_{1,\text{fresh}}) \times 100\%$.
-  • Verify returning `null` / `INSUFFICIENT_MATCHED_DATA` when fresh baseline matched data is $< 600\text{ s}$ (120 samples).
-  • Verify returning `null` / `INSUFFICIENT_MATCHED_DATA` when late segment matched data is $< 600\text{ s}$ (120 samples).
+  • Verify median reference intensity ($P_{\text{ref}}$ or $v_{\text{ref}}$) computation over the active fresh baseline.
+  • Verify sample filtering strictly matches $[0.90 \cdot I_{\text{ref}}, 1.10 \cdot I_{\text{ref}}]$ and applies normalization $\alpha_{1,\text{norm}} = \alpha_1 \cdot (I / I_{\text{ref}})$.
+  3. *Autonomic Durability Drift, Tiered Minimum Data Guards & Drift Classification Test (`TST-PER-046.3`, `HrvDurabilityCalculatorTest.kt`)*:
+  • Verify drift calculation $\Delta\alpha_{1,\%} = ((\overline{\alpha}_{1,\text{late}} - \overline{\alpha}_{1,\text{fresh}}) / \overline{\alpha}_{1,\text{fresh}}) \times 100\%$.
+  • Verify Long Endurance requires `>= 600 s` (`10 min`) and Medium Endurance requires `>= 300 s` (`5 min`) matched samples in both windows; returning `INSUFFICIENT_MATCHED_DATA` (`null` drift) when either window falls short.
+  • Verify `classifyDrift` classifies decline `< 10%` as `STABLE`, `10–20%` as `MODERATE_DRIFT`, and `> 20%` as `HIGH_DRIFT`.
   4. *15-Minute Slice Trajectory Aggregation Test (`TST-PER-046.4`, `HrvDurabilityCalculatorTest.kt`)*:
-  • Verify mean normalized $\alpha_1$ is aggregated for each 15-minute slice (`15–30m`, `30–45m`, `45–60m`, etc.).
-  • Verify slices with zero valid matched points evaluate to null.
-  5. *ExtremaType Dynamic Persistence & WorkoutData Mapping Test (`TST-PER-046.5`, `WorkoutDataMapperTest.kt`)*:
-  • Verify `ExtremaType.DFA_A1_FRESH_BASELINE`, `DFA_A1_LATE_MEAN`, and `DFA_A1_DRIFT_PCT` can be inserted and queried from `WorkoutSummaries.TABLE_EXTREMA_VALUES` with zero SQLite schema migration.
-  • Verify `WorkoutDataMapper` maps extrema values to `WorkoutData.dfaA1FreshBaseline`, `dfaA1LateMean`, and `dfaA1DurabilityDriftPct`.
-  6. *UI Rendering of HrvDurabilityCard & Graceful Omission Test (`TST-PER-046.6`, `HrvDurabilityCardTest.kt`)*:
-  • Verify `HrvDurabilityCard` renders fresh baseline, late mean, drift percentage, and slice trajectory when metrics exist.
-  • Verify `HrvDurabilityCard` is omitted completely for non-HRV workouts or when durability metrics are absent.
+  • Verify mean normalized $\alpha_1$ aggregates across 15-minute slices (`0–15m`, `15–30m`, `30–45m`, `45–60m`, ... for Medium Endurance; `15–30m`, `30–45m`, ... `105–120m` preserved for Long Endurance).
+  • Verify slices with zero valid matched points evaluate to `null`.
+  5. *ExtremaType Dynamic Persistence & WorkoutData Mapping Test (`TST-PER-046.5`, `WorkoutDataMapperDurabilityTest.kt`)*:
+  • Verify `ExtremaType.DFA_A1_FRESH_BASELINE`, `DFA_A1_LATE_MEAN`, and `DFA_A1_DRIFT_PCT` map cleanly to `WorkoutData` with zero SQLite schema migration and retain parameterless `ExtremaType` string resources.
+  6. *Behavioral Robolectric Compose UI Rendering, Pace/Power Units & Visual Audit (`TST-PER-046.6`, `HrvDurabilityCardTest.kt`)*:
+  • Verify `HrvDurabilityCard` renders dynamic window headers (`Fresh (10–25m)` vs. `Late (46–61m)` for `61 min` run; `Fresh (15–45m)` vs. `Late (>60m)` for `>= 70 min` workout), decoupling classification badges (`Stable (<10%)`, `Moderate Drift (10–20%)`, `High Drift (>20%)`), and 15-minute slice trajectory chips.
+  • Verify running workouts format reference intensity via `PaceFormatter().format_with_units(1.0 / refInt)` (`min/km` Metric, `min/mile` Imperial, never raw `m/s`, guarding non-positive/non-finite `refInt`), while cycling power workouts continue displaying `W`.
+  • Verify `< 40 min` and non-HRV workouts suppress `HrvDurabilityCard` cleanly.
+  • Capture PNG screenshots across Light, Dark, and AMOLED themes and `en`, `de`, `pl` locales (`360.dp`, `GoldenScreenshotOutput`) for mandatory `Rule 8.5` `read_file` visual inspection.
   7. *9-Language Localization Parity Test (`TST-PER-046.7`, `TranslationParityTest`)*:
-  • Verify all 11 durability string keys exist with 100% parity across all 9 `strings_hrv.xml` files with matching formatting tokens.
-  (ATT-4970: [Feature] Model DFA a1 autonomic durability and drift across multi-hour workouts (paired with ATT-4842 Heart Efficiency))
+  • Verify all `hrv_durability_*` string keys exist with 100% parity and positional format specifiers across all 9 `values*/strings_hrv.xml` files.
+  (ATT-4970, ATT-10309)
 
 
 ### TST-PER-047: **PeriodsRepository Memory Footprint, Bounded LRU Cache & Lite Mode Map Verification Suite** [Verified]
@@ -2008,3 +2008,4 @@
 | `1.0.106` | 2026-12-07 | Lane 3 Author (`ATT-10165`, `--as agent1`) | `ATT-10165` | Updated and verified (`[Verified]`) `TST-PER-040` (`.1`, `.6`) with verbatim `@Tst("TST-PER-040.1")` / `@Tst("TST-PER-040.6")` citations in `MorningHrvLayoutStabilityUiTest` (`7/7`), `MorningHrvAutoStartAndProgressUiTest` (`6/6`), `MorningHrvAdaptiveExtensionUiTest` (`6/6`), `MorningHrvCompactHeaderAndPinnedBarUiTest` (`6/6`), `MorningHrvCheckScreenTest` (`27/27`), `TranslationParityTest` (`12/12`), and all sibling `ui.hrv.*` suites (`193/193` PASS, `0` fail, `0` err, `0` skip, `0` production Kotlin warnings), 3 `Rule 8.5` audited EN/DE Light/Dark & scrolled below-wellness PNGs, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10165/`). |
 | `1.0.107` | 2026-12-08 | Lane 3 Author (`ATT-10325`, `--as agent1`) | `ATT-10325` | Updated and verified (`[Verified]`) `TST-PER-040` (`.1`, `.6`) with verbatim `@Tst("TST-PER-040.1")` / `@Tst("TST-PER-040.6")` citations in `MorningHrvLayoutStabilityUiTest` (`7/7`), `MorningHrvAutoStartAndProgressUiTest` (`6/6`), `MorningHrvAdaptiveExtensionUiTest` (`6/6`), `MorningHrvCompactHeaderAndPinnedBarUiTest` (`6/6`), `MorningHrvCheckScreenTest` (`27/27`), `TranslationParityTest` (`12/12`), and all sibling `ui.hrv.*` suites (`193/193` PASS across 20 suites, `0` fail, `0` err, `0` skip, `0` Kotlin warnings in `ui/hrv/`), live `emulator-5554` verification (`CRASH_LOG_LEN=0`), 4 `Rule 8.5` audited PNGs (`en`, `de`, `pl @ 1.3x`, live emulator), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10325/`). |
 | `1.0.108` | 2026-12-08 | Lane 3 Author (`ATT-10311`, `--as agent1`) | `ATT-10311` | Refined and verified (`[Verified]`) `TST-PER-043` (`.8`), `TST-PER-044` (`.8`), and `TST-PER-045` (`.12`) with verbatim `@Tst` method citations across `HrvAlpha1ScatterChartTest` (`6/6`), `HrvAlpha1ScatterChartUiTest` (`5/5`), `HrvThresholdEstimatorTest` (`12/12`), `HrvThresholdSummaryCardTest` (`12/12`), `HrvThresholdSummaryCardNonFiniteUiTest` (`1/1`), `HrvZoneComparisonMathTest` (`18/18`), `TranslationParityTest` (`12/12`), and `ChipRowWrappingAuditContractTest` (`4/4`) — `70/70` PASS (`0` fail, `0` err, `0` skip; `:app:detekt` `0` issues), 5 `Rule 8.5` audited Light/Dark/AMOLED `en`/`de`/`pl` Metric/Imperial PNGs, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10311/`). |
+| `1.0.109` | 2026-12-09 | Lane 2 Author (`ATT-10309`, `--as agent1`) | `ATT-10309` | Refined and verified (`[Verified]`) `TST-PER-046` (`.1`–`.7`) with verbatim `@Tst("TST-PER-046.*")` citations across `HrvDurabilityCalculatorTest` (`13/13`), `HrvDurabilityCardTest` (`6/6`, behavioral Robolectric Compose UI + Metric/Imperial `PaceFormatter` + Power `W` + dynamic headers/badges/slices + `< 40m` suppression), `WorkoutDataMapperDurabilityTest` (`3/3`), and `TranslationParityTest` (`12/12`) — `34/34` PASS (`0` fail, `0` err, `0` skip; `:app:detekt` `0` issues; `0` Kotlin warnings on modified files), 5 `Rule 8.5` audited Light/Dark/AMOLED `en`/`de`/`pl` PNGs (`docs/engineering/walkthroughs/img/ATT-10309_*.png`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10309/`). |
