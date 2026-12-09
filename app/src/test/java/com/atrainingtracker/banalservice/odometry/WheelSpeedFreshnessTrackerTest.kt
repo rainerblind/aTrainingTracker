@@ -168,4 +168,25 @@ class WheelSpeedFreshnessTrackerTest {
         assertEquals(0.0, agg.sanitizedSpeeds[2], 1e-9)
         assertTrue(agg.confirmedStoppedMask[2])
     }
+
+    @Test
+    @Tst("TST-STB-050.3")
+    fun evaluateAt_reportsMaxFreshWheelSpeedAcrossMovingSlotsAndZeroWhenStationary() {
+        val tracker = WheelSpeedFreshnessTracker()
+        assertEquals(0.0, tracker.evaluateAt(1_000L).maxFreshWheelSpeedMps, 1e-9)
+
+        // Two active wheels: front at 1.76 m/s, rear at 1.81 m/s -> reports max 1.81 m/s
+        tracker.recordSpeed(101L, 1.76, 2_000L)
+        tracker.recordSpeed(202L, 1.81, 2_100L)
+        val moving = tracker.evaluateAt(2_500L)
+        assertTrue(moving.isAnyWheelFreshlyMoving)
+        assertEquals(1.81, moving.maxFreshWheelSpeedMps, 1e-9)
+
+        // Both wheels stop -> maxFreshWheelSpeedMps drops to 0.0
+        tracker.recordSpeed(101L, 0.0, 3_000L)
+        tracker.recordSpeed(202L, 0.0, 3_000L)
+        val stopped = tracker.evaluateAt(3_100L)
+        assertFalse(stopped.isAnyWheelFreshlyMoving)
+        assertEquals(0.0, stopped.maxFreshWheelSpeedMps, 1e-9)
+    }
 }

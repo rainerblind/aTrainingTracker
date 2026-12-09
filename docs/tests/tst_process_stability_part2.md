@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.165  
+**Version**: 1.0.167  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 143
+**Total Tests**: 144
 
 ---
 
@@ -2569,10 +2569,31 @@
 
 ---
 
+### TST-STB-050: **Auto-Pause Split-Brain Prevention, Self-Healing & Immediate Moving-Wheel Cold-Start Unpinning Suite** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-050` (`REQ-STB-050.1`–`REQ-STB-050.3`)
+- **Component**: `AutoPauseBroadcastCoordinator.kt`, `TrackerService.java`, `WheelSpeedFreshnessTracker.kt`, `AttFusedColdStartHelper.kt`, `AttFusedHorizontalController.kt`, `AttFusedDevice.kt`, `SpeedAndLocationDevice_ATTFused.kt`, `SpeedAndLocationDevice.java`
+- **Jira**: `ATT-10323`
+- **Test Description**:
+  1. *Delayed `mDbExecutor` Auto-Pause Race, Stale-Pause Cancellation & Post-Dispatch Resume Ordering (`TST-STB-050.1`, `AutoPauseBroadcastCoordinatorTest.kt`, `TrackerServiceStateMachineCharacterisationTest.kt`)*:
+     • Simulate `AutoPauseManager` transitioning `PAUSE_DEBOUNCE_PENDING -> AUTO_PAUSED` (`triggerPause = true`) on Tick $N$ while `mDbExecutor` holds the queued `REQUEST_PAUSE_TRACKING` runnable on a manual barrier across Tick $N+1$ (and Tick $N+2$); verify (a) Tick $N+1$ with `!TrainingApplication.isAutoPaused()` NEVER calls `onManualResume()` and retains `AUTO_PAUSED`, (b) when `mDbExecutor` drains before resume, `REQUEST_PAUSE_TRACKING` fires once and subsequent `6.0 m/s` ticks cleanly emit `REQUEST_RESUME_FROM_PAUSED` within `bikeResumeDebounceSec = 2`, (c) when motion resumes (`triggerResume = true`) *before* `mDbExecutor` drains, the queued `REQUEST_PAUSE_TRACKING` lambda is cancelled (0 pause broadcasts, 0 spurious resume broadcasts), (d) when `mDbExecutor` already called `sendBroadcast(REQUEST_PAUSE_TRACKING)` (`pauseDispatchedToMain == true`) before `clockSnapshot` / `TrainingApplication` observed `PAUSED`, `triggerResume = true` still dispatches `REQUEST_RESUME_FROM_PAUSED`, and (e) `notifyManualResume()`, manual pause lock (`MANUAL_PAUSED`), `onStartCommand()`, `stopTrackingControllersAndTransientState()`, and `enqueueAfterInit` init-failure handler all invalidate/cancel queued pause broadcasts cleanly. Tag `@Tst("TST-STB-050.1")`.
+  2. *Bidirectional Self-Healing & Symmetric Resume-Race Grace (`TST-STB-050.2`, `AutoPauseBroadcastCoordinatorTest.kt`, `TrackerServiceStateMachineCharacterisationTest.kt`)*:
+     • Force external desynchronization (`TrainingApplication.isAutoPaused() == true`, `!manualPauseLocked`, `mAutoPauseManager.currentState == AutoPauseState.TRACKING`); invoke `evaluateAutoPauseTick` / `sampleAndWriteToDb` across `sportResumeDebounceSec = 2` ticks at `6.0 m/s` and verify Tick 1 reconciles `mAutoPauseManager` to `AUTO_PAUSED` and Tick 2 emits `REQUEST_RESUME_FROM_PAUSED`. Verify the symmetric resume race: after dispatching `REQUEST_RESUME_FROM_PAUSED`, a 1-tick Main-Looper lag (`TrainingApplication.isAutoPaused()` still `true` on Tick $K+1$) consumes the 1-tick grace without immediately duplicating `REQUEST_RESUME_FROM_PAUSED`, whereas persistent `isAutoPaused() == true` on Tick $K+2$ self-heals and re-emits `REQUEST_RESUME_FROM_PAUSED`. Verify `!hasPendingPause()` still honors `REQ-TRK-037.4` `onManualResume(manualPauseLocked)`. Tag `@Tst("TST-STB-050.2")`.
+  3. *Immediate Moving-Wheel Cold-Start Unpinning, Unhalved Fused Speed & Preserved Stationary Vetoes (`TST-STB-050.3`, `WheelSpeedFreshnessTrackerTest.kt`, `AttFusedColdStartHelperTest.kt`, `AttFusedDeviceTest.kt`, `SpeedAndLocationDevice_ATTFusedTest.kt`, `SpeedAndLocationDeviceIndoorAndRestCouplingTest.kt`)*:
+     • Verify `WheelSpeedFreshnessTracker.evaluateAt()` reports `maxFreshWheelSpeedMps` as the maximum speed across active freshly moving slots (and `0.0` when stationary/stale).
+     • Verify `AttFusedColdStartHelper.evaluateStep()` releases `shouldReleasePin = true` on Tick 1 when `isWheelMoving && freshWheelSpeedMps >= 1.5 m/s`, requires `>= 2` fixes for `< 1.5 m/s` slow wheel nudges, and preserves `directedProgression` anti-oscillation for indoor GPS wander without a moving wheel (`isWheelMoving = false`).
+     • Verify end-to-end in `AttFusedDeviceTest` and `SpeedAndLocationDevice_ATTFusedTest` that after stationary startup pinning (`acc = 10–23 m`, `distFromAnchor < 5.2 m` deadband, with residual `accelAtRest = true` from prior 2 s standstill), fresh BLE wheel speed `1.76 m/s` (`>= 1.5 m/s`) unpins on the very next 1-Hz GNSS tick and publishes unhalved fused speed (`> 1.5 m/s`, not `0.0 m/s` or `0.88 m/s`), while `mIsIndoorMode = true` (`REQ-TRK-077.1`), stationary wheel `0.0 m/s` (`REQ-TRK-077.2`), no-wheel `accelAtRest` (`REQ-TRK-077.3`), and standalone `GPS` (`trustsFusedLocationSpeed() == false`) remain 100% unchanged; verify `ArchitectureConformanceContractTest` (`TrackerService.java <= 3,220` LoC, `AttFusedHorizontalController.kt <= 850` LoC), `DetailedDesignParityContractTest`, `:app:pmdMain`, and `:app:detekt`. Tag `@Tst("TST-STB-050.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.167` | 2026-12-09 | Lane 1 Author (`ATT-10323`, `--as agent1`) | `ATT-10323` | Promoted `TST-STB-050` (`TST-STB-050.1`–`.3`, `@Tst`-linked across `AutoPauseBroadcastCoordinatorTest` `2/2`, `TrackerServiceStateMachineCharacterisationTest` `11/11`, `WheelSpeedFreshnessTrackerTest` `4/4`, `AttFusedColdStartHelperTest` `5/5`, `AttFusedDeviceTest` `17/17`, `SpeedAndLocationDevice_ATTFusedTest` `51/51`, `SpeedAndLocationDeviceIndoorAndRestCouplingTest` `12/12`) to `[Verified]` after `161/161` Tier-1 targeted tests PASS across 12 suites (`0` fail, `0` err, `0` skip), `:app:pmdMain` `0` new violations, `:app:detekt` `0` findings, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10323/`). |
+| `1.0.166` | 2026-12-09 | Lane 1 Author (`ATT-10323`, `--as agent1`) | `ATT-10323` | Added `[Planned]` `TST-STB-050` (`TST-STB-050.1`–`.3`) covering delayed `mDbExecutor` Auto-Pause broadcast race & stale-pause cancellation, bidirectional self-healing & symmetric resume-race grace, and immediate moving-wheel (`>= 1.5 m/s`) cold-start unpinning with unhalved fused speed & preserved indoor/stationary-wheel/no-wheel-IMU-rest vetoes (`ATT-10323`). |
 | `1.0.165` | 2026-12-09 | Lane 1 Author (`ATT-10134`, `--as agent1`) | `ATT-10134` | Promoted `TST-STB-049` (`TST-STB-049.1`–`.4`, `@Tst`-linked across `DatabaseSchemaMigrationAndLayoutIntegrityTest.kt` `7/7` PASS & `SqliteSchemaParityContractTest.kt` `13/13` PASS) to `[Verified]` after `159/159` Tier-1 targeted tests PASS across `23` suites (`0` fail, `0` err, `0` skip), `:app:detekt` `0` findings, `:app:pmdMain` `0` unbaselined violations, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10134/`). |
 | `1.0.164` | 2026-12-09 | Lane 1 Author (`ATT-10134`, `--as agent1`) | `ATT-10134` | Gate 3 (`ATT-10341`) Rev 2 refinement of `[Planned]` `TST-STB-049.4`: aligned `RoutesDatabaseManagerTTLTest` (`TST-DAT-044.4` `< 3` early-return + parameterized v9 `UPDATE`), `TrackingViewsDatabaseManagerTest` (4 `;`-free `SqliteSchemaUtils` SQL matchers), split `WorkoutSummariesDbHelper` v8$\rightarrow$v38 parity vs legacy-`sport` tests, and `SettingsDataStore` teardown hygiene in `SqliteSchemaParityContractTest`. |
 | `1.0.163` | 2026-12-09 | Lane 1 Author (`ATT-10134`, `--as agent1`) | `ATT-10134` | Added `[Planned]` `TST-STB-049` (`TST-STB-049.1`–`.4`) covering `TrackingViewsDatabaseManager` cross-`ActivityType` isolation & atomic rollback, `TrackingViewsDbHelper` v3$\rightarrow$latest zero-duplicate upgrade, fail-fast `onUpgrade` DDL rollback across all 4 DB helpers, and non-destructive schema/parity checks for `RoutesDbHelper`, `ActiveDevicesDbHelper` v2, and `WorkoutSummariesDbHelper` (`ATT-10093` *G-01*/*G-02*/*G-05*/*G-11*/*G-12*). |

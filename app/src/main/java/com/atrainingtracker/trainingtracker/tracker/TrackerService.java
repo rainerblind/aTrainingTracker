@@ -90,6 +90,7 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVerityS
 import com.atrainingtracker.banalservice.devices.radar.RadarSnoozeController;
 import com.atrainingtracker.banalservice.devices.radar.SmartBrakeLightDetector;
 import com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManager;
+import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseBroadcastCoordinator;
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig;
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseManager;
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseState;
@@ -676,6 +677,7 @@ public class TrackerService extends Service {
     }
 
     private final AutoPauseManager mAutoPauseManager = new AutoPauseManager();
+    private final AutoPauseBroadcastCoordinator mAutoPauseCoordinator = new AutoPauseBroadcastCoordinator();
 
     public AutoPauseManager getAutoPauseManager() {
         return mAutoPauseManager;
@@ -697,6 +699,7 @@ public class TrackerService extends Service {
     public static void notifyManualResume() {
         TrackerService service = sInstance;
         if (service != null) {
+            service.mAutoPauseCoordinator.invalidatePendingPause();
             service.mAutoPauseManager.onManualResume(TrainingApplication.isManualPauseLocked());
         }
     }
@@ -1196,6 +1199,7 @@ public class TrackerService extends Service {
         } else {
             mExplicitIndoorOverride = null;
         }
+        mAutoPauseCoordinator.invalidatePendingPause();
         switch (startType) {
             case START_NORMAL:
                 if (DEBUG) Log.d(TAG, "starting a new workout");
@@ -1508,6 +1512,7 @@ public class TrackerService extends Service {
             mDebugHeapWatchdog.stopSession();
         }
 
+        mAutoPauseCoordinator.invalidatePendingPause();
         mAutoPauseManager.release();
         mBroadcastTracker.reset();
 
@@ -2626,14 +2631,16 @@ public class TrackerService extends Service {
         }
 
         final AutoPauseTransition autoPauseTransition = evaluateAutoPauseTick(banalService);
-        final WorkoutPauseRecorder.TickSnapshot pauseSnap = WorkoutPauseRecorder.captureTick(banalService, mDistanceTotal_m);
-
-        if (clockSnapshot != null ? !clockSnapshot.getActiveAtTick() : TrainingApplication.isPaused()) {
-            if (autoPauseTransition != null && autoPauseTransition.getTriggerResume()) {
+        final boolean isPausedAtTick = clockSnapshot != null ? !clockSnapshot.getActiveAtTick() : TrainingApplication.isPaused();
+        if (autoPauseTransition != null && autoPauseTransition.getTriggerResume()) {
+            if (mAutoPauseCoordinator.onAutoResumeTriggered(isPausedAtTick || TrainingApplication.isAutoPaused())) {
                 sendBroadcast(new Intent(TrainingApplication.REQUEST_RESUME_FROM_PAUSED)
                         .setPackage(getPackageName()));
             }
+        }
+        final WorkoutPauseRecorder.TickSnapshot pauseSnap = WorkoutPauseRecorder.captureTick(banalService, mDistanceTotal_m);
 
+        if (isPausedAtTick) {
             final int timeTotal = mTimeTotal_s;
             mSampleClockSynchronizer.enqueueAfterInit(mTableInitializationFuture, mDbExecutor, () -> {
                 final long workoutId = mWorkoutID;
@@ -2920,13 +2927,25 @@ public class TrackerService extends Service {
             mPauseRecorder.onTick(getSafeContext(), workoutId, false, pauseSnap);
         }, ex -> Log.e(TAG, "Sample write skipped due to initialization failure: " + ex.getMessage()));
 
-        // REQ-TRK-018 / REQ-STB-034.4: Strict FIFO flush ordering behind the same initFuture bucket
-        if (autoPauseTransition != null && autoPauseTransition.getTriggerPause()) {
-            mSampleClockSynchronizer.enqueueAfterInit(initFuture, mDbExecutor, () ->
-                    sendBroadcast(new Intent(TrainingApplication.REQUEST_PAUSE_TRACKING)
-                            .putExtra(TrainingApplication.EXTRA_IS_AUTO_PAUSE, true)
-                            .setPackage(getPackageName())),
-                    ex -> Log.w(TAG, "Skipped auto-pause broadcast due to init/shutdown failure: " + ex.getMessage()));
+        // REQ-TRK-018 / REQ-STB-034.4 / REQ-STB-050.1: Generation-guarded FIFO flush ordering behind initFuture
+        if (!mIsStopping && autoPauseTransition != null && autoPauseTransition.getTriggerPause()) {
+            final long pauseGen = mAutoPauseCoordinator.onPauseBroadcastQueued();
+            mSampleClockSynchronizer.enqueueAfterInit(initFuture, mDbExecutor, () -> {
+                if (!mIsStopping && mAutoPauseCoordinator.tryAcquirePauseBroadcastDispatch(
+                        pauseGen, mAutoPauseManager.isAutoPaused(), TrainingApplication.isManualPauseLocked())) {
+                    try {
+                        sendBroadcast(new Intent(TrainingApplication.REQUEST_PAUSE_TRACKING)
+                                .putExtra(TrainingApplication.EXTRA_IS_AUTO_PAUSE, true)
+                                .setPackage(getPackageName()));
+                    } catch (Throwable t) {
+                        mAutoPauseCoordinator.onPauseBroadcastFailed(pauseGen);
+                        Log.w(TAG, "Failed to dispatch auto-pause broadcast: " + t.getMessage());
+                    }
+                }
+            }, ex -> {
+                mAutoPauseCoordinator.onPauseBroadcastFailed(pauseGen);
+                Log.w(TAG, "Skipped auto-pause broadcast due to init/shutdown failure: " + ex.getMessage());
+            });
         }
     }
 
@@ -2945,12 +2964,16 @@ public class TrackerService extends Service {
 
         AutoPauseConfig config = getAutoPauseConfig();
         boolean manualPauseLocked = TrainingApplication.isManualPauseLocked();
-        if (mAutoPauseManager.isAutoPaused() && !TrainingApplication.isAutoPaused() && !manualPauseLocked) {
+        AutoPauseBroadcastCoordinator.ReconcileAction action = mAutoPauseCoordinator.reconcileBeforeTick(
+                TrainingApplication.isAutoPaused(), manualPauseLocked, mAutoPauseManager.isAutoPaused());
+        if (action == AutoPauseBroadcastCoordinator.ReconcileAction.SYNC_TO_AUTO_PAUSED) {
+            mAutoPauseManager.setState(AutoPauseState.AUTO_PAUSED);
+        } else if (action == AutoPauseBroadcastCoordinator.ReconcileAction.SYNC_MANUAL_RESUME) {
             mAutoPauseManager.onManualResume(manualPauseLocked);
         }
         boolean hasSpeedSource = (speedData != null);
 
-        return mAutoPauseManager.evaluateTick(
+        AutoPauseTransition transition = mAutoPauseManager.evaluateTick(
                 speedMps,
                 packetTimestamp,
                 nowMs,
@@ -2959,6 +2982,10 @@ public class TrackerService extends Service {
                 manualPauseLocked,
                 hasSpeedSource
         );
+        if (transition.getNewState() == AutoPauseState.MANUAL_PAUSED) {
+            mAutoPauseCoordinator.invalidatePendingPause();
+        }
+        return transition;
     }
 
     /**

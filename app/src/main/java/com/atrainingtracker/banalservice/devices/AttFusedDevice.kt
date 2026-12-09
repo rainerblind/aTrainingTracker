@@ -82,6 +82,7 @@ open class AttFusedDevice @JvmOverloads constructor(
 
     @Volatile private var mIsShuttingDown = false
     @Volatile private var mAllowColdStartPinRelease = false
+    @Volatile private var mHasFreshMovingWheel = false
     @Volatile var isPositionFusionEnabled: Boolean = true; private set
     @Volatile var isAltitudeFusionEnabled: Boolean = true; private set
 
@@ -204,6 +205,7 @@ open class AttFusedDevice @JvmOverloads constructor(
     override fun managesOwnAltitudeSensor(): Boolean = true
     override fun getName(): String = TECHNICAL_DEVICE_NAME
     override fun shouldReleaseColdStartStationaryPin(location: Location?): Boolean = mAllowColdStartPinRelease
+    override fun hasFreshMovingExternalWheel(): Boolean = mHasFreshMovingWheel
     override fun trustsFusedLocationSpeed(): Boolean = true
     override fun recordsRawLocationDirectly(): Boolean = true
     override fun resolveFusedDistanceIncrementMeters(location: Location?, dtMs: Long, rawChordMeters: Double): Double =
@@ -364,6 +366,7 @@ open class AttFusedDevice @JvmOverloads constructor(
     override fun onAccumulatorsReset() {
         super.onAccumulatorsReset()
         mAllowColdStartPinRelease = false
+        mHasFreshMovingWheel = false
         horizontalController.reset()
         cadenceController.reset(clearSensors = true)
         runningDynamicsController.reset(clearSensors = true)
@@ -394,6 +397,7 @@ open class AttFusedDevice @JvmOverloads constructor(
         stepLengthController.unregisterAllSensors()
         unregisterVerticalSensors()
         mAllowColdStartPinRelease = false
+        mHasFreshMovingWheel = false
         horizontalController.reset()
         cadenceController.reset(clearSensors = true)
         runningDynamicsController.reset(clearSensors = true)
@@ -472,6 +476,7 @@ open class AttFusedDevice @JvmOverloads constructor(
                 mFilteredLongitude = result.fusedLon
             }
             mAllowColdStartPinRelease = result.allowColdStartPinRelease
+            mHasFreshMovingWheel = result.isFreshWheelMovingFast
             onNewLocation(location)
             val isStationary = mIsStationaryPinned || mIsIndoorMode || result.shouldPinStationary ||
                 result.carriageMode == PhoneCarriageMode.STATIONARY

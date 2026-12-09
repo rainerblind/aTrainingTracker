@@ -75,6 +75,7 @@ open class SpeedAndLocationDevice_ATTFused(
 
     @Volatile private var mIsShuttingDown = false
     @Volatile private var mAllowColdStartPinRelease = false
+    @Volatile private var mHasFreshMovingWheel = false
 
     var mWorldYawRateSensor: MySensor<Double>? = null; protected set
     var mActivityAndCarriageModeSensor: MySensor<Int>? = null; protected set
@@ -198,6 +199,7 @@ open class SpeedAndLocationDevice_ATTFused(
 
     override fun getName(): String = "att_fused"
     override fun shouldReleaseColdStartStationaryPin(location: Location?): Boolean = mAllowColdStartPinRelease
+    override fun hasFreshMovingExternalWheel(): Boolean = mHasFreshMovingWheel
     override fun trustsFusedLocationSpeed(): Boolean = true
     override fun recordsRawLocationDirectly(): Boolean = true
     override fun resolveFusedDistanceIncrementMeters(location: Location?, dtMs: Long, rawChordMeters: Double): Double =
@@ -318,6 +320,7 @@ open class SpeedAndLocationDevice_ATTFused(
             mFilteredLongitude = result.fusedLon
         }
         mAllowColdStartPinRelease = result.allowColdStartPinRelease
+        mHasFreshMovingWheel = result.isFreshWheelMovingFast
         onNewLocation(location)
         val isStationary = mIsStationaryPinned || mIsIndoorMode || result.shouldPinStationary ||
             result.carriageMode == PhoneCarriageMode.STATIONARY
@@ -418,6 +421,7 @@ open class SpeedAndLocationDevice_ATTFused(
     override fun onAccumulatorsReset() {
         super.onAccumulatorsReset()
         mAllowColdStartPinRelease = false
+        mHasFreshMovingWheel = false
         horizontalController.reset()
         cadenceController.reset(clearSensors = true)
         runningDynamicsController.reset(clearSensors = true)
@@ -446,6 +450,7 @@ open class SpeedAndLocationDevice_ATTFused(
         mAccelRegistered = false
         carriageClassifier.setStepDetectorRegistered(false)
         mAllowColdStartPinRelease = false
+        mHasFreshMovingWheel = false
         horizontalController.reset()
         cadenceController.reset(clearSensors = true)
         runningDynamicsController.reset(clearSensors = true)

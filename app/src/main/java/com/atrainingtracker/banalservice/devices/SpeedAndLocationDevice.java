@@ -583,6 +583,15 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
     }
 
     /**
+     * REQ-STB-050.3: Returns {@code true} when a corroborated, freshly moving external wheel
+     * sensor (>= 1.5 m/s) overrides the 2-second rolling accelerometer rest-variance veto on
+     * outdoor roll-out (never bypassing {@code mIsIndoorMode} or {@code extStationary}).
+     */
+    protected boolean hasFreshMovingExternalWheel() {
+        return false;
+    }
+
+    /**
      * Returns {@code true} when a subclass records raw GNSS locations directly before any in-place
      * fusion/mutation (e.g. {@link SpeedAndLocationDevice_ATTFused}), preventing duplicate rows in
      * {@link #onNewLocation(Location)} (REQ-EXP-045.1, ATT-9348).
@@ -687,6 +696,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                 long evalTime = (location.getTime() > 0) ? location.getTime() : System.currentTimeMillis();
                 boolean extStationary = isExternalSpeedSensorStationary(evalTime);
                 boolean accelAtRest = isAccelerometerAtRest(evalTime);
+                boolean effectiveAccelAtRest = accelAtRest && !hasFreshMovingExternalWheel();
 
                 // REQ-TRK-048.1, REQ-TRK-048.2, REQ-TRK-048.4, REQ-TRK-077: Anchor pinning, deadband gating, and standstill coupling
                 if (mIsIndoorMode) {
@@ -715,8 +725,8 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                         shouldUnpin = true;
                     }
 
-                    // REQ-TRK-077.2 & REQ-TRK-077.3: Block unpinning if external sensor standstill or IMU rest variance holds
-                    if (shouldUnpin && (extStationary || accelAtRest)) {
+                    // REQ-TRK-077.2 & REQ-TRK-077.3 & REQ-STB-050.3: Block unpinning if external sensor standstill or IMU rest variance holds
+                    if (shouldUnpin && (extStationary || effectiveAccelAtRest)) {
                         shouldUnpin = false;
                     }
 
@@ -750,7 +760,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                     double rawDelta = (mPrevLocation != null) ? mPrevLocation.distanceTo(location) : 0.0;
 
                     // REQ-TRK-074.4 & REQ-TRK-048.1 & REQ-TRK-077.2 & REQ-TRK-077.3: Immediate pinning on initial location fix
-                    if (mPrevLocation == null && (isDopplerStationary || !hasSpeed || extStationary || accelAtRest)) {
+                    if (mPrevLocation == null && (isDopplerStationary || !hasSpeed || extStationary || effectiveAccelAtRest)) {
                         mStationaryAnchor = location;
                         mIsStationaryPinned = true;
                         mStationaryHysteresisCount = 0;
@@ -762,7 +772,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                         boolean isCandidateStationary = (isDopplerStationary && rawDelta <= deadbandRadius)
                                 || (!hasSpeed && rawDelta <= deadbandRadius && mSpeed <= SPEED_ZERO_THRESHOLD)
                                 || extStationary
-                                || accelAtRest;
+                                || effectiveAccelAtRest;
 
                         if (isCandidateStationary) {
                             mStationaryHysteresisCount++;
@@ -833,10 +843,10 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                 }
                 mBearingSensor.newValue((bearing + 360.0) % 360.0);
 
-                // Speed smoothing & pace
+                // Speed smoothing & pace (REQ-STB-050.3: avoid halving EKF-fused speed on unpin from 0.0)
                 if (mIsStationaryPinned) {
                     mSpeed = 0.0;
-                } else if (mIsDecaying || mPrevLocation == null || dt_ms >= 3000) {
+                } else if (mIsDecaying || mPrevLocation == null || dt_ms >= 3000 || (wasPinned && trustsFusedLocationSpeed())) {
                     mSpeed = speed;
                 } else {
                     mSpeed = (mSpeed + speed) / 2;

@@ -51,6 +51,7 @@ import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseManager
 import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseState
@@ -689,5 +690,126 @@ class TrackerServiceStateMachineCharacterisationTest {
         service.onSearchingFinished()
 
         verify(atLeast = 1) { mockBanalComm.setResolvedBSportType(BSportType.RUN) }
+    }
+
+    @Test
+    @Tst("TST-STB-050.1")
+    fun testDelayedDbExecutorAutoPauseBroadcast_preventsSplitBrainAndCancelsStalePause() {
+        val queuedTasks = java.util.ArrayDeque<Runnable>()
+        val manualDbExecutor = object : AbstractExecutorService() {
+            override fun shutdown() {}
+            override fun shutdownNow(): MutableList<Runnable> = mutableListOf()
+            override fun isShutdown(): Boolean = false
+            override fun isTerminated(): Boolean = false
+            override fun awaitTermination(timeout: Long, unit: TimeUnit): Boolean = true
+            override fun execute(command: Runnable) { queuedTasks.addLast(command) }
+        }
+        setServiceField(service, "mDbExecutor", manualDbExecutor)
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        TrainingApplication.setAutoPaused(false, context)
+        TrainingApplication.setManualPauseLock(false, context)
+        every { SettingsDataStoreJavaHelper.getAutoPauseConfig(any()) } returns AutoPauseConfig(
+            bikeEnabled = true,
+            bikeSpeedThreshold = 4, // 4 km/h = 1.11 m/s
+            bikeDebounceSec = 2,
+            bikeResumeDebounceSec = 2
+        )
+        val sampleMethod = TrackerService::class.java.getDeclaredMethod("sampleAndWriteToDb", BANALServiceComm::class.java)
+        sampleMethod.isAccessible = true
+
+        // 1. Two 0.0 m/s ticks enter AUTO_PAUSED and enqueue REQUEST_PAUSE_TRACKING onto blocked mDbExecutor
+        every { mockBanalComm.getBestSensorData(SensorType.SPEED_mps) } returns SensorData<Number>(SensorType.SPEED_mps, 0.0, "0.0", "gps")
+        sampleMethod.invoke(service, mockBanalComm)
+        assertEquals(AutoPauseState.PAUSE_DEBOUNCE_PENDING, service.autoPauseManager.currentState)
+        sampleMethod.invoke(service, mockBanalComm)
+        assertEquals(AutoPauseState.AUTO_PAUSED, service.autoPauseManager.currentState)
+        assertTrue(
+            "REQUEST_PAUSE_TRACKING must still be queued on manual mDbExecutor",
+            service.sentBroadcasts.none { it.action == TrainingApplication.REQUEST_PAUSE_TRACKING }
+        )
+
+        // 2. Tick N+1 arrives with 6.0 m/s while mDbExecutor is still delayed -> must NOT reset to TRACKING!
+        every { mockBanalComm.getBestSensorData(SensorType.SPEED_mps) } returns SensorData<Number>(SensorType.SPEED_mps, 6.0, "21.6", "gps")
+        sampleMethod.invoke(service, mockBanalComm)
+        assertEquals(
+            "In-flight pause broadcast must NOT cause evaluateAutoPauseTick to falsely call onManualResume",
+            AutoPauseState.AUTO_PAUSED,
+            service.autoPauseManager.currentState
+        )
+
+        // 3. mDbExecutor now drains (delayed 1.3s) and delivers REQUEST_PAUSE_TRACKING -> TrainingApplication becomes PAUSED
+        while (queuedTasks.isNotEmpty()) queuedTasks.removeFirst().run()
+        assertEquals(
+            1,
+            service.sentBroadcasts.count { it.action == TrainingApplication.REQUEST_PAUSE_TRACKING }
+        )
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.PAUSED)
+        TrainingApplication.setAutoPaused(true, context)
+
+        // 4. Tick N+2 with 6.0 m/s completes 2-tick resume debounce and broadcasts REQUEST_RESUME_FROM_PAUSED (zero deadlock!)
+        sampleMethod.invoke(service, mockBanalComm)
+        assertEquals(AutoPauseState.TRACKING, service.autoPauseManager.currentState)
+        assertEquals(
+            1,
+            service.sentBroadcasts.count { it.action == TrainingApplication.REQUEST_RESUME_FROM_PAUSED }
+        )
+
+        // 5. Scenario B: motion resumes for 2 full ticks BEFORE delayed mDbExecutor drains -> stale pause is cancelled!
+        service.sentBroadcasts.clear()
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        TrainingApplication.setAutoPaused(false, context)
+        every { mockBanalComm.getBestSensorData(SensorType.SPEED_mps) } returns SensorData<Number>(SensorType.SPEED_mps, 0.0, "0.0", "gps")
+        sampleMethod.invoke(service, mockBanalComm)
+        sampleMethod.invoke(service, mockBanalComm)
+        assertEquals(AutoPauseState.AUTO_PAUSED, service.autoPauseManager.currentState)
+
+        every { mockBanalComm.getBestSensorData(SensorType.SPEED_mps) } returns SensorData<Number>(SensorType.SPEED_mps, 6.0, "21.6", "gps")
+        sampleMethod.invoke(service, mockBanalComm)
+        sampleMethod.invoke(service, mockBanalComm)
+        assertEquals(AutoPauseState.TRACKING, service.autoPauseManager.currentState)
+        // Drain delayed mDbExecutor AFTER motion already resumed -> 0 stale pause & 0 spurious resume broadcasts
+        while (queuedTasks.isNotEmpty()) queuedTasks.removeFirst().run()
+        assertEquals(0, service.sentBroadcasts.count { it.action == TrainingApplication.REQUEST_PAUSE_TRACKING })
+        assertEquals(0, service.sentBroadcasts.count { it.action == TrainingApplication.REQUEST_RESUME_FROM_PAUSED })
+    }
+
+    @Test
+    @Tst("TST-STB-050.2")
+    fun testExternalAutoPauseDesync_selfHealsAndEmitsResume_withSymmetricResumeGrace() {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.PAUSED)
+        TrainingApplication.setAutoPaused(true, context)
+        TrainingApplication.setManualPauseLock(false, context)
+        service.autoPauseManager.setState(AutoPauseState.TRACKING)
+
+        every { SettingsDataStoreJavaHelper.getAutoPauseConfig(any()) } returns AutoPauseConfig(
+            bikeEnabled = true,
+            bikeSpeedThreshold = 4, // 4 km/h = 1.11 m/s
+            bikeResumeDebounceSec = 2
+        )
+        every { mockBanalComm.getBestSensorData(SensorType.SPEED_mps) } returns SensorData<Number>(SensorType.SPEED_mps, 6.0, "21.6", "gps")
+        val sampleMethod = TrackerService::class.java.getDeclaredMethod("sampleAndWriteToDb", BANALServiceComm::class.java)
+        sampleMethod.isAccessible = true
+
+        // Tick 1: reconciles TRACKING -> AUTO_PAUSED and counts resumeDebounceCounter = 1
+        sampleMethod.invoke(service, mockBanalComm)
+        assertEquals(AutoPauseState.AUTO_PAUSED, service.autoPauseManager.currentState)
+        assertEquals(0, service.sentBroadcasts.count { it.action == TrainingApplication.REQUEST_RESUME_FROM_PAUSED })
+
+        // Tick 2: completes 2-tick resume debounce and emits REQUEST_RESUME_FROM_PAUSED
+        sampleMethod.invoke(service, mockBanalComm)
+        assertEquals(AutoPauseState.TRACKING, service.autoPauseManager.currentState)
+        assertEquals(1, service.sentBroadcasts.count { it.action == TrainingApplication.REQUEST_RESUME_FROM_PAUSED })
+
+        // Tick 3 (symmetric resume race: Main Looper hasn't flipped isAutoPaused yet) -> 1-tick grace keeps TRACKING
+        sampleMethod.invoke(service, mockBanalComm)
+        assertEquals(AutoPauseState.TRACKING, service.autoPauseManager.currentState)
+        assertEquals(1, service.sentBroadcasts.count { it.action == TrainingApplication.REQUEST_RESUME_FROM_PAUSED })
+
+        // Tick 4 & 5 (if broadcast was truly lost and isAutoPaused stays stuck true) -> self-heals & re-emits resume!
+        sampleMethod.invoke(service, mockBanalComm)
+        assertEquals(AutoPauseState.AUTO_PAUSED, service.autoPauseManager.currentState)
+        sampleMethod.invoke(service, mockBanalComm)
+        assertEquals(AutoPauseState.TRACKING, service.autoPauseManager.currentState)
+        assertEquals(2, service.sentBroadcasts.count { it.action == TrainingApplication.REQUEST_RESUME_FROM_PAUSED })
     }
 }
