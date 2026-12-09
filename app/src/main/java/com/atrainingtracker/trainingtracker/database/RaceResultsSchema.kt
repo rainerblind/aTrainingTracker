@@ -101,13 +101,13 @@ object RaceResultsSchema {
      */
     @JvmStatic
     fun migrateToV37(db: SQLiteDatabase) {
-        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, SWIM_TIME_MS, "INTEGER", null)
-        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, SWIM_DISTANCE_M, "REAL", null)
-        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, T1_TIME_MS, "INTEGER", null)
-        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, BIKE_TIME_MS, "INTEGER", null)
-        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, BIKE_DISTANCE_M, "REAL", null)
-        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, T2_TIME_MS, "INTEGER", null)
-        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, RUN_TIME_MS, "INTEGER", null)
-        SqliteSchemaUtils.addColumnIfNotExistsLenient(db, TABLE, RUN_DISTANCE_M, "REAL", null)
+        SqliteSchemaUtils.addColumnIfNotExists(db, TABLE, SWIM_TIME_MS, "INTEGER", null)
+        SqliteSchemaUtils.addColumnIfNotExists(db, TABLE, SWIM_DISTANCE_M, "REAL", null)
+        SqliteSchemaUtils.addColumnIfNotExists(db, TABLE, T1_TIME_MS, "INTEGER", null)
+        SqliteSchemaUtils.addColumnIfNotExists(db, TABLE, BIKE_TIME_MS, "INTEGER", null)
+        SqliteSchemaUtils.addColumnIfNotExists(db, TABLE, BIKE_DISTANCE_M, "REAL", null)
+        SqliteSchemaUtils.addColumnIfNotExists(db, TABLE, T2_TIME_MS, "INTEGER", null)
+        SqliteSchemaUtils.addColumnIfNotExists(db, TABLE, RUN_TIME_MS, "INTEGER", null)
+        SqliteSchemaUtils.addColumnIfNotExists(db, TABLE, RUN_DISTANCE_M, "REAL", null)
     }
 }

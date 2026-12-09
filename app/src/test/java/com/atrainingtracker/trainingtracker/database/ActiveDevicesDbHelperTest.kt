@@ -87,11 +87,15 @@ class ActiveDevicesDbHelperTest {
         } returns cursor
 
         val capturedValues = slot<ContentValues>()
-        every { mockDb.insert(ActiveDevices.TABLE, null, capture(capturedValues)) } returns 1L
+        every {
+            mockDb.insertWithOnConflict(ActiveDevices.TABLE, null, capture(capturedValues), SQLiteDatabase.CONFLICT_IGNORE)
+        } returns 1L
 
         helper.addActiveDevice(101L, 42L)
 
-        verify(exactly = 1) { mockDb.insert(ActiveDevices.TABLE, null, any()) }
+        verify(exactly = 1) {
+            mockDb.insertWithOnConflict(ActiveDevices.TABLE, null, any(), SQLiteDatabase.CONFLICT_IGNORE)
+        }
         assertEquals(101L, contentValuesMap[ActiveDevices.WORKOUT_ID])
         assertEquals(42L, contentValuesMap[ActiveDevices.DEVICE_DB_ID])
     }
@@ -114,7 +118,7 @@ class ActiveDevicesDbHelperTest {
 
         helper.addActiveDevice(101L, 42L)
 
-        verify(exactly = 0) { mockDb.insert(any(), any(), any()) }
+        verify(exactly = 0) { mockDb.insertWithOnConflict(any(), any(), any(), any()) }
     }
 
     @Test
@@ -124,6 +128,6 @@ class ActiveDevicesDbHelperTest {
         helper.addActiveDevice(101L, -1L)
 
         verify(exactly = 0) { mockDb.query(any(), any(), any(), any(), any(), any(), any()) }
-        verify(exactly = 0) { mockDb.insert(any(), any(), any()) }
+        verify(exactly = 0) { mockDb.insertWithOnConflict(any(), any(), any(), any()) }
     }
 }

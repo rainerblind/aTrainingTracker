@@ -980,7 +980,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
         const val COLUMN_WAYPOINT_TYPE = "type"
 
         const val CREATE_TABLE_ROUTES = """
-        CREATE TABLE $TABLE_ROUTES (
+        CREATE TABLE IF NOT EXISTS $TABLE_ROUTES (
             $COLUMN_ID INTEGER PRIMARY KEY AUTOINCREMENT,
             $COLUMN_EXTERNAL_ID TEXT,
             $COLUMN_NAME TEXT,
@@ -990,7 +990,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
             $COLUMN_SPORT_TYPE TEXT,
             $COLUMN_SOURCE TEXT,
             $COLUMN_IS_SELECTED INTEGER,
-            $COLUMN_CLUSTER_ID INTEGER,
+            $COLUMN_CLUSTER_ID INTEGER DEFAULT -1,
             $COLUMN_BOUND_MIN_LAT REAL,
             $COLUMN_BOUND_MIN_LNG REAL,
             $COLUMN_BOUND_MAX_LAT REAL,
@@ -1000,7 +1000,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
     """
 
         const val CREATE_TABLE_ROUTE_POINTS = """
-        CREATE TABLE $TABLE_ROUTE_POINTS (
+        CREATE TABLE IF NOT EXISTS $TABLE_ROUTE_POINTS (
             $COLUMN_POINT_ID INTEGER PRIMARY KEY AUTOINCREMENT,
             $COLUMN_ROUTE_ID_FK INTEGER,
             $COLUMN_LAT REAL,
@@ -1012,7 +1012,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
     """
 
         const val CREATE_TABLE_ROUTE_WAYPOINTS = """
-        CREATE TABLE $TABLE_ROUTE_WAYPOINTS (
+        CREATE TABLE IF NOT EXISTS $TABLE_ROUTE_WAYPOINTS (
             $COLUMN_WAYPOINT_ID INTEGER PRIMARY KEY AUTOINCREMENT,
             $COLUMN_WAYPOINT_ROUTE_ID_FK INTEGER,
             $COLUMN_WAYPOINT_NAME TEXT,
@@ -1052,6 +1052,8 @@ class RoutesDatabaseManager private constructor(context: Context) {
             // const val DB_VERSION = 9    // Ensure valid synced_at timestamp for existing Strava routes
             // const val DB_VERSION = 10   // Added route_waypoints table (REQ-MAP-026, ATT-58)
             const val DB_VERSION = 11   // Added idx_route_points_route_id on route_points(route_id_fk) (REQ-DAT-034, ATT-4008)
+            private const val VERSION_INCOMPATIBLE_CUTOFF = 3
+            private const val VERSION_CLUSTER_ID = 6
 
             private const val TAG = "RoutesDbHelper"
             private val DEBUG = TrainingApplication.getDebug(true)
@@ -1075,7 +1077,7 @@ class RoutesDatabaseManager private constructor(context: Context) {
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             Log.i(TAG, "Upgrading Routes database from $oldVersion to $newVersion")
 
-            if (oldVersion < 5) {
+            if (oldVersion < VERSION_INCOMPATIBLE_CUTOFF) {
                 db.execSQL("DROP TABLE IF EXISTS ${RouteContract.TABLE_ROUTE_WAYPOINTS}")
                 db.execSQL("DROP TABLE IF EXISTS ${RouteContract.TABLE_ROUTE_POINTS}")
                 db.execSQL("DROP TABLE IF EXISTS ${RouteContract.TABLE_ROUTES}")
@@ -1083,58 +1085,60 @@ class RoutesDatabaseManager private constructor(context: Context) {
                 return
             }
 
-            if (oldVersion == 5) {
-                db.execSQL("ALTER TABLE ${RouteContract.TABLE_ROUTES} ADD COLUMN ${RouteContract.COLUMN_CLUSTER_ID} INTEGER DEFAULT -1")
+            if (oldVersion < 5) {
+                SqliteSchemaUtils.addColumnIfNotExists(
+                    db, RouteContract.TABLE_ROUTES, RouteContract.COLUMN_DESCRIPTION, "TEXT"
+                )
+                db.execSQL(RouteContract.CREATE_TABLE_ROUTE_POINTS)
+            }
+
+            if (oldVersion < VERSION_CLUSTER_ID) {
+                SqliteSchemaUtils.addColumnIfNotExists(
+                    db, RouteContract.TABLE_ROUTES, RouteContract.COLUMN_CLUSTER_ID, "INTEGER", "-1"
+                )
             }
 
             if (oldVersion < 7) {
-                try {
-                    db.execSQL("ALTER TABLE ${RouteContract.TABLE_ROUTES} ADD COLUMN ${RouteContract.COLUMN_BOUND_MIN_LAT} REAL")
-                    db.execSQL("ALTER TABLE ${RouteContract.TABLE_ROUTES} ADD COLUMN ${RouteContract.COLUMN_BOUND_MIN_LNG} REAL")
-                    db.execSQL("ALTER TABLE ${RouteContract.TABLE_ROUTES} ADD COLUMN ${RouteContract.COLUMN_BOUND_MAX_LAT} REAL")
-                    db.execSQL("ALTER TABLE ${RouteContract.TABLE_ROUTES} ADD COLUMN ${RouteContract.COLUMN_BOUND_MAX_LNG} REAL")
-                } catch (e: Exception) {
-                    Log.w(TAG, "Bounds columns might already exist: ${e.message}")
-                }
+                addBoundsColumns(db)
                 migrateRouteBounds(db)
             }
 
             if (oldVersion < 8) {
                 Log.i(TAG, "Upgrading Routes DB to Version 8 (Adding synced_at timestamp)")
-                try {
-                    db.execSQL("ALTER TABLE ${RouteContract.TABLE_ROUTES} ADD COLUMN ${RouteContract.COLUMN_SYNCED_AT} INTEGER DEFAULT 0")
-                } catch (e: Exception) {
-                    Log.w(TAG, "synced_at column might already exist: ${e.message}")
-                }
+                SqliteSchemaUtils.addColumnIfNotExists(
+                    db, RouteContract.TABLE_ROUTES, RouteContract.COLUMN_SYNCED_AT, "INTEGER", "0"
+                )
             }
 
             if (oldVersion < 9) {
                 Log.i(TAG, "Upgrading Routes DB to Version 9 (Ensuring valid synced_at timestamp for Strava routes)")
-                try {
-                    val now = System.currentTimeMillis()
-                    db.execSQL("UPDATE ${RouteContract.TABLE_ROUTES} SET ${RouteContract.COLUMN_SYNCED_AT} = $now WHERE ${RouteContract.COLUMN_SOURCE} = '${RouteSource.STRAVA.name}' AND (${RouteContract.COLUMN_SYNCED_AT} IS NULL OR ${RouteContract.COLUMN_SYNCED_AT} <= 0)")
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error updating synced_at timestamp: ${e.message}")
-                }
+                val now = System.currentTimeMillis()
+                db.execSQL(
+                    "UPDATE ${RouteContract.TABLE_ROUTES} SET ${RouteContract.COLUMN_SYNCED_AT} = ? " +
+                        "WHERE ${RouteContract.COLUMN_SOURCE} = ? " +
+                        "AND (${RouteContract.COLUMN_SYNCED_AT} IS NULL OR ${RouteContract.COLUMN_SYNCED_AT} <= 0)",
+                    arrayOf<Any>(now, RouteSource.STRAVA.name)
+                )
             }
 
             if (oldVersion < 10) {
                 Log.i(TAG, "Upgrading Routes DB to Version 10 (Adding route_waypoints table)")
-                try {
-                    db.execSQL(RouteContract.CREATE_TABLE_ROUTE_WAYPOINTS)
-                    db.execSQL(RouteContract.CREATE_INDEX_ROUTE_WAYPOINTS)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error creating route_waypoints table: ${e.message}")
-                }
+                db.execSQL(RouteContract.CREATE_TABLE_ROUTE_WAYPOINTS)
+                db.execSQL(RouteContract.CREATE_INDEX_ROUTE_WAYPOINTS)
             }
 
             if (oldVersion < 11) {
                 Log.i(TAG, "Upgrading Routes DB to Version 11 (Adding idx_route_points_route_id)")
-                try {
-                    db.execSQL(RouteContract.CREATE_INDEX_ROUTE_POINTS)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error creating idx_route_points_route_id index: ${e.message}")
-                }
+                db.execSQL(RouteContract.CREATE_INDEX_ROUTE_POINTS)
+            }
+        }
+
+        private fun addBoundsColumns(db: SQLiteDatabase) {
+            for (col in arrayOf(
+                RouteContract.COLUMN_BOUND_MIN_LAT, RouteContract.COLUMN_BOUND_MIN_LNG,
+                RouteContract.COLUMN_BOUND_MAX_LAT, RouteContract.COLUMN_BOUND_MAX_LNG
+            )) {
+                SqliteSchemaUtils.addColumnIfNotExists(db, RouteContract.TABLE_ROUTES, col, "REAL")
             }
         }
 

@@ -91,7 +91,7 @@ class RoutesDatabaseManagerTTLTest {
 
         verify {
             mockDb.execSQL(match { it.contains("ALTER TABLE") && it.contains("synced_at") })
-            mockDb.execSQL(match { it.contains("UPDATE") && it.contains("synced_at") })
+            mockDb.execSQL(match { it.contains("UPDATE") && it.contains("synced_at") }, any())
         }
     }
 
@@ -289,7 +289,7 @@ class RoutesDatabaseManagerTTLTest {
     }
 
     @Test
-    fun testOnUpgradeFromVersion4_callsOnCreateAndReturnsWithoutRedundantAlterTable_TST_DAT_044_4() {
+    fun testOnUpgradeFromVersion2_callsOnCreateAndReturnsWithoutRedundantAlterTable_TST_DAT_044_4() {
         val executedSql = mutableListOf<String>()
         every { mockDb.execSQL(capture(executedSql)) } returns Unit
 
@@ -305,14 +305,14 @@ class RoutesDatabaseManagerTTLTest {
             Int::class.javaPrimitiveType
         )
         val targetVersion = 11
-        onUpgrade.invoke(helper, mockDb, 4, targetVersion)
+        onUpgrade.invoke(helper, mockDb, 2, targetVersion)
 
         assertTrue(
-            "onUpgrade(4 -> $targetVersion) must recreate tables via onCreate",
+            "onUpgrade(2 -> $targetVersion) must recreate tables via onCreate",
             executedSql.any { it.contains("CREATE TABLE") }
         )
         assertTrue(
-            "onUpgrade(< 5) must return immediately after onCreate without falling through to ALTER TABLE statements; saw: $executedSql",
+            "onUpgrade(< 3) must return immediately after onCreate without falling through to ALTER TABLE statements; saw: $executedSql",
             executedSql.none { it.trimStart().startsWith("ALTER TABLE", ignoreCase = true) }
         )
     }

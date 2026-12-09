@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.162  
+**Version**: 1.0.165  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 142
+**Total Tests**: 143
 
 ---
 
@@ -2550,10 +2550,32 @@
 
 ---
 
+### TST-STB-049: **`database/` TrackingViews Isolation & Atomicity, v4 Upgrade, Fail-Fast `onUpgrade` DDL & Schema Migration Parity Suite** [Verified]
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-049` (`REQ-STB-049.1`–`REQ-STB-049.4`)
+- **Component**: `TrackingViewsDatabaseManager.java`, `WorkoutSummariesDatabaseManager.java`, `RaceResultsSchema.kt`, `LapsDatabaseManager.java`, `RoutesDatabaseManager.kt`, `ActiveDevicesDbHelper.java`
+- **Jira**: `ATT-10134`
+- **Test Description**:
+  1. *Cross-`ActivityType` Layout Isolation & Transactional `TrackingViewsDatabaseManager` Mutations (`TST-STB-049.1`, `DatabaseSchemaMigrationAndLayoutIntegrityTest.kt`, `TrackingViewsDatabaseManagerTest.kt`)*:
+     • Seed real SQLite `ViewsTable` with tabs across two distinct `ActivityType` profiles (`BIKE_POWER`, `RUN_SPEED_AND_CADENCE`); verify `addEmptyTabView` (before & after) and `deleteTabView` shift `LayoutNr` strictly within the target `ActivityType` while leaving the other sport's `LayoutNr` untouched; verify missing `viewId` and `layoutNr < 0` perform zero mutations; verify mid-transaction failure in `addEmptyTabView` and `deleteSensorField` rolls back all row/divider/tab changes atomically. Tag `@Tst("TST-STB-049.1")`.
+  2. *`TrackingViewsDbHelper` v3$\rightarrow$latest Upgrade Without Duplicate Corrupt Rows (`TST-STB-049.2`, `DatabaseSchemaMigrationAndLayoutIntegrityTest.kt`, `SqliteSchemaParityContractTest.kt`)*:
+     • Scaffold real SQLite v3 `ViewsTable` + `LayoutRowsTable` with multi-view tiles, run `onUpgrade(db, 3, DB_VERSION)`, and assert exact original row count (zero `NULL`-`ViewId`/`SensorType` duplicate rows), contiguous `RowNr`/`ColNr`, preserved `SensorType`/`ViewId`, and 100% table/column parity with fresh `onCreate()`. Tag `@Tst("TST-STB-049.2")`.
+  3. *Fail-Fast `onUpgrade` DDL Rollback Across All 4 Database Helpers (`TST-STB-049.3`, `DatabaseSchemaMigrationAndLayoutIntegrityTest.kt`)*:
+     • Trigger authentic SQLite DDL failures (missing prerequisite table or read-only/faulted DB state) inside `SQLiteOpenHelper` upgrade paths for `WorkoutSummariesDbHelper` (incl. `addColumnIfNotExists`, v26/v27/v29, and `RaceResultsSchema.migrateToV37`), `LapsDbHelper` (v2/v3/v4), `RoutesDbHelper` (v7–v11), and `TrackingViewsDbHelper` (v10–v14), asserting that the `SQLiteException` propagates out of `onUpgrade` and `PRAGMA user_version` remains rolled back at `oldVersion` (while valid re-runs remain idempotent via `PRAGMA table_info` / `IF NOT EXISTS`). Tag `@Tst("TST-STB-049.3")`.
+  4. *Non-Destructive `RoutesDbHelper` v4$\rightarrow$v11, `ActiveDevicesDbHelper` v1$\rightarrow$v2 `UNIQUE` Index & `WorkoutSummariesDbHelper` v8$\rightarrow$v38 Parity (`TST-STB-049.4`, `DatabaseSchemaMigrationAndLayoutIntegrityTest.kt`, `SqliteSchemaParityContractTest.kt`, `RoutesDatabaseManagerTTLTest.kt`, `TrackingViewsDatabaseManagerTest.kt`, `ActiveDevicesDbHelperTest.kt`, `DatabaseSchemaRegistryParityContractTest.kt`)*:
+     • Verify `RoutesDbHelper` v4$\rightarrow$v11 preserves existing `routes` and `route_points` rows non-destructively, populates `description` and `cluster_id` (`DEFAULT -1`), and matches `onCreate()` columns, indexes, and `cluster_id` `dflt_value == "-1"`, while `RoutesDatabaseManagerTTLTest` verifies `< 3` (`v2->11`) early-return (`TST-DAT-044.4`) and 2-arg parameterized v9 `UPDATE`; verify `ActiveDevicesDbHelper` `DB_VERSION == 2` upgrades v1$\rightarrow$v2 non-destructively, collapses duplicate `(workoutID, deviceDbId)` rows retaining `MIN(_id)`, creates `UNIQUE idx_active_devices_workout_device`, enforces SQLite uniqueness & `EXPLAIN QUERY PLAN` index usage on `workoutID`, and matches `onCreate()` + `DatabaseSchemaRegistry`; verify `WorkoutSummariesDbHelper` v8$\rightarrow$v38 in `SqliteSchemaParityContractTest` (surviving pre-v11 column set: exact table/column/index parity, zero `WorkoutNamePatterns`) AND genuine v8-with-legacy-`sport` column in `DatabaseSchemaMigrationAndLayoutIntegrityTest` (table-set parity, fresh column superset, `sport -> sportId/bSport` migration, idempotent `< 4` DDL), with `SettingsDataStore.setInstanceForTesting(null)` teardown in `SqliteSchemaParityContractTest`. Tag `@Tst("TST-STB-049.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.165` | 2026-12-09 | Lane 1 Author (`ATT-10134`, `--as agent1`) | `ATT-10134` | Promoted `TST-STB-049` (`TST-STB-049.1`–`.4`, `@Tst`-linked across `DatabaseSchemaMigrationAndLayoutIntegrityTest.kt` `7/7` PASS & `SqliteSchemaParityContractTest.kt` `13/13` PASS) to `[Verified]` after `159/159` Tier-1 targeted tests PASS across `23` suites (`0` fail, `0` err, `0` skip), `:app:detekt` `0` findings, `:app:pmdMain` `0` unbaselined violations, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10134/`). |
+| `1.0.164` | 2026-12-09 | Lane 1 Author (`ATT-10134`, `--as agent1`) | `ATT-10134` | Gate 3 (`ATT-10341`) Rev 2 refinement of `[Planned]` `TST-STB-049.4`: aligned `RoutesDatabaseManagerTTLTest` (`TST-DAT-044.4` `< 3` early-return + parameterized v9 `UPDATE`), `TrackingViewsDatabaseManagerTest` (4 `;`-free `SqliteSchemaUtils` SQL matchers), split `WorkoutSummariesDbHelper` v8$\rightarrow$v38 parity vs legacy-`sport` tests, and `SettingsDataStore` teardown hygiene in `SqliteSchemaParityContractTest`. |
+| `1.0.163` | 2026-12-09 | Lane 1 Author (`ATT-10134`, `--as agent1`) | `ATT-10134` | Added `[Planned]` `TST-STB-049` (`TST-STB-049.1`–`.4`) covering `TrackingViewsDatabaseManager` cross-`ActivityType` isolation & atomic rollback, `TrackingViewsDbHelper` v3$\rightarrow$latest zero-duplicate upgrade, fail-fast `onUpgrade` DDL rollback across all 4 DB helpers, and non-destructive schema/parity checks for `RoutesDbHelper`, `ActiveDevicesDbHelper` v2, and `WorkoutSummariesDbHelper` (`ATT-10093` *G-01*/*G-02*/*G-05*/*G-11*/*G-12*). |
 | `1.0.162` | 2026-12-09 | Lane 1 Author (`ATT-10135`, `--as agent1`) | `ATT-10135` | Promoted `TST-STB-048` (`TST-STB-048.1`–`.4`, `@Tst`-linked in `DatabaseResourceLockAndAtomicityTest.kt` `9/9` PASS) to `[Verified]` after `164/164` Tier-1 targeted tests PASS across `18` suites (including `WorkoutSamplesDatabaseManagerTest` `12/12`, `WorkoutRrDatabaseManagerTest` `8/8`, `ErtsPostWorkoutRecomputerTest` `30/30`, `ErtsRunningDynamicsRecomputerTest` `7/7`, `KnownLocationsDatabaseManagerTest` `18/18`, `WorkoutClusterMergeTest` `2/2`, `WorkoutClusterSplitTest` `4/4`, `WorkoutClusterEngineLocationSeedTest` `2/2`, `WorkoutClusterEngineOptimizationTest` `4/4`, `WorkoutClusterRepositoryTest` `14/14`, `EquipmentDeduplicationMigrationTest` `3/3`, `DatabaseBackfillManagerTest` `9/9`, `DatabaseIntegrityConcurrencyAndLocaleTest` `13/13`, `SqliteSchemaParityContractTest` `9/9`, `ArchitectureConformanceContractTest` `14/14`, `DetailedDesignParityContractTest` `3/3`, `InterfaceSignatureDriftContractTest` `3/3`), `:app:detekt` `0` findings, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10135/`). |
 | `1.0.161` | 2026-12-09 | Lane 1 Author (`ATT-10135`, `--as agent1`) | `ATT-10135` | Gate 3 (`ATT-10336`) Rev 2 hardening of `[Planned]` `TST-STB-048` (`.3`–`.4`): added verification for Referencing-First ordering (`sDb` Phase 1a $\rightarrow$ `wDb` Phase 1b $\rightarrow$ `eDb` Phase 2 FINAL), pre-flight secondary-DB open failure abort, `DatabaseBackfillManager` `markerLock` generation fencing & null/empty-`filesDir` JVM guard, and corrected `createNewClusterFromWorkout` (`createClusterFromMetadata`) + `RoutesRepository.runInTransaction` ABI preservation. |
 | `1.0.160` | 2026-12-09 | Lane 1 Author (`ATT-10135`, `--as agent1`) | `ATT-10135` | Added `[Planned]` `TST-STB-048` (`TST-STB-048.1`–`.4`) covering deterministic `SQLiteStatement` closure across 7 sites, lock/tx-free Geocoder & deferred cluster start-anchor seeding, off-upgrade equipment reconciliation with `WHEEL_POSITION`/`WheelCircumferenceHistory` preservation & non-nested cross-DB compensation, and atomic cluster rebuild/merge/split + ERTS summary persistence with `insertCluster > 0` guards (`ATT-10093` *G-03*/*G-04*/*G-06*/*G-10*). |

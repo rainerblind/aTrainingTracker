@@ -550,7 +550,7 @@ class TrackingViewsDatabaseManagerTest {
         dbHelper.onUpgrade(mockDb, 16, 17)
 
         verify(atLeast = 1) {
-            mockDb.execSQL(match { it.contains("ALTER TABLE LayoutRowsTable ADD COLUMN ColWeight real DEFAULT 1.0;") })
+            mockDb.execSQL(match { it.contains("ALTER TABLE LayoutRowsTable ADD COLUMN ColWeight real DEFAULT 1.0") })
             mockDb.execSQL(match { it.contains("UPDATE LayoutRowsTable SET ColWeight = 1.0 WHERE ColWeight IS NULL;") })
         }
     }
@@ -569,8 +569,8 @@ class TrackingViewsDatabaseManagerTest {
         dbHelper.onUpgrade(mockDb, 15, 16)
 
         verify(atLeast = 1) {
-            mockDb.execSQL(match { it.contains("ALTER TABLE LayoutRowsTable ADD COLUMN ShowValue int DEFAULT 1;") })
-            mockDb.execSQL(match { it.contains("ALTER TABLE LayoutRowsTable ADD COLUMN ShowBar int DEFAULT 0;") })
+            mockDb.execSQL(match { it.contains("ALTER TABLE LayoutRowsTable ADD COLUMN ShowValue int DEFAULT 1") })
+            mockDb.execSQL(match { it.contains("ALTER TABLE LayoutRowsTable ADD COLUMN ShowBar int DEFAULT 0") })
             mockDb.execSQL(match { it.contains("UPDATE LayoutRowsTable SET ShowValue = 1 WHERE ShowValue IS NULL;") })
             mockDb.execSQL(match { it.contains("UPDATE LayoutRowsTable SET ShowBar = 1 WHERE SensorType IN") })
             mockDb.execSQL(match { it.contains("UPDATE LayoutRowsTable SET ShowBar = 0 WHERE ShowBar IS NULL;") })
@@ -593,8 +593,8 @@ class TrackingViewsDatabaseManagerTest {
         dbHelper.onUpgrade(mockDb, 11, 12)
 
         verify(atLeast = 1) {
-            mockDb.execSQL(match { it.contains("ALTER TABLE ViewsTable ADD COLUMN ShowLiveClimbs int DEFAULT 1;") })
-            mockDb.execSQL(match { it.contains("ALTER TABLE ViewsTable ADD COLUMN ShowNavigationHints int DEFAULT 1;") })
+            mockDb.execSQL(match { it.contains("ALTER TABLE ViewsTable ADD COLUMN ShowLiveClimbs int DEFAULT 1") })
+            mockDb.execSQL(match { it.contains("ALTER TABLE ViewsTable ADD COLUMN ShowNavigationHints int DEFAULT 1") })
             mockDb.execSQL(match { it.contains("UPDATE ViewsTable SET ShowLiveClimbs = 1 WHERE ShowLiveClimbs IS NULL;") })
             mockDb.execSQL(match { it.contains("UPDATE ViewsTable SET ShowNavigationHints = 1 WHERE ShowNavigationHints IS NULL;") })
         }
@@ -606,8 +606,8 @@ class TrackingViewsDatabaseManagerTest {
         dbHelper.onUpgrade(mockDb, 12, 13)
 
         verify(atLeast = 1) {
-            mockDb.execSQL(match { it.contains("ALTER TABLE ViewsTable ADD COLUMN ElevationProfileScope int DEFAULT 0;") })
-            mockDb.execSQL(match { it.contains("ALTER TABLE ViewsTable ADD COLUMN ElevationProfileLookahead int DEFAULT 2000;") })
+            mockDb.execSQL(match { it.contains("ALTER TABLE ViewsTable ADD COLUMN ElevationProfileScope int DEFAULT 0") })
+            mockDb.execSQL(match { it.contains("ALTER TABLE ViewsTable ADD COLUMN ElevationProfileLookahead int DEFAULT 2000") })
             mockDb.execSQL(match { it.contains("UPDATE ViewsTable SET ElevationProfileScope = 0 WHERE ElevationProfileScope IS NULL;") })
             mockDb.execSQL(match { it.contains("UPDATE ViewsTable SET ElevationProfileLookahead = 2000 WHERE ElevationProfileLookahead IS NULL;") })
         }
