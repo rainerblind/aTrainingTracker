@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.54  
+**Version**: 1.0.56  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 28
+**Total Requirements**: 29
 
 ---
 
@@ -700,10 +700,34 @@
 
 ---
 
+### REQ-PRO-155: Conditional Kover JVM Bytecode Instrumentation Gating (`ATT-10389`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-155`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `app/build.gradle`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`, `.agents/rules/aspice_governance.md`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: Forensic inspection of slow `Schicht` unit-test runs (`ATT-10389`) and `kover-gradle-plugin-0.9.11` (`JvmTestTaskConfigurator.kt`) revealed that `app/build.gradle` attaches `-javaagent:.../kover-jvm-agent-0.9.11.jar` to every `Gradle Test Executor` on every routine `:app:testDebugUnitTest` run, even though `Rule 7.5` and `Rule 3.5` only collect Kover coverage weekly (`:app:koverXmlReportDebug`) and on CI/releases (`:app:koverVerifyDebug`). Gating Kover instrumentation behind `-PenableKover=true` or explicit `kover*` Gradle tasks eliminates unnecessary bytecode instrumentation overhead and heap/metaspace pressure during routine Stage 4, `auto_gate.py`, Stage 6, and Lean Tier-2 runs while preserving weekly and release coverage enforcement.
+- **Description**:
+  1. *Conditional Kover Disabling for Routine Builds & Unit Tests (`REQ-PRO-155.1`, `app/build.gradle`)*: `app/build.gradle` SHALL compute `enableKover = (project.findProperty('enableKover')?.toString()?.toBoolean() == true) || gradle.startParameter.taskNames.any { it.toLowerCase(Locale.ROOT).contains('kover') }`. Whenever `!enableKover`, the `kover { ... }` configuration block SHALL invoke `disable()` so `KoverAgentJarTask` skips agent extraction and `JvmTestTaskArgumentProvider` passes zero `-javaagent:...kover-jvm-agent...` arguments to `Gradle Test Executor` workers on routine `:app:testDebugUnitTest` runs while preserving Gradle build-cache key separation (`instrumentationDisabled` `@Input`) per `Rule 8.6`.
+  2. *Full Preservation of Scoping & Coverage Floors When Kover Is Enabled (`REQ-PRO-155.2`, `app/build.gradle`)*: Whenever `enableKover == true` (via `-PenableKover=true` or any `kover*` task such as `:app:koverXmlReportDebug`, `:app:koverHtmlReportDebug`, or `:app:koverVerifyDebug`), `app/build.gradle` SHALL keep Kover enabled with all existing `currentProject.instrumentation` filters (`includedClasses.add('com.atrainingtracker.*')` and `excludedClasses`), `reports.filters.excludes`, and `reports.verify` coverage floor rules (`Global Coverage Floor` `70%`/`50%`, `Critical Tracking` `55%`/`45%`, `Critical Filters` `70%`/`50%`, `Critical Sensors & Protocols` `60%`/`50%` per `REQ-PRO-025`, `REQ-PRO-048`, `REQ-PRO-089`, `ATT-9890`) 100% intact.
+  3. *Build Contract Test & Governance Documentation (`REQ-PRO-155.3`, `ReleaseCiAndLintConfigContractTest.kt`, `.agents/rules/aspice_governance.md`)*: `ReleaseCiAndLintConfigContractTest` SHALL assert conditional `enableKover` gating (`-PenableKover=true` / `kover*` task check and `disable()` when `!enableKover`) alongside existing `includedClasses`/`verify` invariants, and `.agents/rules/aspice_governance.md` (`Rule 7.5` / `Rule 8.6`) SHALL document the `-PenableKover=true` / `kover*` opt-in behavior.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-155` (`.1`–`.3`) refining `REQ-PRO-025`, `REQ-PRO-048`, `REQ-PRO-089`, `REQ-PRO-090`, and `REQ-PRO-136`: preserves all Kover coverage floors, package scoping (`ATT-9890`), CI/release `:app:koverVerifyDebug` gates, and `Rule 8.6` `FROM-CACHE` cache keys without modifying `app/src/main/` or `strings.xml`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `./gradlew :app:testDebugUnitTest --rerun --tests <Suite>` without `-PenableKover=true` and without any `kover*` task, *When* Gradle launches `Gradle Test Executor` workers, *Then* zero `-javaagent:...kover-jvm-agent...` arguments are passed, all targeted unit tests pass cleanly, and execution is measurably faster than baseline.
+  • *Given* `-PenableKover=true` or any `kover*` Gradle task (`:app:koverXmlReportDebug`, `:app:koverVerifyDebug`), *When* Gradle configures and runs coverage tasks, *Then* Kover instrumentation activates automatically with the `com.atrainingtracker.*` filter (`ATT-9890`) and produces valid non-empty XML coverage output with all `verify` rules intact.
+  • *Given* `ReleaseCiAndLintConfigContractTest` and `Rule 8.6` build-cache settings, *When* executed, *Then* all build contract tests pass and zero new Gradle deprecation errors or routine cache misses occur.
+- **Invariants**: `0` `app/src/main/` production changes; `0` UI/string changes; `REQ-PRO-089` coverage floors (`70%`/`50%`, `55%`/`45%`, `70%`/`50%`, `60%`/`50%`) and `ATT-9890` `com.atrainingtracker.*` scoping untouched.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.56` | 2026-12-10 | Lane 3 Author (`ATT-10389`, `--as agent1`) | `ATT-10389` | Promoted `REQ-PRO-155` (`REQ-PRO-155.1`–`.3`) to `[Verified]` after `ReleaseCiAndLintConfigContractTest` (`37/37` PASS incl. `@Tst("TST-PRO-155.1")`), `--info` zero-`kover-jvm-agent` proof on plain `:app:testDebugUnitTest`, 5-suite `banalservice` timing speedup (`119.21s -> 112.70s`), `-PenableKover=true` agent activation + `:app:koverXmlReportDebug` (`2.5M` `reportDebug.xml`), `test_auto_gate.py -k kover`, and `verify_requirement_governance.py` PASS. |
+| `1.0.55` | 2026-12-09 | Lane 3 Author (`ATT-10389`, `--as agent1`) | `ATT-10389` | Added `[Planned]` `REQ-PRO-155` (`REQ-PRO-155.1`–`.3`) gating Kover JVM bytecode instrumentation in `app/build.gradle` behind `-PenableKover=true` or `kover*` tasks while preserving `ATT-9890` scoping and `REQ-PRO-089` coverage floors. |
 | `1.0.52` | 2026-12-09 | Lane 2 Author (`ATT-10111`, `--as agent1`) | `ATT-10111` | Promoted `REQ-STB-051` (`REQ-STB-051.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-10348`) PASS, `188/188` Tier-1 targeted & contract JVM/Robolectric tests PASS across `17` suites (`CyclingPowerMetricsDeviceTest` `27/27`, `ANTBikeRadarDeviceTest` `24/24`, `BANALServiceLifecycleTest` `6/6`, `MyBTLEDeviceLifecycleTest` `17/17`, `ScheduledMetricsDeviceHardeningTest` `1/1`, `VerticalSpeedAndSlopeDeviceTest` `24/24`, `HRVMetricsDeviceTest` `16/16`, `PerDeviceHrvControllerTest` `8/8`, `ArchitectureConformanceContractTest` `14/14`, `DetailedDesignParityContractTest` `3/3`, `InterfaceSignatureDriftContractTest` `3/3`, `SystemLiveTrackingRequirementsContractTest` `5/5`, etc.; `@Tst("TST-STB-051.1"`–`.4")`), `:app:detekt` `0` issues, `:app:pmdMain` `0` new violations, all 7 LoC budgets met (`MyBTLEDevice.java` `1,493/1,500`), SWE.3 `banal_service.md`/`my_btle_device.md` synced, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10111/`. |
 | `1.0.51` | 2026-12-09 | Lane 2 Author (`ATT-10111`, `--as agent1`) | `ATT-10111` | Added `[Planned]` `REQ-STB-051` (`REQ-STB-051.1`–`.4`) for `CyclingPowerMetricsDevice.onAccumulatorsReset()` cross-workout reset, `ANTBikeRadarDevice` 6-sensor registration & `@Volatile`/`try/finally` shutdown channel safety, Android 8–11 (API 26–30) BLE `BLUETOOTH_CONNECT` gate in `BANALService` & `MyBTLEDevice`, and periodic `ScheduledExecutorService` try/catch, named daemon thread & `shutdownNow()` hardening (`ATT-10088` *G-14*/*G-15*/*G-08*/*G-16*/*G-09*). |
 | `1.0.50` | 2026-12-09 | Lane 1 Author (`ATT-10323`, `--as agent1`) | `ATT-10323` | Promoted `REQ-STB-050` (`REQ-STB-050.1`–`.3`) to `[Verified]` after Gate 3 (`ATT-10344`) PASS, `161/161` Tier-1 targeted JVM/Robolectric/contract tests PASS across 12 suites (`AutoPauseBroadcastCoordinatorTest` `2/2`, `AutoPauseManagerTest` `31/31`, `TrackerServiceStateMachineCharacterisationTest` `11/11`, `ClockTrackerSynchronizationTest` `8/8`, `WheelSpeedFreshnessTrackerTest` `4/4`, `AttFusedColdStartHelperTest` `5/5`, `AttFusedDeviceTest` `17/17`, `SpeedAndLocationDevice_ATTFusedTest` `51/51`, `SpeedAndLocationDeviceIndoorAndRestCouplingTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`, `DetailedDesignParityContractTest` `3/3`, `InterfaceSignatureDriftContractTest` `3/3`), `:app:pmdMain` `0` new violations, `:app:detekt` `0` findings, all LoC ceilings met (`AutoPauseBroadcastCoordinator.kt` `100/100`, `TrackerService.java` `3,178/3,220`, `AttFusedHorizontalController.kt` `850/850`), SWE.3 `tracker_service.md`/`fusion_ekf.md` synced, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10323/`. |

@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.171  
+**Version**: 1.0.173  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 145
+**Total Tests**: 146
 
 ---
 
@@ -2609,10 +2609,29 @@
 
 ---
 
+### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-155` (`REQ-PRO-155.1`–`REQ-PRO-155.3`)
+- **Component**: `app/build.gradle`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`, `.agents/rules/aspice_governance.md`
+- **Jira**: `ATT-10389`
+- **Test Description**:
+  1. *Build Script Conditional Kover Gating & Floor Preservation Contract (`TST-PRO-155.1`, `ReleaseCiAndLintConfigContractTest.kt`)*:
+     • Assert `app/build.gradle` defines `enableKover` checking both `project.findProperty('enableKover')` and `gradle.startParameter.taskNames` (`contains('kover')`), calls `disable()` when `!enableKover`, and retains `includedClasses.add('com.atrainingtracker.*')`, `excludedClasses`, and all 4 `verify` coverage floor rules (`70%`/`50%`, `55%`/`45%`, `70%`/`50%`, `60%`/`50%`). Tag `@Tst("TST-PRO-155.1")`.
+  2. *Routine `:app:testDebugUnitTest` Agent Absence & Speedup Verification (`TST-PRO-155.2`, Gradle `--info` + 5-suite `banalservice` benchmark)*:
+     • Run `./gradlew :app:testDebugUnitTest --rerun --tests ... --info` without `-PenableKover=true` and assert zero `-javaagent:...kover-jvm-agent...` occurrences in `Gradle Test Executor` launch commands, 100% pass rate, and measurable wall-clock speedup vs. pre-change `119.21s` baseline across the 5-suite `banalservice` benchmark.
+  3. *Opt-In `-PenableKover=true` & `koverXmlReportDebug` Verification (`TST-PRO-155.3`, Gradle `--info` + Kover XML check + governance)*:
+     • Run `./gradlew :app:testDebugUnitTest -PenableKover=true --rerun --tests "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest" --info` and verify `kover-jvm-agent-0.9.11.jar` is attached; verify `:app:koverXmlReportDebug` (scoped/targeted) generates a valid non-empty `app/build/reports/kover/reportDebug.xml`, and verify `verify_requirement_governance.py` exits `0`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.173` | 2026-12-10 | Lane 3 Author (`ATT-10389`, `--as agent1`) | `ATT-10389` | Promoted `TST-PRO-155` (`TST-PRO-155.1`–`.3`, `@Tst("TST-PRO-155.1")` in `ReleaseCiAndLintConfigContractTest.kt` `37/37` PASS) to `[Verified]` after empirical `--info` zero-`kover-jvm-agent` verification, 5-suite `banalservice` timing comparison (`119.21s -> 112.70s`), `-PenableKover=true` agent proof, `:app:koverXmlReportDebug` (`reportDebug.xml` `2.5M`), `test_auto_gate.py -k kover`, and `verify_requirement_governance.py` PASS. |
+| `1.0.172` | 2026-12-09 | Lane 3 Author (`ATT-10389`, `--as agent1`) | `ATT-10389` | Added `[Planned]` `TST-PRO-155` (`TST-PRO-155.1`–`.3`) covering `ReleaseCiAndLintConfigContractTest` conditional Kover gating contract, zero-`kover-jvm-agent` `--info` & timing speedup verification, and `-PenableKover=true` / `:app:koverXmlReportDebug` validation. |
 | `1.0.169` | 2026-12-09 | Lane 2 Author (`ATT-10111`, `--as agent1`) | `ATT-10111` | Promoted `TST-STB-051` (`TST-STB-051.1`–`.4`, `@Tst`-linked across `CyclingPowerMetricsDeviceTest` `27/27`, `ANTBikeRadarDeviceTest` `24/24`, `BANALServiceLifecycleTest` `6/6`, `MyBTLEDeviceLifecycleTest` `17/17`, `ScheduledMetricsDeviceHardeningTest` `1/1`) to `[Verified]` after `188/188` Tier-1 targeted & contract tests PASS across `17` suites (`0` fail, `0` err, `0` skip), `:app:detekt` `0` issues, `:app:pmdMain` `0` new violations, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10111/`). |
 | `1.0.168` | 2026-12-09 | Lane 2 Author (`ATT-10111`, `--as agent1`) | `ATT-10111` | Added `[Planned]` `TST-STB-051` (`TST-STB-051.1`–`.4`) covering `CyclingPowerMetricsDevice` cross-workout reset via `RESET_ACCUMULATORS_INTENT`, `ANTBikeRadarDevice` 6-sensor registration/re-registration & `@Volatile`/`try/finally` shutdown channel safety, Android 8–11 (API 26–30) vs API 31+ `BLUETOOTH_CONNECT` boundary in `BANALService` & `MyBTLEDevice`, and zero-`Thread.sleep` periodic scheduler exception containment, named daemon threads & `shutdownNow()` (`ATT-10088` *G-14*/*G-15*/*G-08*/*G-16*/*G-09*). |
 | `1.0.167` | 2026-12-09 | Lane 1 Author (`ATT-10323`, `--as agent1`) | `ATT-10323` | Promoted `TST-STB-050` (`TST-STB-050.1`–`.3`, `@Tst`-linked across `AutoPauseBroadcastCoordinatorTest` `2/2`, `TrackerServiceStateMachineCharacterisationTest` `11/11`, `WheelSpeedFreshnessTrackerTest` `4/4`, `AttFusedColdStartHelperTest` `5/5`, `AttFusedDeviceTest` `17/17`, `SpeedAndLocationDevice_ATTFusedTest` `51/51`, `SpeedAndLocationDeviceIndoorAndRestCouplingTest` `12/12`) to `[Verified]` after `161/161` Tier-1 targeted tests PASS across 12 suites (`0` fail, `0` err, `0` skip), `:app:pmdMain` `0` new violations, `:app:detekt` `0` findings, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10323/`). |
