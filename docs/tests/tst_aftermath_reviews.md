@@ -1,16 +1,16 @@
 # Living Test Specification: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-TST-REVIEWS`  
-**Version**: 1.0.33  
-**Status**: Approved  
+**Version**: 1.0.36  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Tests**: 27
+**Total Tests**: 28
 
 ---
 
@@ -417,6 +417,24 @@
   4. *9-Locale Parity, `de`/`pl`/`en` `360.dp @ 1.3x` Stress UI, Contracts & Live Emulator Verification (`TST-REV-027.4`, `ManualRaceEntryUiTest.kt`, `OfficialRaceResultUiTest.kt`, `RaceHistoryEvaluationUiTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
   • Verify 100% 9-locale parity across `values*/strings_race_results.xml` and `values*/strings_race_history.xml` (`0` unused keys, `0` inline emojis), `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest` (`WorkoutSummariesDatabaseManager.java <= 3,148`, `WorkoutRepository.kt <= 5,117`), `de`/`pl`/`en` `360.dp @ 1.3x` Light/Dark/AMOLED Robolectric screenshots (`0` mid-word wrap / clipping), and live `emulator-5554` verification (`0` crashes, `read_file` inspected per `Rule 8.5`).
 
+### TST-REV-028: **Aftermath Extended Telemetry Charts, Multi-Sensor Running Dynamics Overlays & Full-Screen Map Scrubber Verification Suite** [Verified]
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-REV-028` (`REQ-REV-028.1`..`REQ-REV-028.4`)
+- **Component**: `MapModels.kt`, `WorkoutPathCursorExtractor.kt`, `WorkoutRepository.kt`, `WorkoutMultiSourceSampleDiscovery.kt`, `RunningDynamicsChartMath.kt`, `TelemetryZoneMath.kt`, `TelemetryMetricUtils.kt`, `TelemetryOverlayComponents.kt`, `TelemetryMetricGraph.kt`, `TelemetryChartOrder.kt`, `TelemetryChartStack.kt`, `TelemetryChartsConfigSheet.kt`, `TelemetryGraphColorPreferences.kt`, `FullScreenWorkoutScrubberModels.kt`, `FullScreenWorkoutMapScrubberPanel.kt`, `AftermathExtendedTelemetryChartsTest.kt`, `RunningDynamicsTelemetryChartsTest.kt`, `TelemetryChartOrderAndSheetTest.kt`, `TelemetryChartStackVisibilityTest.kt`, `FullScreenWorkoutScrubberModelsTest.kt`, `FullScreenWorkoutMapScrubberUiTest.kt`, `TelemetryGraphColorPreferencesTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`
+- **Jira**: `ATT-10308` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Symmetric SQLite PathPoint Loading & Multi-Sensor Overlay Discovery / Toggle UI (`TST-REV-028.1`, `AftermathExtendedTelemetryChartsTest.kt`)*:
+  • Verify `WorkoutRepository` (`getWorkoutTrackPoints`, `getWorkoutTelemetryPoints`, `loadWorkoutDetailTelemetry`) loads `stepLengthM`, `verticalRatioPct`, `groundContactBalancePct`, and `temperatureC` (including negative `°C`) symmetrically, recognizes them in `hasScalarSensor`, and keeps legacy workouts unaffected.
+  • Verify `WorkoutMultiSourceSampleDiscovery` discovers `>= 2` sources for `VO`, `GCT`, `STEP_LENGTH`, `VERTICAL_RATIO`, `GROUND_CONTACT_BALANCE`, and `TEMPERATURE` (accepting negative/zero temperatures), hides controls on single-source workouts, and `TelemetryChartStack` toggles individual source overlays with unit-converted Metric/Imperial `Ø` mean legends and per-source scrub header readouts.
+  2. *`TelemetryChartKind` Ordering, Zero-Clutter Gating, Config Sheet & Custom Color Preferences (`TST-REV-028.2`, `AftermathExtendedTelemetryChartsTest.kt`, `TelemetryChartOrderAndSheetTest.kt`, `TelemetryChartStackVisibilityTest.kt`, `TelemetryGraphColorPreferencesTest.kt`)*:
+  • Verify 14-kind canonical order (`SPEED_PACE..GROUND_CONTACT_TIME -> STEP_LENGTH -> VERTICAL_RATIO -> GROUND_CONTACT_BALANCE -> TEMPERATURE`), upgrade-safe decoding of legacy persisted orders, strict data gating in `availableTelemetryChartKinds`, `TelemetryChartsConfigSheet` visibility/drag-reorder/reset, and `TelemetryGraphColorPreferences` symmetric keys/defaults/override/reset.
+  3. *Vertical Ratio 5-Tier Form Bands, GCT Balance 50% Symmetry Bands, Step Length & Negative Temperature Scaling (`TST-REV-028.3`, `AftermathExtendedTelemetryChartsTest.kt`, `TelemetryZoneMathTest.kt`, `TelemetryMetricUtilsTest.kt`)*:
+  • Verify Garmin 5-tier `VERTICAL_RATIO` thresholds (`< 6.1 / 6.1–7.4 / 7.5–8.6 / 8.7–10.1 / > 10.1%`), 5-tier gradient/scrub/histogram colors and monochrome override fallback; `GROUND_CONTACT_BALANCE` `50.0%` center dashed line, symmetric deviation bands, P2/P98 IQR bounds, and `% L / % R` formatting; `STEP_LENGTH` (`m`/`ft`, exact sub-1.0 span `mapTelemetryValueToY` vertical scaling); and `TEMPERATURE` (`°C`/`°F`, negative temperatures `-10..0 °C` & freezing reference line).
+  4. *Full-Screen Map Scrubber Parity, 9-Locale Parity, LoC Contracts & Rule 8.5 Visual Inspection (`TST-REV-028.4`, `FullScreenWorkoutScrubberModelsTest.kt`, `FullScreenWorkoutMapScrubberUiTest.kt`, `AftermathExtendedTelemetryChartsTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+  • Verify `FullScreenScrubberMetric` discovery, `toTelemetryMetricType`, chip labels, and live scrub readouts for all 6 metrics; verify `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest` (`WorkoutRepository <= 5,117`, `TelemetryMetricGraph <= 1,965`), Light/Dark/AMOLED & `de`/`pl`/`en` `360.dp @ 1.3x` Robolectric PNGs, and live `emulator-5554` screenshots audited via `read_file` (`Rule 8.5`, `0` crashes).
+
 ---
 
 ## Change History
@@ -456,3 +474,6 @@
 | `1.0.31` | 2026-12-05 | Lane 2 Author (`ATT-10029`, `--as agent1`) | `ATT-10029` | PO-review revision (`pixel10_att10029_statusbar.png`): added `CollapsingTabHeaderScaffoldTest` (`2/2`, Light/Dark/AMOLED pixel-verified transparent status-bar scroll-away + direct `WorkoutTabsScreen` <-> `RacesAndEpicsContent` parity with `48.dp` status-bar insets) and expanded `RacesAndEpicsUiTest` (`14/14`, adding status-bar inset scroll-away pixel test); verified `221/221` targeted tests PASS across `CollapsingTabHeaderScaffoldTest`, `ui.aftermath.milestones.*`, and `ui.aftermath.workoutlist.*` (`:app:detekt` `0` findings, `0` compiler warnings in touched files) plus 8 side-by-side live `emulator-5554` Light/`de` & Dark/`en` PNGs verified via `read_file` (`Rule 8.5`, `LOGCAT_CRASHES: NONE`). |
 | `1.0.32` | 2026-12-05 | Lane 2 Author (`ATT-10032`, `--as agent1`) | `ATT-10032` | Added `[Planned]` `TST-REV-027` (`TST-REV-027.1`..`TST-REV-027.4`) covering `WorkoutSummaries.db` `v36 -> v37` migration & Rule 64 parity, legacy DB hydration, `.attbackup` & FIT 2.0 round-trip, Triathlon presets & Swim/T1/Bike/T2/Run split validation, `RaceHistoryEvaluator` grouping/PRs, 9-locale parity, and `de`/`pl`/`en` `360.dp @ 1.3x` UI + live emulator verification. |
 | `1.0.33` | 2026-12-05 | Lane 2 Author (`ATT-10032`, `--as agent1`) | `ATT-10032` | Promoted `TST-REV-027` (`TST-REV-027.1`..`TST-REV-027.4`) to `[Verified]` after verifying `135/135` PASS across 19 targeted & contract suites (`WorkoutSummariesRaceResultsMigrationTest` `6/6`, `SqliteSchemaParityContractTest` `6/6`, `DatabaseSchemaRegistryParityContractTest` `2/2`, `BackupMigrationCycleTest` `7/7`, `FitLosslessRoundTripTest` `10/10`, `RaceResultFormStateTest` `9/9`, `EditWorkoutRaceResultViewModelTest` `7/7`, `ManualRaceEntryTest` `8/8`, `ManualRaceEntrySameDayQueryTest` `3/3`, `ManualRaceEntryUiTest` `9/9`, `OfficialRaceResultUiTest` `7/7`, `RaceHistoryEvaluatorTest` `9/9`, `RaceHistoryEvaluationUiTest` `5/5`, `TriathlonRaceUiTest` `7/7`, `SportingJourneyInsightsRepositoryTest` `5/5`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `6/6`, `ArchitectureConformanceContractTest` `14/14`, `DetailedDesignParityContractTest` `3/3`), `0` touched compiler warnings, 11 `read_file`-inspected screenshots (`4` `en`/`de`/`pl` `360.dp @ 1.3x` Light/Dark/AMOLED + `7` live `emulator-5554` Light/Dark `en`/`de`, `ZERO_CRASHES_VERIFIED`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10032/`. |
+| `1.0.34` | 2026-12-09 | Lane 2 Author (`ATT-10308`, `--as agent1`) | `ATT-10308` | Added `[Planned]` `TST-REV-028` (`TST-REV-028.1`..`TST-REV-028.4`) covering `PathPoint` loader symmetry, multi-sensor source overlays across VO/GCT and all 4 new charts, Garmin 5-tier Vertical Ratio bands, 50% GCT Balance symmetry bands, Step Length & negative Temperature scaling, Full-Screen Map Scrubber parity, 9-locale parity, and `Rule 8.5` Light/Dark/AMOLED/`de`/`pl` + live `emulator-5554` verification. |
+| `1.0.35` | 2026-12-09 | Lane 2 Author (`ATT-10308`, `--as agent1`) | `ATT-10308` | Promoted `TST-REV-028` (`TST-REV-028.1`..`TST-REV-028.4`) to `[Verified]` following `119/119` PASS across 12 targeted & contract suites (`AftermathExtendedTelemetryChartsTest` `5/5`, `RunningDynamicsTelemetryChartsTest` `9/9`, `TelemetryChartOrderAndSheetTest` `7/7`, `TelemetryChartStackVisibilityTest` `9/9`, `FullScreenWorkoutScrubberModelsTest` `9/9`, `FullScreenWorkoutMapScrubberUiTest` `4/4`, `TelemetryGraphColorPreferencesTest` `8/8`, `TelemetryMetricUtilsTest` `14/14`, `TelemetryZoneMathTest` `22/22`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`, `ThemeColorCentralizationAuditTest` `6/6`), `0` touched compiler warnings, 8 `read_file`-inspected screenshots (`4` `en`/`de`/`pl` `360.dp @ 1.3x` Light/Dark/AMOLED Robolectric + `4` live `emulator-5554` Light/Dark/Full-Screen Scrubber, `LOGCAT_CRASH_LEN=0`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10308/`. |
+| `1.0.36` | 2026-12-09 | Lane 2 Author (`ATT-10308`, `--as agent1`) | `ATT-10308` | Stage 6 Bounce 1/5 heal: threaded localized `gct_balance_left_short`/`gct_balance_right_short` (`L/P`, `G/D`, etc.) through `formatMeanForMetric`, `formatOverlayScalarWithUnit`, `formatTelemetryHeaderWithOverlays`, `FullScreenWorkoutMapScrubberPanel` -> `formatFullScreenScrubReadout`, and `TelemetryMetricUtils.formatValue` (with `"L"`/`"R"` defaults), added `localizedGctBalanceLabels_threadThroughOverlayScrubberAndMetricUtilsFormatters` in `AftermathExtendedTelemetryChartsTest` (`6/6`; `120/120` targeted PASS), and fixed Section 5.3 captions in `ATT-10308.md`. |

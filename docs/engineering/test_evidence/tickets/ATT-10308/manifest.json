@@ -1,0 +1,24 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "1c8b9af8491fdf14381d609de9ca7da2816856d2",
+  "files": {
+    "evidence_summary.json": "4593b2c18766be92ec71c44b712966001af959dab9320e74b6194a3e664f4a9d",
+    "junit_summary.json": "2ccff171e1677eee16d4e3896bfc00a31fb7ab25faff8a28275b91bac47a6173",
+    "screenshots/ATT-10308_01_extended_charts_en_light.png": "fe7574d7d4db5e02669f9bbf6f97d5a8e31d49dae7ed89bf8477a2c3377fd3e6",
+    "screenshots/ATT-10308_02_extended_charts_de_dark_130pct.png": "ba3710a15e317a47b8abf508ce66446d393107e59dcc567620c4d8f8b2770935",
+    "screenshots/ATT-10308_03_extended_charts_pl_amoled_130pct.png": "f86bd212a371482e616408618a417493fc5f3a7709a1377d31fc16e526c61eb4",
+    "screenshots/ATT-10308_04_config_sheet_de_light_130pct.png": "62522b6777d6cd0e79ec657930547d753a8427f027e5ba868df24b784c0f25ba",
+    "screenshots/ATT-10308_05_emulator_charts_mid_light.png": "d53dceb5fd41f0cd27dcfd4c4abbe99ca79066dace41aa358b32921cecb36253",
+    "screenshots/ATT-10308_06_emulator_charts_bottom_light.png": "366b663d83aede222a4e624b3bfc283e369c95dcdce20975d5fb7b871bae52e3",
+    "screenshots/ATT-10308_07_emulator_charts_bottom_dark.png": "3e490aeb489b2606cdf491a96668880aa0038598794502d086e8a4786f14a061",
+    "screenshots/ATT-10308_08_emulator_fullscreen_scrubber_light.png": "d6793ea373566f2c1dcfd2dfc91617e628322f1a4b13fa8a24a932d08e26f5f3"
+  },
+  "generated_by": {
+    "script_sha256": "6eaf2bd764d2826b633a03609e124254335c54081834f115e7d0667c4745f3b5",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-09T09:52:20.740503+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10308"
+}

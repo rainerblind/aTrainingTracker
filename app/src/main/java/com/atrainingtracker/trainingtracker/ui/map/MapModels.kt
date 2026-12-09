@@ -435,7 +435,11 @@ data class PathPoint @JvmOverloads constructor(
     val hrvArtifactRate: Double? = null,
     val cadence: Int? = null,
     val verticalOscillationCm: Double? = null,
-    val groundContactTimeMs: Double? = null
+    val groundContactTimeMs: Double? = null,
+    val stepLengthM: Double? = null,
+    val verticalRatioPct: Double? = null,
+    val groundContactBalancePct: Double? = null,
+    val temperatureC: Double? = null
 )
 
 /**
@@ -454,7 +458,11 @@ enum class TelemetryChartKind {
     HRV_DFA_A1,
     HRV_RMSSD,
     VERTICAL_OSCILLATION,
-    GROUND_CONTACT_TIME
+    GROUND_CONTACT_TIME,
+    STEP_LENGTH,
+    VERTICAL_RATIO,
+    GROUND_CONTACT_BALANCE,
+    TEMPERATURE
 }
 
 /**

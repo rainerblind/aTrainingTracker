@@ -166,6 +166,8 @@ internal fun FullScreenWorkoutMapScrubberPanel(
         selectedDistance?.let { interpolateScrubAltitude(path, it) }
     }
 
+    val gctLeftShort = stringResource(R.string.gct_balance_left_short)
+    val gctRightShort = stringResource(R.string.gct_balance_right_short)
     val readout = remember(
         activeScrubPoint,
         selectedMetric,
@@ -174,7 +176,9 @@ internal fun FullScreenWorkoutMapScrubberPanel(
         interpolatedAltitude,
         effectiveHrThresholds,
         effectivePowerThresholds,
-        currentLocale
+        currentLocale,
+        gctLeftShort,
+        gctRightShort
     ) {
         activeScrubPoint?.let { point ->
             formatFullScreenScrubReadout(
@@ -185,7 +189,9 @@ internal fun FullScreenWorkoutMapScrubberPanel(
                 interpolatedAltitude = interpolatedAltitude,
                 hrZoneThresholds = effectiveHrThresholds,
                 powerZoneThresholds = effectivePowerThresholds,
-                locale = currentLocale
+                locale = currentLocale,
+                gctLeftLabel = gctLeftShort,
+                gctRightLabel = gctRightShort
             )
         }
     }
@@ -561,6 +567,12 @@ internal fun resolveFullScreenScrubberMetricLabel(
     FullScreenScrubberMetric.W_PRIME_BAL -> stringResource(R.string.w_prime_bal)
     FullScreenScrubberMetric.HRV_DFA_A1 -> stringResource(R.string.hrv_dfa_a1)
     FullScreenScrubberMetric.HRV_RMSSD -> stringResource(R.string.hrv_rmssd)
+    FullScreenScrubberMetric.VERTICAL_OSCILLATION -> stringResource(R.string.vertical_oscillation)
+    FullScreenScrubberMetric.GROUND_CONTACT_TIME -> stringResource(R.string.ground_contact_time)
+    FullScreenScrubberMetric.STEP_LENGTH -> stringResource(R.string.step_length)
+    FullScreenScrubberMetric.VERTICAL_RATIO -> stringResource(R.string.vertical_ratio)
+    FullScreenScrubberMetric.GROUND_CONTACT_BALANCE -> stringResource(R.string.ground_contact_balance)
+    FullScreenScrubberMetric.TEMPERATURE -> stringResource(R.string.graph_heading_temperature)
 }
 
 @Preview(name = "Scrubber Expanded Light", showBackground = true)

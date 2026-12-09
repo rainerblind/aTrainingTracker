@@ -53,6 +53,7 @@ class AttFusedColdStartHelper {
     companion object {
         const val MIN_CORROBORATED_SPEED_MPS = 0.8
         const val MIN_MOTION_MODE_SPEED_MPS = 0.5
+        const val MIN_IMMEDIATE_WHEEL_RELEASE_SPEED_MPS = 1.5
         const val MIN_BEARING_SEED_SPEED_MPS = 1.0
         const val MIN_CONSECUTIVE_MOTION_FIXES = 2
         const val MIN_RELEASE_SAMPLES = 3
@@ -166,6 +167,8 @@ class AttFusedColdStartHelper {
      * Evaluates cold-start pin release, raw-chord initial heading seeding, and unanchored
      * position-velocity decoupling for the current raw GNSS fix in local ENU coordinates.
      */
+    @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod", "ReturnCount")
+    @JvmOverloads
     @Synchronized
     fun evaluateStep(
         eastM: Double,
@@ -178,7 +181,8 @@ class AttFusedColdStartHelper {
         isWheelMoving: Boolean,
         isStationary: Boolean,
         isStationaryByClassifier: Boolean,
-        activeMotionModeOrSteps: Boolean
+        activeMotionModeOrSteps: Boolean,
+        freshWheelSpeedMps: Double = 0.0
     ): ColdStartDecision {
         if (isStationary || isStationaryByClassifier) {
             clearMotionWindow()
@@ -234,8 +238,13 @@ class AttFusedColdStartHelper {
             netDist >= MIN_RELEASE_NET_DISPLACEMENT_METERS &&
             straightness >= MIN_DIRECTED_STRAIGHTNESS_RATIO
 
-        val shouldReleasePin = consecutiveMotionFixes >= MIN_CONSECUTIVE_MOTION_FIXES &&
-            (isWheelMoving || directedProgression)
+        val immediateWheelRelease = isWheelMoving &&
+            freshWheelSpeedMps.isFinite() &&
+            freshWheelSpeedMps >= MIN_IMMEDIATE_WHEEL_RELEASE_SPEED_MPS
+
+        val shouldReleasePin = immediateWheelRelease ||
+            (consecutiveMotionFixes >= MIN_CONSECUTIVE_MOTION_FIXES &&
+                (isWheelMoving || directedProgression))
 
         var seedHeadingRad: Double? = null
         var seedHeadingVarRad2 = 0.0

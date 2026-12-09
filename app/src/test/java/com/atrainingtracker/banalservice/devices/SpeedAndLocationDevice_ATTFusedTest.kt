@@ -3970,6 +3970,35 @@ class SpeedAndLocationDevice_ATTFusedTest {
         }
     }
 
+    @Test
+    @Tst("TST-STB-050.3")
+    fun legacyShim_freshBleWheelSpeed_unpinsColdStartOnTick1WithUnhalvedSpeed() {
+        val device = SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager)
+        try {
+            val baseLat = 48.6567; val baseLon = 9.0545
+            val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+            val speedSensor = device.sensors.first { it.sensorType == SensorType.SPEED_mps }
+
+            for (i in 0 until 6) {
+                device.processAccelerometerMeasurement(0f, 0f, 9.81f, 500L + i * 100L)
+            }
+            device.onLocationChanged(
+                createMutableLocation(baseLat, baseLon, acc = 15.0f, timeMs = 1_000L, hasSpeedFlag = true, speedMps = 0.0f)
+            )
+            assertTrue(device.isStationaryPinned)
+
+            device.onWheelMeasurement(11L, 1.80, 0.05, 1_900L)
+            device.onLocationChanged(
+                createMutableLocation(baseLat + 1.5 * degLat, baseLon, acc = 18.0f, timeMs = 2_000L, hasSpeedFlag = true, speedMps = 0.0f)
+            )
+            assertFalse("Legacy shim must also unpin on Tick 1 for fresh >= 1.5 m/s wheel", device.isStationaryPinned)
+            val publishedSpeed = (speedSensor.value as Number).toDouble()
+            assertTrue("Published speed must be > 1.5 m/s (was $publishedSpeed)", publishedSpeed > 1.5)
+        } finally {
+            device.shutDown()
+        }
+    }
+
     private fun createSyntheticSensorEvent(sensorType: Int, timestampNs: Long, data: FloatArray): SensorEvent {
         val mockSensor = mockk<Sensor>(relaxed = true) {
             every { type } returns sensorType

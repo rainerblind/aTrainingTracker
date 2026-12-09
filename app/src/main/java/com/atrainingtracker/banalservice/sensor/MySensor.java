@@ -24,6 +24,7 @@ import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.devices.MyDevice;
 
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 
 
 public class MySensor<T> {
@@ -35,6 +36,36 @@ public class MySensor<T> {
     protected volatile boolean mActivated = true;
     protected final CopyOnWriteArrayList<SensorListener> mSensorListeners = new CopyOnWriteArrayList<>();
     protected volatile long mLastUpdateTimestamp = 0L;
+    private final AtomicInteger mNonFiniteDropCount = new AtomicInteger(0);
+
+    /**
+     * Returns {@code true} when {@code value} is safe to publish: {@code null} (clear/disconnect),
+     * non-numeric payloads, exact integer types, or finite floating-point numbers (REQ-TRK-102.1).
+     */
+    public static boolean isFiniteValue(Object value) {
+        if (value == null || !(value instanceof Number)) return true;
+        if (value instanceof Double) return Double.isFinite((Double) value);
+        if (value instanceof Float) return Float.isFinite((Float) value);
+        if (value instanceof Integer || value instanceof Long
+                || value instanceof Short || value instanceof Byte) return true;
+        return Double.isFinite(((Number) value).doubleValue());
+    }
+
+    /**
+     * Emits a rate-limited warning (first 3 occurrences, then every 60th) when a non-finite
+     * floating-point input is dropped, safely absorbing unmocked {@link Log} on plain JVM tests.
+     */
+    protected final void logNonFiniteDrop(String context, Object value) {
+        int count = mNonFiniteDropCount.incrementAndGet();
+        if (count <= 3 || count % 60 == 0) {
+            try {
+                Log.w(TAG, "Dropping non-finite value in " + context + " for "
+                        + mDevice + ", " + mSensorType + ": " + value + " (drops=" + count + ")");
+            } catch (Throwable ignored) {
+                // Plain JVM unit tests without android.util.Log stubbed
+            }
+        }
+    }
 
     public MySensor(MyDevice myDevice, SensorType sensorType) {
         mDevice = myDevice;
@@ -78,6 +109,10 @@ public class MySensor<T> {
     }
 
     public void newValue(T value) {
+        if (!isFiniteValue(value)) {
+            logNonFiniteDrop("newValue", value);
+            return;
+        }
         if (DEBUG) Log.i(TAG, "newValue for " + mDevice + ", " + mSensorType + ": " + value);
         if (mActivated) {
             mValue = value;

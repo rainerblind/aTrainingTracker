@@ -22,9 +22,10 @@ import com.atrainingtracker.util.safeEnumValueOfOrNull
 
 /**
  * Canonical default vertical order for Workout Details telemetry charts (`REQ-PER-044.4`, `ATT-9355`,
- * `REQ-REV-021`, `REQ-REV-025`, `ATT-9969`):
- * `SPEED_PACE -> SLOPE -> CADENCE -> POWER -> HEART_RATE -> W_PRIME_BAL ->`
- * `HRV_DFA_A1 -> HRV_RMSSD -> VERTICAL_OSCILLATION -> GROUND_CONTACT_TIME`.
+ * `REQ-REV-021`, `REQ-REV-025`, `ATT-9969`, `REQ-REV-028`, `ATT-10308`):
+ * `SPEED_PACE -> SLOPE -> CADENCE -> POWER -> HEART_RATE -> W_PRIME_BAL -> HRV_DFA_A1 -> HRV_RMSSD ->`
+ * `VERTICAL_OSCILLATION -> GROUND_CONTACT_TIME -> STEP_LENGTH -> VERTICAL_RATIO ->`
+ * `GROUND_CONTACT_BALANCE -> TEMPERATURE`.
  */
 val DEFAULT_TELEMETRY_CHART_ORDER: List<TelemetryChartKind> = TelemetryChartKind.entries
 

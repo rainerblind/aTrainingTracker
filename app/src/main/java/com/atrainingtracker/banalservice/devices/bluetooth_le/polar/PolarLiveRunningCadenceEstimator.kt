@@ -25,6 +25,7 @@ import com.atrainingtracker.banalservice.odometry.UniformGridResampler
 import com.atrainingtracker.banalservice.odometry.Vector3BandPass
 import com.atrainingtracker.banalservice.odometry.Vector3RingBuffer
 import com.atrainingtracker.banalservice.odometry.findFundamentalLag
+import com.atrainingtracker.banalservice.odometry.findFundamentalLagResult
 import com.atrainingtracker.banalservice.odometry.smoothCadence
 import kotlin.math.abs
 import kotlin.math.max
@@ -43,10 +44,12 @@ import kotlin.math.sqrt
  *   autocorrelation with parabolic sub-sample interpolation and harmonic disambiguation, plus
  *   adaptive step peak detection emitting `+1` stride per `2` steps.
  * - **Verity Sense Armband (`Mode.VERITY_SENSE_ARM`)**: `0.6–2.0 Hz` rotation-invariant 3D
- *   vector autocorrelation fusing `GYRO` and `ACC` arm-swing cycles (falling back to chest-style
- *   `ACC` step cadence when `GYRO` is absent), emitting `+1` stride per full arm-swing cycle.
- * - Emits steady `1 Hz` cadence updates and deterministically zeros to `0.0` within `3 s` of
- *   standstill without phantom stride increments.
+ *   vector autocorrelation fusing `GYRO` and `ACC` arm-swing cycles with second-cycle (`R(2T)`)
+ *   periodicity validation, 2-window cold-start confirmation, and pending startup stride gating
+ *   (`ATT-10295`, `REQ-SET-145`) — falling back to chest-style `ACC` step cadence strictly when
+ *   `GYRO` is absent or stale (`> 1.5 s`), emitting `+1` stride per full arm-swing cycle.
+ * - Emits steady `1 Hz` cadence updates, bounds non-periodic hold misses (`<= 2 s`), and
+ *   deterministically zeros to `0.0` within `3 s` of standstill without phantom stride increments.
  */
 class PolarLiveRunningCadenceEstimator(
     private val mode: Mode,
@@ -97,6 +100,9 @@ class PolarLiveRunningCadenceEstimator(
     private var totalStrides = 0
     private var currentAcfIntervalMs: Long? = null
     private var smoothedCadenceSpm = 0.0
+    private var consecutiveAcfMisses = 0
+    private var pendingVerityCadenceSpm: Double? = null
+    private var pendingVerityStrides = 0
     private var firstSampleTsMs = 0L
     private var lastMotionTsMs = 0L
     private var lastEmitTsMs = 0L
@@ -120,40 +126,44 @@ class PolarLiveRunningCadenceEstimator(
         accResampler.reset()
         gyroResampler.reset()
         h10Bp.reset()
-        h10Ring.clear()
         verityGyroBp.reset()
         verityAccBp.reset()
-        gyroVecRing.clear()
-        accVecRing.clear()
-
         h10Prev2 = 0.0
         h10Prev1 = 0.0
         h10Prev1TsMs = 0L
-        h10PeakEnvelope = 0.0
-        h10LastPeakTsMs = 0L
-        h10StepCount = 0
-
         armAxisX = 0.0
         armAxisY = 0.0
         armAxisZ = 0.0
         armPrev2 = 0.0
         armPrev1 = 0.0
         armPrev1TsMs = 0L
-        armPeakEnvelope = 0.0
-        armLastPeakTsMs = 0L
-
         totalStrides = 0
-        currentAcfIntervalMs = null
-        smoothedCadenceSpm = 0.0
         latestCadenceStridesPerMin = 0.0
         firstSampleTsMs = 0L
         lastMotionTsMs = 0L
         lastEmitTsMs = 0L
-        isZeroedByStandstill = true
         lastRawAccTsMs = Long.MIN_VALUE
         lastRawGyroTsMs = Long.MIN_VALUE
         latestAccGridMs = 0L
         latestGyroGridMs = 0L
+        clearWindowAndCadenceState()
+    }
+
+    private fun clearWindowAndCadenceState() {
+        isZeroedByStandstill = true
+        currentAcfIntervalMs = null
+        smoothedCadenceSpm = 0.0
+        consecutiveAcfMisses = 0
+        pendingVerityCadenceSpm = null
+        pendingVerityStrides = 0
+        h10Ring.clear()
+        gyroVecRing.clear()
+        accVecRing.clear()
+        h10PeakEnvelope = 0.0
+        h10LastPeakTsMs = 0L
+        h10StepCount = 0
+        armPeakEnvelope = 0.0
+        armLastPeakTsMs = 0L
     }
 
     /**
@@ -201,13 +211,15 @@ class PolarLiveRunningCadenceEstimator(
             accVecRing.add(fx, fy, fz)
         }
 
-        val accMoving = abs(filteredMag) >= H10_MOTION_THRESHOLD_MG || h10Ring.recentRms(MOTION_RMS_WINDOW) >= H10_MOTION_RMS_MG
+        val accMoving = abs(filteredMag) >= H10_MOTION_THRESHOLD_MG ||
+            h10Ring.recentRms(MOTION_RMS_WINDOW) >= H10_MOTION_RMS_MG
         if (accMoving) {
             lastMotionTsMs = max(lastMotionTsMs, tMs)
             isZeroedByStandstill = false
         }
 
-        val useAccSteps = mode == Mode.H10_CHEST || !isGyroActive()
+        if (firstSampleTsMs == 0L) firstSampleTsMs = tMs
+        val useAccSteps = mode == Mode.H10_CHEST || isGyroAbsentForFallback(tMs)
         if (useAccSteps && !isZeroedByStandstill) {
             detectH10StepPeak(filteredMag, tMs)
         }
@@ -226,7 +238,8 @@ class PolarLiveRunningCadenceEstimator(
         gyroVecRing.add(fx, fy, fz)
 
         val vecMag = sqrt(fx * fx + fy * fy + fz * fz)
-        val gyroMoving = vecMag >= VERITY_GYRO_MOTION_DPS || gyroVecRing.recentRms(MOTION_RMS_WINDOW) >= VERITY_GYRO_RMS_DPS
+        val gyroMoving = vecMag >= VERITY_GYRO_MOTION_DPS ||
+            gyroVecRing.recentRms(MOTION_RMS_WINDOW) >= VERITY_GYRO_RMS_DPS
         if (gyroMoving) {
             lastMotionTsMs = max(lastMotionTsMs, tMs)
             isZeroedByStandstill = false
@@ -265,10 +278,18 @@ class PolarLiveRunningCadenceEstimator(
         }
     }
 
-    private fun isGyroActive(): Boolean {
-        return gyroVecRing.size >= MOTION_RMS_WINDOW &&
-            gyroVecRing.recentRms(MOTION_RMS_WINDOW) >= VERITY_GYRO_RMS_DPS
+    private fun isGyroStreamPresent(evalTsMs: Long): Boolean =
+        latestGyroGridMs > 0L && (evalTsMs - latestGyroGridMs) <= VERITY_STREAM_LEAD_GRACE_MS
+
+    private fun isGyroAbsentForFallback(evalTsMs: Long): Boolean = if (latestGyroGridMs == 0L) {
+        firstSampleTsMs > 0L && (evalTsMs - firstSampleTsMs) >= VERITY_STREAM_LEAD_GRACE_MS
+    } else {
+        (evalTsMs - latestGyroGridMs) > VERITY_STREAM_LEAD_GRACE_MS
     }
+
+    private fun isGyroActive(evalTsMs: Long): Boolean = isGyroStreamPresent(evalTsMs) &&
+        gyroVecRing.size >= MOTION_RMS_WINDOW &&
+        gyroVecRing.recentRms(MOTION_RMS_WINDOW) >= VERITY_GYRO_RMS_DPS
 
     private fun detectH10StepPeak(current: Double, tMs: Long) {
         h10PeakEnvelope = max(abs(current), h10PeakEnvelope * PEAK_ENVELOPE_DECAY)
@@ -326,8 +347,12 @@ class PolarLiveRunningCadenceEstimator(
             val delta = armPrev1TsMs - armLastPeakTsMs
             if (armLastPeakTsMs == 0L || delta >= minIntervalMs) {
                 armLastPeakTsMs = armPrev1TsMs
-                totalStrides++
-                onStride(totalStrides)
+                if (smoothedCadenceSpm > 0.0) {
+                    totalStrides++
+                    onStride(totalStrides)
+                } else {
+                    pendingVerityStrides = min(pendingVerityStrides + 1, MAX_PENDING_VERITY_STRIDES)
+                }
             }
         }
         armPrev2 = armPrev1
@@ -360,26 +385,54 @@ class PolarLiveRunningCadenceEstimator(
             return
         }
 
-        val estimated = computeCurrentCadenceStridesPerMin()
+        val estimated = computeCurrentCadenceStridesPerMin(tMs)
         if (estimated != null) {
+            consecutiveAcfMisses = 0
+            handleEstimatedCadence(estimated)
+        } else {
+            pendingVerityCadenceSpm = null
+            consecutiveAcfMisses++
+            if (smoothedCadenceSpm > 0.0 && consecutiveAcfMisses <= MAX_ACF_HOLD_MISSES) {
+                emitCadence(smoothedCadenceSpm)
+            } else {
+                smoothedCadenceSpm = 0.0
+                currentAcfIntervalMs = null
+                pendingVerityStrides = 0
+                emitCadence(0.0)
+            }
+        }
+    }
+
+    private fun handleEstimatedCadence(estimated: Double) {
+        if (mode == Mode.VERITY_SENSE_ARM && smoothedCadenceSpm <= 0.0) {
+            val prevPending = pendingVerityCadenceSpm
+            if (prevPending != null && abs(estimated - prevPending) <= VERITY_CONFIRM_TOLERANCE_SPM) {
+                pendingVerityCadenceSpm = null
+                smoothedCadenceSpm = smoothCadence(0.0, estimated)
+                flushPendingVerityStrides()
+                emitCadence(smoothedCadenceSpm)
+            } else {
+                pendingVerityCadenceSpm = estimated
+                emitCadence(0.0)
+            }
+        } else {
+            pendingVerityCadenceSpm = null
             smoothedCadenceSpm = smoothCadence(smoothedCadenceSpm, estimated)
             emitCadence(smoothedCadenceSpm)
-        } else if (smoothedCadenceSpm > 0.0) {
-            emitCadence(smoothedCadenceSpm)
-        } else {
-            emitCadence(0.0)
+        }
+    }
+
+    private fun flushPendingVerityStrides() {
+        val toFlush = pendingVerityStrides
+        pendingVerityStrides = 0
+        repeat(toFlush) {
+            totalStrides++
+            onStride(totalStrides)
         }
     }
 
     private fun triggerStandstillZero(tMs: Long) {
-        isZeroedByStandstill = true
-        currentAcfIntervalMs = null
-        smoothedCadenceSpm = 0.0
-        h10Ring.clear()
-        gyroVecRing.clear()
-        accVecRing.clear()
-        h10PeakEnvelope = 0.0
-        armPeakEnvelope = 0.0
+        clearWindowAndCadenceState()
         lastEmitTsMs = tMs
         emitCadence(0.0)
     }
@@ -390,58 +443,78 @@ class PolarLiveRunningCadenceEstimator(
         onCadence(rounded)
     }
 
-    private fun computeCurrentCadenceStridesPerMin(): Double? {
-        return when (mode) {
-            Mode.H10_CHEST -> estimateH10CadenceFromAcf()
-            Mode.VERITY_SENSE_ARM -> estimateVerityCadenceFromAcf() ?: estimateH10CadenceFromAcf()
-        }
+    private fun computeCurrentCadenceStridesPerMin(evalTsMs: Long): Double? = when (mode) {
+        Mode.H10_CHEST -> estimateH10CadenceFromAcf()
+        Mode.VERITY_SENSE_ARM -> estimateVerityCadenceFromAcf(evalTsMs)
+            ?: if (isGyroAbsentForFallback(evalTsMs)) estimateH10CadenceFromAcf() else null
     }
 
     private fun estimateH10CadenceFromAcf(): Double? {
-        val lagSamples = findFundamentalLag(
-            minLag = H10_MIN_LAG_SAMPLES,
-            maxLag = H10_MAX_LAG_SAMPLES,
-            minOverlap = H10_MIN_OVERLAP_SAMPLES,
-            availableSamples = h10Ring.size,
-            correlationAt = { lag -> h10Ring.normalizedCorrelation(lag) }
-        ) ?: return null
-
-        val periodSec = lagSamples / FS_HZ
-        currentAcfIntervalMs = (periodSec * MILLIS_PER_SECOND).toLong()
-        val stepsPerMin = 60.0 / periodSec
-        return (stepsPerMin / 2.0).coerceIn(MIN_CADENCE_STRIDES_PER_MIN, MAX_CADENCE_STRIDES_PER_MIN)
+        val lagSamples = if (h10Ring.recentRms(MOTION_RMS_WINDOW) < H10_MOTION_RMS_MG) {
+            null
+        } else {
+            findFundamentalLag(
+                minLag = H10_MIN_LAG_SAMPLES,
+                maxLag = H10_MAX_LAG_SAMPLES,
+                minOverlap = H10_MIN_OVERLAP_SAMPLES,
+                availableSamples = h10Ring.size,
+                correlationAt = { lag -> h10Ring.normalizedCorrelation(lag) }
+            )
+        }
+        return lagSamples?.let { lag ->
+            val periodSec = lag / FS_HZ
+            currentAcfIntervalMs = (periodSec * MILLIS_PER_SECOND).toLong()
+            val stepsPerMin = 60.0 / periodSec
+            (stepsPerMin / 2.0).coerceIn(MIN_CADENCE_STRIDES_PER_MIN, MAX_CADENCE_STRIDES_PER_MIN)
+        }
     }
 
-    private fun estimateVerityCadenceFromAcf(): Double? {
-        val gyroActive = isGyroActive()
+    private fun estimateVerityCadenceFromAcf(evalTsMs: Long): Double? {
+        val gyroActive = isGyroActive(evalTsMs)
         val accArmActive = accVecRing.size >= VERITY_MIN_OVERLAP_SAMPLES + VERITY_MIN_LAG_SAMPLES &&
             accVecRing.recentRms(MOTION_RMS_WINDOW) >= VERITY_ACC_ARM_RMS_MG
-
         if (!gyroActive && !accArmActive) return null
+
         val available = min(
             if (gyroActive) gyroVecRing.size else Int.MAX_VALUE,
             if (accArmActive) accVecRing.size else Int.MAX_VALUE
         )
-
-        val lagSamples = findFundamentalLag(
+        val correlationAt: (Int) -> Double = { lag ->
+            when {
+                gyroActive && accArmActive ->
+                    VERITY_GYRO_CORR_WEIGHT * gyroVecRing.normalizedVectorCorrelation(lag) +
+                        VERITY_ACC_CORR_WEIGHT * accVecRing.normalizedVectorCorrelation(lag)
+                gyroActive -> gyroVecRing.normalizedVectorCorrelation(lag)
+                else -> accVecRing.normalizedVectorCorrelation(lag)
+            }
+        }
+        val lagResult = findFundamentalLagResult(
             minLag = VERITY_MIN_LAG_SAMPLES,
             maxLag = VERITY_MAX_LAG_SAMPLES,
             minOverlap = VERITY_MIN_OVERLAP_SAMPLES,
             availableSamples = available,
-            correlationAt = { lag ->
-                when {
-                    gyroActive && accArmActive ->
-                        0.70 * gyroVecRing.normalizedVectorCorrelation(lag) +
-                            0.30 * accVecRing.normalizedVectorCorrelation(lag)
-                    gyroActive -> gyroVecRing.normalizedVectorCorrelation(lag)
-                    else -> accVecRing.normalizedVectorCorrelation(lag)
-                }
-            }
-        ) ?: return null
+            correlationAt = correlationAt
+        )
+        val validLag = lagResult?.lagSamples?.takeIf { lag ->
+            hasSecondCyclePeriodicity((lag * 2.0).roundToInt(), available, correlationAt)
+        }
+        return validLag?.let { lag ->
+            val periodSec = lag / FS_HZ
+            currentAcfIntervalMs = (periodSec * MILLIS_PER_SECOND).toLong()
+            (60.0 / periodSec).coerceIn(MIN_CADENCE_STRIDES_PER_MIN, MAX_CADENCE_STRIDES_PER_MIN)
+        }
+    }
 
-        val periodSec = lagSamples / FS_HZ
-        currentAcfIntervalMs = (periodSec * MILLIS_PER_SECOND).toLong()
-        return (60.0 / periodSec).coerceIn(MIN_CADENCE_STRIDES_PER_MIN, MAX_CADENCE_STRIDES_PER_MIN)
+    private fun hasSecondCyclePeriodicity(lag2: Int, available: Int, correlationAt: (Int) -> Double): Boolean {
+        if (lag2 < 1 || lag2 + VERITY_MIN_SECOND_CYCLE_OVERLAP > available) return false
+        var bestR2t = Double.NEGATIVE_INFINITY
+        val minLag2 = max(1, lag2 - VERITY_SECOND_CYCLE_TOLERANCE_LAGS)
+        val maxLag2 = min(available - 1, lag2 + VERITY_SECOND_CYCLE_TOLERANCE_LAGS)
+        for (candidate in minLag2..maxLag2) {
+            val corr = correlationAt(candidate)
+            if (corr.isFinite() && corr > bestR2t) bestR2t = corr
+        }
+        return bestR2t.isFinite() && bestR2t >= VERITY_MIN_SECOND_CYCLE_CORRELATION
     }
 
     companion object {
@@ -466,6 +539,14 @@ class PolarLiveRunningCadenceEstimator(
         private const val VERITY_MIN_LAG_SAMPLES = 25 // 2.00 Hz = 120 strides/min
         private const val VERITY_MAX_LAG_SAMPLES = 83 // 0.60 Hz = 36 strides/min
         private const val VERITY_MIN_OVERLAP_SAMPLES = 35
+        private const val VERITY_GYRO_CORR_WEIGHT = 0.70
+        private const val VERITY_ACC_CORR_WEIGHT = 0.30
+        private const val VERITY_MIN_SECOND_CYCLE_CORRELATION = 0.25
+        private const val VERITY_MIN_SECOND_CYCLE_OVERLAP = 20
+        private const val VERITY_SECOND_CYCLE_TOLERANCE_LAGS = 2
+        private const val VERITY_CONFIRM_TOLERANCE_SPM = 8.0
+        private const val MAX_ACF_HOLD_MISSES = 2
+        private const val MAX_PENDING_VERITY_STRIDES = 6
 
         private const val MIN_CADENCE_STRIDES_PER_MIN = 36.0
         private const val MAX_CADENCE_STRIDES_PER_MIN = 120.0

@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.aftermath
 
 import android.database.Cursor
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.ui.map.RunningDynamicsChartMath
 import com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricType
 import com.atrainingtracker.trainingtracker.ui.map.TelemetrySourcePoint
 import com.atrainingtracker.trainingtracker.ui.map.TelemetrySourceSeries
@@ -41,7 +42,13 @@ object WorkoutMultiSourceSampleDiscovery {
         SensorType.SLOPE to TelemetryMetricType.SLOPE,
         SensorType.HR to TelemetryMetricType.HEART_RATE,
         SensorType.POWER to TelemetryMetricType.POWER,
-        SensorType.CADENCE to TelemetryMetricType.CADENCE
+        SensorType.CADENCE to TelemetryMetricType.CADENCE,
+        SensorType.VERTICAL_OSCILLATION to TelemetryMetricType.VERTICAL_OSCILLATION,
+        SensorType.GROUND_CONTACT_TIME to TelemetryMetricType.GROUND_CONTACT_TIME,
+        SensorType.STEP_LENGTH to TelemetryMetricType.STEP_LENGTH,
+        SensorType.VERTICAL_RATIO to TelemetryMetricType.VERTICAL_RATIO,
+        SensorType.GROUND_CONTACT_BALANCE to TelemetryMetricType.GROUND_CONTACT_BALANCE,
+        SensorType.TEMPERATURE to TelemetryMetricType.TEMPERATURE
     )
 
     private val SOURCE_DISPLAY_ALIASES: Map<String, String> = mapOf(
@@ -180,17 +187,21 @@ object WorkoutMultiSourceSampleDiscovery {
     }
 
     /**
-     * Validates a scalar sample according to [metricType] semantics (`REQ-PER-044.2`):
-     * `ALTITUDE` and `SLOPE` permit negative/zero readings (`isFinite()`); `SPEED` and `POWER`
-     * permit `0.0`; `HR` and `CADENCE` retain strict `> 0.0` dropout filtering.
+     * Validates a scalar sample according to [metricType] semantics (`REQ-PER-044.2`, `REQ-REV-028.1`):
+     * `ALTITUDE`, `SLOPE`, and `TEMPERATURE` permit negative/zero readings (`isFinite()`);
+     * `SPEED` and `POWER` permit `0.0`; `GROUND_CONTACT_BALANCE` requires `(0.0, 100.0]`;
+     * `HR`, `CADENCE`, and the remaining Running Dynamics channels retain strict `> 0.0` dropout filtering.
      */
     fun isValidOverlaySample(metricType: TelemetryMetricType, raw: Double): Boolean {
         if (!raw.isFinite()) return false
         return when (metricType) {
             TelemetryMetricType.ALTITUDE,
-            TelemetryMetricType.SLOPE -> true
+            TelemetryMetricType.SLOPE,
+            TelemetryMetricType.TEMPERATURE -> true
             TelemetryMetricType.SPEED,
             TelemetryMetricType.POWER -> raw >= 0.0
+            TelemetryMetricType.GROUND_CONTACT_BALANCE ->
+                raw > 0.0 && raw <= RunningDynamicsChartMath.GCT_BALANCE_MAX_PCT
             else -> raw > 0.0
         }
     }

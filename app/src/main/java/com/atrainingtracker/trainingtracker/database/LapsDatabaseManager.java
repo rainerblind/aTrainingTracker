@@ -703,32 +703,20 @@ public class LapsDatabaseManager extends BaseDatabaseManager<LapsDatabaseManager
         @Override
         public void onUpgrade(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
             if (oldVersion < 2) {
-                try {
-                    db.execSQL("ALTER TABLE " + Laps.TABLE + " ADD COLUMN " + Laps.NAME + " TEXT;");
-                } catch (Exception e) {
-                    Log.w(TAG, "Failed adding column " + Laps.NAME + ", may already exist", e);
-                }
-                try {
-                    db.execSQL("ALTER TABLE " + Laps.TABLE + " ADD COLUMN " + Laps.DESCRIPTION + " TEXT;");
-                } catch (Exception e) {
-                    Log.w(TAG, "Failed adding column " + Laps.DESCRIPTION + ", may already exist", e);
-                }
+                SqliteSchemaUtils.addColumnIfNotExists(db, Laps.TABLE, Laps.NAME, "TEXT", null);
+                SqliteSchemaUtils.addColumnIfNotExists(db, Laps.TABLE, Laps.DESCRIPTION, "TEXT", null);
             }
 
             if (oldVersion < 3) {
-                try {
-                    db.execSQL(CREATE_INDEX_WORKOUT_ID);
-                } catch (Exception e) {
-                    Log.w(TAG, "Failed creating index idx_laps_workout_id", e);
-                }
+                db.execSQL(CREATE_INDEX_WORKOUT_ID);
             }
 
             if (oldVersion < 4) {
-                SqliteSchemaUtils.addColumnIfNotExistsLenient(db, Laps.TABLE, Laps.AVG_VERTICAL_OSCILLATION_cm, "real", null);
-                SqliteSchemaUtils.addColumnIfNotExistsLenient(db, Laps.TABLE, Laps.AVG_GROUND_CONTACT_TIME_ms, "real", null);
-                SqliteSchemaUtils.addColumnIfNotExistsLenient(db, Laps.TABLE, Laps.AVG_GROUND_CONTACT_BALANCE_pct, "real", null);
-                SqliteSchemaUtils.addColumnIfNotExistsLenient(db, Laps.TABLE, Laps.AVG_STEP_LENGTH_m, "real", null);
-                SqliteSchemaUtils.addColumnIfNotExistsLenient(db, Laps.TABLE, Laps.AVG_VERTICAL_RATIO_pct, "real", null);
+                SqliteSchemaUtils.addColumnIfNotExists(db, Laps.TABLE, Laps.AVG_VERTICAL_OSCILLATION_cm, "real", null);
+                SqliteSchemaUtils.addColumnIfNotExists(db, Laps.TABLE, Laps.AVG_GROUND_CONTACT_TIME_ms, "real", null);
+                SqliteSchemaUtils.addColumnIfNotExists(db, Laps.TABLE, Laps.AVG_GROUND_CONTACT_BALANCE_pct, "real", null);
+                SqliteSchemaUtils.addColumnIfNotExists(db, Laps.TABLE, Laps.AVG_STEP_LENGTH_m, "real", null);
+                SqliteSchemaUtils.addColumnIfNotExists(db, Laps.TABLE, Laps.AVG_VERTICAL_RATIO_pct, "real", null);
             }
 
             if (DEBUG) Log.d(TAG, "onUpgraded from " + oldVersion + " to " + newVersion);

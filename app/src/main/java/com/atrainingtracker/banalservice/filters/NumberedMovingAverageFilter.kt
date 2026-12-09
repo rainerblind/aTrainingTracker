@@ -29,7 +29,7 @@ open class NumberedMovingAverageFilter(
 ) : MovingAverageFilter(deviceName, sensorType) {
 
     @JvmField
-    protected var mSize: Int = size
+    protected var mSize: Int = size.coerceAtLeast(1)
 
     @JvmField
     protected var mIndex: Int = 0
@@ -52,6 +52,9 @@ open class NumberedMovingAverageFilter(
     @Synchronized
     override fun newValue(value: Number?) {
         if (value != null) {
+            if (!value.toDouble().isFinite()) {
+                return
+            }
             if (mValues.size < mSize) {
                 mValues.add(value)
             } else {

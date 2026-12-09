@@ -1766,4 +1766,256 @@ class ExtendedRtsOdometrySmootherTest {
         val stopDist = (30 until 45).sumOf { smoothed[it].deltaDistanceMeters }
         assertEquals("Stale held stop & stationary rows must emit 0.0 m distance", 0.0, stopDist, 1e-9)
     }
+
+    // REQ-FIL-077.1 / TST-FIL-077.1: Post-stop ~150 deg heading reversal under 45 s degraded canopy GNSS (acc=35-47 m)
+    // must keep smoothed running speed > 1.0 m/s (zero > 5 s 0.0 m/s plateau, zero > 4.0 m/s overshoot) & accurate distance.
+    @Test
+    @Tst("TST-FIL-077.1")
+    fun postStop150DegTurnUnderCanopyGnssOutage_preservesRunningSpeedAndDistanceWithoutZeroPlateau_tstFil077_1() {
+        val baseLat = 48.72
+        val baseLon = 9.05
+        val baseTs = 260_000_000L
+        val samples = mutableListOf<RawOdometrySample>()
+        var east = 0.0
+        var north = 0.0
+        val runSpeed = 2.2
+        // 0..29: approach NW (bearing 315 deg -> ENU heading 135 deg) with good GNSS (acc = 6 m)
+        val nwRad = Math.toRadians(135.0)
+        // 30..77: 48 s standstill at trail junction
+        // 78..122: 45 s running SE (bearing 165 deg -> ENU heading -75 deg, ~150 deg turn!) under canopy (acc = 38-46 m)
+        //          while GNSS drifts/stales and gyro misses the stationary turn -> forward dead-reckons NW, then snaps SE at t=123
+        val seRad = Math.toRadians(-75.0)
+        // 123..149: open sky re-acquisition (acc = 12 m) continuing SE
+        for (t in 0 until 150) {
+            val isStop = t in 30..77
+            val inCanopy = t in 78..122
+            if (t in 1..29) {
+                east += runSpeed * cos(nwRad)
+                north += runSpeed * sin(nwRad)
+            } else if (t >= 78) {
+                east += runSpeed * cos(seRad)
+                north += runSpeed * sin(seRad)
+            }
+            // During canopy outage, simulate stale/drifted position along old NW heading with acc=42 m (triggers ~150 m snap at t=123)
+            val obsEast = if (inCanopy) east - 12.0 else east
+            val obsNorth = if (inCanopy) north + 18.0 else north
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(obsEast, obsNorth, baseLat, baseLon)
+            val acc = when {
+                isStop -> 10.0
+                inCanopy -> 38.0 + (t % 9)
+                t == 123 -> 16.0
+                else -> 6.0
+            }
+            val brg = when {
+                t < 30 -> 315.0
+                isStop -> null
+                inCanopy -> 315.0 // Canopy stale bearing along old heading before re-acquisition
+                else -> 165.0
+            }
+            samples += RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = if (isStop) 0.0 else runSpeed,
+                bearingDeg = brg,
+                accuracyMeters = acc,
+                worldYawRateRadPerSec = 0.0,
+                carriageMode = if (isStop) PhoneCarriageMode.STATIONARY else PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val smoothed = ExtendedRtsOdometrySmoother.smoothSamples(samples)
+        assertEquals(samples.size, smoothed.size)
+        var maxZeroRun = 0
+        var curZeroRun = 0
+        var minCanopySpeed = Double.POSITIVE_INFINITY
+        var maxPostCanopySpeed = 0.0
+        for (t in 78 until 150) {
+            val v = smoothed[t].speedMps
+            if (v < 0.05) {
+                curZeroRun++
+                if (curZeroRun > maxZeroRun) maxZeroRun = curZeroRun
+            } else {
+                curZeroRun = 0
+            }
+            if (t in 80..122 && v < minCanopySpeed) minCanopySpeed = v
+            if (v > maxPostCanopySpeed) maxPostCanopySpeed = v
+        }
+        assertEquals("Canopy post-stop turn must produce ZERO 0.0 m/s plateaus (maxZeroRun=$maxZeroRun)", 0, maxZeroRun)
+        assertTrue("Canopy running speed must stay > 1.0 m/s (min=$minCanopySpeed)", minCanopySpeed > 1.0)
+        assertTrue("Post-canopy catch-up speed must not overshoot > 4.0 m/s (max=$maxPostCanopySpeed)", maxPostCanopySpeed <= 4.0)
+        val totalDist = smoothed.sumOf { it.deltaDistanceMeters }
+        val trueDist = (29 + 72) * runSpeed
+        assertTrue(
+            "Total smoothed distance ($totalDist m) must stay within +/-10% of ground truth ($trueDist m)",
+            abs(totalDist - trueDist) / trueDist <= 0.10
+        )
+    }
+
+    // REQ-FIL-077.1 / TST-FIL-077.1: Indoor STATIONARY/wheelStopped + WALKING_TRANSITION coarse multipath (acc 35-100 m)
+    // must pin to 0.0 m while preserving outdoor dismount walking (acc = 5 m) and null-accuracy compatibility.
+    @Test
+    @Tst("TST-FIL-077.1")
+    fun indoorStopCoarseMultipathWithStationaryAndWheelStop_pinsSpeedToZeroWhilePreservingOutdoorDismount_tstFil077_1() {
+        val baseLat = 48.72
+        val baseLon = 9.05
+        val baseTs = 270_000_000L
+        val samples = mutableListOf<RawOdometrySample>()
+        var east = 0.0
+        // 0..19: outdoor cycling at 5.0 m/s (acc = 4 m)
+        // 20..39: indoor shop stop — STATIONARY + wheelStoppedConfirmed with coarse multipath (acc 65 m, spd 3.8 m/s)
+        // 40..59: indoor carry — WALKING_TRANSITION with coarse multipath (acc 55 m, spd 3.5 m/s, wheel null)
+        // 60..69: indoor checkout stop — STATIONARY + wheelStoppedConfirmed with coarse multipath (acc 65 m, spd 3.8 m/s)
+        // 70..89: outdoor dismount walking (acc = 5 m, spd = 1.2 m/s, wheelStoppedConfirmed = true, wheel = 0.0)
+        for (t in 0 until 90) {
+            val phase = when {
+                t < 20 -> 0
+                t < 40 || t in 60..69 -> 1
+                t < 60 -> 2
+                else -> 3
+            }
+            if (phase == 0 && t > 0) east += 5.0
+            if (phase == 3) east += 1.2
+            val obsEast = if (phase == 1 || phase == 2) east + (if (t % 2 == 0) 35.0 else -30.0) else east
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(obsEast, 0.0, baseLat, baseLon)
+            samples += when (phase) {
+                0 -> RawOdometrySample(
+                    baseTs + t * 1_000L, lat, lon, 5.0, 90.0, 4.0, 0.0,
+                    wheelSpeedMps = 5.0, carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+                )
+                1 -> RawOdometrySample(
+                    baseTs + t * 1_000L, lat, lon, 3.8, 90.0, 65.0, 0.0,
+                    wheelSpeedMps = 0.0, carriageMode = PhoneCarriageMode.STATIONARY, wheelStoppedConfirmed = true
+                )
+                2 -> RawOdometrySample(
+                    baseTs + t * 1_000L, lat, lon, 3.5, 90.0, 55.0, 0.0,
+                    wheelSpeedMps = null, carriageMode = PhoneCarriageMode.WALKING_TRANSITION
+                )
+                else -> RawOdometrySample(
+                    baseTs + t * 1_000L, lat, lon, 1.2, 90.0, 5.0, 0.0,
+                    wheelSpeedMps = 0.0, carriageMode = PhoneCarriageMode.WALKING_TRANSITION, wheelStoppedConfirmed = true
+                )
+            }
+        }
+        val smoothed = ExtendedRtsOdometrySmoother.smoothSamples(samples)
+        val indoorStopDist = (20 until 40).sumOf { smoothed[it].deltaDistanceMeters } +
+            (60 until 70).sumOf { smoothed[it].deltaDistanceMeters }
+        assertEquals("Indoor STATIONARY+wheelStopped coarse multipath must emit 0.0 m", 0.0, indoorStopDist, 1e-9)
+        val indoorCarryDist = (40 until 60).sumOf { smoothed[it].deltaDistanceMeters }
+        assertTrue(
+            "Indoor WALKING_TRANSITION coarse multipath (acc=55 m) must NOT accumulate phantom speed (dist=$indoorCarryDist m)",
+            indoorCarryDist < 5.0
+        )
+        val outdoorDismountDist = (70 until 90).sumOf { smoothed[it].deltaDistanceMeters }
+        assertTrue(
+            "Outdoor dismount walking (acc=5 m, spd=1.2 m/s) must remain preserved (dist=$outdoorDismountDist m)",
+            outdoorDismountDist > 16.0
+        )
+    }
+
+    // REQ-FIL-077.1 / TST-FIL-077.1: Lat/lon-only segment (no speedMps, no wheelSpeedMps) retains [E, N] <-> v coupling.
+    @Test
+    @Tst("TST-FIL-077.1")
+    fun noDirectSpeedLatLonOnlySegment_retainsPositionVelocityCoupling_tstFil077_1() {
+        val baseLat = 48.72
+        val baseLon = 9.05
+        val baseTs = 280_000_000L
+        val trueSpeed = 4.0
+        val samples = (0 until 40).map { t ->
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(t * trueSpeed, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = null,
+                bearingDeg = null,
+                accuracyMeters = 5.0,
+                worldYawRateRadPerSec = 0.0,
+                wheelSpeedMps = null,
+                carriageMode = PhoneCarriageMode.UNKNOWN
+            )
+        }
+        val smoothed = ExtendedRtsOdometrySmoother.smoothSamples(samples)
+        val midSpeed = (10 until 35).map { smoothed[it].speedMps }.average()
+        assertTrue(
+            "Lat/lon-only segment must retain [E, N] <-> v coupling and estimate ~4.0 m/s (was $midSpeed m/s)",
+            midSpeed in 2.5..5.5
+        )
+        val dist = smoothed.sumOf { it.deltaDistanceMeters }
+        assertTrue("Lat/lon-only segment distance must track ~156 m (was $dist m)", dist in 120.0..190.0)
+    }
+
+    // REQ-FIL-077.1 / TST-FIL-077.1: Coarse-GPS non-wheel UNKNOWN/WALKING_TRANSITION segment + tick-0 multipath seed +
+    // untrusted bearing + acc <= 0.0 guard must not freeze velocity, seed phantom speed, or leak untrusted bearing.
+    @Test
+    @Tst("TST-FIL-077.1")
+    fun coarseGnssNonWheelUnknownSegmentAndMultipathTick0_noVelocityFreezeOrBearingLeak_tstFil077_1() {
+        val baseLat = 48.72
+        val baseLon = 9.05
+        val baseTs = 290_000_000L
+        // Part A: Tick-0 indoor multipath (acc=100 m, spd=4.5 m/s, bearing=180 deg) followed by stationary/multipath ticks
+        // with no wheel sensor — must NOT seed initialSpeed=4.5 m/s or leak bearing=180 deg into heading.
+        val multipathSamples = (0 until 25).map { t ->
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(0.0, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 4.5,
+                bearingDeg = 180.0,
+                accuracyMeters = if (t == 0) 100.0 else 80.0,
+                worldYawRateRadPerSec = 0.0,
+                wheelSpeedMps = null,
+                carriageMode = PhoneCarriageMode.UNKNOWN
+            )
+        }
+        val multipathSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(multipathSamples)
+        assertTrue(
+            "Tick-0 multipath (acc=100 m, spd=4.5 m/s) must NOT seed ekf.speedMps=4.5 (got ${multipathSmoothed[0].speedMps})",
+            multipathSmoothed[0].speedMps < 0.5
+        )
+        val multipathDist = multipathSmoothed.sumOf { it.deltaDistanceMeters }
+        assertTrue("Coarse multipath non-moving UNKNOWN track must not coast phantom distance ($multipathDist m)", multipathDist < 5.0)
+
+        // Part B: Moving non-wheel UNKNOWN track where speedMps only appears on coarse ticks (acc = 28 m > 20 m,
+        // Doppler gated out) while alternating ticks carry clean position fixes (acc = 10 m, speedMps = null).
+        // hasDirectSpeed MUST remain false so [E, N] <-> v stays coupled and velocity does NOT freeze at 0.0 m/s.
+        val coarseMovingSamples = (0 until 45).map { t ->
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(t * 3.0, 0.0, baseLat, baseLon)
+            val coarseTick = t % 2 == 1
+            RawOdometrySample(
+                timestampMs = baseTs + 100_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = if (coarseTick) 3.0 else null,
+                bearingDeg = if (coarseTick) 270.0 else null, // Opposite bearing under coarse acc=28 m must be gated out
+                accuracyMeters = if (coarseTick) 28.0 else 10.0,
+                worldYawRateRadPerSec = 0.0,
+                wheelSpeedMps = null,
+                carriageMode = PhoneCarriageMode.UNKNOWN
+            )
+        }
+        val coarseMovingSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(coarseMovingSamples)
+        val movingAvgSpeed = (15 until 40).map { coarseMovingSmoothed[it].speedMps }.average()
+        assertTrue(
+            "Coarse-GPS non-wheel moving UNKNOWN segment must retain [E, N] <-> v coupling (avgSpeed=$movingAvgSpeed m/s)",
+            movingAvgSpeed > 1.2
+        )
+
+        // Part C: acc <= 0.0 (0.0 and -5.0) is sanitized via validAccuracy() rather than treated as 0.0 m pinpoint fix.
+        val nonPosAccSamples = (0 until 15).map { t ->
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(t * 2.5, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + 200_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 2.5,
+                bearingDeg = 90.0,
+                accuracyMeters = if (t % 2 == 0) 0.0 else -5.0,
+                worldYawRateRadPerSec = 0.0,
+                carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val nonPosSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(nonPosAccSamples)
+        assertTrue("Non-positive accuracy samples must produce finite smoothed speeds", nonPosSmoothed.all { it.speedMps.isFinite() })
+    }
 }

@@ -214,6 +214,8 @@ class PolarVeritySenseOfflineControllerTest {
             2L, "Polar Sense $verityPolarId", DeviceType.HRM, Protocol.BLUETOOTH_LE
         )
         every { mockDb.allDevicesForCache } returns listOf(h10Item, verityItem)
+        every { mockDb.isPaired(1L) } returns true
+        every { mockDb.isPaired(2L) } returns true
         every { mockDb.isPolarH10OfflineRecordingEnabled(1L) } returns true
         every { mockDb.isPolarH10OfflineRecordingEnabled(2L) } returns true
         every { mockDb.getBluetoothMACAddress(1L) } returns "11:22:33:44:55:66"
@@ -709,6 +711,7 @@ class PolarVeritySenseOfflineControllerTest {
             7L, "Polar Sense $verityPolarId", DeviceType.HRM, Protocol.BLUETOOTH_LE
         )
         every { mockDb.allDevicesForCache } returns listOf(devItem)
+        every { mockDb.isPaired(7L) } returns true
         every { mockDb.getBluetoothMACAddress(7L) } returns verityMac
 
         every { mockSummariesDb.getPolarPendingSyncData(91L) } returns
@@ -1052,6 +1055,7 @@ class PolarVeritySenseOfflineControllerTest {
             8L, "Polar Sense $verityPolarId", DeviceType.HRM, Protocol.BLUETOOTH_LE
         )
         every { mockDb.allDevicesForCache } returns listOf(devItem)
+        every { mockDb.isPaired(8L) } returns true
         every { mockDb.getBluetoothMACAddress(8L) } returns verityMac
 
         every { mockSummariesDb.getPolarPendingSyncData(workoutId) } returns
@@ -1213,6 +1217,7 @@ class PolarVeritySenseOfflineControllerTest {
             com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE
         )
         every { mockDb.allDevicesForCache } returns listOf(verityDev)
+        every { mockDb.isPaired(2L) } returns true
         every { mockDb.getBluetoothMACAddress(2L) } returns verityMac
         every { mockDb.isPolarH10OfflineRecordingEnabled(2L) } returns true
 
@@ -1244,6 +1249,7 @@ class PolarVeritySenseOfflineControllerTest {
             com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE
         )
         every { mockDb.allDevicesForCache } returns listOf(renamedDev)
+        every { mockDb.isPaired(12L) } returns true
         every { mockDb.getBluetoothMACAddress(12L) } returns renamedMac
         every { mockDb.isPolarH10OfflineRecordingEnabled(12L) } returns true
 

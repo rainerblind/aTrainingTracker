@@ -102,6 +102,7 @@ class PolarH10OfflineControllerTest {
         mockkStatic(DevicesDatabaseManager::class)
         every { DevicesDatabaseManager.getInstance(any()) } returns mockDevicesDb
         every { mockDevicesDb.allDevicesForCache } returns listOf(testDevice)
+        every { mockDevicesDb.isPaired(1L) } returns true
         every { mockDevicesDb.isPolarH10OfflineRecordingEnabled(1L) } returns true
         every { mockDevicesDb.getBluetoothMACAddress(1L) } returns "AA:BB:CC:DD:EE:FF"
 
@@ -603,6 +604,7 @@ class PolarH10OfflineControllerTest {
             Protocol.BLUETOOTH_LE
         )
         every { mockDevicesDb.allDevicesForCache } returns listOf(renamedDev)
+        every { mockDevicesDb.isPaired(11L) } returns true
         every { mockDevicesDb.getBluetoothMACAddress(11L) } returns renamedMac
         every { mockDevicesDb.isPolarH10OfflineRecordingEnabled(11L) } returns true
 

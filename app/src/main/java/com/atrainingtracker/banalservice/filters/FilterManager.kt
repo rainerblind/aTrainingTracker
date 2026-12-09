@@ -106,38 +106,34 @@ open class FilterManager(
     }
 
     open fun createFilter(filterData: FilterData) {
-        if (DEBUG) Log.i(TAG, "createFilter: ${filterData.hashKey}")
+        // Normalize non-filterable sensor types via immutable copy without mutating caller keys (REQ-TRK-102.3)
+        val normalized = filterData.normalized()
+        if (DEBUG) Log.i(TAG, "createFilter: ${normalized.hashKey}")
 
-        // When it is not possible to filter, we set the filter type to instantaneous
-        // This is necessary to avoid NullPointerExceptions later on ...
-        if (!filterData.sensorType.filteringPossible) {
-            filterData.filterType = FilterType.INSTANTANEOUS
-        }
-
-        val hashKey = filterData.hashKey
-        mAllFilterData[hashKey] = filterData
+        val hashKey = normalized.hashKey
+        mAllFilterData[hashKey] = normalized
 
         // if the requested filter is already there, check if its sensor changed or disconnected (REQ-TRK-055.2, REQ-FIL-038.3)
         val existingFilter = myFilterMap[hashKey]
         if (existingFilter != null) {
             if (DEBUG) Log.i(TAG, "filter already exists, syncing backing sensor binding")
-            syncFilterBinding(filterData, existingFilter)
+            syncFilterBinding(normalized, existingFilter)
             return
         }
 
         // first of all, we try to get the sensor
-        val mySensor = resolveSensor(filterData)
+        val mySensor = resolveSensor(normalized)
 
         // Defer unavailable or inactive device-pinned sensors; never defer retained ProxySensor (REQ-TRK-055.1, REQ-FIL-038.3)
         if (mySensor == null || (mySensor !is ProxySensor<*> && !mySensor.isActivated)) {
             if (DEBUG) Log.i(TAG, "sensor not (yet) available or inactive")
-            mRequiredButNotAvailableFilters[hashKey] = filterData // save this request for later on..
+            mRequiredButNotAvailableFilters[hashKey] = normalized // save this request for later on..
             return
         }
 
         // now, that we have valid sensor, we are ready to create the filter
-        val myFilter: MyFilter<*> = instantiateFilter(filterData)
-        syncFilterDeviceIdentity(filterData, myFilter, mySensor)
+        val myFilter: MyFilter<*> = instantiateFilter(normalized)
+        syncFilterDeviceIdentity(normalized, myFilter, mySensor)
 
         val existing = myFilterMap.putIfAbsent(hashKey, myFilter)
         if (existing == null) {
@@ -150,7 +146,7 @@ open class FilterManager(
             mRequiredButNotAvailableFilters.remove(hashKey)
             if (DEBUG) Log.i(TAG, "filter $hashKey created")
         } else {
-            syncFilterBinding(filterData, existing)
+            syncFilterBinding(normalized, existing)
         }
     }
 
@@ -162,16 +158,22 @@ open class FilterManager(
             filterData.sensorType,
             filterData.filterConstant
         )
-        FilterType.MOVING_AVERAGE_NUMBER -> NumberedMovingAverageFilter(
-            filterData.deviceName,
-            filterData.sensorType,
-            filterData.filterConstant.toInt()
-        )
-        FilterType.MOVING_AVERAGE_TIME -> TimedMovingAverageFilter(
-            filterData.deviceName,
-            filterData.sensorType,
-            filterData.filterConstant.toLong()
-        )
+        FilterType.MOVING_AVERAGE_NUMBER -> {
+            val safeSize = if (filterData.filterConstant.isFinite()) {
+                filterData.filterConstant.toInt().coerceAtLeast(1)
+            } else {
+                1
+            }
+            NumberedMovingAverageFilter(filterData.deviceName, filterData.sensorType, safeSize)
+        }
+        FilterType.MOVING_AVERAGE_TIME -> {
+            val safeSeconds = if (filterData.filterConstant.isFinite()) {
+                filterData.filterConstant.toLong().coerceAtLeast(1L)
+            } else {
+                1L
+            }
+            TimedMovingAverageFilter(filterData.deviceName, filterData.sensorType, safeSeconds)
+        }
         FilterType.MAX_VALUE -> {
             if (DEBUG) Log.i(TAG, "case MAX_VALUE")
             MaxValueFilter(filterData.deviceName, filterData.sensorType)
@@ -341,7 +343,7 @@ open class FilterManager(
     }
 
     open fun getFilteredSensorData(filterData: FilterData): FilteredSensorData<*>? {
-        val key = filterData.hashKey
+        val key = filterData.normalized().hashKey
         val filter = myFilterMap[key]
         return filter?.filteredSensorData
     }
@@ -363,7 +365,7 @@ open class FilterManager(
      */
     open fun shiftFilter(filterData: FilterData?, delta: Double) {
         if (filterData == null) return
-        val filter = myFilterMap[filterData.hashKey]
+        val filter = myFilterMap[filterData.normalized().hashKey]
         filter?.shiftValues(delta)
     }
 
@@ -375,7 +377,7 @@ open class FilterManager(
      */
     open fun reseedFilter(filterData: FilterData?, value: Number?) {
         if (filterData == null) return
-        val filter = myFilterMap[filterData.hashKey]
+        val filter = myFilterMap[filterData.normalized().hashKey]
         filter?.reseed(value)
     }
 

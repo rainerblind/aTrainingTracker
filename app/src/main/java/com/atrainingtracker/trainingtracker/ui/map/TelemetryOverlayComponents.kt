@@ -58,9 +58,12 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
+import com.atrainingtracker.banalservice.sensor.formater.GroundContactBalanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.PaceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
+import com.atrainingtracker.banalservice.sensor.formater.StepLengthFormatter
 import com.atrainingtracker.banalservice.sensor.formater.VerticalOscillationFormatter
+import com.atrainingtracker.banalservice.sensor.formater.VerticalRatioFormatter
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
@@ -124,6 +127,10 @@ internal fun resolveOverlayValueForChart(
         )
         TelemetryMetricType.VERTICAL_OSCILLATION ->
             RunningDynamicsChartMath.verticalOscillationToDisplayUnit(rawValue, unit)
+        TelemetryMetricType.STEP_LENGTH ->
+            RunningDynamicsChartMath.stepLengthToDisplayUnit(rawValue, unit)
+        TelemetryMetricType.TEMPERATURE ->
+            RunningDynamicsChartMath.temperatureToDisplayUnit(rawValue, unit)
         else -> rawValue
     }
 }
@@ -166,52 +173,93 @@ internal fun formatOverlayScalarWithUnit(
     paceCeilingMinKm: Float = TuningPreferencesDefaults.DEFAULT_PACE_CEILING_MIN_KM,
     locale: Locale = Locale.getDefault(),
     altitudeFormatter: AltitudeFormatter? = null,
-    speedFormatter: SpeedFormatter? = null
+    speedFormatter: SpeedFormatter? = null,
+    gctLeftLabel: String = "L",
+    gctRightLabel: String = "R"
 ): String {
     if (!rawValue.isFinite()) return "--"
-    val usesGlobalDefaultLocaleAndUnit = locale == Locale.getDefault() &&
+    val usesGlobalDefaults = locale == Locale.getDefault() &&
         runCatching { TrainingApplication.getUnit() == unit }.getOrDefault(false)
     return when (metricType) {
         TelemetryMetricType.HEART_RATE -> "${rawValue.roundToInt()} bpm"
         TelemetryMetricType.POWER -> "${rawValue.roundToInt()} W"
         TelemetryMetricType.CADENCE -> "${rawValue.roundToInt()} rpm"
-        TelemetryMetricType.SPEED -> {
-            if (speedFormatter != null && usesGlobalDefaultLocaleAndUnit) {
-                runCatching { speedFormatter.format_with_units(rawValue) }.getOrNull()
-            } else {
-                null
-            } ?: run {
-                val speedUser = MyHelper.mps2userUnit(rawValue, unit)
-                val suffix = if (unit == MyUnits.IMPERIAL) "mile/h" else "km/h"
-                String.format(locale, "%.1f %s", speedUser, suffix)
-            }
-        }
-        TelemetryMetricType.PACE -> {
-            val paceMin = TelemetryMetricUtils.convertSpeedMpsToPaceMinutes(rawValue, unit, paceCeilingMinKm)
-                ?: return "--"
-            val suffix = if (unit == MyUnits.IMPERIAL) "min/mile" else "min/km"
-            "${TelemetryMetricUtils.formatPaceMinutes(paceMin)} $suffix"
-        }
+        TelemetryMetricType.SPEED -> formatOverlaySpeed(rawValue, unit, locale, usesGlobalDefaults, speedFormatter)
+        TelemetryMetricType.PACE -> formatOverlayPace(rawValue, unit, paceCeilingMinKm)
         TelemetryMetricType.SLOPE -> String.format(locale, "%.1f%%", rawValue)
-        TelemetryMetricType.ALTITUDE -> {
-            val resolvedAltitudeFormatter = altitudeFormatter ?: runCatching { AltitudeFormatter() }.getOrNull()
-            if (resolvedAltitudeFormatter != null && usesGlobalDefaultLocaleAndUnit) {
-                runCatching { resolvedAltitudeFormatter.format_with_units(rawValue) }.getOrNull()
-            } else {
-                null
-            } ?: run {
-                val altUser = if (unit == MyUnits.IMPERIAL) rawValue / BANALService.METER_PER_FOOT else rawValue
-                val suffix = if (unit == MyUnits.IMPERIAL) "ft" else "m"
-                String.format(locale, "%,.0f %s", altUser, suffix)
-            }
-        }
+        TelemetryMetricType.ALTITUDE ->
+            formatOverlayAltitude(rawValue, unit, locale, usesGlobalDefaults, altitudeFormatter)
         TelemetryMetricType.W_PRIME_BAL -> String.format(locale, "%.1f kJ", rawValue)
         TelemetryMetricType.HRV_DFA_A1 -> String.format(locale, "%.2f", rawValue)
         TelemetryMetricType.HRV_RMSSD -> String.format(locale, "%.1f ms", rawValue)
-        TelemetryMetricType.VERTICAL_OSCILLATION ->
-            VerticalOscillationFormatter().formatWithUnits(rawValue, unit, locale)
-        TelemetryMetricType.GROUND_CONTACT_TIME -> "${rawValue.roundToInt()} ms"
+        else -> formatOverlayExtendedScalar(rawValue, metricType, unit, locale, gctLeftLabel, gctRightLabel)
     }
+}
+
+private fun formatOverlaySpeed(
+    rawValue: Double,
+    unit: MyUnits,
+    locale: Locale,
+    usesGlobalDefaults: Boolean,
+    speedFormatter: SpeedFormatter?
+): String {
+    val formatted = if (speedFormatter != null && usesGlobalDefaults) {
+        runCatching { speedFormatter.format_with_units(rawValue) }.getOrNull()
+    } else {
+        null
+    }
+    return formatted ?: run {
+        val speedUser = MyHelper.mps2userUnit(rawValue, unit)
+        val suffix = if (unit == MyUnits.IMPERIAL) "mile/h" else "km/h"
+        String.format(locale, "%.1f %s", speedUser, suffix)
+    }
+}
+
+private fun formatOverlayPace(rawValue: Double, unit: MyUnits, paceCeilingMinKm: Float): String {
+    val paceMin = TelemetryMetricUtils.convertSpeedMpsToPaceMinutes(rawValue, unit, paceCeilingMinKm)
+    return paceMin?.let {
+        val suffix = if (unit == MyUnits.IMPERIAL) "min/mile" else "min/km"
+        "${TelemetryMetricUtils.formatPaceMinutes(it)} $suffix"
+    } ?: "--"
+}
+
+private fun formatOverlayAltitude(
+    rawValue: Double,
+    unit: MyUnits,
+    locale: Locale,
+    usesGlobalDefaults: Boolean,
+    altitudeFormatter: AltitudeFormatter?
+): String {
+    val resolved = altitudeFormatter ?: runCatching { AltitudeFormatter() }.getOrNull()
+    val formatted = if (resolved != null && usesGlobalDefaults) {
+        runCatching { resolved.format_with_units(rawValue) }.getOrNull()
+    } else {
+        null
+    }
+    return formatted ?: run {
+        val altUser = if (unit == MyUnits.IMPERIAL) rawValue / BANALService.METER_PER_FOOT else rawValue
+        val suffix = if (unit == MyUnits.IMPERIAL) "ft" else "m"
+        String.format(locale, "%,.0f %s", altUser, suffix)
+    }
+}
+
+private fun formatOverlayExtendedScalar(
+    rawValue: Double,
+    metricType: TelemetryMetricType,
+    unit: MyUnits,
+    locale: Locale,
+    gctLeftLabel: String,
+    gctRightLabel: String
+): String = when (metricType) {
+    TelemetryMetricType.VERTICAL_OSCILLATION ->
+        VerticalOscillationFormatter().formatWithUnits(rawValue, unit, locale)
+    TelemetryMetricType.GROUND_CONTACT_TIME -> "${rawValue.roundToInt()} ms"
+    TelemetryMetricType.STEP_LENGTH -> StepLengthFormatter().formatWithUnits(rawValue, unit, locale)
+    TelemetryMetricType.VERTICAL_RATIO -> VerticalRatioFormatter().formatWithUnits(rawValue, locale)
+    TelemetryMetricType.GROUND_CONTACT_BALANCE ->
+        GroundContactBalanceFormatter().format(rawValue, locale, gctLeftLabel, gctRightLabel)
+    TelemetryMetricType.TEMPERATURE -> RunningDynamicsChartMath.formatTemperatureWithUnits(rawValue, unit, locale)
+    else -> "--"
 }
 
 @Composable
@@ -235,12 +283,22 @@ internal fun formatMeanForMetric(
         configuration.locales.let { if (it.isEmpty) Locale.getDefault() else it[0] }
     }
     val rounded = kotlin.math.round(meanValue).toInt()
+    val gctLeftShort = stringResource(R.string.gct_balance_left_short)
+    val gctRightShort = stringResource(R.string.gct_balance_right_short)
     return when (metricType) {
         TelemetryMetricType.HEART_RATE -> stringResource(R.string.chart_overlay_mean_bpm, rounded)
         TelemetryMetricType.POWER -> stringResource(R.string.chart_overlay_mean_watt, rounded)
         TelemetryMetricType.CADENCE -> stringResource(R.string.chart_overlay_mean_rpm, rounded)
         else -> {
-            val valueStr = formatOverlayScalarWithUnit(meanValue, metricType, unit, paceCeilingMinKm, locale = currentLocale)
+            val valueStr = formatOverlayScalarWithUnit(
+                rawValue = meanValue,
+                metricType = metricType,
+                unit = unit,
+                paceCeilingMinKm = paceCeilingMinKm,
+                locale = currentLocale,
+                gctLeftLabel = gctLeftShort,
+                gctRightLabel = gctRightShort
+            )
             stringResource(R.string.chart_overlay_mean_value, valueStr)
         }
     }
@@ -513,7 +571,9 @@ internal fun formatTelemetryHeaderWithOverlays(
     locale: Locale = Locale.getDefault(),
     speedFormatter: SpeedFormatter? = null,
     altitudeFormatter: AltitudeFormatter? = null,
-    sourceLabelResolver: (String) -> String = { it }
+    sourceLabelResolver: (String) -> String = { it },
+    gctLeftLabel: String = "L",
+    gctRightLabel: String = "R"
 ): String {
     if (activePrimaryText == null && (overlayScrubTarget == null || activeOverlays.isEmpty())) {
         return baseHeading
@@ -538,7 +598,9 @@ internal fun formatTelemetryHeaderWithOverlays(
                 paceCeilingMinKm = paceCeilingMinKm,
                 locale = locale,
                 altitudeFormatter = altitudeFormatter,
-                speedFormatter = speedFormatter
+                speedFormatter = speedFormatter,
+                gctLeftLabel = gctLeftLabel,
+                gctRightLabel = gctRightLabel
             )
             parts.add("${sourceLabelResolver(series.sourceName)}: $formatted")
         }

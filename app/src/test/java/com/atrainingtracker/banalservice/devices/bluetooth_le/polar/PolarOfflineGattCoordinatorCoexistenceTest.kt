@@ -25,10 +25,21 @@ import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.MyRemoteDevice
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.polar.androidcommunications.api.ble.BleLogger
+import com.polar.androidcommunications.api.ble.model.DisInfo
 import com.polar.sdk.api.PolarBleApi
 import com.polar.sdk.api.PolarBleApiCallback
 import com.polar.sdk.api.model.PolarDeviceInfo
+import com.polar.sdk.api.model.PolarHealthThermometerData
+import com.polar.sdk.api.model.PolarHrData
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -893,5 +904,342 @@ class PolarOfflineGattCoordinatorCoexistenceTest {
         assertEquals(55, PolarOfflineGattCoordinator.getLastBatteryLevel(verityId))
         PolarOfflineGattCoordinator.releasePolarApi(api)
         assertNull(PolarOfflineGattCoordinator.getLastBatteryLevel(verityId))
+    }
+
+    @Test
+    @Tst("TST-SET-145.2")
+    fun testAccChannelMutex_enforcesAliasClosureForPreAndLateAliasesAndBlankRejection_TST_SET_145_2() {
+        assertFalse(PolarOfflineGattCoordinator.tryAcquireAccChannel("", PolarOfflineGattCoordinator.ACC_OWNER_ONLINE))
+        assertFalse(PolarOfflineGattCoordinator.tryAcquireAccChannel("   ", PolarOfflineGattCoordinator.ACC_OWNER_OFFLINE))
+        assertNull(PolarOfflineGattCoordinator.getAccChannelOwner(" "))
+
+        // Pre-registered MAC <-> 8-hex alias mutual exclusion & cross-alias release
+        val mac1 = "24:AC:AC:24:82:56"
+        val id1 = "24825632"
+        PolarOfflineGattCoordinator.registerDeviceAliases(mac1, id1)
+        assertTrue(PolarOfflineGattCoordinator.tryAcquireAccChannel(mac1, PolarOfflineGattCoordinator.ACC_OWNER_ONLINE))
+        assertFalse(PolarOfflineGattCoordinator.tryAcquireAccChannel(id1, PolarOfflineGattCoordinator.ACC_OWNER_OFFLINE))
+        assertEquals(PolarOfflineGattCoordinator.ACC_OWNER_ONLINE, PolarOfflineGattCoordinator.getAccChannelOwner(mac1))
+        assertEquals(PolarOfflineGattCoordinator.ACC_OWNER_ONLINE, PolarOfflineGattCoordinator.getAccChannelOwner(id1))
+        // Non-owner release must be ignored
+        PolarOfflineGattCoordinator.releaseAccChannel(id1, PolarOfflineGattCoordinator.ACC_OWNER_OFFLINE)
+        assertEquals(PolarOfflineGattCoordinator.ACC_OWNER_ONLINE, PolarOfflineGattCoordinator.getAccChannelOwner(mac1))
+        // Owning release via alternate alias releases full closure
+        PolarOfflineGattCoordinator.releaseAccChannel(id1, PolarOfflineGattCoordinator.ACC_OWNER_ONLINE)
+        assertNull(PolarOfflineGattCoordinator.getAccChannelOwner(mac1))
+        assertNull(PolarOfflineGattCoordinator.getAccChannelOwner(id1))
+        assertTrue(PolarOfflineGattCoordinator.tryAcquireAccChannel(id1, PolarOfflineGattCoordinator.ACC_OWNER_OFFLINE))
+        PolarOfflineGattCoordinator.releaseAccChannel(mac1, PolarOfflineGattCoordinator.ACC_OWNER_OFFLINE)
+        assertNull(PolarOfflineGattCoordinator.getAccChannelOwner(id1))
+
+        // Late-registered alias after initial acquire must still block colliding owner
+        val mac2 = "AA:BB:CC:DD:EE:99"
+        val id2 = "CAFE1234"
+        assertTrue(PolarOfflineGattCoordinator.tryAcquireAccChannel(mac2, PolarOfflineGattCoordinator.ACC_OWNER_ONLINE))
+        PolarOfflineGattCoordinator.registerDeviceAliases(mac2, id2)
+        assertFalse(PolarOfflineGattCoordinator.tryAcquireAccChannel(id2, PolarOfflineGattCoordinator.ACC_OWNER_OFFLINE))
+        assertEquals(PolarOfflineGattCoordinator.ACC_OWNER_ONLINE, PolarOfflineGattCoordinator.getAccChannelOwner(id2))
+        PolarOfflineGattCoordinator.releaseAccChannel(id2, PolarOfflineGattCoordinator.ACC_OWNER_ONLINE)
+        assertNull(PolarOfflineGattCoordinator.getAccChannelOwner(mac2))
+    }
+
+    @Test
+    @Tst("TST-SET-145.2")
+    fun testRegisterDeviceAliases_concurrentTransitiveMergesProduceSymmetricClosure_TST_SET_145_2() {
+        repeat(40) { round ->
+            PolarOfflineGattCoordinator.resetForTesting()
+            val a = "AA:00:00:00:00:%02X".format(round)
+            val b = "100000%02X".format(round)
+            val c = "BB:00:00:00:00:%02X".format(round)
+            val d = "200000%02X".format(round)
+            val start = CountDownLatch(1)
+            val done = CountDownLatch(3)
+            val errors = CopyOnWriteArrayList<Throwable>()
+            listOf(a to b, b to c, c to d).forEach { (x, y) ->
+                Thread {
+                    try {
+                        start.await()
+                        PolarOfflineGattCoordinator.registerDeviceAliases(x, y)
+                    } catch (t: Throwable) {
+                        errors.add(t)
+                    } finally {
+                        done.countDown()
+                    }
+                }.start()
+            }
+            start.countDown()
+            assertTrue(done.await(5, TimeUnit.SECONDS))
+            assertTrue("Unexpected concurrency errors: $errors", errors.isEmpty())
+            val all = listOf(a, b, c, d)
+            for (x in all) {
+                for (y in all) {
+                    assertTrue(
+                        "Round $round: alias graph must be symmetric/transitive for $x <-> $y",
+                        PolarOfflineGattCoordinator.matchesDeviceIdentifier(x, y)
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    @Tst("TST-SET-145.2")
+    fun testMultiplexerCallback_isolatesThrowingListenerAcrossAllOverridesAndConnectAwait_TST_SET_145_2() = runBlocking {
+        val sharedApi = mockk<PolarBleApi>(relaxed = true)
+        PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> sharedApi }
+        val api = PolarOfflineGattCoordinator.acquirePolarApi(context)
+        val polarId = "24825632"
+        val mac = "24:AC:AC:24:82:56"
+        val info = PolarDeviceInfo(polarId, mac, -55, "Polar Sense $polarId", true)
+
+        val throwingCallback = object : PolarBleApiCallback() {
+            override fun blePowerStateChanged(powered: Boolean) = throw IllegalStateException("boom power")
+            override fun deviceConnecting(polarDeviceInfo: PolarDeviceInfo) = throw IllegalStateException("boom connecting")
+            override fun deviceConnected(polarDeviceInfo: PolarDeviceInfo) = throw IllegalStateException("boom connected")
+            @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+            override fun deviceDisconnected(polarDeviceInfo: PolarDeviceInfo) = throw IllegalStateException("boom disconnected")
+            override fun bleSdkFeatureReady(identifier: String, feature: PolarBleApi.PolarBleSdkFeature) =
+                throw IllegalStateException("boom feature")
+            override fun batteryLevelReceived(identifier: String, level: Int) = throw IllegalStateException("boom battery")
+            override fun hrNotificationReceived(identifier: String, data: PolarHrData.PolarHrSample) =
+                throw IllegalStateException("boom hr")
+            override fun disInformationReceived(identifier: String, uuid: UUID, value: String) =
+                throw IllegalStateException("boom dis1")
+            override fun disInformationReceived(identifier: String, disInfo: DisInfo) =
+                throw IllegalStateException("boom dis2")
+            override fun htsNotificationReceived(identifier: String, data: PolarHealthThermometerData) =
+                throw IllegalStateException("boom hts")
+        }
+
+        val deliveredEvents = AtomicInteger(0)
+        val healthyCallback = object : PolarBleApiCallback() {
+            override fun blePowerStateChanged(powered: Boolean) { deliveredEvents.incrementAndGet() }
+            override fun deviceConnecting(polarDeviceInfo: PolarDeviceInfo) { deliveredEvents.incrementAndGet() }
+            override fun deviceConnected(polarDeviceInfo: PolarDeviceInfo) { deliveredEvents.incrementAndGet() }
+            @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+            override fun deviceDisconnected(polarDeviceInfo: PolarDeviceInfo) { deliveredEvents.incrementAndGet() }
+            override fun bleSdkFeatureReady(identifier: String, feature: PolarBleApi.PolarBleSdkFeature) {
+                deliveredEvents.incrementAndGet()
+            }
+            override fun batteryLevelReceived(identifier: String, level: Int) { deliveredEvents.incrementAndGet() }
+            override fun hrNotificationReceived(identifier: String, data: PolarHrData.PolarHrSample) {
+                deliveredEvents.incrementAndGet()
+            }
+            override fun disInformationReceived(identifier: String, uuid: UUID, value: String) {
+                deliveredEvents.incrementAndGet()
+            }
+            override fun disInformationReceived(identifier: String, disInfo: DisInfo) {
+                deliveredEvents.incrementAndGet()
+            }
+            override fun htsNotificationReceived(identifier: String, data: PolarHealthThermometerData) {
+                deliveredEvents.incrementAndGet()
+            }
+        }
+
+        PolarOfflineGattCoordinator.registerActiveSession(polarId, api, throwingCallback, mac)
+        PolarOfflineGattCoordinator.registerActiveSession(mac, api, healthyCallback, polarId)
+
+        val mux = PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting()
+        mux.blePowerStateChanged(true)
+        mux.deviceConnecting(info)
+        mux.deviceConnected(info)
+        mux.bleSdkFeatureReady(polarId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+        mux.batteryLevelReceived(polarId, 82)
+        mux.hrNotificationReceived(polarId, PolarHrData.PolarHrSample(72, 72, 0, emptyList(), emptyList(), false, false, false))
+        mux.disInformationReceived(polarId, UUID.randomUUID(), "Polar")
+        mux.disInformationReceived(polarId, DisInfo("2A29", "Polar"))
+        mux.htsNotificationReceived(polarId, mockk(relaxed = true))
+        mux.deviceDisconnected(info)
+        assertEquals("All 10 callbacks must reach sibling listener despite throwing listener #1", 10, deliveredEvents.get())
+
+        // Verify connectWithinTimeout and awaitFeaturesReady are NOT starved by throwing listener #1
+        coEvery { sharedApi.waitForConnection(polarId) } coAnswers { kotlinx.coroutines.delay(5_000L) }
+        every { sharedApi.isFeatureReady(any(), any()) } returns false
+        val connectDeferred = async { PolarOfflineGattCoordinator.connectWithinTimeout(api, polarId, 2_000L) }
+        val featureDeferred = async {
+            PolarOfflineGattCoordinator.awaitFeaturesReady(
+                api, polarId, setOf(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING), 2_000L
+            )
+        }
+        kotlinx.coroutines.yield()
+        mux.deviceConnected(info)
+        mux.bleSdkFeatureReady(polarId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING)
+        assertTrue("connectWithinTimeout must succeed despite throwing listener #1", connectDeferred.await())
+        assertTrue("awaitFeaturesReady must succeed despite throwing listener #1", featureDeferred.await())
+
+        // Verify fatal JVM Error is NOT swallowed
+        val fatalCallback = object : PolarBleApiCallback() {
+            override fun blePowerStateChanged(powered: Boolean) = throw AssertionError("fatal jvm error")
+            override fun disInformationReceived(identifier: String, disInfo: DisInfo) = Unit
+            override fun htsNotificationReceived(identifier: String, data: PolarHealthThermometerData) = Unit
+        }
+        PolarOfflineGattCoordinator.registerActiveSession("FATAL123", api, fatalCallback)
+        var caughtError: Throwable? = null
+        try {
+            mux.blePowerStateChanged(true)
+        } catch (e: AssertionError) {
+            caughtError = e
+        }
+        assertNotNull("Fatal JVM Error must propagate out of dispatchToListeners", caughtError)
+        PolarOfflineGattCoordinator.releasePolarApi(api)
+    }
+
+    @Test
+    @Tst("TST-SET-145.3")
+    fun testAcquireAndReleasePolarApi_atomicCallbackInstallErrorRethrowAndInLockCleanup_TST_SET_145_3() {
+        // Part A: Fatal Error in bleLoggerDisabler or setApiCallback propagates leaving sharedApi == null
+        val failingApi = mockk<PolarBleApi>(relaxed = true)
+        every { failingApi.setApiCallback(any()) } throws AssertionError("fatal callback error")
+        PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> failingApi }
+        var caught: Throwable? = null
+        try {
+            PolarOfflineGattCoordinator.acquirePolarApi(context)
+        } catch (e: AssertionError) {
+            caught = e
+        }
+        assertNotNull("Fatal Error in setApiCallback must propagate", caught)
+        assertNull("sharedApi must remain null after fatal setApiCallback Error", PolarOfflineGattCoordinator.getSharedApiForTesting())
+        assertEquals(0, PolarOfflineGattCoordinator.getActiveLeaseCountForTesting())
+
+        PolarOfflineGattCoordinator.resetForTesting()
+        PolarOfflineGattCoordinator.bleLoggerDisabler = { throw AssertionError("fatal logger error") }
+        PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> mockk(relaxed = true) }
+        caught = null
+        try {
+            PolarOfflineGattCoordinator.acquirePolarApi(context)
+        } catch (e: AssertionError) {
+            caught = e
+        }
+        assertNotNull("Fatal Error in bleLoggerDisabler must propagate", caught)
+        assertNull("sharedApi must remain null after fatal bleLoggerDisabler Error", PolarOfflineGattCoordinator.getSharedApiForTesting())
+        assertEquals(0, PolarOfflineGattCoordinator.getActiveLeaseCountForTesting())
+
+        // Part B: Second concurrent acquirePolarApi MUST block until setApiCallback(multiplexerCallback) finishes
+        PolarOfflineGattCoordinator.resetForTesting()
+        val api1 = mockk<PolarBleApi>(relaxed = true)
+        val api2 = mockk<PolarBleApi>(relaxed = true)
+        val callbackEntered = CountDownLatch(1)
+        val allowCallbackFinish = CountDownLatch(1)
+        val callbackFinished = AtomicBoolean(false)
+        val shutDownEntered = CountDownLatch(1)
+        val allowShutDownFinish = CountDownLatch(1)
+
+        every { api1.setApiCallback(any()) } answers {
+            val cb = firstArg<com.polar.sdk.api.PolarBleApiCallbackProvider>()
+            callbackEntered.countDown()
+            assertTrue(allowCallbackFinish.await(5, TimeUnit.SECONDS))
+            // Synchronous blePowerStateChanged during setApiCallback must not deadlock
+            cb.blePowerStateChanged(true)
+            callbackFinished.set(true)
+        }
+        every { api1.shutDown() } answers {
+            shutDownEntered.countDown()
+            assertTrue(allowShutDownFinish.await(5, TimeUnit.SECONDS))
+        }
+        val factoryCalls = AtomicInteger(0)
+        PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ ->
+            if (factoryCalls.getAndIncrement() == 0) api1 else api2
+        }
+
+        val acquired1 = AtomicReference<PolarBleApi?>()
+        val acquired2 = AtomicReference<PolarBleApi?>()
+        val thread2ObservedUnwired = AtomicBoolean(false)
+        val t1 = Thread { acquired1.set(PolarOfflineGattCoordinator.acquirePolarApi(context)) }
+        t1.start()
+        assertTrue(callbackEntered.await(5, TimeUnit.SECONDS))
+
+        val t2 = Thread {
+            val api = PolarOfflineGattCoordinator.acquirePolarApi(context)
+            if (!callbackFinished.get()) thread2ObservedUnwired.set(true)
+            acquired2.set(api)
+        }
+        t2.start()
+        // Wait deterministically until t2 is BLOCKED contending on apiLock before releasing setApiCallback
+        val deadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        while (t2.state != Thread.State.BLOCKED && System.nanoTime() < deadlineNs) {
+            Thread.yield()
+        }
+        assertEquals("Concurrent acquirePolarApi thread must block on apiLock while setApiCallback runs", Thread.State.BLOCKED, t2.state)
+        allowCallbackFinish.countDown()
+        t1.join(5_000)
+        t2.join(5_000)
+        assertFalse("Concurrent acquirePolarApi must never observe sharedApi before setApiCallback finishes", thread2ObservedUnwired.get())
+        assertSame(api1, acquired1.get())
+        assertSame(api1, acquired2.get())
+        assertEquals(2, PolarOfflineGattCoordinator.getActiveLeaseCountForTesting())
+
+        // Part C: releasePolarApi(1 -> 0) clears maps INSIDE apiLock so racing acquirePolarApi(api2) state is never wiped
+        val mux = PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting()
+        val info1 = PolarDeviceInfo("1111AAAA", "AA:BB:CC:DD:EE:11", -55, "Polar H10 1111AAAA", true)
+        val info2 = PolarDeviceInfo("2222BBBB", "AA:BB:CC:DD:EE:22", -55, "Polar Sense 2222BBBB", true)
+        mux.deviceConnected(info1)
+        mux.batteryLevelReceived("1111AAAA", 42)
+        PolarOfflineGattCoordinator.releasePolarApi(api1) // 2 -> 1
+        assertTrue(PolarOfflineGattCoordinator.isDeviceConnected("1111AAAA"))
+
+        val releaser = Thread { PolarOfflineGattCoordinator.releasePolarApi(api1) } // 1 -> 0
+        releaser.start()
+        assertTrue(shutDownEntered.await(5, TimeUnit.SECONDS))
+        // api1 released apiLock and is inside api1.shutDown(); old state MUST already be cleared
+        assertFalse(PolarOfflineGattCoordinator.isDeviceConnected("1111AAAA"))
+        assertNull(PolarOfflineGattCoordinator.getLastBatteryLevel("1111AAAA"))
+
+        // Concurrent re-acquire creates api2 and populates fresh live connection + battery state
+        val reacquired = PolarOfflineGattCoordinator.acquirePolarApi(context)
+        assertSame(api2, reacquired)
+        mux.deviceConnected(info2)
+        mux.batteryLevelReceived("2222BBBB", 88)
+
+        // Let api1.shutDown() finish — MUST NOT wipe api2's live state
+        allowShutDownFinish.countDown()
+        releaser.join(5_000)
+        assertTrue("api2 connectedDeviceIds must survive api1.shutDown() completion", PolarOfflineGattCoordinator.isDeviceConnected("2222BBBB"))
+        assertEquals("api2 batteryCache must survive api1.shutDown() completion", 88, PolarOfflineGattCoordinator.getLastBatteryLevel("2222BBBB"))
+        PolarOfflineGattCoordinator.releasePolarApi(api2)
+    }
+
+    @Test
+    @Tst("TST-SET-145.4")
+    fun testFindEnabledPolarDevice_excludesUnpairedRowsAndResolvesPairedRows_TST_SET_145_4() {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val unpairedH10Id = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, "AA:BB:CC:DD:EE:F1", "Polar H10 11112222", "Polar Electro", 90, false
+        )
+        db.setPolarH10OfflineRecordingEnabled(unpairedH10Id, true)
+        val unpairedVerityId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, "AA:BB:CC:DD:EE:F2", "Polar Verity Sense 33334444", "Polar Electro", 90, false
+        )
+        db.setPolarH10OfflineRecordingEnabled(unpairedVerityId, true)
+
+        mockkStatic(BANALService::class)
+        try {
+            every { BANALService.getDeviceManager() } returns null
+            assertNull(
+                "Unpaired Polar H10 must be excluded by findEnabledPolarDevice",
+                PolarOfflineGattCoordinator.findEnabledPolarDevice(context) { name, _ ->
+                    PolarOfflineGattCoordinator.isPolarH10Name(name)
+                }
+            )
+            assertNull(
+                "Unpaired Polar Verity Sense must be excluded by findEnabledPolarDevice",
+                PolarOfflineGattCoordinator.findEnabledPolarDevice(context) { name, _ ->
+                    PolarOfflineGattCoordinator.isPolarVeritySenseName(name)
+                }
+            )
+
+            // Add a paired H10 alongside the unpaired H10 -> resolves strictly the paired device
+            val pairedH10Id = db.insertNewBluetoothDeviceIntoDB(
+                DeviceType.HRM, "AA:BB:CC:DD:EE:F3", "Polar H10 55556666", "Polar Electro", 95, true
+            )
+            db.setPolarH10OfflineRecordingEnabled(pairedH10Id, true)
+            val resolved = PolarOfflineGattCoordinator.findEnabledPolarDevice(context) { name, _ ->
+                PolarOfflineGattCoordinator.isPolarH10Name(name)
+            }
+            assertNotNull(resolved)
+            assertEquals(pairedH10Id, resolved?.deviceId)
+            assertEquals("55556666", resolved?.polarId)
+        } finally {
+            unmockkStatic(BANALService::class)
+        }
     }
 }

@@ -166,4 +166,50 @@ class AttFusedColdStartHelperTest {
         helper.resetHeadingAnchor()
         assertFalse(helper.hasAnchoredHeading)
     }
+
+    @Test
+    @Tst("TST-STB-050.3")
+    fun freshFastWheelSpeed_releasesPinOnTick1_whileSlowWheelAndNoWheelKeepExistingGuards() {
+        val helper = AttFusedColdStartHelper()
+
+        // Stationary anchor at t = 0
+        helper.evaluateStep(
+            eastM = 0.0, northM = 0.0, accuracyMeters = 18.0, timestampMs = 1_000L,
+            hasTrustedGpsSpeed = true, gpsSpeedMps = 0.0, bearingDeg = null,
+            isWheelMoving = false, isStationary = true, isStationaryByClassifier = false, activeMotionModeOrSteps = false
+        )
+
+        // Slow wheel nudge (< 1.5 m/s) on Tick 1 must NOT release immediately
+        val slowTick1 = helper.evaluateStep(
+            eastM = 0.2, northM = 0.2, accuracyMeters = 18.0, timestampMs = 2_000L,
+            hasTrustedGpsSpeed = true, gpsSpeedMps = 0.0, bearingDeg = null,
+            isWheelMoving = true, isStationary = false, isStationaryByClassifier = false, activeMotionModeOrSteps = false,
+            freshWheelSpeedMps = 0.8
+        )
+        assertFalse("Slow wheel nudge (< 1.5 m/s) on Tick 1 must wait for 2nd fix", slowTick1.shouldReleasePin)
+
+        // Reset via stationary tick, then fast BLE wheel >= 1.5 m/s releases on Tick 1 even with 23 m GPS accuracy
+        helper.evaluateStep(
+            eastM = 0.0, northM = 0.0, accuracyMeters = 18.0, timestampMs = 3_000L,
+            hasTrustedGpsSpeed = true, gpsSpeedMps = 0.0, bearingDeg = null,
+            isWheelMoving = false, isStationary = true, isStationaryByClassifier = false, activeMotionModeOrSteps = false
+        )
+        val fastTick1 = helper.evaluateStep(
+            eastM = 0.5, northM = 0.5, accuracyMeters = 23.0, timestampMs = 4_000L,
+            hasTrustedGpsSpeed = false, gpsSpeedMps = Double.NaN, bearingDeg = null,
+            isWheelMoving = true, isStationary = false, isStationaryByClassifier = false, activeMotionModeOrSteps = false,
+            freshWheelSpeedMps = 1.76
+        )
+        assertTrue("Fresh moving wheel >= 1.5 m/s must release cold-start pin on Tick 1", fastTick1.shouldReleasePin)
+
+        // Non-wheel indoor GPS wander stays blocked even if freshWheelSpeedMps were non-zero when isWheelMoving = false
+        val noWheel = AttFusedColdStartHelper()
+        val wander = noWheel.evaluateStep(
+            eastM = 1.0, northM = 0.5, accuracyMeters = 16.0, timestampMs = 5_000L,
+            hasTrustedGpsSpeed = true, gpsSpeedMps = 1.8, bearingDeg = null,
+            isWheelMoving = false, isStationary = false, isStationaryByClassifier = false, activeMotionModeOrSteps = true,
+            freshWheelSpeedMps = 2.0
+        )
+        assertFalse("Non-wheel fix must never trigger immediate wheel release", wander.shouldReleasePin)
+    }
 }

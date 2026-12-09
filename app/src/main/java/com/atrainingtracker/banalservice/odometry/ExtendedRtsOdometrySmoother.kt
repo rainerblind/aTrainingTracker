@@ -108,8 +108,19 @@ object ExtendedRtsOdometrySmoother {
     private const val TRANSITION_ENVELOPE_MAX_GAP_MS = 6_000L
     private const val SPEED_ENVELOPE_HALF_WIDTH = 4
     private const val SPEED_ENVELOPE_MAX_GAP_MS = 5_000L
+    private const val MAX_DOPPLER_GNSS_ACCURACY_METERS = 50.0 // Live ReplayConfig.gnssMaxAccuracyM (REQ-FIL-077.1)
 
     private fun validAccuracy(s: RawOdometrySample): Double? = s.accuracyMeters?.takeIf { it.isFinite() && it > 0.0 }
+
+    private fun isGnssSpeedTrusted(s: RawOdometrySample): Boolean =
+        validAccuracy(s).let { it == null || it <= UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS }
+
+    private fun isDopplerSpeedTrusted(s: RawOdometrySample): Boolean {
+        val acc = validAccuracy(s) ?: return true
+        return acc <= UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS ||
+            (acc <= MAX_DOPPLER_GNSS_ACCURACY_METERS &&
+                (s.carriageMode.isRunningMode() || s.carriageMode.isCyclingMode()))
+    }
 
     private fun isPrefixRest(s: RawOdometrySample, stat: Boolean, acc: Double?, lim: Double): Boolean {
         val wMove = s.wheelSpeedMps?.let { it.isFinite() && it > STATIONARY_SPEED_THRESHOLD_MPS } == true
@@ -140,9 +151,11 @@ object ExtendedRtsOdometrySmoother {
         val wheel = sample.wheelSpeedMps?.takeIf { it.isFinite() }
         val speed = sample.speedMps?.takeIf { it.isFinite() }
         if (wheel != null && wheel > STATIONARY_SPEED_THRESHOLD_MPS) return false
+        val gnssTrusted = isGnssSpeedTrusted(sample)
         val wheelStop = sample.wheelStoppedConfirmed &&
-            (speed == null || speed <= WheelSpeedFreshnessTracker.WHEEL_STOPPED_MAX_GNSS_SPEED_MPS)
-        val carriageStop = sample.carriageMode == PhoneCarriageMode.STATIONARY && (speed == null || speed <= 0.25)
+            (!gnssTrusted || speed == null || speed <= WheelSpeedFreshnessTracker.WHEEL_STOPPED_MAX_GNSS_SPEED_MPS)
+        val carriageStop = sample.carriageMode == PhoneCarriageMode.STATIONARY &&
+            (!gnssTrusted || speed == null || speed <= 0.25)
         return wheelStop || carriageStop || (speed != null && speed <= STATIONARY_SPEED_THRESHOLD_MPS)
     }
 
@@ -161,8 +174,12 @@ object ExtendedRtsOdometrySmoother {
         dst[0][2] = 0.0
         dst[1][2] = 0.0
         if (symmetric) {
-            dst[2][0] = 0.0
-            dst[2][1] = 0.0
+            for (i in 0 until STATE_DIM) {
+                if (i != 2) {
+                    dst[i][2] = 0.0
+                    dst[2][i] = 0.0
+                }
+            }
         }
     }
 
@@ -207,7 +224,8 @@ object ExtendedRtsOdometrySmoother {
         discontinuityMask: BooleanArray? = null,
         maxSpeedEnvelope: DoubleArray? = null,
         pauseGapMask: BooleanArray? = null,
-        wheelSpeedActiveMask: BooleanArray? = null
+        wheelSpeedActiveMask: BooleanArray? = null,
+        velocityDecoupled: Boolean = false
     ): List<SmoothedOdometryPoint> {
         val n = snapshots.size
         val result = when (n) {
@@ -215,7 +233,8 @@ object ExtendedRtsOdometrySmoother {
             1 -> listOf(buildSingleSnapshotPoint(snapshots[0], refLat, refLon, stationaryMask, maxSpeedEnvelope))
             else -> {
                 val masks = RtsBackwardMasks(
-                    stationaryMask, discontinuityMask, maxSpeedEnvelope, pauseGapMask, wheelSpeedActiveMask
+                    stationaryMask, discontinuityMask, maxSpeedEnvelope,
+                    pauseGapMask, wheelSpeedActiveMask, velocityDecoupled
                 )
                 val smoothedStates = Array(n) { DoubleArray(STATE_DIM) }
                 val smoothedCovs = Array(n) { Array(STATE_DIM) { DoubleArray(STATE_DIM) } }
@@ -228,7 +247,8 @@ object ExtendedRtsOdometrySmoother {
 
     private class RtsBackwardMasks(
         val stationary: BooleanArray?, val discontinuity: BooleanArray?,
-        val maxSpeedEnvelope: DoubleArray?, val pauseGap: BooleanArray?, val wheelActive: BooleanArray?
+        val maxSpeedEnvelope: DoubleArray?, val pauseGap: BooleanArray?,
+        val wheelActive: BooleanArray?, val velocityDecoupled: Boolean = false
     )
 
     private class RtsBackwardScratch {
@@ -355,6 +375,11 @@ object ExtendedRtsOdometrySmoother {
         s.deltaX[3] = UnicycleOdometryEkf.normalizeAngle(s.deltaX[3])
         matVecMul5x5(s.ck, s.deltaX, s.cDeltaX)
         for (i in 0 until STATE_DIM) ctx.smoothedStates[k][i] = curr.statePosterior[i] + s.cDeltaX[i]
+        if (ctx.masks.velocityDecoupled && !decoupled) {
+            val pNextVV = next.covariancePrior[2][2]
+            val cVV = if (pNextVV > 1e-12) (curr.covariancePosterior[2][2] / pNextVV).coerceIn(0.0, 1.0) else 0.0
+            ctx.smoothedStates[k][2] = curr.statePosterior[2] + cVV * s.deltaX[2]
+        }
         if (currStationary && maskFlag(ctx.masks.stationary, k + 1)) {
             ctx.smoothedStates[k][0] = ctx.smoothedStates[k + 1][0]
             ctx.smoothedStates[k][1] = ctx.smoothedStates[k + 1][1]
@@ -512,6 +537,12 @@ object ExtendedRtsOdometrySmoother {
 
         val stationaryMask = BooleanArray(effectiveSamples.size) { i -> isStationarySample(effectiveSamples[i]) }
         val gatedSpeeds = preGateIsolatedSpeedGlitches(effectiveSamples, stationaryMask)
+        val hasDirectSpeed = effectiveSamples.indices.any { i ->
+            !stationaryMask[i] && (
+                effectiveSamples[i].wheelSpeedMps?.isFinite() == true ||
+                    (gatedSpeeds[i].isFinite() && isDopplerSpeedTrusted(effectiveSamples[i]))
+                )
+        }
         val discontinuityMask = BooleanArray(samples.size)
         val wheelSpeedActiveMask = BooleanArray(samples.size)
 
@@ -540,7 +571,10 @@ object ExtendedRtsOdometrySmoother {
         }
 
         // Initialize forward EKF (disable internal snapshotList copies since smoothSamples records its own)
-        val initialGatedSpeed = gatedSpeeds.firstOrNull()?.takeIf { it.isFinite() } ?: 0.0
+        val initialGatedSpeed = gatedSpeeds.firstOrNull()
+            ?.takeIf { it.isFinite() && isDopplerSpeedTrusted(effectiveSamples[0]) }
+            ?: effectiveSamples.firstOrNull()?.wheelSpeedMps?.takeIf { it.isFinite() }
+            ?: 0.0
         val ekf = UnicycleOdometryEkf(
             initialEast = initEast,
             initialNorth = initNorth,
@@ -572,7 +606,7 @@ object ExtendedRtsOdometrySmoother {
             val validSpeed = gatedSpeeds[i].takeIf { it.isFinite() }
             val effSample = effectiveSamples[i]
             val rawSanWheel = effSample.wheelSpeedMps?.takeIf { it.isFinite() }
-            val dismountOverride = !isStationary && (
+            val dismountOverride = !isStationary && isGnssSpeedTrusted(effSample) && (
                 effSample.wheelStoppedConfirmed ||
                     (rawSanWheel != null && rawSanWheel <= STATIONARY_SPEED_THRESHOLD_MPS &&
                         validSpeed != null && validSpeed > WheelSpeedFreshnessTracker.WHEEL_STOPPED_MAX_GNSS_SPEED_MPS)
@@ -584,7 +618,7 @@ object ExtendedRtsOdometrySmoother {
             val useAntiAliasedYaw = dtSec >= ONE_HZ_REPLAY_MIN_DT_SEC && validWheelSpeed == null
             val rawYawRate = sample.worldYawRateRadPerSec?.takeIf { it.isFinite() } ?: 0.0
             val yawRate = if (useAntiAliasedYaw) filteredYawRates[i] else rawYawRate
-            val acc = sample.accuracyMeters?.takeIf { it.isFinite() } ?: 10.0
+            val acc = validAccuracy(sample) ?: 10.0
             val hasTrustedGnss = sample.hasValidGnssFix() && acc <= UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS
             val modeProfile = sample.carriageMode.profile
             val gyroNoiseScale = if (useAntiAliasedYaw && hasTrustedGnss) modeProfile.ertsGyroNoiseScale else 1.0
@@ -672,6 +706,7 @@ object ExtendedRtsOdometrySmoother {
             }
 
             // 3. Apply ZUPT / speed BEFORE GNSS position update (REQ-FIL-036.3, REQ-FIL-076.2)
+            val trustedDopplerSpeed = validSpeed?.takeIf { isDopplerSpeedTrusted(effSample) }
             if (isStationary) {
                 ekf.applyZeroVelocityUpdate(sample.timestampMs)
             } else {
@@ -682,7 +717,7 @@ object ExtendedRtsOdometrySmoother {
                         WHEEL_SPEED_VARIANCE_MPS2
                     }
                     ekf.updateSpeed(ws, wVar, sample.timestampMs)
-                } ?: validSpeed?.let { s ->
+                } ?: trustedDopplerSpeed?.let { s ->
                     val sVar = AttFusedColdStartHelper.calibratedDopplerSpeedVariance(acc)
                     ekf.updateSpeed(s, sVar, sample.timestampMs)
                 }
@@ -696,17 +731,17 @@ object ExtendedRtsOdometrySmoother {
                     accuracyMeters = acc,
                     timestampMs = sample.timestampMs,
                     isStationary = isStationary,
-                    decoupleVelocity = isDiscontinuity || wheelActive
+                    decoupleVelocity = isDiscontinuity || wheelActive || hasDirectSpeed
                 )
             }
             if (!isStationary && !isDiscontinuity) {
                 // 4. Doppler / running-pace GNSS bearing heading update
-                if (validSpeed != null && sample.bearingDeg != null && sample.bearingDeg.isFinite()) {
+                if (trustedDopplerSpeed != null && sample.bearingDeg != null && sample.bearingDeg.isFinite()) {
                     val enuHeadingRad = UnicycleOdometryEkf.normalizeAngle(Math.toRadians(90.0 - sample.bearingDeg))
-                    if (validSpeed > UnicycleOdometryEkf.MIN_DOPPLER_SPEED_MPS) {
+                    if (trustedDopplerSpeed > UnicycleOdometryEkf.MIN_DOPPLER_SPEED_MPS) {
                         ekf.updateDopplerHeading(enuHeadingRad, Math.toRadians(5.0) * Math.toRadians(5.0), sample.timestampMs)
-                    } else if (validSpeed >= MIN_BEARING_HEADING_SPEED_MPS && hasTrustedGnss) {
-                        val speedRatio = UnicycleOdometryEkf.MIN_DOPPLER_SPEED_MPS / validSpeed
+                    } else if (trustedDopplerSpeed >= MIN_BEARING_HEADING_SPEED_MPS && hasTrustedGnss) {
+                        val speedRatio = UnicycleOdometryEkf.MIN_DOPPLER_SPEED_MPS / trustedDopplerSpeed
                         val bearingVar = (0.04 * speedRatio * speedRatio).coerceIn(0.04, 0.40)
                         ekf.updateOfflineHeading(enuHeadingRad, bearingVar, sample.timestampMs)
                     }
@@ -743,7 +778,8 @@ object ExtendedRtsOdometrySmoother {
         )
         return smoothSnapshots(
             snapshots, refLat, refLon, stationaryMask, discontinuityMask, maxSpeedEnvelope,
-            wheelSpeedActiveMask = wheelSpeedActiveMask
+            wheelSpeedActiveMask = wheelSpeedActiveMask,
+            velocityDecoupled = hasDirectSpeed
         )
     }
 

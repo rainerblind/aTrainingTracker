@@ -283,6 +283,32 @@ class KnownLocationsDatabaseManagerTest {
             )
         } returns mockCursor
 
+        // TOCTOU re-read inside write transaction (REQ-STB-048.2)
+        val reReadCursor = mockk<Cursor>(relaxed = true)
+        setupMockCursorColumns(reReadCursor)
+        every { reReadCursor.moveToFirst() } returns true
+        every { reReadCursor.getLong(0) } returns 1L andThen 2L
+        every { reReadCursor.getString(1) } returns "Start A" andThen "Start B"
+        every { reReadCursor.getDouble(3) } returns 500.0 andThen 400.0
+        every { reReadCursor.getDouble(4) } returns 11.0 andThen 11.1
+        every { reReadCursor.getDouble(5) } returns 48.0 andThen 48.1
+        every { reReadCursor.getInt(6) } returns 200
+        every { reReadCursor.getInt(7) } returns 1
+        every { reReadCursor.getInt(8) } returns 0
+        every { reReadCursor.getString(9) } returns "LEGACY_RAW"
+        every {
+            mockDb.query(
+                KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE,
+                null,
+                "${KnownLocationsDatabaseManager.KnownLocationsDbHelper.C_ID}=?",
+                any(),
+                null,
+                null,
+                null,
+                null
+            )
+        } returns reReadCursor
+
         val mockElevationService = mockk<ElevationService>()
         every { mockElevationService.fetchBatchElevations(any()) } returns ElevationResult.BatchSuccess(
             listOf(535.0, 422.0)
@@ -419,6 +445,32 @@ class KnownLocationsDatabaseManagerTest {
                 null
             )
         } returns mockCursor
+
+        // TOCTOU re-read inside write transaction (REQ-STB-048.2)
+        val reReadCursor = mockk<Cursor>(relaxed = true)
+        setupMockCursorColumns(reReadCursor)
+        every { reReadCursor.moveToFirst() } returns true
+        every { reReadCursor.getLong(0) } returns 1L
+        every { reReadCursor.getString(1) } returns "Location"
+        every { reReadCursor.getDouble(3) } returns 300.0
+        every { reReadCursor.getDouble(4) } returns 11.0
+        every { reReadCursor.getDouble(5) } returns 48.0
+        every { reReadCursor.getInt(6) } returns 200
+        every { reReadCursor.getInt(7) } returns 1
+        every { reReadCursor.getInt(8) } returns 0
+        every { reReadCursor.getString(9) } returns "LEGACY_RAW"
+        every {
+            mockDb.query(
+                KnownLocationsDatabaseManager.KnownLocationsDbHelper.TABLE,
+                null,
+                "${KnownLocationsDatabaseManager.KnownLocationsDbHelper.C_ID}=?",
+                any(),
+                null,
+                null,
+                null,
+                null
+            )
+        } returns reReadCursor
 
         val mockElevationService = mockk<ElevationService>()
         every { mockElevationService.fetchBatchElevations(match { it.size == 50 }) } returns ElevationResult.BatchSuccess(

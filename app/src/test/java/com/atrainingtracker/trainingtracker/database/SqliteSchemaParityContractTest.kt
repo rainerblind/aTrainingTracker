@@ -30,6 +30,7 @@ import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager.LapsDbH
 import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager.RoutesDbHelper
 import com.atrainingtracker.trainingtracker.database.TrackingViewsDatabaseManager.TrackingViewsDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummariesDbHelper
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -65,6 +66,7 @@ class SqliteSchemaParityContractTest {
 
     @After
     fun tearDown() {
+        SettingsDataStore.setInstanceForTesting(null)
         setStaticField(TrainingApplication::class.java, "cAppContext", null)
         setStaticField(TrainingApplication::class.java, "cSharedPreferences", null)
         createdDbNames.forEach { name ->
@@ -472,6 +474,182 @@ class SqliteSchemaParityContractTest {
             freshDb.close()
             upgradedDb.close()
             helper.close()
+        }
+    }
+
+    @Tst("TST-STB-049.4")
+    @Test
+    fun testActiveDevicesDbHelper_onCreateAndOnUpgradeV1ToV2Parity_TST_DAT_032() {
+        val helper = ActiveDevicesDbHelper(context)
+        assertSchemaParity(
+            label = "active_devices_v1_to_v2",
+            helper = helper,
+            initialVersion = 1,
+            targetVersion = ActiveDevicesDbHelper.DB_VERSION
+        ) { db ->
+            db.execSQL(
+                """
+                CREATE TABLE ${ActiveDevicesDbHelper.ActiveDevices.TABLE} (
+                    ${ActiveDevicesDbHelper.ActiveDevices.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ${ActiveDevicesDbHelper.ActiveDevices.WORKOUT_ID} int,
+                    ${ActiveDevicesDbHelper.ActiveDevices.DEVICE_DB_ID} int
+                )
+                """.trimIndent()
+            )
+            db.execSQL("INSERT INTO ${ActiveDevicesDbHelper.ActiveDevices.TABLE} (workoutID, deviceDbId) VALUES (1, 10)")
+            db.execSQL("INSERT INTO ${ActiveDevicesDbHelper.ActiveDevices.TABLE} (workoutID, deviceDbId) VALUES (1, 10)")
+            db.execSQL("INSERT INTO ${ActiveDevicesDbHelper.ActiveDevices.TABLE} (workoutID, deviceDbId) VALUES (2, 20)")
+        }
+        val freshDb = openEmptyDb("verify_active_devices_v2_unique.db")
+        try {
+            helper.onCreate(freshDb)
+            assertTrue(
+                "Fresh ActiveDevices.db v2 must declare UNIQUE ${ActiveDevicesDbHelper.ActiveDevices.INDEX_WORKOUT_DEVICE_UNIQUE}",
+                isIndexUnique(
+                    freshDb,
+                    ActiveDevicesDbHelper.ActiveDevices.TABLE,
+                    ActiveDevicesDbHelper.ActiveDevices.INDEX_WORKOUT_DEVICE_UNIQUE
+                )
+            )
+        } finally {
+            freshDb.close()
+            helper.close()
+        }
+    }
+
+    @Tst("TST-STB-049.4")
+    @Test
+    fun testRoutesDbHelper_v4ToLatestNonDestructiveAndDefaultParity_TST_DAT_032() {
+        val helper = RoutesDbHelper(context)
+        assertSchemaParity(
+            label = "routes_v4_to_latest",
+            helper = helper,
+            initialVersion = 4,
+            targetVersion = RoutesDbHelper.DB_VERSION
+        ) { db ->
+            db.execSQL(
+                """
+                CREATE TABLE ${RoutesDatabaseManager.RouteContract.TABLE_ROUTES} (
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_ID} INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_EXTERNAL_ID} TEXT,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_NAME} TEXT,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_DISTANCE} REAL,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_ELEVATION_GAIN} REAL,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_SPORT_TYPE} TEXT,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_SOURCE} TEXT,
+                    ${RoutesDatabaseManager.RouteContract.COLUMN_IS_SELECTED} INTEGER
+                )
+                """.trimIndent()
+            )
+            db.execSQL(RoutesDatabaseManager.RouteContract.CREATE_TABLE_ROUTE_POINTS)
+        }
+        val freshDb = openEmptyDb("verify_routes_cluster_default_fresh.db")
+        val upgradedDb = openEmptyDb("verify_routes_cluster_default_upgraded.db")
+        try {
+            helper.onCreate(freshDb)
+            upgradedDb.execSQL(
+                """
+                CREATE TABLE ${RoutesDatabaseManager.RouteContract.TABLE_ROUTES} (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, external_id TEXT, name TEXT,
+                    distance REAL, elevation_gain REAL, sport_type TEXT, source TEXT, is_selected INTEGER
+                )
+                """.trimIndent()
+            )
+            upgradedDb.execSQL(RoutesDatabaseManager.RouteContract.CREATE_TABLE_ROUTE_POINTS)
+            upgradedDb.version = 4
+            helper.onUpgrade(upgradedDb, 4, RoutesDbHelper.DB_VERSION)
+
+            val freshDefault = com.atrainingtracker.database.SqliteSchemaUtils
+                .getTableColumnInfos(freshDb, RoutesDatabaseManager.RouteContract.TABLE_ROUTES)
+                .first { it.name == RoutesDatabaseManager.RouteContract.COLUMN_CLUSTER_ID }.defaultValue
+            val upgradedDefault = com.atrainingtracker.database.SqliteSchemaUtils
+                .getTableColumnInfos(upgradedDb, RoutesDatabaseManager.RouteContract.TABLE_ROUTES)
+                .first { it.name == RoutesDatabaseManager.RouteContract.COLUMN_CLUSTER_ID }.defaultValue
+            assertEquals("Fresh routes.cluster_id must default to -1", "-1", freshDefault)
+            assertEquals("Upgraded routes.cluster_id default must match onCreate", freshDefault, upgradedDefault)
+        } finally {
+            freshDb.close()
+            upgradedDb.close()
+            helper.close()
+        }
+    }
+
+    @Tst("TST-STB-049.2")
+    @Test
+    fun testTrackingViewsDbHelper_v3ToLatestParityAndNoDuplicateRows_TST_DAT_032() {
+        val helper = TrackingViewsDbHelper(context)
+        createdDbNames.add(TrackingViewsDbHelper.DB_NAME)
+        assertSchemaParity(
+            label = "tracking_views_v3_to_latest",
+            helper = helper,
+            initialVersion = 3,
+            targetVersion = TrackingViewsDbHelper.DB_VERSION
+        ) { db ->
+            db.execSQL(TrackingViewsDbHelper.CREATE_VIEWS_TABLE_V3)
+            db.execSQL(TrackingViewsDbHelper.CREATE_LAYOUTS_TABLE_V3)
+            db.execSQL("INSERT INTO ${TrackingViewsDbHelper.VIEWS_TABLE} (ActivityType, Name, LayoutNr, NextPosition, ShowLapButton, ShowMap) VALUES ('BIKE_POWER', 'Standard', 1, -1, 0, 0)")
+            db.execSQL("INSERT INTO ${TrackingViewsDbHelper.ROWS_TABLE} (ViewId, SensorType, TextSize) VALUES (1, 'POWER', 50)")
+        }
+    }
+
+    @Tst("TST-STB-049.4")
+    @Test
+    fun testWorkoutSummariesDbHelper_v8ToLatestSurvivingColumnsParityAndNoOrphanTable_TST_DAT_032() {
+        val helper = WorkoutSummariesDbHelper(context)
+        assertSchemaParity(
+            label = "summaries_v8_to_latest",
+            helper = helper,
+            initialVersion = 8,
+            targetVersion = WorkoutSummariesDbHelper.DB_VERSION
+        ) { db ->
+            db.execSQL(
+                """
+                CREATE TABLE ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE} (
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME} text,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME} text,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.DESCRIPTION} text,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.GOAL} text,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.METHOD} text,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID} int,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START} DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_ACTIVE_s} int,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_TOTAL_s} int,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.DISTANCE_TOTAL_m} real,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.SPEED_AVERAGE_mps} real,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.GC_DATA} text,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.CALORIES} int,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.LAPS} int,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.FINISHED} int,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.COMMUTE} int,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TRAINER} int,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.ASCENDING} int,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.DESCENDING} int,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.EXTREMA_VALUES_CALCULATED} int
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE_EXTREMA_VALUES} (
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_ID} int,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.EXTREMA_TYPE} text,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.SENSOR_TYPE} text,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.VALUE} real,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.SAMPLES_COLUMN_ID} int
+                )
+                """.trimIndent()
+            )
+            db.execSQL(
+                """
+                CREATE TABLE ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE_ACCUMULATED_SENSORS} (
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.C_ID} INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_ID} int,
+                    ${WorkoutSummariesDatabaseManager.WorkoutSummaries.SENSOR_TYPE} text
+                )
+                """.trimIndent()
+            )
         }
     }
 }

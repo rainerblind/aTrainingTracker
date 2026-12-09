@@ -565,9 +565,11 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             }
 
             String sql = "UPDATE " + table + " SET " + SensorType.LAP_NR.name() + " = COALESCE(" + SensorType.LAP_NR.name() + ", 1) + 1 WHERE _id >= ?";
-            SQLiteStatement stmt = db.compileStatement(sql);
-            stmt.bindLong(1, splitRowId);
-            int rowsAffected = stmt.executeUpdateDelete();
+            int rowsAffected;
+            try (SQLiteStatement stmt = db.compileStatement(sql)) {
+                stmt.bindLong(1, splitRowId);
+                rowsAffected = stmt.executeUpdateDelete();
+            }
 
             db.setTransactionSuccessful();
             return rowsAffected;
@@ -605,9 +607,11 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             }
 
             String sql = "UPDATE " + table + " SET " + SensorType.LAP_NR.name() + " = " + SensorType.LAP_NR.name() + " - 1 WHERE " + SensorType.LAP_NR.name() + " > ?";
-            SQLiteStatement stmt = db.compileStatement(sql);
-            stmt.bindLong(1, boundaryLapNr);
-            int rowsAffected = stmt.executeUpdateDelete();
+            int rowsAffected;
+            try (SQLiteStatement stmt = db.compileStatement(sql)) {
+                stmt.bindLong(1, boundaryLapNr);
+                rowsAffected = stmt.executeUpdateDelete();
+            }
 
             db.setTransactionSuccessful();
             return rowsAffected;
@@ -644,11 +648,13 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             }
 
             String sql = "UPDATE " + table + " SET " + SensorType.LAP_NR.name() + " = ? WHERE _id >= ? AND _id <= ?";
-            SQLiteStatement stmt = db.compileStatement(sql);
-            stmt.bindLong(1, newLapNr);
-            stmt.bindLong(2, Math.min(startRowId, endRowId));
-            stmt.bindLong(3, Math.max(startRowId, endRowId));
-            int rowsAffected = stmt.executeUpdateDelete();
+            int rowsAffected;
+            try (SQLiteStatement stmt = db.compileStatement(sql)) {
+                stmt.bindLong(1, newLapNr);
+                stmt.bindLong(2, Math.min(startRowId, endRowId));
+                stmt.bindLong(3, Math.max(startRowId, endRowId));
+                rowsAffected = stmt.executeUpdateDelete();
+            }
 
             db.setTransactionSuccessful();
             return rowsAffected;
@@ -1197,102 +1203,104 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
 
             int numIntervals = intervals.size();
             if (!rows.isEmpty()) {
-                SQLiteStatement stmt = db.compileStatement(
+                try (SQLiteStatement stmt = db.compileStatement(
                         "UPDATE " + table + " SET " +
                         SensorType.DISTANCE_m.name() + " = ?, " +
                         SensorType.SPEED_mps.name() + " = ?, " +
                         SensorType.LAP_NR.name() + " = ? WHERE " +
-                        WorkoutSamplesDbHelper.C_ID + " = ?");
+                        WorkoutSamplesDbHelper.C_ID + " = ?")) {
 
-                for (Pair<Long, Long> row : rows) {
-                    long rowId = row.first;
-                    long tsMs = row.second > 0 ? row.second : startTimeMs;
+                    for (Pair<Long, Long> row : rows) {
+                        long rowId = row.first;
+                        long tsMs = row.second > 0 ? row.second : startTimeMs;
 
-                    int activeLap = 1;
-                    double cumDist = 0.0;
-                    double speed = intervals.get(0).speedMps;
+                        int activeLap = 1;
+                        double cumDist = 0.0;
+                        double speed = intervals.get(0).speedMps;
 
-                    if (tsMs <= intervals.get(0).startMs) {
-                        activeLap = 1;
-                        cumDist = 0.0;
-                        speed = intervals.get(0).speedMps;
-                    } else if (tsMs >= intervals.get(numIntervals - 1).endMs) {
-                        activeLap = numIntervals;
-                        cumDist = numIntervals * poolLengthM;
-                        speed = 0.0;
-                    } else {
-                        for (int i = 0; i < numIntervals; i++) {
-                            SwimInterval inv = intervals.get(i);
-                            if (tsMs >= inv.startMs && tsMs <= inv.endMs) {
-                                activeLap = i + 1;
-                                double fraction = (inv.endMs > inv.startMs)
-                                        ? Math.max(0.0, Math.min(1.0, (double) (tsMs - inv.startMs) / (double) (inv.endMs - inv.startMs)))
-                                        : 1.0;
-                                cumDist = (i * poolLengthM) + (fraction * poolLengthM);
-                                speed = inv.speedMps;
-                                break;
-                            } else if (i < numIntervals - 1 && tsMs > inv.endMs && tsMs < intervals.get(i + 1).startMs) {
-                                activeLap = i + 1;
-                                cumDist = (i + 1) * poolLengthM;
-                                speed = inv.speedMps;
-                                break;
+                        if (tsMs <= intervals.get(0).startMs) {
+                            activeLap = 1;
+                            cumDist = 0.0;
+                            speed = intervals.get(0).speedMps;
+                        } else if (tsMs >= intervals.get(numIntervals - 1).endMs) {
+                            activeLap = numIntervals;
+                            cumDist = numIntervals * poolLengthM;
+                            speed = 0.0;
+                        } else {
+                            for (int i = 0; i < numIntervals; i++) {
+                                SwimInterval inv = intervals.get(i);
+                                if (tsMs >= inv.startMs && tsMs <= inv.endMs) {
+                                    activeLap = i + 1;
+                                    double fraction = (inv.endMs > inv.startMs)
+                                            ? Math.max(0.0, Math.min(1.0, (double) (tsMs - inv.startMs) / (double) (inv.endMs - inv.startMs)))
+                                            : 1.0;
+                                    cumDist = (i * poolLengthM) + (fraction * poolLengthM);
+                                    speed = inv.speedMps;
+                                    break;
+                                } else if (i < numIntervals - 1 && tsMs > inv.endMs && tsMs < intervals.get(i + 1).startMs) {
+                                    activeLap = i + 1;
+                                    cumDist = (i + 1) * poolLengthM;
+                                    speed = inv.speedMps;
+                                    break;
+                                }
                             }
                         }
-                    }
 
-                    stmt.bindDouble(1, cumDist);
-                    stmt.bindDouble(2, speed);
-                    stmt.bindLong(3, activeLap);
-                    stmt.bindLong(4, rowId);
-                    stmt.executeUpdateDelete();
+                        stmt.bindDouble(1, cumDist);
+                        stmt.bindDouble(2, speed);
+                        stmt.bindLong(3, activeLap);
+                        stmt.bindLong(4, rowId);
+                        stmt.executeUpdateDelete();
+                    }
                 }
             } else if (durationMs > 0) {
                 long secCount = Math.max(1L, durationMs / 1000L);
-                SQLiteStatement insertStmt = db.compileStatement(
+                try (SQLiteStatement insertStmt = db.compileStatement(
                         "INSERT INTO " + table + " (" + WorkoutSamplesDbHelper.TIME + ", " +
                         SensorType.DISTANCE_m.name() + ", " + SensorType.SPEED_mps.name() + ", " + SensorType.LAP_NR.name() +
-                        ") VALUES (datetime(?, 'unixepoch'), ?, ?, ?)");
-                for (int s = 0; s < secCount; s++) {
-                    long currentSec = (startTimeMs / 1000L) + s;
-                    long tsMs = currentSec * 1000L;
+                        ") VALUES (datetime(?, 'unixepoch'), ?, ?, ?)")) {
+                    for (int s = 0; s < secCount; s++) {
+                        long currentSec = (startTimeMs / 1000L) + s;
+                        long tsMs = currentSec * 1000L;
 
-                    int activeLap = 1;
-                    double cumDist = 0.0;
-                    double speed = intervals.get(0).speedMps;
+                        int activeLap = 1;
+                        double cumDist = 0.0;
+                        double speed = intervals.get(0).speedMps;
 
-                    if (tsMs <= intervals.get(0).startMs) {
-                        activeLap = 1;
-                        cumDist = 0.0;
-                        speed = intervals.get(0).speedMps;
-                    } else if (tsMs >= intervals.get(numIntervals - 1).endMs) {
-                        activeLap = numIntervals;
-                        cumDist = numIntervals * poolLengthM;
-                        speed = 0.0;
-                    } else {
-                        for (int i = 0; i < numIntervals; i++) {
-                            SwimInterval inv = intervals.get(i);
-                            if (tsMs >= inv.startMs && tsMs <= inv.endMs) {
-                                activeLap = i + 1;
-                                double fraction = (inv.endMs > inv.startMs)
-                                        ? Math.max(0.0, Math.min(1.0, (double) (tsMs - inv.startMs) / (double) (inv.endMs - inv.startMs)))
-                                        : 1.0;
-                                cumDist = (i * poolLengthM) + (fraction * poolLengthM);
-                                speed = inv.speedMps;
-                                break;
-                            } else if (i < numIntervals - 1 && tsMs > inv.endMs && tsMs < intervals.get(i + 1).startMs) {
-                                activeLap = i + 1;
-                                cumDist = (i + 1) * poolLengthM;
-                                speed = inv.speedMps;
-                                break;
+                        if (tsMs <= intervals.get(0).startMs) {
+                            activeLap = 1;
+                            cumDist = 0.0;
+                            speed = intervals.get(0).speedMps;
+                        } else if (tsMs >= intervals.get(numIntervals - 1).endMs) {
+                            activeLap = numIntervals;
+                            cumDist = numIntervals * poolLengthM;
+                            speed = 0.0;
+                        } else {
+                            for (int i = 0; i < numIntervals; i++) {
+                                SwimInterval inv = intervals.get(i);
+                                if (tsMs >= inv.startMs && tsMs <= inv.endMs) {
+                                    activeLap = i + 1;
+                                    double fraction = (inv.endMs > inv.startMs)
+                                            ? Math.max(0.0, Math.min(1.0, (double) (tsMs - inv.startMs) / (double) (inv.endMs - inv.startMs)))
+                                            : 1.0;
+                                    cumDist = (i * poolLengthM) + (fraction * poolLengthM);
+                                    speed = inv.speedMps;
+                                    break;
+                                } else if (i < numIntervals - 1 && tsMs > inv.endMs && tsMs < intervals.get(i + 1).startMs) {
+                                    activeLap = i + 1;
+                                    cumDist = (i + 1) * poolLengthM;
+                                    speed = inv.speedMps;
+                                    break;
+                                }
                             }
                         }
-                    }
 
-                    insertStmt.bindLong(1, currentSec);
-                    insertStmt.bindDouble(2, cumDist);
-                    insertStmt.bindDouble(3, speed);
-                    insertStmt.bindLong(4, activeLap);
-                    insertStmt.executeInsert();
+                        insertStmt.bindLong(1, currentSec);
+                        insertStmt.bindDouble(2, cumDist);
+                        insertStmt.bindDouble(3, speed);
+                        insertStmt.bindLong(4, activeLap);
+                        insertStmt.executeInsert();
+                    }
                 }
             }
             db.setTransactionSuccessful();

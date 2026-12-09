@@ -43,7 +43,11 @@ internal data class WorkoutPathCursorColumns(
     val hrvRmssdIdx: Int,
     val hrvArtifactIdx: Int,
     val verticalOscillationIdx: Int,
-    val groundContactTimeIdx: Int
+    val groundContactTimeIdx: Int,
+    val stepLengthIdx: Int,
+    val verticalRatioIdx: Int,
+    val groundContactBalanceIdx: Int,
+    val temperatureIdx: Int
 )
 
 /**
@@ -63,7 +67,11 @@ internal data class WorkoutPathTelemetryRow(
     val hrvRmssd: Double?,
     val hrvArtifactRate: Double?,
     val verticalOscillationCm: Double?,
-    val groundContactTimeMs: Double?
+    val groundContactTimeMs: Double?,
+    val stepLengthM: Double?,
+    val verticalRatioPct: Double?,
+    val groundContactBalancePct: Double?,
+    val temperatureC: Double?
 ) {
     /** Returns `true` when at least one non-coordinate telemetry channel is present on this row. */
     fun hasAnyTelemetrySample(): Boolean =
@@ -76,7 +84,11 @@ internal data class WorkoutPathTelemetryRow(
             hrvDfaA1 != null ||
             hrvRmssd != null ||
             verticalOscillationCm != null ||
-            groundContactTimeMs != null
+            groundContactTimeMs != null ||
+            stepLengthM != null ||
+            verticalRatioPct != null ||
+            groundContactBalancePct != null ||
+            temperatureC != null
 
     /** Converts this telemetry row into a [PathPoint] anchored at [latLng]. */
     fun toPathPoint(latLng: LatLng): PathPoint = PathPoint(
@@ -94,7 +106,11 @@ internal data class WorkoutPathTelemetryRow(
         hrvArtifactRate = hrvArtifactRate,
         cadence = cadence,
         verticalOscillationCm = verticalOscillationCm,
-        groundContactTimeMs = groundContactTimeMs
+        groundContactTimeMs = groundContactTimeMs,
+        stepLengthM = stepLengthM,
+        verticalRatioPct = verticalRatioPct,
+        groundContactBalancePct = groundContactBalancePct,
+        temperatureC = temperatureC
     )
 }
 
@@ -124,7 +140,11 @@ internal object WorkoutPathCursorExtractor {
         SensorType.HRV_RMSSD.name,
         SensorType.HRV_ARTIFACT_RATE.name,
         SensorType.VERTICAL_OSCILLATION.name,
-        SensorType.GROUND_CONTACT_TIME.name
+        SensorType.GROUND_CONTACT_TIME.name,
+        SensorType.STEP_LENGTH.name,
+        SensorType.VERTICAL_RATIO.name,
+        SensorType.GROUND_CONTACT_BALANCE.name,
+        SensorType.TEMPERATURE.name
     )
 
     /** Resolves all shared [PathPoint] column indices once per [cursor]. */
@@ -145,7 +165,11 @@ internal object WorkoutPathCursorExtractor {
             hrvRmssdIdx = cursor.getColumnIndex(SensorType.HRV_RMSSD.name),
             hrvArtifactIdx = cursor.getColumnIndex(SensorType.HRV_ARTIFACT_RATE.name),
             verticalOscillationIdx = cursor.getColumnIndex(SensorType.VERTICAL_OSCILLATION.name),
-            groundContactTimeIdx = cursor.getColumnIndex(SensorType.GROUND_CONTACT_TIME.name)
+            groundContactTimeIdx = cursor.getColumnIndex(SensorType.GROUND_CONTACT_TIME.name),
+            stepLengthIdx = cursor.getColumnIndex(SensorType.STEP_LENGTH.name),
+            verticalRatioIdx = cursor.getColumnIndex(SensorType.VERTICAL_RATIO.name),
+            groundContactBalanceIdx = cursor.getColumnIndex(SensorType.GROUND_CONTACT_BALANCE.name),
+            temperatureIdx = cursor.getColumnIndex(SensorType.TEMPERATURE.name)
         )
 
     /** Reads one [WorkoutPathTelemetryRow] from [cursor] at its current row position. */
@@ -167,7 +191,11 @@ internal object WorkoutPathCursorExtractor {
         hrvRmssd = cursor.optDouble(columns.hrvRmssdIdx),
         hrvArtifactRate = cursor.optDouble(columns.hrvArtifactIdx),
         verticalOscillationCm = cursor.optDouble(columns.verticalOscillationIdx),
-        groundContactTimeMs = cursor.optDouble(columns.groundContactTimeIdx)
+        groundContactTimeMs = cursor.optDouble(columns.groundContactTimeIdx),
+        stepLengthM = cursor.optDouble(columns.stepLengthIdx),
+        verticalRatioPct = cursor.optDouble(columns.verticalRatioIdx),
+        groundContactBalancePct = cursor.optDouble(columns.groundContactBalanceIdx),
+        temperatureC = cursor.optDouble(columns.temperatureIdx)
     )
 
     private fun Cursor.optInt(idx: Int): Int? =

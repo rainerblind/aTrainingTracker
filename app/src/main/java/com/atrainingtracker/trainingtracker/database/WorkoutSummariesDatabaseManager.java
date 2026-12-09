@@ -2535,7 +2535,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 + WorkoutSummaries.EPIC + " int DEFAULT 0, "  // added in Version 32 (ATT-9021)
                 + WorkoutSummaries.EXCLUDE_FROM_PRS + " int DEFAULT 0)";  // added in Version 34 (ATT-9817)
 
-        protected static final String CREATE_TABLE_EXTREMA_VALUES = "create table " + WorkoutSummaries.TABLE_EXTREMA_VALUES + " ("
+        protected static final String CREATE_TABLE_EXTREMA_VALUES = "CREATE TABLE IF NOT EXISTS " + WorkoutSummaries.TABLE_EXTREMA_VALUES + " ("
                 + WorkoutSummaries.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + WorkoutSummaries.WORKOUT_ID + " int,"
                 + WorkoutSummaries.EXTREMA_TYPE + " text,"
@@ -2546,12 +2546,12 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 + WorkoutSummaries.SAMPLES_COLUMN_ID + " int,"
                 + WorkoutSummaries.COUNT + " int)";
 
-        protected static final String CREATE_TABLE_ACCUMULATED_SENSORS = "create table " + WorkoutSummaries.TABLE_ACCUMULATED_SENSORS + " ("
+        protected static final String CREATE_TABLE_ACCUMULATED_SENSORS = "CREATE TABLE IF NOT EXISTS " + WorkoutSummaries.TABLE_ACCUMULATED_SENSORS + " ("
                 + WorkoutSummaries.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + WorkoutSummaries.WORKOUT_ID + " int,"
                 + WorkoutSummaries.SENSOR_TYPE + " text)";
 
-        protected static final String CREATE_TABLE_WORKOUT_PHOTOS = "create table " + WorkoutSummaries.TABLE_WORKOUT_PHOTOS + " ("
+        protected static final String CREATE_TABLE_WORKOUT_PHOTOS = "CREATE TABLE IF NOT EXISTS " + WorkoutSummaries.TABLE_WORKOUT_PHOTOS + " ("
                 + WorkoutSummaries.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + WorkoutSummaries.WORKOUT_ID + " INTEGER NOT NULL, "
                 + WorkoutSummaries.PHOTO_FILE_PATH + " TEXT NOT NULL, "
@@ -2560,7 +2560,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 + WorkoutSummaries.PHOTO_LONGITUDE + " REAL, "
                 + WorkoutSummaries.PHOTO_CAPTION + " TEXT)";
 
-        protected static final String CREATE_TABLE_CARDIO_POWER_DYNAMICS = "create table " + WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS + " ("
+        protected static final String CREATE_TABLE_CARDIO_POWER_DYNAMICS = "CREATE TABLE IF NOT EXISTS " + WorkoutSummaries.TABLE_CARDIO_POWER_DYNAMICS + " ("
                 + WorkoutSummaries.CPD_WORKOUT_ID + " INTEGER PRIMARY KEY, "
                 + WorkoutSummaries.CPD_TAU_START + " REAL, "
                 + WorkoutSummaries.CPD_HR0_START + " REAL, "
@@ -2643,14 +2643,14 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         }
 
         private void addColumn(@NonNull SQLiteDatabase db, String table, String column, String type, String defaultValue) {
-            db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + column + " " + type + " DEFAULT " + defaultValue + ";");
+            SqliteSchemaUtils.addColumnIfNotExists(db, table, column, type, defaultValue);
         }
 
         /**
-         * Safely adds a column to a table only if it does not already exist.
+         * Safely and fail-fast adds a column to a table only if it does not already exist (REQ-STB-049.3).
          */
         private void addColumnIfNotExists(SQLiteDatabase db, String tableName, String columnName, String columnType, String defaultValue) {
-            SqliteSchemaUtils.addColumnIfNotExistsLenient(db, tableName, columnName, columnType, defaultValue);
+            SqliteSchemaUtils.addColumnIfNotExists(db, tableName, columnName, columnType, defaultValue);
         }
 
         private boolean doesTableExist(@NonNull SQLiteDatabase db, @NonNull String tableName) {
@@ -2699,20 +2699,8 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 // add MaxLineDistance Stuff but this did not work as expected
             }
 
-            if (oldVersion == 9) {
-                addColumn(db, "WorkoutNamePatterns", "counter", "int", "0");
-            } else if (oldVersion < 10) {
-                Log.i(TAG, "upgrading to DB version 10");
-
-                db.execSQL("create table WorkoutNamePatterns ("
-                        + BaseColumns._ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
-                        + "sportId int, "
-                        + "startLocationName text, "
-                        + "endLocationName text, "
-                        + "fancyName text, "
-                        + "addCounter int, "
-                        + "counter int, "
-                        + "addVia int)");
+            if (oldVersion == 9 && doesTableExist(db, "WorkoutNamePatterns")) {
+                addColumnIfNotExists(db, "WorkoutNamePatterns", "counter", "int", "0");
             }
 
             if (oldVersion < 11) {
@@ -2852,27 +2840,19 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
 
             if (oldVersion < 26) {
                 Log.i(TAG, "upgrading to DB version 26 (Adding composite extrema index, clusterId index, and fileBaseName NOCASE index)");
-                try {
-                    db.execSQL("CREATE INDEX IF NOT EXISTS idx_extrema_workout_sensor_extrema ON " + WorkoutSummaries.TABLE_EXTREMA_VALUES
-                            + " (" + WorkoutSummaries.WORKOUT_ID + ", " + WorkoutSummaries.SENSOR_TYPE + ", " + WorkoutSummaries.EXTREMA_TYPE + ")");
-                    db.execSQL("CREATE INDEX IF NOT EXISTS idx_summaries_cluster_id ON " + WorkoutSummaries.TABLE
-                            + " (" + WorkoutSummaries.CLUSTER_ID + ")");
-                    db.execSQL("CREATE INDEX IF NOT EXISTS idx_summaries_file_base_name_nocase ON "
-                            + WorkoutSummaries.TABLE + " (" + WorkoutSummaries.FILE_BASE_NAME + " COLLATE NOCASE)");
-                } catch (Exception e) {
-                    Log.e(TAG, "Error creating indexes in onUpgrade to v26", e);
-                }
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_extrema_workout_sensor_extrema ON " + WorkoutSummaries.TABLE_EXTREMA_VALUES
+                        + " (" + WorkoutSummaries.WORKOUT_ID + ", " + WorkoutSummaries.SENSOR_TYPE + ", " + WorkoutSummaries.EXTREMA_TYPE + ")");
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_summaries_cluster_id ON " + WorkoutSummaries.TABLE
+                        + " (" + WorkoutSummaries.CLUSTER_ID + ")");
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_summaries_file_base_name_nocase ON "
+                        + WorkoutSummaries.TABLE + " (" + WorkoutSummaries.FILE_BASE_NAME + " COLLATE NOCASE)");
             }
 
             if (oldVersion < 27) {
                 Log.i(TAG, "upgrading to DB version 27 (Adding workout_photos table and index)");
-                try {
-                    db.execSQL(CREATE_TABLE_WORKOUT_PHOTOS);
-                    db.execSQL("CREATE INDEX IF NOT EXISTS idx_workout_photos_workout_id ON " + WorkoutSummaries.TABLE_WORKOUT_PHOTOS
-                            + " (" + WorkoutSummaries.WORKOUT_ID + ")");
-                } catch (Exception e) {
-                    Log.e(TAG, "Error creating workout_photos table in onUpgrade to v27", e);
-                }
+                db.execSQL(CREATE_TABLE_WORKOUT_PHOTOS);
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_workout_photos_workout_id ON " + WorkoutSummaries.TABLE_WORKOUT_PHOTOS
+                        + " (" + WorkoutSummaries.WORKOUT_ID + ")");
             }
 
             if (oldVersion < 28) {
@@ -2882,11 +2862,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
 
             if (oldVersion < 29) {
                 Log.i(TAG, "upgrading to DB version 29 (Adding cardio_power_dynamics table)");
-                try {
-                    db.execSQL(CREATE_TABLE_CARDIO_POWER_DYNAMICS);
-                } catch (Exception e) {
-                    Log.e(TAG, "Error creating cardio_power_dynamics table in onUpgrade to v29", e);
-                }
+                db.execSQL(CREATE_TABLE_CARDIO_POWER_DYNAMICS);
             }
 
             if (oldVersion < 30) {

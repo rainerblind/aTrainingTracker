@@ -20,6 +20,7 @@
 <resources>
     <string name="track_type_att_fused">ATT Fused</string>
     <string name="graph_heading_slope">Steigung</string>
+    <string name="graph_heading_temperature">Temperatur</string>
     <string name="charts_visibility_button">Sichtbare Diagramme</string>
     <string name="charts_visibility_summary">Sichtbare Diagramme (%1$d/%2$d)</string>
     <string name="charts_visibility_cd">Sichtbare Diagramme auswählen</string>

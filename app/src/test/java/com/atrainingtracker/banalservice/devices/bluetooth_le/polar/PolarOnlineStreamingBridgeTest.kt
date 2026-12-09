@@ -6046,4 +6046,123 @@ class PolarOnlineStreamingBridgeTest {
             bridge.shutDown()
         }
     }
+
+    @Test
+    @Tst("TST-SET-145.1")
+    fun testConcurrentDynamicSensorAndHrvRegistrationVsDisconnectAndShutdown_zeroGhostSensors_TST_SET_145_1() {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val db = DevicesDatabaseManager.getInstance(context)
+        val mac = "AA:BB:CC:DD:EE:B1"
+        val polarId = "350FA63B"
+        val devId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, mac, "Polar H10 $polarId", "Polar Electro", 95, true)
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val bridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = devId, macAddress = mac,
+            sdkIntProvider = { 34 }, sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }
+        )
+        val info = PolarDeviceInfo(polarId, mac, -55, "Polar H10 $polarId", true)
+        val hrWithRr = PolarHrData(
+            listOf(PolarHrData.PolarHrSample(148, 148, 0, listOf(800), listOf(800), true, true, true))
+        )
+        val accChunk = PolarAccelerometerData(
+            listOf(PolarAccelerometerData.PolarAccelerometerDataSample(10_000_000L, 0, 0, 1000))
+        )
+        val dynamicAndHrvTypes = listOf(
+            SensorType.CADENCE, SensorType.STRIDES, SensorType.VERTICAL_OSCILLATION,
+            SensorType.GROUND_CONTACT_TIME, SensorType.RR_INTERVAL,
+            SensorType.HRV_RMSSD, SensorType.HRV_DFA_A1, SensorType.HRV_ARTIFACT_RATE, SensorType.HRV_SDNN
+        )
+        try {
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+            val start = java.util.concurrent.CountDownLatch(1)
+            val done = java.util.concurrent.CountDownLatch(3)
+
+            Thread {
+                try {
+                    start.await()
+                    repeat(60) { i -> bridge.processHrData(hrWithRr, 10_000L + i * 800L) }
+                } catch (t: Throwable) { errors.add(t) } finally { done.countDown() }
+            }.start()
+            Thread {
+                try {
+                    start.await()
+                    repeat(60) { i ->
+                        bridge.processAccData(accChunk)
+                        bridge.syncCadenceSensorRegistration(i % 2 == 0)
+                    }
+                } catch (t: Throwable) { errors.add(t) } finally { done.countDown() }
+            }.start()
+            Thread {
+                try {
+                    start.await()
+                    repeat(20) {
+                        bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+                        bridge.getSdkCallbackForTesting().deviceConnected(info)
+                    }
+                    bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+                } catch (t: Throwable) { errors.add(t) } finally { done.countDown() }
+            }.start()
+
+            start.countDown()
+            assertTrue(done.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("Concurrent sensor registration/disconnect must not throw: $errors", errors.isEmpty())
+
+            // Final disconnect settles detached state; post-disconnect calls must register 0 ghost sensors
+            bridge.getSdkCallbackForTesting().deviceDisconnected(info)
+            bridge.processHrData(hrWithRr, 90_000L)
+            bridge.processAccData(accChunk)
+            bridge.syncCadenceSensorRegistration(true)
+
+            for (type in dynamicAndHrvTypes) {
+                assertNull("Ghost $type sensor leaked on bridge after disconnect", bridge.getSensor(type))
+                assertTrue(
+                    "Ghost $type sensor leaked into MySensorManager after disconnect",
+                    sensorManager.allSensors.none { it.sensorType == type && it.device === bridge }
+                )
+            }
+
+            // Reconnect must cleanly clear sensorsDetached and reset RR timing baseline
+            val postReconnectEvents = mutableListOf<RrBeatEvent>()
+            bridge.addRrBeatListener(RrBeatListener { postReconnectEvents.add(it) })
+            bridge.getSdkCallbackForTesting().deviceConnected(info)
+            bridge.processHrData(hrWithRr, 100_000L)
+            assertNotNull("CADENCE must re-register after reconnect", bridge.getSensor(SensorType.CADENCE))
+            assertNotNull("RR_INTERVAL must re-register after reconnect", bridge.getSensor(SensorType.RR_INTERVAL))
+            assertEquals("Post-reconnect RR beat must start fresh after reset", 1, postReconnectEvents.size)
+            assertEquals(100_000L, postReconnectEvents[0].beatTimestampMs)
+        } finally {
+            bridge.shutDown()
+        }
+
+        // Part B: Verity Sense clean & artifact PPI samples racing unregisterSensors/shutDown must leak 0 HRV_*/RR ghosts
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+        val vMac = "AA:BB:CC:DD:EE:B2"
+        val vId = "450FA63C"
+        val vDevId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, vMac, "Polar Verity Sense $vId", "Polar Electro", 95, true)
+        val vBridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = vDevId, macAddress = vMac,
+            sdkIntProvider = { 34 }, sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }
+        )
+        val vInfo = PolarDeviceInfo(vId, vMac, -55, "Polar Verity Sense $vId", true)
+        val cleanPpi = PolarPpiData(listOf(PolarPpiData.PolarPpiSample(850, 10, 70, false, true, true, 0uL)))
+        val artifactPpi = PolarPpiData(listOf(PolarPpiData.PolarPpiSample(850, 10, 70, true, false, true, 0uL)))
+        try {
+            vBridge.getSdkCallbackForTesting().deviceConnected(vInfo)
+            vBridge.processPpiData(cleanPpi, 20_000L)
+            vBridge.getSdkCallbackForTesting().deviceDisconnected(vInfo)
+            // Detached clean & artifact PPI packets must NOT re-register RR_INTERVAL or 4 HRV_* ghost sensors
+            vBridge.processPpiData(cleanPpi, 21_000L)
+            vBridge.processPpiData(artifactPpi, 22_000L)
+            for (type in dynamicAndHrvTypes) {
+                assertNull("Ghost Verity $type sensor leaked after disconnect", vBridge.getSensor(type))
+                assertTrue(
+                    "Ghost Verity $type sensor leaked into MySensorManager after disconnect",
+                    sensorManager.allSensors.none { it.sensorType == type && it.device === vBridge }
+                )
+            }
+        } finally {
+            vBridge.shutDown()
+        }
+    }
 }

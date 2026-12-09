@@ -309,6 +309,10 @@ private fun telemetryChartKindLabel(kind: TelemetryChartKind, isRunning: Boolean
     TelemetryChartKind.HRV_RMSSD -> stringResource(R.string.hrv_rmssd)
     TelemetryChartKind.VERTICAL_OSCILLATION -> stringResource(R.string.vertical_oscillation)
     TelemetryChartKind.GROUND_CONTACT_TIME -> stringResource(R.string.ground_contact_time)
+    TelemetryChartKind.STEP_LENGTH -> stringResource(R.string.step_length)
+    TelemetryChartKind.VERTICAL_RATIO -> stringResource(R.string.vertical_ratio)
+    TelemetryChartKind.GROUND_CONTACT_BALANCE -> stringResource(R.string.ground_contact_balance)
+    TelemetryChartKind.TEMPERATURE -> stringResource(R.string.graph_heading_temperature)
 }
 
 @Preview(name = "TelemetryChartsConfigSheet Light", showBackground = true)

@@ -38,9 +38,19 @@ object DatabaseBackfillManager {
     const val POWER_PEAK_BACKFILL_AFTER_RESTORE_MARKER_FILE: String =
         "power_peak_backfill_after_restore.flag"
 
+    /**
+     * Durable synchronous marker file written by `EquipmentDbHelper.onUpgrade` (`oldVersion < 3`)
+     * so cross-DB equipment deduplication runs off-upgrade via [reconcileEquipmentDuplicatesIfPending]
+     * (`REQ-STB-048.3`).
+     */
+    const val EQUIPMENT_RECONCILIATION_MARKER_FILE: String =
+        "equipment_reconciliation_pending.flag"
+
     private val markerLock = Any()
     private var isPowerPeakBackfillRunning: Boolean = false
     private var powerPeakBackfillRequestGeneration: Long = 0L
+    private var isEquipmentReconciliationRunning: Boolean = false
+    private var equipmentReconciliationGeneration: Long = 0L
 
     private const val POWER_PEAK_SENSORS_SQL =
         "'POWER_PEAK_5S', 'POWER_PEAK_1M', 'POWER_PEAK_5M', 'POWER_PEAK_20M'"
@@ -74,6 +84,10 @@ object DatabaseBackfillManager {
 
             val clusterDb = WorkoutClusterDatabaseManager.getInstance(context).getDatabase()
             if (hasPendingClusterAltitudeExtrema(clusterDb)) {
+                return true
+            }
+
+            if (hasPendingEquipmentReconciliation(context)) {
                 return true
             }
         } catch (e: Exception) {
@@ -146,40 +160,103 @@ object DatabaseBackfillManager {
         }
     }
 
-    internal fun getPowerPeakBackfillAfterRestoreMarkerFile(context: Context): File? {
+    private fun getMarkerFile(context: Context, fileName: String): File? {
         val appContext = context.applicationContext ?: context
-        val dir = try {
-            appContext.filesDir
-        } catch (_: Throwable) {
-            null
-        } ?: return null
-        if (dir.path.isNullOrEmpty()) return null
-        return File(dir, POWER_PEAK_BACKFILL_AFTER_RESTORE_MARKER_FILE)
+        val dir = try { appContext.filesDir } catch (_: Throwable) { null } ?: return null
+        return if (dir.path.isNullOrEmpty()) null else File(dir, fileName)
     }
 
-    /**
-     * Marks that historical power peak backfill must re-verify on next run after an `.attbackup`
-     * restore or incremental merge (`REQ-DAT-052.4`). Writes a dedicated synchronous marker file
-     * in `filesDir` (`FileOutputStream` + `fd.sync()`) completely outside `shared_prefs/` and
-     * `datastore/` so neither restored preference XMLs nor DataStore files are touched or clobbered
-     * prior to `Runtime.getRuntime().exit(0)`.
-     */
+    private fun writeMarkerFile(markerFile: File?, label: String) {
+        if (markerFile == null) return
+        try {
+            markerFile.parentFile?.mkdirs()
+            FileOutputStream(markerFile, false).use { fos ->
+                fos.write("1\n".toByteArray(Charsets.UTF_8))
+                fos.flush()
+                fos.fd.sync()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to write $label marker file", e)
+        }
+    }
+
+    internal fun getPowerPeakBackfillAfterRestoreMarkerFile(context: Context): File? =
+        getMarkerFile(context, POWER_PEAK_BACKFILL_AFTER_RESTORE_MARKER_FILE)
+
+    /** Marks post-restore historical power peak backfill required (`REQ-DAT-052.4`). */
     @JvmStatic
     fun markHistoricalPowerPeakBackfillRequiredAfterRestore(context: Context) {
         synchronized(markerLock) {
             powerPeakBackfillRequestGeneration++
-            try {
-                val markerFile = getPowerPeakBackfillAfterRestoreMarkerFile(context) ?: return
-                markerFile.parentFile?.mkdirs()
-                FileOutputStream(markerFile, false).use { fos ->
-                    fos.write("1\n".toByteArray(Charsets.UTF_8))
-                    fos.flush()
-                    fos.fd.sync()
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to write post-restore power peak backfill marker file", e)
-            }
+            writeMarkerFile(getPowerPeakBackfillAfterRestoreMarkerFile(context), "post-restore power peak")
         }
+    }
+
+    internal fun getEquipmentReconciliationMarkerFile(context: Context): File? =
+        getMarkerFile(context, EQUIPMENT_RECONCILIATION_MARKER_FILE)
+
+    /** Marks off-upgrade equipment reconciliation pending (`REQ-STB-048.3`, null/empty-`filesDir` safe). */
+    @JvmStatic
+    fun markEquipmentReconciliationRequired(context: Context?) {
+        if (context == null) return
+        synchronized(markerLock) {
+            equipmentReconciliationGeneration++
+            writeMarkerFile(getEquipmentReconciliationMarkerFile(context), "equipment reconciliation")
+        }
+    }
+
+    /** Returns true when a durable equipment reconciliation marker is pending (`REQ-STB-048.3`). */
+    @JvmStatic
+    fun hasPendingEquipmentReconciliation(context: Context?): Boolean =
+        context != null && synchronized(markerLock) { getEquipmentReconciliationMarkerFile(context)?.exists() == true }
+
+    /** Generation-fenced off-upgrade duplicate equipment reconciliation (`REQ-STB-048.3`). */
+    @JvmStatic
+    @JvmOverloads
+    fun reconcileEquipmentDuplicatesIfPending(
+        context: Context,
+        equipmentDb: SQLiteDatabase? = null,
+        summariesDb: SQLiteDatabase? = null,
+        sportTypeDb: SQLiteDatabase? = null
+    ): Int {
+        val appContext = context.applicationContext ?: context
+        val markerFile = getEquipmentReconciliationMarkerFile(appContext)
+        val acquired = markerFile != null && synchronized(markerLock) {
+            if (!markerFile.exists() || isEquipmentReconciliationRunning) false
+            else { isEquipmentReconciliationRunning = true; true }
+        }
+        if (!acquired) return 0
+        var totalPruned = 0; var released = false; var keepRunning = true
+        try {
+            while (keepRunning) {
+                val runGen = synchronized(markerLock) { equipmentReconciliationGeneration }
+                val res = EquipmentReconciliationHelper.reconcileDuplicatesDetailed(
+                    appContext, equipmentDb, summariesDb, sportTypeDb
+                )
+                totalPruned += res.prunedCount
+                keepRunning = if (res.hadFailures) false else !synchronized(markerLock) {
+                    if (equipmentReconciliationGeneration != runGen) false
+                    else {
+                        deleteMarkerFileIfExists(markerFile)
+                        isEquipmentReconciliationRunning = false; released = true; true
+                    }
+                }
+            }
+        } finally {
+            if (!released) synchronized(markerLock) { isEquipmentReconciliationRunning = false }
+        }
+        return totalPruned
+    }
+
+    /** Dispatches pending equipment reconciliation off the main thread (`REQ-STB-048.3`, `Rule 81`). */
+    @JvmStatic
+    fun reconcileEquipmentDuplicatesAsync(context: Context) {
+        val appContext = context.applicationContext ?: context
+        if (!hasPendingEquipmentReconciliation(appContext)) return
+        Thread({
+            try { reconcileEquipmentDuplicatesIfPending(appContext) }
+            catch (e: Exception) { Log.w(TAG, "Background equipment reconciliation failed", e) }
+        }, "EquipmentReconcileBackfill").apply { isDaemon = true }.start()
     }
 
     private fun queryCount(db: SQLiteDatabase, table: String, selection: String): Int {
@@ -236,6 +313,9 @@ object DatabaseBackfillManager {
             // 4. Route cluster altitude extrema backfill
             val clusterDb = WorkoutClusterDatabaseManager.getInstance(context).getDatabase()
             WorkoutClusterDatabaseManager.backfillAltitudeExtrema(context, clusterDb)
+
+            // 5. Off-upgrade duplicate equipment reconciliation (REQ-STB-048.3)
+            reconcileEquipmentDuplicatesIfPending(context)
 
             Log.i(TAG, "Database backfill execution completed successfully.")
         } catch (e: Exception) {

@@ -1479,4 +1479,160 @@ class ExtendedRtsAltitudeSlopeSmootherTest {
         val (shopSamples, shopPauseIdx) = buildClosedLoopShopPause(49L, 8.5, 35, PhoneCarriageMode.BIKE_HANDLEBAR)
         assertShopPauseContinuity("[ATT-10321 regression] shop-pause", shopSamples, shopPauseIdx)
     }
+
+    // REQ-FIL-077.2 / TST-FIL-077.2: 70 s Baro-before-Ref startup with 35 s leading standstill (+255 m ISA offset)
+    // must protect p[2][2]/p[0][0] from premature collapse, converge cleanly at first GPS ref, and emit zero +/-35% spikes.
+    @Test
+    @Tst("TST-FIL-077.2")
+    fun unanchoredBaroBeforeRefWithLeadingStandstill_convergesImmediatelyWithout35PctSlopeSpikes_tstFil077_2() {
+        val baseTs = 240_000_000L
+        val trueAlt = 491.0
+        val isaBaroAlt = 235.3 // +255.7 m ISA offset (exact 2026-12-07_173436 startup signature)
+        val samples = mutableListOf<RawAltitudeSample>()
+        for (t in 0 until 220) {
+            val isStand = t in 5..39
+            val speed = if (isStand) 0.0 else 2.5
+            val ref = if (t >= 71) trueAlt else null
+            samples += RawAltitudeSample(
+                timestampMs = baseTs + t * 1_000L,
+                rawAltitudeM = isaBaroAlt,
+                referenceAltitudeM = ref,
+                smoothedSpeedMps = speed,
+                isStandstill = isStand,
+                carriageMode = if (isStand) PhoneCarriageMode.STATIONARY else PhoneCarriageMode.RUN_WAIST_HIP,
+                referenceIsGps = ref != null,
+                referenceAccuracyMeters = if (ref != null) 14.0 else null
+            )
+        }
+        val smoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(samples)
+        assertEquals(samples.size, smoothed.size)
+        val maxAbsSlope = smoothed.maxOf { abs(it.slopePercent) }
+        assertTrue(
+            "Baro-before-Ref + leading standstill must stay well below 18% (zero +/-35% clamp spikes, max=$maxAbsSlope%)",
+            maxAbsSlope < 18.0
+        )
+        val maxAltErr = smoothed.maxOf { abs(it.altitudeM - trueAlt) }
+        assertTrue(
+            "All epochs must converge near true 491 m datum without 17-min ramp (maxErr=$maxAltErr m)",
+            maxAltErr < 5.0
+        )
+        assertTrue(
+            "Flat-terrain ascent must remain < 5.0 m (was ${smoothed.last().ascentM} m)",
+            smoothed.last().ascentM < 5.0
+        )
+    }
+
+    // REQ-FIL-077.2 / TST-FIL-077.2: Tick-0 rawAltitudeM=NaN followed by unanchored standstill finite baro must NOT
+    // consume hasSeenBarometer, preserving isInitialBaroLock on first applied baro tick + resetting jitter on lock/NaN
+    // + overflow-safe O(N) nearStandstillTransition sweep near Long.MAX_VALUE.
+    @Test
+    @Tst("TST-FIL-077.2")
+    fun tick0NaNFollowedByUnanchoredStandstillBaro_preservesInitialBaroLockAndResetsJitterTracker_tstFil077_2() {
+        val baseTs = Long.MAX_VALUE - 200_000L // Overflow-safe near Long.MAX_VALUE (TST-FIL-045.3 parity)
+        val trueAlt = 491.0
+        val isaBaro = 236.0 // -255 m QNH offset
+        val samples = mutableListOf<RawAltitudeSample>()
+        for (t in 0 until 120) {
+            val isStand = t in 1..15
+            val rawBaro = when {
+                t == 0 -> Double.NaN // Tick 0 missing baro -> x[2] NOT pre-seeded at init
+                t in 40..44 -> Double.NaN // Multi-tick baro NaN dropout -> jitter tracker reset
+                else -> isaBaro
+            }
+            val ref = if (t >= 25) trueAlt else null
+            samples += RawAltitudeSample(
+                timestampMs = baseTs + t * 1_000L,
+                rawAltitudeM = rawBaro,
+                referenceAltitudeM = ref,
+                smoothedSpeedMps = if (isStand) 0.0 else 2.5,
+                isStandstill = isStand,
+                carriageMode = if (isStand) PhoneCarriageMode.STATIONARY else PhoneCarriageMode.RUN_WAIST_HIP,
+                referenceIsGps = ref != null,
+                referenceAccuracyMeters = if (ref != null) 10.0 else null
+            )
+        }
+        val smoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(samples)
+        assertEquals(samples.size, smoothed.size)
+        assertTrue("All smoothed altitudes must be finite", smoothed.all { it.altitudeM.isFinite() && it.slopePercent.isFinite() })
+        val maxAbsSlope = smoothed.maxOf { abs(it.slopePercent) }
+        assertTrue(
+            "Preserved isInitialBaroLock must absorb -255 m QNH without Huber truncation or -35% spike (max=$maxAbsSlope%)",
+            maxAbsSlope < 15.0
+        )
+        assertTrue(
+            "Final altitude must lock onto true 491 m datum (was ${smoothed.last().altitudeM} m)",
+            abs(smoothed.last().altitudeM - trueAlt) < 3.0
+        )
+    }
+
+    // REQ-FIL-077.2 / TST-FIL-077.2: +/-15 m pocket-extraction bursts around STATIONARY <-> RUN_WAIST_HIP & cyclic
+    // stride jitter must be damped while monotonic +8% / +12% climbs remain completely unattenuated.
+    @Test
+    @Tst("TST-FIL-077.2")
+    fun pocketExtractionBaroBurstAroundStandstillAndCyclicJitter_suppressesSpikesWhilePreservingClimbs_tstFil077_2() {
+        val baseTs = 250_000_000L
+        // Part A: Flat run with standstill at t=40..55, +/-15 m pocket-extraction burst within +/-5 s of standstill,
+        // and +/-1.5 m cyclic sign-reversing stride jitter at t=80..110.
+        val flatSamples = mutableListOf<RawAltitudeSample>()
+        for (t in 0 until 130) {
+            val isStand = t in 40..55
+            val burst = when (t) {
+                37, 38 -> 15.0
+                39 -> -12.0
+                56, 57 -> -15.0
+                58 -> 12.0
+                else -> 0.0
+            }
+            val jitter = if (t in 80..110) (if (t % 2 == 0) 1.5 else -1.5) else 0.0
+            flatSamples += RawAltitudeSample(
+                timestampMs = baseTs + t * 1_000L,
+                rawAltitudeM = 450.0 + burst + jitter,
+                referenceAltitudeM = 450.0,
+                smoothedSpeedMps = if (isStand) 0.0 else 2.5,
+                isStandstill = isStand,
+                carriageMode = if (isStand) PhoneCarriageMode.STATIONARY else PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val flatSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(flatSamples)
+        val maxFlatSlope = flatSmoothed.maxOf { abs(it.slopePercent) }
+        assertTrue(
+            "Pocket-extraction bursts & cyclic jitter must stay damped below 15% (max=$maxFlatSlope%)",
+            maxFlatSlope < 15.0
+        )
+        assertTrue(
+            "Flat run with extraction bursts & cyclic jitter must avoid phantom climb (ascent=${flatSmoothed.last().ascentM} m)",
+            flatSmoothed.last().ascentM < 8.0
+        )
+
+        // Part B: Monotonic +8% climb (60 s at 4 m/s -> +19.2 m) followed by +12% climb (60 s at 3 m/s -> +21.6 m)
+        val climbSamples = mutableListOf<RawAltitudeSample>()
+        var alt = 400.0
+        for (t in 0 until 120) {
+            val speed = if (t < 60) 4.0 else 3.0
+            val grade = if (t < 60) 0.08 else 0.12
+            if (t > 0) alt += speed * grade
+            climbSamples += RawAltitudeSample(
+                timestampMs = baseTs + 500_000L + t * 1_000L,
+                rawAltitudeM = alt,
+                referenceAltitudeM = alt,
+                smoothedSpeedMps = speed,
+                isStandstill = false,
+                carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val climbSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(climbSamples)
+        val trueGain = alt - 400.0
+        assertTrue(
+            "Monotonic +8%/+12% climb ascent (${climbSmoothed.last().ascentM} m) must track true gain ($trueGain m) unattenuated",
+            abs(climbSmoothed.last().ascentM - trueGain) < 3.0
+        )
+        assertTrue(
+            "Mid +8% slope must stay accurate (was ${climbSmoothed[35].slopePercent}%)",
+            climbSmoothed[35].slopePercent in 6.5..9.5
+        )
+        assertTrue(
+            "Mid +12% slope must stay accurate (was ${climbSmoothed[95].slopePercent}%)",
+            climbSmoothed[95].slopePercent in 10.0..14.0
+        )
+    }
 }

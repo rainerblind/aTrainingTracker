@@ -1,16 +1,16 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P2`  
-**Version**: 1.0.119  
-**Status**: Approved  
+**Version**: 1.0.122  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 49
+**Total Requirements**: 50
 
 ---
 
@@ -2449,6 +2449,37 @@
 
 **Invariants**: Zero extra per-sample color allocations in `List<Float>` ring buffers; zero SQLite v22 schema changes; monotonically non-decreasing `Brush.verticalGradient` stops in `[0f, 1f]`; zero Compose snapshot state writes during composition; clean-room test pass rate and Rule 8.5 PNG inspection.
 
+### REQ-TRK-102: Sensor & Filter Pipeline Hardening — Finite-Value Gate, Monotonic Filter Clock, Bounds/Key Immutability & Serialized Accumulator Ordering (`ATT-10114`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-TRK-102`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, `SYSREQ-TRK-006`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `MySensor.java`, `MyAccumulatorSensor.java`, `MyFilter.kt`, `ExponentialSmoothingFilter.kt`, `AverageFilter.kt`, `MaxValueFilter.kt`, `TimedMovingAverageFilter.kt`, `NumberedMovingAverageFilter.kt`, `FilterManager.kt`, `FilterData.kt`, `SpeedAndLocationDevice.java`
+- **Rationale**: The `ATT-10088` Dual-Vendor `banalservice/` code review (`ERR-01`, `ERR-02`, `ERR-03`, `ERR-05`, `CON-08`, `G-19`) identified five numerical, timing, and concurrency vulnerabilities: unguarded `NaN`/`±Infinity` inputs permanently freezing `MyAccumulatorSensor` and poisoning filters/`SpeedAndLocationDevice`; wall-clock `System.currentTimeMillis()` breaking `TimedMovingAverageFilter` on NTP/NITZ jumps; unclamped `size <= 0` throwing `ArithmeticException`/`IndexOutOfBoundsException` in `NumberedMovingAverageFilter`; in-place `FilterData.filterType` mutation corrupting caller map keys; and unsynchronized `MyAccumulatorSensor` listener dispatch allowing out-of-order totals across concurrent `reset()` vs `increment()` (`ATT-10114`, Epic `ATT-166`).
+- **Description**:
+  1. *Central Finite-Value Gate & Auto-Pause Isolation (`REQ-TRK-102.1`)*:
+     - `MySensor.newValue(T)` SHALL drop non-finite `Number` inputs (`Double`/`Float`/`Number` where `!Double.isFinite`) with a rate-limited, plain-JVM-safe warning (without altering `mValue`/`mLastUpdateTimestamp` or notifying listeners) while continuing to accept `null` (disconnect/clear semantics) and non-floating-point values.
+     - `MyAccumulatorSensor` SHALL reject `null` and non-finite values at entry of `accumulate(N)`, `increment(N, boolean)`, `setInitialValue(N)`, `resetTo(N)`, and constructor `registeredInitial` seeding, and SHALL verify `diff`/`nextValue` remain finite before updating `mLastAbsoluteValue`, `mValue`, or `mInitialValue`.
+     - `ExponentialSmoothingFilter`, `AverageFilter`, `MaxValueFilter`, `TimedMovingAverageFilter`, and `NumberedMovingAverageFilter` SHALL reject non-finite `Number` samples in `newValue()` (and non-finite `delta` in `shiftValues()` and non-finite `value` in `MyFilter.reseed()` / `TimedMovingAverageFilter.reseed()` before clearing history). `AverageFilter.newValue()` and `MaxValueFilter.newValue()` SHALL gate on `!TrainingApplication.isRecordingSuspended()` (covering auto-pause and manual pause).
+     - `SpeedAndLocationDevice.applyFusedDistanceOverride()` SHALL evaluate `Double.isFinite(fusedDelta)` (replacing `Double.isNaN(fusedDelta)`) and sanitize non-finite `fallbackDelta` to `0.0`.
+  2. *Injectable Monotonic Clock in `TimedMovingAverageFilter` (`REQ-TRK-102.2`)*:
+     - `TimedMovingAverageFilter` SHALL replace `System.currentTimeMillis()` across `newValue()`, `reseed()`, and `trimValues()` with an injectable monotonic millisecond clock (`@JvmOverloads constructor(..., clockMs: () -> Long = ClockDevice::getMonotonicTimeMs)`, exposed via `protected fun nowMs(): Long`), preserving 3-arg Kotlin/Java ABI and plain-JVM fallback (`SystemClock.elapsedRealtime()` -> `System.nanoTime() / 1_000_000L`), immune to backward/forward wall-clock jumps while preserving Rule 50 post-trim `null` return (`REQ-FIL-014.2`).
+  3. *`NumberedMovingAverageFilter` Size Clamping & Immutable `FilterData` Key Normalization (`REQ-TRK-102.3`)*:
+     - `NumberedMovingAverageFilter` SHALL clamp `mSize = size.coerceAtLeast(1)` and `FilterManager.instantiateFilter()` SHALL sanitize non-finite or `<= 0` `filterConstant` values to `>= 1` (`MOVING_AVERAGE_NUMBER`) / `>= 1L` (`MOVING_AVERAGE_TIME`), preventing `ArithmeticException` and `IndexOutOfBoundsException`.
+     - `FilterData` SHALL expose immutable `@JvmField val` fields (preserving `@JvmOverloads` constructors and `deviceId`/`hashKey` ABI) and a pure `normalized(): FilterData` method. `FilterManager.createFilter()`, `getFilteredSensorData()`, `shiftFilter()`, and `reseedFilter()` SHALL normalize via `filterData.normalized()` without mutating caller-owned instances.
+  4. *Per-Sensor Serialized Listener Notification Ordering in `MyAccumulatorSensor` & Governance Parity (`REQ-TRK-102.4`)*:
+     - `MyAccumulatorSensor` SHALL serialize state mutation and listener dispatch per sensor across `accumulate()`, `increment()`, `reset()`, `setInitialValue()`, and `resetTo()` using a dedicated private `mNotificationLock` with strict lock order `mNotificationLock -> this` (releasing `this` before invoking `SensorListener.newValue()`), guaranteeing exact mutation-order delivery (zero stale pre-reset totals after reset), `Thread.holdsLock(this) == false` inside callbacks (`REQ-FIL-031.2`), deadlock freedom under re-entrant reads, `<= 1,500` LoC per file, `InterfaceSignatureDriftContractTest` pass, and SWE.3 `docs/architecture/detailed_design/banal_service.md` parity (`REQ-PRO-114`).
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `MySensor`, `MyAccumulatorSensor`, numeric filters, or `SpeedAndLocationDevice`, *When* `NaN`/`±Infinity` arrive (or `AverageFilter`/`MaxValueFilter` receive samples during `isAutoPaused() == true`), *Then* non-finite values are rejected without freezing accumulators or poisoning outputs, `MySensor.newValue(null)` still clears, `AverageFilter`/`MaxValueFilter` skip auto-paused samples, and `SpeedAndLocationDevice` falls back safely.
+• *Given* `TimedMovingAverageFilter` with an injectable monotonic clock, *When* monotonic time advances across simulated wall-clock backward/forward jumps, *Then* trimming expires strictly samples older than `mSeconds * 1000L` without unbounded growth or premature blanking and works on plain JVM.
+• *Given* `NumberedMovingAverageFilter` with `size <= 0` and a caller-owned non-filterable `FilterData` held as a map/set key, *When* created, updated, and queried in `FilterManager`, *Then* zero exceptions occur, caller `FilterData` remains unmutated, and lookups remain symmetric.
+• *Given* concurrent `increment()`/`accumulate()` and `reset()`/`resetTo()`/`setInitialValue()` on `MyAccumulatorSensor`, *When* executed under contention, *Then* listener notifications arrive strictly in state-mutation order with `Thread.holdsLock(this) == false` and zero deadlocks.
+
+**Invariants**: Preserves `MySensor.newValue(null)` disconnect clearing (`REQ-FIL-038`), `MyAccumulatorSensor` `mZeroValue = 1` (`REQ-STB-025.1`) and lock-free `this` during callbacks (`REQ-FIL-031.2`), Rule 50 post-trim `null` (`REQ-FIL-014.2`), `ExponentialSmoothingFilter` `alpha` `IllegalArgumentException` (`REQ-FIL-015.2`), `@JvmOverloads` ABI (`REQ-UI-2800.3`), and `0` UI/string/DB changes (`Localization Parity: N/A - 0 string changes`).
+
 ---
 
 ## Change History
@@ -2468,3 +2499,6 @@
 | `1.0.117` | 2026-11-28 | Lane 1 Author (`ATT-9833`, `--as agent1`) | `ATT-9833` | Refined `REQ-TRK-068.3` to prevent auto-save on poor-quality readings (`recommendDiscard == true`) and anchor completed HRV Discard/Save actions directly beneath `ReadinessResultCard` above the wellness divider. |
 | `1.0.118` | 2026-12-04 | Lane 1 Author (`ATT-10036`, `--as agent1`) | `ATT-10036` | Refined & re-verified `REQ-SEN-030.4` (`[Verified]`): added shared chronological `[minTimestampMs, maxTimestampMs]` X-axis plotting (NaN-free midpoint centering on single timestamp), unique rounded `mm` Y-axis ticks, and localized short X-axis date ticks (start/mid/end with same-day single-label collapse and narrow-width overlap guard) to `WheelCircumferenceHistoryChart.kt` (`35/35` targeted PASS across 5 suites, `:app:detekt` `0` findings, Light/Dark/AMOLED & `de` `360 dp` `1.3x` PNGs inspected via `read_file`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10036/`). |
 | `1.0.119` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |
+| `1.0.120` | 2026-12-09 | Lane 3 Author (`ATT-10114`, `--as agent1`) | `ATT-10114` | Added `[Planned]` `REQ-TRK-102` (`.1`–`.4`, linked to `TST-TRK-102`) for sensor/filter finite-value gating & `AverageFilter` auto-pause isolation, injectable monotonic clock in `TimedMovingAverageFilter`, `NumberedMovingAverageFilter` size clamping & immutable `FilterData` key normalization, and per-sensor serialized `MyAccumulatorSensor` notification ordering (`N/A - 0 string changes`). |
+| `1.0.121` | 2026-12-09 | Lane 3 Author (`ATT-10114`, `--as agent1`) | `ATT-10114` | Promoted `REQ-TRK-102` (`.1`–`.4`) to `[Verified]` following `93/93` Tier-1 targeted & contract JVM unit test PASS across `15` suites (`SensorAndFilterHardeningTest 7/7`, `SpeedAndLocationDeviceResilienceTest 10/10`, `FilterNullSafetyTest 7/7`, plus `12` regression/contract suites), `0` compiler warnings on modified files, `banal_service.md` SWE.3 parity, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10114/`. |
+| `1.0.122` | 2026-12-09 | Lane 3 Author (`ATT-10114`, `--as agent1`) | `ATT-10114` | Stage 6 Bounce 1/5 heal on `REQ-TRK-102.1`: aligned `MaxValueFilter.newValue()` with sibling `AverageFilter.newValue()` on `!TrainingApplication.isRecordingSuspended()` (auto-pause + manual pause isolation) with dedicated `MaxValueFilter` auto-pause/non-finite unit test (`TST-TRK-102.1`). |

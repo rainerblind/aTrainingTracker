@@ -992,33 +992,36 @@ object ErtsPostWorkoutRecomputer {
         var currentLapNr: Long? = null
 
         return db.inTransaction {
-            val stmt: SQLiteStatement = db.compileStatement(sql)
-            for (i in rawRows.indices) {
-                val row = rawRows[i]
-                val odom = smoothedOdometry?.getOrNull(i)
-                val alt = smoothedAltitude?.getOrNull(i)
+            db.compileStatement(sql).use { stmt ->
+                for (i in rawRows.indices) {
+                    val row = rawRows[i]
+                    val odom = smoothedOdometry?.getOrNull(i)
+                    val alt = smoothedAltitude?.getOrNull(i)
 
-                if (row.lapNr != null) {
-                    if (currentLapNr != null && row.lapNr != currentLapNr) {
-                        lapCumulativeDist = 0.0
+                    if (row.lapNr != null) {
+                        if (currentLapNr != null && row.lapNr != currentLapNr) {
+                            lapCumulativeDist = 0.0
+                        }
+                        currentLapNr = row.lapNr
                     }
-                    currentLapNr = row.lapNr
-                }
 
-                if (odom != null) {
-                    cumulativeDist += odom.deltaDistanceMeters
-                    lapCumulativeDist += odom.deltaDistanceMeters
-                }
-
-                var bindIdx = 1
-                for (col in colsToUpdate) {
-                    if (rdPlan == null || !ErtsRunningDynamicsRecomputer.bindRdColumn(stmt, bindIdx, col, rdPlan, i)) {
-                        bindColumnValue(stmt, bindIdx, col, odom, alt, cumulativeDist, row, lapCumulativeDist)
+                    if (odom != null) {
+                        cumulativeDist += odom.deltaDistanceMeters
+                        lapCumulativeDist += odom.deltaDistanceMeters
                     }
-                    bindIdx++
+
+                    var bindIdx = 1
+                    for (col in colsToUpdate) {
+                        val boundRd = rdPlan != null &&
+                            ErtsRunningDynamicsRecomputer.bindRdColumn(stmt, bindIdx, col, rdPlan, i)
+                        if (!boundRd) {
+                            bindColumnValue(stmt, bindIdx, col, odom, alt, cumulativeDist, row, lapCumulativeDist)
+                        }
+                        bindIdx++
+                    }
+                    stmt.bindLong(bindIdx, row.rowId)
+                    stmt.executeUpdateDelete()
                 }
-                stmt.bindLong(bindIdx, row.rowId)
-                stmt.executeUpdateDelete()
             }
             true
         }
@@ -1144,46 +1147,38 @@ object ErtsPostWorkoutRecomputer {
             totalDescent = smoothedAltitude.last().descentM
         }
 
-        // Update map and streams in WorkoutSummaries
-        summariesDbManager.updateMapAndStreams(workoutId, polyline, altitudeStream, distanceStream)
-
-        // Update session totals & extrema in WorkoutSummaries.TABLE
+        // Pre-compute authoritative average speed & scalars before single WorkoutSummaries.db tx (REQ-STB-048.4)
         val pauseGapMask = BooleanArray(rawRows.size) { i -> isPauseBoundary(rawRows, i) }
         val authoritativeAvgSpeed = if (smoothedOdometry != null && smoothedOdometry.isNotEmpty()) {
             val timeActiveSec = summariesDbManager.getInt(workoutId, WorkoutSummaries.TIME_ACTIVE_s)
             computeAuthoritativeAverageSpeedMps(totalDistance, timeActiveSec, smoothedOdometry, pauseGapMask)
-        } else {
-            null
-        }
+        } else null
         val cv = ContentValues()
         if (smoothedOdometry != null) {
             cv.put(WorkoutSummaries.DISTANCE_TOTAL_m, totalDistance)
-            if (authoritativeAvgSpeed != null) {
-                cv.put(WorkoutSummaries.SPEED_AVERAGE_mps, authoritativeAvgSpeed)
-            }
+            if (authoritativeAvgSpeed != null) cv.put(WorkoutSummaries.SPEED_AVERAGE_mps, authoritativeAvgSpeed)
         }
         if (smoothedAltitude != null) {
             cv.put(WorkoutSummaries.ASCENDING, totalAscent)
             cv.put(WorkoutSummaries.DESCENDING, totalDescent)
         }
 
-        if (cv.size() > 0) {
-            summariesDb.update(WorkoutSummaries.TABLE, cv, "${WorkoutSummaries.C_ID} = ?", arrayOf(workoutId.toString()))
+        // Commit map/streams, scalar summary totals, extrema, and RD summary extrema atomically in one transaction
+        summariesDb.inTransaction {
+            summariesDbManager.updateMapAndStreams(workoutId, polyline, altitudeStream, distanceStream)
+            if (cv.size() > 0) {
+                summariesDb.update(WorkoutSummaries.TABLE, cv, "${WorkoutSummaries.C_ID} = ?", arrayOf(workoutId.toString()))
+            }
+            updateExtrema(
+                summariesDbManager, summariesDb, workoutId, rawRows,
+                smoothedOdometry, smoothedAltitude, authoritativeAvgSpeed, pauseGapMask
+            )
+            if (rdPlan != null) {
+                ErtsRunningDynamicsRecomputer.persistSummaryExtrema(summariesDbManager, summariesDb, workoutId, rdPlan)
+            }
         }
 
-        // Update extrema values
-        updateExtrema(
-            summariesDbManager,
-            summariesDb,
-            workoutId,
-            rawRows,
-            smoothedOdometry,
-            smoothedAltitude,
-            authoritativeAvgSpeed,
-            pauseGapMask
-        )
-
-        // REQ-FIL-025.4: Keep Laps.db synchronized with smoothed WorkoutSummaries.db totals
+        // REQ-FIL-025.4 / REQ-STB-048.4: Sync Laps.db strictly post-commit (never nested inside WorkoutSummaries.db tx)
         if (smoothedOdometry != null && smoothedOdometry.isNotEmpty()) {
             val smoothedLapDistances = mutableMapOf<Long, Double>()
             for (i in rawRows.indices) {
@@ -1193,16 +1188,11 @@ object ErtsPostWorkoutRecomputer {
                     smoothedLapDistances[lapNr] = (smoothedLapDistances[lapNr] ?: 0.0) + pt.deltaDistanceMeters
                 }
             }
-            LapsDatabaseManager.getInstance(context).syncLapDistancesAndSpeeds(
-                workoutId,
-                smoothedLapDistances,
-                totalDistance
-            )
+            LapsDatabaseManager.getInstance(context)
+                .syncLapDistancesAndSpeeds(workoutId, smoothedLapDistances, totalDistance)
         }
         if (rdPlan != null) {
-            ErtsRunningDynamicsRecomputer.updateSummariesAndLaps(
-                context, summariesDbManager, summariesDb, workoutId, rawRows, rdPlan
-            )
+            ErtsRunningDynamicsRecomputer.syncLaps(context, workoutId, rawRows, rdPlan)
         }
     }
 

@@ -53,8 +53,10 @@ import com.atrainingtracker.util.EnumUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 
 
 public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingViewsDatabaseManager.TrackingViewsDbHelper> {
@@ -360,22 +362,6 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
         }
     }
 
-    private boolean hasShowColumns(SQLiteDatabase db) {
-        return getRowsSchemaCapabilities(db).hasShowColumns;
-    }
-
-    private boolean hasColWeightColumn(SQLiteDatabase db) {
-        return getRowsSchemaCapabilities(db).hasColWeightColumn;
-    }
-
-    private boolean hasGraphColumns(SQLiteDatabase db) {
-        return getRowsSchemaCapabilities(db).hasGraphColumns;
-    }
-
-    private boolean hasGraphColorColumn(SQLiteDatabase db) {
-        return getRowsSchemaCapabilities(db).hasGraphColorColumn;
-    }
-
     public void insertSensorFieldAt(
             long tabViewId,
             int rowNr,
@@ -640,20 +626,26 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
         if (DEBUG) Log.i(TAG, "deleteSensorField(" + sensorFieldId + ")");
 
         SQLiteDatabase db = getDatabase();
-        Long tabViewId = null;
-        try (Cursor cursor = db.query(TrackingViewsDbHelper.ROWS_TABLE,
-                new String[]{TrackingViewsDbHelper.VIEW_ID},
-                TrackingViewsDbHelper.ROW_ID + "=?",
-                new String[]{String.valueOf(sensorFieldId)}, null, null, null)) {
-            tabViewId = CursorUtils.mapFirst(cursor, c -> c.getLong(0));
-        }
+        db.beginTransaction();
+        try {
+            Long tabViewId;
+            try (Cursor cursor = db.query(TrackingViewsDbHelper.ROWS_TABLE,
+                    new String[]{TrackingViewsDbHelper.VIEW_ID},
+                    TrackingViewsDbHelper.ROW_ID + "=?",
+                    new String[]{String.valueOf(sensorFieldId)}, null, null, null)) {
+                tabViewId = CursorUtils.mapFirst(cursor, c -> c.getLong(0));
+            }
 
-        db.delete(TrackingViewsDbHelper.ROWS_TABLE,
-                TrackingViewsDbHelper.ROW_ID + "=?", // note that due to historic reasons, whe ID of a sensor field is called ROW_ID :(
-                new String[]{sensorFieldId + ""});
+            db.delete(TrackingViewsDbHelper.ROWS_TABLE,
+                    TrackingViewsDbHelper.ROW_ID + "=?", // note that due to historic reasons, whe ID of a sensor field is called ROW_ID :(
+                    new String[]{String.valueOf(sensorFieldId)});
 
-        if (tabViewId != null) {
-            normalizeGrid(tabViewId);
+            if (tabViewId != null) {
+                normalizeGrid(db, tabViewId);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
         }
     }
 
@@ -958,7 +950,7 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
                     layoutNr = viewCursor.getInt(1);
                 }
             }
-            if (activityTypeName == null) {
+            if (activityTypeName == null || layoutNr < 0) {
                 return;
             }
             // Last-tab guard (REQ-UI-2810.1): never leave an ActivityType with 0 cockpit tabs.
@@ -996,38 +988,60 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
     }
 
     public void addEmptyTabView(long viewId, boolean addAfterLayout) {
-        int layoutNr = getLayoutNr(viewId);
-        ActivityType activityType = getActivityTypeForTab(viewId);
-        int newLayoutNr = layoutNr;
-        if (addAfterLayout) {
-            newLayoutNr = layoutNr + 1;
-        }
-        if (DEBUG)
-            Log.i(TAG, "addEmptyView viewId=" + viewId + ", layoutNr=" + layoutNr + ", addAfterLayout=" + addAfterLayout + ", newLayoutNr=" + newLayoutNr);
-
         SQLiteDatabase db = getDatabase();
+        db.beginTransaction();
+        try {
+            String activityTypeName = null;
+            int layoutNr = -1;
+            try (Cursor viewCursor = db.query(
+                    TrackingViewsDbHelper.VIEWS_TABLE,
+                    new String[]{TrackingViewsDbHelper.ACTIVITY_TYPE, TrackingViewsDbHelper.LAYOUT_NR},
+                    TrackingViewsDbHelper.C_ID + "=?",
+                    new String[]{String.valueOf(viewId)},
+                    null,
+                    null,
+                    null)) {
+                if (viewCursor != null && viewCursor.moveToFirst()) {
+                    activityTypeName = viewCursor.getString(0);
+                    layoutNr = viewCursor.getInt(1);
+                }
+            }
+            if (activityTypeName == null || layoutNr < 0) {
+                Log.w(TAG, "addEmptyTabView skipped: viewId=" + viewId + " not found or invalid layoutNr=" + layoutNr);
+                return;
+            }
 
-        // first, increment the layoutNr of all views with a larger layoutNr
-        String sqlCommand = "UPDATE " + TrackingViewsDbHelper.VIEWS_TABLE
-                + " set " + TrackingViewsDbHelper.LAYOUT_NR
-                + " = " + TrackingViewsDbHelper.LAYOUT_NR + " + 1 "
-                + " where " + TrackingViewsDbHelper.LAYOUT_NR + " > " + (newLayoutNr - 1);
-        if (DEBUG) Log.i(TAG, "execSQL=" + sqlCommand);
-        db.execSQL(sqlCommand);
+            int newLayoutNr = addAfterLayout ? layoutNr + 1 : layoutNr;
+            if (DEBUG)
+                Log.i(TAG, "addEmptyView viewId=" + viewId + ", activityType=" + activityTypeName
+                        + ", layoutNr=" + layoutNr + ", addAfterLayout=" + addAfterLayout + ", newLayoutNr=" + newLayoutNr);
 
-        ContentValues values = new ContentValues();
-        values.put(TrackingViewsDbHelper.ACTIVITY_TYPE, activityType.name());
-        values.put(TrackingViewsDbHelper.NAME, newLayoutNr);
-        values.put(TrackingViewsDbHelper.LAYOUT_NR, newLayoutNr);
-        values.put(TrackingViewsDbHelper.SHOW_LAP_BUTTON, 1);
-        values.put(TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE, 0);
-        values.put(TrackingViewsDbHelper.ELEVATION_PROFILE_SCOPE, 0);
-        values.put(TrackingViewsDbHelper.ELEVATION_PROFILE_LOOKAHEAD, 2000);
-        values.put(TrackingViewsDbHelper.SHOW_BIKE_BELL, 0);
-        values.put(TrackingViewsDbHelper.SHOW_MMP_CURVE, 0);
-        values.put(TrackingViewsDbHelper.SHOW_RADAR_LIGHT, 0);
+            // Shift LayoutNr up strictly within the same ActivityType (REQ-STB-049.1)
+            String sqlCommand = "UPDATE " + TrackingViewsDbHelper.VIEWS_TABLE
+                    + " SET " + TrackingViewsDbHelper.LAYOUT_NR
+                    + " = " + TrackingViewsDbHelper.LAYOUT_NR + " + 1"
+                    + " WHERE " + TrackingViewsDbHelper.ACTIVITY_TYPE + "=? AND "
+                    + TrackingViewsDbHelper.LAYOUT_NR + " >= ?";
+            if (DEBUG) Log.i(TAG, "execSQL=" + sqlCommand);
+            db.execSQL(sqlCommand, new Object[]{activityTypeName, newLayoutNr});
 
-        db.insert(TrackingViewsDbHelper.VIEWS_TABLE, null, values);
+            ContentValues values = new ContentValues();
+            values.put(TrackingViewsDbHelper.ACTIVITY_TYPE, activityTypeName);
+            values.put(TrackingViewsDbHelper.NAME, newLayoutNr);
+            values.put(TrackingViewsDbHelper.LAYOUT_NR, newLayoutNr);
+            values.put(TrackingViewsDbHelper.SHOW_LAP_BUTTON, 1);
+            values.put(TrackingViewsDbHelper.SHOW_ELEVATION_PROFILE, 0);
+            values.put(TrackingViewsDbHelper.ELEVATION_PROFILE_SCOPE, 0);
+            values.put(TrackingViewsDbHelper.ELEVATION_PROFILE_LOOKAHEAD, 2000);
+            values.put(TrackingViewsDbHelper.SHOW_BIKE_BELL, 0);
+            values.put(TrackingViewsDbHelper.SHOW_MMP_CURVE, 0);
+            values.put(TrackingViewsDbHelper.SHOW_RADAR_LIGHT, 0);
+
+            db.insertOrThrow(TrackingViewsDbHelper.VIEWS_TABLE, null, values);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     /**
@@ -1719,7 +1733,7 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
         }
 
         private static void addColumn(@NonNull SQLiteDatabase db, String table, String column, String type) {
-            db.execSQL("ALTER TABLE " + table + " ADD COLUMN " + column + " " + type + ";");
+            SqliteSchemaUtils.addColumnIfNotExists(db, table, column, type);
         }
 
         @Override
@@ -1977,22 +1991,33 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
                 db.update(VIEWS_TABLE, contentValues, null, null);
             }
 
-            if (oldVersion < 4) { // add ROW_NR and COL_NR
+            if (oldVersion < 4) { // add ROW_NR and COL_NR (in-place per ViewId, no duplicate insert; REQ-STB-049.2)
                 addColumn(db, ROWS_TABLE, ROW_NR, "int");
                 addColumn(db, ROWS_TABLE, COL_NR, "int");
 
                 ContentValues contentValues = new ContentValues();
-                try (Cursor cursor = db.query(ROWS_TABLE, null, null, null, null, null, null)) {
-                    int rowNr = 1;
+                Map<Long, Integer> nextRowByView = new HashMap<>();
+                try (Cursor cursor = db.query(
+                        ROWS_TABLE,
+                        new String[]{ROW_ID, VIEW_ID},
+                        null, null, null, null,
+                        ROW_ID + " ASC")) {
                     if (cursor != null) {
                         int rowIdCol = cursor.getColumnIndex(ROW_ID);
+                        int viewIdCol = cursor.getColumnIndex(VIEW_ID);
                         while (cursor.moveToNext()) {
-                            long rowId = rowIdCol != -1 ? cursor.getLong(rowIdCol) : -1;
+                            long rowId = rowIdCol != -1 ? cursor.getLong(rowIdCol) : -1L;
+                            if (rowId < 0L) {
+                                continue;
+                            }
+                            long viewKey = viewIdCol != -1 && !cursor.isNull(viewIdCol) ? cursor.getLong(viewIdCol) : -1L;
+                            Integer prev = nextRowByView.get(viewKey);
+                            int rowNr = prev != null ? prev + 1 : 1;
+                            nextRowByView.put(viewKey, rowNr);
                             contentValues.clear();
-                            contentValues.put(ROW_NR, rowNr++);
+                            contentValues.put(ROW_NR, rowNr);
                             contentValues.put(COL_NR, 1);
                             db.update(ROWS_TABLE, contentValues, ROW_ID + "=?", new String[]{Long.toString(rowId)});
-                            db.insert(ROWS_TABLE, null, contentValues);
                         }
                     }
                 }
@@ -2064,63 +2089,35 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
 
             if (oldVersion < 10) {
                 Log.i(TAG, "Upgrading database from version 9 to 10");
-                try {
-                    addColumn(db, VIEWS_TABLE, SHOW_ELEVATION_PROFILE, "int");
-                } catch (Exception e) {
-                    Log.w(TAG, "Column " + SHOW_ELEVATION_PROFILE + " might already exist.");
-                }
+                addColumn(db, VIEWS_TABLE, SHOW_ELEVATION_PROFILE, "int");
                 // Synchronize elevation profile default with map visibility
                 db.execSQL("UPDATE " + VIEWS_TABLE + " SET " + SHOW_ELEVATION_PROFILE + " = " + SHOW_MAP);
             }
 
             if (oldVersion < 11) {
                 Log.i(TAG, "Upgrading database to version 11: repairing null VIEW_SIZE values");
-                try {
-                    db.execSQL("UPDATE " + ROWS_TABLE + " SET " + VIEW_SIZE + " = 'NORMAL' WHERE " + VIEW_SIZE + " IS NULL;");
-                } catch (Exception e) {
-                    Log.e(TAG, "Failed to repair null VIEW_SIZE", e);
-                }
+                db.execSQL("UPDATE " + ROWS_TABLE + " SET " + VIEW_SIZE + " = 'NORMAL' WHERE " + VIEW_SIZE + " IS NULL;");
             }
 
             if (oldVersion < 12) {
                 Log.i(TAG, "Upgrading database to version 12: Adding Live Climbs and Navigation Hints");
-                try {
-                    addColumn(db, VIEWS_TABLE, SHOW_LIVE_CLIMBS, "int DEFAULT 1");
-                } catch (Exception e) {
-                    Log.w(TAG, "Column " + SHOW_LIVE_CLIMBS + " might already exist.", e);
-                }
-                try {
-                    addColumn(db, VIEWS_TABLE, SHOW_NAVIGATION_HINTS, "int DEFAULT 1");
-                } catch (Exception e) {
-                    Log.w(TAG, "Column " + SHOW_NAVIGATION_HINTS + " might already exist.", e);
-                }
+                addColumn(db, VIEWS_TABLE, SHOW_LIVE_CLIMBS, "int DEFAULT 1");
+                addColumn(db, VIEWS_TABLE, SHOW_NAVIGATION_HINTS, "int DEFAULT 1");
                 db.execSQL("UPDATE " + VIEWS_TABLE + " SET " + SHOW_LIVE_CLIMBS + " = 1 WHERE " + SHOW_LIVE_CLIMBS + " IS NULL;");
                 db.execSQL("UPDATE " + VIEWS_TABLE + " SET " + SHOW_NAVIGATION_HINTS + " = 1 WHERE " + SHOW_NAVIGATION_HINTS + " IS NULL;");
             }
 
             if (oldVersion < 13) {
                 Log.i(TAG, "Upgrading database to version 13: Adding Elevation Profile Scope and Lookahead");
-                try {
-                    addColumn(db, VIEWS_TABLE, ELEVATION_PROFILE_SCOPE, "int DEFAULT 0");
-                } catch (Exception e) {
-                    Log.w(TAG, "Column " + ELEVATION_PROFILE_SCOPE + " might already exist.", e);
-                }
-                try {
-                    addColumn(db, VIEWS_TABLE, ELEVATION_PROFILE_LOOKAHEAD, "int DEFAULT 2000");
-                } catch (Exception e) {
-                    Log.w(TAG, "Column " + ELEVATION_PROFILE_LOOKAHEAD + " might already exist.", e);
-                }
+                addColumn(db, VIEWS_TABLE, ELEVATION_PROFILE_SCOPE, "int DEFAULT 0");
+                addColumn(db, VIEWS_TABLE, ELEVATION_PROFILE_LOOKAHEAD, "int DEFAULT 2000");
                 db.execSQL("UPDATE " + VIEWS_TABLE + " SET " + ELEVATION_PROFILE_SCOPE + " = 0 WHERE " + ELEVATION_PROFILE_SCOPE + " IS NULL;");
                 db.execSQL("UPDATE " + VIEWS_TABLE + " SET " + ELEVATION_PROFILE_LOOKAHEAD + " = 2000 WHERE " + ELEVATION_PROFILE_LOOKAHEAD + " IS NULL;");
             }
 
             if (oldVersion < 14) {
                 Log.i(TAG, "Upgrading database to version 14: Creating SectionDividersTable");
-                try {
-                    db.execSQL(CREATE_SECTION_DIVIDERS_TABLE_V14);
-                } catch (Exception e) {
-                    Log.w(TAG, "SectionDividersTable might already exist.", e);
-                }
+                db.execSQL(CREATE_SECTION_DIVIDERS_TABLE_V14);
             }
 
             if (oldVersion < 15) {

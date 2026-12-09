@@ -912,4 +912,66 @@ class AttFusedDeviceTest {
             device.shutDown()
         }
     }
+
+    @Test
+    @Tst("TST-STB-050.3")
+    fun freshBleWheelSpeed_unpinsColdStartOnTick1WithUnhalvedSpeed_evenUnder23mAccAndAccelRest() {
+        every { mockDevicesDb.hasPairedWheelSpeedSensor() } returns true
+        val device = AttFusedDevice(mockContext, mockSensorManager, autoStartScheduler = false)
+        try {
+            val baseLat = 48.65671; val baseLon = 9.05434
+            val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+            val speedSensor = device.sensors.first { it.sensorType == SensorType.SPEED_mps }
+            val fakeWallMs = 1_760_000_000_000L
+
+            fun mkLoc(northM: Double, spd: Float, acc: Float, monoMs: Long): Location {
+                var cLat = baseLat + northM * degLat; var cLon = baseLon
+                var cSpd = spd; var cAcc = acc; var cBrg = 0f
+                return mockk<Location>(relaxed = true) {
+                    every { latitude } answers { cLat }
+                    every { latitude = any() } answers { cLat = firstArg() }
+                    every { longitude } answers { cLon }
+                    every { longitude = any() } answers { cLon = firstArg() }
+                    every { hasAccuracy() } returns true
+                    every { accuracy } answers { cAcc }
+                    every { accuracy = any() } answers { cAcc = firstArg() }
+                    every { hasSpeed() } returns true
+                    every { speed } answers { cSpd }
+                    every { speed = any() } answers { cSpd = firstArg() }
+                    every { hasBearing() } returns true
+                    every { bearing } answers { cBrg }
+                    every { bearing = any() } answers { cBrg = firstArg() }
+                    every { elapsedRealtimeNanos } returns monoMs * 1_000_000L
+                    every { time } returns (fakeWallMs + monoMs)
+                    every { distanceTo(any()) } answers {
+                        val o = firstArg<Location>()
+                        val dn = (cLat - o.latitude) / degLat
+                        val de = (cLon - o.longitude) / (degLat / kotlin.math.cos(Math.toRadians(baseLat)))
+                        kotlin.math.hypot(dn, de).toFloat()
+                    }
+                }
+            }
+
+            // 1. Stationary startup anchor (acc = 15 m, deadband = 9 m) with resting accelerometer samples
+            for (i in 0 until 6) {
+                device.processAccelerometerMeasurement(0f, 0f, 9.81f, fakeWallMs + 500L + i * 100L)
+            }
+            device.onLocationChanged(mkLoc(0.0, 0.0f, 15.0f, 1_000L))
+            assertTrue("Startup fix must be stationary pinned", device.isStationaryPinned)
+            assertEquals(0.0, (speedSensor.value as Number).toDouble(), 1e-6)
+
+            // 2. Fresh BLE wheel sensor connects and reports 1.76 m/s (6.3 km/h) while GPS stays within 1.5 m deadband at 23 m acc
+            device.onWheelMeasurement(101L, 1.76, 0.05, 1_900L)
+            device.onLocationChanged(mkLoc(1.5, 0.0f, 23.0f, 2_000L))
+
+            assertFalse("Fresh >= 1.5 m/s BLE wheel must release cold-start pin on Tick 1", device.isStationaryPinned)
+            val publishedSpeed = (speedSensor.value as Number).toDouble()
+            assertTrue(
+                "Published SPEED_mps on Tick 1 must reflect unhalved EKF/wheel speed > 1.5 m/s (was $publishedSpeed)",
+                publishedSpeed > 1.5
+            )
+        } finally {
+            device.shutDown()
+        }
+    }
 }

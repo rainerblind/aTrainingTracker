@@ -20,21 +20,28 @@ package com.atrainingtracker.banalservice.filters
 
 import android.util.Log
 import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.devices.ClockDevice
 import com.atrainingtracker.banalservice.sensor.SensorType
 import java.util.LinkedList
 import kotlin.math.abs
 
-open class TimedMovingAverageFilter(
+open class TimedMovingAverageFilter @JvmOverloads constructor(
     deviceName: String?,
     sensorType: SensorType,
-    seconds: Long
+    seconds: Long,
+    private val clockMs: () -> Long = ClockDevice::getMonotonicTimeMs
 ) : MovingAverageFilter(deviceName, sensorType) {
 
     @JvmField
-    protected var mSeconds: Long = seconds
+    protected var mSeconds: Long = seconds.coerceIn(1L, MAX_WINDOW_SECONDS)
 
     @JvmField
     protected var mTimestampedValues: LinkedList<TimestampedValue> = LinkedList()
+
+    /**
+     * Returns the current monotonic timestamp (ms) from the injected clock (REQ-TRK-102.2).
+     */
+    protected fun nowMs(): Long = clockMs()
 
     override val filterType: FilterType
         get() = FilterType.MOVING_AVERAGE_TIME
@@ -49,22 +56,28 @@ open class TimedMovingAverageFilter(
 
     @Synchronized
     override fun shiftValues(delta: Double) {
-        if (abs(delta) < MIN_SHIFT_DELTA) {
+        if (!delta.isFinite() || abs(delta) < MIN_SHIFT_DELTA) {
             return
         }
         for (tv in mTimestampedValues) {
             val v = tv.value
             if (v != null) {
-                tv.value = v.toDouble() + delta
+                val shifted = v.toDouble() + delta
+                if (shifted.isFinite()) {
+                    tv.value = shifted
+                }
             }
         }
     }
 
     @Synchronized
     override fun reseed(value: Number?) {
+        if (value != null && !value.toDouble().isFinite()) {
+            return
+        }
         mTimestampedValues.clear()
         if (value != null) {
-            val now = System.currentTimeMillis()
+            val now = nowMs()
             mTimestampedValues.add(TimestampedValue(now, value))
         }
     }
@@ -72,7 +85,11 @@ open class TimedMovingAverageFilter(
     @Synchronized
     override fun newValue(value: Number?) {
         if (value != null) {
-            val currentTimeMillis = System.currentTimeMillis()
+            val d = value.toDouble()
+            if (!d.isFinite()) {
+                return
+            }
+            val currentTimeMillis = nowMs()
             mTimestampedValues.add(TimestampedValue(currentTimeMillis, value))
             if (DEBUG) {
                 Log.i(TAG, "added a new value: timestamp=$currentTimeMillis, value=$value")
@@ -98,7 +115,7 @@ open class TimedMovingAverageFilter(
         }
 
     protected open fun trimValues() {
-        val threshold = System.currentTimeMillis() - MILLIS_PER_SECOND * mSeconds
+        val threshold = nowMs() - MILLIS_PER_SECOND * mSeconds
         if (DEBUG) Log.i(TAG, "trimValues: mSeconds=$mSeconds, threshold=$threshold")
         while (mTimestampedValues.peek() != null && mTimestampedValues.peek()!!.timestamp < threshold) {
             if (DEBUG) {
@@ -116,6 +133,7 @@ open class TimedMovingAverageFilter(
     companion object {
         private const val MIN_SHIFT_DELTA = 1e-4
         private const val MILLIS_PER_SECOND = 1000L
+        private const val MAX_WINDOW_SECONDS = Long.MAX_VALUE / MILLIS_PER_SECOND
 
         @JvmStatic
         private val DEBUG: Boolean = BANALService.getDebug(false)

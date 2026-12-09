@@ -38,7 +38,7 @@ class WheelSpeedFreshnessTracker {
     data class WheelFreshnessState(
         val isAnyWheelFreshlyMoving: Boolean = false, val hasStaleHeldWheel: Boolean = false,
         val isWheelConfirmedStationary: Boolean = false, val physicalUpperBoundSpeedMps: Double = Double.NaN,
-        val shouldNotifyClassifierZero: Boolean = false
+        val shouldNotifyClassifierZero: Boolean = false, val maxFreshWheelSpeedMps: Double = 0.0
     )
 
     data class ErtsWheelSeries(val speedsMps: DoubleArray, val distancesM: DoubleArray? = null)
@@ -148,10 +148,14 @@ class WheelSpeedFreshnessTracker {
         timestampMs: Long, circumferenceMeters: Double = DEFAULT_CIRCUMFERENCE_METERS
     ): WheelFreshnessState = synchronized(lock) {
         expireSilentSlotsLocked(timestampMs)
+        var maxFreshSpeed = 0.0
         for (slot in slots) {
             if (slot.active && isSlotFreshlyMoving(slot, timestampMs, circumferenceMeters)) {
-                return WheelFreshnessState(isAnyWheelFreshlyMoving = true)
+                if (slot.lastReportedSpeedMps > maxFreshSpeed) maxFreshSpeed = slot.lastReportedSpeedMps
             }
+        }
+        if (maxFreshSpeed > 0.0) {
+            return WheelFreshnessState(isAnyWheelFreshlyMoving = true, maxFreshWheelSpeedMps = maxFreshSpeed)
         }
         var hasStaleHeld = false
         var hasExplicitZero = false

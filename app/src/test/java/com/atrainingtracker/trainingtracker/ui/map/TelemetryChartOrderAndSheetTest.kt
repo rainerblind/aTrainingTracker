@@ -153,7 +153,11 @@ class TelemetryChartOrderAndSheetTest {
                 TelemetryChartKind.HRV_DFA_A1,
                 TelemetryChartKind.HRV_RMSSD,
                 TelemetryChartKind.VERTICAL_OSCILLATION,
-                TelemetryChartKind.GROUND_CONTACT_TIME
+                TelemetryChartKind.GROUND_CONTACT_TIME,
+                TelemetryChartKind.STEP_LENGTH,
+                TelemetryChartKind.VERTICAL_RATIO,
+                TelemetryChartKind.GROUND_CONTACT_BALANCE,
+                TelemetryChartKind.TEMPERATURE
             ),
             decoded
         )
@@ -186,7 +190,11 @@ class TelemetryChartOrderAndSheetTest {
                 TelemetryChartKind.HRV_DFA_A1,
                 TelemetryChartKind.HRV_RMSSD,
                 TelemetryChartKind.VERTICAL_OSCILLATION,
-                TelemetryChartKind.GROUND_CONTACT_TIME
+                TelemetryChartKind.GROUND_CONTACT_TIME,
+                TelemetryChartKind.STEP_LENGTH,
+                TelemetryChartKind.VERTICAL_RATIO,
+                TelemetryChartKind.GROUND_CONTACT_BALANCE,
+                TelemetryChartKind.TEMPERATURE
             ),
             movedUp
         )
@@ -227,7 +235,11 @@ class TelemetryChartOrderAndSheetTest {
             TelemetryChartKind.HRV_DFA_A1,
             TelemetryChartKind.HRV_RMSSD,
             TelemetryChartKind.VERTICAL_OSCILLATION,
-            TelemetryChartKind.GROUND_CONTACT_TIME
+            TelemetryChartKind.GROUND_CONTACT_TIME,
+            TelemetryChartKind.STEP_LENGTH,
+            TelemetryChartKind.VERTICAL_RATIO,
+            TelemetryChartKind.GROUND_CONTACT_BALANCE,
+            TelemetryChartKind.TEMPERATURE
         )
         prefManager.setTelemetryChartOrder(customOrder)
         assertEquals(customOrder, prefManager.telemetryChartOrderFlow.first())

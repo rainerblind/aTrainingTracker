@@ -46,8 +46,12 @@ open class AverageFilter(
 
     @Synchronized
     override fun newValue(value: Number?) {
-        if (value != null && !TrainingApplication.isPaused()) {
-            mAccumulatedValue += value.toDouble()
+        if (value != null && !TrainingApplication.isRecordingSuspended()) {
+            val d = value.toDouble()
+            if (!d.isFinite()) return
+            val nextSum = mAccumulatedValue + d
+            if (!nextSum.isFinite()) return
+            mAccumulatedValue = nextSum
             mNumberOfSamples++
         }
     }

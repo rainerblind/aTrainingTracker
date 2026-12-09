@@ -31,6 +31,7 @@ import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -487,5 +488,63 @@ class SpeedAndLocationDeviceIndoorAndRestCouplingTest {
         hookDevice.onNewLocation(moveFix)
         assertFalse("Cold-start release hook must unpin once all vetoes clear", hookDevice.isStationaryPinned)
         assertTrue("Unpinned speed must reflect motion", hookDevice.speedVal() > 0.5)
+    }
+
+    @Test
+    @Tst("TST-STB-050.3")
+    fun freshMovingWheelHook_overridesAccelRestAndAvoidsFusedUnpinHalving_whilePreservingIndoorAndExtZeroVetoes() {
+        var allowColdStartRelease = true
+        var freshMovingWheel = true
+        val fusedLikeDevice = object : SpeedAndLocationDevice(mockContext, mockSensorManager, DeviceType.ATT_FUSED) {
+            override fun shouldReleaseColdStartStationaryPin(location: Location?): Boolean = allowColdStartRelease
+            override fun hasFreshMovingExternalWheel(): Boolean = freshMovingWheel
+            override fun trustsFusedLocationSpeed(): Boolean = true
+            fun speedVal(): Double = mSpeedSensor.value ?: -1.0
+        }
+        fusedLikeDevice.setWatchdogHandler(mockHandler)
+
+        val t0 = 60_000L
+        // Seed resting accelerometer samples (variance <= 0.05) + pin on stationary fix
+        for (i in 0 until 6) {
+            fusedLikeDevice.processAccelerometerMeasurement(0.0f, 0.0f, 9.81f, t0 + i * 100L)
+        }
+        assertTrue(fusedLikeDevice.isAccelerometerAtRest(t0 + 500L))
+        freshMovingWheel = false
+        val loc1 = createMockFix(lat = 48.0, lon = 11.0, timeMs = t0 + 500L, speed = 0.0f, accuracy = 15.0f)
+        fusedLikeDevice.onNewLocation(loc1)
+        assertTrue(fusedLikeDevice.isStationaryPinned)
+
+        // 1. Indoor mode STILL vetoes even with freshMovingWheel = true
+        freshMovingWheel = true
+        fusedLikeDevice.setIndoorMode(true)
+        val indoorFix = createMockFix(lat = 48.00001, lon = 11.0, timeMs = t0 + 1500L, speed = 1.8f, accuracy = 15.0f)
+        every { loc1.distanceTo(indoorFix) } returns 1.0f
+        fusedLikeDevice.onNewLocation(indoorFix)
+        assertTrue("Indoor mode must stay pinned even with spinning wheel", fusedLikeDevice.isStationaryPinned)
+        assertEquals(0.0, fusedLikeDevice.speedVal(), 1e-6)
+        fusedLikeDevice.setIndoorMode(false)
+
+        // 2. Stationary external wheel (0.0 m/s) STILL vetoes
+        val mockWheel = mockk<MySensor<Double>>(relaxed = true)
+        every { mockWheel.isActivated } returns true
+        every { mockWheel.value } returns 0.0
+        every { mockWheel.lastUpdateTimestamp } returns t0 + 2000L
+        every { mockSensorManager.getSensorForDeviceType(SensorType.SPEED_mps, DeviceType.BIKE_SPEED) } returns mockWheel
+        val extZeroFix = createMockFix(lat = 48.00002, lon = 11.0, timeMs = t0 + 2000L, speed = 1.8f, accuracy = 15.0f)
+        every { loc1.distanceTo(extZeroFix) } returns 1.5f
+        fusedLikeDevice.onNewLocation(extZeroFix)
+        assertTrue("Stationary external wheel must veto unpinning", fusedLikeDevice.isStationaryPinned)
+        every { mockSensorManager.getSensorForDeviceType(any(), any()) } returns null
+
+        // 3. Outdoor + freshMovingWheel = true overrides residual accelAtRest and publishes unhalved 1.76 m/s (not 0.88)
+        for (i in 0 until 5) {
+            fusedLikeDevice.processAccelerometerMeasurement(0.0f, 0.0f, 9.81f, t0 + 2600L + i * 100L)
+        }
+        assertTrue(fusedLikeDevice.isAccelerometerAtRest(t0 + 3000L))
+        val rolloutFix = createMockFix(lat = 48.00003, lon = 11.0, timeMs = t0 + 3000L, speed = 1.76f, accuracy = 15.0f)
+        every { loc1.distanceTo(rolloutFix) } returns 2.0f
+        fusedLikeDevice.onNewLocation(rolloutFix)
+        assertFalse("Fresh moving wheel >= 1.5 m/s must unpin immediately within deadband", fusedLikeDevice.isStationaryPinned)
+        assertEquals("Fused unpin speed must NOT be halved against 0.0", 1.76, fusedLikeDevice.speedVal(), 0.01)
     }
 }

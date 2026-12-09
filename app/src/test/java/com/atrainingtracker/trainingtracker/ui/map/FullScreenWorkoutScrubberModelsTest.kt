@@ -135,6 +135,108 @@ class FullScreenWorkoutScrubberModelsTest {
             TelemetryMetricType.POWER,
             FullScreenScrubberMetric.POWER.toTelemetryMetricType(BSportType.BIKE)
         )
+        assertEquals(
+            TelemetryMetricType.VERTICAL_OSCILLATION,
+            FullScreenScrubberMetric.VERTICAL_OSCILLATION.toTelemetryMetricType(BSportType.RUN)
+        )
+        assertEquals(
+            TelemetryMetricType.GROUND_CONTACT_TIME,
+            FullScreenScrubberMetric.GROUND_CONTACT_TIME.toTelemetryMetricType(BSportType.RUN)
+        )
+        assertEquals(
+            TelemetryMetricType.STEP_LENGTH,
+            FullScreenScrubberMetric.STEP_LENGTH.toTelemetryMetricType(BSportType.RUN)
+        )
+        assertEquals(
+            TelemetryMetricType.VERTICAL_RATIO,
+            FullScreenScrubberMetric.VERTICAL_RATIO.toTelemetryMetricType(BSportType.RUN)
+        )
+        assertEquals(
+            TelemetryMetricType.GROUND_CONTACT_BALANCE,
+            FullScreenScrubberMetric.GROUND_CONTACT_BALANCE.toTelemetryMetricType(BSportType.RUN)
+        )
+        assertEquals(
+            TelemetryMetricType.TEMPERATURE,
+            FullScreenScrubberMetric.TEMPERATURE.toTelemetryMetricType(BSportType.RUN)
+        )
+    }
+
+    @Test
+    fun resolveAvailableScrubberMetricsAndReadout_supportsAllRunningDynamicsAndNegativeTemperature() {
+        val path = listOf(
+            PathPoint(
+                distance = 0.0,
+                latLng = origin,
+                timeSec = 0L,
+                verticalOscillationCm = 8.89,
+                groundContactTimeMs = 240.0,
+                stepLengthM = 1.15,
+                verticalRatioPct = 7.7,
+                groundContactBalancePct = 49.8,
+                temperatureC = -3.5
+            ),
+            PathPoint(
+                distance = 500.0,
+                latLng = LatLng(48.141, 11.580),
+                timeSec = 140L,
+                verticalOscillationCm = 8.4,
+                groundContactTimeMs = 235.0,
+                stepLengthM = 1.22,
+                verticalRatioPct = 6.9,
+                groundContactBalancePct = 50.2,
+                temperatureC = -2.0
+            )
+        )
+        val available = resolveAvailableScrubberMetrics(path)
+        assertEquals(
+            listOf(
+                FullScreenScrubberMetric.VERTICAL_OSCILLATION,
+                FullScreenScrubberMetric.GROUND_CONTACT_TIME,
+                FullScreenScrubberMetric.STEP_LENGTH,
+                FullScreenScrubberMetric.VERTICAL_RATIO,
+                FullScreenScrubberMetric.GROUND_CONTACT_BALANCE,
+                FullScreenScrubberMetric.TEMPERATURE
+            ),
+            available
+        )
+
+        val pt = path.first()
+        assertEquals(
+            "8.9 cm",
+            formatFullScreenScrubReadout(pt, FullScreenScrubberMetric.VERTICAL_OSCILLATION, BSportType.RUN, MyUnits.METRIC, locale = Locale.US).selectedMetricText
+        )
+        assertEquals(
+            "3.5 in",
+            formatFullScreenScrubReadout(pt, FullScreenScrubberMetric.VERTICAL_OSCILLATION, BSportType.RUN, MyUnits.IMPERIAL, locale = Locale.US).selectedMetricText
+        )
+        assertEquals(
+            "240 ms",
+            formatFullScreenScrubReadout(pt, FullScreenScrubberMetric.GROUND_CONTACT_TIME, BSportType.RUN, MyUnits.METRIC, locale = Locale.US).selectedMetricText
+        )
+        assertEquals(
+            "1.15 m",
+            formatFullScreenScrubReadout(pt, FullScreenScrubberMetric.STEP_LENGTH, BSportType.RUN, MyUnits.METRIC, locale = Locale.US).selectedMetricText
+        )
+        assertEquals(
+            "3.77 ft",
+            formatFullScreenScrubReadout(pt, FullScreenScrubberMetric.STEP_LENGTH, BSportType.RUN, MyUnits.IMPERIAL, locale = Locale.US).selectedMetricText
+        )
+        assertEquals(
+            "7.7 %",
+            formatFullScreenScrubReadout(pt, FullScreenScrubberMetric.VERTICAL_RATIO, BSportType.RUN, MyUnits.METRIC, locale = Locale.US).selectedMetricText
+        )
+        assertEquals(
+            "49.8% L / 50.2% R",
+            formatFullScreenScrubReadout(pt, FullScreenScrubberMetric.GROUND_CONTACT_BALANCE, BSportType.RUN, MyUnits.METRIC, locale = Locale.US).selectedMetricText
+        )
+        assertEquals(
+            "-3.5 °C",
+            formatFullScreenScrubReadout(pt, FullScreenScrubberMetric.TEMPERATURE, BSportType.RUN, MyUnits.METRIC, locale = Locale.US).selectedMetricText
+        )
+        assertEquals(
+            "25.7 °F",
+            formatFullScreenScrubReadout(pt, FullScreenScrubberMetric.TEMPERATURE, BSportType.RUN, MyUnits.IMPERIAL, locale = Locale.US).selectedMetricText
+        )
     }
 
     @Test

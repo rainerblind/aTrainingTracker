@@ -40,6 +40,7 @@ import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 // import com.google.common.collect.Sets;
 
@@ -103,6 +104,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
             + C_HISTORY_CIRCUMFERENCE_MM + " int not null, "
             + C_HISTORY_SOURCE + " text);";
     private final Context mContext;
+    private final AtomicBoolean mDispatchReconciliationOnOpen = new AtomicBoolean(false);
     private static volatile EquipmentDbHelper sInstance;
 
     @NonNull
@@ -1258,39 +1260,38 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
 
     @Override
     public void onUpgrade(@NonNull SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (oldVersion < 2) {
-            db.execSQL("ALTER TABLE " + EQUIPMENT + " ADD COLUMN " + RETIRED + " INTEGER DEFAULT 0");
+        if (oldVersion < 2) db.execSQL("ALTER TABLE " + EQUIPMENT + " ADD COLUMN " + RETIRED + " INTEGER DEFAULT 0");
+        if (oldVersion < 3 && mContext != null) {
+            // REQ-STB-048.3: Defer cross-DB duplicate equipment reconciliation off onUpgrade to DatabaseBackfillManager.
+            DatabaseBackfillManager.markEquipmentReconciliationRequired(mContext);
+            mDispatchReconciliationOnOpen.set(true);
         }
-        if (oldVersion < 3) {
-            EquipmentReconciliationHelper.reconcileDuplicates(mContext, db, null, null);
-        }
-        if (oldVersion < 4) {
-            db.execSQL("ALTER TABLE " + LINKS + " ADD COLUMN " + WHEEL_POSITION + " TEXT DEFAULT 'UNSPECIFIED'");
-        }
-        if (oldVersion < 5) {
-            db.execSQL(CREATE_WHEEL_CIRCUMFERENCE_HISTORY_TABLE);
-        }
+        if (oldVersion < 4) db.execSQL("ALTER TABLE " + LINKS + " ADD COLUMN " + WHEEL_POSITION + " TEXT DEFAULT 'UNSPECIFIED'");
+        if (oldVersion < 5) db.execSQL(CREATE_WHEEL_CIRCUMFERENCE_HISTORY_TABLE);
         if (oldVersion < 6) {
             // 1. Deduplicate Links(EquipmentId, ANTDeviceId) preferring non-UNSPECIFIED wheel_position then latest rowid (API 26+ SQLite 3.19)
             db.execSQL("DELETE FROM " + LINKS + " WHERE rowid NOT IN ("
-                    + "SELECT COALESCE("
-                    + "MAX(CASE WHEN " + WHEEL_POSITION + " IS NOT NULL AND " + WHEEL_POSITION + " != '' AND "
-                    + WHEEL_POSITION + " != 'UNSPECIFIED' THEN rowid END), "
-                    + "MAX(rowid)) FROM " + LINKS + " GROUP BY " + EQUIPMENT_ID + ", " + ANT_DEVICE_ID + ")");
+                    + "SELECT COALESCE(MAX(CASE WHEN " + WHEEL_POSITION + " IS NOT NULL AND " + WHEEL_POSITION + " != '' AND "
+                    + WHEEL_POSITION + " != 'UNSPECIFIED' THEN rowid END), MAX(rowid)) FROM " + LINKS
+                    + " GROUP BY " + EQUIPMENT_ID + ", " + ANT_DEVICE_ID + ")");
             db.execSQL(CREATE_INDEX_LINKS_UNIQUE);
-
             // 2. Trim/null whitespace StravaId values, then deduplicate exact non-empty StravaId keeping lowest _id
-            db.execSQL("UPDATE " + EQUIPMENT + " SET " + STRAVA_ID + " = NULLIF(TRIM(" + STRAVA_ID + "), '') "
-                    + "WHERE " + STRAVA_ID + " IS NOT NULL");
-            db.execSQL("UPDATE " + EQUIPMENT + " SET " + STRAVA_ID + " = NULL "
-                    + "WHERE " + STRAVA_ID + " IS NOT NULL AND TRIM(" + STRAVA_ID + ") != '' "
-                    + "AND " + C_ID + " NOT IN ("
-                    + "SELECT MIN(" + C_ID + ") FROM " + EQUIPMENT
-                    + " WHERE " + STRAVA_ID + " IS NOT NULL AND TRIM(" + STRAVA_ID + ") != '' "
-                    + "GROUP BY " + STRAVA_ID + ")");
+            db.execSQL("UPDATE " + EQUIPMENT + " SET " + STRAVA_ID + " = NULLIF(TRIM(" + STRAVA_ID + "), '') WHERE " + STRAVA_ID + " IS NOT NULL");
+            db.execSQL("UPDATE " + EQUIPMENT + " SET " + STRAVA_ID + " = NULL WHERE " + STRAVA_ID + " IS NOT NULL AND TRIM(" + STRAVA_ID + ") != '' "
+                    + "AND " + C_ID + " NOT IN (SELECT MIN(" + C_ID + ") FROM " + EQUIPMENT
+                    + " WHERE " + STRAVA_ID + " IS NOT NULL AND TRIM(" + STRAVA_ID + ") != '' GROUP BY " + STRAVA_ID + ")");
             db.execSQL(CREATE_INDEX_STRAVA_ID_UNIQUE);
         }
         if (DEBUG) Log.d(TAG, "onUpgraded from " + oldVersion + " to " + newVersion);
+    }
+
+    @Override
+    public void onOpen(@NonNull SQLiteDatabase db) {
+        super.onOpen(db);
+        // REQ-STB-048.3: Dispatch first-session off-thread reconciliation post-onUpgrade (passive O(1) no-op otherwise).
+        if (mContext != null && !db.isReadOnly() && mDispatchReconciliationOnOpen.compareAndSet(true, false)) {
+            DatabaseBackfillManager.reconcileEquipmentDuplicatesAsync(mContext);
+        }
     }
 
     public int reconcileEquipmentDuplicates() {

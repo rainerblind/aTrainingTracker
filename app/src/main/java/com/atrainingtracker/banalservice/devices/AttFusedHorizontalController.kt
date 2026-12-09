@@ -96,6 +96,7 @@ class AttFusedHorizontalController(
         val fusedAccuracy: Double = 0.0,
         val shouldPinStationary: Boolean = false,
         val allowColdStartPinRelease: Boolean = false,
+        val isFreshWheelMovingFast: Boolean = false,
         val rawAltitudeM: Double? = null,
         val carriageMode: PhoneCarriageMode = PhoneCarriageMode.UNKNOWN
     )
@@ -504,7 +505,8 @@ class AttFusedHorizontalController(
         val activeMotion = isActiveMotionEvidence(activeMode, timestampMs)
         val coldStart = coldStartHelper.evaluateStep(
             eastM, northM, acc, timestampMs, hasTrustedGpsSpeed, gpsSpeed, validBearing,
-            wheelState.isAnyWheelFreshlyMoving, isStationary, isStationaryByClassifier, activeMotion
+            wheelState.isAnyWheelFreshlyMoving, isStationary, isStationaryByClassifier, activeMotion,
+            wheelState.maxFreshWheelSpeedMps
         )
         val wheelSuppresses6B = wheelState.isAnyWheelFreshlyMoving || wheelState.hasStaleHeldWheel
         val isPausedOrIndoor = host.isTrackingPausedOrAutoPaused() || host.isIndoorMode()
@@ -543,11 +545,13 @@ class AttFusedHorizontalController(
         val fusedLat = rLat + Math.toDegrees(snap.fusedNorth / EARTH_RADIUS_METERS)
         val fusedLon = rLon + Math.toDegrees(snap.fusedEast / (EARTH_RADIUS_METERS * cos(Math.toRadians(rLat))))
         val shouldPin = computeShouldPinStationary(snap, isStationary, isStationaryByClassifier, wheelState)
+        val fastWheel = wheelState.isAnyWheelFreshlyMoving &&
+            wheelState.maxFreshWheelSpeedMps >= AttFusedColdStartHelper.MIN_IMMEDIATE_WHEEL_RELEASE_SPEED_MPS
         return LocationFusionResult(
             accepted = true, timestampMs = timestampMs, fusedLat = fusedLat, fusedLon = fusedLon,
             fusedSpeed = snap.fusedSpeed, fusedBearing = snap.fusedBearing,
             fusedAccuracy = max(acc, sqrt(snap.fusedPosVar)), shouldPinStationary = shouldPin,
-            allowColdStartPinRelease = coldStart.shouldReleasePin,
+            allowColdStartPinRelease = coldStart.shouldReleasePin, isFreshWheelMovingFast = fastWheel,
             rawAltitudeM = rawAltitudeM, carriageMode = activeMode
         )
     }

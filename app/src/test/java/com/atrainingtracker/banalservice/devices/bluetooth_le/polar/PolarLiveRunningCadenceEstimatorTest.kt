@@ -18,9 +18,12 @@
 
 package com.atrainingtracker.banalservice.devices.bluetooth_le.polar
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.File
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
@@ -210,6 +213,292 @@ class PolarLiveRunningCadenceEstimatorTest {
         assertEquals(0.0, estimator.latestCadenceStridesPerMin, 0.0)
     }
 
+    @Test
+    @Tst("TST-SET-146", "TST-SET-146.1")
+    fun testVeritySense_activeGyroSuppressesFallbackAndAccTapLeaksAndMidRunDropoutFallsBack_TST_SET_146_1() {
+        // 1. Active quiet 52 Hz GYRO + <30 mG ringing & >=100 mG stationary phone taps must emit 0.0 & 0 strides
+        val tapCadences = mutableListOf<Double>()
+        val tapStrides = mutableListOf<Int>()
+        val tapEstimator = PolarLiveRunningCadenceEstimator(
+            mode = PolarLiveRunningCadenceEstimator.Mode.VERITY_SENSE_ARM,
+            onCadence = { tapCadences.add(it) },
+            onStride = { tapStrides.add(it) }
+        )
+        feedVerityQuietGyroWithAccTaps(tapEstimator, durationMs = 10_000L)
+        assertTrue("Active quiet GYRO with ringing & stationary ACC taps must emit 0.0 (got $tapCadences)", tapCadences.all { it == 0.0 })
+        assertEquals("Active quiet GYRO must prevent stationary ACC taps from emitting phantom strides", 0, tapEstimator.getTotalStrides())
+        assertTrue("No onStride callbacks allowed for stationary ACC taps", tapStrides.isEmpty())
+
+        // 2. ACC-only Verity (GYRO genuinely absent) still falls back cleanly after startup grace
+        val accOnlyCadences = mutableListOf<Double>()
+        val accOnlyEstimator = PolarLiveRunningCadenceEstimator(
+            mode = PolarLiveRunningCadenceEstimator.Mode.VERITY_SENSE_ARM,
+            onCadence = { accOnlyCadences.add(it) }
+        )
+        feedH10Sine(accOnlyEstimator, startMs = 0L, durationMs = 10_000L, sampleRateHz = 52, stepFreqHz = 170.0 / 60.0, amplitudeMg = 500.0)
+        assertEquals("ACC-only Verity fallback must converge to 85.0 spm", 85.0, accOnlyCadences.last(), 1.5)
+
+        // 3. Mid-run GYRO dropout (> 1.5 s) ignores stale gyroVecRing and tracks 90 -> 70 spm + standstill on live ACC
+        val dropoutTimeline = mutableListOf<Pair<Long, Double>>()
+        var dropoutTs = 0L
+        val dropoutEstimator = PolarLiveRunningCadenceEstimator(
+            mode = PolarLiveRunningCadenceEstimator.Mode.VERITY_SENSE_ARM,
+            onCadence = { dropoutTimeline.add(dropoutTs to it) }
+        )
+        feedVerityInterleavedTracked(
+            estimator = dropoutEstimator,
+            startMs = 0L,
+            durationMs = 7_000L,
+            strideFreqHz = 1.50,
+            gyroPeakDps = 160.0,
+            onTime = { dropoutTs = it }
+        )
+        assertEquals("Pre-dropout Verity cadence must lock at 90.0 spm", 90.0, dropoutTimeline.last().second, 1.5)
+        // Drop GYRO completely at t > 7 s while ACC continues at 70 spm (140 steps/min)
+        val stepMs = 1000.0 / 52.0
+        var idx = 1
+        while (true) {
+            val tMs = 7_000L + (idx * stepMs).roundToInt()
+            if (tMs > 17_000L) break
+            dropoutTs = tMs
+            val tSec = tMs / 1000.0
+            val phase = 2.0 * PI * (70.0 / 60.0) * tSec
+            val ax = (420.0 * cos(phase)).roundToInt()
+            val ay = (320.0 * sin(phase)).roundToInt()
+            val az = (1000.0 + 480.0 * sin(2.0 * phase)).roundToInt()
+            dropoutEstimator.onAccSample(ax, ay, az, tMs)
+            idx++
+        }
+        assertEquals(
+            "Mid-run GYRO dropout must track new live ACC cadence (70.0 spm) instead of freezing 90.0",
+            70.0,
+            dropoutTimeline.last().second,
+            2.0
+        )
+        // Then stop moving on ACC-only -> must drop to 0.0 within 3 s
+        var stopIdx = 1
+        while (true) {
+            val tMs = 17_000L + (stopIdx * stepMs).roundToInt()
+            if (tMs > 21_000L) break
+            dropoutTs = tMs
+            dropoutEstimator.onAccSample(200, 960, -240, tMs)
+            stopIdx++
+        }
+        assertEquals("Post-dropout standstill must zero cleanly to 0.0", 0.0, dropoutEstimator.latestCadenceStridesPerMin, 0.0)
+
+        // 4. H10 quiet < 30 mG ringing noise is rejected & standstill resets h10StepCount
+        val h10QuietCadences = mutableListOf<Double>()
+        val h10Estimator = PolarLiveRunningCadenceEstimator(
+            mode = PolarLiveRunningCadenceEstimator.Mode.H10_CHEST,
+            onCadence = { h10QuietCadences.add(it) }
+        )
+        // Single 80 mG impulse (wakes motion) followed by 10 mG 3.2 Hz quiet ringing for 4 s
+        for (i in 0 until 400) {
+            val tMs = i * 10L
+            val tSec = tMs / 1000.0
+            val impulse = if (i in 5..7) 80.0 else 0.0
+            val ringing = 10.0 * sin(2.0 * PI * 3.2 * tSec)
+            h10Estimator.onAccSample(0, 0, (1000.0 + impulse + ringing).roundToInt(), tMs)
+        }
+        assertTrue("H10 must reject < 30 mG ringing noise (got $h10QuietCadences)", h10QuietCadences.all { it == 0.0 })
+        // Standstill reset of odd h10StepCount prevents a single isolated post-stop tap from emitting +1 stride
+        h10Estimator.reset()
+        feedH10Sine(h10Estimator, startMs = 0L, durationMs = 4_000L, sampleRateHz = 100, stepFreqHz = 170.0 / 60.0, amplitudeMg = 650.0)
+        // Standstill for 3 s triggers triggerStandstillZero()
+        for (i in 1..300) {
+            h10Estimator.onAccSample(0, 0, 1000, 4_000L + i * 10L)
+        }
+        val stridesAfterZero = h10Estimator.getTotalStrides()
+        // One single isolated tap after standstill (only 1 step peak -> must NOT emit a stride!)
+        for (i in 1..50) {
+            val tap = if (i == 10) 140 else 0
+            h10Estimator.onAccSample(0, 0, 1000 + tap, 7_000L + i * 10L)
+        }
+        assertEquals("Single tap after standstill reset must not emit a stride", stridesAfterZero, h10Estimator.getTotalStrides())
+    }
+
+    @Test
+    @Tst("TST-SET-146", "TST-SET-146.2")
+    fun testVeritySense_stationaryArmGesturesRejectedAndFullSpeedRangePreserved_TST_SET_146_2() {
+        // 1. Stationary transient gestures: 1.0–2.5 cyc @ 60 spm & 1.0–3.0 cyc @ 96 spm across 40–120 deg/s
+        val gestureCases = listOf(
+            Triple(1.0, 1.0, 40.0), Triple(2.0, 1.0, 80.0), Triple(2.5, 1.0, 120.0),
+            Triple(1.0, 1.6, 40.0), Triple(2.0, 1.6, 80.0), Triple(3.0, 1.6, 120.0)
+        )
+        for ((cycles, freqHz, peakDps) in gestureCases) {
+            val cadences = mutableListOf<Double>()
+            val estimator = PolarLiveRunningCadenceEstimator(
+                mode = PolarLiveRunningCadenceEstimator.Mode.VERITY_SENSE_ARM,
+                onCadence = { cadences.add(it) }
+            )
+            feedVerityStill(estimator, startMs = 0L, durationMs = 4_000L)
+            feedVerityGesture(estimator, startMs = 4_020L, durationMs = 7_000L, cycles = cycles, freqHz = freqHz, gyroPeakDps = peakDps)
+            assertTrue(
+                "Gesture $cycles cyc @ ${freqHz * 60.0} spm ($peakDps dps) must emit 0.0 (max=${cadences.maxOrNull()})",
+                cadences.all { it == 0.0 }
+            )
+            assertEquals(
+                "Gesture $cycles cyc @ ${freqHz * 60.0} spm must emit 0 phantom strides",
+                0,
+                estimator.getTotalStrides()
+            )
+        }
+
+        // 2. Full speed range preserved (50 slow walk, 65 low-amp jog, 70, 90, 105 sprint) + monotonic startup flush
+        val speedCases = listOf(
+            Triple(50.0, 50.0, 12_000L),
+            Triple(65.0, 65.0, 10_000L),
+            Triple(70.0, 140.0, 10_000L),
+            Triple(90.0, 180.0, 10_000L),
+            Triple(105.0, 240.0, 10_000L)
+        )
+        for ((expectedSpm, gyroPeak, durationMs) in speedCases) {
+            val cadences = mutableListOf<Double>()
+            val strides = mutableListOf<Int>()
+            val estimator = PolarLiveRunningCadenceEstimator(
+                mode = PolarLiveRunningCadenceEstimator.Mode.VERITY_SENSE_ARM,
+                onCadence = { cadences.add(it) },
+                onStride = { strides.add(it) }
+            )
+            feedVerityInterleaved(
+                estimator = estimator,
+                startMs = 0L,
+                durationMs = durationMs,
+                strideFreqHz = expectedSpm / 60.0,
+                axisX = 0.48,
+                axisY = -0.71,
+                axisZ = 0.51429563,
+                gyroPeakDps = gyroPeak
+            )
+            assertEquals("Verity must track $expectedSpm spm within ±1.5", expectedSpm, cadences.last(), 1.5)
+            assertTrue("Strides must increment strictly monotonically +1", strides.zipWithNext().all { (a, b) -> b == a + 1 })
+            if (expectedSpm == 90.0) {
+                assertTrue("10s @ 90 spm must flush startup strides into 12..16 (got ${strides.lastOrNull()})", (strides.lastOrNull() ?: 0) in 12..16)
+            }
+        }
+    }
+
+    @Test
+    @Tst("TST-SET-146", "TST-SET-146.3")
+    fun testCadenceBoundedHold_dropsOnPostRunFidgetingBridgesWatchGlanceAndRecoversOnRestart_TST_SET_146_3() {
+        val timeline = mutableListOf<Pair<Long, Double>>()
+        var curTs = 0L
+        val estimator = PolarLiveRunningCadenceEstimator(
+            mode = PolarLiveRunningCadenceEstimator.Mode.VERITY_SENSE_ARM,
+            onCadence = { timeline.add(curTs to it) }
+        )
+
+        // 1. Active 85 spm run (0..8 s) -> brief 1.4 s watch glance (8..9.4 s) -> resume run (9.4..14 s)
+        feedVerityInterleavedTracked(estimator, 0L, 8_000L, 85.0 / 60.0, 160.0) { curTs = it }
+        feedVerityStill(estimator, 8_020L, 1_400L) { curTs = it }
+        feedVerityInterleavedTracked(estimator, 9_440L, 4_560L, 85.0 / 60.0, 160.0) { curTs = it }
+        val glanceWindow = timeline.filter { it.first in 8_000L..12_000L }
+        assertTrue("1.4 s watch glance must bridge cleanly without dropping to 0.0 (got $glanceWindow)", glanceWindow.all { it.second > 75.0 })
+
+        // 2. Post-run continuous non-periodic fidgeting (keeps gyroMoving fresh) must drop to 0.0 via bounded hold
+        val stepMs = 1000.0 / 52.0
+        var idx = 1
+        while (true) {
+            val tMs = 14_000L + (idx * stepMs).roundToInt()
+            if (tMs > 22_000L) break
+            curTs = tMs
+            val dtSec = (tMs - 14_000L) / 1000.0
+            val fidget = 16.0 * sin(2.0 * PI * 0.25 * dtSec) + if (dtSec in 2.5..3.0 || dtSec in 5.0..5.4) 24.0 else 0.0
+            estimator.onAccSample(200, 960, -240, tMs)
+            estimator.onGyroSample(fidget.toFloat(), (-0.5 * fidget).toFloat(), (0.3 * fidget).toFloat(), tMs)
+            idx++
+        }
+        val firstZeroAfterStop = timeline.firstOrNull { it.first > 14_000L && it.second == 0.0 }
+        assertTrue("Continuous post-run fidgeting must drop to 0.0 rather than latching forever", firstZeroAfterStop != null)
+        assertEquals("Cadence must remain 0.0 at end of fidgeting window", 0.0, estimator.latestCadenceStridesPerMin, 0.0)
+
+        // 3. Restart running after stop must re-lock within <= 4.5 s
+        val restartStartMs = 22_020L
+        feedVerityInterleavedTracked(estimator, restartStartMs, 6_000L, 82.0 / 60.0, 160.0) { curTs = it }
+        val relock = timeline.firstOrNull { it.first > restartStartMs && it.second > 70.0 }
+        assertTrue("Restart must re-lock cleanly", relock != null)
+        assertTrue(
+            "Restart re-lock must complete within <= 4.5 s (got ${relock!!.first - restartStartMs} ms)",
+            relock.first - restartStartMs <= 4_500L
+        )
+        assertEquals("Restarted cadence must settle at 82.0 spm", 82.0, estimator.latestCadenceStridesPerMin, 1.5)
+    }
+
+    @Test
+    @Tst("TST-SET-146", "TST-SET-146.4")
+    fun testVeritySense_archived20261207ForestRun_rejectsPhoneHandlingSpikesAndPreservesH10Mae_TST_SET_146_4() {
+        val archiveFile = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry/2026-12-07_173436.polar_raw.csv.gz")
+        assumeTrue("Archived raw telemetry 2026-12-07_173436 not present on host", archiveFile.exists())
+
+        val session = PolarRawTelemetryReader.readFile(archiveFile)
+        assertTrue("Archive must contain parsed rows", session.rows.isNotEmpty())
+
+        var currentElapsedMs = 0L
+        val verityEmissions = mutableListOf<Pair<Long, Double>>()
+        val verityStrideElapsed = mutableListOf<Long>()
+        val h10Emissions = mutableMapOf<Int, Double>()
+
+        val verityEstimator = PolarLiveRunningCadenceEstimator(
+            mode = PolarLiveRunningCadenceEstimator.Mode.VERITY_SENSE_ARM,
+            onCadence = { verityEmissions.add(currentElapsedMs to it) },
+            onStride = { verityStrideElapsed.add(currentElapsedMs) }
+        )
+        val h10Estimator = PolarLiveRunningCadenceEstimator(
+            mode = PolarLiveRunningCadenceEstimator.Mode.H10_CHEST,
+            onCadence = { h10Emissions[(currentElapsedMs / 1000.0).roundToInt()] = it }
+        )
+
+        for (row in session.rows) {
+            currentElapsedMs = row.elapsedMs
+            val tsMs = row.sensorTimestampNs / 1_000_000L
+            when (row.deviceId) {
+                "24825632" -> when (row.channel) {
+                    RawTelemetryChannel.ACC -> {
+                        val ax = row.axMg ?: continue
+                        val ay = row.ayMg ?: continue
+                        val az = row.azMg ?: continue
+                        verityEstimator.onAccSample(ax, ay, az, tsMs)
+                    }
+                    RawTelemetryChannel.GYRO -> {
+                        val gx = row.gxMdps ?: continue
+                        val gy = row.gyMdps ?: continue
+                        val gz = row.gzMdps ?: continue
+                        verityEstimator.onGyroSample(gx, gy, gz, tsMs)
+                    }
+                    else -> Unit
+                }
+                "250FA637" -> if (row.channel == RawTelemetryChannel.ACC) {
+                    val ax = row.axMg ?: continue
+                    val ay = row.ayMg ?: continue
+                    val az = row.azMg ?: continue
+                    h10Estimator.onAccSample(ax, ay, az, tsMs)
+                }
+            }
+        }
+
+        val stopNonZero = verityEmissions.filter { (elMs, cad) -> elMs in 2_214_000L..2_260_000L && cad > 0.0 }
+        assertEquals("Stop window 2214..2260 s must have 0 non-zero Verity emissions (got $stopNonZero)", 0, stopNonZero.size)
+
+        val stopStrides = verityStrideElapsed.count { it in 2_214_000L..2_260_000L }
+        assertEquals("Stop window 2214..2260 s must have 0 phantom Verity strides", 0, stopStrides)
+
+        val sessionMax = verityEmissions.maxOfOrNull { it.second } ?: 0.0
+        assertTrue("Verity session max must stay <= 88.0 spm (got $sessionMax)", sessionMax <= 88.0)
+
+        var absErrSum = 0.0
+        var pairedCount = 0
+        for ((elMs, vCad) in verityEmissions) {
+            val hCad = h10Emissions[(elMs / 1000.0).roundToInt()] ?: continue
+            if (hCad > 0.0 && vCad > 0.0) {
+                absErrSum += abs(vCad - hCad)
+                pairedCount++
+            }
+        }
+        assertTrue("Expected > 3,400 paired active seconds against H10, got $pairedCount", pairedCount > 3_400)
+        val mae = absErrSum / pairedCount
+        assertTrue("Active-running Verity vs H10 MAE must stay <= 0.50 spm (got $mae over n=$pairedCount)", mae <= 0.50)
+    }
+
     private fun feedH10Sine(
         estimator: PolarLiveRunningCadenceEstimator,
         startMs: Long,
@@ -279,6 +568,111 @@ class PolarLiveRunningCadenceEstimatorTest {
                 (gyroPeakDps * axisZ * wave).toFloat(),
                 tMs
             )
+            idx++
+        }
+    }
+
+    private fun feedVerityInterleavedTracked(
+        estimator: PolarLiveRunningCadenceEstimator,
+        startMs: Long,
+        durationMs: Long,
+        strideFreqHz: Double,
+        gyroPeakDps: Double,
+        onTime: (Long) -> Unit
+    ) {
+        val periodNsStepMs = 1000.0 / 52.0
+        var idx = 0
+        while (true) {
+            val tMs = startMs + (idx * periodNsStepMs).roundToInt()
+            if (tMs > startMs + durationMs) break
+            onTime(tMs)
+            val tSec = tMs / 1000.0
+            val phase = 2.0 * PI * strideFreqHz * tSec
+            val wave = sin(phase)
+            val ax = (1000.0 * 0.48 * cos(phase) * 0.3).roundToInt()
+            val ay = (1000.0 * -0.71 * cos(phase) * 0.3).roundToInt()
+            val az = (1000.0 + 400.0 * abs(wave) * 0.51429563 * 0.2).roundToInt()
+            estimator.onAccSample(ax, ay, az, tMs)
+            estimator.onGyroSample(
+                (gyroPeakDps * 0.48 * wave).toFloat(),
+                (gyroPeakDps * -0.71 * wave).toFloat(),
+                (gyroPeakDps * 0.51429563 * wave).toFloat(),
+                tMs
+            )
+            idx++
+        }
+    }
+
+    private fun feedVerityStill(
+        estimator: PolarLiveRunningCadenceEstimator,
+        startMs: Long,
+        durationMs: Long,
+        onTime: (Long) -> Unit = {}
+    ) {
+        val periodNsStepMs = 1000.0 / 52.0
+        var idx = 0
+        while (true) {
+            val tMs = startMs + (idx * periodNsStepMs).roundToInt()
+            if (tMs > startMs + durationMs) break
+            onTime(tMs)
+            estimator.onAccSample(200, 960, -240, tMs)
+            estimator.onGyroSample(0.2f, -0.3f, 0.1f, tMs)
+            idx++
+        }
+    }
+
+    private fun feedVerityGesture(
+        estimator: PolarLiveRunningCadenceEstimator,
+        startMs: Long,
+        durationMs: Long,
+        cycles: Double,
+        freqHz: Double,
+        gyroPeakDps: Double
+    ) {
+        val periodNsStepMs = 1000.0 / 52.0
+        val gestureDurSec = cycles / freqHz
+        var idx = 0
+        while (true) {
+            val tMs = startMs + (idx * periodNsStepMs).roundToInt()
+            if (tMs > startMs + durationMs) break
+            val dtSec = (tMs - startMs) / 1000.0
+            if (dtSec <= gestureDurSec) {
+                val env = sin(PI * dtSec / gestureDurSec)
+                val wave = env * sin(2.0 * PI * freqHz * dtSec)
+                estimator.onAccSample(
+                    (200.0 + 250.0 * wave).roundToInt(),
+                    (960.0 + 180.0 * env).roundToInt(),
+                    (-240.0 + 150.0 * wave).roundToInt(),
+                    tMs
+                )
+                estimator.onGyroSample(
+                    (gyroPeakDps * 0.6 * wave).toFloat(),
+                    (gyroPeakDps * 0.8 * wave).toFloat(),
+                    (gyroPeakDps * 0.2 * wave).toFloat(),
+                    tMs
+                )
+            } else {
+                estimator.onAccSample(200, 960, -240, tMs)
+                estimator.onGyroSample(1.5f, -1.0f, 0.5f, tMs)
+            }
+            idx++
+        }
+    }
+
+    private fun feedVerityQuietGyroWithAccTaps(
+        estimator: PolarLiveRunningCadenceEstimator,
+        durationMs: Long
+    ) {
+        val periodNsStepMs = 1000.0 / 52.0
+        var idx = 0
+        while (true) {
+            val tMs = (idx * periodNsStepMs).roundToInt().toLong()
+            if (tMs > durationMs) break
+            val tSec = tMs / 1000.0
+            val tap = if (idx % 40 == 15) 140 else 0
+            val ringing = (10.0 * sin(2.0 * PI * 3.2 * tSec)).roundToInt()
+            estimator.onAccSample(200, 960, -240 + tap + ringing, tMs)
+            estimator.onGyroSample(0.8f, -0.6f, 0.4f, tMs)
             idx++
         }
     }
