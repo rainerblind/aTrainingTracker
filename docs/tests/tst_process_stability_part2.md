@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.156  
+**Version**: 1.0.158  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -2287,18 +2287,18 @@
 
 ---
 
-### TST-PRO-151: **Dependency-Based Regression Test Selection, Bounded 1-Hop Hub Fan-Out, `--reuse-junit-xmls` Freshness & Un-Gated Fix-Up Guard Suite (`ATT-9518`, `ATT-10319`, `C-04`)** [Verified]
+### TST-PRO-151: **Dependency-Based Regression Test Selection, Tiered `<= 80`-Suite Hub Fan-Out Cap, `--reuse-junit-xmls` Freshness & Un-Gated Fix-Up Guard Suite (`ATT-9518`, `ATT-10319`, `ATT-10334`, `C-04`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-151` (`REQ-PRO-151.1`–`REQ-PRO-151.4`)
 - **Component**: `tools/auto_gate.py`, `tools/verify_requirement_governance.py`, `tools/parallel_sprint_lock.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_parallel_sprint_lock.py`, `tools/sprint_metrics.py`, `tools/method_scorecard.py`
-- **Jira**: `ATT-9518`, `ATT-10319`
+- **Jira**: `ATT-9518`, `ATT-10319`, `ATT-10334`
 - **Test Description**:
   1. *Dependency-Based Regression Test Selection & Bounded 1-Hop Hub Fan-Out (`TST-PRO-151.1`, `tools/test_auto_gate.py`)*:
      • Verify `select_dependent_tests()` discovers Kotlin/Java tests referencing modified top-level declarations, same-package callers without explicit imports, explicit/wildcard imports across packages, 1-hop `main -> main` transitive callers, shared-infrastructure (`TrainingApplication`, `TrackerService`, `BANALService`, `BaseDatabaseManager`, `DatabaseSchemaRegistry`, `SensorType.java`), `docs/system/*.md`, `app/build.gradle`/`AndroidManifest.xml`, and `strings*.xml` escalations, and transitive AST reverse-dependency Python tests (`tools/*.py` -> `tools/test_*.py`).
-     • Verify hub-file 1-hop `transitive_specs` expansion is capped at `MAX_ANDROID_SUITES_PER_TICKET = 80` by default while 100% of direct/escalated suites remain untruncated (even when direct suites `> 80`), verify same-package -> subpackage -> lexical FQCN prioritization, verify `--max-android-suites`, `--no-suite-cap`, and `0` unbounded overrides, and verify `transitive_suites_capped` & `deferred_transitive_suites_count` in `evidence_summary.json` and gate report markdown. Tag `@tst("TST-PRO-151.1")`.
+     • Verify hub-file selection enforces the 3-tier `<= max(80, len(tier0))` budget under default `MAX_ANDROID_SUITES_PER_TICKET = 80`: Tier 0 (modified tests, same-package `<Stem>*Test` / `*<Stem>*Test`, and mandatory contract/localization/integration escalations) is 100% untruncated even when `len(tier0) > 80`; Tier 1 (same-package before subpackage direct callers) precedes Tier 2 (direct cross-package -> `DATABASE_INFRA`/`SHARED_INFRA` subtree -> 1-hop `main -> main` transitive callers, lexical FQCN tie-breaker); tightened `stem_pat.search(text)` restricts raw stem substring matching to package-less/same-package tests (rejecting cross-package comment/fixture mentions); `--max-android-suites`, `--no-suite-cap`, and `0` retain 100% of direct + transitive suites; and `evidence_summary.json` + gate report markdown record `suites_capped`, `tier0_count`, `tier1_count`, `tier2_selected_count`, `deferred_direct_hub_suite_count`, and `deferred_transitive_suite_count` (alongside `transitive_suites_capped` & `deferred_transitive_suites_count`). Tag `@tst("TST-PRO-151.1")`.
   2. *Un-Gated Fix-Up & `chore(...)` Smuggling Refusal (`TST-PRO-151.2`, `tools/test_verify_requirement_governance.py`, `tools/test_parallel_sprint_lock.py`)*:
      • Verify `verify_commit_hygiene()` rejects un-ticketed fix-ups and `chore(...)` commits smuggling `app/src/`, `tools/`, `app/build.gradle`, or test files (even when `chore(baseline):` or mentioning a ceremony `ATT-*` key) while preserving legitimate `chore(ceremony1|ceremony2|metrics|baseline)` non-code commits and `Interactive-PO:` overrides; verify `parallel_sprint_lock.py --merge-ticket` refuses non-`ATT-*` keys, `chore(...)` code/test merges, and non-numeric `ATT-*` Stage-6 bypasses when Jira env is present. Tag `@tst("TST-PRO-151.2")`.
   3. *Gate Defect Yield Metric Parity (`TST-PRO-151.3`, `tools/test_auto_gate.py`, `tools/test_method_scorecard.py`, `tools/test_sprint_metrics.py`)*:
@@ -2503,6 +2503,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.158` | 2026-12-09 | Lane 3 Author (`ATT-10334`, `--as agent1`) | `ATT-10334` | Promoted `TST-PRO-151` (`TST-PRO-151.1`–`.4`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `48/48` `test_auto_gate.py` PASS, `77/77` `test_generate_test_evidence.py` + `test_jira_util.py` PASS, and `verify_requirement_governance.py` `100%` PASS. |
+| `1.0.157` | 2026-12-09 | Lane 3 Author (`ATT-10334`, `--as agent1`) | `ATT-10334` | Refined `[Planned]` `TST-PRO-151.1` covering the 3-tier `<= max(80, len(tier0))` cap across Tier 0/Tier 1/Tier 2 (including `SHARED_INFRA`/`DATABASE_INFRA` subtree and cross-package direct callers), tightened `stem_pat` comment/fixture isolation, `--no-suite-cap`/`0` override, and per-tier/deferred telemetry in `evidence_summary.json` & gate report markdown. |
 | `1.0.156` | 2026-12-08 | Lane 3 Author (`ATT-10138`, `--as agent1`) | `ATT-10138` | Promoted `TST-STB-046` (`TST-STB-046.1`–`.4`, `@Tst`-linked in `DatabaseStabilityAndBatchQueryTest.kt` & `SqliteSchemaParityContractTest.kt`) to `[Verified]` after `190/190` targeted tests PASS across 18 suites, `:app:detekt` `0` unbaselined issues, and `auto_gate.py --write-bundle`. |
 | `1.0.155` | 2026-12-08 | Lane 3 Author (`ATT-10138`, `--as agent1`) | `ATT-10138` | Added `[Planned]` `TST-STB-046` (`TST-STB-046.1`–`.4`) covering `database/` `CancellationException` propagation, singleton scope reuse, `> 1,000`-ID chunked `IN` queries, `PRAGMA table_info` caching + collapsed MMP scans, batched cluster refresh/reconciler/bounds queries, and `SportTypeEquipmentLinkManager` `v2` `equipment_id` index parity + `CONFLICT_IGNORE` (`ATT-10093` *G-09*/*G-14*). |
 | `1.0.152` | 2026-12-08 | Lane 2 Author (`ATT-10319`, `--as agent1`) | `ATT-10319` | Rebased onto `sprint/2026-12-08_01_Früh` (`9c364163`) and promoted `TST-PRO-151` (`TST-PRO-151.1`–`.4`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `auto_gate.py` (`272/272` Python tests PASS) and `verify_requirement_governance.py` `100%` PASS. |

@@ -402,17 +402,35 @@ def _discover_python_reverse_dependencies(changed_py_files, repo_root, max_non_t
     return selected
 
 
+def _matches_same_pkg_stem_test(fname, test_pkg, direct_prod_pkg_stems):
+    """Return True if fname is a <Stem>*Test or *<Stem>*Test unit test in the same package as a modified prod file."""
+    for prod_pkg, prod_stem in direct_prod_pkg_stems:
+        if test_pkg == prod_pkg and prod_stem in fname:
+            return True
+    return False
+
+
+def _pkg_relation(test_pkg, target_pkgs):
+    """Return 0 for exact same package, 1 for subpackage, 2 for cross-package."""
+    if test_pkg in target_pkgs:
+        return 0
+    if any(test_pkg.startswith(p + ".") for p in target_pkgs):
+        return 1
+    return 2
+
+
 def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suites=MAX_ANDROID_SUITES_PER_TICKET):
     """
-    Dependency-based regression test selection:
-      - Directly modified app/src/test/ files (preserved 100%)
-      - Direct Kotlin/Java callers via explicit/wildcard imports, qualified references,
-        and same-package symbol references without explicit imports (preserved 100%)
-      - Escalations for shared-infrastructure classes, SensorType.java, docs/architecture*,
-        docs/system/*.md, build/lint/manifest configs, and strings*.xml localization resources (preserved 100%)
-      - 1-hop main -> main transitive callers capped at max_android_suites (default 80;
-        0 or None = unbounded), prioritized same-package -> subpackage -> lexical FQCN
-      - Transitive AST reverse-dependency discovery across tools/*.py -> tools/test_*.py (preserved 100%)
+    Tiered dependency-based regression test selection (bounded at max(cap, len(tier0))):
+      - Tier 0 (unconditional, never truncated): directly modified app/src/test/ files,
+        same-package <Stem>*Test / *<Stem>*Test stem unit tests, and mandatory contract,
+        localization, and integration escalations.
+      - Tier 1 (prioritized immediately after Tier 0): same-package and subpackage direct callers
+        of modified production symbols.
+      - Tier 2 (bounded by remaining budget): cross-package direct callers -> broad
+        DATABASE_INFRA/SHARED_INFRA subtree escalations -> 1-hop main -> main transitive callers,
+        with lexical FQCN tie-breaker (0 or None = unbounded).
+      - Transitive AST reverse-dependency discovery across tools/*.py -> tools/test_*.py (preserved 100%).
     """
     if max_android_suites is not None:
         if max_android_suites < 0:
@@ -421,12 +439,16 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
     else:
         effective_cap = None
 
-    direct_android_tests = set()
+    tier0_tests = set()
+    tier1_tests = set()
+    tier2_direct_cross_pkg = set()
+    tier2_infra_escalation = set()
     transitive_only_tests = set()
     python_tests = set()
     changed_py_files = set()
     direct_prod_specs = []
     direct_prod_stems = set()
+    direct_prod_pkg_stems = set()
     shared_infra_pkgs = set()
     arch_touched = False
     system_docs_touched = False
@@ -457,7 +479,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
         if f.startswith("app/src/test/java/") and f.endswith((".kt", ".java")):
             fqcn = _path_to_fqcn(f)
             if fqcn:
-                direct_android_tests.add(fqcn)
+                tier0_tests.add(fqcn)
         elif f.startswith("app/src/main/java/") and f.endswith((".kt", ".java")):
             full = os.path.join(repo_root, f)
             stem = os.path.splitext(os.path.basename(f))[0]
@@ -478,6 +500,8 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
                     spec = _compile_jvm_target_spec(meta)
                     if spec:
                         direct_prod_specs.append(spec)
+                    if len(stem) >= 3:
+                        direct_prod_pkg_stems.add((meta["pkg"], stem))
                     if stem in SHARED_INFRA_STEMS and meta["pkg"]:
                         shared_infra_pkgs.add(meta["pkg"])
                 except OSError:
@@ -487,6 +511,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
                 pkg_match = re.match(r"app/src/main/java/(.+)/[^/]+\.(?:kt|java)$", f)
                 pkg = pkg_match.group(1).replace("/", ".") if pkg_match else ""
                 if len(stem) >= 3:
+                    direct_prod_pkg_stems.add((pkg, stem))
                     spec = _compile_jvm_target_spec({
                         "rel_path": f,
                         "pkg": pkg,
@@ -511,7 +536,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
             "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
             "com.atrainingtracker.trainingtracker.build.AdrCompletenessContractTest",
         ):
-            _add_android_test_if_exists(fqcn, repo_root, direct_android_tests)
+            _add_android_test_if_exists(fqcn, repo_root, tier0_tests)
         swe_audit = "tools/test_aspice_swe_audit.py"
         if os.path.isfile(os.path.join(repo_root, swe_audit)):
             python_tests.add(swe_audit)
@@ -524,7 +549,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
                     rel = os.path.relpath(os.path.join(build_dir, fname), repo_root).replace(os.sep, "/")
                     fqcn = _path_to_fqcn(rel)
                     if fqcn:
-                        direct_android_tests.add(fqcn)
+                        tier0_tests.add(fqcn)
         doc_sys_py = "tools/test_doc_and_system_contracts.py"
         if os.path.isfile(os.path.join(repo_root, doc_sys_py)):
             python_tests.add(doc_sys_py)
@@ -534,7 +559,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
             "com.atrainingtracker.trainingtracker.build.ManifestAndBuildConfigContractTest",
             "com.atrainingtracker.trainingtracker.build.ReleaseCiAndLintConfigContractTest",
         ):
-            _add_android_test_if_exists(fqcn, repo_root, direct_android_tests)
+            _add_android_test_if_exists(fqcn, repo_root, tier0_tests)
         if baseline_config_touched:
             base_py = "tools/test_check_static_analysis_baselines.py"
             if os.path.isfile(os.path.join(repo_root, base_py)):
@@ -546,21 +571,21 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
             "com.atrainingtracker.trainingtracker.localization.HardcodedStringsAndUnitsContractTest",
             "com.atrainingtracker.trainingtracker.localization.LocalizationPercentIntegrityTest",
         ):
-            _add_android_test_if_exists(fqcn, repo_root, direct_android_tests)
+            _add_android_test_if_exists(fqcn, repo_root, tier0_tests)
 
     if sensor_type_touched:
         for fqcn in (
             "com.atrainingtracker.trainingtracker.build.ArchitectureConformanceContractTest",
             "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
         ):
-            _add_android_test_if_exists(fqcn, repo_root, direct_android_tests)
+            _add_android_test_if_exists(fqcn, repo_root, tier0_tests)
         gov_py = "tools/test_verify_requirement_governance.py"
         if os.path.isfile(os.path.join(repo_root, gov_py)):
             python_tests.add(gov_py)
 
     if shared_infra_touched:
         for fqcn in SHARED_INFRA_CONTRACT_TESTS:
-            _add_android_test_if_exists(fqcn, repo_root, direct_android_tests)
+            _add_android_test_if_exists(fqcn, repo_root, tier0_tests)
         integ_dir = os.path.join(repo_root, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "integration")
         if os.path.isdir(integ_dir):
             for fname in sorted(os.listdir(integ_dir)):
@@ -568,7 +593,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
                     rel = os.path.relpath(os.path.join(integ_dir, fname), repo_root).replace(os.sep, "/")
                     fqcn = _path_to_fqcn(rel)
                     if fqcn:
-                        direct_android_tests.add(fqcn)
+                        tier0_tests.add(fqcn)
 
     # Discover 1-hop transitive production dependents in app/src/main/java/
     transitive_specs = []
@@ -603,6 +628,8 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
                         if t_spec:
                             transitive_specs.append(t_spec)
 
+    direct_prod_pkgs = {s["pkg"] for s in direct_prod_specs if s.get("pkg")}
+
     if direct_prod_specs or direct_prod_stems or shared_infra_touched:
         test_root = os.path.join(repo_root, "app", "src", "test", "java")
         stem_pat = (
@@ -628,94 +655,146 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
                     full = os.path.join(dirpath, fname)
                     rel = os.path.relpath(full, repo_root).replace(os.sep, "/")
                     fqcn = _path_to_fqcn(rel)
-                    if not fqcn:
+                    if not fqcn or fqcn in tier0_tests:
+                        continue
+                    test_pkg = fqcn.rpartition(".")[0]
+
+                    # Tier 0: Same-package stem filename unit tests (<Stem>*Test / *<Stem>*Test)
+                    if _matches_same_pkg_stem_test(fname, test_pkg, direct_prod_pkg_stems):
+                        tier0_tests.add(fqcn)
                         continue
 
-                    # 1. Shared-infrastructure subtree & DB escalation (always direct/escalated)
+                    # Track broad shared-infrastructure / DB subtree escalation (Tier 2 sub_tier=1)
+                    is_infra_subtree = False
                     if shared_infra_touched:
                         pkg_dir = os.path.dirname(rel)
                         pkg_dot = pkg_dir[len("app/src/test/java/"):].replace("/", ".") if len(pkg_dir) > len("app/src/test/java/") else ""
                         if any(pkg_dot == sp or pkg_dot.startswith(sp + ".") for sp in shared_infra_pkgs):
-                            direct_android_tests.add(fqcn)
-                            continue
-                        if db_infra_touched and (
+                            is_infra_subtree = True
+                        elif db_infra_touched and (
                             "DatabaseManager" in fname
                             or "Migration" in fname
                             or "/database/" in rel
                         ):
-                            direct_android_tests.add(fqcn)
-                            continue
-
-                    # 2. Direct modified stem filename prefix
-                    if any(fname.startswith(s) for s in direct_prod_stems):
-                        direct_android_tests.add(fqcn)
-                        continue
-
-                    if fqcn in direct_android_tests:
-                        continue
+                            is_infra_subtree = True
 
                     has_transitive_stem = any(fname.startswith(s) for s in transitive_only_stems)
                     if test_prefilter is None and stem_pat is None and not has_transitive_stem:
+                        if is_infra_subtree:
+                            tier2_infra_escalation.add(fqcn)
                         continue
 
                     try:
                         with open(full, "r", encoding="utf-8", errors="replace") as fh:
                             text = fh.read()
                     except OSError:
+                        if is_infra_subtree:
+                            tier2_infra_escalation.add(fqcn)
                         continue
 
-                    # 3. Direct stem reference (covers same-package & synthetic tests without package header)
-                    if stem_pat is not None and stem_pat.search(text):
-                        direct_android_tests.add(fqcn)
-                        continue
+                    header = text[:8192] if len(text) > 8192 else text
+                    has_pkg_decl = bool(_JVM_PKG_RE.search(header))
 
-                    # 4. Package/import-aware matching: check direct_prod_specs BEFORE transitive_specs
+                    matched_direct = False
+                    meta = None
                     if test_prefilter is not None and test_prefilter.search(text):
                         meta = _extract_jvm_metadata(text, rel, extract_declarations=False)
                         if any(_jvm_source_matches_spec(text, meta, spec) for spec in direct_prod_specs):
-                            direct_android_tests.add(fqcn)
-                            continue
-                        if any(_jvm_source_matches_spec(text, meta, spec) for spec in transitive_specs):
-                            transitive_only_tests.add(fqcn)
-                            continue
+                            matched_direct = True
 
-                    # 5. Transitive-only stem filename prefix (strictly after all direct checks)
+                    # Tightened stem_pat fallback: restricted strictly to synthetic/package-less
+                    # test files (same-package files with `package` headers match via _jvm_source_matches_spec).
+                    if not matched_direct and stem_pat is not None and not has_pkg_decl:
+                        if stem_pat.search(text):
+                            matched_direct = True
+
+                    if matched_direct:
+                        pkg_for_tier = meta["pkg"] if (meta is not None and meta.get("pkg")) else test_pkg
+                        if _pkg_relation(pkg_for_tier, direct_prod_pkgs) in (0, 1) or any(
+                            s["pkg"] == pkg_for_tier for s in direct_prod_specs
+                        ):
+                            tier1_tests.add(fqcn)
+                        else:
+                            tier2_direct_cross_pkg.add(fqcn)
+                        continue
+
+                    if is_infra_subtree:
+                        tier2_infra_escalation.add(fqcn)
+                        continue
+
+                    if meta is not None and any(_jvm_source_matches_spec(text, meta, spec) for spec in transitive_specs):
+                        transitive_only_tests.add(fqcn)
+                        continue
+
                     if has_transitive_stem:
                         transitive_only_tests.add(fqcn)
 
-    transitive_only_tests.difference_update(direct_android_tests)
-    direct_prod_pkgs = {s["pkg"] for s in direct_prod_specs if s.get("pkg")}
+    # Disjointness guarantees across tiers
+    tier1_tests.difference_update(tier0_tests)
+    tier2_direct_cross_pkg.difference_update(tier0_tests | tier1_tests)
+    tier2_infra_escalation.difference_update(tier0_tests | tier1_tests | tier2_direct_cross_pkg)
+    transitive_only_tests.difference_update(
+        tier0_tests | tier1_tests | tier2_direct_cross_pkg | tier2_infra_escalation
+    )
 
-    def _transitive_priority_key(fqcn):
+    kept_tier0 = sorted(tier0_tests)
+
+    def _tier1_priority_key(fqcn):
         test_pkg = fqcn.rpartition(".")[0]
-        if test_pkg in direct_prod_pkgs:
-            tier = 0
-        elif any(test_pkg.startswith(p + ".") for p in direct_prod_pkgs):
-            tier = 1
-        else:
-            tier = 2
-        return (tier, fqcn)
+        return (0 if test_pkg in direct_prod_pkgs else 1, fqcn)
 
-    sorted_transitive = sorted(transitive_only_tests, key=_transitive_priority_key)
+    sorted_tier1 = sorted(tier1_tests, key=_tier1_priority_key)
+
+    def _trans_pkg_tier(fqcn):
+        return _pkg_relation(fqcn.rpartition(".")[0], direct_prod_pkgs)
+
+    tier2_items = (
+        [(0, 0, fqcn) for fqcn in tier2_direct_cross_pkg]
+        + [(1, 0, fqcn) for fqcn in tier2_infra_escalation]
+        + [(2, _trans_pkg_tier(fqcn), fqcn) for fqcn in transitive_only_tests]
+    )
+    sorted_tier2 = sorted(tier2_items)
+
     if effective_cap is None:
-        kept_transitive = sorted_transitive
-        deferred_count = 0
-        capped = False
+        kept_tier1 = sorted_tier1
+        kept_tier2 = sorted_tier2
+        deferred_tier2 = []
     else:
-        remaining_budget = max(0, effective_cap - len(direct_android_tests))
-        kept_transitive = sorted_transitive[:remaining_budget]
-        deferred_count = len(sorted_transitive) - len(kept_transitive)
-        capped = deferred_count > 0
+        rem_after_t0 = max(0, effective_cap - len(kept_tier0))
+        kept_tier1 = sorted_tier1[:rem_after_t0]
+        rem_after_t1 = max(0, rem_after_t0 - len(kept_tier1))
+        kept_tier2 = sorted_tier2[:rem_after_t1]
+        deferred_tier2 = sorted_tier2[rem_after_t1:]
 
-    android_tests = sorted(direct_android_tests | set(kept_transitive))
+    deferred_tier1_count = len(sorted_tier1) - len(kept_tier1)
+    deferred_direct_hub_suite_count = deferred_tier1_count + sum(
+        1 for sub_t, _, _ in deferred_tier2 if sub_t in (0, 1)
+    )
+    deferred_transitive_suite_count = sum(1 for sub_t, _, _ in deferred_tier2 if sub_t == 2)
+    suites_capped = (deferred_direct_hub_suite_count + deferred_transitive_suite_count) > 0
+    transitive_suites_capped = deferred_transitive_suite_count > 0
+
+    kept_tier2_fqcns = [fqcn for _, _, fqcn in kept_tier2]
+    kept_direct_and_infra_count = (
+        len(kept_tier0)
+        + len(kept_tier1)
+        + sum(1 for sub_t, _, _ in kept_tier2 if sub_t in (0, 1))
+    )
+    android_tests = sorted(set(kept_tier0) | set(kept_tier1) | set(kept_tier2_fqcns))
     return {
         "android_tests": android_tests,
         "python_tests": sorted(python_tests),
         "max_android_suites": effective_cap,
-        "direct_android_tests_count": len(direct_android_tests),
-        "transitive_only_candidates_count": len(sorted_transitive),
-        "transitive_suites_capped": capped,
-        "deferred_transitive_suites_count": deferred_count,
+        "suites_capped": suites_capped,
+        "tier0_count": len(kept_tier0),
+        "tier1_count": len(kept_tier1),
+        "tier2_selected_count": len(kept_tier2),
+        "deferred_direct_hub_suite_count": deferred_direct_hub_suite_count,
+        "deferred_transitive_suite_count": deferred_transitive_suite_count,
+        "direct_android_tests_count": kept_direct_and_infra_count,
+        "transitive_only_candidates_count": len(transitive_only_tests),
+        "transitive_suites_capped": transitive_suites_capped,
+        "deferred_transitive_suites_count": deferred_transitive_suite_count,
     }
 
 
@@ -2625,10 +2704,13 @@ def run_automated_gates(
 
     all_failing = py_res["failing_tests"] + and_res["failing_tests"]
     cap_suffix = ""
-    if selected.get("transitive_suites_capped"):
+    if selected.get("suites_capped") or selected.get("transitive_suites_capped"):
         cap_suffix = (
-            f" | Transitive cap: {selected.get('max_android_suites')} "
-            f"(deferred {selected.get('deferred_transitive_suites_count')} transitive suite(s))"
+            f" | Suite cap: {selected.get('max_android_suites')} "
+            f"(T0={selected.get('tier0_count', 0)}, T1={selected.get('tier1_count', 0)}, "
+            f"T2={selected.get('tier2_selected_count', 0)}; "
+            f"deferred direct/hub={selected.get('deferred_direct_hub_suite_count', 0)}, "
+            f"deferred transitive={selected.get('deferred_transitive_suite_count', 0)})"
         )
     checks.append({
         "name": "dependent_unit_tests",
@@ -2755,6 +2837,12 @@ def run_automated_gates(
         "changed_files_count": len(files),
         "selected_tests": selected,
         "max_android_suites": selected.get("max_android_suites"),
+        "suites_capped": bool(selected.get("suites_capped", False)),
+        "tier0_count": int(selected.get("tier0_count", len(selected["android_tests"]))),
+        "tier1_count": int(selected.get("tier1_count", 0)),
+        "tier2_selected_count": int(selected.get("tier2_selected_count", 0)),
+        "deferred_direct_hub_suite_count": int(selected.get("deferred_direct_hub_suite_count", 0)),
+        "deferred_transitive_suite_count": int(selected.get("deferred_transitive_suite_count", 0)),
         "direct_android_tests_count": int(selected.get("direct_android_tests_count", len(selected["android_tests"]))),
         "transitive_only_candidates_count": int(selected.get("transitive_only_candidates_count", 0)),
         "transitive_suites_capped": bool(selected.get("transitive_suites_capped", False)),
@@ -3301,6 +3389,12 @@ def build_evidence_bundle(
         "run_tests": bool(result["run_tests"]) if "run_tests" in result else True,
         "reuse_junit_xmls": bool(result.get("reuse_junit_xmls", False)),
         "max_android_suites": result.get("max_android_suites"),
+        "suites_capped": bool(result.get("suites_capped", False)),
+        "tier0_count": int(result.get("tier0_count", 0)),
+        "tier1_count": int(result.get("tier1_count", 0)),
+        "tier2_selected_count": int(result.get("tier2_selected_count", 0)),
+        "deferred_direct_hub_suite_count": int(result.get("deferred_direct_hub_suite_count", 0)),
+        "deferred_transitive_suite_count": int(result.get("deferred_transitive_suite_count", 0)),
         "direct_android_tests_count": int(result.get("direct_android_tests_count", 0)),
         "transitive_only_candidates_count": int(result.get("transitive_only_candidates_count", 0)),
         "transitive_suites_capped": bool(result.get("transitive_suites_capped", False)),
@@ -3400,12 +3494,16 @@ def render_gate_report_markdown(result, bundle_rel_dir=None):
         lines.append(
             f"**Flake Notice (non-blocking, logged to `{FLAKE_REGISTER_REL_PATH}`)**: {flake_ids}"
         )
-    if result.get("transitive_suites_capped"):
+    if result.get("suites_capped") or result.get("transitive_suites_capped"):
         lines.append("")
+        label = "Transitive Hub Fan-Out Cap" if result.get("transitive_suites_capped") else "Tiered Hub Fan-Out Cap"
+        deferred_trans = result.get("deferred_transitive_suite_count", result.get("deferred_transitive_suites_count", 0))
         lines.append(
-            f"**Transitive Hub Fan-Out Cap**: Capped 1-hop transitive suites at `{result.get('max_android_suites')}` total Android suites "
-            f"(`{result.get('deferred_transitive_suites_count', 0)}` transitive-only suite(s) deferred to Lean Tier-2 / Weekly Full Suite; "
-            f"`{result.get('direct_android_tests_count', 0)}` direct/escalated suite(s) preserved 100%)."
+            f"**{label}**: Capped selected Android suites at `max({result.get('max_android_suites')}, tier0)` "
+            f"(`tier0={result.get('tier0_count', 0)}`, `tier1={result.get('tier1_count', 0)}`, "
+            f"`tier2_selected={result.get('tier2_selected_count', 0)}`; "
+            f"`{result.get('deferred_direct_hub_suite_count', 0)}` direct/hub suite(s) and "
+            f"`{deferred_trans}` transitive suite(s) deferred to Lean Tier-2 / Weekly Full Suite)."
         )
     if bundle_rel_dir:
         lines.append(f"**Evidence Bundle**: `{bundle_rel_dir}`")
@@ -3459,12 +3557,12 @@ def main(argv=None):
         "--max-android-suites",
         type=int,
         default=None,
-        help=f"Cap 1-hop transitive Android test suite expansion at N total suites (default: {MAX_ANDROID_SUITES_PER_TICKET}; 0 = unbounded)",
+        help=f"Cap Tier 1/Tier 2 Android test suite expansion at max(N, len(tier0)) total suites (default: {MAX_ANDROID_SUITES_PER_TICKET}; 0 = unbounded)",
     )
     parser.add_argument(
         "--no-suite-cap",
         action="store_true",
-        help="Disable the 80-suite 1-hop transitive hub fan-out cap (unbounded)",
+        help="Disable the 80-suite tiered hub & transitive fan-out cap (unbounded)",
     )
     parser.add_argument("--write-bundle", action="store_true", help="Generate docs/engineering/test_evidence/tickets/<KEY>/ bundle with SHA-256 manifest (ATT-9544)")
     parser.add_argument(
