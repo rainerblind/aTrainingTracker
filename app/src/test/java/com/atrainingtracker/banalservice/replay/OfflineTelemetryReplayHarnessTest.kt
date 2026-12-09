@@ -2769,4 +2769,137 @@ class OfflineTelemetryReplayHarnessTest {
             }
         }
     }
+
+    // REQ-FIL-078.3 / TST-FIL-078.3: Synthetic 50 s post-stop 150 deg SE canopy turn replay (AUTO & GPS)
+    @Test
+    @Tst("TST-FIL-078.3")
+    fun replay_syntheticPostStop150DegCanopyTurn_maintainsSpeedAndSmoothSeRealignment_tstFil078_3() {
+        assertEquals("OneHzReplayRow.CSV_HEADER must preserve exact 17-column schema (16 commas)", 16, OneHzReplayRow.CSV_HEADER.count { it == ',' })
+
+        val baseEpochMs = 1_765_100_000_000L
+        val lat0 = 48.72; val lon0 = 9.05
+        val mPerDegLat = 111_320.0
+        val mPerDegLon = 111_320.0 * kotlin.math.cos(Math.toRadians(lat0))
+        val seRad = Math.toRadians(150.0)
+        val rows = ArrayList<PhoneRawTelemetryRow>()
+
+        var curE = 0.0; var curN = 0.0
+        for (sec in 0 until 95) {
+            val tMs = sec * 1_000L
+            val tNs = tMs * 1_000_000L
+            val phaseRunningNorth = sec < 20
+            val phaseStop = sec in 20..34
+            val phaseCanopySe = sec in 35..84
+            val phaseExitSe = sec >= 85
+            val running = phaseRunningNorth || phaseCanopySe || phaseExitSe
+            if (phaseRunningNorth && sec > 0) {
+                curN += 2.6
+            } else if (phaseCanopySe || phaseExitSe) {
+                curE += 2.6 * kotlin.math.sin(seRad)
+                curN += 2.6 * kotlin.math.cos(seRad)
+            }
+
+            // 50 Hz IMU ACC + 10 Hz GYRO & ROTVEC (rotated 90 deg during map-check stop)
+            val rotZ = if (sec >= 25) kotlin.math.sin(Math.toRadians(45.0)) else 0.0
+            val rotW = if (sec >= 25) kotlin.math.cos(Math.toRadians(45.0)) else 1.0
+            for (sub in 0 until 50) {
+                val stMs = tMs + sub * 20L
+                val stNs = stMs * 1_000_000L
+                val aZ = if (running) 9.81 + 4.5 * kotlin.math.sin(2.0 * Math.PI * 2.8 * (stMs / 1000.0)) else 9.81
+                val aX = if (running) 0.5 * kotlin.math.cos(2.0 * Math.PI * 1.4 * (stMs / 1000.0)) else 0.0
+                rows.add(PhoneRawTelemetryRow(stNs, baseEpochMs + stMs, PhoneRawChannel.ACC, aX, 0.2, aZ, Double.NaN, Double.NaN, Double.NaN))
+                if (sub % 5 == 0) {
+                    rows.add(PhoneRawTelemetryRow(stNs, baseEpochMs + stMs, PhoneRawChannel.GYRO, 0.0, 0.0, 0.0, Double.NaN, Double.NaN, Double.NaN))
+                    rows.add(PhoneRawTelemetryRow(stNs, baseEpochMs + stMs, PhoneRawChannel.ROTVEC, 0.0, 0.0, rotZ, rotW, Double.NaN, Double.NaN))
+                }
+            }
+
+            val lat = lat0 + curN / mPerDegLat
+            val lon = lon0 + curE / mPerDegLon
+            val rawAcc = when {
+                phaseCanopySe && sec in 65..70 -> 56.6
+                phaseCanopySe -> 38.0
+                phaseStop -> 6.0
+                else -> 5.0
+            }
+            val rawSpd = when {
+                phaseCanopySe -> Double.NaN
+                phaseStop -> 0.0
+                else -> 2.6
+            }
+            val rawBrg = if (phaseRunningNorth) 0.0 else if (phaseExitSe) 150.0 else Double.NaN
+            rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GNSS, lat, lon, 450.0, rawSpd, rawBrg, rawAcc))
+            // Fresh GNSS_FUSED arrives at 1 Hz alongside degraded canopy raw GPS
+            if (phaseCanopySe) {
+                rows.add(PhoneRawTelemetryRow(tNs - 100_000_000L, baseEpochMs + tMs - 100L, PhoneRawChannel.GNSS_FUSED, lat, lon, 450.0, 2.6, 150.0, 5.5))
+            }
+        }
+
+        // Verify both AUTO (Tier-1 GNSS_FUSED) and pure GPS (Tier-2 relaxed raw GPS <= 50 m)
+        for (src in listOf(ReplayGnssSource.AUTO, ReplayGnssSource.GPS)) {
+            val res = OfflineTelemetryReplayHarness.replayParsed(
+                rows, emptyList(), ReplayConfig(enableErtsSmoothing = false, gnssSource = src)
+            )
+            // Warmup from stationary with NaN Doppler & zero STEP events takes ~14 s (8 s ACC-only RUN exit + 3 s degraded + 4 s 10 m chord)
+            val canopyRows = res.series.filter { it.elapsedSec in 50..84 }
+            assertTrue("$src must produce canopy rows", canopyRows.isNotEmpty())
+            val worst = canopyRows.minBy { it.ekfSpeedMps }
+            val minSpd = worst.ekfSpeedMps
+            val exitMaxJump = res.series.filter { it.elapsedSec in 84..87 }.maxOf { it.ekfStepJumpM }
+            assertTrue(
+                "$src synthetic canopy turn must keep live EKF speed > 1.0 m/s (min=$minSpd at sec=${worst.elapsedSec} mode=${worst.carriageMode})",
+                minSpd > 1.0
+            )
+            assertTrue(
+                "$src synthetic clean-sky exit must not snap > 25 m (maxJump=$exitMaxJump m)",
+                exitMaxJump <= 25.0
+            )
+        }
+    }
+
+    // REQ-FIL-078.3 / TST-FIL-078.3: Conditional archived Pixel 10 verification for ATT-10294
+    @Test
+    @Tst("TST-FIL-078.3")
+    fun replay_archivedRauskommen8LiveEkfAndIndoorMultiStopErrands_noStallNoSnapNoIndoorRegression_tstFil078_3() {
+        val archiveDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        val rausRaw = File(archiveDir, "2026-12-07_173436.phone_raw.csv.gz")
+        val rausTruth = File(archiveDir, "2026-12-07_173436.truth.json")
+        if (rausRaw.isFile && rausTruth.isFile) {
+            val spec = OfflineReplayGroundTruth.parseFile(rausTruth)
+            for (src in listOf(ReplayGnssSource.AUTO, ReplayGnssSource.GPS)) {
+                val res = OfflineTelemetryReplayHarness.replay(
+                    ReplayInputs(phoneRawFile = rausRaw, config = ReplayConfig(gnssSource = src))
+                )
+                val check = OfflineReplayGroundTruth.verify(res.scorecard, spec)
+                val canopyWindow = res.series.filter { it.elapsedSec in 2270..2308 }
+                val minEkfSpd = canopyWindow.minOfOrNull { it.ekfSpeedMps } ?: 0.0
+                val exitWindow = res.series.filter { it.elapsedSec in 2306..2308 }
+                val maxExitJump = exitWindow.maxOfOrNull { it.ekfStepJumpM } ?: 0.0
+                println(
+                    "ATT-10294 2026-12-07_173436 [$src]: pass=${check.passed} " +
+                        "ekfDist=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} " +
+                        "ertsDist=${"%.1f".format(Locale.US, res.scorecard.ertsTotalDistanceM ?: Double.NaN)} " +
+                        "minEkfSpd2270_2308=${"%.2f".format(Locale.US, minEkfSpd)} " +
+                        "maxExitJump2306_2308=${"%.2f".format(Locale.US, maxExitJump)}"
+                )
+                assertTrue("2026-12-07_173436 [$src] must PASS ground truth (violations=${check.violations})", check.passed)
+                assertTrue("2026-12-07_173436 [$src] live EKF speed on t=2270..2308 must stay > 1.0 m/s (min=$minEkfSpd)", minEkfSpd > 1.0)
+                assertTrue("2026-12-07_173436 [$src] EKF exit step jump on t=2306..2308 must stay <= 25 m (max=$maxExitJump)", maxExitJump <= 25.0)
+            }
+        }
+        for (name in listOf("2026-12-05_090645", "2026-12-06_094746")) {
+            val rawFile = File(archiveDir, "$name.phone_raw.csv.gz")
+            val truthFile = File(archiveDir, "$name.truth.json")
+            if (!rawFile.isFile || !truthFile.isFile) continue
+            val spec = OfflineReplayGroundTruth.parseFile(truthFile)
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = rawFile))
+            val check = OfflineReplayGroundTruth.verify(res.scorecard, spec)
+            println(
+                "ATT-10294 $name: pass=${check.passed} " +
+                    "ekfDist=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} " +
+                    "ertsDist=${"%.1f".format(Locale.US, res.scorecard.ertsTotalDistanceM ?: Double.NaN)}"
+            )
+            assertTrue("$name indoor-stop errand must PASS ground truth (violations=${check.violations})", check.passed)
+        }
+    }
 }

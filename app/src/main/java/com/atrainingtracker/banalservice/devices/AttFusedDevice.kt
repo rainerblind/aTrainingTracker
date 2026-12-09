@@ -280,6 +280,11 @@ open class AttFusedDevice @JvmOverloads constructor(
         else if (isAltitudeFusionEnabled) handleLocationVerticalOnly(location)
     }
 
+    /** Ingests auxiliary `GNSS_FUSED` fix for cadence-backed canopy fallback (`REQ-FIL-078.2`). */
+    fun onFallbackFusedLocation(location: Location) {
+        if (!mIsShuttingDown && isPositionFusionEnabled) horizontalController.ingestFallbackFusedLocation(location)
+    }
+
     override fun onWheelMeasurement(speedMps: Double, variance: Double, timestampMs: Long) {
         onWheelMeasurement(0L, speedMps, variance, timestampMs)
     }
@@ -617,6 +622,8 @@ open class AttFusedDevice @JvmOverloads constructor(
                 mLapDistanceSensor?.increment(deltaMeters)
             }
         }
+        override fun currentImuCadenceStridesPerMin(): Double =
+            cadenceController.cadenceEstimator.latestCadence ?: Double.NaN
     }
 
     private fun createVerticalHost() = object : AttFusedVerticalController.VerticalHost {

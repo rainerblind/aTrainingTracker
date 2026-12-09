@@ -478,6 +478,13 @@ public class BANALService
         }
     }
 
+    /** Forwards live Google Fused fixes lock-free to ATT Fused for canopy fallback ({@code REQ-FIL-078.2}). */
+    public static void forwardGoogleFusedLocationToAttFused(@Nullable android.location.Location location) {
+        DeviceManager dm = (location != null) ? cDeviceManager : null;
+        com.atrainingtracker.banalservice.devices.AttFusedDevice att = (dm != null) ? dm.getAttFusedDevice() : null;
+        if (att != null) att.onFallbackFusedLocation(location);
+    }
+
     /**
      * Lazily initializes GPS and Fused location devices when ACCESS_FINE_LOCATION
      * permission is granted during an active service session (REQ-PRI-004, ATT-2357).

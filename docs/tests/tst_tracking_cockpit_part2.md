@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.211  
+**Version**: 1.0.215  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 159
+**Total Tests**: 160
 
 ---
 
@@ -3294,6 +3294,36 @@
      • Verify synthetic multi-minute indoor GNSS & wheel dropouts emit `null` GNSS / `wheelStoppedConfirmed` into `RawOdometrySample`, use `freshRef` (not stale `lastGnssAlt`) for baro-free `altInput` fallback, and emit fresh `referenceIsGps = true` + `referenceAccuracyMeters` into `RawAltitudeSample` without stale speed inflation.
      • Conditionally replay archived Pixel 10 sessions (`2026-12-07_173436`, `2026-12-05_090645`, `2026-12-06_094746` when present in `../aTrainingTracker_raw_telemetry/`) and assert `OfflineReplayGroundTruth.verify()` `PASS` on all three, zero `> 5 s` `0.0 m/s` running plateaus (`cad > 70` spm) on `t = 2266..2306 s`, and zero `±35%` slope spikes on `t = 2195..2320 s`, plus `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, and `InterfaceSignatureDriftContractTest` LoC/ABI/SWE.3 parity (`N/A - 0 string changes`).
 
+### TST-FIL-078: **ATT Fused Live EKF Post-Stop Heading Unlock & Cadence-Backed Canopy Recovery Suite (`ATT-10294`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement**: `REQ-FIL-078` (`REQ-FIL-078.1`–`REQ-FIL-078.3`)
+- **Component**: `CanopyHeadingRecoveryHelper.kt`, `AttFusedTimestampNormalizer.kt`, `UnicycleOdometryEkf.kt`, `AttFusedHorizontalController.kt`, `AttFusedDevice.kt`, `SpeedAndLocationDevice_ATTFused.kt`, `SpeedAndLocationDevice_GoogleFused.java`, `BANALService.java`, `OfflineTelemetryReplayHarness.kt`, `OfflineReplayModels.kt`
+- **Type**: Unit
+- **Test Methods**:
+  - `UnicycleOdometryEkfTest#unlockHeadingCovariance_inflatesHeadingWithoutPositionVarianceSpikeAndDecouplesVelocity_tstFil078_1`
+  - `UnicycleOdometryEkfTest#updateGnssPosition_relaxedCanopyCapAcceptsMoving45mWhileStationaryAndDefaultKeep20mGate_tstFil078_2`
+  - `AttFusedTimestampNormalizerTest#resolveExternalLocationTimestampMs_preservesStaleTimestampsWithoutClampingOrMutatingPrimaryClock_tstFil078_2`
+  - `CanopyHeadingRecoveryHelperTest#carriageTransitionAndSustainedRotVecShift_unlockHeadingWhileExcludingOscillatingModes_tstFil078_1`
+  - `CanopyHeadingRecoveryHelperTest#twoTierCanopyFallback_selectsFreshGnssFusedOrRelaxedRawGpsAndBlocksIndoorStationary_tstFil078_2`
+  - `CanopyHeadingRecoveryHelperTest#directedCanopyChordHeading_seedsUnanchored150DegTurnAndUpdatesAnchoredHeading_tstFil078_2`
+  - `SpeedAndLocationDevice_ATTFusedTest#postStop150DegTurnUnderCanopy_unlocksHeadingAndAvoidsZeroSpeedStallOrSnap_tstFil078_2`
+  - `SpeedAndLocationDevice_ATTFusedTest#canopyDegradedRawGpsAbove3Mps_ignoresBogusDopplerBearingAndPreservesCanopyChord_tstFil078_2`
+  - `AttFusedDeviceTest#fallbackFusedLocationUnderCanopy_bridgesCleanPositionDuringCadenceBackedRunAndIgnoresIndoor_tstFil078_2`
+  - `OfflineTelemetryReplayHarnessTest#replay_syntheticPostStop150DegCanopyTurn_maintainsSpeedAndSmoothSeRealignment_tstFil078_3`
+  - `OfflineTelemetryReplayHarnessTest#replay_archivedRauskommen8LiveEkfAndIndoorMultiStopErrands_noStallNoSnapNoIndoorRegression_tstFil078_3`
+- **Test Description**:
+  1. *Post-Stop & Pocket-Shift EKF Heading Covariance Unlock (`TST-FIL-078.1` — `UnicycleOdometryEkfTest`, `CanopyHeadingRecoveryHelperTest`)*:
+     • Verify `UnicycleOdometryEkf.unlockHeadingCovariance()` sanitizes `NaN`/`<= 0` `headingVarRad2`, inflates `p[3][3] >= 2.5 rad²`, zeroes all off-diagonal `p[i][3]`/`p[3][i]` (incl. `p[3][4]`/`p[4][3]` gyro bias), preserves `p[0][0]`/`p[1][1]`, arms `postPauseDecoupleRemainingFixes`, and enables 1-step `~150°` heading realignment without crashing `x[2]`.
+     • Verify `CanopyHeadingRecoveryHelper.observeCarriageMode()` & `recordRotationVectorAndCheckShift()` trigger unlock on `STATIONARY`/`WALKING_TRANSITION -> RUN_*`/`BIKE_*` and sustained `>= 60°` 3/4-element antipodal-safe `ROTVEC` shifts (`[800..1500] ms` & `[1700..2600] ms` windows, latching handling shifts), while rejecting `NaN`/zero-norm quaternions, clearing on oscillating modes (`BIKE_FRONT_POCKET`, `RUN_BICEP_ARM`, `RUN_HANDHELD`) / `> 3 s` gaps / backward timestamps, enforcing `3 s` debounce, and resetting completely in `reset()`.
+  2. *Two-Tier Cadence-Backed Canopy Fallback, Non-Clamping Clock & Live Controller Integration (`TST-FIL-078.2` — `UnicycleOdometryEkfTest`, `AttFusedTimestampNormalizerTest`, `CanopyHeadingRecoveryHelperTest`, `SpeedAndLocationDevice_ATTFusedTest`, `AttFusedDeviceTest`)*:
+     • Verify `UnicycleOdometryEkf.updateGnssPosition()` rejects `NaN`/`Infinity`/`<= 0` coordinates/accuracy, accepts moving `acc = 35–48 m` strictly when `maxAccuracyMeters = 50.0` (keeping `sqrt(P_pos) < 20 m`), rejects `> 50.0 m`, keeps stationary fixes gated `<= 20.0 m`, and preserves default `<= 20.0 m` rejection.
+     • Verify `AttFusedTimestampNormalizer.resolveExternalLocationTimestampMs()` returns authentic older timestamps for stale `GNSS_FUSED` fixes without clamping to `lastResolvedLocationMs` or mutating primary GPS monotonicity.
+     • Verify `CanopyHeadingRecoveryHelper` requires `>= 3` degraded raw fixes (`acc > 20 m`) + `activeMode.isRunningMode()` + (`cadence >= 65.0` OR `hasActiveRunFootstrike`) + non-stationary/non-indoor/non-rest/non-wheel-stopped before selecting Tier 1 (`GNSS_FUSED` `acc <= 10 m`, `age <= 2.5 s`, `effAcc = max(12.0, 2*acc)`, including on `acc = 56.6 m > 50 m` raw GPS spikes!) or Tier 2 (raw GPS `acc <= 50 m`), ingests measured ENU `(effEastM, effNorthM)` pre-EKF into its `16`-slot canopy chord ring (clearing on gap `> 5 s`, `ts <= lastTs`, stationary/indoor/unlock, pruning `> 12 s`), and stays dormant on indoor stops, walking, and open-sky runs.
+     • Verify live `SpeedAndLocationDevice_ATTFused` and `AttFusedDevice` (via `BANALService.forwardGoogleFusedLocationToAttFused()` + `onFallbackFusedLocation()` + `ingestImuMeasurement()` ROTVEC shift) survive a `45 s` post-stop `150°` SE turn under `35–56 m` canopy GPS with propagated `effAcc` (no `> 50 m` drop, `0.00 m/s` decay, or `> 25 m` snap), while ignoring fallback fixes when indoor/stationary/stale.
+  3. *Offline Replay Parity, Archived Field Runs & Governance Contracts (`TST-FIL-078.3` — `OfflineTelemetryReplayHarnessTest`, Contract Suites)*:
+     • Verify deterministic synthetic `50 s` canopy post-stop `150°` turn replay (including `acc = 56.6 m` raw GPS ticks) in both `AUTO` (Tier-1 `GNSS_FUSED`) and pure `GPS` (Tier 2) maintains live EKF speed `> 1.0 m/s` and `ekfStepJumpM <= 25 m`, while preserving open-sky `AUTO == GPS` parity (`TST-EXP-047.3`) and `OneHzReplayRow.CSV_HEADER` `17`-column format.
+     • Conditionally replay archived Pixel 10 `2026-12-07_173436` (asserting live EKF speed `> 1.0 m/s` across `t = 2270..2308 s`, `ekfStepJumpM <= 25 m` at `t = 2306..2308 s`, `GROUND TRUTH: PASS`) and indoor-stop captures `2026-12-05_090645` & `2026-12-06_094746` (`GROUND TRUTH: PASS`, zero indoor regression), plus `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, and `InterfaceSignatureDriftContractTest` LoC/ABI/SWE.3 parity (`N/A - 0 string changes`).
+
 ---
 
 ## Change History
@@ -3631,3 +3661,7 @@
 | `1.0.209` | 2026-12-09 | Lane 3 Author (`ATT-10293`, `--as agent1`) | `ATT-10293` | Added `[Planned]` `TST-FIL-077` (`.1`–`.3`, symmetric with `REQ-FIL-077`) with `7` planned `@Tst("TST-FIL-077.*")` methods covering post-stop `150°` turn canopy speed preservation, indoor-stop multipath pinning & outdoor dismount parity, lat/lon-only coupling fallback, unanchored Baro-before-Ref standstill covariance protection, pocket-extraction/cyclic-jitter damping, and `OfflineTelemetryReplayHarness` freshness/GPS-ref parity + 3 archived Pixel 10 ground-truth replays (`N/A - 0 string changes`). |
 | `1.0.210` | 2026-12-09 | Lane 3 Author (`ATT-10293`, `--as agent1`) | `ATT-10293` | Gate 3 (`ATT-10342`) Rev 1 alignment on `[Planned]` `TST-FIL-077.1`–`.3` (`9` planned `@Tst` methods): added `coarseGnssNonWheelUnknownSegmentAndMultipathTick0_noVelocityFreezeOrBearingLeak_tstFil077_1` (coarse-GPS non-wheel coupling, tick-0 multipath seed rejection, untrusted bearing & `acc <= 0.0` guard), `tick0NaNFollowedByUnanchoredStandstillBaro_preservesInitialBaroLockAndResetsJitterTracker_tstFil077_2` (deferred `hasSeenBarometer`, 4-event jitter reset, overflow-safe `O(N)` `nearStandstillTransition`), and baro-free `freshRef` `altInput` dropout parity. |
 | `1.0.211` | 2026-12-09 | Lane 3 Author (`ATT-10293`, `--as agent1`) | `ATT-10293` | Promoted `TST-FIL-077` (`.1`–`.3`, symmetric with `REQ-FIL-077`) to `[Verified]` with `9` verbatim `@Tst("TST-FIL-077.*")` method citations (`332/332` Tier-1 targeted & contract PASS on `d142eec8` across `com.atrainingtracker.banalservice.odometry.*`, `com.atrainingtracker.banalservice.replay.*`, `ErtsPostWorkoutRecomputerTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, and `InterfaceSignatureDriftContractTest`; `:app:detekt` `0` findings; `3/3` archived Pixel 10 `:app:replayRawTelemetry` `GROUND TRUTH: PASS`: `2026-12-07_173436` `7,234.0 m` / `+94.6 m` / `0` plateaus / `0` `|slope|>=20%`, `2026-12-05_090645` `2,708.8 m` / `+25.6 m`, `2026-12-06_094746` `2,341.0 m` / `+22.9 m`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10293/`). |
+| `1.0.212` | 2026-12-09 | Lane 3 Author (`ATT-10294`, `--as agent1`) | `ATT-10294` | Added `[Planned]` `TST-FIL-078` (`.1`–`.3`, symmetric with `REQ-FIL-078`) with `9` planned `@Tst("TST-FIL-078.*")` methods covering `UnicycleOdometryEkf.unlockHeadingCovariance()` & relaxed canopy gate, `CanopyHeadingRecoveryHelper` carriage/ROTVEC unlock & two-tier cadence-backed canopy fallback/chord-heading, live `SpeedAndLocationDevice_ATTFused`/`AttFusedDevice` post-stop `150°` turn recovery, and synthetic + archived `2026-12-07_173436`/`2026-12-05_090645`/`2026-12-06_094746` replay verification (`N/A - 0 string changes`). |
+| `1.0.213` | 2026-12-09 | Lane 3 Author (`ATT-10294`, `--as agent1`) | `ATT-10294` | Gate 3 (`ATT-10345`) Rev 1 alignment on `[Planned]` `TST-FIL-078.1`–`.3` (`10` planned `@Tst` methods): added `AttFusedTimestampNormalizerTest#resolveExternalLocationTimestampMs_preservesStaleTimestampsWithoutClampingOrMutatingPrimaryClock_tstFil078_2` plus explicit assertions for EKF `NaN`/`<= 0` & `p[3][4]` zeroing, 3/4-elem antipodal-safe quaternion window guards, pre-EKF measured-ENU canopy chord ingestion, `effAcc` propagation, and `acc = 56.6 m` raw GPS Tier-1 `GNSS_FUSED` acceptance. |
+| `1.0.214` | 2026-12-09 | Lane 1 Author (`ATT-10294`, `--as agent1`) | `ATT-10294` | Promoted `TST-FIL-078` (`.1`–`.3`, symmetric with `REQ-FIL-078`) to `[Verified]` with `10` verbatim `@Tst("TST-FIL-078.*")` methods (`166/166` Tier-1 targeted & contract PASS on `6fd8d4f5` across `10` suites: `AttFusedDeviceTest 18/18`, `SpeedAndLocationDevice_ATTFusedTest 52/52`, `SpeedAndLocationDeviceGoogleFusedTest 8/8`, `AttFusedTimestampNormalizerTest 4/4`, `CanopyHeadingRecoveryHelperTest 3/3`, `UnicycleOdometryEkfTest 26/26`, `OfflineTelemetryReplayHarnessTest 35/35`, `ArchitectureConformanceContractTest 14/14`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; archived Pixel 10 `2026-12-07_173436` `AUTO` `ekfDist=7,522.3 m` / `minSpd=2.19 m/s` / `maxJump=2.26 m` & `GPS` `ekfDist=7,484.1 m` / `minSpd=1.79 m/s` / `maxJump=3.02 m`, `2026-12-02_190618` `dist=5,342.3 m` / `spdSum=5,329.4 m` / `0` jumps, `2026-12-05_090645` `2,753.2 m` & `2026-12-06_094746` `2,294.4 m` `GROUND TRUTH: PASS`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10294/`). |
+| `1.0.215` | 2026-12-09 | Lane 1 Author (`ATT-10294`, `--as agent1`) | `ATT-10294` | Stage 6 Bounce 1/5 heal on `TST-FIL-078.2`: added `SpeedAndLocationDevice_ATTFusedTest#canopyDegradedRawGpsAbove3Mps_ignoresBogusDopplerBearingAndPreservesCanopyChord_tstFil078_2` (11th `@Tst("TST-FIL-078.*")` method) and expanded `CanopyHeadingRecoveryHelperTest` for `-50 ms` accepted / `-1,000 ms` rejected HAL delivery skew and `clearCleanSkyChordAnchor()` canopy-ring preservation. |

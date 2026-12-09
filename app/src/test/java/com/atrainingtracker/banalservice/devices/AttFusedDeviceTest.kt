@@ -974,4 +974,99 @@ class AttFusedDeviceTest {
             device.shutDown()
         }
     }
+
+    @Test
+    @Tst("TST-FIL-078.2")
+    fun fallbackFusedLocationUnderCanopy_bridgesCleanPositionDuringCadenceBackedRunAndIgnoresIndoor_tstFil078_2() {
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.getTrackingMode() } returns TrackingMode.TRACKING
+        val device = TestableAttFusedDevice()
+        val cDmField = com.atrainingtracker.banalservice.BANALService::class.java.getDeclaredField("cDeviceManager").apply { isAccessible = true }
+        val prevDm = cDmField.get(null)
+        try {
+            val mockDm = mockk<DeviceManager>(relaxed = true)
+            every { mockDm.attFusedDevice } returns device
+            cDmField.set(null, mockDm)
+
+            val baseLat = 48.72; val baseLon = 9.05
+            val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+            val rot0 = floatArrayOf(0f, 0f, 0f, 1f)
+            val rot90 = floatArrayOf(0f, 0f, kotlin.math.sin(Math.toRadians(45.0)).toFloat(), kotlin.math.cos(Math.toRadians(45.0)).toFloat())
+            val distSensor = device.getSensor(SensorType.DISTANCE_m)!!
+
+            fun mkLoc(northM: Double, acc: Float, spd: Float, monoMs: Long, hasSpd: Boolean = true): Location {
+                var cLat = baseLat + northM * degLat; var cLon = baseLon
+                var cAcc = acc; var cSpd = spd; var cBrg = 0f
+                return mockk(relaxed = true) {
+                    every { latitude } answers { cLat }
+                    every { latitude = any() } answers { cLat = firstArg() }
+                    every { longitude } answers { cLon }
+                    every { longitude = any() } answers { cLon = firstArg() }
+                    every { hasAccuracy() } returns true
+                    every { accuracy } answers { cAcc }
+                    every { accuracy = any() } answers { cAcc = firstArg() }
+                    every { hasSpeed() } returns hasSpd
+                    every { speed } answers { cSpd }
+                    every { speed = any() } answers { cSpd = firstArg() }
+                    every { hasBearing() } returns hasSpd
+                    every { bearing } answers { cBrg }
+                    every { bearing = any() } answers { cBrg = firstArg() }
+                    every { elapsedRealtimeNanos } returns monoMs * 1_000_000L
+                    every { time } returns (fakeWallMs + monoMs)
+                    every { distanceTo(any()) } answers {
+                        (kotlin.math.abs(cLat - firstArg<Location>().latitude) / degLat).toFloat()
+                    }
+                }
+            }
+
+            // 1. Open-sky run 1..8 s at 2.6 m/s (with 50 Hz running ACC -> cadence estimator locks >= 80 spm)
+            for (sec in 1..8) {
+                val tMs = 10_000L + sec * 1_000L
+                fakeMonoMs = tMs
+                for (k in 1..50) {
+                    val subMs = tMs - 1_000L + k * 20L
+                    val aVert = (9.81 + 4.2 * kotlin.math.sin(2.0 * Math.PI * 2.8 * (subMs / 1000.0))).toFloat()
+                    device.horizontalController.ingestAccelerometer(floatArrayOf(0.3f, 0.2f, aVert), subMs)
+                    if (k % 5 == 0) device.horizontalController.ingestImuMeasurement(rot0, floatArrayOf(0f, 0f, 0f), 0.1, subMs)
+                }
+                device.onLocationChanged(mkLoc(sec * 2.6, 5.0f, 2.6f, tMs))
+            }
+
+            // 2. Canopy segment 9..22 s: raw GPS degrades to 42..56.6 m while BANALService forwards fresh GNSS_FUSED
+            var lastPropagatedAcc = 0f
+            for (sec in 9..22) {
+                val tMs = 10_000L + sec * 1_000L
+                fakeMonoMs = tMs
+                val rot = if (sec >= 12) rot90 else rot0
+                for (k in 1..50) {
+                    val subMs = tMs - 1_000L + k * 20L
+                    val aVert = (9.81 + 4.2 * kotlin.math.sin(2.0 * Math.PI * 2.8 * (subMs / 1000.0))).toFloat()
+                    device.horizontalController.ingestAccelerometer(floatArrayOf(0.3f, 0.2f, aVert), subMs)
+                    if (k % 5 == 0) device.horizontalController.ingestImuMeasurement(rot, floatArrayOf(0f, 0f, 0f), 0.1, subMs)
+                }
+                com.atrainingtracker.banalservice.BANALService.forwardGoogleFusedLocationToAttFused(
+                    mkLoc(sec * 2.6, 5.0f, 2.6f, tMs - 100L, hasSpd = true)
+                )
+                val rawLoc = mkLoc(sec * 2.6, if (sec == 18) 56.6f else 42.0f, 0.0f, tMs, hasSpd = false)
+                device.onLocationChanged(rawLoc)
+                lastPropagatedAcc = rawLoc.accuracy
+            }
+            assertTrue("Canopy bridged speed must stay > 1.0 m/s (was ${device.horizontalController.ekf.speedMps})", device.horizontalController.ekf.speedMps > 1.0)
+            assertTrue("Propagated accuracy must stay within [12, 50] m (was $lastPropagatedAcc)", lastPropagatedAcc in 12.0f..50.0f)
+
+            // 3. Indoor mode + stale fallback fix MUST NOT add distance
+            device.setIndoorMode(true)
+            val distBeforeIndoor = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            fakeMonoMs = 35_000L
+            com.atrainingtracker.banalservice.BANALService.forwardGoogleFusedLocationToAttFused(
+                mkLoc(80.0, 5.0f, 2.6f, 24_000L, hasSpd = true)
+            )
+            device.onLocationChanged(mkLoc(80.0, 42.0f, 0.0f, 35_000L, hasSpd = false))
+            val distAfterIndoor = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            assertEquals("Indoor mode must ignore canopy fallback and emit 0.0 m", distBeforeIndoor, distAfterIndoor, 1e-6)
+        } finally {
+            cDmField.set(null, prevDm)
+            device.shutDown()
+        }
+    }
 }

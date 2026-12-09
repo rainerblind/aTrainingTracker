@@ -329,6 +329,11 @@ open class SpeedAndLocationDevice_ATTFused(
         )
     }
 
+    /** Ingests auxiliary `GNSS_FUSED` fix for cadence-backed canopy fallback (`REQ-FIL-078.2`). */
+    fun onFallbackFusedLocation(location: Location) {
+        if (!mIsShuttingDown) horizontalController.ingestFallbackFusedLocation(location)
+    }
+
     override fun onWheelMeasurement(speedMps: Double, variance: Double, timestampMs: Long) {
         horizontalController.onWheelMeasurement(speedMps, variance, timestampMs)
     }
@@ -504,5 +509,7 @@ open class SpeedAndLocationDevice_ATTFused(
             mDistanceSensor?.increment(deltaMeters)
             mLapDistanceSensor?.increment(deltaMeters)
         }
+        override fun currentImuCadenceStridesPerMin(): Double =
+            cadenceController.cadenceEstimator.latestCadence ?: Double.NaN
     }
 }

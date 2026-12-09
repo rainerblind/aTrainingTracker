@@ -129,6 +129,7 @@ public class SpeedAndLocationDevice_GoogleFused extends SpeedAndLocationDevice
     @Override
     public void onLocationChanged(Location location) {
         if (DEBUG) Log.d(TAG, "onLocationChanged");
+        BANALService.forwardGoogleFusedLocationToAttFused(location);
         onNewLocation(location);
     }
 

@@ -63,6 +63,8 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
     companion object {
         const val STATE_DIM = 5
         const val MAX_GNSS_ACCURACY_METERS = 20.0
+        /** Relaxed moving-only canopy GNSS accuracy ceiling for cadence-backed running (`REQ-FIL-078.2`). */
+        const val CANOPY_RELAXED_MAX_ACCURACY_METERS = 50.0
         const val MIN_DOPPLER_SPEED_MPS = 3.0
         const val HUBER_THRESHOLD_GAMMA = 2.5
         const val GNSS_HUBER_GAMMA = 3.0
@@ -440,6 +442,24 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
         symmetrizeCovariance()
     }
 
+    /** Inflates `p[3][3]`, zeroes all `p[i][3]`/`p[3][i]` (incl. gyro bias), keeps `p[0..1]` (`REQ-FIL-078.1`). */
+    @JvmOverloads
+    fun unlockHeadingCovariance(
+        headingVarRad2: Double = PAUSE_RESUME_HEADING_VAR_RAD2,
+        timestampMs: Long = currentTimestampMs
+    ) {
+        val headVar = if (headingVarRad2.isFinite() && headingVarRad2 > 0.0) {
+            headingVarRad2
+        } else PAUSE_RESUME_HEADING_VAR_RAD2
+        advanceTimestamp(timestampMs)
+        for (idx in 0 until STATE_DIM) if (idx != 3) { p[idx][3] = 0.0; p[3][idx] = 0.0 }
+        p[3][3] = max(p[3][3], headVar)
+        if (postPauseDecoupleRemainingFixes < POST_PAUSE_DECOUPLE_FIXES) {
+            postPauseDecoupleRemainingFixes = POST_PAUSE_DECOUPLE_FIXES
+        }
+        symmetrizeCovariance()
+    }
+
     /** Applies ZUPT (`x[2] = 0.0`) & decouples velocity cross-covariances (`REQ-FIL-023.1`). */
     fun applyZeroVelocityUpdate(timestampMs: Long = currentTimestampMs) {
         advanceTimestamp(timestampMs)
@@ -497,7 +517,8 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
         timestampMs: Long = currentTimestampMs,
         isStationary: Boolean = false,
         decoupleVelocity: Boolean = false,
-        poorColdStartAnchorAccMeters: Double = Double.NaN
+        poorColdStartAnchorAccMeters: Double = Double.NaN,
+        maxAccuracyMeters: Double = MAX_GNSS_ACCURACY_METERS
     ): Boolean {
         stationaryClusterSnapped = false
         coldStartAnchorRefined = false
@@ -506,9 +527,16 @@ class UnicycleOdometryEkf @JvmOverloads constructor(
             // Arm post-standstill velocity decoupling before accuracy-gate / stationary early returns (REQ-FIL-041.2)
             postPauseDecoupleRemainingFixes = POST_PAUSE_DECOUPLE_FIXES
         }
-        if (accuracyMeters <= 0.0 || accuracyMeters > MAX_GNSS_ACCURACY_METERS) {
-            return false
+        val accCap = if (!isStationary &&
+            maxAccuracyMeters.isFinite() &&
+            maxAccuracyMeters > MAX_GNSS_ACCURACY_METERS
+        ) {
+            maxAccuracyMeters.coerceAtMost(CANOPY_RELAXED_MAX_ACCURACY_METERS)
+        } else {
+            MAX_GNSS_ACCURACY_METERS
         }
+        if (!eastMeters.isFinite() || !northMeters.isFinite()) return false
+        if (!accuracyMeters.isFinite() || accuracyMeters <= 0.0 || accuracyMeters > accCap) return false
         advanceTimestamp(timestampMs)
         var decoupleSpeedUpdate = isStationary || decoupleVelocity
 
