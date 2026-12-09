@@ -115,6 +115,8 @@ object PolarOfflineGattCoordinator {
     )
 
     private val apiLock = Any()
+    private val aliasLock = Any()
+    private val accLock = Any()
     private val offlineYieldLock = Any()
 
     @Volatile
@@ -136,7 +138,7 @@ object PolarOfflineGattCoordinator {
     private val activeSessions = ConcurrentHashMap<String, PolarBleApi>()
     private val activeSessionCallbacks = ConcurrentHashMap<String, PolarBleApiCallbackProvider>()
     private val callbackListeners = CopyOnWriteArraySet<CallbackRegistration>()
-    private val deviceAliases = ConcurrentHashMap<String, MutableSet<String>>()
+    private val deviceAliases = ConcurrentHashMap<String, Set<String>>()
     private val connectedDeviceIds = ConcurrentHashMap.newKeySet<String>()
     private val connectingDeviceIds = ConcurrentHashMap.newKeySet<String>()
     private val batteryCache = PolarSessionBatteryCache()
@@ -158,28 +160,31 @@ object PolarOfflineGattCoordinator {
         }.toSet()
         if (normalized.size < 2) return
 
-        val combined = ConcurrentHashMap.newKeySet<String>()
-        combined.addAll(normalized)
-        for (id in normalized) {
-            deviceAliases[id]?.let { combined.addAll(it) }
-        }
-        for (id in combined) {
-            val set = deviceAliases.computeIfAbsent(id) { ConcurrentHashMap.newKeySet() }
-            set.addAll(combined)
+        synchronized(aliasLock) {
+            val combined = LinkedHashSet<String>(normalized.size * 2)
+            combined.addAll(normalized)
+            for (id in normalized) {
+                deviceAliases[id]?.let { combined.addAll(it) }
+            }
+            val merged: Set<String> = java.util.Collections.unmodifiableSet(combined)
+            for (id in merged) {
+                deviceAliases[id] = merged
+            }
         }
     }
 
     /**
      * Returns true if [targetId] and [incomingId] match directly (case-insensitive) or via
-     * registered bidirectional `MAC` <-> `8-hex Polar ID` aliases (`REQ-SET-118.2`).
+     * registered bidirectional `MAC` <-> `8-hex Polar ID` aliases (`REQ-SET-118.2`, `REQ-SET-144.2`).
      */
     @JvmStatic
     fun matchesDeviceIdentifier(targetId: String?, incomingId: String?): Boolean {
         val normTarget = targetId?.let(::normalizeId)?.takeIf { it.isNotEmpty() } ?: return false
         val normIncoming = incomingId?.let(::normalizeId)?.takeIf { it.isNotEmpty() } ?: return false
         if (normTarget == normIncoming) return true
-        if (deviceAliases[normTarget]?.contains(normIncoming) == true) return true
-        return deviceAliases[normIncoming]?.contains(normTarget) == true
+        return synchronized(aliasLock) {
+            deviceAliases[normTarget]?.contains(normIncoming) == true
+        }
     }
 
     /**
@@ -212,6 +217,21 @@ object PolarOfflineGattCoordinator {
         }
     }
 
+    private inline fun dispatchToListeners(
+        eventName: String,
+        predicate: (CallbackRegistration) -> Boolean = { true },
+        invoke: (PolarBleApiCallbackProvider) -> Unit
+    ) {
+        for (entry in callbackListeners) {
+            if (!predicate(entry)) continue
+            try {
+                invoke(entry.callback)
+            } catch (e: Exception) {
+                Log.w(TAG, "Isolated error in Polar callback listener ($eventName): ${e.message}", e)
+            }
+        }
+    }
+
     private val multiplexerCallback = object : NoOpPolarCallback() {
         override fun blePowerStateChanged(powered: Boolean) {
             if (!powered) {
@@ -219,19 +239,15 @@ object PolarOfflineGattCoordinator {
                 connectingDeviceIds.clear()
                 batteryCache.clearAll()
             }
-            for (entry in callbackListeners) {
-                entry.callback.blePowerStateChanged(powered)
-            }
+            dispatchToListeners("blePowerStateChanged") { it.blePowerStateChanged(powered) }
         }
 
         override fun deviceConnecting(polarDeviceInfo: PolarDeviceInfo) {
             registerDeviceAliases(polarDeviceInfo.deviceId, polarDeviceInfo.address)
             polarDeviceInfo.deviceId.takeIf { it.isNotBlank() }?.let { connectingDeviceIds.add(normalizeId(it)) }
             polarDeviceInfo.address.takeIf { it.isNotBlank() }?.let { connectingDeviceIds.add(normalizeId(it)) }
-            for (entry in callbackListeners) {
-                if (entry.matchesInfo(polarDeviceInfo)) {
-                    entry.callback.deviceConnecting(polarDeviceInfo)
-                }
+            dispatchToListeners("deviceConnecting", { it.matchesInfo(polarDeviceInfo) }) {
+                it.deviceConnecting(polarDeviceInfo)
             }
         }
 
@@ -240,147 +256,103 @@ object PolarOfflineGattCoordinator {
             clearDeviceStateAcrossAliases(connectingDeviceIds, polarDeviceInfo.deviceId, polarDeviceInfo.address)
             polarDeviceInfo.deviceId.takeIf { it.isNotBlank() }?.let { connectedDeviceIds.add(normalizeId(it)) }
             polarDeviceInfo.address.takeIf { it.isNotBlank() }?.let { connectedDeviceIds.add(normalizeId(it)) }
-            for (entry in callbackListeners) {
-                if (entry.matchesInfo(polarDeviceInfo)) {
-                    entry.callback.deviceConnected(polarDeviceInfo)
-                }
+            dispatchToListeners("deviceConnected", { it.matchesInfo(polarDeviceInfo) }) {
+                it.deviceConnected(polarDeviceInfo)
             }
         }
 
+        @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
         override fun deviceDisconnected(polarDeviceInfo: PolarDeviceInfo) {
             registerDeviceAliases(polarDeviceInfo.deviceId, polarDeviceInfo.address)
             clearDeviceStateAcrossAliases(connectedDeviceIds, polarDeviceInfo.deviceId, polarDeviceInfo.address)
             clearDeviceStateAcrossAliases(connectingDeviceIds, polarDeviceInfo.deviceId, polarDeviceInfo.address)
             batteryCache.clear(collectAliasClosure(polarDeviceInfo.deviceId, polarDeviceInfo.address))
-            for (entry in callbackListeners) {
-                if (entry.matchesInfo(polarDeviceInfo)) {
-                    entry.callback.deviceDisconnected(polarDeviceInfo)
-                }
+            dispatchToListeners("deviceDisconnected", { it.matchesInfo(polarDeviceInfo) }) {
+                it.deviceDisconnected(polarDeviceInfo)
             }
         }
 
-        override fun bleSdkFeatureReady(
-            identifier: String,
-            feature: PolarBleApi.PolarBleSdkFeature
-        ) {
-            for (entry in callbackListeners) {
-                if (entry.matchesIdentifier(identifier)) {
-                    entry.callback.bleSdkFeatureReady(identifier, feature)
-                }
+        override fun bleSdkFeatureReady(identifier: String, feature: PolarBleApi.PolarBleSdkFeature) =
+            dispatchToListeners("bleSdkFeatureReady", { it.matchesIdentifier(identifier) }) {
+                it.bleSdkFeatureReady(identifier, feature)
             }
-        }
 
         override fun batteryLevelReceived(identifier: String, level: Int) {
             batteryCache.record(collectAliasClosure(identifier), level)
-            for (entry in callbackListeners) {
-                if (entry.matchesIdentifier(identifier)) {
-                    entry.callback.batteryLevelReceived(identifier, level)
-                }
+            dispatchToListeners("batteryLevelReceived", { it.matchesIdentifier(identifier) }) {
+                it.batteryLevelReceived(identifier, level)
             }
         }
 
-        override fun hrNotificationReceived(identifier: String, data: PolarHrData.PolarHrSample) {
-            for (entry in callbackListeners) {
-                if (entry.matchesIdentifier(identifier)) {
-                    entry.callback.hrNotificationReceived(identifier, data)
-                }
+        override fun hrNotificationReceived(identifier: String, data: PolarHrData.PolarHrSample) =
+            dispatchToListeners("hrNotificationReceived", { it.matchesIdentifier(identifier) }) {
+                it.hrNotificationReceived(identifier, data)
             }
-        }
 
-        override fun disInformationReceived(identifier: String, uuid: UUID, value: String) {
-            for (entry in callbackListeners) {
-                if (entry.matchesIdentifier(identifier)) {
-                    entry.callback.disInformationReceived(identifier, uuid, value)
-                }
+        override fun disInformationReceived(identifier: String, uuid: UUID, value: String) =
+            dispatchToListeners("disInformationReceived", { it.matchesIdentifier(identifier) }) {
+                it.disInformationReceived(identifier, uuid, value)
             }
-        }
 
-        override fun disInformationReceived(identifier: String, disInfo: DisInfo) {
-            for (entry in callbackListeners) {
-                if (entry.matchesIdentifier(identifier)) {
-                    entry.callback.disInformationReceived(identifier, disInfo)
-                }
+        override fun disInformationReceived(identifier: String, disInfo: DisInfo) =
+            dispatchToListeners("disInformationReceived", { it.matchesIdentifier(identifier) }) {
+                it.disInformationReceived(identifier, disInfo)
             }
-        }
 
-        override fun htsNotificationReceived(identifier: String, data: PolarHealthThermometerData) {
-            for (entry in callbackListeners) {
-                if (entry.matchesIdentifier(identifier)) {
-                    entry.callback.htsNotificationReceived(identifier, data)
-                }
+        override fun htsNotificationReceived(identifier: String, data: PolarHealthThermometerData) =
+            dispatchToListeners("htsNotificationReceived", { it.matchesIdentifier(identifier) }) {
+                it.htsNotificationReceived(identifier, data)
             }
-        }
     }
 
     /**
      * Acquires a ref-counted lease on the process-wide [PolarBleApi] singleton initialized with
-     * [ALL_POLAR_FEATURES], installing the global callback multiplexer on initial creation (`REQ-SET-118.1`, `.3`).
+     * [ALL_POLAR_FEATURES], installing the global callback multiplexer before publishing (`REQ-SET-144.3`).
      */
     @JvmStatic
     fun acquirePolarApi(
         context: Context,
         apiFactory: ((Context, Set<PolarBleApi.PolarBleSdkFeature>) -> PolarBleApi)? = null
-    ): PolarBleApi {
-        var newlyCreatedApi: PolarBleApi? = null
-        val api = synchronized(apiLock) {
-            val existing = sharedApi
-            if (existing != null) {
-                activeLeaseCount++
-                existing
-            } else {
-                val factory = apiFactory ?: apiFactoryForTesting
-                val created = factory?.invoke(context.applicationContext, ALL_POLAR_FEATURES)
-                    ?: PolarBleApiDefaultImpl.defaultImplementation(context.applicationContext, ALL_POLAR_FEATURES)
-                sharedApi = created
-                activeLeaseCount = 1
-                newlyCreatedApi = created
-                created
+    ): PolarBleApi = synchronized(apiLock) {
+        val existing = sharedApi
+        if (existing != null) {
+            activeLeaseCount++
+            existing
+        } else {
+            val factory = apiFactory ?: apiFactoryForTesting
+            val created = factory?.invoke(context.applicationContext, ALL_POLAR_FEATURES)
+                ?: PolarBleApiDefaultImpl.defaultImplementation(context.applicationContext, ALL_POLAR_FEATURES)
+            // Silence BleLogger hex churn (`REQ-STB-023.2`) and install multiplexer before publishing sharedApi.
+            try { bleLoggerDisabler.invoke() } catch (e: Exception) {
+                Log.w(TAG, "Error disabling Polar BleLogger interface: ${e.message}")
             }
+            try { created.setApiCallback(multiplexerCallback) } catch (e: Exception) {
+                Log.w(TAG, "Error setting multiplexed PolarBleApi callback: ${e.message}")
+            }
+            sharedApi = created
+            activeLeaseCount = 1
+            created
         }
-        // Install global multiplexer and silence Polar SDK default BleLogger hex churn outside
-        // apiLock to prevent lock-ordering inversion when setApiCallback() synchronously fires
-        // blePowerStateChanged() and eliminate ~850 KB/s Binder-thread byteArrayToHex allocations (`REQ-STB-023.2`).
-        if (newlyCreatedApi != null) {
-            try {
-                bleLoggerDisabler.invoke()
-            } catch (t: Throwable) {
-                Log.w(TAG, "Error disabling Polar BleLogger interface: ${t.message}")
-            }
-            try {
-                newlyCreatedApi.setApiCallback(multiplexerCallback)
-            } catch (t: Throwable) {
-                Log.w(TAG, "Error setting multiplexed PolarBleApi callback: ${t.message}")
-            }
-        }
-        return api
     }
 
     /**
-     * Releases a ref-counted lease on [api]; shuts down the singleton strictly when `activeLeaseCount`
-     * drops to zero, never calling `api.cleanup()` (`REQ-SET-118.3`).
+     * Releases a ref-counted lease on [api]; clears connection/battery state atomically under
+     * `apiLock` when `activeLeaseCount` drops to zero and shuts down outside lock (`REQ-SET-144.3`).
      */
     @JvmStatic
     fun releasePolarApi(api: PolarBleApi) {
         val apiToShutdown = synchronized(apiLock) {
             if (api !== sharedApi) return
-            if (activeLeaseCount > 0) {
-                activeLeaseCount--
-            }
+            if (activeLeaseCount > 0) activeLeaseCount--
             if (activeLeaseCount == 0) {
                 val closing = sharedApi
                 sharedApi = null
+                connectedDeviceIds.clear(); connectingDeviceIds.clear(); batteryCache.clearAll()
                 closing
-            } else {
-                null
-            }
+            } else null
         }
         if (apiToShutdown != null) {
-            connectedDeviceIds.clear()
-            connectingDeviceIds.clear()
-            batteryCache.clearAll()
-            try {
-                apiToShutdown.shutDown()
-            } catch (t: Throwable) {
+            try { apiToShutdown.shutDown() } catch (t: Throwable) {
                 Log.w(TAG, "Error shutting down PolarBleApi singleton: ${t.message}")
             }
         }
@@ -714,29 +686,49 @@ object PolarOfflineGattCoordinator {
     }
 
     /**
-     * Acquires exclusive ownership of the Verity Sense/Polar `ACC` channel for [owner]
-     * (`ACC_OWNER_ONLINE` or `ACC_OWNER_OFFLINE`), enforcing per-channel mutual exclusion (`REQ-SET-112.3`).
+     * Acquires exclusive alias-closure ownership of the Polar `ACC` channel for [owner]
+     * (`ACC_OWNER_ONLINE` or `ACC_OWNER_OFFLINE`), enforcing `MAC <-> 8-hex` mutual exclusion (`REQ-SET-144.2`).
      */
     @JvmStatic
     fun tryAcquireAccChannel(polarId: String, owner: String): Boolean {
         val key = normalizeId(polarId)
-        val existing = activeAccOwners.putIfAbsent(key, owner)
-        return existing == null || existing == owner
+        if (key.isEmpty()) return false
+        return synchronized(accLock) {
+            val closure = collectAliasClosure(key)
+            if (closure.any { alias -> val existing = activeAccOwners[alias]; existing != null && existing != owner }) {
+                false
+            } else {
+                activeAccOwners[key] = owner
+                true
+            }
+        }
     }
 
     /**
-     * Releases `ACC` channel ownership if currently held by [owner].
+     * Releases `ACC` channel ownership across the full alias closure if currently held by [owner].
      */
     @JvmStatic
     fun releaseAccChannel(polarId: String, owner: String) {
-        activeAccOwners.remove(normalizeId(polarId), owner)
+        val key = normalizeId(polarId)
+        if (key.isEmpty()) return
+        synchronized(accLock) {
+            for (alias in collectAliasClosure(key)) {
+                activeAccOwners.remove(alias, owner)
+            }
+        }
     }
 
     /**
-     * Returns the current owner of the `ACC` channel for [polarId], or `null` if free.
+     * Returns the current owner of the `ACC` channel across [polarId]'s alias closure, or `null` if free.
      */
     @JvmStatic
-    fun getAccChannelOwner(polarId: String): String? = activeAccOwners[normalizeId(polarId)]
+    fun getAccChannelOwner(polarId: String): String? {
+        val key = normalizeId(polarId)
+        if (key.isEmpty()) return null
+        return synchronized(accLock) {
+            collectAliasClosure(key).firstNotNullOfOrNull { activeAccOwners[it] }
+        }
+    }
 
     private fun collectAliasClosure(vararg seeds: String?): Set<String> {
         val normalized = linkedSetOf<String>()
@@ -744,18 +736,14 @@ object PolarOfflineGattCoordinator {
             seed?.let(::normalizeId)?.takeIf { it.isNotEmpty() }?.let { normalized.add(it) }
         }
         if (normalized.isEmpty()) return emptySet()
-        val closure = linkedSetOf<String>()
-        closure.addAll(normalized)
-        for (id in normalized) {
-            deviceAliases[id]?.let { closure.addAll(it) }
-        }
-        for ((key, aliases) in deviceAliases) {
-            if (key in closure || aliases.any { it in closure }) {
-                closure.add(key)
-                closure.addAll(aliases)
+        return synchronized(aliasLock) {
+            val closure = linkedSetOf<String>()
+            for (id in normalized) {
+                closure.add(id)
+                deviceAliases[id]?.let { closure.addAll(it) }
             }
+            closure
         }
-        return closure
     }
 
     /**
@@ -799,8 +787,10 @@ object PolarOfflineGattCoordinator {
         batteryCache.clear(aliases)
 
         if (clearRegistrations) {
+            synchronized(accLock) {
+                for (alias in aliases) activeAccOwners.remove(alias)
+            }
             for (alias in aliases) {
-                activeAccOwners.remove(alias)
                 activeSessions.remove(alias)
                 val removedCb = activeSessionCallbacks.remove(alias)
                 removedCb?.let(::removeCallbackListeners)
@@ -1001,11 +991,11 @@ object PolarOfflineGattCoordinator {
         activeSessions.clear()
         activeSessionCallbacks.clear()
         callbackListeners.clear()
-        deviceAliases.clear()
         connectedDeviceIds.clear()
         connectingDeviceIds.clear()
         batteryCache.clearAll()
-        activeAccOwners.clear()
+        synchronized(accLock) { activeAccOwners.clear() }
+        synchronized(aliasLock) { deviceAliases.clear() }
     }
 
     /**
@@ -1215,19 +1205,11 @@ object PolarOfflineGattCoordinator {
         name: String,
         namePredicate: (name: String, macAddress: String) -> Boolean
     ): PolarTargetDevice? {
-        val mac = db.getBluetoothMACAddress(deviceId)
-        val valid = !mac.isNullOrEmpty() &&
-            namePredicate(name, mac) &&
-            db.isPolarH10OfflineRecordingEnabled(deviceId)
-        return if (valid && mac != null) {
+        val mac = if (db.isPaired(deviceId)) db.getBluetoothMACAddress(deviceId)?.takeIf { it.isNotEmpty() } else null
+        return if (mac != null && namePredicate(name, mac) && db.isPolarH10OfflineRecordingEnabled(deviceId)) {
             val resolvedPolarId = extractPolarId(context, name, mac)
             registerDeviceAliases(resolvedPolarId, mac)
-            PolarTargetDevice(
-                deviceId = deviceId,
-                name = name,
-                macAddress = mac,
-                polarId = resolvedPolarId
-            )
+            PolarTargetDevice(deviceId = deviceId, name = name, macAddress = mac, polarId = resolvedPolarId)
         } else {
             null
         }
@@ -1376,13 +1358,8 @@ object PolarOfflineGattCoordinator {
     }
 
     private open class NoOpPolarCallback : PolarBleApiCallback() {
-        override fun disInformationReceived(identifier: String, disInfo: DisInfo) {
-            // No-op callback stub for feature readiness awaiting.
-        }
-
-        override fun htsNotificationReceived(identifier: String, data: PolarHealthThermometerData) {
-            // No-op callback stub for feature readiness awaiting.
-        }
+        override fun disInformationReceived(identifier: String, disInfo: DisInfo) = Unit
+        override fun htsNotificationReceived(identifier: String, data: PolarHealthThermometerData) = Unit
     }
 
     /**

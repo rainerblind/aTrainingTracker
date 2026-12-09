@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.105  
+**Version**: 1.0.108  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Tests**: 133
+**Total Tests**: 134
 
 ---
 
@@ -2046,6 +2046,30 @@
 
 ---
 
+### TST-SET-145: Polar GATT & ACC Concurrency, Alias-Aware ACC Mutex, Lease/Multiplexer Isolation & Paired-Only Target Verification Suite (`ATT-10113`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-SET-144`
+- **Component**: `PolarOfflineGattCoordinator.kt`, `PolarOnlineStreamingBridge.kt`, `my_btle_device.md`, `PolarOfflineGattCoordinatorCoexistenceTest.kt`, `PolarOnlineStreamingBridgeTest.kt`, `PolarH10OfflineControllerTest.kt`, `PolarVeritySenseOfflineControllerTest.kt`
+- **Jira**: `ATT-10113`
+- **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *`PolarOnlineStreamingBridge` Dynamic Sensor & RR State Concurrency (`TST-SET-145.1`, `PolarOnlineStreamingBridgeTest`)*:
+     • Verify concurrent stress execution of `processHrData` (`dispatchRrSamples`), `processPpiData` (clean & artifact samples), `processAccData`, and `syncCadenceSensorRegistration(true/false)` racing `deviceDisconnected()` / `unregisterSensors()` / `shutDown()` across worker threads leaves `0` ghost dynamic OR `HRV_*` (`CADENCE`, `STRIDES`, `VERTICAL_OSCILLATION`, `GROUND_CONTACT_TIME`, `RR_INTERVAL`, `HRV_RMSSD`, `HRV_DFA_A1`, `HRV_ARTIFACT_RATE`, `HRV_SDNN`) sensors in `MySensorManager` and leaves `lastBeatTimestampMs`/`packetCounter` reset cleanly after teardown.
+     • Verify reconnect (`deviceConnected()` -> `registerSensors()`) cleanly clears `sensorsDetached = false` so dynamic sensors re-register on subsequent `BSportType.RUN` / HR-RR / PPI packets while preserving pre-activated `mStridesSensor` across intra-workout reconnects (`REQ-FIL-038`) and direct unit-test calls prior to disconnect.
+  2. *`PolarOfflineGattCoordinator` Alias-Aware ACC Mutex, Atomic Alias Merges & Multiplexer Exception Isolation (`TST-SET-145.2`, `PolarOfflineGattCoordinatorCoexistenceTest`)*:
+     • Verify `tryAcquireAccChannel` / `getAccChannelOwner` / `releaseAccChannel` enforce mutual exclusion across `MAC <-> 8-hex Polar ID` aliases both when aliases are registered beforehand AND when aliases are registered after the first acquire (late alias discovery), reject blank IDs, and allow cross-alias release by the owning role while rejecting release by a non-owner.
+     • Verify concurrent multi-threaded `registerDeviceAliases(A, B)` + `registerDeviceAliases(B, C)` + `registerDeviceAliases(C, D)` merges always yield 100% symmetric transitive alias sets (`matchesDeviceIdentifier(A, D) == true` and identical closures for all members).
+     • Verify a throwing listener (`RuntimeException`) registered first in `callbackListeners` does NOT starve sibling sensor listeners or `connectWithinTimeout` / `awaitFeaturesReady` across `deviceConnected`, `deviceDisconnected`, `deviceConnecting`, `bleSdkFeatureReady`, `batteryLevelReceived`, `blePowerStateChanged`, `hrNotificationReceived`, `disInformationReceived`, and `htsNotificationReceived`.
+  3. *Atomic `acquirePolarApi` Callback Wiring & `releasePolarApi` In-Lock State Cleanup (`TST-SET-145.3`, `PolarOfflineGattCoordinatorCoexistenceTest`)*:
+     • Verify using a deterministic barrier inside `apiFactory` / `setApiCallback` that a second concurrent `acquirePolarApi()` caller NEVER receives `sharedApi` before `setApiCallback(multiplexerCallback)` completes, verify synchronous `blePowerStateChanged` during `setApiCallback` completes without deadlock, and verify a fatal JVM `Error` thrown by `bleLoggerDisabler` or `setApiCallback` propagates leaving `sharedApi == null` and `activeLeaseCount == 0`.
+     • Verify using a deterministic barrier inside `api1.shutDown()` that `releasePolarApi(api1)` (`1 -> 0`) clears `connectedDeviceIds`, `connectingDeviceIds`, and `batteryCache` strictly BEFORE releasing `apiLock`, so a racing `acquirePolarApi()` creating `api2` and populating `connectedDeviceIds`/`batteryCache` NEVER has its live state wiped by `api1`'s teardown.
+  4. *Paired-Only `findEnabledPolarDevice()` Gate, Test-Stub Sync & Architecture Contracts (`TST-SET-145.4`, `PolarOfflineGattCoordinatorCoexistenceTest`, `PolarH10OfflineControllerTest`, `PolarVeritySenseOfflineControllerTest`, Contracts)*:
+     • Verify `findEnabledPolarDevice()` returns `null` for an unpaired Polar H10 or Verity Sense row (`isPaired == false`, `isPolarH10OfflineRecordingEnabled == true`) and resolves only paired rows when both paired and unpaired rows coexist, while preserving `DeviceManager == null` fallback and existing offline controller tests (updating relaxed `isPaired` stubs).
+     • Verify `PolarOfflineGattCoordinator.kt <= 1,490` LoC, `PolarOnlineStreamingBridge.kt <= 1,496` LoC, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, `DetailedDesignParityContractTest` (`my_btle_device.md`), `:app:detekt`, and `verify_requirement_governance.py` pass 100% (`Localization Parity: N/A - 0 string changes`).
+- **Verification Evidence**: Verified (`ATT-10113`): `289/289 PASS` (`0` fail/err/skip) across 24 targeted Polar & Contract JVM suites + `:app:detekt` `0` issues + `:app:assembleDebug` PASS (`0` compiler warnings on modified production files); verbatim methods: `PolarOnlineStreamingBridgeTest#testConcurrentDynamicSensorAndHrvRegistrationVsDisconnectAndShutdown_zeroGhostSensors_TST_SET_145_1` (`81/81`), `PolarOfflineGattCoordinatorCoexistenceTest#testAccChannelMutex_enforcesAliasClosureForPreAndLateAliasesAndBlankRejection_TST_SET_145_2`, `PolarOfflineGattCoordinatorCoexistenceTest#testRegisterDeviceAliases_concurrentTransitiveMergesProduceSymmetricClosure_TST_SET_145_2`, `PolarOfflineGattCoordinatorCoexistenceTest#testMultiplexerCallback_isolatesThrowingListenerAcrossAllOverridesAndConnectAwait_TST_SET_145_2`, `PolarOfflineGattCoordinatorCoexistenceTest#testAcquireAndReleasePolarApi_atomicCallbackInstallErrorRethrowAndInLockCleanup_TST_SET_145_3`, `PolarOfflineGattCoordinatorCoexistenceTest#testFindEnabledPolarDevice_excludesUnpairedRowsAndResolvesPairedRows_TST_SET_145_4` (`20/20`), `PolarH10OfflineControllerTest` (`31/31`), `PolarVeritySenseOfflineControllerTest` (`33/33`), `ArchitectureConformanceContractTest` (`14/14`), `InterfaceSignatureDriftContractTest` (`3/3`), `DetailedDesignParityContractTest` (`3/3`); evidence bundle `docs/engineering/test_evidence/tickets/ATT-10113/`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2152,3 +2176,6 @@
 | `1.0.103` | 2026-12-08 | Lane 2 Author (`ATT-10080`, `--as agent1`) | `ATT-10080` | Added `TST-SET-144` (`[Planned]`, `.1`–`.4`, strictly symmetric `REQ-SET-143`) covering `SportType.db` `v5 -> v6` migration & `onCreate`/`onUpgrade` parity, `SportTypesRepository` CRUD & `osmRenderTheme` preservation, `ExportSportMapper`/`GCFileWriter` 3-tier override & indoor precedence, behavioral Compose UI (`EditSportTypeDialogComposeTest`, `SportTypesTabsScreenComposeTest`) across `en`/`de`/`pl` `360.dp`/`1.3x`, and 9/9 `strings_export.xml` & architecture contracts. |
 | `1.0.104` | 2026-12-08 | Lane 2 Author (`ATT-10080`, `--as agent1`) | `ATT-10080` | Gate 3 (`ATT-10331`) Rev 1 refinement of `TST-SET-144.1`/`.3`: added `v1 -> v4` / `v3 -> v6` non-crash migration ordering & `BSportType`-guarded `_id = 5L` / `RUN` Hike backfill assertions, plus chevron + compact clear `~240.dp` width & indoor-name `supportingText` preview assertions. |
 | `1.0.105` | 2026-12-08 | Lane 2 Author (`ATT-10080`, `--as agent1`) | `ATT-10080` | Promoted `TST-SET-144` (`.1`–`.4`) to `[Verified]` with verbatim `TestClass#testMethod` citations (`101/101 PASS` across 20 targeted unit/Compose/contract suites + `:app:detekt` `0` issues), live `emulator-5554` EN + DE verification (`CRASH_LOGCAT_COUNT=0`, 4 PNGs inspected via `read_file`), and machine-generated evidence bundle `docs/engineering/test_evidence/tickets/ATT-10080/`. |
+| `1.0.106` | 2026-12-09 | Lane 2 Author (`ATT-10113`, `--as agent1`) | `ATT-10113` | Added `TST-SET-145` (`[Planned]`, `.1`–`.4`, strictly symmetric `REQ-SET-144`) covering `PolarOnlineStreamingBridge` dynamic-sensor/RR concurrency races (`G-02`), `PolarOfflineGattCoordinator` alias-aware ACC mutex + atomic alias merges + per-listener multiplexer exception isolation (`G-03`), barrier-tested `acquirePolarApi`/`releasePolarApi` atomicity (`CON-07`), and paired-only `findEnabledPolarDevice()` exclusion (`G-17`, `N/A - 0 string changes`). |
+| `1.0.107` | 2026-12-09 | Lane 2 Author (`ATT-10113`, `--as agent1`) | `ATT-10113` | Gate 3 (`ATT-10337`) Rev 1 refinement of `TST-SET-145.1`/`.3`: added 4-sensor `HRV_*` ghost-sensor exclusion assertions (clean & artifact PPI/RR racing `unregisterSensors()`/`onDisconnect()`) and fatal JVM `Error` propagation check in `acquirePolarApi()` leaving `sharedApi == null` / `activeLeaseCount == 0`. |
+| `1.0.108` | 2026-12-09 | Lane 2 Author (`ATT-10113`, `--as agent1`) | `ATT-10113` | Promoted `TST-SET-145` (`.1`–`.4`) to `[Verified]` with all `6/6` verbatim `TestClass#testMethod` citations (`289/289 PASS` across 24 targeted Polar & Contract suites + `:app:detekt` `0` issues + `:app:assembleDebug` PASS, `0` compiler warnings on modified production files, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10113/`). |
