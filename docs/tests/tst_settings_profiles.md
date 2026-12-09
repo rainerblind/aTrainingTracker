@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.102  
+**Version**: 1.0.105  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Tests**: 132
+**Total Tests**: 133
 
 ---
 
@@ -2017,6 +2017,35 @@
 
 ---
 
+### TST-SET-144: Configurable Golden Cheetah SubSport Persistence, Override Precedence, UI & 9-Locale Parity (`ATT-10080`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-SET-143`
+- **Component**: `SportTypeDatabaseManager.java`, `SportTypesRepository.kt`, `ExportSportMapper.kt`, `GCFileWriter.java`, `SportTypeViewModel.kt`, `EditSportTypeDialog.kt`, `SportTypesTabsScreen.kt`, `res/values*/strings_export.xml`
+- **Jira**: `ATT-10080`
+- **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *`SportType.db` v5 -> v6 Schema Parity, Built-In Default Seeding, Non-Clobbering Backfill & Repository CRUD (`TST-SET-144.1`, `SportTypeRealSqliteMigrationTest`, `SportTypeDatabaseUpgradeTest`, `SqliteSchemaParityContractTest`, `DatabaseSchemaRegistryParityContractTest`, `BackupMigrationCycleTest`, `SportTypeSwimTemplateTest`)*:
+     • Verify fresh v6 `onCreate()` creates 13 columns (`gcSubSport text DEFAULT ''`), seeds `MTB -> "Mountain"`, `Gravel -> "Gravel Cycling"`, `Hike -> "Hiking"`, and `""` for `Other`/`Run`/`Bike`/`Walk` (keeping `Swim` unseeded).
+     • Verify `v1 -> v4`, `v1 -> v6`, `v3 -> v6`, and `v5 -> v6` upgrades succeed without `no column named gcSubSport` errors (proving `buildDefaultSportContentValues()` remains v4-safe), yield 100% identical `PRAGMA table_info(SportTypes)` as fresh `onCreate()` (`Rule 64`, `SqliteSchemaParityContractTest`), backfill `MTB` (`BIKE`, incl. `_id = 5L` only when `BIKE`), `Gravel` (`BIKE`), and `Hike` (`RUN`) across English, German, and Japanese fixtures, preserve pre-existing non-blank user `gcSubSport`, `osmRenderTheme`, custom sports, and placeholder rows (`is_placeholder = 1`), stay idempotent on repeat `onUpgrade`, and strictly throw `SQLiteException` on `onDowngrade(6, 5)`.
+     • Verify `getGcSubSport(id)` returns `""` for `<= 0` or missing IDs (never row `1` `OTHER`), `updateGcSubSport` & `updateSportTypeWithGcSubSport` trim/persist `gcSubSport`, preserve `osmRenderTheme`, and emit `sportTypesChanged` strictly on mutation, legacy 8-arg & 9-arg `osmRenderTheme` overloads preserve `gcSubSport`, `DatabaseSchemaRegistry` tracks `DB_VERSION = 6`, and `.attbackup` round-trip preserves `gcSubSport`.
+  2. *`ExportSportMapper` & `GCFileWriter` Override Precedence, Blank Fallback & FIT Isolation (`TST-SET-144.2`, `ExportSportMapperTest`, `GCFileWriterTest`, `FitFileWriterTest`)*:
+     • Verify explicit non-blank `configuredGcSubSport` overrides outdoor default/inferred SubSport across `Bike` (`"Road"`), `MTB` (`"Cross Country"`), `Gravel` (`"Cyclocross"`), `Run` (`"Trail"`), `Walk` (`"Nordic Walking"`), `Hike` (`"Mountaineering"`), `Swim` (`"Open Water"` even with pool length > 0), `VirtualRide` (`"Virtual Activity"`), custom sports, and `OTHER` (`""` Sport + `"Indoor Rowing"` SubSport).
+     • Verify `indoorTrainerSession == true` takes precedence over static `configuredGcSubSport` on indoor-capable disciplines (`Bike`/`MTB`/`Gravel -> "Indoor Cycling"`, `Run -> "Treadmill"`, `Walk -> "Indoor Walking"`, `Swim -> "Lap Swimming"`), while `Hike`/`OTHER` preserve configured `gcSubSport`.
+     • Verify null/blank `configuredGcSubSport` falls back identically to `ATT-10079` defaults (and omits `"SubSport"` when `null`), `GCFileWriter` parses authentic JSON `RIDE.TAGS`, and `FitFileWriterTest` confirms FIT export is unaffected.
+  3. *Behavioral Compose UI & ViewModel Integration (`TST-SET-144.3`, `EditSportTypeDialogComposeTest`, `SportTypesTabsScreenComposeTest`, `SportTypeViewModelRefreshTest`)*:
+     • Verify `EditSportTypeDialog` renders the editable `ExposedDropdownMenuBox` for `gcSubSport` inside *Advanced Options* for both locked base sports (`Bike`, `Run`, `Other`) and editable sports (`MTB`, `Gravel`, `Custom`), keeps the dropdown chevron visible alongside a compact conditional clear action within the `~240.dp` inner width, previews indoor automatic fallback via `isIndoorSportType` (e.g. `"Spinning"` -> `"Automatic: Indoor Cycling"`), allows selecting *"Automatic (Default)"*, selecting a sport-relevant preset, typing a custom SubSport, clearing via trailing icon, resetting on `onBaseTypeChanged`, and saving trimmed value through `SportTypeViewModel.saveSportType` without clobbering `osmRenderTheme`.
+     • Verify `SportTypesTabsScreen` (`SportTypeCard`) displays `GC: <gc> / <subSport>` (and `GC: <subSport>` when `gcName` blank on `OTHER`) and suppresses GC when both are blank (`REQ-UI-475.1`).
+     • Verify zero mid-word wrapping or clipping across `en`, `de`, `pl` at `360.dp` / `fontScale = 1.3f` (`StressLocaleComposeTestHelper`, `Rule 8.5`) plus live `emulator-5554` Light/Dark verification.
+  4. *9-Language Localization & Architecture Contracts (`TST-SET-144.4`, `TranslationParityTest`, `TryWithResourcesCursorAuditTest`, `ArchitectureConformanceContractTest`, `UiReflectionOnlyTestAuditContractTest`)*:
+     • Verify 9/9 `values*/strings_export.xml` parity with zero emojis and indexed positional specifiers, zero cursor leaks, `SportTypeDatabaseManager.java <= 1,500` LoC, zero unallowlisted UI-to-DB references, and zero reflection-only UI tests.
+- **Verification Evidence**:
+  - `TST-SET-144.1`: `SportTypeRealSqliteMigrationTest#testFreshV6OnCreate_seedsGcSubSportDefaultsAndSchemaParity`, `SportTypeRealSqliteMigrationTest#testUpgradeV1ToV4AndV1ToV6AndV5ToV6_migrationOrderingLocalizedBackfillWithoutClobberingAndDowngradeGuard`, `SportTypeRealSqliteMigrationTest#testManagerCrud_gcSubSportMissingIdReturnsEmptyAndPreservesOsmRenderTheme`, `SportTypeDatabaseUpgradeTest`, `SportTypeSwimTemplateTest`, `SportTypeDatabaseManagerStravaTest`, `SqliteSchemaParityContractTest`, `DatabaseSchemaRegistryParityContractTest`, `BackupMigrationCycleTest#testFullBackupRestore_preservesConfiguredGcSubSport_tstSet144_1`.
+  - `TST-SET-144.2`: `ExportSportMapperTest#configuredGcSubSport_overridesOutdoorAndRespectsIndoorSessionPrecedence_andBlankFallback`, `GCFileWriterTest#testGCFileWriter_configuredGcSubSportOverride_indoorPrecedence_andOtherSport`, `FitFileWriterTest`.
+  - `TST-SET-144.3`: `EditSportTypeDialogComposeTest#editSportTypeDialog_lockedBaseBike_editsAndSavesTrimmedGcSubSportPreservingOsmTheme`, `EditSportTypeDialogComposeTest#editSportTypeDialog_indoorNamePreview_presetSelection_clearButton_andBaseTypeReset`, `EditSportTypeDialogComposeTest#goldenCheetahSubSportDropdown_stressLocales360dp_130pct_fitsNarrowAccordionWithoutOverflow`, `SportTypesTabsScreenComposeTest#testSportTypeCard_displaysGcSubSportAndPreservesEmptyOtherSuppression`, `SportTypeViewModelRefreshTest`, `SportTypeViewModelRetiredTest`, `EditSportTypeDialogContractTest`, `SportTypesTabsScreenContractTest`; plus live `emulator-5554` EN + DE verification (`CRASH_LOGCAT_COUNT=0`, 4 PNGs inspected via `read_file`).
+  - `TST-SET-144.4`: `TranslationParityTest`, `TryWithResourcesCursorAuditTest`, `ArchitectureConformanceContractTest`, `UiReflectionOnlyTestAuditContractTest#testNoNewReflectionOnlyUiTests`, `:app:detekt` (`0` issues); evidence bundle `docs/engineering/test_evidence/tickets/ATT-10080/`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2120,3 +2149,6 @@
 | `1.0.100` | 2026-12-08 | Lane 2 Author (`ATT-10324`, `--as agent1`) | `ATT-10324` | Updated `TST-SET-100` (`[Planned]`, extended `.5`, added `.6`) with behavioral `createComposeRule()` verification of the in-app `HealthConnectSettingsDialog` rationale trigger (available & unavailable states, round-trip open/dismiss preserving host & unsaved state, 9-locale `360.dp`/`1.3x` overflow checks via `StressLocaleComposeTestHelper`) and live `emulator-5554` EN + DE drawer-to-rationale verification. |
 | `1.0.101` | 2026-12-08 | Lane 2 Author (`ATT-10324`, `--as agent1`) | `ATT-10324` | Promoted `TST-SET-100` to `[Verified]` with verbatim method citations (`59/59 PASS` across 8 targeted suites incl. `HealthConnectSettingsDialogTest` `6/6` `createComposeRule()` across all 9 locales at `360.dp`/`1.3x`, `HealthConnectRationaleSheetTest` `4/4`, `HealthConnectAvailabilityTest` `4/4`, `HealthConnectHrvImporterTest` `8/8`, `HealthConnectRecordMapperTest` `10/10`, `HealthConnectSyncTest` `8/8`, `HealthConnectWorkoutSyncWorkerTest` `7/7`, `TranslationParityTest` `12/12`, `:app:detekt` `0` unbaselined issues), live `emulator-5554` EN + DE drawer-to-rationale round-trip (`CRASH_LOGCAT_COUNT=0`, 4 PNGs visually inspected via `read_file`), and evidence bundle `docs/engineering/test_evidence/tickets/ATT-10324/`. |
 | `1.0.102` | 2026-12-08 | Lane 1 Author (`ATT-10326`, `--as agent1`) | `ATT-10326` | Refined and verified `TST-SET-077` (`[Verified]`): `TuningPreferencesDataStoreClusterTest#knownLocationsMinStarts_persistsClampsAndResetsToDefault` (`5/5`), `ClusterTuningContractTest` (`11/11`), `ClusterTuningUiBehaviorTest#clusterTuningSection_knownLocationsMinStartsSliderUpdatesIntegerThreshold` (`2/2` `createComposeRule()`), `TranslationParityTest` (`12/12`), `:app:detekt` `0` issues, live `emulator-5554` DE & EN PNGs inspected via `read_file` (`CRASH_LOGCAT_COUNT=0`), evidence bundle `docs/engineering/test_evidence/tickets/ATT-10326/`. |
+| `1.0.103` | 2026-12-08 | Lane 2 Author (`ATT-10080`, `--as agent1`) | `ATT-10080` | Added `TST-SET-144` (`[Planned]`, `.1`–`.4`, strictly symmetric `REQ-SET-143`) covering `SportType.db` `v5 -> v6` migration & `onCreate`/`onUpgrade` parity, `SportTypesRepository` CRUD & `osmRenderTheme` preservation, `ExportSportMapper`/`GCFileWriter` 3-tier override & indoor precedence, behavioral Compose UI (`EditSportTypeDialogComposeTest`, `SportTypesTabsScreenComposeTest`) across `en`/`de`/`pl` `360.dp`/`1.3x`, and 9/9 `strings_export.xml` & architecture contracts. |
+| `1.0.104` | 2026-12-08 | Lane 2 Author (`ATT-10080`, `--as agent1`) | `ATT-10080` | Gate 3 (`ATT-10331`) Rev 1 refinement of `TST-SET-144.1`/`.3`: added `v1 -> v4` / `v3 -> v6` non-crash migration ordering & `BSportType`-guarded `_id = 5L` / `RUN` Hike backfill assertions, plus chevron + compact clear `~240.dp` width & indoor-name `supportingText` preview assertions. |
+| `1.0.105` | 2026-12-08 | Lane 2 Author (`ATT-10080`, `--as agent1`) | `ATT-10080` | Promoted `TST-SET-144` (`.1`–`.4`) to `[Verified]` with verbatim `TestClass#testMethod` citations (`101/101 PASS` across 20 targeted unit/Compose/contract suites + `:app:detekt` `0` issues), live `emulator-5554` EN + DE verification (`CRASH_LOGCAT_COUNT=0`, 4 PNGs inspected via `read_file`), and machine-generated evidence bundle `docs/engineering/test_evidence/tickets/ATT-10080/`. |

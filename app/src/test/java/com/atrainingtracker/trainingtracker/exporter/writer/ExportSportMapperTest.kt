@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.exporter.writer
 import android.content.Context
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.garmin.fit.Sport
 import com.garmin.fit.SubSport
 import io.mockk.every
@@ -323,5 +324,123 @@ class ExportSportMapperTest {
         val repoRunFit = ExportSportMapper.resolveFitSport(mockContext, mockRepo, 43L, false)
         assertEquals(Sport.RUNNING, repoRunFit.sport)
         assertEquals(SubSport.TREADMILL, repoRunFit.subSport)
+    }
+
+    @Test
+    @Tst("TST-SET-144.2")
+    fun configuredGcSubSport_overridesOutdoorAndRespectsIndoorSessionPrecedence_andBlankFallback() {
+        // Tier 2: Explicit configured gcSubSport overrides outdoor inference across all sport types
+        assertEquals(
+            GoldenCheetahSportTags("Bike", "Road"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.BIKE, "bike", "Ride", "Biking", "Bike", false, false, "  Road  ")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Bike", "Cross Country"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.BIKE, "mtb", "MountainBikeRide", "Biking", "MTB", false, false, "Cross Country")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Bike", "Cyclocross"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.BIKE, "gravel", "GravelRide", "Biking", "Gravel", false, false, "Cyclocross")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Run", "Trail"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.RUN, "run", "Run", "Running", "Run", false, false, "Trail")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Walk", "Nordic Walking"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.RUN, "walk", "Walk", "Walking", "Walk", false, false, "Nordic Walking")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Walk", "Mountaineering"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.RUN, "hike", "Hike", "Walking", "Hike", false, false, "Mountaineering")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Swim", "Open Water"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.UNKNOWN, "swim", "Swim", "Other", "Swimming", false, true, "Open Water")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Bike", "Virtual Activity"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.BIKE, "bike", "VirtualRide", "Biking", "Zwift", false, false, "Virtual Activity", isIndoorSportType = true)
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Rowing", "Indoor Rowing"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.UNKNOWN, "Rowing", null, "Other", "Rowing", false, false, "Indoor Rowing")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("", "Indoor Rowing"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.UNKNOWN, "", null, "Other", "Other", false, false, "Indoor Rowing")
+        )
+
+        // Tier 1: Workout-level indoorTrainerSession wins on indoor-capable disciplines, while Hike/OTHER honor override
+        assertEquals(
+            GoldenCheetahSportTags("Bike", "Indoor Cycling"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.BIKE, "gravel", "GravelRide", "Biking", "Gravel", true, false, "Gravel Cycling")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Bike", "Indoor Cycling"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.BIKE, "mtb", "MountainBikeRide", "Biking", "MTB", true, false, "Mountain")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Run", "Treadmill"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.RUN, "run", "Run", "Running", "Run", true, false, "Trail")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Walk", "Indoor Walking"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.RUN, "walk", "Walk", "Walking", "Walk", true, false, "Nordic Walking")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Swim", "Lap Swimming"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.UNKNOWN, "swim", "Swim", "Other", "Swimming", true, false, "Open Water")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Walk", "Mountaineering"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.RUN, "hike", "Hike", "Walking", "Hike", true, false, "Mountaineering")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("", "Indoor Rowing"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.UNKNOWN, "", null, "Other", "Other", true, false, "Indoor Rowing")
+        )
+
+        // Tier 3: Blank/whitespace configuredGcSubSport falls back to ATT-10079 canonical defaults
+        assertEquals(
+            GoldenCheetahSportTags("Bike", "Gravel Cycling"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.BIKE, "gravel", "GravelRide", "Biking", "Gravel", false, false, "   ")
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Bike", "Indoor Cycling"),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.BIKE, "bike", "Ride", "Biking", "Spinning", false, false, "", isIndoorSportType = true)
+        )
+        assertEquals(
+            GoldenCheetahSportTags("", null),
+            ExportSportMapper.resolveGoldenCheetahTags(BSportType.UNKNOWN, "", null, "Other", "Other", false, false, "")
+        )
+
+        // Repository-backed path reads getGcSubSport
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockRepo = mockk<SportTypesRepository>(relaxed = true)
+        every { mockRepo.getBSportType(99L) } returns BSportType.BIKE
+        every { mockRepo.getGcName(99L) } returns "bike"
+        every { mockRepo.getGcSubSport(99L) } returns "Road"
+        every { mockRepo.getStravaName(99L) } returns "Ride"
+        every { mockRepo.getTcxName(99L) } returns "Biking"
+        every { mockRepo.getUIName(99L) } returns "Bike"
+        every { mockRepo.isIndoorSportType(99L) } returns false
+        assertEquals(
+            GoldenCheetahSportTags("Bike", "Road"),
+            ExportSportMapper.resolveGoldenCheetahTags(mockContext, mockRepo, 99L, false)
+        )
+        assertEquals(
+            GoldenCheetahSportTags("Bike", "Indoor Cycling"),
+            ExportSportMapper.resolveGoldenCheetahTags(mockContext, mockRepo, 99L, true)
+        )
+
+        // Recommended presets ordering & uniqueness
+        val bikePresets = ExportSportMapper.recommendedGcSubSportsFor(BSportType.BIKE, "bike", "Ride", "Biking", "Bike")
+        assertEquals("Road", bikePresets.first())
+        assertEquals(bikePresets.size, bikePresets.toSet().size)
+        val runPresets = ExportSportMapper.recommendedGcSubSportsFor(BSportType.RUN, "run", "Run", "Running", "Run")
+        assertEquals("Trail", runPresets.first())
+        val swimPresets = ExportSportMapper.recommendedGcSubSportsFor(BSportType.UNKNOWN, "swim", "Swim", "Other", "Swim")
+        assertEquals("Lap Swimming", swimPresets.first())
     }
 }

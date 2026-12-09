@@ -113,6 +113,24 @@ class SportTypesRepository private constructor(private val context: Context) :
     }
 
     /**
+     * Resolves persisted GoldenCheetah SubSport override for [sportId], or `""` when unset/missing
+     * (`REQ-SET-143.1`).
+     */
+    fun getGcSubSport(sportId: Long): String {
+        return normalizeSubSport(sportTypeDatabaseManager.getGcSubSport(sportId))
+    }
+
+    private fun normalizeSubSport(value: String?): String = value.orEmpty()
+
+    /**
+     * Persists a trimmed GoldenCheetah SubSport override for [sportId] (`null`/blank clears to
+     * `""`) and triggers [sportTypesChanged] on mutation (`REQ-SET-143.1`).
+     */
+    fun updateGcSubSport(sportId: Long, gcSubSport: String?): Boolean {
+        return sportTypeDatabaseManager.updateGcSubSport(sportId, gcSubSport)
+    }
+
+    /**
      * Resolves persisted Tier-1 Offline OSM render theme preset name for [sportId], or `null`
      * when inheriting from `BSportType` or missing (`REQ-MAP-082.1`).
      */

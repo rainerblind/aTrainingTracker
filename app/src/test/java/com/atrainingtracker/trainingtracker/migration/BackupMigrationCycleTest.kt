@@ -665,4 +665,32 @@ class BackupMigrationCycleTest {
         )
         WorkoutRepository.resetForTesting(null)
     }
+
+    @Tst("TST-SET-144.1")
+    @Test
+    fun testFullBackupRestore_preservesConfiguredGcSubSport_tstSet144_1() {
+        val summariesMgr = WorkoutSummariesDatabaseManager.getInstance(context)
+        assertTrue(insertSampleWorkout(summariesMgr.database, "2026-08-03_09-00-00", "SubSport Ride") > 0L)
+        WorkoutSamplesDatabaseManager.getInstance(context).database
+        LapsDatabaseManager.getInstance(context).database
+        EquipmentDbHelper(context).writableDatabase.close()
+        val sportMgr = SportTypeDatabaseManager.getInstance(context)
+        assertTrue(sportMgr.updateGcSubSport(3L, "Road"))
+        assertTrue(sportMgr.updateGcSubSport(1L, "Indoor Rowing"))
+
+        val backupFile = BackupManager.createBackup(context)!!
+        val archiveCopy = File(context.cacheDir, "gc_subsport_restore.attbackup")
+        backupFile.copyTo(archiveCopy, overwrite = true)
+
+        DatabaseConnectionManager.quiesceAllDatabases(context, closeConnections = true)
+        cleanupDatabases()
+        MigrationEngine.appRestarter = {}
+        assertTrue(MigrationEngine.performFullRestore(context, archiveCopy))
+
+        assertEquals("Road", sportMgr.getGcSubSport(3L))
+        assertEquals("Indoor Rowing", sportMgr.getGcSubSport(1L))
+        assertEquals("Mountain", sportMgr.getGcSubSport(5L))
+        assertEquals("Gravel Cycling", sportMgr.getGcSubSport(6L))
+        assertEquals("Hiking", sportMgr.getGcSubSport(7L))
+    }
 }

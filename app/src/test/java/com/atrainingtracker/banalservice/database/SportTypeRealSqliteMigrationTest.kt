@@ -253,7 +253,7 @@ class SportTypeRealSqliteMigrationTest {
             helper.onCreate(freshDb)
             freshDb.version = SportTypeDbHelper.DB_VERSION
 
-            assertEquals(5, SportTypeDbHelper.DB_VERSION)
+            assertEquals(6, SportTypeDbHelper.DB_VERSION)
             assertEquals(7L, RealSqliteTestHelper.getRowCount(freshDb, SportType.TABLE))
             assertTrue(SportTypeDatabaseManager.canDelete(6L))
             assertTrue(SportTypeDatabaseManager.canDelete(7L))
@@ -287,11 +287,11 @@ class SportTypeRealSqliteMigrationTest {
                 assertEquals(0, c.getInt(c.getColumnIndexOrThrow(SportType.IS_PLACEHOLDER)))
             }
 
-            // Verify PRAGMA table_info parity between fresh v5 onCreate and chained v1 -> v5 upgrade
+            // Verify PRAGMA table_info parity between fresh v6 onCreate and chained v1 -> v6 upgrade
             val upgradedDb = checkNotNull(db)
             scaffoldV1Schema(upgradedDb)
-            helper.onUpgrade(upgradedDb, 1, 5)
-            upgradedDb.version = 5
+            helper.onUpgrade(upgradedDb, 1, 6)
+            upgradedDb.version = 6
             assertEquals(
                 RealSqliteTestHelper.getTableColumns(freshDb, SportType.TABLE),
                 RealSqliteTestHelper.getTableColumns(upgradedDb, SportType.TABLE)
@@ -501,9 +501,9 @@ class SportTypeRealSqliteMigrationTest {
             helper.onCreate(freshDb)
             freshDb.version = SportTypeDbHelper.DB_VERSION
 
-            assertEquals(5, SportTypeDbHelper.DB_VERSION)
+            assertEquals(6, SportTypeDbHelper.DB_VERSION)
             assertTrue(RealSqliteTestHelper.hasColumn(freshDb, SportType.TABLE, SportType.OSM_RENDER_THEME))
-            assertEquals(12, RealSqliteTestHelper.getTableColumns(freshDb, SportType.TABLE).size)
+            assertEquals(13, RealSqliteTestHelper.getTableColumns(freshDb, SportType.TABLE).size)
 
             fun readTheme(id: Long): String? = freshDb.query(
                 SportType.TABLE, arrayOf(SportType.OSM_RENDER_THEME),
@@ -656,5 +656,207 @@ class SportTypeRealSqliteMigrationTest {
         // Clearing to null reverts to inherit
         manager.updateOsmRenderTheme(3L, null)
         assertNull(manager.getOsmRenderTheme(3L))
+    }
+
+    @Test
+    @Tst("TST-SET-144.1")
+    fun testFreshV6OnCreate_seedsGcSubSportDefaultsAndSchemaParity() {
+        val freshDbName = "test_sport_type_v6_fresh.db"
+        context.deleteDatabase(freshDbName)
+        val freshDb = context.openOrCreateDatabase(freshDbName, Context.MODE_PRIVATE, null)
+        try {
+            helper.onCreate(freshDb)
+            freshDb.version = SportTypeDbHelper.DB_VERSION
+
+            assertEquals(6, SportTypeDbHelper.DB_VERSION)
+            assertTrue(RealSqliteTestHelper.hasColumn(freshDb, SportType.TABLE, SportType.GOLDEN_CHEETAH_SUB_SPORT))
+            val subCol = RealSqliteTestHelper.getColumn(freshDb, SportType.TABLE, SportType.GOLDEN_CHEETAH_SUB_SPORT)
+            assertNotNull(subCol)
+            assertEquals("''", subCol?.dfltValue)
+            assertEquals(13, RealSqliteTestHelper.getTableColumns(freshDb, SportType.TABLE).size)
+
+            fun readSub(id: Long): String = freshDb.query(
+                SportType.TABLE, arrayOf(SportType.GOLDEN_CHEETAH_SUB_SPORT),
+                "${SportType.C_ID} = ?", arrayOf(id.toString()), null, null, null
+            ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else "" }
+
+            assertEquals("", readSub(1L))
+            assertEquals("", readSub(2L))
+            assertEquals("", readSub(3L))
+            assertEquals("", readSub(4L))
+            assertEquals("Mountain", readSub(5L))
+            assertEquals("Gravel Cycling", readSub(6L))
+            assertEquals("Hiking", readSub(7L))
+
+            val upgradedDb = checkNotNull(db)
+            scaffoldV1Schema(upgradedDb)
+            helper.onUpgrade(upgradedDb, 1, 6)
+            upgradedDb.version = 6
+            assertEquals(
+                RealSqliteTestHelper.getTableColumns(freshDb, SportType.TABLE),
+                RealSqliteTestHelper.getTableColumns(upgradedDb, SportType.TABLE)
+            )
+        } finally {
+            RealSqliteTestHelper.cleanupDatabase(freshDb, freshDbName)
+        }
+    }
+
+    @Test
+    @Tst("TST-SET-144.1")
+    fun testUpgradeV1ToV4AndV1ToV6AndV5ToV6_migrationOrderingLocalizedBackfillWithoutClobberingAndDowngradeGuard() {
+        val database = checkNotNull(db)
+        // Step 1: v1 -> v4 MUST succeed without 'no column named gcSubSport' (v4-safe buildDefaultSportContentValues)
+        scaffoldV1Schema(database)
+        helper.onUpgrade(database, 1, 4)
+        database.version = 4
+        assertTrue(!RealSqliteTestHelper.hasColumn(database, SportType.TABLE, SportType.GOLDEN_CHEETAH_SUB_SPORT))
+
+        // Step 2: v4 -> v5 -> add custom sports + placeholder -> v5 -> v6
+        helper.onUpgrade(database, 4, 5)
+        database.version = 5
+        database.insertOrThrow(SportType.TABLE, null, ContentValues().apply {
+            put(SportType.C_ID, 20L)
+            put(SportType.UI_NAME, "Velomobile")
+            put(SportType.BASE_SPORT_TYPE, BSportType.BIKE.name)
+            put(SportType.IS_PLACEHOLDER, 0)
+        })
+        database.insertOrThrow(SportType.TABLE, null, ContentValues().apply {
+            put(SportType.C_ID, 21L)
+            put(SportType.UI_NAME, "Hike")
+            put(SportType.BASE_SPORT_TYPE, BSportType.RUN.name)
+            put(SportType.STRAVA_NAME, "Hike")
+            put(SportType.IS_PLACEHOLDER, 1)
+        })
+
+        helper.onUpgrade(database, 5, 6)
+        database.version = 6
+        assertTrue(RealSqliteTestHelper.hasColumn(database, SportType.TABLE, SportType.GOLDEN_CHEETAH_SUB_SPORT))
+
+        fun readSub(id: Long): String = database.query(
+            SportType.TABLE, arrayOf(SportType.GOLDEN_CHEETAH_SUB_SPORT),
+            "${SportType.C_ID} = ?", arrayOf(id.toString()), null, null, null
+        ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else "" }
+
+        assertEquals("MTB (_id=5, BIKE) backfilled", "Mountain", readSub(5L))
+        assertEquals("Gravel (BIKE) backfilled", "Gravel Cycling", readSub(6L))
+        assertEquals("Hike (RUN) backfilled", "Hiking", readSub(7L))
+        assertEquals("Bike stays blank", "", readSub(3L))
+        assertEquals("Run stays blank", "", readSub(2L))
+        assertEquals("Walk stays blank", "", readSub(4L))
+        assertEquals("Custom BIKE stays blank", "", readSub(20L))
+        assertEquals("Placeholder row stays blank", "", readSub(21L))
+
+        // Mutate MTB to user override & re-run v5->v6 -> must NOT clobber
+        database.update(
+            SportType.TABLE,
+            ContentValues().apply { put(SportType.GOLDEN_CHEETAH_SUB_SPORT, "Cross Country") },
+            "${SportType.C_ID} = ?",
+            arrayOf("5")
+        )
+        helper.onUpgrade(database, 5, 6)
+        assertEquals("Non-blank user override must survive re-run", "Cross Country", readSub(5L))
+
+        // Verify _id=5L repurposed to non-BIKE (RUN) is NOT backfilled with "Mountain"
+        val nonBikeId5Name = "test_sport_type_v6_nonbike5.db"
+        context.deleteDatabase(nonBikeId5Name)
+        val nonBikeDb = context.openOrCreateDatabase(nonBikeId5Name, Context.MODE_PRIVATE, null)
+        try {
+            scaffoldV1Schema(nonBikeDb)
+            nonBikeDb.update(
+                SportType.TABLE,
+                ContentValues().apply {
+                    put(SportType.UI_NAME, "Trail Running")
+                    put(SportType.BASE_SPORT_TYPE, BSportType.RUN.name)
+                },
+                "${SportType.C_ID} = 5",
+                null
+            )
+            helper.onUpgrade(nonBikeDb, 1, 6)
+            val id5Sub = nonBikeDb.query(
+                SportType.TABLE, arrayOf(SportType.GOLDEN_CHEETAH_SUB_SPORT),
+                "${SportType.C_ID} = 5", null, null, null, null
+            ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else "" }
+            assertEquals("Non-BIKE row at _id=5 must NOT be backfilled as Mountain", "", id5Sub)
+        } finally {
+            RealSqliteTestHelper.cleanupDatabase(nonBikeDb, nonBikeId5Name)
+        }
+
+        // Localized German & Japanese backfill parity
+        for (tag in listOf("de", "ja")) {
+            val cfg = android.content.res.Configuration(context.resources.configuration).apply {
+                setLocale(java.util.Locale.forLanguageTag(tag))
+            }
+            val locHelper = SportTypeDbHelper(context.createConfigurationContext(cfg))
+            val locDbName = "test_sport_type_v6_$tag.db"
+            context.deleteDatabase(locDbName)
+            val locDb = context.openOrCreateDatabase(locDbName, Context.MODE_PRIVATE, null)
+            try {
+                scaffoldV1Schema(locDb)
+                locHelper.onUpgrade(locDb, 1, 5)
+                locDb.update(
+                    SportType.TABLE,
+                    ContentValues().apply {
+                        put(SportType.UI_NAME, if (tag == "de") "Wandern" else "ハイキング")
+                        put(SportType.STRAVA_NAME, "Hike")
+                        put(SportType.GOLDEN_CHEETAH_NAME, "hike")
+                    },
+                    "${SportType.C_ID} = 7",
+                    null
+                )
+                locHelper.onUpgrade(locDb, 5, 6)
+                val hikeSub = locDb.query(
+                    SportType.TABLE, arrayOf(SportType.GOLDEN_CHEETAH_SUB_SPORT),
+                    "${SportType.C_ID} = 7", null, null, null, null
+                ).use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getString(0) else "" }
+                assertEquals("[$tag] Hike (_id=7) must backfill Hiking", "Hiking", hikeSub)
+            } finally {
+                locHelper.close()
+                RealSqliteTestHelper.cleanupDatabase(locDb, locDbName)
+            }
+        }
+
+        // Downgrade v6 -> v5 must strictly throw SQLiteException
+        try {
+            helper.onDowngrade(database, 6, 5)
+            fail("Expected SQLiteException on v6 -> v5 downgrade")
+        } catch (e: SQLiteException) {
+            assertTrue(e.message?.contains("Downgrade from 6 to 5 is not supported") == true)
+        }
+    }
+
+    @Test
+    @Tst("TST-SET-144.1")
+    fun testManagerCrud_gcSubSportMissingIdReturnsEmptyAndPreservesOsmRenderTheme() {
+        SportTypeDatabaseManager.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.resetForTesting(null)
+        context.deleteDatabase(SportTypeDbHelper.DB_NAME)
+        val manager = SportTypeDatabaseManager.getInstance(context)
+        val repo = com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.getInstance(context)
+
+        // Configure OTHER (1) with a SubSport and confirm missing/invalid IDs NEVER inherit row 1
+        assertTrue(repo.updateGcSubSport(1L, "  Indoor Rowing  "))
+        assertEquals("Indoor Rowing", repo.getGcSubSport(1L))
+        assertEquals("Missing sportId must return empty string, not row 1", "", repo.getGcSubSport(999_999L))
+        assertEquals("Non-positive sportId must return empty string", "", repo.getGcSubSport(-1L))
+        assertTrue(!repo.updateGcSubSport(999_999L, "Road"))
+
+        // Preserve osmRenderTheme when saving gcSubSport via updateSportTypeWithGcSubSport
+        manager.updateOsmRenderTheme(3L, "ROAD_TOURING")
+        manager.updateSportTypeWithGcSubSport(3L, "Road Bike", BSportType.BIKE, 5.0, 12.0, "Ride", "Biking", "bike", "  Road  ")
+        assertEquals("Road", manager.getGcSubSport(3L))
+        assertEquals("updateSportTypeWithGcSubSport must preserve osmRenderTheme", "ROAD_TOURING", manager.getOsmRenderTheme(3L))
+
+        // Legacy 8-arg and 9-arg osmRenderTheme updateSportType MUST preserve gcSubSport
+        manager.updateSportType(3L, "Road Bike", BSportType.BIKE, 5.0, 12.0, "Ride", "Biking", "bike")
+        assertEquals("8-arg updateSportType must preserve gcSubSport", "Road", manager.getGcSubSport(3L))
+        manager.updateSportType(3L, "Road Bike", BSportType.BIKE, 5.0, 12.0, "Ride", "Biking", "bike", "MAPSFORGE_BIKER")
+        assertEquals("9-arg osmRenderTheme updateSportType must preserve gcSubSport", "Road", manager.getGcSubSport(3L))
+
+        // Clearing via null normalizes to ""
+        assertTrue(repo.updateGcSubSport(3L, null))
+        assertEquals("", repo.getGcSubSport(3L))
+        SportTypeDatabaseManager.resetForTesting(null)
+        com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.resetForTesting(null)
+        context.deleteDatabase(SportTypeDbHelper.DB_NAME)
     }
 }

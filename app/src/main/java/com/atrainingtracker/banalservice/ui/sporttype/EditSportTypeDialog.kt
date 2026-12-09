@@ -31,24 +31,22 @@ import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,16 +54,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.exporter.writer.ExportSportMapper
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningAccordionSection
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.TrainingApplication
@@ -106,6 +113,7 @@ fun EditSportTypeDialog(
     var stravaName by remember { mutableStateOf(item.stravaName) }
     var tcxName by remember { mutableStateOf(item.tcxName) }
     var gcName by remember { mutableStateOf(item.gcName) }
+    var gcSubSport by remember { mutableStateOf(item.gcSubSport) }
 
     // This will hold the equipment fetched from the DB based on the current bSportType
     var availableEquipment by remember { mutableStateOf<List<EquipmentDbHelper.EquipmentData>>(emptyList()) }
@@ -130,6 +138,7 @@ fun EditSportTypeDialog(
         // Since Equipment is filtered by BSportType, old links (e.g. shoes for a bike)
         // are invalid when the type changes.
         selectedEquipIds = emptySet()
+        gcSubSport = ""
 
         if (newBSportType == BSportType.RUN) {
             stravaName = "Run"
@@ -172,7 +181,8 @@ fun EditSportTypeDialog(
                         linkedEquipmentIds = selectedEquipIds.toList(),
                         stravaName = stravaName,
                         tcxName = tcxName,
-                        gcName = gcName
+                        gcName = gcName,
+                        gcSubSport = gcSubSport.trim()
                     ))
                 },
                 onCancel = onDismiss,
@@ -350,6 +360,28 @@ fun EditSportTypeDialog(
                     onOptionSelected = { gcName = it },
                     leadingIcon = { Icon(Icons.Default.Save, null) }
                 )
+
+                // GoldenCheetah SubSport Mapping (REQ-SET-143.3)
+                val isIndoorSportName = SportTypesRepository.isIndoorName(name) ||
+                    SportTypesRepository.isIndoorName(tcxName) ||
+                    SportTypesRepository.isIndoorName(stravaName) ||
+                    SportTypesRepository.isIndoorName(gcName)
+                val autoFallbackSubSport = remember(bSportType, gcName, stravaName, tcxName, name, isIndoorSportName) {
+                    ExportSportMapper.resolveGoldenCheetahTags(
+                        bSportType, gcName, stravaName, tcxName, name,
+                        isIndoorSession = false, hasPoolLength = false,
+                        configuredGcSubSport = null, isIndoorSportType = isIndoorSportName
+                    ).subSport
+                }
+                val subSportPresets = remember(bSportType, gcName, stravaName, tcxName, name) {
+                    ExportSportMapper.recommendedGcSubSportsFor(bSportType, gcName, stravaName, tcxName, name)
+                }
+                GoldenCheetahSubSportDropdown(
+                    value = gcSubSport,
+                    onValueChange = { gcSubSport = it },
+                    presets = subSportPresets,
+                    autoFallbackSubSport = autoFallbackSubSport
+                )
             }
 
             Spacer(Modifier.height(8.dp))
@@ -457,4 +489,116 @@ fun MultiSelectEquipmentSpinner(
             }
         }
     }
+}
+
+/**
+ * Editable Material 3 [ExposedDropdownMenuBox] for configuring a sport type's Golden Cheetah
+ * `SubSport` tag with sport-relevant presets, free-text entry, automatic fallback hint, and
+ * compact clear affordance sized for narrow accordion widths (`REQ-SET-143.3`, `docs/design_guidelines.md` §1.3).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GoldenCheetahSubSportDropdown(
+    value: String,
+    onValueChange: (String) -> Unit,
+    presets: List<String>,
+    autoFallbackSubSport: String?,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val labelText = stringResource(R.string.gc_subsport_label)
+    val autoLabel = stringResource(R.string.gc_subsport_auto_default)
+    val hintText = if (value.isBlank() && !autoFallbackSubSport.isNullOrBlank()) {
+        stringResource(R.string.gc_subsport_auto_hint_format, autoFallbackSubSport)
+    } else {
+        stringResource(R.string.gc_subsport_optional_hint)
+    }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = modifier.fillMaxWidth()
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            label = { Text(labelText, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            placeholder = { Text(autoLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            supportingText = {
+                Text(hintText, Modifier.testTag("gc_subsport_hint"), style = MaterialTheme.typography.bodySmall)
+            },
+            leadingIcon = { Icon(Icons.Default.Save, contentDescription = null) },
+            trailingIcon = {
+                GoldenCheetahSubSportTrailingIcons(
+                    value.isNotEmpty(),
+                    expanded,
+                    { focusManager.clearFocus(); keyboardController?.hide(); onValueChange(""); expanded = false },
+                    { focusManager.clearFocus(); keyboardController?.hide(); expanded = !expanded },
+                    Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = false)
+                )
+            },
+            modifier = Modifier.fillMaxWidth().testTag("gc_subsport_field"),
+            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors()
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.testTag("gc_subsport_menu")
+        ) {
+            listOf("" to autoLabel).plus(presets.map { it to it }).forEach { (itemVal, itemLabel) ->
+                DropdownMenuItem(
+                    text = { Text(itemLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    onClick = { onValueChange(itemVal); expanded = false },
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GoldenCheetahSubSportTrailingIcons(
+    hasValue: Boolean,
+    expanded: Boolean,
+    onClear: () -> Unit,
+    onToggleExpanded: () -> Unit,
+    toggleModifier: Modifier = Modifier
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
+        if (hasValue) {
+            IconButton(
+                onClick = onClear,
+                modifier = Modifier.size(28.dp).testTag("gc_subsport_clear_button")
+            ) {
+                Icon(Icons.Default.Clear, stringResource(R.string.gc_subsport_clear), Modifier.size(18.dp))
+            }
+        }
+        IconButton(
+            onClick = onToggleExpanded,
+            modifier = toggleModifier.size(28.dp).testTag("gc_subsport_dropdown_toggle")
+        ) {
+            ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "GC SubSport Auto (Light)")
+@Composable
+private fun GoldenCheetahSubSportDropdownAutoPreview() = ATrainingTrackerTheme {
+    GoldenCheetahSubSportDropdown(
+        value = "", onValueChange = {},
+        presets = listOf("Gravel Cycling", "Road", "Mountain"), autoFallbackSubSport = "Gravel Cycling"
+    )
+}
+
+@Preview(showBackground = true, name = "GC SubSport Custom (Dark)")
+@Composable
+private fun GoldenCheetahSubSportDropdownPopulatedDarkPreview() = ATrainingTrackerTheme(darkTheme = true) {
+    GoldenCheetahSubSportDropdown(
+        value = "Gravel Cycling", onValueChange = {},
+        presets = listOf("Gravel Cycling", "Road", "Mountain"), autoFallbackSubSport = "Gravel Cycling"
+    )
 }

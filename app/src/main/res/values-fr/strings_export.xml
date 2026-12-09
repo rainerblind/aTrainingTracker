@@ -14,4 +14,9 @@
     <string name="strava_activity_photos_section">Photos d\'activité</string>
     <string name="strava_download_photos_title">Télécharger les photos Strava</string>
     <string name="strava_download_photos_desc">Importer les photos des activités Strava synchronisées dans la galerie locale</string>
+    <string name="gc_subsport_label">SubSport GoldenCheetah</string>
+    <string name="gc_subsport_auto_default">Automatique (par défaut)</string>
+    <string name="gc_subsport_auto_hint_format">Automatique : %1$s</string>
+    <string name="gc_subsport_optional_hint">Optionnel — remplace la balise SubSport automatique</string>
+    <string name="gc_subsport_clear">Effacer SubSport</string>
 </resources>

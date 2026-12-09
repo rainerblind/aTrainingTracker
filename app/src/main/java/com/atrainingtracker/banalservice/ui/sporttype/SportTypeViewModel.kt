@@ -19,6 +19,7 @@
 package com.atrainingtracker.banalservice.ui.sporttype
 
 import android.app.Application
+import android.database.Cursor
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
@@ -50,6 +51,7 @@ data class SportTypeItem(
     val stravaName: String?,
     val tcxName: String,
     val gcName: String,
+    val gcSubSport: String = "",
     val linkedEquipmentIds: List<Long>,
     val linkedEquipmentNames: String,
     val isEditable: Boolean,
@@ -122,50 +124,62 @@ class SportTypeViewModel @JvmOverloads constructor(
             cursor?.use {
                 while (it.moveToNext()) {
                     if (!isActive) return@launch
-                    val id = it.getLong(it.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.C_ID))
-
-                    val linkedEquipIds = dbLinksHelper.getEquipmentIdsForSport(id)
-                    val linkedEquipmentNames = linkedEquipIds.filter { it > 0 }.mapNotNull { equipId ->
-                        dbEquipmentHelper.getEquipmentNameFromId(equipId)
-                    }.joinToString(", ")
-
-                    val stats = workoutRepository.getSportTypeStats(id)
-                    val sportTypeName = it.getString(it.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.UI_NAME))
-                    val placeholderCol = it.getColumnIndex(SportTypeDatabaseManager.SportType.IS_PLACEHOLDER)
-                    val isPlaceholder = placeholderCol != -1 && it.getInt(placeholderCol) == 1
-
-                    list.add(SportTypeItem(
-                        id = id,
-                        name = sportTypeName,
-                        bSportType = safeEnumValueOf(
-                            it.getString(it.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.BASE_SPORT_TYPE)),
-                            BSportType.UNKNOWN,
-                            "SportTypeViewModel"
-                        ),
-                        minSpeed = it.getDouble(it.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.MIN_AVG_SPEED)),
-                        maxSpeed = it.getDouble(it.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.MAX_AVG_SPEED)),
-                        stravaName = it.getString(it.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.STRAVA_NAME)),
-                        tcxName = it.getString(it.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.TCX_NAME)),
-                        gcName = it.getString(it.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.GOLDEN_CHEETAH_NAME)),
-                        linkedEquipmentIds = linkedEquipIds,
-                        linkedEquipmentNames = linkedEquipmentNames,
-                        isEditable = SportTypeDatabaseManager.canDelete(id),
-                        firstUsed = stats.firstUsage?.substringBefore(" "),
-                        lastUsed = stats.lastUsage?.substringBefore(" "),
-                        statsData = StatsData.fromDatabase(
-                            primaryTitle = sportTypeName,
-                            secondaryTitle = getApplication<Application>().getString(R.string.stats_total),
-                            stats = stats,
-                            sportTypeId = id
-                        ),
-                        isPlaceholder = isPlaceholder
-                    ))
+                    list.add(readSportTypeItem(it))
                 }
             }
             if (isActive && myGeneration == loadGeneration.get()) {
                 _sportTypes.value = list
             }
         }
+    }
+
+    private fun readSportTypeItem(cursor: Cursor): SportTypeItem {
+        val id = cursor.getLong(cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.C_ID))
+        val linkedEquipIds = dbLinksHelper.getEquipmentIdsForSport(id)
+        val linkedEquipmentNames = linkedEquipIds.filter { it > 0 }.mapNotNull { equipId ->
+            dbEquipmentHelper.getEquipmentNameFromId(equipId)
+        }.joinToString(", ")
+
+        val stats = workoutRepository.getSportTypeStats(id)
+        val sportTypeName = cursor.getString(cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.UI_NAME))
+        val placeholderCol = cursor.getColumnIndex(SportTypeDatabaseManager.SportType.IS_PLACEHOLDER)
+        val isPlaceholder = placeholderCol != -1 && cursor.getInt(placeholderCol) == 1
+        val gcSubSportCol = cursor.getColumnIndex(SportTypeDatabaseManager.SportType.GOLDEN_CHEETAH_SUB_SPORT)
+        val gcSubSport = if (gcSubSportCol != -1 && !cursor.isNull(gcSubSportCol)) {
+            cursor.getString(gcSubSportCol)?.trim().orEmpty()
+        } else {
+            ""
+        }
+
+        return SportTypeItem(
+            id = id,
+            name = sportTypeName,
+            bSportType = safeEnumValueOf(
+                cursor.getString(cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.BASE_SPORT_TYPE)),
+                BSportType.UNKNOWN,
+                "SportTypeViewModel"
+            ),
+            minSpeed = cursor.getDouble(cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.MIN_AVG_SPEED)),
+            maxSpeed = cursor.getDouble(cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.MAX_AVG_SPEED)),
+            stravaName = cursor.getString(cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.STRAVA_NAME)),
+            tcxName = cursor.getString(cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.TCX_NAME)),
+            gcName = cursor.getString(
+                cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.GOLDEN_CHEETAH_NAME)
+            ),
+            gcSubSport = gcSubSport,
+            linkedEquipmentIds = linkedEquipIds,
+            linkedEquipmentNames = linkedEquipmentNames,
+            isEditable = SportTypeDatabaseManager.canDelete(id),
+            firstUsed = stats.firstUsage?.substringBefore(" "),
+            lastUsed = stats.lastUsage?.substringBefore(" "),
+            statsData = StatsData.fromDatabase(
+                primaryTitle = sportTypeName,
+                secondaryTitle = getApplication<Application>().getString(R.string.stats_total),
+                stats = stats,
+                sportTypeId = id
+            ),
+            isPlaceholder = isPlaceholder
+        )
     }
 
     fun getDetailedStats(sportTypeName: String, sportTypeId: Long, firstUsageDate: String?): List<StatsData> {
@@ -188,9 +202,9 @@ class SportTypeViewModel @JvmOverloads constructor(
     
     
     fun saveSportType(item: SportTypeItem) {
-        // forward to the database manager
+        // forward to the database manager, preserving osmRenderTheme while persisting gcSubSport (REQ-SET-143.1)
         viewModelScope.launch(Dispatchers.IO) {
-            val actualId = dbSportTypeManager.updateSportType(
+            val actualId = dbSportTypeManager.updateSportTypeWithGcSubSport(
                 item.id,
                 item.name,
                 item.bSportType,
@@ -198,7 +212,8 @@ class SportTypeViewModel @JvmOverloads constructor(
                 item.maxSpeed,
                 item.stravaName,
                 item.tcxName,
-                item.gcName
+                item.gcName,
+                item.gcSubSport
             )
 
             // also update the links

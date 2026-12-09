@@ -1,0 +1,137 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 4,
+    "batches_total": 4,
+    "details": "908 Android unit tests passed (140 JUnit XML, 4 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 908,
+    "reused_xml_count": 0,
+    "stale_reasons": {},
+    "stale_xml_rejected_count": 0
+  },
+  "checks": [
+    {
+      "details": "Jira tier verified: 'tier-a' matches Jira ATT-10080 (customfield_10206).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 908 Android unit tests passed (140 JUnit XML, 4 batch(es)). | Python: No Python tests selected. | Transitive cap: 80 (deferred 333 transitive suite(s))",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 13 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 62 <ID> entries (limit=62, base=62, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (7 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (11581 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "9cfb8aeb6d7a34dfefe991b74b9e7be80ff6edb3",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "deferred_transitive_suites_count": 333,
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 13 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/banalservice/database/SportTypeReconciliationHelper.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/ui/sporttype/EditSportTypeDialog.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/ui/sporttype/SportTypeViewModel.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/ui/sporttype/SportTypesTabsScreen.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/exporter/writer/ExportSportMapper.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/repositories/SportTypesRepository.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/database/SportTypeDatabaseUpgradeTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/database/SportTypeRealSqliteMigrationTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/ui/sporttype/EditSportTypeDialogComposeTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/ui/sporttype/SportTypesTabsScreenComposeTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/exporter/writer/ExportSportMapperTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/exporter/writer/GCFileWriterTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/migration/BackupMigrationCycleTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 144,
+  "generated_by": {
+    "script_sha256": "408887e62859d58f05b3dec42c9ae2799293916a56dff8fb13eb2362c1eff32c",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 140,
+    "suites": 140,
+    "tests": 908,
+    "time_seconds": 1124.031
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": null,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 0,
+    "ran": 0,
+    "skipped": 0,
+    "time_seconds": 0.0
+  },
+  "python_totals": null,
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-08T23:24:28.790549+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10080_edit_dialog_auto_en.png",
+    "screenshots/ATT-10080_edit_dialog_de.png",
+    "screenshots/ATT-10080_edit_dialog_en.png",
+    "screenshots/ATT-10080_edit_dialog_menu_open_en.png",
+    "screenshots/ATT-10080_sport_types_card_en.png"
+  ],
+  "ticket_key": "ATT-10080",
+  "transitive_only_candidates_count": 333,
+  "transitive_suites_capped": true,
+  "ui_touching": true,
+  "verdict": "PASS"
+}

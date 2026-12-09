@@ -14,4 +14,9 @@
     <string name="strava_activity_photos_section">アクティビティの写真</string>
     <string name="strava_download_photos_title">Stravaの写真をダウンロード</string>
     <string name="strava_download_photos_desc">同期したStravaアクティビティの写真をローカルのワークアウトギャラリーに取り込む</string>
+    <string name="gc_subsport_label">GoldenCheetah SubSport</string>
+    <string name="gc_subsport_auto_default">自動 (デフォルト)</string>
+    <string name="gc_subsport_auto_hint_format">自動: %1$s</string>
+    <string name="gc_subsport_optional_hint">任意 — 自動SubSportタグを上書きします</string>
+    <string name="gc_subsport_clear">SubSportをクリア</string>
 </resources>

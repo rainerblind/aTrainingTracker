@@ -34,6 +34,7 @@ import com.atrainingtracker.trainingtracker.exporter.ExportInfo
 import com.atrainingtracker.trainingtracker.exporter.ExportType
 import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import io.mockk.every
@@ -525,6 +526,64 @@ class GCFileWriterTest {
             every { mockLapsDb.getLaps(any()) } returns emptyList()
 
             val exportInfo = ExportInfo("workout_gc_${tc.label}", FileFormat.GC, ExportType.FILE)
+            val result = GCFileWriter(mockContext).doExport(exportInfo)
+            assertTrue("${tc.label}: doExport must succeed", result.success())
+
+            val root = JSONObject(File(tempDir, exportInfo.shortPath).readText())
+            val tags = root.getJSONObject("RIDE").getJSONObject("TAGS")
+            assertEquals("${tc.label}: Sport mismatch", tc.expectedSport, tags.getString("Sport"))
+            if (tc.expectedSubSport == null) {
+                assertFalse("${tc.label}: SubSport must be omitted", tags.has("SubSport"))
+            } else {
+                assertEquals("${tc.label}: SubSport mismatch", tc.expectedSubSport, tags.getString("SubSport"))
+            }
+        }
+    }
+
+    @Test
+    @Tst("TST-SET-144.2")
+    fun testGCFileWriter_configuredGcSubSportOverride_indoorPrecedence_andOtherSport() {
+        data class OverrideCase(
+            val label: String,
+            val bSport: BSportType,
+            val gcName: String,
+            val gcSubSport: String,
+            val stravaName: String?,
+            val tcxName: String,
+            val uiName: String,
+            val isTrainer: Int,
+            val expectedSport: String,
+            val expectedSubSport: String?
+        )
+
+        val cases = listOf(
+            OverrideCase("bike_road_outdoor", BSportType.BIKE, "bike", "Road", "Ride", "Biking", "Bike", 0, "Bike", "Road"),
+            OverrideCase("gravel_seeded_indoor", BSportType.BIKE, "gravel", "Gravel Cycling", "GravelRide", "Biking", "Gravel", 1, "Bike", "Indoor Cycling"),
+            OverrideCase("swim_open_water", BSportType.UNKNOWN, "swim", "Open Water", "Swim", "Other", "Swimming", 0, "Swim", "Open Water"),
+            OverrideCase("other_custom_subsport", BSportType.UNKNOWN, "", "Indoor Rowing", null, "Other", "Other", 0, "", "Indoor Rowing"),
+            OverrideCase("other_blank_subsport", BSportType.UNKNOWN, "", "", null, "Other", "Other", 0, "", null)
+        )
+
+        cases.forEachIndexed { index, tc ->
+            val sportId = 50L + index
+            every { mockSportTypeDb.getBSportType(sportId) } returns tc.bSport
+            every { mockSportTypeDb.getGcName(sportId) } returns tc.gcName
+            every { mockSportTypeDb.getGcSubSport(sportId) } returns tc.gcSubSport
+            every { mockSportTypeDb.getStravaName(sportId) } returns tc.stravaName
+            every { mockSportTypeDb.getTcxName(sportId) } returns tc.tcxName
+            every { mockSportTypeDb.getUIName(sportId) } returns tc.uiName
+
+            val summaryCursor = createMockSummaryCursor(sportId = sportId, isTrainer = tc.isTrainer)
+            every {
+                mockSqlDb.query(WorkoutSummaries.TABLE, any(), any(), any(), any(), any(), any())
+            } returns summaryCursor
+            val samplesCursor = createMockSamplesCursor(listOf(mapOf(SensorType.TIME_TOTAL.name to 1)))
+            every {
+                mockSqlDb.query(match { it.startsWith("samples_") }, any(), any(), any(), any(), any(), any())
+            } returns samplesCursor
+            every { mockLapsDb.getLaps(any()) } returns emptyList()
+
+            val exportInfo = ExportInfo("workout_gc_override_${tc.label}", FileFormat.GC, ExportType.FILE)
             val result = GCFileWriter(mockContext).doExport(exportInfo)
             assertTrue("${tc.label}: doExport must succeed", result.success())
 
