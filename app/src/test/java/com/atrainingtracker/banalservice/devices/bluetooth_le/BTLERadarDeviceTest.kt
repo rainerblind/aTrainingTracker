@@ -138,6 +138,7 @@ class BTLERadarDeviceTest {
         every { anyConstructed<Intent>().putExtra(any<String>(), any<Int>()) } answers { self as Intent }
         every { anyConstructed<Intent>().putExtra(any<String>(), any<Boolean>()) } answers { self as Intent }
 
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
         RadarStateRepository.reset()
         RadarLightController.reset()
         radarDevice = BTLERadarDevice(mockContext, mockSensorManager, 101L, "DC:2C:26:01:02:03")
@@ -145,6 +146,7 @@ class BTLERadarDeviceTest {
 
     @After
     fun tearDown() {
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
         RadarLightController.reset()
         RadarStateRepository.reset()
         unmockkAll()

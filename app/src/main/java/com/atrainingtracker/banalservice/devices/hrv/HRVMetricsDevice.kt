@@ -19,6 +19,8 @@
 package com.atrainingtracker.banalservice.devices.hrv
 
 import android.content.Context
+import android.util.Log
+import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.MyDevice
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
@@ -59,6 +61,7 @@ open class HRVMetricsDevice @JvmOverloads constructor(
     }
 
     companion object {
+        private const val TAG = "HRVMetricsDevice"
         const val WINDOW_RMSSD_MS = HrvRollingEngine.WINDOW_RMSSD_MS
         const val WINDOW_DFA_MS = HrvRollingEngine.WINDOW_DFA_MS
         const val WINDOW_FILTER_CONTEXT_MS = HrvRollingEngine.WINDOW_FILTER_CONTEXT_MS
@@ -71,7 +74,7 @@ open class HRVMetricsDevice @JvmOverloads constructor(
     private val mTimeProvider: TimeProvider = timeProvider ?: TimeProvider { System.currentTimeMillis() }
     private val mEngine = HrvRollingEngine(context, artifactFilter, artifactGateThresholdPercent)
     private val mScheduler: ScheduledExecutorService? =
-        if (startScheduler) Executors.newSingleThreadScheduledExecutor() else null
+        if (startScheduler) createScheduler() else null
 
     private lateinit var mHrvRmssdSensor: MySensor<Double>
     private lateinit var mHrvDfaA1Sensor: MySensor<Double>
@@ -99,9 +102,30 @@ open class HRVMetricsDevice @JvmOverloads constructor(
         resetSession()
 
         if (startScheduler && mScheduler != null) {
-            mScheduler.scheduleWithFixedDelay(this::calculateMetrics, 1, EVALUATION_PERIOD_SECONDS, TimeUnit.SECONDS)
+            mScheduler.scheduleWithFixedDelay(
+                this::runScheduledMetricsTick, 1, EVALUATION_PERIOD_SECONDS, TimeUnit.SECONDS
+            )
         }
     }
+
+    /** Creates the named daemon executor for 5-s HRV metrics (`REQ-STB-051.4`). */
+    protected open fun createScheduler(): ScheduledExecutorService =
+        Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "HRVMetrics-5s").apply { isDaemon = true }
+        }
+
+    /** Executes a scheduled HRV tick with exception containment (`REQ-STB-051.4`). */
+    @VisibleForTesting
+    @Suppress("TooGenericExceptionCaught")
+    internal fun runScheduledMetricsTick() {
+        try { calculateMetrics() } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt(); logTickError(e)
+        } catch (e: Exception) { logTickError(e) }
+    }
+
+    private fun logTickError(e: Exception) = try {
+        Log.w(TAG, "Error during 5 s HRV metrics tick; continuing scheduler", e); Unit
+    } catch (_: RuntimeException) { /* Plain JVM unit tests */ }
 
     override fun getName(): String {
         return "HRV metrics"

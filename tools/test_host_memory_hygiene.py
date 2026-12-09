@@ -8,6 +8,7 @@ import datetime as dt
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -203,7 +204,7 @@ class TestHostMemoryHygiene(unittest.TestCase):
             self.assertTrue(os.path.isfile(trigger_file))
 
     @tst("TST-PRO-150.2")
-    def test_ac4_above_threshold_without_helper_emits_po_alert_and_keeps_idle(self):
+    def test_ac1_ac2_above_threshold_without_helper_notifies_jira_dedup_and_exits_zero(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo_dir = os.path.join(tmp, "repo")
             _init_git_repo(repo_dir, with_sprint_branch=False)
@@ -216,10 +217,30 @@ class TestHostMemoryHygiene(unittest.TestCase):
             state_path = os.path.join(tmp, "schicht_master_state.json")
             _write_state(state_path, {"state": "IDLE", "master_conversation_id": "master-99"})
             cache_dir = os.path.join(tmp, "cache")
+            fake_cli = os.path.join(tmp, "fake_jira_util.py")
+            with open(fake_cli, "w", encoding="utf-8") as fh:
+                fh.write("# stub\n")
 
-            def no_systemd_runner(cmd, **kwargs):
+            recorded_cmds: list[list[str]] = []
+
+            def create_flow_runner(cmd, **kwargs):
+                recorded_cmds.append(list(cmd))
                 if cmd[:3] == ["systemctl", "--user", "is-enabled"]:
                     raise FileNotFoundError("systemctl not found")
+                if len(cmd) >= 5 and cmd[1] == fake_cli:
+                    subcmd = cmd[4]
+                    m = MagicMock()
+                    m.returncode = 0
+                    m.stderr = ""
+                    if subcmd == "search":
+                        m.stdout = ""
+                    elif subcmd == "create-issue":
+                        m.stdout = "Issue ATT-10901 created.\nRanked ATT-10901 at the top of the backlog.\n"
+                    elif subcmd == "assign":
+                        m.stdout = "Assigned ATT-10901 to human.\n"
+                    else:
+                        m.stdout = ""
+                    return m
                 return subprocess.run(cmd, **kwargs)
 
             rc, result = hygiene.evaluate_host_memory_hygiene(
@@ -227,17 +248,150 @@ class TestHostMemoryHygiene(unittest.TestCase):
                 repo_root=repo_dir,
                 state_file=state_path,
                 cache_dir=cache_dir,
-                runner=no_systemd_runner,
+                jira_util_path=fake_cli,
+                runner=create_flow_runner,
             )
-            self.assertEqual(hygiene.EXIT_PAUSE_MANUAL_RESTART, rc)
-            self.assertEqual("pause_manual_restart", result["action"])
+            self.assertEqual(hygiene.EXIT_OK, rc)
+            self.assertEqual("notify_continue", result["action"])
             self.assertFalse(result["trigger_written"])
             self.assertFalse(os.path.exists(os.path.join(cache_dir, "restart_requested.json")))
             self.assertIn("VmRSS=4000.00 MiB", result["po_alert"])
             self.assertIn("VmSwap=500.00 MiB", result["po_alert"])
-            self.assertIn("IDLE", result["po_alert"])
-            with open(state_path, "r", encoding="utf-8") as fh:
-                self.assertEqual("IDLE", json.load(fh)["state"])
+
+            jira_cmds = [c for c in recorded_cmds if len(c) >= 5 and c[1] == fake_cli]
+            self.assertEqual(["search", "create-issue", "assign"], [c[4] for c in jira_cmds])
+            search_cmd, create_cmd, assign_cmd = jira_cmds
+            self.assertIn("host-memory-hygiene-alert", search_cmd[5])
+            self.assertIn("status != \"Erledigt\"", search_cmd[5])
+            self.assertNotIn("--add-to-sprint", create_cmd)
+            self.assertIn("--top", create_cmd)
+            self.assertIn("--parent=ATT-232", create_cmd)
+            self.assertIn("--type=Verbesserung", create_cmd)
+            self.assertIn("--labels=human-execution,host-memory-hygiene-alert,tier-c", create_cmd)
+            self.assertIn("--tier=tier-c", create_cmd)
+            self.assertEqual(["assign", "ATT-10901", "human"], assign_cmd[4:])
+
+            note = result["jira_notifications"][0]
+            self.assertEqual("created", note["status"])
+            self.assertEqual("ATT-10901", note["issue_key"])
+            self.assertTrue(note["created"])
+            self.assertTrue(note["ranked_top"])
+            self.assertFalse(note["add_to_sprint"])
+            self.assertEqual("human", note["assigned_to"])
+
+            # Second run with open ticket existing -> comment + rank-top only, zero second ticket
+            recorded_cmds.clear()
+
+            def update_flow_runner(cmd, **kwargs):
+                recorded_cmds.append(list(cmd))
+                if cmd[:3] == ["systemctl", "--user", "is-enabled"]:
+                    raise FileNotFoundError("systemctl not found")
+                if len(cmd) >= 5 and cmd[1] == fake_cli:
+                    subcmd = cmd[4]
+                    m = MagicMock()
+                    m.returncode = 0
+                    m.stderr = ""
+                    if subcmd == "search":
+                        m.stdout = "ATT-10901: [Verbesserung] Restart Antigravity [Zu erledigen]\n"
+                    else:
+                        m.stdout = "ok\n"
+                    return m
+                return subprocess.run(cmd, **kwargs)
+
+            rc2, result2 = hygiene.evaluate_host_memory_hygiene(
+                proc_root=proc_dir,
+                repo_root=repo_dir,
+                state_file=state_path,
+                cache_dir=cache_dir,
+                jira_util_path=fake_cli,
+                runner=update_flow_runner,
+            )
+            self.assertEqual(hygiene.EXIT_OK, rc2)
+            self.assertEqual("notify_continue", result2["action"])
+            jira_cmds2 = [c for c in recorded_cmds if len(c) >= 5 and c[1] == fake_cli]
+            self.assertEqual(["search", "comment", "rank-top"], [c[4] for c in jira_cmds2])
+            self.assertEqual("ATT-10901", jira_cmds2[1][5])
+            self.assertIn("VmRSS=`4000.00 MiB`", jira_cmds2[1][6])
+            self.assertEqual(["rank-top", "ATT-10901"], jira_cmds2[2][4:])
+            note2 = result2["jira_notifications"][0]
+            self.assertEqual("updated", note2["status"])
+            self.assertFalse(note2["created"])
+            self.assertTrue(note2["updated"])
+            self.assertTrue(note2["ranked_top"])
+
+    @tst("TST-PRO-150.2")
+    def test_ac4_jira_fail_open_and_no_jira_dry_run_flags(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_dir = os.path.join(tmp, "repo")
+            _init_git_repo(repo_dir, with_sprint_branch=False)
+            proc_dir = os.path.join(tmp, "proc")
+            _create_fake_proc(
+                proc_dir,
+                [{"pid": 4101, "comm": "language_server", "rss_kib": 4500 * 1024, "swap_kib": 0}],
+                mem_available_kib=2048 * 1024,
+            )
+            state_path = os.path.join(tmp, "schicht_master_state.json")
+            _write_state(state_path, {"state": "IDLE", "master_conversation_id": "master-failopen"})
+            cache_dir = os.path.join(tmp, "cache")
+            fake_cli = os.path.join(tmp, "fake_jira_util.py")
+            with open(fake_cli, "w", encoding="utf-8") as fh:
+                fh.write("# stub\n")
+
+            def failing_jira_runner(cmd, **kwargs):
+                if cmd[:3] == ["systemctl", "--user", "is-enabled"]:
+                    raise FileNotFoundError("systemctl not found")
+                if len(cmd) >= 5 and cmd[1] == fake_cli:
+                    m = MagicMock()
+                    m.returncode = 1
+                    m.stdout = ""
+                    m.stderr = "Connection timed out to Jira Cloud"
+                    return m
+                return subprocess.run(cmd, **kwargs)
+
+            stderr = io.StringIO()
+            with patch("sys.stderr", stderr):
+                rc, result = hygiene.evaluate_host_memory_hygiene(
+                    proc_root=proc_dir,
+                    repo_root=repo_dir,
+                    state_file=state_path,
+                    cache_dir=cache_dir,
+                    jira_util_path=fake_cli,
+                    runner=failing_jira_runner,
+                )
+            self.assertEqual(hygiene.EXIT_OK, rc)
+            self.assertEqual("notify_continue", result["action"])
+            self.assertEqual("error_fail_open", result["jira_notifications"][0]["status"])
+            self.assertTrue(result["jira_errors"])
+            self.assertIn("WARNING: fail-open Jira notification error", stderr.getvalue())
+
+            # --no-jira and --dry-run must execute zero Jira CLI calls
+            called_jira = []
+
+            def spy_runner(cmd, **kwargs):
+                if cmd[:3] == ["systemctl", "--user", "is-enabled"]:
+                    raise FileNotFoundError("systemctl not found")
+                if len(cmd) >= 5 and cmd[1] == fake_cli:
+                    called_jira.append(cmd)
+                return subprocess.run(cmd, **kwargs)
+
+            for flag in ("--no-jira", "--dry-run"):
+                stdout = io.StringIO()
+                with patch("sys.stdout", stdout):
+                    rc_flag = hygiene.main(
+                        [
+                            "--proc-root", proc_dir,
+                            "--repo-root", repo_dir,
+                            "--state-file", state_path,
+                            "--cache-dir", cache_dir,
+                            "--jira-util", fake_cli,
+                            flag,
+                            "--json",
+                        ]
+                    )
+                self.assertEqual(hygiene.EXIT_OK, rc_flag)
+                payload = json.loads(stdout.getvalue())
+                self.assertEqual("notify_continue", payload["action"])
+            self.assertEqual([], called_jira)
 
     @tst("TST-PRO-150.2")
     def test_ac5_refuses_active_sprint_branch_non_idle_and_corrupted_state(self):
@@ -348,6 +502,228 @@ class TestHostMemoryHygiene(unittest.TestCase):
             self.assertTrue(high_tel["rotation_advisory"])
             self.assertIn("steps=501 > 500", high_tel["rotation_advisory_message"])
 
+    @tst("TST-PRO-150.3")
+    def test_ac3_master_transcript_rotation_jira_dedup_and_fail_open(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_dir = os.path.join(tmp, "repo")
+            _init_git_repo(repo_dir, with_sprint_branch=False)
+            proc_dir = os.path.join(tmp, "proc")
+            _create_fake_proc(
+                proc_dir,
+                [{"pid": 6001, "comm": "language_server", "rss_kib": 1000 * 1024, "swap_kib": 0}],
+            )
+            state_path = os.path.join(tmp, "schicht_master_state.json")
+            _write_state(state_path, {"state": "IDLE", "master_conversation_id": "master-rot"})
+            logs_dir = os.path.join(tmp, "master-rot", ".system_generated", "logs")
+            os.makedirs(logs_dir, exist_ok=True)
+            t_path = os.path.join(logs_dir, "transcript.jsonl")
+            with open(t_path, "w", encoding="utf-8") as fh:
+                for i in range(505):
+                    fh.write(json.dumps({"step": i}) + "\n")
+            fake_cli = os.path.join(tmp, "fake_jira_util.py")
+            with open(fake_cli, "w", encoding="utf-8") as fh:
+                fh.write("# stub\n")
+
+            cmds: list[list[str]] = []
+
+            def create_runner(cmd, **kwargs):
+                cmds.append(list(cmd))
+                if len(cmd) >= 5 and cmd[1] == fake_cli:
+                    m = MagicMock()
+                    m.returncode = 0
+                    m.stderr = ""
+                    if cmd[4] == "search":
+                        m.stdout = ""
+                    elif cmd[4] == "create-issue":
+                        m.stdout = "Issue ATT-10902 created.\n"
+                    else:
+                        m.stdout = "ok\n"
+                    return m
+                return subprocess.run(cmd, **kwargs)
+
+            rc, res = hygiene.evaluate_host_memory_hygiene(
+                proc_root=proc_dir,
+                repo_root=repo_dir,
+                state_file=state_path,
+                brain_root=tmp,
+                jira_util_path=fake_cli,
+                runner=create_runner,
+            )
+            self.assertEqual(hygiene.EXIT_OK, rc)
+            self.assertEqual("proceed", res["action"])
+            jira_cmds = [c for c in cmds if len(c) >= 5 and c[1] == fake_cli]
+            self.assertEqual(["search", "create-issue", "assign"], [c[4] for c in jira_cmds])
+            self.assertIn("master-transcript-rotation-alert", jira_cmds[0][5])
+            self.assertIn("--labels=human-execution,master-transcript-rotation-alert,tier-c", jira_cmds[1])
+            self.assertNotIn("--add-to-sprint", jira_cmds[1])
+            self.assertEqual(["assign", "ATT-10902", "human"], jira_cmds[2][4:])
+            self.assertEqual("created", res["jira_notifications"][0]["status"])
+
+            # Existing open ticket -> comment + rank-top, no second ticket
+            cmds.clear()
+
+            def update_runner(cmd, **kwargs):
+                cmds.append(list(cmd))
+                if len(cmd) >= 5 and cmd[1] == fake_cli:
+                    m = MagicMock()
+                    m.returncode = 0
+                    m.stderr = ""
+                    m.stdout = "ATT-10902: [Verbesserung] Rotate Master [Zu erledigen]\n" if cmd[4] == "search" else "ok\n"
+                    return m
+                return subprocess.run(cmd, **kwargs)
+
+            rc2, res2 = hygiene.evaluate_host_memory_hygiene(
+                proc_root=proc_dir,
+                repo_root=repo_dir,
+                state_file=state_path,
+                brain_root=tmp,
+                weekly_rollover=True,
+                jira_util_path=fake_cli,
+                runner=update_runner,
+            )
+            self.assertEqual(hygiene.EXIT_OK, rc2)
+            jira_cmds2 = [c for c in cmds if len(c) >= 5 and c[1] == fake_cli]
+            self.assertEqual(["search", "comment", "rank-top"], [c[4] for c in jira_cmds2])
+            self.assertIn("steps=`505`", jira_cmds2[1][6])
+            self.assertEqual("updated", res2["jira_notifications"][0]["status"])
+
+            # Jira outage -> fail-open warning to stderr, still exit 0
+            def outage_runner(cmd, **kwargs):
+                if len(cmd) >= 5 and cmd[1] == fake_cli:
+                    raise subprocess.TimeoutExpired(cmd=cmd, timeout=30)
+                return subprocess.run(cmd, **kwargs)
+
+            stderr = io.StringIO()
+            with patch("sys.stderr", stderr):
+                rc3, res3 = hygiene.evaluate_host_memory_hygiene(
+                    proc_root=proc_dir,
+                    repo_root=repo_dir,
+                    state_file=state_path,
+                    brain_root=tmp,
+                    jira_util_path=fake_cli,
+                    runner=outage_runner,
+                )
+            self.assertEqual(hygiene.EXIT_OK, rc3)
+            self.assertEqual("error_fail_open", res3["jira_notifications"][0]["status"])
+            self.assertIn("WARNING: fail-open Jira notification error", stderr.getvalue())
+
+    @tst("TST-PRO-150.2")
+    def test_ac2_notify_po_jira_ticket_cli_args_parse_in_real_jira_util(self):
+        """Regression test for ATT-10350 Bounce 1/5: validate emitted CLI flags against real tools/jira_util.py parser."""
+        import importlib.util
+
+        jira_util_path = os.path.join(TOOLS_DIR, "jira_util.py")
+        with open(jira_util_path, "r", encoding="utf-8") as fh:
+            jira_src = fh.read()
+        jira_ast = ast.parse(jira_src, filename=jira_util_path)
+        main_nodes = [
+            node
+            for node in jira_ast.body
+            if isinstance(node, ast.If)
+            and isinstance(node.test, ast.Compare)
+            and isinstance(node.test.left, ast.Name)
+            and node.test.left.id == "__name__"
+        ]
+        self.assertEqual(1, len(main_nodes), "Expected single __main__ block in tools/jira_util.py")
+        main_code_obj = compile(ast.Module(body=main_nodes, type_ignores=[]), jira_util_path, "exec")
+
+        captured_calls: list[tuple[str, tuple, dict]] = []
+        open_tickets: list[str] = []
+
+        def _invoke_real_jira_cli(cmd, **kwargs):
+            spec = importlib.util.spec_from_file_location("jira_util_cli_test_mod", jira_util_path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+
+            def fake_search(jql, role="agent1"):
+                captured_calls.append(("search", (jql,), {"role": role}))
+                for k in open_tickets:
+                    print(f"{k}: [Verbesserung] Alert [Zu erledigen]")
+
+            def fake_create(summary, description, issuetype_id="10007", parent_key=None, role="agent1", **kw):
+                captured_calls.append(("create_issue", (summary, description, issuetype_id, parent_key), {"role": role, **kw}))
+                open_tickets.append("ATT-10999")
+                print("Issue ATT-10999 created.")
+                return "ATT-10999"
+
+            def fake_assign(issue_key, target, role="agent1"):
+                captured_calls.append(("assign_issue", (issue_key, target), {"role": role}))
+                print(f"Assigned {issue_key} to {target}.")
+
+            def fake_comment(issue_key, text, role="agent1"):
+                captured_calls.append(("add_comment", (issue_key, text), {"role": role}))
+                print(f"Comment added to {issue_key}.")
+
+            def fake_rank_top(issue_key, role="agent1"):
+                captured_calls.append(("rank_at_top_of_backlog", (issue_key,), {"role": role}))
+                print(f"Ranked {issue_key} at the top of the backlog.")
+
+            mod.get_config = lambda role=None, strip_other_roles=True: {
+                "JIRA_URL": "https://example.invalid",
+                "JIRA_COORDINATOR_USER": "coord",
+                "JIRA_COORDINATOR_TOKEN": "tok",
+            }
+            mod.search_issues = fake_search
+            mod.create_issue = fake_create
+            mod.assign_issue = fake_assign
+            mod.add_comment = fake_comment
+            mod.rank_at_top_of_backlog = fake_rank_top
+
+            stdout_buf = io.StringIO()
+            stderr_buf = io.StringIO()
+            rc = 0
+            mod.__name__ = "__main__"
+            with patch.object(sys, "argv", [jira_util_path] + list(cmd[2:])), patch("sys.stdout", stdout_buf), patch("sys.stderr", stderr_buf):
+                try:
+                    exec(main_code_obj, mod.__dict__)
+                except SystemExit as exc:
+                    rc = exc.code if isinstance(exc.code, int) else 1
+
+            res = MagicMock()
+            res.returncode = rc
+            res.stdout = stdout_buf.getvalue()
+            res.stderr = stderr_buf.getvalue()
+            return res
+
+        # 1. Create path: real jira_util.py parser must extract labels, parent, type, tier, top, and summary/desc
+        note_create = hygiene.notify_po_jira_ticket(
+            alert_label=hygiene.MEMORY_ALERT_LABEL,
+            summary="[Hygiene] Restart Antigravity manually",
+            description="Telemetry body",
+            comment_body="Updated reading",
+            jira_util_path=jira_util_path,
+            runner=_invoke_real_jira_cli,
+        )
+        self.assertEqual("created", note_create["status"], note_create)
+        self.assertEqual("ATT-10999", note_create["issue_key"])
+        self.assertEqual("human", note_create["assigned_to"])
+        self.assertEqual(["search", "create_issue", "assign_issue"], [c[0] for c in captured_calls])
+        _, c_args, c_kw = captured_calls[1]
+        self.assertEqual("[Hygiene] Restart Antigravity manually", c_args[0])
+        self.assertEqual("Telemetry body", c_args[1])
+        self.assertEqual("Verbesserung", c_args[2])
+        self.assertEqual("ATT-232", c_args[3])
+        self.assertEqual("human-execution,host-memory-hygiene-alert,tier-c", c_kw["labels"])
+        self.assertEqual("tier-c", c_kw["tier"])
+        self.assertTrue(c_kw["rank_top"])
+        self.assertFalse(c_kw["add_to_sprint"])
+        self.assertEqual(("ATT-10999", "human"), captured_calls[2][1])
+
+        # 2. Update path: real jira_util.py parser must accept search -> comment -> rank-top
+        captured_calls.clear()
+        note_update = hygiene.notify_po_jira_ticket(
+            alert_label=hygiene.MEMORY_ALERT_LABEL,
+            summary="[Hygiene] Restart Antigravity manually",
+            description="Telemetry body",
+            comment_body="Updated reading 2",
+            jira_util_path=jira_util_path,
+            runner=_invoke_real_jira_cli,
+        )
+        self.assertEqual("updated", note_update["status"], note_update)
+        self.assertEqual(["search", "add_comment", "rank_at_top_of_backlog"], [c[0] for c in captured_calls])
+        self.assertEqual(("ATT-10999", "Updated reading 2"), captured_calls[1][1])
+        self.assertEqual(("ATT-10999",), captured_calls[2][1])
+
     @tst("TST-PRO-150.5")
     def test_governance_skills_inventory_and_stdlib_only(self):
         with open(os.path.join(TOOLS_DIR, "host_memory_hygiene.py"), "r", encoding="utf-8") as fh:
@@ -371,11 +747,19 @@ class TestHostMemoryHygiene(unittest.TestCase):
             so = fh.read()
         self.assertIn("host_memory_hygiene.py", so)
         self.assertIn("agent_emulator.py shutdown", so)
+        self.assertIn("host-memory-hygiene-alert", so)
+        self.assertIn("master-transcript-rotation-alert", so)
+        self.assertIn("notify_continue", so)
+        self.assertNotIn("pause_manual_restart", so)
 
         with open(os.path.join(REPO_ROOT, ".agents", "rules", "aspice_governance.md"), "r", encoding="utf-8") as fh:
             gov = fh.read()
-        self.assertIn("**Version**: 1.0.41", gov)
+        ver_match = re.search(r"\*\*Version\*\*:\s*(\d+)\.(\d+)\.(\d+)", gov)
+        self.assertIsNotNone(ver_match, "Missing **Version**: X.Y.Z header in aspice_governance.md")
+        ver_tuple = tuple(int(part) for part in ver_match.groups())
+        self.assertGreaterEqual(ver_tuple, (1, 0, 44), f"Expected aspice_governance.md >= 1.0.44, got {ver_tuple}")
         self.assertIn("host_memory_hygiene.py", gov)
+        self.assertIn("ATT-10350", gov)
 
         with open(os.path.join(REPO_ROOT, "docs", "management", "tooling_and_doc_inventory.md"), "r", encoding="utf-8") as fh:
             inv = fh.read()

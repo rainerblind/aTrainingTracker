@@ -43,7 +43,6 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
-import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
 import com.atrainingtracker.banalservice.BANALService;
@@ -269,13 +268,15 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         }
     }
 
+    protected int getBuildVersionSdkInt() { return Build.VERSION.SDK_INT; }
+
+    private boolean hasBluetoothConnectPermission() { return BANALService.hasBluetoothConnectPermission(mContext, getBuildVersionSdkInt()); }
+
+    @android.annotation.SuppressLint("MissingPermission")
     protected void triggerGattConnect(final BluetoothDevice dev, final boolean autoConnect) {
         if (mIsShutDown || mIsGattPaused) return;
         mHandler.post(() -> {
-            if (mIsShutDown || mIsGattPaused || dev == null
-                    || ActivityCompat.checkSelfPermission(mContext, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-                return;
-            }
+            if (mIsShutDown || mIsGattPaused || dev == null || !hasBluetoothConnectPermission()) return;
             synchronized (mGattLock) {
                 if (!mIsShutDown && !mIsGattPaused && mBluetoothGatt == null
                         && (mState == State.SEARCHING || (mIsBackgroundReconnecting && mState == State.DISCONNECTED))) {
@@ -341,7 +342,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
 
         if (mScanCallback == null) {
             mScanCallback = new ScanCallback() {
-                @Override
+                @Override @android.annotation.SuppressLint("MissingPermission")
                 public void onScanResult(int callbackType, ScanResult result) {
                     if (result == null || result.getDevice() == null || mIsShutDown || mIsGattPaused) {
                         return;
@@ -357,7 +358,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                                 gattToClose = mBluetoothGatt;
                                 mBluetoothGatt = null;
                                 mCurrentGattAutoConnect = false;
-                                if (ActivityCompat.checkSelfPermission(mContext, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+                                if (hasBluetoothConnectPermission()) {
                                     if (DEBUG) Log.i(TAG, "Connecting GATT using scan-resolved device handle");
                                     mBluetoothGatt = dev.connectGatt(mContext, false, mGattCallback, BluetoothDevice.TRANSPORT_LE);
                                     mCurrentGattAutoConnect = false;
@@ -600,7 +601,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
     };
     private final String TAG = "MyBTLEDevice";
     private final BluetoothGattCallback mGattCallback = new BluetoothGattCallback() {
-        @Override
+        @Override @android.annotation.SuppressLint("MissingPermission")
         public void onConnectionStateChange(BluetoothGatt gatt, int status, int newState) {
             if (DEBUG)
                 Log.i(TAG, "onConnectionStateChange: status=" + status + ", newState=" + newState);
@@ -655,9 +656,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                     return;
                 }
                 mHandler.post(() -> {
-                    if (ActivityCompat.checkSelfPermission(mContext, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-                        return;
-                    }
+                    if (!hasBluetoothConnectPermission()) return;
                     final BluetoothGatt activeGatt;
                     synchronized (mGattLock) {
                         if (mIsShutDown || mIsGattPaused || (mBluetoothGatt != null && mBluetoothGatt != gatt)) return;
@@ -878,11 +877,9 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         closeGattSafely(gattToClose, "pauseGattOperations");
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
     private void closeGattSafely(@Nullable BluetoothGatt gatt, String reason) {
-        if (gatt == null
-                || ActivityCompat.checkSelfPermission(mContext, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-            return;
-        }
+        if (gatt == null || !hasBluetoothConnectPermission()) return;
         try {
             gatt.disconnect();
             gatt.close();
@@ -1355,7 +1352,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                         public void run() {
                             boolean success = false;
                             try {
-                                if (ActivityCompat.checkSelfPermission(mContext, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+                                if (hasBluetoothConnectPermission()) {
                                     final BluetoothGatt currentGatt;
                                     synchronized (mGattLock) {
                                         currentGatt = mBluetoothGatt;
@@ -1443,9 +1440,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                 registerSensors();
 
                 mHandler.post(() -> {
-                    if (ActivityCompat.checkSelfPermission(mContext, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-                        return;
-                    }
+                    if (!hasBluetoothConnectPermission()) return;
                     final BluetoothGatt gatt;
                     synchronized (mGattLock) {
                         if (mIsShutDown || mIsGattPaused) return;

@@ -115,6 +115,7 @@ class ANTBikeRadarDevice(
         internal set
     internal var channelAcquisitionHandle: AntChannelHelper.AcquisitionCancellationHandle? = null
     private var isServiceBound = false
+    @Volatile
     internal var isShutDown = false
     internal var detectedManufacturerId: Int? = null
 
@@ -128,6 +129,7 @@ class ANTBikeRadarDevice(
 
     internal val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            if (isShutDown) return
             if (DEBUG) Log.d(TAG, "onServiceConnected to AntRadioService")
             try {
                 val serviceInstance = AntService(service)
@@ -140,6 +142,10 @@ class ANTBikeRadarDevice(
                     object : AntChannelHelper.ChannelAcquisitionListener {
                         override fun onChannelAcquired(channel: AntChannel) {
                             channelAcquisitionHandle = null
+                            if (isShutDown) {
+                                closeAndReleaseChannel(channel, "late onChannelAcquired post-shutdown")
+                                return
+                            }
                             antChannel = channel
                             try {
                                 configureChannel(channel)
@@ -443,10 +449,18 @@ class ANTBikeRadarDevice(
         publishTargets()
     }
 
+    private fun ensureSensorsRegistered() {
+        if (isShutDown || sensorsRegistered()) return
+        setLastActive()
+        registerSensors()
+    }
+
     private fun publishTargets() {
         val targetsList = activeTargets.values.sortedBy { it.rangeMeters }
         val overallThreat = computeOverallThreatLevel(targetsList)
         val nowMs = SystemClock.elapsedRealtime()
+
+        ensureSensorsRegistered()
 
         RadarStateRepository.updateThreatState(
             RadarThreatState(
@@ -519,6 +533,9 @@ class ANTBikeRadarDevice(
             )
         )
         resetSensorsToClear()
+        if (sensorsRegistered()) {
+            unregisterSensors()
+        }
     }
 
     fun resetSensorsToClear() {
@@ -554,6 +571,7 @@ class ANTBikeRadarDevice(
     private fun ensureAntConnectedOnMetadataPage() {
         handler.removeCallbacks(watchdogRunnable)
         handler.postDelayed(watchdogRunnable, WATCHDOG_TIMEOUT_MS)
+        ensureSensorsRegistered()
         if (RadarStateRepository.getThreatState(RadarSource.ANT_PLUS).connectionState != RadarConnectionState.CONNECTED) {
             val targetsList = activeTargets.values.sortedBy { it.rangeMeters }
             RadarStateRepository.updateThreatState(
@@ -626,13 +644,9 @@ class ANTBikeRadarDevice(
             Log.w(TAG, "Error stopping companion ANT+ light device", e)
         }
         companionLightDevice = null
-        try {
-            antChannel?.close()
-            antChannel?.release()
-        } catch (e: Exception) {
-            Log.w(TAG, "Error closing ANT channel", e)
-        }
+        val channelToClose = antChannel
         antChannel = null
+        closeAndReleaseChannel(channelToClose, "shutDown")
         if (isServiceBound) {
             try {
                 mContext.unbindService(serviceConnection)
@@ -654,6 +668,22 @@ class ANTBikeRadarDevice(
         )
         resetSensorsToClear()
         super.shutDown()
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun closeAndReleaseChannel(channel: AntChannel?, reason: String) {
+        if (channel == null) return
+        try {
+            channel.close()
+        } catch (e: Exception) {
+            Log.w(TAG, "Error closing ANT channel ($reason)", e)
+        } finally {
+            try {
+                channel.release()
+            } catch (e: Exception) {
+                Log.w(TAG, "Error releasing ANT channel ($reason)", e)
+            }
+        }
     }
 
     @Suppress("TooGenericExceptionCaught")

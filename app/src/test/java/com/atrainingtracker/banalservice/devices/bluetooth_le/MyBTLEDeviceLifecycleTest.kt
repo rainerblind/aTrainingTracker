@@ -27,8 +27,12 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattService
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.BluetoothLeScanner
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -37,6 +41,7 @@ import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.sensor.MySensorManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -76,11 +81,18 @@ class MyBTLEDeviceLifecycleTest {
         deviceId: Long,
         address: String
     ) : MyBTLEDevice(context, sensorManager, DeviceType.HRM, deviceId, address) {
+        var testSdkInt: Int = Build.VERSION_CODES.S
+        var configureServicesCalls: Int = 0
+        override fun getBuildVersionSdkInt(): Int = testSdkInt
         override fun addSensors() {}
         override fun measurementCharacteristicUpdate(
             gatt: BluetoothGatt?,
             characteristic: BluetoothGattCharacteristic?
         ) {}
+        override fun configureServices(gatt: BluetoothGatt?) {
+            configureServicesCalls++
+            super.configureServices(gatt)
+        }
 
         fun getQueue(): Queue<BluetoothGattCharacteristic> = mReadCharacteristicQueue
         fun setGatt(gatt: BluetoothGatt?) { mBluetoothGatt = gatt }
@@ -408,7 +420,7 @@ class MyBTLEDeviceLifecycleTest {
     @Test
     fun testStartSearching_whenPermissionDenied_doesNotCallConnectGatt() {
         every {
-            ActivityCompat.checkSelfPermission(any(), Manifest.permission.BLUETOOTH_CONNECT)
+            ContextCompat.checkSelfPermission(any(), Manifest.permission.BLUETOOTH_CONNECT)
         } returns PackageManager.PERMISSION_DENIED
 
         val mockBtManager = mockk<BluetoothManager>(relaxed = true)
@@ -419,7 +431,9 @@ class MyBTLEDeviceLifecycleTest {
         every { mockBtManager.adapter } returns mockAdapter
         every { mockAdapter.getRemoteDevice("AA:BB:CC:DD:EE:02") } returns mockDevice
 
-        val device = TestBTLEDevice(mockContext, mockSensorManager, 2L, "AA:BB:CC:DD:EE:02")
+        val device = TestBTLEDevice(mockContext, mockSensorManager, 2L, "AA:BB:CC:DD:EE:02").apply {
+            testSdkInt = Build.VERSION_CODES.S
+        }
 
         // Act
         device.startSearching()
@@ -788,5 +802,121 @@ class MyBTLEDeviceLifecycleTest {
         )
         assertTrue("Paused STATE_DISCONNECTED TOCTOU must preserve mIsBackgroundReconnecting", device.isBackgroundReconnectingForTest())
         assertTrue("Paused STATE_DISCONNECTED TOCTOU must NOT schedule mReconnectRunnable", delayedRunnables.isEmpty())
+    }
+
+    @Test
+    @Tst("TST-STB-051.3")
+    fun bleConnectPermissionGate_allowsApi26To30WithoutBluetoothConnect_andEnforcesApi31Plus_tstStb051_3() {
+        every {
+            ContextCompat.checkSelfPermission(any(), Manifest.permission.BLUETOOTH_CONNECT)
+        } returns PackageManager.PERMISSION_DENIED
+        every {
+            ContextCompat.checkSelfPermission(any(), Manifest.permission.BLUETOOTH_ADMIN)
+        } returns PackageManager.PERMISSION_GRANTED
+        every {
+            ContextCompat.checkSelfPermission(any(), Manifest.permission.ACCESS_FINE_LOCATION)
+        } returns PackageManager.PERMISSION_GRANTED
+
+        mockkConstructor(android.bluetooth.le.ScanFilter.Builder::class)
+        every { anyConstructed<android.bluetooth.le.ScanFilter.Builder>().setDeviceAddress(any()) } answers {
+            self as android.bluetooth.le.ScanFilter.Builder
+        }
+        every { anyConstructed<android.bluetooth.le.ScanFilter.Builder>().build() } returns mockk(relaxed = true)
+        mockkConstructor(android.bluetooth.le.ScanSettings.Builder::class)
+        every { anyConstructed<android.bluetooth.le.ScanSettings.Builder>().setScanMode(any()) } answers {
+            self as android.bluetooth.le.ScanSettings.Builder
+        }
+        every { anyConstructed<android.bluetooth.le.ScanSettings.Builder>().build() } returns mockk(relaxed = true)
+
+        // API 26 (Android 8.0) and API 30 (Android 11): all 6 GATT paths must work without BLUETOOTH_CONNECT
+        for (api in listOf(26, 30)) {
+            postedRunnables.clear()
+            MyBTLEDevice.clearScanTimestampsForTesting()
+
+            val mockBtManager = mockk<BluetoothManager>(relaxed = true)
+            val mockAdapter = mockk<BluetoothAdapter>(relaxed = true)
+            val mockScanner = mockk<BluetoothLeScanner>(relaxed = true)
+            val mockBtDevice = mockk<BluetoothDevice>(relaxed = true)
+            val gatt = mockk<BluetoothGatt>(relaxed = true)
+            val scanDevice = mockk<BluetoothDevice>(relaxed = true)
+            val scanResult = mockk<ScanResult>(relaxed = true)
+
+            every { mockContext.getSystemService(Context.BLUETOOTH_SERVICE) } returns mockBtManager
+            every { mockBtManager.adapter } returns mockAdapter
+            every { mockAdapter.isEnabled } returns true
+            every { mockAdapter.bluetoothLeScanner } returns mockScanner
+            every { mockAdapter.getRemoteDevice("AA:BB:CC:DD:EE:26") } returns mockBtDevice
+            every { mockBtDevice.connectGatt(any(), any(), any(), any()) } returns gatt
+            every { scanDevice.address } returns "AA:BB:CC:DD:EE:26"
+            every { scanDevice.connectGatt(any(), any(), any(), any()) } returns gatt
+            every { scanResult.device } returns scanDevice
+            every { gatt.readCharacteristic(any()) } returns true
+
+            val device = TestBTLEDevice(mockContext, mockSensorManager, 10L + api, "AA:BB:CC:DD:EE:26").apply {
+                testSdkInt = api
+            }
+
+            // 1. triggerGattConnect (startSearching with scanner unavailable -> direct connect)
+            every { mockAdapter.bluetoothLeScanner } returns null
+            device.startSearching()
+            while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+            verify(exactly = 1) { mockBtDevice.connectGatt(mockContext, false, any(), BluetoothDevice.TRANSPORT_LE) }
+
+            // 2. onScanResult connect (scan assist callback)
+            val scanCallbackSlot = io.mockk.slot<ScanCallback>()
+            every { mockAdapter.bluetoothLeScanner } returns mockScanner
+            every { mockScanner.startScan(any(), any(), capture(scanCallbackSlot)) } returns Unit
+            val startScanMethod = MyBTLEDevice::class.java.getDeclaredMethod("startScanAssistance", BluetoothAdapter::class.java)
+            startScanMethod.isAccessible = true
+            startScanMethod.invoke(device, mockAdapter)
+            assertTrue("Scan callback must be captured on API $api", scanCallbackSlot.isCaptured)
+            scanCallbackSlot.captured.onScanResult(1, scanResult)
+            verify(exactly = 1) { scanDevice.connectGatt(mockContext, false, any(), BluetoothDevice.TRANSPORT_LE) }
+            while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+
+            // 3. onConnectionStateChange -> discoverServices()
+            device.setGatt(gatt)
+            device.getGattCallback().onConnectionStateChange(gatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+            verify(exactly = 1) { gatt.discoverServices() }
+
+            // 4. processNextGattOperation -> readCharacteristic()
+            device.getQueue().add(mockCharacteristic)
+            device.readNextCharacteristic()
+            while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+            verify(exactly = 1) { gatt.readCharacteristic(mockCharacteristic) }
+
+            // 5. readNextCharacteristic (empty queue) -> configureServices()
+            device.readNextCharacteristic()
+            while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+            assertEquals("configureServices must execute on API $api", 1, device.configureServicesCalls)
+
+            // 6. closeGattSafely -> disconnect() & close()
+            device.disconnectFromGatt()
+            while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+            verify(atLeast = 1) { gatt.disconnect() }
+            verify(atLeast = 1) { gatt.close() }
+        }
+
+        // API 31 (Android 12): BLUETOOTH_CONNECT denial must block discoverServices, configureServices, and closeGattSafely
+        postedRunnables.clear()
+        val api31Gatt = mockk<BluetoothGatt>(relaxed = true)
+        val api31Device = TestBTLEDevice(mockContext, mockSensorManager, 99L, "AA:BB:CC:DD:EE:31").apply {
+            testSdkInt = Build.VERSION_CODES.S
+            setGatt(api31Gatt)
+            setStateForTesting(MyBTLEDevice.State.SEARCHING)
+        }
+        api31Device.getGattCallback().onConnectionStateChange(api31Gatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+        verify(exactly = 0) { api31Gatt.discoverServices() }
+
+        api31Device.readNextCharacteristic()
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+        assertEquals("configureServices must be blocked on API 31 when BLUETOOTH_CONNECT denied", 0, api31Device.configureServicesCalls)
+
+        api31Device.disconnectFromGatt()
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+        verify(exactly = 0) { api31Gatt.disconnect() }
+        verify(exactly = 0) { api31Gatt.close() }
     }
 }

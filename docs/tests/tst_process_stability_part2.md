@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.167  
+**Version**: 1.0.171  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 144
+**Total Tests**: 145
 
 ---
 
@@ -2245,25 +2245,25 @@
 
 ---
 
-### TST-PRO-150: **Schichtwechsel Memory Hygiene, `language_server` RSS Boundary Guard, Master Rotation Telemetry & Opt-In Chat Pruning Suite (`ATT-10241`)** [Verified]
+### TST-PRO-150: **Schichtwechsel Memory Hygiene, `language_server` RSS Boundary Guard, Master Rotation Telemetry & Opt-In Chat Pruning Suite (`ATT-10241`, `ATT-10350`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-150` (`REQ-PRO-150.1`–`REQ-PRO-150.5`)
 - **Component**: `tools/agent_emulator.py`, `tools/host_memory_hygiene.py`, `tools/archive_schicht_chats.py`, `tools/test_agent_emulator.py`, `tools/test_host_memory_hygiene.py`, `tools/test_archive_schicht_chats.py`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/rules/aspice_governance.md`, `docs/management/tooling_and_doc_inventory.md`
-- **Jira**: `ATT-10241`
+- **Jira**: `ATT-10241`, `ATT-10350`
 - **Test Description**:
   1. *Emulator Shutdown Subcommand & Physical-Phone Isolation (`TST-PRO-150.1`, `tools/test_agent_emulator.py`)*:
      • Verify `agent_emulator.py shutdown` acquires `/tmp/att_emulator.lock`, invokes `adb -s <emu> emu kill` only on `emulator-*` serials with graceful fallback when `emu kill` fails/times out, exits `0` cleanly when no emulator is running, and never targets physical USB serials. Tag `@tst("TST-PRO-150.1")`.
-  2. *`language_server` RSS+Swap Boundary Guard & IDLE Safety Gate (`TST-PRO-150.2`, `tools/test_host_memory_hygiene.py`)*:
-     • Verify `/proc/<pid>/status` `VmRSS` + `VmSwap` multi-PID summation, zero swap, missing `/proc` / non-Linux graceful handling, `MemAvailable` parsing from `/proc/meminfo`, invalid threshold (`<= 0`) rejection, below-threshold exit `0` with zero trigger writes, above-threshold atomic `restart_requested.json` write when external helper marker/systemd is detected, PO alert + `IDLE` pause when no helper is installed, and non-zero refusal with zero trigger writes when any `sprint/*` branch exists or `schicht_master_state.json` is non-`IDLE` or corrupted. Tag `@tst("TST-PRO-150.2")`.
-  3. *Master Transcript Rotation & Compaction Telemetry (`TST-PRO-150.3`, `tools/test_host_memory_hygiene.py`)*:
-     • Verify step count and byte-size extraction on sample transcript files (including missing/empty transcripts) and emission of rotation/`/compact` advisory when `steps > 500` or weekly boundary is signaled. Tag `@tst("TST-PRO-150.3")`.
+  2. *`language_server` RSS+Swap Boundary Guard, Non-Blocking Continue & Deduplicated Jira PO Alert (`TST-PRO-150.2`, `tools/test_host_memory_hygiene.py`)*:
+     • Verify `/proc/<pid>/status` `VmRSS` + `VmSwap` multi-PID summation, zero swap, missing `/proc` / non-Linux graceful handling, `MemAvailable` parsing from `/proc/meminfo`, invalid threshold (`<= 0`) rejection, below-threshold exit `0` with zero trigger writes, above-threshold atomic `restart_requested.json` write when external helper marker/systemd is detected, always-continue exit `0` (`notify_continue`) + create-once vs. comment-update + `rank-top` deduplication for `host-memory-hygiene-alert` (`Verbesserung`, `ATT-232`, `human-execution,host-memory-hygiene-alert,tier-c`, assigned `human`, `add_to_sprint=False`) when no helper is installed, fail-open `stderr` warning + exit `0` on Jira outages, `--no-jira` / `--dry-run` suppression, and non-zero refusal with zero trigger writes when any `sprint/*` branch exists or `schicht_master_state.json` is non-`IDLE` or corrupted. Tag `@tst("TST-PRO-150.2")`.
+  3. *Master Transcript Rotation Telemetry & Deduplicated Jira PO Alert (`TST-PRO-150.3`, `tools/test_host_memory_hygiene.py`)*:
+     • Verify step count and byte-size extraction on sample transcript files (including missing/empty transcripts), emission of rotation/`/compact` advisory when `steps > 500` or weekly boundary is signaled, create-once vs. comment-update + `rank-top` deduplication for `master-transcript-rotation-alert` (`Verbesserung`, `ATT-232`, `human-execution,master-transcript-rotation-alert,tier-c`, assigned `human`, `add_to_sprint=False`), fail-open exit `0` on Jira error, and `--no-jira` / `--dry-run` behavior. Tag `@tst("TST-PRO-150.3")`.
   4. *Opt-In Archived Conversation Pruning & Safety Invariants (`TST-PRO-150.4`, `tools/test_archive_schicht_chats.py`)*:
      • Verify default invocation without `--prune-archived-older-than-days` never calls `DeleteConversation`; verify `--prune-archived-older-than-days <N>` rejects `N < 1`, respects `--dry-run` with zero deletes, and deletes strictly `archived == true` + `RUN_STATE_IDLE` + `schicht`/`stage6` allowlisted chats older than `N` days while preserving Master, pinned, starred, current `ANTIGRAVITY_CONVERSATION_ID`, unmatched PO chats, and non-older archived chats (plus unreachable `ConversationService` best-effort handling). Tag `@tst("TST-PRO-150.4")`.
-  5. *Governance, Skills & Rule 8.10 Inventory Contracts (`TST-PRO-150.5`, `tools/test_host_memory_giene.py`, `tools/verify_skills.py`)*:
-     • Verify `sprint-planner/SKILL.md`, `schicht-orchestrator/SKILL.md`, `aspice_governance.md` (`v1.0.41`), and `tooling_and_doc_inventory.md` (`host_memory_hygiene.py` registered citing the 2026-12-06/07 OOM outage) pass skill and governance checks. Tag `@tst("TST-PRO-150.5")`.
+  5. *Governance, Skills & Rule 8.10 Inventory Contracts (`TST-PRO-150.5`, `tools/test_host_memory_hygiene.py`, `tools/verify_skills.py`)*:
+     • Verify `sprint-planner/SKILL.md`, `schicht-orchestrator/SKILL.md` (Phase C Step 3 always-continue + Jira notification contract), `aspice_governance.md` (resilient version check `>= 1.0.44` + `Rule 2.2`), and `tooling_and_doc_inventory.md` (`host_memory_hygiene.py` registered citing the 2026-12-06/07 OOM outage) pass skill and governance checks alongside stdlib-only AST enforcement. Tag `@tst("TST-PRO-150.5")`.
 
 ---
 
@@ -2588,10 +2588,33 @@
 
 ---
 
+### TST-STB-051: **`CyclingPowerMetricsDevice` Reset, `ANTBikeRadarDevice` Registration/Shutdown, Android 8–11 BLE Gate & Periodic Scheduler Hardening Suite** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-STB-051` (`REQ-STB-051.1`–`REQ-STB-051.4`)
+- **Component**: `CyclingPowerMetricsDevice.java`, `ANTBikeRadarDevice.kt`, `BANALService.java`, `MyBTLEDevice.java`, `VerticalSpeedAndSlopeDevice.java`, `HRVMetricsDevice.kt`, `PerDeviceHrvController.kt`
+- **Jira**: `ATT-10111`
+- **Test Description**:
+  1. *Cross-Workout `CyclingPowerMetricsDevice` Reset via `RESET_ACCUMULATORS_INTENT` (`TST-STB-051.1`, `CyclingPowerMetricsDeviceTest.kt`)*:
+     • Capture the `BroadcastReceiver` registered by `MyDevice` for `BANALService.RESET_ACCUMULATORS_INTENT`, accumulate Workout #1 cycling power (`NP`, `IF`, `TSS`, `Work kJ`, depleted `W'bal`, `5s`/`1m`/`5m`/`20m` MMP averages & peaks, `mActivePowerDurationSec`, in-ride HR-drift calibration samples & `LIVE_HR_DRIFT`), invoke `receiver.onReceive(context, intent)`, and verify all 15 `MySensor`s clear to `null` (preserving Rule 52 zero-phantom `W'bal`), all internal accumulators/calibration flags reset (`isInRideCalibrated == false`, `inRidePowerSamplesCount == 0`, MMP peaks `null`), and Workout #2 starts fresh without Workout #1 leakage. Tag `@Tst("TST-STB-051.1")`.
+  2. *`ANTBikeRadarDevice` 6-Sensor Registration, Watchdog Re-Registration & Shutdown Channel Safety (`TST-STB-051.2`, `ANTBikeRadarDeviceTest.kt`)*:
+     • Verify first valid target/metadata packet invokes `MySensorManager.registerSensors(...)` once with all 6 `RADAR_*` scalar sensors (`RADAR_THREAT_COUNT`, `RADAR_CLOSEST_DISTANCE_m`, `RADAR_APPROACH_SPEED_mps`, `RADAR_VEHICLE_COUNT`, `RADAR_PASSING_DISTANCE_m`, `RADAR_LARGE_VEHICLE_COUNT`) and activates all 6 (`isActivated == true`), subsequent packets do not re-broadcast `SENSORS_CHANGED`, `onWatchdogTimeout()` unregisters them cleanly, and a subsequent packet re-registers and re-activates them before publishing 1-Hz scalar values.
+     • Verify `isShutDown` field carries `Modifier.VOLATILE`, `shutDown()` invokes `antChannel.release()` inside `finally` even when `antChannel.close()` throws `RuntimeException`, and late `serviceConnection.onServiceConnected` / `onChannelAcquired` callbacks arriving after `shutDown()` close & release the channel without assigning `antChannel`, calling `open()`, or spawning `ANTBikeLightDevice`. Tag `@Tst("TST-STB-051.2")`.
+  3. *Android 8–11 (API 26–30) vs Android 12+ (API 31+) `BLUETOOTH_CONNECT` Gate (`TST-STB-051.3`, `BANALServiceLifecycleTest.kt`, `MyBTLEDeviceLifecycleTest.kt`)*:
+     • With `ContextCompat.checkSelfPermission(..., BLUETOOTH_CONNECT)` returning `PERMISSION_DENIED` and `FEATURE_BLUETOOTH_LE == true`, verify `BANALService.isProtocolSupported(context, BLUETOOTH_LE, sdkInt)` returns `true` for `sdkInt` in `{26, 28, 30}` and `false` for `sdkInt` in `{31, 34}` (returning `true` on `31`/`34` once granted).
+     • On `MyBTLEDevice`, verify with `testSdkInt` in `{26, 30}` and `BLUETOOTH_CONNECT == PERMISSION_DENIED` that all 6 GATT paths (`triggerGattConnect`, `onScanResult` connect, `discoverServices`, `closeGattSafely`, `processNextGattOperation`, `readNextCharacteristic` -> `configureServices`) execute normally, while `testSdkInt = 31` (`Build.VERSION_CODES.S`) blocks cleanly on denial (updating existing denial tests at `MyBTLEDeviceLifecycleTest.kt:361, 409` to `Build.VERSION_CODES.S`) and `ArchitectureConformanceContractTest` verifies `MyBTLEDevice.java <= 1,500` LoC. Tag `@Tst("TST-STB-051.3")`.
+  4. *Deterministic Zero-`Thread.sleep` Periodic Scheduler Hardening (`TST-STB-051.4`, `ScheduledMetricsDeviceHardeningTest.kt`)*:
+     • Across `CyclingPowerMetricsDevice`, `VerticalSpeedAndSlopeDevice`, `HRVMetricsDevice`, and `PerDeviceHrvController`, invoke the scheduled tick runnable deterministically (zero `Thread.sleep`) with a transient `RuntimeException` on Tick 1 followed by valid telemetry on Tick 2, asserting Tick 1 does not propagate/kill the scheduler and Tick 2 publishes fresh sensor output; verify all 4 schedulers spawn named daemon threads (`isDaemon == true`) via `Future.get(2, TimeUnit.SECONDS)`; verify `VerticalSpeedAndSlopeDevice.shutDown()` invokes `shutdownNow()`; verify SWE.3 `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`, `SystemLiveTrackingRequirementsContractTest`, `:app:pmdMain`, and `:app:detekt`. Tag `@Tst("TST-STB-051.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.169` | 2026-12-09 | Lane 2 Author (`ATT-10111`, `--as agent1`) | `ATT-10111` | Promoted `TST-STB-051` (`TST-STB-051.1`–`.4`, `@Tst`-linked across `CyclingPowerMetricsDeviceTest` `27/27`, `ANTBikeRadarDeviceTest` `24/24`, `BANALServiceLifecycleTest` `6/6`, `MyBTLEDeviceLifecycleTest` `17/17`, `ScheduledMetricsDeviceHardeningTest` `1/1`) to `[Verified]` after `188/188` Tier-1 targeted & contract tests PASS across `17` suites (`0` fail, `0` err, `0` skip), `:app:detekt` `0` issues, `:app:pmdMain` `0` new violations, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10111/`). |
+| `1.0.168` | 2026-12-09 | Lane 2 Author (`ATT-10111`, `--as agent1`) | `ATT-10111` | Added `[Planned]` `TST-STB-051` (`TST-STB-051.1`–`.4`) covering `CyclingPowerMetricsDevice` cross-workout reset via `RESET_ACCUMULATORS_INTENT`, `ANTBikeRadarDevice` 6-sensor registration/re-registration & `@Volatile`/`try/finally` shutdown channel safety, Android 8–11 (API 26–30) vs API 31+ `BLUETOOTH_CONNECT` boundary in `BANALService` & `MyBTLEDevice`, and zero-`Thread.sleep` periodic scheduler exception containment, named daemon threads & `shutdownNow()` (`ATT-10088` *G-14*/*G-15*/*G-08*/*G-16*/*G-09*). |
 | `1.0.167` | 2026-12-09 | Lane 1 Author (`ATT-10323`, `--as agent1`) | `ATT-10323` | Promoted `TST-STB-050` (`TST-STB-050.1`–`.3`, `@Tst`-linked across `AutoPauseBroadcastCoordinatorTest` `2/2`, `TrackerServiceStateMachineCharacterisationTest` `11/11`, `WheelSpeedFreshnessTrackerTest` `4/4`, `AttFusedColdStartHelperTest` `5/5`, `AttFusedDeviceTest` `17/17`, `SpeedAndLocationDevice_ATTFusedTest` `51/51`, `SpeedAndLocationDeviceIndoorAndRestCouplingTest` `12/12`) to `[Verified]` after `161/161` Tier-1 targeted tests PASS across 12 suites (`0` fail, `0` err, `0` skip), `:app:pmdMain` `0` new violations, `:app:detekt` `0` findings, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10323/`). |
 | `1.0.166` | 2026-12-09 | Lane 1 Author (`ATT-10323`, `--as agent1`) | `ATT-10323` | Added `[Planned]` `TST-STB-050` (`TST-STB-050.1`–`.3`) covering delayed `mDbExecutor` Auto-Pause broadcast race & stale-pause cancellation, bidirectional self-healing & symmetric resume-race grace, and immediate moving-wheel (`>= 1.5 m/s`) cold-start unpinning with unhalved fused speed & preserved indoor/stationary-wheel/no-wheel-IMU-rest vetoes (`ATT-10323`). |
 | `1.0.165` | 2026-12-09 | Lane 1 Author (`ATT-10134`, `--as agent1`) | `ATT-10134` | Promoted `TST-STB-049` (`TST-STB-049.1`–`.4`, `@Tst`-linked across `DatabaseSchemaMigrationAndLayoutIntegrityTest.kt` `7/7` PASS & `SqliteSchemaParityContractTest.kt` `13/13` PASS) to `[Verified]` after `159/159` Tier-1 targeted tests PASS across `23` suites (`0` fail, `0` err, `0` skip), `:app:detekt` `0` findings, `:app:pmdMain` `0` unbaselined violations, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10134/`). |
@@ -2763,3 +2786,5 @@
 | `1.0.130` | 2026-12-07 | Lane 1 Author (`ATT-9518`, `--as agent1`) | `ATT-9518` | Added `[Planned]` `TST-PRO-151` (`TST-PRO-151.1`–`.3`) for `auto_gate` dependency-based test selection, un-gated/chore-smuggled fix-up refusal in `verify_requirement_governance.py` & `parallel_sprint_lock.py`, and AC 3 gate-yield parity (`C-04`). |
 | `1.0.131` | 2026-12-07 | Lane 1 Author (`ATT-9518`, `--as agent1`) | `ATT-9518` | Promoted `TST-PRO-151` (`TST-PRO-151.1`–`.3`, `@tst`-linked across `test_auto_gate.py`, `test_verify_requirement_governance.py`, `test_parallel_sprint_lock.py`) to `[Verified]` after `324/324` Python tests PASS across 7 suites (`181/181` in `test_auto_gate`, `test_parallel_sprint_lock`, `test_jira_util`, `test_sprint_metrics`, `test_method_scorecard`, `test_flock_serialization` + `143/143` in `test_verify_requirement_governance`), `verify_requirement_governance.py` exit `0`, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-9518/`). |
 | `1.0.144` | 2026-12-07 | Lane 3 Author (`ATT-10163`, `--as agent1`) | `ATT-10163` | Updated `TST-PRO-145` (`TST-PRO-145.1`–`.3`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `tools/test_po_weekly_session.py`) to `[Verified]` (`364/364` Python tests PASS across 4 suites, `verify_skills.py` `12/12` PASS). |
+| `1.0.145` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Refined `[Planned]` `TST-PRO-150.2`, `.3`, `.5` for always-continue exit `0`, deduplicated top-of-Product-Backlog Jira alerts (`host-memory-hygiene-alert`, `master-transcript-rotation-alert`), fail-open Jira resilience, and resilient `aspice_governance.md` version verification. |
+| `1.0.146` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Promoted `TST-PRO-150` (`TST-PRO-150.1`–`.5`, `@tst`-linked across `test_host_memory_hygiene.py`, `test_archive_schicht_chats.py`, `test_agent_emulator.py`) to `[Verified]` (`19/19` `test_host_memory_hygiene.py` + `test_host_hygiene_watchdog.py` PASS, `verify_skills.py` `12/12` PASS, `verify_requirement_governance.py` PASS). |

@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.109  
+**Version**: 1.0.110  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -869,10 +869,11 @@
  (ATT-3555: [Verbesserung] Compare estimated HRVT1/HRVT2 against configured training zones with multi-session consensus and anchor-based updates (ZoneCalculationMath))
  (ATT-7310: [Feature] Enable anchor-based Heart Rate training zone updates from HRVT1/HRVT2 consensus)
 
-### TST-PER-046: **DFA a1 Autonomic Durability, Two-Tier Regimes, Pace Formatting & Drift Verification Suite** [Verified]
+### TST-PER-046: **DFA a1 Autonomic Durability, Two-Tier Regimes, Pace Formatting & Drift Verification Suite** [Implemented] (Reverted: ATT-10351)
 - **Requirement(s)**: `REQ-PER-038` (`REQ-PER-038.1`..`REQ-PER-038.6`)
 - **Component**: `HrvDurabilityCalculatorTest.kt`, `HrvDurabilityCardTest.kt`, `WorkoutDataMapperDurabilityTest.kt`, `TranslationParityTest`
 - **Jira**: `ATT-4970`, `ATT-10309`
+- **Reverted By**: `ATT-10351` (2026-12-09) — Severity-major follow-up bug ATT-10351 filed against accepted ticket ATT-10309
 - **Test Description**:
   1. *Two-Tier Duration Regime Window Selection & Non-Overlap Test (`TST-PER-046.1`, `HrvDurabilityCalculatorTest.kt`)*:
   • Verify Long Endurance (`>= 70 min` / `>= 4,200 s`) bounds fresh baseline to `[900, 2700] s` (`15–45m`), late segment to `> 3600 s` (`>60m`), exposes `LONG_ENDURANCE` metadata (`15..45`, `60..null`), and rejects artifact rate `> 5.0%`.

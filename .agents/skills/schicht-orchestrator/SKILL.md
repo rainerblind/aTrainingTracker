@@ -114,7 +114,7 @@ When the Master receives `SCHICHT_CLOSED` (or starts from `IDLE` at `Schichtwech
    * Uses `ConversationService/UpdateConversation` (`"annotations": {"archived": true}`) to keep the **3 most recent `Schicht` conversations** visible while archiving older idle `Schicht` chats and older idle Stage 6 Cold Review chats (`DeleteConversation` is never called by default; `ANTIGRAVITY_CONVERSATION_ID`, non-idle, pinned, starred, and unmatched interactive PO chats are never archived).
    * Periodic opt-in pruning (`ATT-10241` / `REQ-PRO-150.4`): when explicitly enabled (e.g. weekly or manual maintenance via `--prune-archived-older-than-days 14`, supporting `--dry-run`), `DeleteConversation` runs strictly on already-archived, `RUN_STATE_IDLE`, unpinned/unstarred `Schicht`/`Stage 6` conversations older than `N` days (`N >= 1`, never Master or unmatched interactive PO chats).
    * Strictly **best-effort**: if `ANTIGRAVITY_LS_ADDRESS`/`ANTIGRAVITY_CSRF_TOKEN` are unset or `ConversationService` returns an error, log the warning and continue Phase C without blocking the next `Schicht` spawn.
-3. **`language_server` RSS+Swap Boundary Guard & Master Rotation Telemetry (`ATT-10241` / `REQ-PRO-150.2`–`.3`)**:
+3. **`language_server` RSS+Swap Boundary Guard & Master Rotation Telemetry (`ATT-10241`, `ATT-10350` / `REQ-PRO-150.2`–`.3`)**:
    * Strictly **after** `SCHICHT_CLOSED` (verified `state == "IDLE"` in `schicht_master_state.json` and zero active `sprint/*` branches) and **before** spawning the next `Schicht`, run:
      ```bash
      python3 tools/host_memory_hygiene.py \
@@ -122,10 +122,12 @@ When the Master receives `SCHICHT_CLOSED` (or starts from `IDLE` at `Schichtwech
        --master-id "<MASTER_ID>"
      ```
    * **Never self-kill mid-`Schicht`.** Interpret the exit code deterministically:
-     * **Exit `0` (`proceed`, `< 4096 MiB`)**: RSS/swap and host `MemAvailable` logged cleanly; proceed to Step 4. If Master transcript telemetry flags `> 500` steps or weekly rollover (`--weekly-rollover`), advise/execute Master conversation rotation or `/compact`.
-     * **Exit `10` (`restart_requested`, `>= 4096 MiB` with external host helper installed)**: `~/.cache/att_host_hygiene/restart_requested.json` was written atomically; keep `state = "IDLE"`, end the turn cleanly without spawning the next `Schicht`, and wait for the external helper to restart Antigravity and auto-resume Master.
-     * **Exit `11` (`pause_manual_restart`, `>= 4096 MiB` without external helper)**: keep `state = "IDLE"`, do **NOT** spawn the next `Schicht`, and surface the actionable PO alert with exact RSS/swap and `MemAvailable` figures requesting a manual Antigravity restart.
-     * **Exit `1` (`refused_not_idle`)**: active `sprint/*` branch or non-`IDLE`/corrupted state; abort trigger/spawn and reconcile before proceeding.
+     * **Exit `0` (`proceed` / `notify_continue`)**:
+       * `< 4096 MiB` (`proceed`): RSS/swap and host `MemAvailable` logged cleanly; proceed immediately to Step 4.
+       * `>= 4096 MiB` without external host helper (`notify_continue`, `ATT-10350`): `host_memory_hygiene.py` creates or updates a deduplicated top-of-Product-Backlog Jira ticket (`host-memory-hygiene-alert`, Epic `ATT-232`, `human-execution`, `tier-c`, assigned `human`, fail-open on Jira errors) — **NEVER pause in `IDLE` or halt the next `Schicht`**; proceed immediately to Step 4.
+       * Master transcript rotation advisory (`> 500` steps or `--weekly-rollover`): `host_memory_hygiene.py` creates or updates a deduplicated top-of-Product-Backlog Jira ticket (`master-transcript-rotation-alert`, Epic `ATT-232`, `human-execution`, `tier-c`, assigned `human`, fail-open) while exiting `0` so Step 4 continues uninterrupted.
+     * **Exit `10` (`restart_requested`, `>= 4096 MiB` with external host helper installed)**: `~/.cache/att_host_hygiene/restart_requested.json` was written atomically at verified `IDLE`; keep `state = "IDLE"`, end the turn cleanly without spawning the next `Schicht`, and wait for the external helper to restart Antigravity and auto-resume Master.
+     * **Exit `1` (`refused_not_idle`)**: active `sprint/*` branch or non-`IDLE`/corrupted state; abort external trigger/spawn and reconcile before proceeding.
 4. **Check Eligible Work Queue & Weekly Rollover Truthfulness (No Empty `Schicht` Conversations)**:
    * On weekly rollover (or first `Schicht` of a new ISO week), ensure prior-week PO session truthfulness is reconciled via `python3 tools/po_weekly_session.py ensure-truthfulness --week <prev_iso_week>` (or delegate to the new `Schicht` Coordinator in Ceremony 1).
    * Query active carryover WIP and `Vom PO Freigegeben` (ID `447`, excluding `human-execution` tickets).
