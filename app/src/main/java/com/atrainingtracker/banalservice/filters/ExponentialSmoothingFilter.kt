@@ -63,11 +63,17 @@ open class ExponentialSmoothingFilter(
     override fun newValue(value: Number?) {
         if (value != null) {
             val d = value.toDouble()
+            if (!d.isFinite()) {
+                return
+            }
             if (!mIsInitialized) {
                 mFilteredValue = d
                 mIsInitialized = true
             } else {
-                mFilteredValue = mAlpha * d + (1 - mAlpha) * mFilteredValue
+                val next = mAlpha * d + (1.0 - mAlpha) * mFilteredValue
+                if (next.isFinite()) {
+                    mFilteredValue = next
+                }
             }
         }
     }

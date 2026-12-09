@@ -21,15 +21,23 @@ package com.atrainingtracker.banalservice.filters
 import com.atrainingtracker.banalservice.sensor.SensorType
 
 data class FilterData @JvmOverloads constructor(
-    @JvmField var deviceName: String?,
-    @JvmField var sensorType: SensorType,
-    @JvmField var filterType: FilterType,
-    @JvmField var filterConstant: Double,
-    @JvmField var deviceId: Long = -1L
+    @JvmField val deviceName: String?,
+    @JvmField val sensorType: SensorType,
+    @JvmField val filterType: FilterType,
+    @JvmField val filterConstant: Double,
+    @JvmField val deviceId: Long = -1L
 ) {
     val hashKey: String
         get() {
             val deviceKey = if (deviceId > 0L) "id:$deviceId" else deviceName
             return "$deviceKey-${sensorType.name}-${filterType.name}-$filterConstant"
+        }
+
+    /** Returns an immutable normalized copy forcing INSTANTANEOUS when filtering is unsupported (REQ-TRK-102.3). */
+    fun normalized(): FilterData =
+        if (!sensorType.filteringPossible && filterType != FilterType.INSTANTANEOUS) {
+            copy(filterType = FilterType.INSTANTANEOUS)
+        } else {
+            this
         }
 }

@@ -33,11 +33,26 @@ public class MyAccumulatorSensor<N extends Number> extends MySensor<N> {
     protected volatile N mLastAbsoluteValue;
     private final BinaryOperator<N> mAddOp;
     private final BinaryOperator<N> mSubOp;
+    private final Object mNotificationLock = new Object();
+
+    private static boolean isFiniteNumber(Number value) {
+        return value != null && isFiniteValue(value);
+    }
+
+    private void notifyListeners(N value) {
+        for (SensorListener sensorListener : mSensorListeners) {
+            sensorListener.newValue(value);
+        }
+    }
 
     @Override
     @Deprecated
     // Do not use the newValue method directly. Use the accumulate method instead.
     public void newValue(N value) {
+        if (!isFiniteNumber(value)) {
+            logNonFiniteDrop("accumulator.newValue", value);
+            return;
+        }
         super.newValue(value);
     }
 
@@ -51,23 +66,30 @@ public class MyAccumulatorSensor<N extends Number> extends MySensor<N> {
 
 
     public void accumulate(N absoluteValue) {
-        N incrementBy = null;
-        synchronized (this) {
-            if (mLastAbsoluteValue != null) {
-                N diff = sub(absoluteValue, mLastAbsoluteValue);
-                if (diff.doubleValue() >= 0) {
-                    incrementBy = diff;
-                } else {
-                    android.util.Log.w(TAG, "Negative increment detected (" + diff + "). Sensor reset or wrap-around? Ignoring.");
-                }
-            }
-            mLastAbsoluteValue = absoluteValue;
+        if (!isFiniteNumber(absoluteValue)) {
+            logNonFiniteDrop("accumulate", absoluteValue);
+            return;
         }
-        if (incrementBy != null) {
-            increment(incrementBy);
+        synchronized (mNotificationLock) {
+            N incrementBy = null;
+            synchronized (this) {
+                if (mLastAbsoluteValue != null) {
+                    N diff = sub(absoluteValue, mLastAbsoluteValue);
+                    if (!isFiniteNumber(diff)) { logNonFiniteDrop("accumulate.diff", diff); return; }
+                    if (diff.doubleValue() >= 0) {
+                        incrementBy = diff;
+                    } else {
+                        try {
+                            android.util.Log.w(TAG, "Negative increment detected (" + diff
+                                    + "). Sensor reset or wrap-around? Ignoring.");
+                        } catch (Throwable ignored) { }
+                    }
+                }
+                mLastAbsoluteValue = absoluteValue;
+            }
+            if (incrementBy != null) increment(incrementBy);
         }
     }
-
 
     public void increment(N incrementBy) {
         increment(incrementBy, Boolean.TRUE.equals(mRespectPause));
@@ -76,27 +98,29 @@ public class MyAccumulatorSensor<N extends Number> extends MySensor<N> {
     /**
      * Increments this accumulator by {@code incrementBy}, optionally overriding pause gating so
      * callers such as {@link com.atrainingtracker.banalservice.devices.ClockDevice} can evaluate
-     * active/paused state once per tick across multiple coupled sensors ({@code REQ-TRK-099.1}).
+     * active/paused state once per tick ({@code REQ-TRK-099.1}). Listener dispatch is serialized
+     * under {@link #mNotificationLock} outside {@code synchronized (this)} ({@code REQ-TRK-102.4}).
      */
     public void increment(N incrementBy, boolean respectPause) {
+        if (!isFiniteNumber(incrementBy)) { logNonFiniteDrop("increment", incrementBy); return; }
         if (respectPause && (!TrainingApplication.isTracking() || TrainingApplication.isPaused() || TrainingApplication.isAutoPaused())) {
-            // do nothing
-        } else {
+            return;
+        }
+        synchronized (mNotificationLock) {
             N currentTotal = null;
             boolean active;
             synchronized (this) {
                 active = mActivated;
                 if (active) {
-                    mValue = add(mValue, incrementBy);
+                    N nextValue = add(mValue, incrementBy);
+                    N nextTotal = isFiniteNumber(nextValue) ? add(mInitialValue, nextValue) : null;
+                    if (!isFiniteNumber(nextTotal)) { logNonFiniteDrop("increment.overflow", nextValue); return; }
+                    mValue = nextValue;
                     mLastUpdateTimestamp = System.currentTimeMillis();
-                    currentTotal = add(mInitialValue, mValue);
+                    currentTotal = nextTotal;
                 }
             }
-            if (active) {
-                for (SensorListener sensorListener : mSensorListeners) {
-                    sensorListener.newValue(currentTotal);
-                }
-            }
+            if (active) notifyListeners(currentTotal);
         }
     }
 
@@ -152,15 +176,19 @@ public class MyAccumulatorSensor<N extends Number> extends MySensor<N> {
         N initialVal = zeroValue;
         if (myDevice != null && myDevice.getMySensorManager() != null) {
             Object registeredInitial = myDevice.getMySensorManager().getInitialValue(sensorType);
-            if (registeredInitial instanceof Number) {
+            if (registeredInitial instanceof Number && isFiniteNumber((Number) registeredInitial)) {
+                N candidate = null;
                 if (zeroValue instanceof Double) {
-                    initialVal = (N) Double.valueOf(((Number) registeredInitial).doubleValue());
+                    candidate = (N) Double.valueOf(((Number) registeredInitial).doubleValue());
                 } else if (zeroValue instanceof Integer) {
-                    initialVal = (N) Integer.valueOf(((Number) registeredInitial).intValue());
+                    candidate = (N) Integer.valueOf(((Number) registeredInitial).intValue());
                 } else if (zeroValue instanceof Long) {
-                    initialVal = (N) Long.valueOf(((Number) registeredInitial).longValue());
+                    candidate = (N) Long.valueOf(((Number) registeredInitial).longValue());
                 } else if (zeroValue instanceof Float) {
-                    initialVal = (N) Float.valueOf(((Number) registeredInitial).floatValue());
+                    candidate = (N) Float.valueOf(((Number) registeredInitial).floatValue());
+                }
+                if (isFiniteNumber(candidate)) {
+                    initialVal = candidate;
                 }
             }
         }
@@ -171,16 +199,26 @@ public class MyAccumulatorSensor<N extends Number> extends MySensor<N> {
     }
 
     public final void setInitialValue(N value) {
-        N currentTotal;
-        boolean active;
-        synchronized (this) {
-            mInitialValue = sub(value, mZeroValue);
-            currentTotal = add(mInitialValue, mValue);
-            active = mActivated;
+        if (!isFiniteNumber(value)) {
+            logNonFiniteDrop("setInitialValue", value);
+            return;
         }
-        if (active) {
-            for (SensorListener sensorListener : mSensorListeners) {
-                sensorListener.newValue(currentTotal);
+        synchronized (mNotificationLock) {
+            N currentTotal;
+            boolean active;
+            synchronized (this) {
+                N nextInitial = sub(value, mZeroValue);
+                N nextTotal = add(nextInitial, mValue);
+                if (!isFiniteNumber(nextInitial) || !isFiniteNumber(nextTotal)) {
+                    logNonFiniteDrop("setInitialValue.overflow", nextTotal);
+                    return;
+                }
+                mInitialValue = nextInitial;
+                currentTotal = nextTotal;
+                active = mActivated;
+            }
+            if (active) {
+                notifyListeners(currentTotal);
             }
         }
     }
@@ -195,15 +233,15 @@ public class MyAccumulatorSensor<N extends Number> extends MySensor<N> {
     }
 
     public final void reset() {
-        boolean active;
-        synchronized (this) {
-            mInitialValue = sub(mZeroValue, mValue);
-            mLastAbsoluteValue = null;
-            active = mActivated;
-        }
-        if (active) {
-            for (SensorListener sensorListener : mSensorListeners) {
-                sensorListener.newValue(mZeroValue);
+        synchronized (mNotificationLock) {
+            boolean active;
+            synchronized (this) {
+                mInitialValue = sub(mZeroValue, mValue);
+                mLastAbsoluteValue = null;
+                active = mActivated;
+            }
+            if (active) {
+                notifyListeners(mZeroValue);
             }
         }
     }
@@ -213,22 +251,31 @@ public class MyAccumulatorSensor<N extends Number> extends MySensor<N> {
      * to {@code targetValue} without altering {@code mValue}, {@code mLastAbsoluteValue}, or
      * {@code MySensorManager}'s global initial-value map ({@code REQ-FIL-031.2}, {@code ATT-8917}).
      *
-     * <p>Listeners are notified outside {@code synchronized (this)} when activated.
+     * <p>Listeners are notified outside {@code synchronized (this)} when activated and serialized
+     * per sensor via {@link #mNotificationLock} ({@code REQ-TRK-102.4}).
      *
      * @param targetValue The exact composite value this accumulator shall immediately report.
      */
     public final void resetTo(N targetValue) {
-        if (targetValue == null) {
+        if (!isFiniteNumber(targetValue)) {
+            if (targetValue != null) {
+                logNonFiniteDrop("resetTo", targetValue);
+            }
             return;
         }
-        boolean active;
-        synchronized (this) {
-            mInitialValue = sub(targetValue, mValue);
-            active = mActivated;
-        }
-        if (active) {
-            for (SensorListener sensorListener : mSensorListeners) {
-                sensorListener.newValue(targetValue);
+        synchronized (mNotificationLock) {
+            boolean active;
+            synchronized (this) {
+                N nextInitial = sub(targetValue, mValue);
+                if (!isFiniteNumber(nextInitial)) {
+                    logNonFiniteDrop("resetTo.overflow", nextInitial);
+                    return;
+                }
+                mInitialValue = nextInitial;
+                active = mActivated;
+            }
+            if (active) {
+                notifyListeners(targetValue);
             }
         }
     }

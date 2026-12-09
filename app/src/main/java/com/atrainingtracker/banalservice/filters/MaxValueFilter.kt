@@ -49,12 +49,16 @@ open class MaxValueFilter(
     override fun newValue(value: Number?) {
         if (DEBUG) Log.i(TAG, "newValue: value=$value, maxValue=$mMaxValue")
 
-        if (!TrainingApplication.isPaused()) {
+        if (!TrainingApplication.isRecordingSuspended()) {
             if (value != null) {
+                val d = value.toDouble()
+                if (!d.isFinite()) {
+                    return
+                }
                 if (!mIsInitialized) {
                     mMaxValue = value
                     mIsInitialized = true
-                } else if (value.toDouble() > mMaxValue.toDouble()) {
+                } else if (d > mMaxValue.toDouble()) {
                     mMaxValue = value
                 }
             }

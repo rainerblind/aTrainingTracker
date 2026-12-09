@@ -168,7 +168,7 @@ class FilterNullSafetyTest {
         seconds: Long
     ) : TimedMovingAverageFilter(deviceName, sensorType, seconds) {
         fun addAgedSample(ageMillis: Long, value: Number) {
-            val timestamp = System.currentTimeMillis() - ageMillis
+            val timestamp = nowMs() - ageMillis
             mTimestampedValues.add(TimestampedValue(timestamp, value))
         }
     }

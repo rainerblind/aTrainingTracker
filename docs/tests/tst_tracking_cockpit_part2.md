@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.205  
+**Version**: 1.0.208  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 157
+**Total Tests**: 158
 
 ---
 
@@ -3236,6 +3236,35 @@
      • Verify `MslAltitudeResolver` & `Egm96GeoidModel`: checks `LocationCompat.hasMslAltitude` before `!hasAltitude()` (returning platform MSL even when `hasAltitude() == false`) and caches `N = h_WGS84 - h_MSL`; passes non-mutating `Location(loc)` copies to shared `@RequiresApi(34)` `AltitudeConverter`; converts co-located `hasMslAltitude == false` fixes within `50 km` (`486.3 - 48.0 = 438.3 m`); on `sdkInt = 33` (API 26–33) and cold/offline API 34+ falls back cleanly to `Egm96GeoidModel` verified against global NGA EGM96 benchmarks (Stuttgart `+48 m`, Munich `+46 m`, New York `-32 m`, Tokyo `+37 m`, Sri Lanka `-104 m`, Iceland `+66 m`, Sydney `+22 m`) with `0` blackout and `0` background threads on `SDK_INT == 0`; rejects Null-Island `(0.0, 0.0)`, out-of-bounds coords, and missing/non-finite altitudes (`null`).
      • Verify `AttFusedDevice`, `AttFusedDeviceHardwareHelper`, `AttFusedRunningDynamics`, & `SpeedAndLocationDevice_GoogleFused` never leak raw uncorrected WGS84 (`+48 m`) into MSL fusion or `mAltitudeSensor`, while preserving `SmartphoneRawTelemetryRecorder` raw `GNSS_FUSED` logging and `ArchitectureConformanceContractTest` / `DetailedDesignParityContractTest` / `InterfaceSignatureDriftContractTest` LoC/ABI/SWE.3 parity (`N/A - 0 string changes`).
 
+### TST-TRK-102: **Sensor & Filter Pipeline Hardening — Finite-Value Gate, Monotonic Clock, Bounds/Key Immutability & Serialized Accumulator Ordering Suite (`ATT-10114`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement**: `REQ-TRK-102` (`REQ-TRK-102.1`–`REQ-TRK-102.4`)
+- **Component**: `MySensor.java`, `MyAccumulatorSensor.java`, `MyFilter.kt`, `ExponentialSmoothingFilter.kt`, `AverageFilter.kt`, `MaxValueFilter.kt`, `TimedMovingAverageFilter.kt`, `NumberedMovingAverageFilter.kt`, `FilterManager.kt`, `FilterData.kt`, `SpeedAndLocationDevice.java`
+- **Type**: Unit
+- **Test Methods**:
+  - `SensorAndFilterHardeningTest#mySensor_nonFiniteValuesDroppedWhileNullAndValidAccepted_tstTrk102_1`
+  - `SensorAndFilterHardeningTest#myAccumulatorSensor_nonFiniteInputsNeverPoisonOrFreezeAccumulation_tstTrk102_1`
+  - `SensorAndFilterHardeningTest#allNumericFilters_nonFiniteInputsAndAutoPauseInAverageFilter_tstTrk102_1`
+  - `SensorAndFilterHardeningTest#maxValueFilter_autoPauseAndNonFiniteInputsIgnored_tstTrk102_1`
+  - `SpeedAndLocationDeviceResilienceTest#applyFusedDistanceOverride_nonFiniteInfinityFallsBackSafely_tstTrk102_1`
+  - `SensorAndFilterHardeningTest#timedMovingAverageFilter_injectableMonotonicClockTrimsDeterministicallyAndSurvivesWallClockJumps_tstTrk102_2`
+  - `SensorAndFilterHardeningTest#numberedMovingAverageFilter_nonPositiveSizeClampedWithoutCrash_tstTrk102_3`
+  - `SensorAndFilterHardeningTest#filterManager_nonFilterableFilterDataNotMutatedAndLookupSymmetric_tstTrk102_3`
+  - `SensorAndFilterHardeningTest#myAccumulatorSensor_concurrentResetAndIncrementNeverDeliverOutOfOrderTotals_tstTrk102_4`
+- **Test Description**:
+  1. *Central Finite-Value Gate & Auto-Pause Isolation (`TST-TRK-102.1` — `SensorAndFilterHardeningTest`, `SpeedAndLocationDeviceResilienceTest`)*:
+     • Verify `MySensor.newValue()` drops `Double.NaN`, `Double.POSITIVE_INFINITY`, `Double.NEGATIVE_INFINITY`, `Float.NaN`, `Float.POSITIVE_INFINITY`, and `Float.NEGATIVE_INFINITY` without mutating `value`/`lastUpdateTimestamp` or invoking listeners (safe on plain JVM without mocked `android.util.Log`), while `null`, `Integer`, `Long`, and `String` continue to dispatch normally.
+     • Verify `MyAccumulatorSensor` rejects `null`/`NaN`/`±Infinity` in `accumulate()`, `increment()`, `setInitialValue()`, `resetTo()`, and constructor initial-value seeding, preserves `mLastAbsoluteValue` so subsequent finite deltas accumulate accurately, and rejects overflow sums without poisoning `mValue`.
+     • Verify `ExponentialSmoothingFilter`, `AverageFilter`, `MaxValueFilter`, `TimedMovingAverageFilter`, and `NumberedMovingAverageFilter` drop non-finite inputs in `newValue()`, `reseed()` (without wiping valid history), and `shiftValues()`, and verify both `AverageFilter` and `MaxValueFilter` discard samples when `TrainingApplication.isAutoPaused() == true` (`isRecordingSuspended()`).
+     • Verify `SpeedAndLocationDevice.applyFusedDistanceOverride()` falls back cleanly on `Double.POSITIVE_INFINITY`, `Double.NEGATIVE_INFINITY`, and `Double.NaN` (and clamps non-finite `fallbackDelta` to `0.0`).
+  2. *Injectable Monotonic Clock in `TimedMovingAverageFilter` (`TST-TRK-102.2` — `SensorAndFilterHardeningTest`, `FilterNullSafetyTest`)*:
+     • Inject a deterministic fake monotonic clock into `TimedMovingAverageFilter` and verify exact window retention, head-trimming, `reseed()`, post-trim empty-queue `null` (`REQ-FIL-014.2`), immunity to arbitrary wall-clock shifts, and plain-JVM execution of the default 3-arg constructor (`ClockDevice::getMonotonicTimeMs`).
+  3. *`NumberedMovingAverageFilter` Size Clamping & Immutable `FilterData` Map-Key Symmetry (`TST-TRK-102.3` — `SensorAndFilterHardeningTest`)*:
+     • Construct `NumberedMovingAverageFilter` with `size` in `{0, -1, -50}` directly and via `FilterManager` with `filterConstant` in `{0.0, -3.0, Double.NaN}`: verify clamping to `>= 1` and zero `ArithmeticException`/`IndexOutOfBoundsException`.
+     • Insert a non-filterable `FilterData` (`filteringPossible == false`, `filterType = AVERAGE`) into a `HashMap`/`HashSet`, invoke `FilterManager.createFilter()`, verify the caller's `FilterData.filterType` and `hashCode()`/`hashKey` are untouched, and verify `getFilteredSensorData()`, `shiftFilter()`, and `reseedFilter()` resolve symmetrically using the original unmutated `FilterData`.
+  4. *Per-Sensor Serialized `MyAccumulatorSensor` Listener Ordering & Contract Hygiene (`TST-TRK-102.4` — `SensorAndFilterHardeningTest`, Regression & Contract Suites)*:
+     • Use deterministic barrier interleaving and multi-thread stress across `increment()`, `accumulate()`, `reset()`, `resetTo()`, and `setInitialValue()` to verify listeners never observe stale pre-reset totals after `0`, always observe `Thread.holdsLock(sensor) == false`, and never deadlock on re-entrant `getValue()` reads; verify all existing `Filter*Test`, `MyAccumulatorSensor*Test`, `SensorAndDeviceConcurrencyStressTest`, `SpeedAndLocationDevice*Test`, `InterfaceSignatureDriftContractTest`, `ArchitectureConformanceContractTest`, and `DetailedDesignParityContractTest` pass `100%` (`N/A - 0 string changes`).
+
 ---
 
 ## Change History
@@ -3567,3 +3596,6 @@
 | `1.0.203` | 2026-12-08 | Lane 3 Author (`ATT-10321`, `--as agent1`) | `ATT-10321` | Added `[Planned]` `TST-FIL-076` (`.1`–`.3`, symmetric with `REQ-FIL-076`) with 9 planned `@Tst("TST-FIL-076.*")` methods covering cross-pause backward $b_{\text{baro}}$ propagation & accuracy-weighted GPS variance (`2026-12-08_060525`), calibrated wheel-sensor arc-length preservation (`<= 0.8%`), and `MslAltitudeResolver` WGS84-vs-MSL hygiene (`N/A - 0 string changes`). |
 | `1.0.204` | 2026-12-08 | Lane 3 Author (`ATT-10321`, `--as agent1`) | `ATT-10321` | Gate 3 (`ATT-10330`) Rev 1 alignment on `[Planned]` `TST-FIL-076.1`–`.3` (10 planned `@Tst` methods): added standstill-ending Segment 0 `max(P_h, P_b)` cliff test, `n == 1` & `isSameLocationPause` double-count guard tests, GNSS-dropout `pCurrPost` decoupling & moderate `+10 m/s` (`2×`) wheel-slip spike tests, API 26–33 (`sdkInt = 33`) offline `Egm96GeoidModel` global benchmark & non-mutating `Location` tests, plus `AttFusedDeviceHardwareHelperTest` & `AttFusedRunningDynamicsTest`. |
 | `1.0.205` | 2026-12-08 | Lane 3 Author (`ATT-10321`, `--as agent1`) | `ATT-10321` | Promoted `TST-FIL-076` (`.1`–`.3`, symmetric with `REQ-FIL-076`) to `[Verified]` and healed Stage 6 Bounce 1/5 (rebased onto `sprint/2026-12-08_02_Spät` `7b86d186`): added 11th `@Tst("TST-FIL-076.1")` regression `singleSampleBaroOnlySegment0BeforePause_propagatesConvergedDatumBackward_tstFil076_1` (`137/137` Tier-1 targeted & contract PASS across `12` suites: `ExtendedRtsAltitudeSlopeSmootherTest 26/26`, `ExtendedRtsOdometrySmootherTest 23/23`, `ErtsPostWorkoutRecomputerTest 30/30`, `MslAltitudeResolverTest 1/1`, `AttFusedDeviceTest 16/16`, `AttFusedDeviceHardwareHelperTest 2/2`, `AttFusedRunningDynamicsTest 2/2`, `SpeedAndLocationDeviceGoogleFusedTest 8/8`, `SpeedAndLocationDeviceResilienceTest 9/9`, `ArchitectureConformanceContractTest 14/14`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10321/`). |
+| `1.0.206` | 2026-12-09 | Lane 3 Author (`ATT-10114`, `--as agent1`) | `ATT-10114` | Added `[Planned]` `TST-TRK-102` (`.1`–`.4`, strictly symmetric with `REQ-TRK-102`) with 8 planned `@Tst("TST-TRK-102.*")` test methods covering central finite-value gating & `AverageFilter` auto-pause isolation, injectable monotonic clock in `TimedMovingAverageFilter`, `NumberedMovingAverageFilter` size clamping & immutable `FilterData` key symmetry, and per-sensor serialized `MyAccumulatorSensor` notification ordering (`N/A - 0 string changes`). |
+| `1.0.207` | 2026-12-09 | Lane 3 Author (`ATT-10114`, `--as agent1`) | `ATT-10114` | Promoted `TST-TRK-102` (`.1`–`.4`, symmetric with `REQ-TRK-102`) to `[Verified]` with 8 verbatim `@Tst("TST-TRK-102.*")` methods (`93/93` Tier-1 targeted & contract PASS across `15` suites: `SensorAndFilterHardeningTest 7/7`, `FilterNullSafetyTest 7/7`, `FilterResetAndPreStartTest 8/8`, `FilterInitializationAndBoundsTest 5/5`, `FilterManagerRebindTest 7/7`, `FilterManagerAccumulatorResetTest 5/5`, `ProxySensorAndFilterManagerIdKeyTest 5/5`, `MyAccumulatorSensorTest 7/7`, `MyAccumulatorSensorResetToTest 2/2`, `SensorAndDeviceConcurrencyStressTest 6/6`, `SpeedAndLocationDeviceResilienceTest 10/10`, `SpeedAndLocationDeviceDisplacementTest 4/4`, `InterfaceSignatureDriftContractTest 3/3`, `ArchitectureConformanceContractTest 14/14`, `DetailedDesignParityContractTest 3/3`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10114/`). |
+| `1.0.208` | 2026-12-09 | Lane 3 Author (`ATT-10114`, `--as agent1`) | `ATT-10114` | Stage 6 Bounce 1/5 heal on `TST-TRK-102.1`: added `SensorAndFilterHardeningTest#maxValueFilter_autoPauseAndNonFiniteInputsIgnored_tstTrk102_1` (9th `@Tst("TST-TRK-102.*")` method) verifying `MaxValueFilter` `!TrainingApplication.isRecordingSuspended()` auto-pause isolation and non-finite rejection parity with `AverageFilter`. |

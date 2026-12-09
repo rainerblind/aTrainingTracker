@@ -623,7 +623,8 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
 
     private double applyFusedDistanceOverride(Location location, long dtMs, double rawChordMeters, double fallbackDelta) {
         double fusedDelta = resolveFusedDistanceIncrementMeters(location, dtMs, rawChordMeters);
-        return Double.isNaN(fusedDelta) ? fallbackDelta : Math.max(0.0, fusedDelta);
+        double safeFallback = Double.isFinite(fallbackDelta) ? Math.max(0.0, fallbackDelta) : 0.0;
+        return Double.isFinite(fusedDelta) ? Math.max(0.0, fusedDelta) : safeFallback;
     }
 
     public void onNewLocation(Location location) {

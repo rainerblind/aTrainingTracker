@@ -67,12 +67,15 @@ abstract class MyFilter<T>(
 
     /**
      * Reseeds filter state with a single baseline value (REQ-FIL-012.5, ATT-5373).
-     * Default implementation calls reset() and newValue(value).
+     * Rejects non-finite numeric values before clearing existing filter history (REQ-TRK-102.1).
      *
      * @param value the new baseline sample.
      */
     @Suppress("UNCHECKED_CAST")
     open fun reseed(value: Number?) {
+        if (value != null && !value.toDouble().isFinite()) {
+            return
+        }
         reset()
         if (value != null) {
             newValue(value as T)
