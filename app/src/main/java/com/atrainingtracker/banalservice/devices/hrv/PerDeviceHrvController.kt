@@ -19,6 +19,7 @@
 package com.atrainingtracker.banalservice.devices.hrv
 
 import android.content.Context
+import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.devices.MyDevice
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
@@ -93,6 +94,9 @@ class PerDeviceHrvController @JvmOverloads constructor(
 
     @VisibleForTesting
     internal var onBeforeResetNullPublishHook: (() -> Unit)? = null
+
+    @VisibleForTesting
+    internal var schedulerFactory: (() -> ScheduledExecutorService)? = null
 
     var artifactGateThresholdPercent: Double?
         get() = mEngine.artifactGateThresholdPercent
@@ -289,16 +293,29 @@ class PerDeviceHrvController @JvmOverloads constructor(
 
     private fun ensureSchedulerLocked() {
         if (startScheduler && scheduledTask == null) {
-            val exec = scheduler ?: createDaemonScheduler().also { scheduler = it }
+            val exec = scheduler ?: (schedulerFactory?.invoke() ?: createDaemonScheduler()).also { scheduler = it }
             val capturedGen = generation
             scheduledTask = exec.scheduleWithFixedDelay(
-                { calculateMetricsForGeneration(capturedGen) },
+                { runScheduledMetricsTick(capturedGen) },
                 1L,
                 HRVMetricsDevice.EVALUATION_PERIOD_SECONDS,
                 TimeUnit.SECONDS
             )
         }
     }
+
+    /** Executes a scheduled per-device HRV tick with exception containment (`REQ-STB-051.4`). */
+    @VisibleForTesting
+    @Suppress("TooGenericExceptionCaught")
+    internal fun runScheduledMetricsTick(expectedGeneration: Long) {
+        try { calculateMetricsForGeneration(expectedGeneration) } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt(); logTickError(e)
+        } catch (e: Exception) { logTickError(e) }
+    }
+
+    private fun logTickError(e: Exception) = try {
+        Log.w(TAG, "Error during 5 s per-device HRV metrics tick; continuing scheduler", e); Unit
+    } catch (_: RuntimeException) { /* Plain JVM unit tests */ }
 
     private fun detachSensorsLocked(bundle: SensorBundle?) {
         if (bundle == null) return
@@ -321,10 +338,14 @@ class PerDeviceHrvController @JvmOverloads constructor(
         bundle.sdnn.newValue(null)
     }
 
-    private fun createDaemonScheduler(): ScheduledExecutorService {
+    internal fun createDaemonScheduler(): ScheduledExecutorService {
         val deviceId = hostDevice.deviceId
         return Executors.newSingleThreadScheduledExecutor { runnable ->
             Thread(runnable, "PerDeviceHrv-$deviceId").apply { isDaemon = true }
         }
+    }
+
+    companion object {
+        private const val TAG = "PerDeviceHrvController"
     }
 }

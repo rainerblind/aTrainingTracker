@@ -34,8 +34,10 @@ import com.atrainingtracker.banalservice.devices.radar.RadarSource
 import com.atrainingtracker.banalservice.devices.radar.RadarState
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
+import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.dsi.ant.AntService
 import com.dsi.ant.channel.AntChannel
 import com.dsi.ant.channel.AntChannelProvider
@@ -54,6 +56,7 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
+import java.lang.reflect.Modifier
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -851,5 +854,119 @@ class ANTBikeRadarDeviceTest {
             RadarStateRepository.getThreatState(RadarSource.ANT_PLUS).connectionState
         )
         assertFalse("Fault page state == 2 must make isReceivingData() == false", radarDevice.isReceivingData())
+    }
+
+    @Test
+    @Tst("TST-STB-051.2")
+    fun connectRegistersAndActivatesAllSixScalarSensors_watchdogUnregistersAndReconnectReRegisters_tstStb051_2() {
+        var nowMs = 5000L
+        every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
+
+        val registeredCollections = mutableListOf<Collection<MySensor<*>>>()
+        every { mockSensorManager.registerSensors(capture(registeredCollections)) } returns Unit
+
+        // Before any ANT+ packet, zero sensors are registered
+        verify(exactly = 0) { mockSensorManager.registerSensors(any()) }
+
+        val targetPayload = byteArrayOf(
+            0x30.toByte(), 0x01.toByte(), 0x00.toByte(),
+            0x08.toByte(), 0x00.toByte(), 0x00.toByte(),
+            0x04.toByte(), 0x00.toByte()
+        )
+        radarDevice.decodeBroadcastData(targetPayload)
+
+        // First packet registers all 6 scalar radar sensors in MySensorManager and activates them
+        assertEquals(1, registeredCollections.size)
+        val registeredTypes = registeredCollections.first().map { it.sensorType }.toSet()
+        assertEquals(
+            setOf(
+                SensorType.RADAR_THREAT_COUNT,
+                SensorType.RADAR_CLOSEST_DISTANCE_m,
+                SensorType.RADAR_APPROACH_SPEED_mps,
+                SensorType.RADAR_VEHICLE_COUNT,
+                SensorType.RADAR_PASSING_DISTANCE_m,
+                SensorType.RADAR_LARGE_VEHICLE_COUNT
+            ),
+            registeredTypes
+        )
+        for (type in registeredTypes) {
+            assertTrue("Sensor $type must be activated on connect", radarDevice.getSensor(type).isActivated)
+        }
+        assertEquals(1, radarDevice.getSensor(SensorType.RADAR_THREAT_COUNT).value)
+
+        // Subsequent packet does not re-register or spam SENSORS_CHANGED
+        nowMs += 125L
+        radarDevice.decodeBroadcastData(targetPayload)
+        assertEquals(1, registeredCollections.size)
+
+        // Watchdog timeout unregisters and deactivates sensors cleanly
+        radarDevice.onWatchdogTimeout()
+        verify(exactly = 1) { mockSensorManager.unregisterSensors(any()) }
+        for (type in registeredTypes) {
+            assertFalse("Sensor $type must be deactivated after watchdog timeout", radarDevice.getSensor(type).isActivated)
+        }
+
+        // Reconnect packet re-registers and re-activates all 6 sensors before publishing scalar values
+        nowMs += 2000L
+        radarDevice.decodeBroadcastData(targetPayload)
+        assertEquals(2, registeredCollections.size)
+        for (type in registeredTypes) {
+            assertTrue("Sensor $type must be re-activated on reconnect", radarDevice.getSensor(type).isActivated)
+        }
+        assertEquals(1, radarDevice.getSensor(SensorType.RADAR_THREAT_COUNT).value)
+    }
+
+    @Test
+    @Tst("TST-STB-051.2")
+    fun shutDown_releasesChannelWhenCloseThrows_andDropsLateOnChannelAcquiredWithoutLightLeak_tstStb051_2() {
+        val isShutDownField = ANTBikeRadarDevice::class.java.getDeclaredField("isShutDown")
+        assertTrue(
+            "isShutDown must be @Volatile for cross-thread binder visibility",
+            Modifier.isVolatile(isShutDownField.modifiers)
+        )
+
+        // 1. shutDown() must still call release() in finally when close() throws
+        val throwingChannel = mockk<AntChannel>(relaxed = true)
+        every { throwingChannel.close() } throws IllegalStateException("Simulated ANT close failure")
+        radarDevice.antChannel = throwingChannel
+        radarDevice.shutDown()
+        verify(exactly = 1) { throwingChannel.close() }
+        verify(exactly = 1) { throwingChannel.release() }
+        assertNull(radarDevice.antChannel)
+
+        // 2. Late onServiceConnected after shutDown() must abort without acquiring a channel
+        mockkConstructor(AntService::class)
+        val mockProvider = mockk<AntChannelProvider>(relaxed = true)
+        every { anyConstructed<AntService>().channelProvider } returns mockProvider
+        every { mockProvider.numChannelsAvailable } returns 8
+
+        var acquirerCalls = 0
+        try {
+            AntChannelHelper.setChannelAcquirerForTesting { _, _ ->
+                acquirerCalls++
+                mockk(relaxed = true)
+            }
+            radarDevice.serviceConnection.onServiceConnected(mockk(relaxed = true), mockk(relaxed = true))
+            assertEquals("Post-shutdown onServiceConnected must not acquire channel", 0, acquirerCalls)
+
+            // 3. Late onChannelAcquired arriving after shutDown() must close & release without open() or light leak
+            val device2 = ANTBikeRadarDevice(mockContext, mockSensorManager, deviceId = 43L, antDeviceNumber = 22222)
+            val lateChannel = mockk<AntChannel>(relaxed = true)
+            every { lateChannel.close() } throws IllegalStateException("Late close failure")
+            AntChannelHelper.setChannelAcquirerForTesting { _, _ ->
+                // Simulate shutDown() racing just before onChannelAcquired(lateChannel) delivers
+                device2.shutDown()
+                lateChannel
+            }
+            device2.serviceConnection.onServiceConnected(mockk(relaxed = true), mockk(relaxed = true))
+
+            verify(exactly = 1) { lateChannel.close() }
+            verify(exactly = 1) { lateChannel.release() }
+            verify(exactly = 0) { lateChannel.open() }
+            assertNull("Late channel must not be assigned after shutDown()", device2.antChannel)
+            assertNull("Companion light device must not be spawned after shutDown()", device2.companionLightDevice)
+        } finally {
+            AntChannelHelper.setChannelAcquirerForTesting(null)
+        }
     }
 }

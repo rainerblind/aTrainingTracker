@@ -27,6 +27,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.os.Binder;
+import android.os.Build;
 import android.os.IBinder;
 import android.util.Log;
 
@@ -269,15 +270,33 @@ public class BANALService
                 && isANTUSBServiceInstalled();
     }
 
+    /** Checks BLE GATT connect permission: true on API 26–30; BLUETOOTH_CONNECT on API 31+ ({@code REQ-STB-051.3}). */
+    @SuppressLint("InlinedApi")
+    public static boolean hasBluetoothConnectPermission(@Nullable Context context) {
+        return hasBluetoothConnectPermission(context, Build.VERSION.SDK_INT);
+    }
+
+    @VisibleForTesting
+    @SuppressLint("InlinedApi")
+    public static boolean hasBluetoothConnectPermission(@Nullable Context context, int sdkInt) {
+        if (context == null) return false;
+        if (sdkInt < Build.VERSION_CODES.S) return true;
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+    }
+
     public static boolean isProtocolSupported(Context context, Protocol protocol) {
+        return isProtocolSupported(context, protocol, Build.VERSION.SDK_INT);
+    }
+
+    @VisibleForTesting
+    public static boolean isProtocolSupported(Context context, Protocol protocol, int sdkInt) {
+        if (context == null || protocol == null) return false;
         switch (protocol) {
             case ANT_PLUS:
                 return areAllANTServicesInstalled(context); // TODO: more precise test possible?
-
             case BLUETOOTH_LE:  // HW available and have the permission.
                 return context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
-                        && ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
-
+                        && hasBluetoothConnectPermission(context, sdkInt);
             default:
                 return false;
         }

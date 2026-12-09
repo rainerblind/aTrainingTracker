@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.167  
+**Version**: 1.0.169  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 144
+**Total Tests**: 145
 
 ---
 
@@ -2588,10 +2588,33 @@
 
 ---
 
+### TST-STB-051: **`CyclingPowerMetricsDevice` Reset, `ANTBikeRadarDevice` Registration/Shutdown, Android 8–11 BLE Gate & Periodic Scheduler Hardening Suite** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-STB-051` (`REQ-STB-051.1`–`REQ-STB-051.4`)
+- **Component**: `CyclingPowerMetricsDevice.java`, `ANTBikeRadarDevice.kt`, `BANALService.java`, `MyBTLEDevice.java`, `VerticalSpeedAndSlopeDevice.java`, `HRVMetricsDevice.kt`, `PerDeviceHrvController.kt`
+- **Jira**: `ATT-10111`
+- **Test Description**:
+  1. *Cross-Workout `CyclingPowerMetricsDevice` Reset via `RESET_ACCUMULATORS_INTENT` (`TST-STB-051.1`, `CyclingPowerMetricsDeviceTest.kt`)*:
+     • Capture the `BroadcastReceiver` registered by `MyDevice` for `BANALService.RESET_ACCUMULATORS_INTENT`, accumulate Workout #1 cycling power (`NP`, `IF`, `TSS`, `Work kJ`, depleted `W'bal`, `5s`/`1m`/`5m`/`20m` MMP averages & peaks, `mActivePowerDurationSec`, in-ride HR-drift calibration samples & `LIVE_HR_DRIFT`), invoke `receiver.onReceive(context, intent)`, and verify all 15 `MySensor`s clear to `null` (preserving Rule 52 zero-phantom `W'bal`), all internal accumulators/calibration flags reset (`isInRideCalibrated == false`, `inRidePowerSamplesCount == 0`, MMP peaks `null`), and Workout #2 starts fresh without Workout #1 leakage. Tag `@Tst("TST-STB-051.1")`.
+  2. *`ANTBikeRadarDevice` 6-Sensor Registration, Watchdog Re-Registration & Shutdown Channel Safety (`TST-STB-051.2`, `ANTBikeRadarDeviceTest.kt`)*:
+     • Verify first valid target/metadata packet invokes `MySensorManager.registerSensors(...)` once with all 6 `RADAR_*` scalar sensors (`RADAR_THREAT_COUNT`, `RADAR_CLOSEST_DISTANCE_m`, `RADAR_APPROACH_SPEED_mps`, `RADAR_VEHICLE_COUNT`, `RADAR_PASSING_DISTANCE_m`, `RADAR_LARGE_VEHICLE_COUNT`) and activates all 6 (`isActivated == true`), subsequent packets do not re-broadcast `SENSORS_CHANGED`, `onWatchdogTimeout()` unregisters them cleanly, and a subsequent packet re-registers and re-activates them before publishing 1-Hz scalar values.
+     • Verify `isShutDown` field carries `Modifier.VOLATILE`, `shutDown()` invokes `antChannel.release()` inside `finally` even when `antChannel.close()` throws `RuntimeException`, and late `serviceConnection.onServiceConnected` / `onChannelAcquired` callbacks arriving after `shutDown()` close & release the channel without assigning `antChannel`, calling `open()`, or spawning `ANTBikeLightDevice`. Tag `@Tst("TST-STB-051.2")`.
+  3. *Android 8–11 (API 26–30) vs Android 12+ (API 31+) `BLUETOOTH_CONNECT` Gate (`TST-STB-051.3`, `BANALServiceLifecycleTest.kt`, `MyBTLEDeviceLifecycleTest.kt`)*:
+     • With `ContextCompat.checkSelfPermission(..., BLUETOOTH_CONNECT)` returning `PERMISSION_DENIED` and `FEATURE_BLUETOOTH_LE == true`, verify `BANALService.isProtocolSupported(context, BLUETOOTH_LE, sdkInt)` returns `true` for `sdkInt` in `{26, 28, 30}` and `false` for `sdkInt` in `{31, 34}` (returning `true` on `31`/`34` once granted).
+     • On `MyBTLEDevice`, verify with `testSdkInt` in `{26, 30}` and `BLUETOOTH_CONNECT == PERMISSION_DENIED` that all 6 GATT paths (`triggerGattConnect`, `onScanResult` connect, `discoverServices`, `closeGattSafely`, `processNextGattOperation`, `readNextCharacteristic` -> `configureServices`) execute normally, while `testSdkInt = 31` (`Build.VERSION_CODES.S`) blocks cleanly on denial (updating existing denial tests at `MyBTLEDeviceLifecycleTest.kt:361, 409` to `Build.VERSION_CODES.S`) and `ArchitectureConformanceContractTest` verifies `MyBTLEDevice.java <= 1,500` LoC. Tag `@Tst("TST-STB-051.3")`.
+  4. *Deterministic Zero-`Thread.sleep` Periodic Scheduler Hardening (`TST-STB-051.4`, `ScheduledMetricsDeviceHardeningTest.kt`)*:
+     • Across `CyclingPowerMetricsDevice`, `VerticalSpeedAndSlopeDevice`, `HRVMetricsDevice`, and `PerDeviceHrvController`, invoke the scheduled tick runnable deterministically (zero `Thread.sleep`) with a transient `RuntimeException` on Tick 1 followed by valid telemetry on Tick 2, asserting Tick 1 does not propagate/kill the scheduler and Tick 2 publishes fresh sensor output; verify all 4 schedulers spawn named daemon threads (`isDaemon == true`) via `Future.get(2, TimeUnit.SECONDS)`; verify `VerticalSpeedAndSlopeDevice.shutDown()` invokes `shutdownNow()`; verify SWE.3 `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`, `SystemLiveTrackingRequirementsContractTest`, `:app:pmdMain`, and `:app:detekt`. Tag `@Tst("TST-STB-051.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.169` | 2026-12-09 | Lane 2 Author (`ATT-10111`, `--as agent1`) | `ATT-10111` | Promoted `TST-STB-051` (`TST-STB-051.1`–`.4`, `@Tst`-linked across `CyclingPowerMetricsDeviceTest` `27/27`, `ANTBikeRadarDeviceTest` `24/24`, `BANALServiceLifecycleTest` `6/6`, `MyBTLEDeviceLifecycleTest` `17/17`, `ScheduledMetricsDeviceHardeningTest` `1/1`) to `[Verified]` after `188/188` Tier-1 targeted & contract tests PASS across `17` suites (`0` fail, `0` err, `0` skip), `:app:detekt` `0` issues, `:app:pmdMain` `0` new violations, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10111/`). |
+| `1.0.168` | 2026-12-09 | Lane 2 Author (`ATT-10111`, `--as agent1`) | `ATT-10111` | Added `[Planned]` `TST-STB-051` (`TST-STB-051.1`–`.4`) covering `CyclingPowerMetricsDevice` cross-workout reset via `RESET_ACCUMULATORS_INTENT`, `ANTBikeRadarDevice` 6-sensor registration/re-registration & `@Volatile`/`try/finally` shutdown channel safety, Android 8–11 (API 26–30) vs API 31+ `BLUETOOTH_CONNECT` boundary in `BANALService` & `MyBTLEDevice`, and zero-`Thread.sleep` periodic scheduler exception containment, named daemon threads & `shutdownNow()` (`ATT-10088` *G-14*/*G-15*/*G-08*/*G-16*/*G-09*). |
 | `1.0.167` | 2026-12-09 | Lane 1 Author (`ATT-10323`, `--as agent1`) | `ATT-10323` | Promoted `TST-STB-050` (`TST-STB-050.1`–`.3`, `@Tst`-linked across `AutoPauseBroadcastCoordinatorTest` `2/2`, `TrackerServiceStateMachineCharacterisationTest` `11/11`, `WheelSpeedFreshnessTrackerTest` `4/4`, `AttFusedColdStartHelperTest` `5/5`, `AttFusedDeviceTest` `17/17`, `SpeedAndLocationDevice_ATTFusedTest` `51/51`, `SpeedAndLocationDeviceIndoorAndRestCouplingTest` `12/12`) to `[Verified]` after `161/161` Tier-1 targeted tests PASS across 12 suites (`0` fail, `0` err, `0` skip), `:app:pmdMain` `0` new violations, `:app:detekt` `0` findings, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10323/`). |
 | `1.0.166` | 2026-12-09 | Lane 1 Author (`ATT-10323`, `--as agent1`) | `ATT-10323` | Added `[Planned]` `TST-STB-050` (`TST-STB-050.1`–`.3`) covering delayed `mDbExecutor` Auto-Pause broadcast race & stale-pause cancellation, bidirectional self-healing & symmetric resume-race grace, and immediate moving-wheel (`>= 1.5 m/s`) cold-start unpinning with unhalved fused speed & preserved indoor/stationary-wheel/no-wheel-IMU-rest vetoes (`ATT-10323`). |
 | `1.0.165` | 2026-12-09 | Lane 1 Author (`ATT-10134`, `--as agent1`) | `ATT-10134` | Promoted `TST-STB-049` (`TST-STB-049.1`–`.4`, `@Tst`-linked across `DatabaseSchemaMigrationAndLayoutIntegrityTest.kt` `7/7` PASS & `SqliteSchemaParityContractTest.kt` `13/13` PASS) to `[Verified]` after `159/159` Tier-1 targeted tests PASS across `23` suites (`0` fail, `0` err, `0` skip), `:app:detekt` `0` findings, `:app:pmdMain` `0` unbaselined violations, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10134/`). |

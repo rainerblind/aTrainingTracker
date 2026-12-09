@@ -10,8 +10,11 @@
 
 package com.atrainingtracker.banalservice
 
+import android.Manifest
+import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.devices.DeviceManager
 import com.atrainingtracker.banalservice.devices.DeviceType
@@ -76,6 +79,8 @@ class BANALServiceLifecycleTest {
         val prefField = TrainingApplication::class.java.getDeclaredField("cSharedPreferences")
         prefField.isAccessible = true
         prefField.set(null, null)
+
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
 
         unmockkAll()
     }
@@ -218,5 +223,45 @@ class BANALServiceLifecycleTest {
         controller.destroy()
         assertFalse("onDestroy must unregister mItpmsClockTickListener", clockListeners.contains(itpmsClockField.get(service)))
         assertFalse("onDestroy must unregister mItpmsWheelMeasurementListener", wheelListeners.contains(itpmsWheelField.get(service)))
+    }
+
+    @Test
+    @Tst("TST-STB-051.3")
+    fun isProtocolSupported_btleRespectsApi26To30VsApi31PlusBoundary_tstStb051_3() {
+        assertFalse("Null context must fail closed on API 26", BANALService.hasBluetoothConnectPermission(null, 26))
+        assertFalse("Null context must fail closed on API 31", BANALService.hasBluetoothConnectPermission(null, 31))
+
+        val app = context as Application
+        val shadowApp = Shadows.shadowOf(app)
+        val shadowPm = Shadows.shadowOf(app.packageManager)
+        shadowPm.setSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE, true)
+        shadowApp.denyPermissions(Manifest.permission.BLUETOOTH_CONNECT)
+
+        // Android 8-11 (API 26, 28, 30): BLE supported without API-31 BLUETOOTH_CONNECT
+        for (api in listOf(26, 28, 30)) {
+            assertTrue("API $api must not require BLUETOOTH_CONNECT", BANALService.hasBluetoothConnectPermission(context, api))
+            assertTrue(
+                "API $api must report BLUETOOTH_LE supported when HW feature is present",
+                BANALService.isProtocolSupported(context, Protocol.BLUETOOTH_LE, api)
+            )
+        }
+
+        // Android 12+ (API 31, 34): BLUETOOTH_CONNECT strictly enforced
+        for (api in listOf(31, 34)) {
+            assertFalse("API $api must deny when BLUETOOTH_CONNECT is missing", BANALService.hasBluetoothConnectPermission(context, api))
+            assertFalse(
+                "API $api must report BLUETOOTH_LE unsupported without BLUETOOTH_CONNECT",
+                BANALService.isProtocolSupported(context, Protocol.BLUETOOTH_LE, api)
+            )
+        }
+
+        shadowApp.grantPermissions(Manifest.permission.BLUETOOTH_CONNECT)
+        for (api in listOf(31, 34)) {
+            assertTrue("API $api must pass once BLUETOOTH_CONNECT is granted", BANALService.hasBluetoothConnectPermission(context, api))
+            assertTrue(
+                "API $api must report BLUETOOTH_LE supported once granted",
+                BANALService.isProtocolSupported(context, Protocol.BLUETOOTH_LE, api)
+            )
+        }
     }
 }

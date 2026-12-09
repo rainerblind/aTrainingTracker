@@ -72,7 +72,7 @@ public class CyclingPowerMetricsDevice extends MyDevice {
      */
     public static final int DEFAULT_FALLBACK_CP_WATTS = 200;
 
-    private final ScheduledExecutorService mScheduler = Executors.newSingleThreadScheduledExecutor();
+    private final ScheduledExecutorService mScheduler = createScheduler();
     private MySensor<Double> mPowerToWeightSensor;
     private MySensor<Double> mNormalizedPowerSensor;
     private MySensor<Double> mIntensityFactorSensor;
@@ -345,7 +345,29 @@ public class CyclingPowerMetricsDevice extends MyDevice {
         // Seed initial session state & W'bal capacity parity with resetSession() (Rule 51 / REQ-TRK-038.1)
         resetSession();
 
-        mScheduler.scheduleWithFixedDelay(this::calculateMetrics, 1, 1, TimeUnit.SECONDS);
+        mScheduler.scheduleWithFixedDelay(this::runScheduledMetricsTick, 1, 1, TimeUnit.SECONDS);
+    }
+
+    /** Creates the named daemon executor for 1-Hz cycling power metrics ({@code REQ-STB-051.4}). */
+    protected ScheduledExecutorService createScheduler() {
+        return Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "CyclingPowerMetrics-1Hz");
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
+    /** Executes a 1-Hz tick with exception containment so {@link #mScheduler} never dies ({@code REQ-STB-051.4}). */
+    @VisibleForTesting
+    void runScheduledMetricsTick() {
+        try {
+            calculateMetrics();
+        } catch (Exception e) {
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
+            try {
+                Log.w(TAG, "Error during 1 Hz cycling power metrics tick; continuing scheduler", e);
+            } catch (RuntimeException ignored) { /* Plain JVM unit tests without android.util.Log */ }
+        }
     }
 
     @Override
@@ -484,6 +506,13 @@ public class CyclingPowerMetricsDevice extends MyDevice {
 
     public SlidingWindowPowerAccumulator getAccumulator20m() {
         return mAccumulator20m;
+    }
+
+    /** Resets cumulative session power/MMP/W'bal/drift state on {@link BANALService#RESET_ACCUMULATORS_INTENT} ({@code REQ-STB-051.1}). */
+    @Override
+    protected synchronized void onAccumulatorsReset() {
+        super.onAccumulatorsReset();
+        resetSession();
     }
 
     public synchronized void resetSession() {
