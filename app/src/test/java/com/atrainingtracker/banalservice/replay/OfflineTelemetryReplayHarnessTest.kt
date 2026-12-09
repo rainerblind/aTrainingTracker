@@ -57,7 +57,7 @@ import kotlin.math.sin
  * Intentionally runs on plain JVM without Robolectric to enforce zero Android runtime dependency.
  */
 // Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049,
-// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-068, TST-FIL-073, TST-FIL-074
+// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-068, TST-FIL-073, TST-FIL-074, TST-FIL-077
 class OfflineTelemetryReplayHarnessTest {
 
     @get:Rule
@@ -2654,6 +2654,118 @@ class OfflineTelemetryReplayHarnessTest {
                 val maxJ = res.series.zipWithNext { a, b -> b.ekfDistanceM - a.ekfDistanceM }.maxOrNull() ?: 0.0
                 println("ATT-10010_$bikeBase: dist=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} maxJ=${"%.2f".format(Locale.US, maxJ)}")
                 assertTrue("$bikeBase non-wheel bike max 1s jump must be <= 9.0 m (was $maxJ)", maxJ <= 9.0)
+            }
+        }
+    }
+
+    // REQ-FIL-077.3 / TST-FIL-077.3: Stale GNSS (> 5 s) & wheel dropouts emit null/wheelStoppedConfirmed into ERTS
+    // instead of repeating stale speed/position/altitude, and tag fresh GPS altitude with referenceIsGps + accuracy.
+    @Test
+    @Tst("TST-FIL-077.3")
+    fun replay_staleGnssAndWheelOutage_emitsNullInsteadOfStaleHeldSpeedAndTagsGpsReference_tstFil077_3() {
+        val baseEpochMs = 1_765_000_000_000L
+        val lat0 = 48.72
+        val lon0 = 9.05
+        val mPerDegLat = 111_320.0
+        val rows = ArrayList<PhoneRawTelemetryRow>()
+        // 0..29 s: outdoor cycling 5.0 m/s with GNSS (acc=4 m, alt=450 m) + wheel sensor
+        // 30..109 s: 80 s indoor concrete stop — NO GNSS rows emitted at all (dropout > 5 s), wheel stops at t=30 s,
+        //            baro stays steady at 450 m (quiet ACC -> STATIONARY)
+        // 110..129 s: exit outdoors cycling 5.0 m/s with GNSS + wheel sensor
+        var distM = 0.0
+        for (sec in 0 until 130) {
+            val tMs = sec * 1_000L
+            val tNs = tMs * 1_000_000L
+            val moving = sec < 30 || sec >= 110
+            if (moving && sec > 0) distM += 5.0
+            // 50 Hz quiet/cycling ACC + GYRO (real smartphone IMU rate) so carriage classifier detects STATIONARY promptly
+            for (sub in 0 until 50) {
+                val stMs = tMs + sub * 20L
+                val stNs = stMs * 1_000_000L
+                val roadVib = if (moving) 0.4 * sin(sub * 0.7) else 0.0
+                rows.add(PhoneRawTelemetryRow(stNs, baseEpochMs + stMs, PhoneRawChannel.ACC, roadVib, 0.0, 9.81, Double.NaN, Double.NaN, Double.NaN))
+                if (sub % 5 == 0) {
+                    rows.add(PhoneRawTelemetryRow(stNs, baseEpochMs + stMs, PhoneRawChannel.GYRO, 0.0, 0.0, 0.0, Double.NaN, Double.NaN, Double.NaN))
+                }
+            }
+            rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.BARO, 960.0, 450.0, Double.NaN, Double.NaN, Double.NaN, Double.NaN))
+            if (moving) {
+                rows.add(
+                    PhoneRawTelemetryRow(
+                        tNs, baseEpochMs + tMs, PhoneRawChannel.GNSS,
+                        lat0 + distM / mPerDegLat, lon0, 450.0, 5.0, 0.0, 4.0
+                    )
+                )
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.WHEEL, 5.0, distM, Double.NaN, Double.NaN, Double.NaN, Double.NaN))
+            } else if (sec == 30) {
+                // Final stationary wheel packet before silent indoor stay
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.WHEEL, 0.0, distM, Double.NaN, Double.NaN, Double.NaN, Double.NaN))
+            }
+        }
+        val res = OfflineTelemetryReplayHarness.replayParsed(rows, emptyList(), ReplayConfig(enableErtsSmoothing = true))
+        val ertsDist = res.scorecard.ertsTotalDistanceM
+        assertNotNull("Expected ERTS total distance", ertsDist)
+        // True moving distance = 29 * 5 + 20 * 5 = 245 m; before ATT-10293, repeating stale lastGnssSpeed=5.0 across
+        // 80 s indoor GNSS dropout inflated ERTS distance to > 600 m!
+        assertTrue(
+            "80 s GNSS+wheel dropout must NOT repeat stale 5.0 m/s speed into ERTS (got $ertsDist m, true ~245 m)",
+            ertsDist!! in 200.0..290.0
+        )
+        // Baro-free dropout check: ensure stale GNSS altitude is not re-emitted across > 5 s GNSS dropout
+        val baroFreeRows = rows.filter { it.channel != PhoneRawChannel.BARO }
+        val baroFreeRes = OfflineTelemetryReplayHarness.replayParsed(baroFreeRows, emptyList(), ReplayConfig(enableErtsSmoothing = true))
+        assertNotNull("Baro-free replay must produce finite ERTS distance", baroFreeRes.scorecard.ertsTotalDistanceM)
+        assertTrue(
+            "Baro-free replay must not inflate distance during GNSS dropout (got ${baroFreeRes.scorecard.ertsTotalDistanceM} m)",
+            baroFreeRes.scorecard.ertsTotalDistanceM!! in 200.0..295.0
+        )
+    }
+
+    // REQ-FIL-077.3 / TST-FIL-077.3: Conditional archived Pixel 10 ground-truth verification for ATT-10293
+    // (2026-12-07_173436 rauskommen #8, 2026-12-05_090645 & 2026-12-06_094746 multi-stop indoor errands).
+    @Test
+    @Tst("TST-FIL-077.3")
+    fun replay_archivedRauskommen8AndIndoorMultiStopErrands_passGroundTruthWithoutFreezeOrInflation_tstFil077_3() {
+        val archiveDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        val sessions = listOf("2026-12-07_173436", "2026-12-05_090645", "2026-12-06_094746")
+        for (name in sessions) {
+            val rawFile = File(archiveDir, "$name.phone_raw.csv.gz")
+            val truthFile = File(archiveDir, "$name.truth.json")
+            if (!rawFile.isFile || !truthFile.isFile) continue
+            val spec = OfflineReplayGroundTruth.parseFile(truthFile)
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = rawFile))
+            val check = OfflineReplayGroundTruth.verify(res.scorecard, spec)
+            assertTrue(
+                "$name must PASS ground truth (violations=${check.violations}, ertsDist=${res.scorecard.ertsTotalDistanceM}, ertsAsc=${res.scorecard.ertsAscentM})",
+                check.passed
+            )
+            if (name == "2026-12-07_173436") {
+                // Zero > 5 s 0.0 m/s running plateaus while cadence > 70 spm on t=2266..2306 s
+                var maxZeroRun = 0
+                var curZeroRun = 0
+                for (row in res.series) {
+                    val sec = row.elapsedSec
+                    if (sec in 2266..2306) {
+                        val v = row.ertsSpeedMps ?: Double.NaN
+                        if (v < 0.05 && (row.phoneCadenceSpm ?: 0.0) > 70.0) {
+                            curZeroRun++
+                            if (curZeroRun > maxZeroRun) maxZeroRun = curZeroRun
+                        } else {
+                            curZeroRun = 0
+                        }
+                    }
+                    if (sec in 2195..2320) {
+                        val sl = row.ertsSlopePct ?: 0.0
+                        assertTrue(
+                            "2026-12-07_173436 t=$sec must have no +/-35% slope spike (was $sl%)",
+                            kotlin.math.abs(sl) < 25.0
+                        )
+                    }
+                }
+                assertTrue(
+                    "2026-12-07_173436 t=2266..2306 must have zero > 5 s 0.0 m/s plateaus (maxZeroRun=$maxZeroRun)",
+                    maxZeroRun <= 5
+                )
             }
         }
     }

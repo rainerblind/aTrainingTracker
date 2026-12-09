@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.208  
+**Version**: 1.0.211  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 158
+**Total Tests**: 159
 
 ---
 
@@ -3265,6 +3265,35 @@
   4. *Per-Sensor Serialized `MyAccumulatorSensor` Listener Ordering & Contract Hygiene (`TST-TRK-102.4` — `SensorAndFilterHardeningTest`, Regression & Contract Suites)*:
      • Use deterministic barrier interleaving and multi-thread stress across `increment()`, `accumulate()`, `reset()`, `resetTo()`, and `setInitialValue()` to verify listeners never observe stale pre-reset totals after `0`, always observe `Thread.holdsLock(sensor) == false`, and never deadlock on re-entrant `getValue()` reads; verify all existing `Filter*Test`, `MyAccumulatorSensor*Test`, `SensorAndDeviceConcurrencyStressTest`, `SpeedAndLocationDevice*Test`, `InterfaceSignatureDriftContractTest`, `ArchitectureConformanceContractTest`, and `DetailedDesignParityContractTest` pass `100%` (`N/A - 0 string changes`).
 
+### TST-FIL-077: **ERTS Canopy Velocity-Collapse Immunity, Unanchored-Standstill Altitude Protection & Indoor-Stop Multipath Parity Suite (`ATT-10293`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement**: `REQ-FIL-077` (`REQ-FIL-077.1`–`REQ-FIL-077.3`)
+- **Component**: `ExtendedRtsOdometrySmoother.kt`, `ExtendedRtsAltitudeSlopeSmoother.kt`, `OfflineTelemetryReplayHarness.kt`
+- **Type**: Unit
+- **Test Methods**:
+  - `ExtendedRtsOdometrySmootherTest#postStop150DegTurnUnderCanopyGnssOutage_preservesRunningSpeedAndDistanceWithoutZeroPlateau_tstFil077_1`
+  - `ExtendedRtsOdometrySmootherTest#indoorStopCoarseMultipathWithStationaryAndWheelStop_pinsSpeedToZeroWhilePreservingOutdoorDismount_tstFil077_1`
+  - `ExtendedRtsOdometrySmootherTest#noDirectSpeedLatLonOnlySegment_retainsPositionVelocityCoupling_tstFil077_1`
+  - `ExtendedRtsOdometrySmootherTest#coarseGnssNonWheelUnknownSegmentAndMultipathTick0_noVelocityFreezeOrBearingLeak_tstFil077_1`
+  - `ExtendedRtsAltitudeSlopeSmootherTest#unanchoredBaroBeforeRefWithLeadingStandstill_convergesImmediatelyWithout35PctSlopeSpikes_tstFil077_2`
+  - `ExtendedRtsAltitudeSlopeSmootherTest#tick0NaNFollowedByUnanchoredStandstillBaro_preservesInitialBaroLockAndResetsJitterTracker_tstFil077_2`
+  - `ExtendedRtsAltitudeSlopeSmootherTest#pocketExtractionBaroBurstAroundStandstillAndCyclicJitter_suppressesSpikesWhilePreservingClimbs_tstFil077_2`
+  - `OfflineTelemetryReplayHarnessTest#replay_archivedRauskommen8AndIndoorMultiStopErrands_passGroundTruthWithoutFreezeOrInflation_tstFil077_3`
+  - `OfflineTelemetryReplayHarnessTest#replay_staleGnssAndWheelOutage_emitsNullInsteadOfStaleHeldSpeedAndTagsGpsReference_tstFil077_3`
+- **Test Description**:
+  1. *Canopy Velocity-Collapse Immunity & Indoor-Stop Multipath Pinning (`TST-FIL-077.1` — `ExtendedRtsOdometrySmootherTest`)*:
+     • Simulate a `48 s` stop followed by a `150°` heading reversal (`NW -> SE`) and `45 s` of `2.2 m/s` running under degraded canopy GNSS (`acc = 35–47 m`) before an `acc = 16 m` re-acquisition fix: verify `ExtendedRtsOdometrySmoother` corrects `(E, N)` onto the SE trail while keeping smoothed running speed strictly `> 1.0 m/s` (zero `> 5 s` `0.0 m/s` plateau, zero `> 4.0 m/s` overshoot) and total distance within `±10%` of ground truth.
+     • Simulate a cycling errand with `STATIONARY` + `wheelStoppedConfirmed = true` + indoor `WALKING_TRANSITION` multipath (`acc = 35–100 m`, `spd = 1.5–5.0 m/s`) vs outdoor dismount walking (`acc = 5 m`, `spd = 1.2 m/s`): verify indoor stops accumulate `0.0 m` phantom distance while outdoor dismount walking and `null`-accuracy tests remain preserved.
+     • Verify a lat/lon-only segment (`speedMps == null`, `wheelSpeedMps == null`) retains `[E, N] <-> v` coupling and estimates positive speed from position progression.
+     • Verify a coarse-GPS non-wheel `UNKNOWN`/`WALKING_TRANSITION` segment (`acc = 25..60 m` and tick-0 indoor multipath `acc = 100 m`, `spd = 4.5 m/s`, `bearingDeg = 180°`, plus `acc <= 0.0` guard) does not freeze velocity (`hasDirectSpeed == false`), does not seed `ekf.speedMps = 4.5` at tick 0, and does not leak untrusted multipath bearings into `updateDopplerHeading`.
+  2. *Unanchored-Standstill Covariance Protection, Delayed-Ref QNH & Pocket-Extraction Baro Guard (`TST-FIL-077.2` — `ExtendedRtsAltitudeSlopeSmootherTest`)*:
+     • Simulate `70 s` Baro-before-Ref startup (`rawBaro ≈ 235 m`, `35 s` leading standstill + `30 s` moving) before first GPS reference (`491 m`, `+255 m` ISA offset, `referenceIsGps = true`, `acc = 14 m`): verify `p[2][2]`/`p[0][0]` do not collapse during unanchored standstill, first reference lock converges without `17 min` ramp, `|slopePercent| < 18%` (zero `±35%` clamp spikes), and flat-terrain ascent stays `< 5 m`.
+     • Simulate tick-0 `rawAltitudeM = NaN` followed by unanchored standstill finite baro (`!hasSeenReference`) and then moving ticks with a `-255 m` QNH offset (plus multi-tick baro `NaN` dropout and `Long.MAX_VALUE - 5000` timestamps): verify `hasSeenBarometer` is NOT consumed during skipped unanchored standstill, `isInitialBaroLock` absorbs the QNH offset cleanly without Huber truncation or `-35%` spike, the jitter tracker resets cleanly on `isInitialBaroLock` and `!rawAltitudeM.isFinite()`, and the `O(N)` `!exceedsWindowMs` sweep never overflows.
+     • Simulate `±15 m` pocket-extraction pressure bursts within `±5 s` of `STATIONARY <-> RUN_WAIST_HIP` boundaries and cyclic `±1.5 m` running stride jitter alongside a monotonic `+8%` / `+12%` climb: verify extraction/jitter spikes remain damped (`|slopePercent| < 15%`, zero phantom climb) while monotonic climb ascent/slope remain unattenuated (`adaptiveBaroJitterVar == 0.0`).
+  3. *Offline Replay Harness Freshness, GPS Reference Parity & Archived Field Regression (`TST-FIL-077.3` — `OfflineTelemetryReplayHarnessTest`, Contract Suites)*:
+     • Verify synthetic multi-minute indoor GNSS & wheel dropouts emit `null` GNSS / `wheelStoppedConfirmed` into `RawOdometrySample`, use `freshRef` (not stale `lastGnssAlt`) for baro-free `altInput` fallback, and emit fresh `referenceIsGps = true` + `referenceAccuracyMeters` into `RawAltitudeSample` without stale speed inflation.
+     • Conditionally replay archived Pixel 10 sessions (`2026-12-07_173436`, `2026-12-05_090645`, `2026-12-06_094746` when present in `../aTrainingTracker_raw_telemetry/`) and assert `OfflineReplayGroundTruth.verify()` `PASS` on all three, zero `> 5 s` `0.0 m/s` running plateaus (`cad > 70` spm) on `t = 2266..2306 s`, and zero `±35%` slope spikes on `t = 2195..2320 s`, plus `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, and `InterfaceSignatureDriftContractTest` LoC/ABI/SWE.3 parity (`N/A - 0 string changes`).
+
 ---
 
 ## Change History
@@ -3599,3 +3628,6 @@
 | `1.0.206` | 2026-12-09 | Lane 3 Author (`ATT-10114`, `--as agent1`) | `ATT-10114` | Added `[Planned]` `TST-TRK-102` (`.1`–`.4`, strictly symmetric with `REQ-TRK-102`) with 8 planned `@Tst("TST-TRK-102.*")` test methods covering central finite-value gating & `AverageFilter` auto-pause isolation, injectable monotonic clock in `TimedMovingAverageFilter`, `NumberedMovingAverageFilter` size clamping & immutable `FilterData` key symmetry, and per-sensor serialized `MyAccumulatorSensor` notification ordering (`N/A - 0 string changes`). |
 | `1.0.207` | 2026-12-09 | Lane 3 Author (`ATT-10114`, `--as agent1`) | `ATT-10114` | Promoted `TST-TRK-102` (`.1`–`.4`, symmetric with `REQ-TRK-102`) to `[Verified]` with 8 verbatim `@Tst("TST-TRK-102.*")` methods (`93/93` Tier-1 targeted & contract PASS across `15` suites: `SensorAndFilterHardeningTest 7/7`, `FilterNullSafetyTest 7/7`, `FilterResetAndPreStartTest 8/8`, `FilterInitializationAndBoundsTest 5/5`, `FilterManagerRebindTest 7/7`, `FilterManagerAccumulatorResetTest 5/5`, `ProxySensorAndFilterManagerIdKeyTest 5/5`, `MyAccumulatorSensorTest 7/7`, `MyAccumulatorSensorResetToTest 2/2`, `SensorAndDeviceConcurrencyStressTest 6/6`, `SpeedAndLocationDeviceResilienceTest 10/10`, `SpeedAndLocationDeviceDisplacementTest 4/4`, `InterfaceSignatureDriftContractTest 3/3`, `ArchitectureConformanceContractTest 14/14`, `DetailedDesignParityContractTest 3/3`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10114/`). |
 | `1.0.208` | 2026-12-09 | Lane 3 Author (`ATT-10114`, `--as agent1`) | `ATT-10114` | Stage 6 Bounce 1/5 heal on `TST-TRK-102.1`: added `SensorAndFilterHardeningTest#maxValueFilter_autoPauseAndNonFiniteInputsIgnored_tstTrk102_1` (9th `@Tst("TST-TRK-102.*")` method) verifying `MaxValueFilter` `!TrainingApplication.isRecordingSuspended()` auto-pause isolation and non-finite rejection parity with `AverageFilter`. |
+| `1.0.209` | 2026-12-09 | Lane 3 Author (`ATT-10293`, `--as agent1`) | `ATT-10293` | Added `[Planned]` `TST-FIL-077` (`.1`–`.3`, symmetric with `REQ-FIL-077`) with `7` planned `@Tst("TST-FIL-077.*")` methods covering post-stop `150°` turn canopy speed preservation, indoor-stop multipath pinning & outdoor dismount parity, lat/lon-only coupling fallback, unanchored Baro-before-Ref standstill covariance protection, pocket-extraction/cyclic-jitter damping, and `OfflineTelemetryReplayHarness` freshness/GPS-ref parity + 3 archived Pixel 10 ground-truth replays (`N/A - 0 string changes`). |
+| `1.0.210` | 2026-12-09 | Lane 3 Author (`ATT-10293`, `--as agent1`) | `ATT-10293` | Gate 3 (`ATT-10342`) Rev 1 alignment on `[Planned]` `TST-FIL-077.1`–`.3` (`9` planned `@Tst` methods): added `coarseGnssNonWheelUnknownSegmentAndMultipathTick0_noVelocityFreezeOrBearingLeak_tstFil077_1` (coarse-GPS non-wheel coupling, tick-0 multipath seed rejection, untrusted bearing & `acc <= 0.0` guard), `tick0NaNFollowedByUnanchoredStandstillBaro_preservesInitialBaroLockAndResetsJitterTracker_tstFil077_2` (deferred `hasSeenBarometer`, 4-event jitter reset, overflow-safe `O(N)` `nearStandstillTransition`), and baro-free `freshRef` `altInput` dropout parity. |
+| `1.0.211` | 2026-12-09 | Lane 3 Author (`ATT-10293`, `--as agent1`) | `ATT-10293` | Promoted `TST-FIL-077` (`.1`–`.3`, symmetric with `REQ-FIL-077`) to `[Verified]` with `9` verbatim `@Tst("TST-FIL-077.*")` method citations (`332/332` Tier-1 targeted & contract PASS on `d142eec8` across `com.atrainingtracker.banalservice.odometry.*`, `com.atrainingtracker.banalservice.replay.*`, `ErtsPostWorkoutRecomputerTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, and `InterfaceSignatureDriftContractTest`; `:app:detekt` `0` findings; `3/3` archived Pixel 10 `:app:replayRawTelemetry` `GROUND TRUTH: PASS`: `2026-12-07_173436` `7,234.0 m` / `+94.6 m` / `0` plateaus / `0` `|slope|>=20%`, `2026-12-05_090645` `2,708.8 m` / `+25.6 m`, `2026-12-06_094746` `2,341.0 m` / `+22.9 m`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10293/`). |

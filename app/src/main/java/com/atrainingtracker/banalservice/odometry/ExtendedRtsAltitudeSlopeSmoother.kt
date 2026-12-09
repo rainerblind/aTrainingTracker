@@ -125,7 +125,7 @@ object ExtendedRtsAltitudeSlopeSmoother {
     private const val DEFAULT_VAR_DEM = 4.0    // Barometer-free DEM anchor variance m^2
     private const val BARO_EQUIPPED_VAR_DEM = 16.0 // Barometer-armed DEM anchor variance m^2 (REQ-FIL-048.2)
     private const val HUBER_K = 2.5
-    private const val STANDSTILL_SPEED_THRESHOLD_MPS = 0.3
+    internal const val STANDSTILL_SPEED_THRESHOLD_MPS = 0.3
 
     /**
      * Smoothly damps slope process noise and innovation gain below [LOW_SPEED_SLOPE_THRESHOLD_MPS]
@@ -384,17 +384,14 @@ object ExtendedRtsAltitudeSlopeSmoother {
                 x[1] = 0.0
                 x[2] = inheritedBaroBias
             } else {
-                var initialAlt = fallbackInitialAlt
-                for (s in samples) {
-                    val candidate = s.referenceAltitudeM?.takeIf { it.isFinite() }
-                        ?: s.rawAltitudeM.takeIf { it.isFinite() }
-                    if (candidate != null) { initialAlt = candidate; break }
-                }
+                val initialAlt = samples.firstNotNullOfOrNull { it.referenceAltitudeM?.takeIf(Double::isFinite) }
+                    ?: samples.firstNotNullOfOrNull { it.rawAltitudeM.takeIf(Double::isFinite) }
+                    ?: fallbackInitialAlt
                 x[0] = initialAlt
                 x[1] = 0.0
-                // Seed initial QNH weather-pressure offset whenever tick 0 carries both finite baro & ref
-                // so > 50 m ISA-to-MSL offsets never saturate Huber gating into a -35% slope pin (REQ-FIL-048.2).
-                val seedQnh = hasInitialRef && firstSample.rawAltitudeM.isFinite()
+                // Seed initial QNH weather-pressure offset whenever the segment has a reference and tick 0 carries
+                // finite baro so > 50 m ISA-to-MSL offsets never saturate Huber gating (REQ-FIL-048.2, REQ-FIL-077.2).
+                val seedQnh = hasReference && firstSample.rawAltitudeM.isFinite()
                 x[2] = if (seedQnh) firstSample.rawAltitudeM - initialAlt else 0.0
             }
             // Match tick-0 variance to source- and accuracy-weighted reference variance (REQ-FIL-048.2, REQ-FIL-076.1)
@@ -408,6 +405,10 @@ object ExtendedRtsAltitudeSlopeSmoother {
         val jacobians = ArrayList<Array<DoubleArray>>(n)
         val posteriors = ArrayList<DoubleArray>(n)
         val postCovs = ArrayList<Array<DoubleArray>>(n)
+
+        val isStandstillMask = BooleanArray(n) { k -> isSampleStandstill(samples[k]) }
+        val nearStandstillTransition = computeNearStandstillTransitionMask(samples, isStandstillMask)
+        val jitterTracker = AdaptiveBaroJitterTracker()
 
         val segStartTsMs = firstSample.timestampMs
         var lastTimeMs = segStartTsMs
@@ -429,9 +430,7 @@ object ExtendedRtsAltitudeSlopeSmoother {
             } else {
                 0.0
             }
-            val isStandstill = sample.isStandstill ||
-                speedMps < STANDSTILL_SPEED_THRESHOLD_MPS ||
-                (sample.carriageMode == PhoneCarriageMode.STATIONARY && speedMps < 0.35)
+            val isStandstill = isStandstillMask[k]
             val deltaDist = if (isStandstill) 0.0 else max(0.0, speedMps * dtSec)
             val gainScale = if (isStandstill) 0.0 else lowSpeedSlopeGainFactor(speedMps)
 
@@ -535,35 +534,46 @@ object ExtendedRtsAltitudeSlopeSmoother {
             priorCovs.add(Array(STATE_DIM) { i -> p[i].clone() })
             jacobians.add(fMat)
 
-            // 2. Ingest Barometer (with carriage-mode-scaled variance & Joseph SPD covariance update)
+            // 2. Ingest Barometer (with carriage-mode-scaled variance, unanchored standstill protection,
+            // pocket-extraction & cyclic jitter damping, and Joseph SPD covariance update; REQ-FIL-077.2)
             if (sample.rawAltitudeM.isFinite()) {
                 val isInitialBaroLock = !hasSeenBarometer
-                hasSeenBarometer = true
                 val zBaro = sample.rawAltitudeM
                 val y = zBaro - (x[0] + x[2])
                 val varBaro = sample.carriageMode.profile.ertsBaroVarianceM2 * postPauseBaroVarScale
 
                 if (isStandstill) {
-                    val sBias = p[2][2] + varBaro
-                    val kBias = p[2][2] / sBias
-                    // Bypass Huber truncation on the first finite barometer sample (Ref-before-Baro /
-                    // missing-tick-0 QNH lock) so > 50 m weather offsets absorb cleanly (REQ-FIL-048.2).
-                    val yStep = if (isBaroResetStep || isInitialBaroLock) y else applyHuber(y, sBias)
-                    x[2] += kBias * yStep
-                    josephCovarianceUpdate3x3(
-                        p = p,
-                        kVec = doubleArrayOf(0.0, 0.0, kBias),
-                        hVec = doubleArrayOf(0.0, 0.0, 1.0),
-                        rVar = varBaro
-                    )
+                    jitterTracker.reset()
+                    if (hasSeenReference) {
+                        hasSeenBarometer = true
+                        val sBias = p[2][2] + varBaro
+                        val kBias = p[2][2] / sBias
+                        val yStep = if (isBaroResetStep || isInitialBaroLock) y else applyHuber(y, sBias)
+                        x[2] += kBias * yStep
+                        josephCovarianceUpdate3x3(
+                            p = p,
+                            kVec = doubleArrayOf(0.0, 0.0, kBias),
+                            hVec = doubleArrayOf(0.0, 0.0, 1.0),
+                            rVar = varBaro
+                        )
+                    }
                 } else {
+                    hasSeenBarometer = true
                     val brakingVarScale = when {
                         hasReference && brakingHoldSec > 0.0 -> BRAKING_BARO_VAR_MULTIPLIER
                         !hasReference && brakingHoldSec > 0.0 && speedMps < BRAKING_LOW_SPEED_CEILING_MPS ->
                             BRAKING_BARO_VAR_NO_REF_MULTIPLIER
                         else -> 1.0
                     }
-                    val effectiveVarBaro = varBaro * brakingVarScale
+                    val effectiveVarBaro = if (isInitialBaroLock) {
+                        jitterTracker.reset(zBaro); varBaro * brakingVarScale
+                    } else {
+                        val jitterVar = if (isBaroResetStep) {
+                            jitterTracker.reset(zBaro); 0.0
+                        } else jitterTracker.update(zBaro, y)
+                        val transScale = if (nearStandstillTransition[k]) STANDSTILL_TRANSITION_BARO_VAR_MULT else 1.0
+                        varBaro * brakingVarScale * transScale + jitterVar
+                    }
                     val s = p[0][0] + 2.0 * p[0][2] + p[2][2] + effectiveVarBaro
                     val yH = if (isBaroResetStep || isInitialBaroLock) y else applyHuber(y, s)
                     val k0 = (p[0][0] + p[0][2]) / s
@@ -581,6 +591,8 @@ object ExtendedRtsAltitudeSlopeSmoother {
                         rVar = effectiveVarBaro
                     )
                 }
+            } else {
+                jitterTracker.reset()
             }
 
             // 3. Ingest DEM/GPS reference anchor (decouple slope, enforce datum invariance k2 = -k0,
@@ -1093,4 +1105,70 @@ private fun slidingMedianSpan(values: List<Double>): Double {
         maxMedian = max(maxMedian, median)
     }
     return max(0.0, maxMedian - minMedian)
+}
+
+private const val STANDSTILL_TRANSITION_GUARD_MS = 10_000L
+private const val STANDSTILL_TRANSITION_BARO_VAR_MULT = 12.0
+private const val MAX_ADAPTIVE_VAR_BARO = 25.0
+private const val JITTER_D2_THRESHOLD_M = 0.20
+private const val JITTER_RESIDUAL_NOISE_FLOOR_M = 0.15
+private const val JITTER_ATTACK_ALPHA = 0.35
+private const val JITTER_DECAY_ALPHA = 0.10
+
+@Suppress("MagicNumber")
+private class AdaptiveBaroJitterTracker {
+    private var lastAlt = Double.NaN; private var lastDelta = 0.0
+    private var hasDelta = false; private var lastRes = Double.NaN; private var varM2 = 0.0
+    fun reset(baroAltM: Double = Double.NaN) {
+        lastAlt = baroAltM; lastDelta = 0.0; hasDelta = false; lastRes = Double.NaN; varM2 = 0.0
+    }
+    fun update(baroAltM: Double, residual: Double): Double {
+        if (!lastAlt.isFinite()) { lastAlt = baroAltM; lastRes = residual; return varM2 }
+        val dz = baroAltM - lastAlt
+        if (hasDelta) updateVariance(dz, residual)
+        lastDelta = dz; hasDelta = true; lastAlt = baroAltM; lastRes = residual
+        return varM2
+    }
+    private fun updateVariance(dz: Double, residual: Double) {
+        val d2 = dz - lastDelta
+        val stepRev = dz * lastDelta < 0.0 && abs(d2) > JITTER_D2_THRESHOLD_M
+        val resRev = lastRes.isFinite() && residual * lastRes < 0.0 &&
+            abs(residual - lastRes) > JITTER_RESIDUAL_NOISE_FLOOR_M && abs(d2) > JITTER_D2_THRESHOLD_M
+        if (stepRev || resRev) {
+            val amp = max(abs(d2) * 0.5, abs(residual))
+            val target = min(MAX_ADAPTIVE_VAR_BARO, max(8.0, 20.0 * amp * amp))
+            varM2 += JITTER_ATTACK_ALPHA * (target - varM2)
+        } else {
+            val decayed = varM2 * (1.0 - JITTER_DECAY_ALPHA)
+            varM2 = if (decayed < 1e-4) 0.0 else decayed
+        }
+    }
+}
+
+@Suppress("MagicNumber")
+private fun isSampleStandstill(sample: RawAltitudeSample): Boolean {
+    val v = sample.smoothedSpeedMps.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+    return sample.isStandstill || v < ExtendedRtsAltitudeSlopeSmoother.STANDSTILL_SPEED_THRESHOLD_MPS ||
+        (sample.carriageMode == PhoneCarriageMode.STATIONARY && v < 0.35)
+}
+
+private fun computeNearStandstillTransitionMask(
+    samples: List<RawAltitudeSample>,
+    isStandstillMask: BooleanArray
+): BooleanArray {
+    val n = samples.size; val mask = BooleanArray(n)
+    var hasLast = false; var lastTs = 0L; var hasNext = false; var nextTs = 0L
+    for (k in 0 until n) {
+        val ts = samples[k].timestampMs
+        if (isStandstillMask[k]) { hasLast = true; lastTs = ts } else if (
+            hasLast && ts >= lastTs && !exceedsWindowMs(lastTs, ts, STANDSTILL_TRANSITION_GUARD_MS)
+        ) mask[k] = true
+    }
+    for (k in n - 1 downTo 0) {
+        val ts = samples[k].timestampMs
+        if (isStandstillMask[k]) { hasNext = true; nextTs = ts } else if (
+            hasNext && nextTs >= ts && !exceedsWindowMs(ts, nextTs, STANDSTILL_TRANSITION_GUARD_MS)
+        ) mask[k] = true
+    }
+    return mask
 }

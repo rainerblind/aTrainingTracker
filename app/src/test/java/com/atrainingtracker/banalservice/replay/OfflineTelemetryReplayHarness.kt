@@ -280,6 +280,9 @@ object OfflineTelemetryReplayHarness {
         var lastGnssSpeed: Double? = null
         var lastGnssBearing: Double? = null
         var lastGnssAcc: Double? = null
+        var lastGnssMs = Long.MIN_VALUE
+        var lastGnssAltMs = Long.MIN_VALUE
+        var lastGnssAltAcc: Double? = null
         var lastWheelSpeed: Double? = null
         var lastBaroAltM: Double = Double.NaN
         var lastFilteredBaroAltM: Double = Double.NaN
@@ -478,24 +481,35 @@ object OfflineTelemetryReplayHarness {
                 }
                 lastRecordedModeForTransitions = currentMode
 
+                val gnssFresh = lastGnssMs != Long.MIN_VALUE &&
+                    (secMs - lastGnssMs) <= ExtendedRtsOdometrySmoother.MAX_ACTIVE_SAMPLE_GAP_MS
+                val wheelSpeedEmit = when {
+                    wheelEvalEmit.isAnyWheelFreshlyMoving -> lastWheelSpeed
+                    wheelEvalEmit.isWheelConfirmedStationary -> 0.0
+                    else -> null
+                }
                 rawOdometry1Hz.add(
                     RawOdometrySample(
                         timestampMs = secMs,
-                        latitude = lastGnssLat,
-                        longitude = lastGnssLon,
-                        speedMps = lastGnssSpeed,
-                        bearingDeg = lastGnssBearing,
-                        accuracyMeters = lastGnssAcc,
+                        latitude = if (gnssFresh) lastGnssLat else null,
+                        longitude = if (gnssFresh) lastGnssLon else null,
+                        speedMps = if (gnssFresh) lastGnssSpeed else null,
+                        bearingDeg = if (gnssFresh) lastGnssBearing else null,
+                        accuracyMeters = if (gnssFresh) lastGnssAcc else null,
                         worldYawRateRadPerSec = lastWorldYawRate,
-                        wheelSpeedMps = lastWheelSpeed,
-                        carriageMode = currentMode
+                        wheelSpeedMps = wheelSpeedEmit,
+                        carriageMode = currentMode,
+                        wheelStoppedConfirmed = wheelEvalEmit.isWheelConfirmedStationary
                     )
                 )
 
+                val gnssAltFresh = lastGnssAltMs != Long.MIN_VALUE &&
+                    (secMs - lastGnssAltMs) <= ExtendedRtsAltitudeSlopeSmoother.MAX_ACTIVE_SAMPLE_GAP_MS
+                val freshRef = if (gnssAltFresh) lastGnssAlt else null
                 val altInput = when {
                     lastFilteredBaroAltM.isFinite() -> lastFilteredBaroAltM
                     lastBaroAltM.isFinite() -> lastBaroAltM
-                    lastGnssAlt != null -> lastGnssAlt!!
+                    freshRef != null -> freshRef
                     else -> Double.NaN
                 }
                 if (altInput.isFinite()) {
@@ -505,10 +519,12 @@ object OfflineTelemetryReplayHarness {
                         RawAltitudeSample(
                             timestampMs = secMs,
                             rawAltitudeM = altInput,
-                            referenceAltitudeM = lastGnssAlt,
+                            referenceAltitudeM = freshRef,
                             smoothedSpeedMps = altSpeed,
                             isStandstill = pinned || altSpeed < 0.3,
-                            carriageMode = currentMode
+                            carriageMode = currentMode,
+                            referenceIsGps = freshRef != null,
+                            referenceAccuracyMeters = if (freshRef != null) lastGnssAltAcc else null
                         )
                     )
                 }
@@ -761,10 +777,13 @@ object OfflineTelemetryReplayHarness {
                             val acc = r.v5
                             val accValid = acc > 0.0 && acc <= config.gnssMaxAccuracyM
                             val gnssAltValid = accValid && acc <= UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS && alt.isFinite()
+                            lastGnssMs = tMs
                             lastGnssLat = lat
                             lastGnssLon = lon
                             if (gnssAltValid) {
                                 lastGnssAlt = alt
+                                lastGnssAltMs = tMs
+                                lastGnssAltAcc = acc
                             }
                             lastGnssSpeed = spd
                             lastGnssBearing = brg
