@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.169  
+**Version**: 1.0.171  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -2245,25 +2245,25 @@
 
 ---
 
-### TST-PRO-150: **Schichtwechsel Memory Hygiene, `language_server` RSS Boundary Guard, Master Rotation Telemetry & Opt-In Chat Pruning Suite (`ATT-10241`)** [Verified]
+### TST-PRO-150: **Schichtwechsel Memory Hygiene, `language_server` RSS Boundary Guard, Master Rotation Telemetry & Opt-In Chat Pruning Suite (`ATT-10241`, `ATT-10350`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-150` (`REQ-PRO-150.1`–`REQ-PRO-150.5`)
 - **Component**: `tools/agent_emulator.py`, `tools/host_memory_hygiene.py`, `tools/archive_schicht_chats.py`, `tools/test_agent_emulator.py`, `tools/test_host_memory_hygiene.py`, `tools/test_archive_schicht_chats.py`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/rules/aspice_governance.md`, `docs/management/tooling_and_doc_inventory.md`
-- **Jira**: `ATT-10241`
+- **Jira**: `ATT-10241`, `ATT-10350`
 - **Test Description**:
   1. *Emulator Shutdown Subcommand & Physical-Phone Isolation (`TST-PRO-150.1`, `tools/test_agent_emulator.py`)*:
      • Verify `agent_emulator.py shutdown` acquires `/tmp/att_emulator.lock`, invokes `adb -s <emu> emu kill` only on `emulator-*` serials with graceful fallback when `emu kill` fails/times out, exits `0` cleanly when no emulator is running, and never targets physical USB serials. Tag `@tst("TST-PRO-150.1")`.
-  2. *`language_server` RSS+Swap Boundary Guard & IDLE Safety Gate (`TST-PRO-150.2`, `tools/test_host_memory_hygiene.py`)*:
-     • Verify `/proc/<pid>/status` `VmRSS` + `VmSwap` multi-PID summation, zero swap, missing `/proc` / non-Linux graceful handling, `MemAvailable` parsing from `/proc/meminfo`, invalid threshold (`<= 0`) rejection, below-threshold exit `0` with zero trigger writes, above-threshold atomic `restart_requested.json` write when external helper marker/systemd is detected, PO alert + `IDLE` pause when no helper is installed, and non-zero refusal with zero trigger writes when any `sprint/*` branch exists or `schicht_master_state.json` is non-`IDLE` or corrupted. Tag `@tst("TST-PRO-150.2")`.
-  3. *Master Transcript Rotation & Compaction Telemetry (`TST-PRO-150.3`, `tools/test_host_memory_hygiene.py`)*:
-     • Verify step count and byte-size extraction on sample transcript files (including missing/empty transcripts) and emission of rotation/`/compact` advisory when `steps > 500` or weekly boundary is signaled. Tag `@tst("TST-PRO-150.3")`.
+  2. *`language_server` RSS+Swap Boundary Guard, Non-Blocking Continue & Deduplicated Jira PO Alert (`TST-PRO-150.2`, `tools/test_host_memory_hygiene.py`)*:
+     • Verify `/proc/<pid>/status` `VmRSS` + `VmSwap` multi-PID summation, zero swap, missing `/proc` / non-Linux graceful handling, `MemAvailable` parsing from `/proc/meminfo`, invalid threshold (`<= 0`) rejection, below-threshold exit `0` with zero trigger writes, above-threshold atomic `restart_requested.json` write when external helper marker/systemd is detected, always-continue exit `0` (`notify_continue`) + create-once vs. comment-update + `rank-top` deduplication for `host-memory-hygiene-alert` (`Verbesserung`, `ATT-232`, `human-execution,host-memory-hygiene-alert,tier-c`, assigned `human`, `add_to_sprint=False`) when no helper is installed, fail-open `stderr` warning + exit `0` on Jira outages, `--no-jira` / `--dry-run` suppression, and non-zero refusal with zero trigger writes when any `sprint/*` branch exists or `schicht_master_state.json` is non-`IDLE` or corrupted. Tag `@tst("TST-PRO-150.2")`.
+  3. *Master Transcript Rotation Telemetry & Deduplicated Jira PO Alert (`TST-PRO-150.3`, `tools/test_host_memory_hygiene.py`)*:
+     • Verify step count and byte-size extraction on sample transcript files (including missing/empty transcripts), emission of rotation/`/compact` advisory when `steps > 500` or weekly boundary is signaled, create-once vs. comment-update + `rank-top` deduplication for `master-transcript-rotation-alert` (`Verbesserung`, `ATT-232`, `human-execution,master-transcript-rotation-alert,tier-c`, assigned `human`, `add_to_sprint=False`), fail-open exit `0` on Jira error, and `--no-jira` / `--dry-run` behavior. Tag `@tst("TST-PRO-150.3")`.
   4. *Opt-In Archived Conversation Pruning & Safety Invariants (`TST-PRO-150.4`, `tools/test_archive_schicht_chats.py`)*:
      • Verify default invocation without `--prune-archived-older-than-days` never calls `DeleteConversation`; verify `--prune-archived-older-than-days <N>` rejects `N < 1`, respects `--dry-run` with zero deletes, and deletes strictly `archived == true` + `RUN_STATE_IDLE` + `schicht`/`stage6` allowlisted chats older than `N` days while preserving Master, pinned, starred, current `ANTIGRAVITY_CONVERSATION_ID`, unmatched PO chats, and non-older archived chats (plus unreachable `ConversationService` best-effort handling). Tag `@tst("TST-PRO-150.4")`.
-  5. *Governance, Skills & Rule 8.10 Inventory Contracts (`TST-PRO-150.5`, `tools/test_host_memory_giene.py`, `tools/verify_skills.py`)*:
-     • Verify `sprint-planner/SKILL.md`, `schicht-orchestrator/SKILL.md`, `aspice_governance.md` (`v1.0.41`), and `tooling_and_doc_inventory.md` (`host_memory_hygiene.py` registered citing the 2026-12-06/07 OOM outage) pass skill and governance checks. Tag `@tst("TST-PRO-150.5")`.
+  5. *Governance, Skills & Rule 8.10 Inventory Contracts (`TST-PRO-150.5`, `tools/test_host_memory_hygiene.py`, `tools/verify_skills.py`)*:
+     • Verify `sprint-planner/SKILL.md`, `schicht-orchestrator/SKILL.md` (Phase C Step 3 always-continue + Jira notification contract), `aspice_governance.md` (resilient version check `>= 1.0.44` + `Rule 2.2`), and `tooling_and_doc_inventory.md` (`host_memory_hygiene.py` registered citing the 2026-12-06/07 OOM outage) pass skill and governance checks alongside stdlib-only AST enforcement. Tag `@tst("TST-PRO-150.5")`.
 
 ---
 
@@ -2786,3 +2786,5 @@
 | `1.0.130` | 2026-12-07 | Lane 1 Author (`ATT-9518`, `--as agent1`) | `ATT-9518` | Added `[Planned]` `TST-PRO-151` (`TST-PRO-151.1`–`.3`) for `auto_gate` dependency-based test selection, un-gated/chore-smuggled fix-up refusal in `verify_requirement_governance.py` & `parallel_sprint_lock.py`, and AC 3 gate-yield parity (`C-04`). |
 | `1.0.131` | 2026-12-07 | Lane 1 Author (`ATT-9518`, `--as agent1`) | `ATT-9518` | Promoted `TST-PRO-151` (`TST-PRO-151.1`–`.3`, `@tst`-linked across `test_auto_gate.py`, `test_verify_requirement_governance.py`, `test_parallel_sprint_lock.py`) to `[Verified]` after `324/324` Python tests PASS across 7 suites (`181/181` in `test_auto_gate`, `test_parallel_sprint_lock`, `test_jira_util`, `test_sprint_metrics`, `test_method_scorecard`, `test_flock_serialization` + `143/143` in `test_verify_requirement_governance`), `verify_requirement_governance.py` exit `0`, and `auto_gate.py --write-bundle` PASS (`docs/engineering/test_evidence/tickets/ATT-9518/`). |
 | `1.0.144` | 2026-12-07 | Lane 3 Author (`ATT-10163`, `--as agent1`) | `ATT-10163` | Updated `TST-PRO-145` (`TST-PRO-145.1`–`.3`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `tools/test_po_weekly_session.py`) to `[Verified]` (`364/364` Python tests PASS across 4 suites, `verify_skills.py` `12/12` PASS). |
+| `1.0.145` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Refined `[Planned]` `TST-PRO-150.2`, `.3`, `.5` for always-continue exit `0`, deduplicated top-of-Product-Backlog Jira alerts (`host-memory-hygiene-alert`, `master-transcript-rotation-alert`), fail-open Jira resilience, and resilient `aspice_governance.md` version verification. |
+| `1.0.146` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Promoted `TST-PRO-150` (`TST-PRO-150.1`–`.5`, `@tst`-linked across `test_host_memory_hygiene.py`, `test_archive_schicht_chats.py`, `test_agent_emulator.py`) to `[Verified]` (`19/19` `test_host_memory_hygiene.py` + `test_host_hygiene_watchdog.py` PASS, `verify_skills.py` `12/12` PASS, `verify_requirement_governance.py` PASS). |

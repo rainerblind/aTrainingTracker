@@ -38,14 +38,25 @@ DEFAULT_TRIGGER_FILENAME = "restart_requested.json"
 DEFAULT_SYSTEMD_UNIT = "att-host-hygiene.service"
 DEFAULT_MAX_TRANSCRIPT_STEPS = 500
 DEFAULT_BRAIN_ROOT = os.path.expanduser("~/.gemini/antigravity/brain")
+DEFAULT_JIRA_EPIC = "ATT-232"
+DEFAULT_JIRA_ROLE = "coordinator"
+DEFAULT_JIRA_ASSIGNEE = "human"
+DEFAULT_ALERT_ISSUE_TYPE = "Verbesserung"
+DEFAULT_ALERT_TIER = "tier-c"
+MEMORY_ALERT_LABEL = "host-memory-hygiene-alert"
+ROTATION_ALERT_LABEL = "master-transcript-rotation-alert"
+HUMAN_EXECUTION_LABEL = "human-execution"
+JIRA_CLI_TIMEOUT_SECONDS = 30
 
 EXIT_OK = 0
 EXIT_REFUSED_NOT_IDLE = 1
 EXIT_INVALID_ARGS = 2
 EXIT_RESTART_REQUESTED = 10
-EXIT_PAUSE_MANUAL_RESTART = 11
 
 _STATUS_KIB_RE = re.compile(r"^(\w+):\s+(\d+)\s+kB\b", re.IGNORECASE)
+_JIRA_SEARCH_KEY_RE = re.compile(r"^(ATT-\d+)\s*:", re.MULTILINE)
+_JIRA_CREATED_KEY_RE = re.compile(r"\bIssue\s+(ATT-\d+)\s+created\b")
+_JIRA_ANY_KEY_RE = re.compile(r"\b(ATT-\d+)\b")
 
 
 def _parse_kib_line(line: str, key: str) -> Optional[float]:
@@ -408,6 +419,223 @@ def atomic_write_json(path: str, payload: Dict[str, Any]) -> None:
                 pass
 
 
+def resolve_jira_util_path(
+    repo_root: str = ".",
+    jira_util_path: Optional[str] = None,
+) -> Optional[str]:
+    """Resolve tools/jira_util.py, preferring repo_root when .env.jira* resides there."""
+    if jira_util_path and str(jira_util_path).strip():
+        return os.path.abspath(os.path.expanduser(str(jira_util_path).strip()))
+
+    resolved_repo = os.path.abspath(os.path.expanduser(repo_root or "."))
+    repo_cli = os.path.join(resolved_repo, "tools", "jira_util.py")
+    sibling_cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jira_util.py")
+    if os.path.isfile(repo_cli) and (
+        os.path.isfile(os.path.join(resolved_repo, ".env.jira"))
+        or not os.path.isfile(sibling_cli)
+    ):
+        return repo_cli
+    if os.path.isfile(sibling_cli):
+        return sibling_cli
+    if os.path.isfile(repo_cli):
+        return repo_cli
+    return None
+
+
+def _run_jira_cli(
+    jira_util_path: str,
+    args: Sequence[str],
+    *,
+    jira_role: str = DEFAULT_JIRA_ROLE,
+    runner: Optional[Callable[..., Any]] = None,
+    timeout: int = JIRA_CLI_TIMEOUT_SECONDS,
+) -> str:
+    """Invoke tools/jira_util.py and return stdout; raise RuntimeError on non-zero exit."""
+    run_fn = runner or subprocess.run
+    cmd = [sys.executable, jira_util_path, "--as", jira_role, *args]
+    res = run_fn(
+        cmd,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+    rc = getattr(res, "returncode", 1)
+    stdout = getattr(res, "stdout", "") or ""
+    stderr = getattr(res, "stderr", "") or ""
+    if rc != 0:
+        detail = (stderr or stdout or f"exit_code={rc}").strip()
+        raise RuntimeError(f"jira_util {' '.join(args[:2])} failed (rc={rc}): {detail}")
+    return stdout
+
+
+def notify_po_jira_ticket(
+    *,
+    alert_label: str,
+    summary: str,
+    description: str,
+    comment_body: str,
+    repo_root: str = ".",
+    jira_util_path: Optional[str] = None,
+    jira_role: str = DEFAULT_JIRA_ROLE,
+    epic_key: str = DEFAULT_JIRA_EPIC,
+    assignee: str = DEFAULT_JIRA_ASSIGNEE,
+    dry_run: bool = False,
+    no_jira: bool = False,
+    runner: Optional[Callable[..., Any]] = None,
+    jira_handler: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """
+    Create-once or update-and-rerank a deduplicated top-of-Product-Backlog Jira
+    ticket for PO advisories. Strictly fail-open: logs warnings to stderr and
+    returns structured status without raising.
+    """
+    labels = [HUMAN_EXECUTION_LABEL, alert_label, DEFAULT_ALERT_TIER]
+    base_record: Dict[str, Any] = {
+        "label": alert_label,
+        "status": "skipped",
+        "issue_key": None,
+        "created": False,
+        "updated": False,
+        "ranked_top": False,
+        "assigned_to": None,
+        "labels": labels,
+        "epic_key": epic_key,
+        "add_to_sprint": False,
+        "error": None,
+    }
+
+    if no_jira:
+        base_record["status"] = "skipped_no_jira"
+        return base_record
+
+    if dry_run:
+        base_record["status"] = "dry_run"
+        base_record["summary"] = summary
+        return base_record
+
+    if jira_handler is not None:
+        try:
+            handled = jira_handler(
+                {
+                    "alert_label": alert_label,
+                    "summary": summary,
+                    "description": description,
+                    "comment_body": comment_body,
+                    "repo_root": repo_root,
+                    "jira_role": jira_role,
+                    "epic_key": epic_key,
+                    "assignee": assignee,
+                    "labels": labels,
+                    "issue_type": DEFAULT_ALERT_ISSUE_TYPE,
+                    "tier": DEFAULT_ALERT_TIER,
+                    "add_to_sprint": False,
+                    "rank_top": True,
+                }
+            )
+            merged = dict(base_record)
+            if isinstance(handled, dict):
+                merged.update(handled)
+            return merged
+        except Exception as exc:
+            err_msg = f"fail-open Jira handler error for {alert_label}: {exc}"
+            print(f"[host-memory-hygiene] WARNING: {err_msg}", file=sys.stderr)
+            base_record["status"] = "error_fail_open"
+            base_record["error"] = str(exc)
+            return base_record
+
+    resolved_cli = resolve_jira_util_path(repo_root=repo_root, jira_util_path=jira_util_path)
+    if not resolved_cli:
+        err_msg = f"jira_util.py not found for {alert_label} (fail-open)"
+        print(f"[host-memory-hygiene] WARNING: {err_msg}", file=sys.stderr)
+        base_record["status"] = "error_fail_open"
+        base_record["error"] = err_msg
+        return base_record
+
+    try:
+        jql = f'project = ATT AND labels = "{alert_label}" AND status != "Erledigt" ORDER BY rank ASC'
+        search_out = _run_jira_cli(
+            resolved_cli,
+            ["search", jql],
+            jira_role=jira_role,
+            runner=runner,
+        )
+        open_keys = _JIRA_SEARCH_KEY_RE.findall(search_out)
+
+        if not open_keys:
+            create_out = _run_jira_cli(
+                resolved_cli,
+                [
+                    "create-issue",
+                    summary,
+                    description,
+                    f"--type={DEFAULT_ALERT_ISSUE_TYPE}",
+                    f"--parent={epic_key}",
+                    f"--labels={','.join(labels)}",
+                    f"--tier={DEFAULT_ALERT_TIER}",
+                    "--top",
+                ],
+                jira_role=jira_role,
+                runner=runner,
+            )
+            m = _JIRA_CREATED_KEY_RE.search(create_out) or _JIRA_ANY_KEY_RE.search(create_out)
+            if not m:
+                raise RuntimeError(f"Could not parse created issue key from jira_util output: {create_out.strip()!r}")
+            new_key = m.group(1)
+            base_record["issue_key"] = new_key
+            base_record["created"] = True
+            base_record["ranked_top"] = True
+            base_record["status"] = "created"
+            try:
+                _run_jira_cli(
+                    resolved_cli,
+                    ["assign", new_key, assignee],
+                    jira_role=jira_role,
+                    runner=runner,
+                )
+                base_record["assigned_to"] = assignee
+            except Exception as assign_exc:
+                print(
+                    f"[host-memory-hygiene] WARNING: Created {new_key} but assign to {assignee} failed (fail-open): {assign_exc}",
+                    file=sys.stderr,
+                )
+                base_record["error"] = f"assign_warning:{assign_exc}"
+            return base_record
+
+        existing_key = open_keys[0]
+        _run_jira_cli(
+            resolved_cli,
+            ["comment", existing_key, comment_body],
+            jira_role=jira_role,
+            runner=runner,
+        )
+        base_record["issue_key"] = existing_key
+        base_record["updated"] = True
+        base_record["status"] = "updated"
+        try:
+            _run_jira_cli(
+                resolved_cli,
+                ["rank-top", existing_key],
+                jira_role=jira_role,
+                runner=runner,
+            )
+            base_record["ranked_top"] = True
+        except Exception as rank_exc:
+            print(
+                f"[host-memory-hygiene] WARNING: Commented {existing_key} but rank-top failed (fail-open): {rank_exc}",
+                file=sys.stderr,
+            )
+            base_record["error"] = f"rank_warning:{rank_exc}"
+        return base_record
+    except Exception as exc:
+        print(
+            f"[host-memory-hygiene] WARNING: fail-open Jira notification error for {alert_label}: {exc}",
+            file=sys.stderr,
+        )
+        base_record["status"] = "error_fail_open"
+        base_record["error"] = str(exc)
+        return base_record
+
+
 def evaluate_host_memory_hygiene(
     *,
     threshold_mib: float = DEFAULT_THRESHOLD_MIB,
@@ -426,10 +654,16 @@ def evaluate_host_memory_hygiene(
     weekly_rollover: bool = False,
     require_idle: bool = False,
     force_trigger: bool = False,
+    no_jira: bool = False,
+    dry_run: bool = False,
+    jira_util_path: Optional[str] = None,
+    jira_role: str = DEFAULT_JIRA_ROLE,
+    jira_epic: str = DEFAULT_JIRA_EPIC,
+    jira_handler: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None,
     runner: Optional[Callable[..., Any]] = None,
     now: Optional[dt.datetime] = None,
 ) -> Tuple[int, Dict[str, Any]]:
-    """Evaluate language_server memory, IDLE boundary safety, and Master telemetry."""
+    """Evaluate language_server memory, IDLE boundary safety, Master telemetry, and fail-open PO Jira alerts."""
     if threshold_mib <= 0:
         raise ValueError(f"threshold_mib must be > 0 (got {threshold_mib})")
     if max_steps < 1:
@@ -441,7 +675,24 @@ def evaluate_host_memory_hygiene(
     mem_stats = read_process_memory_mib(proc_root=proc_root, process_name=process_name)
     mem_avail_mib = read_host_mem_available_mib(proc_root=proc_root)
     exceeded = bool(mem_stats["total_mib"] >= threshold_mib)
-    needs_boundary_gate = bool(exceeded or force_trigger or require_idle or state_file is not None)
+
+    helper_ok = False
+    helper_src = "not_checked"
+    if exceeded or force_trigger:
+        if helper_installed_override is not None:
+            helper_ok = bool(helper_installed_override)
+            helper_src = "override:installed" if helper_ok else "override:not_installed"
+        else:
+            helper_ok, helper_src = is_external_helper_installed(
+                cache_dir=resolved_cache_dir,
+                helper_marker=helper_marker,
+                systemd_unit=systemd_unit,
+                runner=runner,
+            )
+
+    # Keep IDLE boundary guard strictly for external auto-restart helper trigger writes (or explicit --require-idle / --state-file).
+    needs_boundary_gate = bool(require_idle or state_file is not None or (helper_ok and (exceeded or force_trigger)))
+    require_state_for_gate = bool(require_idle or (helper_ok and (exceeded or force_trigger)))
 
     idle_ok = True
     idle_reasons: List[str] = []
@@ -450,7 +701,7 @@ def evaluate_host_memory_hygiene(
         idle_ok, state_data, idle_reasons = verify_idle_boundary(
             repo_root=repo_root,
             state_file=state_file,
-            require_state_file=bool(exceeded or force_trigger or require_idle),
+            require_state_file=require_state_for_gate,
             runner=runner,
         )
 
@@ -468,6 +719,9 @@ def evaluate_host_memory_hygiene(
         weekly_rollover=weekly_rollover,
     )
 
+    jira_notifications: List[Dict[str, Any]] = []
+    jira_errors: List[str] = []
+
     result: Dict[str, Any] = {
         "status": "ok",
         "action": "proceed",
@@ -478,13 +732,17 @@ def evaluate_host_memory_hygiene(
         "idle_boundary_checked": needs_boundary_gate,
         "idle_boundary_ok": idle_ok,
         "idle_refusal_reasons": idle_reasons,
-        "helper_installed": False,
-        "helper_source": "not_checked",
+        "helper_installed": helper_ok,
+        "helper_source": helper_src,
         "trigger_written": False,
         "trigger_path": trigger_path,
         "trigger_payload": None,
         "po_alert": None,
         "transcript": transcript,
+        "jira_notifications": jira_notifications,
+        "jira_errors": jira_errors,
+        "dry_run": bool(dry_run),
+        "no_jira": bool(no_jira),
     }
 
     if needs_boundary_gate and not idle_ok:
@@ -492,26 +750,50 @@ def evaluate_host_memory_hygiene(
         result["action"] = "refused_not_idle"
         return EXIT_REFUSED_NOT_IDLE, result
 
+    now_utc = (now or dt.datetime.now(dt.timezone.utc)).astimezone(dt.timezone.utc)
+    now_local = now_utc.astimezone()
+    develop_sha = get_develop_short_sha(repo_root=repo_root, runner=runner)
+
+    if transcript.get("rotation_advisory"):
+        reason_text = "weekly rollover" if weekly_rollover and transcript["transcript_steps"] <= max_steps else f"{transcript['transcript_steps']} > {max_steps} steps"
+        rot_summary = f"[Hygiene] Rotate or /compact Master Orchestrator conversation ({reason_text})"
+        rot_body = (
+            f"Master Orchestrator transcript rotation advisory triggered at {now_utc.isoformat()} (local {now_local.isoformat()}).\n\n"
+            f"* **Master Conversation ID**: `{effective_master_id or 'unknown'}`\n"
+            f"* **Transcript Steps**: `{transcript['transcript_steps']}` (threshold `> {max_steps}`)\n"
+            f"* **Transcript Size**: `{transcript['transcript_mib']:.3f} MiB` (`{transcript['transcript_bytes']}` bytes)\n"
+            f"* **Weekly Rollover**: `{bool(weekly_rollover)}`\n"
+            f"* **Transcript Path**: `{transcript.get('transcript_path') or 'N/A'}`\n\n"
+            f"Action: Start a fresh Master Orchestrator conversation or run `/compact` at a convenient `IDLE` boundary. "
+            f"Autonomous `Schichten` continue uninterrupted."
+        )
+        rot_comment = (
+            f"Updated Master transcript rotation telemetry at {now_utc.isoformat()} (local {now_local.isoformat()}): "
+            f"master_id=`{effective_master_id or 'unknown'}`, steps=`{transcript['transcript_steps']}` (threshold `>{max_steps}`), "
+            f"size=`{transcript['transcript_mib']:.3f} MiB`, weekly_rollover=`{bool(weekly_rollover)}`."
+        )
+        rot_note = notify_po_jira_ticket(
+            alert_label=ROTATION_ALERT_LABEL,
+            summary=rot_summary,
+            description=rot_body,
+            comment_body=rot_comment,
+            repo_root=repo_root,
+            jira_util_path=jira_util_path,
+            jira_role=jira_role,
+            epic_key=jira_epic,
+            dry_run=dry_run,
+            no_jira=no_jira,
+            runner=runner,
+            jira_handler=jira_handler,
+        )
+        jira_notifications.append(rot_note)
+        if rot_note.get("error"):
+            jira_errors.append(rot_note["error"])
+
     if not exceeded and not force_trigger:
         return EXIT_OK, result
 
-    # Threshold exceeded (or force_trigger) at a verified IDLE boundary
-    if helper_installed_override is not None:
-        helper_ok = bool(helper_installed_override)
-        helper_src = "override:installed" if helper_ok else "override:not_installed"
-    else:
-        helper_ok, helper_src = is_external_helper_installed(
-            cache_dir=resolved_cache_dir,
-            helper_marker=helper_marker,
-            systemd_unit=systemd_unit,
-            runner=runner,
-        )
-    result["helper_installed"] = helper_ok
-    result["helper_source"] = helper_src
-
-    now_utc = (now or dt.datetime.now(dt.timezone.utc)).astimezone(dt.timezone.utc)
-    develop_sha = get_develop_short_sha(repo_root=repo_root, runner=runner)
-
+    # Threshold exceeded (or force_trigger)
     if helper_ok:
         payload: Dict[str, Any] = {
             "requested_at": now_utc.isoformat(),
@@ -529,25 +811,71 @@ def evaluate_host_memory_hygiene(
             "develop_sha": develop_sha,
             "master_conversation_id": effective_master_id,
         }
-        atomic_write_json(trigger_path, payload)
-        result["status"] = "restart_requested"
-        result["action"] = "restart_requested"
-        result["trigger_written"] = True
+        if not dry_run:
+            atomic_write_json(trigger_path, payload)
+            result["status"] = "restart_requested"
+            result["action"] = "restart_requested"
+            result["trigger_written"] = True
+            result["trigger_payload"] = payload
+            return EXIT_RESTART_REQUESTED, result
+        result["status"] = "dry_run"
+        result["action"] = "dry_run_restart_requested"
         result["trigger_payload"] = payload
-        return EXIT_RESTART_REQUESTED, result
+        return EXIT_OK, result
 
+    avail_disp = f"{mem_avail_mib:.2f}" if mem_avail_mib is not None else "N/A"
     alert = (
-        f"PO ACTION REQUIRED (Master paused in IDLE, next Schicht NOT spawned): "
+        f"PO ADVISORY (Schichten continue uninterrupted): "
         f"{process_name} memory {mem_stats['total_mib']:.2f} MiB "
         f"(VmRSS={mem_stats['rss_mib']:.2f} MiB, VmSwap={mem_stats['swap_mib']:.2f} MiB, "
-        f"host MemAvailable={mem_avail_mib if mem_avail_mib is not None else 'N/A'} MiB) "
+        f"host MemAvailable={avail_disp} MiB, PIDs={mem_stats['pids']}, develop={develop_sha or 'unknown'}) "
         f">= {threshold_mib:.2f} MiB threshold, and no external host restart helper is installed. "
-        f"Please restart Antigravity manually to reclaim memory before resuming."
+        f"Manual Antigravity restart is advised when convenient."
     )
-    result["status"] = "pause_manual_restart"
-    result["action"] = "pause_manual_restart"
+    mem_summary = f"[Hygiene] Restart Antigravity manually — {process_name} memory >= {threshold_mib:.0f} MiB ({mem_stats['total_mib']:.1f} MiB)"
+    mem_description = (
+        f"Antigravity `{process_name}` memory exceeded the `{threshold_mib:.2f} MiB` advisory threshold at `Schichtwechsel` "
+        f"(no external restart helper installed; autonomous `Schichten` continue uninterrupted).\n\n"
+        f"* **Timestamp (UTC)**: `{now_utc.isoformat()}`\n"
+        f"* **Timestamp (Local)**: `{now_local.isoformat()}`\n"
+        f"* **Total (`VmRSS + VmSwap`)**: `{mem_stats['total_mib']:.2f} MiB` (threshold `{threshold_mib:.2f} MiB`)\n"
+        f"* **VmRSS**: `{mem_stats['rss_mib']:.2f} MiB`\n"
+        f"* **VmSwap**: `{mem_stats['swap_mib']:.2f} MiB`\n"
+        f"* **Host `MemAvailable`**: `{avail_disp} MiB`\n"
+        f"* **PIDs**: `{mem_stats['pids']}`\n"
+        f"* **`develop` SHA**: `{develop_sha or 'unknown'}`\n"
+        f"* **Master Conversation ID**: `{effective_master_id or 'unknown'}`\n\n"
+        f"Action: Restart Antigravity manually when convenient to reclaim host memory. "
+        f"Future `Schichten` continue running and append updated readings to this ticket until resolved."
+    )
+    mem_comment = (
+        f"Updated memory telemetry at {now_utc.isoformat()} (local {now_local.isoformat()}): "
+        f"total=`{mem_stats['total_mib']:.2f} MiB` (VmRSS=`{mem_stats['rss_mib']:.2f} MiB`, "
+        f"VmSwap=`{mem_stats['swap_mib']:.2f} MiB`, threshold=`{threshold_mib:.2f} MiB`), "
+        f"MemAvailable=`{avail_disp} MiB`, PIDs=`{mem_stats['pids']}`, develop=`{develop_sha or 'unknown'}`."
+    )
+    mem_note = notify_po_jira_ticket(
+        alert_label=MEMORY_ALERT_LABEL,
+        summary=mem_summary,
+        description=mem_description,
+        comment_body=mem_comment,
+        repo_root=repo_root,
+        jira_util_path=jira_util_path,
+        jira_role=jira_role,
+        epic_key=jira_epic,
+        dry_run=dry_run,
+        no_jira=no_jira,
+        runner=runner,
+        jira_handler=jira_handler,
+    )
+    jira_notifications.append(mem_note)
+    if mem_note.get("error"):
+        jira_errors.append(mem_note["error"])
+
+    result["status"] = "notify_continue"
+    result["action"] = "notify_continue"
     result["po_alert"] = alert
-    return EXIT_PAUSE_MANUAL_RESTART, result
+    return EXIT_OK, result
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -577,7 +905,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-steps", type=int, default=DEFAULT_MAX_TRANSCRIPT_STEPS, help=f"Master transcript step advisory threshold (default: {DEFAULT_MAX_TRANSCRIPT_STEPS}).")
     parser.add_argument("--weekly-rollover", action="store_true", help="Emit Master transcript rotation advisory for weekly rollover.")
     parser.add_argument("--require-idle", action="store_true", help="Fail non-zero unless verified IDLE boundary even when below memory threshold.")
-    parser.add_argument("--force-trigger", action="store_true", help="Force threshold-exceeded boundary action (testing/manual drill; still enforces IDLE gate).")
+    parser.add_argument("--force-trigger", action="store_true", help="Force threshold-exceeded boundary action (testing/manual drill; still enforces IDLE gate for helper trigger).")
+    parser.add_argument("--no-jira", action="store_true", help="Skip Jira PO notification lookups/mutations (local diagnostics only).")
+    parser.add_argument("--dry-run", action="store_true", help="Evaluate telemetry and log planned actions without mutating Jira or writing restart_requested.json.")
+    parser.add_argument("--jira-util", default=None, help="Optional explicit path to tools/jira_util.py.")
+    parser.add_argument("--jira-role", default=DEFAULT_JIRA_ROLE, help=f"Jira actor role for --as (default: {DEFAULT_JIRA_ROLE}).")
+    parser.add_argument("--jira-epic", default=DEFAULT_JIRA_EPIC, help=f"Parent Epic key for advisory tickets (default: {DEFAULT_JIRA_EPIC}).")
     parser.add_argument("--json", action="store_true", help="Print structured JSON result.")
     return parser
 
@@ -607,6 +940,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         weekly_rollover=args.weekly_rollover,
         require_idle=args.require_idle,
         force_trigger=args.force_trigger,
+        no_jira=args.no_jira,
+        dry_run=args.dry_run,
+        jira_util_path=args.jira_util,
+        jira_role=args.jira_role,
+        jira_epic=args.jira_epic,
     )
 
     if args.json:
@@ -630,6 +968,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
         if tr.get("rotation_advisory_message"):
             print(f"[host-memory-hygiene] ADVISORY: {tr['rotation_advisory_message']}", file=sys.stderr)
+        for note in result.get("jira_notifications", []):
+            print(
+                f"[host-memory-hygiene] jira_notification label={note.get('label')} "
+                f"status={note.get('status')} issue_key={note.get('issue_key')}"
+            )
         if result["action"] == "refused_not_idle":
             print(
                 f"[host-memory-hygiene] REFUSED: IDLE boundary check failed ({', '.join(result['idle_refusal_reasons'])}). "
@@ -638,7 +981,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
         elif result["action"] == "restart_requested":
             print(f"[host-memory-hygiene] Wrote atomic restart trigger: {result['trigger_path']}")
-        elif result["action"] == "pause_manual_restart" and result.get("po_alert"):
+        elif result["action"] == "notify_continue" and result.get("po_alert"):
             print(f"[host-memory-hygiene] {result['po_alert']}", file=sys.stderr)
 
     return rc
