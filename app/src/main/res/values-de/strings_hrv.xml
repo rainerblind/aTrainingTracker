@@ -122,16 +122,22 @@
     <!-- Interactive DFA α1 / rMSSD Charts & Scatter Plot in Workout Details (ATT-3544 / REQ-PER-035) -->
     <string name="hrv_scatter_card_title">DFA α1 Aerobe Schwellendynamik</string>
     <string name="hrv_scatter_card_subtitle">α1 vs. Herzfrequenz &amp; Radleistung</string>
+    <string name="hrv_scatter_card_subtitle_hr_pace">α1 vs. Herzfrequenz &amp; Pace</string>
+    <string name="hrv_scatter_card_subtitle_hr_power_pace">α1 vs. Herzfrequenz, Leistung &amp; Pace</string>
+    <string name="hrv_scatter_card_subtitle_hr_only">α1 vs. Herzfrequenz</string>
+    <string name="hrv_scatter_card_subtitle_power_pace">α1 vs. Radleistung &amp; Pace</string>
+    <string name="hrv_scatter_card_subtitle_power_only">α1 vs. Radleistung</string>
+    <string name="hrv_scatter_card_subtitle_pace_only">α1 vs. Pace</string>
     <string name="hrv_scatter_aerobic_threshold">Aerobe Schwelle (α1 = 0,75)</string>
     <string name="hrv_scatter_anaerobic_threshold">Anaerobe Schwelle (α1 = 0,50)</string>
-    <string name="hrv_scatter_aerobic_threshold_fmt">Aerobe Schwelle (α1 = %1$.2f)</string>
-    <string name="hrv_scatter_anaerobic_threshold_fmt">Anaerobe Schwelle (α1 = %1$.2f)</string>
+    <string name="hrv_scatter_aerobic_threshold_fmt">Aerobe Schwelle\n(α1&#160;=&#160;%1$.2f)</string>
+    <string name="hrv_scatter_anaerobic_threshold_fmt">Anaerobe Schwelle\n(α1&#160;=&#160;%1$.2f)</string>
     <string name="hrv_scatter_toggle_hr">Herzfrequenz</string>
     <string name="hrv_scatter_toggle_power">Leistung</string>
     <string name="hrv_scatter_toggle_pace">Pace</string>
     <string name="hrv_scatter_smoothed_warning_title">Geglätteter Sensordatenstrom</string>
     <string name="hrv_scatter_smoothed_warning_desc">Aufgezeichnete RR-Intervalle weisen Firmware-Glättung oder synthetische Quantisierung auf. Schwellenwertschätzungen (α1 = 0,75 / 0,50) können verzerrt sein.</string>
-    <string name="hrv_scatter_artifact_suppressed">Intervalle mit hohen Artefakten (&gt;5%%) unterdrückt</string>
+    <string name="hrv_scatter_artifact_suppressed">Intervalle mit hohen Artefakten (&gt;5%) unterdrückt</string>
     <string name="hrv_scatter_no_data">Keine HRV-Daten für diese Trainingseinheit verfügbar</string>
     <string name="hrv_chart_artifact_gap_label">Artefaktlücke</string>
 
@@ -157,15 +163,19 @@
     <string name="hrv_history_title">Morgendliche HRV-Historie</string>
 
     <!-- Lag-Aligned, Confidence-Gated HRVT1/HRVT2 Thresholds (ATT-3554 / REQ-PER-036) -->
-    <string name="hrv_threshold_card_title">DFA-α1-Schwellenwertschätzungen (HRVT1 / HRVT2)</string>
+    <string name="hrv_threshold_card_title">DFA-α1-Schwellenwerte (HRVT1 / HRVT2)</string>
     <string name="hrv_threshold_card_subtitle">Verzögerungsbereinigte, konfidenzgeprüfte physiologische Schwellenwerte</string>
     <string name="hrv_threshold_hrvt1_label">Aerobe Schwelle (HRVT1)</string>
     <string name="hrv_threshold_hrvt2_label">Anaerobe Schwelle (HRVT2)</string>
+    <string name="hrv_threshold_power_t1_label">Aerobe Leistung (T1)</string>
+    <string name="hrv_threshold_power_t2_label">Anaerobe Leistung (T2)</string>
+    <string name="hrv_threshold_pace_t1_label">Aerobe Pace (T1)</string>
+    <string name="hrv_threshold_pace_t2_label">Anaerobe Pace (T2)</string>
     <string name="hrv_threshold_confidence_high">Hohe Konfidenz</string>
     <string name="hrv_threshold_confidence_medium">Mittlere Konfidenz</string>
     <string name="hrv_threshold_confidence_low">Geringe Konfidenz</string>
     <string name="hrv_threshold_insufficient_span">Unzureichende Spannweite</string>
-    <string name="hrv_threshold_provenance_free">Freies Training (10–60 Min. Erholungsfenster)</string>
+    <string name="hrv_threshold_provenance_free">Freies Training (10–60 Min. Frischefenster)</string>
     <string name="hrv_threshold_provenance_step">Geführter Stufentest</string>
     <string name="hrv_threshold_provenance_ramp">Geführter kontinuierlicher Rampentest (MRT-bereinigt)</string>
     <string name="hrv_threshold_stat_r2">R²: %1$.2f</string>
@@ -252,6 +262,8 @@
     <!-- Training Zone Comparison & Multi-Session Consensus (ATT-3555 / REQ-PER-037) -->
     <string name="hrv_zone_comparison_title">Trainingszonen-Vergleich</string>
     <string name="hrv_zone_comparison_subtitle">Vergleich mit konfigurierten Coggan-Leistungs- &amp; HF-Zonen</string>
+    <string name="hrv_zone_comparison_subtitle_hr_only">Vergleich mit konfigurierten Herzfrequenz-Zonen</string>
+    <string name="hrv_zone_comparison_subtitle_power_only">Vergleich mit konfigurierten Coggan-Leistungszonen</string>
     <string name="hrv_zone_comparison_power_header">Radleistung (Coggan)</string>
     <string name="hrv_zone_comparison_hrvt1_power_delta">HRVT1 vs. Z2 Max (%1$s W)</string>
     <string name="hrv_zone_comparison_hrvt2_power_delta">HRVT2 vs. FTP (%1$s W)</string>
@@ -261,7 +273,7 @@
     <string name="hrv_zone_comparison_hrvt2_hr_delta">HRVT2 vs. Z4 Max (%1$s bpm)</string>
     <string name="hrv_zone_comparison_hrvt1_pct_hrmax">HRVT1: %1$d%% HFmax</string>
     <string name="hrv_zone_comparison_hrvt2_pct_hrmax">HRVT2: %1$d%% HFmax</string>
-    <string name="hrv_zone_comparison_hr_tooltip" formatted="false">HF-Zonen in den Einstellungen basieren auf HFmax. Bei trainierten Sportlern liegt die aerobe Schwelle HRVT1 typischerweise bei 75–82% HFmax. Submaximale HRV-Schwellen erfassen HFmax nicht und können HF-Zonen nicht überschreiben.</string>
+    <string name="hrv_zone_comparison_hr_tooltip" formatted="false">HF-Zonen in den Einstellungen basieren standardmäßig auf HFmax, wobei die aerobe Schwelle HRVT1 typischerweise bei 75–82% HFmax liegt. Sobald der Konsens entsperrt ist, können validierte HRVT1/HRVT2-Anker über „HF-Zonen aktualisieren“ übernommen werden.</string>
     <string name="hrv_consensus_badge_unlocked">Konsens freigegeben</string>
     <string name="hrv_consensus_badge_locked">Konsens gesperrt</string>
     <string name="hrv_consensus_reason_guided_high">Geführtes Testprotokoll mit hoher Konfidenz verifiziert.</string>
@@ -292,11 +304,19 @@
     <string name="hrv_durability_drift">Autonome Drift (Δα1)</string>
     <string name="hrv_durability_drift_fmt">%1$+.1f%%</string>
     <string name="hrv_durability_insufficient_data">Unzureichende Daten mit angeglichener Intensität (&lt;10 Min.)</string>
+    <string name="hrv_durability_fresh_window_fmt">Frisch (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_range_fmt">Spät (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_gt_fmt">Spät (&gt;%1$dm)</string>
+    <string name="hrv_durability_drift_short">Drift (Δα1)</string>
+    <string name="hrv_durability_badge_stable">Stabil (&lt;10%)</string>
+    <string name="hrv_durability_badge_moderate">Mäßiger Drift (10–20%)</string>
+    <string name="hrv_durability_badge_high">Hoher Drift (&gt;20%)</string>
     <string name="hrv_durability_matched_intensity">Angeglichene Intensität: %1$d W (±10%%)</string>
-    <string name="hrv_durability_matched_speed">Angeglichene Geschwindigkeit: %1$s (±10%%)</string>
+    <string name="hrv_durability_matched_pace">Angeglichene Pace: %1$s (±10%%)</string>
     <string name="hrv_durability_trajectory_title">15-Minuten-Abschnittsverlauf</string>
     <string name="hrv_durability_slice_label">%1$d–%2$d Min.</string>
-    <string name="hrv_durability_description">Vergleicht DFA α1 in der frischen Basislinie (15–45 Min.) mit späteren Einheitenabschnitten (>60 Min.) bei angeglichener Belastung zur Quantifizierung von autonomer Ermüdung und vagaler Resistenz.</string>
+    <string name="hrv_durability_description">Vergleicht DFA α1 in der frischen Basislinie (15–45 Min.) mit späteren Einheitenabschnitten (&gt;60 Min.) bei angeglichener Belastung zur Quantifizierung von autonomer Ermüdung und vagaler Resistenz.</string>
+    <string name="hrv_durability_description_range_fmt">Vergleicht DFA α1 im Frischfenster (%1$d–%2$d Min.) mit dem Spätfenster (%3$d–%4$d Min.) bei angeglichener Belastung zur Quantifizierung von autonomer Ermüdung und vagaler Resistenz.</string>
 
     <!-- Morning Sleep & Wellness Tracking (ATT-7034 / REQ-HRV-038..042) -->
     <string name="tuning_morning_sleep_wellness_title">Morgenschlaf &amp; Wohlbefinden</string>

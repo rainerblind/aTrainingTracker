@@ -677,7 +677,14 @@ object ImportEngine {
                         Cursor.FIELD_TYPE_NULL -> values.putNull(name)
                     }
                 }
-                targetDb.insertOrThrow(table, null, values)
+                if (table == WorkoutSummaries.TABLE_EXTREMA_VALUES) {
+                    val rowId = targetDb.insertWithOnConflict(table, null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                    if (rowId == -1L) {
+                        throw android.database.sqlite.SQLiteException("Failed to upsert extrema row for workout $newId")
+                    }
+                } else {
+                    targetDb.insertOrThrow(table, null, values)
+                }
             }
         }
     }

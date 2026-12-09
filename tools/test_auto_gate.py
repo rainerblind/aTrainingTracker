@@ -2355,7 +2355,7 @@ class TestAutoGate(unittest.TestCase):
 
     @tst("TST-PRO-151.1")
     def test_tst_pro_151_1_direct_and_escalated_suites_never_truncated_above_cap(self):
-        """ATT-10319 AC-1: Direct modified/caller suites > 80 and mandatory escalations are never truncated."""
+        """ATT-10319 / ATT-10334 AC-1: Tier 0 suites (> 80 stem/modified/mandatory contract tests) are never truncated, while Tier 1 same-pkg direct callers are bounded at <= max(80, len(tier0))."""
         with tempfile.TemporaryDirectory() as tmp:
             main_dir = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "core")
             test_dir = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "core")
@@ -2368,7 +2368,7 @@ class TestAutoGate(unittest.TestCase):
 
             with open(os.path.join(main_dir, "CoreEngine.kt"), "w", encoding="utf-8") as f:
                 f.write("package com.example.core\nclass CoreEngine\n")
-            # 85 direct tests referencing CoreEngine
+            # 85 Tier 1 same-package direct callers (not <Stem>*Test) -> capped at 80
             for idx in range(85):
                 with open(os.path.join(test_dir, f"DirectCore{idx:03d}Test.kt"), "w", encoding="utf-8") as f:
                     f.write(f"package com.example.core\nclass DirectCore{idx:03d}Test {{ val e = CoreEngine() }}\n")
@@ -2384,15 +2384,39 @@ class TestAutoGate(unittest.TestCase):
                 ["app/src/main/java/com/example/core/CoreEngine.kt"],
                 repo_root=tmp,
             )
-            self.assertEqual(len(sel["android_tests"]), 85)
-            self.assertEqual(sel["direct_android_tests_count"], 85)
+            self.assertEqual(len(sel["android_tests"]), 80)
+            self.assertTrue(sel["suites_capped"])
+            self.assertEqual(sel["tier0_count"], 0)
+            self.assertEqual(sel["tier1_count"], 80)
+            self.assertEqual(sel["tier2_selected_count"], 0)
+            self.assertEqual(sel["deferred_direct_hub_suite_count"], 5)
+            self.assertEqual(sel["deferred_transitive_suite_count"], 10)
+            self.assertEqual(sel["direct_android_tests_count"], 80)
             self.assertEqual(sel["transitive_only_candidates_count"], 10)
             self.assertTrue(sel["transitive_suites_capped"])
             self.assertEqual(sel["deferred_transitive_suites_count"], 10)
-            self.assertIn("com.example.core.DirectCore084Test", sel["android_tests"])
+            self.assertIn("com.example.core.DirectCore079Test", sel["android_tests"])
+            self.assertNotIn("com.example.core.DirectCore080Test", sel["android_tests"])
             self.assertNotIn("com.example.core.TransCore00BehaviorTest", sel["android_tests"])
 
-            # Mandatory escalations (SHARED_INFRA_STEMS, SensorType, strings.xml, build.gradle) are never truncated even at cap=1
+            # 85 Tier 0 same-package stem tests (CoreEngine*Test.kt) are NEVER truncated even when > 80
+            for idx in range(85):
+                with open(os.path.join(test_dir, f"CoreEngine{idx:03d}Test.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.core\nclass CoreEngine{idx:03d}Test\n")
+            sel_t0 = auto_gate.select_dependent_tests(
+                ["app/src/main/java/com/example/core/CoreEngine.kt"],
+                repo_root=tmp,
+            )
+            self.assertEqual(len(sel_t0["android_tests"]), 85)
+            self.assertEqual(sel_t0["tier0_count"], 85)
+            self.assertEqual(sel_t0["tier1_count"], 0)
+            self.assertEqual(sel_t0["tier2_selected_count"], 0)
+            self.assertEqual(sel_t0["deferred_direct_hub_suite_count"], 85)
+            self.assertEqual(sel_t0["deferred_transitive_suite_count"], 10)
+            self.assertTrue(sel_t0["suites_capped"])
+            self.assertIn("com.example.core.CoreEngine084Test", sel_t0["android_tests"])
+
+            # Mandatory escalations (SHARED_INFRA contract/integration, SensorType, strings.xml, build.gradle) are Tier 0 and never truncated even at cap=1
             with open(os.path.join(main_dir, "TrainingApplication.kt"), "w", encoding="utf-8") as f:
                 f.write("package com.example.core\nclass TrainingApplication\n")
             with open(os.path.join(main_dir, "SensorType.java"), "w", encoding="utf-8") as f:
@@ -2475,6 +2499,12 @@ class TestAutoGate(unittest.TestCase):
                     write_bundle=True,
                 )
             self.assertEqual(res["verdict"], "PASS", res)
+            self.assertTrue(res["suites_capped"])
+            self.assertEqual(res["tier0_count"], 1)
+            self.assertEqual(res["tier1_count"], 0)
+            self.assertEqual(res["tier2_selected_count"], 3)
+            self.assertEqual(res["deferred_direct_hub_suite_count"], 0)
+            self.assertEqual(res["deferred_transitive_suite_count"], 4)
             self.assertTrue(res["transitive_suites_capped"])
             self.assertEqual(res["deferred_transitive_suites_count"], 4)
             self.assertEqual(res["max_android_suites"], 4)
@@ -2485,6 +2515,12 @@ class TestAutoGate(unittest.TestCase):
             self.assertTrue(b_ok)
             with open(os.path.join(tmp, bundle_rel, "evidence_summary.json"), "r", encoding="utf-8") as sf:
                 es = json.load(sf)
+            self.assertIs(es["suites_capped"], True)
+            self.assertEqual(es["tier0_count"], 1)
+            self.assertEqual(es["tier1_count"], 0)
+            self.assertEqual(es["tier2_selected_count"], 3)
+            self.assertEqual(es["deferred_direct_hub_suite_count"], 0)
+            self.assertEqual(es["deferred_transitive_suite_count"], 4)
             self.assertIs(es["transitive_suites_capped"], True)
             self.assertEqual(es["deferred_transitive_suites_count"], 4)
             self.assertEqual(es["max_android_suites"], 4)
@@ -2520,6 +2556,199 @@ class TestAutoGate(unittest.TestCase):
             rc2 = auto_gate.main(["--ticket", "ATT-10319", "--tier", "tier-c", "--no-suite-cap"])
         self.assertEqual(rc2, 0)
         self.assertEqual(mock_gates_unb.call_args.kwargs["max_android_suites"], 0)
+
+    @tst("TST-PRO-151.1")
+    def test_tst_pro_151_1_tiered_hub_budget_db_and_shared_infra_prioritization(self):
+        """ATT-10334 AC-1/AC-3: Tier 0 -> Tier 1 (same-pkg -> subpkg) -> Tier 2 (cross-pkg direct -> infra subtree -> 1-hop transitive) bounded at <= max(80, len(tier0)) with unbounded override."""
+        with tempfile.TemporaryDirectory() as tmp:
+            db_main = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "database")
+            db_sub_main = os.path.join(db_main, "sub")
+            other_main = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "other")
+            db_test = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "database")
+            db_sub_test = os.path.join(db_test, "sub")
+            other_test = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "other")
+            build_test = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "build")
+            integ_test = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "integration")
+            for d in (db_main, db_sub_main, other_main, db_test, db_sub_test, other_test, build_test, integ_test):
+                os.makedirs(d, exist_ok=True)
+
+            # Modified DATABASE_INFRA / SHARED_INFRA hub + modified test file
+            with open(os.path.join(db_main, "BaseDatabaseManager.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.database\nopen class BaseDatabaseManager\n")
+            with open(os.path.join(other_test, "TouchedFeatureTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.other\nclass TouchedFeatureTest\n")
+
+            # Tier 0 stem unit tests (same-pkg <Stem>*Test and *<Stem>*Test) + contract + integration
+            with open(os.path.join(db_test, "BaseDatabaseManagerTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.database\nclass BaseDatabaseManagerTest\n")
+            with open(os.path.join(db_test, "MyBaseDatabaseManagerExtraTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.database\nclass MyBaseDatabaseManagerExtraTest\n")
+            with open(os.path.join(build_test, "ArchitectureConformanceContractTest.kt"), "w", encoding="utf-8") as f:
+                f.write("class ArchitectureConformanceContractTest\n")
+            with open(os.path.join(integ_test, "PersistenceSqliteIntegrationTest.kt"), "w", encoding="utf-8") as f:
+                f.write("class PersistenceSqliteIntegrationTest\n")
+
+            # Tier 1: 2 same-package direct callers + 2 subpackage direct callers
+            for idx in range(2):
+                with open(os.path.join(db_test, f"SamePkgCaller{idx}Test.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.database\nclass SamePkgCaller{idx}Test {{ val b = BaseDatabaseManager() }}\n")
+                with open(os.path.join(db_sub_test, f"SubPkgCaller{idx}Test.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.database.sub\nimport com.example.database.BaseDatabaseManager\nclass SubPkgCaller{idx}Test {{ val b = BaseDatabaseManager() }}\n")
+
+            # Tier 2 sub_tier 0: 40 cross-package direct callers
+            for idx in range(40):
+                with open(os.path.join(other_test, f"CrossDirect{idx:03d}Test.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.other\nimport com.example.database.BaseDatabaseManager\nclass CrossDirect{idx:03d}Test {{ val b = BaseDatabaseManager() }}\n")
+
+            # Tier 2 sub_tier 1: 60 DATABASE_INFRA / SHARED_INFRA subtree escalation suites (without direct ref)
+            for idx in range(60):
+                with open(os.path.join(other_test, f"ExtraMigration{idx:03d}Test.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.other\nclass ExtraMigration{idx:03d}Test\n")
+
+            changed = [
+                "app/src/main/java/com/example/database/BaseDatabaseManager.kt",
+                "app/src/test/java/com/example/other/TouchedFeatureTest.kt",
+            ]
+            # Total candidates = 5 Tier 0 + 4 Tier 1 + 40 Tier 2 cross-pkg + 60 Tier 2 infra = 109
+            sel = auto_gate.select_dependent_tests(changed, repo_root=tmp)
+            self.assertEqual(len(sel["android_tests"]), 80)
+            self.assertTrue(sel["suites_capped"])
+            self.assertFalse(sel["transitive_suites_capped"])
+            self.assertEqual(sel["tier0_count"], 5)
+            self.assertEqual(sel["tier1_count"], 4)
+            self.assertEqual(sel["tier2_selected_count"], 71)
+            self.assertEqual(sel["deferred_direct_hub_suite_count"], 29)
+            self.assertEqual(sel["deferred_transitive_suite_count"], 0)
+            self.assertEqual(
+                sel["tier0_count"] + sel["tier1_count"] + sel["tier2_selected_count"],
+                len(sel["android_tests"]),
+            )
+            # All Tier 0, Tier 1, and all 40 Tier 2 cross-pkg direct callers retained; top 31 lexical ExtraMigration000..030 retained
+            self.assertIn("com.example.database.BaseDatabaseManagerTest", sel["android_tests"])
+            self.assertIn("com.example.database.MyBaseDatabaseManagerExtraTest", sel["android_tests"])
+            self.assertIn("com.example.other.TouchedFeatureTest", sel["android_tests"])
+            self.assertIn("com.example.database.SamePkgCaller0Test", sel["android_tests"])
+            self.assertIn("com.example.database.sub.SubPkgCaller1Test", sel["android_tests"])
+            self.assertIn("com.example.other.CrossDirect039Test", sel["android_tests"])
+            self.assertIn("com.example.other.ExtraMigration030Test", sel["android_tests"])
+            self.assertNotIn("com.example.other.ExtraMigration031Test", sel["android_tests"])
+
+            # Unbounded override retains 100% of all 109 suites
+            sel_unb = auto_gate.select_dependent_tests(changed, repo_root=tmp, max_android_suites=0)
+            self.assertEqual(len(sel_unb["android_tests"]), 109)
+            self.assertFalse(sel_unb["suites_capped"])
+            self.assertEqual(sel_unb["deferred_direct_hub_suite_count"], 0)
+            self.assertIn("com.example.other.ExtraMigration059Test", sel_unb["android_tests"])
+
+    @tst("TST-PRO-151.1")
+    def test_tst_pro_151_1_tightened_stem_pat_excludes_cross_package_comment_and_fixture_mentions(self):
+        """ATT-10334 AC-2: Cross-package tests with package headers mentioning changed stems only in comments/fixtures are excluded, while same-pkg and package-less synthetic tests still match."""
+        with tempfile.TemporaryDirectory() as tmp:
+            hub_main = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "hub")
+            hub_test = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "hub")
+            sub_test = os.path.join(hub_test, "sub")
+            other_test = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "other")
+            root_test = os.path.join(tmp, "app", "src", "test", "java")
+            for d in (hub_main, hub_test, sub_test, other_test, root_test):
+                os.makedirs(d, exist_ok=True)
+
+            with open(os.path.join(hub_main, "SportTypeHub.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.hub\nclass SportTypeHub\n")
+            with open(os.path.join(hub_test, "SamePkgUsageTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.hub\nclass SamePkgUsageTest { val x = SportTypeHub() }\n")
+            with open(os.path.join(other_test, "CrossPkgCommentAndFixtureTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.example.other\n"
+                    "// Related to SportTypeHub migration\n"
+                    'class CrossPkgCommentAndFixtureTest { val label = "SportTypeHub fixture" }\n'
+                )
+            with open(os.path.join(sub_test, "SubPkgCommentOnlyTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.hub.sub\n/* Mentions SportTypeHub without import */\nclass SubPkgCommentOnlyTest\n")
+            with open(os.path.join(other_test, "CrossPkgImportedTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.other\nimport com.example.hub.SportTypeHub\nclass CrossPkgImportedTest { val x = SportTypeHub() }\n")
+            with open(os.path.join(other_test, "SyntheticNoPkgHeaderTest.kt"), "w", encoding="utf-8") as f:
+                f.write("class SyntheticNoPkgHeaderTest { val x = SportTypeHub() }\n")
+
+            sel = auto_gate.select_dependent_tests(
+                ["app/src/main/java/com/example/hub/SportTypeHub.kt"],
+                repo_root=tmp,
+            )
+            self.assertIn("com.example.hub.SamePkgUsageTest", sel["android_tests"])
+            self.assertIn("com.example.other.CrossPkgImportedTest", sel["android_tests"])
+            self.assertIn("com.example.other.SyntheticNoPkgHeaderTest", sel["android_tests"])
+            self.assertNotIn("com.example.other.CrossPkgCommentAndFixtureTest", sel["android_tests"])
+            self.assertNotIn("com.example.hub.sub.SubPkgCommentOnlyTest", sel["android_tests"])
+            self.assertEqual(sel["tier0_count"], 0)
+            self.assertEqual(sel["tier1_count"], 1)
+            self.assertEqual(sel["tier2_selected_count"], 2)
+
+    @tst("TST-PRO-151.1")
+    def test_tst_pro_151_1_direct_hub_cap_evidence_bundle_and_gate_report_when_zero_transitive(self):
+        """ATT-10334 AC-3: evidence_summary.json and gate report record suites_capped, tier counts, and deferred_direct_hub_suite_count even when transitive deferred == 0."""
+        with tempfile.TemporaryDirectory() as tmp:
+            hub_main = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "hub")
+            hub_test = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "hub")
+            other_test = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "other")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            ticket_dir = os.path.join(tmp, "docs", "engineering", "tickets")
+            for d in (hub_main, hub_test, other_test, xml_dir, ticket_dir):
+                os.makedirs(d, exist_ok=True)
+            with open(os.path.join(ticket_dir, "ATT-10334.md"), "w", encoding="utf-8") as f:
+                f.write("# ATT-10334\n\n## 5. Verification\n")
+
+            with open(os.path.join(hub_main, "SportHub.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.hub\nclass SportHub\n")
+            with open(os.path.join(hub_test, "SportHubTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.hub\nclass SportHubTest\n")
+            with open(os.path.join(hub_test, "SamePkgHubCallerTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.hub\nclass SamePkgHubCallerTest { val h = SportHub() }\n")
+            for idx in range(6):
+                with open(os.path.join(other_test, f"CrossHub{idx:02d}Test.kt"), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example.other\nimport com.example.hub.SportHub\nclass CrossHub{idx:02d}Test {{ val h = SportHub() }}\n")
+
+            def fake_gradle(cmd, cwd, timeout=900):
+                batch_tests = [cmd[i + 1] for i, tok in enumerate(cmd) if tok == "--tests"]
+                for tc in batch_tests:
+                    with open(os.path.join(xml_dir, f"TEST-{tc}.xml"), "w", encoding="utf-8") as xf:
+                        xf.write(
+                            f'<testsuite name="{tc}" tests="1" failures="0" errors="0">'
+                            f'<testcase classname="{tc}" name="ok"/></testsuite>'
+                        )
+                return 0, "", ""
+
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle), patch("auto_gate.get_head_sha", return_value="beefcafe1234"):
+                res = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10334",
+                    tier="tier-b",
+                    repo_root=tmp,
+                    changed_files=["app/src/main/java/com/example/hub/SportHub.kt"],
+                    max_android_suites=4,
+                    run_detekt=False,
+                    write_bundle=True,
+                )
+            self.assertEqual(res["verdict"], "PASS", res)
+            self.assertTrue(res["suites_capped"])
+            self.assertFalse(res["transitive_suites_capped"])
+            self.assertEqual(res["tier0_count"], 1)
+            self.assertEqual(res["tier1_count"], 1)
+            self.assertEqual(res["tier2_selected_count"], 2)
+            self.assertEqual(res["deferred_direct_hub_suite_count"], 4)
+            self.assertEqual(res["deferred_transitive_suite_count"], 0)
+
+            b_ok, bundle_rel, _ = auto_gate.build_evidence_bundle(res, repo_root=tmp)
+            self.assertTrue(b_ok)
+            with open(os.path.join(tmp, bundle_rel, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                es = json.load(sf)
+            self.assertIs(es["suites_capped"], True)
+            self.assertEqual(es["tier0_count"], 1)
+            self.assertEqual(es["tier1_count"], 1)
+            self.assertEqual(es["tier2_selected_count"], 2)
+            self.assertEqual(es["deferred_direct_hub_suite_count"], 4)
+            self.assertEqual(es["deferred_transitive_suite_count"], 0)
+
+            md = auto_gate.render_gate_report_markdown(res, bundle_rel_dir=bundle_rel)
+            self.assertIn("Tiered Hub Fan-Out Cap", md)
+            self.assertIn("4` direct/hub suite(s)", md)
 
     @tst("TST-PRO-151.4")
     def test_tst_pro_151_4_reuse_junit_xmls_rejects_pre_head_commit_timestamp_and_prior_sha(self):

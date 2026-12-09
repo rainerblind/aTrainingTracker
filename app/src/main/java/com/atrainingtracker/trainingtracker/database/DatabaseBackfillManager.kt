@@ -16,7 +16,6 @@ import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import java.io.File
 import java.io.FileOutputStream
 import java.util.TreeMap
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Manages asynchronous, idempotent backfills of legacy SQLite database columns
@@ -39,7 +38,9 @@ object DatabaseBackfillManager {
     const val POWER_PEAK_BACKFILL_AFTER_RESTORE_MARKER_FILE: String =
         "power_peak_backfill_after_restore.flag"
 
-    private val isPowerPeakBackfillRunning = AtomicBoolean(false)
+    private val markerLock = Any()
+    private var isPowerPeakBackfillRunning: Boolean = false
+    private var powerPeakBackfillRequestGeneration: Long = 0L
 
     private const val POWER_PEAK_SENSORS_SQL =
         "'POWER_PEAK_5S', 'POWER_PEAK_1M', 'POWER_PEAK_5M', 'POWER_PEAK_20M'"
@@ -165,16 +166,19 @@ object DatabaseBackfillManager {
      */
     @JvmStatic
     fun markHistoricalPowerPeakBackfillRequiredAfterRestore(context: Context) {
-        try {
-            val markerFile = getPowerPeakBackfillAfterRestoreMarkerFile(context) ?: return
-            markerFile.parentFile?.mkdirs()
-            FileOutputStream(markerFile, false).use { fos ->
-                fos.write("1\n".toByteArray(Charsets.UTF_8))
-                fos.flush()
-                fos.fd.sync()
+        synchronized(markerLock) {
+            powerPeakBackfillRequestGeneration++
+            try {
+                val markerFile = getPowerPeakBackfillAfterRestoreMarkerFile(context) ?: return
+                markerFile.parentFile?.mkdirs()
+                FileOutputStream(markerFile, false).use { fos ->
+                    fos.write("1\n".toByteArray(Charsets.UTF_8))
+                    fos.flush()
+                    fos.fd.sync()
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to write post-restore power peak backfill marker file", e)
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to write post-restore power peak backfill marker file", e)
         }
     }
 
@@ -248,43 +252,93 @@ object DatabaseBackfillManager {
      *
      * @return Number of workouts whose missing `POWER_PEAK_*` rows were persisted during this pass.
      */
+    private fun tryAcquirePowerPeakBackfillLock(): Boolean = synchronized(markerLock) {
+        if (isPowerPeakBackfillRunning) {
+            false
+        } else {
+            isPowerPeakBackfillRunning = true
+            true
+        }
+    }
+
+    private fun deleteMarkerFileIfExists(markerFile: File?) {
+        if (markerFile != null && markerFile.exists() && !markerFile.delete() && markerFile.exists()) {
+            Log.w(TAG, "Failed to delete post-restore power peak backfill marker file")
+        }
+    }
+
+    private fun tryCompleteAndReleaseBackfillLocked(scanGen: Long, markerFile: File?): Boolean =
+        synchronized(markerLock) {
+            if (powerPeakBackfillRequestGeneration != scanGen) {
+                false
+            } else {
+                deleteMarkerFileIfExists(markerFile)
+                isPowerPeakBackfillRunning = false
+                true
+            }
+        }
+
+    private inline fun runPowerPeakBackfillLoop(
+        appContext: Context,
+        markerFile: File?,
+        onCleanPass: () -> Unit
+    ): Pair<Int, Boolean> {
+        val summariesDb = WorkoutSummariesDatabaseManager.getInstance(appContext).database
+        val samplesDb = WorkoutSamplesDatabaseManager.getInstance(appContext).database
+        var totalUpdated = 0
+        var released = false
+        var keepScanning = true
+        while (keepScanning) {
+            val scanGen = synchronized(markerLock) { powerPeakBackfillRequestGeneration }
+            val result = runPowerPeakBackfillScan(appContext, summariesDb, samplesDb)
+            totalUpdated += result.updatedWorkouts
+            if (!result.completedCleanly) {
+                keepScanning = false
+            } else {
+                onCleanPass()
+                if (tryCompleteAndReleaseBackfillLocked(scanGen, markerFile)) {
+                    released = true
+                    keepScanning = false
+                }
+            }
+        }
+        return totalUpdated to released
+    }
+
     suspend fun backfillHistoricalPowerPeaksIfPending(
         context: Context,
         onBenchmarksUpdated: (() -> Unit)? = null
     ): Int = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext ?: context
         val markerFile = getPowerPeakBackfillAfterRestoreMarkerFile(appContext) ?: return@withContext 0
-        val forceAfterRestore = markerFile.exists()
+        val forceAfterRestore = synchronized(markerLock) { markerFile.exists() }
         val settingsDataStore = SettingsDataStore.getInstance(appContext)
 
         if (!forceAfterRestore && settingsDataStore.isHistoricalPowerPeakBackfillCompleted()) {
             return@withContext 0
         }
-
-        if (!isPowerPeakBackfillRunning.compareAndSet(false, true)) {
+        if (!tryAcquirePowerPeakBackfillLock()) {
             return@withContext 0
         }
+        var released = false
         try {
-            val summariesDb = WorkoutSummariesDatabaseManager.getInstance(appContext).database
-            val samplesDb = WorkoutSamplesDatabaseManager.getInstance(appContext).database
-            val result = runPowerPeakBackfillScan(appContext, summariesDb, samplesDb)
-            if (result.completedCleanly) {
+            val (totalUpdated, wasReleased) = runPowerPeakBackfillLoop(appContext, markerFile) {
                 settingsDataStore.setHistoricalPowerPeakBackfillCompleted(true)
-                if (forceAfterRestore && !markerFile.delete() && markerFile.exists()) {
-                    Log.w(TAG, "Failed to delete post-restore power peak backfill marker file")
-                }
             }
-            if (result.updatedWorkouts > 0) {
+            released = wasReleased
+            if (totalUpdated > 0) {
                 onBenchmarksUpdated?.invoke()
             }
-            result.updatedWorkouts
+            totalUpdated
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             Log.e(TAG, "Error during historical power peak backfill", e)
             0
         } finally {
-            isPowerPeakBackfillRunning.set(false)
+            if (!released) {
+                synchronized(markerLock) { isPowerPeakBackfillRunning = false }
+            }
         }
     }
 
@@ -303,28 +357,25 @@ object DatabaseBackfillManager {
     ): Int {
         val appContext = context.applicationContext ?: context
         markHistoricalPowerPeakBackfillRequiredAfterRestore(appContext)
-        if (!isPowerPeakBackfillRunning.compareAndSet(false, true)) {
+        if (!tryAcquirePowerPeakBackfillLock()) {
             return 0
         }
+        var released = false
         return try {
-            val summariesDb = WorkoutSummariesDatabaseManager.getInstance(appContext).database
-            val samplesDb = WorkoutSamplesDatabaseManager.getInstance(appContext).database
-            val result = runPowerPeakBackfillScan(appContext, summariesDb, samplesDb)
-            if (result.completedCleanly) {
-                val markerFile = getPowerPeakBackfillAfterRestoreMarkerFile(appContext)
-                if (markerFile != null && markerFile.exists() && !markerFile.delete() && markerFile.exists()) {
-                    Log.w(TAG, "Failed to delete post-restore power peak backfill marker file")
-                }
-            }
-            if (result.updatedWorkouts > 0) {
+            val markerFile = getPowerPeakBackfillAfterRestoreMarkerFile(appContext)
+            val (totalUpdated, wasReleased) = runPowerPeakBackfillLoop(appContext, markerFile) {}
+            released = wasReleased
+            if (totalUpdated > 0) {
                 onBenchmarksUpdated?.invoke()
             }
-            result.updatedWorkouts
+            totalUpdated
         } catch (e: Exception) {
             Log.e(TAG, "Error during incremental-import historical power peak backfill", e)
             0
         } finally {
-            isPowerPeakBackfillRunning.set(false)
+            if (!released) {
+                synchronized(markerLock) { isPowerPeakBackfillRunning = false }
+            }
         }
     }
 
@@ -340,8 +391,11 @@ object DatabaseBackfillManager {
         samplesDb: SQLiteDatabase?,
         onBenchmarksUpdated: (() -> Unit)? = null
     ): Int {
-        if (!isPowerPeakBackfillRunning.compareAndSet(false, true)) {
-            return 0
+        synchronized(markerLock) {
+            if (isPowerPeakBackfillRunning) {
+                return 0
+            }
+            isPowerPeakBackfillRunning = true
         }
         return try {
             val appContext = context.applicationContext ?: context
@@ -354,7 +408,9 @@ object DatabaseBackfillManager {
             Log.e(TAG, "Error during synchronous historical power peak backfill", e)
             0
         } finally {
-            isPowerPeakBackfillRunning.set(false)
+            synchronized(markerLock) {
+                isPowerPeakBackfillRunning = false
+            }
         }
     }
 

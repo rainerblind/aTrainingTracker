@@ -360,4 +360,118 @@ class SqliteSchemaParityContractTest {
             verifyDb.close()
         }
     }
+
+    private fun isIndexUnique(db: SQLiteDatabase, table: String, indexName: String): Boolean {
+        db.rawQuery("PRAGMA index_list(\"$table\")", null).use { cursor ->
+            val nameIdx = cursor.getColumnIndexOrThrow("name")
+            val uniqueIdx = cursor.getColumnIndexOrThrow("unique")
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIdx) == indexName) {
+                    return cursor.getInt(uniqueIdx) == 1
+                }
+            }
+        }
+        return false
+    }
+
+    @Tst("TST-STB-047.3")
+    @Test
+    fun testWorkoutSummariesV37ToV38_deduplicatesExtremaAndCreatesUniqueIndexSymmetrically() {
+        val helper = WorkoutSummariesDbHelper(context)
+        val freshDb = openEmptyDb("fresh_summaries_v38.db")
+        val upgradedDb = openEmptyDb("upgraded_summaries_v37_to_v38.db")
+        try {
+            helper.onCreate(freshDb)
+            assertTrue(
+                "Fresh v38 DB must declare UNIQUE idx_extrema_workout_sensor_extrema",
+                isIndexUnique(freshDb, WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE_EXTREMA_VALUES, "idx_extrema_workout_sensor_extrema")
+            )
+
+            // Seed v37 DB with non-unique index and duplicate extrema rows
+            helper.onCreate(upgradedDb)
+            upgradedDb.execSQL("DROP INDEX IF EXISTS idx_extrema_workout_sensor_extrema")
+            upgradedDb.execSQL(
+                "CREATE INDEX idx_extrema_workout_sensor_extrema ON ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE_EXTREMA_VALUES} " +
+                    "(${WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_ID}, ${WorkoutSummariesDatabaseManager.WorkoutSummaries.SENSOR_TYPE}, ${WorkoutSummariesDatabaseManager.WorkoutSummaries.EXTREMA_TYPE})"
+            )
+            upgradedDb.execSQL(
+                "INSERT INTO ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE_EXTREMA_VALUES} " +
+                    "(workoutID, sensorType, extremumType, value) VALUES (7, 'ALTITUDE', 'MAX', 100.0)"
+            )
+            upgradedDb.execSQL(
+                "INSERT INTO ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE_EXTREMA_VALUES} " +
+                    "(workoutID, sensorType, extremumType, value) VALUES (7, 'ALTITUDE', 'MAX', 250.0)"
+            )
+            upgradedDb.version = 37
+
+            helper.onUpgrade(upgradedDb, 37, WorkoutSummariesDbHelper.DB_VERSION)
+            upgradedDb.version = WorkoutSummariesDbHelper.DB_VERSION
+
+            assertTrue(
+                "Upgraded v38 DB must have UNIQUE idx_extrema_workout_sensor_extrema",
+                isIndexUnique(upgradedDb, WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE_EXTREMA_VALUES, "idx_extrema_workout_sensor_extrema")
+            )
+            upgradedDb.rawQuery(
+                "SELECT value FROM ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE_EXTREMA_VALUES} " +
+                    "WHERE workoutID = 7 AND sensorType = 'ALTITUDE' AND extremumType = 'MAX'",
+                null
+            ).use { cursor ->
+                assertEquals("Duplicate extrema rows must be collapsed to 1", 1, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Must retain latest MAX(_id) row", 250.0, cursor.getDouble(0), 0.001)
+            }
+        } finally {
+            freshDb.close()
+            upgradedDb.close()
+            helper.close()
+        }
+    }
+
+    @Tst("TST-STB-047.3")
+    @Test
+    fun testEquipmentV5ToV6_trimsWhitespaceDeduplicatesAndCreatesUniqueIndexesSymmetrically() {
+        val helper = EquipmentDbHelper(context)
+        val freshDb = openEmptyDb("fresh_equipment_v6.db")
+        val upgradedDb = openEmptyDb("upgraded_equipment_v5_to_v6.db")
+        try {
+            helper.onCreate(freshDb)
+            assertTrue(isIndexUnique(freshDb, EquipmentDbHelper.LINKS, EquipmentDbHelper.INDEX_LINKS_EQUIPMENT_DEVICE))
+            assertTrue(isIndexUnique(freshDb, EquipmentDbHelper.EQUIPMENT, EquipmentDbHelper.INDEX_EQUIPMENT_STRAVA_ID_UNIQUE))
+
+            // Seed v5 DB without unique indexes, with duplicate Links & whitespace/duplicate StravaIds
+            helper.onCreate(upgradedDb)
+            upgradedDb.execSQL("DROP INDEX IF EXISTS ${EquipmentDbHelper.INDEX_LINKS_EQUIPMENT_DEVICE}")
+            upgradedDb.execSQL("DROP INDEX IF EXISTS ${EquipmentDbHelper.INDEX_EQUIPMENT_STRAVA_ID_UNIQUE}")
+            upgradedDb.execSQL("INSERT INTO ${EquipmentDbHelper.EQUIPMENT} (_id, Name, SportType, FrameType, StravaId) VALUES (1, 'Road', 'BIKE', 3, ' b123 ')")
+            upgradedDb.execSQL("INSERT INTO ${EquipmentDbHelper.EQUIPMENT} (_id, Name, SportType, FrameType, StravaId) VALUES (2, 'Road Dup', 'BIKE', 3, 'b123')")
+            upgradedDb.execSQL("INSERT INTO ${EquipmentDbHelper.EQUIPMENT} (_id, Name, SportType, FrameType, StravaId) VALUES (3, 'Blank1', 'BIKE', 3, '   ')")
+            upgradedDb.execSQL("INSERT INTO ${EquipmentDbHelper.EQUIPMENT} (_id, Name, SportType, FrameType, StravaId) VALUES (4, 'Blank2', 'BIKE', 3, '  ')")
+            upgradedDb.execSQL("INSERT INTO ${EquipmentDbHelper.LINKS} (EquipmentId, ANTDeviceId, wheel_position) VALUES (1, 10, 'FRONT')")
+            upgradedDb.execSQL("INSERT INTO ${EquipmentDbHelper.LINKS} (EquipmentId, ANTDeviceId, wheel_position) VALUES (1, 10, 'UNSPECIFIED')")
+            upgradedDb.version = 5
+
+            helper.onUpgrade(upgradedDb, 5, EquipmentDbHelper.DB_VERSION)
+            upgradedDb.version = EquipmentDbHelper.DB_VERSION
+
+            assertTrue(isIndexUnique(upgradedDb, EquipmentDbHelper.LINKS, EquipmentDbHelper.INDEX_LINKS_EQUIPMENT_DEVICE))
+            assertTrue(isIndexUnique(upgradedDb, EquipmentDbHelper.EQUIPMENT, EquipmentDbHelper.INDEX_EQUIPMENT_STRAVA_ID_UNIQUE))
+
+            upgradedDb.rawQuery("SELECT wheel_position FROM ${EquipmentDbHelper.LINKS} WHERE EquipmentId = 1 AND ANTDeviceId = 10", null).use { c ->
+                assertEquals(1, c.count)
+                assertTrue(c.moveToFirst())
+                assertEquals("FRONT", c.getString(0))
+            }
+            upgradedDb.rawQuery("SELECT _id, StravaId FROM ${EquipmentDbHelper.EQUIPMENT} ORDER BY _id ASC", null).use { c ->
+                assertEquals(4, c.count)
+                assertTrue(c.moveToNext()); assertEquals("b123", c.getString(1))
+                assertTrue(c.moveToNext()); assertTrue("Duplicate StravaId on higher _id must be nulled", c.isNull(1))
+                assertTrue(c.moveToNext()); assertTrue("Whitespace StravaId must be nulled", c.isNull(1))
+                assertTrue(c.moveToNext()); assertTrue("Whitespace StravaId must be nulled", c.isNull(1))
+            }
+        } finally {
+            freshDb.close()
+            upgradedDb.close()
+            helper.close()
+        }
+    }
 }

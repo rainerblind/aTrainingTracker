@@ -349,8 +349,9 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
             // Fallback: No hardware links, use the speed-based guess
             candidatesFromAverageSpeed.isNotEmpty() -> candidatesFromAverageSpeed.first()
 
-            // Absolute Fallback: First of BSportType based
-            else -> sportTypeManager.getSportTypesIdList(bSportType).first()
+            // Absolute Fallback: First of BSportType based (default sport ID if empty)
+            else -> sportTypeManager.getSportTypesIdList(bSportType).firstOrNull()
+                ?: BANALService.getDefaultSportTypeId()
         }
     }
 
@@ -372,12 +373,10 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
      * Return the first SportType ID that is linked to a set of active device or the first of the given BSportType.
      */
     fun resolveSportType(activeDeviceIds: Set<Long>, bSportType: BSportType): Long {
-        if (getLinkedSportTypeIds(activeDeviceIds).isNotEmpty()) {
-            return getLinkedSportTypeIds(activeDeviceIds).first()
-        }
-        else {
-            return sportTypeManager.getSportTypesIdList(bSportType).first()
-        }
+        val linkedSportTypeIds = getLinkedSportTypeIds(activeDeviceIds)
+        return linkedSportTypeIds.firstOrNull()
+            ?: sportTypeManager.getSportTypesIdList(bSportType).firstOrNull()
+            ?: BANALService.getDefaultSportTypeId()
     }
 
     /**

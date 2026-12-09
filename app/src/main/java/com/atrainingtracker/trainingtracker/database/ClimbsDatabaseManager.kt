@@ -25,6 +25,7 @@ import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.database.TrackingSQLiteOpenHelper
 import android.location.Location
 import android.provider.BaseColumns
+import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.database.inTransaction
 import com.atrainingtracker.database.mapRows
 import com.atrainingtracker.trainingtracker.climbs.Climb
@@ -93,10 +94,10 @@ class ClimbsDbHelper(context: Context) : TrackingSQLiteOpenHelper(context, DATAB
 /**
  * Manages persistence, querying, and spatial deduplication of climbs in SQLite (REQ-MAP-027).
  */
-class ClimbsDatabaseManager(
+class ClimbsDatabaseManager @VisibleForTesting internal constructor(
     context: Context,
     private val dbDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val dbHelper: ClimbsDbHelper = ClimbsDbHelper(context)
+    private val dbHelper: ClimbsDbHelper = ClimbsDbHelper(context.applicationContext ?: context)
 ) {
 
     /**
@@ -122,23 +123,25 @@ class ClimbsDatabaseManager(
         thresholdMeters: Float = 50.0f
     ): Long = withContext(dbDispatcher) {
         val db = dbHelper.writableDatabase
-        val existingMeta = getAllClimbsMetadataInternal(db)
-        val pathCache = HashMap<Long, List<PathPoint>>()
-        val matched = findDuplicateMatch(
-            db = db,
-            candMeta = climb.toMetadata(),
-            candidates = existingMeta,
-            thresholdMeters = thresholdMeters,
-            pathCache = pathCache
-        )
-        if (matched != null) {
-            if (climb.routeId != null && matched.routeId == null) {
-                updateClimbRouteId(db, matched.id, climb.routeId)
+        db.inTransaction {
+            val existingMeta = getAllClimbsMetadataInternal(db)
+            val pathCache = HashMap<Long, List<PathPoint>>()
+            val matched = findDuplicateMatch(
+                db = db,
+                candMeta = climb.toMetadata(),
+                candidates = existingMeta,
+                thresholdMeters = thresholdMeters,
+                pathCache = pathCache
+            )
+            if (matched != null) {
+                if (climb.routeId != null && matched.routeId == null) {
+                    updateClimbRouteId(db, matched.id, climb.routeId)
+                }
+                matched.id
+            } else {
+                db.insert(ClimbsDbHelper.TABLE_CLIMBS, null, climbToContentValues(climb))
             }
-            return@withContext matched.id
         }
-
-        db.insert(ClimbsDbHelper.TABLE_CLIMBS, null, climbToContentValues(climb))
     }
 
     /**
@@ -151,11 +154,11 @@ class ClimbsDatabaseManager(
     ): List<Long> = withContext(dbDispatcher) {
         if (climbs.isEmpty()) return@withContext emptyList()
         val db = dbHelper.writableDatabase
-        val existingMeta = getAllClimbsMetadataInternal(db).toMutableList()
         val pathCache = HashMap<Long, List<PathPoint>>()
         val resultIds = mutableListOf<Long>()
 
         db.inTransaction {
+            val existingMeta = getAllClimbsMetadataInternal(db).toMutableList()
             for (climb in climbs) {
                 val matched = findDuplicateMatch(
                     db = db,
@@ -209,49 +212,48 @@ class ClimbsDatabaseManager(
      */
     suspend fun deduplicateExistingClimbs(thresholdMeters: Float = 100.0f): Int = withContext(dbDispatcher) {
         val db = dbHelper.writableDatabase
-        val allMeta = getAllClimbsMetadataInternal(db)
-        if (allMeta.size < 2) return@withContext 0
-
-        val pathCache = HashMap<Long, List<PathPoint>>()
-        val idsToDelete = mutableSetOf<Long>()
-        val retainedMeta = mutableListOf<ClimbMetadata>()
-
-        for (cand in allMeta) {
-            if (cand.id in idsToDelete) continue
-            val duplicateFound = findDuplicateMatch(
-                db = db,
-                candMeta = cand,
-                candidates = retainedMeta,
-                thresholdMeters = thresholdMeters,
-                pathCache = pathCache
-            )
-
-            if (duplicateFound != null) {
-                if (cand.routeId != null && duplicateFound.routeId == null) {
-                    updateClimbRouteId(db, duplicateFound.id, cand.routeId)
-                    val idx = retainedMeta.indexOfFirst { it.id == duplicateFound.id }
-                    if (idx != -1) {
-                        retainedMeta[idx] = duplicateFound.copy(
-                            routeId = cand.routeId,
-                            inMemoryClimb = duplicateFound.inMemoryClimb?.copy(routeId = cand.routeId)
-                        )
-                    }
-                }
-                idsToDelete.add(cand.id)
-            } else {
-                retainedMeta.add(cand)
-            }
-        }
-
-        if (idsToDelete.isEmpty()) return@withContext 0
-
         db.inTransaction {
+            val allMeta = getAllClimbsMetadataInternal(db)
+            if (allMeta.size < 2) return@inTransaction 0
+
+            val pathCache = HashMap<Long, List<PathPoint>>()
+            val idsToDelete = mutableSetOf<Long>()
+            val retainedMeta = mutableListOf<ClimbMetadata>()
+
+            for (cand in allMeta) {
+                if (cand.id in idsToDelete) continue
+                val duplicateFound = findDuplicateMatch(
+                    db = db,
+                    candMeta = cand,
+                    candidates = retainedMeta,
+                    thresholdMeters = thresholdMeters,
+                    pathCache = pathCache
+                )
+
+                if (duplicateFound != null) {
+                    if (cand.routeId != null && duplicateFound.routeId == null) {
+                        updateClimbRouteId(db, duplicateFound.id, cand.routeId)
+                        val idx = retainedMeta.indexOfFirst { it.id == duplicateFound.id }
+                        if (idx != -1) {
+                            retainedMeta[idx] = duplicateFound.copy(
+                                routeId = cand.routeId,
+                                inMemoryClimb = duplicateFound.inMemoryClimb?.copy(routeId = cand.routeId)
+                            )
+                        }
+                    }
+                    idsToDelete.add(cand.id)
+                } else {
+                    retainedMeta.add(cand)
+                }
+            }
+
+            if (idsToDelete.isEmpty()) return@inTransaction 0
+
             for (id in idsToDelete) {
                 db.delete(ClimbsDbHelper.TABLE_CLIMBS, "${ClimbsDbHelper.COLUMN_ID} = ?", arrayOf(id.toString()))
             }
+            idsToDelete.size
         }
-
-        idsToDelete.size
     }
 
     /**

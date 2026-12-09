@@ -188,6 +188,10 @@ object SportTypeReconciliationHelper {
                         put(SportTypeDatabaseManager.SportType.UI_NAME, displayName)
                         put(SportTypeDatabaseManager.SportType.BASE_SPORT_TYPE, BSportType.UNKNOWN.name)
                         put(SportTypeDatabaseManager.SportType.GOLDEN_CHEETAH_NAME, SportTypeDatabaseManager.SportType.DEFAULT_GOLDEN_CHEETAH_NAME)
+                        put(
+                            SportTypeDatabaseManager.SportType.GOLDEN_CHEETAH_SUB_SPORT,
+                            SportTypeDatabaseManager.SportType.DEFAULT_GOLDEN_CHEETAH_SUB_SPORT
+                        )
                         put(SportTypeDatabaseManager.SportType.TCX_NAME, SportTypeDatabaseManager.SportType.DEFAULT_TCX_NAME)
                         put(SportTypeDatabaseManager.SportType.STRAVA_NAME, SportTypeDatabaseManager.SportType.DEFAULT_STRAVA_NAME)
                         put(SportTypeDatabaseManager.SportType.RUNKEEPER_NAME, SportTypeDatabaseManager.SportType.DEFAULT_RUNKEEPER_NAME)

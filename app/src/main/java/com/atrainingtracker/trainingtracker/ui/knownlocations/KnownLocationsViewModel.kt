@@ -82,6 +82,7 @@ data class KnownLocationsUiState(
     val userLocation: LatLng? = null,
     val searchQuery: String = "",
     val filterCriteria: KnownLocationsFilterCriteria = KnownLocationsFilterCriteria(),
+    val configuredMinStarts: Int = TuningPreferencesDefaults.DEFAULT_KNOWN_LOCATIONS_MIN_STARTS,
     val isMetric: Boolean = true,
     val isLoading: Boolean = false,
     val selectedLocationForEdit: KnownLocationItem? = null,
@@ -157,6 +158,11 @@ class KnownLocationsViewModel @JvmOverloads constructor(
     @Volatile
     private var hasUserEditedMinStartsFilter: Boolean = false
 
+    @Volatile
+    private var lastObservedConfiguredMinStarts: Int? = null
+
+    private val _configuredMinStarts = MutableStateFlow(initialConfiguredMinStarts)
+
     private val _filterCriteria = MutableStateFlow(
         KnownLocationsFilterCriteria(minStarts = initialConfiguredMinStarts)
     )
@@ -175,6 +181,7 @@ class KnownLocationsViewModel @JvmOverloads constructor(
     private val _uiState = MutableStateFlow(
         KnownLocationsUiState(
             filterCriteria = _filterCriteria.value,
+            configuredMinStarts = initialConfiguredMinStarts,
             isMetric = isMetricSetting,
             isLoading = true
         )
@@ -216,14 +223,19 @@ class KnownLocationsViewModel @JvmOverloads constructor(
             }
         }
 
+        val filterStateFlow = combine(_filterCriteria, _configuredMinStarts) { criteria, configuredMin ->
+            Pair(criteria, configuredMin)
+        }
+
         viewModelScope.launch {
             combine(
                 spatialGroupingFlow,
                 _sortOrder,
-                _filterCriteria,
+                filterStateFlow,
                 locationFlow,
                 _editDialogState
-            ) { spatial, sortOrder, filterCriteria, userLoc, dialogState ->
+            ) { spatial, sortOrder, filterState, userLoc, dialogState ->
+                val (filterCriteria, configuredMinStarts) = filterState
                 val sorted = applySort(spatial.locations, sortOrder, userLoc, spatial.startsByLocationId)
                 val filtered = applyFilter(sorted, filterCriteria, spatial.startsByLocationId)
                 val resolvedEditSelection = dialogState.selected?.let { sel ->
@@ -240,6 +252,7 @@ class KnownLocationsViewModel @JvmOverloads constructor(
                     userLocation = userLoc,
                     searchQuery = filterCriteria.query,
                     filterCriteria = filterCriteria,
+                    configuredMinStarts = configuredMinStarts,
                     isMetric = isMetricSetting,
                     isLoading = false,
                     selectedLocationForEdit = resolvedEditSelection,
@@ -252,15 +265,29 @@ class KnownLocationsViewModel @JvmOverloads constructor(
 
         viewModelScope.launch {
             minStartsFlow.distinctUntilChanged().collect { configuredMinStarts ->
-                if (!hasUserEditedMinStartsFilter && _filterCriteria.value.minStarts != configuredMinStarts) {
+                val previousObserved = lastObservedConfiguredMinStarts
+                lastObservedConfiguredMinStarts = configuredMinStarts
+                _configuredMinStarts.value = configuredMinStarts
+                val settingChanged = previousObserved != null && previousObserved != configuredMinStarts
+                if (settingChanged) {
+                    hasUserEditedMinStartsFilter = false
+                }
+                if (settingChanged || !hasUserEditedMinStartsFilter) {
                     val updated = _filterCriteria.value.copy(minStarts = configuredMinStarts)
-                    _filterCriteria.value = updated
+                    if (updated != _filterCriteria.value || _uiState.value.configuredMinStarts != configuredMinStarts) {
+                        _filterCriteria.value = updated
+                        _uiState.update { state ->
+                            val filtered = applyFilter(state.locations, updated, state.startsByLocationId)
+                            state.copy(
+                                filterCriteria = updated,
+                                configuredMinStarts = configuredMinStarts,
+                                filteredLocations = filtered
+                            )
+                        }
+                    }
+                } else if (_uiState.value.configuredMinStarts != configuredMinStarts) {
                     _uiState.update { state ->
-                        val filtered = applyFilter(state.locations, updated, state.startsByLocationId)
-                        state.copy(
-                            filterCriteria = updated,
-                            filteredLocations = filtered
-                        )
+                        state.copy(configuredMinStarts = configuredMinStarts)
                     }
                 }
             }
@@ -342,11 +369,33 @@ class KnownLocationsViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Resets all filter criteria to empty (minStarts = null, query = "").
+     * Toggles whether manually added locations bypass the minimum-starts threshold (REQ-UI-466.1, REQ-UI-466.4).
+     */
+    fun setAlwaysShowManualLocations(enabled: Boolean) {
+        val updatedCriteria = _filterCriteria.value.copy(alwaysShowManualLocations = enabled)
+        _filterCriteria.value = updatedCriteria
+        _uiState.update { state ->
+            val newCriteria = state.filterCriteria.copy(alwaysShowManualLocations = enabled)
+            val filtered = applyFilter(state.locations, newCriteria, state.startsByLocationId)
+            state.copy(
+                filterCriteria = newCriteria,
+                filteredLocations = filtered
+            )
+        }
+    }
+
+    /**
+     * Resets all filter criteria to empty (minStarts = null, query = "", alwaysShowManualLocations = false).
      */
     fun clearFilters() {
         hasUserEditedMinStartsFilter = true
-        setFilterCriteria(KnownLocationsFilterCriteria(query = "", minStarts = null))
+        setFilterCriteria(
+            KnownLocationsFilterCriteria(
+                query = "",
+                minStarts = null,
+                alwaysShowManualLocations = false
+            )
+        )
     }
 
     /**

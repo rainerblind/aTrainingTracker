@@ -14,4 +14,9 @@
     <string name="strava_activity_photos_section">Activiteitsfoto\'s</string>
     <string name="strava_download_photos_title">Strava-foto\'s downloaden</string>
     <string name="strava_download_photos_desc">Foto\'s van gesynchroniseerde Strava-activiteiten importeren in de lokale trainingsgalerij</string>
+    <string name="gc_subsport_label">GoldenCheetah-SubSport</string>
+    <string name="gc_subsport_auto_default">Automatisch (standaard)</string>
+    <string name="gc_subsport_auto_hint_format">Automatisch: %1$s</string>
+    <string name="gc_subsport_optional_hint">Optioneel — overschrijft automatische SubSport-tag</string>
+    <string name="gc_subsport_clear">SubSport wissen</string>
 </resources>

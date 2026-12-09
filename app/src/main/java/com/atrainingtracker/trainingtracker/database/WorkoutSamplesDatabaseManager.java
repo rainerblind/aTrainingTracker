@@ -722,7 +722,11 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             long t0Ms,
             long t1Ms,
             long sessionEpochStartTimeMs) {
-        if (Math.abs(deltaOffset) < 0.001 || samplesTable.trim().isEmpty()) {
+        if (!Double.isFinite(deltaOffset) || Math.abs(deltaOffset) < 0.001) {
+            return 0;
+        }
+        String safeTable = validateAndQuoteSamplesTable(samplesTable);
+        if (safeTable == null) {
             return 0;
         }
         SQLiteDatabase db = getDatabase();
@@ -732,24 +736,15 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
         boolean hasCanonicalAltitude = false;
         List<String> baroColumns = new ArrayList<>();
 
-        try (Cursor cursor = db.rawQuery("SELECT * FROM " + samplesTable + " LIMIT 0", null)) {
-            if (cursor != null) {
-                String[] columnNames = cursor.getColumnNames();
-                if (columnNames != null) {
-                    for (String col : columnNames) {
-                        if (SensorType.ALTITUDE.name().equals(col)) {
-                            hasCanonicalAltitude = true;
-                        } else if (col.startsWith(altPrefix) && col.endsWith(")")) {
-                            String deviceName = col.substring(altPrefix.length(), col.length() - 1).trim();
-                            if (allowedBaroDeviceNames.contains(deviceName)) {
-                                baroColumns.add(col);
-                            }
-                        }
-                    }
+        for (String col : SqliteSchemaUtils.getTableColumnNames(db, safeTable)) {
+            if (SensorType.ALTITUDE.name().equals(col)) {
+                hasCanonicalAltitude = true;
+            } else if (col.startsWith(altPrefix) && col.endsWith(")")) {
+                String deviceName = col.substring(altPrefix.length(), col.length() - 1).trim();
+                if (allowedBaroDeviceNames.contains(deviceName)) {
+                    baroColumns.add(col);
                 }
             }
-        } catch (Exception e) {
-            Log.w(TAG, "Error inspecting columns in " + samplesTable + ": " + e.getMessage());
         }
 
         // REQ-FIL-018.1: Without a barometric column, never mutate DEM/GPS/Fused or canonical ALTITUDE
@@ -767,7 +762,7 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             if (hasCanonicalAltitude) {
                 canonicalShifted = shiftAltitudeColumn(
                         db,
-                        samplesTable,
+                        safeTable,
                         SensorType.ALTITUDE.name(),
                         deltaOffset,
                         t0Ms,
@@ -779,7 +774,7 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             for (String baroCol : baroColumns) {
                 shiftAltitudeColumn(
                         db,
-                        samplesTable,
+                        safeTable,
                         baroCol,
                         deltaOffset,
                         t0Ms,
@@ -795,6 +790,24 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
         return canonicalShifted;
     }
 
+    @Nullable
+    private static String validateAndQuoteSamplesTable(@Nullable String samplesTable) {
+        if (samplesTable == null) {
+            return null;
+        }
+        String trimmed = samplesTable.trim();
+        if (trimmed.isEmpty() || "null".equalsIgnoreCase(trimmed)) {
+            return null;
+        }
+        String unquoted = (trimmed.length() >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\""))
+                ? trimmed.substring(1, trimmed.length() - 1).replace("\"\"", "\"")
+                : trimmed;
+        if (unquoted.trim().isEmpty() || "null".equalsIgnoreCase(unquoted.trim()) || unquoted.replace("\"", "\"\"").length() > 64) {
+            return null;
+        }
+        return SqliteSchemaUtils.formatTableIdentifierForPragma(unquoted);
+    }
+
     private int shiftAltitudeColumn(
             SQLiteDatabase db,
             String samplesTable,
@@ -807,53 +820,73 @@ public class WorkoutSamplesDatabaseManager extends BaseDatabaseManager<WorkoutSa
             @Nullable String extraPredicate) {
         String quotedCol = "\"" + columnName.replace("\"", "\"\"") + "\"";
         String extraWhere = extraPredicate != null ? " AND " + extraPredicate : "";
-        String operator = deltaOffset >= 0 ? " + " : " - ";
-        double absDelta = Math.abs(deltaOffset);
 
         if (t0Ms <= 0 || t1Ms <= t0Ms) {
             // Case A: Uncalibrated epoch -> uniform shift bounded to [sessionEpochStartTimeMs, t1Ms]
-            StringBuilder timeBound = new StringBuilder();
+            StringBuilder sql = new StringBuilder("UPDATE ").append(samplesTable)
+                    .append(" SET ").append(quotedCol).append(" = ").append(quotedCol).append(" + ?")
+                    .append(" WHERE ").append(quotedCol).append(" IS NOT NULL").append(extraWhere);
+            List<Object> bindings = new ArrayList<>();
+            bindings.add(deltaOffset);
             if (sessionEpochStartTimeMs > 0) {
-                long epochStartSec = sessionEpochStartTimeMs / 1000L;
-                timeBound.append(" AND ").append(timeExpr).append(" >= ").append(epochStartSec);
+                sql.append(" AND ").append(timeExpr).append(" >= ?");
+                bindings.add(sessionEpochStartTimeMs / 1000L);
             }
             if (t1Ms > 0) {
-                double t1Sec = t1Ms / 1000.0;
-                timeBound.append(" AND ").append(timeExpr).append(" <= ").append(t1Sec);
+                sql.append(" AND ").append(timeExpr).append(" <= ?");
+                bindings.add(t1Ms / 1000.0);
             }
-            return executeUpdateSql(db, "UPDATE " + samplesTable
-                    + " SET " + quotedCol + " = " + quotedCol + operator + absDelta
-                    + " WHERE " + quotedCol + " IS NOT NULL" + extraWhere + timeBound);
+            return executeBoundUpdateSql(db, sql.toString(), bindings);
         } else {
             // Case B: Piecewise-linear drift interpolation between t0 and t1
             double t0Sec = t0Ms / 1000.0;
             double t1Sec = t1Ms / 1000.0;
             double duration = t1Sec - t0Sec;
-            String epochBound = sessionEpochStartTimeMs > 0
-                    ? " AND " + timeExpr + " >= " + (sessionEpochStartTimeMs / 1000L)
-                    : "";
+            boolean hasEpochBound = sessionEpochStartTimeMs > 0;
+            String epochBound = hasEpochBound ? " AND " + timeExpr + " >= ?" : "";
 
-            int updated = executeUpdateSql(db, "UPDATE " + samplesTable
-                    + " SET " + quotedCol + " = " + quotedCol
-                    + " + (" + deltaOffset + " * (" + timeExpr + " - " + t0Sec + ") / " + duration + ")"
-                    + " WHERE " + quotedCol + " IS NOT NULL"
-                    + extraWhere
-                    + epochBound
-                    + " AND " + timeExpr + " >= " + t0Sec
-                    + " AND " + timeExpr + " <= " + t1Sec);
+            List<Object> rampBindings = new ArrayList<>();
+            rampBindings.add(deltaOffset);
+            rampBindings.add(t0Sec);
+            rampBindings.add(duration);
+            if (hasEpochBound) {
+                rampBindings.add(sessionEpochStartTimeMs / 1000L);
+            }
+            rampBindings.add(t0Sec);
+            rampBindings.add(t1Sec);
 
-            updated += executeUpdateSql(db, "UPDATE " + samplesTable
-                    + " SET " + quotedCol + " = " + quotedCol + operator + absDelta
+            int updated = executeBoundUpdateSql(db, "UPDATE " + samplesTable
+                    + " SET " + quotedCol + " = " + quotedCol + " + (? * (" + timeExpr + " - ?) / ?)"
                     + " WHERE " + quotedCol + " IS NOT NULL"
-                    + extraWhere
-                    + epochBound
-                    + " AND " + timeExpr + " > " + t1Sec);
+                    + extraWhere + epochBound
+                    + " AND " + timeExpr + " >= ? AND " + timeExpr + " <= ?", rampBindings);
+
+            List<Object> tailBindings = new ArrayList<>();
+            tailBindings.add(deltaOffset);
+            if (hasEpochBound) {
+                tailBindings.add(sessionEpochStartTimeMs / 1000L);
+            }
+            tailBindings.add(t1Sec);
+
+            updated += executeBoundUpdateSql(db, "UPDATE " + samplesTable
+                    + " SET " + quotedCol + " = " + quotedCol + " + ?"
+                    + " WHERE " + quotedCol + " IS NOT NULL"
+                    + extraWhere + epochBound
+                    + " AND " + timeExpr + " > ?", tailBindings);
             return updated;
         }
     }
 
-    private int executeUpdateSql(SQLiteDatabase db, String sql) {
+    private int executeBoundUpdateSql(SQLiteDatabase db, String sql, List<Object> bindings) {
         try (SQLiteStatement stmt = db.compileStatement(sql)) {
+            for (int i = 0; i < bindings.size(); i++) {
+                Object val = bindings.get(i);
+                if (val instanceof Long) {
+                    stmt.bindLong(i + 1, (Long) val);
+                } else {
+                    stmt.bindDouble(i + 1, ((Number) val).doubleValue());
+                }
+            }
             return stmt.executeUpdateDelete();
         }
     }

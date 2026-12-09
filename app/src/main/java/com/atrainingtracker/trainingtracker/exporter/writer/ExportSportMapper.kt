@@ -65,6 +65,19 @@ object ExportSportMapper {
     const val GC_SUBSPORT_TREADMILL = "Treadmill"
     const val GC_SUBSPORT_LAP_SWIMMING = "Lap Swimming"
 
+    private val CYCLING_GC_SUBSPORT_PRESETS = listOf(
+        "Road", GC_SUBSPORT_MOUNTAIN, GC_SUBSPORT_GRAVEL_CYCLING, GC_SUBSPORT_INDOOR_CYCLING,
+        "Cyclocross", "Track Cycling", "Virtual Activity", "E-Bike", "Commuting"
+    )
+    private val RUN_WALK_GC_SUBSPORT_PRESETS = listOf(
+        "Trail", "Track", GC_SUBSPORT_TREADMILL, GC_SUBSPORT_HIKING,
+        GC_SUBSPORT_INDOOR_WALKING, "Street", "Virtual Activity"
+    )
+    private val GENERAL_GC_SUBSPORT_PRESETS = listOf(
+        GC_SUBSPORT_LAP_SWIMMING, "Open Water", "Indoor Rowing",
+        "Strength Training", "Cardio Training", "Yoga", "Virtual Activity"
+    )
+
     private val NON_ALNUM_REGEX = Regex("[^\\p{L}\\p{N}]+")
 
     private val VIRTUAL_STRAVA_ALIASES = setOf(
@@ -389,13 +402,54 @@ object ExportSportMapper {
     private data class SportContext(
         val bSportType: BSportType,
         val gcName: String?,
+        val gcSubSport: String?,
         val stravaName: String?,
         val tcxName: String?,
         val uiName: String,
-        val isIndoorSession: Boolean,
+        val indoorTrainerSession: Boolean,
+        val isIndoorSportType: Boolean,
         val poolLengthMeters: Float?,
         val poolLengthUnit: DisplayMeasure?
     )
+
+    /**
+     * Returns deduplicated canonical Golden Cheetah SubSport suggestions ordered with the most
+     * relevant presets for the given sport metadata first (`REQ-SET-143.3`).
+     */
+    @JvmStatic
+    fun recommendedGcSubSportsFor(
+        bSportType: BSportType?,
+        gcName: String?,
+        stravaName: String?,
+        tcxName: String?,
+        uiName: String?
+    ): List<String> {
+        val orderedGroups = when (classify(bSportType, gcName, stravaName, tcxName, uiName)) {
+            CanonicalDiscipline.CYCLING_GRAVEL,
+            CanonicalDiscipline.CYCLING_MTB,
+            CanonicalDiscipline.CYCLING_GENERIC -> listOf(
+                CYCLING_GC_SUBSPORT_PRESETS,
+                RUN_WALK_GC_SUBSPORT_PRESETS,
+                GENERAL_GC_SUBSPORT_PRESETS
+            )
+            CanonicalDiscipline.RUN,
+            CanonicalDiscipline.WALK,
+            CanonicalDiscipline.HIKE -> listOf(
+                RUN_WALK_GC_SUBSPORT_PRESETS,
+                CYCLING_GC_SUBSPORT_PRESETS,
+                GENERAL_GC_SUBSPORT_PRESETS
+            )
+            CanonicalDiscipline.SWIM,
+            CanonicalDiscipline.OTHER -> listOf(
+                GENERAL_GC_SUBSPORT_PRESETS,
+                CYCLING_GC_SUBSPORT_PRESETS,
+                RUN_WALK_GC_SUBSPORT_PRESETS
+            )
+        }
+        val merged = LinkedHashSet<String>()
+        orderedGroups.forEach { group -> merged.addAll(group) }
+        return merged.toList()
+    }
 
     /**
      * Returns `true` when the supplied sport metadata represents a swimming sport.
@@ -416,7 +470,8 @@ object ExportSportMapper {
     }
 
     /**
-     * Resolves canonical Golden Cheetah `Sport` and optional `SubSport` tags from [SportTypesRepository].
+     * Resolves canonical Golden Cheetah `Sport` and optional `SubSport` tags from [SportTypesRepository]
+     * applying configurable `gcSubSport` override & indoor session precedence (`REQ-DAT-027`, `REQ-SET-143.2`).
      */
     @JvmStatic
     fun resolveGoldenCheetahTags(
@@ -432,8 +487,10 @@ object ExportSportMapper {
             stravaName = sc.stravaName,
             tcxName = sc.tcxName,
             uiName = sc.uiName,
-            isIndoorSession = sc.isIndoorSession,
-            hasPoolLength = (sc.poolLengthMeters ?: 0.0f) > 0.0f
+            isIndoorSession = sc.indoorTrainerSession,
+            hasPoolLength = (sc.poolLengthMeters ?: 0.0f) > 0.0f,
+            configuredGcSubSport = sc.gcSubSport,
+            isIndoorSportType = sc.isIndoorSportType
         )
     }
 
@@ -449,43 +506,87 @@ object ExportSportMapper {
         uiName: String?,
         isIndoorSession: Boolean,
         hasPoolLength: Boolean
+    ): GoldenCheetahSportTags = resolveGoldenCheetahTags(
+        bSportType = bSportType,
+        gcName = gcName,
+        stravaName = stravaName,
+        tcxName = tcxName,
+        uiName = uiName,
+        isIndoorSession = isIndoorSession,
+        hasPoolLength = hasPoolLength,
+        configuredGcSubSport = null,
+        isIndoorSportType = false
+    )
+
+    /**
+     * Resolves canonical Golden Cheetah `Sport` and optional `SubSport` tags with 3-tier precedence:
+     * (1) workout-level [isIndoorSession] on indoor-capable disciplines (`Bike*`, `Run`, `Walk`, `Swim`),
+     * (2) explicit non-blank [configuredGcSubSport] across all sport types (incl. custom/`OTHER`),
+     * (3) automatic `ATT-10079` canonical fallback when [configuredGcSubSport] is blank (`REQ-SET-143.2`).
+     */
+    @JvmStatic
+    @Suppress("LongParameterList")
+    fun resolveGoldenCheetahTags(
+        bSportType: BSportType?,
+        gcName: String?,
+        stravaName: String?,
+        tcxName: String?,
+        uiName: String?,
+        isIndoorSession: Boolean,
+        hasPoolLength: Boolean,
+        configuredGcSubSport: String?,
+        isIndoorSportType: Boolean = false
     ): GoldenCheetahSportTags {
-        val effectiveIndoor = isIndoorSession || isVirtualStravaSport(stravaName)
         val discipline = classify(bSportType, gcName, stravaName, tcxName, uiName)
-        return when (discipline) {
-            CanonicalDiscipline.SWIM -> GoldenCheetahSportTags(
-                sport = GC_SPORT_SWIM,
-                subSport = if (effectiveIndoor || hasPoolLength) GC_SUBSPORT_LAP_SWIMMING else null
-            )
-            CanonicalDiscipline.CYCLING_GRAVEL -> GoldenCheetahSportTags(
-                sport = GC_SPORT_BIKE,
-                subSport = if (effectiveIndoor) GC_SUBSPORT_INDOOR_CYCLING else GC_SUBSPORT_GRAVEL_CYCLING
-            )
-            CanonicalDiscipline.CYCLING_MTB -> GoldenCheetahSportTags(
-                sport = GC_SPORT_BIKE,
-                subSport = if (effectiveIndoor) GC_SUBSPORT_INDOOR_CYCLING else GC_SUBSPORT_MOUNTAIN
-            )
-            CanonicalDiscipline.CYCLING_GENERIC -> GoldenCheetahSportTags(
-                sport = GC_SPORT_BIKE,
-                subSport = if (effectiveIndoor) GC_SUBSPORT_INDOOR_CYCLING else null
-            )
-            CanonicalDiscipline.HIKE -> GoldenCheetahSportTags(
-                sport = GC_SPORT_WALK,
-                subSport = GC_SUBSPORT_HIKING
-            )
-            CanonicalDiscipline.WALK -> GoldenCheetahSportTags(
-                sport = GC_SPORT_WALK,
-                subSport = if (effectiveIndoor) GC_SUBSPORT_INDOOR_WALKING else null
-            )
-            CanonicalDiscipline.RUN -> GoldenCheetahSportTags(
-                sport = GC_SPORT_RUN,
-                subSport = if (effectiveIndoor) GC_SUBSPORT_TREADMILL else null
-            )
-            CanonicalDiscipline.OTHER -> GoldenCheetahSportTags(
-                sport = gcName?.trim().orEmpty(),
-                subSport = null
-            )
+        val sport = resolveGoldenCheetahSportName(discipline, gcName)
+        val normalizedOverride = configuredGcSubSport?.trim()?.takeIf { it.isNotEmpty() }
+        val effectiveIndoor = isIndoorSession || isIndoorSportType || isVirtualStravaSport(stravaName)
+        val indoorOverride = if (isIndoorSession) resolveIndoorOverrideGcSubSport(discipline) else null
+        val subSport = indoorOverride
+            ?: normalizedOverride
+            ?: resolveFallbackGcSubSport(discipline, effectiveIndoor, hasPoolLength)
+        return GoldenCheetahSportTags(sport = sport, subSport = subSport)
+    }
+
+    private fun resolveGoldenCheetahSportName(discipline: CanonicalDiscipline, gcName: String?): String =
+        when (discipline) {
+            CanonicalDiscipline.SWIM -> GC_SPORT_SWIM
+            CanonicalDiscipline.CYCLING_GRAVEL,
+            CanonicalDiscipline.CYCLING_MTB,
+            CanonicalDiscipline.CYCLING_GENERIC -> GC_SPORT_BIKE
+            CanonicalDiscipline.HIKE,
+            CanonicalDiscipline.WALK -> GC_SPORT_WALK
+            CanonicalDiscipline.RUN -> GC_SPORT_RUN
+            CanonicalDiscipline.OTHER -> gcName?.trim().orEmpty()
         }
+
+    private fun resolveIndoorOverrideGcSubSport(discipline: CanonicalDiscipline): String? =
+        when (discipline) {
+            CanonicalDiscipline.SWIM -> GC_SUBSPORT_LAP_SWIMMING
+            CanonicalDiscipline.CYCLING_GRAVEL,
+            CanonicalDiscipline.CYCLING_MTB,
+            CanonicalDiscipline.CYCLING_GENERIC -> GC_SUBSPORT_INDOOR_CYCLING
+            CanonicalDiscipline.WALK -> GC_SUBSPORT_INDOOR_WALKING
+            CanonicalDiscipline.RUN -> GC_SUBSPORT_TREADMILL
+            CanonicalDiscipline.HIKE,
+            CanonicalDiscipline.OTHER -> null
+        }
+
+    private fun resolveFallbackGcSubSport(
+        discipline: CanonicalDiscipline,
+        effectiveIndoor: Boolean,
+        hasPoolLength: Boolean
+    ): String? = when (discipline) {
+        CanonicalDiscipline.SWIM -> if (effectiveIndoor || hasPoolLength) GC_SUBSPORT_LAP_SWIMMING else null
+        CanonicalDiscipline.CYCLING_GRAVEL ->
+            if (effectiveIndoor) GC_SUBSPORT_INDOOR_CYCLING else GC_SUBSPORT_GRAVEL_CYCLING
+        CanonicalDiscipline.CYCLING_MTB ->
+            if (effectiveIndoor) GC_SUBSPORT_INDOOR_CYCLING else GC_SUBSPORT_MOUNTAIN
+        CanonicalDiscipline.CYCLING_GENERIC -> if (effectiveIndoor) GC_SUBSPORT_INDOOR_CYCLING else null
+        CanonicalDiscipline.HIKE -> GC_SUBSPORT_HIKING
+        CanonicalDiscipline.WALK -> if (effectiveIndoor) GC_SUBSPORT_INDOOR_WALKING else null
+        CanonicalDiscipline.RUN -> if (effectiveIndoor) GC_SUBSPORT_TREADMILL else null
+        CanonicalDiscipline.OTHER -> null
     }
 
     /**
@@ -506,7 +607,7 @@ object ExportSportMapper {
             stravaName = sc.stravaName,
             tcxName = sc.tcxName,
             uiName = sc.uiName,
-            isIndoorSession = sc.isIndoorSession,
+            isIndoorSession = sc.indoorTrainerSession || sc.isIndoorSportType,
             hasPoolLength = hasPoolLength
         )
         return mapped.copy(
@@ -576,9 +677,9 @@ object ExportSportMapper {
         val tcxName = sportTypesRepo.getTcxName(sportTypeId)
         val stravaName = sportTypesRepo.getStravaName(sportTypeId)
         val gcName = sportTypesRepo.getGcName(sportTypeId)
+        val gcSubSport = sportTypesRepo.getGcSubSport(sportTypeId)
         val uiName = sportTypesRepo.getUIName(sportTypeId)
-        val isIndoor = indoorTrainerSession ||
-            sportTypesRepo.isIndoorSportType(sportTypeId) ||
+        val isIndoorSport = sportTypesRepo.isIndoorSportType(sportTypeId) ||
             SportTypesRepository.isIndoorName(gcName) ||
             isVirtualStravaSport(stravaName)
 
@@ -602,10 +703,12 @@ object ExportSportMapper {
         return SportContext(
             bSportType = bSport,
             gcName = gcName,
+            gcSubSport = gcSubSport,
             stravaName = stravaName,
             tcxName = tcxName,
             uiName = uiName,
-            isIndoorSession = isIndoor,
+            indoorTrainerSession = indoorTrainerSession,
+            isIndoorSportType = isIndoorSport,
             poolLengthMeters = poolLengthMeters,
             poolLengthUnit = poolLengthUnit
         )

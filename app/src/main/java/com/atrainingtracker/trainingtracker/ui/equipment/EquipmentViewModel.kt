@@ -43,6 +43,7 @@ import com.atrainingtracker.trainingtracker.monetization.GarageNudgeEvent
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -517,33 +518,39 @@ class EquipmentViewModel @JvmOverloads constructor(
         )
     }
 
+    @Suppress("TooGenericExceptionCaught")
     fun updateEquipment(item: EquipmentItem) {
         viewModelScope.launch(ioDispatcher) {
-            // TODO: when the strava frame type is changed, we should also update strava.
-            val (allowedDeviceIds, allowedWheelPositions) = filterLinkableDevices(
-                deviceIds = item.linkedDeviceIds,
-                wheelPositions = item.linkedDeviceWheelPositions
-            )
+            try {
+                // TODO: when the strava frame type is changed, we should also update strava.
+                val (allowedDeviceIds, allowedWheelPositions) = filterLinkableDevices(
+                    deviceIds = item.linkedDeviceIds,
+                    wheelPositions = item.linkedDeviceWheelPositions
+                )
 
-            if (allowedWheelPositions.isNotEmpty()) {
-                effectiveEquipmentRepo.updateEquipment(
-                    item.id,
-                    item.name,
-                    item.frameType,
-                    allowedDeviceIds,
-                    item.isRetired,
-                    allowedWheelPositions
-                )
-            } else {
-                effectiveEquipmentRepo.updateEquipment(
-                    item.id, item.name, item.frameType, allowedDeviceIds, item.isRetired
-                )
+                if (allowedWheelPositions.isNotEmpty()) {
+                    effectiveEquipmentRepo.updateEquipment(
+                        item.id,
+                        item.name,
+                        item.frameType,
+                        allowedDeviceIds,
+                        item.isRetired,
+                        allowedWheelPositions
+                    )
+                } else {
+                    effectiveEquipmentRepo.updateEquipment(
+                        item.id, item.name, item.frameType, allowedDeviceIds, item.isRetired
+                    )
+                }
+
+                // Update Sport Type links
+                effectiveEquipmentRepo.updateLinksForEquipment(item.id, item.linkedSportTypeIds)
+
+                loadEquipment() // Refresh the list for the UI
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                Log.e("EquipmentViewModel", "Failed to update equipment ${item.id}", e)
             }
-
-            // Update Sport Type links
-            effectiveEquipmentRepo.updateLinksForEquipment(item.id, item.linkedSportTypeIds)
-
-            loadEquipment() // Refresh the list for the UI
         }
     }
 

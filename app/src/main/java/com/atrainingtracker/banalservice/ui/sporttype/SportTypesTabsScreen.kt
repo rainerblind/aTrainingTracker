@@ -333,6 +333,7 @@ fun SportTypesTabsScreen(
                             BSportType.RUN -> "run"
                             else -> "walk"
                         },
+                        gcSubSport = "",
                         linkedEquipmentIds = emptyList(),
                         linkedEquipmentNames = "",
                         isEditable = true,
@@ -562,14 +563,26 @@ fun SportTypeCard(
                             tint = MaterialTheme.colorScheme.outline
                         )
                         Spacer(modifier = Modifier.width(8.dp))
+                        val trimmedGcSubSport = item.gcSubSport.trim()
+                        val gcDisplayValue = when {
+                            !localizedGc.isNullOrBlank() && trimmedGcSubSport.isNotEmpty() ->
+                                stringResource(
+                                    R.string.mapping_format_gc_with_subsport,
+                                    localizedGc,
+                                    trimmedGcSubSport
+                                )
+                            !localizedGc.isNullOrBlank() -> localizedGc
+                            trimmedGcSubSport.isNotEmpty() -> trimmedGcSubSport
+                            else -> ""
+                        }
                         Text(
-                            text = if (item.gcName.isNullOrBlank()) {
+                            text = if (gcDisplayValue.isBlank()) {
                                 stringResource(R.string.mapping_format_tcx, localizedTcx)
                             } else {
                                 stringResource(
                                     R.string.sport_type_file_mapping_format,
                                     stringResource(R.string.mapping_format_tcx, localizedTcx),
-                                    stringResource(R.string.mapping_format_gc, localizedGc)
+                                    stringResource(R.string.mapping_format_gc, gcDisplayValue)
                                 )
                             },
                             style = MaterialTheme.typography.bodyMedium,

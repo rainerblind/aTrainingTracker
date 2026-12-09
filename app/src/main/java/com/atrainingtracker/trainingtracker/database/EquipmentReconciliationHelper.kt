@@ -155,7 +155,41 @@ object EquipmentReconciliationHelper {
 
             try {
                 eDb.inTransaction {
-                    // 1. Update canonical row with consolidated attributes
+                    // 1. Cascade related tables and delete duplicates before updating canonicalId (REQ-STB-047.3)
+                    for (dup in duplicateRows) {
+                        val dupId = dup.id
+
+                        // Cascade table 'Links' (Sensor Links) in Equipment.db
+                        migrateEquipmentLinks(eDb, canonicalId, dupId)
+
+                        // Cascade table 'SportTypeEquipmentLink' in SportTypeLinks.db
+                        activeSportDb?.let { sDb ->
+                            migrateSportTypeLinks(sDb, canonicalId, dupId)
+                        }
+
+                        // Cascade table 'WorkoutSummaries' in WorkoutSummaries.db
+                        activeSummariesDb?.let { wDb ->
+                            val updateValues = ContentValues().apply {
+                                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID, canonicalId)
+                            }
+                            wDb.update(
+                                WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
+                                updateValues,
+                                "${WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID} = ?",
+                                arrayOf(dupId.toString())
+                            )
+                        }
+
+                        // Delete duplicate equipment row before writing consolidatedStravaId
+                        eDb.delete(
+                            EquipmentDbHelper.EQUIPMENT,
+                            "${EquipmentDbHelper.C_ID} = ?",
+                            arrayOf(dupId.toString())
+                        )
+                        totalPruned++
+                    }
+
+                    // 2. Update canonical row with consolidated attributes (safe under v6 UNIQUE StravaId)
                     val cv = ContentValues().apply {
                         put(EquipmentDbHelper.NAME, consolidatedName)
                         put(EquipmentDbHelper.FRAME_TYPE, consolidatedFrameType)
@@ -171,36 +205,12 @@ object EquipmentReconciliationHelper {
                         }
                         put(EquipmentDbHelper.RETIRED, consolidatedRetired)
                     }
-                    eDb.update(EquipmentDbHelper.EQUIPMENT, cv, "${EquipmentDbHelper.C_ID} = ?", arrayOf(canonicalId.toString()))
-
-                    for (dup in duplicateRows) {
-                        val dupId = dup.id
-
-                        // 2. Cascade table 'Links' (Sensor Links) in Equipment.db
-                        migrateEquipmentLinks(eDb, canonicalId, dupId)
-
-                        // 3. Cascade table 'SportTypeEquipmentLink' in SportTypeLinks.db
-                        activeSportDb?.let { sDb ->
-                            migrateSportTypeLinks(sDb, canonicalId, dupId)
-                        }
-
-                        // 4. Cascade table 'WorkoutSummaries' in WorkoutSummaries.db
-                        activeSummariesDb?.let { wDb ->
-                            val updateValues = ContentValues().apply {
-                                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID, canonicalId)
-                            }
-                            wDb.update(
-                                WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE,
-                                updateValues,
-                                "${WorkoutSummariesDatabaseManager.WorkoutSummaries.EQUIPMENT_ID} = ?",
-                                arrayOf(dupId.toString())
-                            )
-                        }
-
-                        // 5. Delete duplicate equipment row
-                        eDb.delete(EquipmentDbHelper.EQUIPMENT, "${EquipmentDbHelper.C_ID} = ?", arrayOf(dupId.toString()))
-                        totalPruned++
-                    }
+                    eDb.update(
+                        EquipmentDbHelper.EQUIPMENT,
+                        cv,
+                        "${EquipmentDbHelper.C_ID} = ?",
+                        arrayOf(canonicalId.toString())
+                    )
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error consolidating duplicate group for canonicalId=$canonicalId", e)
@@ -295,9 +305,14 @@ object EquipmentReconciliationHelper {
     }
 
     private fun pickConsolidatedStravaId(group: List<EquipmentRow>): String? {
-        val names = group.flatMap { listOfNotNull(it.name?.trim()?.lowercase(), it.stravaName?.trim()?.lowercase()) }.toSet()
+        val names = group.flatMap {
+            listOfNotNull(
+                it.name?.trim()?.lowercase(java.util.Locale.ROOT),
+                it.stravaName?.trim()?.lowercase(java.util.Locale.ROOT)
+            )
+        }.toSet()
         val validStravaIds = group.mapNotNull { it.stravaId?.trim() }
-            .filter { it.isNotBlank() && it.lowercase() !in names }
+            .filter { it.isNotBlank() && it.lowercase(java.util.Locale.ROOT) !in names }
 
         return validStravaIds.firstOrNull()
     }
@@ -348,7 +363,7 @@ object EquipmentReconciliationHelper {
                         put(EquipmentDbHelper.EQUIPMENT_ID, canonicalId)
                         put(EquipmentDbHelper.ANT_DEVICE_ID, devId)
                     }
-                    db.insert(EquipmentDbHelper.LINKS, null, cv)
+                    db.insertWithOnConflict(EquipmentDbHelper.LINKS, null, cv, SQLiteDatabase.CONFLICT_IGNORE)
                     existingDeviceIds.add(devId)
                 }
             }

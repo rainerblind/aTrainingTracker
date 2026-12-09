@@ -149,7 +149,7 @@ class SportTypeDatabaseUpgradeTest {
     @Test
     fun testCleanV1ToV3UpgradePreservesCustomSports() {
         val helper = SportTypeDatabaseManager.SportTypeDbHelper(mockContext)
-        assertEquals("DB_VERSION must be 5 for ATT-10053", 5, SportTypeDatabaseManager.SportTypeDbHelper.DB_VERSION)
+        assertEquals("DB_VERSION must be 6 for ATT-10080", 6, SportTypeDatabaseManager.SportTypeDbHelper.DB_VERSION)
 
         // Mock PRAGMA table_info returning v1 columns (without is_placeholder)
         val pragmaCursor = MockCursorFactory.create(

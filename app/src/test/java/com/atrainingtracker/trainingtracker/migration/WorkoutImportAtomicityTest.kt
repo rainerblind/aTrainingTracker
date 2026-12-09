@@ -293,12 +293,26 @@ class WorkoutImportAtomicityTest {
         )
 
         every { srcDb.query(WorkoutSummaries.TABLE_EXTREMA_VALUES, null, any(), any(), null, null, null) } returns dataCursor
-        every { targetDb.insertOrThrow(WorkoutSummaries.TABLE_EXTREMA_VALUES, null, any()) } returns 101L
+        every {
+            targetDb.insertWithOnConflict(
+                WorkoutSummaries.TABLE_EXTREMA_VALUES,
+                null,
+                any(),
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
+        } returns 101L
 
         ImportEngine.copyRelatedRows(srcDb, targetDb, WorkoutSummaries.TABLE_EXTREMA_VALUES, 10L, 20L)
 
-        // Verify insertOrThrow was called on targetDb
-        verify(exactly = 1) { targetDb.insertOrThrow(WorkoutSummaries.TABLE_EXTREMA_VALUES, null, any()) }
+        // Verify CONFLICT_REPLACE insert was called on targetDb for ExtremumValues (v38 UNIQUE index safety)
+        verify(exactly = 1) {
+            targetDb.insertWithOnConflict(
+                WorkoutSummaries.TABLE_EXTREMA_VALUES,
+                null,
+                any(),
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
+        }
     }
 
     /**

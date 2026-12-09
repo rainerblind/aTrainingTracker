@@ -36,6 +36,7 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutStatsSummary
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -172,6 +173,48 @@ class SportTypesTabsScreenComposeTest {
         composeTestRule.onNodeWithText(runTabLabel).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Hike").assertIsDisplayed()
+    }
+
+    @Test
+    @Tst("TST-SET-144.3")
+    fun testSportTypeCard_displaysGcSubSportAndPreservesEmptyOtherSuppression() {
+        val dbManager = SportTypeDatabaseManager.getInstance(application)
+        val viewModel = SportTypeViewModel(application, mockWorkoutRepository)
+        val fakeOwner = FakeLifecycleOwner().apply {
+            registry.currentState = Lifecycle.State.RESUMED
+        }
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                CompositionLocalProvider(LocalLifecycleOwner provides fakeOwner) {
+                    SportTypesTabsScreen(
+                        viewModel = viewModel,
+                        onNavigateToWorkouts = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitUntil(timeoutMillis = 3000) {
+            viewModel.sportTypes.value.size == 7
+        }
+
+        // Bike tab: Gravel card shows 'gravel / Gravel Cycling', MTB shows 'mtb / Mountain'
+        composeTestRule.onNodeWithText(application.getString(R.string.sport_type_tab_bike)).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("TCX: Biking, GC: gravel / Gravel Cycling").assertIsDisplayed()
+        composeTestRule.onNodeWithText("TCX: Biking, GC: mtb / Mountain").assertIsDisplayed()
+
+        // Other tab: default Other suppresses empty GC ('TCX: Other'); setting gcSubSport shows 'GC: Indoor Rowing'
+        composeTestRule.onNodeWithText(application.getString(R.string.sport_type_tab_unknown)).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("TCX: Other").assertIsDisplayed()
+
+        dbManager.updateGcSubSport(1L, "Indoor Rowing")
+        composeTestRule.waitUntil(timeoutMillis = 3000) {
+            viewModel.sportTypes.value.firstOrNull { it.id == 1L }?.gcSubSport == "Indoor Rowing"
+        }
+        composeTestRule.onNodeWithText("TCX: Other, GC: Indoor Rowing").assertIsDisplayed()
     }
 
     @Test

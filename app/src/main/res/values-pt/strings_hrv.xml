@@ -122,16 +122,22 @@
     <!-- Interactive DFA α1 / rMSSD Charts & Scatter Plot in Workout Details (ATT-3544 / REQ-PER-035) -->
     <string name="hrv_scatter_card_title">Dinâmica de limiares aeróbios DFA α1</string>
     <string name="hrv_scatter_card_subtitle">α1 vs. frequência cardíaca e potência</string>
+    <string name="hrv_scatter_card_subtitle_hr_pace">α1 vs. frequência cardíaca e ritmo</string>
+    <string name="hrv_scatter_card_subtitle_hr_power_pace">α1 vs. frequência cardíaca, potência e ritmo</string>
+    <string name="hrv_scatter_card_subtitle_hr_only">α1 vs. frequência cardíaca</string>
+    <string name="hrv_scatter_card_subtitle_power_pace">α1 vs. potência e ritmo</string>
+    <string name="hrv_scatter_card_subtitle_power_only">α1 vs. potência</string>
+    <string name="hrv_scatter_card_subtitle_pace_only">α1 vs. ritmo</string>
     <string name="hrv_scatter_aerobic_threshold">Limiar aeróbio (α1 = 0,75)</string>
     <string name="hrv_scatter_anaerobic_threshold">Limiar anaeróbio (α1 = 0,50)</string>
-    <string name="hrv_scatter_aerobic_threshold_fmt">Limiar aeróbio (α1 = %1$.2f)</string>
-    <string name="hrv_scatter_anaerobic_threshold_fmt">Limiar anaeróbio (α1 = %1$.2f)</string>
+    <string name="hrv_scatter_aerobic_threshold_fmt">Limiar aeróbio\n(α1&#160;=&#160;%1$.2f)</string>
+    <string name="hrv_scatter_anaerobic_threshold_fmt">Limiar anaeróbio\n(α1&#160;=&#160;%1$.2f)</string>
     <string name="hrv_scatter_toggle_hr">Frequência cardíaca</string>
     <string name="hrv_scatter_toggle_power">Potência</string>
     <string name="hrv_scatter_toggle_pace">Ritmo</string>
     <string name="hrv_scatter_smoothed_warning_title">Fluxo de sensor suavizado</string>
     <string name="hrv_scatter_smoothed_warning_desc">Os intervalos RR gravados exibem suavização por firmware ou quantização sintética. As estimativas de limiar aeróbio (α1 = 0,75 / 0,50) podem estar distorcidas.</string>
-    <string name="hrv_scatter_artifact_suppressed">Intervalos com altos artefatos (&gt;5%%) suprimidos</string>
+    <string name="hrv_scatter_artifact_suppressed">Intervalos com altos artefatos (&gt;5%) suprimidos</string>
     <string name="hrv_scatter_no_data">Nenhum dado de VFC disponível para este treino</string>
     <string name="hrv_chart_artifact_gap_label">Intervalo de artefatos</string>
 
@@ -161,6 +167,10 @@
     <string name="hrv_threshold_card_subtitle">Limiares fisiológicos ajustados por atraso e validados por confiança</string>
     <string name="hrv_threshold_hrvt1_label">Limiar aeróbio (HRVT1)</string>
     <string name="hrv_threshold_hrvt2_label">Limiar anaeróbio (HRVT2)</string>
+    <string name="hrv_threshold_power_t1_label">Potência aeróbia (T1)</string>
+    <string name="hrv_threshold_power_t2_label">Potência anaeróbia (T2)</string>
+    <string name="hrv_threshold_pace_t1_label">Ritmo aeróbio (T1)</string>
+    <string name="hrv_threshold_pace_t2_label">Ritmo anaeróbio (T2)</string>
     <string name="hrv_threshold_confidence_high">Alta confiança</string>
     <string name="hrv_threshold_confidence_medium">Média confiança</string>
     <string name="hrv_threshold_confidence_low">Baixa confiança</string>
@@ -252,6 +262,8 @@
     <!-- Training Zone Comparison & Multi-Session Consensus (ATT-3555 / REQ-PER-037) -->
     <string name="hrv_zone_comparison_title">Comparação de zonas de treino</string>
     <string name="hrv_zone_comparison_subtitle">Comparação com as zonas de potência Coggan e FC configuradas</string>
+    <string name="hrv_zone_comparison_subtitle_hr_only">Comparação com as zonas de frequência cardíaca configuradas</string>
+    <string name="hrv_zone_comparison_subtitle_power_only">Comparação com as zonas de potência Coggan configuradas</string>
     <string name="hrv_zone_comparison_power_header">Potência de ciclismo (Coggan)</string>
     <string name="hrv_zone_comparison_hrvt1_power_delta">HRVT1 vs. Z2 Máx (%1$s W)</string>
     <string name="hrv_zone_comparison_hrvt2_power_delta">HRVT2 vs. FTP (%1$s W)</string>
@@ -261,7 +273,7 @@
     <string name="hrv_zone_comparison_hrvt2_hr_delta">HRVT2 vs. Z4 Máx (%1$s bpm)</string>
     <string name="hrv_zone_comparison_hrvt1_pct_hrmax">HRVT1: %1$d%% FCmáx</string>
     <string name="hrv_zone_comparison_hrvt2_pct_hrmax">HRVT2: %1$d%% FCmáx</string>
-    <string name="hrv_zone_comparison_hr_tooltip" formatted="false">As zonas de FC nas Definições estão ancoradas à FCmáx. Em atletas treinados, o limiar aeróbico HRVT1 ocorre tipicamente a 75–82% FCmáx. Os limiares submáximos de VFC não observam a FCmáx e não podem substituir as zonas de FC.</string>
+    <string name="hrv_zone_comparison_hr_tooltip" formatted="false">As zonas de FC nas Definições estão ancoradas por predefinição à FCmáx, onde o limiar aeróbico HRVT1 ocorre tipicamente a 75–82% FCmáx. Assim que o consenso for desbloqueado, pode aplicar as âncoras validadas HRVT1/HRVT2 através de «Atualizar zonas de FC».</string>
     <string name="hrv_consensus_badge_unlocked">Consenso desbloqueado</string>
     <string name="hrv_consensus_badge_locked">Consenso bloqueado</string>
     <string name="hrv_consensus_reason_guided_high">Protocolo de teste guiado de alta confiança verificado.</string>
@@ -292,11 +304,19 @@
     <string name="hrv_durability_drift">Deriva autonômica (Δα1)</string>
     <string name="hrv_durability_drift_fmt">%1$+.1f%%</string>
     <string name="hrv_durability_insufficient_data">Dados insuficientes de intensidade compatível (&lt;10 min)</string>
+    <string name="hrv_durability_fresh_window_fmt">Fresco (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_range_fmt">Tardio (%1$d–%2$dm)</string>
+    <string name="hrv_durability_late_window_gt_fmt">Tardio (&gt;%1$dm)</string>
+    <string name="hrv_durability_drift_short">Deriva (Δα1)</string>
+    <string name="hrv_durability_badge_stable">Estável (&lt;10%)</string>
+    <string name="hrv_durability_badge_moderate">Deriva moderada (10–20%)</string>
+    <string name="hrv_durability_badge_high">Deriva alta (&gt;20%)</string>
     <string name="hrv_durability_matched_intensity">Intensidade compatível: %1$d W (±10%%)</string>
-    <string name="hrv_durability_matched_speed">Velocidade compatível: %1$s (±10%%)</string>
+    <string name="hrv_durability_matched_pace">Ritmo compatível: %1$s (±10%%)</string>
     <string name="hrv_durability_trajectory_title">Trajetória de fatias de 15 minutos</string>
     <string name="hrv_durability_slice_label">%1$d–%2$d min</string>
-    <string name="hrv_durability_description">Compara o DFA α1 da linha de base descansada (15–45 min) com segmentos tardios (>60 min) em intensidade compatível para quantificar a fadiga autonômica e a resistência vagal.</string>
+    <string name="hrv_durability_description">Compara o DFA α1 da linha de base descansada (15–45 min) com segmentos tardios (&gt;60 min) em intensidade compatível para quantificar a fadiga autonômica e a resistência vagal.</string>
+    <string name="hrv_durability_description_range_fmt">Compara o DFA α1 da janela inicial (%1$d–%2$d min) com a janela tardia (%3$d–%4$d min) em intensidade compatível para quantificar a fadiga autonômica e a resistência vagal.</string>
 
     <!-- Morning Sleep & Wellness Tracking (ATT-7034 / REQ-HRV-038..042) -->
     <string name="tuning_morning_sleep_wellness_title">Sono e bem-estar matinal</string>

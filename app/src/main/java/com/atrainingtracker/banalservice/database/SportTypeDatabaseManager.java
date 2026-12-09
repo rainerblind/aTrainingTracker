@@ -262,6 +262,44 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         return getString(id, SportType.GOLDEN_CHEETAH_NAME);
     }
 
+    /**
+     * Returns persisted Golden Cheetah SubSport override for {@code id}, or {@code ""} when
+     * unset/missing ({@code REQ-SET-143.1}). Never falls back to row {@code 1} ({@code Other}).
+     */
+    @NonNull
+    public String getGcSubSport(long id) {
+        if (id <= 0L) return SportType.DEFAULT_GOLDEN_CHEETAH_SUB_SPORT;
+        try (Cursor c = getDatabase().query(SportType.TABLE, new String[]{SportType.GOLDEN_CHEETAH_SUB_SPORT},
+                SportType.C_ID + "=?", new String[]{Long.toString(id)}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) {
+                String raw = c.getString(0);
+                if (raw != null) return raw.trim();
+            }
+        }
+        return SportType.DEFAULT_GOLDEN_CHEETAH_SUB_SPORT;
+    }
+
+    /**
+     * Persists trimmed Golden Cheetah SubSport override for {@code id} ({@code null}/blank -> {@code ""})
+     * and notifies observers on mutation ({@code REQ-SET-143.1}).
+     */
+    public boolean updateGcSubSport(long id, @Nullable String gcSubSport) {
+        if (id <= 0L) return false;
+        ContentValues values = new ContentValues();
+        values.put(SportType.GOLDEN_CHEETAH_SUB_SPORT, normalizeGcSubSport(gcSubSport));
+        int updatedRows = getDatabase().update(SportType.TABLE, values, SportType.C_ID + "=?", new String[]{Long.toString(id)});
+        if (updatedRows > 0) {
+            SportTypesRepository.notifySportTypesChanged();
+            return true;
+        }
+        return false;
+    }
+
+    @NonNull
+    private static String normalizeGcSubSport(@Nullable String gcSubSport) {
+        return gcSubSport == null ? SportType.DEFAULT_GOLDEN_CHEETAH_SUB_SPORT : gcSubSport.trim();
+    }
+
     public String getStravaName(long id) {
         return getString(id, SportType.STRAVA_NAME);
     }
@@ -441,16 +479,24 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
     }
 
     public long updateSportType(long id, String name, BSportType bSportType, Double minSpeed, Double maxSpeed, String stravaName, String tcxName, String gcName) {
-        return updateSportTypeInternal(id, name, bSportType, minSpeed, maxSpeed, stravaName, tcxName, gcName, false, null);
+        return updateSportTypeInternal(id, name, bSportType, minSpeed, maxSpeed, stravaName, tcxName, gcName, false, null, false, null);
     }
 
     /**
      * Overload of {@link #updateSportType} that also persists an explicit nullable
      * {@link SportType#OSM_RENDER_THEME} override ({@code null} inherits from {@link BSportType})
-     * ({@code REQ-MAP-082.1}).
+     * while preserving existing {@link SportType#GOLDEN_CHEETAH_SUB_SPORT} ({@code REQ-MAP-082.1}).
      */
     public long updateSportType(long id, String name, BSportType bSportType, Double minSpeed, Double maxSpeed, String stravaName, String tcxName, String gcName, @Nullable String osmRenderTheme) {
-        return updateSportTypeInternal(id, name, bSportType, minSpeed, maxSpeed, stravaName, tcxName, gcName, true, osmRenderTheme);
+        return updateSportTypeInternal(id, name, bSportType, minSpeed, maxSpeed, stravaName, tcxName, gcName, true, osmRenderTheme, false, null);
+    }
+
+    /**
+     * Updates or inserts a sport type including its configurable Golden Cheetah SubSport override
+     * while preserving any existing {@link SportType#OSM_RENDER_THEME} ({@code REQ-SET-143.1}).
+     */
+    public long updateSportTypeWithGcSubSport(long id, String name, BSportType bSportType, Double minSpeed, Double maxSpeed, String stravaName, String tcxName, String gcName, @Nullable String gcSubSport) {
+        return updateSportTypeInternal(id, name, bSportType, minSpeed, maxSpeed, stravaName, tcxName, gcName, false, null, true, gcSubSport);
     }
 
     private long updateSportTypeInternal(
@@ -463,7 +509,9 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
             String tcxName,
             String gcName,
             boolean writeOsmRenderTheme,
-            @Nullable String osmRenderTheme
+            @Nullable String osmRenderTheme,
+            boolean writeGcSubSport,
+            @Nullable String gcSubSport
     ) {
         if (DEBUG) Log.i(TAG, "updateSportType, id=" + id + ", name=" + name + ", bSportType=" + bSportType + ", minSpeed=" + minSpeed + ", maxSpeed=" + maxSpeed);
 
@@ -484,6 +532,9 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
             } else {
                 values.put(SportType.OSM_RENDER_THEME, osmRenderTheme.trim());
             }
+        }
+        if (writeGcSubSport) {
+            values.put(SportType.GOLDEN_CHEETAH_SUB_SPORT, normalizeGcSubSport(gcSubSport));
         }
 
         long resultId;
@@ -748,6 +799,7 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         cv.put(SportType.UI_NAME, uiName);
         cv.put(SportType.BASE_SPORT_TYPE, TTSportType.SWIM.getBSportType().name());
         cv.put(SportType.GOLDEN_CHEETAH_NAME, TTSportType.SWIM.getGcName());
+        cv.put(SportType.GOLDEN_CHEETAH_SUB_SPORT, TTSportType.SWIM.getGcSubSport());
         cv.put(SportType.TCX_NAME, TTSportType.SWIM.getTcxName());
         cv.put(SportType.STRAVA_NAME, TTSportType.SWIM.getStravaName());
         cv.put(SportType.RUNKEEPER_NAME, TTSportType.SWIM.getRunkeeperName());
@@ -804,15 +856,15 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
 
     private enum TTSportType {
         // only for the UI we use the R.string, others are hard coded because they should never ever be translated
-        //                         UI Id    gc       strava   tcx         Runkeeper           TrainingPeaks
-        WALK(BSportType.RUN, R.string.sport_type_walk, "walk", "Walk", "Walking", "Walking", "Walk"),
-        RUN(BSportType.RUN, R.string.sport_type_run, "run", "Run", "Running", "Running", "Run"),
-        MTB(BSportType.BIKE, R.string.sport_type_MTB, "mtb", "MountainBikeRide", "Biking", "Mountain Biking", "MTB"),
-        BIKE(BSportType.BIKE, R.string.sport_type_bike, "bike", "Ride", "Biking", "Cycling", "Bike"),
-        GRAVEL(BSportType.BIKE, R.string.sport_type_gravel, "gravel", "GravelRide", "Biking", "Cycling", "Bike"),
-        HIKE(BSportType.RUN, R.string.sport_type_hike, "hike", "Hike", "Walking", "Hiking", "Walk"),
-        SWIM(BSportType.UNKNOWN, R.string.sport_type_swim, "swim", "Swim", "Other", "Swimming", "Swim"),
-        OTHER(BSportType.UNKNOWN, R.string.sport_type_other, "", null, "Other", "Other", "Other");
+        //                         UI Id    gc       gcSubSport         strava   tcx         Runkeeper           TrainingPeaks
+        WALK(BSportType.RUN, R.string.sport_type_walk, "walk", "", "Walk", "Walking", "Walking", "Walk"),
+        RUN(BSportType.RUN, R.string.sport_type_run, "run", "", "Run", "Running", "Running", "Run"),
+        MTB(BSportType.BIKE, R.string.sport_type_MTB, "mtb", "Mountain", "MountainBikeRide", "Biking", "Mountain Biking", "MTB"),
+        BIKE(BSportType.BIKE, R.string.sport_type_bike, "bike", "", "Ride", "Biking", "Cycling", "Bike"),
+        GRAVEL(BSportType.BIKE, R.string.sport_type_gravel, "gravel", "Gravel Cycling", "GravelRide", "Biking", "Cycling", "Bike"),
+        HIKE(BSportType.RUN, R.string.sport_type_hike, "hike", "Hiking", "Hike", "Walking", "Hiking", "Walk"),
+        SWIM(BSportType.UNKNOWN, R.string.sport_type_swim, "swim", "", "Swim", "Other", "Swimming", "Swim"),
+        OTHER(BSportType.UNKNOWN, R.string.sport_type_other, "", "", null, "Other", "Other", "Other");
 
         // TODO: Runkeeper: Running, Cycling, Mountain Biking, Walking, Hiking, Downhill Skiing, Cross-Country Skiing, Snowboarding, Skating, Swimming, Wheelchair, Rowing, Elliptical, Other
         // TODO: TrainingPeaks: Bike, Run, Walk, Swim, Brick, Cross train, Race, Day Off, Mountain Bike, Strength, XC Ski, Rowing, Other
@@ -820,15 +872,17 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         private final BSportType bSportType;
         private final int UIId;
         private final String gcName;
+        private final String gcSubSport;
         private final String stravaName;
         private final String tcxName;
         private final String runkeeperName;
         private final String trainingPeaksName;
 
-        TTSportType(BSportType bSportType, int UIId, String gcName, String stravaName, String tcxName, String runkeeperName, String trainingPeaksName) {
+        TTSportType(BSportType bSportType, int UIId, String gcName, String gcSubSport, String stravaName, String tcxName, String runkeeperName, String trainingPeaksName) {
             this.bSportType = bSportType;
             this.UIId = UIId;
             this.gcName = gcName;
+            this.gcSubSport = gcSubSport;
             this.stravaName = stravaName;
             this.tcxName = tcxName;
             this.runkeeperName = runkeeperName;
@@ -850,6 +904,11 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
 
         public String getGcName() {
             return gcName;
+        }
+
+        @NonNull
+        public String getGcSubSport() {
+            return gcSubSport;
         }
 
         public String getStravaName() {
@@ -887,9 +946,12 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         public static final String IS_PLACEHOLDER = "is_placeholder";
         /** Nullable Tier-1 Offline OSM render theme preset name ({@code NULL} = inherit {@link BSportType}). */
         public static final String OSM_RENDER_THEME = "osmRenderTheme";
+        /** Configurable Golden Cheetah SubSport override ({@code ""} = automatic/default inference). */
+        public static final String GOLDEN_CHEETAH_SUB_SPORT = "gcSubSport";
 
         public static final BSportType DEFAULT_BASE_SPORT_TYPE = BSportType.UNKNOWN;
         public static final String DEFAULT_GOLDEN_CHEETAH_NAME = "";
+        public static final String DEFAULT_GOLDEN_CHEETAH_SUB_SPORT = "";
         public static final String DEFAULT_TCX_NAME = "Other";
         public static final String DEFAULT_STRAVA_NAME = "";
         public static final String DEFAULT_RUNKEEPER_NAME = "Other";
@@ -904,7 +966,7 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
 
     public static class SportTypeDbHelper extends SQLiteOpenHelper {
         public static final String DB_NAME = "SportType.db";
-        public static final int DB_VERSION = 5;  // 05.12.2026: Added nullable osmRenderTheme column with smart defaults (ATT-10053)
+        public static final int DB_VERSION = 6;  // 08.12.2026: Added gcSubSport column with built-in defaults (ATT-10080)
         private static final String DEFAULT_OSM_THEME_BIKE = "MAPSFORGE_BIKER";
         private static final String DEFAULT_OSM_THEME_MTB = "HIKING_TRAIL";
         private static final String DEFAULT_OSM_THEME_GRAVEL = "CYCLING_GRAVEL";
@@ -930,7 +992,8 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
                 + SportType.MIN_AVG_SPEED + " real, "
                 + SportType.MAX_AVG_SPEED + " real, "
                 + SportType.IS_PLACEHOLDER + " INTEGER DEFAULT 0, "
-                + SportType.OSM_RENDER_THEME + " text)";
+                + SportType.OSM_RENDER_THEME + " text, "
+                + SportType.GOLDEN_CHEETAH_SUB_SPORT + " text DEFAULT '')";
         private static final String TAG = "SportTypeDbHelper";
         private static final boolean DEBUG = false;
         Context mContext;
@@ -1239,6 +1302,69 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
             }
         }
 
+        private void backfillDefaultGcSubSports(@NonNull SQLiteDatabase db) {
+            String locMtb = resolveLocalizedUiName(TTSportType.MTB, ENGLISH_MTB_NAME);
+            String locGravel = resolveLocalizedUiName(TTSportType.GRAVEL, ENGLISH_GRAVEL_NAME);
+            String locHike = resolveLocalizedUiName(TTSportType.HIKE, ENGLISH_HIKE_NAME);
+            String blankWhere = "(" + SportType.GOLDEN_CHEETAH_SUB_SPORT + " IS NULL OR TRIM(" + SportType.GOLDEN_CHEETAH_SUB_SPORT + ") = '')";
+            List<Long> ids = new ArrayList<>();
+            List<String> values = new ArrayList<>();
+            try (Cursor c = db.query(
+                    SportType.TABLE,
+                    new String[]{SportType.C_ID, SportType.BASE_SPORT_TYPE, SportType.UI_NAME, SportType.STRAVA_NAME, SportType.GOLDEN_CHEETAH_NAME},
+                    "COALESCE(" + SportType.IS_PLACEHOLDER + ", 0) = 0 AND " + blankWhere,
+                    null, null, null, null)) {
+                if (c != null) {
+                    int idCol = c.getColumnIndex(SportType.C_ID);
+                    int baseCol = c.getColumnIndex(SportType.BASE_SPORT_TYPE);
+                    int uiCol = c.getColumnIndex(SportType.UI_NAME);
+                    int stravaCol = c.getColumnIndex(SportType.STRAVA_NAME);
+                    int gcCol = c.getColumnIndex(SportType.GOLDEN_CHEETAH_NAME);
+                    while (c.moveToNext()) {
+                        if (idCol < 0 || baseCol < 0) continue;
+                        long rowId = c.getLong(idCol);
+                        BSportType base = EnumUtils.safeValueOf(BSportType.class, c.getString(baseCol), BSportType.UNKNOWN, TAG);
+                        String ui = uiCol >= 0 ? c.getString(uiCol) : null;
+                        String strava = stravaCol >= 0 ? c.getString(stravaCol) : null;
+                        String gc = gcCol >= 0 ? c.getString(gcCol) : null;
+                        String sub = resolveDefaultGcSubSport(rowId, base, ui, strava, gc, locMtb, locGravel, locHike);
+                        if (sub != null && !sub.isEmpty()) {
+                            ids.add(rowId);
+                            values.add(sub);
+                        }
+                    }
+                }
+            }
+            for (int i = 0; i < ids.size(); i++) {
+                ContentValues cv = new ContentValues();
+                cv.put(SportType.GOLDEN_CHEETAH_SUB_SPORT, values.get(i));
+                db.update(SportType.TABLE, cv, SportType.C_ID + "=? AND " + blankWhere, new String[]{Long.toString(ids.get(i))});
+            }
+        }
+
+        @Nullable
+        private static String resolveDefaultGcSubSport(
+                long rowId, @NonNull BSportType base, @Nullable String ui, @Nullable String strava,
+                @Nullable String gc, @NonNull String locMtb, @NonNull String locGravel, @NonNull String locHike) {
+            if (base == BSportType.BIKE) {
+                if (rowId == 5L || equalsTrimIgnoreCase(strava, TTSportType.MTB.getStravaName())
+                        || equalsTrimIgnoreCase(gc, TTSportType.MTB.getGcName())
+                        || equalsTrimIgnoreCase(ui, ENGLISH_MTB_NAME) || equalsTrimIgnoreCase(ui, locMtb)) {
+                    return TTSportType.MTB.getGcSubSport();
+                }
+                if (equalsTrimIgnoreCase(strava, TTSportType.GRAVEL.getStravaName())
+                        || equalsTrimIgnoreCase(gc, TTSportType.GRAVEL.getGcName())
+                        || equalsTrimIgnoreCase(ui, ENGLISH_GRAVEL_NAME) || equalsTrimIgnoreCase(ui, locGravel)) {
+                    return TTSportType.GRAVEL.getGcSubSport();
+                }
+            } else if (base == BSportType.RUN && (equalsTrimIgnoreCase(strava, TTSportType.HIKE.getStravaName())
+                    || equalsTrimIgnoreCase(gc, TTSportType.HIKE.getGcName())
+                    || equalsTrimIgnoreCase(ui, ENGLISH_HIKE_NAME) || equalsTrimIgnoreCase(ui, locHike))) {
+                return TTSportType.HIKE.getGcSubSport();
+            }
+            return null;
+        }
+
         private void insertSeedRow(
                 @NonNull SQLiteDatabase db,
                 @NonNull TTSportType type,
@@ -1256,6 +1382,7 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
             } else {
                 cv.putNull(SportType.OSM_RENDER_THEME);
             }
+            cv.put(SportType.GOLDEN_CHEETAH_SUB_SPORT, type.getGcSubSport());
             long id = db.insert(SportType.TABLE, null, cv);
             if (DEBUG) Log.i(TAG, type.name() + " gets id=" + id);
         }
@@ -1289,6 +1416,11 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
                 if (oldVersion < 5 && newVersion >= 5) {
                     SqliteSchemaUtils.addColumnIfNotExists(db, SportType.TABLE, SportType.OSM_RENDER_THEME, "text");
                     backfillDefaultOsmRenderThemes(db);
+                }
+
+                if (oldVersion < 6 && newVersion >= 6) {
+                    SqliteSchemaUtils.addColumnIfNotExists(db, SportType.TABLE, SportType.GOLDEN_CHEETAH_SUB_SPORT, "text DEFAULT ''");
+                    backfillDefaultGcSubSports(db);
                 }
 
                 db.setTransactionSuccessful();

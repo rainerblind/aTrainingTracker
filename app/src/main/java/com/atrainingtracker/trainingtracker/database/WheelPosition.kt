@@ -31,7 +31,7 @@ enum class WheelPosition {
         fun fromString(value: String?): WheelPosition {
             if (value == null) return UNSPECIFIED
             return try {
-                valueOf(value.trim().uppercase())
+                valueOf(value.trim().uppercase(java.util.Locale.ROOT))
             } catch (_: IllegalArgumentException) {
                 UNSPECIFIED
             }

@@ -114,21 +114,24 @@ class EquipmentDbLinkContractTest {
 
     @Test
     fun testAddDeviceLink_whenNotPresent_insertsRow() {
-        val mockCursor = mockk<Cursor>(relaxed = true)
-        every { mockCursor.moveToFirst() } returns false
-
         every {
-            mockDb.query(
+            mockDb.update(
                 eq("Links"),
-                isNull(),
+                any(),
                 eq("EquipmentId=? AND ANTDeviceId=?"),
-                match { it contentEquals arrayOf("42", "101") },
-                isNull(), isNull(), isNull()
+                match { it contentEquals arrayOf("42", "101") }
             )
-        } returns mockCursor
+        } returns 0
 
         val insertedValuesSlot = slot<ContentValues>()
-        every { mockDb.insert("Links", null, capture(insertedValuesSlot)) } returns 1L
+        every {
+            mockDb.insertWithOnConflict(
+                "Links",
+                null,
+                capture(insertedValuesSlot),
+                SQLiteDatabase.CONFLICT_IGNORE
+            )
+        } returns 1L
 
         val helper = object : EquipmentDbHelper(mockContext) {
             override fun getWritableDatabase(): SQLiteDatabase = mockDb
@@ -136,26 +139,26 @@ class EquipmentDbLinkContractTest {
 
         helper.addDeviceLink(42L, 101L)
 
-        verify(exactly = 1) { mockDb.insert("Links", null, any()) }
-        verify(exactly = 1) { mockCursor.close() }
+        verify(exactly = 1) { mockDb.beginTransaction() }
+        verify(exactly = 1) {
+            mockDb.insertWithOnConflict("Links", null, any(), SQLiteDatabase.CONFLICT_IGNORE)
+        }
+        verify(exactly = 1) { mockDb.setTransactionSuccessful() }
+        verify(exactly = 1) { mockDb.endTransaction() }
         assertEquals(42L, insertedValuesSlot.captured.getAsLong("EquipmentId"))
         assertEquals(101L, insertedValuesSlot.captured.getAsLong("ANTDeviceId"))
     }
 
     @Test
     fun testAddDeviceLink_whenAlreadyPresent_skipsInsert() {
-        val mockCursor = mockk<Cursor>(relaxed = true)
-        every { mockCursor.moveToFirst() } returns true
-
         every {
-            mockDb.query(
+            mockDb.update(
                 eq("Links"),
-                isNull(),
+                any(),
                 eq("EquipmentId=? AND ANTDeviceId=?"),
-                match { it contentEquals arrayOf("42", "101") },
-                isNull(), isNull(), isNull()
+                match { it contentEquals arrayOf("42", "101") }
             )
-        } returns mockCursor
+        } returns 1
 
         val helper = object : EquipmentDbHelper(mockContext) {
             override fun getWritableDatabase(): SQLiteDatabase = mockDb
@@ -163,8 +166,11 @@ class EquipmentDbLinkContractTest {
 
         helper.addDeviceLink(42L, 101L)
 
+        verify(exactly = 1) { mockDb.beginTransaction() }
+        verify(exactly = 0) { mockDb.insertWithOnConflict("Links", any(), any(), any()) }
         verify(exactly = 0) { mockDb.insert("Links", any(), any()) }
-        verify(exactly = 1) { mockCursor.close() }
+        verify(exactly = 1) { mockDb.setTransactionSuccessful() }
+        verify(exactly = 1) { mockDb.endTransaction() }
     }
 
     @Test

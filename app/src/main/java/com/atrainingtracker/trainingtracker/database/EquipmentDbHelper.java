@@ -70,7 +70,16 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
     public static final String C_HISTORY_CIRCUMFERENCE_MM = "circumference_mm";
     public static final String C_HISTORY_SOURCE = "source";
     public static final String DB_NAME = "Equipment.db";
-    public static final int DB_VERSION = 5;
+    public static final int DB_VERSION = 6;
+    public static final String INDEX_LINKS_EQUIPMENT_DEVICE = "idx_links_equipment_device";
+    public static final String INDEX_EQUIPMENT_STRAVA_ID_UNIQUE = "idx_equipment_strava_id_unique";
+    private static final String CREATE_INDEX_LINKS_UNIQUE =
+            "CREATE UNIQUE INDEX IF NOT EXISTS " + INDEX_LINKS_EQUIPMENT_DEVICE
+                    + " ON " + LINKS + " (" + EQUIPMENT_ID + ", " + ANT_DEVICE_ID + ")";
+    private static final String CREATE_INDEX_STRAVA_ID_UNIQUE =
+            "CREATE UNIQUE INDEX IF NOT EXISTS " + INDEX_EQUIPMENT_STRAVA_ID_UNIQUE
+                    + " ON " + EQUIPMENT + " (" + STRAVA_ID + ") WHERE "
+                    + STRAVA_ID + " IS NOT NULL AND TRIM(" + STRAVA_ID + ") != ''";
     private static final String TAG = "EquipmentDbHelper";
     private static final boolean DEBUG = com.atrainingtracker.BuildConfig.DEBUG;
     private static final String CREATE_EQUIPMENT_TABLE = "create table " + EQUIPMENT + " ("
@@ -241,6 +250,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         SQLiteDatabase db = this.getWritableDatabase();
 
         // Start a transaction to ensure database integrity
+        boolean succeeded = false;
         db.beginTransaction();
         try {
             // 1. Update the Equipment table
@@ -287,18 +297,19 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
                     pos = existingPositions.get(deviceId);
                 }
                 linkValues.put(WHEEL_POSITION, pos != null ? pos.name() : WheelPosition.UNSPECIFIED.name());
-                db.insert(LINKS, null, linkValues);
+                db.insertWithOnConflict(LINKS, null, linkValues, SQLiteDatabase.CONFLICT_REPLACE);
             }
 
             // Mark transaction as successful
             db.setTransactionSuccessful();
+            succeeded = true;
             if (DEBUG) Log.d(TAG, "Successfully updated equipment " + id + " with " + linkedDeviceIds.size() + " sensors, isRetired=" + isRetired);
-        } catch (Exception e) {
-            Log.e(TAG, "Error updating equipment links: " + e.getMessage());
         } finally {
             db.endTransaction();
         }
-        EquipmentRepository.notifyEquipmentLinksChanged(null);
+        if (succeeded) {
+            EquipmentRepository.notifyEquipmentLinksChanged(null);
+        }
     }
 
     public void updateEquipment(long id, String name, int frameType, @NonNull List<Long> linkedDeviceIds) {
@@ -353,26 +364,32 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
             return;
         }
         SQLiteDatabase db = this.getWritableDatabase();
-        try (Cursor cursor = db.query(LINKS, null, EQUIPMENT_ID + "=? AND " + ANT_DEVICE_ID + "=?",
-                new String[]{String.valueOf(equipmentId), String.valueOf(deviceId)}, null, null, null)) {
-            if (cursor == null || !cursor.moveToFirst()) {
-                ContentValues values = new ContentValues();
-                values.put(EQUIPMENT_ID, equipmentId);
-                values.put(ANT_DEVICE_ID, deviceId);
-                values.put(WHEEL_POSITION, wheelPosition.name());
-                db.insert(LINKS, null, values);
-                if (DEBUG) Log.d(TAG, "addDeviceLink: linked eq " + equipmentId + " to device " + deviceId + " pos=" + wheelPosition);
-                EquipmentRepository.notifyEquipmentLinksChanged(deviceId);
-            } else {
-                ContentValues values = new ContentValues();
-                values.put(WHEEL_POSITION, wheelPosition.name());
-                db.update(LINKS, values, EQUIPMENT_ID + "=? AND " + ANT_DEVICE_ID + "=?",
-                        new String[]{String.valueOf(equipmentId), String.valueOf(deviceId)});
-                if (DEBUG) Log.d(TAG, "addDeviceLink: updated pos eq " + equipmentId + " to device " + deviceId + " pos=" + wheelPosition);
-                EquipmentRepository.notifyEquipmentLinksChanged(deviceId);
+        boolean succeeded = false;
+        String where = EQUIPMENT_ID + "=? AND " + ANT_DEVICE_ID + "=?";
+        String[] args = new String[]{String.valueOf(equipmentId), String.valueOf(deviceId)};
+        db.beginTransaction();
+        try {
+            ContentValues updateValues = new ContentValues();
+            updateValues.put(WHEEL_POSITION, wheelPosition.name());
+            if (db.update(LINKS, updateValues, where, args) == 0) {
+                ContentValues insertValues = new ContentValues();
+                insertValues.put(EQUIPMENT_ID, equipmentId);
+                insertValues.put(ANT_DEVICE_ID, deviceId);
+                insertValues.put(WHEEL_POSITION, wheelPosition.name());
+                if (db.insertWithOnConflict(LINKS, null, insertValues, SQLiteDatabase.CONFLICT_IGNORE) == -1L) {
+                    db.update(LINKS, updateValues, where, args);
+                }
             }
+            db.setTransactionSuccessful();
+            succeeded = true;
+            if (DEBUG) Log.d(TAG, "addDeviceLink: upserted eq " + equipmentId + " to device " + deviceId + " pos=" + wheelPosition);
         } catch (Exception e) {
             Log.e(TAG, "Error adding device link: eq=" + equipmentId + ", dev=" + deviceId, e);
+        } finally {
+            db.endTransaction();
+        }
+        if (succeeded) {
+            EquipmentRepository.notifyEquipmentLinksChanged(deviceId);
         }
     }
 
@@ -945,37 +962,42 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         if (DEBUG) Log.d(TAG, "setEquipmentLinks: " + antDeviceId);
 
         SQLiteDatabase db = this.getWritableDatabase();
-
-        // Query existing wheel positions to preserve them during equipment link updates (REQ-SEN-029, ATT-7752)
-        java.util.Map<Long, WheelPosition> existingPositions = new java.util.HashMap<>();
-        try {
-            try (Cursor cursor = db.query(LINKS, new String[]{EQUIPMENT_ID, WHEEL_POSITION},
-                    ANT_DEVICE_ID + "=?", new String[]{String.valueOf(antDeviceId)}, null, null, null)) {
-                if (cursor != null && cursor.moveToFirst()) {
-                    int eqCol = cursor.getColumnIndex(EQUIPMENT_ID);
-                    int posCol = cursor.getColumnIndex(WHEEL_POSITION);
-                    do {
-                        long eqId = cursor.getLong(eqCol);
-                        WheelPosition pos = (posCol != -1 && !cursor.isNull(posCol))
-                                ? WheelPosition.fromString(cursor.getString(posCol))
-                                : WheelPosition.UNSPECIFIED;
-                        existingPositions.put(eqId, pos);
-                    } while (cursor.moveToNext());
-                }
-            }
-        } catch (Throwable t) {
-            // Graceful fallback when links table is not yet migrated or in unit tests with unmocked query
-            if (DEBUG) Log.d(TAG, "Could not query existing positions in setEquipmentLinks: " + t.getMessage());
-        }
+        boolean succeeded = false;
 
         db.beginTransaction();
         try {
+            // Query existing wheel positions inside the transaction to preserve them atomically (REQ-SEN-029, REQ-STB-047.3)
+            java.util.Map<Long, WheelPosition> existingPositions = new java.util.HashMap<>();
+            try {
+                try (Cursor cursor = db.query(LINKS, new String[]{EQUIPMENT_ID, WHEEL_POSITION},
+                        ANT_DEVICE_ID + "=?", new String[]{String.valueOf(antDeviceId)}, null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int eqCol = cursor.getColumnIndex(EQUIPMENT_ID);
+                        int posCol = cursor.getColumnIndex(WHEEL_POSITION);
+                        do {
+                            long eqId = cursor.getLong(eqCol);
+                            WheelPosition pos = (posCol != -1 && !cursor.isNull(posCol))
+                                    ? WheelPosition.fromString(cursor.getString(posCol))
+                                    : WheelPosition.UNSPECIFIED;
+                            existingPositions.put(eqId, pos);
+                        } while (cursor.moveToNext());
+                    }
+                }
+            } catch (Throwable t) {
+                // Graceful fallback when links table is not yet migrated or in unit tests with unmocked query
+                if (DEBUG) Log.d(TAG, "Could not query existing positions in setEquipmentLinks: " + t.getMessage());
+            }
+
             // first of all, delete all existing links
             db.delete(LINKS, ANT_DEVICE_ID + "=?", new String[]{String.valueOf(antDeviceId)});
 
-            // insert new links preserving wheel positions
+            // insert new links preserving wheel positions and skipping unknown names (eqId <= 0)
             for (String equipmentName : equipmentList) {
                 long eqId = getEquipmentId(db, equipmentName);
+                if (eqId <= 0L) {
+                    Log.w(TAG, "setEquipmentLinks: skipping unknown equipment name '" + equipmentName + "' for device " + antDeviceId);
+                    continue;
+                }
                 if (DEBUG)
                     Log.d(TAG, "save " + equipmentName + ", id=" + eqId);
                 ContentValues values = new ContentValues();
@@ -983,16 +1005,19 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
                 values.put(EQUIPMENT_ID, eqId);
                 WheelPosition pos = existingPositions.get(eqId);
                 values.put(WHEEL_POSITION, pos != null ? pos.name() : WheelPosition.UNSPECIFIED.name());
-                db.insert(LINKS, null, values);
+                db.insertWithOnConflict(LINKS, null, values, SQLiteDatabase.CONFLICT_REPLACE);
             }
             db.setTransactionSuccessful();
+            succeeded = true;
             if (DEBUG) Log.d(TAG, "Successfully updated equipment links for device " + antDeviceId + " with " + equipmentList.size() + " items");
         } finally {
             db.endTransaction();
         }
 
-        if (DEBUG) Log.d(TAG, "inserted");
-        EquipmentRepository.notifyEquipmentLinksChanged((long) antDeviceId);
+        if (succeeded) {
+            if (DEBUG) Log.d(TAG, "inserted");
+            EquipmentRepository.notifyEquipmentLinksChanged((long) antDeviceId);
+        }
     }
 
     private long getEquipmentId(@NonNull SQLiteDatabase db, @NonNull String equipmentName) {
@@ -1069,11 +1094,10 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         }
     }
 
-    public long getIdFromStravaId(@Nullable String stravaId) {
+    private long getIdFromStravaId(@NonNull SQLiteDatabase db, @Nullable String stravaId) {
         if (stravaId == null || stravaId.trim().isEmpty()) {
             return -1;
         }
-        SQLiteDatabase db = this.getReadableDatabase();
         try (Cursor cursor = db.query(EQUIPMENT, new String[]{C_ID},
                 STRAVA_ID + "=?", new String[]{stravaId.trim()},
                 null, null, null, "1")) {
@@ -1084,6 +1108,13 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
             Log.e(TAG, "Error looking up equipment by Strava ID: " + stravaId, e);
         }
         return -1;
+    }
+
+    public long getIdFromStravaId(@Nullable String stravaId) {
+        if (stravaId == null || stravaId.trim().isEmpty()) {
+            return -1;
+        }
+        return getIdFromStravaId(this.getReadableDatabase(), stravaId);
     }
 
     public long addOrUpdateStravaGear(@Nullable String stravaId, @NonNull String name, int frameType, @NonNull String sportType, boolean retired) {
@@ -1103,30 +1134,52 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         values.put(RETIRED, retired ? 1 : 0);
         // Note: values intentionally omits NAME for update calls to preserve user-customized local NAME!
 
-        if (trimmedStravaId != null) {
-            int updated = db.update(EQUIPMENT, values, STRAVA_ID + "=?", new String[]{trimmedStravaId});
-            if (updated > 0) {
-                return getIdFromStravaId(trimmedStravaId);
-            }
-        }
-
-        // Try updating existing unlinked equipment with matching name (case-insensitive & trimmed)
-        String unlinkedSelection = "(TRIM(" + NAME + ") = TRIM(?) COLLATE NOCASE OR TRIM(" + STRAVA_NAME + ") = TRIM(?) COLLATE NOCASE) AND ("
-                + STRAVA_ID + " IS NULL OR " + STRAVA_ID + "='' OR TRIM(" + STRAVA_ID + ") = TRIM(" + NAME + ") COLLATE NOCASE OR TRIM(" + STRAVA_ID + ") = TRIM(?) COLLATE NOCASE)";
-        int unlinkedUpdated = db.update(EQUIPMENT, values, unlinkedSelection, new String[]{trimmedName, trimmedName, trimmedName});
-        if (unlinkedUpdated > 0) {
+        db.beginTransaction();
+        try {
+            long resultId = -1L;
             if (trimmedStravaId != null) {
-                long idFromStrava = getIdFromStravaId(trimmedStravaId);
-                if (idFromStrava > 0) return idFromStrava;
+                int updated = db.update(EQUIPMENT, values, STRAVA_ID + "=?", new String[]{trimmedStravaId});
+                if (updated > 0) {
+                    resultId = getIdFromStravaId(db, trimmedStravaId);
+                }
             }
-            return getEquipmentId(db, trimmedName);
-        }
 
-        // Insert new row: populate NAME for the newly created row
-        values.put(NAME, trimmedName);
-        long newId = db.insert(EQUIPMENT, null, values);
-        if (DEBUG) Log.i(TAG, "addOrUpdateStravaGear inserted id: " + newId + " for stravaId: " + trimmedStravaId);
-        return newId;
+            if (resultId <= 0L) {
+                // Select strictly ONE unlinked row (ORDER BY _id ASC LIMIT 1) to avoid multi-row UNIQUE violations (REQ-STB-047.3)
+                String unlinkedSelection = "(TRIM(" + NAME + ") = TRIM(?) COLLATE NOCASE OR TRIM(" + STRAVA_NAME + ") = TRIM(?) COLLATE NOCASE) AND ("
+                        + STRAVA_ID + " IS NULL OR " + STRAVA_ID + "='' OR TRIM(" + STRAVA_ID + ") = TRIM(" + NAME + ") COLLATE NOCASE OR TRIM(" + STRAVA_ID + ") = TRIM(?) COLLATE NOCASE)";
+                long candidateId = -1L;
+                try (Cursor candidateCursor = db.query(EQUIPMENT, new String[]{C_ID}, unlinkedSelection,
+                        new String[]{trimmedName, trimmedName, trimmedName}, null, null, C_ID + " ASC", "1")) {
+                    if (candidateCursor != null && candidateCursor.moveToFirst()) {
+                        candidateId = candidateCursor.getLong(0);
+                    }
+                }
+                if (candidateId > 0L) {
+                    db.update(EQUIPMENT, values, C_ID + "=?", new String[]{String.valueOf(candidateId)});
+                    resultId = candidateId;
+                }
+            }
+
+            if (resultId <= 0L) {
+                // Insert new row: populate NAME for the newly created row using CONFLICT_IGNORE upsert retry
+                values.put(NAME, trimmedName);
+                long newId = db.insertWithOnConflict(EQUIPMENT, null, values, SQLiteDatabase.CONFLICT_IGNORE);
+                if (newId == -1L && trimmedStravaId != null) {
+                    values.remove(NAME);
+                    db.update(EQUIPMENT, values, STRAVA_ID + "=?", new String[]{trimmedStravaId});
+                    resultId = getIdFromStravaId(db, trimmedStravaId);
+                } else {
+                    resultId = newId;
+                }
+                if (DEBUG) Log.i(TAG, "addOrUpdateStravaGear resolved id: " + resultId + " for stravaId: " + trimmedStravaId);
+            }
+
+            db.setTransactionSuccessful();
+            return resultId;
+        } finally {
+            db.endTransaction();
+        }
     }
 
     /**
@@ -1159,9 +1212,10 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
             values.put(FRAME_TYPE, frameType);
             if (frameType > 0 && frameType <= 4) {  // indeed a bike
                 values.put(SPORT_TYPE, BSportType.BIKE.name());
-            }
-            if (frameType == 0) {  // not a bike
+            } else if (frameType == 0) {  // not a bike
                 values.put(SPORT_TYPE, BSportType.RUN.name());
+            } else {
+                values.put(SPORT_TYPE, BSportType.UNKNOWN.name());
             }
             // Strava IDs would be null/empty for new local items
 
@@ -1174,7 +1228,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
                     linkValues.put(ANT_DEVICE_ID, deviceId);
                     WheelPosition pos = (wheelPositions != null) ? wheelPositions.get(deviceId) : null;
                     linkValues.put(WHEEL_POSITION, pos != null ? pos.name() : WheelPosition.UNSPECIFIED.name());
-                    db.insert(LINKS, null, linkValues);
+                    db.insertWithOnConflict(LINKS, null, linkValues, SQLiteDatabase.CONFLICT_REPLACE);
                 }
             }
             db.setTransactionSuccessful();
@@ -1194,6 +1248,8 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         db.execSQL(CREATE_EQUIPMENT_TABLE);
         db.execSQL(CREATE_LINKS_TABLE);
         db.execSQL(CREATE_WHEEL_CIRCUMFERENCE_HISTORY_TABLE);
+        db.execSQL(CREATE_INDEX_LINKS_UNIQUE);
+        db.execSQL(CREATE_INDEX_STRAVA_ID_UNIQUE);
 
         if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_EQUIPMENT_TABLE);
         if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_LINKS_TABLE);
@@ -1213,6 +1269,26 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         }
         if (oldVersion < 5) {
             db.execSQL(CREATE_WHEEL_CIRCUMFERENCE_HISTORY_TABLE);
+        }
+        if (oldVersion < 6) {
+            // 1. Deduplicate Links(EquipmentId, ANTDeviceId) preferring non-UNSPECIFIED wheel_position then latest rowid (API 26+ SQLite 3.19)
+            db.execSQL("DELETE FROM " + LINKS + " WHERE rowid NOT IN ("
+                    + "SELECT COALESCE("
+                    + "MAX(CASE WHEN " + WHEEL_POSITION + " IS NOT NULL AND " + WHEEL_POSITION + " != '' AND "
+                    + WHEEL_POSITION + " != 'UNSPECIFIED' THEN rowid END), "
+                    + "MAX(rowid)) FROM " + LINKS + " GROUP BY " + EQUIPMENT_ID + ", " + ANT_DEVICE_ID + ")");
+            db.execSQL(CREATE_INDEX_LINKS_UNIQUE);
+
+            // 2. Trim/null whitespace StravaId values, then deduplicate exact non-empty StravaId keeping lowest _id
+            db.execSQL("UPDATE " + EQUIPMENT + " SET " + STRAVA_ID + " = NULLIF(TRIM(" + STRAVA_ID + "), '') "
+                    + "WHERE " + STRAVA_ID + " IS NOT NULL");
+            db.execSQL("UPDATE " + EQUIPMENT + " SET " + STRAVA_ID + " = NULL "
+                    + "WHERE " + STRAVA_ID + " IS NOT NULL AND TRIM(" + STRAVA_ID + ") != '' "
+                    + "AND " + C_ID + " NOT IN ("
+                    + "SELECT MIN(" + C_ID + ") FROM " + EQUIPMENT
+                    + " WHERE " + STRAVA_ID + " IS NOT NULL AND TRIM(" + STRAVA_ID + ") != '' "
+                    + "GROUP BY " + STRAVA_ID + ")");
+            db.execSQL(CREATE_INDEX_STRAVA_ID_UNIQUE);
         }
         if (DEBUG) Log.d(TAG, "onUpgraded from " + oldVersion + " to " + newVersion);
     }
