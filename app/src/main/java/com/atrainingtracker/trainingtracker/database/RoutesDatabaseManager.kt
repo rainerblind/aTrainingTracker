@@ -88,6 +88,7 @@ data class RouteWithPath(
 class RoutesDatabaseManager private constructor(context: Context) {
 
     private val dbHelper = RoutesDbHelper(context)
+    @Volatile
     private var mDatabase: SQLiteDatabase? = null
 
     /**
@@ -905,15 +906,18 @@ class RoutesDatabaseManager private constructor(context: Context) {
      */
     fun deleteRoute(routeId: Long): Int {
         val db = getDatabase()
-        db.delete(
-            RouteContract.TABLE_ROUTE_WAYPOINTS,
-            "${RouteContract.COLUMN_WAYPOINT_ROUTE_ID_FK} = ?",
-            arrayOf(routeId.toString())
-        )
-        return db.delete(RouteContract.TABLE_ROUTES,
-            "${RouteContract.COLUMN_ID} = ?",
-            arrayOf(routeId.toString())
-        )
+        return db.inTransaction {
+            db.delete(
+                RouteContract.TABLE_ROUTE_WAYPOINTS,
+                "${RouteContract.COLUMN_WAYPOINT_ROUTE_ID_FK} = ?",
+                arrayOf(routeId.toString())
+            )
+            db.delete(
+                RouteContract.TABLE_ROUTES,
+                "${RouteContract.COLUMN_ID} = ?",
+                arrayOf(routeId.toString())
+            )
+        }
     }
 
     /**

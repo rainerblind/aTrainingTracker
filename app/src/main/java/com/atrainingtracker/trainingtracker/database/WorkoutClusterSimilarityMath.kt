@@ -97,7 +97,7 @@ internal object WorkoutClusterSimilarityMath {
      * Normalizes a workout or cluster name by stripping trailing hit/variant counters (`#N`, `var N`).
      */
     fun normalizeComparisonName(name: String): String =
-        name.replace(TRAILING_VARIANT_REGEX, "").trim().lowercase()
+        name.replace(TRAILING_VARIANT_REGEX, "").trim().lowercase(java.util.Locale.ROOT)
 
     /**
      * Applies the bounded hit-count tie-breaker followed by the 0.5x exact-name bonus.

@@ -35,9 +35,11 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.security.MessageDigest
-import java.text.SimpleDateFormat
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -54,9 +56,11 @@ object WorkoutPhotoManager {
     private const val BATCH_QUERY_CHUNK_SIZE = 200
     const val DEFAULT_MAX_SHOWCASE_PHOTOS_PER_WORKOUT = 12
 
-    private val EXIF_DATE_FORMAT = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).apply {
-        timeZone = TimeZone.getDefault()
-    }
+    private val EXIF_DATE_FORMATTER: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss", Locale.US)
+
+    private val SQLITE_TIMESTAMP_FORMATTER: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ROOT)
 
     data class ExifMetadata(
         val takenAtMs: Long?,
@@ -87,9 +91,23 @@ object WorkoutPhotoManager {
     fun parseExifDateTime(dateTimeStr: String?): Long? {
         if (dateTimeStr.isNullOrBlank()) return null
         return try {
-            EXIF_DATE_FORMAT.parse(dateTimeStr)?.time
+            LocalDateTime.parse(dateTimeStr.trim(), EXIF_DATE_FORMATTER)
+                .atZone(ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun parseSqliteTimestampMs(timestampStr: String?): Long {
+        if (timestampStr.isNullOrBlank()) return 0L
+        return try {
+            LocalDateTime.parse(timestampStr.trim(), SQLITE_TIMESTAMP_FORMATTER)
+                .toInstant(ZoneOffset.UTC)
+                .toEpochMilli()
+        } catch (_: Exception) {
+            0L
         }
     }
 
@@ -222,25 +240,38 @@ object WorkoutPhotoManager {
         sourceUri: Uri,
         caption: String? = null
     ): WorkoutPhotoEntry? = withContext(Dispatchers.IO) {
+        var destFile: File? = null
+        var registered: WorkoutPhotoEntry? = null
         try {
             val dir = getWorkoutPhotosDir(context, workoutId)
-            val destFile = File(dir, "photo_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.jpg")
+            val photoName = "photo_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(8)}.jpg"
+            val targetFile = File(dir, photoName)
+            destFile = targetFile
             context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                destFile.outputStream().use { output ->
+                targetFile.outputStream().use { output ->
                     input.copyTo(output)
                 }
             } ?: return@withContext null
 
-            registerPhotoFile(
+            registered = registerPhotoFile(
                 context = context,
                 workoutId = workoutId,
-                photoFile = destFile,
+                photoFile = targetFile,
                 caption = caption
             )
+            registered
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             Log.e(TAG, "Error adding photo from $sourceUri for workout $workoutId", e)
             null
+        } finally {
+            if (registered == null) {
+                destFile?.let { file ->
+                    if (file.exists()) {
+                        file.delete()
+                    }
+                }
+            }
         }
     }
 
@@ -267,15 +298,7 @@ object WorkoutPhotoManager {
             val summariesDb = WorkoutSummariesDatabaseManager.getInstance(context)
             val baseFileName = summariesDb.getBaseFileName(workoutId)
             val startTimeStr = summariesDb.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START)
-            val startTimeMs: Long = startTimeStr?.let { str ->
-                runCatching {
-                    SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).apply {
-                        timeZone = TimeZone.getTimeZone("UTC")
-                    }.parse(str)?.time
-                }.getOrNull() ?: runCatching {
-                    SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).parse(str)?.time
-                }.getOrNull()
-            } ?: 0L
+            val startTimeMs: Long = parseSqliteTimestampMs(startTimeStr)
 
             if (takenAtMs == null) {
                 takenAtMs = fallbackTakenAtMs ?: if (startTimeMs > 0) startTimeMs else System.currentTimeMillis()
@@ -568,15 +591,7 @@ object WorkoutPhotoManager {
         val summariesDb = WorkoutSummariesDatabaseManager.getInstance(context)
         val baseFileName = summariesDb.getBaseFileName(workoutId)
         val startTimeStr = summariesDb.getString(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_START)
-        val startTimeMs: Long = startTimeStr?.let { str ->
-            runCatching {
-                SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }.parse(str)?.time
-            }.getOrNull() ?: runCatching {
-                SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).parse(str)?.time
-            }.getOrNull()
-        } ?: 0L
+        val startTimeMs: Long = parseSqliteTimestampMs(startTimeStr)
 
         val totalTimeSec = summariesDb.getInt(workoutId, WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_TOTAL_s) ?: 0
         val endTimeMs = if (startTimeMs > 0) startTimeMs + totalTimeSec * 1000L else 0L

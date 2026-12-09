@@ -143,6 +143,15 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
         const val SOURCE_DEM_CACHE = "DEM_CACHE"
         const val SOURCE_ROUTE_SEED = "ROUTE_SEED"
         const val SOURCE_SEGMENT_SEED = "SEGMENT_SEED"
+        private const val SEED_BATCH_SIZE = 500
+        private const val MAX_LATITUDE = 90.0
+        private const val MAX_LONGITUDE = 180.0
+        private const val SOURCE_PRIORITY_CASE_SQL =
+            "(CASE ${ElevationCacheDbHelper.COLUMN_SOURCE} " +
+                "WHEN '$SOURCE_DEM_CACHE' THEN 30 " +
+                "WHEN '$SOURCE_ROUTE_SEED' THEN 20 " +
+                "WHEN '$SOURCE_SEGMENT_SEED' THEN 10 " +
+                "ELSE 0 END)"
 
         @JvmStatic
         fun getSourcePriority(source: String?): Int {
@@ -174,8 +183,16 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
 
         @JvmStatic
         fun toE5(coord: Double): Int {
+            require(coord.isFinite() && coord in -MAX_LONGITUDE..MAX_LONGITUDE) {
+                "Coordinate must be finite and within [-180.0, 180.0]: $coord"
+            }
             return (coord * 100000.0).roundToLong().toInt()
         }
+
+        private fun isValidLatLon(latitude: Double, longitude: Double): Boolean =
+            latitude.isFinite() && longitude.isFinite() &&
+                latitude in -MAX_LATITUDE..MAX_LATITUDE &&
+                longitude in -MAX_LONGITUDE..MAX_LONGITUDE
     }
 
     /**
@@ -245,6 +262,7 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
      */
     @Synchronized
     fun getElevationItem(latitude: Double, longitude: Double, toleranceE5: Int = 2): ElevationCacheItem? {
+        if (!isValidLatLon(latitude, longitude)) return null
         return getElevationItem(toE5(latitude), toE5(longitude), toleranceE5)
     }
 
@@ -274,30 +292,25 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
         source: String = SOURCE_DEM_CACHE,
         updatedAt: Long = System.currentTimeMillis()
     ): Long {
-        // Exact match check to enforce source priority
+        if (!altitude.isFinite()) return -1L
         val existingItem = getElevationItem(latE5, lonE5, toleranceE5 = 0)
-        if (existingItem != null) {
-            val existingPriority = getSourcePriority(existingItem.source)
-            val incomingPriority = getSourcePriority(source)
-            if (incomingPriority < existingPriority) {
-                // Incoming source has lower authority than existing: do not overwrite
-                return existingItem.id
+        return if (existingItem != null && getSourcePriority(source) < getSourcePriority(existingItem.source)) {
+            existingItem.id
+        } else {
+            val cv = ContentValues().apply {
+                put(ElevationCacheDbHelper.COLUMN_LAT_E5, latE5)
+                put(ElevationCacheDbHelper.COLUMN_LON_E5, lonE5)
+                put(ElevationCacheDbHelper.COLUMN_ALTITUDE, altitude)
+                put(ElevationCacheDbHelper.COLUMN_SOURCE, source)
+                put(ElevationCacheDbHelper.COLUMN_UPDATED_AT, updatedAt)
             }
+            database.insertWithOnConflict(
+                ElevationCacheDbHelper.TABLE_ELEVATION_CACHE,
+                null,
+                cv,
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
         }
-
-        val cv = ContentValues().apply {
-            put(ElevationCacheDbHelper.COLUMN_LAT_E5, latE5)
-            put(ElevationCacheDbHelper.COLUMN_LON_E5, lonE5)
-            put(ElevationCacheDbHelper.COLUMN_ALTITUDE, altitude)
-            put(ElevationCacheDbHelper.COLUMN_SOURCE, source)
-            put(ElevationCacheDbHelper.COLUMN_UPDATED_AT, updatedAt)
-        }
-        return database.insertWithOnConflict(
-            ElevationCacheDbHelper.TABLE_ELEVATION_CACHE,
-            null,
-            cv,
-            SQLiteDatabase.CONFLICT_REPLACE
-        )
     }
 
     /**
@@ -313,31 +326,56 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
         source: String = SOURCE_DEM_CACHE,
         updatedAt: Long = System.currentTimeMillis()
     ): Long {
+        if (!isValidLatLon(latitude, longitude) || !altitude.isFinite()) return -1L
         return putElevationE5(toE5(latitude), toE5(longitude), altitude, source, updatedAt)
     }
 
     /**
-     * Inserts multiple elevation records atomically in a transaction with CONFLICT_REPLACE.
+     * Inserts or updates multiple elevation records atomically in a transaction while strictly
+     * enforcing source authority (`DEM_CACHE: 30 > ROUTE_SEED: 20 > SEGMENT_SEED: 10`) using
+     * API 26–29 SQLite 3.19-compatible conditional UPDATE + CONFLICT_IGNORE (`REQ-STB-047.4`).
      */
     @Synchronized
     fun putBatchElevations(items: List<ElevationCacheItem>): Int {
         if (items.isEmpty()) return 0
-        var insertedCount = 0
+        var processedCount = 0
+        val whereClause =
+            "${ElevationCacheDbHelper.COLUMN_LAT_E5} = ? AND " +
+                "${ElevationCacheDbHelper.COLUMN_LON_E5} = ? AND " +
+                "$SOURCE_PRIORITY_CASE_SQL <= CAST(? AS INTEGER)"
         database.inTransaction { db ->
+            val updateCv = ContentValues()
             for (item in items) {
-                val cv = ElevationCacheItem.toContentValues(item)
-                val rowId = db.insertWithOnConflict(
+                if (!item.altitude.isFinite()) continue
+                val incomingPriority = getSourcePriority(item.source)
+                updateCv.clear()
+                updateCv.put(ElevationCacheDbHelper.COLUMN_ALTITUDE, item.altitude)
+                updateCv.put(ElevationCacheDbHelper.COLUMN_SOURCE, item.source)
+                updateCv.put(ElevationCacheDbHelper.COLUMN_UPDATED_AT, item.updatedAt)
+
+                val updatedRows = db.update(
                     ElevationCacheDbHelper.TABLE_ELEVATION_CACHE,
-                    null,
-                    cv,
-                    SQLiteDatabase.CONFLICT_REPLACE
+                    updateCv,
+                    whereClause,
+                    arrayOf(item.latE5.toString(), item.lonE5.toString(), incomingPriority.toString())
                 )
-                if (rowId != -1L) {
-                    insertedCount++
+                if (updatedRows > 0) {
+                    processedCount++
+                } else {
+                    val cv = ElevationCacheItem.toContentValues(item)
+                    val rowId = db.insertWithOnConflict(
+                        ElevationCacheDbHelper.TABLE_ELEVATION_CACHE,
+                        null,
+                        cv,
+                        SQLiteDatabase.CONFLICT_IGNORE
+                    )
+                    if (rowId != -1L) {
+                        processedCount++
+                    }
                 }
             }
         }
-        return insertedCount
+        return processedCount
     }
 
     /**
@@ -365,8 +403,8 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
     fun seedFromRoutes(routesDatabaseManager: RoutesDatabaseManager): Int {
         purgeCorruptZeroSeeds()
         val dbRoutes = routesDatabaseManager.getDatabase()
-        val items = mutableListOf<ElevationCacheItem>()
         val now = System.currentTimeMillis()
+        var processedCount = 0
 
         val cursor = dbRoutes.query(
             "route_points",
@@ -377,10 +415,11 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
                 "elevation"
             ),
             "lat IS NOT NULL AND lng IS NOT NULL AND elevation IS NOT NULL",
-            null, null, null, null
+            null,
+            null,
+            null,
+            "${RoutesDatabaseManager.RouteContract.COLUMN_ROUTE_ID_FK} ASC"
         )
-
-        val routePointsMap = mutableMapOf<Long, MutableList<Triple<Double, Double, Double>>>()
 
         cursor.use { c ->
             val routeIdIdx = c.getColumnIndexOrThrow(RoutesDatabaseManager.RouteContract.COLUMN_ROUTE_ID_FK)
@@ -388,27 +427,31 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
             val lngIdx = c.getColumnIndexOrThrow("lng")
             val elevIdx = c.getColumnIndexOrThrow("elevation")
 
+            var currentRouteId: Long? = null
+            var currentHasNonZero = false
+            val currentRoutePoints = mutableListOf<ElevationCacheItem>()
+
+            fun flushCurrentRoute() {
+                if (currentHasNonZero && currentRoutePoints.isNotEmpty()) {
+                    processedCount += flushRouteSeedPointsInChunks(currentRoutePoints)
+                }
+                currentRoutePoints.clear()
+                currentHasNonZero = false
+            }
+
             while (c.moveToNext()) {
                 val routeId = c.getLong(routeIdIdx)
+                if (currentRouteId != null && routeId != currentRouteId) {
+                    flushCurrentRoute()
+                }
+                currentRouteId = routeId
+
                 val lat = c.getDouble(latIdx)
                 val lng = c.getDouble(lngIdx)
                 val elev = c.getDouble(elevIdx)
-                if (!lat.isNaN() && !lng.isNaN() && !elev.isNaN()) {
-                    routePointsMap.getOrPut(routeId) { mutableListOf() }.add(Triple(lat, lng, elev))
-                }
-            }
-        }
-
-        for ((_, points) in routePointsMap) {
-            // Check if route has genuine non-zero elevation points (REQ-SEN-025.6)
-            val hasNonZero = points.any { Math.abs(it.third) >= 1e-4 }
-            if (!hasNonZero) {
-                // Skip 2D routes with dummy 0.0m elevations entirely
-                continue
-            }
-            for ((lat, lng, elev) in points) {
-                if (Math.abs(elev) >= 1e-4) {
-                    items.add(
+                if (isValidLatLon(lat, lng) && elev.isFinite() && Math.abs(elev) >= 1e-4) {
+                    currentHasNonZero = true
+                    currentRoutePoints.add(
                         ElevationCacheItem(
                             latE5 = toE5(lat),
                             lonE5 = toE5(lng),
@@ -419,60 +462,110 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
                     )
                 }
             }
-        }
-
-        if (items.isEmpty()) return 0
-        var processedCount = 0
-
-        database.inTransaction { db ->
-            val updateCv = ContentValues()
-            for (item in items) {
-                // Try updating existing SEGMENT_SEED to ROUTE_SEED
-                updateCv.clear()
-                updateCv.put(ElevationCacheDbHelper.COLUMN_ALTITUDE, item.altitude)
-                updateCv.put(ElevationCacheDbHelper.COLUMN_SOURCE, SOURCE_ROUTE_SEED)
-                updateCv.put(ElevationCacheDbHelper.COLUMN_UPDATED_AT, item.updatedAt)
-
-                val updatedRows = db.update(
-                    ElevationCacheDbHelper.TABLE_ELEVATION_CACHE,
-                    updateCv,
-                    "${ElevationCacheDbHelper.COLUMN_LAT_E5} = ? AND ${ElevationCacheDbHelper.COLUMN_LON_E5} = ? AND ${ElevationCacheDbHelper.COLUMN_SOURCE} = ?",
-                    arrayOf(item.latE5.toString(), item.lonE5.toString(), SOURCE_SEGMENT_SEED)
-                )
-
-                if (updatedRows == 0) {
-                    // Not an existing SEGMENT_SEED; insert with CONFLICT_IGNORE so DEM_CACHE or existing ROUTE_SEED is never overwritten
-                    val cv = ElevationCacheItem.toContentValues(item)
-                    val rowId = db.insertWithOnConflict(
-                        ElevationCacheDbHelper.TABLE_ELEVATION_CACHE,
-                        null,
-                        cv,
-                        SQLiteDatabase.CONFLICT_IGNORE
-                    )
-                    if (rowId != -1L) {
-                        processedCount++
-                    }
-                } else {
-                    processedCount++
-                }
-            }
+            flushCurrentRoute()
         }
         return processedCount
+    }
+
+    private fun flushRouteSeedPointsInChunks(points: List<ElevationCacheItem>): Int {
+        var processed = 0
+        var offset = 0
+        while (offset < points.size) {
+            val end = minOf(offset + SEED_BATCH_SIZE, points.size)
+            database.inTransaction { db ->
+                val updateCv = ContentValues()
+                for (i in offset until end) {
+                    val item = points[i]
+                    updateCv.clear()
+                    updateCv.put(ElevationCacheDbHelper.COLUMN_ALTITUDE, item.altitude)
+                    updateCv.put(ElevationCacheDbHelper.COLUMN_SOURCE, SOURCE_ROUTE_SEED)
+                    updateCv.put(ElevationCacheDbHelper.COLUMN_UPDATED_AT, item.updatedAt)
+
+                    val updatedRows = db.update(
+                        ElevationCacheDbHelper.TABLE_ELEVATION_CACHE,
+                        updateCv,
+                        "${ElevationCacheDbHelper.COLUMN_LAT_E5} = ? AND ${ElevationCacheDbHelper.COLUMN_LON_E5} = ? AND ${ElevationCacheDbHelper.COLUMN_SOURCE} = ?",
+                        arrayOf(item.latE5.toString(), item.lonE5.toString(), SOURCE_SEGMENT_SEED)
+                    )
+
+                    if (updatedRows == 0) {
+                        val cv = ElevationCacheItem.toContentValues(item)
+                        val rowId = db.insertWithOnConflict(
+                            ElevationCacheDbHelper.TABLE_ELEVATION_CACHE,
+                            null,
+                            cv,
+                            SQLiteDatabase.CONFLICT_IGNORE
+                        )
+                        if (rowId != -1L) {
+                            processed++
+                        }
+                    } else {
+                        processed++
+                    }
+                }
+            }
+            offset = end
+        }
+        return processed
     }
 
     /**
      * Seeds the elevation cache from existing segment streams in [SegmentsDatabaseManager] (REQ-SEN-025.3, REQ-SEN-025.6).
      * Strictly read-only against Segments.db; never mutates KnownLocations.db.
-     * Inserts records with CONFLICT_IGNORE so existing ROUTE_SEED and authoritative DEM_CACHE entries
-     * are never overwritten.
+     * Streams cursor rows in bounded batches with CONFLICT_IGNORE so existing ROUTE_SEED and
+     * authoritative DEM_CACHE entries are never overwritten (`REQ-STB-047.4`).
      */
+    private fun flushSegmentSeedBatch(batch: MutableList<ElevationCacheItem>): Int {
+        if (batch.isEmpty()) return 0
+        var inserted = 0
+        database.inTransaction { db ->
+            for (item in batch) {
+                val cv = ElevationCacheItem.toContentValues(item)
+                val rowId = db.insertWithOnConflict(
+                    ElevationCacheDbHelper.TABLE_ELEVATION_CACHE,
+                    null,
+                    cv,
+                    SQLiteDatabase.CONFLICT_IGNORE
+                )
+                if (rowId != -1L) {
+                    inserted++
+                }
+            }
+        }
+        batch.clear()
+        return inserted
+    }
+
+    private fun readSegmentSeedRowOrNull(
+        cursor: Cursor,
+        latIdx: Int,
+        lngIdx: Int,
+        elevIdx: Int,
+        now: Long
+    ): ElevationCacheItem? {
+        val lat = cursor.getDouble(latIdx)
+        val lng = cursor.getDouble(lngIdx)
+        val elev = cursor.getDouble(elevIdx)
+        if (!isValidLatLon(lat, lng) || !elev.isFinite() || Math.abs(elev) < 1e-4) {
+            return null
+        }
+        return ElevationCacheItem(
+            latE5 = toE5(lat),
+            lonE5 = toE5(lng),
+            altitude = elev,
+            source = SOURCE_SEGMENT_SEED,
+            updatedAt = now
+        )
+    }
+
     @Synchronized
     fun seedFromSegments(segmentsDatabaseManager: SegmentsDatabaseManager? = null): Int {
         if (segmentsDatabaseManager == null) return 0
         purgeCorruptZeroSeeds()
         val dbSegments = segmentsDatabaseManager.database
-        val items = mutableListOf<ElevationCacheItem>()
         val now = System.currentTimeMillis()
+        var insertedCount = 0
+        val batch = ArrayList<ElevationCacheItem>(SEED_BATCH_SIZE)
 
         val cursor = dbSegments.query(
             "SegmentStreams",
@@ -487,40 +580,14 @@ class ElevationCacheDatabaseManager private constructor(context: Context) {
             val elevIdx = c.getColumnIndexOrThrow("Altitude")
 
             while (c.moveToNext()) {
-                val lat = c.getDouble(latIdx)
-                val lng = c.getDouble(lngIdx)
-                val elev = c.getDouble(elevIdx)
-                if (!lat.isNaN() && !lng.isNaN() && !elev.isNaN() && Math.abs(elev) >= 1e-4) {
-                    items.add(
-                        ElevationCacheItem(
-                            latE5 = toE5(lat),
-                            lonE5 = toE5(lng),
-                            altitude = elev,
-                            source = SOURCE_SEGMENT_SEED,
-                            updatedAt = now
-                        )
-                    )
+                val item = readSegmentSeedRowOrNull(c, latIdx, lngIdx, elevIdx, now) ?: continue
+                batch.add(item)
+                if (batch.size >= SEED_BATCH_SIZE) {
+                    insertedCount += flushSegmentSeedBatch(batch)
                 }
             }
         }
-
-        if (items.isEmpty()) return 0
-        var insertedCount = 0
-
-        database.inTransaction { db ->
-            for (item in items) {
-                val cv = ElevationCacheItem.toContentValues(item)
-                val rowId = db.insertWithOnConflict(
-                    ElevationCacheDbHelper.TABLE_ELEVATION_CACHE,
-                    null,
-                    cv,
-                    SQLiteDatabase.CONFLICT_IGNORE
-                )
-                if (rowId != -1L) {
-                    insertedCount++
-                }
-            }
-        }
+        insertedCount += flushSegmentSeedBatch(batch)
         return insertedCount
     }
 

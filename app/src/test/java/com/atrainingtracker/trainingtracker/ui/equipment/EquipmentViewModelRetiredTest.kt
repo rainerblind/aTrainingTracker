@@ -59,7 +59,9 @@ class EquipmentViewModelRetiredTest {
         every { android.util.Log.d(any<String>(), any<String>()) } returns 0
         every { android.util.Log.i(any<String>(), any<String>()) } returns 0
         every { android.util.Log.w(any<String>(), any<String>()) } returns 0
+        every { android.util.Log.w(any<String>(), any<String>(), any<Throwable>()) } returns 0
         every { android.util.Log.e(any<String>(), any<String>()) } returns 0
+        every { android.util.Log.e(any<String>(), any<String>(), any<Throwable>()) } returns 0
 
         mockPrefs = mockk(relaxed = true)
         every { mockPrefs.getString(any(), any()) } returns "METRIC"
@@ -158,6 +160,41 @@ class EquipmentViewModelRetiredTest {
 
         verify {
             mockEquipmentRepo.updateEquipment(42L, "My Specialized", 1, listOf(101L), true)
+        }
+    }
+
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-047.3")
+    @Test
+    fun testUpdateEquipment_catchesRepositoryExceptionWithoutCrashing() {
+        val viewModel = createViewModel()
+        val itemToUpdate = EquipmentItem(
+            id = 42L,
+            name = "Failing Bike",
+            linkedDeviceIds = listOf(101L),
+            linkedDeviceNames = "Speed Sensor",
+            linkedSportTypeIds = listOf(1L),
+            linkedSportTypeNames = "Cycling",
+            frameType = 3,
+            stravaName = null,
+            stravaId = null,
+            isRetired = false,
+            firstUsed = null,
+            lastUsed = null,
+            statsData = mockk(relaxed = true)
+        )
+
+        every {
+            mockEquipmentRepo.updateEquipment(42L, "Failing Bike", 3, listOf(101L), false)
+        } throws android.database.sqlite.SQLiteException("Simulated DB write failure")
+
+        viewModel.updateEquipment(itemToUpdate)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        verify(exactly = 1) {
+            mockEquipmentRepo.updateEquipment(42L, "Failing Bike", 3, listOf(101L), false)
+        }
+        verify(exactly = 0) {
+            mockEquipmentRepo.updateLinksForEquipment(any(), any())
         }
     }
 

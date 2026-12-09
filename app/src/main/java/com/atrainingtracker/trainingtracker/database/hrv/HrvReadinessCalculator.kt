@@ -99,10 +99,13 @@ object HrvReadinessCalculator {
 
         // 1. Filter by posture, sensor modality (REQ-HRV-049.4), valid artifact rate (<= 5.0% or null), and presence of HRV metrics
         val validPostureEntries = entries.filter { entry ->
+            val validArtifact = entry.artifactRatePct == null ||
+                (entry.artifactRatePct.isFinite() && entry.artifactRatePct <= MAX_VALID_ARTIFACT_RATE_PCT)
             entry.posture == posture &&
                 entry.sensorModality == sensorModality &&
-                (entry.artifactRatePct == null || entry.artifactRatePct <= MAX_VALID_ARTIFACT_RATE_PCT) &&
-                entry.lnRmssd != null
+                validArtifact &&
+                entry.lnRmssd != null &&
+                entry.lnRmssd.isFinite()
         }
 
         // 2. Daily deduplication: group by dateIso and select primary

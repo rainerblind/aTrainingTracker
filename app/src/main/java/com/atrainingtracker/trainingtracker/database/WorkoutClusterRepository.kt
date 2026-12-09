@@ -1032,7 +1032,7 @@ class WorkoutClusterRepository internal constructor(
         return getAllClustersSync()
             .sortedWith(
                 compareByDescending<WorkoutCluster> { it.bSportType == workout.bSportType }
-                    .thenBy { it.name.lowercase() }
+                    .thenBy { it.name.lowercase(java.util.Locale.ROOT) }
             )
             .map { it to Double.NaN }
     }

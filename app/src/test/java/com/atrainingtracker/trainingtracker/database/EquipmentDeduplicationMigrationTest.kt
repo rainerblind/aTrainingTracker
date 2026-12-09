@@ -124,12 +124,12 @@ class EquipmentDeduplicationMigrationTest {
 
     @Test
     fun testDatabaseSchemaRegistry_referencesEquipmentDbVersionDirectly() {
-        assertEquals(5, EquipmentDbHelper.DB_VERSION)
+        assertEquals(6, EquipmentDbHelper.DB_VERSION)
         assertEquals(
             EquipmentDbHelper.DB_VERSION,
             DatabaseSchemaRegistry.getMaxSupportedVersion("Equipment.db")
         )
-        assertTrue(DatabaseSchemaRegistry.isVersionSupported("Equipment.db", 5))
+        assertTrue(DatabaseSchemaRegistry.isVersionSupported("Equipment.db", 6))
     }
 
     @Test

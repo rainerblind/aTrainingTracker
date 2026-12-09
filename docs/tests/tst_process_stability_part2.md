@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.158  
+**Version**: 1.0.159  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 140
+**Total Tests**: 141
 
 ---
 
@@ -2499,10 +2499,42 @@
 
 ---
 
+### TST-STB-047: `database/` SQL Safety, Photo EXIF Concurrency, Manager TOCTOU/Migration & Integrity/Locale Regression Suite (`ATT-10136`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-047` (`REQ-STB-047.1`–`REQ-STB-047.4`)
+- **Component**: `WorkoutSummariesDatabaseManager.java`, `WorkoutSummariesSchemaAndAltitudeHelper.kt`, `WorkoutSamplesDatabaseManager.java`, `WorkoutPhotoManager.kt`, `RoutesDatabaseManager.kt`, `ClimbsDatabaseManager.kt`, `EquipmentDbHelper.java`, `EquipmentReconciliationHelper.kt`, `EquipmentViewModel.kt`, `ImportEngine.kt`, `DatabaseBackfillManager.kt`, `ElevationCacheDatabaseManager.kt`, `KnownLocationsDatabaseManager.java`, `HrvReadinessCalculator.kt`, `EquipmentAndSportTypeDiscoveryManager.kt`, `WorkoutSource.kt`, `WheelPosition.kt`, `WorkoutClusterSimilarityMath.kt`, `WorkoutClusterRepository.kt`, `DatabaseIntegrityConcurrencyAndLocaleTest.kt`, `SqliteSchemaParityContractTest.kt`, `WorkoutSummariesAltitudeShiftTest.kt`, `DatabaseMigrationIndexTest.kt`, `EquipmentDeduplicationMigrationTest.kt`, `ItpmsCalibrationCarryOverStoreTest.kt`, `ElevationCacheDatabaseManagerTest.kt`, `ClimbsDatabaseManagerTest.kt`, `HrvReadinessCalculatorTest.kt`, `EquipmentViewModelRetiredTest.kt`
+- **Jira**: `ATT-10136`
+- **Test Description**:
+  1. *SQLite Numeric Epoch Comparisons & Parameterized/Allowlisted SQL (`TST-STB-047.1`, `DatabaseIntegrityConcurrencyAndLocaleTest.kt`)*:
+     • Seed real Robolectric `WorkoutSummaries.db` with workouts spanning epoch digit boundaries (e.g. `2001-09-09 01:46:39` = `999999999` vs `2001-09-09 01:46:40` = `1000000000`) and verify `getWorkoutsInRangeCursor` and `getStatsForPeriod` return exact numeric range matches (not lexicographical mismatches).
+     • Verify `getStartTime` binds `timeZone` safely (rejecting SQL injection strings like `"localtime') UNION SELECT 'hack'--"`, handling null inputs safely), `getStatsForPeriod` rejects non-allowlisted `column` names with `IllegalArgumentException`, and `WorkoutSamplesDatabaseManager.applyAltitudeDriftCorrection` validates/quotes `samplesTable`, rejects blank/`> 64`-char/non-finite inputs, and executes drift shifts cleanly with bound parameters. Tag `@Tst("TST-STB-047.1")`.
+  2. *Thread-Safe EXIF `DateTimeFormatter` & `destFile` Rollback Cleanup (`TST-STB-047.2`, `DatabaseIntegrityConcurrencyAndLocaleTest.kt`)*:
+     • Execute concurrent multi-threaded `WorkoutPhotoManager.parseExifDateTime` calls across multiple dates and verify `ZoneId.systemDefault()` changes take effect immediately with zero parse corruption/exceptions.
+     • Simulate `registerPhotoFile` failure/exception and stream-copy failure inside `WorkoutPhotoManager.addPhoto` and assert zero leaked `photo_*.jpg` files remain in `workout_photos/<id>/`. Tag `@Tst("TST-STB-047.2")`.
+  3. *Concurrency, Transactions, `v37->v38` / `v5->v6` `UNIQUE` Migrations & Marker-Race Fencing (`TST-STB-047.3`, `DatabaseIntegrityConcurrencyAndLocaleTest.kt`, `SqliteSchemaParityContractTest.kt`, `DatabaseMigrationIndexTest.kt`, `EquipmentDeduplicationMigrationTest.kt`, `ItpmsCalibrationCarryOverStoreTest.kt`, `ClimbsDatabaseManagerTest.kt`)*:
+     • Verify `RoutesDatabaseManager.mDatabase` is `@Volatile` (reflection `Modifier.isVolatile`) and `deleteRoute` deletes waypoints + route atomically inside a transaction (rollback on failure preserves both).
+     • Verify `ClimbsDatabaseManager` constructor is non-public (`internal`), normalizes to `applicationContext`, and executes `insertClimbWithDeduplication`/`deduplicateExistingClimbs` atomically inside SQLite transactions.
+     • Verify `EquipmentDbHelper` `v5 -> v6` trims whitespace `StravaId` values, deduplicates legacy duplicate `Links(EquipmentId, ANTDeviceId)` and duplicate non-empty `Equipment(StravaId)` rows before creating symmetric `UNIQUE` indexes (`SqliteSchemaParityContractTest` + `PRAGMA index_list`), `EquipmentReconciliationHelper.reconcileDuplicates` succeeds on v6 without `SQLiteConstraintException` (deletes dup rows before canonical update, `CONFLICT_IGNORE` links), `updateEquipment` propagates DB failures without calling `notifyEquipmentLinksChanged` while `EquipmentViewModel.updateEquipment` catches DB failures without crashing (and rethrows `CancellationException`), `updateEquipment`/`addEquipment` tolerate duplicate `linkedDeviceIds` under `CONFLICT_REPLACE`, `addDeviceLink` & `addOrUpdateStravaGear` (including 2+ unlinked same-name rows) produce zero duplicates/constraint crashes, `setEquipmentLinks` skips unknown names (zero `EQUIPMENT_ID = -1` rows) while preserving wheel positions transactionally, and `addEquipment` with out-of-range `frameType` (e.g. `-1`, `99`) persists `BSportType.UNKNOWN.name()`.
+     • Verify `WorkoutSummariesDbHelper` `v37 -> v38` deduplicates legacy `ExtremumValues` rows (keeping `MAX(_id)`) and upgrades `idx_extrema_workout_sensor_extrema` to `UNIQUE` symmetrically (`SqliteSchemaParityContractTest`), `updateExtremaValue` preserves untouched `LATITUDE`/`LONGITUDE`/`COUNT` without inserting duplicates, and `ImportEngine.copyRelatedRows` cleanly imports legacy pre-v38 duplicate extrema rows into v38 under `CONFLICT_REPLACE`.
+     • Verify `DatabaseBackfillManager` atomically coordinates `isPowerPeakBackfillRunning`, `powerPeakBackfillRequestGeneration`, and marker deletion under `markerLock` so a post-restore marker arriving mid-scan or at scan completion is never dropped or skipped. Tag `@Tst("TST-STB-047.3")`.
+  4. *Data Integrity, Bounded Seeding, Non-Finite Guards & `Locale("tr", "TR")` Regression (`TST-STB-047.4`, `DatabaseIntegrityConcurrencyAndLocaleTest.kt`, `WorkoutSummariesAltitudeShiftTest.kt`, `ElevationCacheDatabaseManagerTest.kt`, `HrvReadinessCalculatorTest.kt`)*:
+     • Verify `ElevationCacheDatabaseManager.putBatchElevations` preserves `DEM_CACHE > ROUTE_SEED > SEGMENT_SEED` priority via SQLite 3.19-safe conditional `UPDATE` + `CONFLICT_IGNORE`, `toE5` throws `IllegalArgumentException` on `NaN`/`±Infinity`/`|coord| > 180` while `putElevation`/`putElevationE5`/`getElevationItem`/`putBatchElevations` safely return `-1L`/`null`/skip without crashing or writing Null-Island `0`, and `seedFromRoutes`/`seedFromSegments` stream cleanly in bounded batches skipping 2D routes and non-finite points.
+     • Verify `WorkoutSummariesDatabaseManager.shiftAltitudeData` Case B interpolates strictly over `[t0Ms, t1Ms]` anchored to `TIME_START` (leaving points `<= t0Ms` unshifted and points `>= t1Ms` shifted by `+offset`) and recomputes `MIN`/`MAX`/`AVG`; `migrateOneWorkout` populates streams for `< 20s` (e.g. 5-row) workouts starting at row `0`; `deleteWorkout` checks `dbSummaries` open before `getBaseFileName` and returns `false` while preserving photo files when closed.
+     • Verify `KnownLocationsDatabaseManager` (`learnLocation`, `recordWorkoutStart`) rejects `±Infinity` altitudes (never persisting `Long.MAX_VALUE`), `HrvReadinessCalculator` filters `NaN`/`±Infinity` `lnRmssd` (returning `CALIBRATING`, never `OPTIMAL`), and `EquipmentAndSportTypeDiscoveryManager.resolveSportType` returns default sport ID on empty sport lists without `NoSuchElementException` and calls `getLinkedSportTypeIds` only once.
+     • Execute under `Locale.setDefault(Locale("tr", "TR"))` (restored in `finally`) verifying `WorkoutSource.fromString("fit") == FIT`, `WheelPosition.fromString("front") == FRONT`, `WheelPosition.fromString("unspecified") == UNSPECIFIED`, `WorkoutClusterSimilarityMath.normalizeComparisonName("BIKE Ride #2") == "bike ride"`, `EquipmentReconciliationHelper` Strava ID filtering on `"BIKE"/"bike"`, and `WorkoutClusterRepository.getCandidateClustersForWorkout` sorting without Turkish dotted-I corruption. Tag `@Tst("TST-STB-047.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.159` | 2026-12-08 | Lane 1 Author (`ATT-10136`, `--as agent1`) | `ATT-10136` | Promoted `TST-STB-047` (`TST-STB-047.1`–`.4`, `@Tst`-linked in `DatabaseIntegrityConcurrencyAndLocaleTest.kt` `13/13` PASS) to `[Verified]` after `140/140` Tier-1 targeted tests PASS across `19` suites (including `SqliteSchemaParityContractTest` `9/9`, `DatabaseMigrationIndexTest` `7/7`, `EquipmentDeduplicationMigrationTest` `3/3`, `ItpmsCalibrationCarryOverStoreTest` `4/4`, `EquipmentViewModelRetiredTest` `5/5`, `DatabaseBackfillManagerTest` `9/9`, `ElevationCacheDatabaseManagerTest` `14/14`, `ClimbsDatabaseManagerTest` `11/11`, `HrvReadinessCalculatorTest` `7/7`, `ArchitectureConformanceContractTest` `14/14`, `DetailedDesignParityContractTest` `3/3`, `DatabaseSchemaRegistryParityContractTest` `2/2`), and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10136/`). |
+| `1.0.158` | 2026-12-08 | Lane 1 Author (`ATT-10136`, `--as agent1`) | `ATT-10136` | Gate 3 (`ATT-10332`) Rev 2 hardening of `[Planned]` `TST-STB-047` (`.3`–`.4`): added verification for v6 `EquipmentReconciliationHelper.reconcileDuplicates` delete-before-update, multi-unlinked-row `addOrUpdateStravaGear`, `CONFLICT_REPLACE` `LINKS` & `ImportEngine.copyRelatedRows` pre-v38 duplicate extrema merge, `EquipmentViewModel.updateEquipment` failure containment, `deleteWorkout` pre-`getBaseFileName` closed-DB guard, `toE5` `IllegalArgumentException` vs caller pre-validation, SQLite 3.19-safe `putBatchElevations`, and atomic `markerLock` release/re-check in `DatabaseBackfillManager`. |
+| `1.0.157` | 2026-12-08 | Lane 1 Author (`ATT-10136`, `--as agent1`) | `ATT-10136` | Added `[Planned]` `TST-STB-047` (`TST-STB-047.1`–`.4`) covering SQLite numeric epoch comparisons & SQL allowlisting/binding, thread-safe `DateTimeFormatter` + `destFile` rollback cleanup, `@Volatile`/transactional/`v37->v38` & `v5->v6` `UNIQUE` index migrations + `DatabaseBackfillManager` marker-race fencing, and `ElevationCache`/`shiftAltitudeData`/`migrateOneWorkout`/`deleteWorkout`/`KnownLocations`/`HrvReadinessCalculator`/`EquipmentAndSportTypeDiscoveryManager`/`Locale("tr", "TR")` regression tests (`ATT-10093` *G-07*/*G-08*/*G-11*/*G-12*). |
 | `1.0.158` | 2026-12-09 | Lane 3 Author (`ATT-10334`, `--as agent1`) | `ATT-10334` | Promoted `TST-PRO-151` (`TST-PRO-151.1`–`.4`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `48/48` `test_auto_gate.py` PASS, `77/77` `test_generate_test_evidence.py` + `test_jira_util.py` PASS, and `verify_requirement_governance.py` `100%` PASS. |
 | `1.0.157` | 2026-12-09 | Lane 3 Author (`ATT-10334`, `--as agent1`) | `ATT-10334` | Refined `[Planned]` `TST-PRO-151.1` covering the 3-tier `<= max(80, len(tier0))` cap across Tier 0/Tier 1/Tier 2 (including `SHARED_INFRA`/`DATABASE_INFRA` subtree and cross-package direct callers), tightened `stem_pat` comment/fixture isolation, `--no-suite-cap`/`0` override, and per-tier/deferred telemetry in `evidence_summary.json` & gate report markdown. |
 | `1.0.156` | 2026-12-08 | Lane 3 Author (`ATT-10138`, `--as agent1`) | `ATT-10138` | Promoted `TST-STB-046` (`TST-STB-046.1`–`.4`, `@Tst`-linked in `DatabaseStabilityAndBatchQueryTest.kt` & `SqliteSchemaParityContractTest.kt`) to `[Verified]` after `190/190` targeted tests PASS across 18 suites, `:app:detekt` `0` unbaselined issues, and `auto_gate.py --write-bundle`. |

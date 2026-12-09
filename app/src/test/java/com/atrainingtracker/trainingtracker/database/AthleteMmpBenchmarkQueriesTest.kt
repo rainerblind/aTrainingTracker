@@ -180,6 +180,8 @@ class AthleteMmpBenchmarkQueriesTest {
 
     @Test
     fun queryDensityGrid_enforcesMinimum3DistinctWorkoutsAndDeduplicatesSameWorkoutRows_TST_SET_140_1() {
+        // Simulate legacy pre-v38 DB without UNIQUE extrema index so query-level deduplication is exercised (ATT-10136)
+        db.execSQL("DROP INDEX IF EXISTS idx_extrema_workout_sensor_extrema")
         // 2 valid workouts in 42d (one containing duplicate rows for the same duration) -> must NOT pass >= 3 threshold!
         insertWorkout(201L, "Ride 1", "2026-08-01 08:00:00")
         insertPeak(201L, SensorType.POWER_PEAK_5M, 240.0)

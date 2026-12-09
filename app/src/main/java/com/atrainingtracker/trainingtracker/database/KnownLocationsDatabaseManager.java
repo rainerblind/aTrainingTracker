@@ -385,7 +385,8 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
      * authoritative DEM elevations, user-locked values, and established baselines.
      */
     public void learnLocation(@Nullable LatLng pos, @Nullable Double altitude, @NonNull ExtremaType type) {
-        if (pos == null || altitude == null || altitude.isNaN()) return;
+        if (pos == null || altitude == null || !Double.isFinite(altitude)
+                || !Double.isFinite(pos.latitude) || !Double.isFinite(pos.longitude)) return;
 
         synchronized (this) {
             SQLiteDatabase db = getDatabase();
@@ -426,7 +427,7 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
     }
 
     public void recordWorkoutStart(@Nullable LatLng pos, @Nullable Double altitude) {
-        if (pos == null) return;
+        if (pos == null || !Double.isFinite(pos.latitude) || !Double.isFinite(pos.longitude)) return;
 
         synchronized (this) {
             SQLiteDatabase db = getDatabase();
@@ -446,8 +447,9 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
                     if (DEBUG) Log.d(TAG, "Recorded workout start for '" + existing.name + "': hitCount incremented to " + (existing.hitCount + 1));
                 } else {
                     String name = com.atrainingtracker.trainingtracker.location.LocationNameResolver.resolveLocationNameBlocking(mContext, pos.latitude, pos.longitude);
-                    double altToStore = (altitude != null && !altitude.isNaN()) ? Math.round(altitude) : 0.0;
-                    ElevationSource source = (altitude != null && !altitude.isNaN()) ? ElevationSource.AUTO_LEARNED : ElevationSource.LEGACY_RAW;
+                    boolean hasValidAlt = altitude != null && Double.isFinite(altitude);
+                    double altToStore = hasValidAlt ? Math.round(altitude) : 0.0;
+                    ElevationSource source = hasValidAlt ? ElevationSource.AUTO_LEARNED : ElevationSource.LEGACY_RAW;
                     MyLocation created = addNewLocation(name, altToStore, DEFAULT_RADIUS, pos.latitude, pos.longitude, ExtremaType.START, false, source);
                     if (created != null && source == ElevationSource.LEGACY_RAW) {
                         healLegacyLocationsAsync();
