@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.100  
+**Version**: 1.0.101  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -1246,12 +1246,13 @@
 **Invariants**: Pure mathematical comparison and non-destructive UI action; Power and HR anchor updates with explicit confirmation; no automated silent overwrites; 100% 9-language localization parity.
 
 
-### REQ-PER-038: Model DFA a1 Autonomic Durability, Two-Tier Duration Regimes, Drift & Iso-Intensity Pace/Power Bins [Verified]
+### REQ-PER-038: Model DFA a1 Autonomic Durability, Two-Tier Duration Regimes, Drift & Iso-Intensity Pace/Power Bins [Implemented] (Reverted: ATT-10351)
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-PER-046`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
+- **Reverted By**: `ATT-10351` (2026-12-09) — Severity-major follow-up bug ATT-10351 filed against accepted ticket ATT-10309
 - **Implementation**: `HrvDurabilityCalculator.kt`, `ExtremaType.java`, `HrvPostWorkoutRecomputer.kt`, `WorkoutData.kt`, `WorkoutDataMapper.kt`, `HrvDurabilityCard.kt`, `WorkoutDetailTabbedContent.kt`, `strings_hrv.xml`
 - **Rationale**: During sustained endurance workouts (`>= 40 min`), `DFA a1` progressively declines at a given external workload due to autonomic fatigue, vagal withdrawal, and cardiovascular drift (*Rogers et al. 2021; Gronwald et al. 2021*). While `REQ-PER-036` truncates threshold estimation at 60 minutes to prevent fatigue distortion, quantifying the rate of `DFA a1` decline at matched intensity across both standard (`40–70 min`) and long (`>= 70 min`) endurance sessions provides an actionable Autonomic Durability metric ($\Delta\alpha_{1,\%}$) that complements cardiovascular stroke-volume Heart Efficiency drift ($\Delta C_{\text{O}_2}\%$) in `ATT-4842`, formatted in unit-aware running Pace (`min/km` or `min/mile`) when power is absent. The system SHALL compute, persist, and visualize autonomic durability:
 - **Description**:
