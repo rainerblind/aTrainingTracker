@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.119  
+**Version**: 1.0.122  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Tests**: 136
+**Total Tests**: 137
 
 ---
 
@@ -2128,6 +2128,27 @@
 
 ---
 
+### TST-SET-149: Polar H10 200 Hz 3D Sternum Live `GROUND_CONTACT_BALANCE` & Capability Gating Verification Suite (`ATT-10359`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-SET-149` (`REQ-SET-149.1`–`.4`)
+- **Component**: `PolarH10GroundContactBalanceTracker.kt`, `PolarH10RunningDynamicsEstimator.kt`, `PolarOnlineStreamingBridge.kt`, `HrmSensorCapabilityHelper.kt`, `DeviceType.java`
+- **Jira**: `ATT-10359`
+- **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Test Description**:
+  1. *Synthetic 3D Asymmetric L/R Accuracy & SO(3) Orientation Invariance (`TST-SET-149.1`, `PolarH10RunningDynamicsEstimatorTest`)*:
+     • Feed deterministic 200 Hz 3D sternum waveforms (`50/50`, `52/48`, `48/52` L/R GCT splits at `170 spm`) in upright, `35°+25°` tilted/twisted, and `180°` upside-down orientations; assert `latestGroundContactBalancePct` converges within `±0.5%` of ground truth (`50.0%`, `52.0%`, `48.0%`) with `<= 0.1%` tilt/inversion delta and zero regression to `VO`/`GCT` or `ATT-10361` sub-sample `IC`/`TO` precision.
+  2. *SNR/Orientation Hysteresis, Walking `< 130 spm`, Standstill/Gap Suppression & Archived `2026-12-07_173436` Forest-Run Replay (`TST-SET-149.2`, `PolarH10RunningDynamicsEstimatorTest`)*:
+     • Verify 1D vertical-only waveforms, low lateral SNR (`< 0.25 m/s²`), ambiguous sagittal orientation, `< 130.0 spm` walking, `>= 2.5 s` standstill, `> 500 ms` gaps, and `reset()` suppress `GROUND_CONTACT_BALANCE` cleanly to `null` (emitting `null` at most once per active-to-suppressed transition, zero redundant `null` spam) and recover cleanly without stale walking contamination.
+     • Conditional on `/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry/2026-12-07_173436.polar_raw.csv.gz` existing locally (`Assume.assumeTrue`), replay Polar H10 `250FA637` (`738,180` samples) via `PolarRawTelemetryReader` and assert: active running emits `> 8,000` balance samples with `mean` in `48.0..52.0% L` and `stdev <= 2.0%`, `0` emissions during `2218..2260 s` stop, and `180°` upside-down replay matches upright mean within `<= 0.05%`.
+  3. *Dynamic `PolarOnlineStreamingBridge` Registration, Teardown & Bounded Heap (`TST-SET-149.3`, `PolarOnlineStreamingBridgeTest`, `PolarDualImuBoundedHeapStressTest`)*:
+     • Verify Polar H10 in `BSportType.RUN` dynamically registers `SensorType.GROUND_CONTACT_BALANCE`, publishes valid `(0.0, 100.0]` values from 200 Hz 3D ACC frames, and unregisters/resets cleanly on sport switch (`RUN -> BIKE`), `unregisterSensors()`, and `shutDown()`; verify Verity Sense (`isVeritySense == true`) and non-running sports never register `GROUND_CONTACT_BALANCE`, and `PolarDualImuBoundedHeapStressTest` stays bounded.
+  4. *H10-Only Capability Gating, `DeviceType` Mapping & Governance Contracts (`TST-SET-149.4`, `HrmSensorCapabilityHelperTest`, `DeviceTypeSensorMappingTest`, `RunningDynamicsFormattersAndMathTest`, `SensorSourceDialogPriorityTest`, Contracts)*:
+     • Verify `HrmSensorCapabilityHelper.requiresPolarLiveImu(GROUND_CONTACT_BALANCE) == true` and `isSensorSupported()` admits ONLY opted-in Android 13+ BLE Polar H10 (excluding Verity Sense, ANT+, non-Polar/H9, API `< 33`, and `polarLiveImuEnabled == false`).
+     • Verify `DeviceType.getDeviceTypeList(GROUND_CONTACT_BALANCE)` includes `DeviceType.HRM` while `STEP_LENGTH`/`VERTICAL_RATIO` exclude `DeviceType.HRM`, `SensorSourceDialog` lists only opted-in paired H10 for `GROUND_CONTACT_BALANCE`, and `ArchitectureConformanceContractTest` (`PolarOnlineStreamingBridge.kt <= 1,496 / 1,500` LoC), `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`, `:app:detekt`, and `verify_requirement_governance.py` pass `100%` (`Localization Parity: N/A - 0 string changes`).
+- **Verification Evidence**: Verified (`ATT-10359`, `141/141 PASS` across 10 targeted Tier-1 & governance suites incl. Stage 6 Bounce 1/5 heal, `0` new Kotlin warnings, `N/A - 0 string changes`): `PolarH10RunningDynamicsEstimatorTest` (`13/13`, incl. `testGroundContactBalance_asymmetric3DWaveformsAndSo3OrientationInvariance_TST_SET_149_1`, `testGroundContactBalance_snrAndAllFiveSuppressionPathsEmitSingleNullAndRecover_TST_SET_149_2`, `testGroundContactBalance_sagittalAmplitudeDipUnlocksOnceAndDoesNotPairStalePreUnlockStep_TST_SET_149_2`, `testGroundContactBalance_archived20261207ForestRun_stableAndInversionInvariant_TST_SET_149_2`, and `ATT-10361` `subSampleCrossingInterpolation_eliminates5MsQuantizationWhilePreservingCalibratedGct_tstFil079_1`), `PolarOnlineStreamingBridgeTest` (`83/83`, incl. `testH10Running200HzActivation_publishesGroundContactBalance_andCleansUpOnSwitchAndShutdown_TST_SET_149_3`, `testOnAccumulatorsReset_whileConnectedOnRun_clearsDynamicsAndPreventsWorkoutCarryover_TST_SET_149_3`), `PolarDualImuBoundedHeapStressTest` (`1/1`), `HrmSensorCapabilityHelperTest` (`5/5`, incl. `testPolarLiveImuOptInAndAndroid13PlusGating_TST_CON_064_1`), `DeviceTypeSensorMappingTest` (`5/5`, incl. `testGroundContactBalanceMapping_includesHrmAndAttFused_TST_SET_149_4`), `RunningDynamicsFormattersAndMathTest` (`5/5`), `SensorSourceDialogPriorityTest` (`8/8`), `ArchitectureConformanceContractTest` (`15/15`), `DetailedDesignParityContractTest` (`3/3`), `InterfaceSignatureDriftContractTest` (`3/3`); evidence bundle at `docs/engineering/test_evidence/tickets/ATT-10359/`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2248,3 +2269,6 @@
 | `1.0.117` | 2026-12-10 | Lane 3 Author (`ATT-10382`, `--as agent1`) | `ATT-10382` | Refined `TST-SET-121` (`[Planned]`, added `TST-SET-121.5`–`.7`, symmetric `REQ-SET-119.4`): added typed controller failure classification tests (`SENSOR_UNREACHABLE`, `TRANSFER_TIMEOUT`, `PROTOCOL_ERROR`, `NO_RECORDING_FOUND`, `UNKNOWN`), coordinator/banner truthful copy & stop-time honesty verification, 9-locale `TranslationParityTest`, `PolarVeritySenseOfflineController.kt <= 1,500` LoC check, and Light/Dark + `de` stress-locale `Rule 8.5` visual verification. |
 | `1.0.118` | 2026-12-10 | Lane 3 Author (`ATT-10382`, `--as agent1`) | `ATT-10382` | Promoted `TST-SET-121` (`TST-SET-121.5`–`.7`) to `[Verified]` with verbatim passing test citations (`119/119 PASS` across 7 targeted suites incl. `PolarH10OfflineControllerTest` `33/33`, `PolarVeritySenseOfflineControllerTest` `34/34`, `PolarRetrySyncCoordinatorTest` `6/6`, `PolarH10RetrySyncBannerTest` `13/13`, `EditWorkoutPolarRetrySyncUiTest` `6/6`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `15/15`; EN & DE `360.dp` Light/Dark PNGs inspected via `read_file`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10382/`). |
 | `1.0.119` | 2026-12-10 | Lane 3 Author (`ATT-10382`, `--as agent1`) | `ATT-10382` | Stage 6 Bounce 1/5 heal: added Verity Sense stop-time failure recording + foreign `TimeoutCancellationException` handling, listing PFTP error classification (`PROTOCOL_ERROR` vs `NO_RECORDING_FOUND`), `PolarRetrySyncCoordinator` `MAX_STATE_ENTRIES = 64` bounded eviction test, and `appContext` capture in `PolarPendingRetrySyncSection` (`122/122` targeted Tier-1 PASS). |
+| `1.0.120` | 2026-12-10 | Lane 2 Author (`ATT-10359`, `--as agent1`) | `ATT-10359` | Added `TST-SET-149` (`[Planned]`, `.1`–`.4`, strictly symmetric `REQ-SET-149`) covering 3D synthetic asymmetric L/R & SO(3) orientation invariance, SNR/walk/standstill/gap suppression + conditional archived `2026-12-07_173436.polar_raw.csv.gz` full-session replay, dynamic `PolarOnlineStreamingBridge` registration/teardown/bounded-heap verification, and H10-only `HrmSensorCapabilityHelper`/`DeviceType`/`SensorSourceDialog` gating & contracts (`N/A - 0 string changes`). |
+| `1.0.121` | 2026-12-10 | Lane 1 Author (`ATT-10359`, `--as agent1`) | `ATT-10359` | Promoted `TST-SET-149` (`.1`–`.4`) to `[Verified]` with verbatim passing citations (`139/139 PASS` across 10 targeted Tier-1 & contract suites incl. `PolarH10RunningDynamicsEstimatorTest` `12/12`, `PolarOnlineStreamingBridgeTest` `82/82`, `PolarDualImuBoundedHeapStressTest` `1/1`, `HrmSensorCapabilityHelperTest` `5/5`, `DeviceTypeSensorMappingTest` `5/5`, `RunningDynamicsFormattersAndMathTest` `5/5`, `SensorSourceDialogPriorityTest` `8/8`, `ArchitectureConformanceContractTest` `15/15`, `DetailedDesignParityContractTest` `3/3`, `InterfaceSignatureDriftContractTest` `3/3`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10359/`). |
+| `1.0.122` | 2026-12-10 | Lane 1 Author (`ATT-10359`, `--as agent1`) | `ATT-10359` | Stage 6 Bounce 1/5 heal: wired `resetCadenceEstimators()` inside `PolarOnlineStreamingBridge.onAccumulatorsReset()`, switched `PolarH10RunningDynamicsEstimator.reset()` to symmetrical `suppressVo()`/`suppressGct()`/`balanceTracker.suppress()`, cleared stale pre-unlock step state via `clearPrevStep()` on sagittal/cross-norm unlocks in `PolarH10GroundContactBalanceTracker` (`228/230` LoC), and added 2 targeted regression tests (`141/141 PASS` across 10 targeted Tier-1 & contract suites). |

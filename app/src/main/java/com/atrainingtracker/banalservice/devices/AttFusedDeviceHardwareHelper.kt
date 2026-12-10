@@ -294,8 +294,9 @@ internal object AttFusedDeviceHardwareHelper {
             }
             Sensor.TYPE_ROTATION_VECTOR,
             Sensor.TYPE_GAME_ROTATION_VECTOR -> event.values?.let {
+                val isWorldYawRef = event.sensor.type == Sensor.TYPE_ROTATION_VECTOR
                 horizontal.ingestRotationVector(it, nowMs)
-                runningDynamics?.onRotationVectorSample(it, nowMs)
+                runningDynamics?.onRotationVectorSample(it, nowMs, isWorldYawRef)
             }
             Sensor.TYPE_STEP_DETECTOR -> {
                 val mode = horizontal.ingestStepEvent(nowMs)
@@ -306,6 +307,7 @@ internal object AttFusedDeviceHardwareHelper {
                 if (vals != null && horizontal.ingestGyroEvent(vals, event.timestamp, nowMs)) {
                     val mode = horizontal.currentCarriageMode
                     cadence.onGyroSample(vals, nowMs, mode, horizontal.isGlanceActiveForCurrentMode(mode, nowMs))
+                    runningDynamics?.onGyroscopeSample(vals, nowMs)
                 }
             }
         }

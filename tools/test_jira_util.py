@@ -2639,6 +2639,50 @@ class TestWeeklyPoSessionPillar(unittest.TestCase):
         selected = jira_util.select_greedy_bin_pack_tickets(ranked, max_lanes=3, require_tier=True)
         self.assertEqual([i["key"] for i in selected], ["ATT-9003"])
 
+    def test_pack_sprint_selects_operational_kw_retro_review_tickets_like_att_10105(self):
+        """ATT-10426: pack-sprint selects operational KWnn + retro-review/retroactive/retro tickets normally."""
+        ranked = [
+            {
+                "key": "ATT-9990",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung"},
+                    "summary": "Wochen Review & Retro - 2026-KW50",
+                    "status": {"name": "Zu erledigen"},
+                    "parent": {"key": "ATT-232"},
+                    "labels": ["weekly-retro", "tier-c"],
+                    jira_util.STORY_POINTS_FIELD: 1.0,
+                },
+            },
+            {
+                "key": "ATT-10105",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung"},
+                    "summary": (
+                        "Harden Stage 6 second-vendor resilience: Opus (M402) fallback before Gemini, "
+                        "controlled fallback-reason enum, mandatory provenance fields & KW49 tier-a "
+                        "retro-review (Q49-01/Q49-02)"
+                    ),
+                    "status": {"name": "Zu erledigen"},
+                    "parent": {"key": "ATT-232"},
+                    "labels": ["claude-audit", "dual-vendor", "process", "qa-sample-2026-kw49", "severity-major", "tier-c"],
+                    jira_util.STORY_POINTS_FIELD: 3.0,
+                },
+            },
+            {
+                "key": "ATT-10106",
+                "fields": {
+                    "issuetype": {"name": "Bug"},
+                    "summary": "Fix retroactive KW49 export and KW50 retro-review telemetry",
+                    "status": {"name": "Zu erledigen"},
+                    "parent": {"key": "ATT-123"},
+                    "labels": ["severity-major", "tier-c"],
+                    jira_util.STORY_POINTS_FIELD: 1.0,
+                },
+            },
+        ]
+        selected = jira_util.select_greedy_bin_pack_tickets(ranked, max_lanes=3, require_tier=True)
+        self.assertEqual([i["key"] for i in selected], ["ATT-10105", "ATT-10106"])
+
     @tst("TST-PRO-135.4")
     @patch("jira_util.create_issue", return_value="ATT-10999")
     @patch("jira_util.paged_jql_search", return_value=[])

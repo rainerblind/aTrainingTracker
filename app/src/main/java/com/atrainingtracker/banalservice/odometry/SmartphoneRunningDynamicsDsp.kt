@@ -20,6 +20,7 @@ package com.atrainingtracker.banalservice.odometry
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
@@ -41,6 +42,12 @@ internal object SmartphoneRunningDynamicsDsp {
     const val DT_EMA_ALPHA = 0.08
     const val STANDSTILL_TIMEOUT_MS = 2_500L
     const val ROTVEC_STALENESS_MS = 2_000L
+    const val GYRO_STALENESS_MS = 500L
+    const val HEADING_STALENESS_MS = 5_000L
+    const val MIN_HEADING_SPEED_MPS = 1.2
+    const val MIN_ROTVEC_DIFF_DT_SEC = 0.005
+    const val MAX_ROTVEC_DIFF_DT_SEC = 0.10
+    const val MIN_QUAT_DIFF_VEC_NORM = 1e-12
 
     const val MIN_ROTVEC_VALUES = 3
     const val FULL_ROTVEC_VALUES = 4
@@ -113,6 +120,44 @@ internal object SmartphoneRunningDynamicsDsp {
         ax: Double, ay: Double, az: Double, qx: Double, qy: Double, qz: Double, qw: Double
     ): Double = quaternionWorldUpX(qx, qy, qz, qw) * ax +
         quaternionWorldUpY(qx, qy, qz, qw) * ay + quaternionWorldUpZ(qx, qy) * az
+
+    /** Projects **raw** body specific force `a` onto ENU `e_Left = (-sin(psi), cos(psi), 0)` (`REQ-FIL-080.1`). */
+    @Suppress("LongParameterList")
+    fun projectWorldLeftRawAcc(
+        ax: Double, ay: Double, az: Double, qx: Double, qy: Double, qz: Double, qw: Double, headingRad: Double
+    ): Double {
+        val aE = (1.0 - 2.0 * (qy * qy + qz * qz)) * ax +
+            2.0 * (qx * qy - qw * qz) * ay + 2.0 * (qx * qz + qw * qy) * az
+        val aN = 2.0 * (qx * qy + qw * qz) * ax +
+            (1.0 - 2.0 * (qx * qx + qz * qz)) * ay + 2.0 * (qy * qz - qw * qx) * az
+        return -sin(headingRad) * aE + cos(headingRad) * aN
+    }
+
+    /** Short-arc finite-diff body `omega` (`rad/s`) from `q0 -> q1` (`dqW < 0 -> negate dq`, `REQ-FIL-080.1`). */
+    @Suppress("LongParameterList")
+    fun computeBodyAngularVelocity(
+        x0: Double, y0: Double, z0: Double, w0: Double,
+        x1: Double, y1: Double, z1: Double, w1: Double, dtSec: Double, outOmega: DoubleArray
+    ): Boolean {
+        if (!dtSec.isFinite() || dtSec < MIN_ROTVEC_DIFF_DT_SEC || dtSec > MAX_ROTVEC_DIFF_DT_SEC) return false
+        var dx = w0 * x1 - x0 * w1 - y0 * z1 + z0 * y1
+        var dy = w0 * y1 + x0 * z1 - y0 * w1 - z0 * x1
+        var dz = w0 * z1 - x0 * y1 + y0 * x1 - z0 * w1
+        var dw = w0 * w1 + x0 * x1 + y0 * y1 + z0 * z1
+        if (dw < 0.0) { dx = -dx; dy = -dy; dz = -dz; dw = -dw }
+        val vecNorm = sqrt(dx * dx + dy * dy + dz * dz)
+        return when {
+            !vecNorm.isFinite() || !dw.isFinite() -> false
+            vecNorm <= MIN_QUAT_DIFF_VEC_NORM -> {
+                outOmega[0] = 0.0; outOmega[1] = 0.0; outOmega[2] = 0.0; true
+            }
+            else -> {
+                val s = (2.0 * atan2(vecNorm, dw)) / (dtSec * vecNorm)
+                outOmega[0] = dx * s; outOmega[1] = dy * s; outOmega[2] = dz * s
+                outOmega[0].isFinite() && outOmega[1].isFinite() && outOmega[2].isFinite()
+            }
+        }
+    }
 
     /** Schmitt-trigger alignment latch validating `0.25 Hz` `ROTVEC` world-up & DC vs 3D gravity (`REQ-FIL-079.1`). */
     @Suppress("LongParameterList", "ReturnCount")
@@ -210,39 +255,42 @@ internal object SmartphoneRunningDynamicsDsp {
         return dampedVoCm.takeIf { it.isFinite() && it in RAW_VO_SANITY_MIN_CM..RAW_VO_SANITY_MAX_CM }
     }
 
-    /**
-     * Computes single-step Ground Contact Time (`ms`) from the `8.0 Hz` low-pass filtered stance
-     * waveform using local peak search and `0.12` relative floor boundary sub-sample interpolation.
-     */
-    @Suppress("ReturnCount")
-    fun detectStanceDurationMs(
-        historyStanceMps2: DoubleArray,
-        historyTsMs: LongArray,
-        totalPushed: Int,
-        bpPeakIdx: Int,
-        approxStepSamples: Int
-    ): Double? {
+    /** Zero-allocation mutable holder populated by [detectStanceDuration] (`REQ-FIL-080.1`). */
+    class StanceDetectionResult(
+        var valid: Boolean = false, var gctMs: Double = 0.0,
+        var icIdx: Int = -1, var peakIdx: Int = -1, var toIdx: Int = -1
+    ) {
+        fun clear() { valid = false; gctMs = 0.0; icIdx = -1; peakIdx = -1; toIdx = -1 }
+    }
+
+    /** Computes single-step GCT (`ms`) & stance boundaries `[icIdx..peakIdx..toIdx]` (`0.12` relative floor). */
+    @Suppress("LongParameterList", "ReturnCount")
+    fun detectStanceDuration(
+        historyStanceMps2: DoubleArray, historyTsMs: LongArray, totalPushed: Int,
+        bpPeakIdx: Int, approxStepSamples: Int, outResult: StanceDetectionResult
+    ): Boolean {
+        outResult.clear()
         val halfSpan = (approxStepSamples / 2).coerceIn(MIN_HALF_SPAN_SAMPLES, MAX_HALF_SPAN_SAMPLES)
         val oldestValid = max(0, totalPushed - HISTORY_CAPACITY + 2)
         val leftBound = max(oldestValid, bpPeakIdx - halfSpan)
         val rightBound = min(totalPushed - 2, bpPeakIdx + halfSpan)
-        if (bpPeakIdx - leftBound < MIN_BOUND_MARGIN || rightBound - bpPeakIdx < MIN_BOUND_MARGIN) return null
-
+        if (bpPeakIdx - leftBound < MIN_BOUND_MARGIN || rightBound - bpPeakIdx < MIN_BOUND_MARGIN) return false
         val peakIdx = findLocalStancePeakIdx(historyStanceMps2, bpPeakIdx, leftBound, rightBound)
-        if (peakIdx <= leftBound || peakIdx >= rightBound) return null
-
+        if (peakIdx <= leftBound || peakIdx >= rightBound) return false
         val aPeak = historyStanceMps2[peakIdx % HISTORY_CAPACITY]
-        val leftMin = minStanceInRange(historyStanceMps2, leftBound, peakIdx - 1)
-        val rightMin = minStanceInRange(historyStanceMps2, peakIdx + 1, rightBound)
-        val floor = HALF * (leftMin + rightMin)
+        val floor = HALF * (minStanceInRange(historyStanceMps2, leftBound, peakIdx - 1) +
+            minStanceInRange(historyStanceMps2, peakIdx + 1, rightBound))
         val amplitude = aPeak - floor
-        if (!amplitude.isFinite() || amplitude < MIN_STANCE_AMPLITUDE_MPS2) return null
-
+        if (!amplitude.isFinite() || amplitude < MIN_STANCE_AMPLITUDE_MPS2) return false
         val threshold = floor + STANCE_BOUNDARY_FRACTION * amplitude
-        val tIc = findLeftCrossingMs(historyStanceMps2, historyTsMs, peakIdx, leftBound, threshold)
-        val tTo = findRightCrossingMs(historyStanceMps2, historyTsMs, peakIdx, rightBound, threshold)
-        val rawGctMs = tTo - tIc
-        return if (rawGctMs.isFinite() && rawGctMs in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) rawGctMs else null
+        val icIdx = findLeftCrossingIdx(historyStanceMps2, peakIdx, leftBound, threshold)
+        val toIdx = findRightCrossingIdx(historyStanceMps2, peakIdx, rightBound, threshold)
+        val rawGctMs = interpolateRightCrossingMs(historyStanceMps2, historyTsMs, peakIdx, toIdx, threshold) -
+            interpolateLeftCrossingMs(historyStanceMps2, historyTsMs, peakIdx, icIdx, threshold)
+        if (!rawGctMs.isFinite() || rawGctMs !in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) return false
+        outResult.valid = true; outResult.gctMs = rawGctMs
+        outResult.icIdx = icIdx; outResult.peakIdx = peakIdx; outResult.toIdx = toIdx
+        return true
     }
 
     private fun detrendAndCenter(buf: DoubleArray, count: Int) {
@@ -299,51 +347,41 @@ internal object SmartphoneRunningDynamicsDsp {
         return minVal
     }
 
-    private fun findLeftCrossingMs(
-        stance: DoubleArray,
-        tsMs: LongArray,
-        peakIdx: Int,
-        leftBound: Int,
-        threshold: Double
+    private fun findLeftCrossingIdx(stance: DoubleArray, peakIdx: Int, leftBound: Int, threshold: Double): Int {
+        var idx = peakIdx
+        for (i in peakIdx downTo leftBound + 1) { idx = i; if (stance[i % HISTORY_CAPACITY] <= threshold) break }
+        return idx
+    }
+
+    private fun interpolateLeftCrossingMs(
+        stance: DoubleArray, tsMs: LongArray, peakIdx: Int, icIdx: Int, threshold: Double
     ): Double {
-        var icIdx = peakIdx
-        for (i in peakIdx downTo leftBound + 1) {
-            icIdx = i
-            if (stance[i % HISTORY_CAPACITY] <= threshold) break
-        }
         val baseTs = tsMs[icIdx % HISTORY_CAPACITY].toDouble()
         if (icIdx < peakIdx) {
-            val lowVal = stance[icIdx % HISTORY_CAPACITY]
-            val highVal = stance[(icIdx + 1) % HISTORY_CAPACITY]
-            if (highVal > lowVal) {
-                val frac = ((threshold - lowVal) / (highVal - lowVal)).coerceIn(0.0, 1.0)
-                val nextTs = tsMs[(icIdx + 1) % HISTORY_CAPACITY].toDouble()
-                return baseTs + frac * (nextTs - baseTs)
+            val lo = stance[icIdx % HISTORY_CAPACITY]; val hi = stance[(icIdx + 1) % HISTORY_CAPACITY]
+            if (hi > lo) {
+                val frac = ((threshold - lo) / (hi - lo)).coerceIn(0.0, 1.0)
+                return baseTs + frac * (tsMs[(icIdx + 1) % HISTORY_CAPACITY].toDouble() - baseTs)
             }
         }
         return baseTs
     }
 
-    private fun findRightCrossingMs(
-        stance: DoubleArray,
-        tsMs: LongArray,
-        peakIdx: Int,
-        rightBound: Int,
-        threshold: Double
+    private fun findRightCrossingIdx(stance: DoubleArray, peakIdx: Int, rightBound: Int, threshold: Double): Int {
+        var idx = peakIdx
+        for (i in peakIdx until rightBound) { idx = i; if (stance[i % HISTORY_CAPACITY] <= threshold) break }
+        return idx
+    }
+
+    private fun interpolateRightCrossingMs(
+        stance: DoubleArray, tsMs: LongArray, peakIdx: Int, toIdx: Int, threshold: Double
     ): Double {
-        var toIdx = peakIdx
-        for (i in peakIdx until rightBound) {
-            toIdx = i
-            if (stance[i % HISTORY_CAPACITY] <= threshold) break
-        }
         val baseTs = tsMs[toIdx % HISTORY_CAPACITY].toDouble()
         if (toIdx > peakIdx) {
-            val lowVal = stance[toIdx % HISTORY_CAPACITY]
-            val highVal = stance[(toIdx - 1) % HISTORY_CAPACITY]
-            if (highVal > lowVal) {
-                val frac = ((threshold - lowVal) / (highVal - lowVal)).coerceIn(0.0, 1.0)
-                val prevTs = tsMs[(toIdx - 1) % HISTORY_CAPACITY].toDouble()
-                return baseTs - frac * (baseTs - prevTs)
+            val lo = stance[toIdx % HISTORY_CAPACITY]; val hi = stance[(toIdx - 1) % HISTORY_CAPACITY]
+            if (hi > lo) {
+                val frac = ((threshold - lo) / (hi - lo)).coerceIn(0.0, 1.0)
+                return baseTs - frac * (baseTs - tsMs[(toIdx - 1) % HISTORY_CAPACITY].toDouble())
             }
         }
         return baseTs
@@ -357,16 +395,74 @@ internal class FixedRollingMean(capacity: Int) {
     private var count = 0
 
     fun pushAndAverage(value: Double): Double {
-        values[head] = value
-        head = (head + 1) % values.size
+        values[head] = value; head = (head + 1) % values.size
         if (count < values.size) count++
+        return currentMean()
+    }
+
+    fun currentMean(): Double {
+        if (count == 0) return 0.0
         var sum = 0.0
         for (i in 0 until count) sum += values[i]
         return sum / count
     }
 
-    fun clear() {
-        head = 0
-        count = 0
+    fun clear() { head = 0; count = 0 }
+}
+
+/** Chronologically ordered zero-allocation circular buffer for rolling autocorrelation/correlation. */
+internal class OrderedDoubleRing(private val capacity: Int) {
+    private val buf = DoubleArray(capacity)
+    private var head = 0
+    var size = 0; private set
+
+    fun push(value: Double) { buf[head] = value; head = (head + 1) % capacity; if (size < capacity) size++ }
+    fun pushAndMean(value: Double): Double { push(value); return mean() }
+    fun clear() { head = 0; size = 0 }
+    fun getChronological(i: Int): Double = buf[((if (size < capacity) 0 else head) + i) % capacity]
+
+    fun mean(): Double {
+        if (size == 0) return 0.0
+        var s = 0.0; for (i in 0 until size) s += getChronological(i); return s / size
+    }
+
+    fun centeredRms(): Double {
+        if (size == 0) return 0.0
+        val m = mean(); var sq = 0.0
+        for (i in 0 until size) { val d = getChronological(i) - m; sq += d * d }
+        return sqrt(sq / size)
+    }
+
+    fun lag1Autocorrelation(): Double {
+        if (size < 2) return 0.0
+        val m = mean(); var prev = getChronological(0) - m; var v = prev * prev; var c = 0.0
+        for (i in 1 until size) { val cur = getChronological(i) - m; v += cur * cur; c += cur * prev; prev = cur }
+        return if (v > MIN_VAR_EPS) c / v else 0.0
+    }
+
+    fun signAlternationFraction(): Double {
+        if (size < 2) return 0.0
+        var opp = 0
+        var prev = getChronological(0)
+        for (i in 1 until size) {
+            val cur = getChronological(i)
+            if (cur * prev < 0.0) opp++
+            prev = cur
+        }
+        return opp.toDouble() / (size - 1)
+    }
+
+    companion object {
+        private const val MIN_VAR_EPS = 1e-9
+        fun pearsonCorrelation(a: OrderedDoubleRing, b: OrderedDoubleRing): Double {
+            val n = minOf(a.size, b.size); if (n < 2) return 0.0
+            val ma = a.mean(); val mb = b.mean(); var sa = 0.0; var sb = 0.0; var sab = 0.0
+            for (i in 0 until n) {
+                val da = a.getChronological(i) - ma; val db = b.getChronological(i) - mb
+                sa += da * da; sb += db * db; sab += da * db
+            }
+            val den = sqrt(sa * sb)
+            return if (den > MIN_VAR_EPS) sab / den else 0.0
+        }
     }
 }

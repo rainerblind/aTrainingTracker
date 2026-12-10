@@ -567,4 +567,311 @@ class SmartphoneRunningDynamicsEstimatorTest {
         )
         assertTrue("Damped VO $dampedVo must stay in physiological [5.0, 13.0] cm", dampedVo in 5.0..13.0)
     }
+
+    /** Rotates a world vector `(wx, wy, wz)` into body frame using normalized quaternion `q` (`R(q)^T * w`). */
+    private fun worldToBody(
+        wx: Double, wy: Double, wz: Double, qx: Double, qy: Double, qz: Double, qw: Double
+    ): Triple<Double, Double, Double> {
+        val r00 = 1.0 - 2.0 * (qy * qy + qz * qz); val r01 = 2.0 * (qx * qy - qw * qz); val r02 = 2.0 * (qx * qz + qw * qy)
+        val r10 = 2.0 * (qx * qy + qw * qz); val r11 = 1.0 - 2.0 * (qx * qx + qz * qz); val r12 = 2.0 * (qy * qz - qw * qx)
+        val r20 = 2.0 * (qx * qz - qw * qy); val r21 = 2.0 * (qy * qz + qw * qx); val r22 = 1.0 - 2.0 * (qx * qx + qy * qy)
+        return Triple(r00 * wx + r10 * wy + r20 * wz, r01 * wx + r11 * wy + r21 * wz, r02 * wx + r12 * wy + r22 * wz)
+    }
+
+    /** Multiplies two quaternions `a * b` in `(x, y, z, w)` order. */
+    private fun quatMul(
+        ax: Double, ay: Double, az: Double, aw: Double,
+        bx: Double, by: Double, bz: Double, bw: Double
+    ): DoubleArray = doubleArrayOf(
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz
+    )
+
+    /** Asymmetric spring-mass vertical accel + step parity (`isLeft = stepIdx % 2 == 0`). */
+    private fun asymmetricSpringMassSample(
+        tSec: Double, stepSec: Double, gctLeftSec: Double, gctRightSec: Double
+    ): Triple<Double, Double, Boolean> {
+        val stepIdx = (tSec / stepSec).toInt()
+        val isLeft = (stepIdx % 2 == 0)
+        val gct = if (isLeft) gctLeftSec else gctRightSec
+        val phase = tSec - stepIdx * stepSec
+        val aUp = if (phase < gct) {
+            ((PI * G_MPS2 * stepSec) / (2.0 * gct)) * sin(PI * phase / gct)
+        } else 0.0
+        val stanceFrac = if (phase < gct) phase / gct else -1.0
+        return Triple(aUp, stanceFrac, isLeft)
+    }
+
+    @Test
+    @Tst("TST-FIL-080.1")
+    fun gctBalance_modeAPelvicYawAndModeBWorldHeading_convergeRotationInvariantly_tstFil080_1() {
+        val stepSec = 0.365
+        // Case 1 & 2: Mode A (GYRO + ROTVEC-diff fallback with q -> -q double-cover flip + sub-5 ms HAL bursts)
+        // under arbitrary 3D waist-belt rotation (pitch 42 deg, roll -30 deg, yaw 175..185 deg crossing 180 deg)
+        val cases = listOf(
+            Triple(0.260, 0.240, 52.0), // 52.0% L
+            Triple(0.240, 0.260, 48.0)  // 48.0% L
+        )
+        for ((gctL, gctR, expectedPct) in cases) {
+            for (useGyro in listOf(true, false)) {
+                val est = SmartphoneRunningDynamicsEstimator()
+                val pitch = Math.toRadians(42.0); val roll = Math.toRadians(-30.0)
+                val qTilt = quatMul(
+                    sin(pitch / 2.0), 0.0, 0.0, cos(pitch / 2.0),
+                    0.0, sin(roll / 2.0), 0.0, cos(roll / 2.0)
+                )
+                var yawAngle = Math.toRadians(178.0) // crosses 180 deg -> forces 3-elem qw >= 0 double-cover q -> -q flip
+                for (i in 0 until 1_600) {
+                    val tsMs = i * 10L
+                    val tSec = tsMs / 1_000.0
+                    val (aUp, stanceFrac, isLeft) = asymmetricSpringMassSample(tSec, stepSec, gctL, gctR)
+                    val sgn = if (isLeft) 1.0 else -1.0
+                    val omegaUp = if (stanceFrac >= 0.0) 0.90 * sgn * sin(PI * stanceFrac) else -0.20 * sgn
+                    // Integrate pelvic yaw angular velocity around world +Z (+0.05 rad/s slow drift crossing 180 deg)
+                    yawAngle += (0.05 + omegaUp) * 0.01
+                    val qYaw = doubleArrayOf(0.0, 0.0, sin(yawAngle / 2.0), cos(yawAngle / 2.0))
+                    val qTot = quatMul(qYaw[0], qYaw[1], qYaw[2], qYaw[3], qTilt[0], qTilt[1], qTilt[2], qTilt[3])
+                    // Emit 3-element ROTVEC (forces qw = +sqrt >= 0 double-cover flip at 180 deg) + sub-5 ms burst
+                    if (i % 2 == 0) {
+                        val signFlip = if (qTot[3] < 0.0) -1.0 else 1.0
+                        val arr3 = floatArrayOf(
+                            (qTot[0] * signFlip).toFloat(),
+                            (qTot[1] * signFlip).toFloat(),
+                            (qTot[2] * signFlip).toFloat()
+                        )
+                        est.onRotationVector(arr3, tsMs, isWorldYawReferenced = false)
+                        // Inject 2 ms sub-5 ms HAL burst sample to prove anchor is NOT starved
+                        est.onRotationVector(arr3, tsMs + 2L, isWorldYawReferenced = false)
+                    }
+                    if (useGyro) {
+                        val (gx, gy, gz) = worldToBody(0.0, 0.0, omegaUp, qTot[0], qTot[1], qTot[2], qTot[3])
+                        est.onGyroscope(gx, gy, gz, tsMs)
+                    }
+                    if (i % 100 == 0) {
+                        est.onTravelHeading(Math.toRadians(35.0), 2.8, isStationary = false, tsMs)
+                    }
+                    // World horizontal braking->propulsion along +East (heading=0 in local frame) + coherent body-left accel
+                    val aFwd = if (stanceFrac >= 0.0) -6.5 * cos(PI * stanceFrac) else 0.0
+                    val aLeft = if (stanceFrac >= 0.0) 1.2 * sgn * sin(PI * stanceFrac) else 0.0
+                    // Rotate into tilted body frame (world +X=Fwd, +Y=Left, +Z=Up)
+                    val (bx, by, bz) = worldToBody(aFwd, aLeft, aUp, qTilt[0], qTilt[1], qTilt[2], qTilt[3])
+                    est.onAccSample(bx, by, bz, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+                }
+                val bal = est.latestGroundContactBalancePct
+                assertNotNull("Mode A (useGyro=$useGyro) must publish GCTB for $expectedPct% L", bal)
+                assertTrue("Mode A latch must be active (useGyro=$useGyro)", est.isBalanceModeALatchedForTest())
+                assertFalse("Mode B must stay inactive when isWorldYawReferenced=false", est.isBalanceModeBLatchedForTest())
+                assertTrue(
+                    "Mode A (useGyro=$useGyro) balance $bal% must converge within +/-0.8% of $expectedPct%",
+                    abs(bal!! - expectedPct) <= 0.8
+                )
+            }
+        }
+
+        // Case 3: Mode B (magnetometer-referenced TYPE_ROTATION_VECTOR + EKF heading psi) under dynamic +/-8 deg
+        // pelvic roll proving raw-a world projection has ZERO +/-g*sin(roll) gravity leakage!
+        val estB = SmartphoneRunningDynamicsEstimator()
+        val headingRad = Math.toRadians(125.0) // Arbitrary ENU heading
+        val eFwdE = cos(headingRad); val eFwdN = sin(headingRad)
+        val eLeftE = -sin(headingRad); val eLeftN = cos(headingRad)
+        for (i in 0 until 1_600) {
+            val tsMs = i * 10L
+            val tSec = tsMs / 1_000.0
+            val (aUp, stanceFrac, isLeft) = asymmetricSpringMassSample(tSec, stepSec, 0.260, 0.240)
+            // Dynamic +/-8 deg pelvic roll at stride frequency (would leak +/-1.36 m/s^2 if g_lpf were subtracted!)
+            val rollRad = Math.toRadians(8.0) * sin(2.0 * PI * (1.0 / (2.0 * stepSec)) * tSec)
+            val qRoll = doubleArrayOf(
+                eFwdE * sin(rollRad / 2.0), eFwdN * sin(rollRad / 2.0), 0.0, cos(rollRad / 2.0)
+            )
+            if (i % 2 == 0) {
+                estB.onRotationVector(qRoll[0], qRoll[1], qRoll[2], qRoll[3], tsMs, isWorldYawReferenced = true)
+            }
+            if (i % 100 == 0) {
+                estB.onTravelHeading(headingRad, 3.0, isStationary = false, tsMs)
+            }
+            // True medial GRF: Left stance pushes CoM Right (a_Left < 0); Right stance pushes CoM Left (a_Left > 0)
+            val aWorldLat = if (stanceFrac >= 0.0) (if (isLeft) -1.2 else +1.2) * sin(PI * stanceFrac) else 0.0
+            val aE = aWorldLat * eLeftE
+            val aN = aWorldLat * eLeftN
+            val (bx, by, bz) = worldToBody(aE, aN, aUp, qRoll[0], qRoll[1], qRoll[2], qRoll[3])
+            estB.onAccSample(bx, by, bz, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+        }
+        val balB = estB.latestGroundContactBalancePct
+        assertNotNull("Mode B with aligned TYPE_ROTATION_VECTOR + dynamic roll must publish GCTB", balB)
+        assertTrue("Mode B latch must be active", estB.isBalanceModeBLatchedForTest())
+        assertTrue("Mode B balance $balB% must converge within +/-0.8% of 52.0% L despite +/-8 deg roll", abs(balB!! - 52.0) <= 0.8)
+    }
+
+    @Test
+    @Tst("TST-FIL-080.1")
+    fun gctBalance_confidenceGateHeadingSpeedAndOffCenterNoise_suppressCleanlySingleNull_tstFil080_1() {
+        val balEvents = ArrayList<Double?>()
+        val est = SmartphoneRunningDynamicsEstimator(onGroundContactBalance = balEvents::add)
+        val stepSec = 0.365
+
+        fun feedValidModeABurst(startMs: Long, samples: Int) {
+            for (i in 0 until samples) {
+                val tsMs = startMs + i * 10L
+                val tSec = tsMs / 1_000.0
+                val (aUp, stanceFrac, isLeft) = asymmetricSpringMassSample(tSec, stepSec, 0.260, 0.240)
+                val sgn = if (isLeft) 1.0 else -1.0
+                val omegaUp = if (stanceFrac >= 0.0) 0.95 * sgn * sin(PI * stanceFrac) else -0.2 * sgn
+                if (i % 2 == 0) est.onRotationVector(0.0, 0.0, 0.0, 1.0, tsMs, isWorldYawReferenced = false)
+                est.onGyroscope(0.0, 0.0, omegaUp, tsMs)
+                if (i % 100 == 0) est.onTravelHeading(0.0, 2.8, isStationary = false, tsMs)
+                val aFwd = if (stanceFrac >= 0.0) -6.5 * cos(PI * stanceFrac) else 0.0
+                val aLeft = if (stanceFrac >= 0.0) 1.2 * sgn * sin(PI * stanceFrac) else 0.0
+                est.onAccSample(aFwd, aLeft, aUp, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+            }
+        }
+
+        // 1. Warm up to active GCTB publication
+        feedValidModeABurst(0L, 1_400)
+        assertNotNull("GCTB must be active after coherent Mode A burst", est.latestGroundContactBalancePct)
+        assertNotNull("VO must be active", est.latestVerticalOscillationCm)
+        assertNotNull("GCT must be active", est.latestGroundContactTimeMs)
+
+        // 2. Immediate suppression on slow/stationary/NaN heading (WITHOUT waiting for next stance peak, WITHOUT clearing VO/GCT)
+        val nullsBefore = balEvents.count { it == null }
+        est.onTravelHeading(0.0, 0.8, isStationary = false, 14_010L) // < 1.2 m/s
+        assertNull("Slow speed (< 1.2 m/s) must suppress GCTB immediately", est.latestGroundContactBalancePct)
+        assertNotNull("Slow speed heading suppression must NOT disturb VO", est.latestVerticalOscillationCm)
+        assertNotNull("Slow speed heading suppression must NOT disturb GCT", est.latestGroundContactTimeMs)
+        assertEquals("Single-null emission on active->null", nullsBefore + 1, balEvents.count { it == null })
+
+        // Repeated invalid/stationary/NaN/negative-ts calls MUST NOT spam duplicate nulls
+        est.onTravelHeading(0.0, 2.5, isStationary = true, 14_020L)
+        est.onTravelHeading(Double.NaN, 2.5, isStationary = false, 14_030L)
+        est.onTravelHeading(0.0, 2.5, isStationary = false, -5L)
+        est.onTravelHeadingInvalidated()
+        assertEquals("Repeated suppression must NOT emit duplicate nulls", nullsBefore + 1, balEvents.count { it == null })
+
+        // 3. Re-arm, then let heading go stale (> 5_000 ms) while running -> suppresses cleanly
+        feedValidModeABurst(15_000L, 1_200)
+        assertNotNull(est.latestGroundContactBalancePct)
+        for (i in 0 until 600) { // 6 s without any onTravelHeading update
+            val tsMs = 27_000L + i * 10L
+            val tSec = tsMs / 1_000.0
+            val (aUp, stanceFrac, isLeft) = asymmetricSpringMassSample(tSec, stepSec, 0.260, 0.240)
+            val sgn = if (isLeft) 1.0 else -1.0
+            est.onGyroscope(0.0, 0.0, if (stanceFrac >= 0.0) 0.95 * sgn else 0.0, tsMs)
+            est.onAccSample(if (stanceFrac >= 0.0) -6.5 * cos(PI * stanceFrac) else 0.0, 1.2 * sgn, aUp, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+        }
+        assertNull("Stale heading (> 5 s) must suppress GCTB", est.latestGroundContactBalancePct)
+
+        // 4. Off-center uncorrelated lateral coupling (like #55) must suppress cleanly to null
+        val offCenterEst = SmartphoneRunningDynamicsEstimator()
+        for (i in 0 until 1_600) {
+            val tsMs = i * 10L
+            val tSec = tsMs / 1_000.0
+            val (aUp, stanceFrac, isLeft) = asymmetricSpringMassSample(tSec, stepSec, 0.258, 0.220)
+            val sgn = if (isLeft) 1.0 else -1.0
+            offCenterEst.onRotationVector(0.0, 0.0, 0.0, 1.0, tsMs, isWorldYawReferenced = false)
+            offCenterEst.onGyroscope(0.0, 0.0, if (stanceFrac >= 0.0) 0.8 * sgn else 0.0, tsMs)
+            if (i % 100 == 0) offCenterEst.onTravelHeading(0.0, 2.5, isStationary = false, tsMs)
+            // Weak AP dipole + non-alternating/uncorrelated lateral coupling
+            val aFwd = if (stanceFrac >= 0.0) -1.2 * cos(PI * stanceFrac) else 0.0
+            val aLatNoise = 0.4 * sin(2.0 * PI * 0.73 * tSec)
+            offCenterEst.onAccSample(aFwd, aLatNoise, aUp, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+        }
+        assertNull("Off-center low-coherence hip belt must suppress GCTB to null", offCenterEst.latestGroundContactBalancePct)
+
+        // 5. Drifting TYPE_GAME_ROTATION_VECTOR (isWorldYawReferenced=false) without gyro must NEVER trigger Mode B
+        val gameRotEst = SmartphoneRunningDynamicsEstimator()
+        for (i in 0 until 1_600) {
+            val tsMs = i * 10L
+            val tSec = tsMs / 1_000.0
+            val (aUp, stanceFrac, isLeft) = asymmetricSpringMassSample(tSec, stepSec, 0.260, 0.240)
+            gameRotEst.onRotationVector(0.0, 0.0, 0.0, 1.0, tsMs, isWorldYawReferenced = false)
+            if (i % 100 == 0) gameRotEst.onTravelHeading(0.0, 3.0, isStationary = false, tsMs)
+            val aLat = if (stanceFrac >= 0.0) (if (isLeft) -1.2 else +1.2) * sin(PI * stanceFrac) else 0.0
+            gameRotEst.onAccSample(0.0, aLat, aUp, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+        }
+        assertNull("isWorldYawReferenced=false must never latch Mode B", gameRotEst.latestGroundContactBalancePct)
+
+        // 6. Walking (< 130 spm), RUN_HANDHELD, and > 500 ms gap clear cleanly
+        val gapEst = SmartphoneRunningDynamicsEstimator()
+        for (i in 0 until 1_400) {
+            val tsMs = i * 10L; val tSec = tsMs / 1_000.0
+            val (aUp, stanceFrac, isLeft) = asymmetricSpringMassSample(tSec, stepSec, 0.260, 0.240)
+            val sgn = if (isLeft) 1.0 else -1.0
+            gapEst.onGyroscope(0.0, 0.0, if (stanceFrac >= 0.0) 0.95 * sgn * sin(PI * stanceFrac) else -0.2 * sgn, tsMs)
+            if (i % 100 == 0) gapEst.onTravelHeading(0.0, 2.8, isStationary = false, tsMs)
+            gapEst.onAccSample(if (stanceFrac >= 0.0) -6.5 * cos(PI * stanceFrac) else 0.0, if (stanceFrac >= 0.0) 1.2 * sgn * sin(PI * stanceFrac) else 0.0, aUp, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+        }
+        assertNotNull(gapEst.latestGroundContactBalancePct)
+        gapEst.onAccSample(0.0, 0.0, G_MPS2, 15_000L, PhoneCarriageMode.RUN_WAIST_HIP, 164.0) // > 500 ms gap
+        assertNull("> 500 ms gap must clear GCTB", gapEst.latestGroundContactBalancePct)
+        gapEst.onCarriageModeChanged(PhoneCarriageMode.RUN_HANDHELD)
+        assertNull("RUN_HANDHELD must keep GCTB null", gapEst.latestGroundContactBalancePct)
+        gapEst.reset()
+        assertNull("reset() must clear GCTB and cached heading", gapEst.latestGroundContactBalancePct)
+    }
+
+    @Test
+    @Tst("TST-FIL-080.1")
+    fun gctBalance_negativeTimestampHeadingAndPostInvalidationFreshWarmup_tstFil080_1() {
+        val balEvents = ArrayList<Double?>()
+        val est = SmartphoneRunningDynamicsEstimator(onGroundContactBalance = balEvents::add)
+        val stepSec = 0.365
+
+        fun feedValidBurst(startMs: Long, samples: Int) {
+            for (i in 0 until samples) {
+                val tsMs = startMs + i * 10L
+                val tSec = tsMs / 1_000.0
+                val (aUp, stanceFrac, isLeft) = asymmetricSpringMassSample(tSec, stepSec, 0.260, 0.240)
+                val sgn = if (isLeft) 1.0 else -1.0
+                val omegaUp = if (stanceFrac >= 0.0) 0.95 * sgn * sin(PI * stanceFrac) else -0.2 * sgn
+                if (i % 2 == 0) est.onRotationVector(0.0, 0.0, 0.0, 1.0, tsMs, isWorldYawReferenced = false)
+                est.onGyroscope(0.0, 0.0, omegaUp, tsMs)
+                if (i % 100 == 0) est.onTravelHeading(0.0, 2.8, isStationary = false, tsMs)
+                val aFwd = if (stanceFrac >= 0.0) -6.5 * cos(PI * stanceFrac) else 0.0
+                val aLeft = if (stanceFrac >= 0.0) 1.2 * sgn * sin(PI * stanceFrac) else 0.0
+                est.onAccSample(aFwd, aLeft, aUp, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+            }
+        }
+
+        // 1. Active GCTB -> negative tsMs MUST immediately clear heading & suppress active GCTB (single-null, VO/GCT intact)
+        feedValidBurst(0L, 1_400)
+        assertNotNull("GCTB must be active prior to negative-ts heading", est.latestGroundContactBalancePct)
+        val nullsBefore = balEvents.count { it == null }
+        est.onTravelHeading(0.0, 2.8, isStationary = false, -5L)
+        assertNull("Negative tsMs must suppress active GCTB immediately", est.latestGroundContactBalancePct)
+        assertNotNull("Negative tsMs heading suppression must preserve VO", est.latestVerticalOscillationCm)
+        assertNotNull("Negative tsMs heading suppression must preserve GCT", est.latestGroundContactTimeMs)
+        assertEquals("Single-null on active->null negative tsMs", nullsBefore + 1, balEvents.count { it == null })
+        est.onTravelHeading(0.0, 2.8, isStationary = false, -10L)
+        assertEquals("Repeated negative tsMs must not spam duplicate nulls", nullsBefore + 1, balEvents.count { it == null })
+
+        // 2. Re-arm, then invalidate heading -> detrend/confidence rings MUST be cleared so resumption needs >= 16 fresh steps
+        feedValidBurst(15_000L, 1_400)
+        assertNotNull("GCTB must re-arm after fresh coherent burst", est.latestGroundContactBalancePct)
+        est.onTravelHeadingInvalidated()
+        assertNull("onTravelHeadingInvalidated must clear GCTB", est.latestGroundContactBalancePct)
+        assertFalse("onTravelHeadingInvalidated must clear Mode A latch", est.isBalanceModeALatchedForTest())
+
+        // Resume with 10 steps (~3.8 s) of noisy/off-center running: must NEVER prematurely re-latch from stale pre-stop rings
+        for (i in 0 until 380) {
+            val tsMs = 29_500L + i * 10L
+            val tSec = tsMs / 1_000.0
+            val (aUp, stanceFrac, isLeft) = asymmetricSpringMassSample(tSec, stepSec, 0.258, 0.220)
+            val sgn = if (isLeft) 1.0 else -1.0
+            if (i % 2 == 0) est.onRotationVector(0.0, 0.0, 0.0, 1.0, tsMs, isWorldYawReferenced = false)
+            est.onGyroscope(0.0, 0.0, if (stanceFrac >= 0.0) 0.8 * sgn else 0.0, tsMs)
+            if (i % 100 == 0) est.onTravelHeading(0.0, 2.8, isStationary = false, tsMs)
+            val aFwd = if (stanceFrac >= 0.0) -1.2 * cos(PI * stanceFrac) else 0.0
+            val aLatNoise = 0.4 * sin(2.0 * PI * 0.73 * tSec)
+            est.onAccSample(aFwd, aLatNoise, aUp, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+            assertFalse("No premature Mode A re-latch from stale pre-invalidation rings", est.isBalanceModeALatchedForTest())
+            assertNull("No premature GCTB publication on noisy post-invalidation steps", est.latestGroundContactBalancePct)
+        }
+
+        // 3. Even 10 coherent steps (~3.8 s < 16-step warm-up) must NOT latch prematurely; full >= 16-step burst re-arms cleanly
+        feedValidBurst(34_000L, 380)
+        assertNull("Fewer than 16 fresh post-invalidation steps must stay suppressed", est.latestGroundContactBalancePct)
+        feedValidBurst(37_800L, 1_100)
+        assertNotNull("Fresh >= 16-step coherent burst must cleanly re-arm GCTB", est.latestGroundContactBalancePct)
+    }
 }

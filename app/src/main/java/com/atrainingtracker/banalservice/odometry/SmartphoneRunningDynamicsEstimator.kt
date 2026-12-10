@@ -42,7 +42,8 @@ import kotlin.math.sqrt
  */
 class SmartphoneRunningDynamicsEstimator(
     private val onVerticalOscillation: (Double?) -> Unit = {},
-    private val onGroundContactTime: (Double?) -> Unit = {}
+    private val onGroundContactTime: (Double?) -> Unit = {},
+    private val onGroundContactBalance: (Double?) -> Unit = {}
 ) {
     // Latest hardware ROTVEC quaternion (normalized, with freshness timestamp)
     private var hasRotVec = false
@@ -99,6 +100,8 @@ class SmartphoneRunningDynamicsEstimator(
     private var prevConfirmedPeakSampleIdx = -1
     private val voWindow = FixedRollingMean(Dsp.SMOOTH_WINDOW_STEPS)
     private val gctWindow = FixedRollingMean(Dsp.SMOOTH_WINDOW_STEPS)
+    private val stanceResult = Dsp.StanceDetectionResult()
+    private val balanceEstimator = SmartphoneGroundContactBalanceEstimator()
 
     /** Latest smoothed Vertical Oscillation in `cm`, or `null` when suppressed/unavailable. */
     var latestVerticalOscillationCm: Double? = null
@@ -108,11 +111,16 @@ class SmartphoneRunningDynamicsEstimator(
     var latestGroundContactTimeMs: Double? = null
         private set
 
+    /** Latest confidence-gated Ground Contact Balance in `% L` (`[40.0, 60.0]`), or `null` when suppressed. */
+    var latestGroundContactBalancePct: Double? = null
+        private set
+
     /**
-     * Ingests a hardware `TYPE_GAME_ROTATION_VECTOR` or `TYPE_ROTATION_VECTOR` quaternion sample.
+     * Ingests a hardware `TYPE_GAME_ROTATION_VECTOR` (`isWorldYawReferenced = false`) or
+     * magnetometer-referenced `TYPE_ROTATION_VECTOR` (`isWorldYawReferenced = true`) quaternion sample.
      * Supports both 4-element `[qx, qy, qz, qw]` and 3-element `[qx, qy, qz]` Android HAL vectors.
      */
-    fun onRotationVector(values: FloatArray, timestampMs: Long) {
+    fun onRotationVector(values: FloatArray, timestampMs: Long, isWorldYawReferenced: Boolean = false) {
         if (values.size < Dsp.MIN_ROTVEC_VALUES || timestampMs < 0L) return
         val qx = values[0].toDouble()
         val qy = values[1].toDouble()
@@ -123,22 +131,48 @@ class SmartphoneRunningDynamicsEstimator(
         } else {
             sqrt(max(0.0, 1.0 - (qx * qx + qy * qy + qz * qz)))
         }
-        onRotationVector(qx, qy, qz, qw, timestampMs)
+        onRotationVector(qx, qy, qz, qw, timestampMs, isWorldYawReferenced)
     }
 
     /** Ingests explicit quaternion components `(qx, qy, qz, qw)` with monotonic `timestampMs`. */
-    fun onRotationVector(qx: Double, qy: Double, qz: Double, qw: Double, timestampMs: Long) {
+    @Suppress("LongParameterList")
+    fun onRotationVector(
+        qx: Double, qy: Double, qz: Double, qw: Double,
+        timestampMs: Long,
+        isWorldYawReferenced: Boolean = false
+    ) {
         val badTs = timestampMs < 0L || (lastRotVecTsMs != Long.MIN_VALUE && timestampMs < lastRotVecTsMs)
         if (badTs || !allFinite(qx, qy, qz) || !qw.isFinite()) return
         val normSq = qx * qx + qy * qy + qz * qz + qw * qw
         if (!normSq.isFinite() || normSq <= Dsp.MIN_QUAT_NORM_SQ) return
         val invNorm = 1.0 / sqrt(normSq)
-        rotQx = qx * invNorm
-        rotQy = qy * invNorm
-        rotQz = qz * invNorm
-        rotQw = qw * invNorm
+        val nqx = qx * invNorm; val nqy = qy * invNorm; val nqz = qz * invNorm; val nqw = qw * invNorm
+        balanceEstimator.onNormalizedRotationVector(nqx, nqy, nqz, nqw, timestampMs, isWorldYawReferenced)
+        rotQx = nqx; rotQy = nqy; rotQz = nqz; rotQw = nqw
         lastRotVecTsMs = timestampMs
         hasRotVec = true
+    }
+
+    /** Ingests hardware `TYPE_GYROSCOPE` angular velocity (`rad/s`) with monotonic `timestampMs`. */
+    fun onGyroscope(gxRadps: Double, gyRadps: Double, gzRadps: Double, timestampMs: Long) {
+        balanceEstimator.onGyroscope(gxRadps, gyRadps, gzRadps, timestampMs)
+    }
+
+    /**
+     * Ingests EKF/GNSS travel heading (`headingRad` ENU: `0 = East, pi/2 = North`), authoritative
+     * speed (`m/s`), and stationary state (`REQ-FIL-080.1`). Immediately suppresses GCTB (without
+     * touching VO/GCT) whenever stationary, slow (`< 1.2 m/s`), or non-finite.
+     */
+    fun onTravelHeading(headingRad: Double, speedMps: Double, isStationary: Boolean, timestampMs: Long) {
+        if (!balanceEstimator.onTravelHeading(headingRad, speedMps, isStationary, timestampMs)) {
+            suppressBalanceOnly()
+        }
+    }
+
+    /** Immediately invalidates cached travel heading and suppresses GCTB without touching VO/GCT. */
+    fun onTravelHeadingInvalidated() {
+        balanceEstimator.clearTravelHeading()
+        suppressBalanceOnly()
     }
 
     /** Immediately suppresses outputs and clears rolling DSP state whenever leaving `RUN_WAIST_HIP`. */
@@ -146,14 +180,17 @@ class SmartphoneRunningDynamicsEstimator(
         if (mode != PhoneCarriageMode.RUN_WAIST_HIP) resetStreamState()
     }
 
-    /** Clears all filter memories, cached `ROTVEC`, rolling buffers, and emits `null` if active. */
+    /** Clears all filter memories, cached `ROTVEC`/gyro/heading, rolling buffers, and emits `null` if active. */
     fun reset() {
         clearCachedRotVec()
+        balanceEstimator.clearTravelHeading()
         externalCadenceSpm = 0.0
         resetStreamState()
     }
 
     internal fun isRotVecAlignedForTest(): Boolean = useRotVecAligned
+    internal fun isBalanceModeALatchedForTest(): Boolean = balanceEstimator.isModeALatchedForTest()
+    internal fun isBalanceModeBLatchedForTest(): Boolean = balanceEstimator.isModeBLatchedForTest()
 
     /**
      * Ingests one 3-axis smartphone accelerometer sample (`m/s^2`) with monotonic `timestampMs`.
@@ -235,6 +272,7 @@ class SmartphoneRunningDynamicsEstimator(
         historyDynMps2[slot] = aDynMps2
         historyStanceMps2[slot] = stanceLpf.process(aDynMps2)
         historyTsMs[slot] = gridTsMs
+        recordBalanceGridSample(slot, ax, ay, az, gridTsMs)
         totalPushed++
 
         val bpCurr = stepBandPass.step(aDynMps2)
@@ -362,8 +400,13 @@ class SmartphoneRunningDynamicsEstimator(
             suppressOutputsOnly()
         } else if (latestVerticalOscillationCm != null) {
             val approxStepSamples = (stepIntervalMs / Dsp.GRID_STEP_MS).toInt()
-            Dsp.detectStanceDurationMs(historyStanceMps2, historyTsMs, totalPushed, peakIdx, approxStepSamples)
-                ?.let(::publishRollingGct)
+            if (Dsp.detectStanceDuration(
+                    historyStanceMps2, historyTsMs, totalPushed, peakIdx, approxStepSamples, stanceResult
+                )
+            ) {
+                publishRollingGct(stanceResult.gctMs)
+                evaluateAndPublishGctBalance(historyTsMs[peakIdx % Dsp.HISTORY_CAPACITY])
+            }
         }
     }
 
@@ -419,14 +462,13 @@ class SmartphoneRunningDynamicsEstimator(
         prevStepPeakSampleIdx = -1
         pendingPeakSampleIdx = -1
         prevConfirmedPeakSampleIdx = -1
+        balanceEstimator.resetStreamState()
         suppressOutputsOnly()
     }
 
     private fun resetRotVecAlignmentState() {
         rotUpInitialized = false
-        rotUpX = 0.0
-        rotUpY = 0.0
-        rotUpZ = 0.0
+        rotUpX = 0.0; rotUpY = 0.0; rotUpZ = 0.0
         upDcInitialized = false
         upDcMps2 = Dsp.GRAVITY_MPS2
         useRotVecAligned = false
@@ -435,21 +477,48 @@ class SmartphoneRunningDynamicsEstimator(
     private fun suppressOutputsOnly() {
         val hadVo = latestVerticalOscillationCm != null
         val hadGct = latestGroundContactTimeMs != null
-        voWindow.clear()
-        latestVerticalOscillationCm = null
-        gctWindow.clear()
-        latestGroundContactTimeMs = null
+        voWindow.clear(); latestVerticalOscillationCm = null
+        gctWindow.clear(); latestGroundContactTimeMs = null
+        suppressBalanceOnly()
         if (hadVo) onVerticalOscillation(null)
         if (hadGct) onGroundContactTime(null)
     }
 
+    private fun suppressBalanceOnly() {
+        val hadBalance = latestGroundContactBalancePct != null
+        balanceEstimator.clearConfidenceAndSideWindows()
+        latestGroundContactBalancePct = null
+        if (hadBalance) onGroundContactBalance(null)
+    }
+
     private fun clearCachedRotVec() {
         hasRotVec = false
-        rotQx = 0.0
-        rotQy = 0.0
-        rotQz = 0.0
-        rotQw = 1.0
+        rotQx = 0.0; rotQy = 0.0; rotQz = 0.0; rotQw = 1.0
         lastRotVecTsMs = Long.MIN_VALUE
+        balanceEstimator.clearCachedMotionState()
         resetRotVecAlignmentState()
+    }
+
+    private fun recordBalanceGridSample(slot: Int, ax: Double, ay: Double, az: Double, gridTsMs: Long) {
+        val headingValid = balanceEstimator.recordGridSample(
+            slot, gridTsMs, ax, ay, az, gravXMps2, gravYMps2, gravZMps2,
+            useRotVecAligned, rotQx, rotQy, rotQz, rotQw
+        )
+        if (!headingValid && latestGroundContactBalancePct != null) suppressBalanceOnly()
+    }
+
+    private fun evaluateAndPublishGctBalance(stanceTsMs: Long) {
+        val balancePct = balanceEstimator.onCompletedStance(
+            stanceTsMs, stanceResult, gravXMps2, gravYMps2, gravZMps2, useRotVecAligned
+        )
+        if (balancePct == null) {
+            if (latestGroundContactBalancePct != null) {
+                latestGroundContactBalancePct = null
+                onGroundContactBalance(null)
+            }
+        } else {
+            latestGroundContactBalancePct = balancePct
+            onGroundContactBalance(balancePct)
+        }
     }
 }

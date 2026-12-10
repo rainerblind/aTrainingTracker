@@ -38,7 +38,11 @@ import org.junit.Test
 class HrmSensorCapabilityHelperTest {
 
     private val cadenceMetrics = listOf(SensorType.CADENCE, SensorType.STRIDES)
-    private val runningDynamicsMetrics = listOf(SensorType.VERTICAL_OSCILLATION, SensorType.GROUND_CONTACT_TIME)
+    private val runningDynamicsMetrics = listOf(
+        SensorType.VERTICAL_OSCILLATION,
+        SensorType.GROUND_CONTACT_TIME,
+        SensorType.GROUND_CONTACT_BALANCE
+    )
     private val coreHrAndHrvMetrics = listOf(
         SensorType.HR,
         SensorType.RR_INTERVAL,
@@ -217,7 +221,8 @@ class HrmSensorCapabilityHelperTest {
         )
     }
 
-    // TST-CON-064.1: polarLiveImuEnabled opt-in and Android 13+ (TIRAMISU) gating on Live-IMU metrics
+    // TST-CON-064.1 / TST-SET-149.4: polarLiveImuEnabled opt-in and Android 13+ (TIRAMISU) gating on Live-IMU metrics
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-149.4")
     @Test
     fun testPolarLiveImuOptInAndAndroid13PlusGating_TST_CON_064_1() {
         val h10Mac = "A0:9E:1A:10:10:10"

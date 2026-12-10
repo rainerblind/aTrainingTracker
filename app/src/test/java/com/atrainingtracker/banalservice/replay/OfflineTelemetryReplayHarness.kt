@@ -188,6 +188,7 @@ object OfflineTelemetryReplayHarness {
         val h10GctValues = ArrayList<Double>()
         var lastPhoneVo: Double? = null
         var lastPhoneGct: Double? = null
+        var lastPhoneGctb: Double? = null
         val phoneVoValues = ArrayList<Double>()
         val phoneGctValues = ArrayList<Double>()
 
@@ -274,6 +275,9 @@ object OfflineTelemetryReplayHarness {
                     lastPhoneGct = gct
                     phoneGctValues.add(gct)
                 }
+            },
+            onGroundContactBalance = { gctb ->
+                lastPhoneGctb = gctb?.takeIf { it.isFinite() }
             }
         )
 
@@ -553,6 +557,7 @@ object OfflineTelemetryReplayHarness {
                         h10GctMs = lastH10Gct,
                         phoneVoCm = lastPhoneVo,
                         phoneGctMs = lastPhoneGct,
+                        phoneGctBalancePct = lastPhoneGctb,
                         ekfStepJumpM = maxStepJumpForSec
                     )
                 )
@@ -693,6 +698,7 @@ object OfflineTelemetryReplayHarness {
                             classifier.ingestGyro(yawRate, rawMag, tMs)
                             sportDiscriminator.onGyroSample(rawMag, tMs)
                             phoneCadenceEstimator.onGyroSample(r.v0, r.v1, r.v2, tMs, currentMode, cadenceSportHint)
+                            phoneRunningDynamics.onGyroscope(r.v0, r.v1, r.v2, tMs)
                             val wheelStateGyro = wheelFreshnessTracker.evaluateAt(tMs, 2.136)
                             if (wheelStateGyro.shouldNotifyClassifierZero) {
                                 classifier.ingestWheelSpeed(0.0, tMs)
@@ -948,6 +954,9 @@ object OfflineTelemetryReplayHarness {
                                             coldStartHelper.clearPoorColdStartAnchor()
                                         }
                                     }
+                                    phoneRunningDynamics.onTravelHeading(
+                                        odometryEkf.headingRad, odometryEkf.speedMps, isStatGnss, tMs
+                                    )
                                     val fusedAccOut = max(effAcc, sqrt(odometryEkf.positionVariance))
                                     if (fusedAccOut <= config.gnssMaxAccuracyM) {
                                         if (prevPublishedEkfE.isFinite() && prevPublishedEkfN.isFinite()) {

@@ -1362,6 +1362,16 @@ class TestSprintMetrics(unittest.TestCase):
             ("Weekly Multi-OS & 9-Language Emulator Sweep (2026-KW49)", ["emulator-sweep", "weekly-review"]),
             ("Weekly Holistic Code & Architecture Review (2026-KW49)", ["code-review", "weekly-review"]),
             ("Weekly Dual-Vendor Gemini and Claude ASPICE 4.0 Cross-Audit (KW49)", []),
+            # ATT-10426: operational summaries containing KWnn + retro-review / retroactive / retro mid-sentence
+            (
+                "Harden Stage 6 second-vendor resilience: Opus (M402) fallback before Gemini, controlled fallback-reason enum, mandatory provenance fields & KW49 tier-a retro-review (Q49-01/Q49-02)",
+                ["claude-audit", "dual-vendor", "process", "qa-sample-2026-kw49", "severity-major", "tier-c"],
+            ),
+            ("Schedule retroactive 2026-KW49 tier-a audit follow-ups", ["process", "tier-c"]),
+            ("Retro-review of KW49 fallback provenance verdicts", ["process", "tier-c"]),
+            ("KW49 retro-review cleanup for fallback verdicts", ["process", "tier-c"]),
+            ("Fix retrospective 2026-KW50 chart export regression", ["severity-major", "tier-b"]),
+            ("Retrospective data migration for KW49 workout summaries", ["tier-b"]),
         ]
         for summary, labels in operational_titles:
             issue = {"fields": {"summary": summary, "labels": labels, "issuetype": {"name": "Verbesserung", "subtask": False}}}
@@ -1370,10 +1380,15 @@ class TestSprintMetrics(unittest.TestCase):
 
         ceremony_titles = [
             "Wochen Review & Retro - 2026-KW49",
+            "Wochen Review & Retro - 2026-KW50",
             "Weekly Review & Retro (2026-KW49)",
             "Weekly Review and Retro - KW49",
+            "Review & Retro - 2026-KW48",
             "Sprint Retrospective (2026-KW49)",
+            "Weekly Retro - KW49",
+            "Wochen Retro - 2026-KW50 (07.12. - 14.12.2026)",
             "KW49 Retro",
+            "2026-KW50 Weekly Retro",
         ]
         for summary in ceremony_titles:
             issue = {"fields": {"summary": summary, "labels": [], "issuetype": {"name": "Verbesserung", "subtask": False}}}

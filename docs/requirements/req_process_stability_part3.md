@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.68  
+**Version**: 1.0.70  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 33
+**Total Requirements**: 34
 
 ---
 
@@ -810,10 +810,35 @@
 
 ---
 
+### REQ-PRO-160: Stage 6 Second-Vendor Resilience — Opus (`M402`) Fallback, Controlled Enum, Mandatory Provenance & KW49 Retro-Review Queue (`ATT-10105`, `Q49-01`/`Q49-02`, `ATT-10050` S-01) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-160`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/jira_util.py`, `tools/method_scorecard.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/stage6-final-review/SKILL.md`, `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`
+- **Localization Parity**: `N/A - Python tooling & governance docs only`
+- **Rationale**: Weekly Second-Vendor QA Sample `2026-KW49` (`ATT-10085`, findings `Q49-01`/`Q49-02`) and KW49 ASPICE Cross-Audit (`ATT-10050`, S-01) documented that `36` KW49 `tier-a` tickets bypassed second-vendor Claude review during the `M405` outage (`RISK-011`) without probing responsive `claude-opus-5-5-high` (`MODEL_PLACEHOLDER_M402`), using `>= 12` unvalidated `--fallback-reason` strings, omitting `--quota-probe`/`--reviewer-conv-id`/`--plan-model`, and reusing hours-old stalled probe conversations across tickets.
+- **Description**:
+  1. *Symmetric `MODEL_PLACEHOLDER_M402` Anthropic Registration (`REQ-PRO-160.1`, `tools/jira_util.py`, `tools/method_scorecard.py`)*: `KNOWN_STAGE6_PLAN_MODEL_VENDORS` in both `tools/jira_util.py` and `tools/method_scorecard.py` SHALL symmetrically map `"MODEL_PLACEHOLDER_M402": "anthropic"` alongside `MODEL_PLACEHOLDER_M405` (`anthropic`) and `MODEL_PLACEHOLDER_M532`/`MODEL_PLACEHOLDER_M530` (`google`), validating `vendor=anthropic` + `plan_model=MODEL_PLACEHOLDER_M402` as verified second-vendor independence while blocking mismatched vendor claims (`vendor=google` with `M402`).
+  2. *Opus-Before-Gemini Fallback & Forward-Looking `anthropic_upstream_outage` Policy (`REQ-PRO-160.2`, `.agents/rules/aspice_governance.md`, `.agents/skills/stage6-final-review/SKILL.md`)*: `Rule 3.3` (`aspice_governance.md` bumped `1.0.47 -> 1.0.48`) and `stage6-final-review/SKILL.md` SHALL mandate probing `claude-opus-5-5-high` (`M402`) before falling back to Gemini 4 Neon High whenever `claude-sonnet-5-5-high` (`M405`) stalls (`0` steps after 10 min) or has `0%` quota, and SHALL sanction `anthropic_upstream_outage` strictly forward-looking (never retroactively reclassifying historical KW49 verdicts) with a mandatory fresh per-verdict probe, PO deviation visibility in `method_scorecard.py`, and tracking in `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`.
+  3. *Controlled `--fallback-reason` Enum, Mandatory Tier-A Fallback Provenance & Fresh-Probe Guard (`REQ-PRO-160.3`, `tools/jira_util.py`)*: `tools/jira_util.py` SHALL define `ALLOWED_STAGE6_FALLBACK_REASONS = ("claude_quota_exhausted", "anthropic_upstream_outage")` and in `final_review_verdict()` on `tier-a` same-vendor fallbacks SHALL hard-fail (`exit 1`) if `--fallback-reason` is missing or outside `ALLOWED_STAGE6_FALLBACK_REASONS`, or if `--quota-probe`, `--reviewer-conv-id`, or resolved/explicit `--plan-model` is missing; it SHALL also support `--probe-conv-id` (recorded as `probe_conv_id=...`) and reject stale probe reuse duplicating a prior verdict's probe ID on the same ticket or matching `--reviewer-conv-id`.
+  4. *Deterministic KW49 Post-Hoc Claude Re-Review Queue & Scorecard PO Visibility (`REQ-PRO-160.4`, `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`, `tools/method_scorecard.py`)*: Publish `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md` enumerating all `36` KW49 `tier-a` same-vendor fallback tickets (`P0` priority: `ATT-9939`, `ATT-9943`, `ATT-9940`, `ATT-9949`, `ATT-10052`; `P1`: remaining `severity-major`; `P2`: remaining KW49 items) without creating unauthorized backlog spam (`Rule 5.1`), and extend `tools/method_scorecard.py` (`compute_independent_stage6_metrics`, `read_post_hoc_rereview_queue`, `compute_scorecard`, `render_scorecard_markdown`) to expose fallback-reason breakdown (`claude_quota_exhausted`, `anthropic_upstream_outage`, `unsanctioned_other`), cross-ticket stale probe reuse detection, and pending retro-review queue counts to the PO.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-160` (`.1`–`.4`) hardening `ATT-9546` / `ATT-9902` / `REQ-PRO-109` Stage 6 second-vendor controls without relaxing `ALLOWED_STAGE6_VENDORS` (no GPT), without retroactively altering historical KW49 verdicts, without touching `ATT-10095` weekly review `AUDITED_GEMINI_ONLY`, and without creating any new `tools/*.py` script or doc category (`Rule 8.4`, `Rule 8.10`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `plan_model=MODEL_PLACEHOLDER_M402`, *When* evaluated by `jira_util.final_review_verdict()` and `method_scorecard.compute_independent_stage6_metrics()`, *Then* `vendor=anthropic` passes and counts as verified independent second-vendor review while `vendor=google` is rejected/excluded.
+  • *Given* a `tier-a` same-vendor fallback verdict in `final_review_verdict()`, *When* `--fallback-reason` is free text or omitted, OR any of `--quota-probe`, `--reviewer-conv-id`, or `--plan-model` (explicit or `agentapi`-resolved) is absent, OR a prior verdict's probe conversation ID is reused, *Then* `final_review_verdict()` exits `1` with an actionable error instead of warning-only.
+  • *Given* `.agents/rules/aspice_governance.md` (`Rule 3.3`, v`1.0.48`), `.agents/skills/stage6-final-review/SKILL.md`, and `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`, *When* audited by `method_scorecard.py` and `verify_skills.py`, *Then* Opus-before-Gemini fallback, forward-looking `anthropic_upstream_outage`, all `36` KW49 `tier-a` fallback tickets (`P0` prioritized), fallback-reason breakdown, stale-probe warnings, and pending retro-review queue counts are surfaced transparently.
+- **Invariants**: `ALLOWED_STAGE6_VENDORS == ("anthropic", "google")` (no GPT); zero retroactive reclassification of KW49 verdicts; zero `app/src/` changes; zero new `tools/*.py` scripts or doc categories (`Rule 8.10`); zero unauthorized Jira ticket creation (`Rule 5.1`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.70` | 2026-12-10 | Lane 1 Author (`ATT-10105`, `--as agent1`) | `ATT-10105` | Promoted `REQ-PRO-160` (`REQ-PRO-160.1`–`.4`, `@tst`-linked in `tools/test_jira_story_points.py` & `tools/test_method_scorecard.py`) to `[Verified]` after targeted + full Python verification (`test_jira_story_points.py`, `test_method_scorecard.py`, `test_host_memory_hygiene.py`, `verify_skills.py` `12/12`, `check_secrets_hygiene.py`, `verify_requirement_governance.py`). |
+| `1.0.69` | 2026-12-10 | Lane 1 Author (`ATT-10105`, `--as agent1`) | `ATT-10105` | Added `[Planned]` `REQ-PRO-160` (`REQ-PRO-160.1`–`.4`) for symmetric `MODEL_PLACEHOLDER_M402` Anthropic registration, Opus-before-Gemini fallback & forward-looking `anthropic_upstream_outage` policy, controlled `--fallback-reason` enum with mandatory Tier-A fallback provenance & fresh-probe guard, and deterministic 36-ticket KW49 post-hoc Claude re-review queue with `method_scorecard.py` PO visibility (`Q49-01`/`Q49-02`, `ATT-10050` S-01). |
 | `1.0.68` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Stage 6 Bounce 1/5 heal: threaded `deferred_benchmark_methods` into `_validate_junit_xml_candidate()` / `_find_reusable_junit_xmls()` / `collect_reused_junit_xmls()` / `_persist_batch_junit_xmls()` (rejecting partial XML reuse when benchmark methods are required and preserving complete cached XMLs), plus single-line multi-annotation `@Test` extraction (`58/58` `test_auto_gate.py` PASS). |
 | `1.0.67` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Promoted `REQ-PRO-159` (`REQ-PRO-159.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `57/57` `test_auto_gate.py` PASS and dependent Python/governance verification. |
 | `1.0.66` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Added `[Planned]` `REQ-PRO-159` (`REQ-PRO-159.1`–`.3`) excluding wall-clock NFR benchmarks (`MeasuredNfrBenchmarkTest`, `ExtendedRtsOdometrySmootherTest#testPerformanceBenchmark_14400Samples_executesUnder100Ms`) from concurrent per-ticket `auto_gate.py` hub fan-out while preserving direct-edit override, functional tests, transparent deferral reporting, and isolated Tier-2/Weekly execution. |

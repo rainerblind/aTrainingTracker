@@ -3026,4 +3026,211 @@ class OfflineTelemetryReplayHarnessTest {
             assertTrue("VO Pearson r=$voR must be >= 0.80", voR >= 0.80)
         }
     }
+
+    // REQ-FIL-080.3 / TST-FIL-080.3: Confidence-gated smartphone waist-belt GROUND_CONTACT_BALANCE (% L / % R)
+    // vs Polar H10 200-Hz sternum ground truth on #8, centered rear-hip #47, off-center front-belt #55 suppression,
+    // and handheld #46 zero-leak verification.
+    @Test
+    @Tst("TST-FIL-080.3")
+    fun replay_pairedRauskommen8AndCorpus_tracksPolarH10GctBalanceAndSuppressesOffCenterAndHandheld_tstFil080_3() {
+        // 1. Always-on synthetic coherent rear-hip asymmetric run (60 s @ 165 spm, 52.0% L)
+        val baseEpochMs = 1_765_300_000_000L
+        val lat0 = 48.6567; val lon0 = 9.0545; val mPerDegLat = 111_132.0
+        val stepSec = 0.365
+        val synRows = ArrayList<PhoneRawTelemetryRow>(7_500)
+        var distM = 0.0
+        for (sec in 0 until 60) {
+            val tNs = sec * 1_000_000_000L
+            val epochMs = baseEpochMs + sec * 1_000L
+            distM += 2.8
+            synRows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.STATE, 0.0, BSportType.RUN.ordinal.toDouble()))
+            synRows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GNSS, lat0 + distM / mPerDegLat, lon0, 440.0, 2.8, 0.0, 4.0))
+            for (k in 0 until 100) {
+                val sMs = sec * 1_000L + k * 10L
+                val sNs = sMs * 1_000_000L
+                val tSec = sMs / 1_000.0
+                val stepIdx = (tSec / stepSec).toInt()
+                val isLeft = (stepIdx % 2 == 0)
+                val gct = if (isLeft) 0.260 else 0.240
+                val phase = tSec - stepIdx * stepSec
+                val stanceFrac = if (phase < gct) phase / gct else -1.0
+                val sgn = if (isLeft) 1.0 else -1.0
+                if (k % 2 == 0) {
+                    synRows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.ROTVEC, 0.0, 0.0, 0.0, 1.0))
+                    synRows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.GYRO, 0.0, 0.0, if (stanceFrac >= 0.0) 0.95 * sgn * sin(PI * stanceFrac) else -0.2 * sgn))
+                }
+                val aUp = if (phase < gct) ((PI * 9.80665 * stepSec) / (2.0 * gct)) * sin(PI * phase / gct) else 0.0
+                val aFwd = if (stanceFrac >= 0.0) -6.5 * cos(PI * stanceFrac) else 0.0
+                val aLat = if (stanceFrac >= 0.0) 1.2 * sgn * sin(PI * stanceFrac) else 0.0
+                synRows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.ACC, aFwd, aLat, aUp))
+                if (k % 20 == 0) synRows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.BARO, 962.0, 440.0 + 0.85 * sin(PI * tSec)))
+            }
+            var off = 0L
+            while (off < 1_000L) { synRows.add(PhoneRawTelemetryRow(tNs + off * 1_000_000L, epochMs + off, PhoneRawChannel.STEP, 1.0)); off += 365L }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(synRows, emptyList(), ReplayConfig(enableErtsSmoothing = false))
+        val synPub = synRes.series.mapNotNull { it.phoneGctBalancePct }
+        val synLeaks = synRes.series.count { it.carriageMode != PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctBalancePct != null }
+        assertEquals("Zero GCTB leaks outside RUN_WAIST_HIP on synthetic run", 0, synLeaks)
+        assertTrue("Synthetic coherent rear-hip run must publish GCTB (got ${synPub.size} rows)", synPub.size >= 20)
+        assertTrue("Synthetic mean GCTB ${synPub.average()}% must track 52.0% within +/-1.0%", kotlin.math.abs(synPub.average() - 52.0) <= 1.0)
+
+        // 2. Conditional archived corpus verification (#8 paired Polar H10, #47, #55 off-center, #46 handheld)
+        val archiveDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        val phone8 = File(archiveDir, "2026-12-07_173436.phone_raw.csv.gz")
+        val polar8 = File(archiveDir, "2026-12-07_173436.polar_raw.csv.gz")
+        if (phone8.isFile && polar8.isFile) {
+            val res8 = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = phone8, polarRawFiles = listOf(polar8), config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            val leaks8 = res8.series.count { it.carriageMode != PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctBalancePct != null }
+            assertEquals("Zero GCTB nonWaistLeaks on 2026-12-07_173436", 0, leaks8)
+            val whRunning = res8.series.filter { it.carriageMode == PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctMs != null && it.ekfSpeedMps >= 1.2 }
+            val pubRows = whRunning.filter { it.phoneGctBalancePct != null }
+            val covPct = 100.0 * pubRows.size / whRunning.size.coerceAtLeast(1)
+
+            // Reference Polar H10 200-Hz sternum GCTB per 30-s bin from polar_raw.csv.gz
+            val polarTruthBy30s = computePolarH10GctBalanceBy30sBin(polar8)
+            val phoneBy30s = LinkedHashMap<Int, MutableList<Double>>()
+            for (r in pubRows) {
+                val bin = (r.elapsedSec / 30L).toInt()
+                phoneBy30s.getOrPut(bin) { ArrayList() }.add(r.phoneGctBalancePct!!)
+            }
+            val pairs = ArrayList<Pair<Double, Double>>()
+            for ((bin, phVals) in phoneBy30s) {
+                val poVal = polarTruthBy30s[bin]
+                if (poVal != null && phVals.size >= 8) pairs.add(phVals.average() to poVal)
+            }
+            val meanPh = pairs.map { it.first }.average()
+            val meanPo = pairs.map { it.second }.average()
+            val bias = meanPh - meanPo
+            val mae = pairs.map { kotlin.math.abs(it.first - it.second) }.average()
+            val cov = pairs.sumOf { (it.first - meanPh) * (it.second - meanPo) }
+            val den = kotlin.math.sqrt(
+                pairs.sumOf { (it.first - meanPh) * (it.first - meanPh) } *
+                    pairs.sumOf { (it.second - meanPo) * (it.second - meanPo) }
+            )
+            val pearsonR = if (den > 0.0) cov / den else 0.0
+            println(
+                "ATT-10360_RAUSKOMMEN8_GCTB: cov=${"%.1f".format(Locale.US, covPct)}% (${pubRows.size}/${whRunning.size}) " +
+                    "bins=${pairs.size} phone=${"%.2f".format(Locale.US, meanPh)}% polar=${"%.2f".format(Locale.US, meanPo)}% " +
+                    "bias=${"%.2f".format(Locale.US, bias)}% mae=${"%.2f".format(Locale.US, mae)}% r=${"%.3f".format(Locale.US, pearsonR)}"
+            )
+            assertTrue("#8 published coverage $covPct% must be >= 50%", covPct >= 50.0)
+            assertTrue("#8 |bias|=${bias}% must be <= 1.0%", kotlin.math.abs(bias) <= 1.0)
+            assertTrue("#8 MAE=${mae}% must be <= 1.0%", mae <= 1.0)
+            assertTrue("#8 Pearson r=$pearsonR must be >= 0.55", pearsonR >= 0.55)
+        }
+
+        File(archiveDir, "2026-12-02_190618.phone_raw.csv.gz").takeIf { it.isFile }?.let { f47 ->
+            val res47 = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f47, config = ReplayConfig(enableErtsSmoothing = false)))
+            val pub47 = res47.series.mapNotNull { it.phoneGctBalancePct }
+            val leaks47 = res47.series.count { it.carriageMode != PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctBalancePct != null }
+            println("ATT-10360_47_GCTB: n=${pub47.size} mean=${if (pub47.isNotEmpty()) "%.2f".format(Locale.US, pub47.average()) else "NaN"}% leaks=$leaks47")
+            assertEquals("Zero GCTB leaks on #47", 0, leaks47)
+            assertTrue("#47 must publish >= 500 seconds (got ${pub47.size})", pub47.size >= 500)
+            assertTrue("#47 mean GCTB ${pub47.average()}% must stay in [49.5, 52.0]%", pub47.average() in 49.5..52.0)
+        }
+
+        File(archiveDir, "2026-11-26_162202.phone_raw.csv.gz").takeIf { it.isFile }?.let { f55 ->
+            val res55 = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f55, config = ReplayConfig(enableErtsSmoothing = false)))
+            val wh55 = res55.series.count { it.carriageMode == PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctMs != null }
+            val pub55 = res55.series.count { it.phoneGctBalancePct != null }
+            val cov55 = 100.0 * pub55 / wh55.coerceAtLeast(1)
+            println("ATT-10360_55_OFFCENTER_GCTB: pub=$pub55/$wh55 (${"%.2f".format(Locale.US, cov55)}%)")
+            assertTrue("Off-center front hip belt #55 must suppress GCTB cleanly (< 5% pub, got $cov55%)", cov55 < 5.0)
+        }
+
+        File(archiveDir, "2026-11-30_180637.phone_raw.csv.gz").takeIf { it.isFile }?.let { f46 ->
+            val res46 = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f46, config = ReplayConfig(enableErtsSmoothing = false)))
+            val pub46 = res46.series.count { it.phoneGctBalancePct != null }
+            println("ATT-10360_46_HANDHELD_GCTB: pub=$pub46")
+            assertEquals("Handheld run #46 must emit strictly 0 GCTB samples", 0, pub46)
+        }
+    }
+
+    /** Computes reference Polar H10 200-Hz sternum GCTB (% L) per 30-s bin from `polar_raw.csv.gz`. */
+    private fun computePolarH10GctBalanceBy30sBin(polarFile: File): Map<Int, Double> {
+        val session = PolarRawTelemetryReader.readFile(polarFile)
+        if (session.rows.isEmpty()) return emptyMap()
+        val firstMs = session.rows.minOf { it.elapsedMs }
+        val h10DeviceIds = session.metadata.devices
+            .filter { it.sensorModel.contains("H10", ignoreCase = true) && it.deviceId.isNotEmpty() }
+            .mapTo(HashSet()) { it.deviceId }
+        val samples = session.rows.filter { r ->
+            r.channel == com.atrainingtracker.banalservice.devices.bluetooth_le.polar.RawTelemetryChannel.ACC &&
+                r.axMg != null && r.ayMg != null && r.azMg != null &&
+                (h10DeviceIds.isEmpty() || r.deviceId.isEmpty() || r.deviceId in h10DeviceIds)
+        }
+        if (samples.isEmpty()) return emptyMap()
+        val n = samples.size
+        val aUp = DoubleArray(n); val aLat = DoubleArray(n); val tsMs = DoubleArray(n)
+        val alpha = 1.0 - kotlin.math.exp(-2.0 * PI * 0.25 * 0.005)
+        var gx = samples[0].axMg!! * 0.00980665; var gy = samples[0].ayMg!! * 0.00980665; var gz = samples[0].azMg!! * 0.00980665
+        for (i in 0 until n) {
+            val s = samples[i]
+            tsMs[i] = (s.elapsedMs - firstMs).toDouble()
+            val ax = s.axMg!! * 0.00980665; val ay = s.ayMg!! * 0.00980665; val az = s.azMg!! * 0.00980665
+            gx += alpha * (ax - gx); gy += alpha * (ay - gy); gz += alpha * (az - gz)
+            val gn = kotlin.math.sqrt(gx * gx + gy * gy + gz * gz)
+            aUp[i] = (ax * gx + ay * gy + az * gz) / gn - gn
+            aLat[i] = ay - gy // Polar H10 +Y = e_Up x e_Forward = +Left
+        }
+        val kH = kotlin.math.tan(PI * 1.2 / 200.0); val kH2 = kH * kH; val nH = 1.0 / (1.0 + kotlin.math.sqrt(2.0) * kH + kH2)
+        val kL = kotlin.math.tan(PI * 4.0 / 200.0); val kL2 = kL * kL; val nL = 1.0 / (1.0 + kotlin.math.sqrt(2.0) * kL + kL2)
+        var hz1 = 0.0; var hz2 = 0.0; var lz1 = 0.0; var lz2 = 0.0
+        val bp = DoubleArray(n); val sm = DoubleArray(n)
+        for (i in 0 until n) {
+            val x = aUp[i]
+            val yh = nH * x + hz1; hz1 = -2.0 * nH * x - 2.0 * (kH2 - 1.0) * nH * yh + hz2; hz2 = nH * x - (1.0 - kotlin.math.sqrt(2.0) * kH + kH2) * nH * yh
+            val b0l = kL2 * nL
+            val yl = b0l * yh + lz1; lz1 = 2.0 * b0l * yh - 2.0 * (kL2 - 1.0) * nL * yl + lz2; lz2 = b0l * yh - (1.0 - kotlin.math.sqrt(2.0) * kL + kL2) * nL * yl
+            bp[i] = yl
+            sm[i] = if (i < 2) x else 0.25 * aUp[i - 2] + 0.5 * aUp[i - 1] + 0.25 * x
+        }
+        val peaks = ArrayList<Int>()
+        var env = 0.0; var lastPk = -1000.0
+        for (i in 2 until n - 1) {
+            env = kotlin.math.max(kotlin.math.abs(bp[i]), env * 0.9975)
+            if (bp[i - 1] >= bp[i - 2] && bp[i - 1] > bp[i] && bp[i - 1] >= kotlin.math.max(1.2, 0.35 * env)) {
+                if (tsMs[i - 1] - lastPk >= 240.0) { lastPk = tsMs[i - 1]; peaks.add(i - 1) }
+            }
+        }
+        val stepT = ArrayList<Double>(); val stepGct = ArrayList<Double>(); val stepLat = ArrayList<Double>()
+        for (k in 1 until peaks.size - 1) {
+            val pi = peaks[k]; val dt = tsMs[pi] - tsMs[peaks[k - 1]]
+            if (dt !in 240.0..461.5) continue
+            val half = (dt / 10.0).toInt().coerceIn(18, 70)
+            val lb = (pi - half).coerceAtLeast(0); val rb = (pi + half).coerceAtMost(n - 2)
+            var lMin = Double.POSITIVE_INFINITY; for (j in lb until pi) if (sm[j] < lMin) lMin = sm[j]
+            var rMin = Double.POSITIVE_INFINITY; for (j in (pi + 1)..rb) if (sm[j] < rMin) rMin = sm[j]
+            val fl = 0.5 * (lMin + rMin); val amp = sm[pi] - fl
+            if (amp < 2.0) continue
+            val thr = fl + 0.168 * amp
+            var ic = pi; for (j in pi downTo lb + 1) { ic = j; if (sm[j] <= thr) break }
+            val tIc = tsMs[ic] + if (ic < pi && sm[ic + 1] > sm[ic]) ((thr - sm[ic]) / (sm[ic + 1] - sm[ic])).coerceIn(0.0, 1.0) * (tsMs[ic + 1] - tsMs[ic]) else 0.0
+            var to = pi; for (j in pi until rb) { to = j; if (sm[j] <= thr) break }
+            val tTo = tsMs[to] - if (to > pi && sm[to - 1] > sm[to]) ((thr - sm[to]) / (sm[to - 1] - sm[to])).coerceIn(0.0, 1.0) * (tsMs[to] - tsMs[to - 1]) else 0.0
+            val gct = tTo - tIc
+            if (gct !in 140.0..400.0) continue
+            var sumLat = 0.0; for (j in ic..to) sumLat += aLat[j]
+            stepT.add(tsMs[pi]); stepGct.add(gct); stepLat.add(sumLat / (to - ic + 1))
+        }
+        val binL = LinkedHashMap<Int, MutableList<Double>>(); val binR = LinkedHashMap<Int, MutableList<Double>>()
+        for (k in 8 until stepT.size) {
+            var loc = 0.0; for (j in (k - 8)..k) loc += stepLat[j]; loc /= 9.0
+            val bin = (stepT[k] / 30_000.0).toInt()
+            if (stepLat[k] - loc < 0.0) binL.getOrPut(bin) { ArrayList() }.add(stepGct[k])
+            else binR.getOrPut(bin) { ArrayList() }.add(stepGct[k])
+        }
+        val out = LinkedHashMap<Int, Double>()
+        for ((bin, ls) in binL) {
+            val rs = binR[bin] ?: continue
+            if (ls.size >= 15 && rs.size >= 15) {
+                val mL = ls.average(); val mR = rs.average()
+                out[bin] = 100.0 * mL / (mL + mR)
+            }
+        }
+        return out
+    }
 }

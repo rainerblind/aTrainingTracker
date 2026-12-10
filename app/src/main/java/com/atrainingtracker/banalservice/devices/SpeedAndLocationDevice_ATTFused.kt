@@ -71,6 +71,7 @@ open class SpeedAndLocationDevice_ATTFused(
     companion object {
         private const val TAG = "SpeedAndLocationDev_ATT"
         private const val MIN_GYRO_VALUES = 3
+        private const val NORTH_BEARING_OFFSET_DEG = 90.0
     }
 
     @Volatile private var mIsShuttingDown = false
@@ -83,6 +84,7 @@ open class SpeedAndLocationDevice_ATTFused(
     var mStridesSensor: MyIntegerAccumulatorSensor? = null; protected set
     var mVerticalOscillationSensor: MySensor<Double>? = null; protected set
     var mGroundContactTimeSensor: MySensor<Double>? = null; protected set
+    var mGroundContactBalanceSensor: MySensor<Double>? = null; protected set
     var mStepLengthSensor: MySensor<Double>? = null; protected set
     var mVerticalRatioSensor: MySensor<Double>? = null; protected set
 
@@ -115,6 +117,7 @@ open class SpeedAndLocationDevice_ATTFused(
             callbacks = AttFusedRunningDynamicsController.SensorCallbacks(
                 getVo = { mVerticalOscillationSensor }, setVo = { mVerticalOscillationSensor = it },
                 getGct = { mGroundContactTimeSensor }, setGct = { mGroundContactTimeSensor = it },
+                getGctb = { mGroundContactBalanceSensor }, setGctb = { mGroundContactBalanceSensor = it },
                 addAndRegister = ::addAndRegisterSensor, removeSensor = ::removeSensor,
                 notifyChanged = ::notifySensorsChanged
             )
@@ -207,12 +210,16 @@ open class SpeedAndLocationDevice_ATTFused(
     override fun onDistanceSuppressedByStationaryPin() {
         horizontalController.clearPendingKinematicDistance()
         stepLengthController.onStationaryOrSuppressed()
+        runningDynamicsController.onTravelHeadingInvalidated()
     }
 
     @Synchronized
     override fun setIndoorMode(isIndoorMode: Boolean) {
         super.setIndoorMode(isIndoorMode)
-        if (isIndoorMode) stepLengthController.onStationaryOrSuppressed()
+        if (isIndoorMode) {
+            stepLengthController.onStationaryOrSuppressed()
+            runningDynamicsController.onTravelHeadingInvalidated()
+        }
     }
 
     @Synchronized
@@ -253,6 +260,7 @@ open class SpeedAndLocationDevice_ATTFused(
     @Synchronized
     override fun unregisterSensors() {
         stepLengthController.onStationaryOrSuppressed()
+        runningDynamicsController.onTravelHeadingInvalidated()
         if (mIsShuttingDown) {
             super.unregisterSensors()
             return
@@ -309,6 +317,7 @@ open class SpeedAndLocationDevice_ATTFused(
         val result = horizontalController.processLocation(location) ?: return
         if (!result.accepted) {
             stepLengthController.onStationaryOrSuppressed()
+            runningDynamicsController.onTravelHeadingInvalidated()
             return
         }
         AttFusedDeviceHardwareHelper.applyFusedLocation(location, result)
@@ -326,6 +335,11 @@ open class SpeedAndLocationDevice_ATTFused(
             result.carriageMode == PhoneCarriageMode.STATIONARY
         stepLengthController.onLocationSpeedSample(
             mSpeed, isStationary, cadenceController.resolveActiveBSportType()
+        )
+        val authoritativeSpeed = minOf(mSpeed, result.fusedSpeed)
+        val headingRad = Math.toRadians(NORTH_BEARING_OFFSET_DEG - result.fusedBearing)
+        runningDynamicsController.onTravelHeadingSample(
+            headingRad, authoritativeSpeed, isStationary, result.timestampMs
         )
     }
 
@@ -467,6 +481,7 @@ open class SpeedAndLocationDevice_ATTFused(
     override fun triggerDecayTick() {
         super.triggerDecayTick()
         stepLengthController.onStationaryOrSuppressed()
+        runningDynamicsController.onTravelHeadingInvalidated()
         if (mSpeed <= SPEED_ZERO_THRESHOLD) horizontalController.onDecayZeroSpeed()
     }
 
@@ -483,6 +498,7 @@ open class SpeedAndLocationDevice_ATTFused(
         override fun onMarkActive() = setLastActive()
         override fun onPublishStationaryZeroSpeed() {
             stepLengthController.onStationaryOrSuppressed()
+            runningDynamicsController.onTravelHeadingInvalidated()
             publishStationaryZeroSpeed()
         }
         override fun onSportHintChanged(timestampMs: Long) = handleSportTypeChanged(timestampMs)

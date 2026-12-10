@@ -1179,6 +1179,158 @@ class TestMethodScorecard(unittest.TestCase):
             md_later = method_scorecard.render_scorecard_markdown(card_with_later)
             self.assertIn("later-week updated=3", md_later)
 
+    @tst("TST-PRO-160.1")
+    def test_m402_anthropic_opus_counted_as_independent_and_google_mismatch_rejected(self):
+        """ATT-10105 AC1: MODEL_PLACEHOLDER_M402 counts as verified Anthropic independent Stage 6 review."""
+        self.assertEqual(method_scorecard.KNOWN_STAGE6_PLAN_MODEL_VENDORS.get("MODEL_PLACEHOLDER_M402"), "anthropic")
+        issues = [
+            {
+                "key": "ATT-10150",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-opus-5-5-high "
+                                    "author_vendor=google independent=true fallback=none "
+                                    "conv_id=71cd45cc plan_model=MODEL_PLACEHOLDER_M402]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            {
+                "key": "ATT-10151",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high "
+                                    "author_vendor=google independent=true fallback=none "
+                                    "conv_id=bad-m402 plan_model=MODEL_PLACEHOLDER_M402]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+        ]
+        prov = method_scorecard.compute_independent_stage6_metrics(issues)
+        self.assertEqual(prov["tier_a_total"], 2)
+        self.assertEqual(prov["tier_a_independent"], 1)
+        self.assertEqual(prov["independent_stage6_rate"], 50.0)
+
+    @tst("TST-PRO-160.4")
+    def test_fallback_reason_breakdown_stale_probe_reuse_and_kw49_rereview_queue_visibility(self):
+        """ATT-10105 AC4 & S-01: Scorecard surfaces fallback reasons, stale probe reuse, and 36-ticket KW49 retro-review queue."""
+        q = method_scorecard.read_post_hoc_rereview_queue()
+        self.assertIsNotNone(q)
+        self.assertEqual(q["total"], 36)
+        self.assertEqual(q["pending"], 36)
+        self.assertEqual(q["completed"], 0)
+        self.assertEqual(q["p0_pending"], 5)
+        self.assertEqual(q["p0_pending_keys"], ["ATT-9939", "ATT-9943", "ATT-9940", "ATT-9949", "ATT-10052"])
+        self.assertEqual(len(set(q["ticket_keys"])), 36)
+
+        issues = [
+            {
+                "key": "ATT-10201",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high "
+                                    "author_vendor=google independent=false fallback=anthropic_upstream_outage "
+                                    "quota_probe=sonnet:0steps_10m;opus:0steps_10m "
+                                    "probe_conv_id=bcce9057-0000-0000-0000-000000000001 "
+                                    "conv_id=c-neon-1 plan_model=MODEL_PLACEHOLDER_M532]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            {
+                "key": "ATT-10202",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high "
+                                    "author_vendor=google independent=false fallback=anthropic_upstream_outage "
+                                    "quota_probe=sonnet:0steps_10m_conv_bcce9057 "
+                                    "conv_id=c-neon-2 plan_model=MODEL_PLACEHOLDER_M532]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            {
+                "key": "ATT-10203",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Final Review (Human)"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high "
+                                    "author_vendor=google independent=false fallback=claude_quota_exhausted "
+                                    "quota_probe=sonnet:0%;opus:0% conv_id=c-neon-3 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+        ]
+        prov = method_scorecard.compute_independent_stage6_metrics(issues)
+        self.assertEqual(prov["tier_a_fallback"], 3)
+        self.assertEqual(prov["tier_a_outage_fallbacks"], 2)
+        self.assertEqual(
+            prov["tier_a_fallback_by_reason"],
+            {"claude_quota_exhausted": 1, "anthropic_upstream_outage": 2, "unsanctioned_other": 0},
+        )
+        self.assertEqual(prov["stale_probe_reuse_count"], 1)
+        self.assertEqual(prov["reused_probe_ids"], ["bcce9057"])
+
+        fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\ttools/jira_util.py\n")
+        with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+             patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", side_effect=[[], [], issues, []]):
+            card = method_scorecard.compute_scorecard(
+                iso_week="2026-KW50",
+                query_jira=True,
+                baseline_path="/nonexistent/baseline.json",
+                process_metrics_path="/nonexistent/pm.jsonl",
+                po_sessions_path="/nonexistent/po.jsonl",
+            )
+        self.assertEqual(card["post_hoc_claude_rereview_queue"]["total"], 36)
+        md = method_scorecard.render_scorecard_markdown(card)
+        self.assertIn("fallback_reasons`: quota=1, outage=2, other=0", md)
+        self.assertIn("Stage 6 Second-Vendor Fallback Deviation (PO Visibility)", md)
+        self.assertIn("Stage 6 Stale Probe Reuse Detected", md)
+        self.assertIn("bcce9057", md)
+        self.assertIn("Post-Hoc Claude Re-Review Queue", md)
+        self.assertIn("36/36 pending", md)
+
 
 if __name__ == "__main__":
     unittest.main()

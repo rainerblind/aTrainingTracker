@@ -26,6 +26,9 @@ DEFAULT_FLAKE_REGISTER_JSONL = os.path.join(REPO_ROOT, "docs", "engineering", "m
 DEFAULT_PO_SESSIONS_JSONL = os.path.join(REPO_ROOT, "docs", "engineering", "reviews", "po_sessions.jsonl")
 DEFAULT_V5_BURNUP_PNG = os.path.join(REPO_ROOT, "docs", "management", "v5_0_0_roadmap_burnup.png")
 DEFAULT_TST_RATCHET_JSON = os.path.join(REPO_ROOT, "tools", "verified_tst_ratchet_baseline.json")
+DEFAULT_POST_HOC_REREVIEW_QUEUE_PATH = os.path.join(
+    REPO_ROOT, "docs", "engineering", "qa_audits", "post_hoc_claude_rereview_queue.md"
+)
 DEFAULT_V5_TARGET_RELEASE_DATE = "2026-12-28"
 
 PO_APPROVED_SPRINT_ID = 447
@@ -44,11 +47,17 @@ V5_MILESTONES = (
     {"id": "M4", "label": "M4: Pixel 10 SYS.5 Field Testing", "kind": "phase", "start": "2026-12-14", "end": "2026-12-27", "note": "KW51–KW52 (SYS-VRF-001..008)", "color": "#7C3AED"},
     {"id": "M5", "label": "M5: Target V5.0.0 Release", "kind": "milestone", "start": "2026-12-28", "end": "2026-12-28", "note": "Dec 28 · Target GA", "color": "#059669"},
 )
+ALLOWED_STAGE6_FALLBACK_REASONS = ("claude_quota_exhausted", "anthropic_upstream_outage")
 KNOWN_STAGE6_PLAN_MODEL_VENDORS = {
+    "MODEL_PLACEHOLDER_M402": "anthropic",
     "MODEL_PLACEHOLDER_M405": "anthropic",
     "MODEL_PLACEHOLDER_M532": "google",
     "MODEL_PLACEHOLDER_M530": "google",
 }
+POST_HOC_QUEUE_ROW_RE = re.compile(
+    r"^\|\s*(P[0-9]+)\s*\|\s*`?(ATT-\d+)`?\s*\|.*\|\s*`?(PENDING|IN_PROGRESS|COMPLETED|DONE|WAIVED)`?\s*\|",
+    re.IGNORECASE,
+)
 
 PATH_CLASSES = (
     "production_code",
@@ -402,8 +411,9 @@ def parse_stage6_provenance_from_comments(comments):
 
 def compute_independent_stage6_metrics(issues):
     """
-    Compute Stage 6 second-vendor independence rate (ATT-9902 / ATT-9546) across Jira issues.
-    Evaluates the latest [STAGE6-PROVENANCE ...] comment per ticket.
+    Compute Stage 6 second-vendor independence rate (ATT-9902 / ATT-9546 / ATT-10105) across Jira issues.
+    Evaluates the latest [STAGE6-PROVENANCE ...] comment per ticket, aggregates fallback reasons,
+    and detects cross-ticket stale probe conversation ID reuse (ATT-10050 S-01).
     `independent_stage6_rate` measures the Tier-A second-vendor independence percentage (0.0..100.0),
     or None when no Tier-A tickets carry Stage 6 provenance.
     """
@@ -412,6 +422,12 @@ def compute_independent_stage6_metrics(issues):
     tier_a_fallback = 0
     tier_a_fallback_with_quota_probe = 0
     tier_a_verified_plan_model = 0
+    tier_a_fallback_by_reason = {
+        "claude_quota_exhausted": 0,
+        "anthropic_upstream_outage": 0,
+        "unsanctioned_other": 0,
+    }
+    probe_id_tickets = {}
     all_tagged_total = 0
     all_independent = 0
 
@@ -421,6 +437,7 @@ def compute_independent_stage6_metrics(issues):
     import jira_util
 
     for issue in (issues or []):
+        issue_key = str((issue or {}).get("key") or "UNKNOWN")
         fields = issue.get("fields") or {}
         comments = issue.get("comments") or (fields.get("comment") or {}).get("comments") or []
         prov_list = parse_stage6_provenance_from_comments(comments)
@@ -453,11 +470,18 @@ def compute_independent_stage6_metrics(issues):
                 tier_a_independent += 1
             if fallback not in ("", "none"):
                 tier_a_fallback += 1
+                if fallback in ALLOWED_STAGE6_FALLBACK_REASONS:
+                    tier_a_fallback_by_reason[fallback] += 1
+                else:
+                    tier_a_fallback_by_reason["unsanctioned_other"] += 1
                 if quota_probe and quota_probe.lower() != "unverified":
                     tier_a_fallback_with_quota_probe += 1
+                for pid in jira_util.extract_stage6_probe_ids(prov):
+                    probe_id_tickets.setdefault(pid, set()).add(issue_key)
             if plan_model or prov.get("conv_id"):
                 tier_a_verified_plan_model += 1
 
+    reused_probe_ids = sorted(pid for pid, tkeys in probe_id_tickets.items() if len(tkeys) >= 2)
     rate = round(100.0 * tier_a_independent / tier_a_total, 1) if tier_a_total > 0 else None
     return {
         "independent_stage6_rate": rate,
@@ -465,9 +489,60 @@ def compute_independent_stage6_metrics(issues):
         "tier_a_independent": tier_a_independent,
         "tier_a_fallback": tier_a_fallback,
         "tier_a_fallback_with_quota_probe": tier_a_fallback_with_quota_probe,
+        "tier_a_fallback_by_reason": tier_a_fallback_by_reason,
+        "tier_a_outage_fallbacks": tier_a_fallback_by_reason["anthropic_upstream_outage"],
+        "stale_probe_reuse_count": len(reused_probe_ids),
+        "reused_probe_ids": reused_probe_ids,
         "tier_a_verified_plan_model": tier_a_verified_plan_model,
         "all_tagged_total": all_tagged_total,
         "all_independent": all_independent,
+    }
+
+
+def read_post_hoc_rereview_queue(queue_path=DEFAULT_POST_HOC_REREVIEW_QUEUE_PATH):
+    """
+    Parse docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md (ATT-10105 AC4)
+    and return deterministic counts by priority and status for PO weekly visibility.
+    Returns None when the queue file does not exist.
+    """
+    if not queue_path or not os.path.isfile(queue_path):
+        return None
+    total = 0
+    pending = 0
+    completed = 0
+    p0_pending_keys = []
+    all_keys = []
+    by_priority = {}
+    with open(queue_path, "r", encoding="utf-8") as fh:
+        for raw_line in fh:
+            line = raw_line.strip()
+            m = POST_HOC_QUEUE_ROW_RE.match(line)
+            if not m:
+                continue
+            prio = m.group(1).upper()
+            key = m.group(2).upper()
+            status = m.group(3).upper()
+            total += 1
+            all_keys.append(key)
+            bucket = by_priority.setdefault(prio, {"total": 0, "pending": 0, "completed": 0})
+            bucket["total"] += 1
+            if status in ("COMPLETED", "DONE", "WAIVED"):
+                completed += 1
+                bucket["completed"] += 1
+            else:
+                pending += 1
+                bucket["pending"] += 1
+                if prio == "P0":
+                    p0_pending_keys.append(key)
+    return {
+        "path": os.path.relpath(queue_path, REPO_ROOT) if queue_path.startswith(REPO_ROOT) else queue_path,
+        "total": total,
+        "pending": pending,
+        "completed": completed,
+        "p0_pending": len(p0_pending_keys),
+        "p0_pending_keys": p0_pending_keys,
+        "ticket_keys": all_keys,
+        "by_priority": by_priority,
     }
 
 
@@ -772,6 +847,7 @@ def compute_scorecard(
     po_sessions_path=DEFAULT_PO_SESSIONS_JSONL,
     flake_register_path=DEFAULT_FLAKE_REGISTER_JSONL,
     ratchet_path=None,
+    post_hoc_rereview_queue_path=DEFAULT_POST_HOC_REREVIEW_QUEUE_PATH,
     po_minutes_override=None,
     query_jira=True,
     role="coordinator",
@@ -794,6 +870,7 @@ def compute_scorecard(
         end_date=end_date,
     )
     ratchet_summary = summarize_verified_tst_ratchet(repo_root=repo_root, ratchet_path=ratchet_path)
+    rereview_queue_summary = read_post_hoc_rereview_queue(queue_path=post_hoc_rereview_queue_path)
 
     resolved_git_ref = resolve_git_commit_sha(repo_root, ref)
 
@@ -956,6 +1033,7 @@ def compute_scorecard(
         "open_po_deviations": open_po_deviations,
         "flakes": flake_summary,
         "verified_tst_ratchet": ratchet_summary,
+        "post_hoc_claude_rereview_queue": rereview_queue_summary,
         "comparisons": comparisons,
     }
 
@@ -1070,11 +1148,41 @@ def render_scorecard_markdown(card):
         )
     prov = (card.get("stage_6_cold_review") or {}).get("provenance")
     if prov:
+        by_reason = prov.get("tier_a_fallback_by_reason") or {}
+        reason_str = ""
+        if prov.get("tier_a_fallback", 0) > 0 and by_reason:
+            reason_str = (
+                f" | `fallback_reasons`: quota={by_reason.get('claude_quota_exhausted', 0)}, "
+                f"outage={by_reason.get('anthropic_upstream_outage', 0)}, "
+                f"other={by_reason.get('unsanctioned_other', 0)}"
+            )
         lines.append(
             f"**Stage 6 Provenance (`Tier A`)**: `independent_stage6_rate`: {_fmt(prov.get('independent_stage6_rate'), '%')} "
             f"({prov.get('tier_a_independent', 0)}/{prov.get('tier_a_total', 0)}) | "
-            f"`fallback`: {prov.get('tier_a_fallback', 0)} (with `quota_probe`: {prov.get('tier_a_fallback_with_quota_probe', 0)}) | "
+            f"`fallback`: {prov.get('tier_a_fallback', 0)} (with `quota_probe`: {prov.get('tier_a_fallback_with_quota_probe', 0)}){reason_str} | "
             f"`verified_plan_model`: {prov.get('tier_a_verified_plan_model', 0)}/{prov.get('tier_a_total', 0)}"
+        )
+        outage_cnt = int(by_reason.get("anthropic_upstream_outage", prov.get("tier_a_outage_fallbacks", 0)) or 0)
+        other_cnt = int(by_reason.get("unsanctioned_other", 0) or 0)
+        if outage_cnt > 0 or other_cnt > 0:
+            lines.append(
+                f"⚠️ **Stage 6 Second-Vendor Fallback Deviation (PO Visibility)**: "
+                f"`anthropic_upstream_outage`={outage_cnt}, `unsanctioned_other`={other_cnt} "
+                f"(track in `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`)."
+            )
+        if prov.get("stale_probe_reuse_count", 0) > 0:
+            reused_str = ", ".join(f"`{pid}`" for pid in (prov.get("reused_probe_ids") or [])[:5])
+            lines.append(
+                f"⚠️ **Stage 6 Stale Probe Reuse Detected (`ATT-10105` / S-01)**: "
+                f"{prov.get('stale_probe_reuse_count')} probe ID(s) reused across multiple `tier-a` tickets ({reused_str})."
+            )
+    rereview_q = card.get("post_hoc_claude_rereview_queue")
+    if rereview_q and rereview_q.get("pending", 0) > 0:
+        p0_keys = ", ".join(rereview_q.get("p0_pending_keys") or []) or "none"
+        lines.append(
+            f"**Post-Hoc Claude Re-Review Queue (`{rereview_q.get('path')}`)**: "
+            f"{rereview_q.get('pending', 0)}/{rereview_q.get('total', 0)} pending "
+            f"(`P0`: {rereview_q.get('p0_pending', 0)} [{p0_keys}], `completed`: {rereview_q.get('completed', 0)})"
         )
     po_sess_status = card.get("po_session_status")
     open_po_devs = card.get("open_po_deviations") or []

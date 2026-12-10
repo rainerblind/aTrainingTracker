@@ -85,7 +85,9 @@ class RunningDynamicsFormattersAndMathTest {
         val stepDevices = DeviceType.getDeviceTypeList(SensorType.STEP_LENGTH)
         assertTrue(stepDevices.contains(DeviceType.RUN_SPEED))
         assertFalse(stepDevices.contains(DeviceType.HRM))
-        assertFalse(DeviceType.getDeviceTypeList(SensorType.GROUND_CONTACT_BALANCE).contains(DeviceType.HRM))
+        // ATT-10359 / REQ-SET-149.4 & ATT-10360 / REQ-FIL-080.2: GROUND_CONTACT_BALANCE is emitted by Polar H10 (HRM, capability-gated) and confidence-gated Smartphone waist-belt (ATT_FUSED)
+        assertTrue(DeviceType.getDeviceTypeList(SensorType.GROUND_CONTACT_BALANCE).contains(DeviceType.HRM))
+        assertTrue(DeviceType.getDeviceTypeList(SensorType.GROUND_CONTACT_BALANCE).contains(DeviceType.ATT_FUSED))
         assertFalse(DeviceType.getDeviceTypeList(SensorType.VERTICAL_RATIO).contains(DeviceType.HRM))
     }
 

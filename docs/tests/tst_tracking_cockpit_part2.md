@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.223  
+**Version**: 1.0.227  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 161
+**Total Tests**: 162
 
 ---
 
@@ -3353,6 +3353,29 @@
      • Verify `PhoneCarriageClassifier` + `PhoneCarriageModeScorer` under `60°–110°` drifted `ROTVEC` + high lumbar yaw/gyro + synthetic handling spikes keeps `worldZArmSwing.isPelvisLocked == true` (`0` false `RUN_HANDHELD` flips), exhibits zero stride-frequency chatter across the `0.86..0.92` `worldZUseRotVec` Schmitt deadband, resets `accGrav`/`rotGrav`/`worldZUseRotVec` on `> 500 ms` accel gaps & `!rotFresh` (`> 2 s`) while keeping `worldZRing` strictly inside the outer `WORLD_Z_ROTVEC_STALENESS_MS` gate (`ROTVEC`-free `worldZArmSwing == null` & `TST-FIL-073.1` #5 `2.3 s` dropout clear intact), and transitions promptly (`dismountHysteresisMs = 2.0 s`) to `RUN_HANDHELD` on genuine phone extraction/viewing (`0` `nonWaistLeaks`).
      • Conditionally replay archived paired `2026-12-07_173436.{phone_raw,polar_raw}.csv.gz` asserting paired GCT `|mean diff| <= 3.0 ms`, paired VO `|bias| <= 0.60 cm`, `MAE <= 0.80 cm`, `Pearson r >= 0.80`, `RUN_WAIST_HIP >= 90%`, `RUN_HANDHELD < 3%`, and `0` `nonWaistLeaks`; confirm zero regressions on `2026-11-26_162202`, `2026-12-02_190618`, `2026-11-30_180637`, and all cycling/walking/stationary captures plus LoC/ABI/SWE.3 governance contracts (`N/A - 0 string changes`).
 
+### TST-FIL-080: **Confidence-Gated Smartphone Waist-Belt `GROUND_CONTACT_BALANCE` Suite (`ATT-10360`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement**: `REQ-FIL-080` (`REQ-FIL-080.1`–`REQ-FIL-080.3`)
+- **Component**: `SmartphoneGroundContactBalanceEstimator.kt`, `SmartphoneRunningDynamicsEstimator.kt`, `SmartphoneRunningDynamicsDsp.kt`, `AttFusedRunningDynamicsController.kt`, `AttFusedDeviceHardwareHelper.kt`, `AttFusedDevice.kt`, `SpeedAndLocationDevice_ATTFused.kt`, `DeviceType.java`
+- **Type**: Unit
+- **Test Methods**:
+  - `SmartphoneRunningDynamicsEstimatorTest#gctBalance_modeAPelvicYawAndModeBWorldHeading_convergeRotationInvariantly_tstFil080_1`
+  - `SmartphoneRunningDynamicsEstimatorTest#gctBalance_confidenceGateHeadingSpeedAndOffCenterNoise_suppressCleanlySingleNull_tstFil080_1`
+  - `SmartphoneRunningDynamicsEstimatorTest#gctBalance_negativeTimestampHeadingAndPostInvalidationFreshWarmup_tstFil080_1`
+  - `AttFusedRunningDynamicsTest#attFusedAndLegacyShim_groundContactBalanceLazyLifecycleHeadingDropAndTeardown_tstFil080_2`
+  - `AttFusedRunningDynamicsTest#deviceTypeAndSensorManager_groundContactBalanceExposedAtLowestAttFusedPriority_tstFil080_2`
+  - `AttFusedRunningDynamicsTest#attFusedRunningDynamicsController_invalidationUnregistersDanglingSensorAndPreventsFlushRace_tstFil080_2`
+  - `OfflineTelemetryReplayHarnessTest#replay_pairedRauskommen8AndCorpus_tracksPolarH10GctBalanceAndSuppressesOffCenterAndHandheld_tstFil080_3`
+- **Test Description**:
+  1. *Dual-Mode L/R Classification, Rotation Invariance & Confidence-Gate Suppression (`TST-FIL-080.1` — `SmartphoneRunningDynamicsEstimatorTest`)*:
+     • Verify Mode A (`GYRO` and `ROTVEC`-diff fallback incl. `q -> -q` double-cover sign flip at `180°` yaw + sub-5 ms HAL burst anchor preservation + midline AP->ML dipole under arbitrary 3D phone tilt/yaw rotation) and Mode B (`isWorldYawReferenced = true` aligned `TYPE_ROTATION_VECTOR` + EKF travel heading `psi` raw-`a` world-lateral GRF under dynamic `±8°` pelvic roll with zero gravity leakage) converge within `±0.5%` of `52.0% L` (`260/240 ms`) and `48.0% L` (`240/260 ms`), respect `[40.0, 60.0]` bounds & `0.1%` rounding, and exhibit zero Schmitt-deadband chatter.
+     • Verify immediate single-`null` suppression (no duplicate null callbacks, no 2.5 s stale linger on stop) on `isWorldYawReferenced = false` drifting `TYPE_GAME_ROTATION_VECTOR` without Mode A coherence, off-center uncorrelated lateral noise, missing/stale (`> 5 s`) / `NaN` / negative-ts heading, `speed < 1.2 m/s`, `isStationary = true`, walking `< 130 spm`, non-`RUN_WAIST_HIP`, standstill (`>= 2.5 s`), and `> 500 ms` gaps (with full `prevRotQ`/`rotDiffOmega`/`gyro`/`heading` cache resets).
+  2. *Rule-52 Lowest-Priority `ATT_FUSED` Lifecycle & Reachability (`TST-FIL-080.2` — `AttFusedRunningDynamicsTest`)*:
+     • Verify lazy registration and live value emission of `SensorType.GROUND_CONTACT_BALANCE` on both `AttFusedDevice` and `SpeedAndLocationDevice_ATTFused`, immediate unregistration on `LocationUnavailable()` (while VO & GCT stay registered per `TST-FIL-067.3`), `setIndoorMode(true)`, stationary pin, `triggerDecayTick()`, `handleSportTypeChanged()`, Position Fusion disable, `onAccumulatorsReset()`, and `shutDown()`.
+     • Verify `DeviceType.getDeviceTypeList(SensorType.GROUND_CONTACT_BALANCE)` contains `DeviceType.ATT_FUSED` and `MySensorManager.getPriorityArray(SensorType.GROUND_CONTACT_BALANCE)` strictly preserves `RUN_SPEED > HRM > ATT_FUSED`.
+  3. *Paired Polar H10 & Multi-Session Corpus Replay + Contracts (`TST-FIL-080.3` — `OfflineTelemetryReplayHarnessTest`, Contract Suites)*:
+     • Conditionally replay archived paired `2026-12-07_173436.{phone_raw,polar_raw}.csv.gz` (`#8`) asserting `>= 50%` published epochs, `|bias| <= 1.0%`, `MAE <= 1.0%`, `Pearson r >= 0.55` vs Polar H10 200-Hz ground truth, and `0` `nonWaistLeaks`; verify `#47` mean GCTB in `[49.5%, 52.0%]`, `#55` off-center suppression (`< 5%` published), `#46` handheld (`0` leaks), plus LoC/ABI/SWE.3 parity contracts (`N/A - 0 string changes`).
+
 ---
 
 ## Change History
@@ -3702,3 +3725,7 @@
 | `1.0.221` | 2026-12-10 | Lane 1 Author (`ATT-10361`, `--as agent1`) | `ATT-10361` | Added `[Planned]` `TST-FIL-079` (`.1`–`.3`, symmetric with `REQ-FIL-079`) with `5` planned `@Tst("TST-FIL-079.*")` methods covering gravity-consistency-gated `ROTVEC` + GCT threshold/sub-sample parity (`SmartphoneRunningDynamicsEstimatorTest`, `PolarH10RunningDynamicsEstimatorTest`), harmonic elastic waist-belt VO whip damping, drift-immune `worldZ` & pelvis-locked continuity guard (`PhoneCarriageClassifierTest`), and paired `2026-12-07_173436` + corpus replay benchmarks (`OfflineTelemetryReplayHarnessTest`; `N/A - 0 string changes`). |
 | `1.0.222` | 2026-12-10 | Lane 1 Author (`ATT-10361`, `--as agent1`) | `ATT-10361` | Gate 3 (`ATT-10417`) Rev 1 alignment on `[Planned]` `TST-FIL-079.1`–`.3`: added explicit assertions for Schmitt-trigger hysteresis (`useRotVecAligned` `0.92..0.95`, `worldZUseRotVec` `0.86..0.92` zero chatter), complete LPF resets across carriage re-pocketing (`resetStreamState()`) / `!rotFresh` (`> 2 s`) / `> 500 ms` accel gaps, explicit outer `WORLD_Z_ROTVEC_STALENESS_MS` gate preservation (`ROTVEC`-free & `2.3 s` dropout), exact `n = count - 1` DFT period, and Polar H10 `!amplitude.isFinite()` guard. |
 | `1.0.223` | 2026-12-10 | Lane 1 Author (`ATT-10361`, `--as agent1`) | `ATT-10361` | Promoted `TST-FIL-079` (`.1`–`.3`, symmetric with `REQ-FIL-079` `v1.0.205`) to `[Verified]` with `5` verbatim `@Tst("TST-FIL-079.*")` citations (`SmartphoneRunningDynamicsEstimatorTest 7/7`, `PolarH10RunningDynamicsEstimatorTest 9/9`, `PhoneCarriageClassifierTest 42/42`, `AttFusedRunningDynamicsTest 2/2`, `ArchitectureConformanceContractTest 15/15`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3` = `81/81` PASS + `3/3` real corpus replay benchmarks in `OfflineTelemetryReplayHarnessTest`: `2026-12-07_173436` `WH=96.0%`/`HH=0.0%`/`0` leaks/`gctBias=-0.21 ms`/`voBias=+0.481 cm`/`voMae=0.574 cm`/`voR=0.880`, `2026-11-26_162202` `WH=92.2%`/`voBias=-0.551 cm`/`voR=0.919`/`gctBias=-10.35 ms`, `2026-11-30_180637` `HH=97.3%`/`0` RD leaks, `2026-12-02_190618` `WH=97.3%`/`HH=0.0%`; `:app:detekt` `0` findings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10361/`). |
+| `1.0.224` | 2026-12-10 | Lane 1 Author (`ATT-10360`, `--as agent1`) | `ATT-10360` | Added `[Planned]` `TST-FIL-080` (`.1`–`.3`, symmetric with `REQ-FIL-080` `v1.0.206`) with `5` planned `@Tst("TST-FIL-080.*")` methods covering dual-mode L/R convergence & confidence-gate single-`null` suppression (`SmartphoneRunningDynamicsEstimatorTest`), Rule-52 lowest-priority `ATT_FUSED` lifecycle & `DeviceType`/`MySensorManager` precedence (`AttFusedRunningDynamicsTest`), and paired `#8` Polar H10 + `#47`/`#55`/`#46` corpus replay benchmarks (`OfflineTelemetryReplayHarnessTest`; `N/A - 0 string changes`). |
+| `1.0.225` | 2026-12-10 | Lane 1 Author (`ATT-10360`, `--as agent1`) | `ATT-10360` | Gate 3 (`ATT-10420`) Rev 1 alignment on `[Planned]` `TST-FIL-080.1`–`.2`: added explicit assertions for raw-`a` Mode B under dynamic `±8°` pelvic roll (zero gravity leakage), `q -> -q` double-cover canonicalization & sub-5 ms HAL burst anchor stability, immediate `onTravelHeading` slow/stationary/negative-ts suppression without 2.5 s linger, and full `prevRotQ`/`rotDiffOmega`/`gyro`/`heading` cache reset + controller teardown. |
+| `1.0.226` | 2026-12-10 | Lane 2 Author (`ATT-10360`, `--as agent1`) | `ATT-10360` | Promoted `TST-FIL-080` (`.1`–`.3`, symmetric with `REQ-FIL-080` `v1.0.208`) to `[Verified]` with `5` verbatim `@Tst("TST-FIL-080.*")` method citations (`35/35` Tier-1 targeted & contract PASS across `6` suites: `SmartphoneRunningDynamicsEstimatorTest 9/9`, `AttFusedRunningDynamicsTest 4/4`, `OfflineTelemetryReplayHarnessTest#replay_pairedRauskommen8AndCorpus_* 1/1` [`#8`: `cov=95.0%` (`3295/3467`), `114` bins, `phone=50.16%` vs `polar=50.81%`, `bias=-0.64%`, `MAE=0.78%`, `r=0.633`; `#47`: `n=2233`, `mean=50.60%`, `0` leaks; `#55`: `0/2314` (`0.00%`); `#46`: `0` leaks], `ArchitectureConformanceContractTest 15/15`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; live `emulator-5554` `:app:installDebug` cold-launch smoke `APP_PID=3684`, `CRASHES=NONE`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10360/`). |
+| `1.0.227` | 2026-12-10 | Lane 2 Author (`ATT-10360`, `--as agent1`) | `ATT-10360` | Stage 6 Bounce 1/5 heal: added `2` regression `@Tst("TST-FIL-080.*")` methods (`7` total) verifying active->`null` negative-`tsMs` suppression & post-invalidation fresh 16-step warm-up (`SmartphoneRunningDynamicsEstimatorTest 10/10`) and race-free `device -> rdLock` `flushOutputs()`/`reset()` + unconditional GCTB unregister (`AttFusedRunningDynamicsTest 5/5`); re-verified `37/37` Tier-1 targeted & contract PASS (`#8`: `cov=94.5%` (`3278/3467`), `bias=-0.65%`, `MAE=0.78%`, `r=0.632`; `#47`: `n=2222`, `mean=50.61%`, `0` leaks; `#55`: `0.00%`; `#46`: `0`), `:app:detekt` `0` findings, `fusion_ekf.md` `v1.0.30` (`REQ-FIL-080` trace), and refreshed SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10360/`. |

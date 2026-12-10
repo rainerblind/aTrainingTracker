@@ -42,6 +42,8 @@ class AttFusedRunningDynamicsController(
         fun unregisterVerticalOscillationSensor()
         fun ensureGroundContactTimeSensorRegistered(): MySensor<Double>
         fun unregisterGroundContactTimeSensor()
+        fun ensureGroundContactBalanceSensorRegistered(): MySensor<Double>
+        fun unregisterGroundContactBalanceSensor()
         fun applyOutputsSynchronized(action: () -> Unit)
     }
 
@@ -50,6 +52,8 @@ class AttFusedRunningDynamicsController(
     private var pendingVoValue: Double? = null
     private var pendingGctChanged = false
     private var pendingGctValue: Double? = null
+    private var pendingGctbChanged = false
+    private var pendingGctbValue: Double? = null
 
     val estimator = SmartphoneRunningDynamicsEstimator(
         onVerticalOscillation = { voCm ->
@@ -59,6 +63,10 @@ class AttFusedRunningDynamicsController(
         onGroundContactTime = { gctMs ->
             pendingGctChanged = true
             pendingGctValue = gctMs
+        },
+        onGroundContactBalance = { gctbPct ->
+            pendingGctbChanged = true
+            pendingGctbValue = gctbPct
         }
     )
 
@@ -67,10 +75,36 @@ class AttFusedRunningDynamicsController(
         private const val STEPS_PER_STRIDE = 2.0
     }
 
-    /** Ingests hardware `TYPE_GAME_ROTATION_VECTOR` or `TYPE_ROTATION_VECTOR` samples. */
-    fun onRotationVectorSample(values: FloatArray, timestampMs: Long) {
+    /** Ingests hardware `TYPE_GAME_ROTATION_VECTOR` or magnetometer-referenced `TYPE_ROTATION_VECTOR`. */
+    fun onRotationVectorSample(values: FloatArray, timestampMs: Long, isWorldYawReferenced: Boolean = false) {
         if (values.size < MIN_VECTOR_SIZE) return
-        synchronized(rdLock) { estimator.onRotationVector(values, timestampMs) }
+        synchronized(rdLock) { estimator.onRotationVector(values, timestampMs, isWorldYawReferenced) }
+    }
+
+    /** Ingests hardware `TYPE_GYROSCOPE` angular velocity (`rad/s`) for rotation-invariant pelvic yaw. */
+    fun onGyroscopeSample(values: FloatArray, timestampMs: Long) {
+        if (values.size < MIN_VECTOR_SIZE) return
+        synchronized(rdLock) {
+            estimator.onGyroscope(values[0].toDouble(), values[1].toDouble(), values[2].toDouble(), timestampMs)
+        }
+    }
+
+    /** Ingests EKF travel heading, authoritative speed (`m/s`), and stationary state; flushes immediately. */
+    fun onTravelHeadingSample(headingRad: Double, speedMps: Double, isStationary: Boolean, timestampMs: Long) {
+        synchronized(rdLock) { estimator.onTravelHeading(headingRad, speedMps, isStationary, timestampMs) }
+        flushOutputs()
+    }
+
+    /** Invalidates cached travel heading and immediately unregisters GCTB without disturbing VO/GCT. */
+    fun onTravelHeadingInvalidated() {
+        host.applyOutputsSynchronized {
+            synchronized(rdLock) {
+                estimator.onTravelHeadingInvalidated()
+                pendingGctbChanged = false
+                pendingGctbValue = null
+            }
+            host.unregisterGroundContactBalanceSensor()
+        }
     }
 
     /** Ingests `TYPE_ACCELEROMETER` (`m/s^2`) gated on [mode] and optional phone cadence (strides/min). */
@@ -101,42 +135,63 @@ class AttFusedRunningDynamicsController(
 
     /** Clears estimator filter state and optionally unregisters active smartphone RD sensors. */
     fun reset(clearSensors: Boolean = true) {
-        synchronized(rdLock) {
-            estimator.reset()
-            pendingVoChanged = false
-            pendingVoValue = null
-            pendingGctChanged = false
-            pendingGctValue = null
+        host.applyOutputsSynchronized {
+            synchronized(rdLock) {
+                estimator.reset()
+                pendingVoChanged = false
+                pendingVoValue = null
+                pendingGctChanged = false
+                pendingGctValue = null
+                pendingGctbChanged = false
+                pendingGctbValue = null
+            }
+            if (clearSensors) {
+                host.unregisterVerticalOscillationSensor()
+                host.unregisterGroundContactTimeSensor()
+                host.unregisterGroundContactBalanceSensor()
+            }
         }
-        if (clearSensors) unregisterAllSensors()
     }
 
-    /** Unregisters both smartphone RD sensors without touching estimator state. */
+    /** Unregisters all smartphone RD sensors (VO, GCT, GCTB) without touching estimator state. */
     fun unregisterAllSensors() {
         host.applyOutputsSynchronized {
             host.unregisterVerticalOscillationSensor()
             host.unregisterGroundContactTimeSensor()
+            host.unregisterGroundContactBalanceSensor()
         }
     }
 
     private fun flushOutputs() {
-        var hasVo = false
-        var voVal: Double? = null
-        var hasGct = false
-        var gctVal: Double? = null
-        synchronized(rdLock) {
-            if (pendingVoChanged) { hasVo = true; voVal = pendingVoValue; pendingVoChanged = false }
-            if (pendingGctChanged) { hasGct = true; gctVal = pendingGctValue; pendingGctChanged = false }
+        val hasPending = synchronized(rdLock) {
+            pendingVoChanged || pendingGctChanged || pendingGctbChanged
         }
-        if (hasVo || hasGct) {
-            host.applyOutputsSynchronized { applyOutputsLocked(hasVo, voVal, hasGct, gctVal) }
+        if (!hasPending) return
+        host.applyOutputsSynchronized {
+            var hasVo = false; var voVal: Double? = null
+            var hasGct = false; var gctVal: Double? = null
+            var hasGctb = false; var gctbVal: Double? = null
+            synchronized(rdLock) {
+                if (pendingVoChanged) { hasVo = true; voVal = pendingVoValue; pendingVoChanged = false }
+                if (pendingGctChanged) { hasGct = true; gctVal = pendingGctValue; pendingGctChanged = false }
+                if (pendingGctbChanged) { hasGctb = true; gctbVal = pendingGctbValue; pendingGctbChanged = false }
+            }
+            if (hasVo || hasGct || hasGctb) {
+                applyOutputsLocked(hasVo, voVal, hasGct, gctVal, hasGctb, gctbVal)
+            }
         }
     }
 
-    private fun applyOutputsLocked(hasVo: Boolean, voVal: Double?, hasGct: Boolean, gctVal: Double?) {
+    @Suppress("LongParameterList")
+    private fun applyOutputsLocked(
+        hasVo: Boolean, voVal: Double?,
+        hasGct: Boolean, gctVal: Double?,
+        hasGctb: Boolean, gctbVal: Double?
+    ) {
         if (host.isShuttingDown) {
             host.unregisterVerticalOscillationSensor()
             host.unregisterGroundContactTimeSensor()
+            host.unregisterGroundContactBalanceSensor()
             return
         }
         if (hasVo) {
@@ -147,6 +202,10 @@ class AttFusedRunningDynamicsController(
             if (gctVal == null) host.unregisterGroundContactTimeSensor()
             else host.ensureGroundContactTimeSensorRegistered().newValue(gctVal)
         }
+        if (hasGctb) {
+            if (gctbVal == null) host.unregisterGroundContactBalanceSensor()
+            else host.ensureGroundContactBalanceSensorRegistered().newValue(gctbVal)
+        }
     }
 
     internal data class SensorCallbacks(
@@ -154,6 +213,8 @@ class AttFusedRunningDynamicsController(
         val setVo: (MySensor<Double>?) -> Unit,
         val getGct: () -> MySensor<Double>?,
         val setGct: (MySensor<Double>?) -> Unit,
+        val getGctb: () -> MySensor<Double>? = { null },
+        val setGctb: (MySensor<Double>?) -> Unit = {},
         val addAndRegister: (MySensor<*>) -> Unit,
         val removeSensor: (SensorType) -> Unit,
         val notifyChanged: () -> Unit
@@ -172,6 +233,9 @@ class AttFusedRunningDynamicsController(
         override fun ensureGroundContactTimeSensorRegistered(): MySensor<Double> =
             ensureSensor(SensorType.GROUND_CONTACT_TIME, callbacks.getGct, callbacks.setGct)
         override fun unregisterGroundContactTimeSensor() = unregisterSensor(callbacks.getGct, callbacks.setGct)
+        override fun ensureGroundContactBalanceSensorRegistered(): MySensor<Double> =
+            ensureSensor(SensorType.GROUND_CONTACT_BALANCE, callbacks.getGctb, callbacks.setGctb)
+        override fun unregisterGroundContactBalanceSensor() = unregisterSensor(callbacks.getGctb, callbacks.setGctb)
         override fun applyOutputsSynchronized(action: () -> Unit) = synchronized(device) { action() }
 
         private fun ensureSensor(

@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.185  
+**Version**: 1.0.187  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 150
+**Total Tests**: 151
 
 ---
 
@@ -2700,10 +2700,33 @@
 
 ---
 
+### TST-PRO-160: **Stage 6 Second-Vendor Resilience — Opus (`M402`) Mapping, Controlled Enum, Mandatory Fallback Provenance & KW49 Retro-Review Queue Suite** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-160` (`REQ-PRO-160.1`–`REQ-PRO-160.4`)
+- **Component**: `tools/jira_util.py`, `tools/method_scorecard.py`, `tools/test_jira_story_points.py`, `tools/test_method_scorecard.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/stage6-final-review/SKILL.md`, `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`
+- **Jira**: `ATT-10105`
+- **Test Description**:
+  1. *Symmetric `MODEL_PLACEHOLDER_M402` Mapping & Mismatch Blocking (`TST-PRO-160.1`, `tools/test_jira_story_points.py`, `tools/test_method_scorecard.py`)*:
+     • Assert `KNOWN_STAGE6_PLAN_MODEL_VENDORS` in `jira_util.py` and `method_scorecard.py` are identical and include `"MODEL_PLACEHOLDER_M402": "anthropic"`.
+     • Verify `final_review_verdict()` accepts `vendor=anthropic, model=claude-opus-5-5-high, plan_model=MODEL_PLACEHOLDER_M402` (both explicit and `agentapi`-resolved), rejects `vendor=google` claiming `MODEL_PLACEHOLDER_M402`, and `compute_independent_stage6_metrics()` counts `M402` + `anthropic` as verified independent second-vendor review while rejecting `M402` + `google`. Tag `@tst("TST-PRO-160.1")`.
+  2. *Rule 3.3 & Stage 6 Skill Governance Contract (`TST-PRO-160.2`, `tools/test_jira_story_points.py`, `tools/verify_skills.py`)*:
+     • Verify `.agents/rules/aspice_governance.md` (Version `>= 1.0.48`, `Rule 3.3`) and `.agents/skills/stage6-final-review/SKILL.md` document probing `claude-opus-5-5-high` (`M402`) before Gemini fallback, forward-looking-only `anthropic_upstream_outage` (non-retroactive), fresh per-verdict probe requirement, PO deviation visibility, and `post_hoc_claude_rereview_queue.md`. Tag `@tst("TST-PRO-160.2")`.
+  3. *Controlled Fallback-Reason Enum, Mandatory Provenance & Fresh-Probe Enforcement (`TST-PRO-160.3`, `tools/test_jira_story_points.py`)*:
+     • Verify `final_review_verdict()` on `tier-a` same-vendor fallbacks rejects arbitrary free-text `--fallback-reason` (e.g., `anthropic_upstream_unresponsive`) and missing `--fallback-reason`, accepts `claude_quota_exhausted` and `anthropic_upstream_outage`, exits `1` whenever `--quota-probe`, `--reviewer-conv-id`, or explicit/resolved `--plan-model` is missing, records `--probe-conv-id`, rejects `--probe-conv-id == --reviewer-conv-id`, and rejects reusing a prior verdict's probe ID on the same ticket. Tag `@tst("TST-PRO-160.3")`.
+  4. *KW49 Post-Hoc Claude Re-Review Queue & Scorecard Visibility (`TST-PRO-160.4`, `tools/test_method_scorecard.py`)*:
+     • Verify `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md` parses cleanly via `read_post_hoc_rereview_queue()`, contains all `36` KW49 `tier-a` same-vendor fallback tickets with `P0` priority items (`ATT-9939`, `ATT-9943`, `ATT-9940`, `ATT-9949`, `ATT-10052`), and verify `compute_independent_stage6_metrics()` / `compute_scorecard()` / `render_scorecard_markdown()` expose `tier_a_fallback_by_reason`, cross-ticket `stale_probe_reuse_count`/`reused_probe_ids`, and `post_hoc_rereview_queue` pending counts. Tag `@tst("TST-PRO-160.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.187` | 2026-12-10 | Lane 1 Author (`ATT-10105`, `--as agent1`) | `ATT-10105` | Promoted `TST-PRO-160` (`TST-PRO-160.1`–`.4`, `@tst`-linked in `tools/test_jira_story_points.py` & `tools/test_method_scorecard.py`) to `[Verified]` after `62/62` targeted tests PASS (`test_jira_story_points.py`, `test_method_scorecard.py`, `test_host_memory_hygiene.py`), `verify_skills.py` `12/12` PASS, `check_secrets_hygiene.py` PASS, and `verify_requirement_governance.py` PASS. |
+| `1.0.186` | 2026-12-10 | Lane 1 Author (`ATT-10105`, `--as agent1`) | `ATT-10105` | Added `[Planned]` `TST-PRO-160` (`TST-PRO-160.1`–`.4`) covering symmetric `MODEL_PLACEHOLDER_M402` vendor mapping, `Rule 3.3` & `stage6-final-review/SKILL.md` Opus-before-Gemini + non-retroactive outage contract, controlled `--fallback-reason` enum + mandatory Tier-A fallback provenance & fresh-probe guard, and 36-ticket KW49 retro-review queue + `method_scorecard.py` PO visibility. |
 | `1.0.185` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Stage 6 Bounce 1/5 heal: added `@tst("TST-PRO-159.1")` single-line `@Tst(...) @Test` assertion, `@tst("TST-PRO-159.2")` direct-edit `run_android_tests()` verification, and partial cached/local XML rejection + non-overwrite guard tests (`58/58` `test_auto_gate.py` PASS). |
 | `1.0.184` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Promoted `TST-PRO-159` (`TST-PRO-159.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `57/57` `test_auto_gate.py` PASS (`0` fail, `0` err, `0` skip) and dependent Python/governance verification. |
 | `1.0.183` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Added `[Planned]` `TST-PRO-159` (`TST-PRO-159.1`–`.3`) covering fan-out deferral on `BANALService.java`/`UnicycleOdometryEkf.kt` with preserved `ExtendedRtsOdometrySmootherTest` functional methods, direct-edit override, and transparent `evidence_summary.json` + gate report auditing. |

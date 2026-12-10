@@ -648,5 +648,24 @@ class SensorSourceDialogPriorityTest {
             sdkInt = android.os.Build.VERSION_CODES.S_V2
         )
         assertEquals(6, hrApi32.size)
+
+        // ATT-10359 / TST-SET-149.4 & ATT-10360 / REQ-FIL-080.2: GROUND_CONTACT_BALANCE ranks opted-in Android 13+ Polar H10 (12) strictly ahead of ATT_FUSED (18)
+        val gctbApi34 = sortNotConnectedDevices(
+            allDevices = allDevices,
+            activeDeviceIds = emptySet(),
+            potentialTypes = DeviceType.getDeviceTypeList(SensorType.GROUND_CONTACT_BALANCE) ?: emptySet(),
+            sensorType = SensorType.GROUND_CONTACT_BALANCE,
+            sdkInt = android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        assertEquals(listOf(12L, 18L), gctbApi34.map { it.id })
+
+        val gctbApi32 = sortNotConnectedDevices(
+            allDevices = allDevices,
+            activeDeviceIds = emptySet(),
+            potentialTypes = DeviceType.getDeviceTypeList(SensorType.GROUND_CONTACT_BALANCE) ?: emptySet(),
+            sensorType = SensorType.GROUND_CONTACT_BALANCE,
+            sdkInt = android.os.Build.VERSION_CODES.S_V2
+        )
+        assertEquals(listOf(18L), gctbApi32.map { it.id })
     }
 }
