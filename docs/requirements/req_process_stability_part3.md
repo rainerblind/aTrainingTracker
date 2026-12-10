@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.56  
+**Version**: 1.0.59  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 29
+**Total Requirements**: 30
 
 ---
 
@@ -722,10 +722,35 @@
 
 ---
 
+### REQ-PRO-156: Process-Group Signal Cleanup, Repo-Scoped Orphaned Gradle Reaper & Pre-Ceremony-2 Memory Hygiene Wiring (`ATT-10390`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-156`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/parallel_sprint_lock.py`, `tools/test_flock_serialization.py`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/rules/aspice_governance.md`
+- **Localization Parity**: `N/A - Python tooling & governance docs only`
+- **Rationale**: During `Schicht` `2026-12-09_02_Spät` closeout (`22:00`), `manage_subagents(Action="kill_all")` sent `SIGTERM` to subagent processes running `tools/parallel_sprint_lock.py`; because `_run_subprocess()` did not trap `SIGTERM`, Python exited immediately without running `except BaseException:`, leaving `:app:testDebugUnitTest` (`PID 4167298` + `Gradle Test Executor 58` `PID 4167672`, reaped to systemd user subreaper `PPID = 3745`) orphaned in `att_wt_verify_warm` for 19+ minutes holding a `4 GiB` Gradle Daemon + `3 GiB` Kotlin Daemon while Ceremony 2 spawned a second `4 GiB` Gradle Daemon (`20 GiB RAM + 6.7 / 8.0 GiB swap` thrash; `Rule 8.10` measured outage).
+- **Description**:
+  1. *Process-Group Signal Propagation (`REQ-PRO-156.1`, `tools/parallel_sprint_lock.py`)*: `_run_subprocess()` SHALL launch child commands in their own POSIX session/process group (`start_new_session=True`) and, on the main thread, SHALL install `SIGTERM` and `SIGINT` signal handlers (cleanly restoring prior handlers in `finally:`) that invoke `_terminate_process_group()` (`os.killpg` `SIGTERM`, bounded grace wait polling both leader exit and `os.killpg(pgid, 0)` group liveness, `SIGKILL` fallback) before unwinding so killing a subagent never orphans `./gradlew` or stubborn `Gradle Test Executor` grandchildren even when the direct child exits early.
+  2. *Repo-Scoped `--cleanup-orphaned-gradle` Reaper & Daemon Flush (`REQ-PRO-156.2`, `tools/parallel_sprint_lock.py`)*: `tools/parallel_sprint_lock.py` SHALL provide `--cleanup-orphaned-gradle` (with `--dry-run`, pure Python stdlib, mockable `/proc` scanner) scanning running processes strictly matching Gradle wrapper executables (`gradlew`/`sh|bash|dash|zsh .../gradlew`) or Java/flock-wrapped Java processes running Gradle main classes (`org.gradle.wrapper.GradleWrapperMain`, `org.gradle.launcher.*`, `worker.org.gradle.process.internal.worker.GradleWorkerMain`, `Gradle Test Executor*`, `gradle-wrapper.jar`/`gradle-worker.jar`) whose arguments reference this repository's worktrees (`att_wt_verify_warm`, `aTrainingTracker`, `.gemini/antigravity/worktrees/`, or resolved git worktree paths) at a path boundary while strictly excluding `os.getpid()`, all ancestor PIDs, and unrelated Java/editor/git/non-Gradle processes. It SHALL scan and reap matching targets **before** acquiring `/tmp/att_build_merge.lock` (preventing deadlock if an orphan holds the lock; `--dry-run` never acquires the lock) using graceful `SIGTERM` + bounded grace poll + `SIGKILL` fallback, then acquire `/tmp/att_build_merge.lock` strictly to run `./gradlew --stop`, and output a concise JSON summary of matched/reaped/sigkilled PIDs and daemon stop exit status.
+  3. *Pre-Ceremony-2 Closeout Wiring (`REQ-PRO-156.3`, `schicht-orchestrator/SKILL.md`, `sprint-planner/SKILL.md`, `aspice_governance.md`)*: `CLOSE_SCHICHT` Phase A/B (`schicht-orchestrator`), Ceremony 2 `Schichtwechsel` (`sprint-planner`), and `Rule 2.2` (`aspice_governance.md`) SHALL require executing `python3 tools/parallel_sprint_lock.py --cleanup-orphaned-gradle` and `python3 tools/agent_emulator.py shutdown` immediately **after** `manage_subagents(Action="kill_all")` and **before** running the Lean Tier-2 Gate (`:app:lintDebug`, `:app:assembleDebug`, unit tests), while preserving end-of-Ceremony-2 `./gradlew --stop` and `agent_emulator.py shutdown` cleanup (`REQ-PRO-150.1`).
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-156` (`.1`–`.3`) complementing `REQ-PRO-041.2` (`sprint_lock` / `--cmd-timeout`), `REQ-PRO-150.1` (Ceremony 2 daemon/emulator shutdown), and `Rule 9.3` lock ordering without modifying `app/src/main/` or `strings.xml`.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a child command launched via `parallel_sprint_lock.py`, *When* the wrapper receives `SIGTERM`, *Then* the entire child process group terminates cleanly and prior signal handlers are restored.
+  • *Given* simulated `/proc` entries with repo-scoped orphaned `att_wt_verify_warm`/worktree Gradle processes alongside unrelated Java processes, caller PID, and ancestor PIDs, *When* `--cleanup-orphaned-gradle` runs, *Then* only repo-scoped orphaned Gradle processes are terminated, `./gradlew --stop` runs under `/tmp/att_build_merge.lock`, and unrelated Java, caller, and ancestor PIDs remain untouched.
+  • *Given* `schicht-orchestrator/SKILL.md`, `sprint-planner/SKILL.md`, and `aspice_governance.md` (`Rule 2.2`), *When* inspected, *Then* `--cleanup-orphaned-gradle` and `agent_emulator.py shutdown` are ordered strictly after `kill_all` and before Lean Tier-2 Gate (`:app:lintDebug`), and `verify_skills.py` + unit tests pass.
+- **Invariants**: Zero `app/src/main/` changes; pure stdlib in `parallel_sprint_lock.py`; caller/ancestor & non-repo Java immunity; `Localization Parity: N/A - Python tooling & governance docs only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.59` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Stage 6 Bounce 1/5 heal: tightened `REQ-PRO-156.1` (`_is_process_group_alive` `pgid` polling until stubborn grandchildren die) and `REQ-PRO-156.2` (reap-before-`sprint_lock` deadlock fix, `--dry-run` zero-lock, path-boundary executable/JVM Gradle matching); verified `32/32` `test_flock_serialization.py`, `9/9` `test_parallel_sprint_lock.py`, `11/11` `test_host_memory_hygiene.py`. |
+| `1.0.58` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Promoted `REQ-PRO-156` (`REQ-PRO-156.1`–`.3`) to `[Verified]` after `test_flock_serialization.py` (`29/29` PASS incl. `@tst("TST-PRO-156.1"`–`.3")`), `test_parallel_sprint_lock.py` (`9/9` PASS), `test_host_memory_hygiene.py` (`11/11` PASS), `verify_skills.py` (`12/12` PASS), `check_secrets_hygiene.py` PASS, and `verify_requirement_governance.py` PASS. |
+| `1.0.57` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Added `[Planned]` `REQ-PRO-156` (`REQ-PRO-156.1`–`.3`) for process-group `SIGTERM`/`SIGINT` cleanup, repo-scoped `--cleanup-orphaned-gradle` reaper + daemon flush, and pre-Ceremony-2 closeout ordering (`Rule 2.2`, `schicht-orchestrator`, `sprint-planner`). |
 | `1.0.56` | 2026-12-10 | Lane 3 Author (`ATT-10389`, `--as agent1`) | `ATT-10389` | Promoted `REQ-PRO-155` (`REQ-PRO-155.1`–`.3`) to `[Verified]` after `ReleaseCiAndLintConfigContractTest` (`37/37` PASS incl. `@Tst("TST-PRO-155.1")`), `--info` zero-`kover-jvm-agent` proof on plain `:app:testDebugUnitTest`, 5-suite `banalservice` timing speedup (`119.21s -> 112.70s`), `-PenableKover=true` agent activation + `:app:koverXmlReportDebug` (`2.5M` `reportDebug.xml`), `test_auto_gate.py -k kover`, and `verify_requirement_governance.py` PASS. |
 | `1.0.55` | 2026-12-09 | Lane 3 Author (`ATT-10389`, `--as agent1`) | `ATT-10389` | Added `[Planned]` `REQ-PRO-155` (`REQ-PRO-155.1`–`.3`) gating Kover JVM bytecode instrumentation in `app/build.gradle` behind `-PenableKover=true` or `kover*` tasks while preserving `ATT-9890` scoping and `REQ-PRO-089` coverage floors. |
 | `1.0.52` | 2026-12-09 | Lane 2 Author (`ATT-10111`, `--as agent1`) | `ATT-10111` | Promoted `REQ-STB-051` (`REQ-STB-051.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-10348`) PASS, `188/188` Tier-1 targeted & contract JVM/Robolectric tests PASS across `17` suites (`CyclingPowerMetricsDeviceTest` `27/27`, `ANTBikeRadarDeviceTest` `24/24`, `BANALServiceLifecycleTest` `6/6`, `MyBTLEDeviceLifecycleTest` `17/17`, `ScheduledMetricsDeviceHardeningTest` `1/1`, `VerticalSpeedAndSlopeDeviceTest` `24/24`, `HRVMetricsDeviceTest` `16/16`, `PerDeviceHrvControllerTest` `8/8`, `ArchitectureConformanceContractTest` `14/14`, `DetailedDesignParityContractTest` `3/3`, `InterfaceSignatureDriftContractTest` `3/3`, `SystemLiveTrackingRequirementsContractTest` `5/5`, etc.; `@Tst("TST-STB-051.1"`–`.4")`), `:app:detekt` `0` issues, `:app:pmdMain` `0` new violations, all 7 LoC budgets met (`MyBTLEDevice.java` `1,493/1,500`), SWE.3 `banal_service.md`/`my_btle_device.md` synced, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10111/`. |

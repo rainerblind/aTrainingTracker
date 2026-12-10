@@ -9,6 +9,7 @@ automatic cleanup on normal and exceptional terminations, and deterministic mult
 
 import fcntl
 import importlib.util
+import json
 import os
 import pty
 import select
@@ -35,14 +36,20 @@ else:
     _psl_mod = importlib.util.module_from_spec(_psl_spec)
     _psl_spec.loader.exec_module(_psl_mod)
 
+cleanup_orphaned_gradle = _psl_mod.cleanup_orphaned_gradle
+collect_ancestor_pids = _psl_mod.collect_ancestor_pids
 format_commit_with_trailers = _psl_mod.format_commit_with_trailers
 is_lock_busy = _psl_mod.is_lock_busy
+is_repo_gradle_process = _psl_mod.is_repo_gradle_process
 prepare_warm_verify_worktree = _psl_mod.prepare_warm_verify_worktree
 run_in_warm_worktree = _psl_mod.run_in_warm_worktree
 run_locked = _psl_mod.run_locked
 run_merge_ticket = _psl_mod.run_merge_ticket
+scan_orphaned_gradle_processes = _psl_mod.scan_orphaned_gradle_processes
 sprint_lock = _psl_mod.sprint_lock
 validate_commit_trailers = _psl_mod.validate_commit_trailers
+
+from verify_requirement_governance import tst
 
 
 class TestFlockSerialization(unittest.TestCase):
@@ -1209,6 +1216,551 @@ class TestFlockSerialization(unittest.TestCase):
             if slave_fd is not None:
                 os.close(slave_fd)
             os.close(master_fd)
+
+    @tst("TST-PRO-156.1")
+    def test_sigterm_propagates_to_child_process_group_and_releases_lock(self):
+        """
+        ATT-10390: Verifies SIGTERM sent to parallel_sprint_lock.py terminates the entire
+        child + grandchild process group without leaving orphans and releases the flock.
+        """
+        cli_path = os.path.join(_TOOLS_DIR, "parallel_sprint_lock.py")
+        child_pid_file = os.path.join(self.temp_dir.name, "child.pid")
+        grandchild_pid_file = os.path.join(self.temp_dir.name, "grandchild.pid")
+        spawner = (
+            "import os, subprocess, sys, time\n"
+            "with open(sys.argv[1], 'w') as f:\n"
+            "    f.write(str(os.getpid()))\n"
+            "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])\n"
+            "with open(sys.argv[2], 'w') as f:\n"
+            "    f.write(str(p.pid))\n"
+            "p.wait()\n"
+        )
+        wrapper = subprocess.Popen(
+            [
+                sys.executable,
+                cli_path,
+                "--lock-file",
+                self.lock_file,
+                "--",
+                sys.executable,
+                "-c",
+                spawner,
+                child_pid_file,
+                grandchild_pid_file,
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                if os.path.isfile(child_pid_file) and os.path.isfile(grandchild_pid_file):
+                    with open(grandchild_pid_file, "r", encoding="utf-8") as gf:
+                        if gf.read().strip():
+                            break
+                time.sleep(0.02)
+
+            self.assertTrue(os.path.isfile(child_pid_file))
+            self.assertTrue(os.path.isfile(grandchild_pid_file))
+            self.assertTrue(is_lock_busy(self.lock_file))
+
+            with open(child_pid_file, "r", encoding="utf-8") as cf:
+                child_pid = int(cf.read().strip())
+            with open(grandchild_pid_file, "r", encoding="utf-8") as gf:
+                grandchild_pid = int(gf.read().strip())
+
+            wrapper.send_signal(signal.SIGTERM)
+            rc = wrapper.wait(timeout=5)
+            self.assertEqual(rc, 128 + signal.SIGTERM)
+            self.assertFalse(is_lock_busy(self.lock_file))
+
+            for pid in (child_pid, grandchild_pid):
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(pid, 0)
+        finally:
+            if wrapper.poll() is None:
+                wrapper.kill()
+                wrapper.wait(timeout=5)
+            wrapper.stdout.close()
+            wrapper.stderr.close()
+
+    @tst("TST-PRO-156.1")
+    def test_sigterm_reaps_stubborn_grandchild_even_when_leader_exits_immediately(self):
+        """
+        ATT-10390 (Bounce 1/5): Verifies _terminate_process_group keeps polling pgid liveness
+        and falls back to SIGKILL even when the direct child leader exits immediately on SIGTERM
+        while a grandchild ignores SIGTERM.
+        """
+        cli_path = os.path.join(_TOOLS_DIR, "parallel_sprint_lock.py")
+        grandchild_pid_file = os.path.join(self.temp_dir.name, "stubborn_grandchild.pid")
+        spawner = (
+            "import signal, subprocess, sys, time\n"
+            "gc_code = 'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(30)'\n"
+            "p = subprocess.Popen([sys.executable, '-c', gc_code])\n"
+            "with open(sys.argv[1], 'w') as f:\n"
+            "    f.write(str(p.pid))\n"
+            "def _exit_now(_s, _f):\n"
+            "    sys.exit(0)\n"
+            "signal.signal(signal.SIGTERM, _exit_now)\n"
+            "while True:\n"
+            "    time.sleep(0.5)\n"
+        )
+        wrapper = subprocess.Popen(
+            [
+                sys.executable,
+                cli_path,
+                "--lock-file",
+                self.lock_file,
+                "--",
+                sys.executable,
+                "-c",
+                spawner,
+                grandchild_pid_file,
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                if os.path.isfile(grandchild_pid_file):
+                    with open(grandchild_pid_file, "r", encoding="utf-8") as gf:
+                        if gf.read().strip():
+                            break
+                time.sleep(0.02)
+
+            self.assertTrue(os.path.isfile(grandchild_pid_file))
+            with open(grandchild_pid_file, "r", encoding="utf-8") as gf:
+                grandchild_pid = int(gf.read().strip())
+
+            wrapper.send_signal(signal.SIGTERM)
+            rc = wrapper.wait(timeout=6)
+            self.assertEqual(rc, 128 + signal.SIGTERM)
+            self.assertFalse(is_lock_busy(self.lock_file))
+
+            # Give kernel a brief moment to reap killed grandchild
+            dead = False
+            for _ in range(25):
+                try:
+                    os.kill(grandchild_pid, 0)
+                    time.sleep(0.02)
+                except ProcessLookupError:
+                    dead = True
+                    break
+            self.assertTrue(dead, f"Stubborn grandchild PID {grandchild_pid} survived process-group SIGKILL")
+        finally:
+            if wrapper.poll() is None:
+                wrapper.kill()
+                wrapper.wait(timeout=5)
+            wrapper.stdout.close()
+            wrapper.stderr.close()
+
+    @tst("TST-PRO-156.1")
+    def test_sigterm_and_sigint_handlers_restored_after_run_locked(self):
+        """ATT-10390: Verifies prior SIGTERM and SIGINT handlers are restored in finally."""
+        orig_term = signal.getsignal(signal.SIGTERM)
+        orig_int = signal.getsignal(signal.SIGINT)
+        sentinel_term = lambda _s, _f: None
+        sentinel_int = lambda _s, _f: None
+        try:
+            signal.signal(signal.SIGTERM, sentinel_term)
+            signal.signal(signal.SIGINT, sentinel_int)
+            rc = run_locked([sys.executable, "-c", "import sys; sys.exit(0)"], lock_path=self.lock_file)
+            self.assertEqual(rc, 0)
+            self.assertIs(signal.getsignal(signal.SIGTERM), sentinel_term)
+            self.assertIs(signal.getsignal(signal.SIGINT), sentinel_int)
+        finally:
+            signal.signal(signal.SIGTERM, orig_term)
+            signal.signal(signal.SIGINT, orig_int)
+
+    def _write_fake_proc_entry(self, proc_root, pid, ppid, cmdline_args, comm="java"):
+        pid_dir = os.path.join(proc_root, str(pid))
+        os.makedirs(pid_dir, exist_ok=True)
+        with open(os.path.join(pid_dir, "stat"), "w", encoding="utf-8") as sf:
+            sf.write(f"{pid} ({comm}) S {ppid} 1 1 0 -1 0 0 0 0 0 0 0 0 20 0 1 0 1 0 0 0\n")
+        with open(os.path.join(pid_dir, "cmdline"), "wb") as cf:
+            cf.write(b"\x00".join(arg.encode("utf-8") for arg in cmdline_args) + b"\x00")
+
+    @tst("TST-PRO-156.2")
+    def test_cleanup_orphaned_gradle_reaps_only_repo_gradle_and_stops_daemon(self):
+        """
+        ATT-10390: Verifies --cleanup-orphaned-gradle scans mocked /proc, targets only
+        repo-scoped Gradle wrapper/worker processes, spares caller/ancestors/unrelated Java,
+        uses SIGTERM + SIGKILL fallback, and runs ./gradlew --stop under flock.
+        """
+        proc_root = os.path.join(self.temp_dir.name, "proc")
+        os.makedirs(proc_root, exist_ok=True)
+
+        # Caller + ancestors mentioning repo/Gradle (MUST NEVER be reaped)
+        self._write_fake_proc_entry(
+            proc_root, 100, 1,
+            ["bash", "-c", "/home/rainer/AndroidStudioProjects/aTrainingTracker/gradlew"],
+            comm="bash",
+        )
+        self._write_fake_proc_entry(
+            proc_root, 200, 100,
+            ["python3", "-m", "unittest", "att_wt_verify_warm", "GradleWorkerMain"],
+            comm="python3",
+        )
+        self._write_fake_proc_entry(
+            proc_root, 300, 200,
+            ["python3", "tools/parallel_sprint_lock.py", "--cleanup-orphaned-gradle"],
+            comm="python3",
+        )
+
+        # Repo-scoped orphaned Gradle processes (MUST be reaped)
+        self._write_fake_proc_entry(
+            proc_root, 401, 3745,
+            ["/bin/sh", "/home/rainer/.cache/att_wt_verify_warm/gradlew", ":app:testDebugUnitTest"],
+            comm="sh",
+        )
+        self._write_fake_proc_entry(
+            proc_root, 402, 401,
+            [
+                "java",
+                "-Dorg.gradle.internal.worker.tmpdir=/home/rainer/.gemini/antigravity/worktrees/abc/app/build/tmp",
+                "worker.org.gradle.process.internal.worker.GradleWorkerMain",
+                "'Gradle Test Executor 58'",
+            ],
+            comm="java",
+        )
+        self._write_fake_proc_entry(
+            proc_root, 403, 1,
+            [
+                "java",
+                "-classpath",
+                "/home/rainer/AndroidStudioProjects/aTrainingTracker/gradle/wrapper/gradle-wrapper.jar",
+                "org.gradle.wrapper.GradleWrapperMain",
+                ":app:lintDebug",
+            ],
+            comm="java",
+        )
+
+        # Unrelated Java, other-repo Gradle, and non-Gradle repo grep (MUST BE IMMUNE)
+        self._write_fake_proc_entry(
+            proc_root, 501, 1,
+            ["java", "-jar", "/opt/elasticsearch/lib/elasticsearch.jar"],
+            comm="java",
+        )
+        self._write_fake_proc_entry(
+            proc_root, 502, 1,
+            [
+                "java",
+                "-classpath",
+                "/tmp/unrelated-app/gradle/wrapper/gradle-wrapper.jar",
+                "org.gradle.wrapper.GradleWrapperMain",
+                "test",
+            ],
+            comm="java",
+        )
+        self._write_fake_proc_entry(
+            proc_root, 503, 1,
+            ["rg", "gradlew", "/home/rainer/AndroidStudioProjects/aTrainingTracker"],
+            comm="rg",
+        )
+
+        ancestors = collect_ancestor_pids(pid=300, proc_root=proc_root)
+        self.assertEqual(ancestors, {1, 100, 200, 300})
+
+        repo_markers = ["att_wt_verify_warm", "aTrainingTracker", ".gemini/antigravity/worktrees/"]
+        scanned = scan_orphaned_gradle_processes(
+            proc_root=proc_root,
+            repo_markers=repo_markers,
+            self_pid=300,
+            ancestor_pids=ancestors,
+        )
+        self.assertEqual([item["pid"] for item in scanned], [401, 402, 403])
+
+        # Dry run must not signal or stop daemon
+        dry_calls = []
+        dry_summary = cleanup_orphaned_gradle(
+            lock_path=self.lock_file,
+            proc_root=proc_root,
+            repo_markers=repo_markers,
+            dry_run=True,
+            kill_fn=lambda pid, sig: dry_calls.append((pid, sig)),
+            stop_daemon_fn=lambda _root: (_ for _ in ()).throw(AssertionError("must not stop on dry-run")),
+            self_pid=300,
+            ancestor_pids=ancestors,
+        )
+        self.assertTrue(dry_summary["dry_run"])
+        self.assertEqual(dry_summary["matched_pids"], [401, 402, 403])
+        self.assertEqual(dry_summary["reaped_pids"], [])
+        self.assertFalse(dry_summary["daemon_stop_invoked"])
+        self.assertEqual(dry_calls, [])
+
+        # Live cleanup: 401 & 402 exit on SIGTERM; 403 ignores SIGTERM and gets SIGKILL
+        alive = {100, 200, 300, 401, 402, 403, 501, 502, 503}
+        kill_events = []
+        daemon_stop_locks = []
+
+        def _fake_kill(pid, sig):
+            kill_events.append((pid, sig))
+            if pid not in alive:
+                raise ProcessLookupError(pid)
+            if sig == 0:
+                return
+            if sig == signal.SIGTERM and pid in (401, 402):
+                alive.remove(pid)
+            elif sig == signal.SIGKILL:
+                alive.discard(pid)
+
+        def _fake_stop_daemon(_root):
+            daemon_stop_locks.append(is_lock_busy(self.lock_file))
+            return 0
+
+        summary = cleanup_orphaned_gradle(
+            lock_path=self.lock_file,
+            proc_root=proc_root,
+            repo_markers=repo_markers,
+            dry_run=False,
+            grace_sec=0.08,
+            kill_fn=_fake_kill,
+            stop_daemon_fn=_fake_stop_daemon,
+            self_pid=300,
+            ancestor_pids=ancestors,
+        )
+        self.assertFalse(summary["dry_run"])
+        self.assertEqual(summary["reaped_pids"], [401, 402, 403])
+        self.assertEqual(summary["sigkilled_pids"], [403])
+        self.assertTrue(summary["daemon_stop_invoked"])
+        self.assertEqual(summary["daemon_stop_rc"], 0)
+        self.assertEqual(daemon_stop_locks, [True])
+        self.assertFalse(is_lock_busy(self.lock_file))
+        self.assertEqual(alive, {100, 200, 300, 501, 502, 503})
+        self.assertIn((403, signal.SIGTERM), kill_events)
+        self.assertIn((403, signal.SIGKILL), kill_events)
+        for immune_pid in (100, 200, 300, 501, 502, 503):
+            self.assertFalse(any(p == immune_pid for p, _ in kill_events))
+
+    @tst("TST-PRO-156.2")
+    def test_cli_cleanup_orphaned_gradle_dry_run_outputs_json(self):
+        """ATT-10390: Verifies CLI --cleanup-orphaned-gradle --dry-run emits valid JSON safely."""
+        cli_path = os.path.join(_TOOLS_DIR, "parallel_sprint_lock.py")
+        res = subprocess.run(
+            [
+                sys.executable,
+                cli_path,
+                "--lock-file",
+                self.lock_file,
+                "--cleanup-orphaned-gradle",
+                "--dry-run",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        payload = json.loads(res.stdout)
+        self.assertTrue(payload["dry_run"])
+        self.assertEqual(payload["reaped_pids"], [])
+        self.assertFalse(payload["daemon_stop_invoked"])
+        self.assertFalse(is_lock_busy(self.lock_file))
+
+    @tst("TST-PRO-156.2")
+    def test_cleanup_orphaned_gradle_reaps_lock_holder_without_deadlock_and_dry_run_never_locks(self):
+        """
+        ATT-10390 (Bounce 1/5): Verifies cleanup_orphaned_gradle reaps orphans BEFORE acquiring
+        sprint_lock (so an orphan holding /tmp/att_build_merge.lock never deadlocks cleanup),
+        and --dry-run never waits on the lock.
+        """
+        holder_ready = os.path.join(self.temp_dir.name, "holder_ready")
+        holder_script = (
+            "import fcntl, os, sys, time\n"
+            "fd = os.open(sys.argv[1], os.O_CREAT | os.O_RDWR, 0o666)\n"
+            "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+            "with open(sys.argv[2], 'w') as f:\n"
+            "    f.write('locked')\n"
+            "time.sleep(30)\n"
+        )
+        holder = subprocess.Popen(
+            [sys.executable, "-c", holder_script, self.lock_file, holder_ready],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        try:
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline and not os.path.isfile(holder_ready):
+                time.sleep(0.02)
+            self.assertTrue(is_lock_busy(self.lock_file))
+
+            proc_root = os.path.join(self.temp_dir.name, "proc_lock_holder")
+            self._write_fake_proc_entry(
+                proc_root,
+                holder.pid,
+                1,
+                ["/bin/sh", "/home/rainer/.cache/att_wt_verify_warm/gradlew", ":app:testDebugUnitTest"],
+                comm="sh",
+            )
+            markers = ["att_wt_verify_warm", "aTrainingTracker"]
+
+            # 1. --dry-run must NOT wait on held lock
+            dry_summary = cleanup_orphaned_gradle(
+                lock_path=self.lock_file,
+                timeout_sec=0.05,
+                proc_root=proc_root,
+                repo_markers=markers,
+                dry_run=True,
+                self_pid=999998,
+                ancestor_pids={1, 999998},
+            )
+            self.assertEqual(dry_summary["matched_pids"], [holder.pid])
+            self.assertFalse(dry_summary["daemon_stop_invoked"])
+            self.assertTrue(is_lock_busy(self.lock_file))
+
+            # 2. Live cleanup must reap lock-holding orphan BEFORE acquiring lock for --stop
+            stop_locks = []
+            summary = cleanup_orphaned_gradle(
+                lock_path=self.lock_file,
+                timeout_sec=1.0,
+                proc_root=proc_root,
+                repo_markers=markers,
+                dry_run=False,
+                grace_sec=0.5,
+                stop_daemon_fn=lambda _root: (stop_locks.append(is_lock_busy(self.lock_file)) or 0),
+                self_pid=999998,
+                ancestor_pids={1, 999998},
+            )
+            holder.wait(timeout=5)
+            self.assertEqual(summary["reaped_pids"], [holder.pid])
+            self.assertTrue(summary["daemon_stop_invoked"])
+            self.assertEqual(stop_locks, [True])
+            self.assertFalse(is_lock_busy(self.lock_file))
+        finally:
+            if holder.poll() is None:
+                holder.kill()
+                holder.wait(timeout=5)
+            holder.stdout.close()
+            holder.stderr.close()
+
+    @tst("TST-PRO-156.2")
+    def test_is_repo_gradle_process_rejects_non_gradle_tools_mentioning_repo_or_gradlew(self):
+        """
+        ATT-10390 (Bounce 1/5): Verifies tightened executable/JVM matching rejects editors,
+        git, rg, bash -c, and non-Gradle Java tools while matching authentic Gradle wrappers/workers.
+        """
+        markers = ["att_wt_verify_warm", "aTrainingTracker", ".gemini/antigravity/worktrees/"]
+        self.assertTrue(
+            is_repo_gradle_process(
+                ["/home/rainer/.cache/att_wt_verify_warm/gradlew", ":app:testDebugUnitTest"],
+                repo_markers=markers,
+            )
+        )
+        self.assertTrue(
+            is_repo_gradle_process(
+                [
+                    "flock",
+                    "-w",
+                    "600",
+                    "/tmp/att_build_merge.lock",
+                    "java",
+                    "-classpath",
+                    "/home/rainer/AndroidStudioProjects/aTrainingTracker/gradle/wrapper/gradle-wrapper.jar",
+                    "org.gradle.wrapper.GradleWrapperMain",
+                    ":app:lintDebug",
+                ],
+                repo_markers=markers,
+            )
+        )
+        for non_gradle in (
+            ["vim", "/home/rainer/AndroidStudioProjects/aTrainingTracker/gradlew"],
+            ["git", "commit", "-m", "ATT-10390 gradlew aTrainingTracker"],
+            ["bash", "-c", "echo /home/rainer/AndroidStudioProjects/aTrainingTracker/gradlew"],
+            ["python3", "-m", "unittest", "att_wt_verify_warm", "GradleWorkerMain"],
+            ["java", "-jar", "/opt/tools/aTrainingTracker-helper.jar"],
+        ):
+            self.assertFalse(is_repo_gradle_process(non_gradle, repo_markers=markers), non_gradle)
+
+    @tst("TST-PRO-156.2")
+    def test_has_repo_worktree_path_strict_boundaries_for_absolute_markers(self):
+        """
+        ATT-10390 (Bounce 2/5): Verifies absolute discovered worktree markers without trailing
+        slashes enforce strict path boundaries (rejecting sibling prefixes like
+        aTrainingTracker-other or att_wt_verify_warm2 while accepting authentic repo paths).
+        """
+        abs_markers = [
+            "/home/rainer/AndroidStudioProjects/aTrainingTracker",
+            "/home/rainer/.cache/att_wt_verify_warm",
+            ".gemini/antigravity/worktrees/",
+        ]
+        self.assertTrue(
+            is_repo_gradle_process(
+                ["/home/rainer/AndroidStudioProjects/aTrainingTracker/gradlew", ":app:testDebugUnitTest"],
+                repo_markers=abs_markers,
+            )
+        )
+        self.assertTrue(
+            is_repo_gradle_process(
+                ["/home/rainer/.cache/att_wt_verify_warm/gradlew", ":app:testDebugUnitTest"],
+                repo_markers=abs_markers,
+            )
+        )
+        self.assertFalse(
+            is_repo_gradle_process(
+                ["/home/rainer/AndroidStudioProjects/aTrainingTracker-other/gradlew", ":app:testDebugUnitTest"],
+                repo_markers=abs_markers,
+            )
+        )
+        self.assertFalse(
+            is_repo_gradle_process(
+                ["/home/rainer/.cache/att_wt_verify_warm2/gradlew", ":app:testDebugUnitTest"],
+                repo_markers=abs_markers,
+            )
+        )
+
+    @tst("TST-PRO-156.3")
+    def test_pre_ceremony2_cleanup_wiring_and_skill_governance_contracts(self):
+        """
+        ATT-10390: Verifies schicht-orchestrator, sprint-planner, and aspice_governance.md
+        place --cleanup-orphaned-gradle and agent_emulator.py shutdown after kill_all and before
+        Lean Tier-2 Gate (:app:lintDebug) while preserving end-of-Ceremony-2 ./gradlew --stop.
+        """
+        repo_root = os.path.abspath(os.path.join(_TOOLS_DIR, ".."))
+        checks = [
+            os.path.join(repo_root, ".agents", "skills", "schicht-orchestrator", "SKILL.md"),
+            os.path.join(repo_root, ".agents", "skills", "sprint-planner", "SKILL.md"),
+            os.path.join(repo_root, ".agents", "rules", "aspice_governance.md"),
+        ]
+        for path in checks:
+            with open(path, "r", encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertIn("parallel_sprint_lock.py --cleanup-orphaned-gradle", text, path)
+            self.assertIn("agent_emulator.py shutdown", text, path)
+            self.assertIn("./gradlew --stop", text, path)
+
+            kill_positions = [
+                pos
+                for pat in ('Action="kill_all"', "Action='kill_all'")
+                for pos in [text.find(pat)]
+                if pos != -1
+            ]
+            self.assertTrue(kill_positions, path)
+            kill_idx = min(kill_positions)
+            cleanup_idx = text.find("--cleanup-orphaned-gradle")
+            emu_idx = text.find("agent_emulator.py shutdown", cleanup_idx)
+            tier2_idx = min(
+                pos
+                for pat in (":app:lintDebug", "Lean Tier-2 Gate", "Tier-2 Gate")
+                for pos in [text.find(pat, cleanup_idx)]
+                if pos != -1
+            )
+
+            self.assertNotEqual(cleanup_idx, -1, path)
+            self.assertNotEqual(emu_idx, -1, path)
+            self.assertLess(kill_idx, cleanup_idx, path)
+            self.assertLess(cleanup_idx, emu_idx, path)
+            self.assertLess(emu_idx, tier2_idx, path)
+
+        with open(checks[2], "r", encoding="utf-8") as fh:
+            gov = fh.read()
+        self.assertIn("ATT-10390", gov)
+        self.assertIn("REQ-PRO-156", gov)
+        import re as _re
+        ver_match = _re.search(r"\*\*Version\*\*:\s*(\d+)\.(\d+)\.(\d+)", gov)
+        self.assertIsNotNone(ver_match)
+        self.assertGreaterEqual(tuple(int(x) for x in ver_match.groups()), (1, 0, 46))
 
 
 if __name__ == "__main__":

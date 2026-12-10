@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.173  
+**Version**: 1.0.176  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 146
+**Total Tests**: 147
 
 ---
 
@@ -2626,10 +2626,30 @@
 
 ---
 
+### TST-PRO-156: **Process-Group Signal Cleanup, Repo-Scoped Orphaned Gradle Reaper & Pre-Ceremony-2 Wiring Suite** [Verified]
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-156` (`REQ-PRO-156.1`–`REQ-PRO-156.3`)
+- **Component**: `tools/parallel_sprint_lock.py`, `tools/test_flock_serialization.py`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/rules/aspice_governance.md`
+- **Jira**: `ATT-10390`
+- **Test Description**:
+  1. *Process-Group `SIGTERM` Propagation & Handler Restoration (`TST-PRO-156.1`, `tools/test_flock_serialization.py`)*:
+     • Launch a subprocess spawning a grandchild via `parallel_sprint_lock.py` (`run_locked` / CLI), send `SIGTERM` to the wrapper, and assert both child and grandchild terminate cleanly (`ProcessLookupError` on `os.kill(pid, 0)`), flock is released, and prior `SIGTERM`/`SIGINT` handlers are restored after `_run_subprocess` returns or raises. Tag `@tst("TST-PRO-156.1")`.
+  2. *Repo-Scoped `--cleanup-orphaned-gradle` Scanner, Immunity & Daemon Stop (`TST-PRO-156.2`, `tools/test_flock_serialization.py`)*:
+     • Build a deterministic mocked `/proc` tree containing: (a) repo-scoped Gradle wrapper/worker/test-executor processes (`att_wt_verify_warm`, `aTrainingTracker`, `.gemini/antigravity/worktrees/...`), (b) unrelated system `java` and non-Gradle processes, (c) caller `os.getpid()` and ancestor PIDs whose cmdlines also mention the repo. Assert `--cleanup-orphaned-gradle` (and `--dry-run`) terminates strictly the repo-scoped Gradle processes (`SIGTERM` + `SIGKILL` fallback when stubborn), invokes `./gradlew --stop` under `/tmp/att_build_merge.lock`, never signals caller/ancestors/unrelated Java processes, and emits valid JSON summary. Tag `@tst("TST-PRO-156.2")`.
+  3. *Pre-Ceremony-2 Ordering & Skill/Governance Contract (`TST-PRO-156.3`, `tools/test_flock_serialization.py`, `tools/verify_skills.py`)*:
+     • Assert `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, and `.agents/rules/aspice_governance.md` (`Rule 2.2`) place `parallel_sprint_lock.py --cleanup-orphaned-gradle` and `agent_emulator.py shutdown` strictly after `kill_all` and before Lean Tier-2 Gate (`:app:lintDebug`) while preserving `REQ-PRO-150.1` assertions (`test_host_memory_hygiene.py`), and verify `verify_skills.py` passes. Tag `@tst("TST-PRO-156.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.176` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Stage 6 Bounce 1/5 heal: added `@tst("TST-PRO-156.1")` stubborn-grandchild `pgid` `SIGKILL` regression test and `@tst("TST-PRO-156.2")` lock-holder-reap-before-lock & tightened executable/JVM matcher tests (`test_flock_serialization.py` `32/32` PASS). |
+| `1.0.175` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Promoted `TST-PRO-156` (`TST-PRO-156.1`–`.3`, `@tst`-linked in `tools/test_flock_serialization.py`) to `[Verified]` after `test_flock_serialization.py` (`29/29` PASS), `test_parallel_sprint_lock.py` (`9/9` PASS), `test_host_memory_hygiene.py` (`11/11` PASS), `verify_skills.py` (`12/12` PASS), and `check_secrets_hygiene.py` PASS. |
+| `1.0.174` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Added `[Planned]` `TST-PRO-156` (`TST-PRO-156.1`–`.3`) covering process-group `SIGTERM` propagation, mocked `/proc` repo-scoped orphan reaping + non-repo Java/caller/ancestor immunity + `./gradlew --stop`, and pre-Ceremony-2 skill/governance ordering contracts. |
 | `1.0.173` | 2026-12-10 | Lane 3 Author (`ATT-10389`, `--as agent1`) | `ATT-10389` | Promoted `TST-PRO-155` (`TST-PRO-155.1`–`.3`, `@Tst("TST-PRO-155.1")` in `ReleaseCiAndLintConfigContractTest.kt` `37/37` PASS) to `[Verified]` after empirical `--info` zero-`kover-jvm-agent` verification, 5-suite `banalservice` timing comparison (`119.21s -> 112.70s`), `-PenableKover=true` agent proof, `:app:koverXmlReportDebug` (`reportDebug.xml` `2.5M`), `test_auto_gate.py -k kover`, and `verify_requirement_governance.py` PASS. |
 | `1.0.172` | 2026-12-09 | Lane 3 Author (`ATT-10389`, `--as agent1`) | `ATT-10389` | Added `[Planned]` `TST-PRO-155` (`TST-PRO-155.1`–`.3`) covering `ReleaseCiAndLintConfigContractTest` conditional Kover gating contract, zero-`kover-jvm-agent` `--info` & timing speedup verification, and `-PenableKover=true` / `:app:koverXmlReportDebug` validation. |
 | `1.0.169` | 2026-12-09 | Lane 2 Author (`ATT-10111`, `--as agent1`) | `ATT-10111` | Promoted `TST-STB-051` (`TST-STB-051.1`–`.4`, `@Tst`-linked across `CyclingPowerMetricsDeviceTest` `27/27`, `ANTBikeRadarDeviceTest` `24/24`, `BANALServiceLifecycleTest` `6/6`, `MyBTLEDeviceLifecycleTest` `17/17`, `ScheduledMetricsDeviceHardeningTest` `1/1`) to `[Verified]` after `188/188` Tier-1 targeted & contract tests PASS across `17` suites (`0` fail, `0` err, `0` skip), `:app:detekt` `0` issues, `:app:pmdMain` `0` new violations, and `auto_gate.py --write-bundle` (`docs/engineering/test_evidence/tickets/ATT-10111/`). |
