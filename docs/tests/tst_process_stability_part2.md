@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.182  
+**Version**: 1.0.185  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 149
+**Total Tests**: 150
 
 ---
 
@@ -2680,10 +2680,33 @@
 
 ---
 
+### TST-PRO-159: **Concurrent Wall-Clock NFR Benchmark Fan-Out Deferral, Direct-Edit Override & Audit Metadata Suite** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-159` (`REQ-PRO-159.1`–`REQ-PRO-159.3`)
+- **Component**: `tools/auto_gate.py`, `tools/test_auto_gate.py`
+- **Jira**: `ATT-10404`
+- **Test Description**:
+  1. *Transitive/Hub Fan-Out Deferral & Functional-Method Preservation (`TST-PRO-159.1`, `tools/test_auto_gate.py`)*:
+     • Verify `select_dependent_tests()` on `BANALService.java` and `UnicycleOdometryEkf.kt` (without modifying `MeasuredNfrBenchmarkTest.kt` or `ExtendedRtsOdometrySmootherTest.kt`, both in synthetic temp repos and against live `REPO_ROOT`) excludes `MeasuredNfrBenchmarkTest` from `android_tests` and records it in `deferred_suites` and `deferred_wall_clock_benchmarks`.
+     • Verify `ExtendedRtsOdometrySmootherTest` remains in `android_tests` when `UnicycleOdometryEkf.kt` changes, `ExtendedRtsOdometrySmootherTest#testPerformanceBenchmark_14400Samples_executesUnder100Ms` is recorded in `deferred_wall_clock_benchmarks`, and `run_android_tests()` expands Gradle `--tests` arguments to all non-benchmark `@Test` functional methods (including methods annotated with `@Tst(...)` between `@Test` and `fun`) while omitting `testPerformanceBenchmark_14400Samples_executesUnder100Ms`. Tag `@tst("TST-PRO-159.1")`.
+  2. *Direct-Edit Override (`TST-PRO-159.2`, `tools/test_auto_gate.py`)*:
+     • Verify that when `MeasuredNfrBenchmarkTest.kt` (or `ExtendedRtsOdometrySmootherTest.kt`) is directly included in `changed_files`, `select_dependent_tests()` includes it in `android_tests` (`tier0_count >= 1`) with zero benchmark deferral for that file, and `run_android_tests()` invokes the full suite directly including `testPerformanceBenchmark_14400Samples_executesUnder100Ms`. Tag `@tst("TST-PRO-159.2")`.
+  3. *Transparent `evidence_summary.json` / Gate Report Audit & Tier-2/Weekly Preservation (`TST-PRO-159.3`, `tools/test_auto_gate.py`)*:
+     • Run `run_automated_gates()`, `build_evidence_bundle()`, and `render_gate_report_markdown()` with mocked Gradle on hub edits (`BANALService.java` / `UnicycleOdometryEkf.kt`), asserting `evidence_summary.json` and the markdown report record `deferred_suites`, `deferred_wall_clock_benchmarks`, and `deferred_wall_clock_benchmark_count` accurately.
+     • Verify `defer_wall_clock_benchmarks=False` / `--include-wall-clock-benchmarks` preserves full benchmark execution and verify `MeasuredNfrBenchmarkTest.kt` & `ExtendedRtsOdometrySmootherTest.kt` remain untouched (no weakened latency thresholds, Tier-2 & Weekly Full Suite intact). Tag `@tst("TST-PRO-159.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.185` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Stage 6 Bounce 1/5 heal: added `@tst("TST-PRO-159.1")` single-line `@Tst(...) @Test` assertion, `@tst("TST-PRO-159.2")` direct-edit `run_android_tests()` verification, and partial cached/local XML rejection + non-overwrite guard tests (`58/58` `test_auto_gate.py` PASS). |
+| `1.0.184` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Promoted `TST-PRO-159` (`TST-PRO-159.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `57/57` `test_auto_gate.py` PASS (`0` fail, `0` err, `0` skip) and dependent Python/governance verification. |
+| `1.0.183` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Added `[Planned]` `TST-PRO-159` (`TST-PRO-159.1`–`.3`) covering fan-out deferral on `BANALService.java`/`UnicycleOdometryEkf.kt` with preserved `ExtendedRtsOdometrySmootherTest` functional methods, direct-edit override, and transparent `evidence_summary.json` + gate report auditing. |
 | `1.0.181` | 2026-12-10 | Lane 2 Author (`ATT-10403`, `--as agent1`) | `ATT-10403` | Added `[Planned]` `TST-PRO-158` (`TST-PRO-158.1`–`.3`) covering `ReleaseCiAndLintConfigContractTest` `-PskipTestSourceLint=true` contract, `--dry-run` task-graph differential + empirical wall-clock runtime, and Ceremony 2 skill/governance parity. |
 | `1.0.182` | 2026-12-10 | Lane 2 Author (`ATT-10403`, `--as agent1`) | `ATT-10403` | Stage 6 Bounce 1/5 heal & re-verification (`[Verified]`): updated `TST-PRO-158.1`/`.3` for `ignoreTestSources`-only gating (no `checkTestSources = !skipTestSourceLint` / `true`) and `.agents/skills/stage5-verification/SKILL.md:32` parity, preserving empirical `23m 21s` (`1,403,152 ms`) production lint finding. |
 | `1.0.180` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Stage 6 Bounce 2/5 heal: added `@tst("TST-PRO-157.2")` dirty Android build-input cache-poisoning prevention test (`test_tst_pro_157_2_dirty_android_tree_skips_cache_persistence_while_non_android_dirty_persists`, `54/54` `test_auto_gate.py` PASS). |

@@ -3486,6 +3486,472 @@ class TestAutoGate(unittest.TestCase):
                 os.path.isfile(os.path.join(cache_dir, "ATT-10405", head_sha[:12], f"TEST-{tc}.xml"))
             )
 
+    @tst("TST-PRO-159.1")
+    def test_tst_pro_159_1_fanout_defers_wall_clock_benchmarks_while_keeping_functional_tests(self):
+        """ATT-10404 AC-1: Hub fan-out on BANALService.java / UnicycleOdometryEkf.kt defers MeasuredNfrBenchmarkTest and filters only testPerformanceBenchmark_* out of ExtendedRtsOdometrySmootherTest."""
+        with tempfile.TemporaryDirectory() as tmp:
+            banal_main = os.path.join(tmp, "app", "src", "main", "java", "com", "atrainingtracker", "banalservice")
+            odo_main = os.path.join(banal_main, "odometry")
+            odo_test = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "banalservice", "odometry")
+            build_test = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "build")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            for d in (banal_main, odo_main, odo_test, build_test, xml_dir):
+                os.makedirs(d, exist_ok=True)
+
+            with open(os.path.join(banal_main, "BANALService.java"), "w", encoding="utf-8") as f:
+                f.write("package com.atrainingtracker.banalservice;\npublic class BANALService {}\n")
+            with open(os.path.join(odo_main, "UnicycleOdometryEkf.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.atrainingtracker.banalservice.odometry\nclass UnicycleOdometryEkf\n")
+            with open(os.path.join(odo_test, "UnicycleOdometryEkfTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.atrainingtracker.banalservice.odometry\nimport org.junit.Test\nclass UnicycleOdometryEkfTest {\n  @Test fun testStep() {}\n}\n")
+            with open(os.path.join(odo_test, "ExtendedRtsOdometrySmootherTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.atrainingtracker.banalservice.odometry\n"
+                    "import org.junit.Test\n"
+                    "class ExtendedRtsOdometrySmootherTest {\n"
+                    "  private val ekf = UnicycleOdometryEkf()\n"
+                    "  @Test\n"
+                    "  fun testCurvedTunnelOutageReplay_eliminatesExitStepDiscontinuity() {}\n"
+                    "  @Test(timeout = 3000)\n"
+                    "  fun testPerformanceBenchmark_14400Samples_executesUnder100Ms() {}\n"
+                    "  @Test\n"
+                    '  @Tst("TST-FIL-070.3")\n'
+                    "  fun testErtsStaleHeldWheelStopRejection() {}\n"
+                    '  @Tst("TST-FIL-070.3") @Test fun testSingleLineMultiAnnotation() {}\n'
+                    "}\n"
+                )
+            with open(os.path.join(build_test, "MeasuredNfrBenchmarkTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.atrainingtracker.trainingtracker.build\n"
+                    "import com.atrainingtracker.banalservice.BANALService\n"
+                    "import com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf\n"
+                    "import org.junit.Test\n"
+                    "class MeasuredNfrBenchmarkTest {\n"
+                    "  private val s = BANALService()\n"
+                    "  private val ekf = UnicycleOdometryEkf()\n"
+                    "  @Test fun testNfr003_periodicTickLatency_measuredBelow50Ms() {}\n"
+                    "}\n"
+                )
+
+            measured_fqcn = "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest"
+            erts_fqcn = "com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmootherTest"
+
+            # 1. BANALService.java edit -> MeasuredNfrBenchmarkTest deferred out of fan-out;
+            # ExtendedRtsOdometrySmootherTest (in banalservice.odometry subpackage) stays active with functional methods only
+            sel_banal = auto_gate.select_dependent_tests(
+                ["app/src/main/java/com/atrainingtracker/banalservice/BANALService.java"],
+                repo_root=tmp,
+            )
+            self.assertNotIn(measured_fqcn, sel_banal["android_tests"])
+            self.assertIn(measured_fqcn, sel_banal["deferred_suites"])
+            self.assertIn(measured_fqcn, sel_banal["deferred_wall_clock_benchmarks"])
+            self.assertIn(erts_fqcn, sel_banal["android_tests"])
+            self.assertIn(
+                f"{erts_fqcn}#testPerformanceBenchmark_14400Samples_executesUnder100Ms",
+                sel_banal["deferred_wall_clock_benchmarks"],
+            )
+            self.assertEqual(sel_banal["deferred_wall_clock_benchmark_count"], 2)
+
+            # 2. UnicycleOdometryEkf.kt edit -> MeasuredNfrBenchmarkTest deferred, ExtendedRtsOdometrySmootherTest active with functional methods only
+            sel_ekf = auto_gate.select_dependent_tests(
+                ["app/src/main/java/com/atrainingtracker/banalservice/odometry/UnicycleOdometryEkf.kt"],
+                repo_root=tmp,
+            )
+            self.assertNotIn(measured_fqcn, sel_ekf["android_tests"])
+            self.assertIn(measured_fqcn, sel_ekf["deferred_suites"])
+            self.assertIn(erts_fqcn, sel_ekf["android_tests"])
+            self.assertNotIn(erts_fqcn, sel_ekf["deferred_suites"])
+            self.assertEqual(
+                sel_ekf["deferred_wall_clock_benchmarks"],
+                [
+                    f"{erts_fqcn}#testPerformanceBenchmark_14400Samples_executesUnder100Ms",
+                    measured_fqcn,
+                ],
+            )
+
+            recorded_cmds = []
+
+            def fake_gradle(cmd, cwd, timeout=900):
+                recorded_cmds.append(list(cmd))
+                for tc in sel_ekf["android_tests"]:
+                    with open(os.path.join(xml_dir, f"TEST-{tc}.xml"), "w", encoding="utf-8") as xf:
+                        xf.write(
+                            f'<testsuite name="{tc}" tests="2" failures="0" errors="0">'
+                            f'<testcase classname="{tc}" name="ok"/></testsuite>'
+                        )
+                return 0, "", ""
+
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle):
+                and_res = auto_gate.run_android_tests(
+                    sel_ekf["android_tests"],
+                    repo_root=tmp,
+                    deferred_benchmark_methods=sel_ekf["deferred_benchmark_methods_by_suite"],
+                )
+            self.assertTrue(and_res["passed"])
+            self.assertEqual(len(recorded_cmds), 1)
+            cmd = recorded_cmds[0]
+            self.assertIn(f"{erts_fqcn}.testCurvedTunnelOutageReplay_eliminatesExitStepDiscontinuity", cmd)
+            self.assertIn(f"{erts_fqcn}.testErtsStaleHeldWheelStopRejection", cmd)
+            self.assertIn(f"{erts_fqcn}.testSingleLineMultiAnnotation", cmd)
+            self.assertNotIn(f"{erts_fqcn}.testPerformanceBenchmark_14400Samples_executesUnder100Ms", cmd)
+            self.assertNotIn(erts_fqcn, cmd)
+            self.assertNotIn(measured_fqcn, cmd)
+
+            # 3. Live REPO_ROOT verification on BANALService.java & UnicycleOdometryEkf.kt
+            live_banal = auto_gate.select_dependent_tests(
+                ["app/src/main/java/com/atrainingtracker/banalservice/BANALService.java"],
+                repo_root=REPO_ROOT,
+            )
+            self.assertNotIn(measured_fqcn, live_banal["android_tests"])
+            self.assertIn(measured_fqcn, live_banal["deferred_suites"])
+            self.assertIn(measured_fqcn, live_banal["deferred_wall_clock_benchmarks"])
+
+            live_ekf = auto_gate.select_dependent_tests(
+                ["app/src/main/java/com/atrainingtracker/banalservice/odometry/UnicycleOdometryEkf.kt"],
+                repo_root=REPO_ROOT,
+            )
+            self.assertNotIn(measured_fqcn, live_ekf["android_tests"])
+            self.assertIn(measured_fqcn, live_ekf["deferred_suites"])
+            self.assertIn(erts_fqcn, live_ekf["android_tests"])
+            live_filters = auto_gate.resolve_gradle_test_filters(
+                [erts_fqcn],
+                deferred_benchmark_methods=live_ekf["deferred_benchmark_methods_by_suite"],
+                repo_root=REPO_ROOT,
+            )
+            self.assertGreaterEqual(len(live_filters), 20)
+            self.assertFalse(any("testPerformanceBenchmark" in flt for flt in live_filters))
+
+    @tst("TST-PRO-159.2")
+    def test_tst_pro_159_2_direct_edit_override_preserves_benchmark_execution(self):
+        """ATT-10404 AC-2: Direct modifications to MeasuredNfrBenchmarkTest.kt or ExtendedRtsOdometrySmootherTest.kt are NEVER deferred."""
+        measured_fqcn = "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest"
+        erts_fqcn = "com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmootherTest"
+
+        sel_measured = auto_gate.select_dependent_tests(
+            [
+                "app/src/main/java/com/atrainingtracker/banalservice/BANALService.java",
+                "app/src/test/java/com/atrainingtracker/trainingtracker/build/MeasuredNfrBenchmarkTest.kt",
+            ],
+            repo_root=REPO_ROOT,
+        )
+        self.assertIn(measured_fqcn, sel_measured["android_tests"])
+        self.assertNotIn(measured_fqcn, sel_measured["deferred_suites"])
+        self.assertNotIn(measured_fqcn, sel_measured["deferred_wall_clock_benchmarks"])
+
+        sel_erts = auto_gate.select_dependent_tests(
+            [
+                "app/src/main/java/com/atrainingtracker/banalservice/odometry/UnicycleOdometryEkf.kt",
+                "app/src/test/java/com/atrainingtracker/banalservice/odometry/ExtendedRtsOdometrySmootherTest.kt",
+            ],
+            repo_root=REPO_ROOT,
+        )
+        self.assertIn(erts_fqcn, sel_erts["android_tests"])
+        self.assertNotIn(erts_fqcn, sel_erts["deferred_benchmark_methods_by_suite"])
+        self.assertNotIn(
+            f"{erts_fqcn}#testPerformanceBenchmark_14400Samples_executesUnder100Ms",
+            sel_erts["deferred_wall_clock_benchmarks"],
+        )
+        # Unmodified MeasuredNfrBenchmarkTest is still deferred while directly-edited ExtendedRtsOdometrySmootherTest runs in full
+        self.assertIn(measured_fqcn, sel_erts["deferred_wall_clock_benchmarks"])
+        filters_erts = auto_gate.resolve_gradle_test_filters(
+            [erts_fqcn],
+            deferred_benchmark_methods=sel_erts["deferred_benchmark_methods_by_suite"],
+            repo_root=REPO_ROOT,
+        )
+        self.assertEqual(filters_erts, [erts_fqcn])
+
+        # Verify run_android_tests() invokes the full suite directly on direct-edit override
+        with tempfile.TemporaryDirectory() as tmp:
+            odo_test = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "banalservice", "odometry")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(odo_test, exist_ok=True)
+            os.makedirs(xml_dir, exist_ok=True)
+            with open(os.path.join(odo_test, "ExtendedRtsOdometrySmootherTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.atrainingtracker.banalservice.odometry\n"
+                    "import org.junit.Test\n"
+                    "class ExtendedRtsOdometrySmootherTest {\n"
+                    "  @Test fun testFunctional() {}\n"
+                    "  @Test fun testPerformanceBenchmark_14400Samples_executesUnder100Ms() {}\n"
+                    "}\n"
+                )
+            sel_tmp_direct = auto_gate.select_dependent_tests(
+                ["app/src/test/java/com/atrainingtracker/banalservice/odometry/ExtendedRtsOdometrySmootherTest.kt"],
+                repo_root=tmp,
+            )
+            self.assertEqual(sel_tmp_direct["deferred_benchmark_methods_by_suite"], {})
+            direct_cmds = []
+
+            def fake_direct_gradle(cmd, cwd, timeout=900):
+                direct_cmds.append(list(cmd))
+                with open(os.path.join(xml_dir, f"TEST-{erts_fqcn}.xml"), "w", encoding="utf-8") as xf:
+                    xf.write(
+                        f'<testsuite name="{erts_fqcn}" tests="2" failures="0" errors="0">'
+                        f'<testcase classname="{erts_fqcn}" name="testFunctional"/>'
+                        f'<testcase classname="{erts_fqcn}" name="testPerformanceBenchmark_14400Samples_executesUnder100Ms"/>'
+                        f"</testsuite>"
+                    )
+                return 0, "", ""
+
+            with patch("auto_gate._run_cmd", side_effect=fake_direct_gradle):
+                and_res = auto_gate.run_android_tests(
+                    sel_tmp_direct["android_tests"],
+                    repo_root=tmp,
+                    deferred_benchmark_methods=sel_tmp_direct["deferred_benchmark_methods_by_suite"],
+                )
+            self.assertTrue(and_res["passed"])
+            self.assertEqual(len(direct_cmds), 1)
+            self.assertEqual(direct_cmds[0], ["./gradlew", ":app:testDebugUnitTest", "--rerun", "--tests", erts_fqcn])
+
+    @tst("TST-PRO-159.2")
+    def test_tst_pro_159_2_partial_cached_and_local_xml_rejected_when_benchmark_required(self):
+        """ATT-10404 Stage 6 Bounce 1: Partial 26-test deferred XML in cache or local test-results is rejected when benchmark is required, and partial deferred runs never overwrite a complete cached XML."""
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as cache_dir:
+            odo_main = os.path.join(tmp, "app", "src", "main", "java", "com", "atrainingtracker", "banalservice", "odometry")
+            odo_test = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "banalservice", "odometry")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            ticket_dir = os.path.join(tmp, "docs", "engineering", "tickets")
+            for d in (odo_main, odo_test, xml_dir, ticket_dir):
+                os.makedirs(d, exist_ok=True)
+            with open(os.path.join(ticket_dir, "ATT-10404.md"), "w", encoding="utf-8") as f:
+                f.write("# ATT-10404\n\n## 5. Verification\n")
+            with open(os.path.join(odo_main, "UnicycleOdometryEkf.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.atrainingtracker.banalservice.odometry\nclass UnicycleOdometryEkf\n")
+            with open(os.path.join(odo_test, "ExtendedRtsOdometrySmootherTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.atrainingtracker.banalservice.odometry\n"
+                    "import org.junit.Test\n"
+                    "class ExtendedRtsOdometrySmootherTest {\n"
+                    "  private val ekf = UnicycleOdometryEkf()\n"
+                    "  @Test fun testFunctional() {}\n"
+                    "  @Test fun testPerformanceBenchmark_14400Samples_executesUnder100Ms() {}\n"
+                    "}\n"
+                )
+
+            def git(*args):
+                return subprocess.run(["git", "-C", tmp, *args], check=True, capture_output=True, text=True)
+
+            git("init")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Tester")
+            git("add", ".")
+            git("commit", "-m", "ATT-10404: initial commit")
+            head_sha = auto_gate.get_head_sha(repo_root=tmp)
+
+            erts_fqcn = "com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmootherTest"
+            bench_method = "testPerformanceBenchmark_14400Samples_executesUnder100Ms"
+            gradle_cmds = []
+
+            def fake_gradle(cmd, cwd, timeout=900):
+                gradle_cmds.append(list(cmd))
+                tests = [cmd[i + 1] for i, tok in enumerate(cmd) if tok == "--tests"]
+                run_full = erts_fqcn in tests
+                cases = (
+                    f'<testcase classname="{erts_fqcn}" name="testFunctional"/>'
+                    + (f'<testcase classname="{erts_fqcn}" name="{bench_method}"/>' if run_full else "")
+                )
+                count = 2 if run_full else 1
+                with open(os.path.join(xml_dir, f"TEST-{erts_fqcn}.xml"), "w", encoding="utf-8") as xf:
+                    xf.write(f'<testsuite name="{erts_fqcn}" tests="{count}" failures="0" errors="0">{cases}</testsuite>')
+                return 0, "", ""
+
+            # 1. Default deferred run writes & caches partial XML (functional only, missing bench_method)
+            sel_def = auto_gate.select_dependent_tests(
+                ["app/src/main/java/com/atrainingtracker/banalservice/odometry/UnicycleOdometryEkf.kt"],
+                repo_root=tmp,
+                defer_wall_clock_benchmarks=True,
+            )
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle):
+                r1 = auto_gate.run_android_tests(
+                    sel_def["android_tests"],
+                    repo_root=tmp,
+                    ticket_key="ATT-10404",
+                    junit_cache_dir=cache_dir,
+                    deferred_benchmark_methods=sel_def["deferred_benchmark_methods_by_suite"],
+                )
+            self.assertTrue(r1["passed"])
+            self.assertEqual(r1["ran"], 1)
+            self.assertEqual(len(gradle_cmds), 1)
+            cache_xml_path = os.path.join(cache_dir, "ATT-10404", head_sha[:12], f"TEST-{erts_fqcn}.xml")
+            self.assertTrue(os.path.isfile(cache_xml_path))
+
+            # 2a. --skip-tests --reuse-junit-xmls --include-wall-clock-benchmarks (collect_reused_junit_xmls & run_automated_gates) MUST reject partial XML
+            col_full = auto_gate.collect_reused_junit_xmls(
+                [erts_fqcn],
+                repo_root=tmp,
+                ticket_key="ATT-10404",
+                junit_cache_dir=cache_dir,
+                deferred_benchmark_methods=None,
+            )
+            self.assertFalse(col_full["passed"])
+            self.assertEqual(col_full["reused_xml_count"], 0)
+            self.assertIn("missing required wall-clock benchmark method(s)", col_full["stale_reasons"].get(erts_fqcn, ""))
+
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle):
+                gate_skip_full = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10404",
+                    tier="tier-b",
+                    repo_root=tmp,
+                    changed_files=["app/src/main/java/com/atrainingtracker/banalservice/odometry/UnicycleOdometryEkf.kt"],
+                    run_tests=False,
+                    reuse_junit_xmls=True,
+                    run_detekt=False,
+                    defer_wall_clock_benchmarks=False,
+                    junit_cache_dir=cache_dir,
+                )
+            self.assertEqual(gate_skip_full["verdict"], "FAIL")
+
+            # 2b. run_android_tests(..., reuse_junit_xmls=True) with defer_wall_clock_benchmarks=False MUST reject partial cached+local XML and run full suite via Gradle
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle):
+                r2 = auto_gate.run_android_tests(
+                    [erts_fqcn],
+                    repo_root=tmp,
+                    reuse_junit_xmls=True,
+                    ticket_key="ATT-10404",
+                    junit_cache_dir=cache_dir,
+                    deferred_benchmark_methods=None,
+                )
+            self.assertTrue(r2["passed"])
+            self.assertEqual(r2["batches_executed"], 1)
+            self.assertEqual(r2["cache_reused_xml_count"], 0)
+            self.assertEqual(r2["ran"], 2)
+            self.assertIn("missing required wall-clock benchmark method(s)", r2["stale_reasons"].get(erts_fqcn, ""))
+            self.assertEqual(gradle_cmds[-1], ["./gradlew", ":app:testDebugUnitTest", "--rerun", "--tests", erts_fqcn])
+
+            # 3. Subsequent deferred run (without reuse) must NOT overwrite the complete 2-test cached XML with a partial 1-test XML
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle):
+                r3 = auto_gate.run_android_tests(
+                    [erts_fqcn],
+                    repo_root=tmp,
+                    reuse_junit_xmls=False,
+                    ticket_key="ATT-10404",
+                    junit_cache_dir=cache_dir,
+                    deferred_benchmark_methods=sel_def["deferred_benchmark_methods_by_suite"],
+                )
+            self.assertTrue(r3["passed"])
+            self.assertEqual(r3["ran"], 1)
+            cached_parsed = auto_gate._parse_single_junit_xml(cache_xml_path)
+            self.assertEqual(cached_parsed["total"], 2)
+            self.assertIn(bench_method, cached_parsed["testcase_names"])
+
+    @tst("TST-PRO-159.3")
+    def test_tst_pro_159_3_transparent_evidence_bundle_gate_report_and_tier2_preservation(self):
+        """ATT-10404 AC-3: evidence_summary.json & gate report record deferred_suites and deferred_wall_clock_benchmarks; --include-wall-clock-benchmarks & Tier-2/Weekly NFR suites remain intact."""
+        with tempfile.TemporaryDirectory() as tmp:
+            odo_main = os.path.join(tmp, "app", "src", "main", "java", "com", "atrainingtracker", "banalservice", "odometry")
+            odo_test = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "banalservice", "odometry")
+            build_test = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "build")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            ticket_dir = os.path.join(tmp, "docs", "engineering", "tickets")
+            for d in (odo_main, odo_test, build_test, xml_dir, ticket_dir):
+                os.makedirs(d, exist_ok=True)
+            with open(os.path.join(ticket_dir, "ATT-10404.md"), "w", encoding="utf-8") as f:
+                f.write("# ATT-10404\n\n## 5. Verification\n")
+            with open(os.path.join(odo_main, "UnicycleOdometryEkf.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.atrainingtracker.banalservice.odometry\nclass UnicycleOdometryEkf\n")
+            with open(os.path.join(odo_test, "ExtendedRtsOdometrySmootherTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.atrainingtracker.banalservice.odometry\n"
+                    "import org.junit.Test\n"
+                    "class ExtendedRtsOdometrySmootherTest {\n"
+                    "  private val ekf = UnicycleOdometryEkf()\n"
+                    "  @Test fun testFunctional() {}\n"
+                    "  @Test fun testPerformanceBenchmark_14400Samples_executesUnder100Ms() {}\n"
+                    "}\n"
+                )
+            with open(os.path.join(build_test, "MeasuredNfrBenchmarkTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.atrainingtracker.trainingtracker.build\n"
+                    "import com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf\n"
+                    "import org.junit.Test\n"
+                    "class MeasuredNfrBenchmarkTest {\n"
+                    "  private val ekf = UnicycleOdometryEkf()\n"
+                    "  @Test fun testNfr003() {}\n"
+                    "}\n"
+                )
+
+            measured_fqcn = "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest"
+            erts_fqcn = "com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmootherTest"
+
+            def fake_gradle(cmd, cwd, timeout=900):
+                for tc in (erts_fqcn, measured_fqcn):
+                    with open(os.path.join(xml_dir, f"TEST-{tc}.xml"), "w", encoding="utf-8") as xf:
+                        xf.write(
+                            f'<testsuite name="{tc}" tests="1" failures="0" errors="0">'
+                            f'<testcase classname="{tc}" name="ok"/></testsuite>'
+                        )
+                return 0, "", ""
+
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle), patch("auto_gate.get_head_sha", return_value="cafe1234beef"):
+                res = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10404",
+                    tier="tier-b",
+                    repo_root=tmp,
+                    changed_files=["app/src/main/java/com/atrainingtracker/banalservice/odometry/UnicycleOdometryEkf.kt"],
+                    run_detekt=False,
+                    write_bundle=True,
+                )
+            self.assertEqual(res["verdict"], "PASS", res)
+            self.assertIn(measured_fqcn, res["deferred_suites"])
+            self.assertEqual(res["deferred_wall_clock_benchmark_count"], 2)
+            self.assertIn(measured_fqcn, res["deferred_wall_clock_benchmarks"])
+            self.assertIn(
+                f"{erts_fqcn}#testPerformanceBenchmark_14400Samples_executesUnder100Ms",
+                res["deferred_wall_clock_benchmarks"],
+            )
+
+            b_ok, bundle_rel, _ = auto_gate.build_evidence_bundle(res, repo_root=tmp)
+            self.assertTrue(b_ok)
+            with open(os.path.join(tmp, bundle_rel, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                es = json.load(sf)
+            self.assertIn(measured_fqcn, es["deferred_suites"])
+            self.assertEqual(es["deferred_wall_clock_benchmark_count"], 2)
+            self.assertEqual(es["deferred_wall_clock_benchmarks"], res["deferred_wall_clock_benchmarks"])
+            self.assertIs(es["defer_wall_clock_benchmarks"], True)
+
+            md = auto_gate.render_gate_report_markdown(res, bundle_rel_dir=bundle_rel)
+            self.assertIn("Wall-Clock NFR Benchmark Deferral (ATT-10404)", md)
+            self.assertIn(measured_fqcn, md)
+            self.assertIn("testPerformanceBenchmark_14400Samples_executesUnder100Ms", md)
+
+            # Opt-out flag / parameter preserves full benchmark execution
+            sel_full = auto_gate.select_dependent_tests(
+                ["app/src/main/java/com/atrainingtracker/banalservice/odometry/UnicycleOdometryEkf.kt"],
+                repo_root=tmp,
+                defer_wall_clock_benchmarks=False,
+            )
+            self.assertIn(measured_fqcn, sel_full["android_tests"])
+            self.assertEqual(sel_full["deferred_wall_clock_benchmarks"], [])
+
+        # CLI --include-wall-clock-benchmarks forwarding
+        fake_pass = {
+            "schema_version": "2.0.0",
+            "ticket_key": "ATT-10404",
+            "risk_tier": "tier-b",
+            "commit_sha": "deadbeef1234",
+            "run_started_utc": "2026-12-10T11:00:00+00:00",
+            "ui_touching": False,
+            "checks": [],
+            "verdict": "PASS",
+            "failing_tests": [],
+        }
+        with patch("auto_gate.run_automated_gates", return_value=fake_pass) as mock_gates:
+            rc = auto_gate.main(["--ticket", "ATT-10404", "--tier", "tier-b", "--include-wall-clock-benchmarks"])
+        self.assertEqual(rc, 0)
+        self.assertIs(mock_gates.call_args.kwargs["defer_wall_clock_benchmarks"], False)
+
+        # Tier-2 & Weekly NFR benchmark files remain untouched with original assertions
+        measured_path = os.path.join(
+            REPO_ROOT, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "build", "MeasuredNfrBenchmarkTest.kt"
+        )
+        erts_path = os.path.join(
+            REPO_ROOT, "app", "src", "test", "java", "com", "atrainingtracker", "banalservice", "odometry", "ExtendedRtsOdometrySmootherTest.kt"
+        )
+        with open(measured_path, "r", encoding="utf-8") as mf:
+            self.assertIn("testNfr003_periodicTickLatency_measuredBelow50Ms", mf.read())
+        with open(erts_path, "r", encoding="utf-8") as ef:
+            self.assertIn("testPerformanceBenchmark_14400Samples_executesUnder100Ms", ef.read())
+
 
 if __name__ == "__main__":
     unittest.main()

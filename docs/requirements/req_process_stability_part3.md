@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.65  
+**Version**: 1.0.68  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 32
+**Total Requirements**: 33
 
 ---
 
@@ -788,11 +788,35 @@
 
 ---
 
+### REQ-PRO-159: Concurrent Per-Ticket Wall-Clock NFR Benchmark Fan-Out Deferral with Direct-Edit Override & Tier-2/Weekly Preservation (`ATT-10404`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-159`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/auto_gate.py`, `tools/test_auto_gate.py`
+- **Localization Parity**: `N/A - Python tooling & tests only`
+- **Rationale**: Measured `2026-12-09_02_Spät` bottleneck (`docs/engineering/retros/Sprint_Review_and_Retro_ATT-10346.md` Proposal #2, `Rule 8.10`): both `ATT-10294` `auto_gate.py` runs failed strictly on wall-clock timing benchmarks under concurrent 3-lane host CPU load (`MeasuredNfrBenchmarkTest.testNfr003_periodicTickLatency_measuredBelow50Ms` and `ExtendedRtsOdometrySmootherTest.testPerformanceBenchmark_14400Samples_executesUnder100Ms`), whereas `MeasuredNfrBenchmarkTest` passed `11/11` (`19.22 ms < 50 ms`) cleanly under isolated Ceremony 2 Lean Tier-2 — wasting 30–60 minutes on false retries.
+- **Description**:
+  1. *Concurrent Fan-Out Wall-Clock Benchmark Deferral & Functional-Method Preservation (`REQ-PRO-159.1`, `tools/auto_gate.py`)*: `tools/auto_gate.py` SHALL define explicit wall-clock benchmark deferral registries (`WALL_CLOCK_BENCHMARK_SUITES` containing `com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest`, and `WALL_CLOCK_BENCHMARK_METHODS` mapping `com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmootherTest` to `testPerformanceBenchmark_14400Samples_executesUnder100Ms`). During concurrent per-ticket `select_dependent_tests()` / `run_android_tests()` fan-out (`defer_wall_clock_benchmarks=True`), `MeasuredNfrBenchmarkTest` SHALL be deferred out of `android_tests` (prior to `MAX_ANDROID_SUITES_PER_TICKET` budgeting) whenever `MeasuredNfrBenchmarkTest.kt` is not directly modified, while `ExtendedRtsOdometrySmootherTest` SHALL remain active in `android_tests` and execute all non-benchmark `@Test` functional methods via method-level `--tests <Suite>.<Method>` expansion in `run_android_tests()` (omitting only `testPerformanceBenchmark_14400Samples_executesUnder100Ms` when `ExtendedRtsOdometrySmootherTest.kt` is not directly modified).
+  2. *Direct-Edit Override & Isolated Tier-2/Weekly Preservation (`REQ-PRO-159.2`, `tools/auto_gate.py`)*: Whenever a ticket's `changed_files` directly modifies a benchmark test file (`MeasuredNfrBenchmarkTest.kt` or `ExtendedRtsOdometrySmootherTest.kt`), `select_dependent_tests()` and `run_android_tests()` SHALL NEVER defer that suite or its benchmark methods — executing the entire suite directly. Leaving `app/build.gradle`, `app/src/test/`, and `app/src/main/` untouched guarantees Ceremony 2 Lean Tier-2 (`./gradlew ... --tests "com.atrainingtracker.trainingtracker.build.*"`, `<SprintTouchedSuites>`) and Weekly Full Test Suite (`./gradlew :app:testDebugUnitTest`) continue executing `MeasuredNfrBenchmarkTest` and `ExtendedRtsOdometrySmootherTest` with unchanged NFR thresholds.
+  3. *Transparent Deferral Audit Metadata (`REQ-PRO-159.3`, `tools/auto_gate.py`)*: `select_dependent_tests()`, `run_automated_gates()`, `build_evidence_bundle()` (`evidence_summary.json`), and `render_gate_report_markdown()` SHALL transparently record `deferred_suites` (union of cap-deferred and wall-clock-deferred suite FQCNs), `deferred_wall_clock_benchmarks` (sorted deferred suite FQCNs and `Suite#method` entries), and `deferred_wall_clock_benchmark_count` (plus `Wall-Clock NFR Benchmark Deferral` notice in the gate report and `dependent_unit_tests` details).
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-159` (`.1`–`.3`) refining `REQ-PRO-151.1` (`ATT-9518`, `ATT-10319`, `ATT-10334`) without modifying `app/src/main/`, `app/src/test/` NFR assertions, `app/build.gradle`, Tier-2/Weekly full-suite behavior, or introducing new `tools/*.py` scripts (`Rule 8.10`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a ticket modifying `BANALService.java` or `UnicycleOdometryEkf.kt` without touching `MeasuredNfrBenchmarkTest.kt` or `ExtendedRtsOdometrySmootherTest.kt`, *When* `select_dependent_tests()` and `run_android_tests()` execute, *Then* `MeasuredNfrBenchmarkTest` is excluded from `android_tests` and recorded in `deferred_suites` & `deferred_wall_clock_benchmarks`, while `ExtendedRtsOdometrySmootherTest` stays active with all functional `@Test` methods and defers only `testPerformanceBenchmark_14400Samples_executesUnder100Ms`.
+  • *Given* a ticket directly modifying `MeasuredNfrBenchmarkTest.kt` (or `ExtendedRtsOdometrySmootherTest.kt`), *When* `select_dependent_tests()` and `run_android_tests()` execute, *Then* the modified benchmark suite/methods are included in `android_tests` and executed directly (`0` deferral for the edited file).
+  • *Given* `build_evidence_bundle()`, `render_gate_report_markdown()`, and isolated Tier-2/Weekly Gradle runs, *When* inspected, *Then* `evidence_summary.json` and the Jira gate report record `deferred_suites`, `deferred_wall_clock_benchmarks`, and `deferred_wall_clock_benchmark_count`, while Tier-2 and Weekly Full Suite run `MeasuredNfrBenchmarkTest` and `ExtendedRtsOdometrySmootherTest` unconditionally.
+- **Invariants**: Zero `app/src/main/` or NFR latency threshold changes; zero new `tools/*.py` scripts (`Rule 8.10`); all `ExtendedRtsOdometrySmootherTest` functional tests preserved; `REQ-PRO-151.1` tiering & `ATT-9896`/`ATT-10125` guards intact.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
-| `1.0.64` | 2026-12-10 | Lane 2 Author (`ATT-10403`, `--as agent1`) | `ATT-10403` | Added `[Planned]` `REQ-PRO-158` (`REQ-PRO-158.1`–`.3`) gating `checkTestSources`/`ignoreTestSources` in `app/build.gradle` on `-PskipTestSourceLint=true` and updating Ceremony 2 Lean Tier-2 governance for `-PskipTestSourceLint=true` and non-Android `Schicht` skip. |
+| `1.0.68` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Stage 6 Bounce 1/5 heal: threaded `deferred_benchmark_methods` into `_validate_junit_xml_candidate()` / `_find_reusable_junit_xmls()` / `collect_reused_junit_xmls()` / `_persist_batch_junit_xmls()` (rejecting partial XML reuse when benchmark methods are required and preserving complete cached XMLs), plus single-line multi-annotation `@Test` extraction (`58/58` `test_auto_gate.py` PASS). |
+| `1.0.67` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Promoted `REQ-PRO-159` (`REQ-PRO-159.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `57/57` `test_auto_gate.py` PASS and dependent Python/governance verification. |
+| `1.0.66` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Added `[Planned]` `REQ-PRO-159` (`REQ-PRO-159.1`–`.3`) excluding wall-clock NFR benchmarks (`MeasuredNfrBenchmarkTest`, `ExtendedRtsOdometrySmootherTest#testPerformanceBenchmark_14400Samples_executesUnder100Ms`) from concurrent per-ticket `auto_gate.py` hub fan-out while preserving direct-edit override, functional tests, transparent deferral reporting, and isolated Tier-2/Weekly execution. |
 | `1.0.65` | 2026-12-10 | Lane 2 Author (`ATT-10403`, `--as agent1`) | `ATT-10403` | Stage 6 Bounce 1/5 heal & re-verification (`[Verified]`): removed `checkTestSources = !skipTestSourceLint` in `app/build.gradle` (gating only `ignoreTestSources = skipTestSourceLint`, preserving AGP default `checkTestSources = false` on default/CI/Weekly/Release builds), aligned `.agents/skills/stage5-verification/SKILL.md:32`, and updated `ReleaseCiAndLintConfigContractTest` (`TST-PRO-158.1`). |
 | `1.0.63` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Stage 6 Bounce 2/5 heal: guarded `_persist_batch_junit_xmls()` against dirty Android build inputs (`_has_dirty_android_build_inputs`) so uncommitted Android edits cannot poison clean `<KEY>/<SHORT_SHA>/` cache entries (`54/54` `test_auto_gate.py` PASS). |
 | `1.0.62` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Stage 6 Bounce 1/5 heal: added cache-root `fcntl.flock` (`.cache.lock`) across persistence, pruning & cache-hit lookup/staging, `OSError`/`FileNotFoundError` prune resilience, and strict 64-hex `xml_sha256` + safe `xml_file` validation (`53/53` `test_auto_gate.py` PASS). |

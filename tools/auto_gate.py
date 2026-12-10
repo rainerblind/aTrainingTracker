@@ -152,6 +152,19 @@ SHARED_INFRA_CONTRACT_TESTS = (
     "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
     "com.atrainingtracker.trainingtracker.build.ExceptionHandlingHygieneTest",
 )
+# Wall-clock NFR benchmark suites deferred from concurrent per-ticket hub/transitive fan-out
+# to isolated Ceremony 2 Lean Tier-2 & Weekly Full Test Suite (ATT-10404).
+WALL_CLOCK_BENCHMARK_SUITES = frozenset({
+    "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest",
+})
+# Wall-clock benchmark methods inside mixed functional+benchmark suites:
+# functional tests in the suite stay active while the wall-clock method is deferred
+# unless the test file itself is directly modified in the ticket's diff.
+WALL_CLOCK_BENCHMARK_METHODS = {
+    "com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmootherTest": frozenset({
+        "testPerformanceBenchmark_14400Samples_executesUnder100Ms",
+    }),
+}
 BUILD_CONFIG_FILES = frozenset({
     "app/build.gradle",
     "app/build.gradle.kts",
@@ -429,7 +442,12 @@ def _pkg_relation(test_pkg, target_pkgs):
     return 2
 
 
-def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suites=MAX_ANDROID_SUITES_PER_TICKET):
+def select_dependent_tests(
+    changed_files,
+    repo_root=REPO_ROOT,
+    max_android_suites=MAX_ANDROID_SUITES_PER_TICKET,
+    defer_wall_clock_benchmarks=True,
+):
     """
     Tiered dependency-based regression test selection (bounded at max(cap, len(tier0))):
       - Tier 0 (unconditional, never truncated): directly modified app/src/test/ files,
@@ -440,6 +458,10 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
       - Tier 2 (bounded by remaining budget): cross-package direct callers -> broad
         DATABASE_INFRA/SHARED_INFRA subtree escalations -> 1-hop main -> main transitive callers,
         with lexical FQCN tie-breaker (0 or None = unbounded).
+      - Wall-clock NFR benchmark deferral (ATT-10404): when defer_wall_clock_benchmarks=True,
+        suites in WALL_CLOCK_BENCHMARK_SUITES are deferred out of fan-out (unless directly
+        edited in changed_files), and mixed suites in WALL_CLOCK_BENCHMARK_METHODS retain
+        all functional methods while deferring only their wall-clock benchmark methods.
       - Transitive AST reverse-dependency discovery across tools/*.py -> tools/test_*.py (preserved 100%).
     """
     if max_android_suites is not None:
@@ -449,6 +471,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
     else:
         effective_cap = None
 
+    directly_modified_tests = set()
     tier0_tests = set()
     tier1_tests = set()
     tier2_direct_cross_pkg = set()
@@ -489,6 +512,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
         if f.startswith("app/src/test/java/") and f.endswith((".kt", ".java")):
             fqcn = _path_to_fqcn(f)
             if fqcn:
+                directly_modified_tests.add(fqcn)
                 tier0_tests.add(fqcn)
         elif f.startswith("app/src/main/java/") and f.endswith((".kt", ".java")):
             full = os.path.join(repo_root, f)
@@ -747,6 +771,26 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
         tier0_tests | tier1_tests | tier2_direct_cross_pkg | tier2_infra_escalation
     )
 
+    # Defer full-suite wall-clock NFR benchmarks out of concurrent fan-out unless directly modified (ATT-10404)
+    deferred_wall_clock_suites = set()
+    if defer_wall_clock_benchmarks:
+        for fqcn in sorted(WALL_CLOCK_BENCHMARK_SUITES):
+            if fqcn in directly_modified_tests:
+                continue
+            was_selected = False
+            for bucket in (
+                tier0_tests,
+                tier1_tests,
+                tier2_direct_cross_pkg,
+                tier2_infra_escalation,
+                transitive_only_tests,
+            ):
+                if fqcn in bucket:
+                    bucket.discard(fqcn)
+                    was_selected = True
+            if was_selected:
+                deferred_wall_clock_suites.add(fqcn)
+
     kept_tier0 = sorted(tier0_tests)
 
     def _tier1_priority_key(fqcn):
@@ -768,15 +812,17 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
     if effective_cap is None:
         kept_tier1 = sorted_tier1
         kept_tier2 = sorted_tier2
+        deferred_tier1 = []
         deferred_tier2 = []
     else:
         rem_after_t0 = max(0, effective_cap - len(kept_tier0))
         kept_tier1 = sorted_tier1[:rem_after_t0]
+        deferred_tier1 = sorted_tier1[rem_after_t0:]
         rem_after_t1 = max(0, rem_after_t0 - len(kept_tier1))
         kept_tier2 = sorted_tier2[:rem_after_t1]
         deferred_tier2 = sorted_tier2[rem_after_t1:]
 
-    deferred_tier1_count = len(sorted_tier1) - len(kept_tier1)
+    deferred_tier1_count = len(deferred_tier1)
     deferred_direct_hub_suite_count = deferred_tier1_count + sum(
         1 for sub_t, _, _ in deferred_tier2 if sub_t in (0, 1)
     )
@@ -791,6 +837,25 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
         + sum(1 for sub_t, _, _ in kept_tier2 if sub_t in (0, 1))
     )
     android_tests = sorted(set(kept_tier0) | set(kept_tier1) | set(kept_tier2_fqcns))
+
+    # Defer method-level wall-clock benchmarks inside active mixed suites unless directly modified (ATT-10404)
+    deferred_benchmark_methods_by_suite = {}
+    deferred_wall_clock_method_entries = set()
+    if defer_wall_clock_benchmarks:
+        selected_set = set(android_tests)
+        for fqcn, methods in sorted(WALL_CLOCK_BENCHMARK_METHODS.items()):
+            if fqcn in directly_modified_tests or fqcn not in selected_set:
+                continue
+            sorted_methods = sorted(methods)
+            if sorted_methods:
+                deferred_benchmark_methods_by_suite[fqcn] = sorted_methods
+                for method_name in sorted_methods:
+                    deferred_wall_clock_method_entries.add(f"{fqcn}#{method_name}")
+
+    cap_deferred_fqcns = set(deferred_tier1) | {fqcn for _, _, fqcn in deferred_tier2}
+    deferred_suites = sorted(deferred_wall_clock_suites | cap_deferred_fqcns)
+    deferred_wall_clock_benchmarks = sorted(deferred_wall_clock_suites | deferred_wall_clock_method_entries)
+
     return {
         "android_tests": android_tests,
         "python_tests": sorted(python_tests),
@@ -805,6 +870,11 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
         "transitive_only_candidates_count": len(transitive_only_tests),
         "transitive_suites_capped": transitive_suites_capped,
         "deferred_transitive_suites_count": deferred_transitive_suite_count,
+        "deferred_suites": deferred_suites,
+        "deferred_wall_clock_suites": sorted(deferred_wall_clock_suites),
+        "deferred_wall_clock_benchmarks": deferred_wall_clock_benchmarks,
+        "deferred_wall_clock_benchmark_count": len(deferred_wall_clock_benchmarks),
+        "deferred_benchmark_methods_by_suite": deferred_benchmark_methods_by_suite,
     }
 
 
@@ -980,6 +1050,7 @@ def _parse_single_junit_xml(xml_path):
     suite_records = []
     total = failures = errors = skipped = 0
     failing_names = []
+    executed_testcase_names = set()
     for suite in suites:
         s_total = s_failures = s_errors = s_skipped = 0
         for tc in suite.findall("testcase"):
@@ -989,11 +1060,17 @@ def _parse_single_junit_xml(xml_path):
             if tc.find("failure") is not None:
                 s_failures += 1
                 failing_names.append(f"{cls}.{name}".strip("."))
+                if name:
+                    executed_testcase_names.add(name)
             elif tc.find("error") is not None:
                 s_errors += 1
                 failing_names.append(f"{cls}.{name}".strip("."))
+                if name:
+                    executed_testcase_names.add(name)
             elif tc.find("skipped") is not None:
                 s_skipped += 1
+            elif name:
+                executed_testcase_names.add(name)
         try:
             s_time = round(float(suite.attrib.get("time", 0.0) or 0.0), 6)
         except (TypeError, ValueError):
@@ -1020,6 +1097,7 @@ def _parse_single_junit_xml(xml_path):
         "errors": errors,
         "skipped": skipped,
         "failing_tests": failing_names,
+        "testcase_names": sorted(executed_testcase_names),
         "source_xml_sha256": src_sha,
     }
 
@@ -1028,6 +1106,7 @@ def parse_junit_xml_files(xml_paths):
     """Parse JUnit XML files returning total tests, failures, errors, skipped, and failing test names."""
     total = failures = errors = skipped = 0
     failing_names = []
+    testcase_names = set()
     for p in xml_paths:
         parsed = _parse_single_junit_xml(p)
         total += parsed["total"]
@@ -1035,12 +1114,14 @@ def parse_junit_xml_files(xml_paths):
         errors += parsed["errors"]
         skipped += parsed["skipped"]
         failing_names.extend(parsed["failing_tests"])
+        testcase_names.update(parsed.get("testcase_names") or ())
     return {
         "total": total,
         "failures": failures,
         "errors": errors,
         "skipped": skipped,
         "failing_tests": failing_names,
+        "testcase_names": sorted(testcase_names),
     }
 
 
@@ -1795,6 +1876,15 @@ def _prune_junit_cache(cache_root, max_entries=DEFAULT_JUNIT_CACHE_MAX_ENTRIES, 
         )
 
 
+def _required_wall_clock_methods(test_fqcn, deferred_benchmark_methods=None):
+    """Return wall-clock benchmark methods in WALL_CLOCK_BENCHMARK_METHODS that are NOT deferred."""
+    all_bench = set(WALL_CLOCK_BENCHMARK_METHODS.get(test_fqcn) or ())
+    if not all_bench:
+        return set()
+    deferred = set((deferred_benchmark_methods or {}).get(test_fqcn) or ())
+    return all_bench - deferred
+
+
 def _persist_batch_junit_xmls(
     test_classes,
     xml_dir,
@@ -1802,6 +1892,7 @@ def _persist_batch_junit_xmls(
     commit_sha,
     junit_cache_dir=None,
     junit_cache_max_entries=None,
+    deferred_benchmark_methods=None,
 ):
     """
     Atomically persist passing JUnit XMLs and commit-SHA metadata into
@@ -1843,7 +1934,20 @@ def _persist_batch_junit_xmls(
             parsed = _parse_single_junit_xml(src_xml)
             if parsed["total"] <= 0 or parsed["failures"] > 0 or parsed["errors"] > 0:
                 continue
+            new_deferred = sorted((deferred_benchmark_methods or {}).get(tc) or ())
             dst_xml = os.path.join(entry_dir, f"TEST-{tc}.xml")
+            # Guard against a partial deferred run overwriting an existing complete benchmark XML at the same SHA
+            if new_deferred and tc in suites and isinstance(suites[tc], dict) and os.path.isfile(dst_xml):
+                existing_meta_suite = suites[tc]
+                existing_sha = str(existing_meta_suite.get("xml_sha256") or "").strip().lower()
+                if _VALID_SHA256_RE.match(existing_sha) and _sha256_file(dst_xml).lower() == existing_sha:
+                    existing_parsed = _parse_single_junit_xml(dst_xml)
+                    if existing_parsed["total"] > 0 and existing_parsed["failures"] == 0 and existing_parsed["errors"] == 0:
+                        existing_cases = set(existing_parsed.get("testcase_names") or ())
+                        new_cases = set(parsed.get("testcase_names") or ())
+                        missing_from_new = set(new_deferred) & (existing_cases - new_cases)
+                        if missing_from_new:
+                            continue
             _atomic_copy2_preserving_mtime(src_xml, dst_xml)
             try:
                 xml_mtime = os.path.getmtime(dst_xml)
@@ -1855,6 +1959,7 @@ def _persist_batch_junit_xmls(
                 "xml_mtime": xml_mtime,
                 "xml_sha256": parsed.get("source_xml_sha256") or _sha256_file(dst_xml),
                 "tests": int(parsed["total"]),
+                "deferred_benchmark_methods": new_deferred,
                 "recorded_at_utc": now_utc,
             }
             updated = True
@@ -1910,10 +2015,12 @@ def _validate_junit_xml_candidate(
     stamped_sha=None,
     stamped_mtime=None,
     head_sha=None,
+    required_methods=None,
 ):
     """
     Validate a single JUnit XML candidate against mtime, HEAD commit timestamp,
-    commit-SHA stamp, optional/required SHA-256 digest, and testcase pass/fail counts.
+    commit-SHA stamp, optional/required SHA-256 digest, testcase pass/fail counts,
+    and required non-deferred benchmark method coverage.
     Returns (status, parsed_or_None, reason_or_None) where status is
     'pass', 'failing_allowed', or 'reject'.
     """
@@ -1947,6 +2054,15 @@ def _validate_junit_xml_candidate(
         if allow_failing:
             return "failing_allowed", parsed, None
         return "reject", parsed, "prior failing/error JUnit XML"
+    if required_methods:
+        present_methods = set(parsed.get("testcase_names") or ())
+        missing_methods = sorted(set(required_methods) - present_methods)
+        if missing_methods:
+            return (
+                "reject",
+                parsed,
+                f"missing required wall-clock benchmark method(s): {', '.join(missing_methods)}",
+            )
     return "pass", parsed, None
 
 
@@ -2001,6 +2117,7 @@ def _find_reusable_junit_xmls(
     junit_cache_dir=None,
     cache_hits_out=None,
     stage_cache_dir=None,
+    deferred_benchmark_methods=None,
 ):
     """
     Identify fresh, valid JUnit XMLs for test_classes, checking the persistent per-ticket/SHA
@@ -2059,6 +2176,9 @@ def _find_reusable_junit_xmls(
                     cache_reject_by_tc[tc] = "invalid cached JUnit XML filename"
                     continue
                 cache_cand = os.path.join(cache_entry_dir, xml_name)
+                req_methods = _required_wall_clock_methods(
+                    tc, deferred_benchmark_methods=deferred_benchmark_methods
+                )
                 status, parsed, reason = _validate_junit_xml_candidate(
                     cache_cand,
                     min_mtime=min_mtime,
@@ -2069,6 +2189,7 @@ def _find_reusable_junit_xmls(
                     stamped_sha=suite_meta.get("commit_sha"),
                     stamped_mtime=suite_meta.get("xml_mtime"),
                     head_sha=head_sha if has_git_head else None,
+                    required_methods=req_methods,
                 )
                 if status in ("pass", "failing_allowed"):
                     resolved_path = _stage_xml_file(cache_cand, stage_cache_dir) if stage_cache_dir else cache_cand
@@ -2091,6 +2212,9 @@ def _find_reusable_junit_xmls(
         cache_reject_reason = cache_reject_by_tc.get(tc)
         cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
         stamp = stamps.get(tc) if (has_git_head and isinstance(stamps.get(tc), dict)) else {}
+        req_methods = _required_wall_clock_methods(
+            tc, deferred_benchmark_methods=deferred_benchmark_methods
+        )
         status, parsed, reason = _validate_junit_xml_candidate(
             cand,
             min_mtime=min_mtime,
@@ -2099,6 +2223,7 @@ def _find_reusable_junit_xmls(
             stamped_sha=stamp.get("commit_sha"),
             stamped_mtime=stamp.get("xml_mtime"),
             head_sha=head_sha if has_git_head else None,
+            required_methods=req_methods,
         )
         if status == "pass":
             reusable[tc] = cand
@@ -2372,6 +2497,7 @@ def collect_reused_junit_xmls(
     changed_files=None,
     ticket_key=None,
     junit_cache_dir=None,
+    deferred_benchmark_methods=None,
 ):
     """
     Collect and verify existing fresh JUnit XMLs for --skip-tests --reuse-junit-xmls,
@@ -2407,6 +2533,7 @@ def collect_reused_junit_xmls(
         junit_cache_dir=junit_cache_dir,
         cache_hits_out=cache_hits,
         stage_cache_dir=cache_stage_dir,
+        deferred_benchmark_methods=deferred_benchmark_methods,
     )
     xml_files = [reusable[tc] for tc in test_classes if tc in reusable]
     parsed = parse_junit_xml_files(xml_files)
@@ -2440,6 +2567,76 @@ def collect_reused_junit_xmls(
     }
 
 
+def _extract_android_test_methods(test_fqcn, repo_root=REPO_ROOT):
+    """
+    Parse @Test method names from the Kotlin/Java test file for test_fqcn.
+    Handles @Test(...), intermediate annotations (e.g. @Tst(...)), and backticked Kotlin names.
+    """
+    rel_base = "app/src/test/java/" + test_fqcn.replace(".", "/")
+    target_path = None
+    for ext in (".kt", ".java"):
+        cand = os.path.join(repo_root, rel_base + ext)
+        if os.path.isfile(cand):
+            target_path = cand
+            break
+    if not target_path:
+        return []
+    try:
+        with open(target_path, "r", encoding="utf-8", errors="replace") as fh:
+            cleaned = _strip_jvm_comments(fh.read())
+    except OSError:
+        return []
+
+    methods = []
+    saw_test_ann = False
+    for raw_line in cleaned.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if re.search(r"(?:^|\s)@(?:org\.junit\.)?Test\b", line):
+            saw_test_ann = True
+        if not saw_test_ann:
+            continue
+        m_kt = re.search(r"\bfun\s+(`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)\s*\(", line)
+        if m_kt:
+            methods.append(m_kt.group(1).strip("`"))
+            saw_test_ann = False
+            continue
+        m_java = re.search(r"\bvoid\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", line)
+        if m_java:
+            methods.append(m_java.group(1))
+            saw_test_ann = False
+            continue
+        if line.startswith("@"):
+            continue
+        if re.match(r"^(?:class|object|interface|enum|sealed|data)\b", line):
+            saw_test_ann = False
+    return methods
+
+
+def resolve_gradle_test_filters(test_classes, deferred_benchmark_methods=None, repo_root=REPO_ROOT):
+    """
+    Expand any suite in deferred_benchmark_methods into explicit <Suite>.<Method> Gradle --tests
+    filters omitting deferred wall-clock benchmark methods while preserving all functional tests.
+    Falls back to the full suite FQCN if source parsing yields zero remaining methods.
+    """
+    deferred_map = deferred_benchmark_methods or {}
+    filters = []
+    for tc in test_classes:
+        excluded = set(deferred_map.get(tc) or ())
+        if not excluded:
+            filters.append(tc)
+            continue
+        all_methods = _extract_android_test_methods(tc, repo_root=repo_root)
+        kept_methods = [m for m in all_methods if m not in excluded]
+        if kept_methods:
+            for m in kept_methods:
+                filters.append(f"{tc}.{m}")
+        else:
+            filters.append(tc)
+    return filters
+
+
 def run_android_tests(
     test_classes,
     repo_root=REPO_ROOT,
@@ -2449,6 +2646,7 @@ def run_android_tests(
     ticket_key=None,
     junit_cache_dir=None,
     junit_cache_max_entries=None,
+    deferred_benchmark_methods=None,
 ):
     """
     Run selected Gradle unit tests in bounded sequential batches via ./gradlew --rerun --tests,
@@ -2499,6 +2697,7 @@ def run_android_tests(
             junit_cache_dir=junit_cache_dir,
             cache_hits_out=cache_hits,
             stage_cache_dir=reused_stage_dir,
+            deferred_benchmark_methods=deferred_benchmark_methods,
         )
         rejected_stale = {
             tc: reason
@@ -2532,8 +2731,10 @@ def run_android_tests(
     for batch_idx, batch in enumerate(batches, start=1):
         _clear_batch_junit_xmls(xml_dir, batch)
         cmd = ["./gradlew", ":app:testDebugUnitTest", "--rerun"]
-        for tc in batch:
-            cmd.extend(["--tests", tc])
+        for test_filter in resolve_gradle_test_filters(
+            batch, deferred_benchmark_methods=deferred_benchmark_methods, repo_root=repo_root
+        ):
+            cmd.extend(["--tests", test_filter])
         rc, out, err = _run_cmd(cmd, cwd=repo_root, timeout=1800)
         batches_executed += 1
 
@@ -2572,6 +2773,7 @@ def run_android_tests(
                 commit_sha=head_sha,
                 junit_cache_dir=junit_cache_dir,
                 junit_cache_max_entries=junit_cache_max_entries,
+                deferred_benchmark_methods=deferred_benchmark_methods,
             )
 
     xml_files = [staged_xml_by_tc[tc] for tc in test_classes if tc in staged_xml_by_tc]
@@ -3066,6 +3268,7 @@ def run_automated_gates(
     android_test_results_dir=None,
     junit_cache_dir=None,
     junit_cache_max_entries=None,
+    defer_wall_clock_benchmarks=True,
 ):
     """Execute machine-checkable gates for a ticket and return a structured result dict."""
     if batch_size is None:
@@ -3080,7 +3283,12 @@ def run_automated_gates(
     run_started_utc = dt.datetime.now(dt.timezone.utc).isoformat()
     commit_sha = get_head_sha(repo_root)
     files = changed_files if changed_files is not None else discover_changed_files(repo_root, base_ref)
-    selected = select_dependent_tests(files, repo_root=repo_root, max_android_suites=max_android_suites)
+    selected = select_dependent_tests(
+        files,
+        repo_root=repo_root,
+        max_android_suites=max_android_suites,
+        defer_wall_clock_benchmarks=defer_wall_clock_benchmarks,
+    )
     ui_changed = is_ui_touching(files)
     python_changed = has_python_changes(files, repo_root=repo_root)
     android_changed = has_android_prod_or_test_changes(files, repo_root=repo_root)
@@ -3161,6 +3369,7 @@ def run_automated_gates(
             ticket_key=ticket_key,
             junit_cache_dir=junit_cache_dir,
             junit_cache_max_entries=junit_cache_max_entries,
+            deferred_benchmark_methods=selected.get("deferred_benchmark_methods_by_suite"),
         )
     else:
         if require_test_evidence and (python_changed or selected["python_tests"]):
@@ -3180,6 +3389,7 @@ def run_automated_gates(
                 changed_files=files,
                 ticket_key=ticket_key,
                 junit_cache_dir=junit_cache_dir,
+                deferred_benchmark_methods=selected.get("deferred_benchmark_methods_by_suite"),
             )
             if require_test_evidence and android_changed and int(and_res.get("reused_xml_count") or 0) == 0:
                 flag_label = "--write-bundle" if write_bundle else "--advance-jira"
@@ -3210,10 +3420,14 @@ def run_automated_gates(
             f"deferred direct/hub={selected.get('deferred_direct_hub_suite_count', 0)}, "
             f"deferred transitive={selected.get('deferred_transitive_suite_count', 0)})"
         )
+    bench_suffix = ""
+    deferred_wcb = selected.get("deferred_wall_clock_benchmarks") or []
+    if deferred_wcb:
+        bench_suffix = f" | Deferred wall-clock NFR benchmark(s): {', '.join(deferred_wcb)}"
     checks.append({
         "name": "dependent_unit_tests",
         "passed": py_res["passed"] and and_res["passed"],
-        "details": f"Android: {and_res['details']} | Python: {py_res['details']}{cap_suffix}",
+        "details": f"Android: {and_res['details']} | Python: {py_res['details']}{cap_suffix}{bench_suffix}",
         "failing_tests": all_failing,
     })
 
@@ -3345,6 +3559,11 @@ def run_automated_gates(
         "transitive_only_candidates_count": int(selected.get("transitive_only_candidates_count", 0)),
         "transitive_suites_capped": bool(selected.get("transitive_suites_capped", False)),
         "deferred_transitive_suites_count": int(selected.get("deferred_transitive_suites_count", 0)),
+        "deferred_suites": list(selected.get("deferred_suites") or []),
+        "deferred_wall_clock_suites": list(selected.get("deferred_wall_clock_suites") or []),
+        "deferred_wall_clock_benchmarks": list(selected.get("deferred_wall_clock_benchmarks") or []),
+        "deferred_wall_clock_benchmark_count": int(selected.get("deferred_wall_clock_benchmark_count", 0)),
+        "defer_wall_clock_benchmarks": bool(defer_wall_clock_benchmarks),
         "android_xml_files": and_res.get("xml_files", []),
         "connected_xml_files": conn_res.get("xml_files", []),
         "python_testcases": list(py_res.get("testcases") or []),
@@ -3897,6 +4116,11 @@ def build_evidence_bundle(
         "transitive_only_candidates_count": int(result.get("transitive_only_candidates_count", 0)),
         "transitive_suites_capped": bool(result.get("transitive_suites_capped", False)),
         "deferred_transitive_suites_count": int(result.get("deferred_transitive_suites_count", 0)),
+        "deferred_suites": list(result.get("deferred_suites") or []),
+        "deferred_wall_clock_suites": list(result.get("deferred_wall_clock_suites") or []),
+        "deferred_wall_clock_benchmarks": list(result.get("deferred_wall_clock_benchmarks") or []),
+        "deferred_wall_clock_benchmark_count": int(result.get("deferred_wall_clock_benchmark_count", 0)),
+        "defer_wall_clock_benchmarks": bool(result.get("defer_wall_clock_benchmarks", True)),
         "prod_or_test_changed": bool(result.get("prod_or_test_changed", False)),
         "android_prod_or_test_changed": bool(result.get("android_prod_or_test_changed", False)),
         "python_prod_or_test_changed": bool(result.get("python_prod_or_test_changed", False)),
@@ -4003,6 +4227,13 @@ def render_gate_report_markdown(result, bundle_rel_dir=None):
             f"`{result.get('deferred_direct_hub_suite_count', 0)}` direct/hub suite(s) and "
             f"`{deferred_trans}` transitive suite(s) deferred to Lean Tier-2 / Weekly Full Suite)."
         )
+    if result.get("deferred_wall_clock_benchmarks"):
+        lines.append("")
+        bench_items = ", ".join(f"`{b}`" for b in result["deferred_wall_clock_benchmarks"])
+        lines.append(
+            f"**Wall-Clock NFR Benchmark Deferral (ATT-10404)**: Deferred {bench_items} from "
+            "concurrent per-ticket fan-out to isolated Ceremony 2 Lean Tier-2 / Weekly Full Suite."
+        )
     if bundle_rel_dir:
         lines.append(f"**Evidence Bundle**: `{bundle_rel_dir}`")
     return "\n".join(lines)
@@ -4073,6 +4304,11 @@ def main(argv=None):
         action="store_true",
         help="Disable the 80-suite tiered hub & transitive fan-out cap (unbounded)",
     )
+    parser.add_argument(
+        "--include-wall-clock-benchmarks",
+        action="store_true",
+        help="Run deferred wall-clock NFR benchmarks even during fan-out selection (ATT-10404)",
+    )
     parser.add_argument("--write-bundle", action="store_true", help="Generate docs/engineering/test_evidence/tickets/<KEY>/ bundle with SHA-256 manifest (ATT-9544)")
     parser.add_argument(
         "--android-test-results-dir",
@@ -4109,6 +4345,8 @@ def main(argv=None):
         gate_kwargs["max_android_suites"] = 0
     elif args.max_android_suites is not None:
         gate_kwargs["max_android_suites"] = args.max_android_suites
+    if args.include_wall_clock_benchmarks:
+        gate_kwargs["defer_wall_clock_benchmarks"] = False
     if args.skip_detekt:
         gate_kwargs["run_detekt"] = False
     if args.lint:
