@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Requirements Specification (Master Index)
 
 **Document ID**: `DOC-REQ-INDEX`  
-**Version**: 1.0.362  
+**Version**: 1.0.363  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -30,11 +30,11 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | [UI Components & Design System (Part 6)](requirements/req_ui_design_system_part6.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 54 | 54 | 0 | 0 |
 | [Engineering Process, Stability & Architecture (Part 1)](requirements/req_process_stability_part1.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `ARC`, `BLD`, `LIV`, `NFR`, `PRO`, `SEC`, `STB`, `TOOL`, `TST` | 110 | 84 | 26 | 0 |
 | [Engineering Process, Stability & Architecture (Part 2)](requirements/req_process_stability_part2.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO` | 117 | 115 | 1 | 1 |
-| [Engineering Process, Stability & Architecture (Part 3)](requirements/req_process_stability_part3.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO`, `STB` | 31 | 31 | 0 | 0 |
+| [Engineering Process, Stability & Architecture (Part 3)](requirements/req_process_stability_part3.md) | ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools. | `PRO`, `STB` | 32 | 32 | 0 | 0 |
 | [Jubilee Milestones & App Reviews](requirements/req_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 27 | 27 | 0 | 0 |
 | [Store Presence](requirements/req_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Requirements**: 1543 across 19 domain shards.
+**Total Living Requirements**: 1544 across 19 domain shards.
 
 ---
 
@@ -170,3 +170,4 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | `1.0.327` | 2026-12-06 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Added `[Planned]` `REQ-STB-040` (`.1`–`.4`) in `req_process_stability_part3.md` (`v1.0.12`) and synchronized master index (`Part3=7/6/0/1`, `Total=1513`). |
 | `1.0.339` | 2026-12-08 | Lane 2 Author (`ATT-10312`, `--as agent1`) | `ATT-10312` | Rebalanced `req_process_stability_part2.md` (`122 -> 117`, `3,882` lines) and `req_process_stability_part3.md` (`16 -> 21`, `560` lines) via `--sync-indexes` (`Total=1523`, `Verified=1402`, `Implemented=120`, `Planned=1`). |
 | `1.0.359` | 2026-12-09 | Lane 2 Author (`ATT-10115`, `--as agent1`) | `ATT-10115` | Synchronized master index for verified `REQ-SET-147` (`.1`–`.5`) in `req_settings_profiles.md` (`v1.0.113`, `Settings=146/131/15/0`, `Total=1541`). |
+| `1.0.363` | 2026-12-10 | Lane 2 Author (`ATT-10403`, `--as agent1`) | `ATT-10403` | Synchronized master index for verified `REQ-PRO-158` (`.1`–`.3`) in `req_process_stability_part3.md` (`v1.0.65`, `Part3=32/32/0/0`, `Total=1544`). |

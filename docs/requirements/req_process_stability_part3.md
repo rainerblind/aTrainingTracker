@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.63  
+**Version**: 1.0.65  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 31
+**Total Requirements**: 32
 
 ---
 
@@ -766,10 +766,34 @@
 
 ---
 
+### REQ-PRO-158: Conditional `-PskipTestSourceLint=true` Test-Source Gating for Ceremony 2 Lean Tier-2 `:app:lintDebug` & Non-Android `Schicht` Skip (`ATT-10403`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-158`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `app/build.gradle`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/stage5-verification/SKILL.md`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: Measured Ceremony 2 bottleneck across 3 consecutive `Schichten` (`docs/engineering/retros/Sprint_Review_and_Retro_ATT-10346.md` Proposal #3 and `Sprint_Review_and_Retro_ATT-10392.md` Proposal #2, `Rule 8.10`): `:app:lintDebug --max-workers=2` consumed `~20m` (`20m 27s`, `19m 56s`, `19m 59s`), hypothesized to stem from `:app:lintAnalyzeDebugUnitTest` across 1,200+ unit test files, repeatedly pushing Ceremony 2 past the `30 min` `MAN.3.BP8` target (~45–60 min). Skipping test-source lint in Ceremony 2 via opt-in `-PskipTestSourceLint=true` (and skipping `:app:lintDebug` on zero-`app/` `Schichten`) keeps 100% production `app/src/main/` enforcement intact while preserving AGP default test-source lint in CI, Weekly Full Suite (`Rule 3.5`), and release builds.
+- **Description**:
+  1. *Opt-In `-PskipTestSourceLint=true` AGP Lint Gating (`REQ-PRO-158.1`, `app/build.gradle`)*: Inside `android { lint { ... } }`, `app/build.gradle` SHALL compute `def skipTestSourceLint = project.findProperty('skipTestSourceLint')?.toString()?.toBoolean() == true` and set `ignoreTestSources = skipTestSourceLint` (never setting `checkTestSources = !skipTestSourceLint` or `true`), so passing `-PskipTestSourceLint=true` omits `:app:lintAnalyzeDebugUnitTest` and `:app:lintAnalyzeDebugAndroidTest` while executing `:app:lintAnalyzeDebug` on all `app/src/main/` production sources and preserving `abortOnError = true`, `checkReleaseBuilds = true`, `baseline = file('lint-baseline.xml')` (`<= 128`, `0` `Recycle`), `htmlReport = true`, `xmlReport = true`, and `disable = ['DuplicatePlatformClasses', 'MissingTranslation', 'Range']`.
+  2. *Default, Weekly, CI & Release Full-Lint Preservation (`REQ-PRO-158.2`, `app/build.gradle`)*: Without `-PskipTestSourceLint=true`, `ignoreTestSources` SHALL evaluate to `false` and `checkTestSources` SHALL remain untouched at AGP's default (`false`), leaving default `:app:lintDebug`, CI `.github/workflows/android-branch-build.yml` / `android-release.yml`, Weekly Full Test Suite (`Rule 3.5`), and release lint behavior 100% unchanged.
+  3. *Ceremony 2 Lean Tier-2 Governance & Non-Android `Schicht` Skip (`REQ-PRO-158.3`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/stage5-verification/SKILL.md`, `ReleaseCiAndLintConfigContractTest.kt`)*: `.agents/rules/aspice_governance.md` (`Rule 7.5`), `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, and `.agents/skills/stage5-verification/SKILL.md` SHALL require passing `-PskipTestSourceLint=true` to `:app:lintDebug` during Ceremony 2 Lean Tier-2 Gate when `git diff --name-only develop...HEAD` touches `app/` files and skipping `:app:lintDebug` when zero `app/` files changed in the `Schicht`, while preserving existing `test_auto_gate.py` / `test_flock_serialization.py` skill contracts; `ReleaseCiAndLintConfigContractTest` SHALL verify `-PskipTestSourceLint=true` gating on `ignoreTestSources`, absence of `checkTestSources = !skipTestSourceLint` / `true`, and preservation of `abortOnError = true` and `lint-baseline.xml`.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-158` (`.1`–`.3`) extending `REQ-BLD-002`, `REQ-PRO-046`, `REQ-PRO-133`, and `REQ-PRO-149` without modifying `app/lint-baseline.xml`, CI workflows, or `app/src/main/` runtime code, and zero new `tools/*.py` scripts (`Rule 8.10`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `./gradlew :app:lintDebug -PskipTestSourceLint=true`, *When* Gradle configures/executes Android Lint, *Then* `:app:lintAnalyzeDebugUnitTest` (and `:app:lintAnalyzeDebugAndroidTest`) are omitted, `:app:lintAnalyzeDebug` checks all `app/src/main/` production code with `abortOnError = true` + `lint-baseline.xml`, and empirical wall-clock runtime (`1,403,152 ms` / `23m 21s` under `--max-workers=2`) is recorded transparently alongside zero-`app/` skip savings.
+  • *Given* `./gradlew :app:lintDebug` without `-PskipTestSourceLint=true`, *When* Gradle runs `--dry-run` / CI / Weekly / Release lint, *Then* `:app:lintAnalyzeDebugUnitTest` and `:app:lintAnalyzeDebugAndroidTest` remain scheduled identically to baseline.
+  • *Given* `aspice_governance.md` (`Rule 7.5`), `sprint-planner/SKILL.md`, `schicht-orchestrator/SKILL.md`, and `stage5-verification/SKILL.md`, *When* verified via `verify_skills.py`, `test_auto_gate.py`, `test_flock_serialization.py`, and `ReleaseCiAndLintConfigContractTest`, *Then* all contract assertions pass with `-PskipTestSourceLint=true` and zero-`app/` skip documented.
+- **Invariants**: Zero `app/src/main/` changes; `app/lint-baseline.xml` untouched (`128` / `0` `Recycle`); `abortOnError = true` & `checkReleaseBuilds = true` preserved; `0` UI string changes.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.64` | 2026-12-10 | Lane 2 Author (`ATT-10403`, `--as agent1`) | `ATT-10403` | Added `[Planned]` `REQ-PRO-158` (`REQ-PRO-158.1`–`.3`) gating `checkTestSources`/`ignoreTestSources` in `app/build.gradle` on `-PskipTestSourceLint=true` and updating Ceremony 2 Lean Tier-2 governance for `-PskipTestSourceLint=true` and non-Android `Schicht` skip. |
+| `1.0.65` | 2026-12-10 | Lane 2 Author (`ATT-10403`, `--as agent1`) | `ATT-10403` | Stage 6 Bounce 1/5 heal & re-verification (`[Verified]`): removed `checkTestSources = !skipTestSourceLint` in `app/build.gradle` (gating only `ignoreTestSources = skipTestSourceLint`, preserving AGP default `checkTestSources = false` on default/CI/Weekly/Release builds), aligned `.agents/skills/stage5-verification/SKILL.md:32`, and updated `ReleaseCiAndLintConfigContractTest` (`TST-PRO-158.1`). |
 | `1.0.63` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Stage 6 Bounce 2/5 heal: guarded `_persist_batch_junit_xmls()` against dirty Android build inputs (`_has_dirty_android_build_inputs`) so uncommitted Android edits cannot poison clean `<KEY>/<SHORT_SHA>/` cache entries (`54/54` `test_auto_gate.py` PASS). |
 | `1.0.62` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Stage 6 Bounce 1/5 heal: added cache-root `fcntl.flock` (`.cache.lock`) across persistence, pruning & cache-hit lookup/staging, `OSError`/`FileNotFoundError` prune resilience, and strict 64-hex `xml_sha256` + safe `xml_file` validation (`53/53` `test_auto_gate.py` PASS). |
 | `1.0.61` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Promoted `REQ-PRO-157` (`REQ-PRO-157.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `51/51` `test_auto_gate.py` PASS, `test_generate_test_evidence.py` & `test_jira_util.py` PASS, and `verify_requirement_governance.py` `--sync-indexes` PASS. |

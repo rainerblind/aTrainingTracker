@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.180  
+**Version**: 1.0.182  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 148
+**Total Tests**: 149
 
 ---
 
@@ -2661,10 +2661,31 @@
 
 ---
 
+### TST-PRO-158: **Conditional `-PskipTestSourceLint=true` Lint Gating & Ceremony 2 Non-Android Skip Suite** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-158` (`REQ-PRO-158.1`–`REQ-PRO-158.3`)
+- **Component**: `app/build.gradle`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/stage5-verification/SKILL.md`
+- **Jira**: `ATT-10403`
+- **Test Description**:
+  1. *Build Script `-PskipTestSourceLint=true` Gating & Production Lint Invariants (`TST-PRO-158.1`, `ReleaseCiAndLintConfigContractTest.kt`)*:
+     • Assert `app/build.gradle` gates `ignoreTestSources` on `project.findProperty('skipTestSourceLint')` (`ignoreTestSources = skipTestSourceLint`) inside `android { lint { ... } }`, does NOT set `checkTestSources = !skipTestSourceLint` or `true` (preserving AGP default `checkTestSources = false` on default/CI/Weekly/Release builds), and preserves `abortOnError = true`, `checkReleaseBuilds = true`, `baseline = file('lint-baseline.xml')`, `htmlReport = true`, `xmlReport = true`, and `0` `Recycle` entries. Tag `@Tst("TST-PRO-158.1")`.
+  2. *Gradle `--dry-run` Task Graph & Empirical Production-Only Lint Runtime (`TST-PRO-158.2`, Gradle CLI)*:
+     • Compare `./gradlew :app:lintDebug --dry-run` vs. `./gradlew :app:lintDebug -PskipTestSourceLint=true --dry-run`, verifying `:app:lintAnalyzeDebugUnitTest` and `:app:lintAnalyzeDebugAndroidTest` are present by default and omitted ONLY when `-PskipTestSourceLint=true` while `:app:lintAnalyzeDebug` remains scheduled.
+     • Measure live wall-clock runtime of `./gradlew :app:lintDebug -PskipTestSourceLint=true --max-workers=2`, confirming `:app:lintAnalyzeDebug` executes production analysis, `:app:lintAnalyzeDebugUnitTest` is skipped, and record the measured wall-clock duration transparently.
+  3. *Governance, Skill Parity & Python Contract Suite (`TST-PRO-158.3`, `tools/verify_skills.py`, `tools/test_auto_gate.py`, `tools/test_flock_serialization.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify `.agents/rules/aspice_governance.md` (`Rule 7.5` + version bump + Change History), `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, and `.agents/skills/stage5-verification/SKILL.md` specify `-PskipTestSourceLint=true` for Ceremony 2 `:app:lintDebug` when `app/` changed and skip `:app:lintDebug` when `git diff --name-only develop...HEAD` touches zero `app/` files, and pass `verify_skills.py`, `test_auto_gate.py`, `test_flock_serialization.py`, and `verify_requirement_governance.py`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.181` | 2026-12-10 | Lane 2 Author (`ATT-10403`, `--as agent1`) | `ATT-10403` | Added `[Planned]` `TST-PRO-158` (`TST-PRO-158.1`–`.3`) covering `ReleaseCiAndLintConfigContractTest` `-PskipTestSourceLint=true` contract, `--dry-run` task-graph differential + empirical wall-clock runtime, and Ceremony 2 skill/governance parity. |
+| `1.0.182` | 2026-12-10 | Lane 2 Author (`ATT-10403`, `--as agent1`) | `ATT-10403` | Stage 6 Bounce 1/5 heal & re-verification (`[Verified]`): updated `TST-PRO-158.1`/`.3` for `ignoreTestSources`-only gating (no `checkTestSources = !skipTestSourceLint` / `true`) and `.agents/skills/stage5-verification/SKILL.md:32` parity, preserving empirical `23m 21s` (`1,403,152 ms`) production lint finding. |
 | `1.0.180` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Stage 6 Bounce 2/5 heal: added `@tst("TST-PRO-157.2")` dirty Android build-input cache-poisoning prevention test (`test_tst_pro_157_2_dirty_android_tree_skips_cache_persistence_while_non_android_dirty_persists`, `54/54` `test_auto_gate.py` PASS). |
 | `1.0.179` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Stage 6 Bounce 1/5 heal: added `@tst("TST-PRO-157.2")` missing/malformed `xml_sha256` & unsafe `xml_file` rejection tests and `@tst("TST-PRO-157.3")` cross-process `.cache.lock` `fcntl.flock` concurrency + vanished-dir prune resilience tests (`53/53` `test_auto_gate.py` PASS). |
 | `1.0.178` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Promoted `TST-PRO-157` (`TST-PRO-157.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `51/51` `test_auto_gate.py` PASS, `test_generate_test_evidence.py` & `test_jira_util.py` PASS, and `verify_requirement_governance.py` PASS. |

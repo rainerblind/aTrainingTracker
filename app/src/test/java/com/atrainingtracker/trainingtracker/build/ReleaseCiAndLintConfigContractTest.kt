@@ -1394,4 +1394,45 @@ class ReleaseCiAndLintConfigContractTest {
             )
         }
     }
+
+    /**
+     * Asserts that app/build.gradle gates ignoreTestSources on -PskipTestSourceLint=true
+     * inside android { lint { ... } } without altering AGP's default checkTestSources = false
+     * behavior, while preserving abortOnError = true, checkReleaseBuilds = true, and
+     * lint-baseline.xml (REQ-PRO-158, TST-PRO-158.1, ATT-10403).
+     */
+    @Tst("TST-PRO-158.1")
+    @Test
+    fun testBuildGradle_skipTestSourceLintGatingAndInvariants() {
+        val appBuildContent = findBuildGradleFile().readText()
+        val lintBlock = Regex("""lint\s*\{([\s\S]*?)\n\s*\}""").find(appBuildContent)?.groupValues?.get(1)
+            ?: throw AssertionError("app/build.gradle must declare android { lint { ... } } block")
+
+        assertTrue(
+            "app/build.gradle must define skipTestSourceLint gated on project.findProperty('skipTestSourceLint') (REQ-PRO-158.1)",
+            Regex(
+                """def\s+skipTestSourceLint\s*=\s*project\.findProperty\(['"]skipTestSourceLint['"]\)\?\.toString\(\)\?\.toBoolean\(\)\s*==\s*true"""
+            ).containsMatchIn(lintBlock)
+        )
+        assertTrue(
+            "app/build.gradle must gate ignoreTestSources = skipTestSourceLint inside lint { ... } (REQ-PRO-158.1, REQ-PRO-158.2)",
+            Regex("""ignoreTestSources\s*=\s*skipTestSourceLint""").containsMatchIn(lintBlock)
+        )
+        assertFalse(
+            "app/build.gradle must NOT set checkTestSources = !skipTestSourceLint or true, preserving AGP default checkTestSources = false on default/CI/Weekly/Release builds (REQ-PRO-158.2)",
+            Regex("""checkTestSources\s*=\s*(!skipTestSourceLint|true)""").containsMatchIn(lintBlock)
+        )
+        assertTrue(
+            "app/build.gradle must preserve baseline = file('lint-baseline.xml') (REQ-PRO-158.1)",
+            lintBlock.contains("baseline = file('lint-baseline.xml')")
+        )
+        assertTrue(
+            "app/build.gradle must preserve abortOnError = true (REQ-PRO-158.1)",
+            lintBlock.contains("abortOnError = true")
+        )
+        assertTrue(
+            "app/build.gradle must preserve checkReleaseBuilds = true (REQ-PRO-158.2)",
+            lintBlock.contains("checkReleaseBuilds = true")
+        )
+    }
 }
