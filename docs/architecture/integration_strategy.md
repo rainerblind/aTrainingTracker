@@ -1,11 +1,11 @@
 # Software Integration Verification Strategy: aTrainingTracker (ASPICE SWE.5.BP1)
 
 **Document ID**: `DOC-ARC-INT`  
-**Version**: 1.0.0  
+**Version**: 1.0.1  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 This document establishes the authoritative **Software Integration and Verification Strategy** for **aTrainingTracker** in accordance with **Automotive SPICE (ASPICE v3.1 / v4.0) SWE.5 Base Practice 1 (Develop software integration strategy and software verification strategy)**.
 
@@ -116,7 +116,7 @@ Verification is partitioned across three hierarchical environments:
 * **Entry Criteria**: Level 2 passed; physical device connected via ADB (`adb devices`); application installed (`./gradlew installDebug`).
 * **Exit Criteria**: Telemetry packets successfully received from simulated or physical sensors; GPS track rendered on map without jitter; recovery from simulated process kill restores workout state.
 
-### Release Candidate Milestone Exit Criteria
+### Beta & Production Release Milestone Exit Criteria
 * Tier 2 Sprint Integration Gate passed (100% of all unit and contract tests).
 * Architecture and interface living docs verified with `verify_requirement_governance.py`.
 * Clean-room release build assembled (`./gradlew assembleRelease`).

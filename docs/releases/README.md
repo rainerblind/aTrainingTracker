@@ -1,10 +1,10 @@
 # Release Evidence Repository & Gating Governance (ASPICE SUP.8, SWE.5, SWE.6, SYS.5)
 
 ## Overview
-This directory governs the release evidence dossiers for all production and release-candidate builds of aTrainingTracker.
+This directory governs the release evidence dossiers for all production and beta builds of aTrainingTracker.
 In compliance with **ASPICE CL2 SUP.8** (Configuration & Release Management), **SWE.5/SWE.6** (Software Integration & Qualification), and **SYS.5** (System Verification), release decisions and tag creation are strictly gated on verified software/integration tests (`INT-SWE-01..08`, `AppSmokeAndroidTest`) and hardware-in-the-loop system verification records.
 
-Each release candidate tag (`<tag>`, e.g., `V5.0.0` or `V4.9.38__262`) MUST have a corresponding dossier directory:
+Each production release tag (`<tag>`, e.g., `V5.0.0` or `V4.9.38__262`) MUST have a corresponding dossier directory:
 ```
 docs/releases/<tag>/
 ├── manifest.md                       # SUP.8 / REQ-PRO-119: Deterministic baseline content manifest (SHA, REQ/TST counts, test evidence, open risks, governance)
@@ -62,7 +62,7 @@ docs/releases/<tag>/
 
 > [!CAUTION]
 > **MANDATORY RELEASE GATE (REQ-PRO-072 / REQ-PRO-112 / REQ-STP-008)**:
-> In `.agents/skills/release-manager/SKILL.md`, creating a release candidate tag (`V<versionName>__<versionCode>`), finishing a GitFlow release, or uploading artifacts to the Google Play Store is **STRICTLY BLOCKED** if:
+> In `.agents/skills/release-manager/SKILL.md`, creating a production release tag (`V<versionName>__<versionCode>`), finishing a GitFlow release, or uploading artifacts to the Google Play Store is **STRICTLY BLOCKED** if:
 > 1. `docs/releases/<tag>/sys_verification_record.md` is missing, incomplete, or lacks formal QA + PO sign-off.
 > 2. `docs/releases/<tag>/verification_summary.md` is missing or reports unresolved deviations / failing unit-integration tests.
 >
@@ -77,4 +77,4 @@ Prior to Sprint 2026-44 and the formal adoption of ASPICE Level 2 process govern
 In compliance with ASPICE audit standards and non-retroactive data integrity:
 1. Historical pre-ASPICE release builds are permanently cataloged in git tag history and Jira release milestones.
 2. Physical hardware logs are never retroactively fabricated (`REQ-PRO-098`).
-3. Formal release dossiers containing `sys_verification_record.md` and `verification_summary.md` are mandatory beginning with production release `V5.0.0` (code `273`) and all subsequent release candidates. The existing `docs/releases/V5.0.0/system_integration_results.json` file is preserved strictly as a **non-gating legacy simulator self-test artifact** (not Android app integration).
+3. Formal release dossiers containing `sys_verification_record.md` and `verification_summary.md` are mandatory beginning with production release `V5.0.0` (code `273`) and all subsequent beta and production releases. The existing `docs/releases/V5.0.0/system_integration_results.json` file is preserved strictly as a **non-gating legacy simulator self-test artifact** (not Android app integration).

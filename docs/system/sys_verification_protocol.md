@@ -9,7 +9,7 @@
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 ---
 
@@ -284,7 +284,7 @@ graph LR
 
 ## 5. Objective Pass/Fail Criteria & Quality Gating (SYS.5 BP5)
 
-A system verification run for a release candidate SHALL only receive a **PASS** verdict when all of the following criteria are met:
+A system verification run for a beta build or production release SHALL only receive a **PASS** verdict when all of the following criteria are met:
 
 1. **Test Case Completion**: 100% of defined verification test cases (`SYS-VRF-001` through `SYS-VRF-010`) executed and passed.
 2. **Telemetry Completeness**: Data sample loss during active workout tracking remains $\le 1.0\%$.
@@ -297,7 +297,7 @@ A system verification run for a release candidate SHALL only receive a **PASS** 
 
 ## 6. Release Verification Sign-Off Template (SYS.5 BP6, BP7)
 
-Every release candidate verification run must be documented by copying this template to `docs/releases/<tag>/sys_verification_record.md`:
+Every beta build or production release verification run must be documented by copying this template to `docs/releases/<tag>/sys_verification_record.md`:
 
 ```markdown
 # System Verification Sign-Off Record: Release <TAG> (ASPICE SYS.5)

@@ -748,6 +748,8 @@ class TestGenerateReleaseVerificationSummary(unittest.TestCase):
         self.assertIn("**Version Code**: `273`", content)
         self.assertIn("**Release Dossier**: `docs/releases/V5.0.0/`", content)
         self.assertIn("PASS (READY FOR RELEASE)", content)
+        self.assertIn("Production release is approved for distribution.", content)
+        self.assertNotIn("Release candidate", content)
 
         # Now simulate ERROR: Gate violated: and verify non-zero exit + BLOCKED
         with patch("generate_release_verification_summary.calculate_traceability_coverage", return_value=passing_report), \
@@ -757,6 +759,8 @@ class TestGenerateReleaseVerificationSummary(unittest.TestCase):
         with open(out_file, "r") as f:
             blocked_content = f.read()
         self.assertIn("BLOCKED / REQUIRES HUMAN APPROVAL", blocked_content)
+        self.assertIn("production release tag creation and Google Play Store distribution are **BLOCKED**", blocked_content)
+        self.assertNotIn("release candidate", blocked_content.lower())
         self.assertIn("ERROR: Gate violated: below threshold", blocked_content)
 
     def test_collect_sys5_summary_awaiting_and_pending_qa_signoff_blocked(self):

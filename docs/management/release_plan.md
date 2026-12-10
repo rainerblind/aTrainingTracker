@@ -1,11 +1,11 @@
 # V5.0.0 Product Release Plan & Project Plan
 
 **Document ID**: `DOC-MGT-REL`  
-**Version**: 2.0.0  
+**Version**: 2.0.1  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 **Project**: aTrainingTracker (ATT)  
 **Target Release**: `V5.0.0` (Target GA Date: **`2026-12-28`**; Jira Version ID `10372` — see §2.1 RBAC note)  
 **Configuration Item**: `docs/management/release_plan.md` (ASPICE 4.0 `MAN.3 BP2–BP8`, `SUP.8`, `SUP.10`)  
@@ -51,7 +51,7 @@ Per Product Owner decision (`2026-11-29`, documented on `ATT-9524`), **`V5.0.0` 
 | :--- | :--- | :---: | :--- |
 | **M1 — Big Feature Freeze** | **`2026-11-29`** *(Active / Done)* | KW48 | All untouched large feature Epics deferred below `-- Release V5.0.0 --` (`ATT-5314`). Only `V5.0.0` scope, CL2 audit fixes, `Critical`/`Major` bugs, and PO follow-ups enter execution. |
 | **M2 — Stabilization, Audit Remediation & App Polish** | **`2026-11-30` – `2026-12-13`** *(2 weeks)* | KW49–KW50 | Drain remaining `72` engineering tickets (`495` + `447` + Backlog > `ATT-5314`), complete `ATT-9494` audit items, close `Critical`/`Major` defects, refresh 9-locale Play Store & User Guide assets, and keep weekly dual-vendor audits green. |
-| **M3 — Release Candidate (`V5.0.0-rc1`) Cut** | **`2026-12-13`** | End KW50 | Zero open `Critical`/`High` bugs; full `./gradlew testDebugUnitTest :app:lintDebug :app:detekt assembleDebug` green; `V5.0.0-rc1` tag & SUP.8 baseline manifest cut and installed on `Pixel 10` (`66020DLCR002FL`). |
+| **M3 — Beta Cut (`5.0.0-beta.2026-12-13`)** | **`2026-12-13`** | End KW50 | Zero open `Critical`/`High` bugs; full `./gradlew testDebugUnitTest :app:lintDebug :app:detekt assembleDebug` green; `5.0.0-beta.2026-12-13` beta build, `beta/*` tag & SUP.8 baseline manifest cut and installed on `Pixel 10` (`66020DLCR002FL`). |
 | **M4 — Focused Physical Field Testing (`SYS.5`)** | **`2026-12-14` – `2026-12-27`** *(2 weeks)* | KW51–KW52 | Execute `SYS-VRF-001`..`008` (`ATT-8423`, `ATT-8428`–`ATT-8434`) on `Pixel 10` via `tools/extract_pixel_field_evidence.py`, drain `Bereit für PO Systemtest` (`454`), rotate historical credentials (`ATT-9526`, due `2026-12-20`), and complete Play Console setup (`ATT-5374`). **Blocker/regression fixes only.** |
 | **M5 — Target `V5.0.0` Production Release** | **`2026-12-28`** | KW53 | Signed APK/AAB built via `release-manager`, `docs/releases/V5.0.0/sys_verification_record.md` signed by PO, all §6 exit criteria satisfied, GitFlow release tagged and published. |
 | **V5.1.0+ Horizon** | **`2026-12-29+`** | 2027-KW01+ | Unfreeze backlog below `-- Release V5.0.0 --` starting with `V5.1` (`ATT-5314..ATT-3932`: Swim IMU, Polar Cloud, Polar Loop/360). |
@@ -61,7 +61,7 @@ Per Product Owner decision (`2026-11-29`, documented on `ATT-9524`), **`V5.0.0` 
 ```mermaid
 flowchart LR
     M1["M1: Big Feature Freeze<br/>2026-11-29 (Done)"] --> M2["M2: Stabilization & Audit Fixes<br/>2026-11-30 .. 2026-12-13 (KW49-KW50)"]
-    M2 --> M3["M3: V5.0.0-rc1 Cut<br/>2026-12-13"]
+    M2 --> M3["M3: 5.0.0-beta.2026-12-13 Cut<br/>2026-12-13"]
     M3 --> M4["M4: Pixel 10 SYS.5 Field Testing<br/>2026-12-14 .. 2026-12-27 (KW51-KW52)<br/>ATT-8423, ATT-8428..8434"]
     M4 --> M5["M5: Target V5.0.0 Release<br/>2026-12-28"]
     M5 --> V51["V5.1.0+ Horizon<br/>2026-12-29+ (Deferred 165 tkts)"]
@@ -121,7 +121,7 @@ In accordance with `Rule 2.2` / `Rule 7.2` / `Rule 9.1` (`docs/management/schich
 
 ## 5. Physical Field Verification Integration (`ATT-8141`) & FixVersion Governance (`Rule 8.3`)
 In compliance with ASPICE 4.0 `SWE.6` / `SYS.5` and Finding `K1`:
-* Every pre-release candidate build merged into `develop` is installed best-effort on the PO's Google Pixel 10 (`66020DLCR002FL`).
+* Every pre-release beta build merged into `develop` is installed best-effort on the PO's Google Pixel 10 (`66020DLCR002FL`).
 * Real-world outdoor workout sessions verify real sensor pairing, GPS route tracking, UI readability under sunlight, and battery endurance across `SYS-VRF-001`..`008` (`ATT-8423`, `ATT-8428`–`ATT-8434`).
 * Authentic field verification evidence is recorded in `docs/releases/V5.0.0/sys_verification_record.md` (replacing deprecated `docs/engineering/field_tests/`), documenting actual device serial numbers, session timestamps, and human PO attestation prior to `V5.0.0` release authorization.
 * On-device field verification and human-execution tickets are staged in protected pseudo-sprint `Bereit für PO Systemtest` (ID `454`, `ATT-8423`) to ensure active development sprints remain uncluttered.

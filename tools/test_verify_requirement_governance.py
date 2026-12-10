@@ -6426,7 +6426,7 @@ class TestATT9516RevertAndDeviationSurfacing(unittest.TestCase):
                             "PRO": {"baseline_att9515": 1},
                         },
                         "burn_down_milestones": [
-                            {"id": "B1", "target_release": "V5.0.0-rc1", "target_date": "2026-12-13", "domains": ["PRO"], "target_remaining_max": 2}
+                            {"id": "B1", "target_release": "5.0.0-beta.2026-12-13", "target_date": "2026-12-13", "domains": ["PRO"], "target_remaining_max": 2}
                         ],
                     },
                     "legacy_comment_only": ["TST-UI-001", "TST-PRO-001"],
@@ -6445,7 +6445,7 @@ class TestATT9516RevertAndDeviationSurfacing(unittest.TestCase):
             self.assertEqual(dom_map["PRO"]["live_remaining"], 1)
             md = vrg.format_verified_tst_ratchet_burndown_markdown(bd)
             self.assertIn("`PRO`", md)
-            self.assertIn("V5.0.0-rc1", md)
+            self.assertIn("5.0.0-beta.2026-12-13", md)
 
         # Live repository sanity check + qa_plan §8.4 presence
         live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))

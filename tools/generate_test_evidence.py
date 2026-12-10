@@ -5,7 +5,7 @@ ASPICE SWE.4 BP5 / SWE.5 BP7 / SWE.6 BP5 / SUP.8 / REQ-PRO-100 / TST-PRO-100
 
 Generates persistent, baseline-controlled test and coverage evidence in git
 (docs/engineering/test_evidence/<target>.md and .json) per sprint completion
-and release candidate tag.
+and production release or beta build tag.
 
 Ingests:
 1. Machine-readable JUnit XML test results (app/build/test-results/**/TEST-*.xml

@@ -57,7 +57,7 @@ python3 tools/jira_util.py comment <RELEASE_TICKET_KEY> "h4. Release Progress: S
 2. `Gradle: Version: Remove -dev` (Set clean production `versionName`)
 3. `Build: Signed APK` (`app-release.apk`)
 4. `Build: Signed APP Bundle` (`app-release.aab`)
-* **[MANDATORY SYSTEM & GOVERNANCE EVIDENCE GATES - ASPICE SYS.5 & SWE.2/SWE.3/SWE.5/SWE.6/SUP.1]**: `develop` is an **unreleased integration baseline** (holding Stage-6-verified `Final Review (Human)` commits for PO testing), whereas `release/*` and `V*` release tags may **only** contain human-accepted (`Erledigt`) product tickets (`REQ-PRO-142.1`). Release branch initiation (Step 1) and release candidate tag creation (Step 7) / Play Store distribution (Step 6) are **STRICTLY BLOCKED** if any product ticket in the release range is not `Erledigt` (`check-release-acceptance`), if mandatory weekly 4-pillar governance/verification gates are overdue (`is_weekly_review_overdue()`, `is_weekly_aspice_audit_overdue()`, `is_weekly_emulator_sweep_overdue()`, or `is_weekly_full_test_suite_overdue()`), or unless verified software and hardware-in-the-loop system evidence artifacts pass all criteria:
+* **[MANDATORY SYSTEM & GOVERNANCE EVIDENCE GATES - ASPICE SYS.5 & SWE.2/SWE.3/SWE.5/SWE.6/SUP.1]**: `develop` is an **unreleased integration baseline** (holding Stage-6-verified `Final Review (Human)` commits for PO testing), whereas `release/*` and `V*` release tags may **only** contain human-accepted (`Erledigt`) product tickets (`REQ-PRO-142.1`). Release branch initiation (Step 1) and production release tag creation (Step 7) / Play Store distribution (Step 6) are **STRICTLY BLOCKED** if any product ticket in the release range is not `Erledigt` (`check-release-acceptance`), if mandatory weekly 4-pillar governance/verification gates are overdue (`is_weekly_review_overdue()`, `is_weekly_aspice_audit_overdue()`, `is_weekly_emulator_sweep_overdue()`, or `is_weekly_full_test_suite_overdue()`), or unless verified software and hardware-in-the-loop system evidence artifacts pass all criteria:
   - Automated Unit & Software Integration: `./gradlew :app:testDebugUnitTest` (including `INT-SWE-01..08`) + CI `AppSmokeAndroidTest.kt`
   - SYS.5: `docs/releases/<tag>/sys_verification_record.md` (per `docs/system/sys_verification_protocol.md`)
   - Verification Summary: `docs/releases/<tag>/verification_summary.md` (from `tools/generate_release_verification_summary.py`)
@@ -191,7 +191,7 @@ python3 tools/jira_util.py comment <RELEASE_TICKET_KEY> "h4. Release Progress: S
 
 ### Phase 2.5: Mandatory System Verification Evidence Gate (ASPICE SYS.5, SWE.6, SUP.8, REQ-PRO-072, REQ-PRO-112)
 
-Before proceeding to Jira release finalization, Play Store distribution, or GitFlow release candidate tag creation, the release manager **MUST verify and commit release verification evidence** under `docs/releases/<tag>/` (where `<tag>` is `V${VERSION_NAME}__${VERSION_CODE}` or `V${VERSION_NAME}`):
+Before proceeding to Jira release finalization, Play Store distribution, or GitFlow production release tag creation, the release manager **MUST verify and commit release verification evidence** under `docs/releases/<tag>/` (where `<tag>` is `V${VERSION_NAME}__${VERSION_CODE}` or `V${VERSION_NAME}`):
 
 ```
 docs/releases/<tag>/
@@ -234,7 +234,7 @@ python3 tools/verify_requirement_governance.py --check-test-evidence V${VERSION_
 #### 4. Blocking Gate Enforcement (REQ-PRO-072.2, REQ-PRO-074.5)
 > [!CAUTION]
 > **TAGGING & DISTRIBUTION BLOCKED ON MISSING/FAILING SYSTEM EVIDENCE**:
-> Creating the release candidate tag (`V${VERSION_NAME}__${VERSION_CODE}` in Phase 4 `git flow release finish`) and uploading artifacts to the Google Play Store (Phase 3) are **STRICTLY BLOCKED** if:
+> Creating the production release tag (`V${VERSION_NAME}__${VERSION_CODE}` in Phase 4 `git flow release finish`) and uploading artifacts to the Google Play Store (Phase 3) are **STRICTLY BLOCKED** if:
 > 1. `docs/releases/<tag>/sys_verification_record.md` is missing, incomplete, or contains `REVISION` / `FAIL` verdicts.
 > 2. `docs/releases/<tag>/verification_summary.md` is missing or fails `tools/generate_release_verification_summary.py --tag <tag> --check-release-gate` (not `PASS` and lacking explicit human-signed deviation approval).
 >
@@ -243,7 +243,7 @@ python3 tools/verify_requirement_governance.py --check-test-evidence V${VERSION_
 #### 5. Update Jira Release Ticket:
 Post audit comment documenting verified system evidence:
 ```bash
-python3 tools/jira_util.py comment <KEY> "h4. Mandatory System Verification Evidence Verified (ASPICE SYS.5 & SWE.6)\n* SYS.5 Verification Protocol: docs/releases/V${VERSION_NAME}__${VERSION_CODE}/sys_verification_record.md (8/8 PASS, QA Signed-off)\n* Verification Summary: docs/releases/V${VERSION_NAME}__${VERSION_CODE}/verification_summary.md (PASS)\n* Release candidate tag creation APPROVED."
+python3 tools/jira_util.py comment <KEY> "h4. Mandatory System Verification Evidence Verified (ASPICE SYS.5 & SWE.6)\n* SYS.5 Verification Protocol: docs/releases/V${VERSION_NAME}__${VERSION_CODE}/sys_verification_record.md (8/8 PASS, QA Signed-off)\n* Verification Summary: docs/releases/V${VERSION_NAME}__${VERSION_CODE}/verification_summary.md (PASS)\n* Production release tag creation APPROVED."
 ```
 
 ---
@@ -274,11 +274,11 @@ python3 tools/jira_util.py comment <KEY> "h4. Mandatory System Verification Evid
 ### Phase 4: GitFlow Finalization & Branch Synchronization
 
 1. **Pre-Tagging System Evidence & Human-Acceptance Verification**:
-   Verify that every product ticket in `<LAST_RELEASE_TAG>..HEAD` is human-accepted (`Erledigt`), and that SYS.5 verification evidence and `verification_summary.md` exist and pass `--check-release-gate` before allowing release candidate tags:
+   Verify that every product ticket in `<LAST_RELEASE_TAG>..HEAD` is human-accepted (`Erledigt`), and that SYS.5 verification evidence and `verification_summary.md` exist and pass `--check-release-gate` before allowing production release tags:
    ```bash
    python3 tools/jira_util.py check-release-acceptance --to-ref HEAD
    if [ ! -f "docs/releases/V${VERSION_NAME}/sys_verification_record.md" ] && [ ! -f "docs/releases/V${VERSION_NAME}__${VERSION_CODE}/sys_verification_record.md" ]; then
-       echo "FATAL: Release candidate tag creation BLOCKED. Missing mandatory SYS.5 verification record (REQ-PRO-072)." >&2
+       echo "FATAL: Production release tag creation BLOCKED. Missing mandatory SYS.5 verification record (REQ-PRO-072)." >&2
        exit 1
    fi
    python3 tools/generate_release_verification_summary.py --tag "V${VERSION_NAME}__${VERSION_CODE}" --check-release-gate

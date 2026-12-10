@@ -1,7 +1,7 @@
 # Agile Agentic ASPICE (AAA) Protocol & Architecture Pointer: aTrainingTracker
 
 **Document ID**: `DOC-GOV-PROTOCOL`  
-**Version**: 1.0.6  
+**Version**: 1.0.7  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -65,7 +65,7 @@ Source: independent dual-vendor ASPICE 4.0 re-assessment (`ATT-10050` / `ATT-954
 | :--- | :---: | :--- | :--- |
 | SYS.2 System Requirements Analysis | 1 | CL 1 *(unchanged)* | Stakeholder requirements & PO baseline stamp (`ATT-9521`, weekly PO sign-off) |
 | SYS.3 System Architectural Design | 1 | CL 1 *(unchanged)* | System mode model, rationale & PO baseline stamp (`ATT-9521`) |
-| SYS.4 System Integration & Integration Verification | **0** | CL 1 candidate *(`6/6` APK checks PASS)* | Fresh RC re-run bound to `V5.0.0-rc1` at M3 (`2026-12-13`) |
+| SYS.4 System Integration & Integration Verification | **0** | CL 1 candidate *(`6/6` APK checks PASS)* | Fresh Beta re-run bound to `5.0.0-beta.2026-12-13` at M3 (`2026-12-13`) |
 | SYS.5 System Verification | **0** | CL 0 *(unchanged)* | Execute attested Pixel 10 field runs (`ATT-8423`, `ATT-8428`..`8434`, scheduled M4 `2026-12-14..27`) |
 | SWE.1 Software Requirements Analysis | 1 | CL 1 *(weakened)* | Verifier REQ heading attribution & version-bump guard (`ATT-10123`), feature-structured spec (`ATT-9522`) |
 | SWE.2 Software Architectural Design | 1 | CL 1 *(unchanged)* | Rule/skill routing consistency (`ATT-10127`), PO baseline sign-off |
@@ -91,7 +91,7 @@ Source: independent dual-vendor ASPICE 4.0 re-assessment (`ATT-10050` / `ATT-954
 ## Two-Tier Device Verification Policy (ATT-6506 / REQ-TST-004)
 To ensure 24/7 autonomous agent execution without disrupting the Product Owner's physical daily driver smartphone (`Pixel 10`), a strict Two-Tier Device Policy is enforced across all tooling and governance:
 1. **In-Sprint Per-Ticket Validation (Phase 2, Stages 1–5)**: Autonomous agents execute on-device verification exclusively against an emulated device (`emulator-5554`, `Pixel_8_Android_15` via `tools/agent_emulator.py`). Desk simulation tools (`fake_gps.py`, `simulate_kill.py`, `replay_workout.py`) enforce physical phone guardrails and abort if targeting physical USB hardware in agent mode.
-2. **Full-Sprint Integrated Evaluation (Ceremony 2, Sprint Review)**: The integrated release candidate on `sprint/<SPRINT_NAME>` is built and verified on the **real physical phone** (`Pixel 10`, `ANDROID_SERIAL=<physical_serial> ./gradlew installDebug`), guaranteeing real hardware validation before sprint completion.
+2. **Full-Sprint Integrated Evaluation (Ceremony 2, Sprint Review)**: The integrated beta build on `sprint/<SPRINT_NAME>` is built and verified on the **real physical phone** (`Pixel 10`, `ANDROID_SERIAL=<physical_serial> ./gradlew installDebug`), guaranteeing real hardware validation before sprint completion.
 
 ## Problem Resolution & Commit Hygiene (`SUP.9` / `REQ-PRO-121`)
 * **Every Fix Has a Problem Record**: Post-cutoff commits (including hotfixes and Tier-2 fixes) MUST reference an `ATT-\d+` ticket key (`.githooks/commit-msg`, `verify_requirement_governance.py --check-commit-hygiene`). Unresolved Git conflict markers are blocked locally (`.githooks/pre-commit`) and in CI (`--check-conflict-markers`). Activate local hooks via `git config core.hooksPath .githooks`.
