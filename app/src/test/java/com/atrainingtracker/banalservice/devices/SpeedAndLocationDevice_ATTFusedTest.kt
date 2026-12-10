@@ -3999,6 +3999,198 @@ class SpeedAndLocationDevice_ATTFusedTest {
         }
     }
 
+    @Test
+    @Tst("TST-FIL-078.2")
+    fun postStop150DegTurnUnderCanopy_unlocksHeadingAndAvoidsZeroSpeedStallOrSnap_tstFil078_2() {
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
+        every { TrainingApplication.getTrackingMode() } returns TrackingMode.TRACKING
+
+        val device = SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager)
+        try {
+            val baseLat = 48.72; val baseLon = 9.05
+            val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+            val degLon = 1.0 / (Math.toRadians(1.0) * 6371000.0 * kotlin.math.cos(Math.toRadians(baseLat)))
+            val rotNorth = floatArrayOf(0f, 0f, 0f, 1f)
+            val rotShift = floatArrayOf(0f, 0f, kotlin.math.sin(Math.toRadians(45.0)).toFloat(), kotlin.math.cos(Math.toRadians(45.0)).toFloat())
+            val seRad = Math.toRadians(150.0)
+            var curE = 0.0; var curN = 0.0
+
+            // 1. Run North for 15 s at 2.6 m/s under open sky (acc = 5 m)
+            for (sec in 1..15) {
+                val tMs = sec * 1_000L
+                curN += 2.6
+                // 2.86 Hz running cadence (~171 steps/min = 85.7 strides/min)
+                device.ingestStepEventForTesting(tMs - 850L)
+                device.ingestStepEventForTesting(tMs - 500L)
+                device.ingestStepEventForTesting(tMs - 150L)
+                for (k in 1..50) {
+                    val subMs = tMs - 1_000L + k * 20L
+                    val aVert = (9.81 + 4.0 * kotlin.math.sin(2.0 * Math.PI * 2.8 * (subMs / 1000.0))).toFloat()
+                    device.horizontalController.ingestAccelerometer(floatArrayOf(0.3f, 0.2f, aVert), subMs)
+                    if (k % 5 == 0) device.ingestImuMeasurement(rotNorth, floatArrayOf(0f, 0f, 0f), 0.1, subMs)
+                }
+                device.onLocationChanged(
+                    createMutableLocation(
+                        baseLat + curN * degLat, baseLon + curE * degLon, acc = 5.0f, timeMs = tMs,
+                        hasSpeedFlag = true, speedMps = 2.6f, hasBearingFlag = true, bearingDeg = 0f
+                    )
+                )
+            }
+
+            // 2. 12 s stationary map-check stop with phone rotated 90 deg
+            for (sec in 16..27) {
+                val tMs = sec * 1_000L
+                for (k in 1..50) {
+                    val subMs = tMs - 1_000L + k * 20L
+                    device.horizontalController.ingestAccelerometer(floatArrayOf(0f, 0f, 9.81f), subMs)
+                    if (k % 5 == 0) device.ingestImuMeasurement(rotShift, floatArrayOf(0f, 0f, 0f), 0.1, subMs)
+                }
+                device.onLocationChanged(
+                    createMutableLocation(
+                        baseLat + curN * degLat, baseLon + curE * degLon, acc = 6.0f, timeMs = tMs,
+                        hasSpeedFlag = true, speedMps = 0.0f, hasBearingFlag = false, bearingDeg = 0f
+                    )
+                )
+            }
+
+            // 3. Resume running 150 deg SE for 45 s under dense canopy (raw GPS acc = 38..56.6 m) with fresh GNSS_FUSED
+            var minLiveSpeed = Double.POSITIVE_INFINITY
+            var maxFusedAcc = 0.0
+            for (sec in 28..72) {
+                val tMs = sec * 1_000L
+                curE += 2.6 * kotlin.math.sin(seRad)
+                curN += 2.6 * kotlin.math.cos(seRad)
+                // 2.86 Hz running cadence (~171 steps/min = 85.7 strides/min)
+                device.ingestStepEventForTesting(tMs - 850L)
+                device.ingestStepEventForTesting(tMs - 500L)
+                device.ingestStepEventForTesting(tMs - 150L)
+                for (k in 1..50) {
+                    val subMs = tMs - 1_000L + k * 20L
+                    val aVert = (9.81 + 4.2 * kotlin.math.sin(2.0 * Math.PI * 2.8 * (subMs / 1000.0))).toFloat()
+                    device.horizontalController.ingestAccelerometer(floatArrayOf(0.4f, 0.3f, aVert), subMs)
+                    if (k % 5 == 0) device.ingestImuMeasurement(rotShift, floatArrayOf(0f, 0f, 0f), 0.1, subMs)
+                }
+                // Fresh Tier-1 GNSS_FUSED fix (5.5 m) arrives 100 ms before degraded raw GPS (38..56.6 m)
+                device.onFallbackFusedLocation(
+                    createMutableLocation(
+                        baseLat + curN * degLat, baseLon + curE * degLon, acc = 5.5f, timeMs = tMs - 100L,
+                        hasSpeedFlag = true, speedMps = 2.6f, hasBearingFlag = true, bearingDeg = 150f
+                    )
+                )
+                val rawAcc = if (sec in 55..60) 56.6f else 38.0f
+                val loc = createMutableLocation(
+                    baseLat + curN * degLat, baseLon + curE * degLon, acc = rawAcc, timeMs = tMs,
+                    hasSpeedFlag = false, speedMps = 0f, hasBearingFlag = false, bearingDeg = 0f
+                )
+                device.onLocationChanged(loc)
+                if (sec >= 35) {
+                    minLiveSpeed = minOf(minLiveSpeed, device.ekf.speedMps)
+                    maxFusedAcc = maxOf(maxFusedAcc, loc.accuracy.toDouble())
+                }
+            }
+
+            assertTrue("Canopy SE run must never stall to 0.0 m/s (minLiveSpeed=$minLiveSpeed)", minLiveSpeed > 1.0)
+            assertTrue("Propagated fused accuracy must stay <= 50 m so SpeedAndLocationDevice never drops fixes (max=$maxFusedAcc)", maxFusedAcc <= 50.0)
+            val expectedEnuSeRad = Math.toRadians(-60.0)
+            val dHead = device.ekf.headingRad - expectedEnuSeRad
+            val headingErr = kotlin.math.abs(kotlin.math.atan2(kotlin.math.sin(dHead), kotlin.math.cos(dHead)))
+            assertTrue("Heading must realign toward 150 deg SE (err=${Math.toDegrees(headingErr)} deg)", headingErr < Math.toRadians(35.0))
+
+            // 4. Clean-sky exit at sec=73 (acc = 5.0 m): position step jump must stay <= 25 m
+            val preE = device.ekf.eastMeters; val preN = device.ekf.northMeters
+            curE += 2.6 * kotlin.math.sin(seRad)
+            curN += 2.6 * kotlin.math.cos(seRad)
+            device.onLocationChanged(
+                createMutableLocation(
+                    baseLat + curN * degLat, baseLon + curE * degLon, acc = 5.0f, timeMs = 73_000L,
+                    hasSpeedFlag = true, speedMps = 2.6f, hasBearingFlag = true, bearingDeg = 150f
+                )
+            )
+            val exitJumpM = kotlin.math.hypot(device.ekf.eastMeters - preE, device.ekf.northMeters - preN)
+            assertTrue("Clean-sky exit must not snap > 25 m (jump=$exitJumpM m)", exitJumpM <= 25.0)
+        } finally {
+            device.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-FIL-078.2")
+    fun canopyDegradedRawGpsAbove3Mps_ignoresBogusDopplerBearingAndPreservesCanopyChord_tstFil078_2() {
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
+        every { TrainingApplication.getTrackingMode() } returns TrackingMode.TRACKING
+
+        val device = SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager)
+        try {
+            val baseLat = 48.72; val baseLon = 9.05
+            val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+            val degLon = 1.0 / (Math.toRadians(1.0) * 6371000.0 * kotlin.math.cos(Math.toRadians(baseLat)))
+            val rotNorth = floatArrayOf(0f, 0f, 0f, 1f)
+            val rotShift = floatArrayOf(0f, 0f, kotlin.math.sin(Math.toRadians(45.0)).toFloat(), kotlin.math.cos(Math.toRadians(45.0)).toFloat())
+            val seRad = Math.toRadians(150.0)
+            var curE = 0.0; var curN = 0.0
+
+            // 1. Open-sky run North for 15 s at 3.2 m/s
+            for (sec in 1..15) {
+                val tMs = sec * 1_000L
+                curN += 3.2
+                device.ingestStepEventForTesting(tMs - 800L)
+                device.ingestStepEventForTesting(tMs - 470L)
+                device.ingestStepEventForTesting(tMs - 140L)
+                for (k in 1..50) {
+                    val subMs = tMs - 1_000L + k * 20L
+                    val aVert = (9.81 + 4.2 * kotlin.math.sin(2.0 * Math.PI * 2.8 * (subMs / 1000.0))).toFloat()
+                    device.horizontalController.ingestAccelerometer(floatArrayOf(0.3f, 0.2f, aVert), subMs)
+                    if (k % 5 == 0) device.ingestImuMeasurement(rotNorth, floatArrayOf(0f, 0f, 0f), 0.1, subMs)
+                }
+                device.onLocationChanged(
+                    createMutableLocation(
+                        baseLat + curN * degLat, baseLon + curE * degLon, acc = 5.0f, timeMs = tMs,
+                        hasSpeedFlag = true, speedMps = 3.2f, hasBearingFlag = true, bearingDeg = 0f
+                    )
+                )
+            }
+
+            // 2. Sustained 90 deg pocket shift + 150 deg SE turn under Tier-2 degraded raw GPS (acc=37 m, NO GNSS_FUSED)
+            // with speed=3.2 m/s (> 3.0 m/s) & bogus bearing=320 deg NW while actively running in RUN_WAIST_HIP
+            for (sec in 16..45) {
+                val tMs = sec * 1_000L
+                curE += 3.2 * kotlin.math.sin(seRad); curN += 3.2 * kotlin.math.cos(seRad)
+                device.ingestStepEventForTesting(tMs - 800L)
+                device.ingestStepEventForTesting(tMs - 470L)
+                device.ingestStepEventForTesting(tMs - 140L)
+                for (k in 1..50) {
+                    val subMs = tMs - 1_000L + k * 20L
+                    val aVert = (9.81 + 4.2 * kotlin.math.sin(2.0 * Math.PI * 2.8 * (subMs / 1000.0))).toFloat()
+                    device.horizontalController.ingestAccelerometer(floatArrayOf(0.4f, 0.3f, aVert), subMs)
+                    if (k % 5 == 0) device.ingestImuMeasurement(rotShift, floatArrayOf(0f, 0f, 0f), 0.1, subMs)
+                }
+                device.onLocationChanged(
+                    createMutableLocation(
+                        baseLat + curN * degLat, baseLon + curE * degLon, acc = 37.0f, timeMs = tMs,
+                        hasSpeedFlag = true, speedMps = 3.2f, hasBearingFlag = true, bearingDeg = 320f
+                    )
+                )
+            }
+
+            val expectedEnuSeRad = Math.toRadians(-60.0)
+            val dHead = device.ekf.headingRad - expectedEnuSeRad
+            val headingErr = kotlin.math.abs(kotlin.math.atan2(kotlin.math.sin(dHead), kotlin.math.cos(dHead)))
+            assertTrue(
+                "Degraded 37 m raw GPS speed > 3 m/s must NOT apply bogus 320 deg Doppler bearing or wipe canopy chord " +
+                    "(err=${Math.toDegrees(headingErr)} deg, mode=${device.horizontalController.currentCarriageMode}, spd=${device.ekf.speedMps})",
+                headingErr < Math.toRadians(35.0)
+            )
+        } finally {
+            device.shutDown()
+        }
+    }
+
     private fun createSyntheticSensorEvent(sensorType: Int, timestampNs: Long, data: FloatArray): SensorEvent {
         val mockSensor = mockk<Sensor>(relaxed = true) {
             every { type } returns sensorType

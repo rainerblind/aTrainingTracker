@@ -36,7 +36,9 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.BikePowerSensorsHelper
+import com.atrainingtracker.banalservice.devices.DeviceRegistryGateway
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.PairedRemoteDeviceRecord
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisStringSanitizer
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineCapabilityStore
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
@@ -100,11 +102,12 @@ data class SimpleSensorInfo(
  * It abstracts the data source (database) from the ViewModels.
  */
 
+@Suppress("TooManyFunctions")
 class DeviceDataRepository @androidx.annotation.VisibleForTesting internal constructor(
     private val application: Context,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     mainDispatcher: CoroutineDispatcher = defaultMainDispatcher
-) {
+) : DeviceRegistryGateway {
     companion object {
         private val TAG = DeviceDataRepository::class.java.simpleName
         private val DEBUG = BANALService.getDebug(true)
@@ -151,6 +154,12 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
         fun resetForTesting(newInstance: DeviceDataRepository? = null) {
             INSTANCE?.repositoryScope?.cancel()
             INSTANCE = newInstance
+        }
+
+        init {
+            DevicesDatabaseManager.setBatteryUpdateListener { deviceId, percentage ->
+                notifyBatteryUpdated(deviceId, percentage)
+            }
         }
 
         private val _deviceBatteryUpdates = MutableSharedFlow<Pair<Long, Int>>(extraBufferCapacity = 64)
@@ -263,11 +272,11 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
                 }
             }
         }
-        // Reactively observe battery level updates and refresh cached device data (REQ-CON-007, ATT-3312)
+        // Reactively observe battery updates and refresh cache atomically (REQ-CON-007, REQ-SET-147.1)
         repositoryScope.launch {
             deviceBatteryUpdates.collect { (deviceId, percentage) ->
-                _allDevices.value = _allDevices.value.map {
-                    if (it.id == deviceId) it.copy(batteryPercentage = percentage) else it
+                _allDevices.update { currentList ->
+                    currentList.map { if (it.id == deviceId) it.copy(batteryPercentage = percentage) else it }
                 }
             }
         }
@@ -286,11 +295,11 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
     fun getDeviceSnapshotById(id: Long): DeviceUiData? {
         // Access the current value of the LiveData and find the item.
         // It's safe to do this on a background thread.
-        return allDevices.value?.find { it.id == id }
+        return allDevices.value.find { it.id == id }
     }
 
-    fun getDeviceType(deviceId: Long): DeviceType? {
-        return allDevices.value?.find { it.id == deviceId }?.deviceType
+    override fun getDeviceType(deviceId: Long): DeviceType? {
+        return allDevices.value.find { it.id == deviceId }?.deviceType
             ?: devicesDatabaseManager.getDeviceType(deviceId)
     }
 
@@ -306,7 +315,7 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
     /**
      * Checks if a device is paired (REQ-UI-507.5).
      */
-    fun isPaired(deviceId: Long): Boolean {
+    override fun isPaired(deviceId: Long): Boolean {
         return devicesDatabaseManager.isPaired(deviceId)
     }
 
@@ -320,7 +329,7 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
     /**
      * Checks if at least one remote sensor (ANT+ or BLE) is paired (REQ-UI-507.5).
      */
-    fun hasPairedRemoteDevices(): Boolean {
+    override fun hasPairedRemoteDevices(): Boolean {
         return devicesDatabaseManager.hasPairedRemoteDevices()
     }
 
@@ -376,14 +385,14 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
             }
 
             if (refreshedRawDeviceData != null) {
-                val currentList = _allDevices.value
                 val refreshedUiDeviceData = raw2UiDeviceData(refreshedRawDeviceData, application)
-                val updatedList = if (currentList.any { it.id == id }) {
-                    currentList.map { if (it.id == id) refreshedUiDeviceData else it }
-                } else {
-                    currentList + refreshedUiDeviceData
+                _allDevices.update { currentList ->
+                    if (currentList.any { it.id == id }) {
+                        currentList.map { if (it.id == id) refreshedUiDeviceData else it }
+                    } else {
+                        currentList + refreshedUiDeviceData
+                    }
                 }
-                _allDevices.value = updatedList
             }
         }
     }
@@ -394,11 +403,12 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
     suspend fun loadAllDevices() {
         withContext(ioDispatcher) {
             val uiDeviceDataList = mutableListOf<DeviceUiData>()
+            val batchSnapshot = mapper.createBatchSnapshot()
             devicesDatabaseManager.getCursorForAllDevices()?.use { c ->
                 if (c.moveToFirst()) {
                     do {
                         try {
-                            val rawData = mapper.getDeviceData(c)
+                            val rawData = mapper.getDeviceData(c, batchSnapshot)
                             uiDeviceDataList.add(raw2UiDeviceData(rawData, application))
                         } catch (e: Exception) {
                             Log.e("DeviceDataRepository", "Error parsing device from DB: ${e.message}")
@@ -496,15 +506,10 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
                 }
             }
 
-            // update the device in the main device database
+            // update the device in the main device database via domain method (§2.5, REQ-SET-147.5)
             val values = createContentValuesForUpdate(originalState, finalState)
             if (values.size() > 0) {
-                devicesDatabaseManager.database.update(
-                    DevicesDatabaseManager.DevicesDbHelper.DEVICES,
-                    values,
-                    "${DevicesDatabaseManager.DevicesDbHelper.C_ID} = ?",
-                    arrayOf(finalState.id.toString())
-                )
+                devicesDatabaseManager.updateDeviceFields(finalState.id, values)
             }
 
             // Update the local StateFlow immediately before dispatching link-change notifications
@@ -678,19 +683,7 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
         withContext(ioDispatcher) {
             if (circumferenceMm != null && circumferenceMm > 0) {
                 val circumferenceMeters = circumferenceMm / 1000.0
-                val values = ContentValues().apply {
-                    put(DevicesDatabaseManager.DevicesDbHelper.CALIBRATION_FACTOR, circumferenceMeters)
-                    put(
-                        DevicesDatabaseManager.DevicesDbHelper.BASELINE_CIRCUMFERENCE,
-                        DevicesDatabaseManager.BASELINE_PENDING_RECALIBRATION
-                    )
-                }
-                devicesDatabaseManager.database.update(
-                    DevicesDatabaseManager.DevicesDbHelper.DEVICES,
-                    values,
-                    "${DevicesDatabaseManager.DevicesDbHelper.C_ID} = ?",
-                    arrayOf(deviceId.toString())
-                )
+                devicesDatabaseManager.resetBaselineCircumferenceWithCalibration(deviceId, circumferenceMeters)
                 sendCalibrationChangedBroadcast(deviceId, circumferenceMeters)
             } else {
                 devicesDatabaseManager.resetBaselineCircumference(deviceId)
@@ -715,15 +708,24 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
 
     fun deleteDevice(deviceId: Long) {
         repositoryScope.launch {
-            val mac = devicesDatabaseManager.getBluetoothMACAddress(deviceId)
+            val mac = withContext(ioDispatcher) {
+                devicesDatabaseManager.getBluetoothMACAddress(deviceId)
+            }
             sendPairingChangedBroadcast(deviceId, false)
-            com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
-                .forceDisconnectDevice(application, mac, null)
+            runCatching {
+                com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
+                    .forceDisconnectDevice(application, mac, null)
+            }
             withContext(ioDispatcher) {
-                ItpmsCalibrationCarryOverStore.clearForDevice(application, deviceId)
+                runCatching { ItpmsCalibrationCarryOverStore.clearForDevice(application, deviceId) }
+                runCatching { equipmentDbHelper.removeAllLinksForDevice(deviceId) }
+                    .onFailure { err ->
+                        runCatching { Log.w(TAG, "Error removing links for device $deviceId: ${err.message}") }
+                    }
+                devicesDatabaseManager.deleteDevice(deviceId)
             }
             BANALServiceRepository.getExistingInstanceOrNull()?.onItpmsDeviceUnpairedOrDeleted(deviceId)
-            devicesDatabaseManager.deleteDevice(deviceId)
+            EquipmentRepository.notifyEquipmentLinksChanged(null)
             loadAllDevices()
         }
     }
@@ -769,10 +771,10 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
             .addActiveDevice(workoutId, deviceId)
     }
 
-    fun isANTDeviceInDB(deviceType: DeviceType, antDeviceNumber: Int): Boolean =
+    override fun isANTDeviceInDB(deviceType: DeviceType, antDeviceNumber: Int): Boolean =
         devicesDatabaseManager.isANTDeviceInDB(deviceType, antDeviceNumber)
 
-    fun insertNewAntDeviceIntoDB(
+    override fun insertNewAntDeviceIntoDB(
         deviceType: DeviceType,
         displayName: String,
         antDeviceNumber: Int,
@@ -783,24 +785,24 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
         deviceType, displayName, antDeviceNumber, paired, manufacturer, batteryPercentage
     )
 
-    fun getDeviceId(deviceType: DeviceType, antDeviceNumber: Int): Long =
+    override fun getDeviceId(deviceType: DeviceType, antDeviceNumber: Int): Long =
         devicesDatabaseManager.getDeviceId(deviceType, antDeviceNumber)
 
-    fun getDeviceId(deviceType: DeviceType, btAddress: String): Long =
+    override fun getDeviceId(deviceType: DeviceType, btAddress: String): Long =
         devicesDatabaseManager.getDeviceId(deviceType, btAddress)
 
-    fun setManufacturerName(deviceId: Long, manufacturer: String?) {
+    override fun setManufacturerName(deviceId: Long, manufacturer: String?) {
         devicesDatabaseManager.setManufacturerName(deviceId, manufacturer)
     }
 
-    fun setBatteryPercentage(deviceId: Long, batteryPercentage: Int) {
+    override fun setBatteryPercentage(deviceId: Long, batteryPercentage: Int) {
         devicesDatabaseManager.setBatteryPercentage(deviceId, batteryPercentage)
     }
 
-    fun isBluetoothDeviceInDB(deviceType: DeviceType, btAddress: String): Boolean =
+    override fun isBluetoothDeviceInDB(deviceType: DeviceType, btAddress: String): Boolean =
         devicesDatabaseManager.isBluetoothDeviceInDB(deviceType, btAddress)
 
-    fun insertNewBluetoothDeviceIntoDB(
+    override fun insertNewBluetoothDeviceIntoDB(
         deviceType: DeviceType,
         btAddress: String,
         name: String,
@@ -811,21 +813,21 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
         deviceType, btAddress, name, manufacturer, batteryPercentage, paired
     )
 
-    fun ensureSmartphoneDeviceExists(deviceType: DeviceType, paired: Boolean, name: String) {
+    override fun ensureSmartphoneDeviceExists(deviceType: DeviceType, paired: Boolean, name: String) {
         devicesDatabaseManager.ensureSmartphoneDeviceExists(deviceType, name, paired)
     }
 
     fun getSmartphoneDeviceId(deviceType: DeviceType): Long =
         devicesDatabaseManager.getSmartphoneDeviceId(deviceType)
 
-    fun getSpeedAndLocationGPSDeviceId(): Long =
+    override fun getSpeedAndLocationGPSDeviceId(): Long =
         devicesDatabaseManager.speedAndLocationGPSDeviceId
 
-    fun getSpeedAndLocationGoogleFusedDeviceId(): Long =
+    override fun getSpeedAndLocationGoogleFusedDeviceId(): Long =
         devicesDatabaseManager.speedAndLocationGoogleFusedDeviceId
 
     /** Returns the canonical unified ATT-Fused smartphone device row ID, or -1 if absent. */
-    fun getAttFusedDeviceId(): Long =
+    override fun getAttFusedDeviceId(): Long =
         devicesDatabaseManager.attFusedDeviceId
 
     fun getSpeedAndLocationAttFusedDeviceId(): Long =
@@ -842,19 +844,19 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
     fun hasPairedWheelSpeedSensor(): Boolean =
         devicesDatabaseManager.hasPairedWheelSpeedSensor()
 
-    fun getProtocol(deviceId: Long): Protocol? =
+    override fun getProtocol(deviceId: Long): Protocol? =
         devicesDatabaseManager.getProtocol(deviceId)
 
-    fun getAntDeviceNumber(deviceId: Long): Int =
+    override fun getAntDeviceNumber(deviceId: Long): Int =
         devicesDatabaseManager.getAntDeviceNumber(deviceId)
 
-    fun getBluetoothMACAddress(deviceId: Long): String? =
+    override fun getBluetoothMACAddress(deviceId: Long): String? =
         devicesDatabaseManager.getBluetoothMACAddress(deviceId)
 
     /**
      * Returns true when [deviceId] is a Polar H10 or Verity Sense opted in for live IMU streaming (`REQ-SET-112.1`).
      */
-    fun isPolarLiveImuBridgeEligible(deviceId: Long, btAddress: String?): Boolean {
+    override fun isPolarLiveImuBridgeEligible(deviceId: Long, btAddress: String?): Boolean {
         if (!devicesDatabaseManager.isPolarLiveImuEnabled(deviceId)) {
             return false
         }
@@ -919,41 +921,11 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
         }
     }
 
-    fun getPairedRemoteDevices(protocol: Protocol): List<PairedRemoteDeviceDto> {
-        val db = devicesDatabaseManager.database ?: return emptyList()
-        val list = mutableListOf<PairedRemoteDeviceDto>()
-        try {
-            db.query(
-                DevicesDatabaseManager.DevicesDbHelper.DEVICES,
-                arrayOf(
-                    DevicesDatabaseManager.DevicesDbHelper.C_ID,
-                    DevicesDatabaseManager.DevicesDbHelper.PAIRED,
-                    DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE,
-                    DevicesDatabaseManager.DevicesDbHelper.ANT_DEVICE_NUMBER,
-                    DevicesDatabaseManager.DevicesDbHelper.BT_ADDRESS
-                ),
-                "${DevicesDatabaseManager.DevicesDbHelper.PROTOCOL}=? AND ${DevicesDatabaseManager.DevicesDbHelper.PAIRED}=1",
-                arrayOf(protocol.name),
-                null, null, null
-            ).use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(DevicesDatabaseManager.DevicesDbHelper.C_ID)
-                val pairedCol = cursor.getColumnIndexOrThrow(DevicesDatabaseManager.DevicesDbHelper.PAIRED)
-                val typeCol = cursor.getColumnIndexOrThrow(DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE)
-                val antCol = cursor.getColumnIndexOrThrow(DevicesDatabaseManager.DevicesDbHelper.ANT_DEVICE_NUMBER)
-                val btCol = cursor.getColumnIndexOrThrow(DevicesDatabaseManager.DevicesDbHelper.BT_ADDRESS)
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(idCol)
-                    val isPaired = cursor.getInt(pairedCol) > 0
-                    val rawType = cursor.getString(typeCol)
-                    val deviceType = DeviceType.fromPersistedNameOrNull(rawType)
-                    val antNum = cursor.getInt(antCol)
-                    val btAddr = cursor.getString(btCol)
-                    list.add(PairedRemoteDeviceDto(id, isPaired, deviceType, antNum, btAddr))
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("DeviceDataRepository", "getPairedRemoteDevices failed for $protocol", e)
+    override fun getPairedRemoteDeviceRecords(protocol: Protocol): List<PairedRemoteDeviceRecord> =
+        devicesDatabaseManager.getPairedRemoteDevices(protocol)
+
+    fun getPairedRemoteDevices(protocol: Protocol): List<PairedRemoteDeviceDto> =
+        devicesDatabaseManager.getPairedRemoteDevices(protocol).map {
+            PairedRemoteDeviceDto(it.id, it.isPaired, it.deviceType, it.antDeviceNumber, it.btAddress)
         }
-        return list
-    }
 }

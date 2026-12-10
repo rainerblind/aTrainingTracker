@@ -100,6 +100,42 @@ class AttFusedTimestampNormalizer(
         }
     }
 
+    private fun computeLocationCandidateMs(
+        locationElapsedRealtimeNanos: Long,
+        locationTimeMs: Long,
+        hasPlatformMono: Boolean,
+        rawPlatformMonoMs: Long
+    ): Long = when {
+        locationElapsedRealtimeNanos > 0L -> {
+            val locMonoMs = locationElapsedRealtimeNanos / 1_000_000L
+            val isBrokenEpochDomain = hasPlatformMono &&
+                locMonoMs >= UNIX_EPOCH_MS_FLOOR &&
+                rawPlatformMonoMs < UNIX_EPOCH_MS_FLOOR
+            val isWildlySkewed = hasPlatformMono &&
+                abs(locMonoMs - rawPlatformMonoMs) > MAX_LOCATION_DOMAIN_SKEW_MS
+            if (isBrokenEpochDomain || isWildlySkewed) rawPlatformMonoMs else locMonoMs
+        }
+        hasPlatformMono -> {
+            if (locationTimeMs in 1L until UNIX_EPOCH_MS_FLOOR) locationTimeMs else rawPlatformMonoMs
+        }
+        locationTimeMs > 0L -> locationTimeMs
+        else -> wallClockMillisProvider()
+    }
+
+    /**
+     * Resolves an external auxiliary [android.location.Location] timestamp (e.g. fallback `GNSS_FUSED`)
+     * onto the monotonic millisecond clock without clamping stale timestamps forward or mutating
+     * primary GPS clock state (`REQ-FIL-078.2`).
+     */
+    fun resolveExternalLocationTimestampMs(locationElapsedRealtimeNanos: Long, locationTimeMs: Long): Long {
+        val platformNs = safePlatformElapsedNanos()
+        val hasPlatformMono = platformNs > 0L
+        val rawPlatformMonoMs = if (hasPlatformMono) platformNs / 1_000_000L else 0L
+        return computeLocationCandidateMs(
+            locationElapsedRealtimeNanos, locationTimeMs, hasPlatformMono, rawPlatformMonoMs
+        )
+    }
+
     /**
      * Resolves a GNSS [android.location.Location] timestamp onto the monotonic millisecond clock,
      * preferring [locationElapsedRealtimeNanos] whenever available (`REQ-FIL-042.1`).
@@ -108,23 +144,9 @@ class AttFusedTimestampNormalizer(
         val platformNs = safePlatformElapsedNanos()
         val hasPlatformMono = platformNs > 0L
         val rawPlatformMonoMs = if (hasPlatformMono) platformNs / 1_000_000L else 0L
-
-        val rawCandidateMs = when {
-            locationElapsedRealtimeNanos > 0L -> {
-                val locMonoMs = locationElapsedRealtimeNanos / 1_000_000L
-                val isBrokenEpochDomain = hasPlatformMono &&
-                    locMonoMs >= UNIX_EPOCH_MS_FLOOR &&
-                    rawPlatformMonoMs < UNIX_EPOCH_MS_FLOOR
-                val isWildlySkewed = hasPlatformMono &&
-                    abs(locMonoMs - rawPlatformMonoMs) > MAX_LOCATION_DOMAIN_SKEW_MS
-                if (isBrokenEpochDomain || isWildlySkewed) rawPlatformMonoMs else locMonoMs
-            }
-            hasPlatformMono -> {
-                if (locationTimeMs in 1L until UNIX_EPOCH_MS_FLOOR) locationTimeMs else rawPlatformMonoMs
-            }
-            locationTimeMs > 0L -> locationTimeMs
-            else -> wallClockMillisProvider()
-        }
+        val rawCandidateMs = computeLocationCandidateMs(
+            locationElapsedRealtimeNanos, locationTimeMs, hasPlatformMono, rawPlatformMonoMs
+        )
 
         synchronized(lock) {
             if (hasPlatformMono) {

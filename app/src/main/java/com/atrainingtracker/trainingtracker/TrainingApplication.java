@@ -1502,6 +1502,8 @@ public class TrainingApplication extends Application {
         cSharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
         // ATT-4023 / REQ-DAT-032.1: Migrate legacy credentials to isolated auth_credentials_prefs
         AuthCredentialsStore.migrateLegacyCredentials(this);
+        com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
+                .setBackfillPersistencePort(com.atrainingtracker.trainingtracker.repositories.WorkoutPolarBackfillAdapter.INSTANCE);
         mManualPauseLock.set(cSharedPreferences.getBoolean(SP_MANUAL_PAUSE_LOCK, false));
         mIsAutoPaused.set(cSharedPreferences.getBoolean(SP_IS_AUTO_PAUSED, false));
 

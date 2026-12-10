@@ -1356,4 +1356,42 @@ class ReleaseCiAndLintConfigContractTest {
         val govRules = findRepoRootFile(".agents/rules/aspice_governance.md", "../.agents/rules/aspice_governance.md").readText()
         assertTrue("aspice_governance.md Rule 3.5 must document 6th weekly Play Store Beta Option A pillar (REQ-PRO-144)", govRules.contains("REQ-PRO-144") && govRules.contains("Play Store Open Testing") && govRules.contains("stage-beta-bundle"))
     }
+
+    /**
+     * Asserts that app/build.gradle gates Kover JVM bytecode instrumentation behind -PenableKover=true
+     * or any kover* Gradle task while preserving ATT-9890 scoping and REQ-PRO-089 coverage floors
+     * (REQ-PRO-155, TST-PRO-155.1, ATT-10389).
+     */
+    @Tst("TST-PRO-155.1")
+    @Test
+    fun testBuildGradle_koverGatingAndFloorPreservation() {
+        val appBuildContent = findBuildGradleFile().readText()
+
+        assertTrue(
+            "app/build.gradle must define enableKover gated on -PenableKover=true and kover* taskNames (REQ-PRO-155.1)",
+            Regex(
+                """def\s+enableKover\s*=[\s\S]*?findProperty\(['"]enableKover['"]\)[\s\S]*?taskNames\.any\s*\{[\s\S]*?contains\(['"]kover['"]\)"""
+            ).containsMatchIn(appBuildContent)
+        )
+        assertTrue(
+            "app/build.gradle must call disable() inside kover { ... } when !enableKover (REQ-PRO-155.1)",
+            Regex("""kover\s*\{\s*[\r\n]+\s*if\s*\(\s*!enableKover\s*\)\s*\{\s*[\r\n]+\s*disable\(\)""").containsMatchIn(appBuildContent)
+        )
+        assertTrue(
+            "app/build.gradle must preserve ATT-9890 includedClasses and excludedClasses (REQ-PRO-155.2)",
+            appBuildContent.contains("includedClasses.add('com.atrainingtracker.*')") &&
+                appBuildContent.contains("excludedClasses.addAll(")
+        )
+        for (ruleName in listOf(
+            "Global Coverage Floor",
+            "Critical Tracking",
+            "Critical Filters",
+            "Critical Sensors & Protocols"
+        )) {
+            assertTrue(
+                "app/build.gradle must retain Kover verification rule '$ruleName' (REQ-PRO-155.2)",
+                appBuildContent.contains("""rule("$ruleName")""")
+            )
+        }
+    }
 }

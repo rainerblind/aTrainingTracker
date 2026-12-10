@@ -19,6 +19,7 @@
 package com.atrainingtracker.banalservice.odometry
 
 import android.hardware.Sensor
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -171,5 +172,44 @@ class AttFusedTimestampNormalizerTest {
         roboNormalizer.reset()
         assertEquals(100L, roboNormalizer.currentMonotonicMs())
         assertEquals(500L, roboNormalizer.resolveLocationTimestampMs(0L, 500L))
+    }
+
+    @Test
+    @Tst("TST-FIL-078.2")
+    fun resolveExternalLocationTimestampMs_preservesStaleTimestampsWithoutClampingOrMutatingPrimaryClock_tstFil078_2() {
+        var platformElapsedNs = 685_756_100_000_000L
+        val wallMs = 1_795_331_659_182L
+        val normalizer = AttFusedTimestampNormalizer(
+            elapsedRealtimeNanosProvider = { platformElapsedNs },
+            wallClockMillisProvider = { wallMs }
+        )
+
+        val primary0 = normalizer.resolveLocationTimestampMs(
+            locationElapsedRealtimeNanos = 685_756_100_000_000L,
+            locationTimeMs = wallMs
+        )
+        assertEquals(685_756_100L, primary0)
+
+        // Stale external GNSS_FUSED fix 10 s older MUST NOT clamp forward to primary0 (age = 0 ms)
+        val staleExternal = normalizer.resolveExternalLocationTimestampMs(
+            locationElapsedRealtimeNanos = 685_746_100_000_000L,
+            locationTimeMs = wallMs - 10_000L
+        )
+        assertEquals(685_746_100L, staleExternal)
+        assertEquals("Stale external fix must preserve authentic 10 s age", 10_000L, primary0 - staleExternal)
+
+        // Future external timestamp must not corrupt primary monotonic floor when primary advances +1 s
+        platformElapsedNs = 685_757_100_000_000L
+        val futureExternal = normalizer.resolveExternalLocationTimestampMs(
+            locationElapsedRealtimeNanos = 685_762_100_000_000L,
+            locationTimeMs = wallMs + 6_000L
+        )
+        assertEquals(685_762_100L, futureExternal)
+
+        val primary1 = normalizer.resolveLocationTimestampMs(
+            locationElapsedRealtimeNanos = 685_757_100_000_000L,
+            locationTimeMs = wallMs + 1_000L
+        )
+        assertEquals("Primary GPS clock must remain unmutated by external timestamp lookups", 685_757_100L, primary1)
     }
 }

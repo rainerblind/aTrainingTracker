@@ -35,6 +35,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPostWorkoutRecomputer
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrInterval
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
+import com.atrainingtracker.trainingtracker.repositories.WorkoutPolarBackfillAdapter
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.testing.Tst
@@ -126,6 +127,7 @@ class PolarH10OfflineControllerTest {
         every { PostWorkoutPhysiologyRecomputer.recomputeAfterHrBackfill(any(), any(), any()) } returns true
 
         PolarOfflineGattCoordinator.resetForTesting()
+        PolarOfflineGattCoordinator.setBackfillPersistencePort(WorkoutPolarBackfillAdapter)
         PolarH10OfflineController.resetForTesting()
         PolarH10OfflineController.dispatcher = Dispatchers.Unconfined
         SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
@@ -137,6 +139,7 @@ class PolarH10OfflineControllerTest {
         TuningPreferencesDataStore.setInstanceForTesting(null)
         SettingsDataStore.setInstanceForTesting(null)
         PolarOfflineCapabilityStore.resetForTesting()
+        PolarOfflineGattCoordinator.setBackfillPersistencePort(null)
         PolarOfflineGattCoordinator.resetForTesting()
         PolarH10OfflineController.resetForTesting()
         WorkoutRrRepository.resetForTesting(null)

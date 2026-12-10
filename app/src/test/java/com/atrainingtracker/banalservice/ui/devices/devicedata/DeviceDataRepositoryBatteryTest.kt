@@ -73,6 +73,9 @@ class DeviceDataRepositoryBatteryTest {
         mockkConstructor(EquipmentDbHelper::class)
         every { anyConstructed<EquipmentDbHelper>().getLinkedEquipmentFromDeviceId(any()) } returns emptyList()
         every { anyConstructed<EquipmentDbHelper>().getEquipment(any()) } returns emptyList()
+        every { anyConstructed<EquipmentDbHelper>().getAllEquipmentIdByName() } returns emptyMap()
+        every { anyConstructed<EquipmentDbHelper>().getAllLinkedEquipmentByDeviceId() } returns emptyMap()
+        every { anyConstructed<EquipmentDbHelper>().getAllDeviceWheelPositionsByEquipmentId() } returns emptyMap()
 
         mockkConstructor(RawDeviceDataProvider::class)
     }
@@ -109,6 +112,7 @@ class DeviceDataRepositoryBatteryTest {
             linkedSportTypes = emptyList()
         )
         every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor) } returns mockRawData
+        every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor, any()) } returns mockRawData
 
         val repository = DeviceDataRepository(mockApplication, testDispatcher)
         DeviceDataRepository.resetForTesting(repository)

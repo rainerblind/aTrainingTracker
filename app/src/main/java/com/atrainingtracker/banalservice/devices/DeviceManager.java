@@ -26,6 +26,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.location.LocationManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import com.atrainingtracker.R;
@@ -63,8 +65,6 @@ import com.atrainingtracker.banalservice.sensor.MyAccumulatorSensor;
 import com.atrainingtracker.banalservice.sensor.MySensor;
 import com.atrainingtracker.banalservice.sensor.MySensorManager;
 import com.atrainingtracker.banalservice.sensor.SensorType;
-import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository;
-import com.atrainingtracker.banalservice.ui.devices.devicedata.PairedRemoteDeviceDto;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.atrainingtracker.trainingtracker.TrackingMode;
 import com.dsi.ant.plugins.antplus.pccbase.MultiDeviceSearch;
@@ -81,6 +81,9 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
@@ -120,8 +123,13 @@ public class DeviceManager {
     protected final List<Long> mNewlyFoundDevices = new CopyOnWriteArrayList<>();
     protected volatile ANTSearchForNewDevicesEngineMultiDeviceSearch mAntAsyncSearchEngine = null;
     protected volatile BTSearchForNewDevicesEngine mBTSearchForNewDevicesEngine = null;
-    private final DeviceDataRepository mDeviceDataRepository;
+    private final DeviceRegistryGateway mDeviceRegistry;
+    @Nullable
+    private volatile ExecutorService mOwnedDbExecutor;
+    private final Executor mDbExecutor;
+    private final Executor mMainExecutor;
     private final Object mDeviceDbLock = new Object();
+    private final Object mRemoteDeviceLifecycleLock = new Object();
     private final Map<Long, AtomicLong> mLiveImuHandoffGenerations = new ConcurrentHashMap<>();
     private final Set<Long> mPendingTeardownDeviceIds = ConcurrentHashMap.newKeySet();
     private volatile boolean mIsShutDown = false;
@@ -246,26 +254,26 @@ public class DeviceManager {
 
             synchronized (mDeviceDbLock) {
                 isWorkoutActive = (TrainingApplication.getTrackingMode() == TrackingMode.TRACKING);
-                if (!mDeviceDataRepository.isANTDeviceInDB(deviceType, antDeviceNumber)) { // not yet known
+                if (!mDeviceRegistry.isANTDeviceInDB(deviceType, antDeviceNumber)) { // not yet known
                     if (DEBUG)
                         Log.d(TAG, "device is not yet in the database, so we have to add it to the database");
 
-                    shouldAutoPair = !isFreeTierQuotaRestricted() || !mDeviceDataRepository.hasPairedRemoteDevices();
-                    deviceId = mDeviceDataRepository.insertNewAntDeviceIntoDB(deviceType, deviceDisplayName, antDeviceNumber, shouldAutoPair, manufacturer, batteryPercentage);
+                    shouldAutoPair = !isFreeTierQuotaRestricted() || !mDeviceRegistry.hasPairedRemoteDevices();
+                    deviceId = mDeviceRegistry.insertNewAntDeviceIntoDB(deviceType, deviceDisplayName, antDeviceNumber, shouldAutoPair, manufacturer, batteryPercentage);
                     isNew = true;
                 } else {
                     if (DEBUG)
                         Log.i(TAG, "Device already in database, so we do not add it to the database");
-                    deviceId = mDeviceDataRepository.getDeviceId(deviceType, antDeviceNumber);
+                    deviceId = mDeviceRegistry.getDeviceId(deviceType, antDeviceNumber);
 
                     if (manufacturer != null) {
                         if (DEBUG) Log.i(TAG, "wow, we got a manufacturer: " + manufacturer);
-                        mDeviceDataRepository.setManufacturerName(deviceId, manufacturer);
+                        mDeviceRegistry.setManufacturerName(deviceId, manufacturer);
                     }
 
                     if (batteryPercentage >= 0) {
                         if (DEBUG) Log.i(TAG, "wow, we got a battery percentage: " + batteryPercentage);
-                        mDeviceDataRepository.setBatteryPercentage(deviceId, batteryPercentage);
+                        mDeviceRegistry.setBatteryPercentage(deviceId, batteryPercentage);
                     }
                 }
 
@@ -305,15 +313,15 @@ public class DeviceManager {
 
             synchronized (mDeviceDbLock) {
                 isWorkoutActive = (TrainingApplication.getTrackingMode() == TrackingMode.TRACKING);
-                if (!mDeviceDataRepository.isBluetoothDeviceInDB(deviceType, BluetoothMACAddress)) {
+                if (!mDeviceRegistry.isBluetoothDeviceInDB(deviceType, BluetoothMACAddress)) {
                     if (DEBUG) Log.d(TAG, "device is not yet in the database, so we have to add it");
 
-                    shouldAutoPair = !isFreeTierQuotaRestricted() || !mDeviceDataRepository.hasPairedRemoteDevices();
-                    deviceId = mDeviceDataRepository.insertNewBluetoothDeviceIntoDB(deviceType, BluetoothMACAddress, name, manufacturer, batteryPercentage, shouldAutoPair);
+                    shouldAutoPair = !isFreeTierQuotaRestricted() || !mDeviceRegistry.hasPairedRemoteDevices();
+                    deviceId = mDeviceRegistry.insertNewBluetoothDeviceIntoDB(deviceType, BluetoothMACAddress, name, manufacturer, batteryPercentage, shouldAutoPair);
                     isNew = true;
                 } else {
                     if (DEBUG) Log.d(TAG, "Device already in database, so we do not add it");
-                    deviceId = mDeviceDataRepository.getDeviceId(deviceType, BluetoothMACAddress);
+                    deviceId = mDeviceRegistry.getDeviceId(deviceType, BluetoothMACAddress);
                 }
 
                 if (deviceId > 0) {
@@ -366,21 +374,45 @@ public class DeviceManager {
      * Constructor
      **/
     public DeviceManager(BANALService banalService, MySensorManager mySensorManager) {
-        this(banalService, mySensorManager, DeviceDataRepository.Companion.getInstance(banalService));
+        this(banalService, mySensorManager, new DevicesDbRegistryAdapter(banalService), null, null);
     }
 
-    public DeviceManager(BANALService banalService, MySensorManager mySensorManager, DeviceDataRepository deviceDataRepository) {
+    @VisibleForTesting
+    public DeviceManager(BANALService banalService, MySensorManager mySensorManager, DeviceRegistryGateway deviceRegistry) {
+        this(banalService, mySensorManager, deviceRegistry, Runnable::run, Runnable::run);
+    }
+
+    @VisibleForTesting
+    public DeviceManager(BANALService banalService, MySensorManager mySensorManager,
+                         @Nullable DeviceRegistryGateway deviceRegistry,
+                         @Nullable Executor dbExecutor, @Nullable Executor mainExecutor) {
         mContext = banalService;
         mBanalService = banalService;
         mPeriodicRetryCoordinator = new DeviceSearchPeriodicRetryCoordinator(mContext);
-        mDeviceDataRepository = deviceDataRepository != null ? deviceDataRepository : DeviceDataRepository.Companion.getInstance(mContext);
-
-        // Self-heal canonical ATT_FUSED row if deleted (standalone Barometer & DEM absorbed in REQ-FIL-072, ATT-9957).
-        mDeviceDataRepository.ensureSmartphoneDeviceExists(
-                DeviceType.ATT_FUSED,
-                false,
-                getStringSafely(R.string.track_type_att_fused, "ATT Fused")
-        );
+        mDeviceRegistry = deviceRegistry != null ? deviceRegistry : new DevicesDbRegistryAdapter(mContext);
+        boolean useAsyncDefault = dbExecutor == null && banalService != null
+                && banalService.getClass() == BANALService.class && isMainLooperAvailable()
+                && !"robolectric".equalsIgnoreCase(Build.FINGERPRINT);
+        if (dbExecutor != null) {
+            mDbExecutor = dbExecutor;
+        } else if (useAsyncDefault) {
+            mOwnedDbExecutor = Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "DeviceManager-DB-IO");
+                t.setDaemon(true);
+                return t;
+            });
+            mDbExecutor = mOwnedDbExecutor;
+        } else {
+            mDbExecutor = Runnable::run;
+        }
+        if (mainExecutor != null) {
+            mMainExecutor = mainExecutor;
+        } else if (useAsyncDefault) {
+            Handler mainHandler = new Handler(Looper.getMainLooper());
+            mMainExecutor = mainHandler::post;
+        } else {
+            mMainExecutor = Runnable::run;
+        }
 
         mSensorManager = mySensorManager;
 
@@ -390,55 +422,19 @@ public class DeviceManager {
         }
         mBatteryDevice = new BatteryDevice(mContext, mSensorManager);
 
-        // create the location devices when they are paired.
-        LocationManager locationManager = (LocationManager) mContext.getSystemService(Context.LOCATION_SERVICE);
-
-        long gpsDeviceId = mDeviceDataRepository.getSpeedAndLocationGPSDeviceId();
-        if (mDeviceDataRepository.isPaired(gpsDeviceId)
-                && TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
-            if (isProviderAvailableSafely(locationManager, LocationManager.GPS_PROVIDER)) {
-                if (DEBUG) Log.i(TAG, "creating GPS location device");
-                try {
-                    mSpeedAndLocationDevice_GPS = new SpeedAndLocationDevice_GPS(mContext, mSensorManager);
-                    applyIndoorMode(mSpeedAndLocationDevice_GPS);
-                } catch (Exception e) {
-                    Log.w(TAG, "Could not initialize GPS location device: " + e.getMessage());
-                }
-            } else {
-                if (DEBUG) Log.i(TAG, "Skipping GPS location device: provider unavailable");
+        // Offload startup DB self-heal, location pairing checks, and initial paired search (REQ-SET-147.1).
+        final String attFusedName = getStringSafely(R.string.track_type_att_fused, "ATT Fused");
+        runOnDbExecutor(() -> {
+            if (mIsShutDown) return;
+            mDeviceRegistry.ensureSmartphoneDeviceExists(DeviceType.ATT_FUSED, false, attFusedName);
+            final boolean gpsPaired = mDeviceRegistry.isPaired(mDeviceRegistry.getSpeedAndLocationGPSDeviceId());
+            final boolean fusedPaired = mDeviceRegistry.isPaired(mDeviceRegistry.getSpeedAndLocationGoogleFusedDeviceId());
+            final boolean attFusedPaired = mDeviceRegistry.isPaired(mDeviceRegistry.getAttFusedDeviceId());
+            runOnMainExecutor(() -> applyLocationDeviceInitialization(gpsPaired, fusedPaired, attFusedPaired));
+            if (TrainingApplication.startSearchWhenAppStarts()) {
+                executeStartSearchForPairedDevicesOnDbThread();
             }
-        }
-
-        long fusedDeviceId = mDeviceDataRepository.getSpeedAndLocationGoogleFusedDeviceId();
-        if(mDeviceDataRepository.isPaired(fusedDeviceId)
-                && TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)
-                && GooglePlayServicesUtil.isGooglePlayServicesAvailable(mContext) == ConnectionResult.SUCCESS) {
-            if (DEBUG) Log.i(TAG, "creating google fused location device");
-            try {
-                mSpeedAndLocationDevice_GoogleFused = new SpeedAndLocationDevice_GoogleFused(mContext, mSensorManager);
-                applyIndoorMode(mSpeedAndLocationDevice_GoogleFused);
-            } catch (Exception e) {
-                Log.w(TAG, "Could not initialize Google Fused location device: " + e.getMessage());
-            }
-        }
-
-        // Unified 3D ATT-Fused device: instantiated whenever paired, without gating on ACCESS_FINE_LOCATION
-        // so barometer-only altitude fusion works without location permission (REQ-FIL-065.3, ATT-9860).
-        long attFusedDeviceId = mDeviceDataRepository.getAttFusedDeviceId();
-        if (mDeviceDataRepository.isPaired(attFusedDeviceId)) {
-            if (DEBUG) Log.i(TAG, "creating unified ATT fused device");
-            try {
-                mAttFusedDevice = new AttFusedDevice(mContext, mSensorManager);
-                applyIndoorMode(mAttFusedDevice);
-            } catch (Exception e) {
-                Log.w(TAG, "Could not initialize ATT Fused device: " + e.getMessage());
-            }
-        }
-
-        // also create paired remote devices and start searching for them
-        if (TrainingApplication.startSearchWhenAppStarts()) {
-            startSearchForPairedDevices();
-        }
+        });
 
         ContextCompat.registerReceiver(mContext, mPairingChangedReceiver, mPairingChangedFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
         ContextCompat.registerReceiver(mContext, mPolarLiveImuChangedReceiver, mPolarLiveImuChangedFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
@@ -446,6 +442,20 @@ public class DeviceManager {
         ContextCompat.registerReceiver(mContext, mStartSearchingForNewDevicesReceiver, mStartSearchingForNewDevicesFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
         ContextCompat.registerReceiver(mContext, mStopSearchingForNewDevicesReceiver, mStopSearchingForNewDevicesFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
         ContextCompat.registerReceiver(mContext, mTrackingStateChangedReceiver, mTrackingStateChangedFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
+    }
+
+    private static boolean isMainLooperAvailable() {
+        try { return Looper.getMainLooper() != null; } catch (Throwable ignored) { return false; }
+    }
+
+    private void runOnDbExecutor(@Nonnull Runnable task) {
+        if (mIsShutDown) return;
+        try { mDbExecutor.execute(task); } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+    }
+
+    private void runOnMainExecutor(@Nonnull Runnable task) {
+        if (mIsShutDown) return;
+        mMainExecutor.execute(() -> { if (!mIsShutDown) task.run(); });
     }
 
     public void createVerticalSpeedAndSlopeDevice() {
@@ -670,59 +680,45 @@ public class DeviceManager {
      * are currently null, paired in database, and ACCESS_FINE_LOCATION permission
      * has now been granted, or re-registers update listeners if already instantiated (REQ-PRI-004, ATT-2357, REQ-TRK-017, ATT-3045).
      */
-    public synchronized void checkOrInitializeLocationDevices() {
-        LocationManager locationManager = (LocationManager) mContext.getSystemService(Context.LOCATION_SERVICE);
+    public void checkOrInitializeLocationDevices() {
+        runOnDbExecutor(() -> {
+            if (mIsShutDown) return;
+            final boolean gpsPaired = mDeviceRegistry.isPaired(mDeviceRegistry.getSpeedAndLocationGPSDeviceId());
+            final boolean fusedPaired = mDeviceRegistry.isPaired(mDeviceRegistry.getSpeedAndLocationGoogleFusedDeviceId());
+            final boolean attFusedPaired = mDeviceRegistry.isPaired(mDeviceRegistry.getAttFusedDeviceId());
+            runOnMainExecutor(() -> applyLocationDeviceInitialization(gpsPaired, fusedPaired, attFusedPaired));
+        });
+    }
 
-        long gpsDeviceId = mDeviceDataRepository.getSpeedAndLocationGPSDeviceId();
-        if (mDeviceDataRepository.isPaired(gpsDeviceId)
-                && TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
+    private synchronized void applyLocationDeviceInitialization(boolean gpsPaired, boolean fusedPaired, boolean attFusedPaired) {
+        if (mIsShutDown) return;
+        LocationManager locationManager = (LocationManager) mContext.getSystemService(Context.LOCATION_SERVICE);
+        if (gpsPaired && TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
             if (mSpeedAndLocationDevice_GPS == null) {
                 if (isProviderAvailableSafely(locationManager, LocationManager.GPS_PROVIDER)) {
-                    if (DEBUG) Log.i(TAG, "checkOrInitializeLocationDevices: creating GPS location device");
                     try {
                         mSpeedAndLocationDevice_GPS = new SpeedAndLocationDevice_GPS(mContext, mSensorManager);
                         applyIndoorMode(mSpeedAndLocationDevice_GPS);
-                    } catch (Exception e) {
-                        Log.w(TAG, "Could not initialize GPS location device: " + e.getMessage());
-                    }
-                } else {
-                    if (DEBUG) Log.i(TAG, "checkOrInitializeLocationDevices: skipping GPS, provider unavailable");
+                    } catch (Exception e) { Log.w(TAG, "Could not initialize GPS location device: " + e.getMessage()); }
                 }
-            } else {
-                mSpeedAndLocationDevice_GPS.checkOrReRegisterLocationUpdates();
-            }
+            } else { mSpeedAndLocationDevice_GPS.checkOrReRegisterLocationUpdates(); }
         }
-
-        long fusedDeviceId = mDeviceDataRepository.getSpeedAndLocationGoogleFusedDeviceId();
-        if (mDeviceDataRepository.isPaired(fusedDeviceId)
-                && TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)
+        if (fusedPaired && TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)
                 && GooglePlayServicesUtil.isGooglePlayServicesAvailable(mContext) == ConnectionResult.SUCCESS) {
             if (mSpeedAndLocationDevice_GoogleFused == null) {
-                if (DEBUG) Log.i(TAG, "checkOrInitializeLocationDevices: creating Google Fused location device");
                 try {
                     mSpeedAndLocationDevice_GoogleFused = new SpeedAndLocationDevice_GoogleFused(mContext, mSensorManager);
                     applyIndoorMode(mSpeedAndLocationDevice_GoogleFused);
-                } catch (Exception e) {
-                    Log.w(TAG, "Could not initialize Google Fused location device: " + e.getMessage());
-                }
-            } else {
-                mSpeedAndLocationDevice_GoogleFused.checkOrReRegisterLocationUpdates();
-            }
+                } catch (Exception e) { Log.w(TAG, "Could not initialize Google Fused location device: " + e.getMessage()); }
+            } else { mSpeedAndLocationDevice_GoogleFused.checkOrReRegisterLocationUpdates(); }
         }
-
-        long attFusedDeviceId = mDeviceDataRepository.getAttFusedDeviceId();
-        if (mDeviceDataRepository.isPaired(attFusedDeviceId)) {
+        if (attFusedPaired) {
             if (mAttFusedDevice == null) {
-                if (DEBUG) Log.i(TAG, "checkOrInitializeLocationDevices: creating unified ATT Fused device");
                 try {
                     mAttFusedDevice = new AttFusedDevice(mContext, mSensorManager);
                     applyIndoorMode(mAttFusedDevice);
-                } catch (Exception e) {
-                    Log.w(TAG, "Could not initialize ATT Fused device: " + e.getMessage());
-                }
-            } else {
-                mAttFusedDevice.checkOrReRegisterLocationUpdates();
-            }
+                } catch (Exception e) { Log.w(TAG, "Could not initialize ATT Fused device: " + e.getMessage()); }
+            } else { mAttFusedDevice.checkOrReRegisterLocationUpdates(); }
         }
     }
 
@@ -748,14 +744,27 @@ public class DeviceManager {
 
     public void shutDown() {
         if (DEBUG) Log.d(TAG, "shutDown()");
-        mIsShutDown = true;
+        List<MyDevice> devicesToShutDown;
+        synchronized (mRemoteDeviceLifecycleLock) {
+            mIsShutDown = true;
+            devicesToShutDown = getMyDeviceList();
+            mMyRemoteDevices.clear();
+            mSearchQueue.clear();
+            mMyRemoteDeviceTries.clear();
+            mNewlyFoundDevices.clear();
+        }
+        ExecutorService ownedExec = mOwnedDbExecutor;
+        mOwnedDbExecutor = null;
+        if (ownedExec != null && !ownedExec.isShutdown()) {
+            ownedExec.shutdownNow();
+        }
         if (mPeriodicRetryCoordinator != null) mPeriodicRetryCoordinator.shutDown();
         mLiveImuHandoffGenerations.clear();
         mPendingTeardownDeviceIds.clear();
 
         stopSearchForNewRemoteDevices();
 
-        for (MyDevice myDevice : getMyDeviceList()) {
+        for (MyDevice myDevice : devicesToShutDown) {
             myDevice.shutDown();
         }
 
@@ -769,10 +778,6 @@ public class DeviceManager {
             mLastPrimaryRrBeatWallMs = 0L;
             mLastForwardedRrTimestampMs = 0L;
         }
-        mMyRemoteDevices.clear();
-        mSearchQueue.clear();
-        mMyRemoteDeviceTries.clear();
-        mNewlyFoundDevices.clear();
 
         mClockDevice = null;
         mBatteryDevice = null;
@@ -793,82 +798,27 @@ public class DeviceManager {
     }
 
     private void pairingChanged(long deviceId, boolean paired) {
-        // first, check for the location devices.
-        LocationManager locationManager = (LocationManager) mContext.getSystemService(Context.LOCATION_SERVICE);
-
-        long gpsDeviceId = mDeviceDataRepository.getSpeedAndLocationGPSDeviceId();
-        if (deviceId == gpsDeviceId) {
-            if (paired) {
-                if (mSpeedAndLocationDevice_GPS == null // paired and not yet there -> create (if we have the permission)
-                        && TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
-                    if (isProviderAvailableSafely(locationManager, LocationManager.GPS_PROVIDER)) {
-                        try {
-                            mSpeedAndLocationDevice_GPS = new SpeedAndLocationDevice_GPS(mContext, mSensorManager);
-                            applyIndoorMode(mSpeedAndLocationDevice_GPS);
-                        } catch (Exception e) {
-                            Log.w(TAG, "Could not create GPS location device on pairing change: " + e.getMessage());
-                        }
-                    }
-                } else if (mSpeedAndLocationDevice_GPS != null) {
-                    mSpeedAndLocationDevice_GPS.checkOrReRegisterLocationUpdates();
-                }
-            } else if (mSpeedAndLocationDevice_GPS != null) { // destroy if unpaired and exists
-                mSpeedAndLocationDevice_GPS.shutDown();
-                mSpeedAndLocationDevice_GPS = null;
+        runOnDbExecutor(() -> {
+            if (mIsShutDown) return;
+            long gpsDeviceId = mDeviceRegistry.getSpeedAndLocationGPSDeviceId();
+            if (deviceId == gpsDeviceId) {
+                runOnMainExecutor(() -> applyGpsPairingChange(paired));
+                return;
             }
-            return;
-        }
-
-        long fusedDeviceId = mDeviceDataRepository.getSpeedAndLocationGoogleFusedDeviceId();
-        if (deviceId == fusedDeviceId) {
-            if (paired) {
-                if (mSpeedAndLocationDevice_GoogleFused == null // if it does not exist
-                        && TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)) { // and we have the permission to do so
-                    try {
-                        mSpeedAndLocationDevice_GoogleFused = new SpeedAndLocationDevice_GoogleFused(mContext, mSensorManager);
-                        applyIndoorMode(mSpeedAndLocationDevice_GoogleFused);
-                    } catch (Exception e) {
-                        Log.w(TAG, "Could not create Google Fused location device on pairing change: " + e.getMessage());
-                    }
-                } else if (mSpeedAndLocationDevice_GoogleFused != null) {
-                    mSpeedAndLocationDevice_GoogleFused.checkOrReRegisterLocationUpdates();
-                }
-            } else if (mSpeedAndLocationDevice_GoogleFused != null) { // destroy if unpaired and exists
-                mSpeedAndLocationDevice_GoogleFused.shutDown();
-                mSpeedAndLocationDevice_GoogleFused = null;
+            long fusedDeviceId = mDeviceRegistry.getSpeedAndLocationGoogleFusedDeviceId();
+            if (deviceId == fusedDeviceId) {
+                runOnMainExecutor(() -> applyFusedPairingChange(paired));
+                return;
             }
-            return;
-        }
-
-        long attFusedDeviceId = mDeviceDataRepository.getAttFusedDeviceId();
-        if (deviceId == attFusedDeviceId) {
-            if (paired) {
-                if (mAttFusedDevice == null) {
-                    try {
-                        mAttFusedDevice = new AttFusedDevice(mContext, mSensorManager);
-                        applyIndoorMode(mAttFusedDevice);
-                    } catch (Exception e) {
-                        Log.w(TAG, "Could not create ATT Fused device on pairing change: " + e.getMessage());
-                    }
-                } else {
-                    mAttFusedDevice.checkOrReRegisterLocationUpdates();
-                }
-            } else if (mAttFusedDevice != null) {
-                mAttFusedDevice.shutDown();
-                mAttFusedDevice = null;
+            long attFusedDeviceId = mDeviceRegistry.getAttFusedDeviceId();
+            if (deviceId == attFusedDeviceId) {
+                runOnMainExecutor(() -> applyAttFusedPairingChange(paired));
+                return;
             }
-            return;
-        }
-
-        if (mMyRemoteDevices.containsKey(deviceId)) {
-            if (paired) {  // mMyRemoteDevices should contain only paired devices, so this should never ever happen!
-                Log.d(TAG, "BUG: an already paired device became paired");
-            } else {
-                removeAndStopRemoteDevice(deviceId);
-            }
-        } else { // device not yet in map
-            if (!paired) {
-                PolarOfflineGattCoordinator.forceDisconnectDevice(mContext, mDeviceDataRepository.getBluetoothMACAddress(deviceId), null);
+            if (mMyRemoteDevices.containsKey(deviceId)) {
+                if (!paired) removeAndStopRemoteDevice(deviceId);
+            } else if (!paired) {
+                PolarOfflineGattCoordinator.forceDisconnectDevice(mContext, mDeviceRegistry.getBluetoothMACAddress(deviceId), null);
             } else {
                 if (isFreeTierQuotaRestricted() && mMyRemoteDevices.size() >= com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
                     Log.i(TAG, "pairingChanged(): Free tier external sensor quota reached (" + mMyRemoteDevices.size() + "), clamping connection for device " + deviceId);
@@ -876,15 +826,54 @@ public class DeviceManager {
                 }
                 MyRemoteDevice myRemoteDevice = createRemoteDevice(deviceId);
                 if (myRemoteDevice != null) {
-                    mMyRemoteDeviceTries.put(myRemoteDevice, Math.max(1, TrainingApplication.getNumberOfSearchTries()));
-                    synchronized (mSearchQueue) {
-                        if (!isSearchingForARemoteDevice()) {
-                            searchForNextRemoteDevice();
+                    boolean active;
+                    synchronized (mRemoteDeviceLifecycleLock) {
+                        active = !mIsShutDown && mMyRemoteDevices.get(deviceId) == myRemoteDevice;
+                        if (active) {
+                            mMyRemoteDeviceTries.put(myRemoteDevice, Math.max(1, TrainingApplication.getNumberOfSearchTries()));
+                        }
+                    }
+                    if (active) {
+                        synchronized (mSearchQueue) {
+                            if (!mIsShutDown && !isSearchingForARemoteDevice()) searchForNextRemoteDevice();
                         }
                     }
                 }
             }
-        }
+        });
+    }
+
+    private synchronized void applyGpsPairingChange(boolean paired) {
+        if (mIsShutDown) return;
+        LocationManager lm = (LocationManager) mContext.getSystemService(Context.LOCATION_SERVICE);
+        if (paired) {
+            if (mSpeedAndLocationDevice_GPS == null && TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                if (isProviderAvailableSafely(lm, LocationManager.GPS_PROVIDER)) {
+                    try { mSpeedAndLocationDevice_GPS = new SpeedAndLocationDevice_GPS(mContext, mSensorManager); applyIndoorMode(mSpeedAndLocationDevice_GPS); }
+                    catch (Exception e) { Log.w(TAG, "Could not create GPS location device on pairing change: " + e.getMessage()); }
+                }
+            } else if (mSpeedAndLocationDevice_GPS != null) { mSpeedAndLocationDevice_GPS.checkOrReRegisterLocationUpdates(); }
+        } else if (mSpeedAndLocationDevice_GPS != null) { mSpeedAndLocationDevice_GPS.shutDown(); mSpeedAndLocationDevice_GPS = null; }
+    }
+
+    private synchronized void applyFusedPairingChange(boolean paired) {
+        if (mIsShutDown) return;
+        if (paired) {
+            if (mSpeedAndLocationDevice_GoogleFused == null && TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
+                try { mSpeedAndLocationDevice_GoogleFused = new SpeedAndLocationDevice_GoogleFused(mContext, mSensorManager); applyIndoorMode(mSpeedAndLocationDevice_GoogleFused); }
+                catch (Exception e) { Log.w(TAG, "Could not create Google Fused location device on pairing change: " + e.getMessage()); }
+            } else if (mSpeedAndLocationDevice_GoogleFused != null) { mSpeedAndLocationDevice_GoogleFused.checkOrReRegisterLocationUpdates(); }
+        } else if (mSpeedAndLocationDevice_GoogleFused != null) { mSpeedAndLocationDevice_GoogleFused.shutDown(); mSpeedAndLocationDevice_GoogleFused = null; }
+    }
+
+    private synchronized void applyAttFusedPairingChange(boolean paired) {
+        if (mIsShutDown) return;
+        if (paired) {
+            if (mAttFusedDevice == null) {
+                try { mAttFusedDevice = new AttFusedDevice(mContext, mSensorManager); applyIndoorMode(mAttFusedDevice); }
+                catch (Exception e) { Log.w(TAG, "Could not create ATT Fused device on pairing change: " + e.getMessage()); }
+            } else { mAttFusedDevice.checkOrReRegisterLocationUpdates(); }
+        } else if (mAttFusedDevice != null) { mAttFusedDevice.shutDown(); mAttFusedDevice = null; }
     }
 
     protected void searchForNextRemoteDevice() {
@@ -944,48 +933,43 @@ public class DeviceManager {
     }
 
     public void startSearchForPairedDevices() {
+        runOnDbExecutor(this::executeStartSearchForPairedDevicesOnDbThread);
+    }
+
+    private void executeStartSearchForPairedDevicesOnDbThread() {
+        if (mIsShutDown) return;
         if (DEBUG) Log.i(TAG, "startSearchForPairedDevices()");
 
         if (isSearchingForARemoteDevice()) {
             if (DEBUG)
                 Log.i(TAG, "in startSearchForPairedDevices(): already searching => stop this search");
-            return;  //immediately return when we are already searching
+            return;
         }
         getPeriodicRetryCoordinator().cancelAllPending();
 
-
-        // first, save all existing devices
         LinkedList<MyRemoteDevice> existingRemoteDevices = getRemoteDeviceList();
-
-        // create all paired devices and add them to the search queue (thereby existing devices will not be recreated)
-        createPairedRemoteDevices(Protocol.ANT_PLUS);  // TODO: first check whether ANT_PLUS is available?
-        createPairedRemoteDevices(Protocol.BLUETOOTH_LE); // TODO: check whether BT is available,
-        if (DEBUG) Log.i(TAG, "in startSearchForPairedDevices(): added all paired remote devices");
-
-        // copy the existing remote devices to the head of the search queue
-        // we want to search for existing devices first
-        // they were already available
-        for (MyRemoteDevice myRemoteDevice : existingRemoteDevices) {
-            if (DEBUG)
-                Log.i(TAG, "adding existing device with ID " + myRemoteDevice.getDeviceId() + " to the head of the search queue");
-            mSearchQueue.addFirst(myRemoteDevice);
-        }
-
-        // Defense-in-depth external hardware connection clamping on Free tier (REQ-SET-084.7, ATT-9931)
-        if (isFreeTierQuotaRestricted() && mSearchQueue.size() > com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
-            Log.i(TAG, "startSearchForPairedDevices(): Clamping search queue from " + mSearchQueue.size() + " to " + com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES + " on Free tier");
-            while (mSearchQueue.size() > com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
-                mSearchQueue.removeLast();
+        createPairedRemoteDevices(Protocol.ANT_PLUS);
+        createPairedRemoteDevices(Protocol.BLUETOOTH_LE);
+        synchronized (mRemoteDeviceLifecycleLock) {
+            if (mIsShutDown) return;
+            if (DEBUG) Log.i(TAG, "in startSearchForPairedDevices(): added all paired remote devices");
+            for (MyRemoteDevice myRemoteDevice : existingRemoteDevices) {
+                if (DEBUG) Log.i(TAG, "adding existing device with ID " + myRemoteDevice.getDeviceId() + " to the head of the search queue");
+                mSearchQueue.addFirst(myRemoteDevice);
+            }
+            if (isFreeTierQuotaRestricted() && mSearchQueue.size() > com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
+                Log.i(TAG, "startSearchForPairedDevices(): Clamping search queue from " + mSearchQueue.size() + " to " + com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES + " on Free tier");
+                while (mSearchQueue.size() > com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
+                    mSearchQueue.removeLast();
+                }
+            }
+            mMyRemoteDeviceTries.clear();
+            for (MyRemoteDevice myRemoteDevice : mSearchQueue) {
+                mMyRemoteDeviceTries.put(myRemoteDevice, TrainingApplication.getNumberOfSearchTries());
             }
         }
+        if (mIsShutDown) return;
 
-        // give all devices the same number of chances ...
-        mMyRemoteDeviceTries.clear();
-        for (MyRemoteDevice myRemoteDevice : mSearchQueue) {
-            mMyRemoteDeviceTries.put(myRemoteDevice, TrainingApplication.getNumberOfSearchTries());
-        }
-
-        // now, start searching
         mContext.sendBroadcast(new Intent(BANALService.SEARCHING_STARTED_FOR_ALL_INTENT)
                 .setPackage(mContext.getPackageName()));
         searchForNextRemoteDevice();
@@ -1230,64 +1214,46 @@ public class DeviceManager {
      * instance before creating and searching for its replacement ({@code REQ-CON-050.1}).
      */
     private void polarLiveImuChanged(final long deviceId, final boolean enabled) {
-        if (mIsShutDown || deviceId <= 0) {
-            return;
-        }
-        if (!mDeviceDataRepository.isPaired(deviceId)) {
-            return;
-        }
-        Protocol protocol = mDeviceDataRepository.getProtocol(deviceId);
-        DeviceType deviceType = mDeviceDataRepository.getDeviceType(deviceId);
-        if (protocol != Protocol.BLUETOOTH_LE || deviceType != DeviceType.HRM) {
-            return;
-        }
-
-        String address = mDeviceDataRepository.getBluetoothMACAddress(deviceId);
-        boolean wantsBridge = mSdkInt >= Build.VERSION_CODES.TIRAMISU
-                && enabled
-                && mDeviceDataRepository.isPolarLiveImuBridgeEligible(deviceId, address);
-
-        MyRemoteDevice current = mMyRemoteDevices.get(deviceId);
-        if (current != null && !mPendingTeardownDeviceIds.contains(deviceId)) {
-            boolean alreadyMatching = wantsBridge
-                    ? (current instanceof PolarOnlineStreamingBridge)
-                    : (current instanceof BTLEHeartRateDevice);
-            if (alreadyMatching) {
-                return;
+        if (mIsShutDown || deviceId <= 0) return;
+        runOnDbExecutor(() -> {
+            if (mIsShutDown || !mDeviceRegistry.isPaired(deviceId)) return;
+            Protocol protocol = mDeviceRegistry.getProtocol(deviceId);
+            DeviceType deviceType = mDeviceRegistry.getDeviceType(deviceId);
+            if (protocol != Protocol.BLUETOOTH_LE || deviceType != DeviceType.HRM) return;
+            String address = mDeviceRegistry.getBluetoothMACAddress(deviceId);
+            boolean wantsBridge = mSdkInt >= Build.VERSION_CODES.TIRAMISU
+                    && enabled
+                    && mDeviceRegistry.isPolarLiveImuBridgeEligible(deviceId, address);
+            MyRemoteDevice current = mMyRemoteDevices.get(deviceId);
+            if (current != null && !mPendingTeardownDeviceIds.contains(deviceId)) {
+                boolean alreadyMatching = wantsBridge ? (current instanceof PolarOnlineStreamingBridge) : (current instanceof BTLEHeartRateDevice);
+                if (alreadyMatching) return;
             }
-        }
-
-        mLiveImuHandoffGenerations
-                .computeIfAbsent(deviceId, id -> new AtomicLong(0L))
-                .incrementAndGet();
-
-        if (!mPendingTeardownDeviceIds.add(deviceId)) {
-            // An async GATT/bridge teardown is already in flight for deviceId; its completion
-            // callback will evaluate the latest persisted state once teardown finishes.
-            return;
-        }
-
-        if (current != null) {
-            removeAndStopRemoteDevice(deviceId, () -> onLiveImuTeardownComplete(deviceId));
-        } else {
-            onLiveImuTeardownComplete(deviceId);
-        }
+            mLiveImuHandoffGenerations.computeIfAbsent(deviceId, id -> new AtomicLong(0L)).incrementAndGet();
+            if (!mPendingTeardownDeviceIds.add(deviceId)) return;
+            if (current != null) {
+                removeAndStopRemoteDevice(deviceId, () -> onLiveImuTeardownComplete(deviceId));
+            } else {
+                onLiveImuTeardownComplete(deviceId);
+            }
+        });
     }
 
     private void onLiveImuTeardownComplete(long deviceId) {
-        mPendingTeardownDeviceIds.remove(deviceId);
-        if (mIsShutDown || !mDeviceDataRepository.isPaired(deviceId) || mMyRemoteDevices.containsKey(deviceId)) {
-            return;
-        }
-        MyRemoteDevice replacement = createRemoteDevice(deviceId);
-        if (replacement != null) {
-            mMyRemoteDeviceTries.put(replacement, Math.max(1, TrainingApplication.getNumberOfSearchTries()));
-            synchronized (mSearchQueue) {
-                if (!isSearchingForARemoteDevice()) {
-                    searchForNextRemoteDevice();
+        runOnDbExecutor(() -> {
+            try {
+                if (mIsShutDown || !mDeviceRegistry.isPaired(deviceId) || mMyRemoteDevices.containsKey(deviceId)) return;
+                MyRemoteDevice replacement = createRemoteDevice(deviceId);
+                if (replacement != null && !mIsShutDown) {
+                    mMyRemoteDeviceTries.put(replacement, Math.max(1, TrainingApplication.getNumberOfSearchTries()));
+                    synchronized (mSearchQueue) {
+                        if (!isSearchingForARemoteDevice()) searchForNextRemoteDevice();
+                    }
                 }
+            } finally {
+                mPendingTeardownDeviceIds.remove(deviceId);
             }
-        }
+        });
     }
 
     protected void removeAndStopRemoteDevice(long deviceId) {
@@ -1367,17 +1333,31 @@ public class DeviceManager {
                 if (DEBUG) Log.d(TAG, "ANT device not supported");
         }
 
-        MyRemoteDevice deviceToRegister = myANTDevice != null ? myANTDevice : myRemoteDevice;
-        if (deviceToRegister != null) {
-            MyRemoteDevice existing = mMyRemoteDevices.putIfAbsent(deviceID, deviceToRegister);
-            if (existing != null) {
-                deviceToRegister.shutDown();
-                return null;
-            }
-            attachIfRrBeatSource(deviceToRegister);
-            mSearchQueue.addFirst(deviceToRegister);
-        }
+        return registerCreatedRemoteDevice(deviceID, myANTDevice != null ? myANTDevice : myRemoteDevice);
+    }
 
+    @Nullable
+    private MyRemoteDevice registerCreatedRemoteDevice(long deviceID, @Nullable MyRemoteDevice deviceToRegister) {
+        if (deviceToRegister == null) return null;
+        boolean rejected;
+        synchronized (mRemoteDeviceLifecycleLock) {
+            if (mIsShutDown) {
+                rejected = true;
+            } else {
+                MyRemoteDevice existing = mMyRemoteDevices.putIfAbsent(deviceID, deviceToRegister);
+                if (existing != null) {
+                    rejected = true;
+                } else {
+                    attachIfRrBeatSource(deviceToRegister);
+                    mSearchQueue.addFirst(deviceToRegister);
+                    rejected = false;
+                }
+            }
+        }
+        if (rejected) {
+            deviceToRegister.shutDown();
+            return null;
+        }
         return deviceToRegister;
     }
 
@@ -1397,7 +1377,7 @@ public class DeviceManager {
             case HRM:
                 if (DEBUG) Log.d(TAG, "create new HR device");
                 if (mSdkInt >= Build.VERSION_CODES.TIRAMISU
-                        && mDeviceDataRepository.isPolarLiveImuBridgeEligible(deviceID, address)) {
+                        && mDeviceRegistry.isPolarLiveImuBridgeEligible(deviceID, address)) {
                     polarBridgeDevice = new PolarOnlineStreamingBridge(mContext, mSensorManager, deviceID, address);
                 } else {
                     myBTLEDevice = new BTLEHeartRateDevice(mContext, mSensorManager, deviceID, address);
@@ -1438,34 +1418,23 @@ public class DeviceManager {
                 Log.i(TAG, "Bluetooth device not yet supported");
         }
 
-        MyRemoteDevice deviceToRegister = polarBridgeDevice != null ? polarBridgeDevice : myBTLEDevice;
-        if (deviceToRegister != null) {
-            MyRemoteDevice existing = mMyRemoteDevices.putIfAbsent(deviceID, deviceToRegister);
-            if (existing != null) {
-                deviceToRegister.shutDown();
-                return null;
-            }
-            attachIfRrBeatSource(deviceToRegister);
-            mSearchQueue.addFirst(deviceToRegister);
-        }
-
-        return deviceToRegister;
+        return registerCreatedRemoteDevice(deviceID, polarBridgeDevice != null ? polarBridgeDevice : myBTLEDevice);
     }
 
     // TODO: code is very similar to createPairedRemoteDevices, so the code might be merged?
     protected MyRemoteDevice createRemoteDevice(long deviceId) {
-        Protocol protocol = mDeviceDataRepository.getProtocol(deviceId);
-        DeviceType deviceType = mDeviceDataRepository.getDeviceType(deviceId);
+        Protocol protocol = mDeviceRegistry.getProtocol(deviceId);
+        DeviceType deviceType = mDeviceRegistry.getDeviceType(deviceId);
         MyRemoteDevice myRemoteDevice = null;
 
         if (protocol != null) {
             switch (protocol) {
                 case ANT_PLUS:
-                    int antDeviceNumber = mDeviceDataRepository.getAntDeviceNumber(deviceId);
+                    int antDeviceNumber = mDeviceRegistry.getAntDeviceNumber(deviceId);
                     myRemoteDevice = createNewANTDevice(deviceId, deviceType, antDeviceNumber);
                     break;
                 case BLUETOOTH_LE:
-                    String address = mDeviceDataRepository.getBluetoothMACAddress(deviceId);
+                    String address = mDeviceRegistry.getBluetoothMACAddress(deviceId);
                     myRemoteDevice = createNewBluetoothLEDevice(deviceId, deviceType, address);
                     break;
             }
@@ -1477,8 +1446,8 @@ public class DeviceManager {
     public void createPairedRemoteDevices(Protocol protocol) {
         if (DEBUG) Log.d(TAG, "createPairedRemoteDevices()");
 
-        List<PairedRemoteDeviceDto> pairedDevices = mDeviceDataRepository.getPairedRemoteDevices(protocol);
-        for (PairedRemoteDeviceDto device : pairedDevices) {
+        List<PairedRemoteDeviceRecord> pairedDevices = mDeviceRegistry.getPairedRemoteDeviceRecords(protocol);
+        for (PairedRemoteDeviceRecord device : pairedDevices) {
             if (device.isPaired()) {
                 if (isFreeTierQuotaRestricted() && mMyRemoteDevices.size() >= com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
                     Log.i(TAG, "createPairedRemoteDevices(): Free tier external sensor quota reached (" + mMyRemoteDevices.size() + "), clamping connection");
@@ -1590,50 +1559,53 @@ public class DeviceManager {
         requeueStrandedNewlyFoundDevices(newlyFoundSnapshot);
     }
 
-    /** Post-discovery safety net for stranded paired newly found sensors ({@code REQ-CON-068.3}). */
+    /** Post-discovery safety net for stranded paired newly found sensors ({@code REQ-CON-068.3}, {@code REQ-SET-147.1}). */
     private void requeueStrandedNewlyFoundDevices(Set<Long> newlyFoundSnapshot) {
         if (mIsShutDown || newlyFoundSnapshot.isEmpty() || TrainingApplication.getTrackingMode() == TrackingMode.TRACKING) return;
-        boolean queuedDuringActiveSearch = false;
-        int tries = -1;
-        for (Long deviceId : newlyFoundSnapshot) {
-            if (deviceId == null || deviceId <= 0 || !mDeviceDataRepository.isPaired(deviceId)) continue;
-            MyRemoteDevice existing = mMyRemoteDevices.get(deviceId);
-            if (existing != null && existing.isReceivingData()) continue;
-            final boolean alreadyActiveOrQueued;
-            final boolean idle;
-            synchronized (mSearchQueue) {
-                alreadyActiveOrQueued = existing != null && (existing == cMyRemoteDeviceCurrentlySearchingFor || mSearchQueue.contains(existing));
-                idle = !isSearchingForARemoteDevice();
-            }
-            if (alreadyActiveOrQueued) continue;
-            if (idle) {
-                startSearchForPairedDevices();
-                return;
-            }
-            if (tries < 0) tries = Math.max(1, TrainingApplication.getNumberOfSearchTries());
-            if (existing == null) {
-                if (isFreeTierQuotaRestricted() && mMyRemoteDevices.size() >= com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) continue;
-                // createRemoteDevice() already inserts into mSearchQueue (addFirst); invoke strictly outside mSearchQueue lock.
-                MyRemoteDevice recreated = createRemoteDevice(deviceId);
-                if (recreated != null) {
-                    mMyRemoteDeviceTries.put(recreated, tries);
-                    queuedDuringActiveSearch = true;
-                }
-            } else {
+        runOnDbExecutor(() -> {
+            if (mIsShutDown || TrainingApplication.getTrackingMode() == TrackingMode.TRACKING) return;
+            boolean queuedDuringActiveSearch = false;
+            int tries = -1;
+            for (Long deviceId : newlyFoundSnapshot) {
+                if (mIsShutDown) return;
+                if (deviceId == null || deviceId <= 0 || !mDeviceRegistry.isPaired(deviceId)) continue;
+                MyRemoteDevice existing = mMyRemoteDevices.get(deviceId);
+                if (existing != null && existing.isReceivingData()) continue;
+                final boolean alreadyActiveOrQueued;
+                final boolean idle;
                 synchronized (mSearchQueue) {
-                    if (!existing.isReceivingData() && existing != cMyRemoteDeviceCurrentlySearchingFor && !mSearchQueue.contains(existing)) {
-                        mMyRemoteDeviceTries.put(existing, tries);
-                        mSearchQueue.addLast(existing);
+                    alreadyActiveOrQueued = existing != null && (existing == cMyRemoteDeviceCurrentlySearchingFor || mSearchQueue.contains(existing));
+                    idle = !isSearchingForARemoteDevice();
+                }
+                if (alreadyActiveOrQueued) continue;
+                if (idle) {
+                    startSearchForPairedDevices();
+                    return;
+                }
+                if (tries < 0) tries = Math.max(1, TrainingApplication.getNumberOfSearchTries());
+                if (existing == null) {
+                    if (isFreeTierQuotaRestricted() && mMyRemoteDevices.size() >= com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) continue;
+                    MyRemoteDevice recreated = createRemoteDevice(deviceId);
+                    if (recreated != null) {
+                        mMyRemoteDeviceTries.put(recreated, tries);
                         queuedDuringActiveSearch = true;
+                    }
+                } else {
+                    synchronized (mSearchQueue) {
+                        if (!existing.isReceivingData() && existing != cMyRemoteDeviceCurrentlySearchingFor && !mSearchQueue.contains(existing)) {
+                            mMyRemoteDeviceTries.put(existing, tries);
+                            mSearchQueue.addLast(existing);
+                            queuedDuringActiveSearch = true;
+                        }
                     }
                 }
             }
-        }
-        if (queuedDuringActiveSearch) {
-            synchronized (mSearchQueue) {
-                if (!isSearchingForARemoteDevice() && !mSearchQueue.isEmpty()) searchForNextRemoteDevice();
+            if (queuedDuringActiveSearch && !mIsShutDown) {
+                synchronized (mSearchQueue) {
+                    if (!isSearchingForARemoteDevice() && !mSearchQueue.isEmpty()) searchForNextRemoteDevice();
+                }
             }
-        }
+        });
     }
 
     protected void sendNewDeviceFoundBroadcast(long deviceId) {

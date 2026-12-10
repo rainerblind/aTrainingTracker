@@ -209,13 +209,16 @@ fun SportTypesTabsScreen(
                                 SportTypeCard(
                                     item = item,
                                     onConfigClick = { itemToEdit = item },
-                                    onStatsClick = { item ->
-                                        // 1. Fetch detailed periods from ViewModel
-                                        val periods = viewModel.getDetailedStats(item.name, item.id, item.firstUsed)
-                                        // 2. Combine with the "Total" stats already in the item
-                                        val allStats = listOf(item.statsData) + periods
-                                        // 3. Show the sheet
-                                        statsToShow = Pair(item.name, allStats)
+                                    onStatsClick = { clickedItem ->
+                                        coroutineScope.launch {
+                                            val periods = viewModel.getDetailedStats(
+                                                clickedItem.name,
+                                                clickedItem.id,
+                                                clickedItem.firstUsed
+                                            )
+                                            val allStats = listOf(clickedItem.statsData) + periods
+                                            statsToShow = Pair(clickedItem.name, allStats)
+                                        }
                                     },
                                     onDelete = { itemToDelete = item }
                                 )

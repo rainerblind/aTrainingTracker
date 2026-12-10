@@ -126,7 +126,7 @@ class DeviceManagerTeardownTest {
         val deviceManager = DeviceManager(mockBanalService, mockSensorManager, mockRepo)
         deviceManager.createPairedRemoteDevices(Protocol.BLUETOOTH_LE)
 
-        verify(exactly = 1) { mockRepo.getPairedRemoteDevices(Protocol.BLUETOOTH_LE) }
+        verify(exactly = 1) { mockRepo.getPairedRemoteDeviceRecords(Protocol.BLUETOOTH_LE) }
     }
 
     /**
@@ -322,6 +322,72 @@ class DeviceManagerTeardownTest {
             deviceManager.shutDown()
         } finally {
             com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator.resetForTesting()
+        }
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-147.1")
+    fun testConcurrentShutdownDuringOffMainRemoteCreation_noLeakedDeviceAndShutsDownLateDevice() {
+        val deviceId = 88L
+        val mac = "AA:BB:CC:DD:EE:88"
+        val enteredCreation = java.util.concurrent.CountDownLatch(1)
+        val allowFinishCreation = java.util.concurrent.CountDownLatch(1)
+        val taskFinished = java.util.concurrent.CountDownLatch(1)
+
+        val mockRepo = mockk<DeviceRegistryGateway>(relaxed = true)
+        every { mockRepo.getSpeedAndLocationGPSDeviceId() } returns 1L
+        every { mockRepo.getSpeedAndLocationGoogleFusedDeviceId() } returns 2L
+        every { mockRepo.getAttFusedDeviceId() } returns 3L
+        every { mockRepo.getProtocol(deviceId) } returns Protocol.BLUETOOTH_LE
+        every { mockRepo.getDeviceType(deviceId) } returns DeviceType.HRM
+        every { mockRepo.getBluetoothMACAddress(deviceId) } answers {
+            enteredCreation.countDown()
+            allowFinishCreation.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            mac
+        }
+        every { mockRepo.isPolarLiveImuBridgeEligible(any(), any()) } returns false
+        every { TrainingApplication.getNumberOfSearchTries() } returns 2
+
+        mockkConstructor(BTLEHeartRateDevice::class)
+        every { anyConstructed<BTLEHeartRateDevice>().deviceId } returns deviceId
+        every { anyConstructed<BTLEHeartRateDevice>().deviceType } returns DeviceType.HRM
+        every { anyConstructed<BTLEHeartRateDevice>().startSearching() } just Runs
+        every { anyConstructed<BTLEHeartRateDevice>().shutDown() } just Runs
+
+        val bgExec = java.util.concurrent.Executors.newSingleThreadExecutor()
+        val trackedExec = java.util.concurrent.Executor { r ->
+            bgExec.execute {
+                try {
+                    r.run()
+                } finally {
+                    if (enteredCreation.count == 0L) taskFinished.countDown()
+                }
+            }
+        }
+        try {
+            val dm = DeviceManager(mockBanalService, mockSensorManager, mockRepo, trackedExec, java.util.concurrent.Executor(Runnable::run))
+            val receiverField = DeviceManager::class.java.getDeclaredField("mPairingChangedReceiver").apply { isAccessible = true }
+            val receiver = receiverField.get(dm) as android.content.BroadcastReceiver
+            val pairIntent = mockk<Intent>(relaxed = true)
+            every { pairIntent.hasExtra(BANALService.PAIRED) } returns true
+            every { pairIntent.hasExtra(BANALService.DEVICE_ID) } returns true
+            every { pairIntent.getLongExtra(BANALService.DEVICE_ID, -1) } returns deviceId
+            every { pairIntent.getBooleanExtra(BANALService.PAIRED, true) } returns true
+
+            receiver.onReceive(mockBanalService, pairIntent)
+            assertTrue("Background DB thread must enter remote device creation", enteredCreation.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            // Concurrent shutDown() while off-main remote creation is in flight
+            dm.shutDown()
+            allowFinishCreation.countDown()
+            assertTrue("Background creation task must finish cleanly", taskFinished.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            assertTrue("mMyRemoteDevices must be empty after concurrent shutDown()", dm.mMyRemoteDevices.isEmpty())
+            assertTrue("mSearchQueue must be empty after concurrent shutDown()", dm.searchQueue.isEmpty())
+            verify(atLeast = 1) { anyConstructed<BTLEHeartRateDevice>().shutDown() }
+            verify(exactly = 0) { anyConstructed<BTLEHeartRateDevice>().startSearching() }
+        } finally {
+            bgExec.shutdownNow()
         }
     }
 }

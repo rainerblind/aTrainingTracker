@@ -18,6 +18,7 @@ import argparse
 import contextlib
 import errno
 import fcntl
+import json
 import os
 import re
 import shutil
@@ -34,6 +35,20 @@ CMD_TIMEOUT_EXIT_CODE = 124
 DEFAULT_WARM_VERIFY_WORKTREE = os.path.expanduser("~/.cache/att_wt_verify_warm")
 WARM_WORKTREE_ENV_VAR = "ATT_WARM_VERIFY_WORKTREE"
 WARM_CONFIG_SYMLINKS = ("local.properties", "secrets.properties", ".env.jira")
+DEFAULT_REPO_WORKTREE_MARKERS = (
+    "att_wt_verify_warm",
+    "aTrainingTracker",
+    ".gemini/antigravity/worktrees/",
+)
+DEFAULT_PROCESS_GRACE_SEC = 1.0
+
+
+class _SignalInterrupt(BaseException):
+    """Internal signal exception so finally/lock cleanup runs on SIGTERM/SIGINT."""
+
+    def __init__(self, signum):
+        super().__init__(f"Received termination signal {signum}")
+        self.signum = signum
 
 
 def _acquire_flock_with_sigalrm(fd, lock_path, timeout_sec):
@@ -193,23 +208,64 @@ def sprint_lock(
             pass
 
 
-def _terminate_process_group(proc, pgid=None):
-    """Terminates the child process group (SIGTERM then SIGKILL) before reaping."""
+def _is_process_group_alive(pgid):
+    """Returns True if any non-reaped process remains in POSIX process group pgid."""
+    if pgid is None or not hasattr(os, "killpg"):
+        return False
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _terminate_process_group(proc, pgid=None, grace_sec=DEFAULT_PROCESS_GRACE_SEC):
+    """
+    Terminates the entire child process group (SIGTERM, bounded wait checking both
+    leader and group liveness, then SIGKILL fallback) before reaping.
+    """
+    proc_exited = proc.poll() is not None
     if pgid is not None and hasattr(os, "killpg"):
-        for sig, pause in ((signal.SIGTERM, 0.1), (signal.SIGKILL, 0.0)):
+        if proc_exited and not _is_process_group_alive(pgid):
+            return
+        try:
+            os.killpg(pgid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+
+        deadline = time.monotonic() + max(0.0, float(grace_sec))
+        while time.monotonic() < deadline:
+            proc_exited = proc.poll() is not None
+            if proc_exited and not _is_process_group_alive(pgid):
+                break
+            time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
+
+        proc_exited = proc.poll() is not None
+        if not proc_exited or _is_process_group_alive(pgid):
             try:
-                os.killpg(pgid, sig)
+                os.killpg(pgid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError, OSError):
                 pass
-            if pause > 0:
-                time.sleep(pause)
     else:
+        if proc_exited:
+            return
         try:
             proc.terminate()
-            time.sleep(0.1)
-            proc.kill()
         except OSError:
             pass
+        deadline = time.monotonic() + max(0.0, float(grace_sec))
+        while proc.poll() is None and time.monotonic() < deadline:
+            time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
+        if proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
     try:
         proc.wait(timeout=2.0)
     except (subprocess.TimeoutExpired, OSError):
@@ -219,8 +275,8 @@ def _terminate_process_group(proc, pgid=None):
 def _run_subprocess(cmd, cwd=None, cmd_timeout_sec=None):
     """
     Runs cmd with stdin=DEVNULL in its own session (preventing PTY SIGTTIN/SIGTTOU
-    lock wedges), enforces optional cmd_timeout_sec, and cleanly terminates the
-    entire child process tree on timeout or interruption.
+    lock wedges), propagates SIGTERM/SIGINT to the child process group while
+    cleanly restoring previous signal handlers, and enforces optional cmd_timeout_sec.
     """
     if cmd_timeout_sec is not None and float(cmd_timeout_sec) <= 0.0:
         raise ValueError(f"cmd_timeout_sec must be > 0, got {cmd_timeout_sec}")
@@ -239,6 +295,22 @@ def _run_subprocess(cmd, cwd=None, cmd_timeout_sec=None):
 
     proc = subprocess.Popen(cmd_arg, **popen_kwargs)
     pgid = proc.pid if os.name == "posix" else None
+
+    installed_handlers = {}
+    if threading.current_thread() is threading.main_thread():
+        def _on_signal(signum, _frame):
+            raise _SignalInterrupt(signum)
+
+        for sig_name in ("SIGINT", "SIGTERM"):
+            sig = getattr(signal, sig_name, None)
+            if sig is None:
+                continue
+            prev_handler = signal.getsignal(sig)
+            if prev_handler == signal.SIG_IGN:
+                continue
+            installed_handlers[sig] = prev_handler
+            signal.signal(sig, _on_signal)
+
     try:
         return proc.wait(timeout=timeout_val)
     except subprocess.TimeoutExpired:
@@ -249,9 +321,20 @@ def _run_subprocess(cmd, cwd=None, cmd_timeout_sec=None):
             flush=True,
         )
         return CMD_TIMEOUT_EXIT_CODE
+    except _SignalInterrupt as sig_exc:
+        # Ignore re-entrant termination signals while tearing down the child group.
+        for sig in installed_handlers:
+            signal.signal(sig, signal.SIG_IGN)
+        _terminate_process_group(proc, pgid=pgid)
+        if sig_exc.signum == getattr(signal, "SIGINT", None):
+            raise KeyboardInterrupt from sig_exc
+        raise
     except BaseException:
         _terminate_process_group(proc, pgid=pgid)
         raise
+    finally:
+        for sig, prev_handler in installed_handlers.items():
+            signal.signal(sig, prev_handler)
 
 
 def is_lock_busy(lock_path=DEFAULT_LOCK_FILE):
@@ -1289,6 +1372,313 @@ def run_in_warm_worktree(
         )
 
 
+def _read_proc_ppid(pid_dir):
+    """Reads PPID from /proc/<pid>/stat safely, handling spaces/parens in comm."""
+    stat_path = os.path.join(pid_dir, "stat")
+    try:
+        with open(stat_path, "r", encoding="utf-8", errors="replace") as fh:
+            raw = fh.read().strip()
+    except OSError:
+        return None
+    rparen = raw.rfind(")")
+    if rparen == -1:
+        return None
+    fields = raw[rparen + 1 :].split()
+    if len(fields) < 2:
+        return None
+    try:
+        return int(fields[1])
+    except ValueError:
+        return None
+
+
+def collect_ancestor_pids(pid=None, proc_root="/proc"):
+    """Returns {pid} union all ancestor PIDs up to init/1 so caller & parents are immune."""
+    cur = int(os.getpid() if pid is None else pid)
+    ancestors = {cur}
+    if not proc_root or not os.path.isdir(proc_root):
+        ppid = os.getppid()
+        if ppid > 1:
+            ancestors.add(ppid)
+        return ancestors
+
+    while cur > 1:
+        ppid = _read_proc_ppid(os.path.join(proc_root, str(cur)))
+        if ppid is None or ppid <= 0 or ppid in ancestors:
+            break
+        ancestors.add(ppid)
+        cur = ppid
+    return ancestors
+
+
+def _discover_repo_worktree_markers(cwd=None):
+    """Builds deduplicated cmdline substrings identifying this repo's worktrees."""
+    markers = list(DEFAULT_REPO_WORKTREE_MARKERS)
+    candidates = [
+        DEFAULT_WARM_VERIFY_WORKTREE,
+        os.path.realpath(DEFAULT_WARM_VERIFY_WORKTREE),
+    ]
+    base_cwd = os.path.abspath(cwd or os.getcwd())
+    try:
+        top = git_cmd(["rev-parse", "--show-toplevel"], cwd=base_cwd, check=True).stdout.strip()
+        if top:
+            candidates.extend([os.path.abspath(top), os.path.realpath(top)])
+        for wt in get_worktrees(cwd=top or base_cwd):
+            wt_path = wt.get("path")
+            if wt_path:
+                candidates.extend([os.path.abspath(wt_path), os.path.realpath(wt_path)])
+    except Exception:
+        pass
+
+    for item in candidates:
+        if item and item not in markers:
+            markers.append(item)
+    return markers
+
+
+_GRADLE_JAVA_MAIN_CLASSES = frozenset({
+    "org.gradle.wrapper.GradleWrapperMain",
+    "org.gradle.launcher.GradleMain",
+    "org.gradle.launcher.daemon.bootstrap.GradleDaemon",
+    "worker.org.gradle.process.internal.worker.GradleWorkerMain",
+})
+_WRAPPER_SHELLS = frozenset({"sh", "bash", "dash", "zsh"})
+_GRADLEW_NAMES = frozenset({"gradlew", "gradlew.bat"})
+
+
+def _has_repo_worktree_path(args, markers):
+    """Returns True if any argument references a repo worktree marker at a path boundary."""
+    for arg in args:
+        for marker in markers:
+            if not marker:
+                continue
+            if marker.endswith(os.sep):
+                pattern = rf"(?:^|[/:=]){re.escape(marker)}"
+            else:
+                pattern = rf"(?:^|[/:=]){re.escape(marker)}(?:$|[/:])"
+            if re.search(pattern, arg):
+                return True
+    return False
+
+
+def is_repo_gradle_process(cmdline_args, repo_markers=None):
+    """
+    Returns True strictly for Gradle wrapper executables or Java Gradle launcher/worker/
+    test-executor processes whose arguments reference one of this repository's worktrees.
+    """
+    if not cmdline_args:
+        return False
+
+    argv0_base = os.path.basename(cmdline_args[0]).lower()
+    markers = list(repo_markers) if repo_markers is not None else list(DEFAULT_REPO_WORKTREE_MARKERS)
+
+    # 1. Direct ./gradlew or shell executing /path/to/gradlew (rejects bash -c / vim / git / rg)
+    is_wrapper_exec = False
+    if argv0_base in _GRADLEW_NAMES:
+        is_wrapper_exec = _has_repo_worktree_path([cmdline_args[0]], markers)
+    elif argv0_base in _WRAPPER_SHELLS and len(cmdline_args) >= 2:
+        script_arg = cmdline_args[1]
+        if os.path.basename(script_arg).lower() in _GRADLEW_NAMES:
+            is_wrapper_exec = _has_repo_worktree_path([script_arg], markers)
+    if is_wrapper_exec:
+        return True
+
+    # 2. Java JVM process (or flock wrapping java) running a Gradle main class / wrapper jar
+    is_java_exec = argv0_base in ("java", "java.exe") or (
+        argv0_base == "flock" and any(os.path.basename(a).lower() == "java" for a in cmdline_args[1:])
+    )
+    if not is_java_exec:
+        return False
+
+    rest = cmdline_args[1:]
+    has_gradle_marker = any(
+        arg in _GRADLE_JAVA_MAIN_CLASSES
+        or arg.strip("'\"").startswith("Gradle Test Executor")
+        or arg.endswith("/gradle-wrapper.jar")
+        or arg.endswith("/gradle-worker.jar")
+        for arg in rest
+    )
+    if not has_gradle_marker:
+        return False
+
+    return _has_repo_worktree_path(cmdline_args, markers)
+
+
+def scan_orphaned_gradle_processes(
+    proc_root="/proc",
+    repo_markers=None,
+    self_pid=None,
+    ancestor_pids=None,
+):
+    """
+    Scans /proc for repo-scoped Gradle wrapper/worker processes while strictly
+    excluding caller PID, ancestor PIDs, and unrelated Java/non-Gradle processes.
+    """
+    if not proc_root or not os.path.isdir(proc_root):
+        return []
+
+    cur_pid = int(os.getpid() if self_pid is None else self_pid)
+    excluded = set(ancestor_pids) if ancestor_pids is not None else collect_ancestor_pids(cur_pid, proc_root=proc_root)
+    excluded.add(cur_pid)
+    markers = list(repo_markers) if repo_markers is not None else list(DEFAULT_REPO_WORKTREE_MARKERS)
+
+    try:
+        entries = os.listdir(proc_root)
+    except OSError:
+        return []
+
+    matches = []
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        pid = int(entry)
+        if pid <= 1 or pid in excluded:
+            continue
+
+        pid_dir = os.path.join(proc_root, entry)
+        cmdline_path = os.path.join(pid_dir, "cmdline")
+        try:
+            with open(cmdline_path, "rb") as fh:
+                raw = fh.read()
+        except OSError:
+            continue
+        if not raw:
+            continue
+
+        cmdline_args = [
+            part.decode("utf-8", errors="replace")
+            for part in raw.split(b"\x00")
+            if part
+        ]
+        if not is_repo_gradle_process(cmdline_args, repo_markers=markers):
+            continue
+
+        matches.append(
+            {
+                "pid": pid,
+                "ppid": _read_proc_ppid(pid_dir),
+                "cmdline": cmdline_args,
+            }
+        )
+
+    matches.sort(key=lambda item: item["pid"])
+    return matches
+
+
+def _reap_pid(pid, kill_fn=None, grace_sec=DEFAULT_PROCESS_GRACE_SEC, poll_interval=0.05):
+    """
+    Sends SIGTERM to pid, polls for exit up to grace_sec, and falls back to SIGKILL.
+    Returns status: 'terminated', 'sigkilled', 'already_exited', or 'permission_denied'.
+    """
+    sender = kill_fn or os.kill
+    try:
+        sender(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return "already_exited"
+    except PermissionError:
+        return "permission_denied"
+
+    deadline = time.monotonic() + max(0.0, float(grace_sec))
+    step = max(0.01, float(poll_interval))
+    while True:
+        try:
+            sender(pid, 0)
+        except ProcessLookupError:
+            return "terminated"
+        except PermissionError:
+            return "permission_denied"
+        remaining = deadline - time.monotonic()
+        if remaining <= 0.0:
+            break
+        time.sleep(min(step, remaining))
+
+    try:
+        sender(pid, signal.SIGKILL)
+        return "sigkilled"
+    except ProcessLookupError:
+        return "terminated"
+    except PermissionError:
+        return "permission_denied"
+
+
+def cleanup_orphaned_gradle(
+    lock_path=DEFAULT_LOCK_FILE,
+    timeout_sec=DEFAULT_TIMEOUT_SEC,
+    proc_root="/proc",
+    repo_markers=None,
+    repo_root=None,
+    dry_run=False,
+    grace_sec=DEFAULT_PROCESS_GRACE_SEC,
+    kill_fn=None,
+    stop_daemon_fn=None,
+    self_pid=None,
+    ancestor_pids=None,
+):
+    """
+    Scans and reaps orphaned repo-scoped Gradle wrapper/worker processes BEFORE acquiring
+    /tmp/att_build_merge.lock (so an orphan holding the lock never deadlocks cleanup),
+    then acquires the lock strictly to run `./gradlew --stop` (ATT-10390 / REQ-PRO-156.2).
+    """
+    resolved_root = os.path.abspath(
+        repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    )
+    markers = (
+        list(repo_markers)
+        if repo_markers is not None
+        else _discover_repo_worktree_markers(cwd=resolved_root)
+    )
+
+    targets = scan_orphaned_gradle_processes(
+        proc_root=proc_root,
+        repo_markers=markers,
+        self_pid=self_pid,
+        ancestor_pids=ancestor_pids,
+    )
+    reaped_pids = []
+    sigkilled_pids = []
+    skipped_pids = []
+    daemon_stop_invoked = False
+    daemon_stop_rc = None
+
+    if not dry_run:
+        # Reap orphans BEFORE acquiring sprint_lock so a lock-holding orphan never deadlocks cleanup.
+        for target in targets:
+            pid = target["pid"]
+            outcome = _reap_pid(pid, kill_fn=kill_fn, grace_sec=grace_sec)
+            if outcome in ("terminated", "sigkilled"):
+                reaped_pids.append(pid)
+                if outcome == "sigkilled":
+                    sigkilled_pids.append(pid)
+            elif outcome == "permission_denied":
+                skipped_pids.append(pid)
+
+        with sprint_lock(lock_path=lock_path, timeout_sec=timeout_sec):
+            if stop_daemon_fn is not None:
+                daemon_stop_invoked = True
+                daemon_stop_rc = int(stop_daemon_fn(resolved_root))
+            else:
+                gradlew_path = os.path.join(resolved_root, "gradlew")
+                if os.path.isfile(gradlew_path):
+                    daemon_stop_invoked = True
+                    daemon_stop_rc = _run_subprocess(
+                        [gradlew_path, "--stop"],
+                        cwd=resolved_root,
+                        cmd_timeout_sec=60.0,
+                    )
+
+    return {
+        "dry_run": bool(dry_run),
+        "lock_path": lock_path,
+        "matched_pids": [t["pid"] for t in targets],
+        "reaped_pids": reaped_pids,
+        "sigkilled_pids": sigkilled_pids,
+        "skipped_pids": skipped_pids,
+        "targets": targets,
+        "daemon_stop_invoked": daemon_stop_invoked,
+        "daemon_stop_rc": daemon_stop_rc,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="POSIX flock serialization wrapper for parallel sprint execution (REQ-PRO-041.2).",
@@ -1381,6 +1771,16 @@ def main():
         help=f"Warm verify worktree path override (default: {DEFAULT_WARM_VERIFY_WORKTREE} or ${WARM_WORKTREE_ENV_VAR}).",
     )
     parser.add_argument(
+        "--cleanup-orphaned-gradle",
+        action="store_true",
+        help="Reap orphaned repo-scoped Gradle wrapper/worker processes and run ./gradlew --stop under flock.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="With --cleanup-orphaned-gradle, report matched orphaned Gradle PIDs without killing or stopping daemons.",
+    )
+    parser.add_argument(
         "cmd",
         nargs=argparse.REMAINDER,
         help="Command to run under lock.",
@@ -1399,6 +1799,25 @@ def main():
         else:
             print(f"UNLOCKED: {args.lock_file} is free.")
             sys.exit(0)
+
+    if args.cleanup_orphaned_gradle:
+        try:
+            summary = cleanup_orphaned_gradle(
+                lock_path=args.lock_file,
+                timeout_sec=args.timeout,
+                dry_run=args.dry_run,
+            )
+            print(json.dumps(summary, indent=2))
+            rc = summary.get("daemon_stop_rc")
+            sys.exit(0 if rc in (None, 0) else int(rc))
+        except _SignalInterrupt as sig_exc:
+            sys.exit(128 + sig_exc.signum)
+        except TimeoutError as te:
+            print(f"ERROR: {te}", file=sys.stderr)
+            sys.exit(124)
+        except Exception as exc:
+            print(f"ERROR: Failed orphaned Gradle cleanup: {exc}", file=sys.stderr)
+            sys.exit(1)
 
     if args.merge_ticket:
         try:
@@ -1439,6 +1858,8 @@ def main():
                 cmd_timeout_sec=args.cmd_timeout,
             )
             sys.exit(ret)
+        except _SignalInterrupt as sig_exc:
+            sys.exit(128 + sig_exc.signum)
         except TimeoutError as te:
             print(f"ERROR: {te}", file=sys.stderr)
             sys.exit(124)
@@ -1458,6 +1879,8 @@ def main():
             cmd_timeout_sec=args.cmd_timeout,
         )
         sys.exit(ret)
+    except _SignalInterrupt as sig_exc:
+        sys.exit(128 + sig_exc.signum)
     except TimeoutError as te:
         print(f"ERROR: {te}", file=sys.stderr)
         sys.exit(124)

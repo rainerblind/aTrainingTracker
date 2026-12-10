@@ -288,7 +288,15 @@ tasks.register("pmdMain", Pmd) {
     }
 }
 
+// ATT-10389: Gate Kover JVM bytecode instrumentation behind -PenableKover=true or any kover* Gradle task
+// so routine :app:testDebugUnitTest runs avoid kover-jvm-agent overhead while preserving Weekly & Release Kover.
+def enableKover = (project.findProperty('enableKover')?.toString()?.toBoolean() == true) ||
+    gradle.startParameter.taskNames.any { it.toLowerCase(java.util.Locale.ROOT).contains('kover') }
+
 kover {
+    if (!enableKover) {
+        disable()
+    }
     currentProject {
         instrumentation {
             // ATT-9890: Restrict online bytecode instrumentation to first-party packages.

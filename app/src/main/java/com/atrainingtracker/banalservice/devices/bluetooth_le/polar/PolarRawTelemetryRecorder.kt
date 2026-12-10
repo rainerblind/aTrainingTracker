@@ -26,6 +26,7 @@ import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.devices.RrBeatListener
+import com.atrainingtracker.banalservice.devices.raw.RawSidecarAtomicFileMover
 import com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.polar.sdk.api.model.PolarAccelerometerData
@@ -49,6 +50,8 @@ import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.GZIPOutputStream
@@ -501,10 +504,7 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
             }
         } else {
             if (tempFile.exists()) {
-                if (targetFile.exists()) {
-                    targetFile.delete()
-                }
-                val renamed = tempFile.renameTo(targetFile)
+                val renamed = RawSidecarAtomicFileMover.moveAtomically(tempFile, targetFile)
                 val dropped = droppedFrameCount.get()
                 Log.i(TAG, "Finalized raw telemetry sidecar $targetFile with $count frames (dropped=$dropped, renamed=$renamed)")
             }
@@ -641,17 +641,19 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
     }
 
     /**
-     * Closes the recorder, drains the channel buffer, flushes output to disk, and cancels the
-     * private coroutine scope (`REQ-STB-023.4`).
+     * Closes the recorder, drains the channel buffer strictly OUTSIDE `synchronized(this)`,
+     * flushes output to disk, and cancels the private coroutine scope (`REQ-STB-023.4`, `REQ-SET-147.3`).
      */
-    @Synchronized
     fun stop(timeoutMs: Long = DEFAULT_TIMEOUT_MS) {
-        if (isClosed.getAndSet(true)) return
-        channel.close()
+        val jobToJoin: Job? = synchronized(this) {
+            if (isClosed.getAndSet(true)) return
+            channel.close()
+            writeJob
+        }
         try {
             runBlocking {
                 withTimeoutOrNull(timeoutMs) {
-                    writeJob?.join()
+                    jobToJoin?.join()
                 }
             }
         } finally {
@@ -696,6 +698,49 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
 
         @Volatile
         private var activeRecorder: PolarRawTelemetryRecorder? = null
+        private val companionLock = Any()
+        private val drainingByFileBaseName = HashMap<String, CountDownLatch>()
+        private var sessionGeneration: Long = 0L
+
+        private data class DetachedPolarSession(
+            val recorder: PolarRawTelemetryRecorder?,
+            val drainLatch: CountDownLatch?,
+            val sameFileLatch: CountDownLatch?,
+            val generation: Long
+        )
+
+        private fun detachActiveLocked(targetFileBaseName: String?): DetachedPolarSession {
+            val gen = ++sessionGeneration
+            val prev = activeRecorder
+            activeRecorder = null
+            val prevLatch = prev?.let { CountDownLatch(1).also { l -> drainingByFileBaseName[it.fileBaseName] = l } }
+            val sameFileLatch = targetFileBaseName?.let { drainingByFileBaseName[it] }
+            return DetachedPolarSession(prev, prevLatch, sameFileLatch, gen)
+        }
+
+        private fun drainDetachedOutsideLock(detached: DetachedPolarSession, awaitSameFileOnly: Boolean) {
+            val prev = detached.recorder; val prevLatch = detached.drainLatch
+            if (prev != null && prevLatch != null) {
+                PolarOnlineStreamingBridge.detachActiveRecorder(prev)
+                try {
+                    prev.stop()
+                    Log.i(TAG, "Stopped active PolarRawTelemetryRecorder session for ${prev.fileBaseName}")
+                } catch (e: IOException) {
+                    Log.w(TAG, "IOException stopping active recorder: ${e.message}")
+                } finally {
+                    synchronized(companionLock) {
+                        if (drainingByFileBaseName[prev.fileBaseName] === prevLatch) {
+                            drainingByFileBaseName.remove(prev.fileBaseName)
+                        }
+                    }
+                    prevLatch.countDown()
+                }
+            }
+            val sameLatch = detached.sameFileLatch
+            if (awaitSameFileOnly && sameLatch != null && sameLatch !== prevLatch) {
+                runCatching { sameLatch.await(DEFAULT_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
+            }
+        }
 
         private fun resolveAppVersion(): String = try {
             BuildConfig.VERSION_NAME.takeIf { it.isNotBlank() } ?: "5.0.0"
@@ -765,101 +810,87 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
         fun isSessionActive(): Boolean = activeRecorder != null
 
         @JvmStatic
-        @Synchronized
         fun startActiveSession(
             context: Context,
             fileBaseName: String,
             startTimeMs: Long,
             sportId: Int = 0
         ): PolarRawTelemetryRecorder? {
-            val policy = SettingsDataStoreJavaHelper.getRawSensorRetentionPolicy(context)
-            if (policy == RawSensorRetentionPolicy.OFF) {
+            if (SettingsDataStoreJavaHelper.getRawSensorRetentionPolicy(context) == RawSensorRetentionPolicy.OFF) {
                 Log.d(TAG, "Raw telemetry retention is OFF; skipping recorder start")
                 return null
             }
-            stopActiveSession()
-
-            val metadata = PolarRawMetadata(
-                schemaVersion = 2,
-                appVersion = resolveAppVersion(),
-                streamMode = "LIVE",
-                sportId = sportId
-            )
-            val recorder = PolarRawTelemetryRecorder(context, fileBaseName, startTimeMs, metadata)
-            recorder.start()
-            activeRecorder = recorder
-            PolarOnlineStreamingBridge.attachActiveRecorder(recorder)
-            Log.i(TAG, "Started active PolarRawTelemetryRecorder session for $fileBaseName")
-            return recorder
+            return launchActiveSession(context, fileBaseName, startTimeMs, sportId, resumeExisting = false)
         }
 
         /**
          * Resumes an active raw telemetry session across service recreation or user resume,
-         * preserving an already-active recorder for [fileBaseName] or salvaging any existing
-         * `.polar_raw.csv.gz.tmp` / prior archive into the continued stream (`REQ-STB-025.2`).
+         * preserving an active recorder or salvaging `.tmp`/archive (`REQ-STB-025.2`, `REQ-SET-147.3`).
          */
         @JvmStatic
-        @Synchronized
         fun resumeOrStartActiveSession(
             context: Context,
             fileBaseName: String,
             startTimeMs: Long,
             sportId: Int = 0
         ): PolarRawTelemetryRecorder? {
-            if (fileBaseName.isBlank()) return null
-            val existing = activeRecorder
-            if (existing != null && existing.fileBaseName == fileBaseName) {
-                return existing
+            val existing = synchronized(companionLock) {
+                val cur = activeRecorder
+                if (cur != null && cur.fileBaseName == fileBaseName) cur else null
             }
-            val policy = SettingsDataStoreJavaHelper.getRawSensorRetentionPolicy(context)
-            if (policy == RawSensorRetentionPolicy.OFF) {
-                Log.d(TAG, "Raw telemetry retention is OFF; skipping recorder resume")
-                return null
+            if (existing != null) return existing
+            val retentionOff = fileBaseName.isBlank() ||
+                SettingsDataStoreJavaHelper.getRawSensorRetentionPolicy(context) == RawSensorRetentionPolicy.OFF
+            return if (retentionOff) {
+                null
+            } else {
+                launchActiveSession(context, fileBaseName, startTimeMs, sportId, resumeExisting = true)
             }
-            stopActiveSession()
+        }
 
+        private fun launchActiveSession(
+            context: Context,
+            fileBaseName: String,
+            startTimeMs: Long,
+            sportId: Int,
+            resumeExisting: Boolean
+        ): PolarRawTelemetryRecorder? {
+            val detached = synchronized(companionLock) { detachActiveLocked(fileBaseName) }
+            drainDetachedOutsideLock(detached, awaitSameFileOnly = true)
             val metadata = PolarRawMetadata(
-                schemaVersion = 2,
-                appVersion = resolveAppVersion(),
-                streamMode = "LIVE",
-                sportId = sportId
+                schemaVersion = 2, appVersion = resolveAppVersion(), streamMode = "LIVE", sportId = sportId
             )
-            val recorder = PolarRawTelemetryRecorder(
-                context = context,
-                fileBaseName = fileBaseName,
-                sessionStartTimeMs = startTimeMs,
-                metadata = metadata,
-                resumeExisting = true
-            )
-            recorder.start()
-            activeRecorder = recorder
-            PolarOnlineStreamingBridge.attachActiveRecorder(recorder)
-            Log.i(TAG, "Resumed active PolarRawTelemetryRecorder session for $fileBaseName")
+            val recorder = synchronized(companionLock) {
+                if (detached.generation != sessionGeneration) {
+                    null
+                } else {
+                    PolarRawTelemetryRecorder(
+                        context = context, fileBaseName = fileBaseName,
+                        sessionStartTimeMs = startTimeMs, metadata = metadata, resumeExisting = resumeExisting
+                    ).also {
+                        it.start()
+                        activeRecorder = it
+                    }
+                }
+            }
+            if (recorder != null) {
+                PolarOnlineStreamingBridge.attachActiveRecorder(recorder)
+                Log.i(TAG, "Activated PolarRawTelemetryRecorder session for $fileBaseName")
+            }
             return recorder
         }
 
         @JvmStatic
-        @Synchronized
         fun stopActiveSession() {
-            val recorder = activeRecorder ?: return
-            activeRecorder = null
-            PolarOnlineStreamingBridge.detachActiveRecorder(recorder)
-            try {
-                recorder.stop()
-                Log.i(TAG, "Stopped active PolarRawTelemetryRecorder session for ${recorder.fileBaseName}")
-            } catch (e: IOException) {
-                Log.w(TAG, "IOException stopping active recorder: ${e.message}")
-            }
+            val detached = synchronized(companionLock) { detachActiveLocked(null) }
+            drainDetachedOutsideLock(detached, awaitSameFileOnly = false)
         }
 
         /**
-         * Persists an offline exercise sync session directly into a Schema v2 streaming sidecar
-         * strictly when no active live recorder, non-empty live `.polar_raw.csv.gz`, or salvageable
-         * live `.polar_raw.csv.gz.tmp` exists for [fileBaseName] (`REQ-SET-117.1`, `REQ-EXP-053.2`,
-         * `ATT-10008`).
+         * Persists an offline exercise sync session strictly when no active/draining live recorder or
+         * live sidecar exists for [fileBaseName] (`REQ-SET-117.1`, `ATT-10008`, `REQ-SET-147.3`).
          */
         @JvmStatic
-        @Synchronized
         fun recordOfflineExercise(
             context: Context,
             fileBaseName: String,
@@ -867,9 +898,9 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
             startTimeMs: Long,
             hrSamples: List<Int>
         ): Boolean {
-            val eligible = fileBaseName.isNotBlank() &&
-                hrSamples.any { it > 0 } &&
-                SettingsDataStoreJavaHelper.getRawSensorRetentionPolicy(context) != RawSensorRetentionPolicy.OFF &&
+            val policyOff = SettingsDataStoreJavaHelper.getRawSensorRetentionPolicy(context) ==
+                RawSensorRetentionPolicy.OFF
+            val eligible = fileBaseName.isNotBlank() && hrSamples.any { it > 0 } && !policyOff &&
                 !shouldPreserveExistingLiveSidecar(context, fileBaseName)
             return eligible && writeOfflineExerciseFile(context, fileBaseName, sensorModel, startTimeMs, hrSamples)
         }
@@ -882,10 +913,13 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
 
         private fun shouldPreserveExistingLiveSidecar(context: Context, fileBaseName: String): Boolean {
             var preserve = false
+            val liveActiveOrDraining = synchronized(companionLock) {
+                activeRecorder?.fileBaseName == fileBaseName || drainingByFileBaseName.containsKey(fileBaseName)
+            }
             if (!hasUsableFilesDir(context)) {
                 preserve = true
-            } else if (activeRecorder?.fileBaseName == fileBaseName) {
-                Log.i(TAG, "Active live PolarRawTelemetryRecorder owns $fileBaseName; skipping offline sidecar write")
+            } else if (liveActiveOrDraining) {
+                Log.i(TAG, "Live/draining PolarRawTelemetryRecorder owns $fileBaseName; skipping offline write")
                 preserve = true
             } else {
                 val targetFile = getSidecarFile(context, fileBaseName)
@@ -928,8 +962,7 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
                 if (writtenRows == 0) {
                     false
                 } else {
-                    if (targetFile.exists()) targetFile.delete()
-                    stagingFile.renameTo(targetFile)
+                    RawSidecarAtomicFileMover.moveAtomically(stagingFile, targetFile)
                 }
             } catch (e: IOException) {
                 Log.w(TAG, "Failed to record offline exercise for $fileBaseName: ${e.message}")

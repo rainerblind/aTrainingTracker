@@ -418,6 +418,17 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         }
     }
 
+    /** Removes all equipment links referencing {@code deviceId} on device deletion (`REQ-SET-147.1`). */
+    public int removeAllLinksForDevice(long deviceId) {
+        if (deviceId <= 0L) return 0;
+        try {
+            return this.getWritableDatabase().delete(LINKS, ANT_DEVICE_ID + "=?", new String[]{String.valueOf(deviceId)});
+        } catch (Exception e) {
+            Log.e(TAG, "Error removing all equipment links for device " + deviceId, e);
+            return 0;
+        }
+    }
+
     /**
      * Toggles or sets a link between an equipment item and a sensor device (REQ-UI-256).
      *
@@ -616,6 +627,65 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
             Log.e(TAG, "Error querying device wheel positions for equipment " + equipmentId, e);
         }
         return map;
+    }
+
+    /** Bulk snapshot of equipment IDs keyed by equipment name (`REQ-SET-147.5`). */
+    @NonNull
+    public java.util.Map<String, Long> getAllEquipmentIdByName() {
+        java.util.Map<String, Long> map = new java.util.HashMap<>();
+        try (Cursor c = this.getReadableDatabase().query(EQUIPMENT, new String[]{C_ID, NAME}, null, null, null, null, null)) {
+            if (c != null) while (c.moveToNext()) {
+                String n = c.getString(1);
+                if (n != null) map.put(n, c.getLong(0));
+            }
+        } catch (Exception e) { Log.e(TAG, "Error loading equipment ID map", e); }
+        return map;
+    }
+
+    /** Bulk snapshot of linked equipment names per device ID (`REQ-SET-147.5`). */
+    @NonNull
+    public java.util.Map<Long, List<String>> getAllLinkedEquipmentByDeviceId() {
+        java.util.Map<Long, String> idToName = new java.util.HashMap<>();
+        try (Cursor c = this.getReadableDatabase().query(EQUIPMENT, new String[]{C_ID, NAME}, null, null, null, null, null)) {
+            if (c != null) while (c.moveToNext()) {
+                String n = c.getString(1);
+                if (n != null) idToName.put(c.getLong(0), n);
+            }
+        } catch (Exception e) { Log.e(TAG, "Error loading equipment names for bulk links", e); }
+        java.util.Map<Long, List<String>> result = new java.util.HashMap<>();
+        try (Cursor c = this.getReadableDatabase().query(LINKS, new String[]{ANT_DEVICE_ID, EQUIPMENT_ID}, null, null, null, null, null)) {
+            if (c != null) while (c.moveToNext()) {
+                long devId = c.getLong(0);
+                String eqName = idToName.get(c.getLong(1));
+                if (eqName != null) result.computeIfAbsent(devId, k -> new LinkedList<>()).add(eqName);
+            }
+        } catch (Exception e) { Log.e(TAG, "Error loading bulk device equipment links", e); }
+        return result;
+    }
+
+    /** Bulk snapshot of retired equipment IDs (`Retired = 1`) for O(1) batch parity (`REQ-SET-147.5`). */
+    @NonNull
+    public java.util.Set<Long> getRetiredEquipmentIds() {
+        java.util.Set<Long> retired = new java.util.HashSet<>();
+        try (Cursor c = this.getReadableDatabase().query(EQUIPMENT, new String[]{C_ID}, RETIRED + "=1", null, null, null, null)) {
+            if (c != null) while (c.moveToNext()) retired.add(c.getLong(0));
+        } catch (Exception e) { Log.e(TAG, "Error loading retired equipment IDs", e); }
+        return retired;
+    }
+
+    /** Bulk snapshot of device wheel positions keyed by equipment ID (`REQ-SET-147.5`). */
+    @NonNull
+    public java.util.Map<Long, java.util.Map<Long, WheelPosition>> getAllDeviceWheelPositionsByEquipmentId() {
+        java.util.Map<Long, java.util.Map<Long, WheelPosition>> result = new java.util.HashMap<>();
+        try (Cursor c = this.getReadableDatabase().query(LINKS, new String[]{EQUIPMENT_ID, ANT_DEVICE_ID, WHEEL_POSITION}, null, null, null, null, null)) {
+            if (c != null) while (c.moveToNext()) {
+                long eqId = c.getLong(0);
+                long devId = c.getLong(1);
+                WheelPosition pos = !c.isNull(2) ? WheelPosition.fromString(c.getString(2)) : WheelPosition.UNSPECIFIED;
+                result.computeIfAbsent(eqId, k -> new java.util.HashMap<>()).put(devId, pos);
+            }
+        } catch (Exception e) { Log.e(TAG, "Error loading bulk wheel positions", e); }
+        return result;
     }
 
     /**

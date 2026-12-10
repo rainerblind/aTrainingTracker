@@ -20,9 +20,17 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager
+import com.atrainingtracker.trainingtracker.repositories.SportTypeEquipmentOption
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutStatsSummary
-import io.mockk.*
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.mockkStatic
+import io.mockk.unmockkAll
+import io.mockk.verify
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -42,11 +50,13 @@ class SportTypeViewModelRetiredTest {
     @Before
     fun setUp() {
         mockApplication = mockk(relaxed = true)
+        every { mockApplication.applicationContext } returns mockApplication
 
         mockkStatic(SportTypeDatabaseManager::class)
         mockkObject(SportTypeEquipmentLinkManager.Companion)
 
         mockSportTypeManager = mockk(relaxed = true)
+        every { mockSportTypeManager.allSportTypeRecords } returns emptyList()
         val mockLinksHelper = mockk<SportTypeEquipmentLinkManager>(relaxed = true)
 
         every { SportTypeDatabaseManager.getInstance(any()) } returns mockSportTypeManager
@@ -58,17 +68,19 @@ class SportTypeViewModelRetiredTest {
 
         mockEquipmentDbHelper = mockk(relaxed = true)
         EquipmentDbHelper.resetForTesting(mockEquipmentDbHelper)
+        SportTypesRepository.resetForTesting(null)
     }
 
     @After
     fun tearDown() {
+        SportTypesRepository.resetForTesting(null)
         WorkoutRepository.resetForTesting(null)
         EquipmentDbHelper.resetForTesting(null)
         unmockkAll()
     }
 
     @Test
-    fun testAvailableEquipment_callsGetEquipmentItemsWithActiveOnlyTrue() {
+    fun testAvailableEquipment_callsGetEquipmentItemsWithActiveOnlyTrue() = runBlocking {
         val activeBike = EquipmentDbHelper.EquipmentData(
             1L, "Active Road Bike", BSportType.BIKE, 3, "RoadBike", "b1", false
         )
@@ -80,12 +92,12 @@ class SportTypeViewModelRetiredTest {
         val viewModel = SportTypeViewModel(mockApplication, mockWorkoutRepository)
         val result = viewModel.availableEquipment(BSportType.BIKE)
 
-        assertEquals(listOf(activeBike), result)
+        assertEquals(listOf(SportTypeEquipmentOption(1L, "Active Road Bike")), result)
         verify { mockEquipmentDbHelper.getEquipmentItems(BSportType.BIKE, true) }
     }
 
     @Test
-    fun testGetDetailedStats_routesThroughWorkoutRepository() {
+    fun testGetDetailedStats_routesThroughWorkoutRepository() = runBlocking {
         val summary = WorkoutStatsSummary(
             totalDistanceM = 15000.0,
             totalActiveTimeS = 3600L,
@@ -97,7 +109,7 @@ class SportTypeViewModelRetiredTest {
         every { mockWorkoutRepository.getSportTypeStatsForPeriod(1L, any(), any()) } returns summary
 
         val viewModel = SportTypeViewModel(mockApplication, mockWorkoutRepository)
-        val statsList = viewModel.getDetailedStats("Cycling", 1L, "2026-01-01")
+        viewModel.getDetailedStats("Cycling", 1L, "2026-01-01")
 
         verify(atLeast = 1) { mockWorkoutRepository.getSportTypeStatsForPeriod(1L, any(), any()) }
     }
@@ -108,10 +120,10 @@ class SportTypeViewModelRetiredTest {
         every { mockWorkoutRepository.workoutMutationEvents } returns events
 
         val viewModel = SportTypeViewModel(mockApplication, mockWorkoutRepository)
-        verify(timeout = 2000, atLeast = 1) { mockSportTypeManager.database }
+        verify(timeout = 2000, atLeast = 1) { mockSportTypeManager.allSportTypeRecords }
 
         events.tryEmit(com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent.Deleted(workoutId = 77L, sportId = 1L))
-        verify(timeout = 2000, atLeast = 2) { mockSportTypeManager.database }
+        verify(timeout = 2000, atLeast = 2) { mockSportTypeManager.allSportTypeRecords }
         assertEquals(emptyList<SportTypeItem>(), viewModel.sportTypes.value)
     }
 }

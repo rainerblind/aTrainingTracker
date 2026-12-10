@@ -19,14 +19,17 @@
 package com.atrainingtracker.banalservice.ui.sporttype
 
 import android.app.Application
-import android.database.Cursor
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.repositories.SportTypeEquipmentOption
+import com.atrainingtracker.trainingtracker.repositories.SportTypeSaveRequest
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
-import com.atrainingtracker.util.safeEnumValueOf
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
+import com.atrainingtracker.trainingtracker.ui.components.stats.StatsPeriodHelper
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -35,12 +38,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-
-import com.atrainingtracker.R
-import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
-import com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager
-import com.atrainingtracker.trainingtracker.ui.components.stats.StatsPeriodHelper
+import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 
 data class SportTypeItem(
     val id: Long,
@@ -64,23 +63,23 @@ data class SportTypeItem(
 class SportTypeViewModel @JvmOverloads constructor(
     application: Application,
     private val workoutRepository: WorkoutRepository = WorkoutRepository.getInstance(application),
-    private val sportTypesChangedFlow: Flow<Unit> = SportTypesRepository.sportTypesChanged
+    private val sportTypesChangedFlow: Flow<Unit> = SportTypesRepository.sportTypesChanged,
+    private val sportTypesRepository: SportTypesRepository = SportTypesRepository.getInstance(application),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : AndroidViewModel(application) {
-    private val dbSportTypeManager = SportTypeDatabaseManager.getInstance(application)
-    private val dbLinksHelper = SportTypeEquipmentLinkManager.getInstance(application)
-    private val dbEquipmentHelper = EquipmentDbHelper.getInstance(application)
-
 
     private val _sportTypes = MutableStateFlow<List<SportTypeItem>>(emptyList())
     val sportTypes: StateFlow<List<SportTypeItem>> = _sportTypes.asStateFlow()
 
     @Volatile
     private var loadSportTypesJob: Job? = null
-    private val loadGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    private val loadGeneration = AtomicLong(0L)
 
-    fun availableEquipment(bSportType: BSportType): List<EquipmentDbHelper.EquipmentData> {
-        return dbEquipmentHelper.getEquipmentItems(bSportType, true)
-    }
+    /** Resolves active linkable equipment off the Main Thread (`REQ-SET-147.1`, `REQ-SET-147.5`). */
+    suspend fun availableEquipment(bSportType: BSportType): List<SportTypeEquipmentOption> =
+        withContext(ioDispatcher) {
+            sportTypesRepository.getAvailableEquipment(bSportType)
+        }
 
     init {
         loadSportTypes()
@@ -89,7 +88,7 @@ class SportTypeViewModel @JvmOverloads constructor(
     }
 
     private fun observeWorkoutMutations() {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(ioDispatcher) {
             workoutRepository.workoutMutationEvents.collect {
                 loadSportTypes()
             }
@@ -101,7 +100,7 @@ class SportTypeViewModel @JvmOverloads constructor(
      * so SportTypesTabsScreen updates immediately without an app restart (REQ-SET-134.2).
      */
     private fun observeSportTypesChanged() {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(ioDispatcher) {
             sportTypesChangedFlow.collect {
                 loadSportTypes()
             }
@@ -112,20 +111,41 @@ class SportTypeViewModel @JvmOverloads constructor(
     fun loadSportTypes() {
         val myGeneration = loadGeneration.incrementAndGet()
         loadSportTypesJob?.cancel()
-        loadSportTypesJob = viewModelScope.launch(Dispatchers.IO) {
-            val list = mutableListOf<SportTypeItem>()
-            val db = dbSportTypeManager.database
-            val cursor = db.query(
-                SportTypeDatabaseManager.SportType.TABLE,
-                null, null, null, null, null,
-                "${SportTypeDatabaseManager.SportType.MIN_AVG_SPEED} ASC"
-            )
-
-            cursor?.use {
-                while (it.moveToNext()) {
-                    if (!isActive) return@launch
-                    list.add(readSportTypeItem(it))
-                }
+        loadSportTypesJob = viewModelScope.launch(ioDispatcher) {
+            val rows = sportTypesRepository.getAllSportTypeRows()
+            val list = ArrayList<SportTypeItem>(rows.size)
+            val totalLabel = getApplication<Application>().getString(R.string.stats_total)
+            for (row in rows) {
+                if (!isActive) return@launch
+                val linkedEquipIds = sportTypesRepository.getLinkedEquipmentIds(row.id)
+                val linkedEquipmentNames = sportTypesRepository.getEquipmentNamesByIds(linkedEquipIds)
+                    .joinToString(", ")
+                val stats = workoutRepository.getSportTypeStats(row.id)
+                list.add(
+                    SportTypeItem(
+                        id = row.id,
+                        name = row.uiName,
+                        bSportType = row.bSportType,
+                        minSpeed = row.minAvgSpeed,
+                        maxSpeed = row.maxAvgSpeed,
+                        stravaName = row.stravaName,
+                        tcxName = row.tcxName,
+                        gcName = row.gcName,
+                        gcSubSport = row.gcSubSport,
+                        linkedEquipmentIds = linkedEquipIds,
+                        linkedEquipmentNames = linkedEquipmentNames,
+                        isEditable = sportTypesRepository.canDelete(row.id),
+                        firstUsed = stats.firstUsage?.substringBefore(" "),
+                        lastUsed = stats.lastUsage?.substringBefore(" "),
+                        statsData = StatsData.fromDatabase(
+                            primaryTitle = row.uiName,
+                            secondaryTitle = totalLabel,
+                            stats = stats,
+                            sportTypeId = row.id
+                        ),
+                        isPlaceholder = row.isPlaceholder
+                    )
+                )
             }
             if (isActive && myGeneration == loadGeneration.get()) {
                 _sportTypes.value = list
@@ -133,107 +153,52 @@ class SportTypeViewModel @JvmOverloads constructor(
         }
     }
 
-    private fun readSportTypeItem(cursor: Cursor): SportTypeItem {
-        val id = cursor.getLong(cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.C_ID))
-        val linkedEquipIds = dbLinksHelper.getEquipmentIdsForSport(id)
-        val linkedEquipmentNames = linkedEquipIds.filter { it > 0 }.mapNotNull { equipId ->
-            dbEquipmentHelper.getEquipmentNameFromId(equipId)
-        }.joinToString(", ")
-
-        val stats = workoutRepository.getSportTypeStats(id)
-        val sportTypeName = cursor.getString(cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.UI_NAME))
-        val placeholderCol = cursor.getColumnIndex(SportTypeDatabaseManager.SportType.IS_PLACEHOLDER)
-        val isPlaceholder = placeholderCol != -1 && cursor.getInt(placeholderCol) == 1
-        val gcSubSportCol = cursor.getColumnIndex(SportTypeDatabaseManager.SportType.GOLDEN_CHEETAH_SUB_SPORT)
-        val gcSubSport = if (gcSubSportCol != -1 && !cursor.isNull(gcSubSportCol)) {
-            cursor.getString(gcSubSportCol)?.trim().orEmpty()
-        } else {
-            ""
-        }
-
-        return SportTypeItem(
-            id = id,
-            name = sportTypeName,
-            bSportType = safeEnumValueOf(
-                cursor.getString(cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.BASE_SPORT_TYPE)),
-                BSportType.UNKNOWN,
-                "SportTypeViewModel"
-            ),
-            minSpeed = cursor.getDouble(cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.MIN_AVG_SPEED)),
-            maxSpeed = cursor.getDouble(cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.MAX_AVG_SPEED)),
-            stravaName = cursor.getString(cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.STRAVA_NAME)),
-            tcxName = cursor.getString(cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.TCX_NAME)),
-            gcName = cursor.getString(
-                cursor.getColumnIndexOrThrow(SportTypeDatabaseManager.SportType.GOLDEN_CHEETAH_NAME)
-            ),
-            gcSubSport = gcSubSport,
-            linkedEquipmentIds = linkedEquipIds,
-            linkedEquipmentNames = linkedEquipmentNames,
-            isEditable = SportTypeDatabaseManager.canDelete(id),
-            firstUsed = stats.firstUsage?.substringBefore(" "),
-            lastUsed = stats.lastUsage?.substringBefore(" "),
-            statsData = StatsData.fromDatabase(
-                primaryTitle = sportTypeName,
-                secondaryTitle = getApplication<Application>().getString(R.string.stats_total),
-                stats = stats,
-                sportTypeId = id
-            ),
-            isPlaceholder = isPlaceholder
-        )
-    }
-
-    fun getDetailedStats(sportTypeName: String, sportTypeId: Long, firstUsageDate: String?): List<StatsData> {
-        return StatsPeriodHelper.getDetailedStats(
-            context = getApplication(),
-            firstUsageDate = firstUsageDate,
-            fetchPeriod = { title, startS, endS ->
-                val raw = workoutRepository.getSportTypeStatsForPeriod(sportTypeId, startS, endS)
-                StatsData.fromDatabase(
-                    primaryTitle = sportTypeName,
-                    secondaryTitle = title,
-                    stats = raw,
-                    sportTypeId = sportTypeId,
-                    startTimeS = startS,
-                    endTimeS = endS
-                )
-            }
-        )
-    }
-    
-    
-    fun saveSportType(item: SportTypeItem) {
-        // forward to the database manager, preserving osmRenderTheme while persisting gcSubSport (REQ-SET-143.1)
-        viewModelScope.launch(Dispatchers.IO) {
-            val actualId = dbSportTypeManager.updateSportTypeWithGcSubSport(
-                item.id,
-                item.name,
-                item.bSportType,
-                item.minSpeed,
-                item.maxSpeed,
-                item.stravaName,
-                item.tcxName,
-                item.gcName,
-                item.gcSubSport
+    /** Loads period-breakdown statistics off the Main Thread (`REQ-SET-147.1`). */
+    suspend fun getDetailedStats(sportTypeName: String, sportTypeId: Long, firstUsageDate: String?): List<StatsData> =
+        withContext(ioDispatcher) {
+            StatsPeriodHelper.getDetailedStats(
+                context = getApplication(),
+                firstUsageDate = firstUsageDate,
+                fetchPeriod = { title, startS, endS ->
+                    val raw = workoutRepository.getSportTypeStatsForPeriod(sportTypeId, startS, endS)
+                    StatsData.fromDatabase(
+                        primaryTitle = sportTypeName,
+                        secondaryTitle = title,
+                        stats = raw,
+                        sportTypeId = sportTypeId,
+                        startTimeS = startS,
+                        endTimeS = endS
+                    )
+                }
             )
+        }
 
-            // also update the links
-            if (actualId != -1L) {
-                dbLinksHelper.updateLinksForSportType(actualId, item.linkedEquipmentIds)
-            }
-
-            // Refresh the list
+    fun saveSportType(item: SportTypeItem) {
+        viewModelScope.launch(ioDispatcher) {
+            sportTypesRepository.saveSportType(
+                SportTypeSaveRequest(
+                    id = item.id,
+                    name = item.name,
+                    bSportType = item.bSportType,
+                    minSpeed = item.minSpeed,
+                    maxSpeed = item.maxSpeed,
+                    stravaName = item.stravaName,
+                    tcxName = item.tcxName,
+                    gcName = item.gcName,
+                    gcSubSport = item.gcSubSport,
+                    linkedEquipmentIds = item.linkedEquipmentIds
+                )
+            )
             loadSportTypes()
         }
     }
 
+    /** Deletes custom sport type and its links strictly when `canDelete(id)` is true (`REQ-SET-147.1`). */
     fun deleteSportType(id: Long) {
-        viewModelScope.launch(Dispatchers.IO) {
-            dbSportTypeManager.delete(id)
-
-            // also delete the links
-            dbLinksHelper.updateLinksForSportType(id, emptyList())
-
-            loadSportTypes()
+        viewModelScope.launch(ioDispatcher) {
+            if (sportTypesRepository.deleteSportTypeIfAllowed(id)) {
+                loadSportTypes()
+            }
         }
     }
 }

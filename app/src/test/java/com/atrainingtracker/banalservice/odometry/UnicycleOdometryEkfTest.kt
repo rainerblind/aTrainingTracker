@@ -762,4 +762,90 @@ class UnicycleOdometryEkfTest {
         }
         assertTrue("Uniform alpha scaling must bound heading shift (delta=${abs(ekf.headingRad - headingBefore)})", abs(ekf.headingRad - headingBefore) < 0.25)
     }
+
+    @Test
+    @Tst("TST-FIL-078.1")
+    fun unlockHeadingCovariance_inflatesHeadingWithoutPositionVarianceSpikeAndDecouplesVelocity_tstFil078_1() {
+        val ekf = UnicycleOdometryEkf(initialSpeed = 2.6, initialHeadingRad = 0.0, recordSnapshots = false)
+        // Drive North for 15 s to tighten heading variance and build heading-gyroBias & pos-heading cross-cov
+        for (sec in 1..15) {
+            val ts = sec * 1_000L
+            ekf.predict(1.0, 0.02, ts)
+            ekf.updateSpeed(2.6, 0.25, ts)
+            ekf.updateOfflineHeading(0.0, 0.05, ts)
+            ekf.updateGnssPosition(0.0, sec * 2.6, 4.0, ts, isStationary = false)
+        }
+        val covBefore = ekf.getCovarianceCopy()
+        val p00Before = covBefore[0][0]
+        val p11Before = covBefore[1][1]
+        assertTrue("Pre-unlock heading variance must be tight (< 0.2)", covBefore[3][3] < 0.2)
+
+        // NaN / <= 0 headingVarRad2 must sanitize cleanly to PAUSE_RESUME_HEADING_VAR_RAD2 (2.5)
+        ekf.unlockHeadingCovariance(Double.NaN, 16_000L)
+        val covNan = ekf.getCovarianceCopy()
+        assertTrue("NaN headingVarRad2 must sanitize to >= 2.5 (was ${covNan[3][3]})", covNan[3][3] >= 2.5 - 1e-9)
+        ekf.unlockHeadingCovariance(-1.0, 16_000L)
+        val covAfter = ekf.getCovarianceCopy()
+        assertEquals("p[0][0] must be preserved untouched", p00Before, covAfter[0][0], 1e-12)
+        assertEquals("p[1][1] must be preserved untouched", p11Before, covAfter[1][1], 1e-12)
+        assertTrue("p[3][3] must be >= 2.5 rad^2", covAfter[3][3] >= 2.5 - 1e-9)
+        for (i in 0 until UnicycleOdometryEkf.STATE_DIM) {
+            if (i != 3) {
+                assertEquals("Off-diagonal p[$i][3] must be zeroed", 0.0, covAfter[i][3], 1e-12)
+                assertEquals("Off-diagonal p[3][$i] must be zeroed", 0.0, covAfter[3][i], 1e-12)
+            }
+        }
+        // Single-step ~150 deg SE heading update (2.618 rad) must realign promptly without crashing speed
+        val spdBefore = ekf.speedMps
+        ekf.predict(1.0, 0.0, 17_000L)
+        ekf.updateOfflineHeading(Math.toRadians(150.0), 0.25, 17_000L)
+        val dHead = ekf.headingRad - Math.toRadians(150.0)
+        val headingErr = abs(kotlin.math.atan2(kotlin.math.sin(dHead), kotlin.math.cos(dHead)))
+        assertTrue("1-step unlocked heading update must realign within 20 deg (err=${Math.toDegrees(headingErr)} deg)", headingErr < Math.toRadians(20.0))
+        // Opposite-direction position update while decoupled must NOT collapse x[2] speed
+        assertTrue(ekf.updateGnssPosition(1.3, 15 * 2.6 - 2.25, 12.0, 17_000L, isStationary = false))
+        assertTrue("Decoupled velocity must stay > 2.0 m/s (was ${ekf.speedMps}, before=$spdBefore)", ekf.speedMps > 2.0)
+    }
+
+    @Test
+    @Tst("TST-FIL-078.2")
+    fun updateGnssPosition_relaxedCanopyCapAcceptsMoving45mWhileStationaryAndDefaultKeep20mGate_tstFil078_2() {
+        val ekf = UnicycleOdometryEkf(initialSpeed = 2.5, initialHeadingRad = 0.0, recordSnapshots = false)
+        assertTrue(ekf.updateGnssPosition(0.0, 0.0, 5.0, 1_000L, isStationary = false))
+
+        // Non-finite and non-positive inputs must always be rejected
+        assertFalse(ekf.updateGnssPosition(Double.NaN, 2.5, 5.0, 2_000L, isStationary = false))
+        assertFalse(ekf.updateGnssPosition(0.0, Double.POSITIVE_INFINITY, 5.0, 2_000L, isStationary = false))
+        assertFalse(ekf.updateGnssPosition(0.0, 2.5, Double.NaN, 2_000L, isStationary = false))
+        assertFalse(ekf.updateGnssPosition(0.0, 2.5, 0.0, 2_000L, isStationary = false))
+        assertFalse(ekf.updateGnssPosition(0.0, 2.5, -5.0, 2_000L, isStationary = false))
+
+        // Default call (no maxAccuracyMeters) preserves strict 20.0 m gate
+        assertFalse("Default updateGnssPosition must reject acc = 35 m", ekf.updateGnssPosition(0.0, 2.5, 35.0, 2_000L, isStationary = false))
+
+        // Stationary fixes NEVER relax beyond 20.0 m even when caller passes 50.0 m
+        assertFalse(
+            "Stationary fix must reject acc = 35 m even with maxAccuracyMeters=50",
+            ekf.updateGnssPosition(0.0, 2.5, 35.0, 2_000L, isStationary = true, maxAccuracyMeters = 50.0)
+        )
+
+        // Moving fix > 50.0 m is always rejected even if caller passes 80.0 m (clamped to 50.0 m)
+        assertFalse(
+            "Moving fix acc = 55 m must be rejected (clamped to 50 m)",
+            ekf.updateGnssPosition(0.0, 2.5, 55.0, 2_000L, isStationary = false, maxAccuracyMeters = 80.0)
+        )
+
+        // Moving 45 m canopy fixes accepted under maxAccuracyMeters = 50.0 keep sqrt(P_pos) bounded < 20 m
+        for (sec in 2..40) {
+            val ts = sec * 1_000L
+            ekf.predict(1.0, 0.0, ts)
+            ekf.updateSpeed(2.5, 0.36, ts)
+            assertTrue(
+                "Moving acc=45 m must be accepted with relaxed canopy cap",
+                ekf.updateGnssPosition(0.0, sec * 2.5, 45.0, ts, isStationary = false, maxAccuracyMeters = UnicycleOdometryEkf.CANOPY_RELAXED_MAX_ACCURACY_METERS)
+            )
+        }
+        val posSigma = kotlin.math.sqrt(ekf.positionVariance)
+        assertTrue("Relaxed 45 m canopy fixes must keep sqrt(P_pos) < 20 m (was $posSigma m)", posSigma < 20.0)
+    }
 }
