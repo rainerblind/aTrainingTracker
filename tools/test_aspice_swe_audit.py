@@ -305,8 +305,10 @@ class TestAspiceSweAudit(unittest.TestCase):
         self.assertIn("6-Stage", hm_protocol_text)
 
         hm_readme_text = _read_repo_file("tools/hoechstmass/README.md")
-        self.assertIn("9 Core", hm_readme_text)
-        self.assertIn("6-Stage", hm_readme_text)
+        self.assertNotIn("8 Core", hm_readme_text)
+        self.assertNotIn("5-Stage", hm_readme_text)
+        self.assertIn(".agents/rules/aspice_governance.md", hm_readme_text)
+        self.assertIn(".agents/skills/", hm_readme_text)
 
     def test_architecture_document_authentic_component_nomenclature(self):
         """REQ-PRO-043 / TST-PRO-043.1..043.3: Authentic nomenclature and absence of drifted placeholders."""
