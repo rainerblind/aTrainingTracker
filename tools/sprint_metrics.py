@@ -99,11 +99,33 @@ _EXPLICIT_GATE_VERDICT_PASS_RE = re.compile(
 )
 
 _PER_SCHICHT_RETRO_PRIMARY_RE = re.compile(
-    r"^\s*(?:\[[^\]]+\]\s*)?(?:sprint\s+)?review\s*(?:&|and)\s*retro(?:spective)?(?:\s*[-–—:]\s*.*|\s*\(.*\)\s*|\s*)$",
+    r"^\s*(?:\[[^\]]+\]\s*)?(?:sprint\s+)?review\s*(?:&|and)\s*retro(?:spective)?(?:\s+[-–—]\s*.*|\s*[-–—]\s*(?:\d|schicht\b).*|\s*:\s*.*|\s*\(.*\)\s*|\s*)$",
     re.IGNORECASE,
 )
 _PER_SCHICHT_RETRO_FALLBACK_RE = re.compile(
-    r"^\s*(?:\[[^\]]+\]\s*)?(?:sprint\s+)?retro(?:spective)?(?:\s*[-–—:]\s*.*|\s*\(.*\)\s*|\s*)$",
+    r"^\s*(?:\[[^\]]+\]\s*)?(?:sprint\s+)?retro(?:spective)?(?:\s+[-–—]\s*.*|\s*[-–—]\s*(?:\d|schicht\b).*|\s*:\s*.*|\s*\(.*\)\s*|\s*)$",
+    re.IGNORECASE,
+)
+
+# Anchored ceremony-title matchers for rolling weekly retro tickets (ATT-10426):
+# avoids mid-sentence false positives on operational summaries containing KWnn + retro-review/retroactive/retro.
+_WEEKLY_RETRO_WOCHEN_PREFIX_RE = re.compile(
+    r"^\s*(?:\[[^\]]+\]\s*)?wochen\s+review\b",
+    re.IGNORECASE,
+)
+_WEEKLY_RETRO_WEEKLY_PREFIX_RE = re.compile(
+    r"^\s*(?:\[[^\]]+\]\s*)?weekly\s+review\s*(?:&|and)\s*retro(?:spective)?\b(?!-)",
+    re.IGNORECASE,
+)
+_WEEKLY_RETRO_CEREMONY_THEN_KW_RE = re.compile(
+    r"^\s*(?:\[[^\]]+\]\s*)?(?:(?:sprint|weekly|wochen)\s+)?(?:review\s*(?:&|and)\s*)?retro(?:spective)?\b(?!-)"
+    r"(?:\s*[-–—:]\s*|\s*\(\s*|\s+)(?:20\d{2}-)?KW\d+\b(?:\s*\))?(?:\s*[-–—:(].*|\s*)$",
+    re.IGNORECASE,
+)
+_WEEKLY_RETRO_KW_THEN_CEREMONY_RE = re.compile(
+    r"^\s*(?:\[[^\]]+\]\s*)?(?:20\d{2}-)?KW\d+\b(?:\s*[-–—:]\s*|\s+)"
+    r"(?:(?:sprint|weekly|wochen)\s+)?(?:review\s*(?:&|and)\s*)?retro(?:spective)?\b(?!-)"
+    r"(?:\s*[-–—:(].*|\s*)$",
     re.IGNORECASE,
 )
 
@@ -115,13 +137,13 @@ def is_weekly_retro_ticket(issue_or_fields):
     labels = {str(lbl).strip().lower() for lbl in ((fields or {}).get("labels") or []) if lbl}
     if "weekly-retro" in labels:
         return True
-    if re.search(r"^\s*wochen\s+review\b", summary, re.IGNORECASE):
+    if _WEEKLY_RETRO_WOCHEN_PREFIX_RE.search(summary):
         return True
-    if re.search(r"^\s*weekly\s+review\s*(?:&|and)\s*retro", summary, re.IGNORECASE):
+    if _WEEKLY_RETRO_WEEKLY_PREFIX_RE.search(summary):
         return True
-    if re.search(r"\b(?:20\d{2}-)?KW\d+\b", summary, re.IGNORECASE) and re.search(
-        r"\bretro(?:spective)?\b", summary, re.IGNORECASE
-    ):
+    if _WEEKLY_RETRO_CEREMONY_THEN_KW_RE.match(summary):
+        return True
+    if _WEEKLY_RETRO_KW_THEN_CEREMONY_RE.match(summary):
         return True
     return False
 
