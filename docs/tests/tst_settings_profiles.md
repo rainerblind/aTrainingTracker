@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.114  
+**Version**: 1.0.116  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -1524,22 +1524,23 @@
   • Verify `PolarOnlineStreamingBridge` emits half-step strides/min matching `ANTRunSpeedDevice`/`BTLERunSpeedDevice` and `FitFileWriter` (`RecordMesg.cadence`/`SessionMesg.avgCadence` `UINT8` serialization without scaling).
 ---
 
-### TST-SET-118: **Polar H10 200 Hz Running Dynamics & FIT Export Test Suite (`ATT-8018`)** [Verified]
+### TST-SET-118: **Polar H10 200 Hz Running Dynamics & FIT Export Test Suite (`ATT-8018`, `ATT-10386`)** [Verified]
 - **Requirement(s)**: `REQ-SET-116`
 - **Component**: `PolarH10RunningDynamicsEstimator.kt`, `PolarOnlineStreamingBridge.kt`, `FitFileWriter.kt`, `SensorType.java`
-- **Jira**: `ATT-8018`
+- **Jira**: `ATT-8018`, `ATT-10386`
 - **Status**: Verified
 - **Test Description**:
   1. *200 Hz Tilted-Axis Alignment, VO Double-Integration & GCT Accuracy (`TST-SET-118.1`)*:
-  • Verify `PolarH10RunningDynamicsEstimator` aligns tilted trunk gravity (`~0.25 Hz` LPF), computes drift-free detrended rolling VO (`5.0..13.0 cm` over 5–8 steps), and detects `5 ms`-resolution GCT (`140..400 ms` across `150–195 spm`) within physiological plausibility bounds.
-  2. *Walking GCT Suppression, Standstill Reset & 200 Hz PMD Activation (`TST-SET-118.2`)*:
-  • Verify `< 130 spm` (`< 65 strides/min`) walking cleanly suppresses GCT emission, standstill/disconnect resets state, and `PolarOnlineStreamingBridge` negotiates `200 Hz` `ACC` exclusively for H10 in `BSportType.RUN` while leaving Verity Sense (`52 Hz`) and non-running sports unchanged.
+  • Verify `PolarH10RunningDynamicsEstimator` aligns tilted trunk gravity (`~0.25 Hz` LPF), computes drift-free detrended rolling VO (`5.0..13.0 cm` over 6 steps), and detects `5 ms`-resolution GCT (`140..400 ms` across `150–195 spm`) within physiological plausibility bounds.
+  2. *Walking VO & GCT Suppression, Recovery, Standstill Reset & 200 Hz PMD Activation (`TST-SET-118.2`, refined `ATT-10386`)*:
+  • Verify `< 130.0 spm` (`< 65 strides/min`) walking suppresses **both** VO (`suppressVo()`) and GCT (`suppressGct()`) immediately to `null` (with and without `externalCadenceStepsPerMin`, exact `129.9` vs `130.0 spm` boundary, single `null` callback on active-to-suppressed transition without redundant `null` spam across consecutive walking steps), verify clean post-walk 6-step rolling window recovery at `>= 130.0 spm` without stale walking contamination, verify standstill (`>= 2.5 s`)/disconnect/low-rate resets, and verify `PolarOnlineStreamingBridge` negotiates `200 Hz` `ACC` exclusively for H10 in `BSportType.RUN` while leaving Verity Sense (`52 Hz`) and non-running sports unchanged.
   3. *SensorType, ActivityType Partition & 9-Language Localization Parity (`TST-SET-118.3`)*:
   • Verify `SensorType.VERTICAL_OSCILLATION` (`cm`), `SensorType.GROUND_CONTACT_TIME` (`ms`), `ActivityType.RUN_SPEED_AND_CADENCE`, `SensorCategoryAndSelectorContractTest`, and 9-locale `TranslationParityTest` (`EN, DE, ES, FR, IT, JA, NL, PL, PT`).
   4. *End-to-End Sample Persistence & Summary Extrema (`TST-SET-118.4`)*:
   • Verify `TrackerService`, `WorkoutDataMapper`, and `WorkoutRepository` (`streamSamples()` & `calculateAndSaveExtrema()`) persist 1-Hz `cm`/`ms` series and Aftermath `AVG`/`MIN`/`MAX` summaries with zero SQLite schema bumps.
   5. *FIT SDK `mm` (`cm * 10f`) & `ms` Record/Lap/Session Encoding (`TST-SET-118.5`)*:
   • Verify `FitFileWriterTest` decodes emitted FIT binaries and asserts exact `cm * 10f` (`mm`) `verticalOscillation`/`avgVerticalOscillation` and `ms` `stanceTime`/`avgStanceTime` across `RecordMesg`, `LapMesg`, and `SessionMesg`.
+- **Verification Evidence**: Verified (`ATT-10386`): `111/111 PASS` (`0` fail/err/skip) across 6 targeted JVM & Contract suites + `:app:detekt` `0` issues + `:app:assembleDebug` PASS (`0` new Kotlin warnings); verbatim methods: `PolarH10RunningDynamicsEstimatorTest#testWalkingBelow130Spm_suppressesGctCleanly`, `PolarH10RunningDynamicsEstimatorTest#testWalkingBelow130Spm_withoutExternalCadence_suppressesVoAndGctCleanly_TST_SET_118_2`, `PolarH10RunningDynamicsEstimatorTest#testWalkingCadenceBoundary_129Point9SuppressesAnd130Point0PublishesVo_TST_SET_118_2`, `PolarH10RunningDynamicsEstimatorTest#testWalkToRunRecovery_clearsVoRollingWindowWithoutStaleWalkingSamples_TST_SET_118_2`, `PolarH10RunningDynamicsEstimatorTest#testRunningPaces_150To195Spm_yieldDriftFreeVoAnd5MsGctBounds`, `PolarH10RunningDynamicsEstimatorTest#testTiltedVerticalAlignment_recoversConsistentVoAndGctUnderChestRotation`, `PolarH10RunningDynamicsEstimatorTest#testStandstillAndLowRateFallback_clearsDynamicsWithoutPhantoms`, `PolarH10RunningDynamicsEstimatorTest#testResetForGap_afterLowRate100HzBurst_recoversOn200HzAsymmetricWaveform_TST_SET_124_3` (`8/8`), `PolarOnlineStreamingBridgeTest` (`81/81`), `PolarDualImuBoundedHeapStressTest` (`1/1`), `ArchitectureConformanceContractTest` (`15/15`), `DetailedDesignParityContractTest` (`3/3`), `InterfaceSignatureDriftContractTest` (`3/3`); evidence bundle `docs/engineering/test_evidence/tickets/ATT-10386/`.
 ---
 
 ### TST-SET-119: **Polar Raw Telemetry GZIP Sidecar Persistence & Rolling Retention Test Suite (`ATT-8019`)** [Verified]
@@ -2234,3 +2235,5 @@
 | `1.0.112` | 2026-12-09 | Lane 3 Author (`ATT-10115`, `--as agent1`) | `ATT-10115` | Added `TST-SET-147` (`[Planned]`, `.1`–`.5`, strictly symmetric `REQ-SET-147`) covering off-Main SQLite + atomic `_allDevices.update` + `deleteDevice`/`deleteSportType` guards, dedicated `HandlerThread` IMU dispatch/teardown, lock-free raw telemetry stop + atomic rename + `CancellationException` rethrow, `DevicesDatabaseManager` cursor safety + real-SQLite `v3 -> v18` schema parity + `SportType` placeholder/null guards, and §2.5 encapsulation + N+1 batch hydration + `banalservice/` -> `ui/` decoupling (`N/A - 0 string changes`). |
 | `1.0.113` | 2026-12-09 | Lane 3 Author (`ATT-10115`, `--as agent1`) | `ATT-10115` | Gate 3 (`ATT-10347`) Rev 1 refinement of `TST-SET-147.1`–`.5`: added full `DeviceManager` off-Main DB paths + `BANALService` selection generation guard + `CyclingPowerMetricsDevice` 4-point baseline race tests, same-file drain barrier & `ATT-10008` offline-overwrite protection tests, `SmartBrakeLightDetector` null-sensor/non-joining lock check, `COALESCE(is_placeholder, 0) = 0`, `notifyEquipmentLinksChanged(null)`, and moved layering checks into `ArchitectureConformanceContractTest` (preserving `SourceTextReadingAuditContractTest` `23/23` cap). |
 | `1.0.114` | 2026-12-09 | Lane 3 Author (`ATT-10115`, `--as agent1`) | `ATT-10115` | Promoted `TST-SET-147` (`.1`–`.5`) to `[Verified]` with verbatim test evidence (`233/233` PASS across 30 targeted suites; evidence bundle at `docs/engineering/test_evidence/tickets/ATT-10115/`). |
+| `1.0.115` | 2026-12-10 | Lane 2 Author (`ATT-10386`, `--as agent1`) | `ATT-10386` | Refined `TST-SET-118` (`TST-SET-118.2`, `[Implemented]`, linked to `REQ-SET-116`): added walking `< 130.0 spm` Polar H10 VO suppression verification (with & without `externalCadenceStepsPerMin`, exact `129.9` vs `130.0 spm` boundary, single-null non-spam emission, clean post-walk 6-step rolling window recovery, standstill/running invariance; `N/A - 0 string changes`). |
+| `1.0.116` | 2026-12-10 | Lane 2 Author (`ATT-10386`, `--as agent1`) | `ATT-10386` | Promoted `TST-SET-118` (`TST-SET-118.2`) to `[Verified]` with verbatim `PolarH10RunningDynamicsEstimatorTest#*` citations (`111/111 PASS` across 6 targeted Polar/Contract suites, `:app:detekt` `0` issues, `:app:assembleDebug` PASS, `0` new Kotlin warnings, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10386/`). |
