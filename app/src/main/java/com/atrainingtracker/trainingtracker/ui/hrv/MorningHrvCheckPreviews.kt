@@ -587,3 +587,53 @@ private fun MorningHrvCheckMeasuringOpticalPinnedPreviewLight() {
         )
     }
 }
+
+@Preview(name = "Completed Unified Pinned - Light Mode", showBackground = true)
+@Composable
+private fun MorningHrvCheckCompletedUnifiedPinnedPreviewLight() {
+    val entry = HrvReadinessEntry(
+        timestampMs = 1731222000000L,
+        dateIso = "2026-12-10",
+        timezoneId = "UTC",
+        restingHrBpm = 48,
+        rmssdMs = 64.2,
+        lnRmssd = 4.16,
+        hrvScore100 = 83.2,
+        sdnnMs = 76.0,
+        artifactRatePct = 1.1,
+        durationSec = 60,
+        posture = HrvPosture.SUPINE
+    )
+    ATrainingTrackerTheme(darkTheme = false) {
+        MorningHrvCheckContent(
+            uiState = MorningHrvUiState(
+                phase = MorningHrvPhase.COMPLETED,
+                currentHeartRateBpm = 48,
+                artifactRatePct = 1.1,
+                signalQualityStatus = HrvSignalQualityStatus.VALID,
+                computedEntry = entry,
+                readinessResult = HrvReadinessResult(
+                    targetDateIso = "2026-12-10",
+                    posture = HrvPosture.SUPINE,
+                    status = ReadinessStatus.OPTIMAL,
+                    mu7d = 4.12,
+                    n7d = 7,
+                    mu60d = 4.08,
+                    sigma60d = 0.15,
+                    n60d = 42,
+                    swcLower = 4.005,
+                    swcUpper = 4.155,
+                    calibrationDaysCount = 42,
+                    calibrationProgressMessage = "Calibration complete",
+                    todayEntry = entry
+                ),
+                isSaved = true,
+                isAutoSaved = true,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true
+            ),
+            onNavigateBack = {}
+        )
+    }
+}

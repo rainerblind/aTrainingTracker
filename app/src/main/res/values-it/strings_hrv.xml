@@ -488,4 +488,27 @@
     <string name="morning_hrv_active_slot_dropout_title">Segnale RR/PPI in pausa</string>
     <string name="morning_hrv_active_slot_dropout_body">Resta fermo e controlla il contatto, o annulla in attesa di segnale VFC stabile.</string>
     <string name="morning_hrv_active_slot_error_title">Errore di misurazione</string>
+
+    <!-- Unified 5-Phase Pinned Bar & Ready Info Slot (ATT-10349 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_ready">Pronto</string>
+    <string name="morning_hrv_pinned_phase_waiting_rr">Attesa RR…</string>
+    <string name="morning_hrv_pinned_phase_no_sensor">Nessun sensore</string>
+    <string name="morning_hrv_pinned_btn_start">Avvia</string>
+    <string name="morning_hrv_pinned_btn_done">Fine</string>
+    <string name="morning_hrv_pinned_ready_no_sensor_telemetry">Connetti FC</string>
+    <string name="morning_hrv_pinned_ready_waiting_rr_telemetry">Solo FC</string>
+    <string name="morning_hrv_pinned_ready_rr_locked_telemetry">RR pronto</string>
+    <string name="morning_hrv_pinned_status_optimal">Ottimale</string>
+    <string name="morning_hrv_pinned_status_low">Bassa</string>
+    <string name="morning_hrv_pinned_status_elevated">Elevata</string>
+    <string name="morning_hrv_pinned_status_calibrating">Calibrazione</string>
+    <string name="morning_hrv_pinned_status_completed">Completato</string>
+    <string name="morning_hrv_pinned_rmssd_fmt">%1$.1f ms</string>
+    <string name="morning_hrv_pinned_auto_saved">Auto-salvato</string>
+    <string name="morning_hrv_pinned_review_quality">Verifica segnale</string>
+    <string name="morning_hrv_pinned_not_saved">Non salvato</string>
+    <string name="morning_hrv_active_slot_no_sensor_title">Nessun sensore FC</string>
+    <string name="morning_hrv_active_slot_no_sensor_body">Connetti una fascia ECG o un sensore PPI per HRV. Puoi registrare il benessere sotto.</string>
+    <string name="morning_hrv_active_slot_no_rr_body">FC connessa; attesa battiti RR/PPI. Controlla il contatto o attendi il segnale.</string>
+    <string name="morning_hrv_active_slot_ready_body">Segnale HRV pronto. Tocca Avvia sopra o registra sonno e benessere qui sotto.</string>
 </resources>

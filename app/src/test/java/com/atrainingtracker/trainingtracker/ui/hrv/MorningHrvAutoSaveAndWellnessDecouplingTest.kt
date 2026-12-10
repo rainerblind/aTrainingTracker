@@ -32,6 +32,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseMan
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDbHelper
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import kotlinx.coroutines.CoroutineScope
@@ -854,5 +855,111 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             val vm2 = createViewModel()
             advanceUntilIdle()
             assertTrue(vm2.uiState.value.protocolHintDismissed)
+        }
+
+    @Test
+    fun testOnDoneClicked_withUnsavedPostCompletionWellnessEdits_persistsInPlaceBeforeFinishingAndGuardsDoubleTap_TST_PER_040_5() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            enableAllWellnessToggles(viewModel)
+
+            val toasts = mutableListOf<Int>()
+            val toastJob = launch(start = CoroutineStart.UNDISPATCHED) {
+                viewModel.toastMessageResEvents.collect { toasts.add(it) }
+            }
+
+            // 1. Clean measurement completes and auto-saves HRV with null wellness
+            runCleanMeasurementToCompletion(viewModel)
+            val autoSavedId = viewModel.uiState.value.savedEntryId!!
+            assertTrue(viewModel.uiState.value.isSaved)
+            assertTrue(viewModel.uiState.value.isAutoSaved)
+            assertFalse(viewModel.uiState.value.isWellnessSaved)
+
+            // 2. Athlete stays scrolled down in COMPLETED and edits Sleep, Wellness, Tags & Sick note
+            viewModel.setSleepDurationMinutes(SLEEP_DURATION_EDITED_MIN)
+            viewModel.setSleepQuality(SLEEP_QUALITY_FOUR)
+            viewModel.setMorningEnergy(ENERGY_FIVE)
+            viewModel.setMuscleFeel(MUSCLE_FEEL_FOUR)
+            viewModel.toggleContextTag("Sick")
+            viewModel.updateStructuredTagDetails("Sick", StructuredHrvTagDetails(note = "Scratchy throat"))
+            assertTrue(viewModel.uiState.value.hasUserEditedWellness)
+            assertFalse(viewModel.uiState.value.isWellnessSaved)
+
+            // 3. Rapid double-tap on Done: must persist in-place BEFORE invoking onFinished strictly once
+            var finishedCalls = 0
+            var dbPersistedWhenFinished = false
+            val onFinished = {
+                finishedCalls++
+                val persisted = HrvReadinessDatabaseManager.getInstance(application).getEntryById(autoSavedId)
+                dbPersistedWhenFinished = persisted?.sleepDurationMin == SLEEP_DURATION_EDITED_MIN &&
+                    persisted.sickTagDetails?.note == "Scratchy throat" &&
+                    viewModel.uiState.value.isWellnessSaved
+            }
+            viewModel.onDoneClicked(onFinished)
+            viewModel.onDoneClicked(onFinished)
+            assertEquals("onFinished must wait for SQLite persistence before popping screen", 0, finishedCalls)
+
+            advanceUntilIdle()
+
+            assertEquals("Double-tap guard must invoke onFinished strictly once", 1, finishedCalls)
+            assertTrue("SQLite row must be updated before onFinished runs", dbPersistedWhenFinished)
+            assertTrue(viewModel.uiState.value.isWellnessSaved)
+            assertEquals(autoSavedId, viewModel.uiState.value.savedWellnessEntryId)
+            assertTrue(R.string.morning_hrv_wellness_saved_toast in toasts)
+
+            val mergedRow = hrvRepository.getAllEntries().single()
+            assertEquals(autoSavedId, mergedRow.id)
+            assertNotNull(mergedRow.rmssdMs)
+            assertEquals(SLEEP_DURATION_EDITED_MIN, mergedRow.sleepDurationMin)
+            assertEquals(SLEEP_QUALITY_FOUR, mergedRow.sleepQuality1To5)
+            assertEquals(ENERGY_FIVE, mergedRow.morningEnergy1To5)
+            assertEquals(MUSCLE_FEEL_FOUR, mergedRow.muscleFeel1To5)
+            assertEquals(listOf("Sick"), mergedRow.parsedContextTags.map { it.key })
+            assertEquals("Scratchy throat", mergedRow.sickTagDetails?.note)
+
+            toastJob.cancel()
+        }
+
+    @Test
+    fun testOnDoneClicked_withoutUnsavedWellnessEdits_invokesOnFinishedImmediatelyWithoutExtraWrite_TST_PER_040_5() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            enableAllWellnessToggles(viewModel)
+
+            val toasts = mutableListOf<Int>()
+            val toastJob = launch(start = CoroutineStart.UNDISPATCHED) {
+                viewModel.toastMessageResEvents.collect { toasts.add(it) }
+            }
+
+            // Branch A: clean completion with zero wellness edits
+            runCleanMeasurementToCompletion(viewModel)
+            val autoSavedId = viewModel.uiState.value.savedEntryId!!
+            toasts.clear()
+
+            var immediateCalls = 0
+            viewModel.onDoneClicked { immediateCalls++ }
+            assertEquals("No unsaved wellness edits -> onFinished runs immediately", 1, immediateCalls)
+            advanceUntilIdle()
+            assertFalse(R.string.morning_hrv_wellness_saved_toast in toasts)
+            val untouchedRow = hrvRepository.getAllEntries().single()
+            assertEquals(autoSavedId, untouchedRow.id)
+            assertNull("No synthetic wellness defaults should be written on Done", untouchedRow.sleepDurationMin)
+
+            // Branch B: wellness was edited and already saved -> Done still returns immediately
+            viewModel.setSleepQuality(SLEEP_QUALITY_FOUR)
+            viewModel.saveStandaloneWellness()
+            advanceUntilIdle()
+            toasts.clear()
+
+            var alreadySavedCalls = 0
+            viewModel.onDoneClicked { alreadySavedCalls++ }
+            assertEquals("Already-saved wellness -> onFinished runs immediately", 1, alreadySavedCalls)
+            advanceUntilIdle()
+            assertFalse(R.string.morning_hrv_wellness_saved_toast in toasts)
+            assertEquals(1, hrvRepository.getAllEntries().size)
+
+            toastJob.cancel()
         }
 }

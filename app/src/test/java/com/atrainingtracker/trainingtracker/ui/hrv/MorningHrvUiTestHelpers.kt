@@ -470,33 +470,27 @@ internal object MorningHrvUiTestHelpers {
     }
 
     fun verifyGermanCompactNoRrLayout(composeTestRule: ComposeContentTestRule, context: Context) {
-        val expectedBadge = context.getString(R.string.morning_hrv_state_no_rr)
-        assertEquals("Kein RR/PPI-Signal", expectedBadge)
-        val badgeNode = composeTestRule.onNodeWithText(expectedBadge)
-            .performScrollTo()
-            .assertIsDisplayed()
-            .fetchSemanticsNode()
-        val action = badgeNode.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action
-        assertNotNull("Status badge must expose GetTextLayoutResult", action)
-        val layouts = mutableListOf<TextLayoutResult>()
-        assertTrue(action?.invoke(layouts) == true && layouts.isNotEmpty())
-        val layout = layouts.first()
-        assertEquals("[de/360dp] Status badge '$expectedBadge' must stay on 1 line", 1, layout.lineCount)
-        assertFalse("[de/360dp] Status badge must not ellipsize", layout.isLineEllipsized(0))
-        assertEquals(expectedBadge.length, layout.getLineEnd(0, visibleEnd = true))
-
-        val pacingBounds = composeTestRule.onNodeWithTag("morning_hrv_pacing_card")
-            .performScrollTo()
-            .getUnclippedBoundsInRoot()
-        val guidanceBounds = composeTestRule.onNodeWithTag("morning_hrv_no_rr_guidance")
+        val expectedPill = context.getString(R.string.morning_hrv_pinned_phase_waiting_rr)
+        assertEquals("Warte auf RR…", expectedPill)
+        val expectedTitle = context.getString(R.string.morning_hrv_state_no_rr)
+        assertEquals("Kein RR/PPI-Signal", expectedTitle)
+        StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+            node = composeTestRule.onNodeWithText(expectedPill).assertIsDisplayed(),
+            label = "de/360dp/waitingRrPill",
+            expectedText = expectedPill
+        )
+        val slotBounds = composeTestRule.onNodeWithTag("morning_hrv_active_info_slot")
             .performScrollTo()
             .assertIsDisplayed()
             .getUnclippedBoundsInRoot()
-        assertTrue(guidanceBounds.left >= pacingBounds.left - WIDTH_TOLERANCE_DP.dp)
-        assertTrue(guidanceBounds.right <= pacingBounds.right + WIDTH_TOLERANCE_DP.dp)
-
+        StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+            node = composeTestRule.onNodeWithTag("morning_hrv_active_info_slot_title").assertIsDisplayed(),
+            label = "de/360dp/noRrSlotTitle",
+            expectedText = expectedTitle,
+            containerBounds = slotBounds
+        )
         composeTestRule.onNodeWithTag("morning_hrv_start_button")
-            .performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+            .assertIsDisplayed().assertIsNotEnabled()
         composeTestRule.onNodeWithTag("morning_hrv_save_wellness_secondary_button")
             .performScrollTo().assertIsDisplayed().assertIsEnabled()
     }
@@ -672,34 +666,38 @@ internal object MorningHrvUiTestHelpers {
     }
 
     fun verifyNoRrGuidanceAndStandaloneWellness(composeTestRule: ComposeContentTestRule, context: Context) {
-        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_state_no_rr))
-            .performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("58 bpm").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("morning_hrv_rr_waiting_subtitle").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("morning_hrv_no_rr_guidance").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_no_rr_hint))
-            .performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_state_ready)).assertDoesNotExist()
-        composeTestRule.onNodeWithTag("morning_hrv_no_sensor_guidance").assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_pinned_phase_waiting_rr))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText("58 bpm").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_active_info_slot").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_state_no_rr)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_active_slot_no_rr_body))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_pinned_phase_ready))
+            .assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_active_slot_no_sensor_title))
+            .assertDoesNotExist()
         composeTestRule.onNodeWithTag("morning_hrv_start_button")
-            .performScrollTo().assertIsDisplayed().assertIsNotEnabled().performClick()
+            .assertIsDisplayed().assertIsNotEnabled().performClick()
         composeTestRule.onNodeWithTag("morning_hrv_save_wellness_secondary_button")
             .performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
     }
 
     fun verifyFullHrvLayoutOrder(composeTestRule: ComposeContentTestRule) {
+        val pinnedBarBounds = composeTestRule.onNodeWithTag("morning_hrv_pinned_live_bar").getUnclippedBoundsInRoot()
+        val startBtnBounds = composeTestRule.onNodeWithTag("morning_hrv_start_button").getUnclippedBoundsInRoot()
         val protocolBounds = composeTestRule.onNodeWithTag("morning_hrv_protocol_card").getUnclippedBoundsInRoot()
         val postureBounds =
             composeTestRule.onNodeWithTag("morning_hrv_posture_duration_card").getUnclippedBoundsInRoot()
-        val pacingBounds = composeTestRule.onNodeWithTag("morning_hrv_pacing_card").getUnclippedBoundsInRoot()
-        val startBtnBounds = composeTestRule.onNodeWithTag("morning_hrv_start_button").getUnclippedBoundsInRoot()
+        val infoSlotBounds = composeTestRule.onNodeWithTag("morning_hrv_active_info_slot").getUnclippedBoundsInRoot()
         val wellnessBounds = composeTestRule.onNodeWithTag("morning_hrv_wellness_card").getUnclippedBoundsInRoot()
         val saveWellnessBounds =
             composeTestRule.onNodeWithTag("morning_hrv_save_wellness_secondary_button").getUnclippedBoundsInRoot()
-        assertTrue(protocolBounds.bottom <= postureBounds.top)
-        assertTrue(postureBounds.bottom <= pacingBounds.top)
-        assertTrue(pacingBounds.bottom <= startBtnBounds.top)
+        assertTrue(pinnedBarBounds.bottom <= protocolBounds.top)
         assertTrue(startBtnBounds.bottom <= wellnessBounds.top)
+        assertTrue(protocolBounds.bottom <= postureBounds.top)
+        assertTrue(postureBounds.bottom <= infoSlotBounds.top)
+        assertTrue(infoSlotBounds.bottom <= wellnessBounds.top)
         assertTrue(wellnessBounds.bottom <= saveWellnessBounds.top)
     }
 }

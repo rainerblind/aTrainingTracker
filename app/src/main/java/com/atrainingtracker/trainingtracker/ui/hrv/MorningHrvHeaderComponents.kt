@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
+import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 
 private const val HEADER_DIVIDER_ALPHA = 0.4f
@@ -415,19 +416,24 @@ private fun localizedPostureLabel(posture: HrvPosture): String = when (posture) 
 }
 
 /**
- * Fixed-height 2-row + progress bar pinned live HRV status bar rendered above the scrollable
- * Morning Sleep & Wellness container during `STABILIZING`, `MEASURING`, and `EXTENDING` when
- * `enableMorningSleepAndWellness == true` (`REQ-PER-032.1`, `ATT-10003`, `ATT-10004`, `ATT-10165`).
+ * Fixed-height 2-row + progress bar pinned live HRV status bar rendered above the persistent
+ * scrollable Morning Sleep & Wellness container across all 5 phases (`READY`, `STABILIZING`,
+ * `MEASURING`, `EXTENDING`, `COMPLETED`) when `!isPureWellnessMode && enableMorningSleepAndWellness`
+ * (`REQ-PER-032.1`, `ATT-10003`, `ATT-10004`, `ATT-10165`, `ATT-10349`).
  *
- * Keeps height strictly constant across all active phases, warning states, signal dropouts, and
- * adaptive extensions by keeping `Cancel` and `Finish now` inline in Row 1 and overriding the
- * phase pill and Row 2 trailing telemetry in-place.
+ * Keeps height strictly constant across all 5 phases, warning states, signal dropouts, adaptive
+ * extensions, and completed results by keeping all actions inline in Row 1 (`36.dp`) and swapping
+ * the status pill, Row 2 primary/HR/trailing telemetry, and `UnifiedHrvProgressBar` in-place.
  */
 @Composable
 internal fun PinnedLiveHrvBar(
     uiState: MorningHrvUiState,
     onCancel: () -> Unit,
+    onStart: () -> Unit = {},
     onFinishExtensionNow: () -> Unit = {},
+    onDiscard: () -> Unit = {},
+    onSave: () -> Unit = {},
+    onDone: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = rememberPacingWarningPalette()
@@ -458,8 +464,12 @@ internal fun PinnedLiveHrvBar(
                 uiState = uiState,
                 errorText = errorText,
                 palette = palette,
+                onStart = onStart,
                 onCancel = onCancel,
-                onFinishNow = onFinishExtensionNow
+                onFinishNow = onFinishExtensionNow,
+                onDiscard = onDiscard,
+                onSave = onSave,
+                onDone = onDone
             )
             PinnedLiveHrvMetricsRow(
                 uiState = uiState,
@@ -486,6 +496,99 @@ private data class PinnedPhasePillStyle(
 
 @Composable
 private fun resolvePinnedPhasePillStyle(
+    uiState: MorningHrvUiState,
+    errorText: String?,
+    palette: PacingWarningPalette
+): PinnedPhasePillStyle = when (uiState.phase) {
+    MorningHrvPhase.READY -> resolvePinnedReadyPillStyle(uiState, errorText, palette)
+    MorningHrvPhase.COMPLETED -> resolvePinnedCompletedPillStyle(uiState)
+    MorningHrvPhase.STABILIZING,
+    MorningHrvPhase.MEASURING,
+    MorningHrvPhase.EXTENDING -> resolvePinnedActivePillStyle(uiState, errorText, palette)
+}
+
+@Composable
+private fun resolvePinnedReadyPillStyle(
+    uiState: MorningHrvUiState,
+    errorText: String?,
+    palette: PacingWarningPalette
+): PinnedPhasePillStyle = when {
+    errorText != null -> PinnedPhasePillStyle(
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        borderColor = MaterialTheme.colorScheme.error.copy(alpha = PINNED_ERROR_BORDER_ALPHA),
+        showWarningIcon = true,
+        label = stringResource(R.string.morning_hrv_pinned_phase_signal_lost)
+    )
+    uiState.sensorReadiness == MorningHrvSensorReadiness.NO_HR_SENSOR -> PinnedPhasePillStyle(
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        borderColor = MaterialTheme.colorScheme.error.copy(alpha = PINNED_ERROR_BORDER_ALPHA),
+        showWarningIcon = true,
+        label = stringResource(R.string.morning_hrv_pinned_phase_no_sensor)
+    )
+    uiState.sensorReadiness == MorningHrvSensorReadiness.HR_CONNECTED_NO_RR -> PinnedPhasePillStyle(
+        containerColor = palette.container,
+        contentColor = palette.onContainer,
+        borderColor = palette.border.copy(alpha = PINNED_WARNING_BORDER_ALPHA),
+        showWarningIcon = true,
+        label = stringResource(R.string.morning_hrv_pinned_phase_waiting_rr)
+    )
+    else -> PinnedPhasePillStyle(
+        containerColor = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        borderColor = null,
+        showWarningIcon = false,
+        label = stringResource(R.string.morning_hrv_pinned_phase_ready)
+    )
+}
+
+@Composable
+private fun resolvePinnedCompletedPillStyle(
+    uiState: MorningHrvUiState
+): PinnedPhasePillStyle {
+    val showWarning = uiState.recommendDiscard && !uiState.isSaved
+    return when (uiState.readinessResult?.status) {
+        ReadinessStatus.OPTIMAL -> PinnedPhasePillStyle(
+            containerColor = TTColor.ReadinessOptimal,
+            contentColor = TTColor.ReadinessOnStatus,
+            borderColor = null,
+            showWarningIcon = showWarning,
+            label = stringResource(R.string.morning_hrv_pinned_status_optimal)
+        )
+        ReadinessStatus.FATIGUED_LOW -> PinnedPhasePillStyle(
+            containerColor = TTColor.ReadinessFatigued,
+            contentColor = TTColor.ReadinessOnStatus,
+            borderColor = null,
+            showWarningIcon = showWarning,
+            label = stringResource(R.string.morning_hrv_pinned_status_low)
+        )
+        ReadinessStatus.ABOVE_NORMAL -> PinnedPhasePillStyle(
+            containerColor = TTColor.ReadinessElevated,
+            contentColor = TTColor.ReadinessOnStatus,
+            borderColor = null,
+            showWarningIcon = showWarning,
+            label = stringResource(R.string.morning_hrv_pinned_status_elevated)
+        )
+        ReadinessStatus.CALIBRATING -> PinnedPhasePillStyle(
+            containerColor = TTColor.ReadinessCalibrating,
+            contentColor = TTColor.ReadinessOnStatus,
+            borderColor = null,
+            showWarningIcon = showWarning,
+            label = stringResource(R.string.morning_hrv_pinned_status_calibrating)
+        )
+        null -> PinnedPhasePillStyle(
+            containerColor = TTColor.ReadinessOptimal,
+            contentColor = TTColor.ReadinessOnStatus,
+            borderColor = null,
+            showWarningIcon = showWarning,
+            label = stringResource(R.string.morning_hrv_pinned_status_completed)
+        )
+    }
+}
+
+@Composable
+private fun resolvePinnedActivePillStyle(
     uiState: MorningHrvUiState,
     errorText: String?,
     palette: PacingWarningPalette
@@ -543,13 +646,14 @@ private fun PinnedLiveHrvTopRow(
     uiState: MorningHrvUiState,
     errorText: String?,
     palette: PacingWarningPalette,
+    onStart: () -> Unit,
     onCancel: () -> Unit,
-    onFinishNow: () -> Unit
+    onFinishNow: () -> Unit,
+    onDiscard: () -> Unit,
+    onSave: () -> Unit,
+    onDone: () -> Unit
 ) {
     val pillStyle = resolvePinnedPhasePillStyle(uiState = uiState, errorText = errorText, palette = palette)
-    val isExtending = uiState.phase == MorningHrvPhase.EXTENDING
-    val buttonShape = RoundedCornerShape(8.dp)
-    val buttonPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
 
     Row(
         modifier = Modifier
@@ -564,43 +668,143 @@ private fun PinnedLiveHrvTopRow(
         ) {
             PinnedLiveHrvPhasePill(style = pillStyle)
         }
-        OutlinedButton(
+        PinnedLiveHrvTopRowActions(
+            uiState = uiState,
+            onStart = onStart,
+            onCancel = onCancel,
+            onFinishNow = onFinishNow,
+            onDiscard = onDiscard,
+            onSave = onSave,
+            onDone = onDone
+        )
+    }
+}
+
+@Composable
+private fun PinnedLiveHrvTopRowActions(
+    uiState: MorningHrvUiState,
+    onStart: () -> Unit,
+    onCancel: () -> Unit,
+    onFinishNow: () -> Unit,
+    onDiscard: () -> Unit,
+    onSave: () -> Unit,
+    onDone: () -> Unit
+) {
+    when (uiState.phase) {
+        MorningHrvPhase.READY -> PinnedFilledActionButton(
+            text = stringResource(R.string.morning_hrv_pinned_btn_start),
+            onClick = onStart,
+            enabled = uiState.canStartMeasurement,
+            tag = "morning_hrv_start_button"
+        )
+        MorningHrvPhase.STABILIZING, MorningHrvPhase.MEASURING -> PinnedOutlinedActionButton(
+            text = stringResource(R.string.morning_hrv_btn_cancel),
             onClick = onCancel,
-            shape = buttonShape,
-            contentPadding = buttonPadding,
-            modifier = Modifier
-                .height(36.dp)
-                .testTag("morning_hrv_pinned_cancel_button")
-        ) {
-            Text(
+            tag = "morning_hrv_pinned_cancel_button"
+        )
+        MorningHrvPhase.EXTENDING -> {
+            PinnedOutlinedActionButton(
                 text = stringResource(R.string.morning_hrv_btn_cancel),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
+                onClick = onCancel,
+                tag = "morning_hrv_pinned_cancel_button"
+            )
+            PinnedFilledActionButton(
+                text = stringResource(R.string.morning_hrv_btn_finish_now),
+                onClick = onFinishNow,
+                tag = "morning_hrv_pinned_finish_now_button"
             )
         }
-        if (isExtending) {
-            Button(
-                onClick = onFinishNow,
-                shape = buttonShape,
-                contentPadding = buttonPadding,
-                modifier = Modifier
-                    .height(36.dp)
-                    .testTag("morning_hrv_pinned_finish_now_button")
-            ) {
-                Text(
-                    text = stringResource(R.string.morning_hrv_btn_finish_now),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+        MorningHrvPhase.COMPLETED -> PinnedCompletedRowActions(
+            isSaved = uiState.isSaved,
+            recommendDiscard = uiState.recommendDiscard,
+            onDiscard = onDiscard,
+            onSave = onSave,
+            onDone = onDone
+        )
     }
+}
+
+@Composable
+private fun PinnedCompletedRowActions(
+    isSaved: Boolean,
+    recommendDiscard: Boolean,
+    onDiscard: () -> Unit,
+    onSave: () -> Unit,
+    onDone: () -> Unit
+) {
+    val discardLabel = stringResource(R.string.morning_hrv_btn_discard)
+    if (isSaved) {
+        PinnedOutlinedActionButton(text = discardLabel, onClick = onDiscard, tag = "morning_hrv_discard_button")
+        PinnedFilledActionButton(
+            text = stringResource(R.string.morning_hrv_pinned_btn_done),
+            onClick = onDone,
+            tag = "morning_hrv_pinned_done_button"
+        )
+    } else if (recommendDiscard) {
+        PinnedFilledActionButton(text = discardLabel, onClick = onDiscard, tag = "morning_hrv_discard_button")
+        PinnedOutlinedActionButton(
+            text = stringResource(R.string.morning_hrv_btn_save),
+            onClick = onSave,
+            tag = "morning_hrv_save_button"
+        )
+    } else {
+        PinnedOutlinedActionButton(text = discardLabel, onClick = onDiscard, tag = "morning_hrv_discard_button")
+        PinnedFilledActionButton(
+            text = stringResource(R.string.morning_hrv_btn_save),
+            onClick = onSave,
+            tag = "morning_hrv_save_button"
+        )
+    }
+}
+
+@Composable
+private fun PinnedFilledActionButton(
+    text: String,
+    onClick: () -> Unit,
+    tag: String,
+    enabled: Boolean = true
+) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(8.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+        modifier = Modifier
+            .height(36.dp)
+            .testTag(tag)
+    ) {
+        PinnedActionButtonLabel(text = text)
+    }
+}
+
+@Composable
+private fun PinnedOutlinedActionButton(
+    text: String,
+    onClick: () -> Unit,
+    tag: String
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+        modifier = Modifier
+            .height(36.dp)
+            .testTag(tag)
+    ) {
+        PinnedActionButtonLabel(text = text)
+    }
+}
+
+@Composable
+private fun PinnedActionButtonLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 @Composable
@@ -646,16 +850,12 @@ private fun PinnedLiveHrvMetricsRow(
     pulseScale: Float,
     palette: PacingWarningPalette
 ) {
-    val isExtending = uiState.phase == MorningHrvPhase.EXTENDING
-    val isHardError = errorText != null ||
-        (uiState.isRrSignalLostDuringMeasurement && uiState.sensorReadiness == MorningHrvSensorReadiness.NO_HR_SENSOR)
-    val isWarningActive = uiState.isRrSignalLostDuringMeasurement ||
-        (uiState.highArtifactWarning && uiState.phase == MorningHrvPhase.MEASURING) ||
-        isExtending
-    val timerColor = when {
-        isHardError -> MaterialTheme.colorScheme.error
-        isWarningActive -> palette.text
-        else -> MaterialTheme.colorScheme.primary
+    val isCompleted = uiState.phase == MorningHrvPhase.COMPLETED
+    val isReady = uiState.phase == MorningHrvPhase.READY
+    val displayedHr = when {
+        isCompleted -> uiState.computedEntry?.restingHrBpm ?: uiState.currentHeartRateBpm
+        isReady && uiState.sensorReadiness == MorningHrvSensorReadiness.NO_HR_SENSOR -> null
+        else -> uiState.currentHeartRateBpm
     }
 
     Row(
@@ -663,22 +863,11 @@ private fun PinnedLiveHrvMetricsRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = if (isExtending) {
-                "~${uiState.effectiveEstimatedExtensionRemainingSec}s"
-            } else {
-                "${uiState.unifiedRemainingSec}s"
-            },
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.ExtraBold,
-            color = timerColor,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.testTag("morning_hrv_pinned_countdown")
-        )
+        PinnedLiveHrvPrimaryMetric(uiState = uiState, errorText = errorText, palette = palette)
         PinnedLiveHrvHeartRateItem(
-            heartRateBpm = uiState.currentHeartRateBpm,
-            pulseScale = pulseScale
+            heartRateBpm = displayedHr,
+            pulseScale = pulseScale,
+            animatePulse = !isCompleted
         )
         PinnedLiveHrvTrailingTelemetry(
             uiState = uiState,
@@ -690,9 +879,72 @@ private fun PinnedLiveHrvMetricsRow(
 }
 
 @Composable
+private fun PinnedLiveHrvPrimaryMetric(
+    uiState: MorningHrvUiState,
+    errorText: String?,
+    palette: PacingWarningPalette
+) {
+    val metricColor = resolvePinnedPrimaryMetricColor(uiState, errorText, palette)
+    val metricText = resolvePinnedPrimaryMetricText(uiState)
+    val metricTag = if (uiState.phase == MorningHrvPhase.COMPLETED) {
+        "morning_hrv_pinned_rmssd"
+    } else {
+        "morning_hrv_pinned_countdown"
+    }
+
+    Text(
+        text = metricText,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.ExtraBold,
+        color = metricColor,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier.testTag(metricTag)
+    )
+}
+
+@Composable
+private fun resolvePinnedPrimaryMetricColor(
+    uiState: MorningHrvUiState,
+    errorText: String?,
+    palette: PacingWarningPalette
+): Color {
+    val isReady = uiState.phase == MorningHrvPhase.READY
+    val isHardError = errorText != null ||
+        (uiState.isRrSignalLostDuringMeasurement && uiState.sensorReadiness == MorningHrvSensorReadiness.NO_HR_SENSOR)
+    return when {
+        isHardError -> MaterialTheme.colorScheme.error
+        isPinnedPrimaryWarning(uiState) -> palette.text
+        isReady && uiState.sensorReadiness == MorningHrvSensorReadiness.NO_HR_SENSOR ->
+            MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.primary
+    }
+}
+
+private fun isPinnedPrimaryWarning(uiState: MorningHrvUiState): Boolean = when (uiState.phase) {
+    MorningHrvPhase.READY -> uiState.sensorReadiness == MorningHrvSensorReadiness.HR_CONNECTED_NO_RR
+    MorningHrvPhase.STABILIZING -> uiState.isRrSignalLostDuringMeasurement
+    MorningHrvPhase.MEASURING -> uiState.isRrSignalLostDuringMeasurement || uiState.highArtifactWarning
+    MorningHrvPhase.EXTENDING -> true
+    MorningHrvPhase.COMPLETED -> uiState.recommendDiscard && !uiState.isSaved
+}
+
+@Composable
+private fun resolvePinnedPrimaryMetricText(uiState: MorningHrvUiState): String = when (uiState.phase) {
+    MorningHrvPhase.COMPLETED -> uiState.computedEntry?.rmssdMs?.let {
+        stringResource(R.string.morning_hrv_pinned_rmssd_fmt, it)
+    } ?: "-- ms"
+    MorningHrvPhase.READY -> "${uiState.durationSec}s"
+    MorningHrvPhase.EXTENDING -> "~${uiState.effectiveEstimatedExtensionRemainingSec}s"
+    MorningHrvPhase.STABILIZING,
+    MorningHrvPhase.MEASURING -> "${uiState.unifiedRemainingSec}s"
+}
+
+@Composable
 private fun PinnedLiveHrvHeartRateItem(
     heartRateBpm: Int?,
-    pulseScale: Float
+    pulseScale: Float,
+    animatePulse: Boolean = true
 ) {
     val hasActiveBpm = heartRateBpm != null
     Row(
@@ -705,7 +957,7 @@ private fun PinnedLiveHrvHeartRateItem(
             tint = if (hasActiveBpm) TTColor.HeartRateRed else MaterialTheme.colorScheme.outline,
             modifier = Modifier
                 .size(20.dp)
-                .scale(if (hasActiveBpm) pulseScale else PINNED_PULSE_MIN_SCALE)
+                .scale(if (hasActiveBpm && animatePulse) pulseScale else PINNED_PULSE_MIN_SCALE)
         )
         Text(
             text = heartRateBpm?.let { "$it bpm" } ?: "-- bpm",
@@ -725,6 +977,94 @@ private fun PinnedLiveHrvTrailingTelemetry(
     errorText: String?,
     palette: PacingWarningPalette,
     modifier: Modifier = Modifier
+) {
+    when (uiState.phase) {
+        MorningHrvPhase.READY -> PinnedReadyTrailingTelemetry(uiState, errorText, palette, modifier)
+        MorningHrvPhase.COMPLETED -> PinnedCompletedTrailingTelemetry(uiState, palette, modifier)
+        MorningHrvPhase.STABILIZING,
+        MorningHrvPhase.MEASURING,
+        MorningHrvPhase.EXTENDING -> PinnedActiveTrailingTelemetry(uiState, errorText, palette, modifier)
+    }
+}
+
+@Composable
+private fun PinnedReadyTrailingTelemetry(
+    uiState: MorningHrvUiState,
+    errorText: String?,
+    palette: PacingWarningPalette,
+    modifier: Modifier
+) {
+    when {
+        errorText != null -> PinnedTrailingText(
+            text = errorText,
+            color = MaterialTheme.colorScheme.error,
+            isEmphasized = true,
+            modifier = modifier.testTag("morning_hrv_pinned_warning_telemetry")
+        )
+        uiState.sensorReadiness == MorningHrvSensorReadiness.NO_HR_SENSOR -> PinnedTrailingText(
+            text = stringResource(R.string.morning_hrv_pinned_ready_no_sensor_telemetry),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            isEmphasized = false,
+            modifier = modifier.testTag("morning_hrv_pinned_ready_telemetry")
+        )
+        uiState.sensorReadiness == MorningHrvSensorReadiness.HR_CONNECTED_NO_RR -> PinnedTrailingText(
+            text = stringResource(R.string.morning_hrv_pinned_ready_waiting_rr_telemetry),
+            color = palette.text,
+            isEmphasized = true,
+            modifier = modifier.testTag("morning_hrv_pinned_ready_telemetry")
+        )
+        else -> PinnedTrailingText(
+            text = stringResource(R.string.morning_hrv_pinned_ready_rr_locked_telemetry),
+            color = MaterialTheme.colorScheme.primary,
+            isEmphasized = true,
+            modifier = modifier.testTag("morning_hrv_pinned_ready_telemetry")
+        )
+    }
+}
+
+@Composable
+private fun PinnedCompletedTrailingTelemetry(
+    uiState: MorningHrvUiState,
+    palette: PacingWarningPalette,
+    modifier: Modifier
+) {
+    val savedColor = if (palette.isDarkSurface) TTColor.WellnessMorningFeelingDark else TTColor.ReadinessOptimal
+    val (labelRes, color, emphasized) = when {
+        uiState.isSaved && uiState.isAutoSaved -> Triple(
+            R.string.morning_hrv_pinned_auto_saved,
+            savedColor,
+            true
+        )
+        uiState.isSaved -> Triple(
+            R.string.morning_hrv_btn_saved,
+            savedColor,
+            true
+        )
+        uiState.recommendDiscard -> Triple(
+            R.string.morning_hrv_pinned_review_quality,
+            palette.text,
+            true
+        )
+        else -> Triple(
+            R.string.morning_hrv_pinned_not_saved,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            false
+        )
+    }
+    PinnedTrailingText(
+        text = stringResource(labelRes),
+        color = color,
+        isEmphasized = emphasized,
+        modifier = modifier.testTag("morning_hrv_pinned_completed_status")
+    )
+}
+
+@Composable
+private fun PinnedActiveTrailingTelemetry(
+    uiState: MorningHrvUiState,
+    errorText: String?,
+    palette: PacingWarningPalette,
+    modifier: Modifier
 ) {
     val isDisconnected = uiState.sensorReadiness == MorningHrvSensorReadiness.NO_HR_SENSOR
     when {
@@ -945,7 +1285,48 @@ private fun resolveActiveInfoSlotStyle(
 ): ActiveInfoSlotStyle {
     val errorText = uiState.errorMessageResId?.let { stringResource(it) } ?: uiState.errorMessage
     return resolveActiveWarningSlotStyle(uiState = uiState, errorText = errorText, palette = palette)
-        ?: resolveActiveNominalSlotStyle(uiState = uiState, palette = palette)
+        ?: if (uiState.phase == MorningHrvPhase.READY) {
+            resolveReadyInfoSlotStyle(uiState = uiState, palette = palette)
+        } else {
+            resolveActiveNominalSlotStyle(uiState = uiState, palette = palette)
+        }
+}
+
+@Composable
+private fun resolveReadyInfoSlotStyle(
+    uiState: MorningHrvUiState,
+    palette: PacingWarningPalette
+): ActiveInfoSlotStyle = when (uiState.sensorReadiness) {
+    MorningHrvSensorReadiness.NO_HR_SENSOR -> ActiveInfoSlotStyle(
+        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        borderColor = MaterialTheme.colorScheme.outlineVariant,
+        icon = Icons.Default.WarningAmber,
+        iconTint = MaterialTheme.colorScheme.error,
+        titleColor = MaterialTheme.colorScheme.onSurface,
+        bodyColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = stringResource(R.string.morning_hrv_active_slot_no_sensor_title),
+        body = stringResource(R.string.morning_hrv_active_slot_no_sensor_body)
+    )
+    MorningHrvSensorReadiness.HR_CONNECTED_NO_RR -> ActiveInfoSlotStyle(
+        containerColor = palette.container,
+        borderColor = palette.border.copy(alpha = PINNED_WARNING_BORDER_ALPHA),
+        icon = Icons.Default.WarningAmber,
+        iconTint = palette.text,
+        titleColor = palette.onContainer,
+        bodyColor = palette.onContainer,
+        title = stringResource(R.string.morning_hrv_state_no_rr),
+        body = stringResource(R.string.morning_hrv_active_slot_no_rr_body)
+    )
+    MorningHrvSensorReadiness.RR_READY -> ActiveInfoSlotStyle(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        borderColor = MaterialTheme.colorScheme.outlineVariant,
+        icon = Icons.Default.Info,
+        iconTint = MaterialTheme.colorScheme.primary,
+        titleColor = MaterialTheme.colorScheme.onSurface,
+        bodyColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = stringResource(R.string.morning_hrv_state_ready),
+        body = stringResource(R.string.morning_hrv_active_slot_ready_body)
+    )
 }
 
 @Composable

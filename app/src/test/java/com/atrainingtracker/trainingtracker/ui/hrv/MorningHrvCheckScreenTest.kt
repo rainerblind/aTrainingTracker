@@ -156,11 +156,13 @@ class MorningHrvCheckScreenTest {
         composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_title)).assertIsDisplayed()
         composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_subtitle)).assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_info_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_pinned_live_bar").assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_protocol_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_posture_duration_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_active_info_slot").assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_wellness_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("morning_hrv_pacing_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("morning_hrv_start_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_pacing_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("morning_hrv_start_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_save_wellness_secondary_button").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_save_wellness_primary_button").assertDoesNotExist()
     }
@@ -281,12 +283,14 @@ class MorningHrvCheckScreenTest {
         composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_subtitle)).assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_info_button").assertIsDisplayed()
 
-        // Full HRV cards + Wellness card + primary Start Measurement + secondary Save Morning Wellness
+        // Unified pinned HRV bar + upper controls + Wellness card + Start + Save Morning Wellness
+        composeTestRule.onNodeWithTag("morning_hrv_pinned_live_bar").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_start_button").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("morning_hrv_protocol_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_posture_duration_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_active_info_slot").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_wellness_card").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("morning_hrv_pacing_card").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithTag("morning_hrv_start_button").performScrollTo().assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("morning_hrv_pacing_card").assertDoesNotExist()
         composeTestRule.onNodeWithTag("morning_hrv_save_wellness_secondary_button")
             .performScrollTo()
             .assertIsDisplayed()
@@ -418,22 +422,21 @@ class MorningHrvCheckScreenTest {
             }
         }
 
-        // Disconnected status badge and connection hint are displayed; misleading Ready badge is hidden
-        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_state_no_sensor))
+        // Disconnected status pill and connection hint are displayed; misleading Ready pill is hidden
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_pinned_phase_no_sensor))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_active_info_slot")
             .performScrollTo()
             .assertIsDisplayed()
-        composeTestRule.onNodeWithTag("morning_hrv_no_sensor_guidance")
-            .performScrollTo()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_active_slot_no_sensor_title))
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_no_sensor_hint))
-            .performScrollTo()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_active_slot_no_sensor_body))
             .assertIsDisplayed()
-        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_state_ready))
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_pinned_phase_ready))
             .assertDoesNotExist()
 
-        // Start Measurement button is disabled and does not fire onStart
+        // Pinned Start button is disabled and does not fire onStart
         composeTestRule.onNodeWithTag("morning_hrv_start_button")
-            .performScrollTo()
             .assertIsDisplayed()
             .assertIsNotEnabled()
             .performClick()
@@ -462,12 +465,13 @@ class MorningHrvCheckScreenTest {
             ),
             onStart = { startClicked++ }
         )
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_pinned_phase_ready))
+            .assertIsDisplayed()
         composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_state_ready))
             .performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_state_no_sensor)).assertDoesNotExist()
-        composeTestRule.onNodeWithTag("morning_hrv_no_sensor_guidance").assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_pinned_phase_no_sensor)).assertDoesNotExist()
         composeTestRule.onNodeWithTag("morning_hrv_start_button")
-            .performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            .assertIsDisplayed().assertIsEnabled().performClick()
         assertEquals(1, startClicked)
     }
 

@@ -488,4 +488,27 @@
     <string name="morning_hrv_active_slot_dropout_title">RR/PPI-Signal pausiert</string>
     <string name="morning_hrv_active_slot_dropout_body">Bleibe ruhig und prüfe den Hautkontakt, oder brich ab für ein stabiles Signal.</string>
     <string name="morning_hrv_active_slot_error_title">Messfehler</string>
+
+    <!-- Unified 5-Phase Pinned Bar & Ready Info Slot (ATT-10349 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_ready">Bereit</string>
+    <string name="morning_hrv_pinned_phase_waiting_rr">Warte auf RR…</string>
+    <string name="morning_hrv_pinned_phase_no_sensor">Kein Sensor</string>
+    <string name="morning_hrv_pinned_btn_start">Starten</string>
+    <string name="morning_hrv_pinned_btn_done">Fertig</string>
+    <string name="morning_hrv_pinned_ready_no_sensor_telemetry">HF verbinden</string>
+    <string name="morning_hrv_pinned_ready_waiting_rr_telemetry">Nur HF</string>
+    <string name="morning_hrv_pinned_ready_rr_locked_telemetry">RR bereit</string>
+    <string name="morning_hrv_pinned_status_optimal">Optimal</string>
+    <string name="morning_hrv_pinned_status_low">Niedrig</string>
+    <string name="morning_hrv_pinned_status_elevated">Erhöht</string>
+    <string name="morning_hrv_pinned_status_calibrating">Kalibrierung</string>
+    <string name="morning_hrv_pinned_status_completed">Fertig</string>
+    <string name="morning_hrv_pinned_rmssd_fmt">%1$.1f ms</string>
+    <string name="morning_hrv_pinned_auto_saved">Auto-gespeichert</string>
+    <string name="morning_hrv_pinned_review_quality">Qualität prüfen</string>
+    <string name="morning_hrv_pinned_not_saved">Nicht gespeichert</string>
+    <string name="morning_hrv_active_slot_no_sensor_title">Kein HF-Sensor</string>
+    <string name="morning_hrv_active_slot_no_sensor_body">EKG-Gurt oder PPI-Sensor für HRV verbinden. Wohlbefinden lässt sich unten erfassen.</string>
+    <string name="morning_hrv_active_slot_no_rr_body">HF verbunden, warte auf RR/PPI-Intervalle. Hautkontakt prüfen oder kurz warten.</string>
+    <string name="morning_hrv_active_slot_ready_body">HRV-Signal bereit. Tippe oben auf Starten oder erfasse unten Schlaf &amp; Wohlbefinden.</string>
 </resources>

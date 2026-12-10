@@ -488,4 +488,27 @@
     <string name="morning_hrv_active_slot_dropout_title">Signal RR/PPI en pause</string>
     <string name="morning_hrv_active_slot_dropout_body">Restez immobile et vérifiez le contact, ou annulez en attendant un signal stable.</string>
     <string name="morning_hrv_active_slot_error_title">Erreur de mesure</string>
+
+    <!-- Unified 5-Phase Pinned Bar & Ready Info Slot (ATT-10349 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_ready">Prêt</string>
+    <string name="morning_hrv_pinned_phase_waiting_rr">Attente RR…</string>
+    <string name="morning_hrv_pinned_phase_no_sensor">Aucun capteur</string>
+    <string name="morning_hrv_pinned_btn_start">Démarrer</string>
+    <string name="morning_hrv_pinned_btn_done">Terminé</string>
+    <string name="morning_hrv_pinned_ready_no_sensor_telemetry">Connecter FC</string>
+    <string name="morning_hrv_pinned_ready_waiting_rr_telemetry">FC seule</string>
+    <string name="morning_hrv_pinned_ready_rr_locked_telemetry">RR prêt</string>
+    <string name="morning_hrv_pinned_status_optimal">Optimal</string>
+    <string name="morning_hrv_pinned_status_low">Faible</string>
+    <string name="morning_hrv_pinned_status_elevated">Élevée</string>
+    <string name="morning_hrv_pinned_status_calibrating">Calibrage</string>
+    <string name="morning_hrv_pinned_status_completed">Terminé</string>
+    <string name="morning_hrv_pinned_rmssd_fmt">%1$.1f ms</string>
+    <string name="morning_hrv_pinned_auto_saved">Auto-enregistré</string>
+    <string name="morning_hrv_pinned_review_quality">Vérifier signal</string>
+    <string name="morning_hrv_pinned_not_saved">Non enregistré</string>
+    <string name="morning_hrv_active_slot_no_sensor_title">Aucun capteur FC</string>
+    <string name="morning_hrv_active_slot_no_sensor_body">Connectez une ceinture ECG ou un capteur PPI. Vous pouvez saisir le bien-être dessous.</string>
+    <string name="morning_hrv_active_slot_no_rr_body">FC connectée ; attente des battements RR/PPI. Vérifiez le contact ou patientez.</string>
+    <string name="morning_hrv_active_slot_ready_body">Signal VFC prêt. Touchez Démarrer ci-dessus ou saisissez sommeil et bien-être dessous.</string>
 </resources>

@@ -488,4 +488,27 @@
     <string name="morning_hrv_active_slot_dropout_title">RR/PPI信号が一時停止</string>
     <string name="morning_hrv_active_slot_dropout_body">静止してセンサーの密着を確認するか、キャンセルして安定した信号を待ってください。</string>
     <string name="morning_hrv_active_slot_error_title">測定エラー</string>
+
+    <!-- Unified 5-Phase Pinned Bar & Ready Info Slot (ATT-10349 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_ready">準備完了</string>
+    <string name="morning_hrv_pinned_phase_waiting_rr">RR待機中…</string>
+    <string name="morning_hrv_pinned_phase_no_sensor">センサーなし</string>
+    <string name="morning_hrv_pinned_btn_start">開始</string>
+    <string name="morning_hrv_pinned_btn_done">完了</string>
+    <string name="morning_hrv_pinned_ready_no_sensor_telemetry">心拍を接続</string>
+    <string name="morning_hrv_pinned_ready_waiting_rr_telemetry">心拍のみ</string>
+    <string name="morning_hrv_pinned_ready_rr_locked_telemetry">RR準備OK</string>
+    <string name="morning_hrv_pinned_status_optimal">最適</string>
+    <string name="morning_hrv_pinned_status_low">低め</string>
+    <string name="morning_hrv_pinned_status_elevated">高め</string>
+    <string name="morning_hrv_pinned_status_calibrating">較正中</string>
+    <string name="morning_hrv_pinned_status_completed">完了</string>
+    <string name="morning_hrv_pinned_rmssd_fmt">%1$.1f ms</string>
+    <string name="morning_hrv_pinned_auto_saved">自動保存</string>
+    <string name="morning_hrv_pinned_review_quality">品質確認</string>
+    <string name="morning_hrv_pinned_not_saved">未保存</string>
+    <string name="morning_hrv_active_slot_no_sensor_title">心拍センサー未接続</string>
+    <string name="morning_hrv_active_slot_no_sensor_body">HRV測定にはECG胸バンドまたは光学PPIセンサーを接続してください。下のウェルネスは記録できます。</string>
+    <string name="morning_hrv_active_slot_no_rr_body">心拍センサー接続済み。RR/PPI間隔の受信を待っています。装着状態を確認してください。</string>
+    <string name="morning_hrv_active_slot_ready_body">HRV信号を受信中です。静止して上の開始を押すか、下で睡眠・ウェルネスを記録できます。</string>
 </resources>

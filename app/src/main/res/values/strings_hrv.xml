@@ -489,4 +489,27 @@
     <string name="morning_hrv_active_slot_dropout_title">RR/PPI Signal Paused</string>
     <string name="morning_hrv_active_slot_dropout_body">Hold still and check sensor contact, or cancel and wait for a steady HRV signal.</string>
     <string name="morning_hrv_active_slot_error_title">Measurement Error</string>
+
+    <!-- Unified 5-Phase Pinned Bar & Ready Info Slot (ATT-10349 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_ready">Ready</string>
+    <string name="morning_hrv_pinned_phase_waiting_rr">Waiting for RR…</string>
+    <string name="morning_hrv_pinned_phase_no_sensor">No sensor</string>
+    <string name="morning_hrv_pinned_btn_start">Start</string>
+    <string name="morning_hrv_pinned_btn_done">Done</string>
+    <string name="morning_hrv_pinned_ready_no_sensor_telemetry">Connect HR</string>
+    <string name="morning_hrv_pinned_ready_waiting_rr_telemetry">HR only</string>
+    <string name="morning_hrv_pinned_ready_rr_locked_telemetry">RR ready</string>
+    <string name="morning_hrv_pinned_status_optimal">Optimal</string>
+    <string name="morning_hrv_pinned_status_low">Low</string>
+    <string name="morning_hrv_pinned_status_elevated">Elevated</string>
+    <string name="morning_hrv_pinned_status_calibrating">Calibrating</string>
+    <string name="morning_hrv_pinned_status_completed">Completed</string>
+    <string name="morning_hrv_pinned_rmssd_fmt">%1$.1f ms</string>
+    <string name="morning_hrv_pinned_auto_saved">Auto-saved</string>
+    <string name="morning_hrv_pinned_review_quality">Check quality</string>
+    <string name="morning_hrv_pinned_not_saved">Not saved</string>
+    <string name="morning_hrv_active_slot_no_sensor_title">No HR Sensor</string>
+    <string name="morning_hrv_active_slot_no_sensor_body">Connect an ECG strap or optical PPI sensor for HRV. You can log wellness below.</string>
+    <string name="morning_hrv_active_slot_no_rr_body">HR connected; waiting for RR/PPI beats. Check contact or wait for sensor lock.</string>
+    <string name="morning_hrv_active_slot_ready_body">HRV signal ready. Tap Start above when still, or log Sleep &amp; Wellness below.</string>
 </resources>

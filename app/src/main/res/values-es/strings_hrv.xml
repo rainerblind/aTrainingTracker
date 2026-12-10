@@ -488,4 +488,27 @@
     <string name="morning_hrv_active_slot_dropout_title">Señal RR/PPI pausada</string>
     <string name="morning_hrv_active_slot_dropout_body">Quédate quieto y revisa el contacto, o cancela hasta tener señal VFC estable.</string>
     <string name="morning_hrv_active_slot_error_title">Error de medición</string>
+
+    <!-- Unified 5-Phase Pinned Bar & Ready Info Slot (ATT-10349 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_ready">Listo</string>
+    <string name="morning_hrv_pinned_phase_waiting_rr">Esperando RR…</string>
+    <string name="morning_hrv_pinned_phase_no_sensor">Sin sensor</string>
+    <string name="morning_hrv_pinned_btn_start">Iniciar</string>
+    <string name="morning_hrv_pinned_btn_done">Listo</string>
+    <string name="morning_hrv_pinned_ready_no_sensor_telemetry">Conectar FC</string>
+    <string name="morning_hrv_pinned_ready_waiting_rr_telemetry">Solo FC</string>
+    <string name="morning_hrv_pinned_ready_rr_locked_telemetry">RR listo</string>
+    <string name="morning_hrv_pinned_status_optimal">Óptimo</string>
+    <string name="morning_hrv_pinned_status_low">Baja</string>
+    <string name="morning_hrv_pinned_status_elevated">Elevada</string>
+    <string name="morning_hrv_pinned_status_calibrating">Calibrando</string>
+    <string name="morning_hrv_pinned_status_completed">Completado</string>
+    <string name="morning_hrv_pinned_rmssd_fmt">%1$.1f ms</string>
+    <string name="morning_hrv_pinned_auto_saved">Autoguardado</string>
+    <string name="morning_hrv_pinned_review_quality">Revisar señal</string>
+    <string name="morning_hrv_pinned_not_saved">Sin guardar</string>
+    <string name="morning_hrv_active_slot_no_sensor_title">Sin sensor FC</string>
+    <string name="morning_hrv_active_slot_no_sensor_body">Conecta una banda ECG o sensor óptico PPI para VFC. Puedes registrar bienestar abajo.</string>
+    <string name="morning_hrv_active_slot_no_rr_body">FC conectada; esperando latidos RR/PPI. Revisa el contacto o espera la señal.</string>
+    <string name="morning_hrv_active_slot_ready_body">Señal VFC lista. Pulsa Iniciar arriba o registra sueño y bienestar abajo.</string>
 </resources>

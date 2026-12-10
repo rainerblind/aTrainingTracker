@@ -24,6 +24,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -103,23 +106,23 @@ class MorningHrvAutoSaveScreenTest {
             }
         }
 
-        val resultBounds = composeTestRule.onNodeWithTag("morning_hrv_result_card").getUnclippedBoundsInRoot()
         val discardBounds = composeTestRule.onNodeWithTag("morning_hrv_discard_button").getUnclippedBoundsInRoot()
+        val resultBounds = composeTestRule.onNodeWithTag("morning_hrv_result_card").getUnclippedBoundsInRoot()
         val wellnessBounds = composeTestRule.onNodeWithTag("morning_hrv_wellness_card").getUnclippedBoundsInRoot()
         val saveWellnessBounds = composeTestRule.onNodeWithTag("morning_hrv_save_wellness_secondary_button")
             .getUnclippedBoundsInRoot()
 
-        assertTrue(resultBounds.bottom <= discardBounds.top)
-        assertTrue(discardBounds.bottom <= wellnessBounds.top)
+        assertTrue(discardBounds.bottom <= resultBounds.top)
+        assertTrue(resultBounds.bottom <= wellnessBounds.top)
         assertTrue(wellnessBounds.bottom <= saveWellnessBounds.top)
 
         composeTestRule.onNodeWithTag("morning_hrv_saved_indicator").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_auto_saved_indicator))
             .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_pinned_done_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_save_button").assertDoesNotExist()
 
         composeTestRule.onNodeWithTag("morning_hrv_discard_button")
-            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
         composeTestRule.onNodeWithTag("morning_hrv_save_wellness_secondary_button")
@@ -148,25 +151,22 @@ class MorningHrvAutoSaveScreenTest {
             }
         }
 
-        val resultBounds = composeTestRule.onNodeWithTag("morning_hrv_result_card").getUnclippedBoundsInRoot()
         val discardBounds = composeTestRule.onNodeWithTag("morning_hrv_discard_button").getUnclippedBoundsInRoot()
         val saveBounds = composeTestRule.onNodeWithTag("morning_hrv_save_button").getUnclippedBoundsInRoot()
+        val resultBounds = composeTestRule.onNodeWithTag("morning_hrv_result_card").getUnclippedBoundsInRoot()
         val wellnessBounds = composeTestRule.onNodeWithTag("morning_hrv_wellness_card").getUnclippedBoundsInRoot()
 
-        assertTrue(resultBounds.bottom <= discardBounds.top)
-        assertTrue(resultBounds.bottom <= saveBounds.top)
-        assertTrue(discardBounds.bottom <= wellnessBounds.top)
-        assertTrue(saveBounds.bottom <= wellnessBounds.top)
+        assertTrue(discardBounds.bottom <= resultBounds.top)
+        assertTrue(saveBounds.bottom <= resultBounds.top)
+        assertTrue(resultBounds.bottom <= wellnessBounds.top)
 
         composeTestRule.onNodeWithTag("morning_hrv_smoothed_warning_card").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("morning_hrv_saved_indicator").assertDoesNotExist()
 
         composeTestRule.onNodeWithTag("morning_hrv_discard_button")
-            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
         composeTestRule.onNodeWithTag("morning_hrv_save_button")
-            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
         assertEquals(1, discardClicks)
@@ -188,7 +188,10 @@ class MorningHrvAutoSaveScreenTest {
         }
 
         composeTestRule.onNodeWithTag("morning_hrv_saved_indicator").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_btn_saved)).assertIsDisplayed()
+        composeTestRule.onNode(
+            hasText(context.getString(R.string.morning_hrv_btn_saved)) and
+                hasAnyAncestor(hasTestTag("morning_hrv_saved_indicator"))
+        ).assertIsDisplayed()
         composeTestRule.onNodeWithText(context.getString(R.string.morning_hrv_auto_saved_indicator))
             .assertDoesNotExist()
     }
@@ -213,7 +216,7 @@ class MorningHrvAutoSaveScreenTest {
                 )
                 val discardText = localizedContext.getString(R.string.morning_hrv_btn_discard)
                 StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
-                    node = composeTestRule.onNodeWithText(discardText).performScrollTo().assertIsDisplayed(),
+                    node = composeTestRule.onNodeWithText(discardText).assertIsDisplayed(),
                     label = "$localeTag/discardButton",
                     expectedText = discardText
                 )
@@ -241,13 +244,13 @@ class MorningHrvAutoSaveScreenTest {
             verify = { localeTag, localizedContext ->
                 val discardText = localizedContext.getString(R.string.morning_hrv_btn_discard)
                 StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
-                    node = composeTestRule.onNodeWithText(discardText).performScrollTo().assertIsDisplayed(),
+                    node = composeTestRule.onNodeWithText(discardText).assertIsDisplayed(),
                     label = "$localeTag/poorQualityDiscardButton",
                     expectedText = discardText
                 )
                 val saveText = localizedContext.getString(R.string.morning_hrv_btn_save)
                 StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
-                    node = composeTestRule.onNodeWithText(saveText).performScrollTo().assertIsDisplayed(),
+                    node = composeTestRule.onNodeWithText(saveText).assertIsDisplayed(),
                     label = "$localeTag/poorQualitySaveButton",
                     expectedText = saveText
                 )
