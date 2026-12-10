@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 2 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P2`  
-**Version**: 1.0.121  
+**Version**: 1.0.122  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -3336,12 +3336,21 @@
 
 ### REQ-SIM-002: Developer BLE Garmin Varia / RearVue 820 Radar Simulator (`tools/ble_radar_simulator.py`) [Verified]
 - **Description**: The developer BLE radar simulator (`tools/ble_radar_simulator.py`) SHALL emulate authentic Garmin Varia / RearVue 820 V1 and V2 threat streams, bidirectional tail-light control (including Service 6a4e2f00 & StVZO mode), 5 Hz kinematics with unique concurrent target ID allocation, watchdog starvation testing, 31-byte PDU budget adherence, and pure Python standard-library compliance (`ATT-6676`, `ATT-7541`, `ATT-7737`).
+  1. *Adapter Pairable Lifecycle (`REQ-SIM-002.5`, `ATT-10427`)*: When pairable mode is enabled (`--pairable`, default ON in V2 / RearVue 820 mode and disabled via `--no-pairable`), `tools/ble_radar_simulator.py` SHALL save prior `org.bluez.Adapter1` `Pairable` and `PairableTimeout` values, set `Pairable = True` and `PairableTimeout = 0`, and restore the saved properties on shutdown (including `SIGINT` and `SIGTERM`).
+  2. *Headless Just-Works BlueZ Agent (`REQ-SIM-002.6`, `ATT-10427`)*: While pairable mode is active, `tools/ble_radar_simulator.py` SHALL register a headless `org.bluez.Agent1` with capability `NoInputNoOutput` via `org.bluez.AgentManager1` (`RegisterAgent` and `RequestDefaultAgent`) that automatically authorizes and confirms BLE LESC Just-Works pairing (`RequestAuthorization`, `AuthorizeService`, `RequestConfirmation`, `Release`, `Cancel`) and unregisters it on shutdown (`UnregisterAgent`).
+  3. *Optional GATT V2 Encryption Enforcement (`REQ-SIM-002.7`, `ATT-10427`)*: When `--require-bonding` is enabled, `tools/ble_radar_simulator.py` SHALL configure V2 characteristic `6a4e3204` with `['encrypt-notify']` (or configurable `encrypt-notify` / `secure-notify` via `--v2-security`) while keeping V1 characteristic `6a4e3203` unencrypted (`['notify']`) so unbonded clients fall back to V1 and bonded clients upgrade to V2.
+  4. *Repeatable Bond Reset Helper (`REQ-SIM-002.8`, `ATT-10427`)*: When `--reset-bond <MAC>` is supplied, `tools/ble_radar_simulator.py` SHALL normalize the Bluetooth MAC address to `/org/bluez/<hciX>/dev_XX_XX_XX_XX_XX_XX`, invoke `org.bluez.Adapter1.RemoveDevice`, and treat `org.bluez.Error.DoesNotExist` as a non-fatal no-op.
 - **Tests**: `TST-SIM-002`
 - **System Requirement(s)**: Derived (SW-only)
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Jira**: `ATT-6676`, `ATT-7541`, `ATT-7737`
+- **Jira**: `ATT-6676`, `ATT-7541`, `ATT-7737`, `ATT-10427`
+#### Requirement Archaeology & Chesterton's Fence Audit
+  1. *Original Requirement ID & Target*: `REQ-SIM-002` (`tools/ble_radar_simulator.py`) originally introduced under `ATT-6676` and refined in `ATT-7541` (`REQ-SIM-002.1`..`.4`) and `ATT-7737`.
+  2. *Historical Origin & Commit Trace*: `ATT-6676`, `ATT-7541`, and `ATT-7737` built the Garmin Varia V1/V2 GATT peripheral, RearVue `6a4e2f00` control service, 5 Hz kinematics, and 31-byte PDU budget; `ATT-9813` Pixel 10 PO review (2026-12-10) exposed Linux BlueZ `SMP_PAIR_NOT_SUPPORT` rejections during RearVue 820 V2 `createBond()` testing.
+  3. *Root Reason for Existing Formulation*: Earlier sprints tested unencrypted `6a4e3204` (`['notify']`) and omitted `Adapter1.Pairable` / `Agent1` management because LESC Just-Works bonding (`REQ-CON-061`) had not yet been exercised against `ble_radar_simulator.py`.
+  4. *Preservation of Core Invariants*: Preserves V1 (`6a4e3203`) unencrypted `['notify']` behavior, default `['notify']` V2 flags when `--require-bonding` is omitted, 31-byte advertisement PDU budget (`6a4e2f00` unadvertised), 5 Hz kinematics, `replay_workout.py` imports, and Python 3 stdlib AST compliance (`TST-PRO-005.6`).
 
 ### REQ-SIM-003: Developer Workout Replay BLE HRV & Radar Integration (`tools/replay_workout.py`) [Verified]
 - **Description**: The developer workout replay tool (`tools/replay_workout.py`) SHALL support synchronized BLE 0x2A37 Bit 4 RR-interval auto-HRV synthesis, Garmin Varia radar payload serialization, 5 Hz kinematics presets with thread-safe single-ticking, and pure Python standard-library compliance (`ATT-6677`).
@@ -3880,3 +3889,4 @@
 | `1.0.119` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |
 | `1.0.120` | 2026-12-07 | Lane 3 Author (`ATT-10162`, `--as agent1`) | `ATT-10162` | Switched `[Verified]` `REQ-PRO-144` (`.1`–`.4`) from GitHub Actions (`android-weekly-beta.yml` retired) to Option A local signed AAB staging (`stage-beta-bundle` $\rightarrow$ `~/.cache/att_beta_bundles/`), zero premature `human-execution` label prior to `453` handoff, and future Option B extensibility. |
 | `1.0.121` | 2026-12-08 | Lane 2 Author (`ATT-10312`, `--as agent1`) | `ATT-10312` | Migrated tail 5 requirement sections (`REQ-PRO-143`, `REQ-STB-036`, `REQ-PRO-144`, `REQ-STB-037`, `REQ-PRO-145`) verbatim to `req_process_stability_part3.md` to bring shard under the 4,000-line `REQ-PRO-093.3` cap (`4,002 -> 3,882` lines; `Total Requirements: 122 -> 117`). |
+| `1.0.122` | 2026-12-11 | Lane 3 Author (`ATT-10427`, `--as agent1`) | `ATT-10427` | Refined `REQ-SIM-002` (`REQ-SIM-002.5`–`.8`, `[Verified]`): added `Adapter1.Pairable`/`PairableTimeout` save & restore lifecycle (`--pairable`/`--no-pairable`), headless `NoInputNoOutput` `org.bluez.Agent1` LESC Just-Works registration/unregistration, optional `--require-bonding` V2 encryption (`['encrypt-notify']` / `--v2-security secure-notify`) keeping V1 unencrypted, and `--reset-bond <MAC>` `RemoveDevice` helper. |

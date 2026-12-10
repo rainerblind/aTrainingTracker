@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.191  
+**Version**: 1.0.192  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -1728,10 +1728,10 @@
 - **Test Description**: Verifies BLE 0x2A37 byte packing & `--no-rr` contract (`TST-SIM-001.1`), phase-locked beat accumulator drift (`TST-SIM-001.2`), AR(1) DFA alpha-1 / rMSSD regimes (`TST-SIM-001.3`), artifact & gap injection (`TST-SIM-001.4`), and Python stdlib AST compliance (`TST-SIM-001.5`).
 
 ### TST-SIM-002: Developer BLE Garmin Varia / RearVue 820 Radar Simulator Verification Suite (`tools/test_ble_radar_simulator.py`) [Verified]
-- **Requirement(s)**: `REQ-SIM-002`
+- **Requirement(s)**: `REQ-SIM-002` (`REQ-SIM-002.1`–`.8`)
 - **Component**: `tools/ble_radar_simulator.py`, `tools/test_ble_radar_simulator.py`
-- **Jira**: `ATT-6676`, `ATT-7541`, `ATT-7737`
-- **Test Description**: Verifies V2 binary threat stream & 24-bit coordinate packing (`TST-SIM-002.1`), V1 sequence header (`TST-SIM-002.2`), tail-light control & RearVue 820 6a4e2f00 (`TST-SIM-002.3`), 5 Hz kinematics & unique preset target IDs (`TST-SIM-002.4`), watchdog starvation & 31-byte PDU budget (`TST-SIM-002.5`), and Python stdlib AST compliance (`TST-SIM-002.6`).
+- **Jira**: `ATT-6676`, `ATT-7541`, `ATT-7737`, `ATT-10427`
+- **Test Description**: Verifies V2 binary threat stream & 24-bit coordinate packing (`TST-SIM-002.1`), V1 sequence header (`TST-SIM-002.2`), tail-light control & RearVue 820 6a4e2f00 (`TST-SIM-002.3`), 5 Hz kinematics & unique preset target IDs (`TST-SIM-002.4`), watchdog starvation & 31-byte PDU budget (`TST-SIM-002.5`), Python stdlib AST compliance (`TST-SIM-002.6`), CLI pairing/security flags & V2 encrypted characteristic flags (`TST-SIM-002.7`, `@tst("TST-SIM-002.7")`), `Adapter1.Pairable` save/restore & headless `NoInputNoOutput` `Agent1` lifecycle (`TST-SIM-002.8`, `@tst("TST-SIM-002.8")`), and `--reset-bond` MAC normalization & `RemoveDevice` / `DoesNotExist` handling (`TST-SIM-002.9`, `@tst("TST-SIM-002.9")`).
 
 ### TST-SIM-003: Developer Workout Replay BLE HRV & Radar Verification Suite (`tools/test_replay_workout.py`) [Verified]
 - **Requirement(s)**: `REQ-SIM-003`
@@ -2962,3 +2962,4 @@
 | `1.0.144` | 2026-12-07 | Lane 3 Author (`ATT-10163`, `--as agent1`) | `ATT-10163` | Updated `TST-PRO-145` (`TST-PRO-145.1`–`.3`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `tools/test_po_weekly_session.py`) to `[Verified]` (`364/364` Python tests PASS across 4 suites, `verify_skills.py` `12/12` PASS). |
 | `1.0.145` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Refined `[Planned]` `TST-PRO-150.2`, `.3`, `.5` for always-continue exit `0`, deduplicated top-of-Product-Backlog Jira alerts (`host-memory-hygiene-alert`, `master-transcript-rotation-alert`), fail-open Jira resilience, and resilient `aspice_governance.md` version verification. |
 | `1.0.146` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Promoted `TST-PRO-150` (`TST-PRO-150.1`–`.5`, `@tst`-linked across `test_host_memory_hygiene.py`, `test_archive_schicht_chats.py`, `test_agent_emulator.py`) to `[Verified]` (`19/19` `test_host_memory_hygiene.py` + `test_host_hygiene_watchdog.py` PASS, `verify_skills.py` `12/12` PASS, `verify_requirement_governance.py` PASS). |
+| `1.0.147` | 2026-12-11 | Lane 3 Author (`ATT-10427`, `--as agent1`) | `ATT-10427` | Updated `[Verified]` `TST-SIM-002` (`TST-SIM-002.7`–`.9`, `@tst`-linked in `tools/test_ble_radar_simulator.py`) covering CLI pairable/encryption flag selection (`['encrypt-notify']` / `['secure-notify']` on V2, `['notify']` on V1), `Adapter1.Pairable`/`PairableTimeout` restore + `JustWorksAgent` (`NoInputNoOutput`) registration/unregistration, and `--reset-bond` MAC normalization + `DoesNotExist` handling (`12/12` PASS). |

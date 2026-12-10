@@ -6,8 +6,8 @@ Garmin RearVue 820 Control Service (6a4e2f00) write/notify operations, legacy ta
 kinematics engine physics and presets, watchdog starvation, 31-byte advertising PDU budget,
 and Python standard library compliance (TST-PRO-005.6).
 
-Requirement: REQ-SIM-002 (REQ-SIM-002.1..4)
-Test Spec: TST-SIM-002 (TST-SIM-002.1..6)
+Requirement: REQ-SIM-002 (REQ-SIM-002.1..8)
+Test Spec: TST-SIM-002 (TST-SIM-002.1..9)
 """
 
 import ast
@@ -15,13 +15,43 @@ import os
 import struct
 import sys
 import unittest
+from unittest.mock import MagicMock
+
+import dbus
+import dbus.exceptions
 
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
+
+def tst(*_ids):
+    """Lightweight TST traceability decorator (parsed via AST by verify_requirement_governance.py)."""
+    def _decorator(func):
+        return func
+    return _decorator
+
+
 from ble_radar_simulator import (
+    ADAPTER_IFACE,
+    AGENT_CAPABILITY_NO_INPUT_NO_OUTPUT,
+    AGENT_PATH,
+    BLUEZ_ERROR_ALREADY_EXISTS,
+    BLUEZ_ERROR_DOES_NOT_EXIST,
+    GATT_CHRC_IFACE,
+    AdapterPairableManager,
+    AgentRegistrationManager,
+    JustWorksAgent,
+    RadarService,
+    RadarV1Characteristic,
+    RadarV2Characteristic,
+    build_arg_parser,
     compute_advertising_pdu_size,
+    device_object_path,
+    normalize_mac_address,
+    remove_bonded_device,
+    resolve_simulator_config,
+    resolve_v2_characteristic_flags,
     RadarKinematicsEngine,
     RadarLightMode,
     RadarPayloadBuilder,
@@ -500,8 +530,8 @@ class TestBleRadarSimulator(unittest.TestCase):
         ]
 
         allowed_modules = {
-            "sys", "os", "argparse", "math", "random", "struct", "threading", "time",
-            "dbus", "gi", "unittest", "ast", "ble_radar_simulator"
+            "sys", "os", "argparse", "math", "random", "re", "signal", "struct",
+            "threading", "time", "dbus", "gi", "unittest", "ast", "ble_radar_simulator"
         }
 
         for file_path in files_to_check:
@@ -523,6 +553,250 @@ class TestBleRadarSimulator(unittest.TestCase):
                 set(),
                 f"Disallowed third-party dependency found in {os.path.basename(file_path)}: {disallowed} (violates TST-PRO-005.6)"
             )
+
+    # -------------------------------------------------------------------------
+    # TST-SIM-002.7: CLI Flags & V2 Characteristic Encryption Flag Selection
+    # -------------------------------------------------------------------------
+    @tst("TST-SIM-002.7")
+    def test_cli_pairable_and_v2_encryption_flags(self):
+        """
+        Verify CLI flag resolution and GATT characteristic security flags:
+        - Default V2 mode enables pairable=True, V2 ['notify'], V1 ['notify'].
+        - --no-pairable disables pairable; --v1 defaults pairable=False unless --pairable or RearVue model.
+        - --require-bonding configures V2 (6a4e3204) with ['encrypt-notify'] while V1 (6a4e3203) stays ['notify'].
+        - --v2-security secure-notify configures V2 with ['secure-notify'].
+        """
+        parser = build_arg_parser()
+
+        cfg_default = resolve_simulator_config(parser.parse_args([]))
+        self.assertTrue(cfg_default["pairable"])
+        self.assertFalse(cfg_default["require_bonding"])
+        self.assertEqual(cfg_default["v2_flags"], ["notify"])
+        self.assertEqual(cfg_default["v1_flags"], ["notify"])
+
+        cfg_no_pair = resolve_simulator_config(parser.parse_args(["--no-pairable"]))
+        self.assertFalse(cfg_no_pair["pairable"])
+
+        cfg_v1 = resolve_simulator_config(parser.parse_args(["--v1"]))
+        self.assertFalse(cfg_v1["pairable"])
+
+        cfg_v1_pair = resolve_simulator_config(parser.parse_args(["--v1", "--pairable"]))
+        self.assertTrue(cfg_v1_pair["pairable"])
+
+        cfg_rearvue = resolve_simulator_config(parser.parse_args(["--v1", "--model", "RearVue 820"]))
+        self.assertTrue(cfg_rearvue["pairable"])
+
+        cfg_bond = resolve_simulator_config(parser.parse_args(["--require-bonding"]))
+        self.assertTrue(cfg_bond["pairable"])
+        self.assertTrue(cfg_bond["require_bonding"])
+        self.assertEqual(cfg_bond["v2_flags"], ["encrypt-notify"])
+        self.assertEqual(cfg_bond["v1_flags"], ["notify"])
+
+        cfg_secure = resolve_simulator_config(
+            parser.parse_args(["--require-bonding", "--v2-security", "secure-notify"])
+        )
+        self.assertEqual(cfg_secure["v2_flags"], ["secure-notify"])
+        self.assertEqual(cfg_secure["v1_flags"], ["notify"])
+
+        cfg_sec_only = resolve_simulator_config(parser.parse_args(["--v2-security", "secure-notify"]))
+        self.assertTrue(cfg_sec_only["require_bonding"])
+        self.assertEqual(cfg_sec_only["v2_flags"], ["secure-notify"])
+
+        with self.assertRaises(ValueError):
+            resolve_simulator_config(parser.parse_args(["--reset-bond-only"]))
+        with self.assertRaises(ValueError):
+            resolve_v2_characteristic_flags(require_bonding=True, v2_security="notify")
+        with self.assertRaises(ValueError):
+            resolve_v2_characteristic_flags(v2_security="bogus-flag")
+
+        # RadarService instantiation (bus=None) preserves V1 ['notify'] while enforcing V2 flags
+        engine = RadarKinematicsEngine()
+        svc_open = RadarService(None, 0, engine)
+        self.assertEqual(svc_open.v2_char.flags, ["notify"])
+        self.assertEqual(svc_open.v1_char.flags, ["notify"])
+
+        svc_bonded = RadarService(None, 0, engine, require_bonding=True)
+        self.assertEqual(svc_bonded.v2_char.flags, ["encrypt-notify"])
+        self.assertEqual(svc_bonded.v1_char.flags, ["notify"])
+
+        svc_secure = RadarService(None, 0, engine, v2_flags=["secure-notify"])
+        self.assertEqual(svc_secure.v2_char.flags, ["secure-notify"])
+        self.assertEqual(svc_secure.v1_char.flags, ["notify"])
+
+        v2_custom = RadarV2Characteristic(None, 0, svc_bonded, flags=["encrypt-notify"])
+        self.assertEqual(v2_custom.flags, ["encrypt-notify"])
+        v1_char = RadarV1Characteristic(None, 1, svc_bonded)
+        self.assertEqual(v1_char.flags, ["notify"])
+
+    # -------------------------------------------------------------------------
+    # TST-SIM-002.8: Adapter Pairable Lifecycle & Headless Just-Works Agent1
+    # -------------------------------------------------------------------------
+    @tst("TST-SIM-002.8")
+    def test_adapter_pairable_lifecycle_and_just_works_agent(self):
+        """
+        Verify Adapter1.Pairable / PairableTimeout save+restore lifecycle and
+        headless NoInputNoOutput Agent1 registration/unregistration & callbacks.
+        """
+        adapter_props = MagicMock()
+        state = {"Pairable": False, "PairableTimeout": 180}
+
+        def _get_prop(iface, prop):
+            self.assertEqual(iface, ADAPTER_IFACE)
+            return state[prop]
+
+        def _set_prop(iface, prop, val):
+            self.assertEqual(iface, ADAPTER_IFACE)
+            state[prop] = bool(val) if prop == "Pairable" else int(val)
+
+        adapter_props.Get.side_effect = _get_prop
+        adapter_props.Set.side_effect = _set_prop
+
+        pairable_mgr = AdapterPairableManager(adapter_props)
+        pairable_mgr.enable()
+        self.assertTrue(pairable_mgr.active)
+        self.assertTrue(state["Pairable"])
+        self.assertEqual(state["PairableTimeout"], 0)
+        adapter_props.Set.assert_any_call(ADAPTER_IFACE, "PairableTimeout", dbus.UInt32(0))
+        adapter_props.Set.assert_any_call(ADAPTER_IFACE, "Pairable", dbus.Boolean(True))
+
+        pairable_mgr.restore()
+        self.assertFalse(pairable_mgr.active)
+        self.assertFalse(state["Pairable"])
+        self.assertEqual(state["PairableTimeout"], 180)
+
+        # Idempotent second restore does not emit extra Set calls
+        set_count_after_restore = adapter_props.Set.call_count
+        pairable_mgr.restore()
+        self.assertEqual(adapter_props.Set.call_count, set_count_after_restore)
+
+        # Rollback PairableTimeout if setting Pairable=True fails
+        failing_props = MagicMock()
+        failing_props.Get.side_effect = lambda _iface, prop: False if prop == "Pairable" else 120
+
+        def _fail_on_pairable(_iface, prop, _val):
+            if prop == "Pairable":
+                raise RuntimeError("D-Bus Set Pairable failed")
+
+        failing_props.Set.side_effect = _fail_on_pairable
+        failing_mgr = AdapterPairableManager(failing_props)
+        with self.assertRaises(RuntimeError):
+            failing_mgr.enable()
+        self.assertFalse(failing_mgr.active)
+        failing_props.Set.assert_any_call(ADAPTER_IFACE, "PairableTimeout", dbus.UInt32(120))
+
+        # Restore still attempts Pairable even if PairableTimeout restore raises
+        partial_restore_props = MagicMock()
+        partial_restore_props.Get.side_effect = lambda _iface, prop: False if prop == "Pairable" else 90
+        calls = []
+
+        def _partial_set(_iface, prop, val):
+            calls.append((prop, val))
+            if len(calls) > 2 and prop == "PairableTimeout":
+                raise RuntimeError("timeout restore error")
+
+        partial_restore_props.Set.side_effect = _partial_set
+        partial_mgr = AdapterPairableManager(partial_restore_props)
+        partial_mgr.enable()
+        partial_mgr.restore()
+        self.assertIn(("Pairable", dbus.Boolean(False)), calls)
+
+        # Headless JustWorksAgent callbacks (bus=None)
+        agent = JustWorksAgent(None)
+        self.assertEqual(str(agent.get_path()), AGENT_PATH)
+        dev_path = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF"
+        self.assertEqual(agent.RequestPinCode(dev_path), "0000")
+        self.assertEqual(int(agent.RequestPasskey(dev_path)), 0)
+        agent.DisplayPinCode(dev_path, "1234")
+        agent.DisplayPasskey(dev_path, 123456, 0)
+        agent.RequestConfirmation(dev_path, 0)
+        agent.RequestAuthorization(dev_path)
+        agent.AuthorizeService(dev_path, RADAR_SERVICE_UUID)
+        agent.Cancel()
+        agent.Release()
+        self.assertEqual(agent.authorized_devices, [dev_path])
+        self.assertEqual(agent.confirmed_passkeys, [(dev_path, 0)])
+        self.assertTrue(agent.canceled)
+        self.assertTrue(agent.released)
+
+        # AgentRegistrationManager normal register & unregister
+        agent_manager_mock = MagicMock()
+        reg_mgr = AgentRegistrationManager(agent_manager_mock, agent)
+        reg_mgr.register()
+        self.assertTrue(reg_mgr.registered)
+        agent_manager_mock.RegisterAgent.assert_called_once_with(
+            dbus.ObjectPath(AGENT_PATH), AGENT_CAPABILITY_NO_INPUT_NO_OUTPUT
+        )
+        agent_manager_mock.RequestDefaultAgent.assert_called_once_with(dbus.ObjectPath(AGENT_PATH))
+
+        reg_mgr.unregister()
+        self.assertFalse(reg_mgr.registered)
+        agent_manager_mock.UnregisterAgent.assert_called_once_with(dbus.ObjectPath(AGENT_PATH))
+        # Idempotent second unregister
+        reg_mgr.unregister()
+        self.assertEqual(agent_manager_mock.UnregisterAgent.call_count, 1)
+
+        # AlreadyExists recovery + DoesNotExist tolerant unregister
+        already_exists_exc = dbus.exceptions.DBusException("Already exists")
+        already_exists_exc._dbus_error_name = BLUEZ_ERROR_ALREADY_EXISTS
+        does_not_exist_exc = dbus.exceptions.DBusException("Does not exist")
+        does_not_exist_exc._dbus_error_name = BLUEZ_ERROR_DOES_NOT_EXIST
+
+        recovery_mgr_mock = MagicMock()
+        recovery_mgr_mock.RegisterAgent.side_effect = [already_exists_exc, None]
+        recovery_mgr_mock.RequestDefaultAgent.side_effect = RuntimeError("not privileged")
+        recovery_mgr_mock.UnregisterAgent.side_effect = [None, does_not_exist_exc]
+
+        reg_recovery = AgentRegistrationManager(recovery_mgr_mock, agent)
+        reg_recovery.register()
+        self.assertTrue(reg_recovery.registered)
+        self.assertEqual(recovery_mgr_mock.RegisterAgent.call_count, 2)
+        reg_recovery.unregister()
+        self.assertFalse(reg_recovery.registered)
+
+    # -------------------------------------------------------------------------
+    # TST-SIM-002.9: Repeatable Bond Reset (--reset-bond) & MAC Normalization
+    # -------------------------------------------------------------------------
+    @tst("TST-SIM-002.9")
+    def test_reset_bond_mac_normalization_and_remove_device(self):
+        """
+        Verify MAC address normalization, BlueZ device object path construction,
+        Adapter1.RemoveDevice invocation, and graceful DoesNotExist handling.
+        """
+        self.assertEqual(normalize_mac_address("aa:bb:cc:dd:ee:ff"), "AA:BB:CC:DD:EE:FF")
+        self.assertEqual(normalize_mac_address("aa-bb-cc-dd-ee-ff"), "AA:BB:CC:DD:EE:FF")
+        self.assertEqual(normalize_mac_address("aa_bb_cc_dd_ee_ff"), "AA:BB:CC:DD:EE:FF")
+        self.assertEqual(normalize_mac_address(" aabbccddeeff "), "AA:BB:CC:DD:EE:FF")
+
+        for bad_mac in ("", "invalid", "AA:BB:CC", "GG:HH:II:JJ:KK:LL", None):
+            with self.assertRaises(ValueError):
+                normalize_mac_address(bad_mac)
+
+        self.assertEqual(
+            device_object_path("/org/bluez/hci0", "11-22-33-aa-bb-cc"),
+            "/org/bluez/hci0/dev_11_22_33_AA_BB_CC",
+        )
+        with self.assertRaises(ValueError):
+            device_object_path("", "AA:BB:CC:DD:EE:FF")
+
+        adapter_iface = MagicMock()
+        removed = remove_bonded_device(adapter_iface, "/org/bluez/hci0", "11:22:33:aa:bb:cc")
+        self.assertTrue(removed)
+        adapter_iface.RemoveDevice.assert_called_once_with(
+            dbus.ObjectPath("/org/bluez/hci0/dev_11_22_33_AA_BB_CC")
+        )
+
+        # Graceful handling of org.bluez.Error.DoesNotExist
+        does_not_exist = dbus.exceptions.DBusException("Device does not exist")
+        does_not_exist._dbus_error_name = BLUEZ_ERROR_DOES_NOT_EXIST
+        adapter_iface.RemoveDevice.side_effect = does_not_exist
+        self.assertFalse(remove_bonded_device(adapter_iface, "/org/bluez/hci1", "aa-bb-cc-dd-ee-ff"))
+
+        # Unexpected D-Bus error propagates
+        other_err = dbus.exceptions.DBusException("Permission denied")
+        other_err._dbus_error_name = "org.bluez.Error.Failed"
+        adapter_iface.RemoveDevice.side_effect = other_err
+        with self.assertRaises(dbus.exceptions.DBusException):
+            remove_bonded_device(adapter_iface, "/org/bluez/hci0", "AA:BB:CC:DD:EE:FF")
 
 
 if __name__ == "__main__":

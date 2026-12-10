@@ -8,11 +8,14 @@ Emulates a Garmin Varia Radar BLE peripheral (UUID 6a4e3200-667b-11e3-949a-08002
 - Battery Service (UUID 0x180F) with Battery Level (0x2A19)
 - Device Information (UUID 0x180A) with Model Number (0x2A24) & Manufacturer Name (0x2A29)
 
-Requirement: REQ-SIM-002 (REQ-TST-006.1..4)
-Tests: TST-SIM-002 (TST-TST-006.1..6), tools/test_ble_radar_simulator.py
+Requirement: REQ-SIM-002 (REQ-SIM-002.1..5)
+Tests: TST-SIM-002 (TST-SIM-002.1..9), tools/test_ble_radar_simulator.py
 
 Usage:
-    python3 tools/ble_radar_simulator.py                     # Default: V2 Stream, RTL515, 100% Battery
+    python3 tools/ble_radar_simulator.py                     # Default: V2 Stream, RTL515, Pairable LESC Just-Works
+    python3 tools/ble_radar_simulator.py --require-bonding   # Enforce encryption on V2 (6a4e3204) -> V1 fallback until bonded
+    python3 tools/ble_radar_simulator.py --reset-bond AA:BB:CC:DD:EE:FF  # Remove BlueZ bond before starting
+    python3 tools/ble_radar_simulator.py --no-pairable       # Disable Adapter1.Pairable / Agent1 registration
     python3 tools/ble_radar_simulator.py --v1                # Prefer Legacy V1 characteristic
     python3 tools/ble_radar_simulator.py --stvzo             # Emulate RTL516 (StVZO model, no flashing modes)
     python3 tools/ble_radar_simulator.py --battery 80        # Custom initial battery level
@@ -23,6 +26,8 @@ import os
 import argparse
 import math
 import random
+import re
+import signal
 import struct
 import threading
 import time
@@ -38,6 +43,15 @@ from gi.repository import GLib
 BLUEZ_SERVICE_NAME = 'org.bluez'
 DBUS_OM_IFACE = 'org.freedesktop.DBus.ObjectManager'
 DBUS_PROP_IFACE = 'org.freedesktop.DBus.Properties'
+
+ADAPTER_IFACE = 'org.bluez.Adapter1'
+DEVICE_IFACE = 'org.bluez.Device1'
+AGENT_MANAGER_IFACE = 'org.bluez.AgentManager1'
+AGENT_IFACE = 'org.bluez.Agent1'
+AGENT_PATH = '/org/bluez/example/agent'
+AGENT_CAPABILITY_NO_INPUT_NO_OUTPUT = 'NoInputNoOutput'
+BLUEZ_ERROR_DOES_NOT_EXIST = 'org.bluez.Error.DoesNotExist'
+BLUEZ_ERROR_ALREADY_EXISTS = 'org.bluez.Error.AlreadyExists'
 
 GATT_MANAGER_IFACE = 'org.bluez.GattManager1'
 GATT_SERVICE_IFACE = 'org.bluez.GattService1'
@@ -174,8 +188,58 @@ class RadarTargetState:
 
 
 # -----------------------------------------------------------------------------
-# Pure Protocol Serializers & Calculations (TST-PRO-005.6 stdlib)
+# Pure Protocol Serializers, Security Config & MAC Helpers (TST-PRO-005.6 stdlib)
 # -----------------------------------------------------------------------------
+V2_SECURITY_FLAGS = ('notify', 'encrypt-notify', 'secure-notify')
+_MAC_ADDRESS_RE = re.compile(r'^[0-9A-F]{2}(:[0-9A-F]{2}){5}$')
+
+
+def resolve_v2_characteristic_flags(require_bonding=False, v2_security=None):
+    """
+    Resolves BlueZ GattCharacteristic1 Flags for the V2 characteristic (6a4e3204).
+    V1 (6a4e3203) always remains unencrypted ['notify'] so unbonded clients fall back cleanly.
+    """
+    if v2_security is not None:
+        normalized = str(v2_security).strip().lower()
+        alias_map = {
+            'notify': 'notify',
+            'encrypt': 'encrypt-notify',
+            'encrypt-notify': 'encrypt-notify',
+            'secure': 'secure-notify',
+            'secure-notify': 'secure-notify',
+        }
+        if normalized not in alias_map:
+            raise ValueError(
+                f"Unsupported V2 security flag: {v2_security!r}. "
+                f"Expected one of {V2_SECURITY_FLAGS}."
+            )
+        flag = alias_map[normalized]
+        if require_bonding and flag == 'notify':
+            raise ValueError("--require-bonding cannot be combined with unencrypted 'notify'")
+        return [flag]
+    return ['encrypt-notify'] if require_bonding else ['notify']
+
+
+def normalize_mac_address(mac):
+    """Normalizes a Bluetooth MAC address to uppercase colon-separated AA:BB:CC:DD:EE:FF."""
+    if not isinstance(mac, str):
+        raise ValueError(f"Invalid Bluetooth MAC address: {mac!r}")
+    cleaned = mac.strip().upper().replace('-', ':').replace('_', ':')
+    if ':' not in cleaned and len(cleaned) == 12 and all(c in '0123456789ABCDEF' for c in cleaned):
+        cleaned = ':'.join(cleaned[i:i + 2] for i in range(0, 12, 2))
+    if not _MAC_ADDRESS_RE.match(cleaned):
+        raise ValueError(f"Invalid Bluetooth MAC address: {mac!r}")
+    return cleaned
+
+
+def device_object_path(adapter_path, mac):
+    """Builds the BlueZ Device1 D-Bus object path /org/bluez/<hciX>/dev_XX_XX_XX_XX_XX_XX."""
+    if not adapter_path or not isinstance(adapter_path, str):
+        raise ValueError(f"Invalid BlueZ adapter path: {adapter_path!r}")
+    normalized = normalize_mac_address(mac)
+    return f"{adapter_path.rstrip('/')}/dev_{normalized.replace(':', '_')}"
+
+
 def compute_advertising_pdu_size(local_name: str, service_uuids: list) -> int:
     """
     Computes total legacy Bluetooth LE advertisement PDU length in bytes.
@@ -708,8 +772,9 @@ class Characteristic(dbus.service.Object):
 # -----------------------------------------------------------------------------
 class RadarV2Characteristic(Characteristic):
     """Garmin Varia V2 High-Resolution 2D Target Stream (6a4e3204)."""
-    def __init__(self, bus, index, service):
-        super().__init__(bus, index, RADAR_V2_CHARACTERISTIC_UUID, ['notify'], service)
+    def __init__(self, bus, index, service, flags=None):
+        resolved_flags = list(flags) if flags is not None else ['notify']
+        super().__init__(bus, index, RADAR_V2_CHARACTERISTIC_UUID, resolved_flags, service)
         self.notifying = False
 
     def StartNotify(self):
@@ -799,10 +864,14 @@ class RadarLightControlCharacteristic(Characteristic):
 
 
 class RadarService(Service):
-    def __init__(self, bus, index, engine):
+    def __init__(self, bus, index, engine, require_bonding=False, v2_flags=None):
         super().__init__(bus, index, RADAR_SERVICE_UUID, True)
         self.engine = engine
-        self.v2_char = RadarV2Characteristic(bus, 0, self)
+        resolved_v2_flags = (
+            list(v2_flags) if v2_flags is not None
+            else resolve_v2_characteristic_flags(require_bonding=require_bonding)
+        )
+        self.v2_char = RadarV2Characteristic(bus, 0, self, flags=resolved_v2_flags)
         self.v1_char = RadarV1Characteristic(bus, 1, self)
         self.light_char = RadarLightControlCharacteristic(bus, 2, self, engine)
         self.add_characteristic(self.v2_char)
@@ -959,6 +1028,258 @@ class DeviceInfoService(Service):
 
 
 # -----------------------------------------------------------------------------
+# BlueZ Pairing Agent, Adapter Pairable Lifecycle & Bond Reset Helpers
+# -----------------------------------------------------------------------------
+def _is_dbus_error(exc, error_name):
+    """Checks whether a D-Bus or mock exception matches a BlueZ D-Bus error name."""
+    getter = getattr(exc, 'get_dbus_name', None)
+    if callable(getter) and getter() == error_name:
+        return True
+    if getattr(exc, '_dbus_error_name', None) == error_name:
+        return True
+    return error_name in str(exc)
+
+
+class JustWorksAgent(dbus.service.Object):
+    """
+    Minimal headless BlueZ org.bluez.Agent1 with capability NoInputNoOutput
+    so BLE LESC Just-Works bonding succeeds automatically without desktop dialogs.
+    """
+    def __init__(self, bus, path=AGENT_PATH):
+        self.path = path
+        self.bus = bus
+        self.released = False
+        self.canceled = False
+        self.authorized_devices = []
+        self.confirmed_passkeys = []
+        if bus is not None:
+            dbus.service.Object.__init__(self, bus, self.path)
+
+    def get_path(self):
+        return dbus.ObjectPath(self.path)
+
+    @dbus.service.method(AGENT_IFACE, in_signature='', out_signature='')
+    def Release(self):
+        self.released = True
+        print("[PAIRING] BlueZ Agent1 released.")
+
+    @dbus.service.method(AGENT_IFACE, in_signature='o', out_signature='s')
+    def RequestPinCode(self, device):
+        print(f"[PAIRING] RequestPinCode for {device} -> returning 0000")
+        return "0000"
+
+    @dbus.service.method(AGENT_IFACE, in_signature='os', out_signature='')
+    def DisplayPinCode(self, device, pincode):
+        print(f"[PAIRING] DisplayPinCode for {device}: {pincode}")
+
+    @dbus.service.method(AGENT_IFACE, in_signature='o', out_signature='u')
+    def RequestPasskey(self, device):
+        print(f"[PAIRING] RequestPasskey for {device} -> returning 0")
+        return dbus.UInt32(0)
+
+    @dbus.service.method(AGENT_IFACE, in_signature='ouq', out_signature='')
+    def DisplayPasskey(self, device, passkey, entered):
+        print(f"[PAIRING] DisplayPasskey for {device}: {int(passkey):06d} (entered={int(entered)})")
+
+    @dbus.service.method(AGENT_IFACE, in_signature='ou', out_signature='')
+    def RequestConfirmation(self, device, passkey):
+        self.confirmed_passkeys.append((str(device), int(passkey)))
+        print(f"[PAIRING] Auto-confirming RequestConfirmation for {device} (passkey={int(passkey):06d})")
+
+    @dbus.service.method(AGENT_IFACE, in_signature='o', out_signature='')
+    def RequestAuthorization(self, device):
+        self.authorized_devices.append(str(device))
+        print(f"[PAIRING] Auto-authorizing Just-Works pairing for {device}")
+
+    @dbus.service.method(AGENT_IFACE, in_signature='os', out_signature='')
+    def AuthorizeService(self, device, uuid):
+        print(f"[PAIRING] Auto-authorizing service {uuid} for {device}")
+
+    @dbus.service.method(AGENT_IFACE, in_signature='', out_signature='')
+    def Cancel(self):
+        self.canceled = True
+        print("[PAIRING] BlueZ Agent1 pairing request canceled.")
+
+
+class AdapterPairableManager:
+    """
+    Saves previous org.bluez.Adapter1 Pairable / PairableTimeout state,
+    enables Pairable=True with PairableTimeout=0, and restores prior values on exit.
+    """
+    def __init__(self, adapter_props):
+        self.adapter_props = adapter_props
+        self.previous_pairable = None
+        self.previous_timeout = None
+        self.active = False
+        self._restored = False
+
+    def enable(self):
+        self.previous_pairable = bool(self.adapter_props.Get(ADAPTER_IFACE, 'Pairable'))
+        self.previous_timeout = int(self.adapter_props.Get(ADAPTER_IFACE, 'PairableTimeout'))
+        self.adapter_props.Set(ADAPTER_IFACE, 'PairableTimeout', dbus.UInt32(0))
+        try:
+            self.adapter_props.Set(ADAPTER_IFACE, 'Pairable', dbus.Boolean(True))
+        except Exception:
+            try:
+                self.adapter_props.Set(ADAPTER_IFACE, 'PairableTimeout', dbus.UInt32(self.previous_timeout))
+            except Exception:
+                pass
+            raise
+        self.active = True
+        self._restored = False
+        print(
+            f"[PAIRING] Adapter1 Pairable=True, PairableTimeout=0 "
+            f"(previous: Pairable={self.previous_pairable}, PairableTimeout={self.previous_timeout}s)"
+        )
+
+    def restore(self):
+        if not self.active or self._restored:
+            return
+        self._restored = True
+        self.active = False
+        if self.previous_timeout is not None:
+            try:
+                self.adapter_props.Set(ADAPTER_IFACE, 'PairableTimeout', dbus.UInt32(self.previous_timeout))
+            except Exception as exc:
+                print(f"[PAIRING WARN] Failed to restore PairableTimeout: {exc}")
+        if self.previous_pairable is not None:
+            try:
+                self.adapter_props.Set(ADAPTER_IFACE, 'Pairable', dbus.Boolean(self.previous_pairable))
+            except Exception as exc:
+                print(f"[PAIRING WARN] Failed to restore Pairable: {exc}")
+        print(
+            f"[PAIRING] Restored Adapter1 state "
+            f"(Pairable={self.previous_pairable}, PairableTimeout={self.previous_timeout}s)"
+        )
+
+
+class AgentRegistrationManager:
+    """Registers and cleanly unregisters a JustWorksAgent via org.bluez.AgentManager1."""
+    def __init__(self, agent_manager, agent, capability=AGENT_CAPABILITY_NO_INPUT_NO_OUTPUT):
+        self.agent_manager = agent_manager
+        self.agent = agent
+        self.capability = capability
+        self.registered = False
+
+    def register(self):
+        agent_path = self.agent.get_path()
+        try:
+            self.agent_manager.RegisterAgent(agent_path, self.capability)
+        except Exception as exc:
+            if _is_dbus_error(exc, BLUEZ_ERROR_ALREADY_EXISTS):
+                self.agent_manager.UnregisterAgent(agent_path)
+                self.agent_manager.RegisterAgent(agent_path, self.capability)
+            else:
+                raise
+        self.registered = True
+        try:
+            self.agent_manager.RequestDefaultAgent(agent_path)
+        except Exception as exc:
+            print(f"[PAIRING WARN] RequestDefaultAgent({agent_path}) failed: {exc}")
+        print(f"[PAIRING] Registered BlueZ Agent1 at {agent_path} (capability={self.capability})")
+
+    def unregister(self):
+        if not self.registered:
+            return
+        self.registered = False
+        agent_path = self.agent.get_path()
+        try:
+            self.agent_manager.UnregisterAgent(agent_path)
+            print(f"[PAIRING] Unregistered BlueZ Agent1 at {agent_path}")
+        except Exception as exc:
+            if not _is_dbus_error(exc, BLUEZ_ERROR_DOES_NOT_EXIST):
+                print(f"[PAIRING WARN] Failed to unregister Agent1 {agent_path}: {exc}")
+
+
+def remove_bonded_device(adapter_iface, adapter_path, mac):
+    """
+    Invokes org.bluez.Adapter1.RemoveDevice for the given MAC address.
+    Returns True if removed, or False if BlueZ reported org.bluez.Error.DoesNotExist.
+    """
+    normalized_mac = normalize_mac_address(mac)
+    dev_path = device_object_path(adapter_path, normalized_mac)
+    try:
+        adapter_iface.RemoveDevice(dbus.ObjectPath(dev_path))
+        print(f"[PAIRING] Removed bonded BlueZ device {normalized_mac} ({dev_path}).")
+        return True
+    except Exception as exc:
+        if _is_dbus_error(exc, BLUEZ_ERROR_DOES_NOT_EXIST):
+            print(f"[PAIRING] No existing BlueZ device for {normalized_mac} ({dev_path}); nothing to reset.")
+            return False
+        raise
+
+
+def build_arg_parser():
+    """Builds the CLI argument parser for ble_radar_simulator.py."""
+    parser = argparse.ArgumentParser(description="BLE Garmin Varia Cycling Radar Simulator for aTrainingTracker")
+    parser.add_argument("--v1", action="store_true", help="Prefer legacy V1 characteristic stream")
+    parser.add_argument("--v2", action="store_true", help="Prefer high-resolution V2 stream (default)")
+    parser.add_argument("--stvzo", action="store_true", help="Emulate RTL516 StVZO model (disables flashing modes)")
+    parser.add_argument("--model", type=str, default=None, help="Custom DIS Model Number string")
+    parser.add_argument("--battery", type=int, default=100, help="Initial battery percentage (0-100, default: 100)")
+
+    pair_group = parser.add_mutually_exclusive_group()
+    pair_group.add_argument(
+        "--pairable", dest="pairable", action="store_const", const=True, default=None,
+        help="Enable BlueZ Adapter1.Pairable and register headless Just-Works Agent1 (default in V2/RearVue mode)"
+    )
+    pair_group.add_argument(
+        "--no-pairable", dest="pairable", action="store_const", const=False,
+        help="Disable automatic Adapter1.Pairable and headless Agent1 registration"
+    )
+
+    parser.add_argument(
+        "--require-bonding", action="store_true",
+        help="Configure V2 (6a4e3204) with encrypted notify flags while keeping V1 (6a4e3203) unencrypted"
+    )
+    parser.add_argument(
+        "--v2-security", choices=["encrypt-notify", "secure-notify"], default=None,
+        help="BlueZ GATT flag for V2 (6a4e3204) when bonding is enforced (default: encrypt-notify)"
+    )
+    parser.add_argument(
+        "--reset-bond", type=str, default=None, metavar="MAC",
+        help="Remove existing BlueZ bond/device for MAC via Adapter1.RemoveDevice before starting"
+    )
+    parser.add_argument(
+        "--reset-bond-only", action="store_true",
+        help="Exit immediately after executing --reset-bond <MAC>"
+    )
+    return parser
+
+
+def resolve_simulator_config(args):
+    """Resolves pure simulator configuration from parsed CLI arguments."""
+    model_number = args.model if args.model else ("RTL516" if args.stvzo else "RTL515")
+    is_v2_mode = bool(args.v2 or not args.v1)
+    v2_flags = resolve_v2_characteristic_flags(
+        require_bonding=bool(args.require_bonding),
+        v2_security=args.v2_security,
+    )
+    bonding_enforced = v2_flags != ['notify']
+    if args.pairable is not None:
+        pairable = bool(args.pairable)
+    else:
+        pairable = bool(is_v2_mode or bonding_enforced or "rearvue" in model_number.lower())
+
+    reset_bond_mac = normalize_mac_address(args.reset_bond) if args.reset_bond else None
+    if args.reset_bond_only and not reset_bond_mac:
+        raise ValueError("--reset-bond-only requires --reset-bond <MAC>")
+
+    return {
+        "model_number": model_number,
+        "is_stvzo": bool(args.stvzo),
+        "battery": int(args.battery),
+        "is_v2_mode": is_v2_mode,
+        "pairable": pairable,
+        "require_bonding": bonding_enforced,
+        "v2_flags": v2_flags,
+        "v1_flags": ["notify"],
+        "reset_bond_mac": reset_bond_mac,
+        "reset_bond_only": bool(args.reset_bond_only),
+    }
+
+
+# -----------------------------------------------------------------------------
 # Adapter Helper & CLI Loop
 # -----------------------------------------------------------------------------
 def find_adapter(bus):
@@ -1016,15 +1337,14 @@ def keyboard_input_loop(engine, battery_char, loop):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="BLE Garmin Varia Cycling Radar Simulator for aTrainingTracker")
-    parser.add_argument("--v1", action="store_true", help="Prefer legacy V1 characteristic stream")
-    parser.add_argument("--v2", action="store_true", help="Prefer high-resolution V2 stream (default)")
-    parser.add_argument("--stvzo", action="store_true", help="Emulate RTL516 StVZO model (disables flashing modes)")
-    parser.add_argument("--model", type=str, default=None, help="Custom DIS Model Number string")
-    parser.add_argument("--battery", type=int, default=100, help="Initial battery percentage (0-100, default: 100)")
+    parser = build_arg_parser()
     args = parser.parse_args()
+    try:
+        config = resolve_simulator_config(args)
+    except ValueError as exc:
+        parser.error(str(exc))
 
-    model_number = args.model if args.model else ("RTL516" if args.stvzo else "RTL515")
+    model_number = config["model_number"]
 
     pdu_size = compute_advertising_pdu_size('VariaSim', [RADAR_SERVICE_UUID])
     if pdu_size > 31:
@@ -1039,18 +1359,31 @@ def main():
         print("[FEHLER] Kein Bluetooth-Adapter mit BLE-GATT-Unterstützung gefunden!")
         sys.exit(1)
 
-    adapter_props = dbus.Interface(bus.get_object(BLUEZ_SERVICE_NAME, adapter), DBUS_PROP_IFACE)
-    adapter_props.Set('org.bluez.Adapter1', 'Powered', dbus.Boolean(True))
+    adapter_obj = bus.get_object(BLUEZ_SERVICE_NAME, adapter)
+    if config["reset_bond_mac"]:
+        adapter_iface = dbus.Interface(adapter_obj, ADAPTER_IFACE)
+        remove_bonded_device(adapter_iface, adapter, config["reset_bond_mac"])
+        if config["reset_bond_only"]:
+            return
 
-    service_manager = dbus.Interface(bus.get_object(BLUEZ_SERVICE_NAME, adapter), GATT_MANAGER_IFACE)
-    ad_manager = dbus.Interface(bus.get_object(BLUEZ_SERVICE_NAME, adapter), LE_ADVERTISING_MANAGER_IFACE)
+    adapter_props = dbus.Interface(adapter_obj, DBUS_PROP_IFACE)
+    adapter_props.Set(ADAPTER_IFACE, 'Powered', dbus.Boolean(True))
 
-    engine = RadarKinematicsEngine(tick_rate_hz=5.0, is_stvzo=args.stvzo)
+    pairable_manager = None
+    agent_manager_helper = None
+    service_manager = dbus.Interface(adapter_obj, GATT_MANAGER_IFACE)
+    ad_manager = dbus.Interface(adapter_obj, LE_ADVERTISING_MANAGER_IFACE)
+
+    engine = RadarKinematicsEngine(tick_rate_hz=5.0, is_stvzo=config["is_stvzo"])
 
     app = Application(bus)
-    radar_service = RadarService(bus, 0, engine)
+    radar_service = RadarService(
+        bus, 0, engine,
+        require_bonding=config["require_bonding"],
+        v2_flags=config["v2_flags"],
+    )
     control_service = RadarControlService(bus, 1, engine)
-    battery_service = BatteryService(bus, 2, initial_battery=args.battery)
+    battery_service = BatteryService(bus, 2, initial_battery=config["battery"])
     device_info_service = DeviceInfoService(bus, 3, model_number=model_number)
 
     # Link cross-service light notification peers
@@ -1076,32 +1409,60 @@ def main():
 
     GLib.timeout_add(200, on_radar_tick)
 
-    print("[*] Starte Garmin Varia BLE Radar Simulator...")
-    print(f"[*] Modell: {model_number} (StVZO: {args.stvzo}), Batterie: {battery_service.battery_char.battery_level}%")
-    print(f"[*] Advertising PDU: {pdu_size} Bytes (Limit: 31 Bytes)")
-    print(f"[*] Radar Services: V2 (0x3204), V1 (0x3203), Light Control (0x3202), RearVue Control (0x2F00/0x2F11/0x2F14)")
-    print("[*] Registriere GATT Application...")
-    service_manager.RegisterApplication(
-        app.get_path(), {},
-        reply_handler=lambda: print("[OK] GATT Services registriert."),
-        error_handler=lambda e: print(f"[FEHLER] GATT Fehler: {e}")
-    )
+    def _request_shutdown(*_args):
+        if loop.is_running():
+            loop.quit()
+        return False
 
-    print(f"[*] Starte BLE Advertising als '{ad.local_name}' mit Radar UUID {RADAR_SERVICE_UUID}...")
-    ad_manager.RegisterAdvertisement(
-        ad.get_path(), {},
-        reply_handler=lambda: print("[OK] Advertising aktiv. Garmin Varia Radar ist jetzt sichtbar!"),
-        error_handler=lambda e: print(f"[FEHLER] Advertising Fehler: {e}")
-    )
-
-    input_thread = threading.Thread(
-        target=keyboard_input_loop,
-        args=(engine, battery_service.battery_char, loop),
-        daemon=True
-    )
-    input_thread.start()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, sig, _request_shutdown)
+        except (AttributeError, ValueError):
+            signal.signal(sig, lambda _s, _f: GLib.idle_add(_request_shutdown))
 
     try:
+        if config["pairable"]:
+            pairable_manager = AdapterPairableManager(adapter_props)
+            pairable_manager.enable()
+            agent = JustWorksAgent(bus)
+            bluez_agent_mgr = dbus.Interface(
+                bus.get_object(BLUEZ_SERVICE_NAME, '/org/bluez'),
+                AGENT_MANAGER_IFACE,
+            )
+            agent_manager_helper = AgentRegistrationManager(bluez_agent_mgr, agent)
+            agent_manager_helper.register()
+        elif config["require_bonding"]:
+            print("[PAIRING WARN] --require-bonding active with --no-pairable; unbonded clients cannot bond.")
+
+        print("[*] Starte Garmin Varia BLE Radar Simulator...")
+        print(f"[*] Modell: {model_number} (StVZO: {config['is_stvzo']}), Batterie: {battery_service.battery_char.battery_level}%")
+        print(f"[*] Advertising PDU: {pdu_size} Bytes (Limit: 31 Bytes)")
+        print(
+            f"[*] Pairing: {'Pairable + Just-Works Agent1 (NoInputNoOutput)' if config['pairable'] else 'Disabled (--no-pairable)'} | "
+            f"V2 Flags: {config['v2_flags']} | V1 Flags: {config['v1_flags']}"
+        )
+        print("[*] Radar Services: V2 (0x3204), V1 (0x3203), Light Control (0x3202), RearVue Control (0x2F00/0x2F11/0x2F14)")
+        print("[*] Registriere GATT Application...")
+        service_manager.RegisterApplication(
+            app.get_path(), {},
+            reply_handler=lambda: print("[OK] GATT Services registriert."),
+            error_handler=lambda e: print(f"[FEHLER] GATT Fehler: {e}")
+        )
+
+        print(f"[*] Starte BLE Advertising als '{ad.local_name}' mit Radar UUID {RADAR_SERVICE_UUID}...")
+        ad_manager.RegisterAdvertisement(
+            ad.get_path(), {},
+            reply_handler=lambda: print("[OK] Advertising aktiv. Garmin Varia Radar ist jetzt sichtbar!"),
+            error_handler=lambda e: print(f"[FEHLER] Advertising Fehler: {e}")
+        )
+
+        input_thread = threading.Thread(
+            target=keyboard_input_loop,
+            args=(engine, battery_service.battery_char, loop),
+            daemon=True
+        )
+        input_thread.start()
+
         loop.run()
     except KeyboardInterrupt:
         pass
@@ -1110,6 +1471,14 @@ def main():
             ad_manager.UnregisterAdvertisement(ad.get_path())
         except Exception:
             pass
+        try:
+            service_manager.UnregisterApplication(app.get_path())
+        except Exception:
+            pass
+        if agent_manager_helper is not None:
+            agent_manager_helper.unregister()
+        if pairable_manager is not None:
+            pairable_manager.restore()
 
 
 if __name__ == '__main__':
