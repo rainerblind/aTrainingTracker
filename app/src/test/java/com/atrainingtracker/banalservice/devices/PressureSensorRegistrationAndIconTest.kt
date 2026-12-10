@@ -26,6 +26,8 @@ import android.content.IntentFilter
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.location.LocationManager
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
@@ -45,6 +47,7 @@ import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -135,6 +138,27 @@ class PressureSensorRegistrationAndIconTest {
         field.set(null, value)
     }
 
+    private fun assertPressureRegisteredOnImuHandlerThread(device: AttFusedDevice, phase: String) {
+        val handlers = mutableListOf<Handler>()
+        verify(atLeast = 1) {
+            mockAndroidSensorManager.registerListener(
+                device,
+                mockPressureSensor,
+                SensorManager.SENSOR_DELAY_NORMAL,
+                capture(handlers)
+            )
+        }
+        assertTrue("Expected non-Main HandlerThread dispatch ($phase)", handlers.isNotEmpty())
+        handlers.forEach { handler ->
+            assertNotSame(
+                "Pressure sensor must dispatch onto dedicated IMU HandlerThread, not Main Looper ($phase)",
+                Looper.getMainLooper(),
+                handler.looper
+            )
+            assertEquals("AttFusedImu", handler.looper.thread.name)
+        }
+    }
+
     /**
      * TST-BUG-008 & TST-BUG-011 (REQ-DAT-006, refined by REQ-FIL-072.2 / TST-FIL-072.2):
      * Deleting ATT_FUSED self-heals canonical ATT_FUSED on DeviceManager startup without re-creating
@@ -180,13 +204,7 @@ class PressureSensorRegistrationAndIconTest {
         try {
             val initialDevice = deviceManager.attFusedDevice
             assertNotNull("AttFusedDevice must start active when ATT_FUSED is paired", initialDevice)
-            verify(atLeast = 1) {
-                mockAndroidSensorManager.registerListener(
-                    initialDevice,
-                    mockPressureSensor,
-                    SensorManager.SENSOR_DELAY_NORMAL
-                )
-            }
+            assertPressureRegisteredOnImuHandlerThread(initialDevice!!, "initial pairing")
 
             val pairingReceiver = capturedReceivers.firstOrNull { (_, filter) ->
                 filter.hasAction(BANALService.PAIRING_CHANGED)
@@ -212,13 +230,7 @@ class PressureSensorRegistrationAndIconTest {
             )
             val restartedDevice = deviceManager.attFusedDevice
             assertNotNull("AttFusedDevice must recreate when re-paired", restartedDevice)
-            verify(atLeast = 1) {
-                mockAndroidSensorManager.registerListener(
-                    restartedDevice,
-                    mockPressureSensor,
-                    SensorManager.SENSOR_DELAY_NORMAL
-                )
-            }
+            assertPressureRegisteredOnImuHandlerThread(restartedDevice!!, "re-pairing")
         } finally {
             deviceManager.shutDown()
         }
